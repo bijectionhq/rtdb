@@ -68,8 +68,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let id: [u8; 32] = Sha256::digest(canonical.encode_to_vec()).into();
         writeln!(schemas, "pub const {symbol}_NAME: &str = {name:?};")?;
         writeln!(schemas, "pub const {symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
-        let expiry_only = before_grouped_live_erase(&canonical);
-        if expiry_only != canonical {
+        let before_reactions = before_reaction_edits(&canonical);
+        if before_reactions != canonical {
+            let id: [u8; 32] = Sha256::digest(before_reactions.encode_to_vec()).into();
+            writeln!(schemas, "pub const BEFORE_REACTION_{symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+        }
+        let expiry_only = before_grouped_live_erase(&before_reactions);
+        if expiry_only != before_reactions {
             let id: [u8; 32] = Sha256::digest(expiry_only.encode_to_vec()).into();
             writeln!(schemas, "pub const EXPIRY_ONLY_{symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
         }
@@ -210,6 +215,17 @@ fn before_unique_group(canonical: &FileDescriptorSet) -> FileDescriptorSet {
         file.message_type.retain(|message| message.name() != "UniqueGroup");
         if let Some(alternative) = file.message_type.iter_mut().find(|message| message.name() == "Alternative") {
             alternative.field.retain(|field| field.name() != "require_unique_all");
+        }
+    }
+    previous
+}
+
+fn before_reaction_edits(canonical: &FileDescriptorSet) -> FileDescriptorSet {
+    let mut previous = canonical.clone();
+    if let Some(outcome) = previous.file.iter_mut().find(|file| file.name() == "outcome.proto") {
+        outcome.message_type.retain(|message| message.name() != "ReactionEdit");
+        if let Some(mutation) = outcome.message_type.iter_mut().find(|message| message.name() == "Mutation") {
+            mutation.field.retain(|field| field.name() != "reaction");
         }
     }
     previous

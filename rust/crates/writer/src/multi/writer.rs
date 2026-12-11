@@ -650,6 +650,7 @@ impl Work {
 
     fn batchable(&self) -> bool {
         !self.request.uses_erasure() && !self.request.validates_only() && self.request.turn().is_none()
+            && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits())
     }
 }
 
@@ -1350,6 +1351,7 @@ pub(super) struct Append {
     /// Rows removed by this control decision's head transition.
     head_removals: rtdb_fold_persisted::row_deadlines::RowRemovals,
     automatic_expiries: BTreeMap<rtdb_fold_persisted::row_deadlines::ExpiryDeadline, bool>,
+    reaction_edits: bool,
     /// An earlier automatic deadline armed by the exact acknowledged record.
     armed_expiry_micros: Option<i64>,
     pub(super) admit_before: Option<Timestamp>,
@@ -1748,6 +1750,8 @@ impl Writer {
                 match submission {
                     Submission::Write(Work { request, origin, .. }) => {
                         match database.require_speculative_basis(origin.basis_generation()) {
+                            Ok(()) if request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits()) =>
+                                Box::pin(database.plane().write_reaction(&mut database, &seal_jobs, request, origin)).await,
                             Ok(()) => Box::pin(database.plane().write(&mut database, &seal_jobs, request, origin)).await,
                             Err(error) => origin.refuse(error),
                         }
@@ -3063,6 +3067,17 @@ impl Writes<'_> {
             return Ok(Planned::Answer(receipt));
         }
         let mut admission = self.database.write_view().admit(request)?;
+        let reaction_edits = request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits());
+        if reaction_edits {
+            if self.database.options.row_deadline_store.is_none() || self.database.db_log.seat().is_none() {
+                return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "Reaction edits require a durable deadline index"));
+            }
+            if request.read_scope() != Some(&rtdb_value::labels::ReaderScope::Unrestricted) {
+                return Err(Anomaly::from_code(Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied).code(),
+                    "Reaction edits require unrestricted database read authority"));
+            }
+        }
+
         let buffers = Arc::clone(&self.database.buffers);
         let witnessed = self.database.write_view().write_witness(request).await?;
         let features = self.database.write_view().write_features();
@@ -3137,6 +3152,9 @@ impl Writes<'_> {
         ).await?;
         writer.took(stream, grant, &decision)?;
         let mut planned = plan(decision, writer_epoch, stream, writer.pipeline.newest_staged())?.holding(admission);
+        if let Planned::Append(write) = &mut planned {
+            write.reaction_edits = reaction_edits;
+        }
         if let Planned::Append(write) = &mut planned
             && let Some(ticket) = request.turn().and_then(|turn| turn.attempt.as_ref())
         {
@@ -3789,6 +3807,7 @@ impl Writes<'_> {
             _admission: None,
             head_removals: Default::default(),
             automatic_expiries: BTreeMap::new(),
+            reaction_edits: false,
             armed_expiry_micros: None,
             entry: Entry {
                 epoch: writer_epoch.epoch,
@@ -3921,6 +3940,7 @@ fn plan(
             automatic_expiries: staged.filter(|(staged, _)| *staged == position)
                 .ok_or_else(|| order_error("The decided append has no staged write at its version"))?.1
                 .automatic_expiries().clone(),
+            reaction_edits: false,
             armed_expiry_micros: None,
             entry: Entry {
                 epoch: writer_epoch.epoch,

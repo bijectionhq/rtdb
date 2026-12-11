@@ -136,6 +136,7 @@ fn mutations_to_wire<'a>(
                 }),
             }),
             Mutation::RowDeadline(deadline) => Op::RowDeadline(deadline_to_wire(deadline)),
+            Mutation::Reaction(_) => return Err(invalid("reaction submission is unavailable on this wire")),
             Mutation::Retract { table, place, id, from, to } => {
                 use proto::valid_time_bound::Bound;
 

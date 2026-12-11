@@ -1235,6 +1235,8 @@ value ReactionSlotTransition {
     -- R73 reuses the owner-scoped duty's deadline slot at the custody address of an interest and place or range.
     -- A matching owner commit while a wake is owed raises the greatest observed change position and preserves the exact event.
     -- A cursor commit consumes only the exact pending event it names.
+    -- The authenticated enroller submits the advance in the selected write branch.
+    -- A stale event ends the decision before the handler's writes are appended.
     -- If its position does not cover the greatest observed change position, the replacement is immediately eligible to fire.
     -- The ordinary fired index and slot handoff carry the same event, including its observed position.
     changed_at: Integer

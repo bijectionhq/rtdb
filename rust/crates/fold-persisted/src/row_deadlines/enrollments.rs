@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
 use rtdb_format::cow_page::RootRef;
-use rtdb_history::row_deadline::table_prefix;
+use rtdb_history::row_deadline::{RowAddress, RowRange, Slots, table_prefix};
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::register::{decode_envelope, encode_envelope};
-use rtdb_typed::submit::reaction::ReactionInterest;
+use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest};
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, BusyKind, ConflictKind, ForbiddenKind, Kind, Result},
@@ -110,6 +110,32 @@ impl RowDeadlineIndex<'_> {
             database: stock.database - 1,
         }).await?;
         Ok((next, Some(enrollment)))
+    }
+
+    /// Reads exactly one enrollment's addresses, including a place whose last row has gone.
+    pub async fn reaction_slots(&self, roots: RowDeadlineRoots, enrollment: &ReactionEnrollment) -> Result<BTreeMap<RowAddress, Slots>> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(BTreeMap::new()); };
+        let table = enrollment.interest.table.table_ref();
+        let start = ReactionAddress::prefix(enrollment.interest.id);
+        let mut end = start.clone();
+        let stop = if let Some(pos) = end.iter().rposition(|n| *n < u8::MAX) {
+            end[pos] += 1;
+            end.truncate(pos + 1);
+            Some(end.as_slice())
+        } else {
+            None
+        };
+        let keys = RowRange { table: Some(&table), start: &start, end: stop }.fired_keys();
+        let mut slots = BTreeMap::new();
+        cow_tree::visit(&self.pages, &root, keys, &|_| true, self.memory, |row| {
+            let (address, state): (RowAddress, Slots) = decode_envelope(super::ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
+            if ReactionAddress::parts(&address.row_key).is_none_or(|(_, id)| id != enrollment.interest.id) {
+                return Err(invalid("The reaction slot differs from its enrollment key"));
+            }
+            slots.insert(address, state);
+            Ok(true)
+        }).await?;
+        Ok(slots)
     }
 
     async fn enrollment_at(&self, root: Option<&RootRef>, id: Uuid) -> Result<Option<ReactionEnrollment>> {

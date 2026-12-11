@@ -486,7 +486,9 @@ impl<'a> RowDeadlineIndex<'a> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok((removed, Vec::new())) };
         for table in &removals.tables {
             let rows = self.read_table_rows(&root, table).await?;
-            removed.extend(rows.into_iter().map(|row| (row, Slots::default())));
+            removed.extend(rows.into_iter()
+                .filter(|row| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none())
+                .map(|row| (row, Slots::default())));
         }
         let mut armed = Vec::new();
         for row in removed.keys() {

@@ -471,6 +471,9 @@ impl MemoryDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
         turn: Option<u64>, yields_to: &BTreeSet<ClassToken>,
     ) -> Result<OrderedDecision, Refusal> {
+        if let Some(mutation) = request.all_ops().position(|op| matches!(op, Mutation::Reaction(_))) {
+            return Err(Refusal::InvalidMutation { mutation });
+        }
         if self.member.is_none() { return Err(Refusal::EvidenceUnavailable); }
         let family = Arc::clone(&self.erasures);
         let mut family = family.lock().expect("memory erase ledger");

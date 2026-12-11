@@ -1,4 +1,7 @@
+use rtdb_history::row_deadline::RowAddress;
 use rtdb_value::{
+    coord::Version,
+    id::TableRef,
     error::{Anomaly, IncorrectKind, Kind, Result},
     place::Selector,
 };
@@ -65,6 +68,65 @@ impl ReactionInterest {
                 Selector::Family(family) => family.len() <= MAX_KEY_BYTES,
             };
             if !valid { return Err(invalid("The member selector exceeds the typed place bounds")); }
+        }
+        Ok(())
+    }
+}
+
+/// The R63 row address reserved for a reaction wake.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct ReactionAddress(RowAddress);
+
+impl ReactionAddress {
+    const PREFIX: [u8; 2] = u16::MAX.to_be_bytes();
+
+    pub fn new(table: TableRef, place: &[u8], interest: Uuid) -> Option<Self> {
+        if place.is_empty() || place.len() > MAX_KEY_BYTES || interest.is_nil() { return None; }
+        let mut row_key = Self::prefix(interest);
+        row_key.extend_from_slice(place);
+        Some(Self(RowAddress { table, row_key }))
+    }
+
+    pub fn prefix(interest: Uuid) -> Vec<u8> {
+        let mut key = Self::PREFIX.to_vec();
+        key.extend_from_slice(interest.as_bytes());
+        key
+    }
+
+    pub fn parts(row_key: &[u8]) -> Option<(&[u8], Uuid)> {
+        let (id, place) = row_key.strip_prefix(Self::PREFIX.as_slice())?.split_at_checked(16)?;
+        let interest = Uuid::from_slice(id).ok()?;
+        (!place.is_empty() && place.len() <= MAX_KEY_BYTES && !interest.is_nil()).then_some((place, interest))
+    }
+
+    pub fn row(&self) -> &RowAddress { &self.0 }
+}
+
+/// An enrollment edit or guarded advance of one member's consumer cursor.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub enum ReactionMutation {
+    Enroll(ReactionInterest),
+    Withdraw(Uuid),
+    Advance { interest: Uuid, place: Vec<u8>, event: Uuid, through: Version },
+}
+
+impl ReactionMutation {
+    pub fn id(&self) -> Uuid {
+        match self {
+            Self::Enroll(interest) => interest.id,
+            Self::Withdraw(id) | Self::Advance { interest: id, .. } => *id,
+        }
+    }
+
+    pub fn check(&self) -> Result<()> {
+        let valid = match self {
+            Self::Enroll(interest) => return interest.check(),
+            Self::Withdraw(id) => !id.is_nil(),
+            Self::Advance { interest, place, event, .. } =>
+                !interest.is_nil() && !event.is_nil() && !place.is_empty() && place.len() <= MAX_KEY_BYTES,
+        };
+        if !valid {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid reaction interest, place, or event id"));
         }
         Ok(())
     }

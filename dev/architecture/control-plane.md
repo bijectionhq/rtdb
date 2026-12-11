@@ -402,6 +402,11 @@ The owner's passive matcher groups the decided typed row effects by table and lo
 At one owner, the append authority opens the bounded enrollment view for a writer burst.
 Each transaction's resolved effects enter the matcher while the authority is preparing the exact append.
 Retry answers never reach that path.
+Reaction edits belong to the successful branch of an ordered transaction under the authenticated principal.
+An enrollment starts at its applied version and observes later matching commits.
+A withdrawal ends its pending or armed slots and returns its stock in the same root.
+A cursor advance names its member and pending event id and settles alongside the handler's guarded writes.
+A stale event refuses the append before any of those writes can land.
 An enrolled member selector uses explicit places or a place family.
 An optional half-open hash range uses the typed storage key's existing, lineage-keyed placement coordinate.
 The matcher sweeps sorted changed hashes and enrolled range starts, visiting each candidate interest once per affected place and emitting at most one observation.

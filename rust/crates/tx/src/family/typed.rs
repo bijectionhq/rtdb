@@ -785,6 +785,58 @@ fn stage_lease_of(lease: Option<proto::TypedStageLease>) -> Result<StageLease> {
     Ok(StageLease { owner, expires_at_micros: required(lease.expires_at_micros, "a stage lease's expiry")? })
 }
 
+fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::ReactionEdit {
+    use proto::reaction_edit::{Advance, Edit, Enroll, KeyHashRange, Places, Withdraw, enroll::Members};
+    use rtdb_typed::submit::reaction::ReactionMutation;
+    use rtdb_value::place::Selector;
+
+    let edit = match edit {
+        ReactionMutation::Enroll(interest) => Edit::Enroll(Enroll {
+            id: Some(interest.id.as_bytes().to_vec()), table: Some(table(&interest.table)),
+            members: interest.members.as_ref().map(|members| match members {
+                Selector::Places(places) => Members::Places(Places { place: places.iter().cloned().collect() }),
+                Selector::Family(family) => Members::Family(family.clone()),
+            }),
+            range: interest.range.map(|range| KeyHashRange { start: Some(range.start()), end: Some(range.end()) }),
+        }),
+        ReactionMutation::Withdraw(id) => Edit::Withdraw(Withdraw { id: Some(id.as_bytes().to_vec()) }),
+        ReactionMutation::Advance { interest, place, event, through } => Edit::Advance(Advance {
+            id: Some(interest.as_bytes().to_vec()), place: Some(place.clone()),
+            event_id: Some(event.as_bytes().to_vec()), through: Some(through.0),
+        }),
+    };
+    proto::ReactionEdit { edit: Some(edit) }
+}
+
+fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction::ReactionMutation> {
+    use proto::reaction_edit::{Edit, enroll::Members};
+    use rtdb_typed::submit::reaction::{KeyHashRange, ReactionInterest, ReactionMutation};
+    use rtdb_value::{coord::Version, place::Selector};
+
+    let id = |bytes| Ok::<_, rtdb_value::error::Anomaly>(uuid::Uuid::from_bytes(array(required(bytes, "reaction id")?, "reaction id")?));
+    let edit = match required(wire.edit, "a reaction edit")? {
+        Edit::Enroll(enroll) => {
+            let members = match enroll.members {
+                Some(Members::Places(places)) => Some(Selector::Places(set_of(places.place, "reaction member places")?)),
+                Some(Members::Family(family)) => Some(Selector::Family(family)),
+                None => None,
+            };
+            let range = enroll.range.map(|range| {
+                KeyHashRange::new(required(range.start, "hash range start")?, required(range.end, "hash range end")?)
+                    .ok_or_else(|| invalid("Invalid reaction hash range"))
+            }).transpose()?;
+            ReactionMutation::Enroll(ReactionInterest::new(id(enroll.id)?, table_name_of(enroll.table)?, members, range)?)
+        }
+        Edit::Withdraw(withdraw) => ReactionMutation::Withdraw(id(withdraw.id)?),
+        Edit::Advance(advance) => ReactionMutation::Advance {
+            interest: id(advance.id)?, place: required(advance.place, "a reaction member place")?,
+            event: id(advance.event_id)?, through: Version(required(advance.through, "a reaction cursor position")?),
+        },
+    };
+    edit.check()?;
+    Ok(edit)
+}
+
 fn mutation(mutation: &Mutation) -> proto::Mutation {
     use proto::mutation::{Delete, DropTable, Kind, Put, Retract};
     let kind = match mutation {
@@ -823,6 +875,7 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
             }),
         }),
         Mutation::RowDeadline(edit) => Kind::RowDeadline(row_deadline_edit(edit)),
+        Mutation::Reaction(edit) => Kind::Reaction(reaction(edit)),
         Mutation::SweepExpired(entries) => Kind::SweepExpired(proto::mutation::SweepExpired {
             entries: entries.iter().map(|entry| proto::mutation::sweep_expired::Entry {
                 table: Some(table(&entry.table)), key: Some(entry.key.clone()), expires: Some(entry.expires),
@@ -890,6 +943,7 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             }).transpose()?,
         }),
         Kind::RowDeadline(edit) => Mutation::RowDeadline(row_deadline_edit_of(edit)?),
+        Kind::Reaction(edit) => Mutation::Reaction(reaction_of(edit)?),
         Kind::MoveBounds(moved) => Mutation::MoveBounds(move_bounds_of(moved)?),
         Kind::RequireUnique(condition) => Mutation::RequireUnique(unique_of(condition)?),
         Kind::SweepExpired(sweep) => Mutation::SweepExpired(sweep.entries.into_iter().map(|entry| {
@@ -1625,6 +1679,23 @@ mod tests {
             let received = submit_of(Some(proto::Submit::decode(bytes.as_slice()).unwrap())).unwrap();
             assert_eq!(received, sent);
             assert_eq!(submit(&received).encode_to_vec(), bytes, "a submission has one encoding");
+        }
+    }
+
+    #[test]
+    fn reaction_mutations_round_trip_in_the_canonical_request() {
+        use rtdb_typed::submit::reaction::{KeyHashRange, ReactionInterest, ReactionMutation};
+        use rtdb_value::{coord::Version, place::Selector};
+        let id = uuid::Uuid::from_u128(73);
+        let edits = [
+            ReactionMutation::Enroll(ReactionInterest::new(id, TableName::new("app", "jobs").unwrap(),
+                Some(Selector::Family(b"orders".to_vec())), KeyHashRange::new(1, 1 << 32)).unwrap()),
+            ReactionMutation::Withdraw(id),
+            ReactionMutation::Advance { interest: id, place: b"one".to_vec(), event: uuid::Uuid::from_u128(2), through: Version(8) },
+        ];
+        for edit in edits {
+            let input = Mutation::Reaction(edit);
+            assert_eq!(mutation_of(mutation(&input)).unwrap(), input);
         }
     }
 

@@ -17099,6 +17099,15 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
+    def test_a_reaction_cursor_guard_binds_the_enroller_and_selected_frame(self):
+        law = "the cursor must name its own enrollment and consume its firing in the selected append (R73)"
+        for original, mutants in (
+            ("let ops = submit.selected_ops(*branch)", ("let ops = submit.selected_ops(rtdb_typed::submit::Branch::Primary)",)),
+            ("if entry.principal != *principal {", ("if false {",)),
+            ("decision.consume(address, *event, *through)?;", ("",)),
+        ):
+            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
+
     def test_a_reaction_interest_matches_a_group_of_changes_once(self):
         law = "a reaction interest is considered once per changed table and member after grouping its rows (R73)"
         for original, mutants in (

@@ -614,7 +614,7 @@ fn writes_bounds(op: &Mutation) -> bool {
         Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::Stage { def, .. } => &def.table,
         Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
         Mutation::Add(add) => &add.table,
-        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) => return false,
+        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) => return false,
     };
     crate::bound::is_bound_table(table)
 }
@@ -917,6 +917,9 @@ fn materialize<'v, V: Predecessor>(
             }
             Mutation::RowDeadline(edit) => {
                 row_deadlines.push(row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)?);
+            }
+            Mutation::Reaction(reaction) => {
+                reaction.check().map_err(|_| Refusal::InvalidMutation { mutation })?;
             }
             // A sweep is decided alone, never among a batch's operations ([`sweep_expired`]).
             // A sweep and a system `Xact` are each decided alone, never among a batch's operations.
@@ -1222,6 +1225,7 @@ impl SubmitJudge {
         let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
         let outcome = judge_arm(&judged, submit, branch, writes, ops, identity)?;
         if let BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures, fit_denials, .. } = &outcome
+            && !ops.iter().any(|op| matches!(op, Mutation::Reaction(_)))
             && writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()
         {
             return Ok(Resolution::Validated { head, branch: *branch });

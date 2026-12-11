@@ -18,7 +18,7 @@
       "require": {
         "the relocated shard runtime can settle deadline edits through the writer port": "pub struct DeadlineEdits\\b[\\s\\S]*?pub fn of_frame\\([\\s\\S]*?pub struct DeadlineBatch\\b[\\s\\S]*?pub fn from_frames\\([\\s\\S]*?pub struct DeadlineWriter\\b[\\s\\S]*?pub fn of_shard\\([\\s\\S]*?pub async fn append\\(",
         "a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)": "Some\\(\\(_,\\s*share\\)\\)\\s*=>\\s*\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*rtdb_tx::log_entry::share_transaction\\(share\\)\\?;",
-        "a removal ends every slot on its rows before the record's own edits arm theirs (SHARD-v2 R12)": "let\\s*\\(mut\\s*rows,\\s*cancelled\\)\\s*=\\s*index\\.removed\\(roots,\\s*&self\\.removals\\)\\.await\\?;[\\s\\S]*?for\\s*\\(edit,\\s*receipt\\)\\s*in\\s*&self\\.edits",
+        "a removal ends every slot on its rows before the record's own edits arm theirs (SHARD-v2 R12)": "let\\s*\\(mut\\s*rows,\\s*mut\\s+cancelled\\)\\s*=\\s*index\\.removed\\(roots,\\s*&self\\.removals\\)\\.await\\?;[\\s\\S]*?for\\s*\\(edit,\\s*receipt\\)\\s*in\\s*&self\\.edits",
         "an in-memory ledger ends the slots a removal names, then applies the frame's own edits (SHARD-v2 R12)": "let\\s*removed\\s*=\\s*edits\\.removals\\.removes\\(&RowAddress\\s*\\{\\s*table:\\s*table\\.clone\\(\\),\\s*row_key:\\s*row_key\\.clone\\(\\)\\s*\\}\\);"
       }
     },

@@ -1,9 +1,9 @@
 pub mod reactions;
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, SegmentId, Versioned, WriteError};
-use rtdb_fold_persisted::row_deadlines::{DeadlineTransition, ExpiryDeadline, RowDeadlineIndex, RowRemovals};
+use rtdb_fold_persisted::row_deadlines::{DeadlineTransition, ExpiryDeadline, RowDeadlineIndex, RowRemovals, enrollments::ReactionEnrollment};
 use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress};
 use rtdb_budget::memory::MemoryBudget;
 use {
@@ -16,7 +16,8 @@ use {
     rtdb_typed::{judge::BatchOutcome, submit::{Mutation, RowDeadlineEdit, RowDeadlineEdited}},
     rtdb_tx::{adapter::SubmitFrame, transact::TransactionRecord},
 };
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use rtdb_typed::submit::reaction::{ReactionAddress, ReactionMutation};
+use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::{Append, AttemptError, Authority};
@@ -45,8 +46,11 @@ impl DeadlineEdits {
         };
         let mut application = Self::of_transaction(&tx)?;
         if let Some(owner) = reactions {
-            let decision = owner.interests.decide(&tx, &owner.head)?;
+            let mut decision = owner.interests.decide(&tx, &owner.head)?;
+            if write.reaction_edits { owner.reaction_edits(&tx, &mut decision)?; }
             application = Self::with_reactions(application, decision);
+        } else if write.reaction_edits {
+            return Err(timer_unavailable());
         }
         let automatic = AutomaticExpiryEdits::of_transaction(&tx, write.automatic_expiries.clone(), restore)?;
         if automatic.is_empty() { return Ok(application); }
@@ -63,7 +67,7 @@ impl DeadlineEdits {
     /// Add the reactions the owner judged for this exact frame, even when it has no ordinary
     /// deadline edits. Their roots are reserved with the frame that changes rows or advances a cursor.
     pub fn with_reactions(edits: Option<Self>, reactions: ReactionDecision) -> Option<Self> {
-        if reactions.slots.is_empty() { return edits; }
+        if reactions.slots.is_empty() && reactions.enrollments.is_empty() { return edits; }
         Some(Self {
             reactions: Some(reactions),
             ..edits.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new()))
@@ -118,38 +122,17 @@ impl DeadlineEdits {
     }
 }
 
-/// One R73 custody key. The source table remains the fired index's discovery table.
-/// The prefix is outside every admitted typed row key, so no client row can own the slot.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct ReactionAddress(RowAddress);
-
-impl ReactionAddress {
-    const PREFIX: [u8; 2] = u16::MAX.to_be_bytes();
-
-    /// An enrollment id identifies the member selector and its optional key hash range.
-    pub fn new(table: TableRef, place: &[u8], interest: Uuid) -> Option<Self> {
-        if place.is_empty() || place.len() > rtdb_typed::model::MAX_KEY_BYTES || interest.is_nil() { return None; }
-        let mut row_key = Self::PREFIX.to_vec();
-        row_key.extend(rtdb_value::place::row_key(place, interest.as_bytes()));
-        Some(Self(RowAddress { table, row_key }))
-    }
-
-    /// Recover the logical place and interest from a shared fired-deadline address.
-    pub fn parts(row_key: &[u8]) -> Option<(&[u8], Uuid)> {
-        let (place, id) = rtdb_value::place::split_key(row_key.strip_prefix(Self::PREFIX.as_slice())?)?;
-        let interest = Uuid::from_slice(id).ok()?;
-        (!place.is_empty() && place.len() <= rtdb_typed::model::MAX_KEY_BYTES && !interest.is_nil())
-            .then_some((place, interest))
-    }
-
-    pub fn row(&self) -> &RowAddress { &self.0 }
-}
-
 /// Passive input to the deadline append from one owner's ordered decision at `version`.
 /// Each matched custody key contributes at most one observation and one guarded cursor advance.
 pub struct ReactionDecision {
     version: Version,
     slots: BTreeMap<ReactionAddress, ReactionEdit>,
+    enrollments: Vec<EnrollmentEdit>,
+}
+
+enum EnrollmentEdit {
+    Enroll { principal: [u8; 32], interest: rtdb_typed::submit::reaction::ReactionInterest },
+    Withdraw { principal: [u8; 32], id: Uuid },
 }
 
 struct ReactionEdit {
@@ -159,7 +142,7 @@ struct ReactionEdit {
 }
 
 impl ReactionDecision {
-    pub fn new(version: Version) -> Self { Self { version, slots: BTreeMap::new() } }
+    pub fn new(version: Version) -> Self { Self { version, slots: BTreeMap::new(), enrollments: Vec::new() } }
 
     fn edit(&mut self, address: ReactionAddress) -> &mut ReactionEdit {
         self.slots.entry(address).or_insert_with(|| ReactionEdit {
@@ -248,8 +231,10 @@ impl DeadlineBatch {
 /// The passive enrollment view of a single owner. Enrollment mutations are ordering barriers,
 /// so no other frame can change this view while the append authority owns a burst.
 pub(super) struct OwnerReactions {
-    pub(super) head: rtdb_tx::transact::HeadState,
+    head: rtdb_tx::transact::HeadState,
     interests: ReactionInterests,
+    enrollments: BTreeMap<Uuid, ReactionEnrollment>,
+    can_arm: bool,
 }
 
 impl Authority {
@@ -264,9 +249,60 @@ impl Authority {
         let pool = Pool::new(log.db.pool.as_str());
         let index = RowDeadlineIndex::new(&writer.objects, &writer.memory, &pool, writer.db);
         let enrollments = index.reaction_enrollments(roots).await?;
-        if !enrollments.is_empty() {
-            let interests = ReactionInterests::from_enrollments(enrollments.into_iter().map(|entry| entry.interest))?;
-            self.owner_reactions = Some(OwnerReactions { head, interests });
+        let interests = ReactionInterests::from_enrollments(enrollments.iter().map(|entry| entry.interest.clone()))?;
+        let enrollments = enrollments.into_iter().map(|entry| (entry.interest.id, entry)).collect();
+        self.owner_reactions = Some(OwnerReactions { head, interests, enrollments, can_arm: writer.reporter.is_some() });
+        Ok(())
+    }
+}
+
+impl OwnerReactions {
+    fn reaction_edits(&self, tx: &rtdb_tx::transact::ResolvedTransact, decision: &mut ReactionDecision) -> Result<()> {
+        let Some(frame) = tx.adapter_frame().map(SubmitFrame::decode).transpose()? else { return Ok(()); };
+        let BatchOutcome::Writes { branch, .. } = frame.outcome() else { return Ok(()); };
+        let request = tx.canonical_request().ok_or_else(invalid_frame)?.decode()?;
+        let (principal, submit) = request.adapter_submit().ok_or_else(invalid_frame)?;
+        let ops = submit.selected_ops(*branch).ok_or_else(invalid_frame)?;
+        let mut registry_edits = BTreeSet::new();
+        let mut advances = BTreeSet::new();
+        for edit in ops.iter().filter_map(|op| match op {
+            Mutation::Reaction(edit) => Some(edit),
+            _ => None,
+        }) {
+            edit.check()?;
+            let id = edit.id();
+            match edit {
+                ReactionMutation::Enroll(interest) => {
+                    if !self.can_arm { return Err(timer_unavailable()); }
+                    if advances.contains(&id) || !registry_edits.insert(id) {
+                        return Err(reaction_edit_refused("The submission edits the same reaction enrollment twice"));
+                    }
+                    decision.enrollments.push(EnrollmentEdit::Enroll { principal: *principal, interest: interest.clone() });
+                }
+                ReactionMutation::Withdraw(id) => {
+                    if advances.contains(id) || !registry_edits.insert(*id) {
+                        return Err(reaction_edit_refused("The submission edits the same reaction enrollment twice"));
+                    }
+                    decision.slots.retain(|address, _| ReactionAddress::parts(&address.row().row_key).is_some_and(|(_, enrolled)| enrolled != *id));
+                    decision.enrollments.push(EnrollmentEdit::Withdraw { principal: *principal, id: *id });
+                }
+                ReactionMutation::Advance { interest, place, event, through } => {
+                    if registry_edits.contains(interest) {
+                        return Err(reaction_edit_refused("A cursor cannot advance in an edit of its enrollment"));
+                    }
+                    advances.insert(*interest);
+                    let entry = self.enrollments.get(interest).ok_or_else(|| stale_reaction("The reaction enrollment is absent"))?;
+                    if entry.principal != *principal {
+                        return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
+                            "The authenticated principal does not own the reaction interest"));
+                    }
+                    if *through < entry.enrolled_at || entry.interest.members.as_ref().is_some_and(|filter| !filter.admits(place)) {
+                        return Err(reaction_edit_refused("The cursor is outside its reaction enrollment"));
+                    }
+                    let address = ReactionAddress::new(entry.interest.table.table_ref(), place, *interest).ok_or_else(invalid_frame)?;
+                    decision.consume(address, *event, *through)?;
+                }
+            }
         }
         Ok(())
     }
@@ -466,7 +502,30 @@ impl DeadlineEdits {
     async fn stage(
         &self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, timers: &mut Timers, ended: &mut Vec<RowDeadlineDue>,
     ) -> Result<RowDeadlineRoots> {
-        let (mut rows, cancelled) = index.removed(roots, &self.removals).await?;
+        let mut roots = roots;
+        let (mut rows, mut cancelled) = index.removed(roots, &self.removals).await?;
+        if let Some(reactions) = &self.reactions {
+            for edit in &reactions.enrollments {
+                match edit {
+                    EnrollmentEdit::Enroll { principal, interest } => {
+                        roots = index.stage_reaction_enroll(roots, *principal, interest.clone(), reactions.version).await?;
+                    }
+                    EnrollmentEdit::Withdraw { principal, id } => {
+                        let (next, withdrawn) = index.stage_reaction_withdraw(roots, *principal, *id).await?;
+                        if let Some(withdrawn) = withdrawn {
+                            for (address, slot) in index.reaction_slots(roots, &withdrawn).await? {
+                                cancelled.extend(slot.armed().map(|(role, armed)| rtdb_fold_persisted::row_deadlines::RowDeadlineTimer {
+                                    table: address.table.clone(), row_key: address.row_key.clone(), role: role.to_owned(),
+                                    at_micros: armed.at_micros, event_id: armed.event_id, target: self.target,
+                                }));
+                                rows.insert(address, Slots::default());
+                            }
+                        }
+                        roots = next;
+                    }
+                }
+            }
+        }
         for cancelled in &cancelled {
             let row = RowAddress { table: cancelled.table.clone(), row_key: cancelled.row_key.clone() };
             timers.remove(&(row, cancelled.role.clone()));
@@ -513,7 +572,7 @@ impl DeadlineEdits {
                 }
                 if let Some((event, through)) = edit.consumed {
                     armed = slots.consume_reaction(event, through.0, || edit.next_event)
-                        .map_err(|error| reaction_edit_refused(format!("The reaction wake could not be consumed: {error:?}")))?;
+                        .map_err(|error| stale_reaction(format!("The pending reaction wake could not be consumed: {error:?}")))?;
                 }
                 if let Some(armed) = armed {
                     timers.insert((row.clone(), REACTION_PURPOSE.to_owned()), RowDeadlineDue {
@@ -591,6 +650,10 @@ fn refused(ordinal: u32, refusal: SlotRefusal) -> Anomaly {
 
 fn reaction_edit_refused(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, message)
+}
+
+fn stale_reaction(message: impl Into<String>) -> Anomaly {
+    Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(), message)
 }
 
 fn before_append(error: Anomaly) -> DeadlineAppendFailure {
@@ -689,6 +752,7 @@ impl MemoryDeadlines {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::id::TableRef;
     use rtdb_format::log_record::shard::ShardId;
 
     fn edits() -> DeadlineEdits {

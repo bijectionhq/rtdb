@@ -3487,12 +3487,12 @@ async fn a_fork_child_folds_the_blocks_it_inherited_before_it_admits_its_first_w
 
 #[tokio::test]
 async fn the_ordered_owner_append_sets_one_reaction_wake_for_matching_rows() {
-    use crate::{due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue}, multi::writer::row_deadlines::ReactionAddress};
+    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
     use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;
     use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_store::register::{Db, Pool};
-    use rtdb_typed::submit::reaction::ReactionInterest;
+    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest};
     use rtdb_value::place::Selector;
 
     #[derive(Default)]
@@ -3541,4 +3541,70 @@ async fn the_ordered_owner_append_sets_one_reaction_wake_for_matching_rows() {
     let timers = timers.0.lock().unwrap();
     assert_eq!(timers.len(), 1);
     assert_eq!(timers[0].event_id, armed.event_id);
+}
+
+#[tokio::test]
+async fn a_reaction_cursor_commit_rearms_backlog_and_refuses_a_stale_event_with_its_writes() {
+    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+    use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;
+    use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
+    use rtdb_log::deadline::RowDeadlineHead;
+    use rtdb_store::register::{Db, Pool};
+    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+    use rtdb_value::error::{ConflictKind, Kind};
+
+    struct Timers;
+    impl DueReporter for Timers {
+        fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    writer.options.due_reporter = Some(Arc::new(Timers));
+    let objects = writer.options.row_deadline_store.clone().unwrap();
+    let memory = Arc::clone(&writer.options.memory);
+    let log = cell.logs.observer(DATABASE);
+    let pool = Pool::new(log.db.pool.as_str());
+    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let id = Uuid::from_u128(73);
+    let table = adapter_table();
+    let interest = ReactionInterest::new(id, table.clone(), None, None).unwrap();
+    let row = ReactionAddress::new(table.table_ref(), ADAPTER_PLACE, id).unwrap().row().clone();
+    let enroll = submission(&cell, &writer, 73, vec![], vec![adapter::Mutation::Reaction(ReactionMutation::Enroll(interest))]);
+    assert!(matches!(submit(&mut writer, epoch, enroll).await.adapter, Some(Evidence::Applied { .. })));
+
+    let write = submission(&cell, &writer, 74, vec![], vec![put_value(b"a", b"first")]);
+    let first = submit(&mut writer, epoch, write).await.basis.version();
+    let write = submission(&cell, &writer, 75, vec![], vec![put_value(b"b", b"second")]);
+    let second = submit(&mut writer, epoch, write).await.basis.version();
+
+    let observed = log.head().await.unwrap();
+    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
+    let Some(Slot::Armed(armed)) = index.slots(roots, &row).await.unwrap().get(REACTION_PURPOSE) else { panic!("expected an armed reaction"); };
+    let (roots, _) = index.stage_fire(roots, row.clone(), REACTION_PURPOSE, armed.event_id, 10_000).await.unwrap().unwrap();
+    log.publish_row_deadline_fire(observed, roots).await.unwrap();
+
+    let advance = |event, through| adapter::Mutation::Reaction(ReactionMutation::Advance {
+        interest: id, place: ADAPTER_PLACE.to_vec(), event, through,
+    });
+    let cursor = submission(&cell, &writer, 76, vec![], vec![advance(armed.event_id, first)]);
+    assert!(matches!(submit(&mut writer, epoch, cursor).await.adapter, Some(Evidence::Applied { .. })));
+
+    let observed = log.head().await.unwrap();
+    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
+    let Some(Slot::Armed(rearmed)) = index.slots(roots, &row).await.unwrap().get(REACTION_PURPOSE) else { panic!("expected an immediately rearmed reaction"); };
+    assert_eq!(rearmed.at_micros, 0);
+    assert_ne!(rearmed.event_id, armed.event_id);
+    assert!(roots.fired.is_none());
+
+    let stale = submission(&cell, &writer, 77, vec![], vec![put_value(b"never", b"never"), advance(armed.event_id, second)]);
+    let error = writer.writes().adapter_submit(epoch, PRINCIPAL, stale, DecisionVisibility::unrestricted()).await.unwrap_err();
+    assert!(error.is(&Kind::Conflict(ConflictKind::Conflict)));
+    assert_eq!(adapter_rows(&writer).await, [(b"a".to_vec(), b"first".to_vec()), (b"b".to_vec(), b"second".to_vec())]);
 }

@@ -276,6 +276,7 @@ pub enum Mutation {
     Add(BoundedAdd),
     Erase(EraseUnits),
     RowDeadline(RowDeadlineEdit),
+    Reaction(reaction::ReactionMutation),
     /// A page of the writer's expiry sweep (transaction.allium `SweepExpiredRows`).
     SweepExpired(Vec<ExpiryEntry>),
     /// Retract the visible slices of a row in a valid-time interval resolved at ordering.
@@ -528,7 +529,7 @@ pub fn row_addresses<'a>(
             Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
             Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)
-            | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) => {}
+            | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) => {}
         }
     }
     rows
@@ -595,6 +596,11 @@ impl Submit {
         self.ops.iter().chain(self.alternative.iter().flat_map(|alternative| &alternative.on_false))
     }
 
+    /// Whether either guarded branch settles a reaction enrollment or cursor.
+    pub fn has_reaction_edits(&self) -> bool {
+        self.all_ops().any(|op| matches!(op, Mutation::Reaction(_)))
+    }
+
     /// Every bounded add of either branch and of the condition.
     pub fn all_adds(&self) -> impl Iterator<Item = &BoundedAdd> {
         let condition = match self.alternative.as_ref().map(|alternative| &alternative.condition) {
@@ -629,6 +635,8 @@ impl Submit {
                 | Mutation::Retract { table, .. } => { tables.insert(table.clone()); }
                 Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
                 Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
+                Mutation::Reaction(reaction::ReactionMutation::Enroll(interest)) => { tables.insert(interest.table.clone()); }
+                Mutation::Reaction(reaction::ReactionMutation::Withdraw(_) | reaction::ReactionMutation::Advance { .. }) => {}
                 Mutation::RequireUnique(condition) => { tables.insert(condition.table.clone()); }
                 Mutation::MoveBounds(_) => tables.extend([crate::bound::bounds_table().table, crate::bound::bound_blocks_table().table]),
                 Mutation::Add(_) | Mutation::Erase(_) => {}
@@ -671,7 +679,7 @@ impl Submit {
                 Some((table.clone(), Some(row_key(place, id)))),
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. } | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
-            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) => None,
+            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
             .collect()
     }

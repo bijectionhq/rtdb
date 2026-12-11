@@ -3,11 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_tx::{transact::{Effect, HeadState, ResolvedTransact}, typed::placer::{coordinate_of, place_in}};
-use rtdb_typed::submit::reaction::{KeyHashRange, ReactionInterest};
+use rtdb_typed::submit::reaction::{KeyHashRange, ReactionAddress, ReactionInterest};
 use rtdb_value::{coord::Version, error::Result, id::{EntityId, TableRef}, place::split_key, value::Value};
 use uuid::Uuid;
 
-use super::{ReactionAddress, ReactionDecision, invalid_frame, reaction_edit_refused};
+use super::{ReactionDecision, invalid_frame, reaction_edit_refused};
 
 /// The owner reads an immutable set of admitted enrollments. Within each table, selecting the
 /// observed ranges sweeps one ordered list of range starts against one ordered list of changed hashes.

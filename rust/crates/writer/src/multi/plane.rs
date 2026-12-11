@@ -97,6 +97,13 @@ pub trait Plane: Send + Sync + 'static {
     /// Routes a queued write to the queue of the shard writer that owns its anchor place.
     async fn write(&self, core: &mut WriterCore, seal_jobs: &mpsc::UnboundedSender<SealJob>, request: GuardedWrite, origin: Origin);
 
+    /// Orders reaction enrollment and cursor edits across their custody owners. The implementation must put each
+    /// matched owner's reaction projection in that owner's append, and advance a multi-owner cursor atomically.
+    async fn write_reaction(&self, _core: &mut WriterCore, _seal_jobs: &mpsc::UnboundedSender<SealJob>, _request: GuardedWrite, origin: Origin) {
+        origin.refuse(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
+            "The shard plane does not provide reaction custody"));
+    }
+
     /// The Exact seal of a durable typed submit.
     async fn seal(&self, core: &mut WriterCore, receipt: Receipt) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>;
 

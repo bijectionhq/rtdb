@@ -991,6 +991,35 @@ message UniqueGroup {
   repeated UniqueCondition tuples = 1;
 }
 
+message ReactionEdit {
+  message Places { repeated bytes place = 1; }
+  message KeyHashRange {
+    optional uint32 start = 1;
+    optional uint64 end = 2;
+  }
+  message Enroll {
+    optional bytes id = 1;
+    optional TypedTable table = 2;
+    oneof members {
+      Places places = 3;
+      bytes family = 4;
+    }
+    optional KeyHashRange range = 5;
+  }
+  message Withdraw { optional bytes id = 1; }
+  message Advance {
+    optional bytes id = 1;
+    optional bytes place = 2;
+    optional bytes event_id = 3;
+    optional uint64 through = 4;
+  }
+  oneof edit {
+    Enroll enroll = 1;
+    Withdraw withdraw = 2;
+    Advance advance = 3;
+  }
+}
+
 message Mutation {
   message Stage {
     optional TypedTable table = 1;
@@ -1068,6 +1097,7 @@ message Mutation {
     Stage stage = 10;
     MoveBounds move_bounds = 11;
     UniqueCondition require_unique = 12;
+    ReactionEdit reaction = 13;
   }
 }
 
