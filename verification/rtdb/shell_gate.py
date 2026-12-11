@@ -21501,6 +21501,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_shard_turn_occupancy_mutants(self):
+        shell = "shard-turn-occupancy"
+        for law, original, replacements in (
+            ("an owner judges home's book with the certified predecessor occupancy of its census probes (R81)",
+             "self.certified_occupancy(candidate, probes).await?", ("probes",)),
+            ("an owner judges home's book with the certified predecessor occupancy of its census probes (R81)",
+             "check.defer_with_occupancy(&candidate.changes, &candidate.delta, &occupied)", ("None",)),
+            ("a port that reaches no book this way orders without occupancy evidence (R81)",
+             "=> self.port.order_turn(ask).await?.defer,", ("=> None,",)),
+            ("occupancy is read at the ordered predecessor of the decision (R81)",
+             "let before = Version(candidate.version.0.saturating_sub(1));", ("let before = candidate.version;",)),
+            ("occupancy is read at every owner of a placed table, each under the committed family mask (R81)",
+             "crate::admit_owner(head, &family)", ("head.clone()",)),
+            ("a probe is occupied only by a retained posting at its generation, merged across owners by cell custody (R81)",
+             "probe.generation)? {", ("0)? {",)),
+            ("a probe is occupied only by a retained posting at its generation, merged across owners by cell custody (R81)",
+             "crate::census::merged_occupancy(&heads,", ("crate::census::merged_occupancy(&heads[..1],",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
     def test_shard_total_clearance_transfer_mutants(self):
         shell = "shard-total-clearance-transfer"
         for law, original, replacements in (

@@ -585,6 +585,16 @@ pub trait ShardPort: Send + Sync {
         Err(no_book())
     }
 
+    /// What home's book answers one decision that carries a reservation turn (SHARD-v2 R40, R81): the attempt admitted at its own
+    /// turn and the earlier live turns it yields to, with their footprints, which the decision's owner judges its candidate against
+    /// with the certified predecessor occupancy it gathers ([`rtdb_typed::reservation::Check::defer_with_occupancy`]). The same
+    /// book read [`Self::order_turn`] makes, without the judgement. A port that reaches no book refuses [`SHARD_UNSUPPORTED`],
+    /// and its owner orders through [`Self::order_turn`] instead, without occupancy evidence.
+    async fn check_turn(&self, ask: TurnCheckAsk<'_>) -> Result<rtdb_typed::reservation::Check> {
+        let _ = ask;
+        Err(no_book())
+    }
+
     /// Ends the turn `ticket` names once its attempt settled (SHARD-v2 R40). Idempotent. A port that reaches no book refuses
     /// [`SHARD_UNSUPPORTED`], and the turn ends when it lapses.
     async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> {

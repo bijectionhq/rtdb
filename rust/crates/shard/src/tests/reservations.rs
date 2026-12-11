@@ -107,6 +107,27 @@ async fn reservations_order_two_owners_by_homes_one_sequence() {
     assert_eq!(lapsed.code, rtdb_tx::errors::RESERVATION_EXPIRED, "a lapsed attempt ends Expired, with no effect");
 }
 
+/// SHARD-v2 R81: an owner reads home's book through its port's `check_turn` and judges its candidate itself, so it can add the
+/// certified predecessor occupancy of its census probes; with none, the judgement is exactly the book's own `order_turn`.
+/// (Fixture guessed, unrun: the census-premise rivals and split-place occupancy are covered by the owed end-to-end test.)
+#[tokio::test]
+async fn an_owner_judges_home_books_check_as_order_turn_does_without_occupancy() {
+    let database = booked().await;
+    let (early, late) = (Requirement::clauses(&[[[1; 32]]], |set| set).unwrap(), Requirement::clauses(&[[[2; 32]]], |set| set).unwrap());
+    database.home.reserve(conflict(1, b"a"), early.clone(), Timestamp(10), Timestamp(500)).await.unwrap();
+    let second = database.home.reserve(conflict(2, b"a"), late, Timestamp(11), Timestamp(500)).await.unwrap();
+    let own_port = database.port(ShardId(1)).await;
+    let delta = IndexDelta::new();
+    let later = Turn { attempt: Some(second.ticket.clone()), standing: Standing::new(early.sets(), |set| set.tokens()).unwrap() };
+    for changes in [writes_at(b"a"), writes_at(b"b")] {
+        let asked = ask(2, &later, 20, &changes, &delta);
+        let check = own_port.check_turn(asked.check()).await.unwrap();
+        assert!(check.occupancy_probes(&delta).is_empty(), "an empty delta puts nothing inside a census interval");
+        let judged = check.defer_with_occupancy(&changes, &delta, &std::collections::BTreeSet::new());
+        assert_eq!(judged, own_port.order_turn(asked).await.unwrap().defer, "the owner's judgement is the book's");
+    }
+}
+
 /// Waits until home's log holds a reservation record `wanted` accepts: home records a settled or lapsed turn in the background,
 /// after the call that ended it answered.
 async fn recorded(database: &Database, wanted: impl Fn(&ReservationEvent) -> bool) {

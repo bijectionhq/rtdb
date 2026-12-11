@@ -2426,6 +2426,10 @@ impl ShardPort for Home {
         Home::order_turn(self, ask.database, ask.principal, ask.turn, ask.now, ask.changes, ask.delta)
     }
 
+    async fn check_turn(&self, ask: super::port::TurnCheckAsk<'_>) -> Result<rtdb_typed::reservation::Check> {
+        Home::check_turn(self, ask.database, ask.principal, ask.turn, ask.now)
+    }
+
     async fn reserve(&self, ask: super::port::ReserveAsk) -> Result<rtdb_typed::reservation::Grant> {
         let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a reservation asked it"))?;
         home.reserve(ask.conflict, ask.requirement, ask.now, ask.deadline).await

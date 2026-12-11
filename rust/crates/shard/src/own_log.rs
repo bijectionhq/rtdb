@@ -553,6 +553,8 @@ impl ShardPort for OwnLogPort {
 
     async fn order_turn(&self, ask: super::port::TurnAsk<'_>) -> Result<super::TurnOrder> { self.home().order_turn(ask).await }
 
+    async fn check_turn(&self, ask: super::port::TurnCheckAsk<'_>) -> Result<rtdb_typed::reservation::Check> { self.home().check_turn(ask).await }
+
     async fn reserve(&self, ask: super::port::ReserveAsk) -> Result<rtdb_typed::reservation::Grant> { self.home().reserve(ask).await }
 
     async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> { self.home().finish_turn(ticket).await }
