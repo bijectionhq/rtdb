@@ -209,10 +209,10 @@ pub struct WitnessInterest {
 impl WitnessInterest {
     /// The retained evidence and row projection are both charged to the feed's residency limit.
     pub fn captured_bytes(&self) -> Result<usize> {
-        let encoding = rtdb_index::witness::witness_encoding();
+        use rtdb_index::witness::witness_encoding;
         let sized = || -> bincode::Result<u64> {
-            let evidence = encoding.serialized_size(&self.evidence)?;
-            let rows = self.rows.as_ref().map(|rows| encoding.serialized_size(rows)).transpose()?.unwrap_or(0);
+            let evidence = witness_encoding().serialized_size(&self.evidence)?;
+            let rows = self.rows.as_ref().map(|rows| witness_encoding().serialized_size(rows)).transpose()?.unwrap_or(0);
             Ok(evidence.saturating_add(rows))
         };
         sized().map(|bytes| usize::try_from(bytes).unwrap_or(usize::MAX))
