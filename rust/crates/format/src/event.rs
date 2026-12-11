@@ -17,6 +17,8 @@ use rtdb_value::{
 };
 
 pub const ENTITY_KEY_FIELD: &str = "_entity_key";
+pub const KEY_CHECK_FIELD: &str = "key_check";
+pub const KEY_CHECK_WIDTH: usize = 24;
 pub(crate) const COMMIT_POSITION_FIELD: &str = "_commit_position";
 pub const EVENT_ORIGIN_FIELD: &str = "_event_origin";
 pub const EVENT_POSITION_FIELD: &str = "_event_position";

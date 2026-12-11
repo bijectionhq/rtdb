@@ -24421,6 +24421,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("sliced-places", law, original, mutants)
 
+    def test_sliced_key_check_decoder(self):
+        for law, original, mutants in (
+            ("SL3 finds the optional digest remainder by column name",
+             "let key_checks = schema.index_of(KEY_CHECK_FIELD).ok();", ("let key_checks = None;",)),
+            ("SL3 refuses mixed or malformed digest remainders",
+             "schema.field(index).data_type() != &DataType::FixedSizeBinary(KEY_CHECK_WIDTH as i32)",
+             ("false", "schema.field(index).data_type() != &DataType::FixedSizeBinary(8)")),
+            ("SL3 refuses mixed or malformed digest remainders",
+             'return Err(invalid("Sliced event pages require non-null 24-byte key checks and no entity keys"));',
+             ("",)),
+            ("SL3 fixes the digest remainder at 24 bytes",
+             "pub const KEY_CHECK_WIDTH: usize = 24;", ("pub const KEY_CHECK_WIDTH: usize = 8;",)),
+            ("SL3 preserves the digest remainder under an event projection",
+             "EVENT_POSITION_FIELD | KEY_CHECK_FIELD => {", ("EVENT_POSITION_FIELD => {",)),
+        ):
+            self.check_rejected_replacements("sliced-places", law, original, mutants)
+
     def test_r91_typed_place_hints(self):
         shell = "typed-place-hint"
         for law, original, mutants in (

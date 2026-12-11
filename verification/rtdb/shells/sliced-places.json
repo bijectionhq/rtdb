@@ -23,6 +23,31 @@
       "require": {
         "a sliced declaration cannot fall through to ordinary typed placement (tenancy \u00a7A.1)": "pub fn definition\\(def: &proto::TableDef\\)[^\\n]*\\n[^\\n]*\\n\\s*if def\\.place_by\\.as_ref\\(\\)\\.is_some_and\\(\\|placement\\| \\{\\s*placement\\.slice != proto::table_def::place_by::Slice::Row as i32 \\|\\| placement\\.tenancy_namespace\\.is_some\\(\\)\\s*\\}\\) \\{\\s*return Err\\(invalid\\(\"Sliced placement requires durable sliced table declarations\"\\)\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/batch.rs"
+      ],
+      "require": {
+        "SL3 finds the optional digest remainder by column name": "let\\ key_checks\\ =\\ schema\\.index_of\\(KEY_CHECK_FIELD\\)\\.ok\\(\\);",
+        "SL3 refuses mixed or malformed digest remainders": "if let Some\\(index\\) = key_checks\\s+&& \\(entity_keys\\.is_some\\(\\)\\s+\\|\\| schema\\.field\\(index\\)\\.is_nullable\\(\\)\\s+\\|\\| schema\\.field\\(index\\)\\.data_type\\(\\) != &DataType::FixedSizeBinary\\(KEY_CHECK_WIDTH as i32\\)\\s+\\|\\| batch\\.column\\(index\\)\\.null_count\\(\\) != 0\\)\\s+\\{\\s+return Err\\(invalid\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/event.rs"
+      ],
+      "require": {
+        "SL3 fixes the digest remainder at 24 bytes": "pub\\ const\\ KEY_CHECK_FIELD:\\ \\&str\\ =\\ \"key_check\";\\s+pub\\ const\\ KEY_CHECK_WIDTH:\\ usize\\ =\\ 24;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/ipc/event_projection.rs"
+      ],
+      "require": {
+        "SL3 preserves the digest remainder under an event projection": "EVENT_POSITION_FIELD\\ \\|\\ KEY_CHECK_FIELD\\ =>\\ \\{\\s+fields\\.push\\(Arc::clone\\(field\\)\\);\\s+selections\\.push\\(Keep\\);"
+      }
     }
   ]
 }

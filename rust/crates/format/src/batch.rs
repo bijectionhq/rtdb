@@ -31,7 +31,7 @@ use rtdb_value::{
 };
 
 use crate::event::{
-    COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD,
+    COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD, KEY_CHECK_FIELD, KEY_CHECK_WIDTH,
     EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, EncodedEvent, EventPage, EventRef, PageEvent,
     PutColumn, PutFieldTypes, PutRef, PutText, StoredEvent, StoredOperation, commit_position_field, entity_key_field,
     event_origin_field, event_position_field, event_size, invalid,
@@ -88,6 +88,7 @@ pub struct EventBatch {
     op: usize,
     recency: Option<usize>,
     entity_keys: Option<usize>,
+    key_checks: Option<usize>,
     commit_positions: Option<usize>,
     origins: Option<usize>,
     event_positions: Option<usize>,
@@ -111,6 +112,7 @@ impl EventBatch {
         let op = field_index("op")?;
         let recency = schema.index_of("_recency").ok();
         let entity_keys = schema.index_of(ENTITY_KEY_FIELD).ok();
+        let key_checks = schema.index_of(KEY_CHECK_FIELD).ok();
         let commit_positions = schema.index_of(COMMIT_POSITION_FIELD).ok();
         let origins = schema.index_of(EVENT_ORIGIN_FIELD).ok();
         let event_positions = schema.index_of(EVENT_POSITION_FIELD).ok();
@@ -136,6 +138,14 @@ impl EventBatch {
                 || batch.column(index).null_count() != 0)
         {
             return Err(invalid("Governed events require non-null binary entity keys"));
+        }
+        if let Some(index) = key_checks
+            && (entity_keys.is_some()
+                || schema.field(index).is_nullable()
+                || schema.field(index).data_type() != &DataType::FixedSizeBinary(KEY_CHECK_WIDTH as i32)
+                || batch.column(index).null_count() != 0)
+        {
+            return Err(invalid("Sliced event pages require non-null 24-byte key checks and no entity keys"));
         }
         if let Some(index) = commit_positions
             && (schema.field(index).is_nullable()
@@ -173,7 +183,7 @@ impl EventBatch {
         {
             return Err(invalid("The final operation can only be redacted with an owned identity and null payload"));
         }
-        Ok(Self { batch, iid, system_from, valid_from, valid_to, op, recency, entity_keys, commit_positions, origins, event_positions, put_type: Default::default() })
+        Ok(Self { batch, iid, system_from, valid_from, valid_to, op, recency, entity_keys, key_checks, commit_positions, origins, event_positions, put_type: Default::default() })
     }
 
     pub fn put_text_column(&self, name: &str) -> PutTextColumn<'_> {
@@ -394,6 +404,16 @@ impl EventBatch {
     pub fn entity_key(&self, row: usize) -> Result<Option<&[u8]>> {
         if row >= self.len() { return Err(invalid("Event row exceeds batch length")); }
         Ok(self.keys().map(|keys| keys.value(row)))
+    }
+
+    /// Reads the retained keyed digest remainder, including on tombstones.
+    pub fn key_check(&self, row: usize) -> Result<Option<&[u8; KEY_CHECK_WIDTH]>> {
+        if row >= self.len() { return Err(invalid("Event row exceeds batch length")); }
+        self.key_checks.map(|index| {
+            let checks = self.batch.column(index).as_any().downcast_ref::<FixedSizeBinaryArray>()
+                .ok_or_else(|| invalid("Event key check array type changed"))?;
+            checks.value(row).try_into().map_err(invalid)
+        }).transpose()
     }
 
     pub fn iids(&self) -> Result<IidView<'_>> {
@@ -1293,6 +1313,45 @@ mod tests {
         columns.push(Arc::new(arrow_array::UInt64Array::from(Vec::<u64>::new())));
         let old_page = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
         assert!(EventBatch::new(old_page).is_err());
+    }
+
+    #[test]
+    fn sliced_key_checks_are_optional_but_present_on_every_row_of_a_sliced_page() {
+        let tombstone = StoredEvent {
+            position: None,
+            origin: None,
+            commit_position: 0,
+            entity_key: None,
+            iid: Iid([1; 16]),
+            system_from: Timestamp(10),
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Delete,
+            recency: None,
+        };
+        let page = build_event_batch(&[tombstone.clone(), tombstone], None, None).unwrap();
+        assert_eq!(EventBatch::new(page.clone()).unwrap().key_check(0).unwrap(), None);
+
+        let add_column = |values: FixedSizeBinaryArray, nullable: bool| {
+            let mut fields = page.schema().fields().to_vec();
+            fields.push(Arc::new(Field::new(KEY_CHECK_FIELD, values.data_type().clone(), nullable)));
+            let mut columns = page.columns().to_vec();
+            columns.push(Arc::new(values));
+            RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap()
+        };
+        let mut checks = FixedSizeBinaryBuilder::new(KEY_CHECK_WIDTH as i32);
+        checks.append_value([5; KEY_CHECK_WIDTH]).unwrap();
+        checks.append_value([6; KEY_CHECK_WIDTH]).unwrap();
+        let sliced = EventBatch::new(add_column(checks.finish(), false)).unwrap();
+        assert_eq!(sliced.key_check(1).unwrap(), Some(&[6; KEY_CHECK_WIDTH]));
+
+        checks.append_value([5; KEY_CHECK_WIDTH]).unwrap();
+        checks.append_null();
+        assert!(EventBatch::new(add_column(checks.finish(), true)).is_err());
+
+        let mut short = FixedSizeBinaryBuilder::new(8);
+        short.append_value([5; 8]).unwrap();
+        short.append_value([6; 8]).unwrap();
+        assert!(EventBatch::new(add_column(short.finish(), false)).is_err());
     }
 
     use rtdb_value::{id::EntityId, logical::ScalarType};
