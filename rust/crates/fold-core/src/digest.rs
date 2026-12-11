@@ -60,6 +60,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn catalog_digest_input_encodes_the_native_watermark_with_signed_time() {
+        let intake = Watermarks::from_checkpoint(BTreeMap::from([(
+            Src::Source,
+            Coord { t: Timestamp(-17), ord: 1 },
+        )]));
+        let metadata = CatalogMetadata { catalog: [1; 32], intake: &intake, history_floor: Version(16) };
+        let expected = [
+            &b"rtdb.fold.catalog.v2"[..],
+            &[1; 32],
+            &16_u64.to_be_bytes(),
+            &1_u64.to_be_bytes(),
+            &[0],
+            &(-17_i64).to_be_bytes(),
+            &1_u64.to_be_bytes(),
+        ].concat();
+        let mut bytes = Vec::new();
+        sigma_fields(&metadata, |part| bytes.extend_from_slice(part));
+        assert_eq!(bytes, expected);
+    }
+
+    #[test]
     fn catalog_digest_binds_each_category_and_the_intake_coordinate() {
         let intake = Watermarks::default();
         let mut metadata = CatalogMetadata {
