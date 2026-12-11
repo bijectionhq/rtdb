@@ -84,14 +84,3 @@ def artifact(root, reference):
 def retained(root, path):
     path = Path(path)
     return {"path": str(path.relative_to(root)), "sha256": sha256(path), "bytes": path.stat().st_size}
-
-
-def closure(root):
-    root = Path(root)
-    result = []
-    for path in sorted(root.rglob("*")):
-        if path.is_symlink():
-            raise ValueError("retained artifact closure contains a symbolic link")
-        if path.is_file():
-            result.append(retained(root, path))
-    return result

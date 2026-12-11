@@ -6,7 +6,7 @@ from unittest import mock
 from pathlib import Path
 
 import build as release
-from build import HERE, capture_driver_inputs, extract_artifacts, immutable_image, jvm_recipe, selected_features, selected_jvm_variant, verify_driver_inputs
+from build import HERE, capture_driver_inputs, extract_artifacts, immutable_image, selected_features, verify_driver_inputs
 
 
 class ExtractionCommands:
@@ -151,36 +151,23 @@ class ReleaseSelectionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 immutable_image(value)
 
-    def test_matrix_rejects_unadvertised_platform_or_feature_variant(self):
+    def test_matrix_rejects_an_unadvertised_platform(self):
         matrix = json.loads((HERE / "matrix.json").read_bytes())
         for platform in matrix["platforms"]:
-            self.assertEqual(selected_features(matrix, "multi", platform), ["rtdb-cli/cloudwatch"])
-        for variant, platform in [("local", "linux/amd64"), ("all-backends", "linux/arm64"), ("multi", "linux/mips")]:
-            with self.assertRaises(ValueError):
-                selected_features(matrix, variant, platform)
-
-    def test_jvm_recipe_replaces_only_the_known_runtime_base(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "Dockerfile"
-            original = "ARG BUILDER_IMAGE\nFROM ${BUILDER_IMAGE} AS jlink\nFROM alpine:3.23.7\nCOPY server.jar /server.jar\n"
-            path.write_text(original)
-            base = "alpine@sha256:" + "b" * 64
-            self.assertEqual(jvm_recipe(path, base), original.replace("FROM alpine:3.23.7", "FROM " + base))
-            self.assertEqual(path.read_text(), original)
-            path.write_text(original.replace("alpine:3.23.7", "alpine:3.24.0"))
-            with self.assertRaises(ValueError):
-                jvm_recipe(path, base)
+            self.assertEqual(selected_features(matrix, platform), ["rtdb-cli/cloudwatch"])
+        with self.assertRaises(ValueError):
+            selected_features(matrix, "linux/mips")
 
     def test_multi_selection_rejects_features_for_other_crates(self):
         matrix = json.loads((HERE / "matrix.json").read_bytes())
-        matrix["variants"]["multi"].append("rtdb-server/all-backends")
+        matrix["features"].append("rtdb-server/all-backends")
         with self.assertRaisesRegex(ValueError, "feature selection is invalid"):
-            selected_features(matrix, "multi", "linux/amd64")
+            selected_features(matrix, "linux/amd64")
 
     def test_multi_packaging_extracts_its_executable_and_compiled_provenance(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            artifacts = extract_artifacts(ExtractionCommands(root), {"Id": "image"}, "rust", root)
+            artifacts = extract_artifacts(ExtractionCommands(root), {"Id": "image"}, root)
             self.assertEqual({value["path"] for value in artifacts}, {
                 "artifacts/build.json", "artifacts/rtdb",
                 "artifacts/rtdb-build-info.json", "artifacts/tzdb.dat",
@@ -228,25 +215,11 @@ class ReleaseSelectionTests(unittest.TestCase):
             root = Path(directory)
             commands = FailedProbe(root)
             with self.assertRaisesRegex(RuntimeError, "probe failed"):
-                extract_artifacts(commands, {"Id": "image"}, "rust", root)
+                extract_artifacts(commands, {"Id": "image"}, root)
             self.assertFalse(commands.container)
             self.assertFalse(commands.volumes)
 
-    def test_jvm_variants_match_pinned_shadow_jar_projects_and_actual_backends(self):
-        matrix = json.loads((HERE / "matrix.json").read_bytes())
-        expected = {"standalone": {"local", "pg-source"},
-                    "aws": {"local", "kafka", "kafka-connect", "s3", "pg-source"},
-                    "azure": {"local", "kafka", "kafka-connect", "azure", "pg-source"},
-                    "google-cloud": {"local", "kafka", "kafka-connect", "gcs", "pg-source"}}
-        for variant, capabilities in expected.items():
-            selected = selected_jvm_variant(matrix, variant, "linux/amd64")
-            self.assertEqual(selected["gradle_task"], f":docker:{variant}:shadowJar")
-            self.assertEqual(selected["docker_variant"], variant)
-            self.assertEqual(set(selected["capabilities"]), capabilities)
-        with self.assertRaises(ValueError):
-            selected_jvm_variant(matrix, "all-backends", "linux/amd64")
-
-    def test_driver_input_changes_in_a_separate_checkout_invalidate_packaging(self):
+    def test_driver_input_changes_invalidate_packaging(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "matrix.json"
@@ -270,8 +243,8 @@ class ReleaseSelectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             commands = ExtractionCommands(root)
-            artifacts = extract_artifacts(commands, {"Id": "image"}, "jvm", root)
-            self.assertEqual([value["path"] for value in artifacts], ["artifacts/xtdb.jar"])
+            artifacts = extract_artifacts(commands, {"Id": "image"}, root)
+            self.assertIn("artifacts/rtdb", {value["path"] for value in artifacts})
             self.assertFalse(commands.container)
             self.assertFalse(commands.volumes)
             actions = [name for name, _ in commands.calls]
@@ -285,7 +258,7 @@ class ReleaseSelectionTests(unittest.TestCase):
             root = Path(directory)
             commands = ExtractionCommands(root, fail_copy=True, fail_volume_remove=True)
             with self.assertRaises(BaseExceptionGroup) as caught:
-                extract_artifacts(commands, {"Id": "image"}, "jvm", root)
+                extract_artifacts(commands, {"Id": "image"}, root)
             self.assertEqual(str(caught.exception.exceptions[0]), "copy failed")
             self.assertTrue(any(str(error) == "volume remove failed" for error in caught.exception.exceptions))
             self.assertFalse(commands.container)
@@ -300,7 +273,7 @@ class ReleaseSelectionTests(unittest.TestCase):
             root = Path(directory)
             commands = ExtractionCommands(root, fail_create_ack=True)
             with self.assertRaisesRegex(RuntimeError, "create acknowledgement lost"):
-                extract_artifacts(commands, {"Id": "image"}, "jvm", root)
+                extract_artifacts(commands, {"Id": "image"}, root)
             self.assertFalse(commands.container)
             self.assertFalse(commands.volumes)
 
@@ -317,7 +290,7 @@ class ReleaseSelectionTests(unittest.TestCase):
             root = Path(directory)
             commands = OtherOwner(root)
             with self.assertRaises(BaseExceptionGroup):
-                extract_artifacts(commands, {"Id": "image"}, "jvm", root)
+                extract_artifacts(commands, {"Id": "image"}, root)
             self.assertTrue(commands.container)
             self.assertTrue(commands.volumes)
             self.assertFalse(any(name.startswith("remove-artifact") for name, _ in commands.calls))
@@ -325,11 +298,19 @@ class ReleaseSelectionTests(unittest.TestCase):
 
 
 class NativeImageTests(unittest.TestCase):
+    def test_release_source_covers_the_cargo_context_and_rust_protos(self):
+        for path in release.RUST_SOURCE:
+            self.assertTrue((release.REPOSITORY / path).exists(), path)
+        self.assertIn(".cargo", release.RUST_SOURCE)
+        self.assertIn("rust", release.RUST_SOURCE)
+        self.assertTrue((release.REPOSITORY / "rust/proto/rtdb.data.v1.proto").is_file())
+        self.assertIn("COPY .cargo/ ./.cargo/\n", (HERE / "Dockerfile").read_text())
+
     def test_multi_build_and_image_follow_the_release_selection(self):
         matrix = json.loads((HERE / "matrix.json").read_bytes())
-        features = ",".join(selected_features(matrix, "multi", "linux/amd64"))
+        self.assertEqual(selected_features(matrix, "linux/amd64"), ["rtdb-cli/cloudwatch"])
         dockerfile = (HERE / "Dockerfile").read_text()
-        self.assertIn(f"ARG RTDB_FEATURES={features}\n", dockerfile)
+        self.assertIn("ARG RTDB_FEATURES\n", dockerfile)
         build = dockerfile.split("FROM build-environment AS multi-build\n", 1)[1]
         self.assertIn('-p rtdb-cli --features "$RTDB_FEATURES"', build)
         runtime = dockerfile.split("FROM runtime-environment AS multi\n", 1)[1]

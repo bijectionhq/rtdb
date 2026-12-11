@@ -1,20 +1,5 @@
 {
   "schema_version": 1,
-  "qualification": "pending_phase_two",
-  "rust_version": "1.94.1",
   "platforms": ["linux/amd64", "linux/arm64"],
-  "variants": {
-    "multi": ["rtdb-cli/cloudwatch"]
-  },
-  "jvm_variants": {
-    "standalone": {"gradle_task": ":docker:standalone:shadowJar", "docker_variant": "standalone", "capabilities": ["local", "pg-source"]},
-    "aws": {"gradle_task": ":docker:aws:shadowJar", "docker_variant": "aws", "capabilities": ["local", "kafka", "kafka-connect", "s3", "pg-source"]},
-    "azure": {"gradle_task": ":docker:azure:shadowJar", "docker_variant": "azure", "capabilities": ["local", "kafka", "kafka-connect", "azure", "pg-source"]},
-    "google-cloud": {"gradle_task": ":docker:google-cloud:shadowJar", "docker_variant": "google-cloud", "capabilities": ["local", "kafka", "kafka-connect", "gcs", "pg-source"]}
-  },
-  "required_evidence": [
-    "workspace-production-and-test-target-compilation",
-    "original-unit-integration-property-sql-logic-cloud-and-client-assertions",
-    "full-ledger-comparison"
-  ]
+  "features": ["rtdb-cli/cloudwatch"]
 }

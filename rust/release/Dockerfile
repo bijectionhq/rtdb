@@ -12,15 +12,13 @@ RUN . /etc/os-release && test "$VERSION_CODENAME" = bookworm \
 
 WORKDIR /source
 COPY LICENSE release-tzdb.dat ./
-COPY api/ ./api/
-COPY core/ ./core/
-COPY modules/ ./modules/
+COPY .cargo/ ./.cargo/
 COPY Cargo.toml Cargo.lock ./
 COPY rust/ ./rust/
 RUN PATH="/source/rust/release/build-git:$PATH" CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_TERMINAL_PROMPT=0 \
     cargo fetch --locked --target "$(rustc --print host-tuple)"
 
-ARG RTDB_FEATURES=rtdb-cli/cloudwatch
+ARG RTDB_FEATURES
 ARG CARGO_BUILD_JOBS
 ARG RTDB_REVISION
 ARG SOURCE_DATE_EPOCH
@@ -29,7 +27,8 @@ ENV RTDB_TZDB_PATH=/source/release-tzdb.dat
 ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 
 FROM build-environment AS multi-build
-RUN test "$(rustc --version | cut -d ' ' -f 2)" = 1.94.1 \
+RUN test -n "$RTDB_FEATURES" \
+    && test "$(rustc --version | cut -d ' ' -f 2)" = 1.94.1 \
     && cargo build --release --locked --offline -p rtdb-cli --features "$RTDB_FEATURES"
 
 FROM ${RUNTIME_IMAGE} AS runtime-environment
