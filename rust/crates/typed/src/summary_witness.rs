@@ -37,6 +37,7 @@ pub enum SummaryWitness {
     },
     Total(TotalWitness),
     Minimum(MinimumWitness),
+    EmptyRange { after: rtdb_value::coord::Version },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -131,6 +132,7 @@ impl SummaryMatch for SummaryWitness {
             }
             Self::Total(total) => return total.commit(entries),
             Self::Minimum(minimum) => minimum.changed(entries),
+            Self::EmptyRange { .. } => entries.map(|entry| i128::from(entry.signed_summary().rows)).sum::<i128>() != 0,
         };
         if changed { Effect::Recheck } else { Effect::Stable }
     }

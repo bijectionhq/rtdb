@@ -633,6 +633,14 @@ impl DbHead {
 
     pub fn defined_at(&self, table: &TableRef) -> Option<Basis> { self.index.definitions.defined_at(table) }
 
+    /// An ordered definition edit can interrupt a retained projection without changing the table generation.
+    pub fn definition_changed_between(&self, table: &TableRef, after: rtdb_value::coord::Version, through: Basis) -> bool {
+        self.index.definitions.tables.get(table).is_some_and(|history| history.iter().rev().any(|defined| {
+            defined.basis.database_id() == through.database_id()
+                && after.0 < defined.basis.position() && defined.basis.position() <= through.position()
+        }))
+    }
+
     pub fn definition(&self, table: &TableRef, basis: Basis) -> Option<&BranchTable> {
         self.index.definitions.definition(table, self.lookup_basis(basis))
     }

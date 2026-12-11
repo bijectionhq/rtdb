@@ -1486,6 +1486,14 @@ message Query {
     string index = 1;
     string column = 2;
   }
+  // On one explicit place, test the leading binary column of an ordered
+  // index for rows in [lower, upper) during (after, answering cut].
+  message EmptyRange {
+    string index = 1;
+    uint64 after = 2;
+    bytes lower = 3;
+    bytes upper = 4;
+  }
   // Reads a single group from a total projection. The predicate selects
   // places and valid time.
   message Total {
@@ -1617,6 +1625,7 @@ message Query {
     // Folds all covered committed group prefixes once at one cut and returns a live value witness.
     Aggregate complete_groups = 28;
     LiveMin live_min = 29;
+    EmptyRange empty_range = 30;
   }
   Staged staged = 8;
   SectionCursor section_after = 22;
@@ -1911,6 +1920,11 @@ message Described {
 }
 
 message Answer {
+  message EmptyRange {
+    // Absent if the range stayed empty. Then summary_footprint.derived
+    // authenticates the interval for Guard.witnessed and Interest.witnessed.
+    optional uint64 first_occupied = 1;
+  }
   message Rows {
     // The rows with _origin. A staged row has origin zero.
     // Ranked rows carry Float64 _score, best first.
@@ -1984,6 +1998,7 @@ message Answer {
     Fused fused = 21;
     SectionPage section_page = 23;
     Described described = 25;
+    EmptyRange empty_range = 28;
   }
   // Present for a section-served or witnessed count, group aggregate or total.
   ReadFootprint summary_footprint = 22;

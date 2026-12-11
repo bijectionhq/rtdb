@@ -220,6 +220,9 @@ impl WitnessInterest {
     }
 
     pub fn new(evidence: WitnessEvidence<WitnessSelection, SummaryWitness>, filter: Option<Filter>, positioned: bool) -> Self {
+        if evidence.footprint().live_summary().is_some_and(|(_, summary)| matches!(summary, SummaryWitness::EmptyRange { .. })) {
+            return Self { evidence, rows: None };
+        }
         let selection = evidence.selection();
         let rows = positioned.then(|| {
             let (places, families) = match evidence.footprint().membership_destinations() {

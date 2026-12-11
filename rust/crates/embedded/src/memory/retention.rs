@@ -41,7 +41,7 @@ impl RegistryHistory for EmbeddedRegistryHistory<'_> {
         let state = self.database.retained(position)?;
         let cut = self.database.timed_cut(position, state);
         let definitions = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
-        let source = super::source::MemorySections::new(self.database.id, cut, self.scope, state, &state.carries, self.erased);
+        let source = super::source::MemorySections::new(self.database, cut, self.scope, state, &state.carries, self.erased);
         let (id, selection) = self.interest;
         let observed = selection.registry_at(&source, &definitions, cut, self.scope, &mut self.budget).await?;
         Ok(RegistrySnapshot::new(cut, BTreeMap::from([(id, observed)])))

@@ -39,6 +39,7 @@ use crate::summary_witness::{CoveredInputs, GroupInputs, MinimumWitness, Summary
 use crate::recorded_answer::AnswerErasure;
 use crate::{index_projection::{ordered_slices, section_key}, filter::{Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, IndexKind, Row, SectionCoverage, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, Hit, TextRead}};
 
+mod empty_range;
 mod minimum;
 mod primary;
 mod work;
@@ -177,6 +178,8 @@ pub trait SectionSource: OwnerSectionSource {
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Calibrated }
     /// The latest captured basis of a durable reader, even when it answers an older retained cut.
     fn applied_version(&self) -> Option<rtdb_value::coord::Version> { None }
+    /// Certify that the retained range history is complete under one table definition and its erasure admission.
+    fn admit_empty_range_history(&self, key: &SectionKey, range: &KeyRange, after: Version) -> impl Future<Output = Result<()>> + Send;
     fn visibility_column(&self, table: &TableRef) -> Option<&str>;
     /// The published corpus this source holds at its pinned cut. A source
     /// without a published corpus serves the exact admitted section summary.
@@ -580,6 +583,7 @@ async fn answer_at<S: SectionSource>(
         require_primary_ranges(query)?;
         let defined = definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
         query.check(&defined.def).map_err(invalid_predicate)?;
+        if matches!(query.shape, Shape::EmptyRange { .. }) { empty_range::require_full_scope(scope)?; }
         if let Shape::Text { after: Some(after), .. } | Shape::Fuse { after: Some(after), .. }
             | Shape::Spatial { after: Some(after), .. } = &query.shape
             && after.cut != cut.basis
@@ -850,6 +854,9 @@ async fn answer_at<S: SectionSource>(
                             ).await?;
                             (answer, Some(footprint))
                         }
+                        Shape::EmptyRange { index, after, lower, upper } => {
+                            empty_range::answer(captured, defined, query, index, *after, lower, upper, cut, admission).await?
+                        }
                         _ => unreachable!("only section queries reach section evaluation"),
                     }
                 })
@@ -995,7 +1002,8 @@ pub fn is_ranked_query(query: &Query) -> bool {
 }
 
 pub fn is_section_query(query: &Query) -> bool {
-    matches!(query.shape, Shape::Text { .. } | Shape::Vector { .. } | Shape::Fuse { .. } | Shape::Total { .. } | Shape::Spatial { .. })
+    matches!(query.shape, Shape::Text { .. } | Shape::Vector { .. } | Shape::Fuse { .. } | Shape::Total { .. }
+        | Shape::Spatial { .. } | Shape::EmptyRange { .. })
 }
 
 fn section_places(
@@ -2192,6 +2200,7 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
             row.columns.get(column).filter(|value| !value.is_null()).cloned()
         }).min()),
         Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. }
-        | Shape::Describe | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } | Shape::CountContributors(_) => unreachable!(),
+        | Shape::Describe | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } | Shape::CountContributors(_)
+        | Shape::EmptyRange { .. } => unreachable!(),
     }
 }

@@ -89,6 +89,8 @@ pub enum Shape {
     CompleteGroups { group_by: Vec<String>, measures: Vec<Measure> },
     /// The minimum next column of a covered ordered prefix and its contributing occurrences.
     LiveMin { index: String, column: String },
+    /// Historical absence in a leading binary index column, up to the answering cut.
+    EmptyRange { index: String, after: rtdb_value::coord::Version, lower: Vec<u8>, upper: Vec<u8> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,6 +157,7 @@ pub enum Answer<R, C = SectionCursor, D = rtdb_index::witness::DerivedFootprint<
     Nearest { page: RankedPage<R, D>, served: VectorServed },
     Fused { page: RankedPage<FusedHit<R>, D>, served: VectorServed },
     Described(crate::read::Described),
+    EmptyRange { first_occupied: Option<rtdb_value::coord::Version> },
 }
 
 /// The row limit a zero or oversized request selects.
@@ -262,6 +265,22 @@ impl Query {
                 match def.index(index).map(|index| &index.kind) {
                     Some(IndexKind::Ordered { columns }) if columns.contains(column) => Ok(()),
                     _ => Err("A live minimum names a column of an ordered index".into()),
+                }
+            }
+            Shape::EmptyRange { index, lower, upper, .. } => {
+                if self.predicate.places.len() != 1 || !self.predicate.families.is_empty()
+                    || self.predicate.filter.is_some() || self.predicate.valid != ValidSelect::All
+                    || !self.staged.is_empty() || self.section_after.is_some() || def.valid_time || def.expires
+                {
+                    return Err("An empty-range read requires one explicit place of a committed table without valid time or expiry".into());
+                }
+                if lower.len() > 64 || upper.len() > 64 || lower >= upper {
+                    return Err("An empty-range read requires increasing binary hash bounds of at most 64 bytes".into());
+                }
+                match def.index(index).map(|index| &index.kind) {
+                    Some(IndexKind::Ordered { columns }) if columns.first().and_then(|column| def.column(column))
+                        .is_some_and(|column| column.ty == ColumnType::Binary) => Ok(()),
+                    _ => Err("An empty-range read requires an ordered index led by a binary column".into()),
                 }
             }
             Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => {

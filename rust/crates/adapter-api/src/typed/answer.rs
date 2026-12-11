@@ -99,6 +99,9 @@ fn encode_answer<C, D>(
             resume: Some(section_cursor(resume)?),
         }),
         Answer::Count(count) => Wire::Count(*count),
+        Answer::EmptyRange { first_occupied } => Wire::EmptyRange(proto::answer::EmptyRange {
+            first_occupied: first_occupied.map(|version| version.0),
+        }),
         Answer::Groups(groups) => Wire::Groups(Groups {
             groups: groups.iter().map(typed_wire::group_to_wire).collect(),
         }),
@@ -172,6 +175,7 @@ fn encode_answer<C, D>(
         count_contributors: None,
         summary_footprint: match answer {
             Answer::Count(_)
+            | Answer::EmptyRange { .. }
             | Answer::Groups(_)
             | Answer::SectionAggregate { .. }
             | Answer::Total { .. } => section_footprint.map(&footprint),
@@ -286,6 +290,9 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
             }
         }
         Wire::Count(count) => Answer::Count(*count),
+        Wire::EmptyRange(range) => Answer::EmptyRange {
+            first_occupied: range.first_occupied.map(rtdb_value::coord::Version),
+        },
         Wire::Groups(groups) => Answer::Groups(
             groups
                 .groups
@@ -364,6 +371,12 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
             }
         }
     };
+    if let Answer::EmptyRange { first_occupied } = &answer {
+        let witnessed = section_footprint.as_ref().is_some_and(|footprint| footprint.derived.is_some());
+        if first_occupied.is_none() != witnessed || *first_occupied == Some(rtdb_value::coord::Version(0)) {
+            return Err(invalid("An empty-range answer requires its derived witness exactly when it reports absence"));
+        }
+    }
     if !matches!(&answer, Answer::Count(_))
         && section_footprint.as_ref().is_some_and(|footprint| footprint.count_contributor_digest.is_some())
     {

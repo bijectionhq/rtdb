@@ -2243,6 +2243,39 @@ async fn sparse_ordered_pages_and_group_fragments_resume_at_their_retained_cut()
 }
 
 #[tokio::test]
+async fn empty_hash_range_finds_a_removed_row_across_durable_section_runs() {
+    use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Shape}, submit::{Mutation, Term}};
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.columns.push(ColumnDef { name: "hash".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
+    definition.indexes.push(IndexDef { name: "by_hash".into(), kind: IndexKind::Ordered { columns: vec!["hash".into()] } });
+    let after = submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]).basis.version();
+    clock.fetch_add(10, Ordering::SeqCst);
+    let Mutation::Put { table, mut row } = note_write(b"temporary", Some("record")) else { unreachable!() };
+    row.columns.insert("hash".into(), Term::Value(Value::Binary(vec![15])));
+    let occupied = submit_typed!(&writer, epoch, 1, vec![Mutation::Put { table, row }]).basis.version();
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+    submit_typed!(&writer, epoch, 2, vec![note_write(b"temporary", None)]);
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    let query = notes_query(Shape::EmptyRange { index: "by_hash".into(), after, lower: vec![10], upper: vec![20] });
+    let (page, _) = driver.adapter_read(vec![query], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
+    assert_eq!(page.answers[0].answer, Answer::EmptyRange { first_occupied: Some(occupied) });
+    assert!(page.answers[0].read_footprint().is_none());
+}
+
+#[tokio::test]
 async fn covered_aggregate_prefixes_summarize_only_live_valid_slices() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::{Instant, Mutation}, filter::{Column, Compare, Filter, ValidSelect}, model::{IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}};

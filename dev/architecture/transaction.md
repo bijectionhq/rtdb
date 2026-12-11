@@ -140,6 +140,8 @@ When an ordinary place or family read has no signed footprint or that footprint 
 An indexed place-set observation preserves its signed membership dependency through footprint widening.
 The adapter also seals observations from a placed read at its pinned cut.
 The order point judges the owner witness parts together and re-evaluates flagged complete answers against the same predecessor.
+`Guard.witnessed` redeems the sealed empty hash interval as a dependency from its answering cut forward.
+The shared ordered witness matcher tests its exact index range through the predecessor, including matching writes since removed by another commit.
 For spatial reads on tables without custom valid time, a guard replays the scored page at the assigned instant using the original logical cursor position.
 The comparison includes scores, projected rows and any logical resume position.
 Exact vector observations on the same table shape replay the flat cosine scorer and record its scored candidate count.

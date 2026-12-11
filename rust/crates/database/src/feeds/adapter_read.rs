@@ -740,6 +740,26 @@ impl SectionSource for DurableSections<'_> {
 
     fn applied_version(&self) -> Option<rtdb_value::coord::Version> { Some(self.head.cut().basis.version()) }
 
+    async fn admit_empty_range_history(&self, key: &SectionKey, _range: &KeyRange, after: rtdb_value::coord::Version) -> Result<()> {
+        if !self.head.shard_placement().is_absent() {
+            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The hash interval has no historical owner certificate"));
+        }
+        let head = self.head.fold();
+        let meta = &head.meta;
+        let through = self.cut.basis.position();
+        let earliest = self.head.exact(self.storage, Basis::new(self.cut.basis.database_id(), after.0)).await?;
+        if earliest.system_time < self.head.history_floor()
+            || self.head.raised_floor().is_some_and(|floor| after.0 < floor.position)
+            || meta.restores().iter().any(|restore| restore.at > after.0 && restore.position < through)
+            || meta.definition_changed_between(&key.table, after, self.cut.basis)
+            || meta.definition_at_version(&key.table, after).is_none_or(|definition| definition.dropped || definition.generation != key.generation)
+            || !head.snapshot().lineage_erasures().is_empty()
+        {
+            return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The hash interval has no complete retained definition and erase history"));
+        }
+        Ok(())
+    }
+
     fn visibility_column(&self, table: &TableRef) -> Option<&str> {
         visibility_at_cut(self.head, table, self.cut.basis).map(|visibility| visibility.column.as_str())
     }

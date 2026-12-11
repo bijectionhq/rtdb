@@ -378,7 +378,7 @@ impl MemoryDatabase {
             (family.closed_units(id), family.reflect(id, state)?)
         };
         let definitions: BTreeMap<_, _> = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
-        let mut source = source::MemorySections::new(self.id, cut, scope, state, &carries, &erased);
+        let mut source = source::MemorySections::new(self, cut, scope, state, &carries, &erased);
         let erasures = erasure_fingerprint(&erased);
         let mut budget = source::Budget::new(budget);
         let redemption = if let Some((query, request)) = held {
@@ -409,7 +409,9 @@ impl MemoryDatabase {
         let witnesses = result.answers.iter().zip(queries).map(|(answer, query)| {
             let Some(footprint) = answer.read_footprint().and_then(|footprint| footprint.derived.clone()) else { return Ok(None) };
             let evidence = WitnessEvidence::new(cut, self.state.incarnation, scope, WitnessSelection::from(&query.predicate), footprint, now);
-            let Some(payload) = evidence.encode()? else { return Ok(None) };
+            let Some(payload) = evidence.encode()? else {
+                return if matches!(query.shape, Shape::EmptyRange { .. }) { Err(DerivedReadToken::invalid()) } else { Ok(None) };
+            };
             TokenSealer::new(self.id).seal::<DerivedReadToken>(0, &self.key, &payload).map(|sealed| Some(sealed.into_bytes()))
         }).collect::<Result<_>>()?;
         let mut recorded_answers = Vec::with_capacity(queries.len());
@@ -425,6 +427,11 @@ impl MemoryDatabase {
             let erasure = answer.erasure().clone();
             self.answers.lock().expect("memory answer holds").insert(handle, HeldAnswer { body, erasure });
             recorded_answers.push(Some(AnswerObservation { sealed, recipe }));
+        }
+        if queries.iter().any(|query| matches!(query.shape, Shape::EmptyRange { .. }))
+            && self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id)) != erased
+        {
+            return Err(DerivedReadToken::invalid());
         }
         Ok(MemoryRead { cut, result, witnesses, recorded_answers, evidence: CutEvidence::Embedded })
     }
@@ -801,7 +808,7 @@ impl MemoryDatabase {
             (family.closed_units(id), family.reflect(id, state)?)
         };
         let definitions = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
-        let source = source::MemorySections::new(self.id, cut, scope, state, &carries, &erased);
+        let source = source::MemorySections::new(self, cut, scope, state, &carries, &erased);
         let mut budget = source::Budget::new(budget);
         let interest = selection.capture(&source, &definitions, cut, self.state.incarnation, scope, now, true, &mut budget).await?;
         self.admit_witness_interest(interest, scope)
@@ -1616,7 +1623,7 @@ mod tests {
 
         let state = db.retained(basis).unwrap();
         let erased = BTreeSet::from([UnitDigest::of(b"unit/subject")]);
-        let source = source::MemorySections::new(db.id, db.timed_cut(basis, state), &ReaderScope::Unrestricted, state, &state.carries, &erased);
+        let source = source::MemorySections::new(&db, db.timed_cut(basis, state), &ReaderScope::Unrestricted, state, &state.carries, &erased);
         let mut budget = source::Budget::new(1024);
         let range = rtdb_typed::seek::unit_entries(b"unit/subject");
         let keys = complete(read::SectionSource::keys(&source, read::KeyIndex::Units, &table(), vec![range], None, &mut budget)).unwrap();
@@ -2819,7 +2826,7 @@ mod tests {
         let scope = ReaderScope::Unrestricted;
         let cut = db.cut();
         let erased = BTreeSet::new();
-        let source = source::MemorySections::new(db.id, cut, &scope, &db.state, &db.state.carries, &erased);
+        let source = source::MemorySections::new(&db, cut, &scope, &db.state, &db.state.carries, &erased);
         let mut budget = source::Budget::new(usize::MAX);
         assert!(complete(RecordedAnswer::record(&source, &mut budget, &BTreeMap::new(), cut, 0, &scope, &query, &answer))
             .unwrap().is_none());
@@ -4489,6 +4496,48 @@ mod tests {
         let changed = Some(db.cut().basis.version());
         assert_eq!(db.witness_changes(&total, &scope, Timestamp(5)).unwrap(), changed);
         assert_eq!(db.witness_changes(&groups, &scope, Timestamp(5)).unwrap(), changed);
+    }
+
+    #[test]
+    fn empty_hash_range_witness_remembers_transient_rows_and_guards_the_next_commit() {
+        use rtdb_typed::submit::Guard;
+
+        let scope = ReaderScope::Unrestricted;
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.columns.push(ColumnDef { name: "hash".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
+        def.indexes.push(IndexDef { name: "by_hash".into(), kind: IndexKind::Ordered { columns: vec!["hash".into()] } });
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let row = |id, hash| {
+            let Mutation::Put { table, mut row } = put(id, "fox", b"unit/range") else { unreachable!() };
+            row.columns.insert("hash".into(), Term::Value(Value::Binary(vec![hash])));
+            Mutation::Put { table, row }
+        };
+        let initial = db.cut().basis.version();
+        apply(&mut db, 2, vec![row(1, 200)]);
+        let query = |after| Query { shape: Shape::EmptyRange { index: "by_hash".into(), after, lower: vec![100], upper: vec![200] }, ..text() };
+        let read = |db: &MemoryDatabase, after| complete(db.read(&[query(after)], None, &scope, 1 << 20, db.cut().system_time, None)).unwrap();
+        let empty = read(&db, initial);
+        assert_eq!(empty.result.answers[0].answer, Answer::EmptyRange { first_occupied: None });
+        let sealed = empty.witnesses[0].clone().unwrap();
+        let watch = db.register_witness(&sealed, &scope).unwrap();
+        let guard = |db: &mut MemoryDatabase, time| {
+            let submit = Submit {
+                database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+                guards: vec![Guard::Witnessed { sealed: sealed.clone() }], alternative: None, within: None, ops: Vec::new(),
+            };
+            db.submit(&submit, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+        };
+        assert!(matches!(guard(&mut db, 3), Ok(Evidence::Validated { .. })));
+        apply(&mut db, 4, vec![row(2, 100)]);
+        let occupied = db.cut().basis.version();
+        apply(&mut db, 5, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![2] }]);
+        let history = read(&db, initial);
+        assert_eq!(history.result.answers[0].answer, Answer::EmptyRange { first_occupied: Some(occupied) });
+        assert!(history.witnesses[0].is_none());
+        assert!(read(&db, occupied).witnesses[0].is_some());
+        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(5)).unwrap(), Some(occupied));
+        assert_eq!(guard(&mut db, 6), Err(Refusal::AssertFailed { guard: 0 }));
     }
 
     #[test]

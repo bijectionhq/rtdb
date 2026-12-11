@@ -172,6 +172,12 @@ entity TypedRead {
     -- Each prefix contributes its lowest admitted non-null value and the occurrences tied at that value.
     -- The complete fold combines only the contributors tied at the overall minimum.
     -- The live value witness compares the minimum and its ties after the whole admitted commit or expiry instant.
+    -- EmptyRange tests one explicit place's leading binary index column over a half-open hash range and the versions strictly above after through the inclusive answering cut.
+    -- It requires full row authority and a continuous retained definition and owner history, without unresolved erasure evidence.
+    -- The signed section proves absence at the first included version and after each subsequent complete commit.
+    -- A row present at any included version prevents issuance even if the answering cut no longer contains it.
+    -- An empty result authenticates the lower version, the answering cut and exact index bounds in the ordinary derived witness.
+    -- Opening that witness as a live interest checks later ordered changes and has no row projection.
     -- When the value witness exceeds the inline budget, the caller redeems its sealed recipe and retained answer handle together.
     -- Held aggregate custody stores the original ranges and digest of that recipe; the sealed client recipe carries the live value inputs.
     -- Opening the held aggregate for Changes checks the cut, scope and erasure dependencies before restoring the matcher on the exact held ranges.

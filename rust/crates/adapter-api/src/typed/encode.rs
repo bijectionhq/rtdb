@@ -318,6 +318,9 @@ pub fn query_to_wire(
         Shape::Count => q::Shape::Count(proto::Empty {}),
         Shape::CompleteCount => q::Shape::CompleteCount(proto::Empty {}),
         Shape::LiveMin { index, column } => q::Shape::LiveMin(q::LiveMin { index: index.clone(), column: column.clone() }),
+        Shape::EmptyRange { index, after, lower, upper } => q::Shape::EmptyRange(q::EmptyRange {
+            index: index.clone(), after: after.0, lower: Bytes::copy_from_slice(lower), upper: Bytes::copy_from_slice(upper),
+        }),
         Shape::CountContributors(request) => q::Shape::CountContributors(q::CountContributors {
             handle: Bytes::copy_from_slice(&request.handle), answer_recipe: Bytes::copy_from_slice(&request.answer_recipe),
             columns: request.columns.iter().cloned().collect(), offset: request.offset,

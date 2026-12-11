@@ -301,6 +301,7 @@ fn codec_round_trips_every_typed_query_shape() {
         Shape::CompleteCount,
         Shape::CompleteGroups { group_by: vec!["body".into()], measures: vec![Measure::Count] },
         Shape::LiveMin { index: "ordered".into(), column: "n".into() },
+        Shape::EmptyRange { index: "by_hash".into(), after: rtdb_value::coord::Version(9), lower: vec![1], upper: vec![2] },
         Shape::CountContributors(rtdb_typed::count_contributors::Request {
             handle: vec![1], answer_recipe: vec![2], columns: BTreeSet::from(["name".into()]), offset: 128,
         }),
@@ -602,6 +603,7 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
             Some(footprint.clone()),
         ),
         (Answer::Count(7), None),
+        (Answer::EmptyRange { first_occupied: Some(rtdb_value::coord::Version(2)) }, None),
         (
             Answer::Groups(vec![Group {
                 key: vec![Value::Bool(true)],

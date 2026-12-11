@@ -2,8 +2,8 @@ use std::{collections::BTreeSet, num::NonZeroUsize, ops::Bound::{Excluded, Inclu
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{
-    coord::TimedCut,
-    error::{Anomaly, BusyKind, Kind, Result},
+    coord::{TimedCut, Version},
+    error::{Anomaly, BusyKind, Kind, NotFoundKind, Result},
     id::TableRef,
     index_key::KeyRange,
     labels::ReaderScope,
@@ -14,10 +14,10 @@ use rtdb_value::{
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey}};
 use rtdb_typed::{model::{Defined, TableName}, read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, ReadSections, RowRange, RowWindow, SectionSource, VectorRouting}, seek::places_key};
 
-use super::{CarryBook, State};
+use super::{CarryBook, MemoryDatabase, State};
 
 pub(super) struct MemorySections<'a> {
-    database: [u8; 16],
+    database: &'a MemoryDatabase,
     cut: TimedCut,
     scope: &'a ReaderScope,
     state: &'a State,
@@ -28,7 +28,7 @@ pub(super) struct MemorySections<'a> {
 
 impl<'a> MemorySections<'a> {
     pub(super) fn new(
-        database: [u8; 16], cut: TimedCut, scope: &'a ReaderScope, state: &'a State, carries: &'a CarryBook,
+        database: &'a MemoryDatabase, cut: TimedCut, scope: &'a ReaderScope, state: &'a State, carries: &'a CarryBook,
         erased: &'a BTreeSet<UnitDigest>,
     ) -> Self {
         Self { database, cut, scope, state, carries, erased, section_mask: OnceLock::new() }
@@ -97,6 +97,24 @@ impl SectionSource for MemorySections<'_> {
         TableName::new(&table.schema, &table.table).and_then(|name| self.state.tables.get(&name)).map_or(0, |table| table.generation)
     }
 
+    async fn admit_empty_range_history(&self, key: &SectionKey, _range: &KeyRange, after: Version) -> Result<()> {
+        let earlier = self.database.retained(after.0)?;
+        let latest = self.cut.basis.position();
+        let name = TableName::new(&key.table.schema, &key.table.table).ok_or_else(||
+            Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A hash interval names an invalid typed table"))?;
+        let generation = earlier.tables.get(&name)
+            .map(|table| table.generation);
+        if generation != Some(key.generation) || !self.erased.is_empty()
+            || self.database.restores.iter().any(|&(cap, marker)| marker > after.0 && cap < latest)
+            || self.database.history.range((Excluded(after.0), Included(latest)))
+                .any(|(_, entry)| entry.changes.get(&name).is_some_and(|change| change.wholesale.is_some()))
+        {
+            let kind = Kind::NotFound(NotFoundKind::CutRetired);
+            return Err(Anomaly::from_code(kind.code(), "The hash interval has no complete retained definition and erase history"));
+        }
+        Ok(())
+    }
+
     fn visibility_column(&self, table: &TableRef) -> Option<&str> {
         self.state.tables.get(&TableName::new(&table.schema, &table.table)?)?.visibility.as_ref().map(|label| label.column.as_str())
     }
@@ -158,7 +176,7 @@ impl SectionSource for MemorySections<'_> {
                 for (row, event) in table.visible(history, |event| event.erased(self.erased)) {
                     if row.live_at(live_at.unwrap_or(self.cut.system_time).0) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
                         budget.charge(row.charged_bytes() as u64)?;
-                        rows.push((event.version, (row, event.origin(self.database))));
+                        rows.push((event.version, (row, event.origin(self.database.id))));
                     }
                 }
             }
@@ -187,7 +205,7 @@ impl SectionSource for MemorySections<'_> {
                 for (row, event) in table.visible(history, |event| event.erased(self.erased)) {
                     if row.live_at(self.cut.system_time.0) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
                         budget.charge(row.charged_bytes() as u64)?;
-                        window.push(event.version, (row, event.origin(self.database)))?;
+                        window.push(event.version, (row, event.origin(self.database.id)))?;
                     }
                 }
             }

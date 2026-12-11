@@ -473,6 +473,9 @@ impl ReadCall {
                     if (indexed_members || placed_summary || complete_aggregates[number]) && witness.is_none() && !recordable {
                         return Err(Reason::InvalidReadWitness(proto::Empty {}));
                     }
+                    if matches!(answer.answer, rtdb_typed::query::Answer::EmptyRange { first_occupied: None }) && witness.is_none() {
+                        return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                    }
                     witnesses.push(witness);
                 }
             }

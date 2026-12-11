@@ -113,7 +113,8 @@ impl QueryWork {
             Answer::Rows { rows, .. } | Answer::SectionRows { rows, .. } => rows.len(),
             Answer::Ranked(page) | Answer::Nearest { page, .. } => page.rows.len(),
             Answer::Fused { page, .. } => page.rows.len(),
-            Answer::Count(_) | Answer::Groups(_) | Answer::SectionAggregate { .. } | Answer::Total { .. } | Answer::Described(_) => 0,
+            Answer::Count(_) | Answer::Groups(_) | Answer::SectionAggregate { .. } | Answer::Total { .. } | Answer::Described(_)
+                | Answer::EmptyRange { .. } => 0,
         } as u64;
         if let Answer::Nearest { served, .. } | Answer::Fused { served, .. } = answer {
             self.exact = served.exact;

@@ -382,6 +382,13 @@ The signed section read takes the first admitted non-null value of each prefix a
 Its single ungrouped measure is null when the selection has no non-null value.
 The witness checks the minimum and the occurrences tied at it after combining each complete commit or expiry instant.
 Changes in larger values leave the witness live while its read authority and historical premises hold.
+`typed.empty-range-witness` tests `[lower, upper)` in the leading binary column of a declared ordered index at one explicit place.
+It uses the read's inclusive cut and an exclusive lower version, with complete row authority and retained, continuously defined signed sections.
+The section fold counts at the first included version and nets each later commit before looking for a positive count.
+A positive result names the first occupied version, even if a later commit deleted the matching rows.
+An empty result issues a derived seal that binds both interval bounds and the exact index range.
+The witness has no row projection in Changes, and a later occurrence in its range invalidates it.
+Valid-time and expiry tables, interrupted definition or restore history, and an erasure mask that could hide historical occupancy require different evidence and are refused.
 Explicit placed selections combine the admitted owner sections before capture and combine the owner deltas before judgment.
 A complete aggregate can be watched through the derived seal or through `Interest.held_answer_with_recipe`.
 Under `typed.held-aggregate-witness`, the authenticated client recipe carries the live value inputs, and the server-held dependency keeps the exact ranges and recipe digest.

@@ -564,6 +564,11 @@ impl<'a> IndexRead<'a> {
         Self { sections, cut, mask, admitted: None }
     }
 
+    /// Restrict a held historical section view to an earlier inclusive version.
+    pub fn through(&self, cut: u64) -> Self {
+        Self { cut: self.cut.min(cut), ..*self }
+    }
+
     /// Applies to assertions and retractions alike, before any statistics are computed.
     pub fn with_admitted_versions(self, admitted: Option<&'a BTreeSet<VersionId>>) -> Self {
         Self { admitted, ..self }

@@ -54,7 +54,7 @@ impl<'a> PredecessorView<'a> {
 
         let cut = TimedCut { system_time: time, ..self.db.cut() };
         let state = self.db.state.as_ref();
-        let source = source::MemorySections::new(self.db.id, cut, self.scope, state, self.reflected, self.erased);
+        let source = source::MemorySections::new(self.db, cut, self.scope, state, self.reflected, self.erased);
         let ranked = read::ServingRanked(&source);
         let mut budget = source::Budget::new(usize::MAX);
         let mut replay = pin!(read::replay_ranked(&ranked, cut, defined, answer.query(), &places, &mut budget, access));
