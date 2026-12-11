@@ -915,6 +915,36 @@ entity OwnerCopySettlement {
     }
 }
 
+-- R87 §2.4-X X0, CUT-T: a home-loss successor replays surviving owner frames above their base roots in log order.
+-- A Copy or Xact folds at its decision version, even if its frame version exceeds the cut.
+-- Other frames fold at their frame version.
+-- A transient seat can reuse its base root through the cut only if no frame qualifies for replay.
+-- MOVED (r60-dprime): the replay and settlement laws use fold versions and explicit copy evidence.
+entity CutFoldVersion {
+    cut: history/Version
+    base_frontier: history/Version
+    frame_version: history/Version
+    fold_version: history/Version
+    replayed: Boolean
+
+    invariant DPrimeReplaysByFoldVersion {
+        replayed = (frame_version.value > base_frontier.value and fold_version.value <= cut.value)
+    }
+}
+
+-- For a survivor's nonempty participant share of a retained committed decision, X6 tests the base root and the survivor's retained copies.
+entity DPrimeCopyOwed {
+    cut: history/Version
+    base_frontier: history/Version
+    decision_version: history/Version
+    retained_copy: Boolean
+    owed: Boolean
+
+    invariant DPrimeOwesOnlyUncoveredCopies {
+        owed = (decision_version.value > base_frontier.value and decision_version.value <= cut.value and not retained_copy)
+    }
+}
+
 -- Custody tenancy §A.1 (SL1 and SL2): sliced placement primitives.
 -- In a sliced logical place, the first eight lowercase hexadecimal digits following the first zero byte name the placement coordinate.
 -- The sliced family prefix is keyed under the length-framed placement group and family, using the rtdb/slice/v1 domain.

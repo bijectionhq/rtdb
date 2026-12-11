@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/DPrimeCutT.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-dprime-cut-t",
+      "config": "verification/tla/DPrimeCutT.cfg"
+    },
+    {
+      "name": "tlc-dprime-cut-t-positional-cut",
+      "config": "verification/tla/DPrimeCutTPositionalCut.cfg",
+      "violation": "CutAtomic"
+    },
+    {
+      "name": "tlc-dprime-cut-t-skip-by-end",
+      "config": "verification/tla/DPrimeCutTSkipByEnd.cfg",
+      "violation": "CutAtomic"
+    },
+    {
+      "name": "tlc-dprime-cut-t-cover-past-fold",
+      "config": "verification/tla/DPrimeCutTCoverPastFold.cfg",
+      "violation": "CutAtomic"
+    }
+  ]
+}

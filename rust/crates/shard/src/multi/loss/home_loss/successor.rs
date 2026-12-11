@@ -12,12 +12,11 @@
 //!    holding cells at `C`:
 //!    - starts from its newest root: the one home's checkpoint lists, or the newer one its own trim wrote, below which its own log
 //!      may have been dropped;
-//!    - is sent the decisions it is owed at or below `C` and whose copies it lacks (X6), each a committed `Xact` naming it that a
-//!      surviving stream holds above its own last frame, appended to its own log as the copy home owed it; nothing above `C` is
-//!      decided as committed;
-//!    - replays its own frames through `C` under the map of home's checkpoint, which every `Place` at or below `C` folded (the plan
-//!      refuses a `Place` between `C` and the map), and flushes to a root at `C`. A survivor whose stream holds nothing above its
-//!      root through `C` keeps that root, which covers its fenced stream through `C`.
+//!    - receives a copy of each retained committed decision at or below `C` whose nonempty share is neither in its base root nor
+//!      in its retained stream (X6);
+//!    - replays its own frames through `C` by fold version (CUT-T) under the map of home's checkpoint, which every `Place` at or
+//!      below `C` folded (the plan refuses a `Place` between `C` and the map), and flushes to a root covering `C`.
+//!      A survivor with no such frame above its base root keeps that root, which covers its fenced stream through `C`.
 //! 4. **RC6, `F′` (RV2).** `C` snaps below the ties of the owners' batch times; `F′` lies above the lost head's version ceiling,
 //!    read once every survivor is fenced (a ceiling raised later covers no acknowledged version: home's keepers are gone and every
 //!    survivor is fenced), above every version a surviving stream holds, and above the root of roots' log position, where the
@@ -151,8 +150,7 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
         seat.coordinated = own_tail(seat.log.as_ref(), seat.survivor.shard, Version(0), Version(u64::MAX)).await?;
         seat.frames = seat.coordinated.iter().filter(|frame| frame.version > after).cloned().collect();
     }
-    // X6: every committed decision at or below the bound naming a survivor above its own last frame, as a surviving stream holds it,
-    // each coordinator's retained stream whole, home's included, below its checkpoint as above it.
+    // X6: each coordinator's retained stream whole, home's included, below its checkpoint as above it.
     let coordinators: Vec<CommittedFrame> = seats.iter().flat_map(|seat| seat.coordinated.iter().cloned()).chain(retained.iter().cloned()).collect();
     let globals = replayed_globals(&retained, bound.cut);
     let home_epoch = WriterEpoch(lost.log.head().await.map_err(rtdb_log::log_anomaly)?.version.0);
@@ -164,10 +162,9 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let mut surviving_fences = Vec::new();
     for seat in &mut seats {
         let shard = seat.survivor.shard;
-        // Its stream ends at its last frame or its base root, which holds every copy at or below its frontier (X5).
+        // The base root holds every copy at or below its frontier (X5).
         let rooted = seat.base.as_ref().map_or(Version(0), |root| root.frontier);
-        let end = seat.frames.last().map_or(rooted, |frame| frame.version).max(rooted);
-        let owed = owed_copies(shard, end, bound.cut, &coordinators);
+        let owed = owed_copies(shard, rooted, bound.cut, &seat.coordinated, &coordinators);
         let epoch = checkpoint_map.epoch(shard).or(seat.survivor.epoch).unwrap_or(0);
         let copies = append_copies(seat.log.as_ref(), shard, epoch, home_epoch, &owed).await?;
         seat.frames.extend(copies);
@@ -271,13 +268,13 @@ struct TransientSeat {
 
 impl TransientSeat {
     /// Flushes this survivor to a root at `cut` (H2): its frames through `cut` replayed over `base` under `map`, home's checkpoint
-    /// map, then flushed. A stream holding nothing above `base` through `cut` keeps `base`, which covers it through `cut`.
+    /// map, then flushed. Only a stream with no frame above `base` folding at or below `cut` keeps `base`.
     #[allow(clippy::too_many_arguments)]
     async fn flush_to(
         &self, factory: &crate::SeatedFactory, home: &HeadState, base: &ShardRoot, map: &ShardPlacement, globals: &[GlobalRecord], epoch: u64,
         home_epoch: WriterEpoch, cut: Version,
     ) -> Result<ShardRoot> {
-        let through: Vec<CommittedFrame> = self.frames.iter().filter(|frame| frame.version > base.frontier && frame.version <= cut).cloned().collect();
+        let through = frames_through_cut(&self.frames, base.frontier, cut);
         if through.is_empty() {
             return Ok(covering(base, cut));
         }
@@ -297,6 +294,18 @@ impl TransientSeat {
             return Err(unflushed(shard));
         }
         Ok(root)
+    }
+}
+
+/// CUT-T (R87 §2.4-X): select in log order, using the same decision version that `stream_record` folds a share at.
+fn frames_through_cut(frames: &[CommittedFrame], rooted: Version, cut: Version) -> Vec<CommittedFrame> {
+    frames.iter().filter(|frame| frame.version > rooted && fold_version(frame) <= cut).cloned().collect()
+}
+
+fn fold_version(frame: &CommittedFrame) -> Version {
+    match &frame.record {
+        Record::Shard(ShardRecord::Copy { v, .. } | ShardRecord::Xact { v, .. }) => Version(*v),
+        _ => frame.version,
     }
 }
 
@@ -352,15 +361,20 @@ fn listed_root(map: &ShardPlacement, listed: &[ShardRoot], shard: ShardId) -> Op
     listed.iter().filter(|root| root.shard == shard).max_by_key(|root| (root.frontier, root.through)).cloned().map(|root| (database, root))
 }
 
-/// The copies `participant` is owed at or below `cut` above `end`, its stream's last frame (SHARD-v2 §4 X6, R60 §2 H2): each
-/// committed `Xact` of `coordinators` that names it with a share. A refused or voided decision writes nothing the successor reads, and
-/// a decision above `cut` is never settled as committed.
-fn owed_copies(participant: ShardId, end: Version, cut: Version, coordinators: &[CommittedFrame]) -> BTreeMap<Version, Vec<u8>> {
+/// A survivor is owed each nonempty committed share at or below `cut` that neither its base root nor its retained stream holds
+/// (SHARD-v2 §4 X6, R60 §2 H2, R87 §2.4-X X0).
+fn owed_copies(
+    participant: ShardId, rooted: Version, cut: Version, retained: &[CommittedFrame], coordinators: &[CommittedFrame],
+) -> BTreeMap<Version, Vec<u8>> {
+    let copied: BTreeSet<Version> = retained.iter().filter_map(|frame| match &frame.record {
+        Record::Shard(ShardRecord::Copy { v, .. }) => Some(Version(*v)),
+        _ => None,
+    }).collect();
     let mut owed = BTreeMap::new();
     for frame in coordinators {
         let Record::Shard(ShardRecord::Xact { v, coordinator, outcome: XactOutcome::Commit, writes, .. }) = &frame.record else { continue };
         let v = Version(*v);
-        if *coordinator == participant || v <= end || v > cut {
+        if *coordinator == participant || v <= rooted || v > cut || copied.contains(&v) {
             continue;
         }
         if let Some(share) = writes.iter().find(|share| share.shard == participant && !share.payload.is_empty()) {
@@ -468,9 +482,13 @@ mod tests {
         }))
     }
 
-    /// SHARD-v2 R60 §2 H2, X6 (unrun): a survivor is owed exactly the committed decisions naming it with a share, above its own last
-    /// frame and at or below the cut; a refused decision, one it coordinated, one at or below its stream's end and one above the cut
-    /// are not settled.
+    fn copy(v: u64, frame_version: u64, payload: &[u8]) -> CommittedFrame {
+        CommittedFrame::record(Version(frame_version), Lsn(frame_version), Record::Shard(ShardRecord::Copy {
+            v,
+            kind: CopyKind::Xact { share: payload.to_vec() },
+        }))
+    }
+
     #[test]
     fn a_survivor_is_owed_the_committed_decisions_naming_it_up_to_the_cut() {
         let coordinators = vec![
@@ -481,21 +499,46 @@ mod tests {
             xact(31, 2, vec![(1, b"above")], XactOutcome::Commit),
             xact(18, 2, vec![(1, b"")], XactOutcome::Commit),
         ];
-        let owed = owed_copies(ShardId(1), Version(10), Version(30), &coordinators);
+        let owed = owed_copies(ShardId(1), Version(10), Version(30), &[], &coordinators);
         assert_eq!(owed, BTreeMap::from([(Version(12), b"owed".to_vec())]));
     }
 
-    /// SHARD-v2 R60 §2 H2, X6, X9 (unrun): a decision home coordinated below its own checkpoint, still held open by a participant
-    /// whose root lies below it, is owed exactly where the participant's stream ends under the decision: a participant rooted at 10 is
-    /// owed the decision at 12, one rooted at 14 holds it in its root (X5), and the stream's own last frame counts as much as a root.
     #[test]
-    fn a_decision_below_the_checkpoint_is_owed_to_a_survivor_whose_root_lies_below_it() {
-        let retained = vec![xact(12, 2, vec![(1, b"owed")], XactOutcome::Commit), xact(20, 2, vec![(1, b"later")], XactOutcome::Commit)];
-        let end = |rooted: u64, last: Option<u64>| Version(last.unwrap_or(rooted).max(rooted));
-        assert_eq!(owed_copies(ShardId(1), end(10, None), Version(30), &retained).keys().copied().collect::<Vec<_>>(), vec![Version(12), Version(20)]);
-        assert_eq!(owed_copies(ShardId(1), end(14, None), Version(30), &retained).keys().copied().collect::<Vec<_>>(), vec![Version(20)],
-            "a root at 14 holds the copy at 12");
-        assert_eq!(owed_copies(ShardId(1), end(10, Some(22)), Version(30), &retained), BTreeMap::new(), "a stream ending at 22 holds both copies");
+    fn a_decision_below_the_checkpoint_is_owed_until_the_root_or_stream_holds_its_copy() {
+        let coordinators = [xact(12, 2, vec![(1, b"earlier")], XactOutcome::Commit), xact(20, 2, vec![(1, b"later")], XactOutcome::Commit)];
+        let retained = [copy(20, 22, b"later")];
+        assert_eq!(owed_copies(ShardId(1), Version(10), Version(30), &retained, &coordinators),
+            BTreeMap::from([(Version(12), b"earlier".to_vec())]));
+        assert!(owed_copies(ShardId(1), Version(14), Version(30), &retained, &coordinators).is_empty());
+    }
+
+    #[test]
+    fn a_successor_replays_a_copy_above_the_cut_at_its_decision_version() {
+        let early = CommittedFrame::record(Version(11), Lsn(11), Record::Beacon);
+        let copied = copy(12, 21, b"participant");
+        let later = copy(20, 22, b"after the cut");
+        let retained = [early.clone(), copied.clone(), later];
+        let coordinators = [xact(12, 2, vec![(1, b"participant")], XactOutcome::Commit)];
+
+        assert!(owed_copies(ShardId(1), Version(10), Version(15), &retained, &coordinators).is_empty());
+        assert_eq!(frames_through_cut(&retained, Version(10), Version(15)), vec![early, copied]);
+    }
+
+    #[test]
+    fn a_successor_cut_at_the_xact_version_keeps_both_shares() {
+        let cut = Version(12);
+        let rooted = Version(10);
+        let decision = xact(cut.0, 2, vec![(2, b"coordinator"), (1, b"participant")], XactOutcome::Commit);
+        let coordinator_frames = [decision.clone()];
+        let owed = owed_copies(ShardId(1), rooted, cut, &[], &coordinator_frames);
+        assert_eq!(owed, BTreeMap::from([(cut, b"participant".to_vec())]));
+        let participant_frames = [copy(cut.0, cut.0, &owed[&cut])];
+
+        let coordinator_replay = frames_through_cut(&coordinator_frames, rooted, cut);
+        assert_eq!(coordinator_replay, vec![decision]);
+        let Record::Shard(record) = &coordinator_replay[0].record else { panic!("the coordinator replays its Xact") };
+        assert_eq!(record.share_of(), Some((cut.0, b"coordinator".as_slice())));
+        assert_eq!(frames_through_cut(&participant_frames, rooted, cut), participant_frames.to_vec());
     }
 
     /// SHARD-v2 R60 §2 H2 (unrun; guessed fixture: a beacon carrying a `CarriesFolded` section, which home ships to every owner): a

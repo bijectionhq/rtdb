@@ -13836,14 +13836,17 @@ class ShellTests(unittest.TestCase):
     def test_a_lost_homes_successor_seats_fences_flushes_and_repurges(self):
         """SHARD-v2 R60 §2 H2–H5, RV2, RE5(b), S5: the D′ procedure end to end."""
         shell = "r60-dprime"
+        replay = "a survivor's transient seat flushes to a root at or above C, replaying only its frames through C by fold version (SHARD-v2 R60 H2, R87 X0)"
+        settles = "a transient seat settles only committed decisions naming it with an unrooted and uncopied share at or below C (SHARD-v2 R60 H2, X6, R87 X0)"
         for law, original, replacement in (
             # The frames read before the fence.
             ("every survivor's database is taken over, fencing its orphaned writer, before any frame of it is read (SHARD-v2 R60 §2 H2)", "        match databases.take_over(survivor.database).await {", "        match Ok::<_, Anomaly>(Arc::clone(&home_log)) {"),
-            ("a survivor's transient seat flushes to a root at or above C, replaying only its frames through C (SHARD-v2 R60 §2 H2)", "frame.version > base.frontier && frame.version <= cut)", "frame.version > base.frontier)"),
-            ("a survivor's transient seat flushes to a root at or above C, replaying only its frames through C (SHARD-v2 R60 §2 H2)", "        writer.close_through(cut);\n", ""),
-            ("a survivor's transient seat flushes to a root at or above C, replaying only its frames through C (SHARD-v2 R60 §2 H2)", "if root.shard != shard || root.frontier < cut {", "if root.shard != shard {"),
-            ('a transient seat settles only committed decisions naming it above its own last frame and at or below C (SHARD-v2 R60 H2, X6)', "outcome: XactOutcome::Commit, writes, ..", "writes, .."),
-            ('a transient seat settles only committed decisions naming it above its own last frame and at or below C (SHARD-v2 R60 H2, X6)', "|| v <= end || v > cut {", "|| v <= end {"),
+            (replay, "frame.version > rooted && fold_version(frame) <= cut)", "frame.version > rooted)"),
+            (replay, "        writer.close_through(cut);\n", ""),
+            (replay, "if root.shard != shard || root.frontier < cut {", "if root.shard != shard {"),
+            (settles, "outcome: XactOutcome::Commit, writes, ..", "writes, .."),
+            (settles, "|| v <= rooted || v > cut || copied.contains(&v) {", "|| v <= rooted || copied.contains(&v) {"),
+            (settles, "share.shard == participant && !share.payload.is_empty()", "share.shard == participant"),
             ("F′ lies above the lost head's version ceiling and every version a surviving stream holds (SHARD-v2 R60 RV2)", "let first = plan.first_version(ceiling, highest)?;", "let first = plan.first_version(None, highest)?;"),
             ("F′ lies above the lost head's version ceiling and every version a surviving stream holds (SHARD-v2 R60 RV2)", "let first = plan.first_version(ceiling, highest)?;", "let first = plan.first_version(ceiling, Version(0))?;"),
             ('D′ references every owner database and retires every prepared one before its catalog is durable (SHARD-v2 R60 §6, H5)', "        rtdb_unit_store::crypt::lineage::reference_owners(store.as_ref(), child, owners.iter().copied()).await?;\n", ""),
@@ -13853,10 +13856,10 @@ class ShellTests(unittest.TestCase):
 
     def test_a_transient_seat_settles_decisions_below_the_checkpoint_and_replays_home_s_globals(self):
         """SHARD-v2 R60 §2 H2, X6, X9: the lost home's stream and every survivor's are read from their first retained position, a
-        stream ends at its base root at least, and the retained global records through C fold into each survivor's replay."""
+        base root covers earlier copies, and the retained global records through C fold into each survivor's replay."""
         shell = "r60-dprime"
         read = "X6 reads home's stream and every survivor's from the first retained position, below the checkpoint and the root as above (SHARD-v2 R60 §2 H2, X6, X9)"
-        end = "a survivor's stream ends at its last frame or its base root, whose frontier holds every copy at or below it (SHARD-v2 R60 §2 H2, X5, X6)"
+        copies = "a survivor's root frontier covers copies and its retained stream supplies evidence for the rest (SHARD-v2 R60 H2, X5, X6, R87 X0)"
         globals_law = "a survivor's transient replay folds home's retained global records through C, never a shard record the checkpoint's map holds (SHARD-v2 R60 §2 H2)"
         for law, original, replacement in (
             # Home's decisions read above its checkpoint only.
@@ -13865,7 +13868,10 @@ class ShellTests(unittest.TestCase):
             (read, "seat.survivor.shard, Version(0), Version(u64::MAX))", "seat.survivor.shard, after, Version(u64::MAX))"),
             (read, ".chain(retained.iter().cloned())", ".chain(tail.iter().cloned())"),
             # A copy a root already holds appended again, out of order.
-            (end, "map_or(rooted, |frame| frame.version).max(rooted);", "map_or(Version(0), |frame| frame.version);"),
+            (copies, "owed_copies(shard, rooted, bound.cut, &seat.coordinated, &coordinators)",
+             "owed_copies(shard, Version(0), bound.cut, &seat.coordinated, &coordinators)"),
+            (copies, "owed_copies(shard, rooted, bound.cut, &seat.coordinated, &coordinators)",
+             "owed_copies(shard, rooted, bound.cut, &[], &coordinators)"),
             # A shard record folded twice, or one above the cut.
             (globals_law, "!matches!(frame.record, Record::Shard(_)) && ", ""),
             (globals_law, "frame.version <= cut && !matches!", "!matches!"),
@@ -13873,6 +13879,49 @@ class ShellTests(unittest.TestCase):
              "writer.replay_stream(&through, above, cut).await?;", "writer.replay_stream(&through, Vec::new(), base.frontier).await?;"),
             ("a survivor's replay folds those records above its base root, through C (SHARD-v2 R60 §2 H2)",
              "global.version > base.frontier", "global.version > Version(0)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_dprime_keeps_a_copy_above_the_cut(self):
+        shell = "dprime-cut-keeps-copy-above-cut"
+        replay = "CUT-T keeps an above-cut Copy at its decision version and reuses the base only if replay is empty"
+        for law, original, replacement in (
+            (replay, "fold_version(frame) <= cut", "frame.version <= cut"),
+            (replay, "if through.is_empty() {",
+             "if !self.frames.iter().any(|frame| frame.version > base.frontier && frame.version <= cut) {"),
+            ("X0 identifies an already-retained Copy by its decision version",
+             "v <= rooted || v > cut || copied.contains(&v)",
+             "v <= retained.last().map_or(rooted, |frame| frame.version).max(rooted) || v > cut"),
+            ("X0 identifies an already-retained Copy by its decision version",
+             "Record::Shard(ShardRecord::Copy { v, .. }) => Some(Version(*v)),",
+             "Record::Shard(ShardRecord::Copy { .. }) => Some(frame.version),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_dprime_keeps_the_coordinator_share_at_v(self):
+        shell = "dprime-cut-at-v-keeps-coordinator-share"
+        replay = "CUT-T selects the coordinator Xact at an inclusive decision cut and replays appended participant copies"
+        for law, original, replacement in (
+            (replay, " | ShardRecord::Xact { v, .. }", ""),
+            (replay, "fold_version(frame) <= cut", "fold_version(frame) < cut"),
+            (replay, "        seat.frames.extend(copies);\n", ""),
+            ("CUT-T replay applies each selected share at stream_record's version",
+             "apply_prefetched_staged(&self.buffers, at.0, record).await?",
+             "apply_prefetched_staged(&self.buffers, frame.version.0, record).await?"),
+            ("CUT-T the committed Xact folds its coordinator's own nonempty share at v",
+             "share.shard == *coordinator && !share.payload.is_empty()", "share.shard != *coordinator && !share.payload.is_empty()"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_restore_and_fork_keep_the_content_cut(self):
+        shell = "restore-fork-cut-t-regression"
+        for law, original, replacement in (
+            ("CUT-T restore judges the folded head's cut and passes the restore cap through",
+             "let position = restore.position.min(cut.basis.position());", "let position = restore.through.min(cut.basis.position());"),
+            ("CUT-T in-place restore keeps the content cut's time and version in lineage",
+             "(cap, position) >= (head.system_time, head.basis.position())", "position >= head.basis.position()"),
+            ("CUT-T fork requires a root covering at least the requested cut",
+             "root.shard == shard && root.frontier >= needed", "root.shard == shard && root.through.0 >= needed.0"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

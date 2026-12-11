@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/loss/home_loss/successor.rs"
+      ],
+      "require": {
+        "CUT-T selects the coordinator Xact at an inclusive decision cut and replays appended participant copies": "let owed = owed_copies\\(shard, rooted, bound\\.cut, &seat\\.coordinated, &coordinators\\);[\\s\\S]*?let copies = append_copies\\([^;]+\\)\\.await\\?;\\s*seat\\.frames\\.extend\\(copies\\);[\\s\\S]*?seat\\.flush_to\\([^;]+\\)\\.await\\?;[\\s\\S]*?writer\\.replay_stream\\(&through, above, cut\\)\\.await\\?;[\\s\\S]*?fold_version\\(frame\\) <= cut[\\s\\S]*?ShardRecord::Xact \\{ v, \\.\\. \\}\\) => Version\\(\\*v\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/adoption.rs"
+      ],
+      "require": {
+        "CUT-T replay applies each selected share at stream_record's version": "async fn replay_stream\\([\\s\\S]*?let Some\\(\\(at, record\\)\\) = super::stream_record\\(frame\\.version, &frame\\.record, &frame\\.sections, self\\.head\\(\\), self\\.shard\\)\\?[\\s\\S]*?apply_prefetched_staged\\(&self\\.buffers, at\\.0, record\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/log_record/shard.rs"
+      ],
+      "require": {
+        "CUT-T the committed Xact folds its coordinator's own nonempty share at v": "Self::Xact \\{ v, outcome: XactOutcome::Commit, coordinator, writes, \\.\\. \\} => writes\\.iter\\(\\)\\s*\\.find\\(\\|share\\| share\\.shard == \\*coordinator && !share\\.payload\\.is_empty\\(\\)\\)\\s*\\.map\\(\\|share\\| \\(\\*v, share\\.payload\\.as_slice\\(\\)\\)\\),"
+      }
+    }
+  ]
+}

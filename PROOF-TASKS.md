@@ -3205,7 +3205,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 - status: todo
 - files: `rust/crates/shard/src/multi/loss/home_loss/successor.rs` (`compose`, `require_unplaced_since`, `owed_copies`, `append_copies`, `TransientSeat::flush_to`, `covering`), `rust/crates/writer/src/multi/fork.rs` (`Forks::{fork_lost, successor_birth, require_unplaced_since}`), `rust/crates/unit-store/src/crypt/lineage.rs` (`retire_lost_owners`, `lost_owner_disposable`).
-- obligation: (1) every survivor's database is taken over before any frame of it is read, so no acknowledgement of it lands after D′ is composed; (2) every listing at C is a root covering its owner's stream through C, and nothing above C is applied to it; (3) the only decisions settled are committed `Xact`s at or below C naming the survivor above its own last frame; (4) F′ > every version the lost line could have acknowledged; (5) D′ references every owner database, and every prepared one is retired, before its catalog is durable; (6) D′'s inherited files are re-purged against each listing's predecessor before its birth root is adopted; (7) a retired owner is disposed of only after ForkMaterialized and every carried hold passed C.
+- obligation: (1) every survivor's database is taken over before any frame of it is read, so no acknowledgement of it lands after D′ is composed; (2) every listing at C is a root covering its owner's stream through C by fold version; (3) the only decisions settled are committed Xacts at or below C whose nonempty share is unrooted and uncopied; (4) F′ > every version the lost line could have acknowledged; (5) D′ references every owner database, and every prepared one is retired, before its catalog is durable; (6) D′'s inherited files are re-purged against each listing's predecessor before its birth root is adopted; (7) a retired owner is disposed of only after ForkMaterialized and every carried hold passed C.
 - maps-to: SHARD-v2 R60 §2 H1–H5, §3 RE5(b), §6 RV2, S5 (design-r60 NOTE-final); R60 P1 §4 (design-r60-p1 NOTE-final); `verification/rtdb/shells/{r60-dprime,shard-lifecycle-guard}.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::{test_a_lost_homes_successor_seats_fences_flushes_and_repurges, test_no_n_greater_than_one_fork_restore_or_loss_path_runs_the_n_equal_one_code}`.
 
@@ -3808,3 +3808,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: A child retaining a sliced definition repeats exactly those lazy admissions alongside its authenticated genesis, before the first transaction. A fork that cuts before the definition and a database born without one keep the ordinary genesis bytes.
 - maps-to: custody tenancy §R4.3(c), PO-3, and SHARD-v2 R60 P1 §4.
 - mutation-controls: omit the birth append section, accept absent or unrelated admission on replay, or bypass the signed fork catalog and filter verification.
+
+## R87 X0, D′ replay at the fold-version cut
+
+- status: todo
+- files: `rust/crates/shard/src/multi/loss/home_loss/successor.rs`, `verification/tla/DPrimeCutT.tla`, `verification/cases/tla-DPrimeCutT.json`.
+- obligation: Refine `CutAtomic` against the transient replay and resulting roots, including a retained Copy above C and the coordinator's own Xact at v+1 when C = v.
+  Bind recovery to the base frontier and explicit Copy evidence, and show that reusing the root cannot skip a frame folding at or below C.
+  Preserve the content cut for ordinary restore and fork.
+- maps-to: R87 §2.4-X X.7, X.9, X.17 (CUT-T, X0), SHARD-v2 §4 X5 and X6, R60 H2, `spec/shard.allium` (CutFoldVersion and DPrimeCopyOwed).
+- mutation-controls: `dprime-cut-keeps-copy-above-cut`, `dprime-cut-at-v-keeps-coordinator-share`, `restore-fork-cut-t-regression`, and the PositionalCut, SkipByEnd and CoverPastFold model cases.
+- shell classifications: MOVED — r60-dprime H2 replay bound and X5/X6 copy settlement and evidence. LOST — none.

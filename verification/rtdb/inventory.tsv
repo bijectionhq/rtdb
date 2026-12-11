@@ -2007,3 +2007,8 @@ verification/tla/ShardFreezeClearOwnership.tla	-	tla	keep	r87-step1a	Carried fre
 verification/tla/ShardFreezeClearOwnershipRequirePeers.cfg	-	tla	keep	r87-step1a	Merged-back scoped erasure	design	active
 verification/tla/ShardFreezeClearOwnershipSkipAdopt.cfg	-	tla	keep	r87-step1a	Carried freeze clear before Adopted	design	active
 verification/tla/ShardFreezeClearOwnershipSkipOpen.cfg	-	tla	keep	r87-step1a	Folded freeze clear at seat reopen	design	active
+verification/tla/DPrimeCutT.cfg	-	tla	keep	r87-x0	D′ fold-version replay and copy evidence	design	active
+verification/tla/DPrimeCutT.tla	-	tla	keep	r87-x0	D′ fold-version replay and copy evidence	design	active
+verification/tla/DPrimeCutTCoverPastFold.cfg	-	tla	keep	r87-x0	D′ coverage guard mutant	design	active
+verification/tla/DPrimeCutTPositionalCut.cfg	-	tla	keep	r87-x0	D′ positional replay mutant	design	active
+verification/tla/DPrimeCutTSkipByEnd.cfg	-	tla	keep	r87-x0	D′ end-as-copy-evidence mutant	design	active

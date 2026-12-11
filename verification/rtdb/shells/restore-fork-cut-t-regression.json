@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head.rs"
+      ],
+      "require": {
+        "CUT-T restore judges the folded head's cut and passes the restore cap through": "pub fn restored_shard\\(&self, restore: RestoreRecord\\) -> Result<Self> \\{\\s*let cut = self\\.cut\\(\\);\\s*if cut\\.basis\\.position\\(\\) <= restore\\.position \\{[\\s\\S]*?let position = restore\\.position\\.min\\(cut\\.basis\\.position\\(\\)\\);\\s*self\\.restored\\(RestoreRecord \\{ position, \\.\\.restore \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/restore.rs"
+      ],
+      "require": {
+        "CUT-T in-place restore keeps the content cut's time and version in lineage": "pub fn restored\\(&self, restore: RestoreRecord\\) -> Result<Self> \\{[\\s\\S]*?let \\(cap, position, at\\) = \\(restore\\.cap, restore\\.position, restore\\.at\\);[\\s\\S]*?\\|\\| \\(cap, position\\) >= \\(head\\.system_time, head\\.basis\\.position\\(\\)\\)[\\s\\S]*?index\\.lineage\\.restore\\(restore\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/fork.rs"
+      ],
+      "require": {
+        "CUT-T fork requires a root covering at least the requested cut": "fn fork_frontier_at\\([^\\n]+\\{\\s*Version\\(placement\\.adopted_places\\(shard\\)\\.filter\\(\\|place\\| \\*place <= u\\.0\\)\\.max\\(\\)\\.unwrap_or\\(0\\)\\.max\\(c\\.0\\)\\)[\\s\\S]*?let needed = fork_frontier_at\\(placement, shard, c, u\\);\\s*let root = roots\\.iter\\(\\)\\.filter\\(\\|root\\| root\\.shard == shard && root\\.frontier >= needed\\)"
+      }
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/loss/home_loss/successor.rs"
+      ],
+      "require": {
+        "CUT-T keeps an above-cut Copy at its decision version and reuses the base only if replay is empty": "let through = frames_through_cut\\(&self\\.frames, base\\.frontier, cut\\);\\s*if through\\.is_empty\\(\\) \\{\\s*return Ok\\(covering\\(base, cut\\)\\);\\s*\\}[\\s\\S]*?writer\\.replay_stream\\(&through, above, cut\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|frame\\| frame\\.version > rooted && fold_version\\(frame\\) <= cut\\)[\\s\\S]*?Record::Shard\\(ShardRecord::Copy \\{ v, \\.\\. \\} \\| ShardRecord::Xact \\{ v, \\.\\. \\}\\) => Version\\(\\*v\\),\\s*_ => frame\\.version,",
+        "X0 identifies an already-retained Copy by its decision version": "let copied: BTreeSet<Version> = retained\\.iter\\(\\)\\.filter_map\\(\\|frame\\| match &frame\\.record \\{\\s*Record::Shard\\(ShardRecord::Copy \\{ v, \\.\\. \\}\\) => Some\\(Version\\(\\*v\\)\\),[\\s\\S]*?v <= rooted \\|\\| v > cut \\|\\| copied\\.contains\\(&v\\)"
+      }
+    }
+  ]
+}
