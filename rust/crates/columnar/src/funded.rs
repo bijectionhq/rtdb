@@ -327,9 +327,8 @@ impl FundedColumn {
             }
             None => None,
         };
-        let array = StructArray::try_new_with_length(fields, arrays, null_buffer, row_count)
-            .map_err(super::arrow_error)?;
-        Ok(Self::from_parts(Arc::new(array), owners))
+        let array = crate::values::build_struct_array(fields, &arrays, row_count, null_buffer)?;
+        Ok(Self::from_parts(array, owners))
     }
 
     /// Assembles a union column from funded type-id/offset buffers and funded child columns.
