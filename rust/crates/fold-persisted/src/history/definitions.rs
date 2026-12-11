@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use rtdb_typed::fence::FenceNamespace;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis};
 
 use rtdb_value::coord::TimedCut as Cut;
@@ -20,6 +21,10 @@ impl Definitions {
 
     pub fn definition(&self, table: &TableRef, basis: Basis) -> Option<&BranchTable> {
         self.tables.get(table)?.iter().rev().find(|defined| defined.basis <= basis).map(|defined| &defined.definition)
+    }
+
+    pub(super) fn tenancy_namespace(&self, table: &TableRef, basis: Basis) -> Option<FenceNamespace> {
+        self.tables.get(table)?.iter().rev().find(|defined| defined.basis <= basis)?.tenancy_namespace
     }
 
     /// The definition of `table` current at system time `time`: the newest set by a transaction at or before it.
@@ -81,7 +86,20 @@ impl Definitions {
     /// Appends `definition` to `table`'s history at `head`, first evicting what no read at or after `floor` resolves
     /// to once the history holds `limit`.
     pub(crate) fn define(&mut self, table: TableRef, definition: BranchTable, head: Cut, floor: Timestamp, limit: usize) -> Result<()> {
+        self.define_qualified(table, definition, head, floor, limit, None)
+    }
+
+    pub(super) fn define_qualified(
+        &mut self, table: TableRef, definition: BranchTable, head: Cut, floor: Timestamp, limit: usize,
+        namespace: Option<FenceNamespace>,
+    ) -> Result<()> {
         let history = Arc::make_mut(self.tables.entry(table.clone()).or_default());
+        if definition.dropped && namespace.is_some() {
+            return Err(super::snapshots::invalid("A dropped definition cannot declare sliced placement"));
+        }
+        if !definition.dropped && history.last().is_some_and(|prior| !prior.definition.dropped && prior.tenancy_namespace != namespace) {
+            return Err(super::snapshots::invalid("A live definition must retain its placement qualifier"));
+        }
         if history.len() >= limit {
             evict_superseded(history, floor);
         }
@@ -90,7 +108,9 @@ impl Definitions {
                 "Every definition the table's history holds can still be read at or after its history floor")
                 .with_context("table", table.to_string().into()));
         }
-        history.push(Defined { basis: head.basis, system_time: Some(head.system_time), definition, carried: Carried::default() });
+        history.push(Defined {
+            basis: head.basis, system_time: Some(head.system_time), definition, tenancy_namespace: namespace, carried: Carried::default(),
+        });
         self.changed = Some(head.basis);
         Ok(())
     }

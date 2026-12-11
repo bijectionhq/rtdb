@@ -3773,3 +3773,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 E.9 1a.6, F2 and 1a.7, SHARD-v2 §5.1 K1, K4 and K13, `spec/shard.allium`, `verification/rtdb/shells/{carried-freeze-cleared,freeze-clear-armed-at-seat-open,merged-back-erase-scoped}.json`.
 - mutation-controls: Omit the receiver's due, target Home instead of the anchor owner, arm only at Adopted, omit one successor's rearm, or route a peerless placed erase through the unscoped path.
 - shell classifications: MOVED — none. LOST — none.
+
+### Sliced definition qualifiers and ordinary descriptor identity
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/history/{sliced,definitions}.rs`, `rust/crates/fold-persisted/src/history.rs`, `verification/rtdb/shells/{sliced-places,tenancy-descriptors-frozen}.json`.
+- obligation: A sliced declaration qualifier applies only to its companion definition and follows that definition through a snapshot, rewind and fork cap. The extra families are lazy, preserving ordinary open admission and transaction framing.
+- maps-to: custody tenancy §R4.1, PO-1 and PO-2.
+- mutation-controls: use ordinal zero for every qualifier, make either sliced family non-lazy, omit the placement qualifier check on a live redefinition, or add a field to the existing transaction descriptor.

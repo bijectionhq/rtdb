@@ -161,6 +161,8 @@ pub(crate) struct Defined {
     /// `None` only for a definition folded before definitions carried their time.
     pub(crate) system_time: Option<Timestamp>,
     pub(crate) definition: BranchTable,
+    /// Written only in the lazy sliced definitions companion.
+    pub(crate) tenancy_namespace: Option<rtdb_typed::fence::FenceNamespace>,
     /// What the evicted definitions before this one contributed to the runs that reach back through them; set only on
     /// the oldest retained definition.
     pub(crate) carried: Carried,
@@ -218,9 +220,9 @@ enum DefinedWire {
 impl From<DefinedWire> for Defined {
     fn from(wire: DefinedWire) -> Self {
         match wire {
-            DefinedWire::Carrying(basis, definition, time, carried) => Self { basis, system_time: Some(time), definition, carried },
-            DefinedWire::Timed(basis, definition, time) => Self { basis, system_time: Some(time), definition, carried: Carried::default() },
-            DefinedWire::Untimed(basis, definition) => Self { basis, system_time: None, definition, carried: Carried::default() },
+            DefinedWire::Carrying(basis, definition, time, carried) => Self { basis, system_time: Some(time), definition, tenancy_namespace: None, carried },
+            DefinedWire::Timed(basis, definition, time) => Self { basis, system_time: Some(time), definition, tenancy_namespace: None, carried: Carried::default() },
+            DefinedWire::Untimed(basis, definition) => Self { basis, system_time: None, definition, tenancy_namespace: None, carried: Carried::default() },
         }
     }
 }
@@ -818,7 +820,8 @@ mod tests {
     #[test]
     fn a_definition_keeps_its_time_through_the_root_encoding_and_an_untimed_one_still_decodes() {
         let defined = Defined {
-            basis: Basis::new([1; 16], 2), system_time: Some(Timestamp(300)), definition: BranchTable::default(), carried: Carried::default(),
+            basis: Basis::new([1; 16], 2), system_time: Some(Timestamp(300)), definition: BranchTable::default(),
+            tenancy_namespace: None, carried: Carried::default(),
         };
         let mut bytes = Vec::new();
         ciborium::into_writer(&defined, &mut bytes).unwrap();

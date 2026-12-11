@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// Only an explicit member-coordinate declaration uses these lazy families.
+message SlicedPlacement {
+  enum Slice {
+    ROW = 0;
+    MEMBER_COORDINATE = 1;
+  }
+  Slice slice = 1;
+  bytes tenancy_namespace = 2;
+}
+
+message SlicedDefinitions {
+  message Entry {
+    // Ordinal in the same entry's TableDefinitions.defines.
+    optional uint32 definition = 1;
+    SlicedPlacement placement = 2;
+  }
+  repeated Entry entries = 1;
+}
+
+message SlicedDefinitionsSnapshot {
+  message Entry {
+    optional string schema = 1;
+    optional string table = 2;
+    // Ordinal in this table's retained definition history in DefinitionsSnapshot.
+    optional uint32 definition = 3;
+    SlicedPlacement placement = 4;
+  }
+  repeated Entry entries = 1;
+}

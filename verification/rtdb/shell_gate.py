@@ -7,6 +7,7 @@ A required expression must match at least one file in the check.
 """
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -20,6 +21,7 @@ from terraform_outputs import terraform_output_failures
 
 sys.path.insert(0, str(ROOT / "tools/crate-graph"))
 import cg
+from persisted import PROTO_TOKEN
 import shard_areas
 
 RULES = HERE / "shells"
@@ -148,12 +150,28 @@ def check_shell(root, manifest):
         raise ValueError(f"{manifest.name}: no shell checks")
     failures = []
     for check in checks:
-        allowed = {"paths", "exclude", "require", "forbid", "cargo_aws_https", "terraform_outputs", "shard_areas", "frame_stream_matches", "note"}
+        allowed = {"paths", "exclude", "require", "forbid", "cargo_aws_https", "terraform_outputs", "shard_areas", "frame_stream_matches",
+                   "frozen_proto", "open_admissions", "note"}
         if not check.get("paths") or check.keys() - allowed:
             raise ValueError(f"{manifest.name}: invalid shell check {check}")
-        if not any(check.get(key) for key in ("require", "forbid", "cargo_aws_https", "terraform_outputs", "shard_areas", "frame_stream_matches")):
+        if not any(check.get(key) for key in ("require", "forbid", "cargo_aws_https", "terraform_outputs", "shard_areas", "frame_stream_matches",
+                                             "frozen_proto", "open_admissions")):
             raise ValueError(f"{manifest.name}: shell check has no expressions")
         sources = {path: path.read_text() for path in shell_paths(root, check["paths"], check.get("exclude", ()))}
+        if frozen := check.get("frozen_proto"):
+            for path, source in sources.items():
+                tokens = PROTO_TOKEN.findall(re.sub(r"//[^\n]*|/\*.*?\*/", " ", source, flags=re.S))
+                digest = hashlib.sha256(" ".join(tokens).encode()).hexdigest()
+                if frozen.get(path.relative_to(root).as_posix()) != digest:
+                    failures.append(f"{manifest.stem}: PO-1 descriptor source changed: {path.relative_to(root)}")
+        if admissions := check.get("open_admissions"):
+            for path, source in sources.items():
+                code = cg.blank(source)
+                inventory = re.search(r"\bfn host_inventory\([^)]*\)[^{]+\{", code)
+                body = code[inventory.end():cg.match_close(code, inventory.end() - 1)] if inventory else ""
+                types = sorted(re.findall(r"\binventory\.add::<([^>]+)>\(", body))
+                if types != admissions:
+                    failures.append(f"{manifest.stem}: PO-1 open admission set changed: {path.relative_to(root)}")
         if law := check.get("cargo_aws_https"):
             failures.extend(cargo_aws_https_failures(root, sources, manifest.stem, law))
         if check.get("frame_stream_matches"):
@@ -24576,6 +24594,45 @@ class ShellTests(unittest.TestCase):
              "EVENT_POSITION_FIELD | KEY_CHECK_FIELD => {", ("EVENT_POSITION_FIELD => {",)),
         ):
             self.check_rejected_replacements("sliced-places", law, original, mutants)
+
+    def test_sliced_definition_qualifier(self):
+        for law, original, mutants in (
+            ("PO-1 registers both sliced definition families lazily",
+             "inventory.add_lazy::<crate::history::SlicedDefinitions>()", ("inventory.add::<crate::history::SlicedDefinitions>()",)),
+            ("PO-1 emits the sliced snapshot only for a nonempty definition projection",
+             "if let Some(sliced) = SlicedDefinitionsSnapshot::capture(&self.definitions)? {",
+             ("let sliced = SlicedDefinitionsSnapshot::capture(&self.definitions)?.unwrap(); {",)),
+            ("PO-2 applies the qualifier only to its companion definition ordinal",
+             "sliced.remove(ordinal)", ("sliced.remove(0)",)),
+            ("PO-2 a live table keeps its existing qualifier when defined again",
+             "prior.tenancy_namespace != namespace", ("false",)),
+        ):
+            self.check_rejected_replacements("sliced-places", law, original, mutants)
+
+    def test_sliced_declarations_leave_ordinary_descriptors_and_admission_frozen(self):
+        manifest = RULES / "tenancy-descriptors-frozen.json"
+        checks = json.loads(manifest.read_text())["checks"]
+        for path, original, replacement, failure in (
+            ("rust/crates/tx/proto/outcome.proto", "message PlacementClass {",
+             "message PlacementClass { bytes sliced = 98;", "PO-1 descriptor source changed"),
+            ("rust/crates/tx/proto/outcome.proto", "message TransactionMetadata {",
+             "message TransactionMetadata { bytes sliced = 98;", "PO-1 descriptor source changed"),
+            ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::SlicedDefinitions>()",
+             "inventory.add::<crate::history::SlicedDefinitions>()", "PO-1 open admission set changed"),
+        ):
+            with self.subTest(path=path, original=original), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                for check in checks:
+                    for relative in check["paths"]:
+                        target = root / relative
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_text((ROOT / relative).read_text())
+                self.assertEqual(check_shell(root, manifest), [])
+                target = root / path
+                source = target.read_text()
+                self.assertEqual(source.count(original), 1)
+                target.write_text(source.replace(original, replacement))
+                self.assertEqual(check_shell(root, manifest), [f"{manifest.stem}: {failure}: {path}"])
 
     def test_r91_typed_place_hints(self):
         shell = "typed-place-hint"

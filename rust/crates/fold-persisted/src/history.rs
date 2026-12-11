@@ -28,6 +28,7 @@ mod retention;
 mod schema;
 mod scoped_hold;
 mod shard_placement;
+mod sliced;
 mod snapshots;
 mod staging;
 mod text_epochs;
@@ -69,6 +70,8 @@ pub use missing_key::{Absence, UNIT_UNREADABLE, explain_missing_key, unit_unread
 pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use snapshots::{CatalogHead, HeadCut, HeadWitness, logical_fields, logical_fields_of};
+pub use sliced::SlicedDefinitions;
+pub(crate) use sliced::SlicedDefinitionsSnapshot;
 pub use shard_placement::{
     Custody, LiveReservation, MarkOpening, MarkFoldState, TrailOpening, MergedStream, OwnStream, OwnerDatabases, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, PlacementChange, RedemptionState, ReservationRedemption, ShardPlacement,
     VersionLease,
@@ -229,6 +232,7 @@ impl IndexHead {
         TxBatch::NAME,
         RowAddresses::NAME,
         TableDefinitions::NAME,
+        SlicedDefinitions::NAME,
         ScopedHoldEdit::NAME,
         StagingRootEdit::NAME,
         TextSamplePublished::NAME,
@@ -268,6 +272,7 @@ impl IndexHead {
         HeadWitness::NAME,
         Lineage::NAME,
         Definitions::NAME,
+        SlicedDefinitionsSnapshot::NAME,
         Retention::NAME,
         Erasure::NAME,
         GroupedExpiryCarries::NAME,
@@ -286,7 +291,7 @@ impl IndexHead {
     /// The register snapshots that carry names (table and index names, table definitions, history pin names and the
     /// names of kept forks): a root image keeps them on its schema page, the one catalog page that holds names, and
     /// every other snapshot on its top page.
-    const NAMED_SNAPSHOTS: &[&str] = &[Lineage::NAME, Definitions::NAME, Retention::NAME, RowAddressHistory::NAME, GroupedExpiryCarries::NAME];
+    const NAMED_SNAPSHOTS: &[&str] = &[Lineage::NAME, Definitions::NAME, SlicedDefinitionsSnapshot::NAME, Retention::NAME, RowAddressHistory::NAME, GroupedExpiryCarries::NAME];
 
     /// Whether the snapshot section `family` carries names, so a root image keeps it on its schema page.
     pub fn is_named_snapshot(family: &str) -> bool { Self::NAMED_SNAPSHOTS.contains(&family) }
@@ -414,6 +419,11 @@ impl IndexHead {
     /// The definition of `table` as of `basis`.
     pub fn definition(&self, table: &TableRef, basis: Cut) -> Option<&BranchTable> {
         self.definitions.definition(table, self.lookup_basis(basis))
+    }
+
+    /// Presence identifies a member-coordinate definition at the selected cut.
+    pub fn tenancy_namespace(&self, table: &TableRef, basis: Cut) -> Option<rtdb_typed::fence::FenceNamespace> {
+        self.definitions.tenancy_namespace(table, self.lookup_basis(basis))
     }
 
     pub fn definition_at(&self, table: &TableRef, time: Timestamp) -> Option<&BranchTable> { self.definitions.definition_at(table, time) }
@@ -636,6 +646,9 @@ impl IndexHead {
         if !self.fence_floors.0.is_empty() {
             sections.push(Framed::encode(&self.fence_floors)?.into_untyped());
         }
+        if let Some(sliced) = SlicedDefinitionsSnapshot::capture(&self.definitions)? {
+            sections.push(Framed::encode(&sliced)?.into_untyped());
+        }
         // Only where an owner logged a K11 completion (R60 RE5(a)): a database that never splits writes what it always wrote.
         if !self.purge_frontiers.is_empty() {
             sections.push(Framed::encode(&self.purge_frontiers)?.into_untyped());
@@ -695,11 +708,16 @@ impl IndexHead {
             }
             None => VersionedCarries::default(),
         };
+        let mut definitions: Definitions = snapshot(snapshots)?;
+        if let Some(sliced) = snapshots.decode_section::<SlicedDefinitionsSnapshot>()? {
+            require_admitted_family::<SlicedDefinitionsSnapshot>(&admitted)?;
+            sliced.install(&mut definitions)?;
+        }
         Ok(Self {
             cut,
             witness: snapshot(snapshots)?,
             lineage: snapshot(snapshots)?,
-            definitions: snapshot(snapshots)?,
+            definitions,
             retention,
             admitted,
             erasure: snapshot(snapshots)?,
@@ -729,6 +747,14 @@ pub(crate) fn control_section<T: Schema>(record: &T) -> Section {
 /// One register's snapshot section, which a restored head requires.
 fn snapshot<T: Schema>(snapshots: &Entry) -> Result<T> {
     snapshots.decode_section()?.ok_or_else(|| invalid(format!("The {} snapshot is absent", T::NAME)))
+}
+
+fn require_admitted_family<T: Schema>(admitted: &AdmittedSchemas) -> Result<()> {
+    if admitted.schemas().any(|entry| entry == (T::NAME, T::ID)) {
+        Ok(())
+    } else {
+        Err(rtdb_value::schema::behind_schema(T::NAME, T::ID))
+    }
 }
 
 /// The host-root tuple of control registers folded outside [`IndexHead`] (Pass B §3.4, TB-30): the census (pass D) and the SHARD-v1 placement map.
@@ -972,10 +998,27 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         if let Some(lo) = witness {
             index.witness(lo);
         }
+        let mut sliced = entry.decode_section::<SlicedDefinitions>()?.unwrap_or_default();
+        if !sliced.is_empty() && (entry.section(TableDefinitions::NAME).is_none() || entry.section(TxBatch::NAME).is_none()) {
+            return Err(invalid("Sliced definitions require the companion definitions and transaction batch"));
+        }
         let mut remaining = Vec::new();
         for section in entry.sections() {
             match IndexFamily::decode(section)? {
+                Some(IndexFamily::TableDefinitions(edit)) if !sliced.is_empty() => {
+                    require_admitted_family::<SlicedDefinitions>(&index.admitted)?;
+                    require_admitted_family::<SlicedDefinitionsSnapshot>(&index.admitted)?;
+                    for (ordinal, (table, definition)) in edit.defines.into_iter().enumerate() {
+                        index.definitions.define_qualified(
+                            table, definition, index.cut, edit.floor, index.limits.definitions_per_table, sliced.remove(ordinal),
+                        )?;
+                    }
+                    if !sliced.is_empty() {
+                        return Err(invalid("A sliced qualifier names no definition in its transaction"));
+                    }
+                }
                 Some(record) => index.fold(record, current, inventory)?,
+                None if section.family() == SlicedDefinitions::NAME => {}
                 None => remaining.push(section),
             }
         }

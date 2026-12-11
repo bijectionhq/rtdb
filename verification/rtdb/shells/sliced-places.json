@@ -48,6 +48,31 @@
       "require": {
         "SL3 preserves the digest remainder under an event projection": "EVENT_POSITION_FIELD\\ \\|\\ KEY_CHECK_FIELD\\ =>\\ \\{\\s+fields\\.push\\(Arc::clone\\(field\\)\\);\\s+selections\\.push\\(Keep\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/roots.rs"
+      ],
+      "require": {
+        "PO-1 registers both sliced definition families lazily": "inventory\\.add_lazy::<crate::history::SlicedDefinitions>\\(\\)\\.expect\\(\"unique\\ schema\\ family\"\\);\\s+inventory\\.add_lazy::<crate::history::SlicedDefinitionsSnapshot>\\(\\)\\.expect\\(\"unique\\ schema\\ family\"\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "PO-1 emits the sliced snapshot only for a nonempty definition projection": "if\\ let\\ Some\\(sliced\\)\\ =\\ SlicedDefinitionsSnapshot::capture\\(\\&self\\.definitions\\)\\?\\ \\{",
+        "PO-2 applies the qualifier only to its companion definition ordinal": "table,\\ definition,\\ index\\.cut,\\ edit\\.floor,\\ index\\.limits\\.definitions_per_table,\\ sliced\\.remove\\(ordinal\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/definitions.rs"
+      ],
+      "require": {
+        "PO-2 a live table keeps its existing qualifier when defined again": "!prior\\.definition\\.dropped\\ \\&\\&\\ prior\\.tenancy_namespace\\ !=\\ namespace"
+      }
     }
   ]
 }
