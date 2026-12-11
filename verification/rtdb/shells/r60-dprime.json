@@ -6,7 +6,8 @@
       ],
       "require": {
         "the retired-database pass disposes of a merged giver only once P2′ holds over it, on v_m⁺ home's line answers (SHARD-v2 R60 P1 §4)": "for\\s*\\(shard,\\s*database\\)\\s*in\\s*placement\\.retired\\(\\)\\s*\\{(?:\\s*//[^\\n]*)*\\s*if\\s*let\\s*Some\\(merged\\)\\s*=\\s*placement\\.merged_stream\\(database\\)\\s*\\&\\&\\s*!retention::giver_disposable\\(\\&merged,\\s*home_checkpoint,\\s*self\\.home\\.line_after\\(Version\\(merged\\.place\\(\\)\\)\\),\\s*\\&owners\\)\\s*\\{\\s*continue;\\s*\\}\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*custody\\.adopt\\(database\\)",
-        "P2′ reads every current owner's newest durable root (SHARD-v2 R60 P1 §4)": "let\\s*owners:\\s*Vec<\\(ShardId,\\s*Option<Version>\\)>\\s*=\\s*placement\\.own_streams\\(\\)\\s*\\.map\\(\\|\\(shard,\\s*_\\)\\|\\s*\\(shard,\\s*durable\\.iter\\(\\)\\.filter\\(\\|root\\|\\s*root\\.shard\\s*==\\s*shard\\)\\.map\\(\\|root\\|\\s*root\\.frontier\\)\\.max\\(\\)\\)\\)"
+        "P2′ reads every current owner's newest durable root (SHARD-v2 R60 P1 §4)": "let\\s*owners:\\s*Vec<\\(ShardId,\\s*Option<Version>\\)>\\s*=\\s*placement\\.own_streams\\(\\)\\s*\\.map\\(\\|\\(shard,\\s*_\\)\\|\\s*\\(shard,\\s*durable\\.iter\\(\\)\\.filter\\(\\|root\\|\\s*root\\.shard\\s*==\\s*shard\\)\\.map\\(\\|root\\|\\s*root\\.frontier\\)\\.max\\(\\)\\)\\)",
+        "home logs CarriesFolded only once home's checkpoint and every owner's durable root settle it (SHARD-v2 R60 P1 K-a)": "let\\s*Some\\(checkpoint\\)\\s*=\\s*home_checkpoint\\s*else\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\)\\s*\\};[\\s\\S]*?Some\\(frontier\\)\\s*=>\\s*settled\\s*=\\s*settled\\.min\\(frontier\\),\\s*None\\s*=>\\s*return\\s*Ok\\(\\(\\)\\),[\\s\\S]*?retention::foldable_through\\(\\&placement,\\s*self\\.carries_folded,\\s*settled,\\s*\\|v\\|\\s*self\\.home\\.line_after\\(v\\)\\)"
       }
     },
     {
@@ -22,7 +23,8 @@
         "rust/crates/shard/src/sharded/retention.rs"
       ],
       "require": {
-        "P2′: the merge finished, home's checkpoint covers the Stream that ended it, and home and every owner are rooted at or above v_m⁺ (SHARD-v2 R60 P1 §4)": "let\\s*\\(Some\\(ended\\),\\s*Some\\(checkpoint\\),\\s*Some\\(after\\)\\)\\s*=\\s*\\(merged\\.ended\\(\\),\\s*home_checkpoint,\\s*after\\)\\s*else\\s*\\{\\s*return\\s*false\\s*\\};\\s*checkpoint\\.0\\s*>=\\s*ended\\s*\\&\\&\\s*checkpoint\\s*>=\\s*after\\s*\\&\\&\\s*owners\\.iter\\(\\)\\.all\\(\\|\\(_,\\s*frontier\\)\\|\\s*frontier\\.is_some_and\\(\\|frontier\\|\\s*frontier\\s*>=\\s*after\\)\\)"
+        "P2′: the merge finished, home's checkpoint covers the Stream that ended it, and home and every owner are rooted at or above v_m⁺ (SHARD-v2 R60 P1 §4)": "let\\s*\\(Some\\(ended\\),\\s*Some\\(checkpoint\\),\\s*Some\\(after\\)\\)\\s*=\\s*\\(merged\\.ended\\(\\),\\s*home_checkpoint,\\s*after\\)\\s*else\\s*\\{\\s*return\\s*false\\s*\\};\\s*checkpoint\\.0\\s*>=\\s*ended\\s*\\&\\&\\s*checkpoint\\s*>=\\s*after\\s*\\&\\&\\s*owners\\.iter\\(\\)\\.all\\(\\|\\(_,\\s*frontier\\)\\|\\s*frontier\\.is_some_and\\(\\|frontier\\|\\s*frontier\\s*>=\\s*after\\)\\)",
+        "the carries fold through the newest Place whose v⁺ every durable frontier reached (SHARD-v2 R60 P1 K-a, P2′)": "placement\\.changes\\(after\\.0,\\s*settled\\.0\\)\\.into_iter\\(\\)\\.rev\\(\\)\\s*\\.map\\(\\|change\\|\\s*Version\\(change\\.version\\)\\)\\s*\\.find\\(\\|place\\|\\s*line_after\\(\\*place\\)\\.is_some_and\\(\\|plus\\|\\s*plus\\s*<=\\s*settled\\)\\)"
       }
     },
     {
@@ -67,6 +69,46 @@
       "require": {
         "a giver lost mid-merge has its merge completed by its successor before the Restored, rolling forward only (SHARD-v2 R60 P1 §3 L-a)": "for\\s*\\(shard,\\s*_,\\s*successor,\\s*_,\\s*_\\)\\s*in\\s*\\&declared\\s*\\{\\s*if\\s*self\\.home\\.placement\\(\\)\\.merged_stream\\(\\*successor\\)\\.is_some_and\\(\\|merged\\|\\s*merged\\.ended\\(\\)\\.is_none\\(\\)\\)\\s*\\{\\s*self\\.complete_lost_merge\\(\\*shard,\\s*\\*successor\\)\\.await\\?;\\s*heads\\.retain\\(\\|\\(owner,\\s*_\\)\\|\\s*owner\\s*!=\\s*shard\\);\\s*\\}\\s*\\}[\\s\\S]*?let\\s*restored\\s*=\\s*self\\.commit_restore\\(context,\\s*cut,\\s*cap,\\s*\\&home_root,\\s*\\&heads,\\s*causes,\\s*\\&above\\)\\.await\\?;",
         "the successor's Adopted names the root home's root of roots lists under the merge's shard entry, at or above the giver's last Place (SHARD-v2 R60 P1 §3 L-a, M0)": "let\\s*root\\s*=\\s*self\\.roots\\.get\\(\\&shard\\)\\.cloned\\(\\)[^;]*;\\s*crate::own_log::merge_root\\(\\&self\\.home,\\s*shard,\\s*Some\\(\\&root\\)\\)\\?;[\\s\\S]*?crate::own_log::finish_merge_own\\(\\&self\\.home,\\s*\\&port,\\s*giver,\\s*home_writer,\\s*root,\\s*unpublished,\\s*handoff,\\s*Some\\(\\&self\\.flush\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "every owner folds home's CarriesFolded as a control section, on the live head and on replay alike (SHARD-v2 R60 P1 K-a)": "IndexFamily::CarriesFolded\\(folded\\)\\s*=>\\s*self\\.fold_versioned_carries\\(folded\\.through\\)\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/erasure.rs"
+      ],
+      "require": {
+        "an absorbed entry at or below the settled Place is folded into the own entry at its coordinate, never pruned (SHARD-v2 R60 P1 K-a)": "let\\s*own\\s*=\\s*\\(section,\\s*place,\\s*coordinate\\);\\s*let\\s*total\\s*=\\s*erasure\\.kept_counts\\.get\\(\\&own\\)\\.copied\\(\\)\\.unwrap_or_default\\(\\)\\.checked_add\\(rows\\)\\.ok_or_else\\(kept_count_overflow\\)\\?;\\s*erasure\\.kept_counts\\.insert\\(own,\\s*total\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home.rs"
+      ],
+      "require": {
+        "home's CarriesFolded ships to every owner (SHARD-v2 R60 P1 K-a)": "if\\s*sections\\.section\\(<rtdb_fold_persisted::history::CarriesFolded\\s*as\\s*rtdb_value::schema::Schema>::NAME\\)\\.is_some\\(\\)\\s*\\{\\s*return\\s*true;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "a live owner folds home's CarriesFolded at its version (SHARD-v2 R60 P1 K-a)": "<rtdb_fold_persisted::history::CarriesFolded\\s*as\\s*Schema>::NAME\\s*=>\\s*\\{\\s*self\\.pipeline\\.fold_control\\(\\|owner\\|\\s*owner\\.fold_control\\(section,\\s*global\\.version\\.0\\)\\)\\?;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/exact.rs"
+      ],
+      "require": {
+        "an owner's replay folds home's CarriesFolded at its version, as the live owner does (SHARD-v2 R60 P1 K-a)": "<rtdb_fold_persisted::history::CarriesFolded\\s*as\\s*Schema>::NAME\\s*=>\\s*\\{\\s*state\\.fold_control\\(\\|owner\\|\\s*owner\\.fold_control\\(section,\\s*global\\.version\\.0\\)\\)\\?;\\s*\\}"
       }
     }
   ]

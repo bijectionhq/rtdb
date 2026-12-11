@@ -156,6 +156,9 @@ pub struct Sharded {
     own_ports: BTreeMap<ShardId, Arc<OwnLogPort>>,
     /// The `through` of the root each own log was last trimmed below, so a root is trimmed once.
     trimmed: BTreeMap<ShardId, Lsn>,
+    /// The newest `Place` whose carries home logged folded (SHARD-v2 R60 P1 K-a, [`Sharded::fold_settled_carries`]); a repeat after a
+    /// restart logs the newest one again, which folds nothing more.
+    carries_folded: Version,
     /// Home's endpoint for shard writers and followers on other machines (SHARD-v2 R4): built when this writer opens the
     /// node's front for a shard seated elsewhere ([`Sharded::serve_seated_elsewhere`]), never by a database whose shards all
     /// run here, and never at N = 1, which builds no `Sharded` at all.
@@ -384,6 +387,36 @@ impl Sharded {
     /// raise recorded (SHARD-v2 R42): a held set lasts while its cut is retained, and lapses at every owner at once.
     pub(crate) async fn retire_held_answers(&self, home: uuid::Uuid, floor: Version) -> Result<()> {
         self.held_custody(home).retire_before(floor.0).await
+    }
+
+    /// Logs home's global `CarriesFolded{through}` once P2′ holds past a `Place` (SHARD-v2 R60 P1 K-a): `through` is the newest
+    /// `Place` above the one last logged whose `v⁺` ([`Home::line_after`]) lies at or below every durable frontier, home's newest
+    /// checkpoint `home_checkpoint` and every current owner's newest durable root. No D′ cut can lie below it any more, so every owner
+    /// folds the kept-count carries of the `Place`s at or below it into its own entries, never pruning one
+    /// ([`rtdb_fold_persisted::history::DbHead::fold_versioned_carries`]). The record is the fold point: every owner folds it at the
+    /// version it lands at, live and on replay. Nothing where a frontier is unknown or no `Place` has settled since the last one.
+    pub(crate) async fn fold_settled_carries(&mut self, home_checkpoint: Option<Version>) -> Result<()> {
+        let Some(checkpoint) = home_checkpoint else { return Ok(()) };
+        let placement = self.home.placement();
+        let durable = self.roots();
+        let mut settled = checkpoint;
+        for (shard, _) in placement.own_streams() {
+            match durable.iter().filter(|root| root.shard == shard).map(|root| root.frontier).max() {
+                Some(frontier) => settled = settled.min(frontier),
+                None => return Ok(()),
+            }
+        }
+        let Some(through) = retention::foldable_through(&placement, self.carries_folded, settled, |v| self.home.line_after(v)) else {
+            return Ok(());
+        };
+        self.rest().await?;
+        // A lazily admitted family (SHARD-v2 R60 P1 K-a): admitted before its first record, as every family a placed database writes.
+        self.home.admit_shard_schemas().await?;
+        let section = Framed::encode(&rtdb_fold_persisted::history::CarriesFolded { through })?.into_untyped();
+        let home_writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        home_writer.append_global_sections(rtdb_history::Entry::new(vec![section])?).await?;
+        self.carries_folded = through;
+        Ok(())
     }
 
     /// Runs a collection pass over each shard's own database (SHARD-v2 R1 at N > 1): the segments and files below the raised
@@ -1829,7 +1862,7 @@ impl ShardedCore for WriterCore {
             memory: Arc::clone(&self.options().memory), arming: self.arming_clock(), limits: self.options().limits,
             reclaim: Arc::clone(&self.options().reclaim),
             scope_dues: self.options().due_reporter.clone().map(|reporter| super::ScopeDues::new(reporter, self.options().database)),
-            own: databases, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(), endpoint: std::sync::OnceLock::new(),
+            own: databases, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(), carries_folded: Version(0), endpoint: std::sync::OnceLock::new(),
             node: config.node.clone(), serving: config.serving.clone(), front: None,
             seat_intents: config.seat_intents.clone(), seat_candidates: config.seat_candidates.clone(), _failover: None,
         };
@@ -2084,6 +2117,16 @@ impl ShardedCore for WriterCore {
         root = self.cut_overtaken_roots(root).await?;
         self.shards_rooted().await;
         self.trim_home().await;
+        // SHARD-v2 R60 P1 K-a: once P2′ holds past a `Place`, every owner folds its carries. A failure folds nothing and the next flush
+        // round tries again.
+        let checkpoint = rtdb_fold_persisted::placed_roots::newest_checkpointed_frontier(self.unit_store().as_ref(), self.options().database).await;
+        let folded = match checkpoint {
+            Ok(checkpoint) => self.sharded_or_refuse()?.fold_settled_carries(checkpoint).await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = folded {
+            tracing::warn!(code = %error.code.name, database = %self.options().database, "The settled carries were not folded; the next flush round tries again");
+        }
         Ok(Some(logkeeper_contract::Lsn(root.through.0 + 1)))
     }
 

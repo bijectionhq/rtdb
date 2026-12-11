@@ -1,5 +1,12 @@
 {
  "schemas": {
+  "rtdb.fold.CarriesFolded": {
+   "crate": "rtdb-fold-persisted",
+   "type": "CarriesFolded",
+   "schema_id": "proto:7067cae6ed0f510afbc007693b136f296d8ee439b9c4b9992084fc4881ff8d6a",
+   "ancestors": [],
+   "proto_scope": "rtdb.fold.CarriesFolded"
+  },
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
@@ -4410,6 +4417,7 @@
    "rtdb.fold.BranchTableEntry.staged_side_indexes=14",
    "rtdb.fold.BranchTableEntry.ttl_micros=4",
    "rtdb.fold.BranchTableEntry.visibility_column=9",
+   "rtdb.fold.CarriesFolded.through=1",
    "rtdb.fold.CatalogHeadSnapshot.last_root_publish=3",
    "rtdb.fold.CatalogHeadSnapshot.pending_flush_cut=2",
    "rtdb.fold.CatalogHeadSnapshot.punctured=1",
@@ -6928,6 +6936,7 @@
    "rtdb.fold.AncestorEntry",
    "rtdb.fold.BasisEntry",
    "rtdb.fold.BranchTableEntry",
+   "rtdb.fold.CarriesFolded",
    "rtdb.fold.CatalogHeadSnapshot",
    "rtdb.fold.CatalogPublish",
    "rtdb.fold.CensusAggregate",

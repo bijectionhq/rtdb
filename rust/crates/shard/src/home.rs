@@ -621,6 +621,10 @@ pub(super) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -
     if matches!(record, Record::Shard(ShardRecord::ShardSuccession { .. })) {
         return true;
     }
+    // SHARD-v2 R60 P1 K-a: every owner folds the settled carries at the record's version, gating no grant.
+    if sections.section(<rtdb_fold_persisted::history::CarriesFolded as rtdb_value::schema::Schema>::NAME).is_some() {
+        return true;
+    }
     let entry = probe(record, sections);
     rtdb_tx::log_entry::gates_shard_grants(&entry).unwrap_or(true) || rtdb_tx::log_entry::folds_on_shards(&entry).unwrap_or(true)
 }

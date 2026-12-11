@@ -3147,3 +3147,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: (1) every merge pending when the owner-loss procedure starts is composed and its `Stream{-> nil}` appended before the `Restored` commits; (2) the `Adopted` names a root listed in home's root of roots under the merge's shard entry by a `RootPublish` below the `Adopted`, at a frontier at or above the giver's last adopted `Place` (M0), so the replay of `Adopted` finds it; (3) no merge is abandoned after its `Place`; (4) a repeat after any step finishes what is left.
 - maps-to: SHARD-v2 R60 P1 §3 "A giver lost between the Place and the Adopted" (NOTE-final), §7.1 L1–L6; `verification/rtdb/shells/r60-dprime.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_giver_lost_mid_merge_rolls_forward_through_its_successor_before_the_restore`.
+
+## SHARD-v2 R60 P1 K-a: settled carries fold at home's record, never pruned
+
+- status: todo
+- files: `rust/crates/shard/src/sharded.rs` (`Sharded::fold_settled_carries`), `rust/crates/shard/src/sharded/retention.rs` (`foldable_through`), `rust/crates/fold-persisted/src/history.rs` (`IndexFamily::CarriesFolded`), `rust/crates/fold-persisted/src/history/erasure.rs` (`IndexHead::fold_versioned_carries`), `rust/crates/shard/src/{writer.rs,exact.rs,home.rs}` (the live, replayed and shipped fold).
+- obligation: (1) home logs `CarriesFolded{through}` only when home's checkpoint and every owner's durable root frontier are ≥ `line_after(through)` ≥ through⁺; (2) every owner folds it at the record's version, live and on replay, to the same head; (3) the fold preserves the head view and the as-of view at or above `through`, and prunes nothing (the K2 obligation (3)); (4) no D′ cut C chosen after the record lies below `through`.
+- maps-to: SHARD-v2 R60 P1 §4 "Folding, never pruning (K-a)" (NOTE-final); `verification/rtdb/shells/r60-dprime.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_settled_kept_count_carries_fold_at_home_s_record_never_pruned`.

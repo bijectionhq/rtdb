@@ -493,43 +493,11 @@ impl DbHead {
     /// pruned; the replaces at or below `version` are forgotten. The head view is unchanged, and so is the as-of view at or
     /// above `version`. The caller decides P2′. Nothing to fold at N = 1.
     pub fn fold_versioned_carries(&self, version: Version) -> Result<Self> {
-        let (erasure, versions) = (&self.index.erasure, &self.index.versioned_carries);
-        let carried = erasure.absorbed_counts.keys().any(|(_, _, _, at, _)| *at <= version.0)
-            || versions.superseded.keys().any(|(_, _, at)| *at <= version.0);
-        if !carried {
+        if !self.index.carries_through(version) {
             return Ok(self.clone());
         }
-        let replaced: std::collections::BTreeMap<(SectionKey, Vec<u8>), u64> = versions.superseded.keys()
-            .filter(|(_, _, at)| *at <= version.0)
-            .map(|(section, place, at)| ((section.clone(), place.clone()), *at))
-            .collect();
-        let through = |section: &SectionKey, place: &[u8]| replaced.get(&(section.clone(), place.to_vec())).copied();
         let mut next = self.clone();
-        let index = next.index_mut();
-        let (erasure, versions) = (&mut index.erasure, &mut index.versioned_carries);
-        let stale_own: Vec<_> = erasure.kept_counts.keys()
-            .filter(|(section, place, at)| through(section, place).is_some_and(|replaced| at.1 < replaced))
-            .cloned().collect();
-        for key in stale_own {
-            erasure.kept_counts.remove(&key);
-        }
-        let folded: Vec<_> = erasure.absorbed_counts.iter()
-            .filter(|((_, _, _, at, _), _)| *at <= version.0)
-            .map(|(key, rows)| (key.clone(), *rows)).collect();
-        for (key, rows) in folded {
-            erasure.absorbed_counts.remove(&key);
-            let (section, place, _, at, coordinate) = key;
-            if through(&section, &place).is_some_and(|replaced| at < replaced) {
-                continue;
-            }
-            let own = (section, place, coordinate);
-            let total = erasure.kept_counts.get(&own).copied().unwrap_or_default().checked_add(rows).ok_or_else(kept_count_overflow)?;
-            erasure.kept_counts.insert(own, total);
-        }
-        let forgotten: Vec<_> = versions.superseded.keys().filter(|(_, _, at)| *at <= version.0).cloned().collect();
-        for key in forgotten {
-            versions.superseded.remove(&key);
-        }
+        next.index_mut().fold_versioned_carries(version)?;
         Ok(next)
     }
 
@@ -886,6 +854,26 @@ mod tests {
         assert_eq!(meta.fold_versioned_carries(Version(12)).unwrap().moved_carries(everywhere), meta.moved_carries(everywhere), "nothing to fold at N = 1");
     }
 
+    /// SHARD-v2 R60 P1 K-a (unrun): home's `CarriesFolded` control section folds an owner's carries exactly as the direct fold does, so
+    /// the live owner and every replay of its stream reach the same head; folded again it changes nothing.
+    #[test]
+    fn a_carries_folded_control_section_folds_as_the_direct_fold_does() {
+        use rtdb_value::schema::Framed;
+        let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
+        let at = |place: &[u8], time: i64, position: u64| (key.clone(), place.to_vec(), (Timestamp(time), position));
+        let everywhere = |_: &TableRef, _: &[u8]| true;
+        let mut meta = erase(&DbHead::genesis(INC), 5, 100);
+        meta.index_mut().erasure.kept_counts.insert(at(b"home", 100, 0), 2);
+        let carried = meta.with_absorbed_carries(everywhere, (4, 3), &KeptCarries::from([(at(b"home", 90, 0), 7)]));
+        let section = Framed::encode(&super::super::CarriesFolded { through: Version(3) }).unwrap().into_untyped();
+        let logged = carried.fold_control(&section, 20).unwrap();
+        let direct = carried.fold_versioned_carries(Version(3)).unwrap();
+        assert_eq!(logged.erasure().kept_counts, direct.erasure().kept_counts, "the record folds as the direct fold");
+        assert!(logged.erasure().absorbed_counts.is_empty(), "the absorbed entry at the settled Place is folded");
+        assert_eq!(logged.moved_carries(everywhere), carried.moved_carries(everywhere), "the head view is unchanged");
+        assert_eq!(logged.fold_control(&section, 21).unwrap().erasure().kept_counts, logged.erasure().kept_counts, "a repeat folds nothing more");
+    }
+
     /// SHARD-v2 R60 P1 K-c (unrun): a D′ at u below a replace carry made before the first carry under K2 is refused
     /// `rtdb.shard/carry-unversioned`, naming the Place; one at or above it, or below a versioned carry only, is not.
     #[test]
@@ -1128,5 +1116,51 @@ mod tests {
         assert_eq!(erasure.settled_events.len(), 2, "compaction is idempotent");
         erasure.compact_settlements(Timestamp::MIN);
         assert_eq!(erasure.settled_events.len(), 2, "a lower floor removes nothing");
+    }
+}
+
+impl super::IndexHead {
+    /// Whether this head holds a carry of a `Place` at or below `version` (SHARD-v2 R60 P1 K-a): an absorbed entry or a replace.
+    pub(crate) fn carries_through(&self, version: Version) -> bool {
+        self.erasure.absorbed_counts.keys().any(|(_, _, _, at, _)| *at <= version.0)
+            || self.versioned_carries.superseded.keys().any(|(_, _, at)| *at <= version.0)
+    }
+
+    /// [`DbHead::fold_versioned_carries`] on this register set: what a [`super::CarriesFolded`] control section folds at every owner,
+    /// on the live head and on every replay alike.
+    pub(crate) fn fold_versioned_carries(&mut self, version: Version) -> Result<()> {
+        if !self.carries_through(version) {
+            return Ok(());
+        }
+        let replaced: std::collections::BTreeMap<(SectionKey, Vec<u8>), u64> = self.versioned_carries.superseded.keys()
+            .filter(|(_, _, at)| *at <= version.0)
+            .map(|(section, place, at)| ((section.clone(), place.clone()), *at))
+            .collect();
+        let through = |section: &SectionKey, place: &[u8]| replaced.get(&(section.clone(), place.to_vec())).copied();
+        let (erasure, versions) = (&mut self.erasure, &mut self.versioned_carries);
+        let stale_own: Vec<_> = erasure.kept_counts.keys()
+            .filter(|(section, place, at)| through(section, place).is_some_and(|replaced| at.1 < replaced))
+            .cloned().collect();
+        for key in stale_own {
+            erasure.kept_counts.remove(&key);
+        }
+        let folded: Vec<_> = erasure.absorbed_counts.iter()
+            .filter(|((_, _, _, at, _), _)| *at <= version.0)
+            .map(|(key, rows)| (key.clone(), *rows)).collect();
+        for (key, rows) in folded {
+            erasure.absorbed_counts.remove(&key);
+            let (section, place, _, at, coordinate) = key;
+            if through(&section, &place).is_some_and(|replaced| at < replaced) {
+                continue;
+            }
+            let own = (section, place, coordinate);
+            let total = erasure.kept_counts.get(&own).copied().unwrap_or_default().checked_add(rows).ok_or_else(kept_count_overflow)?;
+            erasure.kept_counts.insert(own, total);
+        }
+        let forgotten: Vec<_> = versions.superseded.keys().filter(|(_, _, at)| *at <= version.0).cloned().collect();
+        for key in forgotten {
+            versions.superseded.remove(&key);
+        }
+        Ok(())
     }
 }

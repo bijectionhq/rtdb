@@ -160,6 +160,10 @@ async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, globa
             <rtdb_fold_persisted::sections::HistoryFloorRaised as Schema>::NAME => {
                 state.fold_control(|meta| meta.fold_control(section, global.version.0))?;
             }
+            // SHARD-v2 R60 P1 K-a: the settled carries fold at home's version, as the live shard folds them.
+            <rtdb_fold_persisted::history::CarriesFolded as Schema>::NAME => {
+                state.fold_control(|owner| owner.fold_control(section, global.version.0))?;
+            }
             _ => {}
         }
     }

@@ -24,7 +24,7 @@ use rtdb_value::{
 };
 
 use super::snapshots::{id32, invalid, malformed, required};
-use crate::{meta::Map, proto, schemas::{VERSIONED_CARRIES_ID, VERSIONED_CARRIES_NAME}};
+use crate::{meta::Map, proto, schemas::{CARRIES_FOLDED_ID, CARRIES_FOLDED_NAME, VERSIONED_CARRIES_ID, VERSIONED_CARRIES_NAME}};
 
 /// The replace carries a head took, by (projection section, place, version of the `Place` that moved the place's partial), and
 /// the version of its first carry under K2. Empty at N = 1.
@@ -81,6 +81,27 @@ impl Schema for VersionedCarries {
             }
         }
         Ok(Self { superseded, since: snapshot.since.map(Version) })
+    }
+}
+
+/// Home's global control record that P2′ holds at `through`⁺ (SHARD-v2 R60 P1 K-a): every owner folds the kept-count carries of every
+/// `Place` at or below `through` into its own entries ([`crate::history::DbHead::fold_versioned_carries`]). A control section, so it
+/// folds at the head's cut on the live head and on every replay alike: the fold point is the record, never a node's view of the
+/// owners' frontiers. Logged only by the home of a placed database, and admitted with the placement map's families.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CarriesFolded {
+    pub through: Version,
+}
+
+impl Schema for CarriesFolded {
+    const NAME: &'static str = CARRIES_FOLDED_NAME;
+    const ID: SchemaId = CARRIES_FOLDED_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> { Ok(proto::CarriesFolded { through: Some(self.through.0) }.encode_to_vec()) }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let record = proto::CarriesFolded::decode(bytes).map_err(malformed)?;
+        Ok(Self { through: Version(required(record.through, "the version the carries fold through")?) })
     }
 }
 

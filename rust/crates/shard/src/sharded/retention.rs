@@ -33,6 +33,18 @@ pub(crate) fn giver_disposable(
     checkpoint.0 >= ended && checkpoint >= after && owners.iter().all(|(_, frontier)| frontier.is_some_and(|frontier| frontier >= after))
 }
 
+/// The version a `CarriesFolded` folds through (SHARD-v2 R60 P1 K-a): the newest `Place` of `placement`'s trail above `after` whose
+/// `v⁺`, as `line_after` answers it, lies at or below `settled`, the lowest durable frontier of home's checkpoint and every owner. A
+/// carry is made only at a `Place`, so no other version holds one; `line_after` is monotone in its version, so the newest settled
+/// `Place` is the one whose `v⁺` is settled. `None` where none settled since `after`, or the trail is trimmed past them.
+pub(crate) fn foldable_through(
+    placement: &rtdb_fold_persisted::history::ShardPlacement, after: Version, settled: Version, line_after: impl Fn(Version) -> Option<Version>,
+) -> Option<Version> {
+    placement.changes(after.0, settled.0).into_iter().rev()
+        .map(|change| Version(change.version))
+        .find(|place| line_after(*place).is_some_and(|plus| plus <= settled))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -75,5 +87,21 @@ mod tests {
         assert!(!giver_disposable(&merged(true), Some(Version(30)), Some(Version(23)), &[(ShardId(2), None)]), "an unrooted owner keeps it");
         assert!(!giver_disposable(&merged(true), Some(Version(30)), None, &owners(40)), "a line that shows no v⁺ yet keeps it");
         assert!(!giver_disposable(&merged(true), None, Some(Version(23)), &owners(40)), "no checkpoint of home keeps it");
+    }
+
+    /// SHARD-v2 R60 P1 K-a (unrun): the carries fold through the newest `Place` whose `v⁺` every durable frontier reached, never one whose
+    /// `v` alone it reached, and never again through one already logged.
+    #[test]
+    fn the_carries_fold_through_the_newest_place_settled_on_v_plus() {
+        let mut placement = rtdb_fold_persisted::history::ShardPlacement::default();
+        placement = placement.fold_record(&place(ShardId(1), 1), 10).unwrap();
+        placement = placement.fold_record(&place(ShardId::HOME, 0), 20).unwrap();
+        // v⁺ of each Place is three versions above it.
+        let plus = |v: Version| Some(Version(v.0 + 3));
+        assert_eq!(foldable_through(&placement, Version(0), Version(23), plus), Some(Version(20)), "20⁺ = 23 is settled");
+        assert_eq!(foldable_through(&placement, Version(0), Version(21), plus), Some(Version(10)),
+            "a frontier at 21 reaches the Place at 20 but not its v⁺: the carries fold only through 10");
+        assert_eq!(foldable_through(&placement, Version(20), Version(40), plus), None, "nothing settled since the last fold");
+        assert_eq!(foldable_through(&placement, Version(0), Version(40), |_| None), None, "a line that shows no v⁺ folds nothing");
     }
 }

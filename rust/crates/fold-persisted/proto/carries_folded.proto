@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// SHARD-v2 R60 P1 K-a, N > 1 only: home's global control record that P2′ holds at `through`⁺ (every owner's durable root frontier,
+// home's checkpoint included, at or above the first version whose time exceeds `through`'s). Every owner folds the kept-count carries
+// of every `Place` at or below `through` into its own entries at it, on the live head and on every replay alike. Logged only by
+// the home of a placed database, so a database that never carries writes none.
+message CarriesFolded {
+  optional uint64 through = 1;
+}

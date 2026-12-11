@@ -12287,6 +12287,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_settled_kept_count_carries_fold_at_home_s_record_never_pruned(self):
+        """SHARD-v2 R60 P1 K-a: home logs CarriesFolded once P2′ holds past a Place; every owner folds, never prunes."""
+        shell = "r60-dprime"
+        for law, original, replacement in (
+            ("every owner folds home's CarriesFolded as a control section, on the live head and on replay alike (SHARD-v2 R60 P1 K-a)",
+             "IndexFamily::CarriesFolded(folded) => self.fold_versioned_carries(folded.through)?,", "IndexFamily::CarriesFolded(_) => {}"),
+            # Absorbed entries pruned.
+            ("an absorbed entry at or below the settled Place is folded into the own entry at its coordinate, never pruned (SHARD-v2 R60 P1 K-a)",
+             "            erasure.kept_counts.insert(own, total);\n        }\n        let forgotten", "            let _ = (own, total);\n        }\n        let forgotten"),
+            # P2′ on v, not v⁺.
+            ("the carries fold through the newest Place whose v⁺ every durable frontier reached (SHARD-v2 R60 P1 K-a, P2′)",
+             ".find(|place| line_after(*place).is_some_and(|plus| plus <= settled))", ".find(|place| *place <= settled)"),
+            ("home logs CarriesFolded only once home's checkpoint and every owner's durable root settle it (SHARD-v2 R60 P1 K-a)",
+             "                None => return Ok(()),\n            }\n        }\n        let Some(through)", "                None => {}\n            }\n        }\n        let Some(through)"),
+            ("home's CarriesFolded ships to every owner (SHARD-v2 R60 P1 K-a)",
+             "    if sections.section(<rtdb_fold_persisted::history::CarriesFolded as rtdb_value::schema::Schema>::NAME).is_some() {\n        return true;\n    }\n", ""),
+            ("a live owner folds home's CarriesFolded at its version (SHARD-v2 R60 P1 K-a)",
+             "                <rtdb_fold_persisted::history::CarriesFolded as Schema>::NAME => {\n                    self.pipeline.fold_control(|owner| owner.fold_control(section, global.version.0))?;\n                }\n", ""),
+            ("an owner's replay folds home's CarriesFolded at its version, as the live owner does (SHARD-v2 R60 P1 K-a)",
+             "            <rtdb_fold_persisted::history::CarriesFolded as Schema>::NAME => {\n                state.fold_control(|owner| owner.fold_control(section, global.version.0))?;\n            }\n", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_place_folds_into_the_placement_map(self):
         shell = "shard-placement"
         ranges = "each range of a Place is skipped for home, refused as Home for another shard or empty, carved out and given to the shard"
@@ -16971,10 +16994,10 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "fold-meta",
             "the control families include the staging root edit alongside the existing fork and retention controls",
-            "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        StagingRootEdit::NAME,\n        TextSamplePublished::NAME,\n        PurgeLogged::NAME,\n    ];",
-            ("        HistoryWindow::NAME,\n        StagingRootEdit::NAME,\n        TextSamplePublished::NAME,\n        PurgeLogged::NAME,\n    ];",
-             "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        TextSamplePublished::NAME,\n        PurgeLogged::NAME,\n    ];",
-             "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        StagingRootEdit::NAME,\n        TextSamplePublished::NAME,\n    ];"),
+            "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        StagingRootEdit::NAME,\n        TextSamplePublished::NAME,\n        PurgeLogged::NAME,\n        CarriesFolded::NAME,\n    ];",
+            ("        HistoryWindow::NAME,\n        StagingRootEdit::NAME,\n        TextSamplePublished::NAME,\n        PurgeLogged::NAME,\n        CarriesFolded::NAME,\n    ];",
+             "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        TextSamplePublished::NAME,\n        PurgeLogged::NAME,\n        CarriesFolded::NAME,\n    ];",
+             "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        StagingRootEdit::NAME,\n        TextSamplePublished::NAME,\n        CarriesFolded::NAME,\n    ];"),
         )
         self.check_rejected_replacements(
             "fold-meta", "a control fold that raises the history floor raises the head catalog's read floor in the same fold",

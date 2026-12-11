@@ -880,7 +880,9 @@ impl ShardWriter {
         let appended = sections.clone();
         let version = self.append_control_frame(Record::Beacon, sections, true).await?;
         for section in appended.sections() {
-            if section.family() == <rtdb_fold_persisted::sections::HistoryFloorRaised as Schema>::NAME {
+            if section.family() == <rtdb_fold_persisted::sections::HistoryFloorRaised as Schema>::NAME
+                || section.family() == <rtdb_fold_persisted::history::CarriesFolded as Schema>::NAME
+            {
                 self.pipeline.fold_control(|meta| meta.fold_control(section, version.0))?;
             }
         }
@@ -1340,6 +1342,10 @@ impl ShardWriter {
                 // before any later version; the shard acknowledges it through its next `forwarded` call.
                 <rtdb_fold_persisted::sections::HistoryFloorRaised as Schema>::NAME => {
                     self.pipeline.fold_control(|meta| meta.fold_control(section, global.version.0))?;
+                }
+                // SHARD-v2 R60 P1 K-a: P2′ holds past the `Place`s at or below the record's `through`: the carries fold at its version.
+                <rtdb_fold_persisted::history::CarriesFolded as Schema>::NAME => {
+                    self.pipeline.fold_control(|owner| owner.fold_control(section, global.version.0))?;
                 }
                 _ => {}
             }

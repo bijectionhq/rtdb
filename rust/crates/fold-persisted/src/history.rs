@@ -42,6 +42,7 @@ pub use purge::PurgeLogged;
 pub use generation_floors::GenerationFloorSection;
 pub(crate) use purge::PurgeFrontiers;
 pub(crate) use kept_versions::VersionedCarries;
+pub use kept_versions::CarriesFolded;
 pub use unit_scope::{
     AnchorChange, AnchorRefusal, CarriedScopes, Erasing, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes, anchor_cell, path_refusal,
     registered_place, reparent_cycle,
@@ -153,6 +154,7 @@ enum IndexFamily {
     TextSamplePublished(TextSamplePublished),
     PurgeLogged(PurgeLogged),
     GenerationFloors(GenerationFloorSection),
+    CarriesFolded(CarriesFolded),
 }
 
 impl IndexFamily {
@@ -182,6 +184,7 @@ impl IndexFamily {
             TextSamplePublished::NAME => Ok(Some(Self::TextSamplePublished(section.decode()?))),
             PurgeLogged::NAME => Ok(Some(Self::PurgeLogged(section.decode()?))),
             GenerationFloorSection::NAME => Ok(Some(Self::GenerationFloors(section.decode()?))),
+            CarriesFolded::NAME => Ok(Some(Self::CarriesFolded(section.decode()?))),
             _ => Ok(None),
         }
     }
@@ -213,6 +216,7 @@ impl IndexHead {
         TextSamplePublished::NAME,
         PurgeLogged::NAME,
         GenerationFloorSection::NAME,
+        CarriesFolded::NAME,
     ];
     /// The section families the index folds from a log entry.
     pub fn families() -> &'static [&'static str] { Self::FAMILIES }
@@ -230,6 +234,7 @@ impl IndexHead {
         StagingRootEdit::NAME,
         TextSamplePublished::NAME,
         PurgeLogged::NAME,
+        CarriesFolded::NAME,
     ];
 
     /// Whether `family` is a control section, which [`Head::fold_control`] folds at the head's cut.
@@ -493,6 +498,8 @@ impl IndexHead {
             // An owner's log of a K11 completion (R60 RE5(a)): each unit it names is purged through the version it landed at.
             IndexFamily::PurgeLogged(logged) => self.purge_frontiers.log(&logged, self.cut.basis.position()),
             IndexFamily::GenerationFloors(raised) => self.generation_floors.0.join(&raised.0),
+            // SHARD-v2 R60 P1 K-a: home logged that P2′ holds at `through`⁺; the carries at or below it fold, never prune.
+            IndexFamily::CarriesFolded(folded) => self.fold_versioned_carries(folded.through)?,
         }
         Ok(())
     }
