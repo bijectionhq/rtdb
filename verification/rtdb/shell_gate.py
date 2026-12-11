@@ -19464,8 +19464,8 @@ class ShellTests(unittest.TestCase):
             ("head = head.hold(command.clone(), *observed_at, Timestamp::MIN, Some(addresses))?;",),
         )
         self.check_rejected_replacements(
-            "fold-meta", order, "|head, (table, definition)| head.define(table.clone(), definition.clone(), floor))?;",
-            ("|head, (table, definition)| head.define(table.clone(), definition.clone(), Timestamp::MIN))?;",),
+            "fold-meta", order, "head.with_table_definitions(&self.defines, self.sliced.as_ref(), floor)?;",
+            ("head.with_table_definitions(&self.defines, self.sliced.as_ref(), Timestamp::MIN)?;",),
         )
 
     def test_fold_meta_an_effect_cannot_step_an_extra_subfold(self):
