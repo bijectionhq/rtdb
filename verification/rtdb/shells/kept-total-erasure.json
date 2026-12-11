@@ -29,7 +29,7 @@
         "rust/crates/typed/src/index_projection.rs"
       ],
       "require": {
-        "typed expiry admission permits only declared uncovered inputs and preserves live erase coverage": "(?s)pub fn admit_kept_totals\\(def: &TableDef, uncovered: &BTreeSet<String>\\) -> Result<\\(\\)> \\{.*?Ordered::ExpiryFoldedTotal \\{ keeps_erased: false, \\.\\. \\}\\) => ErasedColumns::Except\\(uncovered\\),\\s*Kind::Ordered\\(Ordered::KeptTotal \\{ \\.\\. \\} \\| Ordered::ExpiryFoldedTotal \\{ keeps_erased: true, \\.\\. \\}\\) =>\\s*ErasedColumns::WholeRow,\\s*_ => continue,\\s*\\};\\s*KeptTotal::admit\\(&projection, coverage\\)\\?;"
+        "typed kept totals use only the immutable uncovered inputs": "(?s)pub fn admit_kept_totals\\(def: &TableDef, uncovered: &BTreeSet<String>\\) -> Result<\\(\\)> \\{.*?if matches!\\(projection\\.kind, Kind::Ordered\\(Ordered::KeptTotal \\{ \\.\\. \\} \\| Ordered::ExpiryFoldedTotal \\{ \\.\\. \\}\\)\\) \\{\\s*KeptTotal::admit\\(&projection, ErasedColumns::Except\\(uncovered\\)\\)\\?;"
       }
     },
     {
@@ -39,6 +39,9 @@
       "require": {
         "replaying a typed erase carries only the logical place into the kept total": "(?s)Effect::EraseVersions \\{ table, id, iid, versions, ends_visible, kept_counts \\} => \\{\\s*meta = meta\\.record_erase\\(erase_by\\(\\)\\?\\)\\?;.*?let \\(place, _\\) = rtdb_value::place::split_key\\(key\\)\\.ok_or_else\\(super::invalid_record\\)\\?;\\s*if !ends_visible \\{ return Err\\(super::invalid_record\\(\\)\\); \\}.*?meta = meta\\.keep_total_count\\(table, place, projection, 1, floor\\)\\?;"
       }
-    }
+    },
+    {"paths": ["rust/crates/tx/src/transact/candidate.rs"], "require": {"a live erase authors its group from the exact unexpired predecessor and committed coverage": "(?s)if deadline\\.is_some_and\\(\\|expiry\\| expiry <= self\\.cut\\.system_time\\.0\\) \\{ return Ok\\(BTreeSet::new\\(\\)\\); \\}.*?if !versions\\.iter\\(\\)\\.any\\(\\|mark\\| mark\\.time == visible\\.system_from && mark\\.ordinal == version\\.ordinal\\).*?let group = index_projection::kept_group\\(&defined, &projection, &image\\.project\\(added\\)\\)\\?;"}},
+    {"paths": ["rust/crates/tx/src/transact/outcome.rs"], "require": {"a grouped live carry requires its exact event in the record": "(?s)let group = count\\.group\\.map\\(\\|group\\| \\{\\s*let source = event\\.as_ref\\(\\)\\.ok_or_else\\(.*?\\)\\?;\\s*family::typed::kept_group_of\\(group, &source\\.place\\)"}},
+    {"paths": ["rust/crates/fold-persisted/src/history/expiry_carries.rs"], "require": {"grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries": "(?s)\\.range\\(start\\.\\.end\\)\\.filter\\(\\|\\(\\(_, _, _, live_erase\\), _\\)\\| !live_erase\\);.*?if event\\.version\\.0 >= at\\.0 \\|\\| !event\\.unexpired_at\\(at\\.0\\) \\|\\| carry\\.expiry_folded\\(\\).*?self\\.settle_grouped_contribution\\(event, carry, floor, true\\)"}}
   ]
 }

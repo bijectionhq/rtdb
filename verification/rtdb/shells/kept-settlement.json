@@ -37,7 +37,7 @@
         "a kept event names the record that ends it": "if event\\.database != cut\\.basis\\.database_id\\(\\) \\|\\| event\\.ended_at != cut\\.basis\\.position\\(\\) \\{",
         "a kept event names the shard owning its row's cell at the cut": "if event\\.owner != owner\\.0 \\{",
         "the expiry evidence admits only a row unexpired at the ending cut": "if !event\\.unexpired_at\\(cut\\.system_time\\.0\\) \\{",
-        "only the owner of the erased row's cell settles the event, into its own partial": "if event\\.owner == kept_owner\\.0 \\{\\s*meta = meta\\.settle_kept_event\\(event, floor\\)\\?;"
+        "only the owner of the erased row's cell settles the event, into its own partial": "(?s)if event\\.owner == kept_owner\\.0 \\{\\s*meta = match &count\\.group \\{\\s*Some\\(group\\) => meta\\.settle_erased_contribution\\(event, &group\\.contribution\\(event\\.projection, false\\), floor\\)\\?,\\s*None => meta\\.settle_kept_event\\(event, floor\\)\\?,"
       }
     },
     {

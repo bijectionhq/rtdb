@@ -394,10 +394,9 @@ impl<'a> Reads<'a> {
 pub struct KeptCount {
     pub index: String,
     pub projection: [u8; 32],
-    /// The counted event this erase ends, with its expiry evidence (SHARD-v2 R44): authored by a database of shards, whose
-    /// owners settle it once per place in their settle-once ledger. `None` at N = 1 and in a record written before it, which
-    /// counts as before.
+    /// The counted event this erase ends, with its expiry evidence. Older count-only records lack this witness.
     pub event: Option<rtdb_index::kept_total::KeptEvent>,
+    pub group: Option<rtdb_index::kept_total::KeptGroup>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -700,9 +699,8 @@ fn stage_over(
                     let EntityId::Binary(key) = id else { return Err(super::invalid_record()); };
                     let (place, _) = rtdb_value::place::split_key(key).ok_or_else(super::invalid_record)?;
                     if !ends_visible { return Err(super::invalid_record()); }
-                    // A record carries the event of every kept count it holds (SHARD-v2 R44), or of none: one written at
-                    // N = 1, or before events were authored, which counts as it always did.
-                    if kept_counts.iter().all(|count| count.event.is_none()) {
+                    // Legacy count-only records have no event evidence.
+                    if kept_counts.iter().all(|count| count.event.is_none() && count.group.is_none()) {
                         for projection in kept_counts.iter().map(|count| count.projection).collect::<BTreeSet<_>>() {
                             meta = meta.keep_total_count(table, place, projection, 1, floor)?;
                         }
@@ -712,7 +710,10 @@ fn stage_over(
                             let event = count.event.as_ref().ok_or_else(|| kept_event_forged("A kept count carries no event beside one that does"))?;
                             authenticate_kept_event(base, &meta, cut, &erased, count, event)?;
                             if event.owner == kept_owner.0 {
-                                meta = meta.settle_kept_event(event, floor)?;
+                                meta = match &count.group {
+                                    Some(group) => meta.settle_erased_contribution(event, &group.contribution(event.projection, false), floor)?,
+                                    None => meta.settle_kept_event(event, floor)?,
+                                };
                             }
                         }
                     }
@@ -748,7 +749,7 @@ fn stage_over(
                             version: (event.version.system_from, event.version.ordinal), deadline: Some(event.deadline),
                         };
                         meta = match &event.group {
-                            Some(group) => meta.settle_expiry_contribution(&identity, &group.contribution(*projection), cut.system_time, floor)?,
+                            Some(group) => meta.settle_expiry_contribution(&identity, &group.contribution(*projection, true), cut.system_time, floor)?,
                             None => meta.settle_kept_event(&identity, floor)?,
                         };
                     }

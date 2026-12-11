@@ -259,8 +259,10 @@ message Effect {
       }
       optional string index = 1;
       optional bytes projection = 2;
-      // Absent at N = 1 and in a record written before events were authored.
+      // Absent in older count-only records.
       Event event = 3;
+      // The admitted group of an exact kept event, including at N = 1.
+      FoldedExpiry.Group group = 4;
     }
     optional TableRef table = 1;
     optional EntityId id = 2;

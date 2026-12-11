@@ -21,17 +21,17 @@ use crate::{
     schemas::{GROUPED_EXPIRY_CARRIES_ID, GROUPED_EXPIRY_CARRIES_NAME},
 };
 
-type Admission = (SectionKey, Vec<u8>, Timestamp);
+type Admission = (SectionKey, Vec<u8>, Timestamp, bool);
 
-/// Payload-free expiry residues, indexed by section, ordered place-and-group, and settlement time.
+/// Payload-free residues, indexed by section, ordered place-and-group, and settlement time.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct GroupedExpiryCarries(Map<Admission, WideSummary>);
 
 impl GroupedExpiryCarries {
     pub(crate) fn is_empty(&self) -> bool { self.0.is_empty() }
 
-    fn admit(&mut self, section: SectionKey, carry: &KeptContribution, at: Timestamp) -> Result<()> {
-        let key = (section, carry.group().to_vec(), at);
+    fn admit(&mut self, section: SectionKey, carry: &KeptContribution, at: Timestamp, live_erase: bool) -> Result<()> {
+        let key = (section, carry.group().to_vec(), at, live_erase);
         let sum = carry.summary();
         let added = WideSummary { rows: sum.rows, length: 0, sums: sum.sums.iter().copied().map(i256::from_i128).collect() };
         let summary = match self.0.get(&key) {
@@ -43,17 +43,17 @@ impl GroupedExpiryCarries {
     }
 
     pub(crate) fn through(&self, through: Timestamp) -> Self {
-        Self(self.0.iter().filter(|((_, _, at), _)| *at <= through)
+        Self(self.0.iter().filter(|((_, _, at, _), _)| *at <= through)
             .map(|(key, summary)| (key.clone(), summary.clone())).collect())
     }
 
     pub(crate) fn compact_below(&mut self, floor: Timestamp) {
-        let groups: BTreeSet<_> = self.0.iter().filter(|((_, _, at), _)| *at < floor)
-            .map(|((section, group, _), _)| (section.clone(), group.clone())).collect();
+        let groups: BTreeSet<_> = self.0.iter().filter(|((_, _, at, live_erase), _)| !live_erase && *at < floor)
+            .map(|((section, group, _, _), _)| (section.clone(), group.clone())).collect();
         for (section, group) in groups {
-            let start = (section.clone(), group.clone(), Timestamp::MIN);
-            let end = (section, group, floor);
-            let mut admissions = self.0.range(start..end);
+            let start = (section.clone(), group.clone(), Timestamp::MIN, false);
+            let end = (section, group, floor, false);
+            let mut admissions = self.0.range(start..end).filter(|((_, _, _, live_erase), _)| !live_erase);
             let Some((first_key, first)) = admissions.next() else { continue; };
             let mut keys = vec![first_key.clone()];
             let Ok(summary) = admissions.try_fold(first.clone(), |total, (key, next)| {
@@ -69,7 +69,7 @@ impl GroupedExpiryCarries {
     }
 
     pub(crate) fn validate(&self, through: Timestamp) -> Result<()> {
-        if self.is_empty() || self.0.iter().any(|((_, _, at), _)| *at > through) {
+        if self.is_empty() || self.0.iter().any(|((_, _, at, _), _)| *at > through) {
             return Err(invalid("Grouped expiry carry admissions must belong to the checkpoint's cut"));
         }
         Ok(())
@@ -83,9 +83,12 @@ fn invalid(message: &'static str) -> Anomaly {
 impl Schema for GroupedExpiryCarries {
     const NAME: &'static str = GROUPED_EXPIRY_CARRIES_NAME;
     const ID: SchemaId = GROUPED_EXPIRY_CARRIES_ID;
+    const ANCESTORS: &'static [rtdb_value::schema::Ancestor<Self>] = &[
+        rtdb_value::schema::Ancestor { id: crate::schemas::EXPIRY_ONLY_GROUPED_EXPIRY_CARRIES_ID, decode_and_upgrade: Self::try_decode },
+    ];
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let admissions = self.0.iter().map(|((section, group, at), summary)| proto::grouped_expiry_carries::Admission {
+        let admissions = self.0.iter().map(|((section, group, at, live_erase), summary)| proto::grouped_expiry_carries::Admission {
             schema: section.table.schema.clone(),
             table: section.table.table.clone(),
             projection: section.identity.to_vec(),
@@ -94,6 +97,7 @@ impl Schema for GroupedExpiryCarries {
             admitted_micros: at.0,
             rows: summary.rows as u64,
             sums: summary.sums.iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
+            live_erase: *live_erase,
         }).collect();
         Ok(proto::GroupedExpiryCarries { admissions }.encode_to_vec())
     }
@@ -125,7 +129,7 @@ impl Schema for GroupedExpiryCarries {
             if widths.insert(section.clone(), sums.len()).is_some_and(|width| width != sums.len()) {
                 return Err(invalid("A grouped expiry checkpoint changes a section's measure width"));
             }
-            let key = (section, admission.ordered_group, Timestamp(admission.admitted_micros));
+            let key = (section, admission.ordered_group, Timestamp(admission.admitted_micros), admission.live_erase);
             if carries.0.insert(key, WideSummary { rows, length: 0, sums }).is_some() {
                 return Err(invalid("A grouped expiry checkpoint admits the same group and time twice"));
             }
@@ -141,38 +145,54 @@ impl DbHead {
     ) -> Result<Self> {
         let at = self.head().system_time;
         if ended_at > at || event.version.0 >= ended_at.0 || event.unexpired_at(ended_at.0)
-            || !carry.expiry_folded() || carry.projection() != event.projection
+            || !carry.expiry_folded()
             || Projection::is_expiry_folded_count(&event.projection)
+        {
+            return Err(invalid("An expiry carry must name an elapsed predecessor and a grouped expiry projection"));
+        }
+        self.settle_grouped_contribution(event, carry, floor, false)
+    }
+
+    pub fn settle_erased_contribution(&self, event: &KeptEvent, carry: &KeptContribution, floor: Timestamp) -> Result<Self> {
+        let at = self.head().system_time;
+        if event.version.0 >= at.0 || !event.unexpired_at(at.0) || carry.expiry_folded() {
+            return Err(invalid("A live erase carry must name an unexpired predecessor"));
+        }
+        self.settle_grouped_contribution(event, carry, floor, true)
+    }
+
+    fn settle_grouped_contribution(
+        &self, event: &KeptEvent, carry: &KeptContribution, floor: Timestamp, live_erase: bool,
+    ) -> Result<Self> {
+        if carry.projection() != event.projection
             || !split_ordered_place(carry.group()).is_some_and(|(place, _)| place == event.place)
             || !self.table(&event.table).is_some_and(|definition| definition.generation == event.generation)
         {
-            return Err(invalid("An expiry carry does not match its event's admitted section and place"));
+            return Err(invalid("A grouped carry does not match its event's admitted section and place"));
         }
+        let at = self.head().system_time;
         self.settle_kept(event, floor, |section| {
             let mut next = self.clone();
-            next.index_mut().grouped_expiry_carries.admit(section.clone(), carry, at)?;
+            next.index_mut().grouped_expiry_carries.admit(section.clone(), carry, at, live_erase)?;
             Ok(next)
         })
     }
 
     /// This owner's visible residue in one section and ordered prefix at a retained cut.
-    pub fn grouped_expiry_summary(
-        &self, section: &SectionKey, prefix: &[u8], through: Timestamp, measure_count: usize,
-    ) -> Result<WideSummary> {
-        let start = (section.clone(), prefix.to_vec(), Timestamp::MIN);
-        self.index.grouped_expiry_carries.0.range(start..)
-            .take_while(|((held, group, _), _)| held == section && group.starts_with(prefix))
-            .filter(|((_, _, at), _)| *at <= through)
-            .try_fold(WideSummary::zero(measure_count), |total, (_, next)| total.add_expiry(next))
-    }
-
-    pub fn grouped_expiry_at(
+    pub fn grouped_carries_at(
         &self, section: &SectionKey, prefix: &[u8], through: Timestamp, valid_until: Timestamp, measure_count: usize,
-    ) -> Result<WideSummary> {
-        match valid_until.0.checked_sub(1) {
-            Some(time) => self.grouped_expiry_summary(section, prefix, through.min(Timestamp(time)), measure_count),
-            None => Ok(WideSummary::zero(measure_count)),
-        }
+    ) -> Result<(WideSummary, Option<Timestamp>)> {
+        let start = (section.clone(), prefix.to_vec(), Timestamp::MIN, false);
+        self.index.grouped_expiry_carries.0.range(start..)
+            .take_while(|((held, group, _, _), _)| held == section && group.starts_with(prefix))
+            .filter(|((_, _, at, _), _)| *at <= through)
+            .try_fold((WideSummary::zero(measure_count), None), |(total, boundary), ((_, _, at, _), next)| {
+                if *at < valid_until {
+                    Ok((total.add_expiry(next)?, boundary))
+                } else {
+                    Ok((total, boundary.into_iter().chain([*at]).min()))
+                }
+            })
     }
 }
 
@@ -205,6 +225,36 @@ mod tests {
                 _ => panic!("expiry summary read a covered field"),
             }
         }
+    }
+
+    #[test]
+    fn grouped_live_admissions_retain_their_valid_boundary_at_checkpoint() {
+        let database = [4; 16];
+        let table = TableRef::new("app", "events");
+        let projection = Projection {
+            kind: Kind::Ordered(Ordered::KeptTotal { group_by: vec!["group".into()] }),
+            partitions: Vec::new(), filters: Vec::new(), backfills: None, sums: Vec::new(),
+        };
+        let covered = BTreeSet::from(["subject".into()]);
+        let admitted = KeptTotal::admit(&projection, ErasedColumns::Columns(&covered)).unwrap();
+        let mut head = DbHead::genesis(database)
+            .define(table.clone(), crate::meta::BranchTable::default(), Timestamp::MIN).unwrap();
+        let section = SectionKey { table: table.clone(), generation: head.table(&table).unwrap().generation, identity: projection.identity() };
+        let carry = admitted.contribution(&EventRow { place: b"home", group: 7, amount: 0 }).unwrap();
+        for (position, time, row) in [(1, 10, [1; 16]), (2, 20, [2; 16]), (3, 30, [3; 16])] {
+            head = head.advance(TimedCut { basis: Cut::new(database, position), system_time: Timestamp(time) }).unwrap();
+            let event = KeptEvent {
+                database, ended_at: position, owner: 0, table: table.clone(), generation: section.generation,
+                projection: section.identity, place: b"home".to_vec(), row, version: (1, 0), deadline: None,
+            };
+            head = head.settle_erased_contribution(&event, &carry, Timestamp::MIN).unwrap()
+                .settle_erased_contribution(&event, &carry, Timestamp::MIN).unwrap();
+        }
+        let checkpoint = head.compact_expiry_carries(Timestamp(30)).snapshots().unwrap();
+        let reopened = DbHead::restore(&checkpoint, &crate::catalog::roots::host_inventory()).unwrap();
+        let (total, boundary) = reopened.grouped_carries_at(&section, carry.group(), Timestamp(30), Timestamp(15), 0).unwrap();
+        assert_eq!((total.rows, boundary), (1, Some(Timestamp(20))));
+        assert_eq!(reopened.grouped_carries_at(&section, carry.group(), Timestamp(30), Timestamp::MAX, 0).unwrap().0.rows, 3);
     }
 
     #[test]
@@ -247,7 +297,7 @@ mod tests {
             assert!(ordered_field(&FieldValue::Int64(group), &mut prefix));
             prefix
         };
-        let read = |head: &DbHead, group, at| head.grouped_expiry_summary(&section, &prefix(group), Timestamp(at), 1).unwrap();
+        let read = |head: &DbHead, group, at| head.grouped_carries_at(&section, &prefix(group), Timestamp(at), Timestamp::MAX, 1).unwrap().0;
         let wide = read(&head, 7, 20);
         assert_eq!(wide.rows, 2);
         assert_eq!(wide.sums, vec![i256::from_i128(max) + i256::from_i128(max)]);

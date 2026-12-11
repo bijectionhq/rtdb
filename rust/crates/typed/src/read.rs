@@ -171,9 +171,9 @@ pub trait SectionSource: OwnerSectionSource {
 
     fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<rtdb_index::total::KeptTotal>;
     fn kept_erased_places<'a>(&'a self, key: &'a SectionKey) -> impl Iterator<Item = &'a [u8]>;
-    fn grouped_expiry(
+    fn grouped_carries(
         &self, key: &SectionKey, prefix: &[u8], valid_until: Timestamp, width: usize,
-    ) -> Result<rtdb_index::section::WideSummary>;
+    ) -> Result<(rtdb_index::section::WideSummary, Option<Timestamp>)>;
 
     fn prepare_units(&mut self, tables: &BTreeSet<TableRef>) -> impl Future<Output = Result<()>> + Send;
     fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, budget: &mut Self::Budget)
@@ -1707,8 +1707,9 @@ async fn total_answer<S: SectionSource>(
     let mut recheck_at = None;
     let admits_carry = |place: &[u8]| rtdb_index::total::admits_carry(access, label_column == Some(crate::model::PLACE), place);
     let folds_expiry = *on_expire == crate::model::OnExpire::Fold;
-    let grouped_expiry = folds_expiry && (!group_by.is_empty() || !sums.is_empty());
-    if *keeps_erased || folds_expiry && !grouped_expiry {
+    let keeps_contribution = folds_expiry || *keeps_erased;
+    let grouped_carry = keeps_contribution && (!group_by.is_empty() || !sums.is_empty());
+    if keeps_contribution && !grouped_carry {
         for place in captured.kept_erased_places(&key).filter(|place| predicate.admits_place(place) && admits_carry(place)) {
             if predicate.has_membership() && !members.contains(place) { continue; }
             if !places.contains(place) {
@@ -1730,9 +1731,13 @@ async fn total_answer<S: SectionSource>(
     if grouped_label.is_none_or(|label| access.admits(label)) {
         for place in places.into_iter().filter(|place| !folds_expiry || admits_carry(place)) {
             let range = index::ordered_prefix(&place, group).ok_or_else(|| invalid_predicate("A total group value is not orderable"))?;
-            if grouped_expiry {
-                let carry = captured.grouped_expiry(&key, &range.0, Timestamp(window.to), sums.len())?;
+            if grouped_carry && admits_carry(&place) {
+                let (carry, boundary) = captured.grouped_carries(&key, &range.0, Timestamp(window.to), sums.len())?;
                 grouped = grouped.add_expiry(&carry)?;
+                if frame.moving_valid_time && let Some(next) = boundary {
+                    let next = rtdb_index::section::clock_at_valid_boundary(frame.live_at.0, window.from, next.0).map(Timestamp);
+                    recheck_at = recheck_at.into_iter().chain(next).min();
+                }
             }
             budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
             ranges.push(range);

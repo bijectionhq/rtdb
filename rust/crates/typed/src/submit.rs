@@ -1174,7 +1174,7 @@ pub struct ExpiredEvent {
     pub key: Vec<u8>,
     pub version: rtdb_index::projection::VersionId,
     pub deadline: i64,
-    pub group: Option<rtdb_index::kept_total::ExpiryGroup>,
+    pub group: Option<rtdb_index::kept_total::KeptGroup>,
 }
 
 /// One typed write a decided batch makes.

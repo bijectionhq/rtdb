@@ -39,9 +39,9 @@ use crate::{
 };
 
 use rtdb_index::{
-    derive::{Asserted, derive_event},
+    derive::{Asserted, ProjectableImage, derive_event},
     footprint::{Effect, Use},
-    kept_total::KeptTotalIdentity,
+    kept_total::{KeptGroup, KeptTotalIdentity},
     projection::VersionId,
     read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, TokenPayload, TokenSealer},
     section::{IndexDelta, Section, SectionKey},
@@ -756,7 +756,15 @@ impl MemoryDatabase {
             }
         }
         if let Some(clock) = &mut clock {
-            return Ok((clock.advance(now, &mut matcher) == Effect::Recheck).then_some(Version(self.head)));
+            let grouped_admission = time.filter(|time| time.frame.moving_valid_time)
+                .and_then(|time| time.recheck_at).is_some_and(|at| at <= now)
+                && basis.tables.get(&selection.table).is_some_and(|table| {
+                    maintained_keys(&table.def, table.generation, witness.cut().system_time.0).any(|(_, projection, _, key)| {
+                        witness.footprint().summary_section() == Some(&key)
+                            && crate::index_projection::groups_kept_erasures(&projection)
+                    })
+                });
+            return Ok((clock.advance(now, &mut matcher) == Effect::Recheck || grouped_admission).then_some(Version(self.head)));
         }
         let boundary = time.and_then(|time| time.recheck_at).or_else(|| row_scope.and_then(|(_, expiry)| expiry));
         Ok(boundary.filter(|&boundary| boundary <= now).map(|_| Version(self.head)))
@@ -914,18 +922,31 @@ impl Table {
 }
 
 impl State {
-    fn grouped_expiry_at(
+    fn grouped_carries_at(
         &self, key: &SectionKey, prefix: &[u8], through: Timestamp, valid_until: Timestamp, width: usize,
-    ) -> Result<rtdb_index::section::WideSummary> {
+    ) -> Result<(rtdb_index::section::WideSummary, Option<Timestamp>)> {
         let start = (key.clone(), prefix.to_vec(), Timestamp::MIN);
         let mut total = rtdb_index::section::WideSummary::zero(width);
-        for (_, summary) in self.grouped_expiry.range(start..)
+        let mut next = None;
+        for ((_, _, at), summary) in self.grouped_expiry.range(start..)
             .take_while(|((held, group, _), _)| held == key && group.starts_with(prefix))
-            .filter(|((_, _, at), _)| *at <= through && *at < valid_until)
+            .filter(|((_, _, at), _)| *at <= through)
         {
-            total = total.add_expiry(summary)?;
+            if *at < valid_until {
+                total = total.add_expiry(summary)?;
+            } else {
+                next = next.into_iter().chain([*at]).min();
+            }
         }
-        Ok(total)
+        Ok((total, next))
+    }
+
+    fn admit_group(&mut self, section: SectionKey, group: &KeptGroup, time: Timestamp) -> Result<()> {
+        let added = rtdb_index::section::Summary { rows: 1, length: 0, sums: group.sums().to_vec() }.widen();
+        let held = self.grouped_expiry.entry((section, group.key().to_vec(), time))
+            .or_insert_with(|| rtdb_index::section::WideSummary::zero(group.sums().len()));
+        *held = held.add_expiry(&added)?;
+        Ok(())
     }
 
     fn inherit(&mut self, filter: &ForkFilter) {
@@ -1044,19 +1065,24 @@ impl State {
                                 table: table.clone(), place: place.to_vec(), id: id.to_vec(), before: Vec::new(), action: ChangeAction::Erased,
                             } });
                         }
-                        let before_live = table_state.visible(events, |event| event.erased(erased)).into_iter()
-                            .any(|(row, _)| row.valid.contains(time) && row.live_at(time));
-                        if *ends_visible && before_live && let Some((place, _)) = rtdb_value::place::split_key(key) {
-                            for (index, projection, section) in crate::index_projection::section_keys(&table_state.def.def, table_state.generation) {
-                                use rtdb_index::projection::{Kind, Ordered};
-                                if matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. }
-                                    | Ordered::ExpiryFoldedTotal { keeps_erased: true, .. })) {
-                                    kept_totals.insert(KeptTotalIdentity {
-                                        database, table: section.table.clone(), index: index.into(),
-                                        generation: section.generation, projection: section.identity,
-                                    });
-                                    *self.kept_counts.entry((section, place.to_vec(), Timestamp(time))).or_default() += 1;
-                                }
+                        let source = table_state.visible(events, |event| event.erased(erased)).into_iter()
+                            .find(|(row, event)| row.valid.contains(time) && row.live_at(time) && versions.contains(&UnitVersion::at(event.version)));
+                        if *ends_visible && let Some((row, event)) = source {
+                            let mut carries = Vec::new();
+                            let image = Image { row, version: event.version };
+                            for (index, projection, added, section) in maintained_keys(&table_state.def, table_state.generation, time) {
+                                if !crate::index_projection::keeps_on_erase(&projection) { continue; }
+                                let group = crate::index_projection::kept_group(&table_state.def, &projection, &image.project(added))
+                                    .map_err(|_| Refusal::EvidenceUnavailable)?;
+                                kept_totals.insert(KeptTotalIdentity {
+                                    database, table: section.table.clone(), index: index.into(),
+                                    generation: section.generation, projection: section.identity,
+                                });
+                                carries.push((section, group));
+                            }
+                            for (section, group) in carries {
+                                self.admit_carry(section, &image.row.place, group.as_ref(), Timestamp(time))
+                                    .map_err(|_| Refusal::EvidenceUnavailable)?;
                             }
                         }
                     }
@@ -1068,19 +1094,13 @@ impl State {
                     }
                 }
                 Write::FoldExpired { table, place, projection, events } => {
-                    use rtdb_index::section::{SectionKey, Summary};
                     let generation = self.tables.get(table).ok_or_else(|| Refusal::UnknownTable { table: table.clone() })?.generation;
                     let key = SectionKey { table: table.table_ref(), identity: *projection, generation };
                     for event in events {
-                        if let Some(group) = &event.group {
-                            let added = Summary { rows: 1, length: 0, sums: group.sums().to_vec() }.widen();
-                            let held = self.grouped_expiry.entry((key.clone(), group.key().to_vec(), Timestamp(time)))
-                                .or_insert_with(|| rtdb_index::section::WideSummary::zero(group.sums().len()));
-                            *held = held.add_expiry(&added).map_err(|_| Refusal::EvidenceUnavailable)?;
+                        self.admit_carry(key.clone(), place, event.group.as_ref(), Timestamp(time))
+                            .map_err(|_| Refusal::EvidenceUnavailable)?;
+                        if event.group.is_some() {
                             expiry_transfers.insert((key.clone(), event.version));
-                        } else {
-                            let held = self.kept_counts.entry((key.clone(), place.clone(), Timestamp(time))).or_default();
-                            *held = held.checked_add(1).ok_or(Refusal::EvidenceUnavailable)?;
                         }
                     }
                 }
@@ -1092,6 +1112,15 @@ impl State {
             self.sections.insert(key.clone(), Section::new(merged));
         }
         Ok(evidence)
+    }
+
+    fn admit_carry(&mut self, section: SectionKey, place: &[u8], group: Option<&KeptGroup>, time: Timestamp) -> Result<()> {
+        if let Some(group) = group {
+            return self.admit_group(section, group, time);
+        }
+        let held = self.kept_counts.entry((section, place.to_vec(), time)).or_default();
+        *held = rtdb_index::total::add_kept(*held, 1)?;
+        Ok(())
     }
 
     fn apply_row(
@@ -1347,7 +1376,7 @@ impl Predecessor for PredecessorView<'_> {
                     rtdb_index::section::WideSummary::zero(width), |total, place| {
                         let (prefix, _) = crate::seek::ordered_prefix(&place, group).ok_or_else(AnswerReadToken::invalid)?;
                         let through = self.db.cut().system_time;
-                        let carry = self.db.state.grouped_expiry_at(section, &prefix, through, until, width)?;
+                        let (carry, _) = self.db.state.grouped_carries_at(section, &prefix, through, until, width)?;
                         total.add_expiry(&carry)
                     },
                 )
@@ -3549,6 +3578,38 @@ mod tests {
         row.expires = Some(crate::submit::Instant::At(20));
         apply(&mut db, 12, vec![Mutation::Put { table, row }]);
         assert_eq!(db.witness_changes(&witness, &scope, Timestamp(12)).unwrap(), Some(db.cut().basis.version()));
+    }
+
+    #[test]
+    fn grouped_live_erase_keeps_the_uncovered_group_and_sum_once() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.columns.push(ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
+        def.indexes = vec![IndexDef { name: "kept".into(), kind: IndexKind::Total {
+            group_by: vec!["body".into()], sums: vec!["amount".into()], keeps_erased: true,
+            overflow: Default::default(), on_expire: Default::default(), bound: None,
+        } }];
+        apply(&mut db, 1, vec![Mutation::DefineWithCoverage {
+            def, visibility: None, uncovered_fields: ["body".into(), "amount".into()].into(),
+        }]);
+        let row = |id, group, amount, unit: &[u8]| {
+            let Mutation::Put { table, mut row } = put(id, group, unit) else { unreachable!() };
+            row.columns.insert("amount".into(), Term::Value(Value::Int64(amount)));
+            Mutation::Put { table, row }
+        };
+        apply(&mut db, 2, vec![row(1, "a", -10, b"secret"), row(2, "b", 50, b"other")]);
+        apply(&mut db, 3, vec![row(1, "a", -3, b"secret")]);
+        let erase = Mutation::Erase(EraseUnits { units: [b"secret".to_vec()].into(), permit: [8; 32], hold: None });
+        assert!(matches!(apply(&mut db, 4, vec![erase.clone()]), Evidence::Applied { .. }));
+        apply(&mut db, 5, vec![erase]);
+        let queries = ["a", "b"].map(|group| Query {
+            shape: Shape::Total { index: "kept".into(), group: vec![Value::Utf8(group.into())], frame: None },
+            ..text()
+        });
+        let read = complete(db.read(&queries, None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(5), None)).unwrap();
+        assert_eq!(read.result.answers[0].answer, Answer::Total { count: 1, sums: vec![-3] });
+        assert_eq!(read.result.answers[1].answer, Answer::Total { count: 1, sums: vec![50] });
+        assert!(!db.state.events().any(|event| event.erased(&[UnitDigest::of(b"secret")].into())));
     }
 
     #[test]

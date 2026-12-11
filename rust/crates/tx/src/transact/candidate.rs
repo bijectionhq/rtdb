@@ -368,54 +368,48 @@ impl<'a> Candidate<'a> {
         self.fold_tallies()
     }
 
-    /// The kept counts the erase of `row_id`'s visible version, at `iid`, among `versions`, carries: one per kept-total
-    /// projection of its table. A database of shards also carries each count's event with its expiry evidence (SHARD-v2
-    /// R44), for the owner of the row's cell to settle once; a database of one shard carries none, as before.
+    /// Derive the carry from the exact version the erase ends, using the table generation's committed coverage.
     fn kept_counts(
         &self, table: &TableRef, row_id: &EntityId, iid: rtdb_value::id::Iid, versions: &[rtdb_fold_core::erasure::EraseMark],
     ) -> Result<BTreeSet<super::db_writer::KeptCount>> {
         use crate::typed::cells;
         use rtdb_typed::{index_projection, model::TableName};
-        use rtdb_index::{kept_total::{ErasedColumns, KeptEvent, KeptTotal}, projection::{Kind, Ordered}};
+        use rtdb_index::{derive::ProjectableImage, kept_total::KeptEvent};
 
         let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(BTreeSet::new()); };
         let id = EntityId::Binary(cells::definition_id(&name));
         let Some(stored) = self.row(&cells::definitions(), &id, self.cut.system_time)?.and_then(|row| row.cells)
             else { return Ok(BTreeSet::new()); };
         let defined = cells::decode_definition(&stored)?;
-        // At N = 1 the visible version is read only where the table expires, as before.
-        let placed = !self.meta.shard_placement().is_absent();
-        let visible = if defined.def.expires || placed { self.row(table, row_id, self.cut.system_time)? } else { None };
-        let mut deadline = None;
-        if defined.def.expires {
-            let Some(stored) = visible.as_ref().and_then(|row| row.cells.as_ref())
-                else { return Ok(BTreeSet::new()); };
-            deadline = cells::expiry(stored)?;
-            if deadline.is_some_and(|expiry| expiry <= self.cut.system_time.0) {
-                return Ok(BTreeSet::new());
-            }
+        let kept: Vec<_> = index_projection::maintained_keys(&defined, 0, self.cut.system_time.0)
+            .filter(|(_, projection, _, _)| index_projection::keeps_on_erase(projection)).collect();
+        if kept.is_empty() { return Ok(BTreeSet::new()); }
+        let Some(visible) = self.row(table, row_id, self.cut.system_time)? else { return Ok(BTreeSet::new()); };
+        let Some(stored) = visible.cells.as_ref() else { return Ok(BTreeSet::new()); };
+        let deadline = if defined.def.expires { cells::expiry(stored)? } else { None };
+        if deadline.is_some_and(|expiry| expiry <= self.cut.system_time.0) { return Ok(BTreeSet::new()); }
+        let forged = || super::db_writer::kept_event_forged("A kept transfer could not identify its erased predecessor");
+        let EntityId::Binary(key) = row_id else { return Err(forged()); };
+        let (place, _) = rtdb_value::place::split_key(key).ok_or_else(forged)?;
+        let placement = self.meta.shard_placement();
+        let events = self.view.reads.point(table, iid)?;
+        let source = events.iter().find(|source| source.system_from == visible.system_from && source.valid_time == visible.valid
+            && matches!(&source.operation, rtdb_format::event::StoredOperation::Put(cells) if cells == stored)).ok_or_else(forged)?;
+        let version = rtdb_fold_persisted::index::derive::version_of(source);
+        if !versions.iter().any(|mark| mark.time == visible.system_from && mark.ordinal == version.ordinal) {
+            return Err(forged());
         }
-        // The event the erase ends: the visible version among the ones it names, at the owner of its cell at this cut.
-        let event = |projection: [u8; 32]| -> Option<KeptEvent> {
-            let placement = self.meta.shard_placement();
-            if !placed { return None; }
-            let visible = visible.as_ref()?;
-            let ended = versions.iter().filter(|mark| mark.time == visible.system_from).max()?;
-            let (EntityId::Binary(key), Some(definition)) = (row_id, self.meta.table(table)) else { return None };
-            let (place, _) = rtdb_value::place::split_key(key)?;
-            Some(KeptEvent {
+        let image = index_projection::Image { row: cells::row(&defined, key, visible.valid, stored)?, version };
+        let generation = self.meta.table(table).ok_or_else(forged)?.generation;
+        kept.into_iter().map(|(name, projection, added, section)| {
+            let group = index_projection::kept_group(&defined, &projection, &image.project(added))?;
+            let event = Some(KeptEvent {
                 database: self.cut.basis.database_id(), ended_at: self.cut.basis.position(),
                 owner: placement.owner(super::db_writer::kept_event_cell(self.view.head, table, iid)).shard.0,
-                table: table.clone(), generation: definition.generation, projection, place: place.to_vec(), row: iid.0,
-                version: (ended.time.0, ended.ordinal), deadline,
-            })
-        };
-        index_projection::section_keys(&defined.def, 0).filter_map(|(name, projection, key)| {
-            matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. }
-                | Ordered::ExpiryFoldedTotal { keeps_erased: true, .. })).then(|| {
-                KeptTotal::admit(&projection, ErasedColumns::WholeRow)?;
-                Ok(super::db_writer::KeptCount { index: name.to_owned(), projection: key.identity, event: event(key.identity) })
-            })
+                table: table.clone(), generation, projection: section.identity, place: place.to_vec(), row: iid.0,
+                version: (version.system_from, version.ordinal), deadline,
+            });
+            Ok(super::db_writer::KeptCount { index: name.to_owned(), projection: section.identity, event, group })
         }).collect()
     }
 

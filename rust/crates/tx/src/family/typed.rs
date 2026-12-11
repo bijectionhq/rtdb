@@ -1309,6 +1309,25 @@ fn version_at_of(version: proto::VersionAt) -> Result<VersionAt> {
     })
 }
 
+pub(crate) fn kept_group(group: &rtdb_index::kept_total::KeptGroup) -> proto::folded_expiry::Group {
+    proto::folded_expiry::Group {
+        ordered_group: Some(group.key().to_vec()),
+        sums_i128: group.sums().iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
+    }
+}
+
+pub(crate) fn kept_group_of(group: proto::folded_expiry::Group, place: &[u8]) -> Result<rtdb_index::kept_total::KeptGroup> {
+    let ordered_group = required(group.ordered_group, "a kept carry's ordered group")?;
+    if !rtdb_value::index_key::split_ordered_place(&ordered_group).is_some_and(|(name, _)| name == place)
+        || group.sums_i128.len() > rtdb_typed::model::MAX_COLUMNS
+    {
+        return Err(invalid("A kept carry must match its event's place and have a bounded measure width"));
+    }
+    let sums = group.sums_i128.into_iter().map(|sum| array(sum, "a kept carry coefficient").map(i128::from_be_bytes))
+        .collect::<Result<Vec<_>>>()?;
+    rtdb_index::kept_total::KeptGroup::new(ordered_group, sums).ok_or_else(|| invalid("A kept carry needs an ordered group or sum"))
+}
+
 pub(crate) fn folded_expiry(name: &TableName, place: &[u8], projection: &[u8; 32], events: &BTreeSet<ExpiredEvent>) -> proto::FoldedExpiry {
     proto::FoldedExpiry {
         table: Some(table(name)), place: Some(place.to_vec()), projection: Some(projection.to_vec()),
@@ -1316,10 +1335,7 @@ pub(crate) fn folded_expiry(name: &TableName, place: &[u8], projection: &[u8; 32
             key: Some(event.key.clone()), iid: Some(event.version.iid.to_vec()),
             version: Some(version_at(&VersionAt { system_from: Timestamp(event.version.system_from), ordinal: event.version.ordinal })),
             deadline_micros: Some(event.deadline),
-            group: event.group.as_ref().map(|group| proto::folded_expiry::Group {
-                ordered_group: Some(group.key().to_vec()),
-                sums_i128: group.sums().iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
-            }),
+            group: event.group.as_ref().map(kept_group),
         }).collect(),
     }
 }
@@ -1344,17 +1360,7 @@ pub(crate) fn folded_expiry_of(fold: proto::FoldedExpiry) -> Result<(TableName, 
             system_from: source.system_from.0,
             ordinal: source.ordinal,
         };
-        let group = event.group.map(|group| {
-            let ordered_group = required(group.ordered_group, "an expiry carry's ordered group")?;
-            if !rtdb_value::index_key::split_ordered_place(&ordered_group).is_some_and(|(name, _)| name == place)
-                || group.sums_i128.len() > rtdb_typed::model::MAX_COLUMNS
-            {
-                return Err(invalid("An expiry carry must match its event's place and have a bounded measure width"));
-            }
-            let sums = group.sums_i128.into_iter().map(|sum| array(sum, "an expiry carry coefficient").map(i128::from_be_bytes))
-                .collect::<Result<Vec<_>>>()?;
-            rtdb_index::kept_total::ExpiryGroup::new(ordered_group, sums).ok_or_else(|| invalid("An expiry carry needs an ordered group or sum"))
-        }).transpose()?;
+        let group = event.group.map(|group| kept_group_of(group, &place)).transpose()?;
         events.insert(ExpiredEvent { key, version, deadline: required(event.deadline_micros, "an expired event's deadline")?, group });
     }
     Ok((table_name_of(fold.table)?, place, array(required(fold.projection, "an expiry fold's projection")?, "projection")?, events))
@@ -1674,7 +1680,7 @@ mod tests {
 
     #[test]
     fn grouped_expiry_wire_keeps_only_the_ordered_key_and_exact_coefficients() {
-        use rtdb_index::{kept_total::ExpiryGroup, projection::VersionId};
+        use rtdb_index::{kept_total::KeptGroup, projection::VersionId};
         use rtdb_value::index_key::{FieldValue, ordered_field, ordered_place};
 
         let place = b"one";
@@ -1684,7 +1690,7 @@ mod tests {
             key: rtdb_value::place::row_key(place, b"event"),
             version: VersionId { iid: [1; 16], system_from: 7, ordinal: 3 },
             deadline: 9,
-            group: ExpiryGroup::new(key, vec![i128::MIN, 17]),
+            group: KeptGroup::new(key, vec![i128::MIN, 17]),
         };
         let events = BTreeSet::from([event]);
         let folded = folded_expiry(&notes(), place, &[11; 32], &events);

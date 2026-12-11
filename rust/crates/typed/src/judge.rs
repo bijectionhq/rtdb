@@ -776,7 +776,9 @@ fn materialize<'v, V: Predecessor>(
                 if let Some(column) = label && column != crate::model::PLACE
                     && (!def.column(column).is_some_and(|declared| declared.ty == ColumnType::Binary)
                         || def.indexes.iter().any(|index| matches!(index.kind,
-                            crate::model::IndexKind::Total { on_expire: crate::model::OnExpire::Fold, .. })))
+                            crate::model::IndexKind::Total { on_expire: crate::model::OnExpire::Fold, .. })
+                            || matches!(&index.kind, crate::model::IndexKind::Total { keeps_erased: true, group_by, sums, .. }
+                                if !group_by.is_empty() || !sums.is_empty())))
                 {
                     return Err(invalid());
                 }

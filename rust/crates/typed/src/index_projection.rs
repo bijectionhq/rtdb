@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::{
     derive::{IndexTarget, ProjectableImage, signed},
-    kept_total::{ErasedColumns, ExpiryGroup, KeptTotal},
+    kept_total::{ErasedColumns, KeptGroup, KeptTotal},
     projection::{Kind, Ordered, Projection, RowImage, SumColumn, VersionId},
     router::CommittedRouter,
     section::{SectionKey, Sign, SignedEntry},
@@ -68,17 +68,12 @@ fn project(def: &TableDef, index: &IndexDef, added: &[ColumnDef], sliced: bool) 
 
 pub fn ordered_slices(def: &TableDef) -> bool { def.valid_time || def.expires }
 
-/// A live erase keeps only a count. An expiry fold can also carry fields
-/// explicitly outside the table generation's unit coverage.
+/// Kept totals may read only fields outside the table generation's unit coverage.
 pub fn admit_kept_totals(def: &TableDef, uncovered: &BTreeSet<String>) -> Result<()> {
     for (_, projection, _) in section_keys(def, 0) {
-        let coverage = match projection.kind {
-            Kind::Ordered(Ordered::ExpiryFoldedTotal { keeps_erased: false, .. }) => ErasedColumns::Except(uncovered),
-            Kind::Ordered(Ordered::KeptTotal { .. } | Ordered::ExpiryFoldedTotal { keeps_erased: true, .. }) =>
-                ErasedColumns::WholeRow,
-            _ => continue,
-        };
-        KeptTotal::admit(&projection, coverage)?;
+        if matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. } | Ordered::ExpiryFoldedTotal { .. })) {
+            KeptTotal::admit(&projection, ErasedColumns::Except(uncovered))?;
+        }
     }
     Ok(())
 }
@@ -122,16 +117,37 @@ pub fn expiry_fold_projections(defined: &Defined, now_micros: i64) -> impl Itera
 }
 
 /// Derive a payload-free group from the named definition and the actual ended event.
-pub fn expiry_group(defined: &Defined, identity: [u8; 32], now: i64, image: &Image) -> Result<Option<ExpiryGroup>> {
+pub fn expiry_group(defined: &Defined, identity: [u8; 32], now: i64, image: &Image) -> Result<Option<KeptGroup>> {
     let invalid = || rtdb_value::error::Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION,
         "An expired event does not match an admitted total projection");
     let (_, projection, added, _) = maintained_keys(defined, 0, now).find(|(.., key)| key.identity == identity).ok_or_else(invalid)?;
-    let Kind::Ordered(Ordered::ExpiryFoldedTotal { keeps_erased, .. }) = &projection.kind else { return Err(invalid()); };
-    let coverage = if *keeps_erased { ErasedColumns::WholeRow } else { ErasedColumns::Except(&defined.uncovered_fields) };
-    let checked = KeptTotal::admit(&projection, coverage)?;
-    if Projection::is_expiry_folded_count(&identity) { return Ok(None); }
-    let carry = checked.contribution(&image.project(added)).ok_or_else(invalid)?;
-    ExpiryGroup::new(carry.group().to_vec(), carry.summary().sums.clone()).ok_or_else(invalid).map(Some)
+    if !matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. })) { return Err(invalid()); }
+    kept_group(defined, &projection, &image.project(added))
+}
+
+pub fn keeps_on_erase(projection: &Projection) -> bool {
+    matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. } | Ordered::ExpiryFoldedTotal { keeps_erased: true, .. }))
+}
+
+pub fn groups_kept_erasures(projection: &Projection) -> bool {
+    let group_by = match &projection.kind {
+        Kind::Ordered(Ordered::KeptTotal { group_by } | Ordered::ExpiryFoldedTotal { group_by, keeps_erased: true }) => group_by,
+        _ => return false,
+    };
+    !group_by.is_empty() || !projection.sums.is_empty()
+}
+
+pub fn kept_group(defined: &Defined, projection: &Projection, row: &dyn RowImage) -> Result<Option<KeptGroup>> {
+    let invalid = || rtdb_value::error::Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION,
+        "A kept event does not match an admitted total projection");
+    let checked = KeptTotal::admit(projection, ErasedColumns::Except(&defined.uncovered_fields))?;
+    let carry = checked.contribution(row).ok_or_else(invalid)?;
+    if carry.summary().sums.is_empty()
+        && rtdb_value::index_key::split_ordered_place(carry.group()).is_some_and(|(_, fields)| fields.is_empty())
+    {
+        return Ok(None);
+    }
+    KeptGroup::new(carry.group().to_vec(), carry.summary().sums.clone()).ok_or_else(invalid).map(Some)
 }
 
 /// The section key `def`'s index `name` is read under at `generation`, where the typed store maintains it.

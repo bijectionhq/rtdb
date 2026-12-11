@@ -2055,10 +2055,25 @@ class ShellTests(unittest.TestCase):
             ("", "crate::index_projection::admit_kept_totals(def, &uncovered_fields).ok();"),
         )
         self.check_rejected_replacements(
-            "kept-total-erasure", "typed expiry admission permits only declared uncovered inputs and preserves live erase coverage",
-            "        KeptTotal::admit(&projection, coverage)?;",
+            "kept-total-erasure", "typed kept totals use only the immutable uncovered inputs",
+            "KeptTotal::admit(&projection, ErasedColumns::Except(uncovered))?;",
             ("", "KeptTotal::admit(&projection, ErasedColumns::Columns(&Default::default()))?;"),
         )
+        for law, original, replacement in (
+            ("a live erase authors its group from the exact unexpired predecessor and committed coverage",
+             "expiry <= self.cut.system_time.0", "expiry < self.cut.system_time.0"),
+            ("a live erase authors its group from the exact unexpired predecessor and committed coverage",
+             "mark.ordinal == version.ordinal", "true"),
+            ("a live erase authors its group from the exact unexpired predecessor and committed coverage",
+             "let group = index_projection::kept_group(&defined, &projection, &image.project(added))?;", "let group = None;"),
+            ("a grouped live carry requires its exact event in the record",
+             "family::typed::kept_group_of(group, &source.place)", "family::typed::kept_group_of(group, b\"anywhere\")"),
+            ("grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries",
+             "|| !event.unexpired_at(at.0) || carry.expiry_folded()", "|| carry.expiry_folded()"),
+            ("grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries",
+             ".range(start..end).filter(|((_, _, _, live_erase), _)| !live_erase);", ".range(start..end);"),
+        ):
+            self.check_rejected_replacements("kept-total-erasure", law, original, (replacement,))
         self.check_rejected_replacements(
             "kept-total-erasure", "replaying a typed erase carries only the logical place into the kept total",
             "let (place, _) = rtdb_value::place::split_key(key).ok_or_else(super::invalid_record)?;",
@@ -18236,11 +18251,14 @@ class ShellTests(unittest.TestCase):
             ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
              "self.settle_kept(event, floor, |section|", "self.admit_without_settlement(event, floor, |section|"),
             ("a grouped history compacts a whole ordered group strictly below the floor",
-             "let mut admissions = self.0.range(start..end);", "let mut admissions = self.0.range(start..=end);"),
+             "self.0.range(start..end).filter(|((_, _, _, live_erase), _)| !live_erase);",
+             "self.0.range(start..=end).filter(|((_, _, _, live_erase), _)| !live_erase);"),
             ("grouped expiry checkpoints preserve signed wide coefficients",
              "summary.sums.iter().map(|sum| sum.to_be_bytes().to_vec())", "summary.sums.iter().map(|_| vec![0; 32])"),
             ("a grouped prefix reads admissions only through its pinned cut",
-             ".filter(|((_, _, at), _)| *at <= through)\n            .try_fold", ".try_fold"),
+             ".filter(|((_, _, at, _), _)| *at <= through)\n            .try_fold", ".try_fold"),
+            ("a grouped prefix reads admissions only through its pinned cut",
+             "if *at < valid_until {", "if *at <= valid_until {"),
             ("a fork inherits the grouped residues only through its parent's selected cut",
              "grouped_expiry_carries: grouped_expiry_carries.through(through),", "grouped_expiry_carries: grouped_expiry_carries.clone(),"),
         ):

@@ -82,15 +82,15 @@ impl KeptContribution {
     pub fn summary(&self) -> &Summary { &self.summary }
 }
 
-/// One expiry transfer's ordered group and exact coefficients.
+/// One kept transfer's ordered group and exact coefficients.
 /// The author binds it to its original event and projection before sealing the decision.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ExpiryGroup {
+pub struct KeptGroup {
     key: Vec<u8>,
     sums: Vec<i128>,
 }
 
-impl ExpiryGroup {
+impl KeptGroup {
     pub fn new(key: Vec<u8>, sums: Vec<i128>) -> Option<Self> {
         let (_, mut group) = rtdb_value::index_key::split_ordered_place(&key)?;
         if group.is_empty() && sums.is_empty() { return None; }
@@ -101,9 +101,9 @@ impl ExpiryGroup {
     pub fn key(&self) -> &[u8] { &self.key }
     pub fn sums(&self) -> &[i128] { &self.sums }
 
-    pub fn contribution(&self, projection: [u8; 32]) -> KeptContribution {
+    pub fn contribution(&self, projection: [u8; 32], expiry_folded: bool) -> KeptContribution {
         KeptContribution {
-            projection, expiry_folded: true, group: self.key.clone(),
+            projection, expiry_folded, group: self.key.clone(),
             summary: Summary { rows: 1, length: 0, sums: self.sums.clone() },
         }
     }

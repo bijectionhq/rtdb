@@ -633,14 +633,14 @@ impl TableDef {
                         && columns.iter().collect::<BTreeSet<_>>().len() == columns.len()
                         && columns.iter().all(|column| column == WRITTEN_COLUMN || fits(column, &ColumnType::ordered))
                 }
-                IndexKind::Total { group_by, sums, on_expire, bound, .. } => {
+                IndexKind::Total { group_by, sums, keeps_erased, on_expire, bound, .. } => {
                     if *on_expire == OnExpire::Fold && (!self.expires || self.valid_time) {
                         return Err(format!("A folding total of {} requires event expiry without valid-time slices", self.table));
                     }
-                    if *on_expire == OnExpire::Fold && (!group_by.is_empty() || !sums.is_empty())
+                    if (*keeps_erased || *on_expire == OnExpire::Fold) && (!group_by.is_empty() || !sums.is_empty())
                         && (self.place_by.is_some() || bound.is_some())
                     {
-                        return Err(format!("A grouped expiry total of {} requires a Home table and has no capacity bound", self.table));
+                        return Err(format!("A grouped kept total of {} requires a Home table and has no capacity bound", self.table));
                     }
                     bound.as_ref().is_none_or(|bound| bound.fits(group_by, sums, |name| self.column(name).map(|column| column.ty.clone())))
                         && group_by.iter().collect::<BTreeSet<_>>().len() == group_by.len()
@@ -679,7 +679,7 @@ pub struct Defined {
     pub def: TableDef,
     pub added: BTreeMap<String, u64>,
     pub staged: Vec<StagedIndex>,
-    /// Application fields outside unit coverage for expiry summaries, fixed when the table is born.
+    /// Application fields outside unit coverage for kept summaries, fixed when the table is born.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub uncovered_fields: BTreeSet<String>,
 }

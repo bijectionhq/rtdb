@@ -685,7 +685,7 @@ fn a_kept_total_carry_follows_its_row_s_cell_and_is_not_counted_again_by_a_shard
     let erase = |place: &[u8], iid: [u8; 16]| Effect::EraseVersions {
         table: TableRef::new("app", "items"), id: EntityId::Binary(rtdb_value::place::row_key(place, b"r1")),
         iid: rtdb_value::id::Iid(iid), versions: Vec::new(), ends_visible: true,
-        kept_counts: std::collections::BTreeSet::from([KeptCount { index: "total".into(), projection: [1; 32], event: None }]),
+        kept_counts: std::collections::BTreeSet::from([KeptCount { index: "total".into(), projection: [1; 32], event: None, group: None }]),
     };
     let (alpha, beta) = (erase(b"alpha", [2; 16]), erase(b"beta", [3; 16]));
     let tx = ResolvedTransact {
@@ -1189,7 +1189,7 @@ fn a_kept_event_naming_another_cut_owner_row_or_an_expired_row_is_refused_before
         database: [1; 16], ended_at: 4, owner: 0, table: table.clone(), generation, projection: [4; 32], place: b"eu".to_vec(),
         row: [6; 16], version: (20, 1), deadline: Some(90),
     };
-    let count = KeptCount { index: "total".into(), projection: [4; 32], event: Some(event.clone()) };
+    let count = KeptCount { index: "total".into(), projection: [4; 32], event: Some(event.clone()), group: None };
     authenticate_kept_event(&head, &meta, cut, &erased, &count, &event).unwrap();
     let forged = [
         KeptEvent { database: [2; 16], ..event.clone() },

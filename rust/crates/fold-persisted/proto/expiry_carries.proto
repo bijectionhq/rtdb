@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package rtdb.fold;
 
-// Payload-free expiry residues scoped to a single owner.
+// Payload-free grouped residues scoped to a single owner.
 message GroupedExpiryCarries {
   message Admission {
     string schema = 1;
@@ -14,6 +14,8 @@ message GroupedExpiryCarries {
     uint64 rows = 7;
     // Signed 256-bit coefficients, fixed-width big-endian two's complement.
     repeated bytes sums = 8;
+    // Live erase admissions retain their valid-time boundary across compaction.
+    bool live_erase = 9;
   }
   repeated Admission admissions = 1;
 }

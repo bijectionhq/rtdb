@@ -150,24 +150,24 @@ It nets that read's transaction-local events with the retained sections and appl
   `IndexDef.Total.keeps_erased` selects a distinct total projection identity.
   An expiry-folded count combines carries strictly below the surviving history floor within their projection and place.
   It keeps the individual entries at and above the floor for retained reads and signed witness matching.
-  The folded head also has a grouped expiry register keyed by projection section, ordered place and group, and settlement time.
+  The folded head also has a grouped carry register keyed by projection section, ordered place and group, and settlement time.
   It checkpoints counts and signed 256-bit measure coefficients in `rtdb.fold.GroupedExpiryCarries` so combining owner partials can apply the overflow policy after all contributions.
-  It combines only admissions of the same ordered group below the retained history floor.
+  It combines only expiry admissions of the same ordered group below the retained history floor.
+  Live erase admissions retain their valid-time boundaries through compaction.
   A fork caps the inherited register at the selected parent cut.
   A carry subject to a valid-time selector keeps its admission time.
   The ordered definition judge admits it only when its group, partition, filter and measure fields lie outside erasable unit coverage.
   It refuses covered fields, including Decimal measures, as `ErasedAggregateField` before staging or declaring the projection.
   Whole-row unit coverage permits an ungrouped count per logical place.
-  A fresh typed definition can declare which application fields are outside unit coverage for grouped expiry via `TableDef.uncovered_fields`.
+  A fresh typed definition can declare which application fields are outside unit coverage for grouped carries via `TableDef.uncovered_fields`.
   The ordered judge fixes that set for the table generation and preserves it across stages and evolving definitions.
-  Expiry-only grouped totals over these fields are admitted on Home tables without an escrowed bound.
-  Live `keeps_erased` totals retain whole-row coverage.
+  Expiry folding and live `keeps_erased` can group and sum these fields on Home tables without an escrowed bound.
   The writer authenticates the exact ended row version, elapsed deadline and admitted group transfer before sealing its effect.
   The reader combines the retained prefix and signed row partials at the captured cut before applying overflow.
   The live matcher nets a grouped transfer only with the retraction of its settled source at that same cut.
   A carry contains its admitted group key and additive summary, with no row id or payload.
-  An exact typed erase that removes a current, unexpired contribution carries the admitted projection identities in its signed record.
-  Apply folds one count per admitted projection and logical place at the same cut as the erase.
+  An exact typed erase that removes a current, unexpired contribution carries the admitted projection identities and any grouped contribution in its signed record.
+  Apply authenticates the event and settles one contribution per admitted projection at the same cut as the erase.
   The erased version and its payload are masked and purged as usual.
   The signed head's erasure section checkpoints the residue independently of row and index files, so file repair cannot reintroduce a source value or remove the count.
   A named total includes the payload-free counts whose place and carry interval it selects.

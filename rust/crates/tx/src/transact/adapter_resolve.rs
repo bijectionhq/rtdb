@@ -793,7 +793,7 @@ fn answer_changed(
             places.into_iter().filter(|place| admits_carry(place)).try_fold(
                 rtdb_index::section::WideSummary::zero(width), |total, place| {
                     let (prefix, _) = index::ordered_prefix(&place, group).ok_or_else(invalid_record)?;
-                    let carry = view.meta().grouped_expiry_at(section, &prefix, through, valid_until, width)?;
+                    let (carry, _) = view.meta().grouped_carries_at(section, &prefix, through, valid_until, width)?;
                     total.add_expiry(&carry)
                 },
             )
@@ -1032,10 +1032,14 @@ fn witness_part_at(
     let summary = (use_as == Use::Live).then(|| witness.footprint().summary_section()).flatten();
     let mut summary_slices = Vec::new();
     let expiry = if let Some(section) = summary {
+        let mut grouped_admission = None;
         if !data_empty && let Some(target) = rtdb_typed::index_projection::index_targets(defined, generation, at.system_time.0).find(|target| target.key == *section) {
             let time = witness.footprint().total_time();
             let live_at = time.map_or(at.system_time, |time| time.frame.live_at);
             let moving = time.is_some_and(|time| time.frame.moving_valid_time);
+            if moving && rtdb_typed::index_projection::groups_kept_erasures(&target.projection) {
+                grouped_admission = time.and_then(|time| time.recheck_at);
+            }
             let rows = if moving {
                 let mut rows = Vec::new();
                 let places: BTreeSet<_> = witness.footprint().summary_places().filter(|place| owned(place)).collect();
@@ -1064,7 +1068,7 @@ fn witness_part_at(
                 }
             }
         }
-        None
+        grouped_admission
     } else if let Some(time) = witness.footprint().total_time() {
         time.recheck_at
     } else if !data_empty && defined.def.expires {
@@ -1228,10 +1232,12 @@ pub fn judge_witness_parts(
                 return Ok(super::LiveWitness::Invalidated);
             }
         }
-        if router.is_some() || epoch.is_some() || clock.advance(now, &mut matcher) == Matched::Recheck {
+        if router.is_some() || epoch.is_some() || expiry.is_some_and(|expiry| expiry <= now)
+            || clock.advance(now, &mut matcher) == Matched::Recheck
+        {
             return Ok(super::LiveWitness::Invalidated);
         }
-        return Ok(super::LiveWitness::Stable { expiry: clock.next() });
+        return Ok(super::LiveWitness::Stable { expiry: clock.next().into_iter().chain(expiry).min() });
     }
     let first = first_recheck(witness, Use::Live, merged).into_iter().chain(router).chain(epoch).min();
     Ok(match (first, expiry) {
@@ -1460,7 +1466,7 @@ pub(super) fn verify_expiry_transfers(
 }
 
 fn expiry_group(defined: &Defined, projection: [u8; 32], at: Timestamp, ended: &StoredEvent, event: &ExpiredEvent)
-    -> Result<Option<rtdb_index::kept_total::ExpiryGroup>>
+    -> Result<Option<rtdb_index::kept_total::KeptGroup>>
 {
     let StoredOperation::Put(stored) = &ended.operation else { return Err(invalid_record()); };
     let row = cells::row(defined, &event.key, ended.valid_time, stored)?;
