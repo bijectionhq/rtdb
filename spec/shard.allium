@@ -1074,7 +1074,7 @@ entity XactCoordinatorRecovery {
     }
 }
 
--- R87 §2.4-X X.11 reader rollout: Held is a placed-only shard operation in an owner's data stream.
+-- R87 §2.4-X X1-S and X.11: Held is a placed-only shard operation in an owner's data stream.
 -- Its sealed version is below the transaction version, and its terminal slot is above the decision slot.
 -- Home replay consumes its frame without applying a share or changing placement, including when Home is the only open stream.
 entity HeldFrameOpening {
@@ -1082,6 +1082,8 @@ entity HeldFrameOpening {
     placed: Boolean
     data_stream: Boolean
     timed: Boolean
+    frame_lsn: Integer
+    signed_offset: Integer
     frame_version: Integer
     transaction_version: Integer
     terminal_version: Integer
@@ -1089,6 +1091,7 @@ entity HeldFrameOpening {
 
     invariant OpenedHeldUsesOrderedDataSlots {
         opened implies placed and data_stream and timed
+            and frame_version = frame_lsn + signed_offset
             and frame_version < transaction_version and terminal_version > transaction_version + 1
     }
 

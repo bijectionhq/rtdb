@@ -15,7 +15,14 @@
     {
       "paths": ["rust/crates/tx/src/log_entry.rs"],
       "require": {
-        "X.11 and XT-TIME open Held only on a timed placed data frame": "return next\\.placed && next\\.coordinates\\.stream != FrameStream::Control\\s*&& matches!\\(next\\.time, ContinuingTime::Committed\\(_\\)\\) && next\\.commitment\\.is_none\\(\\);[\\s\\S]*Record::Shard\\(operation @ ShardRecord::Held \\{ \\.\\. \\}\\) => \\{\\s*if !matches!\\(header, FrameHeader::Continuing\\(next\\) if agrees_with_shard_header\\(operation, next\\)\\)"
+        "X.11 and XT-TIME open Held only on a timed placed data frame": "return next\\.placed && next\\.coordinates\\.stream != FrameStream::Control\\s*&& matches!\\(next\\.time, ContinuingTime::Committed\\(_\\)\\) && next\\.commitment\\.is_none\\(\\)\\s*&& next\\.coordinates\\.version\\(at\\)\\.is_ok_and\\(\\|held_at\\| held_at\\.0 < \\*v\\);[\\s\\S]*Record::Shard\\(operation @ ShardRecord::Held \\{ \\.\\. \\}\\) => \\{\\s*if !matches!\\(header, FrameHeader::Continuing\\(next\\) if agrees_with_shard_header\\(operation, next, at\\)\\)",
+        "X1-S checks Held using the recorded position in both entry readers": "decode_body\\(\\&framed\\.record, \\&header, at\\)\\?[\\s\\S]*?pub fn payload_body\\(plain: &\\[u8\\], header: &FrameHeader, at: Lsn\\)[\\s\\S]*?decode_body\\(\\&framed\\.record, header, at\\)\\?"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/record_protection.rs"],
+      "require": {
+        "X1-S opens the protected Held body at its authenticated position": "self\\.keys\\.open\\(opening\\.header\\.address\\(at\\)\\?, &opening\\.header, commit, sealed\\)\\.await\\?[\\s\\S]*?payload_body\\(payload\\.plaintext\\(\\), &opening\\.header, at\\)\\?"
       }
     },
     {

@@ -2014,6 +2014,7 @@ verification/tla/XactHeldReader.tla	-	tla	keep	r87-xact	X.11 placed Held decodin
 verification/tla/XactHeldReaderFoldShare.cfg	-	tla	keep	r87-xact	X.11 Held folds a share mutant	design	active
 verification/tla/XactHeldReaderOpenAtV.cfg	-	tla	keep	r87-xact	X1-S Held at the decision version mutant	design	active
 verification/tla/XactHeldReaderReadControl.cfg	-	tla	keep	r87-xact	X.11 Held on Control mutant	design	active
+verification/tla/XactHeldReaderUsePhysicalLsn.cfg	-	tla	keep	r87-xact	X1-S Held judged at its physical LSN mutant	design	active
 verification/tla/OwnerCopyReseal.cfg	-	tla	keep	r87-x4-guards	X4 participant copy reseal and append ordering	design	active
 verification/tla/OwnerCopyReseal.tla	-	tla	keep	r87-x4-guards	X4 participant copy reseal and append ordering	design	active
 verification/tla/OwnerCopyResealPassUnknown.cfg	-	tla	keep	r87-x4-guards	X4 participant copy reseal and append ordering	design	active

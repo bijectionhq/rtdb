@@ -22,6 +22,11 @@
       "name": "tlc-xact-held-reader-fold-share",
       "config": "verification/tla/XactHeldReaderFoldShare.cfg",
       "violation": "HeldFoldsNoShare"
+    },
+    {
+      "name": "tlc-xact-held-reader-use-physical-lsn",
+      "config": "verification/tla/XactHeldReaderUsePhysicalLsn.cfg",
+      "violation": "OpenedHeldUsesOrderedDataSlots"
     }
   ]
 }

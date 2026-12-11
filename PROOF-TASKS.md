@@ -3906,3 +3906,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: Home unit prefix design §§1–7, HP-1 through HP-5, SHARD-v2 §5.1 R97 K2–K6 and K13, `spec/{shard,erasure}.allium`, `home-unit-prefix`, `r97-shard-anchor`, PO-1.
 - mutation-controls: NumericHome, CarryByNumber, ZeroIsHome, InstallAnywhere, HomeReplyEmpty, DbScopedPrefix.
 - shell classifications: MOVED — anchor-table-compaction and fold-subfolds bind numeric reset and Home inheritance together at birth, and require an unwritten mixed page to be named on the next head image. Erased-units binds raw prefix parsing and shard-fork-child binds the byte-preserving birth path. LOST — none.
+
+## R87 X1-S authenticate the Held slot in each entry reader
+
+- status: todo
+- files: `rust/crates/tx/src/log_entry.rs`, `rust/crates/writer/src/record_protection.rs`, `verification/tla/XactHeldReader.tla`.
+- obligation: Standalone log decoding and protected entry opening both judge a Held against the version reconstructed at its authenticated position. A timed placed frame whose version equals or exceeds the transaction version cannot become durable hold evidence even when its physical position is lower.
+- maps-to: R87 §2.4-X X1-S and X.11, `spec/shard.allium` HeldFrameOpening, and `held-data-frame-reader`.
+- mutation-controls: Judge the slot by its physical LSN, accept the transaction version itself, or thread a constant position to either reader.
+- shell classifications: MOVED — `held-data-frame-reader`, `frame-commitment`, `mark-fold-header` and `control-header-time-cross-stream` bind the authenticated position carried through both entry readers. LOST — none.

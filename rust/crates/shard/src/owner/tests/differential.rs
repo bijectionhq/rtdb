@@ -679,7 +679,7 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
             broken.push(format!("frame at {position}: a HEADER_CONTROL commitment at N = 1"));
         }
         let Some(payload) = keys.open(coordinates.address(lsn)?, header, &record.plain_commit, stored.ciphertext).await? else { continue };
-        let (_, body) = rtdb_tx::log_entry::payload_body(payload.plaintext(), header)?;
+        let (_, body) = rtdb_tx::log_entry::payload_body(payload.plaintext(), header, lsn)?;
         match body {
             OpenedBody::Shard(shard) => {
                 let kind = shard.name();

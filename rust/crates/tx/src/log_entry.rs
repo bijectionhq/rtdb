@@ -167,7 +167,7 @@ impl RecordLog for SegmentLog {
         if !created_header_matches(self.database, at, framed.epoch, &header)? {
             return Err(invalid_genesis());
         }
-        let (record, fork, sections) = match decode_body(&framed.record, &header)? {
+        let (record, fork, sections) = match decode_body(&framed.record, &header, at)? {
             OpenedBody::Shard(operation) => (Record::Shard(operation), None, HistoryEntry::default()),
             OpenedBody::Sections(sections) => (Record::Beacon, None, sections),
             OpenedBody::Created | OpenedBody::EmptyLoss(_) => (Record::Beacon, None, HistoryEntry::default()),
@@ -196,22 +196,23 @@ fn shard_header_time(operation: &ShardRecord, stream: FrameStream) -> Continuing
     ContinuingTime::Untimed
 }
 
-fn agrees_with_shard_header(operation: &ShardRecord, next: &ContinuingHeader) -> bool {
-    if matches!(operation, ShardRecord::Held { .. }) {
+fn agrees_with_shard_header(operation: &ShardRecord, next: &ContinuingHeader, at: Lsn) -> bool {
+    if let ShardRecord::Held { v, .. } = operation {
         return next.placed && next.coordinates.stream != FrameStream::Control
-            && matches!(next.time, ContinuingTime::Committed(_)) && next.commitment.is_none();
+            && matches!(next.time, ContinuingTime::Committed(_)) && next.commitment.is_none()
+            && next.coordinates.version(at).is_ok_and(|held_at| held_at.0 < *v);
     }
     // Marks written before HC3 remain valid, with no sealed time evidence.
     (next.time == ContinuingTime::Untimed || next.time == shard_header_time(operation, next.coordinates.stream))
         && next.commitment == shard_control(operation).map(rtdb_history::frame_header::HeaderCommitment::Control)
 }
 
-pub fn payload_body(plain: &[u8], header: &FrameHeader) -> Result<(WriterEpoch, OpenedBody)> {
+pub fn payload_body(plain: &[u8], header: &FrameHeader, at: Lsn) -> Result<(WriterEpoch, OpenedBody)> {
     let framed = rtdb_log::segment_log::unframe_payload(plain)?;
-    Ok((framed.epoch, decode_body(&framed.record, header)?))
+    Ok((framed.epoch, decode_body(&framed.record, header, at)?))
 }
 
-fn decode_body(bytes: &[u8], header: &FrameHeader) -> Result<OpenedBody> {
+fn decode_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<OpenedBody> {
     match header.birth() {
         Some(Birth::Created { .. }) if bytes.is_empty() => Ok(OpenedBody::Created),
         Some(Birth::Created { .. }) => Err(invalid_genesis()),
@@ -236,13 +237,14 @@ fn decode_body(bytes: &[u8], header: &FrameHeader) -> Result<OpenedBody> {
             let on_control = header.coordinates().stream == FrameStream::Control;
             match &record {
                 Record::Shard(operation @ ShardRecord::Held { .. }) => {
-                    if !matches!(header, FrameHeader::Continuing(next) if agrees_with_shard_header(operation, next)) {
-                        return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Held requires a timed, placed data frame"));
+                    if !matches!(header, FrameHeader::Continuing(next) if agrees_with_shard_header(operation, next, at)) {
+                        return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+                            "A Held requires a timed, placed data frame below its transaction version"));
                     }
                 }
                 Record::Shard(operation) if on_control && operation.is_control_entry() => {
                     if let FrameHeader::Continuing(next) = header
-                        && !agrees_with_shard_header(operation, next)
+                        && !agrees_with_shard_header(operation, next, at)
                     {
                         return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The Control header disagrees with its record"));
                     }
@@ -344,7 +346,7 @@ pub fn agrees_with_header(
             Ok(next.commitment.is_none())
         }
         // CONTROL commits a Mark or a coordinator's Xact to its operation section.
-        (OpenedBody::Shard(operation), FrameHeader::Continuing(next)) => Ok(agrees_with_shard_header(operation, next)),
+        (OpenedBody::Shard(operation), FrameHeader::Continuing(next)) => Ok(agrees_with_shard_header(operation, next, Lsn(at))),
         _ => Ok(false),
     }
 }
@@ -804,11 +806,11 @@ mod tests {
             coordinates: FrameCoordinates::default(),
             digest: [0; 32],
         };
-        assert!(matches!(decode_body(&[], &header).unwrap(), OpenedBody::Created));
+        assert!(matches!(decode_body(&[], &header, Lsn(1)).unwrap(), OpenedBody::Created));
         let extra = HistoryEntry::new(vec![
             rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }).unwrap().into_untyped(),
         ]).unwrap().encode().unwrap();
-        assert_eq!(decode_body(&extra, &header).unwrap_err().code.name, "rtdb.log/plain-commitment");
+        assert_eq!(decode_body(&extra, &header, Lsn(1)).unwrap_err().code.name, "rtdb.log/plain-commitment");
         assert!(created_header_matches(database, Lsn(1), epoch, &header).unwrap());
         assert!(!created_header_matches(database, Lsn(1), WriterEpoch(3), &header).unwrap());
         assert!(!created_header_matches(database, Lsn(2), epoch, &header).unwrap());
@@ -831,7 +833,7 @@ mod tests {
         let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
         let (_, entry) = ForkGenesis::encode(filtered, catalog, Some(&opening)).unwrap();
         let header = FrameHeader::Genesis { birth: Birth::Forked(filtered), coordinates: FrameCoordinates::default(), digest: [0; 32] };
-        let body = decode_body(&entry.encode().unwrap(), &header).unwrap();
+        let body = decode_body(&entry.encode().unwrap(), &header, Lsn(5)).unwrap();
         assert!(agrees_with_header(database, 5, WriterEpoch(2), &body, &header, || [2; 32], |_| unreachable!()).unwrap());
         assert!(!agrees_with_header(database, 5, WriterEpoch(2), &body, &header, || [9; 32], |_| unreachable!()).unwrap());
     }
@@ -889,15 +891,15 @@ mod tests {
         sections.push(Framed::encode(&admission)?.into_untyped());
         let header = FrameHeader::Genesis { birth: Birth::Forked(birth), coordinates: FrameCoordinates::default(), digest: [0; 32] };
 
-        let body = decode_body(&HistoryEntry::new(sections.clone())?.encode()?, &header)?;
+        let body = decode_body(&HistoryEntry::new(sections.clone())?.encode()?, &header, Lsn(5))?;
         assert!(agrees_with_header(database, 5, WriterEpoch(2), &body, &header, || [0; 32], |_| unreachable!())?);
         let OpenedBody::Forked { genesis, opening: None, admission: Some(decoded) } = body else {
             panic!("the genesis carries the admission");
         };
         assert_eq!((genesis, decoded), (expected, admission));
         sections.remove(0);
-        assert!(decode_body(&HistoryEntry::new(sections)?.encode()?, &header).is_err());
-        let OpenedBody::Forked { admission: None, .. } = decode_body(&base.encode()?, &header)? else {
+        assert!(decode_body(&HistoryEntry::new(sections)?.encode()?, &header, Lsn(5)).is_err());
+        let OpenedBody::Forked { admission: None, .. } = decode_body(&base.encode()?, &header, Lsn(5))? else {
             panic!("a plain genesis carries no admission");
         };
         Ok(())
@@ -1165,9 +1167,9 @@ mod tests {
             lease_v: 20, lease_t: 30, lease_r: 0, issued: vec![], home_epoch: 1, tenure_from: Some(5),
         });
         let lease_bytes = encode_continuing(&lease, &HistoryEntry::default()).unwrap();
-        assert!(matches!(decode_body(&lease_bytes, &header(FrameStream::Control, None)).unwrap(),
+        assert!(matches!(decode_body(&lease_bytes, &header(FrameStream::Control, None), Lsn(1)).unwrap(),
             OpenedBody::Shard(ShardRecord::Lease { .. })));
-        assert!(decode_body(&lease_bytes, &header(FrameStream::Home, None)).is_err());
+        assert!(decode_body(&lease_bytes, &header(FrameStream::Home, None), Lsn(1)).is_err());
 
         let mark = Record::Shard(ShardRecord::Mark {
             w: 6, lease_v: 0, lease_t: 0, lease_r: 0, last_grant: LastGrant::Delta(vec![]),
@@ -1175,14 +1177,14 @@ mod tests {
         });
         let commitment = control_of(&mark).map(HeaderCommitment::Control);
         let mark_bytes = encode_continuing(&mark, &HistoryEntry::default()).unwrap();
-        assert!(decode_body(&mark_bytes, &header(FrameStream::Control, commitment)).is_ok());
-        assert!(decode_body(&mark_bytes, &header(FrameStream::Control, None)).is_err());
-        assert!(decode_body(&lease_bytes, &header(FrameStream::Control, commitment)).is_err());
+        assert!(decode_body(&mark_bytes, &header(FrameStream::Control, commitment), Lsn(1)).is_ok());
+        assert!(decode_body(&mark_bytes, &header(FrameStream::Control, None), Lsn(1)).is_err());
+        assert!(decode_body(&lease_bytes, &header(FrameStream::Control, commitment), Lsn(1)).is_err());
 
         let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [1, 0, 0, 0], end: None }],
             shard: ShardId(1), epoch: 1, seat: None });
         let place = encode_continuing(&place, &HistoryEntry::default()).unwrap();
-        assert!(decode_body(&place, &header(FrameStream::Control, None)).is_err());
+        assert!(decode_body(&place, &header(FrameStream::Control, None), Lsn(1)).is_err());
     }
 
     #[test]
@@ -1197,14 +1199,19 @@ mod tests {
         let bytes = encode_continuing(&record, &HistoryEntry::default()).unwrap();
         let time = ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(50));
         let header = |stream, placed, time, commitment| FrameHeader::Continuing(ContinuingHeader {
-            time, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() }, digest: [0; 32], placed, commitment,
+            time, coordinates: FrameCoordinates { stream, offset: 4, ordinal: 0 }, digest: [0; 32], placed, commitment,
         });
         let owner = FrameStream::Shard { shard: 1_u32.try_into().unwrap(), epoch: 5, home_epoch: 3 };
         for stream in [FrameStream::Home, owner] {
             let header = header(stream, true, time, None);
-            assert!(matches!(decode_body(&bytes, &header).unwrap(), OpenedBody::Shard(operation) if operation == held));
-            assert!(agrees_with_header(uuid::Uuid::from_u128(1), 5, WriterEpoch(5), &OpenedBody::Shard(held.clone()),
-                &header, || [0; 32], |_| Ok([0; 32])).unwrap());
+            let agrees = |at| agrees_with_header(uuid::Uuid::from_u128(1), at, WriterEpoch(5), &OpenedBody::Shard(held.clone()),
+                &header, || [0; 32], |_| Ok([0; 32])).unwrap();
+            assert!(matches!(decode_body(&bytes, &header, Lsn(5)).unwrap(), OpenedBody::Shard(operation) if operation == held));
+            assert!(agrees(5));
+            for at in [6, 7] {
+                assert_eq!(decode_body(&bytes, &header, Lsn(at)).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+                assert!(!agrees(at));
+            }
         }
         let commitment = HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Xact, digest: [1; 32] });
         for header in [
@@ -1213,7 +1220,7 @@ mod tests {
             header(FrameStream::Home, true, ContinuingTime::Untimed, None),
             header(FrameStream::Home, true, time, Some(commitment)),
         ] {
-            assert_eq!(decode_body(&bytes, &header).err().unwrap().code, rtdb_log::errors::LOG_CORRUPTED);
+            assert_eq!(decode_body(&bytes, &header, Lsn(5)).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
         }
         assert!(!masking(&record).unwrap());
         assert_eq!(held.share_of(), None);
@@ -1244,10 +1251,10 @@ mod tests {
         let bytes = payload(timed.clone());
         let committed = header(expected);
         assert_eq!(committed.system_time(), Some(Timestamp(-20)));
-        assert!(decode_body(&bytes, &committed).is_ok());
-        assert!(decode_body(&bytes, &header(ContinuingTime::Untimed)).is_ok());
-        assert!(decode_body(&payload(unknown), &committed).is_err());
-        assert_eq!(decode_body(&bytes, &header(ContinuingTime::Committed(Timestamp(-21)))).unwrap_err().code,
+        assert!(decode_body(&bytes, &committed, Lsn(1)).is_ok());
+        assert!(decode_body(&bytes, &header(ContinuingTime::Untimed), Lsn(1)).is_ok());
+        assert!(decode_body(&payload(unknown), &committed, Lsn(1)).is_err());
+        assert_eq!(decode_body(&bytes, &header(ContinuingTime::Committed(Timestamp(-21))), Lsn(1)).unwrap_err().code,
             rtdb_log::errors::LOG_CORRUPTED);
     }
 
