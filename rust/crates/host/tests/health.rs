@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};

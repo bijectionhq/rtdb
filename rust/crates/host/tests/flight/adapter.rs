@@ -287,7 +287,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
             if registration.id == id && registration.after == after && registration.lapses_at_micros == Some(expires_at.0)));
     }
     assert!(matches!(next(&mut replies).await, Outcome::InterestRefused(refused)
-        if refused.id == 3 && matches!(refused.refusal.and_then(|refusal| refusal.reason), Some(Reason::Unauthorized(_)))));
+        if refused.id == 3 && matches!(refused.refusal.as_ref().and_then(|refusal| refusal.reason.as_ref()), Some(Reason::Unauthorized(_)))));
 
     let put = |id: u8| Mutation::Put {
         table: table.clone(),
@@ -1644,6 +1644,7 @@ mod erase {
 
     use bytes::Bytes;
     use prost::Message;
+    use rtdb_adapter_server::protocol::decode_status_refusal;
     use rtdb_adapter_server::protocol::proto::{self, erase_status_reply, read_reply, refusal::Reason, submit_reply};
     use rtdb_adapter_api::typed::rows as typed_rows;
     use rtdb_adapter_server::data::adapter::{AdapterIngress, FollowerFanout, ReadIndexRouting, ReaderTarget, WriterPurpose, WriterTarget};

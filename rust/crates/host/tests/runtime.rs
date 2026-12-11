@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 use std::time::Duration;
 use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle, config::NodeConfiguration};
 use rtdb_value::error::Result;

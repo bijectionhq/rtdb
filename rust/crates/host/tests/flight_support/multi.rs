@@ -161,6 +161,7 @@ impl Running {
         let (node, driver) = crate::fixtures::node::open(setup.options.clone(), services).await.unwrap(); let node_task = tokio::spawn(driver.run());
         let transport = FlightTransport { address: "127.0.0.1:0".parse().unwrap(), ..setup.transport };
         let maximum_concurrent_calls = transport.maximum_concurrent_calls;
+        let page_token_ttl = transport.page_token_ttl;
         let clock = Arc::new(ManualClock(AtomicI64::new(0)));
         let mut ports = setup.ports.clone();
         if let Some(roots) = setup.grpc.as_ref().and_then(|grpc| grpc.trust_roots.clone()) {
@@ -182,7 +183,7 @@ impl Running {
                 admission.admit(CellService::new(routes, admission.chains().cloned(), Arc::clone(node.clock())))
             });
             let native = grpc.native.map(|native| {
-                let service = NativeService::new(sessions.clone(), transport.page_token_ttl);
+                let service = NativeService::new(sessions.clone(), page_token_ttl);
                 admission.admit(match native.exact_replicas {
                     Some(resolver) => service.with_exact_replicas(resolver),
                     None => service,

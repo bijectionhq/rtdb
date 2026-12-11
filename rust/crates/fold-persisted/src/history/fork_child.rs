@@ -215,7 +215,7 @@ mod tests {
         let parent = parent()?.source_step(&SourceSection::Bind {
             kind: SourceKindId::Kafka,
             settings: Vec::new(),
-            credential: CredentialRef::new("lineage/source/1")?,
+            credential: CredentialRef::new("source-1")?,
             decode_env: DecodeEnvironment::default(),
             mapper: MapperSpec::mirror(vec![]),
             refusal_policy: RefusalPolicy::Halt,

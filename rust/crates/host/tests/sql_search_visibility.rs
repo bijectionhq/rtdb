@@ -4,7 +4,7 @@ use std::{
 };
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::{HeadState, catalog::PageCache, history::DbHead, meta::BranchTable, read};
+use rtdb_fold_persisted::{HeadState, catalog::PageCache, history::DbHead, meta::BranchTable, partition::PartitionState, read};
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, PreparedQuery, QueryContext, QueryHost, QueryOptions, ReadSettings};

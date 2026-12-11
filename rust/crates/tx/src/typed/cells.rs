@@ -268,7 +268,8 @@ mod tests {
         };
         let stored = cells(&row).unwrap();
         let valid = interval(&def(), row.valid).unwrap();
-        assert_eq!(self::row(&Defined::fresh(def()), b"k", valid, &stored).unwrap(), row);
+        let key = rtdb_value::place::row_key(&row.place, &row.id);
+        assert_eq!(self::row(&Defined::fresh(def()), &key, valid, &stored).unwrap(), row);
     }
 
     /// `def()` with a nullable `count` column backfilled with 7, added by the define at position 5.

@@ -1,6 +1,8 @@
 //! A Flight `DoGet` carries its caller's W3C trace context explicitly: the `rtdb.query` span its statement opens is a
 //! child of the request's `traceparent` (pass G §3.4, no ambient trace slot).
 
+#![recursion_limit = "256"]
+
 use arrow_array::{Int64Array, RecordBatch};
 use arrow_flight::{FlightDescriptor, FlightInfo, sql::{CommandStatementQuery, ProstMessageExt}};
 use futures::TryStreamExt;

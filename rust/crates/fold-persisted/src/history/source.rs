@@ -168,7 +168,7 @@ mod tests {
         SourceSection::Bind {
             kind: SourceKindId::Kafka,
             settings: vec![1, 2],
-            credential: CredentialRef::new("lineage/07/source/1").unwrap(),
+            credential: CredentialRef::new("source-1").unwrap(),
             decode_env: DecodeEnvironment::default(),
             mapper: MapperSpec::mirror(vec![]),
             refusal_policy: RefusalPolicy::Halt,

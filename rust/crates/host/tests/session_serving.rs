@@ -4,7 +4,7 @@ use rtdb_cell::seat::Seat;
 use rtdb_database::serving::{PlacedDatabase, WriterWorkGate};
 mod fixtures;
 
-use rtdb_value::labels::DecisionVisibility;
+use rtdb_value::labels::{DecisionVisibility, ReaderScope};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;

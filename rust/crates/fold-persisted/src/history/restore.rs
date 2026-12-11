@@ -410,7 +410,7 @@ mod tests {
         let bind = |cursor| rtdb_source_state::SourceSection::Bind {
             kind: SourceKindId::Postgres,
             settings: Vec::new(),
-            credential: CredentialRef::new("lineage/source/1").unwrap(),
+            credential: CredentialRef::new("source-1").unwrap(),
             decode_env: DecodeEnvironment::default(),
             mapper: MapperSpec::mirror(vec![]),
             refusal_policy: RefusalPolicy::Halt,
