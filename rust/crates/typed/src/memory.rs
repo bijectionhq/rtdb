@@ -289,7 +289,10 @@ impl MemoryDatabase {
         let definitions = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
         let mut source = source::MemorySections { database: self.id, cut, scope, state, mask };
         let erasures = erasure_fingerprint(&erased);
-        let result = read::answer(&mut source, &mut source::Budget::new(budget), &definitions, queries, cut, scope, erasures, self.state.incarnation, clock).await?;
+        let result = read::answer(
+            &mut source, &mut source::Budget::new(budget), &definitions, queries, cut, scope,
+            erasures, self.state.incarnation, clock, &read::ReadWork::default(),
+        ).await?;
         let witnesses = result.answers.iter().zip(queries).map(|(answer, query)| {
             let Some(footprint) = answer.read_footprint().and_then(|footprint| footprint.derived.clone()) else { return Ok(None) };
             let evidence = WitnessEvidence::new(cut, self.state.incarnation, scope, WitnessSelection::from(&query.predicate), footprint, now);

@@ -3897,6 +3897,7 @@
    "rtdb.data.v1.Refusal.vector_work=81",
    "rtdb.data.v1.Refusal.withdrawn=89",
    "rtdb.data.v1.Refusal.withheld=20",
+   "rtdb.data.v1.Refusal.work=94",
    "rtdb.data.v1.Refusal.writer_epoch_stale=47",
    "rtdb.data.v1.Refusal.writer_quarantined=45",
    "rtdb.data.v1.RegisterInterest.authority=2",

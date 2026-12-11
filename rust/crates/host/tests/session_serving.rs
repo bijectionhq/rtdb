@@ -2611,8 +2611,13 @@ async fn typed_decimal_totals_apply_overflow_after_signed_sections_and_places_ar
     };
     for (group, exact, clamped) in [("sales", large, i128::MAX), ("returns", -large, i128::MIN)] {
         let early = Some(overflowing.basis.position());
-        let error = driver.adapter_read(vec![total("strict", group)], early, NoEvidence, &scope, &cancel, false).await.err().unwrap();
+        let report = rtdb_typed::read::ReadWork::from(true);
+        let error = driver.adapter_read(vec![total("strict", group)], early, NoEvidence, &scope, &cancel, report.clone()).await.err().unwrap();
         assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
+        let work = report.refused();
+        assert_eq!(work.len(), 1);
+        assert_eq!(work[0].access, rtdb_typed::read::AccessPath::Total);
+        assert_eq!((work[0].rows_examined, work[0].rows_returned), (2, 0));
         let (page, _) = driver.adapter_read(vec![total("clamped", group)], early, NoEvidence, &scope, &cancel, false).await.unwrap();
         assert_eq!(page.answers[0].answer, Answer::Total { count: 2, sums: vec![clamped] });
         let (page, _) = driver.adapter_read(

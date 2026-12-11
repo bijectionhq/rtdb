@@ -141,7 +141,7 @@ pub(crate) struct DecodedSealedRead {
     pub(crate) database: DatabaseId,
     pub(crate) at: u64,
     pub(crate) queries: Vec<DecodedQuery>,
-    pub(crate) report_work: bool,
+    pub(crate) work: rtdb_typed::read::ReadWork,
 }
 
 pub struct DecodedHold {
@@ -279,7 +279,7 @@ pub(crate) struct DecodedRead {
     pub(crate) describes: bool,
     pub(crate) seal: Option<proto::SealKind>,
     pub(crate) wait: Duration,
-    pub(crate) report_work: bool,
+    pub(crate) work: rtdb_typed::read::ReadWork,
     pub(crate) query_count: usize,
     pub(crate) queries: std::result::Result<Vec<DecodedQuery>, proto::refusal::Reason>,
 }
@@ -326,7 +326,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             describes,
             seal,
             wait: Duration::from_millis(u64::from(request.wait_millis)).min(crate::protocol::verbs::MAX_READ_WAIT),
-            report_work: request.report_work,
+            work: request.report_work.into(),
             query_count,
             queries: typed_wire::queries(&request.queries).map_err(|_| proto::refusal::Reason::InvalidPredicate(proto::Empty {})),
         })
@@ -419,7 +419,7 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
             require(query.shape.is_some(), "a query names its shape").map_err(Malformed)?;
         }
         let queries = typed_wire::queries(&request.queries).map_err(|_| InvalidPredicate(database))?;
-        Ok(Self { database, at: request.at, queries, report_work: request.report_work })
+        Ok(Self { database, at: request.at, queries, work: request.report_work.into() })
     }
 }
 
@@ -693,7 +693,7 @@ mod tests {
         assert_eq!(read.at, 15);
         assert_eq!(read.queries.len(), 1);
         assert!(!read.queries[0].query.predicate.every_place());
-        assert!(read.report_work);
+        assert!(read.work.enabled());
 
         request.queries[0].predicate.as_mut().unwrap().places = (0..=rtdb_typed::model::MAX_PLACES)
             .map(|index| Bytes::copy_from_slice(&index.to_be_bytes())).collect();

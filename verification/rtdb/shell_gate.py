@@ -12713,9 +12713,11 @@ class ShellTests(unittest.TestCase):
              'let partials: Vec<_> = reads.into_iter().map(|read| {',
              ('let partials: Vec<_> = reads.into_iter().take(1).map(|read| {',)),
             ("a total's overflow policy is applied once, to the combination of the owners' partials (SHARD-v2 typed reads, R35)",
-             'let total = rtdb_index::total::combine(&partials, sums.len());\n    let summary = SummaryWitness::total(&total, *overflow);\n    let summed = rtdb_index::total::finish(total, *overflow)?;',
-             ('let total = partials[0].clone();\n    let summary = SummaryWitness::total(&total, *overflow);\n    let summed = rtdb_index::total::finish(total, *overflow)?;',
-              'let total = rtdb_index::total::combine(&partials, sums.len());\n    let summary = SummaryWitness::total(&total, *overflow);\n    let summed = rtdb_index::total::finish(total, Overflow::Clamp)?;')),
+             'let total = rtdb_index::total::combine(&partials, sums.len());',
+             ('let total = partials[0].clone();',)),
+            ("a total's overflow policy is applied once, to the combination of the owners' partials (SHARD-v2 typed reads, R35)",
+             'let summed = rtdb_index::total::finish(total, *overflow)?;',
+             ('let summed = rtdb_index::total::finish(total, Overflow::Clamp)?;',)),
             ("the typed feed of a placed table merges its owners' touches by version, each in its own position (SHARD-v2 typed reads)",
              '    touches.sort_by_key(|touch| (touch.at, touch.event_key));\n    let mut unique',
              ('    let mut unique',
@@ -16306,8 +16308,8 @@ class ShellTests(unittest.TestCase):
     def test_suspension_checks_bound_calls_but_allows_erases_and_tallies(self):
         for law, original, replacement in (
             ("reads check the writer scope after capturing each chunk",
-             "let snapshot = reading.monotonic.now();\n                if speculative { reading.check_reader_authority().await?; } else { reading.bound_scope_after_snapshot(snapshot).await?; }",
-             "reading.bound_scope().await?;"),
+             "let snapshot = reading.monotonic.now();\n                let scope = if speculative {",
+             "let scope = if speculative {"),
             ("reads check the writer scope after capturing each chunk",
              "\n    async fn read(&self, request: DecodedRead) -> Outcome<AdapterRead> {",
              "\n    pub(crate) async fn read(&self, request: DecodedRead) -> Outcome<AdapterRead> {"),
@@ -16604,10 +16606,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 
+    def test_read_refusals_keep_admitted_work_but_no_returned_rows(self):
+        for law, original in (
+            ("read refusals carry the same logical work projection as pages",
+             "refusal.work = work.refused().iter().map(super::pages::query_work).collect();"),
+            ("a refused read carries no returned row count", "report.rows_returned = 0;"),
+        ):
+            self.check_rejected_replacements("read-consistency", law, original, ("",))
+
     def test_scoped_delivery_checks_the_captured_page_with_the_conservative_lease(self):
         for shell, law, original, replacement in (
             ("suspension", "reads check the writer scope after capturing each chunk",
-             "reading.bound_scope_after_snapshot(snapshot).await?;", ""),
+             "reading.bound_scope_after_snapshot(snapshot).await", "reading.bound_scope().await"),
             ("suspension", "changes check the writer scope before polling and after capturing the page",
              "let (advances, invalid) = self.witness_advances(request.interests, witness_head).await;\n"
              "        let snapshot = self.opened.monotonic.now();\n"
@@ -17454,7 +17464,9 @@ class ShellTests(unittest.TestCase):
         for law, original, replacements in (
             (count, "report.member_roots = members.len() as u64;", ("report.member_roots = report.rows_examined;",)),
             (count, "let visible = read.with_admitted_versions(admitted.as_ref());", ("let visible = read.with_admitted_versions(None);",)),
-            (count, "&& indexed[number].is_some() {", ("{",)),
+            (count, "let selection = if query.predicate.has_membership() {", ("let selection = if true {",)),
+            (count, "!= RowAccess::Hidden\n            {\n                report.member_roots",
+             ("== RowAccess::Hidden\n            {\n                report.member_roots",)),
             (wire, "member_roots: work.member_roots,", ("member_roots: work.rows_returned,",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
@@ -17499,8 +17511,8 @@ class ShellTests(unittest.TestCase):
              "ReadConsistency::of(request.writer_epoch, at.exact(), at.at_least()) else {",
              ("ReadConsistency::of(None, at.exact(), at.at_least()) else {",)),
             ("a replica-bound call answers only the bounded read it was bound to",
-             "attachment.adapter_read_replica(queries, *read, until, read_evidence, &scope, &self.cancellation, request.report_work).await",
-             ("attachment.adapter_read(queries, request.at, read_evidence, &scope, &self.cancellation, request.report_work).await",)),
+             "attachment.adapter_read_replica(queries, *read, until, read_evidence, &scope, &self.cancellation, request.work.clone()).await",
+             ("attachment.adapter_read(queries, request.at, read_evidence, &scope, &self.cancellation, request.work.clone()).await",)),
             ("a followed handle is handed out only for a bounded read",
              "pub async fn reader(&self, db_id: DatabaseId, _read: &ReplicaRead) -> Result<Arc<DatabaseHandle>> {",
              ("pub async fn reader(&self, db_id: DatabaseId) -> Result<Arc<DatabaseHandle>> {",)),
@@ -17565,8 +17577,8 @@ class ShellTests(unittest.TestCase):
              "self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, Some(release),",
              ("self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, None,",)),
             ("a speculative read admits its position and family closure and passes the generation to delivery",
-             "read_typed_at(&head, &storage, &queries, cut, register, scope, None, report_work)",
-             ("read_typed_at(&head, &storage, &queries, cut, register, &ReaderScope::Unrestricted, None, report_work)",)),
+             "read_typed_at(&head, &storage, &queries, cut, register, scope, None, work)",
+             ("read_typed_at(&head, &storage, &queries, cut, register, &ReaderScope::Unrestricted, None, work)",)),
             ("speculative release re-admits the same position and compares the masks the answer held",
              "admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref())",
              ("admit_speculative_read(self.generation, 0, self.epoch, self.pool.as_deref())",)),
@@ -17722,10 +17734,10 @@ class ShellTests(unittest.TestCase):
         shell = "answer-guard"
         for law, original, replacement in (
             ("placed and local answers both seal the combined observation at the captured cut",
-             "if speculative.is_none() {\n            for ((query, answer), wire)",
+             "if speculative.is_none() {\n                for ((query, answer), wire)",
              "if read.local_sections && speculative.is_none() {\n            for ((query, answer), wire)"),
             ("placed and local answers both seal the combined observation at the captured cut",
-             "if speculative.is_none() {\n            for ((query, answer), wire)",
+             "if speculative.is_none() {\n                for ((query, answer), wire)",
              "if true {\n            for ((query, answer), wire)"),
             ("placed and local answers both seal the combined observation at the captured cut",
              "read.hold_answer(&tokens, &recorded)", "tokens.seal_answer(&recorded)"),

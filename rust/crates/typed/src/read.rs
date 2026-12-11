@@ -40,7 +40,7 @@ use crate::{index_projection::{ordered_slices, section_key}, filter::{Keyset, Me
 
 mod work;
 
-pub use work::{AccessPath, QueryWork, WorkClock};
+pub use work::{AccessPath, QueryWork, ReadWork, WorkClock};
 
 /// An operation of a typed read at one cut.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -413,8 +413,18 @@ async fn describe<S: SectionSource>(captured: &S, defined: &Defined, time: Times
 /// Answers typed reads at the section source's pinned cut.
 pub async fn answer<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
-    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>,
+    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadWork,
 ) -> Result<ReadResult> {
+    let mut work = clock.map_or_else(Vec::new, |_| vec![QueryWork::empty(); queries.len()]);
+    let result = answer_at(captured, admission, definitions, queries, cut, scope, erasures, incarnation, clock, &mut work).await;
+    report.record(&work);
+    result.map(|answers| ReadResult { answers, work })
+}
+
+async fn answer_at<S: SectionSource>(
+    captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
+    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, work: &mut [QueryWork],
+) -> Result<Vec<TypedAnswer>> {
     if queries.iter().any(Query::is_describe) && scope != &ReaderScope::Unrestricted {
         let kind = rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
         return Err(Anomaly::from_code(kind.code(), "Describing a table requires unrestricted visibility"));
@@ -434,7 +444,7 @@ pub async fn answer<S: SectionSource>(
         Ok(admitted_staged_rows(query, cut.system_time, access, visibility).collect::<Vec<_>>())
     }).collect::<Result<Vec<_>>>()?;
     let mut indexed = Vec::with_capacity(queries.len());
-    for query in queries {
+    for (number, query) in queries.iter().enumerate() {
         let selection = if query.predicate.has_membership() {
             let mut members: BTreeSet<_> = query.predicate.exact_destinations().cloned().collect();
             let mut dependencies = Vec::new();
@@ -443,6 +453,11 @@ pub async fn answer<S: SectionSource>(
                 let (places, dependency) = indexed_members(captured, defined, membership, family, scope, cut, admission).await?;
                 members.extend(places);
                 dependencies.push(dependency);
+            }
+            if let Some(report) = work.get_mut(number)
+                && scope.for_table(captured.visibility_column(&query.predicate.table.table_ref()).is_some()) != RowAccess::Hidden
+            {
+                report.member_roots = members.len() as u64;
             }
             Some((members, dependencies))
         } else {
@@ -488,7 +503,6 @@ pub async fn answer<S: SectionSource>(
         .filter_map(|seek| match &seek.key { EntryKey::Units { .. } => Some(seek.table.clone()), EntryKey::Ordered { .. } => None }).collect();
     captured.prepare_units(&entry_tables).await?;
     let mut rows: BTreeMap<TableName, Vec<AdapterRow>> = BTreeMap::new();
-    let mut work = clock.map_or_else(Vec::new, |_| vec![QueryWork::empty(); queries.len()]);
     let mut section_answers = BTreeMap::new();
     for name in &names {
         let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
@@ -555,63 +569,62 @@ pub async fn answer<S: SectionSource>(
             if !ordered_queries.contains_key(&number) && !is_section_query(query) { continue; }
             let members = indexed[number].as_ref().map_or(&members, |(places, _)| places);
             let mut telemetry = work.get_mut(number);
-            if let Some(report) = telemetry.as_deref_mut() && indexed[number].is_some() {
-                report.member_roots = members.len() as u64;
-            }
             let started = clock.map(|now| now());
-            let result = if let Some(plan) = ordered_queries.get(&number) {
-                let places = section_places(&query.predicate, members);
-                let (answer, footprint) = match plan {
-                    OrderedQuery::Rows(plan) =>
-                        ordered_answer(captured, &page_cut, defined, query, plan, &places, admission, telemetry.as_deref_mut()).await?,
-                    OrderedQuery::Aggregate(plan) =>
-                        aggregate_answer(captured, &page_cut, defined, query, plan, &places, admission, telemetry.as_deref_mut()).await?,
-                };
-                (answer, Some(footprint))
-            } else {
-                match &query.shape {
-                    Shape::Text { .. } | Shape::Vector { .. } | Shape::Fuse { .. } => {
-                        let places = section_places(&query.predicate, members);
-                        let index = match &query.shape {
-                            Shape::Text { index, .. } | Shape::Vector { index, .. } => index,
-                            Shape::Fuse { text, .. } => &text.index,
-                            _ => unreachable!(),
-                        };
-                        let key = section_key(&defined.def, index, captured.generation(&table))
-                            .ok_or_else(|| invalid_predicate("No ranked projection"))?;
-                        captured.open_ranked(&key, &places, admission).await?;
-                        let additions = &staged_additions[number];
-                        let answer = match &query.shape {
-                            Shape::Text { .. } => text_answer(captured, cut, defined, query, &places, admission, access, additions, telemetry.as_deref_mut()).await?,
-                            Shape::Vector { .. } => vector_answer(captured, cut, defined, query, &places, admission, access, additions, telemetry.as_deref_mut()).await?,
-                            Shape::Fuse { .. } => fuse_answer(captured, cut, defined, query, &places, admission, access, additions, telemetry.as_deref_mut()).await?,
-                            _ => unreachable!(),
-                        };
-                        captured.finish_ranked();
-                        (answer, None)
+            let result = async {
+                Ok::<_, Anomaly>(if let Some(plan) = ordered_queries.get(&number) {
+                    let places = section_places(&query.predicate, members);
+                    let (answer, footprint) = match plan {
+                        OrderedQuery::Rows(plan) =>
+                            ordered_answer(captured, &page_cut, defined, query, plan, &places, admission, telemetry.as_deref_mut()).await?,
+                        OrderedQuery::Aggregate(plan) =>
+                            aggregate_answer(captured, &page_cut, defined, query, plan, &places, admission, telemetry.as_deref_mut()).await?,
+                    };
+                    (answer, Some(footprint))
+                } else {
+                    match &query.shape {
+                        Shape::Text { .. } | Shape::Vector { .. } | Shape::Fuse { .. } => {
+                            let places = section_places(&query.predicate, members);
+                            let index = match &query.shape {
+                                Shape::Text { index, .. } | Shape::Vector { index, .. } => index,
+                                Shape::Fuse { text, .. } => &text.index,
+                                _ => unreachable!(),
+                            };
+                            let key = section_key(&defined.def, index, captured.generation(&table))
+                                .ok_or_else(|| invalid_predicate("No ranked projection"))?;
+                            captured.open_ranked(&key, &places, admission).await?;
+                            let additions = &staged_additions[number];
+                            let answer = match &query.shape {
+                                Shape::Text { .. } => text_answer(captured, cut, defined, query, &places, admission, access, additions, telemetry.as_deref_mut()).await?,
+                                Shape::Vector { .. } => vector_answer(captured, cut, defined, query, &places, admission, access, additions, telemetry.as_deref_mut()).await?,
+                                Shape::Fuse { .. } => fuse_answer(captured, cut, defined, query, &places, admission, access, additions, telemetry.as_deref_mut()).await?,
+                                _ => unreachable!(),
+                            };
+                            captured.finish_ranked();
+                            (answer, None)
+                        }
+                        Shape::Spatial { .. } => {
+                            let places = section_places(&query.predicate, members);
+                            let answer = spatial_answer(
+                                captured, &page_cut, defined, query, &places, admission, access, &staged_additions[number], telemetry.as_deref_mut(),
+                            ).await?;
+                            (answer, None)
+                        }
+                        Shape::Total { index, group, frame } => {
+                            let frame = frame.unwrap_or(TotalFrame { live_at: cut.system_time, moving_valid_time: false });
+                            let visibility = captured.visibility_column(&table);
+                            let (answer, footprint) = total_answer(
+                                captured, frame, defined, &query.predicate, index, group, members, admission, access, visibility, telemetry.as_deref_mut(),
+                            ).await?;
+                            (answer, Some(footprint))
+                        }
+                        _ => unreachable!("only section queries reach section evaluation"),
                     }
-                    Shape::Spatial { .. } => {
-                        let places = section_places(&query.predicate, members);
-                        let answer = spatial_answer(
-                            captured, &page_cut, defined, query, &places, admission, access, &staged_additions[number], telemetry.as_deref_mut(),
-                        ).await?;
-                        (answer, None)
-                    }
-                    Shape::Total { index, group, frame } => {
-                        let frame = frame.unwrap_or(TotalFrame { live_at: cut.system_time, moving_valid_time: false });
-                        let visibility = captured.visibility_column(&table);
-                        let (answer, footprint) = total_answer(
-                            captured, frame, defined, &query.predicate, index, group, members, admission, access, visibility, telemetry.as_deref_mut(),
-                        ).await?;
-                        (answer, Some(footprint))
-                    }
-                    _ => continue,
-                }
-            };
+                })
+            }.await;
             if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
                 telemetry.elapsed(clock, started);
             }
-            section_answers.insert(number, result);
+            section_answers.insert(number, result?);
         }
         let selected = selected.into_iter().filter(|(number, query)| !ordered_queries.contains_key(number) && !is_section_query(query));
         let seek_started = clock.filter(|_| selected.clone().next().is_some()).map(|now| now());
@@ -711,7 +724,6 @@ pub async fn answer<S: SectionSource>(
             let committed = committed.map(|(row, origin)| (row, origin));
             let answer = if let Some((clock, telemetry)) = clock.zip(work.get_mut(number)) {
                 let started = clock();
-                if let Some((places, _)) = &membership { telemetry.member_roots = places.len() as u64; }
                 let seek = match telemetry.access {
                     AccessPath::OrderedIndexSeek | AccessPath::UnitsSeek => seeks.get(&number),
                     _ => None,
@@ -744,7 +756,7 @@ pub async fn answer<S: SectionSource>(
         }
         answers.push(answer);
     }
-    Ok(ReadResult { answers, work })
+    Ok(answers)
 }
 
 pub fn unknown_table(table: &TableName) -> Anomaly {
@@ -1738,8 +1750,10 @@ async fn total_answer<S: SectionSource>(
     }).collect();
     let total = rtdb_index::total::combine(&partials, sums.len());
     let summary = SummaryWitness::total(&total, *overflow);
+    if let Some(work) = work && let Ok(count) = u64::try_from(total.rows) {
+        work.examined(count, true);
+    }
     let summed = rtdb_index::total::finish(total, *overflow)?;
-    if let Some(work) = work { work.examined(summed.count, true); }
     let count = rtdb_index::total::add_kept(summed.count, kept)?;
     Ok((Answer::Total { count, sums: summed.sums }, footprint(key, ranges, recheck_at, summary)))
 }

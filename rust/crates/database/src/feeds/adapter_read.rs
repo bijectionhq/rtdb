@@ -74,13 +74,13 @@ impl AdapterRows {
 }
 
 /// Answers `queries` at the head, or at the applied position `at` within the history window.
-pub async fn read_typed(head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope, report_work: bool) -> Result<AdapterRows> {
+pub async fn read_typed(head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope, work: impl Into<read::ReadWork>) -> Result<AdapterRows> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
     let register = match at {
         Some(position) => head.census_register_at(position).clone(),
         None => head.census_register().clone(),
     };
-    read_typed_at(head, storage, queries, cut, register, scope, None, report_work).await
+    read_typed_at(head, storage, queries, cut, register, scope, None, &work.into()).await
 }
 
 fn whole() -> Result<TypedRange> {
@@ -105,7 +105,7 @@ async fn seek_ranges(
 pub(crate) async fn read_typed_at(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], mut cut: Cut,
     register: rtdb_format::census::CensusRegister, scope: &ReaderScope,
-    shard_read: Option<(&ShardReads, &ReadAdmission)>, report_work: bool,
+    shard_read: Option<(&ShardReads, &ReadAdmission)>, work: &read::ReadWork,
 ) -> Result<AdapterRows> {
     let placed_database = !head.shard_placement().is_absent();
     let indexed = queries.iter().any(|query| query.predicate.has_membership());
@@ -158,10 +158,10 @@ pub(crate) async fn read_typed_at(
         erasures = source.bound_erasures(erasures);
     }
     let now = || storage.engine_files().monotonic().now().into_std();
-    let clock = report_work.then_some(&now as read::WorkClock<'_>);
+    let clock = work.enabled().then_some(&now as read::WorkClock<'_>);
     let result = read::answer(
         &mut source, &mut admission, &definitions, queries, cut, scope,
-        erasures, head.incarnation_at(head.cut().basis.position()), clock,
+        erasures, head.incarnation_at(head.cut().basis.position()), clock, work,
     ).await?;
     let certificate = match (&source.placed, source.shard_read) {
         (Some(placed), Some((reads, _))) => reads.certificate(&placed.pin).await.ok().flatten(),

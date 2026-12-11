@@ -33,34 +33,42 @@ impl BoundHeads {
             return Err(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(named) }));
         }
         sealed.head().check_not_undone(at).map_err(|error| refusal(&error))?;
-        let read = read_typed(sealed.head(), &sealed.files(), &queries, Some(at), &scope, request.report_work).await.map_err(|error| {
-            if error.is(&Kind::NotFound(NotFoundKind::CutRetired)) {
-                Reason::CutRetired(proto::refusal::CutRetired { cut: Some(named.clone()) })
-            } else {
-                refusal(&error)
-            }
-        })?;
-        let cut = crate::protocol::pages::read_cut(request.database, &read);
-        let evidence = if cut.position == 0 {
-            cut_evidence(None, None)
-        } else {
-            let digest = sealed.frame_digest(cut.position).await.map_err(|error| refusal(&error))?;
-            let exact = sealed.exact_seal(cut.position).await.map_err(|error| {
-                if error.is(&Kind::NotFound(NotFoundKind::CutUnsealable)) {
-                    Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut.clone()) })
+        let page = async {
+            let read = read_typed(sealed.head(), &sealed.files(), &queries, Some(at), &scope, request.work.clone()).await.map_err(|error| {
+                if error.is(&Kind::NotFound(NotFoundKind::CutRetired)) {
+                    Reason::CutRetired(proto::refusal::CutRetired { cut: Some(named.clone()) })
                 } else {
                     refusal(&error)
                 }
             })?;
-            cut_evidence(Some(digest), Some(sealed_exactly(exact, &cut)?))
-        };
-        let page = typed_read_page(cut, &read, Some(evidence), &[], &tokens).await?;
+            let cut = crate::protocol::pages::read_cut(request.database, &read);
+            let evidence = if cut.position == 0 {
+                cut_evidence(None, None)
+            } else {
+                let digest = sealed.frame_digest(cut.position).await.map_err(|error| refusal(&error))?;
+                let exact = sealed.exact_seal(cut.position).await.map_err(|error| {
+                    if error.is(&Kind::NotFound(NotFoundKind::CutUnsealable)) {
+                        Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut.clone()) })
+                    } else {
+                        refusal(&error)
+                    }
+                })?;
+                cut_evidence(Some(digest), Some(sealed_exactly(exact, &cut)?))
+            };
+            typed_read_page(cut, &read, Some(evidence), &[], &tokens).await
+        }.await;
         // The hold and the authority are confirmed again after the read, so a page never outlives either.
-        self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error)?;
-        if self.sealed_read_scope(id).await? != (pool, scope) {
-            return Err(Reason::Unavailable(Empty {}));
+        let current = async {
+            self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error)?;
+            if self.sealed_read_scope(id).await? != (pool, scope) {
+                return Err(Reason::Unavailable(Empty {}));
+            }
+            sealed.check_family_closure().await.map_err(|error| refusal(&error))
+        }.await;
+        if let Err(refusal) = current {
+            request.work.discard();
+            return Err(refusal);
         }
-        sealed.check_family_closure().await.map_err(|error| refusal(&error))?;
-        Ok(page)
+        page
     }
 }

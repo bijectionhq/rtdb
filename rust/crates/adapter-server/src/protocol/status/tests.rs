@@ -333,6 +333,7 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
         reason: Some(Reason::InvalidRequest(Empty {})),
         recorded_cut: None,
         effect: Effect::Unspecified.into(),
+        work: Vec::new(),
     };
     let bad_effect = Status::with_details_and_metadata(
         Code::InvalidArgument,
@@ -347,6 +348,7 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
         reason: None,
         recorded_cut: None,
         effect: Effect::NotApplied.into(),
+        work: Vec::new(),
     };
     let no_reason = Status::with_details_and_metadata(
         Code::InvalidArgument,

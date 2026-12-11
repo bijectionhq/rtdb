@@ -3297,6 +3297,10 @@ message Refusal {
   Cut recorded_cut = 25;
   // Whether the refused call may have mutated durable state.
   Effect effect = 57;
+  // With report_work, admitted read work completed before the refusal, in query
+  // order. Present only while the same reader scope and erase mask admit the
+  // report. A refused read returns no row payloads.
+  repeated QueryWork work = 94;
 }
 
 service Data {

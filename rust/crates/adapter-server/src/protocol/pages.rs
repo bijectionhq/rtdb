@@ -375,7 +375,7 @@ pub async fn typed_read_page(
     })
 }
 
-fn query_work(work: &rtdb_typed::read::QueryWork) -> proto::QueryWork {
+pub(super) fn query_work(work: &rtdb_typed::read::QueryWork) -> proto::QueryWork {
     use proto::query_work::AccessPath as Wire;
     use rtdb_typed::read::AccessPath;
 

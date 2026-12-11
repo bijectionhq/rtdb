@@ -31,6 +31,7 @@ pub mod data {
                     reason: Some(reason),
                     recorded_cut: None,
                     effect: refusal::Effect::from(effect).into(),
+                    work: Vec::new(),
                 }
             }
 
@@ -40,6 +41,7 @@ pub mod data {
                     reason: Some(reason),
                     recorded_cut: Some(cut),
                     effect: refusal::Effect::NotApplied.into(),
+                    work: Vec::new(),
                 }
             }
         }

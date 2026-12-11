@@ -168,7 +168,8 @@ where
         let expected_at = read_at.exact();
         let seal_kind = request.seal;
         let require_cut_evidence = seal_kind.is_some();
-        let report_work = request.report_work;
+        let work = request.work.clone();
+        let report_work = work.enabled();
         let database_id = to_wire(expected_database.unwrap_or(bound));
         let reply = |outcome| proto::ReadReply { database_id: database_id.clone(), outcome: Some(outcome) };
         let admitted = match expected_database {
@@ -183,7 +184,7 @@ where
             Ok(responses) => responses,
             Err(reason) => {
                 data::read_refusal(&reason, Some(bound.0.as_slice()))?;
-                yield reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)));
+                yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work)));
                 return;
             }
         };
@@ -195,7 +196,7 @@ where
                 Ok(chunk) => chunk,
                 Err(reason) => {
                     data::read_refusal(&reason, Some(bound.0.as_slice()))?;
-                    yield reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)));
+                    yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work)));
                     break;
                 }
             };
@@ -1231,23 +1232,33 @@ pub async fn sealed_read(
     backend: &BoundHeads, request: proto::SealedReadRequest,
 ) -> Result<proto::SealedReadReply, Status> {
     use proto::sealed_read_reply::Outcome;
-    let (database, result) = match DecodedSealedRead::try_from(request) {
+    let (database, result, work) = match DecodedSealedRead::try_from(request) {
         Ok(decoded) => {
-            let (database, at, queries, report_work) = (decoded.database, decoded.at, decoded.queries.len(), decoded.report_work);
+            let (database, at, queries, work) = (decoded.database, decoded.at, decoded.queries.len(), decoded.work.clone());
             let result = backend.sealed_read(decoded).await;
             if let Ok(page) = &result {
-                directory::sealed_read_page(page, &database.0, at, queries, report_work)?;
+                directory::sealed_read_page(page, &database.0, at, queries, work.enabled())?;
             }
-            (database, result)
+            (database, result, work)
         }
         Err(SealedReadDecodeError::Malformed(status)) => return Err(status),
-        Err(SealedReadDecodeError::InvalidPredicate(database)) => (database, Err(proto::refusal::Reason::InvalidPredicate(proto::Empty {}))),
+        Err(SealedReadDecodeError::InvalidPredicate(database)) => (
+            database, Err(proto::refusal::Reason::InvalidPredicate(proto::Empty {})), Default::default(),
+        ),
     };
     let outcome = match result {
         Ok(page) => Outcome::Page(page),
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::SealedRead, reason, true)),
+        Err(reason) => Outcome::Refusal(read_refusal_with_work(Verb::SealedRead, reason, &work)),
     };
     Ok(proto::SealedReadReply { database_id: Bytes::copy_from_slice(&database.0), outcome: Some(outcome) })
+}
+
+fn read_refusal_with_work(
+    verb: Verb, reason: proto::refusal::Reason, work: &rtdb_typed::read::ReadWork,
+) -> proto::Refusal {
+    let mut refusal = proto::Refusal::for_verb(verb, reason, true);
+    refusal.work = work.refused().iter().map(super::pages::query_work).collect();
+    refusal
 }
 
 pub async fn fork_filter_opening(

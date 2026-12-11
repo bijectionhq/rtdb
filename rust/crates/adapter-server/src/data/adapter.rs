@@ -358,102 +358,111 @@ impl ReadCall {
             (Reading::Catalog(_), typed_wire::ReadAt::Speculative) => {
                 let (rows, view, generation, position) = self.attachment().adapter_read_speculative(
                     queries, self.writer_epoch, self.principal.capability().map(|capability| capability.pool().as_str()),
-                    &scope, &self.cancellation, request.report_work,
+                    &scope, &self.cancellation, request.work.clone(),
                 ).await.map_err(|error| read_cut_refusal(database, None, &error))?;
                 ((rows, view), Some(proto::SpeculativeReadHeader {
                     generation: Some(typed_wire::speculative_generation_to_wire(generation)), position,
                 }))
             }
             (Reading::Replica { attachment, read, .. }, _) => {
-                (attachment.adapter_read_replica(queries, *read, until, read_evidence, &scope, &self.cancellation, request.report_work).await
+                (attachment.adapter_read_replica(queries, *read, until, read_evidence, &scope, &self.cancellation, request.work.clone()).await
                     .map_err(|error| read_cut_refusal(database, at.exact(), &error))?, None)
             }
             (Reading::Catalog(_), typed_wire::ReadAt::AtLeast(position)) => {
                 let min_cut = MinCut { position, until };
-                (self.attachment().adapter_read_at_least(queries, min_cut, read_evidence, &scope, &self.cancellation, request.report_work).await
+                (self.attachment().adapter_read_at_least(queries, min_cut, read_evidence, &scope, &self.cancellation, request.work.clone()).await
                     .map_err(|error| read_cut_refusal(database, None, &error))?, None)
             }
             (Reading::Catalog(_), typed_wire::ReadAt::Head | typed_wire::ReadAt::Exact(_)) => {
-                (self.attachment().adapter_read(queries, at.exact(), read_evidence, &scope, &self.cancellation, request.report_work).await
+                (self.attachment().adapter_read(queries, at.exact(), read_evidence, &scope, &self.cancellation, request.work.clone()).await
                     .map_err(|error| read_cut_refusal(database, at.exact(), &error))?, None)
             }
         };
-        let cut = read_cut(database, &read);
-        let evidence = match read_evidence {
-            AdapterReadEvidence::Exact => {
-                let seal = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
-                Some(certified_cut_evidence(read.frame_digest, seal, read.certificate.as_ref()))
+        let page = async {
+            let cut = read_cut(database, &read);
+            let evidence = match read_evidence {
+                AdapterReadEvidence::Exact => {
+                    let seal = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
+                    Some(certified_cut_evidence(read.frame_digest, seal, read.certificate.as_ref()))
+                }
+                AdapterReadEvidence::Digest => {
+                    let covering_seal = match &self.database {
+                        Reading::Replica { read, covering_seal, .. } if matches!(read.cut(), rtdb_database::ReplicaCut::Certified(_)) =>
+                            covering_seal.clone(),
+                        Reading::Catalog(_) | Reading::Replica { .. } => self.covering_seal().await,
+                    };
+                    Some(certified_cut_evidence(read.frame_digest, covering_seal, read.certificate.as_ref()))
+                }
+                AdapterReadEvidence::None => None,
+            };
+            let mut witnesses = Vec::new();
+            if read.local_sections || speculative.is_none() {
+                let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
+                for ((selection, query), answer) in selections.into_iter().zip(&answer_queries).zip(&read.answers) {
+                    let recordable = query.is_some();
+                    let uses_text = matches!(&answer.answer, rtdb_typed::query::Answer::Ranked(_) | rtdb_typed::query::Answer::Fused { .. });
+                    let indexed_members = answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
+                        .is_some_and(|footprint| footprint.memberships().next().is_some());
+                    let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
+                        (Some((selection, exact_destinations)), Some(footprint))
+                            if (read.local_sections || ((indexed_members || exact_destinations) && speculative.is_none()))
+                                && (!uses_text || !answer.def.valid_time || matches!(selection.valid, ValidSelect::At(_))) =>
+                        {
+                            let evidence = WitnessEvidence::new(read.cut, read.incarnation, &scope, selection, footprint, now);
+                            tokens.seal_witness(&evidence).await.map_err(|error| refusal_of(&error))?
+                        }
+                        _ => None,
+                    };
+                    if indexed_members && witness.is_none() && !recordable {
+                        return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                    }
+                    witnesses.push(witness);
+                }
             }
-            AdapterReadEvidence::Digest => {
-                let covering_seal = match &self.database {
-                    Reading::Replica { read, covering_seal, .. } if matches!(read.cut(), rtdb_database::ReplicaCut::Certified(_)) =>
-                        covering_seal.clone(),
-                    Reading::Catalog(_) | Reading::Replica { .. } => self.covering_seal().await,
-                };
-                Some(certified_cut_evidence(read.frame_digest, covering_seal, read.certificate.as_ref()))
+            if speculative.is_some() && read.answers.iter().any(|answer| {
+                use rtdb_typed::query::Answer;
+                match &answer.answer {
+                    Answer::SectionRows { .. } | Answer::SectionAggregate { resume: Some(_), .. } => true,
+                    Answer::Ranked(page) | Answer::Nearest { page, .. } => page.resume.is_some(),
+                    Answer::Fused { page, .. } => page.resume.is_some(),
+                    _ => false,
+                }
+            }) {
+                return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "typed.speculative-retained-cursor".into() }));
             }
-            AdapterReadEvidence::None => None,
-        };
-        let mut witnesses = Vec::new();
-        if read.local_sections || speculative.is_none() {
-            let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
-            for ((selection, query), answer) in selections.into_iter().zip(&answer_queries).zip(&read.answers) {
-                let recordable = query.is_some();
-                let uses_text = matches!(&answer.answer, rtdb_typed::query::Answer::Ranked(_) | rtdb_typed::query::Answer::Fused { .. });
-                let indexed_members = answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
-                    .is_some_and(|footprint| footprint.memberships().next().is_some());
-                let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
-                    (Some((selection, exact_destinations)), Some(footprint))
-                        if (read.local_sections || ((indexed_members || exact_destinations) && speculative.is_none()))
-                            && (!uses_text || !answer.def.valid_time || matches!(selection.valid, ValidSelect::At(_))) =>
+            let mut page = typed_read_page(cut, &read, evidence, &witnesses, &tokens).await?;
+            if speculative.is_none() {
+                for ((query, answer), wire) in answer_queries.into_iter().zip(&read.answers).zip(&mut page.answers) {
+                    if let Some(query) = query {
+                        let recorded = RecordedAnswer::capture(read.cut, read.incarnation, &scope, read.erasure_fingerprint, &query, answer)
+                            .map_err(|error| refusal_of(&error))?;
+                        if let Some(recorded) = recorded {
+                            if recorded.requires_local_signed_replay() && !read.local_sections { continue; }
+                            let observation = read.hold_answer(&tokens, &recorded).await.map_err(|error| refusal_of(&error))?;
+                            wire.recorded_answer = observation.sealed.into();
+                            wire.answer_recipe = observation.recipe.into();
+                        }
+                    }
+                }
+                for ((answer, wire), witness) in read.answers.iter().zip(&page.answers).zip(&witnesses) {
+                    if witness.is_none() && wire.recorded_answer.is_empty()
+                        && answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
+                            .is_some_and(|footprint| footprint.memberships().next().is_some())
                     {
-                        let evidence = WitnessEvidence::new(read.cut, read.incarnation, &scope, selection, footprint, now);
-                        tokens.seal_witness(&evidence).await.map_err(|error| refusal_of(&error))?
-                    }
-                    _ => None,
-                };
-                if indexed_members && witness.is_none() && !recordable {
-                    return Err(Reason::InvalidReadWitness(proto::Empty {}));
-                }
-                witnesses.push(witness);
-            }
-        }
-        if speculative.is_some() && read.answers.iter().any(|answer| {
-            use rtdb_typed::query::Answer;
-            match &answer.answer {
-                Answer::SectionRows { .. } | Answer::SectionAggregate { resume: Some(_), .. } => true,
-                Answer::Ranked(page) | Answer::Nearest { page, .. } => page.resume.is_some(),
-                Answer::Fused { page, .. } => page.resume.is_some(),
-                _ => false,
-            }
-        }) {
-            return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "typed.speculative-retained-cursor".into() }));
-        }
-        let mut page = typed_read_page(cut, &read, evidence, &witnesses, &tokens).await?;
-        if speculative.is_none() {
-            for ((query, answer), wire) in answer_queries.into_iter().zip(&read.answers).zip(&mut page.answers) {
-                if let Some(query) = query {
-                    let recorded = RecordedAnswer::capture(read.cut, read.incarnation, &scope, read.erasure_fingerprint, &query, answer)
-                        .map_err(|error| refusal_of(&error))?;
-                    if let Some(recorded) = recorded {
-                        if recorded.requires_local_signed_replay() && !read.local_sections { continue; }
-                        let observation = read.hold_answer(&tokens, &recorded).await.map_err(|error| refusal_of(&error))?;
-                        wire.recorded_answer = observation.sealed.into();
-                        wire.answer_recipe = observation.recipe.into();
+                        return Err(Reason::InvalidReadWitness(proto::Empty {}));
                     }
                 }
             }
-            for ((answer, wire), witness) in read.answers.iter().zip(&page.answers).zip(&witnesses) {
-                if witness.is_none() && wire.recorded_answer.is_empty()
-                    && answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
-                        .is_some_and(|footprint| footprint.memberships().next().is_some())
-                {
-                    return Err(Reason::InvalidReadWitness(proto::Empty {}));
-                }
-            }
+            page.speculative = speculative;
+            Ok(page)
+        }.await;
+        if page.is_err() && request.work.enabled()
+            && let Err(error) = view.grant(&self.cancellation).await
+        {
+            request.work.discard();
+            return Err(refusal_of(&error));
         }
-        page.speculative = speculative;
-        let chunks: ReadStream = Box::pin(futures::stream::iter([Ok(page)]));
+        let chunks: ReadStream = Box::pin(futures::stream::iter([Ok(page?)]));
         Ok(AdapterRead { chunks, delivery: view })
     }
 
@@ -464,18 +473,32 @@ impl ReadCall {
         let reading = self;
         let speculative = request.at == typed_wire::ReadAt::Speculative;
         if speculative { reading.check_reader_authority().await?; } else { reading.bound_scope().await?; }
+        let work = request.work.clone();
         let read = match reading.read(request).await {
             Ok(read) => read,
             Err(reason) => {
-                if speculative { reading.check_reader_authority().await?; } else { reading.bound_scope().await?; }
+                let scope = if speculative { reading.check_reader_authority().await } else { reading.bound_scope().await };
+                if let Err(refusal) = scope {
+                    work.discard();
+                    return Err(refusal);
+                }
                 return Err(reason);
             }
         };
         let chunks = read.chunks.then(move |chunk| {
             let reading = Arc::clone(&reading);
+            let work = work.clone();
             async move {
                 let snapshot = reading.monotonic.now();
-                if speculative { reading.check_reader_authority().await?; } else { reading.bound_scope_after_snapshot(snapshot).await?; }
+                let scope = if speculative {
+                    reading.check_reader_authority().await
+                } else {
+                    reading.bound_scope_after_snapshot(snapshot).await
+                };
+                if let Err(refusal) = scope {
+                    work.discard();
+                    return Err(refusal);
+                }
                 chunk
             }
         });
@@ -1863,13 +1886,17 @@ mod tests {
                 define(&writer).await;
                 seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
                 let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
-                let read = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&typed_read()).unwrap()).await.unwrap();
+                let request = ReadRequest { report_work: true, ..typed_read() };
+                let decoded = DecodedRead::try_from(&request).unwrap();
+                let work = decoded.work.clone();
+                let read = reading(&writer, epoch).await.checked_read(decoded).await.unwrap();
                 monotonic.sleep(Duration::from_millis(log.limits.quiet_ms())).await;
                 let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
                 let successor_epoch = log.head().await.unwrap().version.0;
                 let mut chunks = read.chunks;
                 let delivered = chunks.next().await.expect("the captured page is answered");
                 assert!(matches!(&delivered, Err(reason) if fenced_by(reason, successor_epoch)), "{:?}", delivered.err());
+                assert!(work.refused().is_empty());
                 drop(successor);
             });
         }

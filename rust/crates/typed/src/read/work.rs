@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::{sync::{Arc, Mutex}, time::{Duration, Instant}};
 
 use super::AdapterRow;
 use crate::query::Answer;
@@ -38,6 +38,41 @@ pub struct QueryWork {
 
 /// A caller-supplied monotonic clock, consulted only when reporting work.
 pub type WorkClock<'a> = &'a (dyn Fn() -> Instant + Sync);
+
+/// One call's opt-in work report, also available when the evaluator refuses.
+#[derive(Clone, Default)]
+pub struct ReadWork(Option<Arc<Mutex<Vec<QueryWork>>>>);
+
+impl From<bool> for ReadWork {
+    fn from(enabled: bool) -> Self {
+        Self(enabled.then(|| Arc::new(Mutex::new(Vec::new()))))
+    }
+}
+
+impl ReadWork {
+    pub fn enabled(&self) -> bool { self.0.is_some() }
+
+    pub(super) fn record(&self, work: &[QueryWork]) {
+        if let Some(recorded) = &self.0 {
+            *recorded.lock().expect("query work report") = work.to_vec();
+        }
+    }
+
+    pub fn discard(&self) {
+        if let Some(recorded) = &self.0 {
+            recorded.lock().expect("query work report").clear();
+        }
+    }
+
+    pub fn refused(&self) -> Vec<QueryWork> {
+        let Some(recorded) = &self.0 else { return Vec::new(); };
+        let mut work = std::mem::take(&mut *recorded.lock().expect("query work report"));
+        for report in &mut work {
+            report.rows_returned = 0;
+        }
+        work
+    }
+}
 
 impl QueryWork {
     pub(super) fn empty() -> Self {

@@ -15,7 +15,7 @@
       ],
       "require": {
         "a head read is captured only after the writer confirms it; a replica read only once its cut is applied": "(?s)async fn typed_read\\(.*?let admission = match at \\{\\s*TypedCut::Head => \\{\\s*self\\.handle\\.confirm_head_read\\(\\)\\.await\\?;\\s*self\\.handle\\.admit_replica_read\\(None\\)\\.await\\?\\s*\\}\\s*TypedCut::Exact\\(position\\) => self\\.handle\\.admit_replica_read\\(Some\\(position\\)\\)\\.await\\?,\\s*TypedCut::AtLeast\\(min_cut\\) \\| TypedCut::ExactApplied\\(min_cut\\) => \\{\\s*let admission = self\\.handle\\.admit_replica_read\\(Some\\(min_cut\\.position\\)\\)\\.await\\?;\\s*self\\.handle\\.admitted_head\\(min_cut\\.position, min_cut\\.until\\)\\.await\\?;\\s*admission\\s*\\}\\s*\\};\\s*let admission = &admission;\\s*let capture = self\\.handle\\.current_head\\(\\);\\s*self\\.handle\\.protected_answer\\(Arc::clone\\(&self\\.memory\\), admission, capture, None,",
-        "a speculative read admits its position and family closure and passes the generation to delivery": "(?s)pub async fn adapter_read_speculative\\(.*?let \\(head, generation, position\\) = self\\.handle\\.writes\\.speculative_head\\(\\)\\?;\\s*let admission = self\\.handle\\.admit_speculative_read\\(generation, position, epoch, pool\\)\\.await\\?;\\s*let release = SpeculativeReadRelease \\{\\s*database: Arc::clone\\(&self\\.handle\\), generation, position, epoch, pool: pool\\.map\\(str::to_owned\\),\\s*mask: admission\\.family_closure\\(\\)\\.read_fingerprint\\(\\),\\s*\\};\\s*let capture = std::future::ready\\(Ok\\(CapturedHead::from\\(head\\)\\)\\);\\s*let \\(rows, view\\) = self\\.handle\\.protected_answer\\(Arc::clone\\(&self\\.memory\\), &admission, capture, Some\\(release\\),.*?read_typed_at\\(&head, &storage, &queries, cut, register, scope, None, report_work\\)\\.await",
+        "a speculative read admits its position and family closure and passes the generation to delivery": "(?s)pub async fn adapter_read_speculative\\(.*?let \\(head, generation, position\\) = self\\.handle\\.writes\\.speculative_head\\(\\)\\?;\\s*let admission = self\\.handle\\.admit_speculative_read\\(generation, position, epoch, pool\\)\\.await\\?;\\s*let release = SpeculativeReadRelease \\{\\s*database: Arc::clone\\(&self\\.handle\\), generation, position, epoch, pool: pool\\.map\\(str::to_owned\\),\\s*mask: admission\\.family_closure\\(\\)\\.read_fingerprint\\(\\),\\s*\\};\\s*let capture = std::future::ready\\(Ok\\(CapturedHead::from\\(head\\)\\)\\);\\s*let \\(rows, view\\) = self\\.handle\\.protected_answer\\(Arc::clone\\(&self\\.memory\\), &admission, capture, Some\\(release\\),.*?read_typed_at\\(&head, &storage, &queries, cut, register, scope, None, work\\)\\.await",
         "a replica read answers at its own bound, never at the replica's head": "(?s)pub async fn adapter_read_replica\\(.*?let at = match read\\.cut\\(\\) \\{\\s*ReplicaCut::AtLeast\\(_\\) => TypedCut::AtLeast\\(min_cut\\),\\s*ReplicaCut::Exact\\(_\\) => TypedCut::ExactApplied\\(min_cut\\),\\s*ReplicaCut::Certified\\(basis\\) => \\{\\s*self\\.handle\\.require_follows\\(\\)\\?;\\s*if basis\\.database_id\\(\\) != self\\.database_id\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::FOREIGN_BASIS,[^\\n]+\\)\\);\\s*\\}\\s*TypedCut::ExactApplied\\(min_cut\\)\\s*\\}\\s*\\};"
       }
     },
@@ -44,7 +44,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "a replica-bound call answers only the bounded read it was bound to": "(?s)let \\(\\(read, view\\), speculative\\) = match \\(&self\\.database, at\\) \\{\\s*\\(Reading::Replica \\{ \\.\\. \\}, typed_wire::ReadAt::Speculative\\) => return Err\\(Reason::NotSeat\\(proto::Empty \\{\\}\\)\\),.*?\\(Reading::Replica \\{ attachment, read, \\.\\. \\}, _\\) => \\{\\s*\\(attachment\\.adapter_read_replica\\(queries, \\*read, until, read_evidence, &scope, &self\\.cancellation, request\\.report_work\\)\\.await\\s*\\.map_err\\(\\|error\\| read_cut_refusal\\(database, at\\.exact\\(\\), &error\\)\\)\\?, None\\)\\s*\\}"
+        "a replica-bound call answers only the bounded read it was bound to": "(?s)let \\(\\(read, view\\), speculative\\) = match \\(&self\\.database, at\\) \\{\\s*\\(Reading::Replica \\{ \\.\\. \\}, typed_wire::ReadAt::Speculative\\) => return Err\\(Reason::NotSeat\\(proto::Empty \\{\\}\\)\\),.*?\\(Reading::Replica \\{ attachment, read, \\.\\. \\}, _\\) => \\{\\s*\\(attachment\\.adapter_read_replica\\(queries, \\*read, until, read_evidence, &scope, &self\\.cancellation, request\\.work\\.clone\\(\\)\\)\\.await\\s*\\.map_err\\(\\|error\\| read_cut_refusal\\(database, at\\.exact\\(\\), &error\\)\\)\\?, None\\)\\s*\\}"
       }
     },
     {
@@ -93,7 +93,7 @@
         "rust/crates/typed/src/read.rs"
       ],
       "require": {
-        "query work counts distinct admitted place set roots before matching data": "(?s)async fn indexed_members.*?let mut places = BTreeSet::new\\(\\);.*?let visible = read\\.with_admitted_versions\\(admitted\\.as_ref\\(\\)\\);.*?for place in dependency\\.members_at\\(&visible, cut\\.system_time\\).*?places\\.insert\\(place\\);.*?Ok\\(\\(places, dependency\\)\\).*?let mut work = clock\\.map_or_else\\(Vec::new, \\|_\\| vec!\\[QueryWork::empty\\(\\); queries\\.len\\(\\)\\]\\);.*?let members = indexed\\[number\\]\\.as_ref\\(\\)\\.map_or\\(&members, \\|\\(places, _\\)\\| places\\);\\s*let mut telemetry = work\\.get_mut\\(number\\);\\s*if let Some\\(report\\) = telemetry\\.as_deref_mut\\(\\) && indexed\\[number\\]\\.is_some\\(\\) \\{\\s*report\\.member_roots = members\\.len\\(\\) as u64;\\s*\\}.*?let result ="
+        "query work counts distinct admitted place set roots before matching data": "(?s)async fn indexed_members.*?let mut places = BTreeSet::new\\(\\);.*?let visible = read\\.with_admitted_versions\\(admitted\\.as_ref\\(\\)\\);.*?for place in dependency\\.members_at\\(&visible, cut\\.system_time\\).*?places\\.insert\\(place\\);.*?Ok\\(\\(places, dependency\\)\\).*?let mut work = clock\\.map_or_else\\(Vec::new, \\|_\\| vec!\\[QueryWork::empty\\(\\); queries\\.len\\(\\)\\]\\);.*?let selection = if query\\.predicate\\.has_membership\\(\\) \\{\\s*let mut members: BTreeSet<_> = query\\.predicate\\.exact_destinations\\(\\)\\.cloned\\(\\)\\.collect\\(\\);.*?members\\.extend\\(places\\);.*?if let Some\\(report\\) = work\\.get_mut\\(number\\).*?!= RowAccess::Hidden\\s*\\{\\s*report\\.member_roots = members\\.len\\(\\) as u64;\\s*\\}.*?Some\\(\\(members, dependencies\\)\\)"
       }
     },
     {
@@ -102,6 +102,18 @@
       ],
       "require": {
         "the per-query wire report carries the admitted member root count": "(?s)fn query_work\\(work: &rtdb_typed::read::QueryWork\\) -> proto::QueryWork.*?member_roots: work\\.member_roots,"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/protocol/verbs.rs"],
+      "require": {
+        "read refusals carry the same logical work projection as pages": "refusal\\.work = work\\.refused\\(\\)\\.iter\\(\\)\\.map\\(super::pages::query_work\\)\\.collect\\(\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/read/work.rs"],
+      "require": {
+        "a refused read carries no returned row count": "(?s)pub fn refused.*?for report in &mut work \\{\\s*report\\.rows_returned = 0;\\s*\\}\\s*work"
       }
     }
   ]
