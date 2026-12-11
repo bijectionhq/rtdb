@@ -774,6 +774,15 @@ class ShellTests(unittest.TestCase):
             ("an uncovered persisted occupancy run refuses the complete census (R77)",
              "Beside::Missing => return Err(uncovered()),",
              ("Beside::Missing => continue,",)),
+            ("the publication premise observes a place's first retained write after the census (R77)",
+             "extent?.first > since", ("extent?.last > since", "extent?.first >= since", "false")),
+            ("the ordered witnessed guard refuses newly occupied places over its predecessor (R77)",
+             "conflict: (new != 0).then_some(head.basis.version()),", ("conflict: None,", "conflict: (new == 0).then_some(head.basis.version()),")),
+            ("the place premise uses complete indexed evidence at the prefetched predecessor (R77)",
+             "return rtdb_index::occupancy::count_new(&sections.read(), &range, *generation, *since);",
+             ("return Ok(0);", "return rtdb_index::occupancy::count_new(&sections.read(), &range, *generation, self.cut.basis.position());")),
+            ("a continuation must name the same cut and retained selection (R77)",
+             "cursor.cut != cut || cursor.context != context", ("cursor.cut != cut", "cursor.context != context")),
         ):
             self.check_rejected_replacements("place-census", law, original, mutants)
 

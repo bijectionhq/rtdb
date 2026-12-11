@@ -130,7 +130,7 @@ impl AdmittedRoutes for DataService {
             data_paths::SUBMIT | data_paths::STAGE | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON
             | data_paths::CHANGES | data_paths::ERASE_STATUS | data_paths::HOLD | data_paths::UNHOLD
             | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX => Some(Route::Writer),
-            data_paths::READ => Some(Route::Read),
+            data_paths::READ | data_paths::PLACE_CENSUS => Some(Route::Read),
             data_paths::SEALED_CHANGES | data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
             | data_paths::CAPABILITIES => Some(Route::Ordinary),
@@ -367,6 +367,70 @@ impl DataService {
             return Err(unavailable_status("The certifying writer is no longer here", RefusalEffect::NotApplied));
         };
         Ok(Response::new(self.certify_here(&admitted, &reading, &request, routing).await?))
+    }
+
+    async fn place_census(&self, request: Request<proto::PlaceCensusRequest>) -> Result<Response<proto::PlaceCensusReply>, Status> {
+        use rtdb_database::place_census::{self, Next, Start};
+        use proto::{place_census_reply, place_census_request};
+
+        require_features(request.metadata())?;
+        let egress = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
+        let admitted = Admitted::of(&request)?;
+        let (metadata, _, body) = request.into_parts();
+        let encoded_bytes = body.encoded_len();
+        require_read_request_budget(encoded_bytes)?;
+        let _charged = charge(admitted.memory(), encoded_bytes, 2)?;
+        if body.writer_epoch.is_none() {
+            return Err(forbidden_status("A place census requires the database's writer epoch"));
+        }
+        let (call, _held) = match self.at_writer(&admitted, &body.database, body.writer_epoch).await? {
+            Placed::Here(call, held) => (call, held),
+            Placed::Peer(peer) => {
+                let mut client = relay(peer).await?;
+                let mut request = relayed(&metadata, body);
+                request.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
+                let mut reply = relayed_reply(run(&admitted, client.place_census(request), RefusalEffect::NotApplied).await)?;
+                let wire = reply.metadata().get(GATEWAY_ANSWER_DEADLINE_HEADER).ok_or_else(relay_read_deadline)?;
+                let serving_deadline = wire.to_str().ok().and_then(|value| value.parse().ok())
+                    .and_then(|until| DeliveryCutoff::from_wire_nanos(until, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall)))
+                    .ok_or_else(relay_read_deadline)?;
+                egress.restrict(serving_deadline).map_err(|_| relay_read_deadline())?;
+                if !admitted.routed_delivery() { reply.metadata_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER); }
+                return Ok(reply);
+            }
+        };
+        let refused = |reason| status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied), "Place census refused");
+        let database = call.database_id();
+        crate::protocol::database::admit(database, &body.database_id).map_err(refused)?;
+        let limit = std::num::NonZeroUsize::new(body.limit as usize).filter(|limit| limit.get() <= place_census::MAX_PAGE_PLACES)
+            .ok_or_else(|| invalid_request_status("Place census limit must be from 1 to 256"))?;
+        let table = rtdb_adapter_api::typed::table(body.table.as_ref())?;
+        let start = match body.start {
+            None => Start::Head,
+            Some(place_census_request::Start::At(at)) => Start::At(at),
+            Some(place_census_request::Start::Continuation(token)) => Start::Resume(token.to_vec()),
+        };
+        let (page, delivery) = run(&admitted, call.place_census(place_census::Request { table, start, limit }), RefusalEffect::NotApplied)
+            .await?.map_err(refused)?;
+        let grant = read_grant(&admitted, delivery.as_ref()).await?;
+        self.check_read(&admitted, call.database())?;
+        let next = match page.next {
+            Next::Continuation(token) => place_census_reply::Next::Continuation(token.into()),
+            Next::Witness(seal) => place_census_reply::Next::Witness(seal.into()),
+        };
+        let mut reply = Response::new(proto::PlaceCensusReply {
+            cut: Some(proto::Cut { database_id: to_wire(database), position: page.cut.basis.position(), time_micros: Some(page.cut.system_time.0) }),
+            places: page.places.into_iter().map(Into::into).collect(), next: Some(next),
+        });
+        let cutoff = if admitted.routed_delivery() {
+            let cutoff = routed_answer_cutoff(grant.transport().transport_deadline(), true,
+                Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall)).ok_or_else(relay_read_deadline)?;
+            let wire = cutoff.wire_nanos().ok_or_else(relay_read_deadline)?.to_string().parse().map_err(|_| relay_read_deadline())?;
+            reply.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, wire);
+            Some(cutoff)
+        } else { None };
+        handoff(&egress, grant.into_transport(), cutoff)?;
+        Ok(reply)
     }
 
     async fn obtain_read_index(
@@ -1322,6 +1386,7 @@ impl Service<http::Request<Body>> for DataService {
             }
             data_paths::ABANDON => unary!(service, request, abandon, proto::AbandonRequest, proto::AbandonReply),
             data_paths::READ_INDEX => unary!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
+            data_paths::PLACE_CENSUS => unary!(service, request, place_census, proto::PlaceCensusRequest, proto::PlaceCensusReply),
             data_paths::SEALED_READ => {
                 unary!(service, request, sealed_read, proto::SealedReadRequest, proto::SealedReadReply, ReadCodec::default())
             }

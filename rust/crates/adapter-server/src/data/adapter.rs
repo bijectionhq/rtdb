@@ -321,6 +321,18 @@ impl ReadCall {
         tip_evidence(self.attachment(), &self.cancellation).await
     }
 
+    pub(crate) async fn place_census(
+        &self, request: rtdb_database::place_census::Request,
+    ) -> Outcome<(rtdb_database::place_census::Page, Arc<dyn AdapterReadDelivery>)> {
+        self.admit_every_place(true)?;
+        self.bound_scope().await?;
+        let scope = self.principal.reader_scope(self.database.name());
+        let page = self.attachment().place_census(request, &scope, &self.cancellation).await
+            .map_err(|error| refusal_of(&error))?;
+        self.bound_scope().await?;
+        Ok(page)
+    }
+
     /// Every query answered over its selected places at one admitted cut, with the plaintext view of the read as its
     /// delivery fence: on the writer's catalog attachment, the confirmed head, the admitted head at or above the min
     /// cut, or an exact position within the history window; on a replica, only the bounded read it was bound to. The

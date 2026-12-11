@@ -1073,3 +1073,60 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
         Some(Reason::BasisRetired(BasisRetired { cause: RetiredCause::HoldExpired.into(), floor: None, guard_index: None }))
     );
 }
+
+#[tokio::test]
+async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_history() {
+    use rtdb_database::{DatabaseHandle, place_census::{Next, Request, Start}, serving::PlacedDatabase};
+    use rtdb_value::{coord::{DatabaseId, LogId}, labels::ReaderScope};
+    use std::num::NonZeroUsize;
+    use tokio_util::sync::CancellationToken;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let parent_id = Uuid::from_u128(77);
+    let child_id = Uuid::from_u128(78);
+    cell.create(parent_id).await;
+    let parent = cell.writer(parent_id, 1).await;
+    let parent_epoch = parent.adapter_writer().await.unwrap().epoch;
+    let batch = |database, retry, ops| adapter::Submit {
+        database_id: LogId::of(DatabaseId::from(database)).bytes(), retry_key: vec![retry; 16],
+        guards: vec![], ops, alternative: None, within: None,
+    };
+    let at_place = |id: &[u8], place: &[u8], unit: &[u8]| {
+        let adapter::Mutation::Put { table, mut row } = put(id, b"value", unit) else { unreachable!() };
+        row.place = place.to_vec();
+        adapter::Mutation::Put { table, row }
+    };
+    parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 1, vec![define(), put(b"inherited", b"old", b"u-old")]),
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    clock.store(110, Ordering::SeqCst);
+    parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 2, vec![delete(b"inherited")]),
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork_at(DatabaseId::from(child_id), at).await.unwrap();
+    cell.logs().bear_fork(child_id, parent_id, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
+    clock.store(120, Ordering::SeqCst);
+    parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 3, vec![at_place(b"later", b"parent-later", b"u-later")]),
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+
+    let child = Arc::new(cell.writer(child_id, 2).await);
+    let child_epoch = child.adapter_writer().await.unwrap().epoch;
+    clock.store(130, Ordering::SeqCst);
+    child.adapter_submit(child_epoch, [4; 32], batch(child_id, 1, vec![at_place(b"local", b"own", b"u-own")]),
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let driver = PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory));
+    let cancellation = CancellationToken::new();
+    let request = || Request { table: table(), start: Start::Head, limit: NonZeroUsize::new(16).unwrap() };
+    let (before, _) = driver.place_census(request(), &ReaderScope::Unrestricted, &cancellation).await.unwrap();
+    assert_eq!(before.places, [b"home".to_vec(), b"own".to_vec()]);
+    assert!(matches!(before.next, Next::Witness(_)));
+
+    clock.store(140, Ordering::SeqCst);
+    parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 4, vec![erase(b"u-old")]),
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let (after, _) = driver.place_census(request(), &ReaderScope::Unrestricted, &cancellation).await.unwrap();
+    assert_eq!(after.places, [b"own".to_vec()]);
+}

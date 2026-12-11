@@ -13,6 +13,7 @@ use rtdb_typed::{reservation::{AfterConflict, DecidingConflict, Footprint, MAX_F
 use rtdb_unit_store::{crypt::tokens::{self, TokenIssuer}, held_answers::HeldAnswers, unit_store::UnitStore};
 use rtdb_value::{coord::{Cut as Basis, PageToken}, error::Result, labels::{LabelScope, ReaderScope}, timestamp::Timestamp};
 use uuid::Uuid;
+use crate::place_census::Cursor as PlaceCensusCursor;
 
 mod custody;
 pub(crate) use custody::AnswerOwners;
@@ -27,6 +28,15 @@ pub struct ReadTokens {
 }
 
 struct ReservationConflictToken;
+
+struct PlaceCensusPageToken;
+
+impl TokenPayload for PlaceCensusPageToken {
+    const PURPOSE: &'static str = "rtdb.read/place-census-page/v1";
+    const MAX_BYTES: usize = PlaceCensusCursor::MAX_BYTES;
+
+    fn invalid() -> rtdb_value::error::Anomaly { PlaceCensusCursor::invalid() }
+}
 
 impl TokenPayload for ReservationConflictToken {
     const PURPOSE: &'static str = "rtdb.reservation/conflict/v1";
@@ -181,6 +191,19 @@ impl ReadTokens {
         let token = issuer.seal_read_token::<SectionCursorToken>(&cursor.encode()?)?;
         issuer.check_readable().await?;
         Ok(token)
+    }
+
+    pub(crate) async fn seal_place_census_cursor(&self, cursor: &PlaceCensusCursor) -> Result<Vec<u8>> {
+        if cursor.cut.basis.database_id() != *self.database_id.as_bytes() { return Err(PlaceCensusPageToken::invalid()); }
+        let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
+        let token = issuer.seal_read_token::<PlaceCensusPageToken>(&cursor.encode())?;
+        issuer.check_readable().await?;
+        Ok(token)
+    }
+
+    pub(crate) async fn open_place_census_cursor(&self, token: &[u8]) -> Result<PlaceCensusCursor> {
+        let payload = tokens::open_read_token::<PlaceCensusPageToken>(self.database_id, self.keys.as_ref(), token).await?;
+        PlaceCensusCursor::decode(&payload)
     }
 
     pub async fn open_section_cursor(&self, cut: Basis, token: &[u8]) -> Result<SectionCursor> {

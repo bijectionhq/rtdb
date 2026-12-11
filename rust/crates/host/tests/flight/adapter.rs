@@ -1915,6 +1915,80 @@ use rtdb_adapter_server::data::service::DataRoutes;
     }
 
     #[tokio::test]
+    async fn retained_place_census_guards_submit_and_publish_over_grpc() {
+        use proto::{place_census_reply::Next, place_census_request::Start};
+
+        let running = start().await;
+        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+        cell.create(DATABASE).await;
+        let seat = Seat::new(cell.logs().writer(DATABASE, 1).await.unwrap());
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let epoch = serving.placed().local_writer_epoch().await.unwrap();
+        let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
+        running.node.attach_multi("tenant".into(), serving, PlacementAt { database: DATABASE, version: epoch, segment: 1 }, permit).await.unwrap();
+        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+        let def = definition();
+        let row_at = |place: &[u8], id: &[u8]| Row { place: place.to_vec(), units: Default::default(), ..row(id, b"") };
+        let puts = |retry, rows: &[Row]| submit(retry, (0..rows.len()).map(|row| proto::mutation::Op::Put(proto::Put {
+            table: Some(table()), row: row as u32, terms: vec![],
+        })).collect(), vec![proto::TableRows { table: Some(table()), arrow_ipc: typed_rows::encode(&def, rows, None).unwrap() }]);
+        assert!(matches!(send(&mut client, define_and_put(1, &[row_at(b"a", b"old"), row_at(b"b", b"live")])).await,
+            submit_reply::Outcome::Applied(_)));
+        let delete = submit(2, vec![proto::mutation::Op::Delete(proto::RowId {
+            table: Some(table()), place: Bytes::from_static(b"a"), id: Bytes::from_static(b"old"),
+        })], vec![]);
+        assert!(matches!(send(&mut client, delete).await, submit_reply::Outcome::Applied(_)));
+
+        let census = |start| proto::PlaceCensusRequest {
+            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), writer_epoch: Some(epoch),
+            table: Some(table()), limit: 1, start,
+        };
+        let request = client.request(census(None));
+        let first = client.client.place_census(request).await.unwrap().into_inner();
+        assert_eq!(first.places, [Bytes::from_static(b"a")]);
+        let Some(Next::Continuation(continuation)) = first.next else { panic!("expected a continuation") };
+        let mut bad = continuation.to_vec();
+        bad[0] ^= 1;
+        let request = client.request(census(Some(Start::Continuation(bad.into()))));
+        assert!(client.client.place_census(request).await.is_err());
+
+        assert!(matches!(send(&mut client, puts(3, &[row_at(b"b", b"also-live")])).await, submit_reply::Outcome::Applied(_)));
+        let request = client.request(census(Some(Start::Continuation(continuation))));
+        let last = client.client.place_census(request).await.unwrap().into_inner();
+        assert_eq!(last.cut, first.cut);
+        assert_eq!(last.places, [Bytes::from_static(b"b")]);
+        let Some(Next::Witness(witness)) = last.next else { panic!("expected a publication witness") };
+        let guard = proto::Guard { guard: Some(proto::guard::Guard::Witnessed(witness)), answer_recipe: Bytes::new() };
+        let guarded = |retry| proto::SubmitRequest {
+            guards: vec![guard.clone()], ..puts(retry, &[row_at(b"b", b"guarded")])
+        };
+        assert!(matches!(submit_at(&mut client, guarded(4), Some(epoch)).await, submit_reply::Outcome::Applied(_)));
+        assert!(matches!(send(&mut client, puts(5, &[row_at(b"c", b"new")])).await, submit_reply::Outcome::Applied(_)));
+        let refused = submit_at(&mut client, guarded(6), Some(epoch)).await;
+        assert!(matches!(refused, submit_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::AssertFailed(_)))));
+
+        let target = proto::PublicationTarget {
+            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), writer_epoch: Some(epoch), publication_key: vec![7; 16].into(),
+        };
+        let candidate = puts(7, &[row_at(b"b", b"staged")]);
+        let request = client.request(proto::StageRequest {
+            target: Some(target.clone()), part_name: Bytes::from_static(b"one"),
+            cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
+            part: Some(proto::PublicationPart { mutations: candidate.mutations, rows: candidate.rows, ..Default::default() }),
+            ..Default::default()
+        });
+        let held = client.client.stage(request).await.unwrap().into_inner();
+        let request = client.request(proto::PublishRequest {
+            target: Some(target), manifest: held.manifest,
+            terminal: Some(proto::PublicationPart { guards: vec![guard], ..Default::default() }),
+            ..Default::default()
+        });
+        let refused = client.client.publish(request).await.unwrap().into_inner();
+        assert!(matches!(refused.outcome, Some(submit_reply::Outcome::Refusal(refused)) if matches!(refused.reason, Some(Reason::AssertFailed(_)))));
+        running.stop().await;
+    }
+
+    #[tokio::test]
     async fn staged_publication_stays_invisible_and_retries_publish_and_abandon_over_grpc() {
         use std::num::{NonZeroU32, NonZeroU64};
         use rtdb_typed::reservation::{ChargingLimits, StockLimit};

@@ -1,5 +1,10 @@
 # Transaction subsystem
 
+The R77 place census seal uses the existing witnessed guard in Submit and Publish.
+At the ordered predecessor the writer counts places whose first surviving put lies above the census cut.
+A nonzero count fails the assertion, while an additional version at a place already occupied at that cut leaves it true.
+A changed erase state invalidates the witness because it could have removed a put made after the cut.
+
 Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-tx`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
 
 ## Scope and invariants

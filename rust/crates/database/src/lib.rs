@@ -12,6 +12,7 @@ pub mod delivery;
 pub mod held_read;
 pub mod history;
 pub mod ordered_reads;
+pub mod place_census;
 pub mod placement;
 pub mod read_capture;
 pub mod read_files;

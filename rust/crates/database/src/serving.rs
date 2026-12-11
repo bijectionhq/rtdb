@@ -534,6 +534,42 @@ impl PlacedDatabase {
         self.typed_read(queries, at, evidence, scope, cancellation, work.into()).await
     }
 
+    /// Reads one retained place page under the same capture and delivery admission as typed rows.
+    pub async fn place_census(
+        &self, request: crate::place_census::Request, scope: &ReaderScope, cancellation: &CancellationToken,
+    ) -> Result<(crate::place_census::Page, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
+        use crate::place_census::{self, Start};
+
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                if request.limit.get() > place_census::MAX_PAGE_PLACES {
+                    return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Place census page size exceeds its limit"));
+                }
+                let (at, cursor) = match request.start {
+                    Start::Head => {
+                        self.handle.confirm_head_read().await?;
+                        (None, None)
+                    }
+                    Start::At(at) => (Some(at), None),
+                    Start::Resume(token) => {
+                        let cursor = self.tokens.open_place_census_cursor(&token).await?;
+                        (Some(cursor.cut.basis.position()), Some(cursor))
+                    }
+                };
+                let admission = self.handle.admit_replica_read(at).await?;
+                let admission = &admission;
+                let (page, delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
+                    self.handle.current_head(), None, |head, read_ctx| async move {
+                        let storage = self.storage.with_read_context(&read_ctx);
+                        let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, at).await?;
+                        admission.require_cut(cut.basis.position())?;
+                        place_census::page(&head, &storage, &self.tokens, scope, request.table, cut, cursor, request.limit).await
+                    }).await?;
+                Ok((page, delivery as Arc<dyn crate::feeds::AdapterReadDelivery>))
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
     /// Every query answered at the database's admitted cut, at or above `min_cut`: a followed database's applied head
     /// once its replica applied the cut, waiting for it until the cut's deadline, or the writer's head. Refused
     /// `rtdb/basis-ahead` when the head is still below the cut; never answered below it.

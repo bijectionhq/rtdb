@@ -17,7 +17,7 @@ use super::candidate::{Candidate, Decided};
 use super::decide::Decision;
 use rtdb_value::coord::TimedCut as Cut;
 use super::db_writer::{Effect, event_after, event_version, point, typed_point, whole_table};
-use rtdb_fold_persisted::persisted::ReadKey;
+use rtdb_fold_persisted::persisted::{CountRange, ReadKey};
 use rtdb_fold_core::erasure::{EraseMark, Slot};
 use super::state::View;
 use super::*;
@@ -885,6 +885,29 @@ fn witness_part_at(
     };
     if confirmed != at {
         return Ok(None);
+    }
+    if let Some(premise) = witness.footprint().place_census_premise() {
+        // A placed census requires cell-filtered parts merged before first occupation is judged.
+        if part || use_as != Use::Unchanged {
+            return Ok(None);
+        }
+        let table = witness.selection().table.table_ref();
+        let retained = meta.definition_at_version(&table, at.basis.version());
+        let current = meta.table(&table);
+        if premise.section.table != table || premise.erasure != view.head.erasure_fingerprint()
+            || !retained.is_some_and(|definition| !definition.dropped && definition.generation == premise.generation)
+            || !current.is_some_and(|definition| !definition.dropped && definition.generation == premise.generation)
+            || scope.for_table(meta.visibility(&table).is_some()) != RowAccess::All
+        {
+            return Ok(None);
+        }
+        let new = view.reads.count(ReadKey::Count {
+            table, range: CountRange::NewlyOccupiedPlaces { generation: premise.generation, since },
+        })?;
+        return Ok(Some(WitnessPart {
+            commits: BTreeMap::new(), router: None, epoch: None, expiry: None, summary_slices: Vec::new(),
+            conflict: (new != 0).then_some(head.basis.version()),
+        }));
     }
     let predicate = witness.selection().predicate();
     // Every-place selection requires a separate writer-epoch admission.

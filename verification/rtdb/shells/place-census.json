@@ -13,6 +13,30 @@
         "a census admits only retained versions at its cut under lineage erasure (R77)": "entry\\.at <= cut && snapshot\\.admits_index_version\\(entry\\.at, Timestamp\\(entry\\.time\\)\\)\\s*&& !hidden\\(erased, table, &entry\\.version\\) && !occupancy::closed\\(entry, \\|unit\\| erased\\.closes\\(unit\\)\\)\\?",
         "an uncovered persisted occupancy run refuses the complete census (R77)": "(?s)pub async fn occupancy_sections_at.*?Beside::Missing => return Err\\(uncovered\\(\\)\\),.*?read_section\\(storage\\.object_store\\(\\), object, trie\\.fork_cap, budget\\)\\.await\\?\\s*\\.ok_or_else\\(uncovered\\)\\?;"
       }
+    },
+    {
+      "paths": ["rust/crates/index/src/occupancy.rs"],
+      "require": {
+        "the publication premise observes a place's first retained write after the census (R77)": "pub fn count_new[^}]*extent\\?\\.first > since"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "require": {
+        "the ordered witnessed guard refuses newly occupied places over its predecessor (R77)": "(?s)let new = view\\.reads\\.count\\(ReadKey::Count \\{\\s*table, range: CountRange::NewlyOccupiedPlaces \\{ generation: premise\\.generation, since \\},\\s*\\}\\)\\?;.*?conflict: \\(new != 0\\)\\.then_some\\(head\\.basis\\.version\\(\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/persisted/read_set.rs"],
+      "require": {
+        "the place premise uses complete indexed evidence at the prefetched predecessor (R77)": "(?s)if let CountRange::NewlyOccupiedPlaces \\{ generation, since \\} = range \\{.*?occupancy_sections_at\\(\\s*&self\\.snapshot, self\\.storage, table, &range, self\\.cut\\.basis\\.position\\(\\), &self\\.memory,\\s*\\)\\.await\\?;\\s*return rtdb_index::occupancy::count_new\\(&sections\\.read\\(\\), &range, \\*generation, \\*since\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/database/src/place_census.rs"],
+      "require": {
+        "a continuation must name the same cut and retained selection (R77)": "cursor\\.cut != cut \\|\\| cursor\\.context != context"
+      }
     }
   ]
 }

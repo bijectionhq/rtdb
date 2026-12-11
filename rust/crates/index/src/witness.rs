@@ -148,6 +148,15 @@ enum Sections<A> {
     Membership(MembershipRange),
     /// The caller checks admitted row histories for these places.
     Rows { places: BTreeSet<Vec<u8>>, expiry: Option<Timestamp> },
+    /// Publication premise over retained occupancy, with the erase state that keeps the interval judgeable.
+    PlaceCensus(PlaceCensusPremise),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaceCensusPremise {
+    pub section: SectionKey,
+    pub generation: u64,
+    pub erasure: [u8; 32],
 }
 
 /// An ordered interval in a membership section of another table.
@@ -255,6 +264,22 @@ impl SummaryMatch for TotalWitness {
 }
 
 impl<A: Clone> DerivedFootprint<A> {
+    pub fn place_census(table: rtdb_value::id::TableRef, generation: u64, erasure: [u8; 32]) -> Self {
+        Self { projections: vec![ProjectionFootprint {
+            sections: Arc::new(Sections::PlaceCensus(PlaceCensusPremise { section: crate::occupancy::key(table), generation, erasure })),
+            keys: Arc::new(Footprint::keys(vec![crate::occupancy::after(None)])),
+            epochs: Arc::default(),
+        }], total_time: None }
+    }
+
+    pub fn place_census_premise(&self) -> Option<&PlaceCensusPremise> {
+        let [projection] = self.projections.as_slice() else { return None };
+        match projection.sections.as_ref() {
+            Sections::PlaceCensus(premise) => Some(premise),
+            _ => None,
+        }
+    }
+
     /// An answer evaluated from row histories instead of a signed section.
     pub fn place_selection() -> Self {
         Self { projections: Vec::new(), total_time: None }
@@ -288,7 +313,7 @@ impl<A: Clone> DerivedFootprint<A> {
                 ),
                 Sections::Rows { places: rows, .. } => places.extend(rows.iter().cloned()),
                 Sections::Partitioned(partitions) => places.extend(partitions.values().flatten().cloned()),
-                Sections::Membership(_) => {}
+                Sections::Membership(_) | Sections::PlaceCensus(_) => {}
             }
         }
         Some(places)
@@ -452,6 +477,7 @@ impl<A: Clone> DerivedFootprint<A> {
                     for range in projection.keys.ranges() { visit(section, range); }
                 }
                 Sections::Membership(membership) => visit(&membership.section, &membership.range),
+                Sections::PlaceCensus(premise) => visit(&premise.section, &crate::occupancy::after(None)),
                 Sections::Rows { .. } => {},
                 Sections::Partitioned(partitions) => {
                     for (section, places) in partitions {
@@ -475,6 +501,7 @@ impl<A: Clone> DerivedFootprint<A> {
             let (single, partitioned) = match part.sections.as_ref() {
                 Sections::OrderedRanges(key) | Sections::Summary(key, _) => (Some(key), None),
                 Sections::Membership(membership) => (Some(&membership.section), None),
+                Sections::PlaceCensus(premise) => (Some(&premise.section), None),
                 Sections::Partitioned(partitions) => (None, Some(partitions)),
                 Sections::Rows { .. } => (None, None),
             };
@@ -488,7 +515,7 @@ impl<A: Clone> DerivedFootprint<A> {
         let range = prefix_range(ordered_place(place));
         self.projections.iter().all(|part| match part.sections.as_ref() {
             Sections::OrderedRanges(_) | Sections::Summary(..) => part.keys.ranges_in(&range).next().is_some(),
-            Sections::Membership(_) => true,
+            Sections::Membership(_) | Sections::PlaceCensus(_) => true,
             Sections::Rows { places, .. } => places.contains(place),
             Sections::Partitioned(partitions) => partitions.values().any(|places| places.contains(place)),
         })
@@ -645,6 +672,10 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
                     membership.changed(entries)
                 }
                 Sections::Rows { .. } => Effect::Stable,
+                Sections::PlaceCensus(premise) => {
+                    let entries = writes.get(&premise.section).into_iter().flatten().filter(|entry| admitted(&premise.section, entry));
+                    matcher.commit(entries, &mut residual)
+                }
                 Sections::Partitioned(places) => {
                     let entries = places.iter().filter_map(|(key, places)| Some((key, places, writes.get(key)?)))
                         .flat_map(|(key, places, entries)| entries.iter().filter(move |entry| {

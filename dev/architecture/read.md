@@ -2,6 +2,18 @@
 
 Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
 
+## Retained place census
+
+`Data.PlaceCensus` selects one typed table under the current writer epoch and requires complete row-read authority for that table.
+It uses the same captured `PlacedDatabase` and custody delivery gate in the hosted and embedded serving paths.
+Each page reads the occupancy index at the opening page's cut and resumes strictly above the last place key.
+The continuation is authenticated under a database read-token key and binds the table, effective read authority, incarnation, erase state and retained file inventory.
+A change to that inventory, including a flush of the table, requires a fresh census.
+A continuation may choose a new page size between 1 and 256 places.
+The final page, including an empty one, returns a seal for the whole table selection that Submit and Publish accept in `Guard.witnessed`.
+The RPC currently serves single-owner databases.
+Placed databases require a cut that covers all relevant cells and a shared ordered judgment over those owners' occupancy parts.
+
 ## Scope and invariants
 
 `rtdb-fold-persisted::read` captures an immutable `ReadCapture` at one admitted cut carrying `Basis`, `CensusRegister` version and digest, and readiness verdict (`Regressed | Writable | Fresh | Replaying | AtCut`).

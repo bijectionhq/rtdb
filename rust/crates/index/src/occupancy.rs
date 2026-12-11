@@ -64,6 +64,13 @@ pub fn extents<'a>(read: &'a IndexRead<'_>, range: &KeyRange, generation: u64) -
     })
 }
 
+/// A publication premise observes a place's first surviving put, rather than its latest put.
+pub fn count_new(read: &IndexRead<'_>, range: &KeyRange, generation: u64, since: u64) -> Result<u64> {
+    extents(read, range, generation).try_fold(0u64, |count, extent| {
+        Ok(count + u64::from(extent?.first > since))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,5 +105,18 @@ mod tests {
         ]);
         assert_eq!(extents(&read, &after(Some(b"a")), 0).next().unwrap().unwrap().place, b"a\0");
         assert_eq!(extents(&read, &after(None), 3).count(), 1);
+    }
+
+    #[test]
+    fn retained_occupancy_premise_distinguishes_new_places_from_new_puts() {
+        let version = |ordinal| VersionId { iid: [1; 16], system_from: 7, ordinal };
+        let sections = [Section::new(vec![
+            posting(b"held", version(0), 1, []), posting(b"held", version(1), 3, []),
+            posting(b"new", version(2), 4, []), posting(b"new", version(3), 5, []),
+        ])];
+        let mask = EraseMask::default();
+        let range = after(None);
+        assert_eq!(count_new(&IndexRead::new(&sections, 3, &mask), &range, 0, 2).unwrap(), 0);
+        assert_eq!(count_new(&IndexRead::new(&sections, 5, &mask), &range, 0, 2).unwrap(), 1);
     }
 }

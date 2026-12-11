@@ -43,6 +43,7 @@ pub mod data_paths {
     pub const RESTORABLE_FLOORS: &str = "/rtdb.data.v1.Data/RestorableFloors";
     pub const RAISE_FLOOR: &str = "/rtdb.data.v1.Data/RaiseFloor";
     pub const LOGICAL_CENSUS: &str = "/rtdb.data.v1.Data/LogicalCensus";
+    pub const PLACE_CENSUS: &str = "/rtdb.data.v1.Data/PlaceCensus";
     pub const CAPABILITIES: &str = "/rtdb.data.v1.Data/Capabilities";
 }
 
@@ -217,6 +218,7 @@ where
 
     unary!(abandon, data_paths::ABANDON, data::AbandonRequest, data::AbandonReply);
     unary!(logical_census, data_paths::LOGICAL_CENSUS, data::LogicalCensusRequest, data::LogicalCensusReply);
+    unary!(place_census, data_paths::PLACE_CENSUS, data::PlaceCensusRequest, data::PlaceCensusReply);
     unary!(capabilities, data_paths::CAPABILITIES, data::Empty, data::Capabilities);
 }
 

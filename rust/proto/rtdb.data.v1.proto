@@ -1039,8 +1039,32 @@ message AbandonReply {
   uint64 released_bytes = 1;
 }
 
-// Capabilities takes Empty and returns Capabilities with no rows.
+// Selects one typed table under the writer's epoch and complete table read authority.
+message PlaceCensusRequest {
+  string database = 1;
+  bytes database_id = 2;
+  optional uint64 writer_epoch = 3;
+  Table table = 4;
+  uint32 limit = 5;
+  // An absent start opens at the writer's confirmed head.
+  oneof start {
+    uint64 at = 6;
+    bytes continuation = 7;
+  }
+}
 
+message PlaceCensusReply {
+  Cut cut = 1;
+  // Distinct occupied place keys, sorted in ascending byte order.
+  repeated bytes places = 2;
+  oneof next {
+    bytes continuation = 3;
+    // On the final page. Pass this seal to Guard.witnessed on Submit or Publish.
+    bytes witness = 4;
+  }
+}
+
+// Capabilities takes Empty and returns Capabilities with no rows.
 message Capabilities {
   reserved 2;
   reserved "max_row_selections";
@@ -3466,6 +3490,7 @@ message Refusal {
 service Data {
   rpc Read(ReadRequest) returns (stream ReadReply);
   rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
+  rpc PlaceCensus(PlaceCensusRequest) returns (PlaceCensusReply);
   rpc Submit(stream SubmitRequest) returns (stream SubmitReply);
   rpc Stage(StageRequest) returns (StageReply);
   rpc Publish(PublishRequest) returns (SubmitReply);
