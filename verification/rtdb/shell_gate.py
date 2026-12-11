@@ -16083,8 +16083,14 @@ class ShellTests(unittest.TestCase):
         names = "the owners the inherited fold names are every listed owner but home (SHARD-v2 R59)"
         absent = "an owner is absent when the opening does not name it, whether it holds a block or was asked for its headroom (SHARD-v2 R59)"
         code = "INHERITED_FOLD_ANSWER is declared rtdb.writer/inherited-fold-answer with kind Kind::Fault(FaultKind::Internal)"
+        open_unplaced = "                self.fold_inherited_blocks().await?;\n                self.database.start_fence_open();"
         for law, original, mutants in (
-            (opens, "None => self.fold_inherited_blocks().await?,", ("None => {}", "None => { let _ = self.fold_inherited_blocks(); }")),
+            (opens, open_unplaced, (
+                "                self.database.start_fence_open();",
+                open_unplaced.replace("self.fold_inherited_blocks().await?;", "let _ = self.fold_inherited_blocks();"),
+                open_unplaced.replace(".await?;", ".await.ok();"),
+                "                self.database.start_fence_open();\n                self.fold_inherited_blocks().await?;",
+            )),
             (opens, "match self.database.placed_shards() {", ("if let Some(shards) = self.database.placed_shards() { self.database.start_shards_with(shards).await?; }\n        match None::<()> {",)),
             (moves, "SystemOrigin::Fold { from: owner, to: home, bounds }", ("SystemOrigin::Fold { from: owner, to: owner, bounds }",)),
             (moves, "self.database.apply_serial_transaction(&write, TransactionOrder::Local, None)",

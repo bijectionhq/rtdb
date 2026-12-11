@@ -3737,10 +3737,12 @@ async fn a_fork_child_folds_the_blocks_it_inherited_before_it_admits_its_first_w
     let borrow = SystemOrigin::EscrowBorrow { bound: RuntimeBound::UnpublishedBytes, max: 1 << 20, owner: 3, held: 0, need: 1 };
     let lent = root.writes().adapter_submit(root_epoch, SYSTEM_PRINCIPAL, Submit::system(database, vec![1; 32], borrow), rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(lent.adapter, Some(Evidence::Applied { .. })), "{lent:?}");
-    assert!(root.seat_lifecycle().inherited_absent_owners().await.unwrap().contains_key(&3), "the parent lists owner 3's block");
+    let parent_blocks = root.seat_lifecycle().inherited_absent_owners().await.unwrap();
+    assert!(parent_blocks.contains_key(&3));
     let (mut child, _) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    assert!(child.seat_lifecycle().inherited_absent_owners().await.unwrap().is_empty(),
-        "the child folded the owner it does not have in its open, before its first write");
+    assert!(child.placed_shards().is_none());
+    assert!(child.seat_lifecycle().inherited_absent_owners().await.unwrap().is_empty());
+    assert_eq!(root.seat_lifecycle().inherited_absent_owners().await.unwrap(), parent_blocks);
 }
 
 #[tokio::test]

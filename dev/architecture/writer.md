@@ -47,6 +47,7 @@ A deferred Submit waits for progress or lapse outside the writer task, then re-e
 A dominating writer may wait up to the number of queued reservations on its footprint times the attempt lease.
 
 Every write reaches the writer's Active Object through one ordered queue, typed submits and serving writes included; each queued write carries its origin, which names the order it is decided under (local, scoped, a grant, or a typed submit's bound epoch) and the reply it owes.
+An unplaced fork child folds inherited escrow blocks through that writer's local order after installation and before starting fence enrollment or completing open.
 The hosted Submit adapter retains the admitted first frame when it classifies a suspended open and orders that same typed transaction with its decoded reservation ticket and yield set.
 A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so a later write's guards read an earlier write's staged effects, and the group's decided writes append as one batch.
 A batchable unscoped write's reads are prefetched on its caller's task: `WriterHandle::order` reads them at the `DecisionSnapshot` the writer publishes beside its status, round by round through the pure decision, before queueing the write.

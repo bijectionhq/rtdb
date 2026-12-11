@@ -462,6 +462,7 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- A failed multi-holder reclaim closes lending and keeps every other account pending its restatement.
 -- Implemented in rtdb-budget escrow::bound (borrow, restate, reclaim_lapsed, give_back), the typed judge (judge::bounds::system) and the shard writer (writer::system); the shell is system-xact.
 -- SHARD-v2 R59, a refusal means the database reached its bound: a split's giver folds its headroom back to the parent in the handoff (by a system Xact it issues itself, since only an owner gives a spent-in-memory headroom back), so the receiver finds it free; an unplaced fork child folds the blocks of the owners it inherited into home's in its open, before any write is admitted.
+-- An unplaced writer awaits the inherited fold after installing its writer and before starting fence enrollment or returning from open.
 invariant ASystemXactMovesOnlyTheEscrow {
     for xact in SystemXactAtCut:
         xact.writes_outside_escrow = 0
