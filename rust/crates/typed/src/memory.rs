@@ -312,8 +312,7 @@ impl MemoryDatabase {
         }).collect::<Result<_>>()?;
         let mut recorded_answers = Vec::with_capacity(queries.len());
         for (answer, query) in result.answers.iter().zip(queries) {
-            let recorded = RecordedAnswer::record(&source, &mut budget, &definitions, cut, self.state.incarnation, scope, query, answer).await?;
-            let Some(answer) = recorded.filter(|answer| !answer.requires_local_signed_replay() || answer.is_aggregate_page()) else {
+            let Some(answer) = RecordedAnswer::record(&source, &mut budget, &definitions, cut, self.state.incarnation, scope, query, answer).await? else {
                 recorded_answers.push(None);
                 continue;
             };
@@ -1083,6 +1082,25 @@ struct PredecessorView<'a> {
 }
 
 impl<'a> PredecessorView<'a> {
+    fn compare_ranked_answer(
+        &self, answer: &RecordedAnswer, defined: &Defined, places: BTreeSet<Vec<u8>>, time: Timestamp, access: RowAccess<'_>,
+    ) -> Result<bool, Refusal> {
+        use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
+
+        let cut = TimedCut { system_time: time, ..self.db.cut() };
+        let state = self.db.state.as_ref();
+        let mask = state.events().filter(|event| event.erased(self.erased)).map(|event| event.version).collect();
+        let source = source::MemorySections { database: self.db.id, cut, scope: self.scope, state, mask };
+        let ranked = read::ServingRanked(&source);
+        let mut budget = source::Budget::new(usize::MAX);
+        let mut replay = pin!(read::replay_ranked(&ranked, cut, defined, answer.query(), &places, &mut budget, access));
+        match replay.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(Ok(current)) => answer.agrees_signed_answer(&current).map_err(|_| Refusal::InvalidReadWitness),
+            Poll::Ready(Err(_)) => Err(Refusal::InvalidReadWitness),
+            Poll::Pending => Err(Refusal::EvidenceUnavailable),
+        }
+    }
+
     fn new(db: &'a MemoryDatabase, submit: &Submit, erased: &'a BTreeSet<UnitDigest>, has_open_ancestor: bool, scope: &'a ReaderScope) -> Self {
         let mut rows = BTreeMap::new();
         let mut units = Vec::new();
@@ -1185,6 +1203,7 @@ impl Predecessor for PredecessorView<'_> {
         let access = self.scope.for_table(label.is_some());
         let is_total = matches!(query.shape, Shape::Total { .. });
         let ordered = answer.reads_ordered_candidates(&table.def.def, access);
+        let corpus = matches!(query.shape, Shape::Text { .. } | Shape::Fuse { .. });
         let membership_erased = !self.erased.is_empty() && witness.footprint().memberships().any(|membership| {
             let table = &membership.section.table;
             TableName::new(&table.schema, &table.table).and_then(|name| before.tables.get(&name))
@@ -1200,7 +1219,7 @@ impl Predecessor for PredecessorView<'_> {
                     if is_total {
                         event.erased(self.erased) && query.predicate.admits_place(&row.place)
                     } else {
-                        (if ordered {
+                        (if ordered || corpus {
                             query.predicate.admits_place(&row.place) && query.predicate.valid.admits(&row.valid)
                         } else {
                             query.predicate.matches(row)
@@ -1241,6 +1260,13 @@ impl Predecessor for PredecessorView<'_> {
         } else {
             None
         };
+        if answer.requires_local_signed_replay() {
+            let places = members.unwrap_or_else(|| crate::seek::PlaceSeeks::of(&query.predicate).with_members(
+                table.rows.keys().filter_map(|key| rtdb_value::place::split_key(key).map(|(place, _)| place.to_vec())),
+            ));
+            return self.compare_ranked_answer(&answer, &table.def, places, time, access)
+                .map(|agrees| if agrees { None } else { conflict() });
+        }
         let rows = self.rows.iter().filter(|((table, _), _)| table == name)
             .flat_map(|(_, rows)| rows)
             .filter(|row| members.as_ref().is_none_or(|members| members.contains(&row.place)));
@@ -1816,6 +1842,51 @@ mod tests {
     }
 
     #[test]
+    fn an_embedded_ranked_guard_resumes_between_valid_slices_in_a_family() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.valid_time = true;
+        let note = |place: &[u8], from, to, body| {
+            let Mutation::Put { table, mut row } = put(1, body, b"subject") else { unreachable!() };
+            row.place = place.to_vec();
+            row.valid_from = Some(Instant::At(from));
+            row.valid_to = Some(Instant::At(to));
+            Mutation::Put { table, row }
+        };
+        let place = b"team\0first";
+        apply(&mut db, 1, vec![Mutation::Define(def), note(place, 10, 40, "fox")]);
+        apply(&mut db, 2, vec![note(place, 20, 30, "owl")]);
+        let scope = ReaderScope::Unrestricted;
+        let mut query = text();
+        query.predicate.places.clear();
+        query.predicate.families.insert(b"team".to_vec());
+        let Shape::Text { limit, .. } = &mut query.shape else { unreachable!() };
+        *limit = 1;
+        let at = Some(db.cut().basis.position());
+        let read = |db: &MemoryDatabase, query| complete(db.read(&[query], at, &scope, 1 << 20, Timestamp(2), None)).unwrap();
+        let first = read(&db, query.clone());
+        let Answer::Ranked(page) = &first.result.answers[0].answer else { panic!("ranked page"); };
+        assert_eq!(page.rows[0].0.0.valid.from, 10);
+        let Shape::Text { after, .. } = &mut query.shape else { unreachable!() };
+        *after = page.resume.clone();
+        let next = read(&db, query);
+        let Answer::Ranked(page) = &next.result.answers[0].answer else { panic!("ranked continuation"); };
+        assert_eq!(page.rows[0].0.0.valid.from, 30);
+        let guard = next.recorded_answers.into_iter().next().unwrap().unwrap().guard();
+        let check = |db: &mut MemoryDatabase, time: u8| {
+            let submit = Submit {
+                database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+                guards: vec![guard.clone()], ops: Vec::new(), alternative: None, within: None,
+            };
+            db.submit(&submit, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+        };
+        apply(&mut db, 3, vec![note(place, 10, 20, "fox")]);
+        assert!(matches!(check(&mut db, 4), Ok(Evidence::Validated { .. })));
+        apply(&mut db, 5, vec![note(b"team\0other", 10, 20, "fox fox")]);
+        assert_eq!(check(&mut db, 6), Err(Refusal::AssertFailed { guard: 0 }));
+    }
+
+    #[test]
     fn an_exact_vector_answer_guard_compares_the_ranked_continuation() {
         vector_answer_guard(crate::query::Nearness::Exact, ReaderScope::Unrestricted);
     }
@@ -1867,7 +1938,7 @@ mod tests {
         assert_eq!(served.mode, mode);
         if mode != Nearness::Exact {
             assert!(complete(db.read(&[query.clone()], Some(at), &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None))
-                .unwrap().recorded_answers[0].is_none());
+                .unwrap().recorded_answers[0].is_some());
         }
         assert_eq!((page.rows[0].0).0.id, vec![1]);
         let Shape::Vector { after, .. } = &mut query.shape else { unreachable!() };

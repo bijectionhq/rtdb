@@ -145,6 +145,8 @@ It nets that read's transaction-local events with the retained sections and appl
   Text score and vector work are counted per effective slice, including when a later row version divides an earlier version into two surviving slices.
   Multi-slice ranked continuations break tied rows by valid start before physical origin and resume after the logical slice.
   A flagged replay over an unindexed family enumerates the current member places from the predecessor's place index.
+  The embedded predecessor uses the same signed page evaluation as its serving source for text, flat-vector and fused guards.
+  An admitted staged text document's expiry rechecks its corpus even if the residual filter omitted that document from the result.
   `IndexDef.Total.keeps_erased` selects a distinct total projection identity.
   An expiry-folded count combines carries strictly below the surviving history floor within their projection and place.
   It keeps the individual entries at and above the floor for retained reads and signed witness matching.

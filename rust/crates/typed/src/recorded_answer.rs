@@ -301,8 +301,10 @@ impl RecordedAnswer {
     }
 
     pub fn staged_expired_at(&self, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
+        let corpus = matches!(self.query.shape, Shape::Text { .. } | Shape::Fuse { .. });
         admitted_staged_rows(&self.query, self.witness.cut().system_time, access, visibility)
-            .any(|row| self.query.predicate.matches(row) && !row.live_at(time.0))
+            .any(|row| (self.query.predicate.matches(row) || corpus && self.query.predicate.valid.admits(&row.valid))
+                && !row.live_at(time.0))
     }
 
     pub fn agrees<'a>(

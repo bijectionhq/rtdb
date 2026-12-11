@@ -246,7 +246,7 @@ pub trait RankedPageSource: Sync {
     fn vector_routing(&self) -> VectorRouting;
 }
 
-struct ServingRanked<'a, S>(&'a S);
+pub(crate) struct ServingRanked<'a, S>(pub(crate) &'a S);
 
 impl<S: SectionSource> RankedPageSource for ServingRanked<'_, S> {
     type Budget = S::Budget;

@@ -17801,6 +17801,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
+    def test_embedded_ranked_answer_uses_the_serving_source_after_the_matcher(self):
+        for law, original, replacement in (
+            ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",
+             "let cut = TimedCut { system_time: time, ..self.db.cut() };", "let cut = self.db.cut();"),
+            ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",
+             "let mask = state.events().filter(|event| event.erased(self.erased))", "let mask = state.events().filter(|_| false)"),
+            ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",
+             "read::replay_ranked(&ranked, cut, defined, answer.query(), &places, &mut budget, access)", "answer_without_replay()"),
+            ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",
+             "if !possible { return Ok(None); }", "if false { return Ok(None); }"),
+            ("only staged additions observed at the cut can expire out of the answer",
+             "|| corpus && self.query.predicate.valid.admits(&row.valid)", ""),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
     def test_signed_answer_guard_reads_every_sealed_place_set_before_replaying(self):
         law = "signed comparison uses the current members from every sealed registry dependency"
         for original, replacement in (

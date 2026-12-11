@@ -1,5 +1,6 @@
 {
   "checks": [
+    {"paths": ["rust/crates/typed/src/memory.rs"], "require": {"embedded ranked replay uses admitted sections and the assigned clock only after a possible change": "(?s)fn compare_ranked_answer.*?TimedCut \\{ system_time: time, \\.\\.self\\.db\\.cut\\(\\) \\}.*?let mask = state\\.events\\(\\)\\.filter\\(\\|event\\| event\\.erased\\(self\\.erased\\)\\).*?let ranked = read::ServingRanked\\(&source\\);.*?read::replay_ranked\\(&ranked, cut, defined, answer\\.query\\(\\), &places, &mut budget, access\\).*?answer\\.agrees_signed_answer\\(&current\\).*?if !possible \\{ return Ok\\(None\\); \\}.*?if answer\\.requires_local_signed_replay\\(\\) \\{.*?PlaceSeeks::of\\(&query\\.predicate\\)\\.with_members\\(.*?self\\.compare_ranked_answer\\(&answer, &table\\.def, places, time, access\\)"}},
     {
       "paths": ["rust/crates/typed/src/read.rs"],
       "require": {
@@ -152,7 +153,7 @@
       "require": {
         "a total guard compares both the signed contribution and admitted carries at the correct clocks": "(?s)pub fn agrees_total.*?let live_at = self\\.clock_at_ordering\\(time\\);.*?signed\\(&target, .*?summary\\.add\\(&entry\\.signed_summary\\(\\)\\).*?carries\\(&key, Timestamp\\(window\\.to\\)\\)\\?.*?total::finish\\(summary, \\*overflow\\).*?let count = total::add_kept\\(total\\.count, kept\\)\\?;.*?Ok\\(answer\\) => Ok\\(digest\\(&answer\\)\\? == Some\\(self\\.digest\\)\\),",
         "the recorded answer applies the same staged overlay at ordering": "(?s)let additions = admitted_staged_rows\\(&self\\.query, time, access, visibility\\);\\s*let answer = row_answer_with_staged\\(&self\\.query, def, rows\\.map\\(\\|row\\| \\(row, &\\(\\)\\)\\), additions, &\\(\\), self\\.spans_places\\);",
-        "only staged additions observed at the cut can expire out of the answer": "(?s)admitted_staged_rows\\(&self\\.query, self\\.witness\\.cut\\(\\)\\.system_time, access, visibility\\)\\s*\\.any\\(\\|row\\| self\\.query\\.predicate\\.matches\\(row\\) && !row\\.live_at\\(time\\.0\\)\\)",
+        "only staged additions observed at the cut can expire out of the answer": "(?s)admitted_staged_rows\\(&self\\.query, self\\.witness\\.cut\\(\\)\\.system_time, access, visibility\\)\\s*\\.any\\(\\|row\\| \\(self\\.query\\.predicate\\.matches\\(row\\) \\|\\| corpus && self\\.query\\.predicate\\.valid\\.admits\\(&row\\.valid\\)\\)\\s*&& !row\\.live_at\\(time\\.0\\)\\)",
         "a total guard preserves the valid-time offset of a moving frame": "(?s)pub fn clock_at_ordering.*?if frame\\.moving_valid_time => assigned\\.max\\(frame\\.live_at\\),\\s*Shape::Total \\{ frame: Some\\(frame\\), \\.\\. \\} => frame\\.live_at,.*?let valid = match \\(predicate\\.valid, frame\\) \\{\\s*\\(ValidSelect::At\\(start\\), Some\\(frame\\)\\) if frame\\.moving_valid_time => \\{\\s*let offset = i128::from\\(live_at\\.0\\) - i128::from\\(frame\\.live_at\\.0\\);\\s*let instant = \\(i128::from\\(start\\) \\+ offset\\)\\.min\\(i128::from\\(i64::MAX\\)\\) as i64;\\s*ValidSelect::At\\(instant\\).*?let window = valid\\.section_window\\(\\);.*?valid\\.admits\\(&row\\.valid\\)"
       }
     },
@@ -222,7 +223,7 @@
       "paths": ["rust/crates/typed/src/memory.rs"],
       "require": {
         "embedded held answers refuse a closure intersecting the admitted digests": "(?s)fn open_recorded_answer.*?let held = answers\\.get\\(&handle\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;\\s*held\\.erasure\\.check\\(\\|unit\\| erased\\.contains\\(unit\\), \\|_, _\\| false\\)\\?;\\s*RecordedAnswer::open_held",
-        "embedded held custody binds its address to its own unit dependencies": "(?s)let recorded = RecordedAnswer::record\\(&source, &mut budget, &definitions, cut, self\\.state\\.incarnation, scope, query, answer\\)\\.await\\?;.*?let \\(handle, body, recipe\\) = answer\\.hold\\(\\)\\?;.*?let erasure = answer\\.erasure\\(\\)\\.clone\\(\\);\\s*self\\.answers.*?insert\\(handle, HeldAnswer \\{ body, erasure \\}\\)"
+        "embedded held custody binds its address to its own unit dependencies": "(?s)let Some\\(answer\\) = RecordedAnswer::record\\(&source, &mut budget, &definitions, cut, self\\.state\\.incarnation, scope, query, answer\\)\\.await\\? else \\{.*?continue;\\s*\\};\\s*let \\(handle, body, recipe\\) = answer\\.hold\\(\\)\\?;.*?let erasure = answer\\.erasure\\(\\)\\.clone\\(\\);\\s*self\\.answers.*?insert\\(handle, HeldAnswer \\{ body, erasure \\}\\)"
       }
     },
     {
