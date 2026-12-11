@@ -179,9 +179,15 @@ impl LastGrant {
 /// erase's position in the issuer's log. `None` for an erase the database issued itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScopedErase {
-    pub units: Vec<[u8; 32]>,
+    pub units: Vec<rtdb_value::unit_digest::UnitAnchorKey>,
     pub plan: [u8; 32],
     pub resolves: Option<([u8; 16], u64)>,
+}
+
+impl ScopedErase {
+    pub fn digests(&self) -> impl Iterator<Item = [u8; 32]> + '_ {
+        self.units.iter().map(|unit| unit.digest().0)
+    }
 }
 
 /// What home's [`ShardRecord::Reservation`] records of one turn of the database's reservation book (SHARD-v2 R40).

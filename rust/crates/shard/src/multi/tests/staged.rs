@@ -199,9 +199,9 @@ pub(super) async fn stage_protected(
     let cell = cell_of(writer, place, row);
     let key = PartKey { cell: PartCell::at(cell), name: vec![name] };
     let part = Part::new(Vec::new(), vec![super::placed::put_with(place, row, &[unit], None)], None).unwrap();
-    let registrations: Vec<_> = part.validate_stage(writer.head().snapshot(), key.cell).unwrap().registrations().collect();
-    let digest = rtdb_value::unit_digest::UnitDigest::of(unit).0;
-    let attaches: std::collections::BTreeSet<Attach> = registrations.iter().map(|(unit, cell)| Attach { unit: unit.0, cell: *cell })
+    let registrations: Vec<_> = part.validate_stage(writer.head().snapshot(), key.cell).unwrap().anchored_registrations().collect();
+    let digest = rtdb_value::unit_digest::UnitAnchorKey::of(unit)?;
+    let attaches: std::collections::BTreeSet<Attach> = registrations.iter().map(|(unit, cell)| Attach { unit: *unit, cell: *cell })
         .chain([Attach { unit: digest, cell: crate::placement::parts::part_anchor_cell(key.cell) }]).collect();
     writer.commit_anchors(AnchorCommit::Stage { attaches: attaches.into_iter().collect() }).await?;
     let placement = writer.head().meta.shard_placement().clone();
@@ -232,7 +232,7 @@ async fn a_protected_part_staged_at_two_owners_attaches_its_unit_and_publishes_a
     two.catch_up().await.unwrap();
 
     let (far_place, near_place) = (rtdb_tx::typed::placer::place_in(&keys, &class(), &far), rtdb_tx::typed::placer::place_in(&keys, &class(), &near));
-    let anchor = home.head().meta.shard_placement().unit_scopes().anchor(&digest).cloned().expect("the unit's anchor is home's");
+    let anchor = home.head().meta.shard_placement().unit_scopes().anchor(&rtdb_value::unit_digest::UnitAnchorKey::of(&unit).unwrap()).cloned().expect("the unit's anchor is home's");
     assert!(anchor.places.contains(&far_place) && anchor.places.contains(&near_place), "both parts' places are registered");
     assert!(two.head().meta.shard_placement().unit_scopes().is_marked(&digest, far_place), "shard 2 holds the marker of its part");
     let held = ground.directory().held_part(two.head().meta.staging_root(), &id, &PartKey {
@@ -251,7 +251,7 @@ async fn a_protected_part_staged_at_two_owners_attaches_its_unit_and_publishes_a
     assert!(written_at(&two, &far, b"r1").await && written_at(&home, &near, b"r2").await, "both parts installed at one grant");
     assert_eq!(home.head().meta.staging_root(), &StagingRoot::EMPTY);
     assert_eq!(two.head().meta.staging_root(), &StagingRoot::EMPTY);
-    assert_eq!(home.head().meta.shard_placement().unit_scopes().anchor(&digest).cloned(), Some(anchor), "the Publish attached nothing more");
+    assert_eq!(home.head().meta.shard_placement().unit_scopes().anchor(&rtdb_value::unit_digest::UnitAnchorKey::of(&unit).unwrap()).cloned(), Some(anchor), "the Publish attached nothing more");
 }
 
 /// SHARD-v2 R56 K9, K10: a unit an erase closes after its part was staged refuses that part's Publish `Erased` at the owner's
@@ -328,7 +328,7 @@ async fn a_publish_carrying_a_scoped_erase_installs_its_parts_closes_the_unit_an
     assert!(applied(receipt.adapter.as_ref().unwrap()));
     assert!(super::executor::cross_frames(&database).iter().any(|(_, _, record)| matches!(record,
         ShardRecord::Xact { outcome: rtdb_format::log_record::shard::XactOutcome::Commit, scoped: Some(scope), .. }
-            if scope.units == vec![digest])), "one scoped Xact carries the Publish and its erase");
+            if scope.digests().eq([digest]))), "one scoped Xact carries the Publish and its erase");
     assert!(database.home.uncommitted_globals().is_empty(), "the erase gates no grant");
     home.catch_up().await.unwrap();
     two.catch_up().await.unwrap();
@@ -353,7 +353,7 @@ async fn k6_a_plain_scoped_erase_discards_every_staged_part_carrying_the_unit_at
     let keys = two.head().snapshot().lineage_keys().clone();
     let (far, near) = (name_in(&keys, 0x80), name_in(&keys, 0xC0));
     let unit = super::placed::unit_anchored_at(&two, ShardId::HOME);
-    let kept = (0u32..).map(|number| format!("kept-{number}").into_bytes()).find(|candidate| candidate != &unit).unwrap();
+    let kept = (0u32..).map(|number| format!("kept-unit-{number}").into_bytes()).find(|candidate| candidate != &unit).unwrap();
     let digest = rtdb_value::unit_digest::UnitDigest::of(&unit);
     // Another publication's parts carry the unit at both owners; the publication `id` carries another unit at shard 2.
     stage_protected(&mut two, &ground, &other, &far, b"r9", 9, &unit).await.unwrap();
@@ -367,7 +367,7 @@ async fn k6_a_plain_scoped_erase_discards_every_staged_part_carrying_the_unit_at
     assert!(applied(&super::expiring::judged(&mut home, erase).await), "the plain scoped erase commits");
     assert!(super::executor::cross_frames(&database).iter().any(|(_, _, record)| matches!(record,
         ShardRecord::Xact { outcome: rtdb_format::log_record::shard::XactOutcome::Commit, scoped: Some(scope), .. }
-            if scope.units == vec![digest.0])));
+            if scope.digests().eq([digest.0]))));
     home.catch_up().await.unwrap();
     two.catch_up().await.unwrap();
     assert!(two.head().meta.shard_placement().is_unit_erased(&digest.0), "the copy folded the closure");

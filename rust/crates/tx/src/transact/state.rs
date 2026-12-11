@@ -843,7 +843,7 @@ fn taints(
         })
     }).collect()));
     let owed = owed.filter(|_| !scoped).map(|notice| -> Result<_> {
-        Ok(notice.with_purged_generations(tx.purged_generations()?))
+        Ok(notice.with_purged_generations(tx.purged_generations()?).with_anchors(tx.erased_anchor_keys()?))
     }).transpose()?;
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }

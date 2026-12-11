@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use rtdb_format::log_record::{Record, shard::ShardRecord};
 use rtdb_fold_persisted::history::{Registration, registered_place};
-use rtdb_value::{cell::Cell, error::Anomaly, unit_digest::UnitDigest};
+use rtdb_value::{cell::Cell, error::Anomaly, unit_digest::UnitAnchorKey};
 
 use super::{executor::{placed, plain}, placed::{name_in, put_with}, *};
 use crate::{FileScan, FirstSplitFiles};
@@ -40,11 +40,11 @@ impl FirstSplitFiles for Files {
     }
 }
 
-fn file(name: &str, attaches: impl IntoIterator<Item = ([u8; 32], Cell)>) -> FileScan {
+fn file(name: &str, attaches: impl IntoIterator<Item = (UnitAnchorKey, Cell)>) -> FileScan {
     FileScan { name: name.to_owned(), attaches: attaches.into_iter().collect() }
 }
 
-fn digest(unit: &[u8]) -> [u8; 32] { UnitDigest::of(unit).0 }
+fn key(unit: &[u8]) -> UnitAnchorKey { UnitAnchorKey::of(unit).unwrap() }
 
 fn cell_at(place: u32, coordinate: u32) -> Cell { Cell::At(u64::from(place) << 32 | u64::from(coordinate)) }
 
@@ -61,11 +61,11 @@ async fn prepare(database: &Database, home: &mut ShardWriter) {
     home.catch_up().await.unwrap();
 }
 
-fn marked(home: &ShardWriter, unit: &[u8; 32], cell: Cell) -> bool {
-    home.head().meta.shard_placement().unit_scopes().is_marked(unit, registered_place(cell))
+fn marked(home: &ShardWriter, unit: &UnitAnchorKey, cell: Cell) -> bool {
+    home.head().meta.shard_placement().unit_scopes().is_marked(&unit.digest().0, registered_place(cell))
 }
 
-fn anchored(home: &ShardWriter, unit: &[u8; 32], cell: Cell) -> bool {
+fn anchored(home: &ShardWriter, unit: &UnitAnchorKey, cell: Cell) -> bool {
     home.head().meta.shard_placement().unit_scopes().anchor(unit).is_some_and(|anchor| anchor.places.contains(&registered_place(cell)))
 }
 
@@ -76,7 +76,7 @@ fn anchored(home: &ShardWriter, unit: &[u8; 32], cell: Cell) -> bool {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_first_split_scans_then_places() {
     let (database, mut home) = never_placed().await;
-    let (one, two) = (digest(b"unit-one"), digest(b"unit-two"));
+    let (one, two) = (key(b"unit-one"), key(b"unit-two"));
     let (first, second) = (cell_at(0x4000_0000, 1), cell_at(0x8000_0000, 2));
     let files = Files::of(vec![file("f1", [(one, first), (two, second)]), file("f2", [(one, second)])]);
     assert_eq!(home.head().meta.shard_placement().unit_scopes().registration(), Registration::Never, "N = 1 registers nothing");
@@ -108,7 +108,7 @@ async fn the_first_split_scans_then_places() {
 async fn a_crash_mid_scan_resumes_and_registers_each_pair_once() {
     let (database, mut home) = never_placed().await;
     prepare(&database, &mut home).await;
-    let (one, two) = (digest(b"unit-one"), digest(b"unit-two"));
+    let (one, two) = (key(b"unit-one"), key(b"unit-two"));
     let (first, second, third) = (cell_at(0x4000_0000, 1), cell_at(0x8000_0000, 2), cell_at(0xc000_0000, 3));
     let files = Files::of(vec![file("f1", [(one, first)]), file("f2", [(two, second)]), file("f3", [(one, third)])]);
     *files.fail_at.lock().unwrap() = Some("f2".to_owned());
@@ -149,7 +149,7 @@ async fn home_accepts_a_commit_while_the_first_split_scan_waits_on_a_file() {
             }
             self.entered.notify_one();
             self.release.notified().await;
-            Ok(Some(file("f1", [(digest(b"legacy"), Cell::At(0x4000_0000_0000_0001))])))
+            Ok(Some(file("f1", [(key(b"legacy-unit"), Cell::At(0x4000_0000_0000_0001))])))
         }
     }
 
@@ -179,7 +179,7 @@ async fn home_accepts_a_commit_while_the_first_split_scan_waits_on_a_file() {
     release.notify_one();
     scan.completion.clone().finished().await.unwrap();
     let (home, _) = lane.rest().await.unwrap();
-    assert!(marked(&home, &digest(b"legacy"), Cell::At(0x4000_0000_0000_0001)));
+    assert!(marked(&home, &key(b"legacy-unit"), Cell::At(0x4000_0000_0000_0001)));
 }
 
 /// SHARD-v2 §5.1 X12 (R56): a staged part from N = 1 is registered. A protected part staged while the database was never placed
@@ -200,7 +200,7 @@ async fn a_staged_part_from_n_1_is_registered_by_the_first_split() {
         .stage(&root, &id, PartKey { cell: PartCell::at(cell), name: vec![1] }, None, part, ground.limit, None).await.unwrap();
     ground.pages.finish().await.unwrap();
     home.commit_staging_edit(edit.expect("a new part edits the root"), None).await.unwrap();
-    assert!(!marked(&home, &digest(&unit), cell), "a part staged at N = 1 attached nothing");
+    assert!(!marked(&home, &key(&unit), cell), "a part staged at N = 1 attached nothing");
 
     prepare(&database, &mut home).await;
     let files = Files::of(Vec::new());
@@ -209,7 +209,7 @@ async fn a_staged_part_from_n_1_is_registered_by_the_first_split() {
     let scanned = home.register_first_split(&files, Some(&ground)).await.unwrap();
     assert_eq!((scanned.registered, scanned.parts), (1, 1), "the staged part's unit registers and the part is covered");
     home.catch_up().await.unwrap();
-    assert!(marked(&home, &digest(&unit), cell) && anchored(&home, &digest(&unit), cell));
+    assert!(marked(&home, &key(&unit), cell) && anchored(&home, &key(&unit), cell));
     let again = home.register_first_split(&files, Some(&ground)).await.unwrap();
     assert_eq!((again.registered, again.parts), (0, 1), "a second pass registers nothing and covers the part again");
 }

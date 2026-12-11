@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 
 use async_trait::async_trait;
 use rtdb_fold_persisted::history::AnchorChange;
-use rtdb_value::unit_digest::UnitDigest;
+use rtdb_value::unit_digest::UnitAnchorKey;
 use rtdb_writer::due::ScopeJobDue;
 use uuid::Uuid;
 
@@ -47,7 +47,7 @@ impl SeatScopeJobs for Node {
 /// Shard 2, which owns the quarter from `0x80`, seated on node B, home's coordinator and the seat's writer over the seam, the
 /// database scoped from its `Place`, and a freeze older than X8 standing on the anchor of a unit the seat owns (GUESS: injected into
 /// the seat's head, as an owner that folded a dead coordinator's freeze holds it).
-async fn seated() -> (Loopback, Arc<dyn HomeSide>, ShardWriter, ShardWriter, Arc<Node>, [u8; 32]) {
+async fn seated() -> (Loopback, Arc<dyn HomeSide>, ShardWriter, ShardWriter, Arc<Node>, UnitAnchorKey) {
     let loopback = Loopback::new();
     let home = &loopback.database.home;
     home.place_seated(vec![quarter(0x80)], SEAT, 1, "node-b".to_owned()).await.unwrap();
@@ -56,7 +56,7 @@ async fn seated() -> (Loopback, Arc<dyn HomeSide>, ShardWriter, ShardWriter, Arc
     let port = loopback.node_of(2, Arc::clone(&side)).await;
     let (mut coordinator, mut seat) = defined_over(&loopback.database, Some(port as Arc<dyn ShardPort>)).await;
     register_units(&mut coordinator, &mut seat).await;
-    let unit = UnitDigest::of(&unit_anchored_at(&seat, SEAT)).0;
+    let unit = UnitAnchorKey::of(&unit_anchored_at(&seat, SEAT)).unwrap();
     let since = seat.head().cut().system_time.0 - 6_000_000;
     let meta = seat.head().meta.fold_anchor(&unit, &AnchorChange::Erasing { plan: [7; 32], since_micros: since }).unwrap();
     seat.rebase(seat.head().clone().with_meta(Arc::new(meta))).unwrap();
@@ -64,7 +64,7 @@ async fn seated() -> (Loopback, Arc<dyn HomeSide>, ShardWriter, ShardWriter, Arc
     (loopback, side, coordinator, seat, node, unit)
 }
 
-fn frozen(seat: &ShardWriter, unit: &[u8; 32]) -> bool {
+fn frozen(seat: &ShardWriter, unit: &UnitAnchorKey) -> bool {
     seat.head().meta.shard_placement().unit_scopes().anchor(unit).is_some_and(|anchor| anchor.erasing.is_some())
 }
 

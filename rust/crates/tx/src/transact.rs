@@ -1344,7 +1344,7 @@ impl ResolvedTransact {
                 Effect::CountGroup { .. } | Effect::FamilyErase { .. } => owns.cell(RowCell::Home),
                 // A unit's anchor row lies at the owner of its anchor cell, its marker at the owner of the writing cell (SHARD-v2
                 // §5.1 K2, K3): one `Xact` carries both, and each owner keeps its own.
-                Effect::Anchor { unit, .. } => owns.cell(rtdb_fold_persisted::history::anchor_cell(unit)),
+                Effect::Anchor { unit, .. } => owns.cell(unit.cell()),
                 Effect::Marker { cell, .. } => owns.cell(*cell),
                 // The coordinator puts a scoped erase's closure in each participant's share alone (SHARD-v2 §5.1 K6): whoever
                 // re-applies that share, a receiver of the participant's tail included, folds it.
@@ -1570,6 +1570,24 @@ impl ResolvedTransact {
     pub fn with_xact_opening(mut self, opening: Option<rtdb_history::certificate::XactOpening>) -> Self {
         self.receipt.xact_opening = opening;
         self
+    }
+
+    /// Routing bindings for the selectors of the committed arm of an unplaced typed erase.
+    /// The canonical request already records those selectors, so replay derives identical ledger metadata.
+    pub(crate) fn erased_anchor_keys(&self) -> Result<BTreeSet<rtdb_value::unit_digest::UnitAnchorKey>> {
+        use rtdb_typed::submit::{Evidence, Mutation};
+        let Some(Evidence::Applied { branch, erasures, .. }) = &self.receipt.adapter else {
+            return Ok(BTreeSet::new());
+        };
+        if erasures.is_empty() { return Ok(BTreeSet::new()); }
+        let request = self.request.as_ref().ok_or_else(invalid_record)?.decode()?;
+        let (_, submit) = request.adapter_submit().ok_or_else(invalid_record)?;
+        let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
+        // Committed pre-R97 selectors may be short. Their digests still close on replay.
+        Ok(ops.iter().filter_map(|op| match op {
+            Mutation::Erase(erase) => Some(erase.units.iter()),
+            _ => None,
+        }).flatten().filter_map(|unit| rtdb_value::unit_digest::UnitAnchorKey::of(unit).ok()).collect())
     }
 
     pub fn receipt(&self) -> &Receipt { &self.receipt }

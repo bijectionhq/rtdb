@@ -18,7 +18,7 @@ use rtdb_history::{Register, Section};
 use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::Place, timestamp::Timestamp, unit_digest::UnitAnchorKey};
 use serde::{Deserialize, Serialize};
 
-use crate::{proto, schemas::{SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME}};
+use crate::{proto, schemas::{BEFORE_R97_SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME}};
 use super::unit_scope::{AnchorChange, CarriedScopes, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes};
 
 mod mark_fold;
@@ -470,7 +470,7 @@ impl ShardPlacement {
     }
 
     /// The anchor `change` folded at the row of `unit` (K2, K4, K6): only the shard that owns `unit`'s anchor cell folds one.
-    pub fn fold_anchor(&self, unit: &[u8; 32], change: &AnchorChange) -> Result<Self> {
+    pub fn fold_anchor(&self, unit: &rtdb_value::unit_digest::UnitAnchorKey, change: &AnchorChange) -> Result<Self> {
         let mut next = self.clone();
         next.scopes = self.scopes.fold_anchor(unit, change)?;
         Ok(next)
@@ -478,7 +478,7 @@ impl ShardPlacement {
 
     /// This map holding `rows` as its anchor table: the rows of the anchor-table page a root names (SHARD-v2 §5.1 §2), which an
     /// install restores, since the snapshot carries no anchor.
-    pub(crate) fn with_anchors(&self, rows: BTreeMap<[u8; 32], UnitAnchor>) -> Self {
+    pub(crate) fn with_anchors(&self, rows: BTreeMap<rtdb_value::unit_digest::UnitAnchorKey, UnitAnchor>) -> Self {
         let mut next = self.clone();
         next.scopes = self.scopes.with_anchors(rows);
         next
@@ -1498,7 +1498,10 @@ impl Register<crate::history::IndexHead> for ShardPlacement {
         Err(Anomaly::from_code(crate::errors::INVALID_FOLD, format!("The placement map claims no section family {}", section.family())))
     }
 
-    fn snapshot(&self, _: &crate::history::IndexHead) -> Result<Section> { Ok(Framed::encode(self)?.into_untyped()) }
+    fn snapshot(&self, _: &crate::history::IndexHead) -> Result<Section> {
+        let schema = if self.scopes.grants().is_empty() { BEFORE_R97_SHARD_PLACEMENT_SNAPSHOT_ID } else { Self::ID };
+        Ok(Framed::from_parts(Self::NAME.into(), schema, self.encode()?))
+    }
 
     fn restore(snapshot: &Section, _: &crate::history::IndexHead) -> Result<Self> { snapshot.decode() }
 
@@ -1514,6 +1517,9 @@ impl Register<crate::history::IndexHead> for ShardPlacement {
 impl Schema for ShardPlacement {
     const NAME: &'static str = SHARD_PLACEMENT_SNAPSHOT_NAME;
     const ID: SchemaId = SHARD_PLACEMENT_SNAPSHOT_ID;
+    const ANCESTORS: &'static [rtdb_value::schema::Ancestor<Self>] = &[
+        rtdb_value::schema::Ancestor { id: BEFORE_R97_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode },
+    ];
 
     fn encode(&self) -> Result<Vec<u8>> {
         let stream = |(&shard, stream): (&u32, &OwnStream)| proto::OwnStreamEntry {
@@ -1557,7 +1563,8 @@ impl Schema for ShardPlacement {
             }).collect(),
             scoped_grants: self.scopes.grants().iter().map(|(&v, grant)| proto::ScopedGrantEntry {
                 v: Some(v), coordinator: Some(grant.coordinator), participants: grant.participants.iter().copied().collect(),
-                units: grant.units.iter().map(|unit| unit.to_vec()).collect(), plan: Some(grant.plan.to_vec()),
+                units: grant.units.iter().map(|unit| unit.digest().0.to_vec()).collect(),
+                unit_cells: grant.units.iter().map(|unit| unit.cell_number()).collect(), plan: Some(grant.plan.to_vec()),
                 issuer: grant.resolves.map(|(issuer, _)| issuer.to_vec()), position: grant.resolves.map(|(_, position)| position),
             }).collect(),
             reservation_redemptions: self.reservation_redemptions.iter().map(|(conflict, receipt)| proto::ReservationRedemptionEntry {
@@ -1788,10 +1795,19 @@ fn unit_scopes(registration: Option<u32>, markers: Vec<proto::UnitMarkerEntry>, 
             )),
             _ => return Err(invalid_snapshot("A derived erase names its family erase's issuer and position both")),
         };
+        if entry.units.len() != entry.unit_cells.len() {
+            return Err(invalid_snapshot("A scoped grant needs an R97 cell for each unit"));
+        }
+        let mut seen = BTreeSet::new();
+        let units = entry.units.into_iter().zip(entry.unit_cells).map(|(unit, cell)| {
+            let unit = digest(Some(unit), "scoped unit")?;
+            if !seen.insert(unit) { return Err(invalid_snapshot("A scoped grant names each unit once")); }
+            Ok(UnitAnchorKey::from_parts(cell, rtdb_value::unit_digest::UnitDigest(unit)))
+        }).collect::<Result<_>>()?;
         let grant = ScopedGrantEntry {
             coordinator,
             participants: entry.participants.into_iter().collect(),
-            units: entry.units.into_iter().map(|unit| digest(Some(unit), "scoped unit")).collect::<Result<_>>()?,
+            units,
             plan: digest(entry.plan, "scoped plan")?,
             resolves,
         };
@@ -2321,16 +2337,16 @@ mod tests {
         let placed = prepared.fold_record(&seated(1, 1, None), 4).unwrap();
         assert!(placed.registers_units() && placed.scopes_erasure());
         let scoped = placed
-            .fold_anchor(&[1; 32], &AnchorChange::Register { place: Place::At([0x40, 0, 0, 1]) }).unwrap()
-            .fold_anchor(&[1; 32], &AnchorChange::Erasing { plan: [7; 32], since_micros: 50 }).unwrap()
-            .fold_anchor(&[2; 32], &AnchorChange::Register { place: Place::Home }).unwrap()
-            .fold_anchor(&[2; 32], &AnchorChange::Erasing { plan: [8; 32], since_micros: 51 }).unwrap()
-            .fold_anchor(&[2; 32], &AnchorChange::Close { plan: [8; 32], at: 9 }).unwrap()
-            .fold_anchor(&[2; 32], &AnchorChange::Compact).unwrap()
+            .fold_anchor(&UnitAnchorKey::of(&[1; 8]).unwrap(), &AnchorChange::Register { place: Place::At([0x40, 0, 0, 1]) }).unwrap()
+            .fold_anchor(&UnitAnchorKey::of(&[1; 8]).unwrap(), &AnchorChange::Erasing { plan: [7; 32], since_micros: 50 }).unwrap()
+            .fold_anchor(&UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Register { place: Place::Home }).unwrap()
+            .fold_anchor(&UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Erasing { plan: [8; 32], since_micros: 51 }).unwrap()
+            .fold_anchor(&UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Close { plan: [8; 32], at: 9 }).unwrap()
+            .fold_anchor(&UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Compact).unwrap()
             .fold_marker(&[1; 32], Place::At([0x40, 0, 0, 1])).fold_marker(&[2; 32], Place::Home)
             .fold_record(&ShardRecord::ScopedGrant {
                 v: 12, coordinator: ShardId(1), participants: vec![ShardId::HOME, ShardId(1)],
-                scope: ScopedErase { units: vec![[1; 32]], plan: [7; 32], resolves: Some(([3; 16], 40)) }, marked: 0,
+                scope: ScopedErase { units: vec![UnitAnchorKey::of(&[1; 8]).unwrap()], plan: [7; 32], resolves: Some(([3; 16], 40)) }, marked: 0,
             }, 11).unwrap();
         assert_eq!(scoped.unit_scopes().grants().len(), 1);
         assert!(scoped.unit_scopes().is_marked(&[1; 32], Place::At([0x40, 0, 0, 1])));
@@ -2349,7 +2365,7 @@ mod tests {
     #[test]
     fn a_map_holding_only_anchors_writes_no_snapshot() {
         let anchored = ShardPlacement::default()
-            .fold_anchor(&[1; 32], &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) }).unwrap();
+            .fold_anchor(&UnitAnchorKey::of(&[1; 8]).unwrap(), &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) }).unwrap();
         assert!(<ShardPlacement as Register<crate::history::IndexHead>>::is_absent(&anchored), "its snapshot records nothing");
         assert_eq!(ShardPlacement::default().with_anchors(anchored.unit_scopes().anchors().clone()), anchored);
     }
@@ -2358,16 +2374,15 @@ mod tests {
     /// a closure it folded first at its own version.
     #[test]
     fn k13_a_receiver_joins_the_giver_s_closures_anchors_and_markers() {
-        let mut low = [0; 32];
-        low[0] = 0x40;
+        let low = UnitAnchorKey::from_parts(0x4000_0000_0000_0000, rtdb_value::unit_digest::UnitDigest([0x90; 32]));
         let giver = ShardPlacement::default().close_units(&[[9; 32]], 7)
             .fold_anchor(&low, &AnchorChange::Register { place: Place::At([0x40, 0, 0, 0]) }).unwrap()
-            .fold_marker(&low, Place::At([0x40, 0, 0, 0]));
+            .fold_marker(&low.digest().0, Place::At([0x40, 0, 0, 0]));
         let carried = giver.moved_scopes(&[PlacedRange::Prefixes { start: 0x4000_0000, end: Some(0x8000_0000) }]);
         assert_eq!(carried.anchors.keys().copied().collect::<Vec<_>>(), vec![low]);
         let receiver = ShardPlacement::default().close_units(&[[9; 32]], 5).with_carried_scopes(&carried);
         assert!(receiver.is_unit_erased(&[9; 32]) && receiver.unit_scopes().anchor(&low).is_some());
-        assert!(receiver.unit_scopes().is_marked(&low, Place::At([0x40, 0, 0, 0])));
+        assert!(receiver.unit_scopes().is_marked(&low.digest().0, Place::At([0x40, 0, 0, 0])));
         assert_eq!(receiver.with_carried_scopes(&carried), receiver, "a carry folded twice");
     }
 

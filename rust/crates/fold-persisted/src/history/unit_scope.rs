@@ -3,13 +3,13 @@
 //! The engine does not tie a unit to a place, so the family of a unit `U` is the set of places `U` has been written into,
 //! made exact at the erase:
 //!
-//! - **The anchor table.** `a(U)` is the cell [`anchor_cell`] of `U`'s [`UnitDigest`](rtdb_value::unit_digest::UnitDigest):
-//!   the anchor table is a system table placed by digest, whose row lies at the shard that owns that cell. It names units
-//!   only by digest and places only by their iid place prefix (`Place`), which resolves to the place's cells with no lookup
+//! - **The anchor table.** `a(U)` is the cell in `U`'s [`UnitAnchorKey`]:
+//!   the anchor table is a system table placed by the minter's cell, whose row lies at the shard that owns that cell. It names units
+//!   by cell and digest and places only by their iid place prefix (`Place`), which resolves to the place's cells with no lookup
 //!   table. It holds `U`'s registered places, its parent link and child list, `Erasing{plan}` while an erase is frozen on
 //!   it, and its closure. It is exempt from registration, from `EraseMask`, from the erasing transaction's no-write rule,
 //!   and from witness and certified-read surfaces; it is not exempt from the post-purge compaction ([`AnchorChange::Compact`]),
-//!   which reduces it to the tombstone `{digest, closed, plan history}`.
+//!   which reduces it to the tombstone `{cell, digest, closed, plan history}`.
 //! - **Registration (K3).** The first write or stage of a row carrying `U` into a place `X`, at the owner of the writing
 //!   cell, attaches: in one `Xact` with `a(U)`'s owner it registers `(U, X)` at the anchor ([`AnchorChange::Register`]) and
 //!   writes a marker `(U, X)` at the writing owner ([`UnitScopes::fold_marker`]). A marker never exists without its
@@ -29,16 +29,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::log_record::shard::{ScopedErase, ShardId};
-use rtdb_value::{cell::Cell, error::{Anomaly, Result}, id::Place};
+use rtdb_value::{cell::Cell, error::{Anomaly, Result}, id::Place, unit_digest::UnitAnchorKey};
 use serde::{Deserialize, Serialize};
 
 use crate::errors::ANCHOR_INVALID;
-
-/// The cell of the anchor table's row of the unit whose digest is `unit` (`a(U)`): its digest's first eight bytes, read
-/// big-endian, so the anchor table is placed by digest and its rows spread uniformly over the cell space.
-pub fn anchor_cell(unit: &[u8; 32]) -> Cell {
-    Cell::At(u64::from_be_bytes(unit[..8].try_into().expect("a digest has eight leading bytes")))
-}
 
 /// The place a row lies in as a unit's registration names it: `Home` for a row of a table no placement places, otherwise
 /// its iid place prefix.
@@ -58,9 +52,9 @@ pub struct UnitAnchor {
     /// The places `U` has been written into: its family's places (`Fam`, exact at the freeze).
     pub places: BTreeSet<Place>,
     /// `U`'s parent unit, by digest.
-    pub parent: Option<[u8; 32]>,
+    pub parent: Option<UnitAnchorKey>,
     /// `U`'s child units, by digest.
-    pub children: BTreeSet<[u8; 32]>,
+    pub children: BTreeSet<UnitAnchorKey>,
     pub erasing: Option<Erasing>,
     /// The version of the scoped erase that closed `U`.
     pub closed: Option<u64>,
@@ -86,7 +80,7 @@ impl UnitAnchor {
 }
 
 impl UnitAnchor {
-    /// The tombstone `{digest, closed, plan history}` of this anchor (§2), once the unit's purge receipt landed: `None` for a
+    /// The tombstone `{cell, digest, closed, plan history}` of this anchor (§2), once the unit's purge receipt landed: `None` for a
     /// unit not closed, which has no tombstone. Holds no place, parent, child or freeze.
     pub fn tombstone(&self) -> Option<Self> {
         self.closed.map(|closed| Self { closed: Some(closed), plans: self.plans.clone(), compacted: true, ..Self::default() })
@@ -118,9 +112,9 @@ pub enum AnchorChange {
     /// Reduces the row to its tombstone, once the unit's purge receipt landed (§2).
     Compact,
     /// Sets the unit's parent link: a re-parent's write at `a(Y)` (K2).
-    Parent { parent: Option<[u8; 32]> },
+    Parent { parent: Option<UnitAnchorKey> },
     /// Adds or removes a child: a re-parent's write at `a(P₁)` (removing) and `a(P₂)` (adding) (K2).
-    Child { child: [u8; 32], present: bool },
+    Child { child: UnitAnchorKey, present: bool },
 }
 
 impl UnitAnchor {
@@ -210,7 +204,7 @@ pub fn path_refusal<'a>(path: impl IntoIterator<Item = Option<&'a UnitAnchor>>) 
 
 /// Refuses a re-parent of `unit` under `parent` whose new path holds `unit` itself (K2): `parent_path` is `parent` and its
 /// ancestors, nearest first, as read at `u − 1`.
-pub fn reparent_cycle(unit: &[u8; 32], parent: &[u8; 32], parent_path: &[[u8; 32]]) -> Result<()> {
+pub fn reparent_cycle(unit: &UnitAnchorKey, parent: &UnitAnchorKey, parent_path: &[UnitAnchorKey]) -> Result<()> {
     if unit == parent || parent_path.contains(unit) {
         return Err(Anomaly::from_code(ANCHOR_INVALID, "A re-parent that puts a unit under itself makes a cycle"));
     }
@@ -223,7 +217,7 @@ pub fn reparent_cycle(unit: &[u8; 32], parent: &[u8; 32], parent_path: &[[u8; 32
 pub struct ScopedGrantEntry {
     pub coordinator: u32,
     pub participants: BTreeSet<u32>,
-    pub units: Vec<[u8; 32]>,
+    pub units: Vec<UnitAnchorKey>,
     pub plan: [u8; 32],
     pub resolves: Option<([u8; 16], u64)>,
 }
@@ -238,7 +232,7 @@ impl ScopedGrantEntry {
 /// of a place any range it moves meets, and every closure the giver folded.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CarriedScopes {
-    pub anchors: BTreeMap<[u8; 32], UnitAnchor>,
+    pub anchors: BTreeMap<UnitAnchorKey, UnitAnchor>,
     pub markers: BTreeSet<([u8; 32], Place)>,
     pub closures: BTreeMap<[u8; 32], u64>,
 }
@@ -281,7 +275,7 @@ pub struct UnitScopes {
     #[serde(default)]
     registration: Registration,
     #[serde(default)]
-    anchors: BTreeMap<[u8; 32], UnitAnchor>,
+    anchors: BTreeMap<UnitAnchorKey, UnitAnchor>,
     #[serde(default)]
     markers: BTreeSet<([u8; 32], Place)>,
     #[serde(default)]
@@ -309,19 +303,19 @@ impl UnitScopes {
         Self { registration: self.registration.max(registration), ..self.clone() }
     }
 
-    pub fn anchor(&self, unit: &[u8; 32]) -> Option<&UnitAnchor> { self.anchors.get(unit) }
+    pub fn anchor(&self, unit: &UnitAnchorKey) -> Option<&UnitAnchor> { self.anchors.get(unit) }
 
     /// The tombstone of every anchor the post-purge compaction already reduced (§2): what the anchor table a root names holds of
     /// a purged unit once the owner's next root is written ([`crate::catalog::AnchorTable::compactable`]).
-    pub fn tombstones(&self) -> BTreeMap<[u8; 32], UnitAnchor> {
+    pub fn tombstones(&self) -> BTreeMap<UnitAnchorKey, UnitAnchor> {
         self.anchors.iter().filter(|(_, anchor)| anchor.compacted).map(|(unit, anchor)| (*unit, anchor.clone())).collect()
     }
 
-    pub fn anchors(&self) -> &BTreeMap<[u8; 32], UnitAnchor> { &self.anchors }
+    pub fn anchors(&self) -> &BTreeMap<UnitAnchorKey, UnitAnchor> { &self.anchors }
 
     /// These scopes holding `anchors` as their anchor table: the rows an install reads from the anchor-table page a root names
     /// (SHARD-v2 §5.1 §2), which the placement snapshot does not carry.
-    pub(crate) fn with_anchors(&self, anchors: BTreeMap<[u8; 32], UnitAnchor>) -> Self { Self { anchors, ..self.clone() } }
+    pub(crate) fn with_anchors(&self, anchors: BTreeMap<UnitAnchorKey, UnitAnchor>) -> Self { Self { anchors, ..self.clone() } }
 
     /// Whether this owner holds the marker `(unit, place)`: `unit` is registered at `place` by a write of this owner (K3).
     pub fn is_marked(&self, unit: &[u8; 32], place: Place) -> bool { self.markers.contains(&(*unit, place)) }
@@ -329,7 +323,7 @@ impl UnitScopes {
     pub fn markers(&self) -> &BTreeSet<([u8; 32], Place)> { &self.markers }
 
     /// The anchor of `unit` with `change` folded ([`UnitAnchor::folded`]); a unit with no row starts from an empty one.
-    pub fn fold_anchor(&self, unit: &[u8; 32], change: &AnchorChange) -> Result<Self> {
+    pub fn fold_anchor(&self, unit: &UnitAnchorKey, change: &AnchorChange) -> Result<Self> {
         let anchor = self.anchors.get(unit).cloned().unwrap_or_default().folded(change)?;
         let mut next = self.clone();
         next.anchors.insert(*unit, anchor);
@@ -373,7 +367,7 @@ impl UnitScopes {
             }
         };
         CarriedScopes {
-            anchors: self.anchors.iter().filter(|(unit, _)| holds(anchor_cell(unit))).map(|(unit, anchor)| (*unit, anchor.clone())).collect(),
+            anchors: self.anchors.iter().filter(|(unit, _)| holds(unit.cell())).map(|(unit, anchor)| (*unit, anchor.clone())).collect(),
             markers: self.markers.iter().filter(|(_, place)| meets(*place)).copied().collect(),
             closures: closures.clone(),
         }
@@ -405,15 +399,9 @@ mod tests {
 
     fn unit(byte: u8) -> [u8; 32] { [byte; 32] }
 
-    fn place(byte: u8) -> Place { Place::At([byte, 0, 0, 0]) }
+    fn key(byte: u8) -> UnitAnchorKey { UnitAnchorKey::of(&[byte; 8]).unwrap() }
 
-    #[test]
-    fn the_anchor_of_a_unit_lies_at_its_digest_s_leading_cell() {
-        let mut digest = [0; 32];
-        digest[..8].copy_from_slice(&0x0102_0304_0506_0708u64.to_be_bytes());
-        assert_eq!(anchor_cell(&digest), Cell::At(0x0102_0304_0506_0708));
-        assert_eq!(anchor_cell(&digest).place(), Place::At([1, 2, 3, 4]));
-    }
+    fn place(byte: u8) -> Place { Place::At([byte, 0, 0, 0]) }
 
     #[test]
     fn k2_an_attach_is_refused_under_a_freeze_and_after_a_closure() {
@@ -426,7 +414,7 @@ mod tests {
         let closed = frozen.folded(&AnchorChange::Close { plan: [7; 32], at: 9 }).unwrap();
         assert_eq!(closed.refuses_attach(), Some(AnchorRefusal::Closed));
         assert_eq!(closed.erasing, None);
-        assert!(closed.folded(&AnchorChange::Child { child: unit(3), present: true }).is_err());
+        assert!(closed.folded(&AnchorChange::Child { child: key(3), present: true }).is_err());
     }
 
     #[test]
@@ -445,7 +433,7 @@ mod tests {
     #[test]
     fn the_post_purge_compaction_leaves_the_tombstone_of_a_closed_unit_only() {
         let anchor = UnitAnchor::default().folded(&AnchorChange::Register { place: place(1) }).unwrap()
-            .folded(&AnchorChange::Child { child: unit(4), present: true }).unwrap();
+            .folded(&AnchorChange::Child { child: key(4), present: true }).unwrap();
         assert!(anchor.folded(&AnchorChange::Compact).is_err(), "an open unit is not compacted");
         let closed = anchor.folded(&AnchorChange::Erasing { plan: [7; 32], since_micros: 1 }).unwrap()
             .folded(&AnchorChange::Close { plan: [7; 32], at: 9 }).unwrap();
@@ -458,17 +446,17 @@ mod tests {
 
     #[test]
     fn the_tombstones_are_the_compacted_anchors_alone_and_keep_no_place_id() {
-        let open = UnitScopes::default().fold_anchor(&unit(1), &AnchorChange::Register { place: place(7) }).unwrap()
-            .fold_anchor(&unit(2), &AnchorChange::Register { place: place(8) }).unwrap()
+        let open = UnitScopes::default().fold_anchor(&key(1), &AnchorChange::Register { place: place(7) }).unwrap()
+            .fold_anchor(&key(2), &AnchorChange::Register { place: place(8) }).unwrap()
             .fold_marker(&unit(1), place(7));
-        let closed = open.fold_anchor(&unit(1), &AnchorChange::Erasing { plan: [9; 32], since_micros: 1 }).unwrap()
-            .fold_anchor(&unit(1), &AnchorChange::Close { plan: [9; 32], at: 4 }).unwrap()
-            .fold_anchor(&unit(1), &AnchorChange::Compact).unwrap();
+        let closed = open.fold_anchor(&key(1), &AnchorChange::Erasing { plan: [9; 32], since_micros: 1 }).unwrap()
+            .fold_anchor(&key(1), &AnchorChange::Close { plan: [9; 32], at: 4 }).unwrap()
+            .fold_anchor(&key(1), &AnchorChange::Compact).unwrap();
         let tombstones = closed.tombstones();
-        assert_eq!(tombstones.keys().copied().collect::<Vec<_>>(), vec![unit(1)]);
-        let row = &tombstones[&unit(1)];
+        assert_eq!(tombstones.keys().copied().collect::<Vec<_>>(), vec![key(1)]);
+        let row = &tombstones[&key(1)];
         assert!(row.places.is_empty() && row.compacted && row.closed == Some(4) && row.plans == vec![[9; 32]], "{row:?}");
-        assert_eq!(closed.anchor(&unit(2)), open.anchor(&unit(2)), "an anchor no erase closed stays");
+        assert_eq!(closed.anchor(&key(2)), open.anchor(&key(2)), "an anchor no erase closed stays");
         assert!(open.tombstones().is_empty());
         assert_eq!(UnitAnchor::default().tombstone(), None, "an open unit has no tombstone");
     }
@@ -476,7 +464,7 @@ mod tests {
     /// SHARD-v2 §5.1 §2: the anchors are restored apart from the snapshot, which records no anchor.
     #[test]
     fn scopes_hold_the_restored_anchors_and_a_snapshot_records_none_of_them() {
-        let anchored = UnitScopes::default().fold_anchor(&unit(1), &AnchorChange::Register { place: place(7) }).unwrap();
+        let anchored = UnitScopes::default().fold_anchor(&key(1), &AnchorChange::Register { place: place(7) }).unwrap();
         assert!(!anchored.anchors().is_empty() && anchored.snapshot_is_empty(), "an anchor alone is not in the snapshot");
         let restored = UnitScopes::from_snapshot(Registration::Never, BTreeSet::new(), BTreeMap::new()).with_anchors(anchored.anchors().clone());
         assert_eq!(restored, anchored);
@@ -484,15 +472,15 @@ mod tests {
 
     /// A held copy's registered units (legal-hold contract, final rule, R75): its hold's unit and its image's exact generation unit,
     /// by digest, each registered at the place of the copy's source row and no other, as a live write of the copy marks them.
-    fn held_registered(source: Place) -> (UnitScopes, [u8; 32], [u8; 32], [u8; 32]) {
+    fn held_registered(source: Place) -> (UnitScopes, UnitAnchorKey, UnitAnchorKey, [u8; 32]) {
         use rtdb_value::unit_digest::{GenerationUnit, UnitDigest};
-        let hold = rtdb_value::unit_digest::UnitDigest::of(&rtdb_typed::erase::hold_unit(b"legal")).0;
-        let generation = UnitDigest::of(&GenerationUnit { protection: [3; 32], generation: 2 }.to_unit()).0;
+        let hold = UnitAnchorKey::of(&rtdb_typed::erase::hold_unit(b"legal")).unwrap();
+        let generation = UnitAnchorKey::of(&GenerationUnit { protection: [3; 32], generation: 2 }.to_unit()).unwrap();
         let subject = UnitDigest::of(b"subject").0;
         let scopes = UnitScopes::default()
             .fold_anchor(&hold, &AnchorChange::Register { place: source }).unwrap()
             .fold_anchor(&generation, &AnchorChange::Register { place: source }).unwrap()
-            .fold_marker(&hold, source).fold_marker(&generation, source);
+            .fold_marker(&hold.digest().0, source).fold_marker(&generation.digest().0, source);
         (scopes, hold, generation, subject)
     }
 
@@ -504,26 +492,26 @@ mod tests {
         let (scopes, hold, generation, subject) = held_registered(place(0x20));
         let scopes = scopes.fold_marker(&subject, place(0x70));
         let carried = scopes.moved(&[(0x2000_0000_0000_0000, 0x2100_0000_0000_0000)], false, &BTreeMap::new());
-        assert_eq!(carried.markers, BTreeSet::from([(hold, place(0x20)), (generation, place(0x20))]),
+        assert_eq!(carried.markers, BTreeSet::from([(hold.digest().0, place(0x20)), (generation.digest().0, place(0x20))]),
             "the copy's units follow its place; the subject's marker at another place stays");
         let receiver = UnitScopes::default().with_carried(&carried);
-        assert!(receiver.is_marked(&hold, place(0x20)) && receiver.is_marked(&generation, place(0x20)));
+        assert!(receiver.is_marked(&hold.digest().0, place(0x20)) && receiver.is_marked(&generation.digest().0, place(0x20)));
         assert!(!receiver.is_marked(&subject, place(0x20)) && !receiver.is_marked(&subject, place(0x70)), "no subject unit is carried for the copy");
         assert_eq!(receiver.with_carried(&carried), receiver, "a carry folded twice");
         let away = scopes.moved(&[(0x7000_0000_0000_0000, 0x7100_0000_0000_0000)], false, &BTreeMap::new());
         assert_eq!(away.markers, BTreeSet::from([(subject, place(0x70))]), "a place the copy is not at carries none of its units");
     }
 
-    /// Legal-hold contract over R57 §6, R75: the anchor of a hold's unit lies at its digest's cell, whichever place its copies are
+    /// Legal-hold contract over R57 §6, R75: the anchor of a hold's unit lies at its R97 cell, whichever place its copies are
     /// at, and it moves with that cell. Its family, the places its copies lie at, is carried whole, so a hold erased after the move
     /// still reaches the owners of every place its copies are at.
     #[test]
     fn a_hold_s_anchor_moves_with_its_cell_and_keeps_every_place_its_copies_lie_at() {
-        let hold = rtdb_value::unit_digest::UnitDigest::of(&rtdb_typed::erase::hold_unit(b"legal")).0;
+        let hold = UnitAnchorKey::of(&rtdb_typed::erase::hold_unit(b"legal")).unwrap();
         let scopes = UnitScopes::default()
             .fold_anchor(&hold, &AnchorChange::Register { place: place(0x20) }).unwrap()
             .fold_anchor(&hold, &AnchorChange::Register { place: place(0x70) }).unwrap();
-        let cell = u128::from(match anchor_cell(&hold) { Cell::At(cell) => cell, Cell::Home => unreachable!("an anchor lies at a digest's cell") });
+        let cell = u128::from(hold.cell_number());
         let moved = scopes.moved(&[(u64::try_from(cell).unwrap(), cell + 1)], false, &BTreeMap::new());
         let receiver = UnitScopes::default().with_carried(&moved);
         assert_eq!(receiver.anchor(&hold).map(|anchor| anchor.places.clone()), Some(BTreeSet::from([place(0x20), place(0x70)])),
@@ -538,14 +526,14 @@ mod tests {
     #[test]
     fn a_restore_installs_a_hold_s_registrations_as_they_stood_at_the_cut() {
         let (at_cut, hold, generation, _) = held_registered(place(0x20));
-        let later = rtdb_value::unit_digest::UnitDigest::of(&rtdb_typed::erase::hold_unit(b"later")).0;
-        let above = at_cut.fold_anchor(&later, &AnchorChange::Register { place: place(0x20) }).unwrap().fold_marker(&later, place(0x20));
+        let later = UnitAnchorKey::of(&rtdb_typed::erase::hold_unit(b"later")).unwrap();
+        let above = at_cut.fold_anchor(&later, &AnchorChange::Register { place: place(0x20) }).unwrap().fold_marker(&later.digest().0, place(0x20));
         let installed = UnitScopes::from_snapshot(at_cut.registration(), at_cut.markers().clone(), at_cut.grants().clone())
             .with_anchors(at_cut.anchors().clone());
         assert_eq!(installed, at_cut, "the cut's snapshot and anchor page install exactly the cut's scopes");
-        assert!(installed.is_marked(&hold, place(0x20)) && installed.is_marked(&generation, place(0x20)));
-        assert!(!installed.is_marked(&later, place(0x20)) && installed.anchor(&later).is_none(), "a registration above the cut is undone");
-        assert!(above.is_marked(&later, place(0x20)), "control: the head above the cut held it");
+        assert!(installed.is_marked(&hold.digest().0, place(0x20)) && installed.is_marked(&generation.digest().0, place(0x20)));
+        assert!(!installed.is_marked(&later.digest().0, place(0x20)) && installed.anchor(&later).is_none(), "a registration above the cut is undone");
+        assert!(above.is_marked(&later.digest().0, place(0x20)), "control: the head above the cut held it");
     }
 
     #[test]
@@ -560,9 +548,9 @@ mod tests {
 
     #[test]
     fn k2_a_re_parent_under_its_own_descendant_is_refused() {
-        assert!(reparent_cycle(&unit(1), &unit(2), &[unit(3)]).is_ok());
-        assert!(reparent_cycle(&unit(1), &unit(1), &[]).is_err());
-        assert!(reparent_cycle(&unit(1), &unit(2), &[unit(3), unit(1)]).is_err());
+        assert!(reparent_cycle(&key(1), &key(2), &[key(3)]).is_ok());
+        assert!(reparent_cycle(&key(1), &key(1), &[]).is_err());
+        assert!(reparent_cycle(&key(1), &key(2), &[key(3), key(1)]).is_err());
     }
 
     #[test]
@@ -583,7 +571,7 @@ mod tests {
 
     #[test]
     fn a_scoped_grant_is_owed_until_the_mark_passes_it() {
-        let entry = ScopedGrantEntry { coordinator: 1, participants: BTreeSet::from([1, 2]), units: vec![unit(1)], plan: [7; 32], resolves: None };
+        let entry = ScopedGrantEntry { coordinator: 1, participants: BTreeSet::from([1, 2]), units: vec![key(1)], plan: [7; 32], resolves: None };
         let scopes = UnitScopes::default().granted(10, entry.clone(), 0).granted(14, entry.clone(), 3);
         assert_eq!(scopes.grants().keys().copied().collect::<Vec<_>>(), vec![10, 14]);
         let marked = scopes.granted(20, entry.clone(), 10);
@@ -593,25 +581,24 @@ mod tests {
 
     #[test]
     fn k13_a_place_carries_the_moved_anchors_every_marker_of_a_place_it_meets_and_every_closure() {
-        let mut low = [0; 32];
-        low[0] = 0x10;
-        let mut high = [0; 32];
-        high[0] = 0x90;
+        use rtdb_value::unit_digest::UnitDigest;
+        let low = UnitAnchorKey::from_parts(0x1000_0000_0000_0000, UnitDigest([0x90; 32]));
+        let high = UnitAnchorKey::from_parts(0x9000_0000_0000_0000, UnitDigest([0x10; 32]));
         let scopes = UnitScopes::default()
             .fold_anchor(&low, &AnchorChange::Register { place: place(0x10) }).unwrap()
             .fold_anchor(&high, &AnchorChange::Register { place: place(0x90) }).unwrap()
-            .fold_marker(&low, place(0x10)).fold_marker(&high, place(0x90)).fold_marker(&high, Place::Home);
+            .fold_marker(&low.digest().0, place(0x10)).fold_marker(&high.digest().0, place(0x90)).fold_marker(&high.digest().0, Place::Home);
         let closures = BTreeMap::from([(unit(9), 4)]);
         // Half of place 0x10 moves: its every marker is carried, though the marker's writing cell may stay.
         let carried = scopes.moved(&[(0x1000_0000_8000_0000, 0x1100_0000_0000_0000)], false, &closures);
         assert!(carried.anchors.is_empty(), "the anchor of `low` lies at cell 0x1000_0000_0000_0000, which stays");
-        assert_eq!(carried.markers, BTreeSet::from([(low, place(0x10))]));
+        assert_eq!(carried.markers, BTreeSet::from([(low.digest().0, place(0x10))]));
         assert_eq!(carried.closures, closures);
         let whole = scopes.moved(&[(0x1000_0000_0000_0000, 0x1100_0000_0000_0000)], true, &BTreeMap::new());
         assert_eq!(whole.anchors.keys().copied().collect::<Vec<_>>(), vec![low]);
-        assert_eq!(whole.markers, BTreeSet::from([(low, place(0x10)), (high, Place::Home)]));
+        assert_eq!(whole.markers, BTreeSet::from([(low.digest().0, place(0x10)), (high.digest().0, Place::Home)]));
         let receiver = UnitScopes::default().with_carried(&whole);
-        assert!(receiver.is_marked(&low, place(0x10)) && receiver.anchor(&low).is_some());
+        assert!(receiver.is_marked(&low.digest().0, place(0x10)) && receiver.anchor(&low).is_some());
         assert_eq!(receiver.with_carried(&whole), receiver, "a carry folded twice");
     }
 }

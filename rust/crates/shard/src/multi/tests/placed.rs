@@ -10,7 +10,7 @@
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_tx::typed::{placer::place_in, spread::reach};
 use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, PlaceBy, TableDef, TableName, Value}};
-use rtdb_value::{error::{ConflictKind, ForbiddenKind, Kind, UnsupportedKind}, id::PlacementClass};
+use rtdb_value::{error::{ConflictKind, ForbiddenKind, Kind, UnsupportedKind}, id::PlacementClass, unit_digest::UnitAnchorKey};
 
 use super::{expiring::{applied, judged, typed}, *};
 use rtdb_format::log_record::shard::XactOutcome;
@@ -214,9 +214,12 @@ pub(super) async fn register_units(home: &mut ShardWriter, two: &mut ShardWriter
 /// A unit whose anchor cell `owner` owns by `writer`'s placement map.
 pub(super) fn unit_anchored_at(writer: &ShardWriter, owner: ShardId) -> Vec<u8> {
     let placement = writer.head().meta.shard_placement();
-    (0u32..).map(|number| format!("unit-{number}").into_bytes())
-        .find(|unit| placement.owner(rtdb_fold_persisted::history::anchor_cell(&rtdb_value::unit_digest::UnitDigest::of(unit).0)).shard == owner)
-        .expect("a quarter of the anchors lies at every owner")
+    (0u8..=u8::MAX).map(|prefix| {
+        let mut unit = vec![0; 8];
+        unit[0] = prefix;
+        unit
+    }).find(|unit| placement.owner(UnitAnchorKey::of(unit).unwrap().cell()).shard == owner)
+        .expect("the fixture assigns a cell to every owner")
 }
 
 /// SHARD-v2 §5.1 K2, K3 (R56): once the database registers units, the first write of a unit into a place at its owner
@@ -238,7 +241,7 @@ async fn k3_a_first_write_of_a_unit_into_a_place_attaches_it_at_its_anchor_in_on
     home.catch_up().await.unwrap();
     two.catch_up().await.unwrap();
     let place = place_in(&keys, &class(), &far);
-    assert!(home.head().meta.shard_placement().unit_scopes().anchor(&digest).is_some_and(|anchor| anchor.places.contains(&place)),
+    assert!(home.head().meta.shard_placement().unit_scopes().anchor(&UnitAnchorKey::of(&unit).unwrap()).is_some_and(|anchor| anchor.places.contains(&place)),
         "the anchor's owner registered the place");
     assert!(two.head().meta.shard_placement().unit_scopes().is_marked(&digest, place), "the writing owner holds the marker");
     assert!(!home.head().meta.shard_placement().unit_scopes().is_marked(&digest, place), "no other owner holds it");
@@ -365,12 +368,7 @@ async fn a_generation_erase_registers_the_capture_at_the_source_row_owner() {
     register_units(&mut home, &mut two).await;
     let keys = two.head().snapshot().lineage_keys().clone();
     let far = name_in(&keys, 0x80);
-    let placement = two.head().meta.shard_placement();
-    let unit = (1..).map(|generation| rtdb_value::unit_digest::GenerationUnit { protection: [8; 32], generation }.to_unit())
-        .find(|unit| {
-            let digest = rtdb_value::unit_digest::UnitDigest::of(unit);
-            placement.owner(rtdb_fold_persisted::history::anchor_cell(&digest.0)).shard == ShardId(2)
-        }).unwrap();
+    let unit = rtdb_value::unit_digest::GenerationUnit { protection: [8; 32], generation: 1 }.to_unit();
     let put = anchored(&two, typed(&two, 2, Vec::new(), vec![put_with(&far, b"r1", &[&unit], None)]));
     assert!(applied(&judged(&mut two, put).await));
     let hold = b"legal-hold".to_vec();
@@ -396,8 +394,7 @@ async fn k2_a_write_attaching_a_frozen_unit_is_refused_retryably() {
     register_units(&mut home, &mut two).await;
     let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
     let unit = unit_anchored_at(&two, ShardId(2));
-    let digest = rtdb_value::unit_digest::UnitDigest::of(&unit).0;
-    let frozen = two.head().meta.fold_anchor(&digest, &rtdb_fold_persisted::history::AnchorChange::Erasing { plan: [7; 32], since_micros: 1 }).unwrap();
+    let frozen = two.head().meta.fold_anchor(&UnitAnchorKey::of(&unit).unwrap(), &rtdb_fold_persisted::history::AnchorChange::Erasing { plan: [7; 32], since_micros: 1 }).unwrap();
     two.rebase(two.head().clone().with_meta(Arc::new(frozen))).unwrap();
     let request = anchored(&two, typed(&two, 2, Vec::new(), vec![put_with(&far, b"r1", &[&unit], None)]));
     let reply = two.run(std::slice::from_ref(&request)).await.remove(0);
@@ -426,16 +423,55 @@ async fn k1_k6_an_erase_by_unit_is_one_scoped_xact_over_the_family_and_closes_th
     assert!(applied(&judged(&mut home, erase).await), "the scoped erase commits");
     assert!(database.home.uncommitted_globals().is_empty(), "the erase gates no grant");
     assert!(cross_frames(&database).iter().any(|(_, _, record)| matches!(record,
-        ShardRecord::Xact { outcome: XactOutcome::Commit, scoped: Some(scope), .. } if scope.units == vec![digest])));
+        ShardRecord::Xact { outcome: XactOutcome::Commit, scoped: Some(scope), .. } if scope.digests().eq([digest]))));
     home.catch_up().await.unwrap();
     two.catch_up().await.unwrap();
-    assert!(home.head().meta.shard_placement().unit_scopes().anchor(&digest).is_some_and(|anchor| anchor.closed.is_some()),
+    assert!(home.head().meta.shard_placement().unit_scopes().anchor(&UnitAnchorKey::of(&unit).unwrap()).is_some_and(|anchor| anchor.closed.is_some()),
         "the anchor's owner closed the unit");
     assert!(two.head().meta.shard_placement().is_unit_erased(&digest), "the owner of the family's place folded the closure");
 
     let again = anchored(&two, typed(&two, 4, Vec::new(), vec![put_with(&far, b"r2", &[&unit], None)]));
     let receipt = two.run(std::slice::from_ref(&again)).await.remove(0).expect("a refusal is an answer");
     assert!(matches!(receipt.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::Erased { .. }))), "{receipt:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_erase_routes_to_the_r97_anchor_after_its_cell_moves() {
+    let (database, mut home, mut two) = defined().await;
+    let registry = Arc::new(super::executor::Registry::default());
+    registry.join(&mut home);
+    registry.join(&mut two);
+    register_units(&mut home, &mut two).await;
+    let place_name = name_in(home.head().snapshot().lineage_keys(), 0x40);
+    let place = place_in(home.head().snapshot().lineage_keys(), &class(), &place_name);
+    let unit = b"\xc0r97-cell/erase-after-handoff".to_vec();
+    let key = UnitAnchorKey::of(&unit).unwrap();
+    let seed = anchored(&home, typed(&home, 2, Vec::new(), vec![put_with(&place_name, b"r1", &[&unit], None)]));
+    assert!(applied(&judged(&mut home, seed).await));
+    assert!(home.head().meta.shard_placement().unit_scopes().anchor(&key).unwrap().places.contains(&place));
+
+    let handoff = split(&database.home, &mut home, ShardId(3), vec![quarter(0xC0)]).await.unwrap();
+    let mut receiver = ShardWriter::new(super::topology::parts(&database, ShardId(3), 1).await).unwrap();
+    adopt_own(&database.home, database.log.as_ref(), database.log.as_ref(), home.head(), &handoff, &mut receiver, Version(0),
+        super::topology::ROOMY, None).await.unwrap().unwrap();
+    registry.join(&mut receiver);
+    let placement = receiver.head().meta.shard_placement();
+    assert_eq!(placement.owner(key.cell()).shard, ShardId(3));
+    assert_eq!(placement.sole_owner(place).unwrap().shard, ShardId::HOME);
+    assert!(placement.unit_scopes().anchor(&key).unwrap().places.contains(&place));
+
+    let erase = typed(&home, 3, Vec::new(), vec![adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [unit].into(), permit: [1; 32], hold: None,
+    })]);
+    assert!(applied(&judged(&mut home, erase).await));
+    receiver.catch_up().await.unwrap();
+
+    let version = receiver.head().meta.shard_placement().unit_scopes().anchor(&key).unwrap().closed.unwrap();
+    assert!(database.log.frames().iter().any(|(_, frame)| matches!(&frame.record,
+        Record::Shard(ShardRecord::ScopedGrant { v, participants, scope, .. })
+            if *v == version && scope.units == [key] && participants == &[ShardId::HOME, ShardId(3)])));
+    assert!(receiver.head().meta.shard_placement().is_unit_erased(&key.digest().0));
+    assert!(!written_at(&home, &place_name, b"r1").await);
 }
 
 /// R11: a row expired at the granted time refuses the whole transaction, judged once at the coordinator.

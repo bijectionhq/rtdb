@@ -310,12 +310,15 @@ message Effect {
     }
     message Parent {
       optional bytes parent = 1;
+      optional uint64 cell = 2;
     }
     message Child {
       optional bytes child = 1;
       optional bool present = 2;
+      optional uint64 cell = 3;
     }
     optional bytes unit = 1;
+    optional uint64 cell = 9;
     oneof change {
       bytes register = 2;
       Erasing erasing = 3;

@@ -919,14 +919,14 @@ async fn a_write_on_a_shard_carrying_an_erased_unit_is_refused_and_its_batch_mat
     let carrier = id_on(&writers[1], ShardId(1));
     let mate = (carrier + 1..).find(|id| id_on_shard(&writers[1], *id) == ShardId(1)).unwrap();
     let erase_at = Version(writers[1].head().cut().basis.position());
-    fold_erase(&mut writers[1], &[b"gone"], erase_at);
+    fold_erase(&mut writers[1], &[b"unit/gone"], erase_at);
 
     let requests = [
-        put_carrying(b"carries", ONE, carrier, &[b"kept", b"gone"]),
-        put_carrying(b"mate", ONE, mate, &[b"kept"]),
+        put_carrying(b"carries", ONE, carrier, &[b"unit/kept", b"unit/gone"]),
+        put_carrying(b"mate", ONE, mate, &[b"unit/kept"]),
     ].map(ShardRequest::Plain);
     let replies = writers[1].run(&requests).await;
-    assert_eq!(erased_unit_of(&replies[0]).as_deref(), Some(&b"gone"[..]), "{replies:?}");
+    assert_eq!(erased_unit_of(&replies[0]).as_deref(), Some(&b"unit/gone"[..]), "{replies:?}");
     assert!(replies[1].as_ref().is_ok_and(|receipt| matches!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then)),
         "the batch-mate without the unit commits: {replies:?}");
     assert!(!written(&writers[1], carrier).await && written(&writers[1], mate).await, "the refused write landed nothing");
@@ -938,11 +938,11 @@ async fn a_write_on_a_shard_carrying_an_erased_unit_is_refused_and_its_batch_mat
 async fn a_shard_s_erased_unit_ledger_survives_a_snapshot_of_its_placement_map() {
     use rtdb_value::schema::Schema;
     let (_database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
-    fold_erase(&mut writers[1], &[b"gone"], Version(5));
+    fold_erase(&mut writers[1], &[b"unit/gone"], Version(5));
     let placement = writers[1].head().meta.shard_placement().clone();
     let restored = rtdb_fold_persisted::history::ShardPlacement::try_decode(&placement.encode().unwrap()).unwrap();
-    assert!(restored.is_unit_erased(&rtdb_value::unit_digest::UnitDigest::of(b"gone").0));
-    assert!(!restored.is_unit_erased(&rtdb_value::unit_digest::UnitDigest::of(b"kept").0));
+    assert!(restored.is_unit_erased(&rtdb_value::unit_digest::UnitDigest::of(b"unit/gone").0));
+    assert!(!restored.is_unit_erased(&rtdb_value::unit_digest::UnitDigest::of(b"unit/kept").0));
     assert_eq!(restored, placement);
 }
 
@@ -955,13 +955,13 @@ async fn a_cross_shard_write_with_an_erased_unit_at_one_participant_is_a_refuse_
     let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
     for writer in &mut writers {
         let at = Version(writer.head().cut().basis.position());
-        fold_erase(writer, &[b"gone"], at);
+        fold_erase(writer, &[b"unit/gone"], at);
     }
     let mut write = put(b"across-erased", ONE, &ids);
-    carry_units(&mut write, &[b"gone"]);
+    carry_units(&mut write, &[b"unit/gone"]);
 
     let reply = writers[1].transact(&[write]).await.remove(0);
-    assert_eq!(erased_unit_of(&reply).as_deref(), Some(&b"gone"[..]), "{reply:?}");
+    assert_eq!(erased_unit_of(&reply).as_deref(), Some(&b"unit/gone"[..]), "{reply:?}");
     let v = first_xact(&database);
     assert_eq!(database.home.xact_end(Version(v)).await.unwrap(), XactEnd::Refuse);
     let (xacts, copies, voids) = streams_of(&database, v);
@@ -1012,7 +1012,8 @@ pub(super) async fn ledger_erases(
     let digests: Vec<[u8; 32]> = units.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
     let ledger = EraseLedger::new(Arc::clone(store), store.as_ref().clone(), "test".into(), root, Some(marks.clone()));
     ledger.write(store.as_ref(), OwedEntry {
-        position: 4, t_e: Timestamp(40), erase_by: Timestamp(80), erased: &[], versions: &[], units: &digests, resolves: &[], scope: vec![root], shards: Vec::new(),
+        position: 4, t_e: Timestamp(40), erase_by: Timestamp(80), erased: &[], versions: &[], units: &digests,
+        anchors: units.iter().filter_map(|unit| rtdb_value::unit_digest::UnitAnchorKey::of(unit).ok()).collect(), resolves: &[], scope: vec![root], shards: Vec::new(),
         source_cursor: None, inflight: rtdb_fold_core::erasure::EraseInflight::default(),
     }).await.unwrap();
     ledger.publish_and_mark(4).await.unwrap();
@@ -1030,16 +1031,16 @@ async fn a_family_closed_unit_is_refused_on_a_shard_other_than_home(own: uuid::U
     let carrier = id_on(&writers[1], ShardId(1));
     let earlier = (carrier + 1..).find(|id| id_on_shard(&writers[1], *id) == ShardId(1)).unwrap();
     let mate = (earlier + 1..).find(|id| id_on_shard(&writers[1], *id) == ShardId(1)).unwrap();
-    let open = writers[1].transact(&[put_carrying(b"before", ONE, earlier, &[b"gone"])]).await.remove(0);
+    let open = writers[1].transact(&[put_carrying(b"before", ONE, earlier, &[b"unit/gone"])]).await.remove(0);
     assert!(open.is_ok(), "before the root's erase the unit is open: {open:?}");
 
-    root_erases(&database, &marks, root, &[b"gone"]).await;
+    root_erases(&database, &marks, root, &[b"unit/gone"]).await;
     let requests = [
-        put_carrying(b"carries", ONE, carrier, &[b"kept", b"gone"]),
-        put_carrying(b"mate", ONE, mate, &[b"kept"]),
+        put_carrying(b"carries", ONE, carrier, &[b"unit/kept", b"unit/gone"]),
+        put_carrying(b"mate", ONE, mate, &[b"unit/kept"]),
     ].map(ShardRequest::Plain);
     let replies = writers[1].run(&requests).await;
-    assert_eq!(erased_unit_of(&replies[0]).as_deref(), Some(&b"gone"[..]), "{replies:?}");
+    assert_eq!(erased_unit_of(&replies[0]).as_deref(), Some(&b"unit/gone"[..]), "{replies:?}");
     assert!(replies[1].is_ok(), "the batch-mate without the unit commits: {replies:?}");
     assert!(!written(&writers[1], carrier).await && written(&writers[1], mate).await, "the refused write landed nothing");
 }
@@ -1067,13 +1068,13 @@ async fn a_cross_shard_write_with_a_family_closed_unit_is_a_refuse_everywhere() 
     for writer in &mut writers {
         writer.with_family(Arc::clone(&family));
     }
-    root_erases(&database, &marks, root, &[b"gone"]).await;
+    root_erases(&database, &marks, root, &[b"unit/gone"]).await;
     let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
     let mut write = put(b"across-family-erased", ONE, &ids);
-    carry_units(&mut write, &[b"gone"]);
+    carry_units(&mut write, &[b"unit/gone"]);
 
     let reply = writers[1].transact(&[write]).await.remove(0);
-    assert_eq!(erased_unit_of(&reply).as_deref(), Some(&b"gone"[..]), "{reply:?}");
+    assert_eq!(erased_unit_of(&reply).as_deref(), Some(&b"unit/gone"[..]), "{reply:?}");
     let v = first_xact(&database);
     assert_eq!(database.home.xact_end(Version(v)).await.unwrap(), XactEnd::Refuse);
     for writer in &mut writers {
@@ -1164,14 +1165,14 @@ async fn no_shard_waits_for_a_family_resolution_and_the_family_closure_refuses_t
     let (family, marks) = family_before_erase(&database, own, root).await;
     writers[0].with_family(Arc::clone(&family));
     writers[1].with_family(Arc::clone(&family));
-    root_erases(&database, &marks, root, &[b"gone"]).await;
+    root_erases(&database, &marks, root, &[b"unit/gone"]).await;
     let clean = id_on(&writers[1], ShardId(1));
     let carrier = (clean + 1..).find(|id| id_on_shard(&writers[1], *id) == ShardId(1)).unwrap();
 
-    let kept = writers[1].transact(&[put_carrying(b"kept-unit", ONE, clean, &[b"kept"])]).await.remove(0);
+    let kept = writers[1].transact(&[put_carrying(b"kept-unit", ONE, clean, &[b"unit/kept"])]).await.remove(0);
     assert!(kept.is_ok(), "no shard waits for a resolution: {kept:?}");
-    let gone = writers[1].transact(&[put_carrying(b"gone-unit", ONE, carrier, &[b"gone"])]).await.remove(0);
-    assert_eq!(erased_unit_of(&gone).as_deref(), Some(&b"gone"[..]), "the family closure refuses the unit: {gone:?}");
+    let gone = writers[1].transact(&[put_carrying(b"gone-unit", ONE, carrier, &[b"unit/gone"])]).await.remove(0);
+    assert_eq!(erased_unit_of(&gone).as_deref(), Some(&b"unit/gone"[..]), "the family closure refuses the unit: {gone:?}");
     let home_id = id_on(&writers[0], ShardId::HOME);
     writers[0].transact(&[put(b"home-after-erase", Place::Home, &[home_id])]).await.remove(0).unwrap();
     assert!(database.home.uncommitted_globals().is_empty(), "home appended no resolution");
@@ -1184,7 +1185,7 @@ async fn only_a_placed_member_s_home_resolves_a_family_erase_by_its_derived_eras
     use rtdb_value::error::{Kind, UnsupportedKind};
     let (_database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
     assert!(writers.iter().all(|writer| writer.head().meta.shard_placement().scopes_erasure()), "a placed member is scoped, with no switch");
-    let erase = rtdb_fold_core::erasure::FamilyErase { issuer: [9; 16], position: 4, units: std::collections::BTreeSet::from([[7; 32]]) };
+    let erase = rtdb_fold_core::erasure::FamilyErase { issuer: [9; 16], position: 4, units: std::collections::BTreeSet::from([[7; 32]]), anchors: Default::default() };
     let resolution = rtdb_tx::request::FamilyResolution { erase };
     let shard = writers[1].resolve_family(&resolution).await;
     assert!(shard.expect_err("a shard other than home").is(&Kind::Unsupported(UnsupportedKind::Unsupported)));

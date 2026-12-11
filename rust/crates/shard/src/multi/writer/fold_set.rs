@@ -80,7 +80,8 @@ pub(crate) fn written_units(tx: &ResolvedTransact) -> impl Iterator<Item = [u8; 
     tx.effects().iter().flat_map(|effect| match effect {
         Effect::Put { cells, .. } => rtdb_tx::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()
             .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),
-        Effect::Marker { unit, .. } | Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![*unit],
+        Effect::Marker { unit, .. } => vec![*unit],
+        Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![unit.digest().0],
         _ => Vec::new(),
     })
 }

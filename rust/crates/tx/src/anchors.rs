@@ -2,7 +2,7 @@
 //! units under its plan, to clear a stale freeze at the anchor's owner, and to compact a purged unit's anchor to its
 //! tombstone. A registration is no request of its own: the write that lands the unit carries it ([`crate::transact::Effect::Anchor`]).
 //!
-//! A change lies at the owner of each unit's anchor cell ([`rtdb_fold_persisted::history::anchor_cell`]): one whose anchors
+//! A change lies at the owner of each unit's anchor cell ([`UnitAnchorKey::cell`]): one whose anchors
 //! one shard owns is that shard's own write, one whose anchors several shards own is one `Xact` over them. It is decided over
 //! the anchors read at the decision's predecessor ([`rtdb_fold_persisted::persisted::ReadKey::Anchor`]) and writes nothing a
 //! client reads. Nothing here runs at N = 1, where no unit registers.
@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 
 use std::borrow::Cow;
 
-use rtdb_value::{cell::Cell, timestamp::Timestamp};
+use rtdb_value::{cell::Cell, timestamp::Timestamp, unit_digest::UnitAnchorKey};
 
 use crate::transact::TxKey;
 
@@ -20,13 +20,13 @@ use crate::transact::TxKey;
 pub enum AnchorCommit {
     /// Freezes each of `units` under `plan` (K4): an erase's first step, before its scoped grant. A unit closed already is left
     /// as it is; one frozen under another plan refuses the freeze, retryably.
-    Freeze { plan: [u8; 32], units: Vec<[u8; 32]> },
+    Freeze { plan: [u8; 32], units: Vec<UnitAnchorKey> },
     /// Clears the freeze of `plan` on each of `units` that stands since before `before` (K4, X8): only the anchor's current
     /// owner orders it, once `slot_window_max` passed since the freeze, so an erase whose coordinator failed before its grant
     /// frees its units. A late grant of that erase then finds no freeze at `v − 1` and refuses (K5).
-    Clear { plan: [u8; 32], units: Vec<[u8; 32]>, before: Timestamp },
+    Clear { plan: [u8; 32], units: Vec<UnitAnchorKey>, before: Timestamp },
     /// Compacts each of `units`' anchors to its tombstone once its purge receipt landed (§2).
-    Compact { units: Vec<[u8; 32]> },
+    Compact { units: Vec<UnitAnchorKey> },
     /// Registers each of `attaches` for rows home's files or staged parts held before the database's first `Place` (K3, X12):
     /// the first split's registration scan, in one record with its markers, at home. Idempotent: a pair already marked at home
     /// is left as it is, a unit closed is skipped (its rows are removed by the fingerprint sets, K11), and a unit frozen by an
@@ -43,13 +43,13 @@ pub enum AnchorCommit {
 /// Stage's part writes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Attach {
-    pub unit: [u8; 32],
+    pub unit: UnitAnchorKey,
     pub cell: Cell,
 }
 
 impl AnchorCommit {
     /// The units whose anchors it changes.
-    pub fn units(&self) -> Cow<'_, [[u8; 32]]> {
+    pub fn units(&self) -> Cow<'_, [UnitAnchorKey]> {
         match self {
             Self::Freeze { units, .. } | Self::Clear { units, .. } | Self::Compact { units } => Cow::Borrowed(units),
             Self::FirstSplitScan { attaches } | Self::Stage { attaches } => Cow::Owned(attaches.iter().map(|attach| attach.unit).collect()),
@@ -94,7 +94,8 @@ impl AnchorCommit {
             }
         }
         for unit in self.units().iter() {
-            digest.update(unit);
+            digest.update(unit.cell_number().to_be_bytes());
+            digest.update(unit.digest().0);
         }
         TxKey { namespace: Some(anchor_namespace()), key: digest.finalize().to_vec() }
     }
@@ -122,26 +123,28 @@ pub fn scoped_plan(request_key: &[u8]) -> [u8; 32] {
 mod tests {
     use super::*;
 
+    fn unit() -> UnitAnchorKey { UnitAnchorKey::of(b"test-unit").unwrap() }
+
     #[test]
     fn a_change_names_one_receipt_key_and_a_plan_is_its_request_s() {
-        let freeze = AnchorCommit::Freeze { plan: scoped_plan(b"key"), units: vec![[1; 32]] };
+        let freeze = AnchorCommit::Freeze { plan: scoped_plan(b"key"), units: vec![unit()] };
         assert_eq!(freeze.retry(), freeze.clone().retry());
-        assert_ne!(freeze.retry(), AnchorCommit::Freeze { plan: scoped_plan(b"other"), units: vec![[1; 32]] }.retry());
-        assert_ne!(freeze.retry(), AnchorCommit::Clear { plan: scoped_plan(b"key"), units: vec![[1; 32]], before: Timestamp(5) }.retry());
+        assert_ne!(freeze.retry(), AnchorCommit::Freeze { plan: scoped_plan(b"other"), units: vec![unit()] }.retry());
+        assert_ne!(freeze.retry(), AnchorCommit::Clear { plan: scoped_plan(b"key"), units: vec![unit()], before: Timestamp(5) }.retry());
         assert_eq!(freeze.retry().namespace, Some(anchor_namespace()));
         assert_eq!(scoped_plan(b"key"), scoped_plan(b"key"));
     }
 
     #[test]
     fn a_first_split_scan_names_its_pairs_and_the_cell_of_each() {
-        let at = |cell| AnchorCommit::FirstSplitScan { attaches: vec![Attach { unit: [1; 32], cell }] };
+        let at = |cell| AnchorCommit::FirstSplitScan { attaches: vec![Attach { unit: unit(), cell }] };
         assert_eq!(at(Cell::At(7)).retry(), at(Cell::At(7)).retry(), "a retry of the same scan step names its receipt again");
         assert_ne!(at(Cell::At(7)).retry(), at(Cell::At(8)).retry());
         assert_ne!(at(Cell::At(7)).retry(), at(Cell::Home).retry());
-        assert_eq!(at(Cell::Home).units().as_ref(), &[[1; 32]]);
-        let staged = AnchorCommit::Stage { attaches: vec![Attach { unit: [1; 32], cell: Cell::At(7) }] };
+        assert_eq!(at(Cell::Home).units().as_ref(), &[unit()]);
+        let staged = AnchorCommit::Stage { attaches: vec![Attach { unit: unit(), cell: Cell::At(7) }] };
         assert_ne!(staged.retry(), at(Cell::At(7)).retry(), "a Stage's attach is never answered by the scan's receipt");
-        assert_eq!(staged.attaches(), Some([Attach { unit: [1; 32], cell: Cell::At(7) }].as_slice()));
+        assert_eq!(staged.attaches(), Some([Attach { unit: unit(), cell: Cell::At(7) }].as_slice()));
         assert!(!staged.is_first_split_scan());
         assert!(at(Cell::Home).is_first_split_scan() && !AnchorCommit::Compact { units: vec![] }.is_first_split_scan());
     }

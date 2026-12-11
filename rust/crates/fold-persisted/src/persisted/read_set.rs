@@ -51,7 +51,7 @@ pub enum ReadKey {
     Coverage { table: TableRef, identity: [u8; 32], generation: u64 },
     /// The anchor table row of the unit whose digest is `unit` (SHARD-v2 §5.1 K2), as the owner of its anchor cell holds it.
     /// It reads no file: the anchor table is the owner's fold state.
-    Anchor { unit: [u8; 32] },
+    Anchor { unit: rtdb_value::unit_digest::UnitAnchorKey },
     /// Whether the owner of `cell` holds the marker of `unit` at `cell`'s place (SHARD-v2 §5.1 K3): `unit` is registered
     /// there by a write of that owner. It reads no file.
     Marker { unit: [u8; 32], cell: rtdb_value::cell::Cell },
@@ -152,7 +152,7 @@ pub struct ReadSet {
     cut_times: BTreeMap<u64, Option<Timestamp>>,
     coverages: BTreeMap<(TableRef, [u8; 32], u64), crate::index::SectionCoverage>,
     /// The anchor table rows read (SHARD-v2 §5.1 K2), each as the owner of its cell held it; `None` where it holds none.
-    anchors: BTreeMap<[u8; 32], Option<crate::history::UnitAnchor>>,
+    anchors: BTreeMap<rtdb_value::unit_digest::UnitAnchorKey, Option<crate::history::UnitAnchor>>,
     /// Whether each owner read holds the marker of a unit at a cell's place (SHARD-v2 §5.1 K3).
     markers: BTreeMap<([u8; 32], rtdb_value::cell::Cell), bool>,
     settled_deadlines: BTreeMap<uuid::Uuid, Option<Armed>>,
@@ -257,7 +257,7 @@ impl ReadSet {
     }
 
     /// The anchor table row of `unit` as its owner held it at this set's cut (SHARD-v2 §5.1 K2): `None` where it holds none.
-    pub fn anchor(&self, unit: &[u8; 32]) -> Result<Option<&crate::history::UnitAnchor>> {
+    pub fn anchor(&self, unit: &rtdb_value::unit_digest::UnitAnchorKey) -> Result<Option<&crate::history::UnitAnchor>> {
         self.anchors.get(unit).map(Option::as_ref).ok_or_else(miss)
     }
 
@@ -869,7 +869,7 @@ pub async fn prefetch(
             // The unit scopes are the owner's fold state (SHARD-v2 §5.1): read from the head's placement map. A decision reads
             // them at the head it decides over; a participant held at `v` folds nothing above `v − 1` before it answers.
             ReadKey::Anchor { unit } => {
-                charge.hold(std::mem::size_of::<([u8; 32], Option<crate::history::UnitAnchor>)>() * 2)?;
+                charge.hold(std::mem::size_of::<(rtdb_value::unit_digest::UnitAnchorKey, Option<crate::history::UnitAnchor>)>() * 2)?;
                 set.anchors.insert(*unit, head.shard_placement().unit_scopes().anchor(unit).cloned());
             }
             ReadKey::Marker { unit, cell } => {

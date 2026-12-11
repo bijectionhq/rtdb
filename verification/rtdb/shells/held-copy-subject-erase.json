@@ -43,7 +43,7 @@
       ],
       "require": {
         "no subject erase masks, purges or refuses a held copy: the first split names each file's table to the selector (R75, SHARD-v2 §5.1 K3, X12)": "trie, table, locate,",
-        "no subject erase masks, purges or refuses a held copy: the first split registers a held file's copies by their stored attachments, by the table's erasure selector (R75, SHARD-v2 §5.1 K3, X12)": "for unit in erasure_units_of\\(table, event, memory\\)\\? \\{"
+        "no subject erase masks, purges or refuses a held copy: the first split registers a held file's copies by their stored attachments, by the table's erasure selector (R75, SHARD-v2 §5.1 K3, X12)": "for unit in unit_anchor_keys_of\\(table, event, memory\\)\\? \\{"
       }
     },
     {

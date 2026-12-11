@@ -293,7 +293,7 @@ impl<'a> Directory<'a> {
     /// keys (R87 §8(b).1). The root is left as it is.
     pub async fn staged_registrations(
         &self, root: &StagingRoot, snapshot: &Snapshot, after: Option<&[u8]>, limit: usize, custody: &dyn super::StagingPages,
-    ) -> Result<Vec<(Vec<u8>, Vec<(UnitDigest, rtdb_value::cell::Cell)>)>> {
+    ) -> Result<Vec<(Vec<u8>, Vec<(rtdb_value::unit_digest::UnitAnchorKey, rtdb_value::cell::Cell)>)>> {
         let Some(directory) = root.directory() else { return Ok(Vec::new()); };
         let start = after.map_or_else(Vec::new, |key| {
             let mut next = key.to_vec();
@@ -327,7 +327,7 @@ impl<'a> Directory<'a> {
             };
             let units = body.validate_stage(snapshot, address.cell)
                 .map_err(|_| invalid("A staged part's writes lie outside its part's cell range"))?;
-            parts.push((row.key, units.registrations().collect()));
+            parts.push((row.key, units.anchored_registrations().collect()));
         }
         Ok(parts)
     }

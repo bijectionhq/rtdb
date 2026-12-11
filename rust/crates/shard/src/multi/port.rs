@@ -39,7 +39,6 @@ pub struct XactAsk {
 pub struct ScopedAsk {
     pub scope: rtdb_format::log_record::shard::ScopedErase,
     pub places: BTreeSet<rtdb_value::id::Place>,
-    pub anchors: BTreeSet<rtdb_value::cell::Cell>,
 }
 
 /// A follower's or feed's registration with home (SHARD-v2 §3): while one is live and some grant is unaccounted for,

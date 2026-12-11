@@ -402,7 +402,7 @@ impl<'a> Reads<'a> {
 
     /// The anchor table row of `unit` as the owner of its anchor cell holds it at the decision's predecessor (SHARD-v2 §5.1
     /// K2, [`ReadKey::Anchor`]).
-    pub(crate) fn anchor(&self, unit: &[u8; 32]) -> Result<Option<rtdb_fold_persisted::history::UnitAnchor>> {
+    pub(crate) fn anchor(&self, unit: &rtdb_value::unit_digest::UnitAnchorKey) -> Result<Option<rtdb_fold_persisted::history::UnitAnchor>> {
         self.held(ReadKey::Anchor { unit: *unit })?;
         self.set.anchor(unit).map(|anchor| anchor.cloned())
     }
@@ -459,7 +459,7 @@ pub enum Effect {
     },
     /// SHARD-v2 §5.1 K2, K4, K6 (R56): a change of the anchor table row of the unit whose digest is `unit`, kept and folded at
     /// the owner of the unit's anchor cell ([`rtdb_fold_persisted::history::anchor_cell`]). It stages no event.
-    Anchor { unit: [u8; 32], change: rtdb_fold_persisted::history::AnchorChange },
+    Anchor { unit: rtdb_value::unit_digest::UnitAnchorKey, change: rtdb_fold_persisted::history::AnchorChange },
     /// SHARD-v2 §5.1 K3 (R56): the marker of `unit` at the place of `cell`, the cell of the row whose write registered it,
     /// kept and folded at that cell's owner, in the same record as the anchor's registration. It stages no event.
     Marker { unit: [u8; 32], cell: rtdb_value::cell::Cell },

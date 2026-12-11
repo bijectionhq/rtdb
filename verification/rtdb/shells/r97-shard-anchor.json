@@ -1,0 +1,140 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "R97 scoped erases take bound anchor keys from typed admission": "match\\ submit\\.erased_anchor_keys\\(\\)\\ \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "R97 frozen family reads go to the anchor owner at the freeze cut (K4, K5)": "let\\ owner\\ =\\ placement\\.unit_anchor_owner_at\\(\\*unit,\\ frozen\\.0\\)\\?\\.shard;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/log_record/wire/shard.rs"
+      ],
+      "require": {
+        "R97 the durable scoped grant and outcome encode cells parallel to the closure digests (K5)": "units:\\ scoped\\.digests\\(\\)\\.map\\(\\|unit\\|\\ unit\\.to_vec\\(\\)\\)\\.collect\\(\\),\\s*\\ \\ \\ \\ \\ \\ \\ \\ unit_cells:\\ scoped\\.units\\.iter\\(\\)\\.map\\(\\|unit\\|\\ unit\\.cell_number\\(\\)\\)\\.collect\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/log_record/wire/shard.rs"
+      ],
+      "require": {
+        "R97 grant replay pairs each closure digest with its cell and rejects missing cells (K5)": "if\\ wire\\.units\\.len\\(\\)\\ !=\\ wire\\.unit_cells\\.len\\(\\)\\ \\{\\s*\\ \\ \\ \\ \\ \\ \\ \\ return\\ Err\\(invalid\\(\"A\\ scoped\\ erase\\ needs\\ an\\ R97\\ cell\\ for\\ each\\ unit\"\\)\\);\\s*\\ \\ \\ \\ \\}\\s*\\ \\ \\ \\ let\\ mut\\ seen\\ =\\ std::collections::BTreeSet::new\\(\\);\\s*\\ \\ \\ \\ let\\ mut\\ units\\ =\\ Vec::with_capacity\\(wire\\.units\\.len\\(\\)\\);\\s*\\ \\ \\ \\ for\\ \\(unit,\\ cell\\)\\ in\\ wire\\.units\\.into_iter\\(\\)\\.zip\\(wire\\.unit_cells\\)\\ \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "R97 a checkpoint preserves the cells of owed grants (K5, K8)": "unit_cells:\\ grant\\.units\\.iter\\(\\)\\.map\\(\\|unit\\|\\ unit\\.cell_number\\(\\)\\)\\.collect\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/codec.rs"
+      ],
+      "require": {
+        "R97 remote scoped asks rebuild each key from its wire digest and cell (K5)": "Ok\\(UnitAnchorKey::from_parts\\(cell,\\ UnitDigest\\(unit\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/outcome.rs"
+      ],
+      "require": {
+        "R97 anchor replay requires the cell beside its digest, including a zero cell (K2, K4)": "Ok\\(UnitAnchorKey::from_parts\\(required\\(cell,\\ \"an\\ anchor's\\ R97\\ cell\"\\)\\?,\\ UnitDigest\\(digest\\(unit,\\ \"anchor\\ unit\"\\)\\?\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/anchor_table.rs"
+      ],
+      "require": {
+        "R97 the anchor table persists the exact cell beside every digest (K13)": "bytes\\.push\\(flags\\);\\s*bytes\\.extend_from_slice\\(\\&unit\\.cell_number\\(\\)\\.to_be_bytes\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/anchor_table.rs"
+      ],
+      "require": {
+        "R97 root recovery rejects a digest-only row and restores the persisted key (K13)": "if\\ flags\\ \\&\\ R97\\ ==\\ 0\\ \\{\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ return\\ Err\\(malformed\\(\"a\\ row\\ has\\ no\\ durable\\ R97\\ anchor\\ cell\"\\)\\);\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\}\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ let\\ unit\\ =\\ UnitAnchorKey::from_parts\\(read_cell\\(\\&mut\\ rest\\)\\?,\\ digest\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/unit_scope.rs"
+      ],
+      "require": {
+        "R97 handoff selects whole anchors by their bound cells (K13)": "anchors:\\ self\\.anchors\\.iter\\(\\)\\.filter\\(\\|\\(unit,\\ _\\)\\|\\ holds\\(unit\\.cell\\(\\)\\)\\)\\.map\\(\\|\\(unit,\\ anchor\\)\\|\\ \\(\\*unit,\\ anchor\\.clone\\(\\)\\)\\)\\.collect\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/first_split.rs"
+      ],
+      "require": {
+        "R97 first-split registration preserves the retained anchor key beside the writing cell (K3, X12)": "\\.map\\(\\|\\(unit,\\ cell\\)\\|\\ Attach\\ \\{\\ unit:\\ \\*unit,\\ cell:\\ \\*cell\\ \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "R97 a derived erase freezes the issuer ledger bindings (K12)": "let\\ units\\ =\\ resolution\\.erase\\.anchor_keys\\(\\)\\?\\.collect\\(\\);\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ let\\ resolves\\ =\\ Some\\(\\(resolution\\.erase\\.issuer,\\ resolution\\.erase\\.position\\)\\);\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ let\\ scoped\\ =\\ self\\.freeze_family\\(units,\\ scoped_plan\\(\\&key\\.key\\),\\ resolves\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/entry.rs"
+      ],
+      "require": {
+        "R97 the base transaction descriptor is used for batches without anchor effects (SHARD-v2 §9)": "let\\ schema\\ =\\ if\\ tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(\\|effect\\|\\ matches!\\(effect,\\ super::Effect::Anchor\\ \\{\\ \\.\\.\\ \\}\\)\\)\\ \\{\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ TxBatch::ID\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\}\\ else\\ \\{\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ TxBatch::BASE_ID\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/roots.rs"
+      ],
+      "require": {
+        "R97 the anchor transaction descriptor is admitted lazily (SHARD-v2 §9)": "inventory\\.add_lazy_revision::<crate::sections::TxBatch>\\(crate::sections::TxBatch::BASE_ID\\)\\.expect\\(\"unique\\ schema\\ family\"\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "R97 home admits the anchor descriptor before the first Prepare enables registration (X12)": "self\\.home\\.admit_shard_schemas\\(\\)\\.await\\?;\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ let\\ \\(prepare,\\ database\\)\\ =\\ self\\.home\\.begin_prepare\\(receiver,\\ self\\.database\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+      ],
+      "require": {
+        "R97 inherited erasure retains the issuer ledger bindings alongside closures (K12)": "erased\\.bind_family_anchors\\(\\*issuer\\.as_bytes\\(\\),\\ position,\\ self\\.anchors\\.iter\\(\\)\\.copied\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "R97 placement snapshots use the new descriptor only when they carry scoped grants (SHARD-v2 §9)": "let\\ schema\\ =\\ if\\ self\\.scopes\\.grants\\(\\)\\.is_empty\\(\\)\\ \\{\\ BEFORE_R97_SHARD_PLACEMENT_SNAPSHOT_ID\\ \\}\\ else\\ \\{\\ Self::ID\\ \\};"
+      }
+    }
+  ]
+}

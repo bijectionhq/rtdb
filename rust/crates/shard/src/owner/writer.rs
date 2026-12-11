@@ -429,7 +429,10 @@ impl ShardWriter {
                 if !neighbours.is_empty() {
                     replies.extend(self.transact_batch(&neighbours).await);
                 }
-                replies.push(self.transact_scoped(&ready, &units).await);
+                replies.push(match units {
+                    Ok(units) => self.transact_scoped(&ready, units).await,
+                    Err(error) => Err(error),
+                });
                 continue;
             }
             // SHARD-v2 R73: a reaction edit is an ordering barrier, as at N = 1: the writes queued before it run as their own
@@ -1568,7 +1571,7 @@ fn attaches_elsewhere(entry: &rtdb_history::Entry, head: &HeadState, own: ShardI
     let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(entry)? else { return Ok(BTreeSet::new()) };
     let placement = head.meta.shard_placement();
     Ok(tx.effects().iter().filter_map(|effect| match effect {
-        rtdb_tx::transact::Effect::Anchor { unit, .. } => Some(placement.owner(rtdb_fold_persisted::history::anchor_cell(unit)).shard),
+        rtdb_tx::transact::Effect::Anchor { unit, .. } => Some(placement.owner(unit.cell()).shard),
         rtdb_tx::transact::Effect::Marker { cell, .. } => Some(placement.owner(*cell).shard),
         _ => None,
     }).filter(|shard| *shard != own).collect())

@@ -377,7 +377,13 @@ impl TransactionRecord {
         }
         let batch = ResolvedTransact { metadata: Metadata::default(), appended: None, ..tx.clone() };
         let mut entry = sections.encode()?;
-        entry.push(Framed::encode(&TxBatch { payload: Self::Tx(batch).encode()?.to_vec(), objects: Vec::new() })?.into_untyped());
+        let schema = if tx.effects().iter().any(|effect| matches!(effect, super::Effect::Anchor { .. })) {
+            TxBatch::ID
+        } else {
+            TxBatch::BASE_ID
+        };
+        let batch = TxBatch { payload: Self::Tx(batch).encode()?.to_vec(), objects: Vec::new() };
+        entry.push(Framed::from_parts(TxBatch::NAME.into(), schema, batch.encode()?));
         Entry::new(entry)
     }
 

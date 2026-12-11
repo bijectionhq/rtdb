@@ -227,8 +227,10 @@
   "rtdb.fold.ShardPlacementSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "ShardPlacement",
-   "schema_id": "proto:e5fd11ae0bbe3b78a3c15465c7e667053a40725f1538b2b711c79ea223fa4c18",
-   "ancestors": [],
+   "schema_id": "proto:4c94bb6d232e1dfb0e5ad3024f49c18ad7f0e9a06842b271749d17b41ee520b9",
+   "ancestors": [
+    "expr:BEFORE_R97_SHARD_PLACEMENT_SNAPSHOT_ID"
+   ],
    "proto_scope": "rtdb.fold.ShardPlacementSnapshot"
   },
   "rtdb.fold.SketchesDropped": {
@@ -291,7 +293,14 @@
    "crate": "rtdb-fold-persisted",
    "type": "TxBatch",
    "schema_id": "proto:c5a7dc87813e308ed5e8123149869073bf7845c8ec5daa3bf1e5b7530eb228e2",
-   "ancestors": [],
+   "ancestors": [
+    "expr:BEFORE_CELL_KEYED_PARTS",
+    "expr:BEFORE_PUBLICATION_INTENT",
+    "expr:Self::BASE_ID",
+    "expr:WITH_EMBEDDED_PART_DESCRIPTOR",
+    "expr:WITH_ESCROWED_BOUND",
+    "expr:WITH_PUBLICATION_INTENT"
+   ],
    "proto_scope": "rtdb.fold.TxBatch"
   },
   "rtdb.fold.VersionedCarries": {
@@ -779,6 +788,7 @@
    "rtdb.flight-sql/transport",
    "rtdb.flight-sql/tx-control-as-sql",
    "rtdb.flight-sql/unsupported-ingest-mode",
+   "rtdb.fold-core/erase-anchor-evidence",
    "rtdb.fold-core/invalid-polygon",
    "rtdb.fold-core/recorded-erase-inflight",
    "rtdb.fold-core/unsorted-events",
@@ -2515,6 +2525,7 @@
    "WireScoped#2=bytes=\"vec\"",
    "WireScoped#3=bytes=\"vec\",optional",
    "WireScoped#4=uint64,optional",
+   "WireScoped#5=uint64,repeated",
    "WireShare#1=uint32",
    "WireShare#2=bytes=\"vec\"",
    "Xact#1=uint64",
@@ -5033,6 +5044,7 @@
    "rtdb.fold.ScopedGrantEntry.participants=3",
    "rtdb.fold.ScopedGrantEntry.plan=5",
    "rtdb.fold.ScopedGrantEntry.position=7",
+   "rtdb.fold.ScopedGrantEntry.unit_cells=8",
    "rtdb.fold.ScopedGrantEntry.units=4",
    "rtdb.fold.ScopedGrantEntry.v=1",
    "rtdb.fold.ScopedHoldEdit.floor=2",
@@ -5626,6 +5638,7 @@
    "rtdb.shard.v1.ScopedAsk.places=5",
    "rtdb.shard.v1.ScopedAsk.plan=2",
    "rtdb.shard.v1.ScopedAsk.position=4",
+   "rtdb.shard.v1.ScopedAsk.unit_cells=7",
    "rtdb.shard.v1.ScopedAsk.units=1",
    "rtdb.shard.v1.ShardRequest.shard=1",
    "rtdb.shard.v1.ShardRoot.frontier=4",
@@ -5846,13 +5859,16 @@
    "rtdb.tx.Declaration.visibility=8",
    "rtdb.tx.DurationValue.unit=2",
    "rtdb.tx.DurationValue.value=1",
+   "rtdb.tx.Effect.Anchor.Child.cell=3",
    "rtdb.tx.Effect.Anchor.Child.child=1",
    "rtdb.tx.Effect.Anchor.Child.present=2",
    "rtdb.tx.Effect.Anchor.Close.at=2",
    "rtdb.tx.Effect.Anchor.Close.plan=1",
    "rtdb.tx.Effect.Anchor.Erasing.plan=1",
    "rtdb.tx.Effect.Anchor.Erasing.since=2",
+   "rtdb.tx.Effect.Anchor.Parent.cell=2",
    "rtdb.tx.Effect.Anchor.Parent.parent=1",
+   "rtdb.tx.Effect.Anchor.cell=9",
    "rtdb.tx.Effect.Anchor.child=8",
    "rtdb.tx.Effect.Anchor.clear=4",
    "rtdb.tx.Effect.Anchor.close=5",

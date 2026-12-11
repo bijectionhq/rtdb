@@ -3541,3 +3541,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.3 T5, §2.12 and §2.12.1, SHARD-v2 V5′, `spec/shard.allium` T5, `verification/tla/GrantVectorT5.tla`.
 - mutation-controls: Guess complete from an inconclusive vector, guess incomplete without asking Home, keep a gapped vector, or omit gossip on memo replay.
 - shell classifications: MOVED — `shard-completeness`, `remote-port`, `home-failover`, `home-resume` and `xact-grouped`. LOST — none.
+
+### R97 erasure anchors across placement and recovery
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/scoped.rs`, `rust/crates/shard/src/multi/writer/scoped.rs`, `rust/crates/shard/src/multi/writer/first_split.rs`, `rust/crates/fold-persisted/src/history/unit_scope.rs`, `rust/crates/fold-persisted/src/catalog/anchor_table.rs`.
+- obligation: Preserve the minter's cell and full closure digest together from registration and K5 admission through handoff and recovery.
+  At the decision cut the bound cell selects the anchor owner, while the writing cell selects the marker owner.
+  Recovery preserves the scope written ahead and the identity of every moved anchor.
+- maps-to: R97 and SHARD-v2 §5.1 K2–K6, K12–K13 and X12.
+  See `spec/shard.allium` and `verification/rtdb/shells/r97-shard-anchor.json`.
+- mutation-controls: Substitute the writing cell, the place prefix or a constant for the bound cell.
+  Drop the durable binding, reorder it independently of the digest, or use live placement in place of the freeze cut.

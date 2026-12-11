@@ -90,8 +90,8 @@ pub enum PublicationOp {
 pub struct ProtectedStage {
     /// The units the part carries, as supplied: a refusal of one names it.
     pub units: std::collections::BTreeSet<Vec<u8>>,
-    /// Each unit, by digest, at each cell its rows write ([`rtdb_tx::publication::StageUnits::registrations`]).
-    pub registrations: Vec<(rtdb_value::unit_digest::UnitDigest, rtdb_value::cell::Cell)>,
+    /// Each bound unit key at each cell its rows write.
+    pub registrations: Vec<(rtdb_value::unit_digest::UnitAnchorKey, rtdb_value::cell::Cell)>,
     /// The minter's cell and exact digest for each unit in `registrations`.
     pub anchor_keys: Vec<rtdb_value::unit_digest::UnitAnchorKey>,
     /// The database's own erase-ledger mark the units were checked under, and the lineage's ledger mark.

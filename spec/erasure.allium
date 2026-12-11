@@ -346,6 +346,9 @@ rule ErasedUnitsStayClosed {
     -- The minter chooses these bytes and all suffixes at the same prefix name the same cell.
     -- Anchor routing uses the owner of that cell at the decision cut, including when a place has more than one owner.
     -- The routing key carries both the cell and the full closure digest so a placement move cannot change the identity erased.
+    -- The issuer records bound keys in its erase ledger for placed members that must route a derived erase.
+    -- An unplaced issuer's writer still closes by digest in the transaction and obtains the keys from the committed typed selectors when publishing the ledger.
+    -- A placed member refuses a derived erase if the issuing ledger lacks a cell for a closure digest.
     -- Submit and Stage refuse UnitIdTooShort before recording any decision if a put, erase selector, or counter creation in either arm or in the condition names fewer than eight bytes.
     -- An erase by unit closes each unit it erases, in its own decision, by putting the unit's marker: a row of the
     -- reserved xt.erased_units table keyed by a domain-separated SHA-256 digest of the unit, so no plaintext unit is

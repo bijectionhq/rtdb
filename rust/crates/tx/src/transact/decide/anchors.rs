@@ -105,8 +105,9 @@ fn registration_effects(view: &View<'_>, attaches: &[crate::anchors::Attach], cl
     let mut registered = std::collections::BTreeSet::new();
     let mut marked = std::collections::BTreeSet::new();
     for attach in attaches {
-        if !closed_refuses && (view.head.snapshot().lineage_erasures().closes(&attach.unit)
-            || view.meta().shard_placement().is_unit_erased(&attach.unit))
+        let digest = attach.unit.digest().0;
+        if !closed_refuses && (view.head.snapshot().lineage_erasures().closes(&digest)
+            || view.meta().shard_placement().is_unit_erased(&digest))
         {
             continue;
         }
@@ -122,20 +123,20 @@ fn registration_effects(view: &View<'_>, attaches: &[crate::anchors::Attach], cl
             path.push(anchor);
         }
         match path_refusal(path.iter().map(Option::as_ref)) {
-            Some(AnchorRefusal::Closed) if closed_refuses => return Err(Anomaly::erased(attach.unit.to_vec())),
+            Some(AnchorRefusal::Closed) if closed_refuses => return Err(Anomaly::erased(digest.to_vec())),
             Some(AnchorRefusal::Closed) => continue,
             Some(AnchorRefusal::Erasing) => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,
                 "A unit an erase froze registers no place until the erase closes it or its freeze is cleared")),
             None => {}
         }
-        if !marked.insert((attach.unit, attach.cell)) || view.reads.marked(&attach.unit, attach.cell)? {
+        if !marked.insert((attach.unit, attach.cell)) || view.reads.marked(&digest, attach.cell)? {
             continue;
         }
         let place = registered_place(attach.cell);
         if !own.is_some_and(|anchor| anchor.places.contains(&place)) && registered.insert((attach.unit, place)) {
             effects.push(Effect::Anchor { unit: attach.unit, change: AnchorChange::Register { place } });
         }
-        effects.push(Effect::Marker { unit: attach.unit, cell: attach.cell });
+        effects.push(Effect::Marker { unit: digest, cell: attach.cell });
     }
     Ok(())
 }

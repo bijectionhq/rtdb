@@ -62,18 +62,24 @@ impl UnitDigest {
 }
 
 /// The opaque R97 address of a unit's anchor together with its exact closure identity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct UnitAnchorKey {
-    cell: Cell,
+    cell: u64,
     digest: UnitDigest,
 }
 
 impl UnitAnchorKey {
     pub fn of(unit: &[u8]) -> Result<Self> {
-        Ok(Self { cell: unit_anchor_cell(unit)?, digest: UnitDigest::of(unit) })
+        let Cell::At(cell) = unit_anchor_cell(unit)? else { unreachable!("R97 cells are numeric") };
+        Ok(Self::from_parts(cell, UnitDigest::of(unit)))
     }
 
-    pub fn cell(self) -> Cell { self.cell }
+    /// Restores a binding carried by a durable record or the authenticated owner port.
+    pub fn from_parts(cell: u64, digest: UnitDigest) -> Self { Self { cell, digest } }
+
+    pub fn cell_number(self) -> u64 { self.cell }
+
+    pub fn cell(self) -> Cell { Cell::At(self.cell) }
 
     pub fn digest(self) -> UnitDigest { self.digest }
 }

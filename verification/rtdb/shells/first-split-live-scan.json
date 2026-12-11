@@ -45,7 +45,7 @@
         "rust/crates/tx/src/transact/decide/anchors.rs"
       ],
       "require": {
-        "a scan registration skips units closed at the decision cut (R87 §8(b))": "if !closed_refuses && \\(view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&attach\\.unit\\)\\s*\\|\\| view\\.meta\\(\\)\\.shard_placement\\(\\)\\.is_unit_erased\\(&attach\\.unit\\)\\)\\s*\\{\\s*continue;"
+        "a scan registration skips units closed at the decision cut (R87 §8(b))": "if !closed_refuses && \\(view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\|\\| view\\.meta\\(\\)\\.shard_placement\\(\\)\\.is_unit_erased\\(&digest\\)\\)\\s*\\{\\s*continue;"
       }
     }
   ]

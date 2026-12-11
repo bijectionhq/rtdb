@@ -16,7 +16,6 @@ use std::time::Duration;
 
 use rtdb_format::log_record::shard::XactOutcome;
 use rtdb_typed::{filter::{Predicate, ValidSelect}, submit as adapter};
-use rtdb_value::unit_digest::UnitDigest;
 
 use super::{
     executor::{Registry, cross_frames, streams_of},
@@ -68,7 +67,7 @@ fn erase(unit: &[u8]) -> adapter::Mutation {
 }
 
 /// The version and outcome of the scoped erase of `digest`: the one `Xact` that carries a scope naming it.
-fn scoped_xact(database: &Database, digest: [u8; 32]) -> (u64, XactOutcome) {
+fn scoped_xact(database: &Database, digest: rtdb_value::unit_digest::UnitAnchorKey) -> (u64, XactOutcome) {
     cross_frames(database).into_iter().find_map(|(_, _, record)| match record {
         ShardRecord::Xact { v, outcome, scoped: Some(scope), .. } if scope.units == vec![digest] => Some((v, outcome)),
         _ => None,
@@ -76,14 +75,14 @@ fn scoped_xact(database: &Database, digest: [u8; 32]) -> (u64, XactOutcome) {
 }
 
 /// A unit anchored at home whose family is home's place `low` (K3: home writes it there first), and its digest.
-async fn family_at_home(writers: &mut [ShardWriter], low: &[u8]) -> (Vec<u8>, [u8; 32]) {
+async fn family_at_home(writers: &mut [ShardWriter], low: &[u8]) -> (Vec<u8>, rtdb_value::unit_digest::UnitAnchorKey) {
     let unit = unit_anchored_at(&writers[0], ShardId::HOME);
     let seed = anchored(&writers[0], typed(&writers[0], 2, Vec::new(), vec![put_with(low, b"r0", &[&unit], None)]));
     assert!(applied(&judged(&mut writers[0], seed).await), "home registers the unit at its own place");
     for writer in writers.iter_mut() {
         writer.catch_up().await.unwrap();
     }
-    let digest = UnitDigest::of(&unit).0;
+    let digest = rtdb_value::unit_digest::UnitAnchorKey::of(&unit).unwrap();
     (unit, digest)
 }
 
@@ -116,7 +115,7 @@ async fn r71_a_scoped_erase_beside_guarded_writes_on_two_owners_and_a_guard_only
     assert!(writers[0].head().meta.shard_placement().unit_scopes().anchor(&digest).is_some_and(|anchor| anchor.closed.is_some()),
         "the anchor's owner closed the unit");
     for writer in &writers[1..] {
-        assert!(writer.head().meta.shard_placement().is_unit_erased(&digest), "shard {:?} folded the closure at v", writer.shard());
+        assert!(writer.head().meta.shard_placement().is_unit_erased(&digest.digest().0), "shard {:?} folded the closure at v", writer.shard());
     }
 }
 
@@ -145,7 +144,7 @@ async fn r71_a_failed_seat_guard_refuses_every_leg_and_the_erase_together() {
     assert!(!written_at(&writers[1], &one, b"r1").await && !written_at(&writers[2], &two, b"r2").await, "no leg landed");
     assert!(writers[0].head().meta.shard_placement().unit_scopes().anchor(&digest).is_none_or(|anchor| anchor.closed.is_none()),
         "the unit stays open");
-    assert!(!writers[3].head().meta.shard_placement().is_unit_erased(&digest));
+    assert!(!writers[3].head().meta.shard_placement().is_unit_erased(&digest.digest().0));
 }
 
 /// R72: a Check on shard 1 guarded on the absence of a revocation that shard 3 committed earlier reads it at its predecessor

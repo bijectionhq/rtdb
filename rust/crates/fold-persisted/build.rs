@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, env, fmt::Write, fs, path::PathBuf};
 
 use prost::Message;
-use prost_types::{FileDescriptorProto, FileDescriptorSet};
+use prost_types::{DescriptorProto, FileDescriptorProto, FileDescriptorSet};
 use sha2::{Digest, Sha256};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -103,6 +103,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let id: [u8; 32] = Sha256::digest(uncorrected.encode_to_vec()).into();
             writeln!(schemas, "pub const UNCORRECTED_TEXT_SAMPLE_PUBLISHED_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
         }
+        if matches!(symbol, "TX_BATCH" | "SHARD_PLACEMENT_SNAPSHOT") {
+            let previous = before_r97_anchors(&canonical, symbol)?;
+            let id: [u8; 32] = Sha256::digest(previous.encode_to_vec()).into();
+            writeln!(schemas, "pub const BEFORE_R97_{symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+        }
         if canonical.file.iter().any(|file| file.name() == "retention.proto") {
             let named_pins = before_cursor_pins(&canonical)?;
             let id: [u8; 32] = Sha256::digest(named_pins.encode_to_vec()).into();
@@ -162,5 +167,44 @@ fn remove_address_field(file: &mut FileDescriptorProto, number: i32, name: &str)
         return Err(format!("{name} must be the final row-address descriptor addition").into());
     }
     addresses.field.pop();
+    Ok(())
+}
+
+fn before_r97_anchors(canonical: &FileDescriptorSet, symbol: &str) -> Result<FileDescriptorSet, &'static str> {
+    let mut previous = canonical.clone();
+    if symbol == "SHARD_PLACEMENT_SNAPSHOT" {
+        let grant = previous.file.iter_mut().find(|file| file.name() == "placement.proto")
+            .and_then(|file| file.message_type.iter_mut().find(|ty| ty.name() == "ScopedGrantEntry"))
+            .ok_or("the scoped grant descriptor is absent")?;
+        if grant.field.last().is_none_or(|field| field.number() != 8 || field.name() != "unit_cells") {
+            return Err("unit_cells must be the final scoped grant descriptor addition");
+        }
+        grant.field.pop();
+    } else {
+        let anchor = previous.file.iter_mut().find(|file| file.name() == "outcome.proto")
+            .and_then(|file| file.message_type.iter_mut().find(|ty| ty.name() == "Effect"))
+            .and_then(|effect| effect.nested_type.iter_mut().find(|ty| ty.name() == "Anchor"))
+            .ok_or("the anchor descriptor is absent")?;
+        remove_optional_cell(anchor, 9)?;
+        for (name, number) in [("Parent", 2), ("Child", 3)] {
+            let link = anchor.nested_type.iter_mut().find(|ty| ty.name() == name)
+                .ok_or("the anchor link descriptor is absent")?;
+            remove_optional_cell(link, number)?;
+        }
+    }
+    Ok(previous)
+}
+
+fn remove_optional_cell(message: &mut DescriptorProto, number: i32) -> Result<(), &'static str> {
+    let at = message.field.iter().position(|field| field.name() == "cell" && field.number() == number)
+        .ok_or("the R97 cell descriptor is absent")?;
+    let oneof_index = message.field[at].oneof_index.ok_or("the R97 cell's synthetic oneof is absent")?;
+    if Some(oneof_index as usize) != message.oneof_decl.len().checked_sub(1)
+        || message.oneof_decl.last().is_none_or(|oneof| oneof.name() != "_cell")
+    {
+        return Err("the R97 cell must add the final synthetic oneof");
+    }
+    message.field.remove(at);
+    message.oneof_decl.pop();
     Ok(())
 }

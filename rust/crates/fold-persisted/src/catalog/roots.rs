@@ -111,7 +111,7 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::sections::Removed>().expect("unique schema family");
     inventory.add::<crate::sections::FlushCut>().expect("unique schema family");
     inventory.add::<crate::sections::SketchesDropped>().expect("unique schema family");
-    inventory.add::<crate::sections::TxBatch>().expect("unique schema family");
+    inventory.add_lazy_revision::<crate::sections::TxBatch>(crate::sections::TxBatch::BASE_ID).expect("unique schema family");
     inventory.add::<crate::history::TableDefinitions>().expect("unique schema family");
     inventory.add::<crate::history::ScopedHoldEdit>().expect("unique schema family");
     inventory.add::<crate::history::StagingRootEdit>().expect("unique schema family");
@@ -336,6 +336,25 @@ mod tests {
     use {rtdb_budget::memory::MemoryBudget, rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Cut as Basis}};
 
     use super::*;
+
+    #[test]
+    fn the_r97_transaction_schema_is_admitted_only_for_a_database_that_registers_units() {
+        use rtdb_history::admission::AdmittedSchemas;
+        use rtdb_value::schema::Schema;
+        use crate::sections::TxBatch;
+
+        let inventory = host_inventory();
+        let initial = AdmittedSchemas::default();
+        let admission = initial.admissions(&inventory).unwrap().unwrap();
+        assert_eq!(admission.schemas().find(|(family, _)| *family == TxBatch::NAME),
+            Some((TxBatch::NAME, TxBatch::BASE_ID)));
+        let opened = initial.apply(admission, &inventory).unwrap();
+
+        let placed = opened.lazy_admissions(&inventory).unwrap().unwrap();
+        assert_eq!(placed.schemas().find(|(family, _)| *family == TxBatch::NAME), Some((TxBatch::NAME, TxBatch::ID)));
+        let reopened = opened.apply(placed, &inventory).unwrap();
+        assert!(reopened.admissions(&inventory).unwrap().is_none());
+    }
 
     #[test]
     fn host_inventory_registers_the_build_schema_families() {

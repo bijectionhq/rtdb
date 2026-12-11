@@ -13,21 +13,21 @@ use arrow_array::RecordBatch;
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
-    catalog::{CatalogTrie, erasure_units_of, held_copy_source, is_held_units, require_hold_selected},
+    catalog::{CatalogTrie, unit_anchor_keys_of, held_copy_source, is_held_units, require_hold_selected},
     io::{open_input, read_page},
     persisted::{DataProjection, route_pages},
 };
 use rtdb_format::{batch::EventBatch, event::PageEvent, table_keys::TableSlug};
 use rtdb_store::{ExpectedObject, ObjectRead};
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
-use rtdb_value::{cell::Cell, error::Result, id::{Iid, TableRef}, time::EventOp};
+use rtdb_value::{cell::Cell, error::Result, id::{Iid, TableRef}, time::EventOp, unit_digest::UnitAnchorKey};
 
 /// What a file's rows attach: each unit and the cell of the row it is attached to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileAttachments {
-    /// Each (digest of a unit, cell of a row attached to it), where the row's cell is `Cell::Home` for a row of a table no
+    /// Each (anchor key of a unit, cell of a row attached to it), where the row's cell is `Cell::Home` for a row of a table no
     /// placement places and otherwise the cell its iid names.
-    pub attaches: BTreeSet<([u8; 32], Cell)>,
+    pub attaches: BTreeSet<(UnitAnchorKey, Cell)>,
 }
 
 /// Where the rows of a file lie: the cell each unit its rows attach is registered at (SHARD-v2 R56, R57 §6).
@@ -45,7 +45,7 @@ pub enum Locate<'a> {
 
 impl FileAttachments {
     /// Observes `events`, the events of one page of a file of `table`, whose rows lie as `locate` says. A put's units are its
-    /// erasure attachments by the shared selector ([`erasure_units_of`], R75): a held copy's stored
+    /// erasure attachments by the shared selector ([`unit_anchor_keys_of`], R75): a held copy's stored
     /// attachments, its hold unit and the exact generation units the decision left open, never a subject unit; every other row's
     /// `_units`. A held posting attaches
     /// nothing of its own: it carries the units its copy's own row registers.
@@ -76,8 +76,8 @@ impl FileAttachments {
             if !selected(cell) {
                 continue;
             }
-            for unit in erasure_units_of(table, event, memory)? {
-                self.attaches.insert((unit.0, cell));
+            for unit in unit_anchor_keys_of(table, event, memory)? {
+                self.attaches.insert((unit, cell));
             }
         }
         Ok(())
@@ -163,14 +163,14 @@ mod tests {
     fn a_page_s_puts_attach_their_units_at_their_rows_cells_and_a_rerun_changes_nothing() {
         let (first, second) = ([0x40, 0, 0, 1, 0, 0, 0, 2, 9, 9, 9, 9, 9, 9, 9, 9], [0x80, 0, 0, 1, 0, 0, 0, 3, 8, 8, 8, 8, 8, 8, 8, 8]);
         let rows = [
-            event(first, 3, put(&[b"a", b"shared"])), event(first, 2, StoredOperation::Delete), event(second, 1, put(&[b"shared"])),
+            event(first, 3, put(&[b"unit-one", b"unit-shared"])), event(first, 2, StoredOperation::Delete), event(second, 1, put(&[b"unit-shared"])),
         ];
         let memory = MemoryBudget::new(1 << 20);
         let mut found = FileAttachments::default();
         found.observe_page(&page(&rows), &notes(), Locate::Iid, &memory).unwrap();
-        let digest = |unit: &[u8]| UnitDigest::of(unit).0;
+        let key = |unit: &[u8]| UnitAnchorKey::of(unit).unwrap();
         let (cell_a, cell_b) = (Cell::At(Iid(first).cell()), Cell::At(Iid(second).cell()));
-        assert_eq!(found.attaches, BTreeSet::from([(digest(b"a"), cell_a), (digest(b"shared"), cell_a), (digest(b"shared"), cell_b)]));
+        assert_eq!(found.attaches, BTreeSet::from([(key(b"unit-one"), cell_a), (key(b"unit-shared"), cell_a), (key(b"unit-shared"), cell_b)]));
         let once = found.clone();
         found.observe_page(&page(&rows), &notes(), Locate::Iid, &memory).unwrap();
         assert_eq!(found, once, "the same page observed twice");
@@ -183,7 +183,7 @@ mod tests {
 
         let moving = [0x40; 16];
         let remaining = [0x80; 16];
-        let pages = [page(&[event(moving, 1, put(&[b"moving"]))]), page(&[event(remaining, 1, put(&[b"remaining"]))])];
+        let pages = [page(&[event(moving, 1, put(&[b"unit/moving"]))]), page(&[event(remaining, 1, put(&[b"remaining"]))])];
         let mut metadata = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
         let first = metadata.write_leaf(&pages[0]).unwrap();
         let second = metadata.write_leaf(&pages[1]).unwrap();
@@ -207,7 +207,7 @@ mod tests {
         let cell = Cell::At(iid.cell());
         let found = scan_file(&storage, &slug, &trie, &notes(), Locate::Iid, &|candidate| candidate == cell,
             &|first, last| first <= iid && iid <= last, &memory).await.unwrap();
-        assert_eq!(found.attaches, BTreeSet::from([(UnitDigest::of(b"moving").0, cell)]));
+        assert_eq!(found.attaches, BTreeSet::from([(UnitAnchorKey::of(b"unit/moving").unwrap(), cell)]));
     }
 
     /// A table no placement places registers at `Home`, whatever its rows' iids.
@@ -215,8 +215,8 @@ mod tests {
     fn a_row_of_an_unplaced_table_attaches_at_home() {
         let memory = MemoryBudget::new(1 << 20);
         let mut found = FileAttachments::default();
-        found.observe_page(&page(&[event([7; 16], 1, put(&[b"u"]))]), &notes(), Locate::Home, &memory).unwrap();
-        assert_eq!(found.attaches, BTreeSet::from([(UnitDigest::of(b"u").0, Cell::Home)]));
+        found.observe_page(&page(&[event([7; 16], 1, put(&[b"unit-home"]))]), &notes(), Locate::Home, &memory).unwrap();
+        assert_eq!(found.attaches, BTreeSet::from([(UnitAnchorKey::of(b"unit-home").unwrap(), Cell::Home)]));
     }
 
     /// The held copy of the row `r1` of `app.placed` at `place`, as a page of `sys.held` stores it. `units` is its `_units` cell:
@@ -265,7 +265,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let mut found = FileAttachments::default();
         found.observe_page(&page, &held(), Locate::HeldSource(&locate_source), &memory).unwrap();
-        assert_eq!(found.attaches, BTreeSet::from([(UnitDigest::of(&hold).0, SOURCE), (UnitDigest::of(&generation()).0, SOURCE)]),
+        assert_eq!(found.attaches, BTreeSet::from([(UnitAnchorKey::of(&hold).unwrap(), SOURCE), (UnitAnchorKey::of(&generation()).unwrap(), SOURCE)]),
             "the hold's unit and the one generation unit, at the source row's cell and no other");
     }
 
@@ -281,7 +281,7 @@ mod tests {
         assert!(found.attaches.is_empty());
         found.observe_selected(&events, &held(), Locate::HeldSource(&locate_source),
             &|cell| cell == SOURCE, &memory).unwrap();
-        assert_eq!(found.attaches, BTreeSet::from([(UnitDigest::of(&hold).0, SOURCE), (UnitDigest::of(&generation()).0, SOURCE)]));
+        assert_eq!(found.attaches, BTreeSet::from([(UnitAnchorKey::of(&hold).unwrap(), SOURCE), (UnitAnchorKey::of(&generation()).unwrap(), SOURCE)]));
     }
 
     /// Legal-hold contract over R75: a held posting attaches nothing of its own, its copy registers the units it carries, so the

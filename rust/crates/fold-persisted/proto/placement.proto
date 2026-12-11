@@ -114,6 +114,7 @@ message ScopedGrantEntry {
   optional bytes plan = 5;
   optional bytes issuer = 6;
   optional uint64 position = 7;
+  repeated uint64 unit_cells = 8;
 }
 
 message ShardPlacementSnapshot {

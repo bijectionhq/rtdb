@@ -603,7 +603,7 @@ mod tests {
         ledger.open(Version(v), [4; 32], ShardId(coordinator), 3, participants(shards), BTreeSet::new()).unwrap();
     }
 
-    fn scope() -> ScopedErase { ScopedErase { units: vec![[5; 32]], plan: [8; 32], resolves: None } }
+    fn scope() -> ScopedErase { ScopedErase { units: vec![rtdb_value::unit_digest::UnitAnchorKey::of(b"test-unit").unwrap()], plan: [8; 32], resolves: None } }
 
     fn scoped_xact(v: u64, outcome: XactOutcome, writes: &[(u32, &[u8])], scoped: Option<ScopedErase>) -> Record {
         let Record::Shard(ShardRecord::Xact { v, transaction, coordinator, outcome, writes, .. }) = xact(v, outcome, writes) else { unreachable!() };

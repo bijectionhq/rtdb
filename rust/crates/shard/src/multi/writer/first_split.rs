@@ -31,12 +31,12 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::{catalog::CatalogTrie, history::{PlacedRange, anchor_cell, registered_place}};
+use rtdb_fold_persisted::{catalog::CatalogTrie, history::{PlacedRange, registered_place}};
 use rtdb_maintenance::unit_backfill::Locate;
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_tx::{anchors::{AnchorCommit, Attach}, transact::HeadState};
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
-use rtdb_value::{cell::Cell, error::{Anomaly, Result}, id::{Iid, Place, TableRef}};
+use rtdb_value::{cell::Cell, error::{Anomaly, Result}, id::{Iid, Place, TableRef}, unit_digest::UnitAnchorKey};
 use rtdb_writer::publication::StagingGround;
 use tokio::sync::{Notify, OnceCell, oneshot, watch};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
@@ -57,8 +57,8 @@ pub const STAGED_PAGE: usize = 64;
 pub struct FileScan {
     /// What the file is named by, in the order the ground lists the files: the scan asks for the file after it.
     pub name: String,
-    /// Each (digest of a unit, cell) the file's rows attach.
-    pub attaches: BTreeSet<([u8; 32], Cell)>,
+    /// Each (anchor key of a unit, writing cell) the file's rows attach.
+    pub attaches: BTreeSet<(UnitAnchorKey, Cell)>,
 }
 
 /// Where the first split's scan reads home's files (SHARD-v2 §5.1 X12): every live file of the head it scans, in one total order.
@@ -177,7 +177,7 @@ impl FirstSplitFiles for HomeFiles {
 
 #[async_trait]
 trait Registrations: Send {
-    async fn register(&mut self, attaches: &BTreeSet<([u8; 32], Cell)>) -> Result<usize>;
+    async fn register(&mut self, attaches: &BTreeSet<(UnitAnchorKey, Cell)>) -> Result<usize>;
 }
 
 async fn scan_snapshot(
@@ -204,7 +204,7 @@ async fn scan_snapshot(
         let Some((last, _)) = page.last() else { break };
         after = Some(last.clone());
         for (_, staged) in page {
-            let attaches = staged.into_iter().map(|(unit, cell)| (unit.0, cell)).collect();
+            let attaches = staged.into_iter().collect();
             report.registered += registrations.register(&attaches).await?;
             report.parts += 1;
         }
@@ -217,19 +217,19 @@ struct AtHome {
     incarnation: u64,
 }
 
-fn unregistered(head: &HeadState, attaches: &BTreeSet<([u8; 32], Cell)>) -> Vec<Attach> {
+fn unregistered(head: &HeadState, attaches: &BTreeSet<(UnitAnchorKey, Cell)>) -> Vec<Attach> {
     let scopes = head.meta.shard_placement().unit_scopes();
     let mut seen: BTreeSet<([u8; 32], Place)> = BTreeSet::new();
     attaches.iter()
-        .filter(|(unit, cell)| !scopes.is_marked(unit, registered_place(*cell)))
-        .filter(|(unit, cell)| seen.insert((*unit, registered_place(*cell))))
+        .filter(|(unit, cell)| !scopes.is_marked(&unit.digest().0, registered_place(*cell)))
+        .filter(|(unit, cell)| seen.insert((unit.digest().0, registered_place(*cell))))
         .map(|(unit, cell)| Attach { unit: *unit, cell: *cell })
         .collect()
 }
 
 #[async_trait]
 impl Registrations for AtHome {
-    async fn register(&mut self, attaches: &BTreeSet<([u8; 32], Cell)>) -> Result<usize> {
+    async fn register(&mut self, attaches: &BTreeSet<(UnitAnchorKey, Cell)>) -> Result<usize> {
         let head = self.routes.peer(ShardId::HOME).and_then(|reader| reader.head())
             .ok_or_else(|| unscanned("Home's lane holds no head for the first-split registration"))?;
         if head.meta.incarnation_at(head.cut().basis.position()) != self.incarnation {
@@ -238,7 +238,7 @@ impl Registrations for AtHome {
         let attaches = unregistered(&head, attaches);
         let mut owners: BTreeMap<ShardId, Vec<Attach>> = BTreeMap::new();
         for &attach in &attaches {
-            let owner = head.meta.shard_placement().owner(anchor_cell(&attach.unit)).shard;
+            let owner = head.meta.shard_placement().owner(attach.unit.cell()).shard;
             owners.entry(owner).or_default().push(attach);
         }
         for group in owners.values() {
@@ -368,7 +368,7 @@ impl ShardWriter {
 #[cfg(test)]
 #[async_trait]
 impl Registrations for ShardWriter {
-    async fn register(&mut self, attaches: &BTreeSet<([u8; 32], Cell)>) -> Result<usize> {
+    async fn register(&mut self, attaches: &BTreeSet<(UnitAnchorKey, Cell)>) -> Result<usize> {
         let todo = unregistered(self.head(), attaches);
         for batch in todo.chunks(REGISTRATION_BATCH) {
             self.commit_anchors(AnchorCommit::FirstSplitScan { attaches: batch.to_vec() }).await?;

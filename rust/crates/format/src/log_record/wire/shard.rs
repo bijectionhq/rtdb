@@ -45,6 +45,8 @@ struct WireScoped {
     issuer: Option<Vec<u8>>,
     #[prost(uint64, optional, tag = "4")]
     position: Option<u64>,
+    #[prost(uint64, repeated, tag = "5")]
+    unit_cells: Vec<u64>,
 }
 
 /// SHARD-v2 §5.1 K5: home's write-ahead record of a scoped erase's grant at `v`, its participants and scope.
@@ -489,7 +491,8 @@ pub(super) fn succession(succession: ShardSuccession) -> Result<ShardRecord> {
 
 fn wire_scoped(scoped: &ScopedErase) -> WireScoped {
     WireScoped {
-        units: scoped.units.iter().map(|unit| unit.to_vec()).collect(),
+        units: scoped.digests().map(|unit| unit.to_vec()).collect(),
+        unit_cells: scoped.units.iter().map(|unit| unit.cell_number()).collect(),
         plan: scoped.plan.to_vec(),
         issuer: scoped.resolves.map(|(issuer, _)| issuer.to_vec()),
         position: scoped.resolves.map(|(_, position)| position),
@@ -499,13 +502,18 @@ fn wire_scoped(scoped: &ScopedErase) -> WireScoped {
 /// Refuses a scope that names no unit, a digest or plan that is not 32 bytes, a unit named twice, and a family erase named
 /// by half.
 fn scoped_erase(wire: WireScoped) -> Result<ScopedErase> {
+    use rtdb_value::unit_digest::{UnitAnchorKey, UnitDigest};
+    if wire.units.len() != wire.unit_cells.len() {
+        return Err(invalid("A scoped erase needs an R97 cell for each unit"));
+    }
+    let mut seen = std::collections::BTreeSet::new();
     let mut units = Vec::with_capacity(wire.units.len());
-    for unit in wire.units {
+    for (unit, cell) in wire.units.into_iter().zip(wire.unit_cells) {
         let unit: [u8; 32] = unit.try_into().map_err(|_| invalid("A scoped erase names each unit by its 32-byte digest"))?;
-        if units.contains(&unit) {
+        if !seen.insert(unit) {
             return Err(invalid("A scoped erase names each unit once"));
         }
-        units.push(unit);
+        units.push(UnitAnchorKey::from_parts(cell, UnitDigest(unit)));
     }
     if units.is_empty() {
         return Err(invalid("A scoped erase names at least one unit"));

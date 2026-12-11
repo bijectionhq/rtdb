@@ -89,6 +89,8 @@ message ScopedAsk {
   optional uint64 position = 4;
   repeated bytes places = 5;
   repeated uint64 anchors = 6;
+  // One R97 cell per unit digest, in the same order as units.
+  repeated uint64 unit_cells = 7;
 }
 
 message TimeRefusal {

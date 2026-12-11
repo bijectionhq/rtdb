@@ -518,11 +518,16 @@ entity BoundRowsAtCut {
 }
 
 -- SHARD-v2 §5.1 (R56) X12, K2, K3: a unit's family is the set of places it was written into, registered at its anchor.
--- The anchor a(U) is the cell of U's digest; the anchor table names units by digest and places by their iid prefix only, and is the owner's fold state.
+-- R97 binds a unit's full closure digest to the big-endian R57 cell its minter put in the first eight bytes of the ID.
+-- The owner of that exact cell at the decision cut holds the anchor table row and its parent and child links.
+-- An attachment marker still follows the writing cell and names the registered place by its iid prefix.
+-- Placed rows and receipt routing retain R56 placement.
 -- The first write of a row carrying U into a place X, at the owner of the writing cell, attaches: one record registers (U, X) at a(U) and writes the marker (U, X) at the writing owner, so a marker never exists without its registration.
 -- An attach reads the anchor path at the decision's predecessor and is refused Erased under a closure and retryably (unit-erasing) under a freeze.
 -- A single shard's attach at another shard's anchor stages nothing and runs again as an Xact with that anchor's owner.
--- A Place carries the anchors of the cells it moves, every marker of a place it meets and every closure the giver folded, before the Adopted (K13).
+-- A Place carries the anchors whose R97 cells it moves, every marker of a place it meets and every closure the giver folded, before the Adopted (K13).
+-- The anchor-table page persists the bound cell for each digest, including tombstones and parent and child links.
+-- Recovery uses the persisted binding and refuses a digest-only anchor whose R97 cell cannot be recovered.
 -- Inert in a database never placed (N = 1), whose frames stay byte-identical (§9).
 -- Rust: tx Candidate::{register_units, attachable}, fold-persisted history::unit_scope, the shard writer's attaches_elsewhere and adoption carry_scopes; the shell is scoped-erase.
 
@@ -532,6 +537,7 @@ entity BoundRowsAtCut {
 -- Home publishes the rows below the first Prepare and applies the Prepare at rest.
 -- It resumes the lanes after the Prepare.
 -- The first split's registration scan reads the resulting snapshot off the writer and submits every batch of registrations through home's lane.
+-- Retained puts and staged bodies supply the bound R97 keys and the writing cells supply the markers.
 -- Home holds the snapshot's catalog in its collection root union until the scan completes or fails, including across compaction.
 -- Each batch the scan registers is one durable record, so a crash in the middle leaves the database prepared and unplaced, and the repeated split scans again and registers only what is not marked.
 -- R87 §8(b).1: an unreadable snapshot staged part is covered only when its keys are durably punctured in both regions.
@@ -589,10 +595,15 @@ entity UnitFamilyAtCut {
 
 -- SHARD-v2 §5.1 (R56) K1, K4-K8, K12, X11, X18: in a placed database, scoped from its first Place, an erase by unit, and a fork member's resolution of one, leave the gating list.
 -- An erase by unit is one Xact scoped to the owners of its units' family: its coordinator freezes each unit's anchor under its plan (Erasing{U, plan}), reads the family's registered places after the freeze, and asks a grant naming every owner of them and of the anchors.
--- Home grants it once no Place is pending, holding exactly those owners, and makes ScopedGrant{v, P, scope} durable before any hold or the grant reply; a grant it cannot make durable is voided.
+-- Home grants the erase once no Place is pending and holds the owners of the family's places and the bound R97 cells.
+-- The grant records each unit's cell with its closure digest, so recovery and the Xact use the same scope.
+-- Home makes ScopedGrant{v, P, scope} durable before any hold or grant reply.
+-- A grant it cannot make durable is voided.
 -- The decision refuses, retryably, a unit whose freeze no longer stands at v - 1, and closes each anchor; every participant's share carries the units' closure, which its copy folds at v with its writes.
 -- Home writes the erase's one ledger entry from its Xact and the participants' shares, in version order, once every grant at or below it is decided, and the acknowledgement waits until the masking mark passed it.
--- A member's derived erase is the same Xact with no write of its own, its scope naming the family erase it resolves; no batch waits on it.
+-- A member's derived erase is the same Xact with no write of its own, its scope naming the family erase it resolves.
+-- The derived erase takes the anchor keys from the issuer's ledger entry.
+-- No batch waits on the derived erase.
 -- Rust: shard writer::scoped (transact_scoped, derive_erase, commit_anchors, close_shares), home::scoped (scoped_owners, write_scoped_grant, scoped_owed), XactLedger::open_scoped, sharded ledger_scoped_erase over rtdb_writer::erasure::scoped; tx anchors (AnchorCommit) and Effect::Closure; the shell is scoped-erase.
 invariant AScopedEraseHoldsEveryHolderAndIsPublishedInOrder {
     for erase in ScopedEraseAtCut:
@@ -628,7 +639,7 @@ entity ShardAppendAtCut {
 
 -- SHARD-v2 §5.1 (R56) K4, §2: a shard's anchor table stays honest by two jobs run at the anchor's current owner.
 -- A freeze whose coordinator died is cleared by Clear{plan} once slot_window_max (X8) passed, only by the anchor's current owner, only for the named plan and only while the unit is open.
--- Once a closed unit's purge receipt landed its anchor is reduced to {digest, closed, plan history} in the live row, and the owner's next root names an anchor-table page holding the tombstone alone: the job writes that root before it answers wherever the owner's current root still holds an older row; a fork member compacts its inherited reference after its own purge.
+-- Once a closed unit's purge receipt landed its anchor is reduced to {cell, digest, closed, plan history} in the live row, and the owner's next root names an anchor-table page holding the tombstone alone: the job writes that root before it answers wherever the owner's current root still holds an older row; a fork member compacts its inherited reference after its own purge.
 -- Rust: shard writer::scope_jobs (ScopeJobs, run_scope_job, arm_freeze_clears, clear_stale_freezes, compact_purged, root_holds_purged_rows), writer due::ScopeJobDue (each job is a due of the issuer targeted at its owner, never a lane clock), tx AnchorCommit::{Clear, Compact}, UnitScopes::tombstones; the shells are scoped-erase and anchor-table-compaction.
 invariant AnAnchorIsKeptHonestByItsOwner {
     for anchor in AnchorAtCut:

@@ -105,7 +105,7 @@ pub(in crate) fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: Shar
             ReadKey::Receipt { anchor, .. } => vec![placement.owner(anchor.anchor_cell()).shard],
             // A unit's anchor row lies at the owner of its anchor cell, its marker at the owner of the writing cell (SHARD-v2 §5.1
             // K2, K3): each is read there, at the decision's predecessor.
-            ReadKey::Anchor { unit } => vec![placement.owner(rtdb_fold_persisted::history::anchor_cell(unit)).shard],
+            ReadKey::Anchor { unit } => vec![placement.owner(unit.cell()).shard],
             ReadKey::Marker { cell, .. } => vec![placement.owner(*cell).shard],
             ReadKey::CutTime { .. } => every.iter().copied().collect(),
             ReadKey::BatchTime { .. } => vec![own],
@@ -1086,7 +1086,7 @@ impl ShardWriter {
         let decided = match (decided, work.scoped()) {
             // A recorded refusal closes nothing: its share is the receipt alone (R65).
             (Ok(Decided::Writes { shares, receipt }), Some(scoped)) if !rtdb_tx::transact::recorded_total_bound_refusal(&receipt) => {
-                self.close_shares(shares, participants, &scoped.scope.units).map(|shares| Decided::Writes { shares, receipt })
+                self.close_shares(shares, participants, &scoped.scope.digests().collect::<Vec<_>>()).map(|shares| Decided::Writes { shares, receipt })
             }
             (decided, _) => decided,
         };

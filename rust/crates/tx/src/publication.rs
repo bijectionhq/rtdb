@@ -124,12 +124,9 @@ pub enum PartError {
 pub struct StageUnits(BTreeMap<Vec<u8>, (UnitAnchorKey, BTreeSet<Cell>)>);
 
 impl StageUnits {
-    /// Opaque registration inputs for an admitted Stage.
-    pub fn registrations(&self) -> impl Iterator<Item = (UnitDigest, Cell)> + '_ {
-        self.0.values().flat_map(|(anchor, cells)| {
-            let digest = anchor.digest();
-            cells.iter().map(move |cell| (digest, *cell))
-        })
+    /// Each unit's anchor key beside the writing cell of each attachment.
+    pub fn anchored_registrations(&self) -> impl Iterator<Item = (UnitAnchorKey, Cell)> + '_ {
+        self.0.values().flat_map(|(anchor, cells)| cells.iter().map(move |cell| (*anchor, *cell)))
     }
 
     /// R97 routing evidence for each attached unit, including at the part custodian.
@@ -499,8 +496,8 @@ mod tests {
         assert_eq!(units.anchor_keys().collect::<BTreeSet<_>>(), BTreeSet::from([
             UnitAnchorKey::of(&common).unwrap(), UnitAnchorKey::of(&other).unwrap(),
         ]));
-        assert_eq!(units.registrations().collect::<BTreeSet<_>>(), BTreeSet::from([
-            (UnitDigest::of(&common), left), (UnitDigest::of(&common), right), (UnitDigest::of(&other), right),
+        assert_eq!(units.anchored_registrations().collect::<BTreeSet<_>>(), BTreeSet::from([
+            (UnitAnchorKey::of(&common).unwrap(), left), (UnitAnchorKey::of(&common).unwrap(), right), (UnitAnchorKey::of(&other).unwrap(), right),
         ]));
         assert_eq!(units.into_units(), part.new_units());
 

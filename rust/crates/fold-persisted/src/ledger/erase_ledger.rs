@@ -103,6 +103,9 @@ pub struct Entry {
     /// the ledger holds no plaintext unit: every database of the fork family refuses a later write of a row carrying
     /// one. Empty for an erase of whole subjects.
     pub units: Vec<[u8; 32]>,
+    /// R97 bindings for the units a placed fork member must resolve at their anchors.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub anchors: BTreeSet<rtdb_value::unit_digest::UnitAnchorKey>,
     /// Highest exact generation purged per protection digest, for descendants' commit admission.
     #[serde(default, skip_serializing_if = "rtdb_value::unit_digest::PurgedGenerations::is_empty")]
     pub purged_generations: rtdb_value::unit_digest::PurgedGenerations,
@@ -138,6 +141,7 @@ impl Entry {
         erased.due_units(self.units.iter().copied(), self.erase_by);
         if self.resolves.is_empty() {
             erased.issue_family(*issuer.as_bytes(), position, self.units.iter().copied());
+            erased.bind_family_anchors(*issuer.as_bytes(), position, self.anchors.iter().copied());
         }
         for (family, at) in &self.resolves { erased.resolve(*family, *at); }
         Ok(())
@@ -599,7 +603,7 @@ async fn write(
     resolves: &[([u8; 16], u64)], scope: &[Uuid], source_cursor: Option<Cursor>, inflight: EraseInflight,
 ) -> Result<()> {
     write_entry(
-        sealing, domain, issuer, position, t_e, erase_by, erased, versions, units, resolves, scope, &[],
+        sealing, domain, issuer, position, t_e, erase_by, erased, versions, units, BTreeSet::new(), resolves, scope, &[],
         source_cursor, inflight, BTreeSet::new(), BTreeSet::new(), Default::default(),
     ).await
 }
@@ -608,7 +612,7 @@ async fn write(
 #[allow(clippy::too_many_arguments)]
 async fn write_entry(
     sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
-    erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], units: &[[u8; 32]],
+    erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], units: &[[u8; 32]], anchors: BTreeSet<rtdb_value::unit_digest::UnitAnchorKey>,
     resolves: &[([u8; 16], u64)], scope: &[Uuid], shards: &[Uuid], source_cursor: Option<Cursor>, inflight: EraseInflight,
     kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
     confirmed_kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
@@ -645,7 +649,7 @@ async fn write_entry(
     let resolves = resolves.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
     let shards = shards.iter().copied().collect::<BTreeSet<_>>().into_iter().map(|database| *database.as_bytes()).collect();
     ciborium::into_writer(&Entry {
-        tables, t_e, erase_by, scope, source_cursor, inflight_micros, units, resolves, shards,
+        tables, t_e, erase_by, scope, source_cursor, inflight_micros, units, anchors, resolves, shards,
         kept_totals, confirmed_kept_totals, purged_generations,
     }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {
@@ -665,6 +669,7 @@ pub struct OwedEntry<'a> {
     pub versions: &'a [(TableRef, Iid, EraseMark)],
     /// The digests of the units an erase by unit closed.
     pub units: &'a [[u8; 32]],
+    pub anchors: BTreeSet<rtdb_value::unit_digest::UnitAnchorKey>,
     /// The family erases a member's resolution resolves, each by issuer and position.
     pub resolves: &'a [([u8; 16], u64)],
     /// The issuer and every descendant its lineage manifests name now.
@@ -716,7 +721,7 @@ impl EraseLedger {
     ) -> Result<()> {
         retirement::require_entry(&self.store, &self.domain, self.database, owed.position).await?;
         write_entry(
-            sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units,
+            sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units, owed.anchors,
             owed.resolves, &owed.scope, &owed.shards, owed.source_cursor, owed.inflight, kept_totals, BTreeSet::new(), purged_generations,
         ).await
     }
@@ -729,7 +734,7 @@ impl EraseLedger {
     ) -> Result<()> {
         retirement::require_entry(&self.store, &self.domain, self.database, owed.position).await?;
         write_entry(
-            sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units,
+            sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units, owed.anchors,
             owed.resolves, &owed.scope, &owed.shards, owed.source_cursor, owed.inflight, BTreeSet::new(), confirmed_kept_totals, purged_generations,
         ).await
     }
@@ -1068,7 +1073,7 @@ mod tests {
         put_unit(store.as_ref(), page_key("test", issuer, 8, 0, 0).unwrap(), Bytes::from(page)).await.unwrap();
         let entry = Entry {
             tables: vec![(docs, 1)], t_e: Timestamp(30), erase_by: Timestamp(40), scope: vec![*issuer.as_bytes()],
-            source_cursor: None, inflight_micros: 3_600_000_000, units: Vec::new(), resolves: Vec::new(),
+            source_cursor: None, inflight_micros: 3_600_000_000, units: Vec::new(), anchors: Default::default(), resolves: Vec::new(),
             shards: Vec::new(),
             kept_totals: BTreeSet::new(),
             confirmed_kept_totals: BTreeSet::new(), purged_generations: Default::default(),
@@ -1153,7 +1158,7 @@ mod tests {
         let erased = [(TableRef::new("public", "docs"), Iid([3; 16]), 2)];
         let shard_database = Uuid::from_u128(51);
         ledger.write(sealing.as_ref(), OwedEntry {
-            position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[], units: &[[9; 32], [9; 32]], resolves: &[],
+            position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[], units: &[[9; 32], [9; 32]], anchors: Default::default(), resolves: &[],
             scope: vec![issuer], shards: vec![shard_database, shard_database], source_cursor: None, inflight: EraseInflight::DEFAULT,
         }).await.unwrap();
         assert_eq!(ledger.publish_and_mark(9).await.unwrap(), 9, "without masking marks the published position is named");
@@ -1178,7 +1183,7 @@ mod tests {
         };
         ledger.write_with_confirmed_kept_totals(sealing.as_ref(), OwedEntry {
             position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &[], versions: &[],
-            units: &[[9; 32]], resolves: &[], scope: vec![issuer], shards: vec![participant, unrelated],
+            units: &[[9; 32]], anchors: Default::default(), resolves: &[], scope: vec![issuer], shards: vec![participant, unrelated],
             source_cursor: None, inflight: EraseInflight::DEFAULT,
         }, BTreeSet::from([confirmation.clone()]), Default::default()).await.unwrap();
         ledger.publish_and_mark(9).await.unwrap();
@@ -1495,7 +1500,7 @@ mod tests {
         assert!(issuer.refresh(&[root], limit, AncestorMarks::Fresh).await.unwrap().unresolved().is_empty(), "the issuer owes no resolution");
         let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), member, Some(marks.clone()));
         let owed = reader.refresh(&[member, root], limit, AncestorMarks::Fresh).await.unwrap().unresolved();
-        assert_eq!(owed, vec![rtdb_fold_core::erasure::FamilyErase { issuer: *root.as_bytes(), position: 3, units: BTreeSet::from([gone]) }]);
+        assert_eq!(owed, vec![rtdb_fold_core::erasure::FamilyErase { issuer: *root.as_bytes(), position: 3, units: BTreeSet::from([gone]), anchors: BTreeSet::new() }]);
         assert_eq!(resolution(store.as_ref(), "test", member, root, 3).await.unwrap(), None);
 
         let version = EraseMark { time: Timestamp(20), version: 0, ordinal: 1 };

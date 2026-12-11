@@ -52,7 +52,7 @@ pub(crate) use purge::PurgeFrontiers;
 pub(crate) use kept_versions::VersionedCarries;
 pub use kept_versions::CarriesFolded;
 pub use unit_scope::{
-    AnchorChange, AnchorRefusal, CarriedScopes, Erasing, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes, anchor_cell, path_refusal,
+    AnchorChange, AnchorRefusal, CarriedScopes, Erasing, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes, path_refusal,
     registered_place, reparent_cycle,
 };
 pub(crate) use text_epochs::TextEpochs;
@@ -817,7 +817,7 @@ impl Head<HostRegisters> {
 
     /// Folds the anchor `change` at the anchor table row of `unit` (SHARD-v2 §5.1 K2, K4, K6), which this shard owns. The
     /// head's cut and every other register stay; a refusal leaves this head standing.
-    pub fn fold_anchor(&self, unit: &[u8; 32], change: &AnchorChange) -> Result<Self> {
+    pub fn fold_anchor(&self, unit: &rtdb_value::unit_digest::UnitAnchorKey, change: &AnchorChange) -> Result<Self> {
         let mut next = self.clone();
         next.rest.2 = self.rest.2.fold_anchor(unit, change)?;
         Ok(next)
@@ -825,7 +825,7 @@ impl Head<HostRegisters> {
 
     /// This head holding `rows` as its anchor table (SHARD-v2 §5.1 §2): the rows of the anchor-table page a root names, which
     /// an install restores into the head its placement snapshot gives, since the snapshot carries no anchor.
-    pub(crate) fn with_anchors(&self, rows: std::collections::BTreeMap<[u8; 32], UnitAnchor>) -> Self {
+    pub(crate) fn with_anchors(&self, rows: std::collections::BTreeMap<rtdb_value::unit_digest::UnitAnchorKey, UnitAnchor>) -> Self {
         let mut next = self.clone();
         next.rest.2 = self.rest.2.with_anchors(rows);
         next

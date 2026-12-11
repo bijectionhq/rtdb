@@ -18,7 +18,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::log_record::{Record, shard::{ScopedErase, Share, ShardId, ShardRecord}};
-use rtdb_fold_persisted::history::{ShardPlacement, anchor_cell};
+use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_writer::sequencer::{GlobalGate, GrantRequest, Seat};
 
@@ -29,9 +29,8 @@ use super::{Home, PendingGlobal};
 /// of its family's registered places and of each of its anchors' cells, at `placement`.
 pub(crate) fn scoped_owners(placement: &ShardPlacement, scoped: &ScopedAsk) -> BTreeSet<ShardId> {
     let places = scoped.places.iter().flat_map(|place| placement.owner_shards(*place));
-    let anchors = scoped.anchors.iter().map(|cell| placement.owner(*cell).shard);
-    let units = scoped.scope.units.iter().map(|unit| placement.owner(anchor_cell(unit)).shard);
-    places.chain(anchors).chain(units).chain(placement.first_split_incomplete().then_some(ShardId::HOME)).collect()
+    let anchors = scoped.scope.units.iter().map(|unit| placement.owner(unit.cell()).shard);
+    places.chain(anchors).chain(placement.first_split_incomplete().then_some(ShardId::HOME)).collect()
 }
 
 /// One scoped erase home owes the ledger (SHARD-v2 §5.1 K7): its version, its definite end, its scope and, committed, every
@@ -59,12 +58,12 @@ mod tests {
             .fold_record(&ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 1, seat: None }, 1).unwrap()
             .fold_record(&ShardRecord::Place { places: vec![PlaceRange::Cells { start: [0x50, 0, 0, 0, 0x80, 0, 0, 0], end: Some([0x50, 0, 0, 1, 0, 0, 0, 0]) }], shard: ShardId(2), epoch: 1, seat: None }, 2).unwrap()
             .fold_record(&ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [0xC0, 0, 0, 0], end: None }], shard: ShardId(3), epoch: 1, seat: None }, 3).unwrap();
-        let mut unit = [0; 32];
-        unit[0] = 0x10;
+        let mut id = [0; 16];
+        id[0] = 0x10;
+        let unit = rtdb_value::unit_digest::UnitAnchorKey::of(&id).unwrap();
         let scoped = ScopedAsk {
             scope: ScopedErase { units: vec![unit], plan: [8; 32], resolves: None },
             places: [Place::At([0x50, 0, 0, 0])].into(),
-            anchors: [rtdb_fold_persisted::history::anchor_cell(&unit)].into(),
         };
         assert_eq!(scoped_owners(&placement, &scoped), BTreeSet::from([ShardId::HOME, ShardId(1), ShardId(2)]),
             "the split place's two owners and the anchor's home; shard 3 holds nothing of the family");
@@ -77,11 +76,10 @@ mod tests {
             .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(1) }, 1).unwrap()
             .fold_record(&ShardRecord::ScanCovered { places: vec![moved.clone()] }, 2).unwrap()
             .fold_record(&ShardRecord::Place { places: vec![moved], shard: ShardId(1), epoch: 1, seat: None }, 3).unwrap();
-        let unit = [0x50; 32];
+        let unit = rtdb_value::unit_digest::UnitAnchorKey::of(b"Placement-key").unwrap();
         let scoped = ScopedAsk {
             scope: ScopedErase { units: vec![unit], plan: [8; 32], resolves: None },
             places: BTreeSet::new(),
-            anchors: BTreeSet::from([anchor_cell(&unit)]),
         };
         assert_eq!(scoped_owners(&placement, &scoped), BTreeSet::from([ShardId::HOME, ShardId(1)]));
         let remaining = placement.first_split_unscanned(&[PlaceRange::Home, PlaceRange::of_cells(0, 1 << 64)]).unwrap();

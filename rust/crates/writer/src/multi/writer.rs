@@ -306,7 +306,7 @@ impl WriterCore {
                 _ => Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "The staged writes are outside their part's cell range"),
             }
         })?;
-        let registrations: Vec<_> = staged_units.registrations().collect();
+        let registrations: Vec<_> = staged_units.anchored_registrations().collect();
         let anchor_keys = staged_units.anchor_keys().collect();
         let units = staged_units.into_units();
         self.require_staging_units_open(&units).await?;

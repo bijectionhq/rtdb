@@ -11,6 +11,8 @@ pub const ERASED_ASSERTION: Code = Code::new("rtdb.temporal/erased-assertion", K
 pub const ERASED_SINCE_BASIS: Code = Code::new(crate::erasure::ERASED_SINCE_BASIS, Kind::Busy(BusyKind::Busy));
 pub const HISTORY_ROW_SIZE: Code =
     Code::new("rtdb.temporal/history-row-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
+pub const ERASE_ANCHOR_EVIDENCE: Code =
+    Code::new("rtdb.fold-core/erase-anchor-evidence", Kind::Fault(FaultKind::Internal));
 pub const INVALID_ERASURE_BOUNDS: Code =
     Code::new("rtdb/invalid-erasure-bounds", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_ERASE_INFLIGHT: Code =

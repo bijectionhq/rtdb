@@ -19,21 +19,27 @@ struct FamilySchemas {
     ancestors: HashSet<SchemaId>,
     /// Read like any family, but admitted only where a path that first writes it says so ([`SchemaInventory::add_lazy`]).
     lazy: bool,
+    eager_ancestor: Option<SchemaId>,
 }
 
 impl SchemaInventory {
     pub fn add<S: Schema>(&mut self) -> Result<()> {
-        self.insert::<S>(false)
+        self.insert::<S>(false, None)
     }
 
     /// Registers a family this build reads and writes, but whose admission an open does not append: the path that
     /// first writes it appends it ([`AdmittedSchemas::lazy_admissions`]), so a database that never writes it never
     /// admits it and its bytes stay unchanged.
     pub fn add_lazy<S: Schema>(&mut self) -> Result<()> {
-        self.insert::<S>(true)
+        self.insert::<S>(true, None)
     }
 
-    fn insert<S: Schema>(&mut self, lazy: bool) -> Result<()> {
+    /// Admits the base schema on open and reserves the current schema for a lazy admission.
+    pub fn add_lazy_revision<S: Schema>(&mut self, base: SchemaId) -> Result<()> {
+        self.insert::<S>(true, Some(base))
+    }
+
+    fn insert<S: Schema>(&mut self, lazy: bool, eager_ancestor: Option<SchemaId>) -> Result<()> {
         let MapEntry::Vacant(slot) = self.families.entry(S::NAME) else {
             return Err(Anomaly::from_code(crate::errors::DUPLICATE_CLAIM, format!("Two schemas claim {}", S::NAME)));
         };
@@ -41,7 +47,10 @@ impl SchemaInventory {
         if ancestors.len() != S::ANCESTORS.len() || ancestors.contains(&S::ID) {
             return Err(invalid(format!("Duplicate schema identity in the lineage of {}", S::NAME)));
         }
-        slot.insert(FamilySchemas { write: S::ID, ancestors, lazy });
+        if eager_ancestor.is_some_and(|id| !ancestors.contains(&id)) {
+            return Err(invalid(format!("The eager schema of {} must be a readable ancestor", S::NAME)));
+        }
+        slot.insert(FamilySchemas { write: S::ID, ancestors, lazy, eager_ancestor });
         Ok(())
     }
 
@@ -51,7 +60,9 @@ impl SchemaInventory {
 
     /// The write schemas an open admits: every family but the lazy ones.
     pub fn write_schemas(&self) -> impl Iterator<Item = (&'static str, SchemaId)> + '_ {
-        self.families.iter().filter(|(_, schemas)| !schemas.lazy).map(|(&family, schemas)| (family, schemas.write))
+        self.families.iter().filter_map(|(&family, schemas)| {
+            schemas.eager_ancestor.or_else(|| (!schemas.lazy).then_some(schemas.write)).map(|schema| (family, schema))
+        })
     }
 
     /// The write schemas of the lazy families, admitted by the path that first writes them.
@@ -200,7 +211,9 @@ impl AdmittedSchemas {
     pub fn admissions(&self, candidate: &SchemaInventory) -> Result<Option<SchemaAdmitted>> {
         candidate.require_reads(&self.0)?;
         let schemas: BTreeMap<_, _> = candidate.write_schemas().filter(|(family, schema)| {
-            self.0.0.get(*family) != Some(schema)
+            let installed = self.0.0.get(*family);
+            let revision = &candidate.families[*family];
+            installed != Some(schema) && !(revision.eager_ancestor.is_some() && installed == Some(&revision.write))
         }).map(|(family, schema)| (family.into(), schema)).collect();
         Ok((!schemas.is_empty()).then_some(SchemaAdmitted(schemas)))
     }

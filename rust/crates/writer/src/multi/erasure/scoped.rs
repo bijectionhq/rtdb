@@ -222,7 +222,8 @@ impl ErasureView<'_> {
             let publication = self.database.flush_read().publications()?.publication();
             ledger.write_with_confirmed_kept_totals(publication.store.as_ref(), OwedEntry {
                 position, t_e: grant.time, erase_by: grant.erase_by,
-                erased: &ready.erased, versions: &ready.versions, units: &ready.scope.units,
+                erased: &ready.erased, versions: &ready.versions, units: &ready.scope.digests().collect::<Vec<_>>(),
+                anchors: ready.scope.units.iter().copied().collect(),
                 resolves: ready.scope.resolves.as_slice(), scope: lineage, shards: grant.shards.into_values().collect(),
                 source_cursor: grant.source_cursor, inflight: grant.inflight,
             }, ready.kept_totals, ready.purged_generations).await?;
@@ -264,7 +265,7 @@ mod tests {
             inflight: EraseInflight::DEFAULT,
             durable: ScopedGrantEntry {
                 coordinator: 1, participants: BTreeSet::from([1, 2]),
-                units: vec![[4; 32]], plan: [5; 32], resolves: Some(([6; 16], 3)),
+                units: vec![rtdb_value::unit_digest::UnitAnchorKey::from_parts(0x8190, rtdb_value::unit_digest::UnitDigest([4; 32]))], plan: [5; 32], resolves: Some(([6; 16], 3)),
             },
             shards: BTreeMap::from([(ShardId(1), Uuid::from_u128(11)), (ShardId(2), Uuid::from_u128(12)), (ShardId(3), Uuid::from_u128(13))]),
             source_cursor: None,
@@ -307,7 +308,7 @@ mod tests {
         let entry = book.next_ready().unwrap();
         assert_eq!((entry.grant.version, entry.grant.time, entry.versions), (Version(5), Timestamp(5), vec![version]));
         assert_eq!(entry.grant.shards, grant(5).shards);
-        assert_eq!(entry.scope.units, vec![[4; 32]]);
+        assert_eq!(entry.scope.digests().collect::<Vec<_>>(), vec![[4; 32]]);
         assert_eq!(entry.scope.resolves, Some(([6; 16], 3)));
         assert_eq!(book.marked_through(), Some(Version(2)));
         assert_eq!(book.next_ready().unwrap().grant.version, Version(5));

@@ -6,7 +6,7 @@
       ],
       "require": {
         "every put registers each unit it lands at the owner of its cell (SHARD-v2 §5.1 K3)": "let\\s*cell\\s*=\\s*self\\.registered_cell\\(table,\\s*&row\\.id,\\s*&cells\\)\\?;\\s*self\\.register_units\\(cell,\\s*&units\\)\\?;",
-        "a unit the writing owner holds no marker of at the place attaches: its anchor registers the place and the owner takes the marker, in one record (SHARD-v2 §5.1 K3)": "if\\s*!self\\.marked\\.insert\\(\\(digest,\\s*cell\\)\\)\\s*\\|\\|\\s*self\\.view\\.reads\\.marked\\(\\&digest,\\s*cell\\)\\?\\s*\\{\\s*continue;\\s*\\}\\s*let\\s*anchor\\s*=\\s*self\\.attachable\\(\\&digest,\\s*unit\\)\\?;\\s*if\\s*!anchor\\.is_some_and\\(\\|anchor\\|\\s*anchor\\.places\\.contains\\(\\&place\\)\\)\\s*\\&\\&\\s*self\\.registered\\.insert\\(\\(digest,\\s*place\\)\\)\\s*\\{\\s*self\\.effects\\.push\\(Effect::Anchor\\s*\\{\\s*unit:\\s*digest,\\s*change:\\s*rtdb_fold_persisted::history::AnchorChange::Register\\s*\\{\\s*place\\s*\\},\\s*\\}\\);\\s*\\}\\s*self\\.effects\\.push\\(Effect::Marker\\s*\\{\\s*unit:\\s*digest,\\s*cell\\s*\\}\\);",
+        "a unit the writing owner holds no marker of at the place attaches: its anchor registers the place and the owner takes the marker, in one record (SHARD-v2 §5.1 K3)": "if\\s*!self\\.marked\\.insert\\(\\(digest,\\s*cell\\)\\)\\s*\\|\\|\\s*self\\.view\\.reads\\.marked\\(\\&digest,\\s*cell\\)\\?\\s*\\{\\s*continue;\\s*\\}\\s*let\\s*anchor\\s*=\\s*self\\.attachable\\(\\&key,\\s*unit\\)\\?;\\s*if\\s*!anchor\\.is_some_and\\(\\|anchor\\|\\s*anchor\\.places\\.contains\\(\\&place\\)\\)\\s*\\&\\&\\s*self\\.registered\\.insert\\(\\(digest,\\s*place\\)\\)\\s*\\{\\s*self\\.effects\\.push\\(Effect::Anchor\\s*\\{\\s*unit:\\s*key,\\s*change:\\s*rtdb_fold_persisted::history::AnchorChange::Register\\s*\\{\\s*place\\s*\\},\\s*\\}\\);\\s*\\}\\s*self\\.effects\\.push\\(Effect::Marker\\s*\\{\\s*unit:\\s*digest,\\s*cell\\s*\\}\\);",
         "an attach reads its anchor path and is refused Erased under a closure and retryably under a freeze (SHARD-v2 §5.1 K2)": "match\\s*path_refusal\\(path\\.iter\\(\\)\\.map\\(Option::as_ref\\)\\)\\s*\\{\\s*Some\\(AnchorRefusal::Closed\\)\\s*=>\\s*Err\\(Anomaly::erased\\(unit\\.to_vec\\(\\)\\)\\),\\s*Some\\(AnchorRefusal::Erasing\\)\\s*=>\\s*Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::UNIT_ERASING,",
         "a scoped erase decides only over its units' freeze standing at v − 1 and closes each anchor (SHARD-v2 §5.1 K5 X2, K6)": "if\\s*!anchor\\.frozen_under\\(\\&plan\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::UNIT_ERASING,\\s*\"An\\s*erase's\\s*freeze"
       }
@@ -25,7 +25,7 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "an anchor change is kept at the owner of the anchor cell and a marker at the owner of the writing cell (SHARD-v2 §5.1 K2, K3)": "Effect::Anchor\\s*\\{\\s*unit,\\s*\\.\\.\\s*\\}\\s*=>\\s*owns\\.cell\\(rtdb_fold_persisted::history::anchor_cell\\(unit\\)\\),\\s*Effect::Marker\\s*\\{\\s*cell,\\s*\\.\\.\\s*\\}\\s*=>\\s*owns\\.cell\\(\\*cell\\),"
+        "an anchor change is kept at the owner of the anchor cell and a marker at the owner of the writing cell (SHARD-v2 §5.1 K2, K3)": "Effect::Anchor\\s*\\{\\s*unit,\\s*\\.\\.\\s*\\}\\s*=>\\s*owns\\.cell\\(unit\\.cell\\(\\)\\),\\s*Effect::Marker\\s*\\{\\s*cell,\\s*\\.\\.\\s*\\}\\s*=>\\s*owns\\.cell\\(\\*cell\\),"
       }
     },
     {
@@ -33,8 +33,8 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "an anchor read goes to the owner of the anchor cell and a marker read to the owner of the writing cell (SHARD-v2 §5.1 K2, K3)": "ReadKey::Anchor\\s*\\{\\s*unit\\s*\\}\\s*=>\\s*vec!\\[placement\\.owner\\(rtdb_fold_persisted::history::anchor_cell\\(unit\\)\\)\\.shard\\],\\s*ReadKey::Marker\\s*\\{\\s*cell,\\s*\\.\\.\\s*\\}\\s*=>\\s*vec!\\[placement\\.owner\\(\\*cell\\)\\.shard\\],",
-        "every participant's share of a scoped erase carries the units' closure (SHARD-v2 §5.1 K6, X11)": "self\\.close_shares\\(shares,\\s*participants,\\s*\\&scoped\\.scope\\.units\\)\\.map\\(\\|shares\\|\\s*Decided::Writes\\s*\\{\\s*shares,\\s*receipt\\s*\\}\\)"
+        "an anchor read goes to the owner of the anchor cell and a marker read to the owner of the writing cell (SHARD-v2 §5.1 K2, K3)": "ReadKey::Anchor\\s*\\{\\s*unit\\s*\\}\\s*=>\\s*vec!\\[placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard\\],\\s*ReadKey::Marker\\s*\\{\\s*cell,\\s*\\.\\.\\s*\\}\\s*=>\\s*vec!\\[placement\\.owner\\(\\*cell\\)\\.shard\\],",
+        "every participant's share of a scoped erase carries the units' closure (SHARD-v2 §5.1 K6, X11)": "self\\.close_shares\\(shares,\\s*participants,\\s*\\&scoped\\.scope\\.digests\\(\\)\\.collect::<Vec<_>>\\(\\)\\)\\.map\\(\\|shares\\|\\s*Decided::Writes\\s*\\{\\s*shares,\\s*receipt\\s*\\}\\)"
       }
     },
     {
@@ -51,7 +51,7 @@
       ],
       "require": {
         "a single shard's decision that attaches at another shard's anchor is withdrawn and runs again as an Xact with it (SHARD-v2 §5.1 K3)": "if\\s*elsewhere\\.is_empty\\(\\)\\s*\\{\\s*Ok\\(Decision::Append\\s*\\{\\s*position,\\s*entry\\s*\\}\\)\\s*\\}\\s*else\\s*\\{\\s*self\\.pipeline\\.withdraw_from\\(position\\);\\s*self\\.attaching\\.insert\\(index,\\s*elsewhere\\);",
-        "an erase by unit in a database that scopes its erases is one scoped Xact, never a gating global (SHARD-v2 §5.1 K1)": "replies\\.push\\(self\\.transact_scoped\\(\\&ready,\\s*\\&units\\)\\.await\\);\\s*continue;"
+        "an erase by unit in a database that scopes its erases is one scoped Xact, never a gating global (SHARD-v2 §5.1 K1)": "replies\\.push\\(match units \\{\\s*Ok\\(units\\) => self\\.transact_scoped\\(&ready, units\\)\\.await,\\s*Err\\(error\\) => Err\\(error\\),\\s*\\}\\);\\s*continue;"
       }
     },
     {
@@ -133,7 +133,7 @@
         "rust/crates/shard/src/multi/home/scoped.rs"
       ],
       "require": {
-        "a scoped grant's participants are every owner of each family place and each anchor (SHARD-v2 §5.1 K5, X11)": "places\\.chain\\(anchors\\)\\.chain\\(units\\)\\.chain\\(placement\\.first_split_incomplete\\(\\)\\.then_some\\(ShardId::HOME\\)\\)\\.collect\\(\\)"
+        "a scoped grant's participants are every owner of each family place and each anchor (SHARD-v2 §5.1 K5, X11)": "let places = scoped\\.places\\.iter\\(\\)\\.flat_map\\(\\|place\\| placement\\.owner_shards\\(\\*place\\)\\);\\s*let anchors = scoped\\.scope\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard\\);\\s*places\\.chain\\(anchors\\)\\.chain\\(placement\\.first_split_incomplete\\(\\)\\.then_some\\(ShardId::HOME\\)\\)\\.collect\\(\\)"
       }
     },
     {
@@ -165,7 +165,7 @@
         "rust/crates/shard/src/multi/writer/fold_set.rs"
       ],
       "require": {
-        "the units a decision lands are its puts' units and the units it registers (SHARD-v2 §5.1 K9)": "Effect::Put\\s*\\{\\s*cells,\\s*\\.\\.\\s*\\}\\s*=>\\s*rtdb_tx::erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|unit\\|\\s*UnitDigest::of\\(\\&unit\\)\\.0\\)\\.collect::<Vec<_>>\\(\\),\\s*Effect::Marker\\s*\\{\\s*unit,\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::Anchor\\s*\\{\\s*unit,\\s*change:\\s*AnchorChange::Register\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\}\\s*=>\\s*vec!\\[\\*unit\\],"
+        "the units a decision lands are its puts' units and the units it registers (SHARD-v2 §5.1 K9)": "Effect::Put\\s*\\{\\s*cells,\\s*\\.\\.\\s*\\}\\s*=>\\s*rtdb_tx::erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|unit\\|\\s*UnitDigest::of\\(\\&unit\\)\\.0\\)\\.collect::<Vec<_>>\\(\\),\\s*Effect::Marker\\s*\\{\\s*unit,\\s*\\.\\.\\s*\\}\\s*=>\\s*vec!\\[\\*unit\\],\\s*Effect::Anchor\\s*\\{\\s*unit,\\s*change:\\s*AnchorChange::Register\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\}\\s*=>\\s*vec!\\[unit\\.digest\\(\\)\\.0\\],"
       }
     },
     {
@@ -213,7 +213,7 @@
         "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
-        "a freeze is cleared only by its anchor's current owner, only while the unit is open, and only once it stands since before X8 (SHARD-v2 §5.1 K4)": "if\\s*anchor\\.closed\\.is_none\\(\\)\\s*\\&\\&\\s*erasing\\.since_micros\\s*<\\s*before\\.0\\s*\\&\\&\\s*placement\\.owner\\(anchor_cell\\(unit\\)\\)\\.shard\\s*==\\s*self\\.shard\\s*\\{"
+        "a freeze is cleared only by its anchor's current owner, only while the unit is open, and only once it stands since before X8 (SHARD-v2 §5.1 K4)": "if\\s*anchor\\.closed\\.is_none\\(\\)\\s*\\&\\&\\s*erasing\\.since_micros\\s*<\\s*before\\.0\\s*\\&\\&\\s*placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard\\s*==\\s*self\\.shard\\s*\\{"
       }
     },
     {
@@ -277,7 +277,7 @@
         "rust/crates/tx/src/transact/decide/anchors.rs"
       ],
       "require": {
-        "a registration writes the marker with it, in one record (SHARD-v2 §5.1 K3, §6)": "effects\\.push\\(Effect::Marker\\s*\\{\\s*unit:\\s*attach\\.unit,\\s*cell:\\s*attach\\.cell\\s*\\}\\);"
+        "a registration writes the marker with it, in one record (SHARD-v2 §5.1 K3, §6)": "effects\\.push\\(Effect::Marker\\s*\\{\\s*unit:\\s*digest,\\s*cell:\\s*attach\\.cell\\s*\\}\\);"
       }
     },
     {
@@ -301,7 +301,7 @@
         "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
-        "one clear is armed per owner of the anchors a coordinator freezes (SHARD-v2 §5.1 K4, R56)": "units\\.iter\\(\\)\\.map\\(\\|unit\\|\\s*placement\\.owner\\(anchor_cell\\(unit\\)\\)\\.shard\\)\\.collect\\(\\);"
+        "one clear is armed per owner of the anchors a coordinator freezes (SHARD-v2 §5.1 K4, R56)": "units\\.iter\\(\\)\\.map\\(\\|unit\\|\\s*placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard\\)\\.collect\\(\\);"
       }
     },
     {
@@ -325,7 +325,7 @@
         "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
-        "the first freeze this owner holds passes the bound at its freeze instant plus X8, counting only open anchors it owns (SHARD-v2 §5.1 K4, R56)": "\\.filter\\(\\|\\(unit,\\s*anchor\\)\\|\\s*anchor\\.closed\\.is_none\\(\\)\\s*\\&\\&\\s*placement\\.owner\\(anchor_cell\\(unit\\)\\)\\.shard\\s*==\\s*self\\.shard\\)\\s*\\.filter_map\\(\\|\\(_,\\s*anchor\\)\\|\\s*anchor\\.erasing\\.map\\(\\|erasing\\|\\s*Timestamp\\(erasing\\.since_micros\\.saturating_add\\(bound\\)\\)\\)\\)\\s*\\.min\\(\\)"
+        "the first freeze this owner holds passes the bound at its freeze instant plus X8, counting only open anchors it owns (SHARD-v2 §5.1 K4, R56)": "\\.filter\\(\\|\\(unit,\\s*anchor\\)\\|\\s*anchor\\.closed\\.is_none\\(\\)\\s*\\&\\&\\s*placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard\\s*==\\s*self\\.shard\\)\\s*\\.filter_map\\(\\|\\(_,\\s*anchor\\)\\|\\s*anchor\\.erasing\\.map\\(\\|erasing\\|\\s*Timestamp\\(erasing\\.since_micros\\.saturating_add\\(bound\\)\\)\\)\\)\\s*\\.min\\(\\)"
       }
     },
     {
@@ -397,7 +397,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a scoped erase's acknowledgement waits for K6: the units of each committed erase are discarded from every owner's staged parts (SHARD-v2 §5.1 K6, R56)": "owed\\.iter\\(\\)\\.filter\\(\\|erase\\|\\s*erase\\.end\\s*==\\s*crate::XactEnd::Commit\\)\\s*\\.flat_map\\(\\|erase\\|\\s*erase\\.scope\\.units\\.iter\\(\\)\\.copied\\(\\)\\.map\\(rtdb_value::unit_digest::UnitDigest\\)\\)\\.collect\\(\\);\\s*if\\s*!closed\\.is_empty\\(\\)\\s*\\{\\s*let\\s*ground\\s*=\\s*self\\.staging_ground\\(\\)\\?;\\s*let\\s*buffers\\s*=\\s*self\\.buffers\\(\\);\\s*self\\.sharded_or_refuse\\(\\)\\?\\.discard_closed_staged\\(&ground,\\s*&buffers,\\s*&closed\\)\\.await\\?;\\s*\\}"
+        "a scoped erase's acknowledgement waits for K6: the units of each committed erase are discarded from every owner's staged parts (SHARD-v2 §5.1 K6, R56)": "owed\\.iter\\(\\)\\.filter\\(\\|erase\\|\\s*erase\\.end\\s*==\\s*crate::XactEnd::Commit\\)\\s*\\.flat_map\\(\\|erase\\|\\s*erase\\.scope\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| unit\\.digest\\(\\)\\)\\)\\.collect\\(\\);\\s*if\\s*!closed\\.is_empty\\(\\)\\s*\\{\\s*let\\s*ground\\s*=\\s*self\\.staging_ground\\(\\)\\?;\\s*let\\s*buffers\\s*=\\s*self\\.buffers\\(\\);\\s*self\\.sharded_or_refuse\\(\\)\\?\\.discard_closed_staged\\(&ground,\\s*&buffers,\\s*&closed\\)\\.await\\?;\\s*\\}"
       }
     },
     {

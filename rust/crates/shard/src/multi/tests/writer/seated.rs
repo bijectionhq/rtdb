@@ -2115,17 +2115,18 @@ async fn a_shard_root_home_stops_listing_is_retired_by_the_root_of_roots_that_li
 #[tokio::test]
 async fn the_first_split_registers_a_unit_only_an_overwritten_version_within_retention_carries() {
     use rtdb_format::log_record::shard::ShardId;
-    use rtdb_fold_persisted::history::anchor_cell;
-    use rtdb_value::{id::Place, unit_digest::UnitDigest};
+    use rtdb_value::{cell::Cell as RowCell, id::Place, unit_digest::UnitAnchorKey};
 
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
-    writer.shard_transact(&placed_put_carrying(1, 1, Place::Home, &[b"unit/overwritten"])).await.unwrap();
+    let overwritten = b"Enter-r97/overwritten";
+    let current = b"Enter-r97/current";
+    writer.shard_transact(&placed_put_carrying(1, 1, Place::Home, &[overwritten])).await.unwrap();
     writer.shard_flush().await.unwrap();
-    writer.shard_transact(&placed_put_carrying(1, 1, Place::Home, &[b"unit/current"])).await.unwrap();
+    writer.shard_transact(&placed_put_carrying(2, 1, Place::Home, &[current])).await.unwrap();
     writer.shard_flush().await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
 
@@ -2138,11 +2139,13 @@ async fn the_first_split_registers_a_unit_only_an_overwritten_version_within_ret
 
     let home = writer.sharded().unwrap().owner_head(ShardId::HOME).unwrap();
     assert!(!home.meta.shard_placement().first_split_incomplete());
-    for unit in [b"unit/overwritten".as_slice(), b"unit/current"] {
-        let digest = UnitDigest::of(unit).0;
-        let owner = home.meta.shard_placement().owner(anchor_cell(&digest)).shard;
-        let anchor = writer.sharded().unwrap().owner_head(owner).unwrap();
-        assert!(anchor.meta.shard_placement().unit_scopes().anchor(&digest).is_some());
+    let receiver = writer.sharded().unwrap().owner_head(ShardId(1)).unwrap();
+    let placement = receiver.meta.shard_placement();
+    for unit in [overwritten.as_slice(), current.as_slice()] {
+        let key = UnitAnchorKey::of(unit).unwrap();
+        assert_eq!(key.cell(), RowCell::At(0x456e_7465_722d_7239));
+        assert_eq!(placement.owner(key.cell()).shard, ShardId(1));
+        assert!(placement.unit_scopes().anchor(&key).is_some_and(|anchor| anchor.places.contains(&Place::Home)));
     }
 }
 

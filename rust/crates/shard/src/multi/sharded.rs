@@ -643,6 +643,7 @@ impl Sharded {
         self.rest().await?;
         let snapshot = self.publish().await?;
         if !self.home.placement().registers_units() && let Some(receiver) = receiver {
+            self.home.admit_shard_schemas().await?;
             let (prepare, database) = self.home.begin_prepare(receiver, self.database)?;
             crate::multi::remote::topology::refuse_disposed(&self.home, self.own.as_ref(), database).await?;
             prepare.commit().await?;
@@ -1885,6 +1886,9 @@ impl ShardedCore for WriterCore {
             sharded.writers[&ShardId::HOME].restore_row_deadlines(Version(restore.position), restore.cap, Version(restore.at)).await?;
         }
         let placement = home.placement();
+        if placement.registers_units() {
+            home.admit_shard_schemas().await?;
+        }
         if placement.own_streams().next().is_some() {
             self.wake_own_shards(&mut sharded, &home_head).await?;
         }
@@ -2081,7 +2085,7 @@ impl ShardedCore for WriterCore {
         // K6: each committed erase discards, at every owner, the staged parts that carry its units, with the closure its copies
         // folded, before the acknowledgement; a Publish's settlements did so already, and a repeat finds none.
         let closed: BTreeSet<rtdb_value::unit_digest::UnitDigest> = owed.iter().filter(|erase| erase.end == crate::XactEnd::Commit)
-            .flat_map(|erase| erase.scope.units.iter().copied().map(rtdb_value::unit_digest::UnitDigest)).collect();
+            .flat_map(|erase| erase.scope.units.iter().map(|unit| unit.digest())).collect();
         if !closed.is_empty() {
             let ground = self.staging_ground()?;
             let buffers = self.buffers();

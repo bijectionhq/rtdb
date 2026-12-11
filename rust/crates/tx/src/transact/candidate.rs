@@ -163,14 +163,15 @@ impl<'a> Candidate<'a> {
         }
         let place = rtdb_fold_persisted::history::registered_place(cell);
         for unit in units {
-            let digest = rtdb_value::unit_digest::UnitDigest::of(unit).0;
+            let key = rtdb_value::unit_digest::UnitAnchorKey::of(unit)?;
+            let digest = key.digest().0;
             if !self.marked.insert((digest, cell)) || self.view.reads.marked(&digest, cell)? {
                 continue;
             }
-            let anchor = self.attachable(&digest, unit)?;
+            let anchor = self.attachable(&key, unit)?;
             if !anchor.is_some_and(|anchor| anchor.places.contains(&place)) && self.registered.insert((digest, place)) {
                 self.effects.push(Effect::Anchor {
-                    unit: digest, change: rtdb_fold_persisted::history::AnchorChange::Register { place },
+                    unit: key, change: rtdb_fold_persisted::history::AnchorChange::Register { place },
                 });
             }
             self.effects.push(Effect::Marker { unit: digest, cell });
@@ -195,9 +196,9 @@ impl<'a> Candidate<'a> {
     /// The anchor of the unit with `digest` (whose plaintext is `unit`) at this decision's predecessor, once its whole anchor
     /// path, the unit and each ancestor its parent links name, admits an attach (SHARD-v2 §5.1 K2): refused `Erased` where an
     /// anchor of the path is closed, [`rtdb_fold_persisted::errors::UNIT_ERASING`] where one is frozen by an erase.
-    fn attachable(&self, digest: &[u8; 32], unit: &[u8]) -> Result<Option<rtdb_fold_persisted::history::UnitAnchor>> {
+    fn attachable(&self, key: &rtdb_value::unit_digest::UnitAnchorKey, unit: &[u8]) -> Result<Option<rtdb_fold_persisted::history::UnitAnchor>> {
         use rtdb_fold_persisted::history::{AnchorRefusal, path_refusal};
-        let own = self.view.reads.anchor(digest)?;
+        let own = self.view.reads.anchor(key)?;
         let mut path = vec![own.clone()];
         let mut next = own.as_ref().and_then(|anchor| anchor.parent);
         while let Some(ancestor) = next {
@@ -436,8 +437,8 @@ impl<'a> Candidate<'a> {
     pub(super) fn resolve_family(&mut self, erase: &rtdb_fold_core::erasure::FamilyErase, request_key: &[u8]) -> Result<()> {
         if self.meta.shard_placement().scopes_erasure() {
             let plan = crate::anchors::scoped_plan(request_key);
-            for unit in &erase.units {
-                let anchor = self.view.reads.anchor(unit)?.unwrap_or_default();
+            for unit in erase.anchor_keys()? {
+                let anchor = self.view.reads.anchor(&unit)?.unwrap_or_default();
                 if anchor.closed.is_some() {
                     continue;
                 }
@@ -446,10 +447,10 @@ impl<'a> Candidate<'a> {
                         "A derived erase's freeze no longer stands at its unit's anchor; it is frozen again and retried"));
                 }
                 self.effects.push(Effect::Anchor {
-                    unit: *unit,
+                    unit,
                     change: rtdb_fold_persisted::history::AnchorChange::Close { plan, at: self.cut.basis.position() },
                 });
-                self.closing.insert(*unit);
+                self.closing.insert(unit.digest().0);
             }
         }
         self.effects.push(Effect::FamilyErase { issuer: erase.issuer, position: erase.position, units: erase.units.iter().copied().collect() });
@@ -465,16 +466,17 @@ impl<'a> Candidate<'a> {
         // its owner, must stand frozen under this erase's plan (K5's X2 check): a freeze its owner cleared after X8 refuses the
         // erase, retryably, and the retry freezes again. The anchor's owner closes it in this decision.
         if self.meta.shard_placement().scopes_erasure() {
-            let digest = rtdb_value::unit_digest::UnitDigest::of(unit).0;
+            let key = rtdb_value::unit_digest::UnitAnchorKey::of(unit)?;
+            let digest = key.digest().0;
             let plan = crate::anchors::scoped_plan(request_key);
-            let anchor = self.view.reads.anchor(&digest)?.unwrap_or_default();
+            let anchor = self.view.reads.anchor(&key)?.unwrap_or_default();
             if anchor.closed.is_none() {
                 if !anchor.frozen_under(&plan) {
                     return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,
                         "An erase's freeze no longer stands at its unit's anchor; it is frozen again and retried"));
                 }
                 self.effects.push(Effect::Anchor {
-                    unit: digest,
+                    unit: key,
                     change: rtdb_fold_persisted::history::AnchorChange::Close { plan, at: self.cut.basis.position() },
                 });
             }
@@ -1093,7 +1095,9 @@ mod registration_tests {
 
     const CELL: Cell = Cell::At(0x0102_0304_0000_0005);
 
-    fn digest() -> [u8; 32] { UnitDigest::of(b"subject").0 }
+    fn key() -> rtdb_value::unit_digest::UnitAnchorKey { rtdb_value::unit_digest::UnitAnchorKey::of(b"subject-1").unwrap() }
+
+    fn digest() -> [u8; 32] { UnitDigest::of(b"subject-1").0 }
 
     fn head(registering: bool, anchor: &[AnchorChange], marked: bool) -> HeadState {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
@@ -1104,7 +1108,7 @@ mod registration_tests {
             meta = meta.fold_shard_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(7) }, 1).unwrap();
         }
         for change in anchor {
-            meta = meta.fold_anchor(&digest(), change).unwrap();
+            meta = meta.fold_anchor(&key(), change).unwrap();
         }
         if marked {
             meta = meta.fold_marker(&digest(), CELL.place());
@@ -1121,13 +1125,13 @@ mod registration_tests {
         let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
-        let keys = BTreeSet::from([ReadKey::Anchor { unit: digest() }, ReadKey::Marker { unit: digest(), cell: CELL }]);
+        let keys = BTreeSet::from([ReadKey::Anchor { unit: key() }, ReadKey::Marker { unit: digest(), cell: CELL }]);
         let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
         let set = prefetch(head, &storage, &keys, head.cut(), &mut admission).await?;
         let reads = Reads::new(&set, head);
         let view = View { head, cut: head.cut(), reads: &reads };
         let mut candidate = Candidate::new(&view, head.cut(), None)?;
-        candidate.register_units(CELL, &[b"subject".to_vec()])?;
+        candidate.register_units(CELL, &[b"subject-1".to_vec()])?;
         Ok(candidate.effects)
     }
 
@@ -1140,7 +1144,7 @@ mod registration_tests {
     async fn k3_a_first_write_of_a_unit_into_a_place_registers_it_at_its_anchor_and_marks_it_at_the_writing_owner() {
         let effects = register(&head(true, &[], false)).await.unwrap();
         assert_eq!(effects, vec![
-            Effect::Anchor { unit: digest(), change: AnchorChange::Register { place: CELL.place() } },
+            Effect::Anchor { unit: key(), change: AnchorChange::Register { place: CELL.place() } },
             Effect::Marker { unit: digest(), cell: CELL },
         ]);
     }
@@ -1163,7 +1167,7 @@ mod registration_tests {
         assert_eq!(refused.code, rtdb_fold_persisted::errors::UNIT_ERASING);
         let closed = [frozen[0].clone(), AnchorChange::Close { plan: [7; 32], at: 3 }];
         let refused = register(&head(true, &closed, false)).await.unwrap_err();
-        assert_eq!(refused.erased_unit(), Some(&b"subject"[..]));
+        assert_eq!(refused.erased_unit(), Some(&b"subject-1"[..]));
     }
 
     #[tokio::test]
@@ -1173,7 +1177,7 @@ mod registration_tests {
         let reads = Reads::new(&set, &head);
         let view = View { head: &head, cut: head.cut(), reads: &reads };
         let mut candidate = Candidate::new(&view, head.cut(), None).unwrap();
-        assert!(candidate.register_units(CELL, &[b"subject".to_vec()]).is_err());
+        assert!(candidate.register_units(CELL, &[b"subject-1".to_vec()]).is_err());
         assert_eq!(reads.misses(), BTreeSet::from([ReadKey::Marker { unit: digest(), cell: CELL }]));
     }
 }

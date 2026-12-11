@@ -169,10 +169,14 @@ fn shard_records() -> Vec<shard::ShardRecord> {
 }
 
 /// SHARD-v2 §5.1, R56: a scoped `Xact`, a `ScopedGrant` (one of an erase the database issued, one of a member's derived erase)
+fn anchor_key(byte: u8) -> rtdb_value::unit_digest::UnitAnchorKey {
+    rtdb_value::unit_digest::UnitAnchorKey::of(&[byte; 8]).unwrap()
+}
+
 fn scoped_records() -> Vec<shard::ShardRecord> {
     use shard::{ScopedErase, Share, ShardId, ShardRecord, XactOutcome};
-    let issued = ScopedErase { units: vec![[5; 32], [6; 32]], plan: [8; 32], resolves: None };
-    let derived = ScopedErase { units: vec![[5; 32]], plan: [9; 32], resolves: Some(([1; 16], 44)) };
+    let issued = ScopedErase { units: vec![anchor_key(5), anchor_key(6)], plan: [8; 32], resolves: None };
+    let derived = ScopedErase { units: vec![anchor_key(5)], plan: [9; 32], resolves: Some(([1; 16], 44)) };
     vec![
         ShardRecord::Xact {
             v: 12, transaction: [2; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
@@ -192,7 +196,7 @@ fn an_unscoped_xact_writes_no_byte_of_the_scope() {
         writes: vec![Share { shard: ShardId(1), payload: vec![1] }], scoped,
     });
     let unscoped = xact(None).encode().unwrap();
-    let scoped = xact(Some(ScopedErase { units: vec![[5; 32]], plan: [8; 32], resolves: None })).encode().unwrap();
+    let scoped = xact(Some(ScopedErase { units: vec![anchor_key(5)], plan: [8; 32], resolves: None })).encode().unwrap();
     assert!(scoped.len() > unscoped.len(), "the scope is an additive field of the same record");
     assert_eq!(Record::decode(&unscoped).unwrap(), xact(None));
 }
@@ -200,15 +204,15 @@ fn an_unscoped_xact_writes_no_byte_of_the_scope() {
 #[test]
 fn a_scoped_grant_that_misnames_its_scope_or_participants_is_refused() {
     use shard::{ScopedErase, ShardId, ShardRecord};
-    let grant = |participants: Vec<ShardId>, units: Vec<[u8; 32]>, marked: u64| Record::Shard(ShardRecord::ScopedGrant {
+    let grant = |participants: Vec<ShardId>, units: Vec<rtdb_value::unit_digest::UnitAnchorKey>, marked: u64| Record::Shard(ShardRecord::ScopedGrant {
         v: 12, coordinator: ShardId(1), participants, scope: ScopedErase { units, plan: [8; 32], resolves: None }, marked,
     }).encode().unwrap();
-    assert!(Record::decode(&grant(vec![ShardId(1)], vec![[5; 32]], 4)).is_ok());
-    assert!(Record::decode(&grant(vec![ShardId(2)], vec![[5; 32]], 4)).is_err(), "the coordinator is a participant");
-    assert!(Record::decode(&grant(vec![ShardId(1), ShardId(1)], vec![[5; 32]], 4)).is_err(), "each participant once");
-    assert!(Record::decode(&grant(vec![ShardId(1)], vec![[5; 32]], 12)).is_err(), "written above the mark home raised");
+    assert!(Record::decode(&grant(vec![ShardId(1)], vec![anchor_key(5)], 4)).is_ok());
+    assert!(Record::decode(&grant(vec![ShardId(2)], vec![anchor_key(5)], 4)).is_err(), "the coordinator is a participant");
+    assert!(Record::decode(&grant(vec![ShardId(1), ShardId(1)], vec![anchor_key(5)], 4)).is_err(), "each participant once");
+    assert!(Record::decode(&grant(vec![ShardId(1)], vec![anchor_key(5)], 12)).is_err(), "written above the mark home raised");
     assert!(Record::decode(&grant(vec![ShardId(1)], vec![], 4)).is_err(), "it names a unit");
-    assert!(Record::decode(&grant(vec![ShardId(1)], vec![[5; 32], [5; 32]], 4)).is_err(), "each unit once");
+    assert!(Record::decode(&grant(vec![ShardId(1)], vec![anchor_key(5), anchor_key(5)], 4)).is_err(), "each unit once");
 }
 
 #[test]

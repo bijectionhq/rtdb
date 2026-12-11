@@ -22,9 +22,8 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::log_record::shard::{ScopedErase, Share, ShardId};
-use rtdb_fold_persisted::history::anchor_cell;
 use rtdb_tx::{anchors::{AnchorCommit, scoped_plan}, request::{FamilyResolution, Request}, transact::{OwnedBy, Receipt, TransactionRecord}};
-use rtdb_value::{cell::Cell, coord::Version, error::{Anomaly, Result}, id::Place, unit_digest::UnitDigest};
+use rtdb_value::{ coord::Version, error::{Anomaly, Result}, id::Place, unit_digest::UnitAnchorKey};
 
 use crate::ScopedAsk;
 use super::{ShardWriter, cross, entry::Ready, row_cells};
@@ -33,20 +32,21 @@ impl ShardWriter {
     /// The units `ready` erases where this writer coordinates scoped erases (SHARD-v2 §5.1 K1): a typed submission that erases
     /// by unit, in a placed database, scoped from its first `Place`, on a writer with peers to read the family through. `None` for
     /// every other request, which runs as before.
-    pub(super) fn scoped_erase_of(&self, ready: &Ready<'_>) -> Option<Vec<Vec<u8>>> {
+    pub(super) fn scoped_erase_of(&self, ready: &Ready<'_>) -> Option<Result<BTreeSet<UnitAnchorKey>>> {
         if self.peers.is_none() || !self.head().meta.shard_placement().scopes_erasure() {
             return None;
         }
         let (_, submit) = ready.transact.adapter_submit()?;
-        let units = submit.erased_units();
-        (!units.is_empty()).then(|| units.into_iter().collect())
+        match submit.erased_anchor_keys() {
+            Ok(units) if units.is_empty() => None,
+            keys => Some(keys),
+        }
     }
 
     /// Runs `ready`, an erase by unit of `units` with any writes beside it, as one scoped `Xact` (SHARD-v2 §5.1 K4 to K6) and
     /// answers its receipt; the acknowledgement's wait for the mask is the plane's.
-    pub(super) async fn transact_scoped(&mut self, ready: &Ready<'_>, units: &[Vec<u8>]) -> Result<Receipt> {
-        let digests: Vec<[u8; 32]> = units.iter().map(|unit| UnitDigest::of(unit).0).collect::<BTreeSet<_>>().into_iter().collect();
-        let scoped = self.freeze_family(digests, scoped_plan(&ready.transact.key), None).await?;
+    pub(super) async fn transact_scoped(&mut self, ready: &Ready<'_>, units: BTreeSet<UnitAnchorKey>) -> Result<Receipt> {
+        let scoped = self.freeze_family(units.into_iter().collect(), scoped_plan(&ready.transact.key), None).await?;
         let placement = self.head().meta.shard_placement().clone();
         let mut participants = self.scoped_participants(&scoped);
         participants.extend(row_cells(&ready.transact, self.head()).into_iter().map(|cell| placement.owner(cell).shard));
@@ -71,7 +71,7 @@ impl ShardWriter {
         // A freeze orders through admission, which also holds the family.
         Box::pin(async move {
             let (key, _) = resolution.retry();
-            let units: Vec<[u8; 32]> = resolution.erase.units.iter().copied().collect();
+            let units = resolution.erase.anchor_keys()?.collect();
             let resolves = Some((resolution.erase.issuer, resolution.erase.position));
             let scoped = self.freeze_family(units, scoped_plan(&key.key), resolves).await?;
             let participants = self.scoped_participants(&scoped);
@@ -82,12 +82,12 @@ impl ShardWriter {
     }
 
     /// Freezes `units` under `plan` (K4) and reads their family after the freeze: the scope a scoped grant asks for.
-    async fn freeze_family(&mut self, units: Vec<[u8; 32]>, plan: [u8; 32], resolves: Option<([u8; 16], u64)>) -> Result<ScopedAsk> {
+    async fn freeze_family(&mut self, units: Vec<UnitAnchorKey>, plan: [u8; 32], resolves: Option<([u8; 16], u64)>) -> Result<ScopedAsk> {
         // The owners' clears are armed before the freeze is decided (K4, R56), so a coordinator that dies after it leaves them a due.
         self.arm_freeze_clears(&units).await?;
         let frozen = self.commit_anchors(AnchorCommit::Freeze { plan, units: units.clone() }).await?;
-        let (places, anchors) = self.family_of(&units, Version(frozen.basis.position())).await?;
-        Ok(ScopedAsk { scope: ScopedErase { units, plan, resolves }, places, anchors })
+        let places = self.family_of(&units, Version(frozen.basis.position())).await?;
+        Ok(ScopedAsk { scope: ScopedErase { units, plan, resolves }, places })
     }
 
     /// The owners of the cells `ready` guards, reads or claims (K5, R71): its typed guards' and conditions' places, and its
@@ -115,7 +115,7 @@ impl ShardWriter {
     /// stream where it owns every anchor, otherwise as one `Xact` with their owners, each anchor read at its owner at `v − 1`.
     pub(crate) async fn commit_anchors(&mut self, commit: AnchorCommit) -> Result<Receipt> {
         let placement = self.head().meta.shard_placement();
-        let mut owners: BTreeSet<ShardId> = commit.units().iter().map(|unit| placement.owner(anchor_cell(unit)).shard).collect();
+        let mut owners: BTreeSet<ShardId> = commit.units().iter().map(|unit| placement.owner(unit.cell()).shard).collect();
         // A registration lands each marker at the owner of its cell, home's own for the first split's scan, a Stage's cells'
         // owners for a protected part (R37): each takes part even where it owns no anchor.
         if commit.is_first_split_scan() {
@@ -133,18 +133,16 @@ impl ShardWriter {
         self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, owners, 0).await
     }
 
-    /// The registered places of `units`' family and their anchors' cells, each anchor read at its owner once the freeze at
+    /// The registered places of `units`' family, each anchor read at its owner once the freeze at
     /// `frozen` is in its state: a place can only be added below the freeze, so these are `Fam` at every later version.
-    async fn family_of(&mut self, units: &[[u8; 32]], frozen: Version) -> Result<(BTreeSet<Place>, BTreeSet<Cell>)> {
+    async fn family_of(&mut self, units: &[UnitAnchorKey], frozen: Version) -> Result<BTreeSet<Place>> {
         let placement = self.head().meta.shard_placement().clone();
         let memory = Arc::clone(self.pipeline.durable().memory());
         let buffers = Arc::clone(&self.buffers);
         let peers = crate::owner::reads::peers::peer_context(self.peers.as_ref(), &self.port, self.shard, Version(frozen.0.saturating_add(1)), memory, BTreeSet::from([self.shard]));
-        let (mut places, mut anchors) = (BTreeSet::new(), BTreeSet::new());
+        let mut places = BTreeSet::new();
         for unit in units {
-            let cell = anchor_cell(unit);
-            anchors.insert(cell);
-            let owner = placement.owner(cell).shard;
+            let owner = placement.unit_anchor_owner_at(*unit, frozen.0)?.shard;
             let anchor = if owner == self.shard {
                 self.head().meta.shard_placement().unit_scopes().anchor(unit).cloned()
             } else {
@@ -155,7 +153,7 @@ impl ShardWriter {
             };
             places.extend(anchor.into_iter().flat_map(|anchor| anchor.places));
         }
-        Ok((places, anchors))
+        Ok(places)
     }
 
     /// `shares` with the closure of `units` in every participant's share (SHARD-v2 §5.1 K6): a participant that writes nothing

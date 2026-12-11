@@ -2847,6 +2847,10 @@ mod tests {
         assert!(registered.step(Version(2), &flush(0, 1, 100)).is_ok(), "once the allocator gave it an oid, the table folds");
     }
 
+    fn anchor_key(byte: u8) -> rtdb_value::unit_digest::UnitAnchorKey {
+        rtdb_value::unit_digest::UnitAnchorKey::of(&[byte, 0x02, 0x3e, 0x96, 0xab, 0xe5, 0xf6, 0x14]).unwrap()
+    }
+
     /// SHARD-v2 §5.1 §2 (R56): a never-placed head names no anchor table, so its top page ends where it ended before anchors
     /// had a page; a placed head's anchors go to a page the top page names, which an install restores into the head, and an
     /// unchanged table names no new page.
@@ -2868,8 +2872,8 @@ mod tests {
         assert!(decoded.anchors.is_none());
         assert_eq!(bincode::serialize(&decoded).unwrap(), top.to_vec(), "nothing follows the positional fields at N = 1");
 
-        let open = never.fold_anchor(&[1; 32], &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) }).unwrap()
-            .fold_anchor(&[2; 32], &AnchorChange::Register { place: Place::Home }).unwrap();
+        let open = never.fold_anchor(&anchor_key(1), &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) }).unwrap()
+            .fold_anchor(&anchor_key(2), &AnchorChange::Register { place: Place::Home }).unwrap();
         let first = empty.with_head_image(&open).unwrap();
         assert!(first.root.anchors.page.is_some());
         assert_eq!(first.with_head_image(&open).unwrap().write_delta(&first, Lsn(first.at().0)).unwrap().pages.len(), 1,
@@ -2880,7 +2884,11 @@ mod tests {
         let installed = BoundedCatalog::install(root, store.clone(), keys.clone(), Arc::clone(&cache)).await.unwrap();
         assert_eq!(installed.anchor_table().rows(), open.shard_placement().unit_scopes().anchors());
         let head = installed.head_image().unwrap().unwrap();
-        assert_eq!(head.shard_placement().unit_scopes().anchors(), open.shard_placement().unit_scopes().anchors(),
+        let recovered = head.shard_placement().unit_scopes();
+        let key = anchor_key(1);
+        assert!(recovered.anchor(&key).is_some());
+        assert_eq!(key.cell(), rtdb_value::cell::Cell::At(0x0102_3e96_abe5_f614));
+        assert_eq!(recovered.anchors(), open.shard_placement().unit_scopes().anchors(),
             "the install restores the anchors the snapshot does not carry");
     }
 
@@ -2896,8 +2904,8 @@ mod tests {
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), keys.clone(), Arc::clone(&cache));
         let frozen = DbHead::genesis([1; 16])
-            .fold_anchor(&[1; 32], &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) }).unwrap()
-            .fold_anchor(&[1; 32], &AnchorChange::Erasing { plan: [7; 32], since_micros: 5 }).unwrap();
+            .fold_anchor(&anchor_key(1), &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) }).unwrap()
+            .fold_anchor(&anchor_key(1), &AnchorChange::Erasing { plan: [7; 32], since_micros: 5 }).unwrap();
         let parent = empty.with_head_image(&frozen).unwrap();
         assert!(parent.root.anchors.page.is_some());
         let root = written(&parent, &empty, &store).await;
@@ -2925,15 +2933,15 @@ mod tests {
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), keys.clone(), Arc::clone(&cache));
         let open = DbHead::genesis([1; 16])
-            .fold_anchor(&[1; 32], &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) }).unwrap()
-            .fold_anchor(&[2; 32], &AnchorChange::Register { place: Place::At([0x11, 0x22, 0x33, 0x44]) }).unwrap();
+            .fold_anchor(&anchor_key(1), &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) }).unwrap()
+            .fold_anchor(&anchor_key(2), &AnchorChange::Register { place: Place::At([0x11, 0x22, 0x33, 0x44]) }).unwrap();
         let older = written(&empty.with_head_image(&open).unwrap(), &empty, &store).await;
         let installed = BoundedCatalog::install(older, store.clone(), keys.clone(), Arc::clone(&cache)).await.unwrap();
 
         let compacted = installed.head_image().unwrap().unwrap()
-            .fold_anchor(&[1; 32], &AnchorChange::Erasing { plan: [9; 32], since_micros: 1 }).unwrap()
-            .fold_anchor(&[1; 32], &AnchorChange::Close { plan: [9; 32], at: 4 }).unwrap()
-            .fold_anchor(&[1; 32], &AnchorChange::Compact).unwrap();
+            .fold_anchor(&anchor_key(1), &AnchorChange::Erasing { plan: [9; 32], since_micros: 1 }).unwrap()
+            .fold_anchor(&anchor_key(1), &AnchorChange::Close { plan: [9; 32], at: 4 }).unwrap()
+            .fold_anchor(&anchor_key(1), &AnchorChange::Compact).unwrap();
         let tombstones = compacted.shard_placement().unit_scopes().tombstones();
         assert_eq!(installed.anchor_table().compactable(&tombstones).count(), 1, "the root still holds the purged unit's places");
 
@@ -2951,7 +2959,7 @@ mod tests {
         assert_eq!((row.closed, row.plans.clone(), row.compacted), (Some(4), vec![[9; 32]], true));
         assert_eq!(current.anchor_table().compactable(&tombstones).count(), 0, "the current root holds only the tombstone");
         let restored = current.head_image().unwrap().unwrap();
-        assert_eq!(restored.shard_placement().unit_scopes().anchor(&[1; 32]), tombstones.get(&[1; 32]));
+        assert_eq!(restored.shard_placement().unit_scopes().anchor(&anchor_key(1)), tombstones.get(&anchor_key(1)));
 
         let retained = BoundedCatalog::install(older, store.clone(), keys.clone(), Arc::clone(&cache)).await.unwrap();
         assert_eq!(retained.anchor_table().compactable(&tombstones).count(), 1, "an older root keeps its page until it retires");

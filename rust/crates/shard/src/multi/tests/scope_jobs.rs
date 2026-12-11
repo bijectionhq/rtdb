@@ -8,10 +8,10 @@ use std::{
 
 use async_trait::async_trait;
 use rtdb_fold_core::erasure::FamilyErase;
-use rtdb_fold_persisted::history::{AnchorChange, UnitAnchor, anchor_cell};
+use rtdb_fold_persisted::history::{AnchorChange, UnitAnchor};
 use rtdb_format::log_record::shard::XactOutcome;
 use rtdb_tx::{anchors::AnchorCommit, request::FamilyResolution};
-use rtdb_value::unit_digest::UnitDigest;
+use rtdb_value::unit_digest::UnitAnchorKey;
 
 use super::{
     executor::{cross_frames, family_before_erase, root_erases},
@@ -23,14 +23,14 @@ use crate::{PurgeReceipts, ScopeDues, ScopeJobs};
 use rtdb_writer::due::{DuePurpose, DueReporter, DueSet, OwedScope, ReportPosition, ScopeJobDue};
 
 /// Folds `change` into `writer`'s own anchor table, as an owner that had folded the records of it holds it.
-fn inject(writer: &mut ShardWriter, unit: &[u8; 32], change: AnchorChange) {
+fn inject(writer: &mut ShardWriter, unit: &UnitAnchorKey, change: AnchorChange) {
     let meta = writer.head().meta.fold_anchor(unit, &change).unwrap();
     writer.rebase(writer.head().clone().with_meta(Arc::new(meta))).unwrap();
 }
 
-fn digest(unit: &[u8]) -> [u8; 32] { UnitDigest::of(unit).0 }
+fn key(unit: &[u8]) -> UnitAnchorKey { UnitAnchorKey::of(unit).unwrap() }
 
-fn anchor_of(writer: &ShardWriter, unit: &[u8; 32]) -> Option<UnitAnchor> {
+fn anchor_of(writer: &ShardWriter, unit: &UnitAnchorKey) -> Option<UnitAnchor> {
     writer.head().meta.shard_placement().unit_scopes().anchor(unit).cloned()
 }
 
@@ -62,12 +62,12 @@ fn rooted(writer: &mut ShardWriter) {
 async fn k4_a_stale_freeze_is_cleared_by_its_anchor_s_owner_after_x8_and_a_live_one_is_not() {
     let (_database, mut home, mut two) = defined().await;
     register_units(&mut home, &mut two).await;
-    let (stale, live) = (digest(&unit_anchored_at(&home, ShardId::HOME)), {
+    let (stale, live) = (key(&unit_anchored_at(&home, ShardId::HOME)), {
         let placement = home.head().meta.shard_placement().clone();
-        let other = (0u32..).map(|number| format!("live-{number}").into_bytes())
-            .find(|unit| placement.owner(anchor_cell(&digest(unit))).shard == ShardId::HOME && digest(unit) != digest(&unit_anchored_at(&home, ShardId::HOME)))
+        let other = (0u32..).map(|number| [unit_anchored_at(&home, ShardId::HOME), number.to_be_bytes().to_vec()].concat())
+            .find(|unit| placement.owner(key(unit).cell()).shard == ShardId::HOME && key(unit) != key(&unit_anchored_at(&home, ShardId::HOME)))
             .unwrap();
-        digest(&other)
+        key(&other)
     });
     let now = home.head().cut().system_time.0;
     let (stale_plan, live_plan) = ([7; 32], [8; 32]);
@@ -99,7 +99,7 @@ async fn k4_a_stale_freeze_is_cleared_by_its_anchor_s_owner_after_x8_and_a_live_
 async fn k4_a_clear_leaves_a_closed_unit_s_anchor_as_it_is() {
     let (_database, mut home, mut two) = defined().await;
     register_units(&mut home, &mut two).await;
-    let unit = digest(&unit_anchored_at(&home, ShardId::HOME));
+    let unit = key(&unit_anchored_at(&home, ShardId::HOME));
     inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1 });
     inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 9 });
     assert!(home.stale_freezes().0.is_empty(), "a closed unit holds no freeze to clear");
@@ -115,11 +115,11 @@ async fn k4_a_clear_leaves_a_closed_unit_s_anchor_as_it_is() {
 async fn s2_compaction_leaves_no_place_ids_once_the_purge_receipt_landed() {
     let (_database, mut home, mut two) = defined().await;
     register_units(&mut home, &mut two).await;
-    let (purged, waiting) = (digest(&unit_anchored_at(&home, ShardId::HOME)), {
+    let (purged, waiting) = (key(&unit_anchored_at(&home, ShardId::HOME)), {
         let placement = home.head().meta.shard_placement().clone();
-        let first = digest(&unit_anchored_at(&home, ShardId::HOME));
-        digest(&(0u32..).map(|number| format!("waiting-{number}").into_bytes())
-            .find(|unit| placement.owner(anchor_cell(&digest(unit))).shard == ShardId::HOME && digest(unit) != first).unwrap())
+        let first = key(&unit_anchored_at(&home, ShardId::HOME));
+        key(&(0u32..).map(|number| [unit_anchored_at(&home, ShardId::HOME), number.to_be_bytes().to_vec()].concat())
+            .find(|unit| placement.owner(key(unit).cell()).shard == ShardId::HOME && key(unit) != first).unwrap())
     });
     let place = rtdb_value::id::Place::At([0x5a, 0x6b, 0x7c, 0x8d]);
     for (unit, at) in [(purged, 9), (waiting, 12)] {
@@ -156,8 +156,8 @@ async fn s2_an_owner_whose_root_holds_no_purged_unit_writes_no_root() {
     let unit = {
         let placement = home.head().meta.shard_placement().clone();
         let anchored = home.head().catalog().anchor_table().rows().clone();
-        digest(&(0u32..).map(|number| format!("unrooted-{number}").into_bytes())
-            .find(|unit| placement.owner(anchor_cell(&digest(unit))).shard == ShardId::HOME && !anchored.contains_key(&digest(unit))).unwrap())
+        key(&(0u32..).map(|number| [unit_anchored_at(&home, ShardId::HOME), number.to_be_bytes().to_vec()].concat())
+            .find(|unit| placement.owner(key(unit).cell()).shard == ShardId::HOME && !anchored.contains_key(&key(unit))).unwrap())
     };
     inject(&mut home, &unit, AnchorChange::Register { place: rtdb_value::id::Place::Home });
     inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1 });
@@ -176,7 +176,7 @@ async fn s2_an_owner_whose_root_holds_no_purged_unit_writes_no_root() {
 async fn s2_a_compaction_is_done_only_once_the_seat_s_root_holds_the_tombstone_alone() {
     let (_database, mut home, mut two) = defined().await;
     register_units(&mut home, &mut two).await;
-    let unit = digest(&unit_anchored_at(&home, ShardId::HOME));
+    let unit = key(&unit_anchored_at(&home, ShardId::HOME));
     inject(&mut home, &unit, AnchorChange::Register { place: rtdb_value::id::Place::At([0x5a, 0x6b, 0x7c, 0x8d]) });
     inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1 });
     inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 9 });
@@ -204,7 +204,7 @@ async fn k12_a_fork_member_derives_the_family_erase_and_compacts_its_anchor_afte
 
     let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
     let unit = unit_anchored_at(&two, ShardId::HOME);
-    let unit_digest = digest(&unit);
+    let unit_digest = key(&unit);
     let write = anchored(&two, typed(&two, 2, Vec::new(), vec![put_with(&far, b"r1", &[&unit], None)]));
     assert!(applied(&judged(&mut two, write).await), "the member's row of the unit lands and registers its place");
     home.catch_up().await.unwrap();
@@ -213,7 +213,7 @@ async fn k12_a_fork_member_derives_the_family_erase_and_compacts_its_anchor_afte
     assert!(!registered.is_empty());
 
     root_erases(&database, &marks, root, &[&unit]).await;
-    let erase = FamilyErase { issuer: *root.as_bytes(), position: 4, units: BTreeSet::from([unit_digest]) };
+    let erase = FamilyErase { issuer: *root.as_bytes(), position: 4, units: BTreeSet::from([unit_digest.digest().0]), anchors: BTreeSet::from([unit_digest]) };
     home.derive_erase(&FamilyResolution { erase }).await.unwrap();
     assert!(database.home.uncommitted_globals().is_empty(), "the derived erase gates no grant");
     assert!(cross_frames(&database).iter().any(|(_, _, record)| matches!(record,
@@ -223,7 +223,7 @@ async fn k12_a_fork_member_derives_the_family_erase_and_compacts_its_anchor_afte
     two.catch_up().await.unwrap();
     let closed = anchor_of(&home, &unit_digest).unwrap();
     assert!(closed.closed.is_some() && closed.erasing.is_none(), "the anchor closed under the derived erase");
-    assert!(two.head().meta.shard_placement().is_unit_erased(&unit_digest), "the owner of the family's place folded the closure");
+    assert!(two.head().meta.shard_placement().is_unit_erased(&unit_digest.digest().0), "the owner of the family's place folded the closure");
 
     rooted(&mut home);
     let receipts = Purges { landed: BTreeSet::from([closed.closed.unwrap()]) };
@@ -270,7 +270,7 @@ async fn k4_a_coordinator_arms_the_freeze_clear_at_each_anchor_s_owner_for_the_i
     register_units(&mut home, &mut two).await;
     let (armed, issuer) = (Arc::new(Armed::default()), uuid::Uuid::from_u128(0xd0));
     let mut two = two.with_scope_dues(Some(ScopeDues::new(armed.clone(), issuer)));
-    let (at_home, at_two) = (digest(&unit_anchored_at(&two, ShardId::HOME)), digest(&unit_anchored_at(&two, ShardId(2))));
+    let (at_home, at_two) = (key(&unit_anchored_at(&two, ShardId::HOME)), key(&unit_anchored_at(&two, ShardId(2))));
     two.arm_freeze_clears(&[at_home, at_two, at_home]).await.unwrap();
     let bound = two.head().cut().system_time.0 + i64::try_from(crate::FREEZE_CLEAR_AFTER.as_micros()).unwrap();
     let jobs = armed.jobs();
@@ -293,11 +293,11 @@ async fn r56_a_fired_job_runs_what_it_owes_and_answers_whether_work_is_left() {
 
     let (_database, mut home, mut two) = defined().await;
     register_units(&mut home, &mut two).await;
-    let (stale, live) = (digest(&unit_anchored_at(&home, ShardId::HOME)), {
+    let (stale, live) = (key(&unit_anchored_at(&home, ShardId::HOME)), {
         let placement = home.head().meta.shard_placement().clone();
-        let first = digest(&unit_anchored_at(&home, ShardId::HOME));
-        digest(&(0u32..).map(|number| format!("young-{number}").into_bytes())
-            .find(|unit| placement.owner(anchor_cell(&digest(unit))).shard == ShardId::HOME && digest(unit) != first).unwrap())
+        let first = key(&unit_anchored_at(&home, ShardId::HOME));
+        key(&(0u32..).map(|number| [unit_anchored_at(&home, ShardId::HOME), number.to_be_bytes().to_vec()].concat())
+            .find(|unit| placement.owner(key(unit).cell()).shard == ShardId::HOME && key(unit) != first).unwrap())
     });
     let now = home.head().cut().system_time.0;
     inject(&mut home, &stale, AnchorChange::Erasing { plan: [7; 32], since_micros: now - 6_000_000 });

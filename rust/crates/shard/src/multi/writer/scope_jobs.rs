@@ -28,7 +28,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_fold_persisted::history::anchor_cell;
+use rtdb_value::unit_digest::UnitAnchorKey;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::anchors::AnchorCommit;
 use rtdb_value::{error::Result, timestamp::Timestamp};
@@ -108,9 +108,9 @@ impl ShardWriter {
     /// Arms the clear of the freezes `units` are about to take (K4): at the owner of each anchor, for the instant the bound X8
     /// passes on the keeper-witnessed clock, before the freeze is decided, so a coordinator that dies after it has left the owner
     /// a due that clears it. A freeze that closes or clears first leaves the due nothing to do.
-    pub(crate) async fn arm_freeze_clears(&self, units: &[[u8; 32]]) -> Result<()> {
+    pub(crate) async fn arm_freeze_clears(&self, units: &[UnitAnchorKey]) -> Result<()> {
         let placement = self.head().meta.shard_placement();
-        let owners: BTreeSet<ShardId> = units.iter().map(|unit| placement.owner(anchor_cell(unit)).shard).collect();
+        let owners: BTreeSet<ShardId> = units.iter().map(|unit| placement.owner(unit.cell()).shard).collect();
         let bound = i64::try_from(FREEZE_CLEAR_AFTER.as_micros()).unwrap_or(i64::MAX);
         let at = Timestamp(self.head().cut().system_time.0.saturating_add(bound));
         for owner in owners {
@@ -161,21 +161,21 @@ impl ShardWriter {
         let placement = self.head().meta.shard_placement();
         let bound = i64::try_from(FREEZE_CLEAR_AFTER.as_micros()).unwrap_or(i64::MAX);
         placement.unit_scopes().anchors().iter()
-            .filter(|(unit, anchor)| anchor.closed.is_none() && placement.owner(anchor_cell(unit)).shard == self.shard)
+            .filter(|(unit, anchor)| anchor.closed.is_none() && placement.owner(unit.cell()).shard == self.shard)
             .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros.saturating_add(bound))))
             .min()
     }
 
     /// The freezes this shard's anchors hold that stand since before `now` less [`FREEZE_CLEAR_AFTER`], by the plan each names
     /// (K4, X8): only those of anchors this shard owns by its placement map now, since only the anchor's current owner clears
-    /// one, and none of a unit an erase closed. Each plan's units, in digest order, and the bound they are cleared before.
-    pub(crate) fn stale_freezes(&self) -> (BTreeMap<[u8; 32], Vec<[u8; 32]>>, Timestamp) {
+    /// one, and none of a unit an erase closed. Each plan's units, in anchor-cell order, and the bound they are cleared before.
+    pub(crate) fn stale_freezes(&self) -> (BTreeMap<[u8; 32], Vec<UnitAnchorKey>>, Timestamp) {
         let before = Timestamp(self.head().cut().system_time.0.saturating_sub(i64::try_from(FREEZE_CLEAR_AFTER.as_micros()).unwrap_or(i64::MAX)));
         let placement = self.head().meta.shard_placement();
-        let mut plans: BTreeMap<[u8; 32], Vec<[u8; 32]>> = BTreeMap::new();
+        let mut plans: BTreeMap<[u8; 32], Vec<UnitAnchorKey>> = BTreeMap::new();
         for (unit, anchor) in placement.unit_scopes().anchors() {
             let Some(erasing) = anchor.erasing else { continue };
-            if anchor.closed.is_none() && erasing.since_micros < before.0 && placement.owner(anchor_cell(unit)).shard == self.shard {
+            if anchor.closed.is_none() && erasing.since_micros < before.0 && placement.owner(unit.cell()).shard == self.shard {
                 plans.entry(erasing.plan).or_default().push(*unit);
             }
         }
@@ -197,12 +197,12 @@ impl ShardWriter {
     }
 
     /// The closed anchors this shard owns that the compaction has not reduced, by the version of the erase that closed each.
-    pub(crate) fn closed_anchors(&self) -> BTreeMap<u64, Vec<[u8; 32]>> {
+    pub(crate) fn closed_anchors(&self) -> BTreeMap<u64, Vec<UnitAnchorKey>> {
         let placement = self.head().meta.shard_placement();
-        let mut closed: BTreeMap<u64, Vec<[u8; 32]>> = BTreeMap::new();
+        let mut closed: BTreeMap<u64, Vec<UnitAnchorKey>> = BTreeMap::new();
         for (unit, anchor) in placement.unit_scopes().anchors() {
             if let (Some(at), false) = (anchor.closed, anchor.compacted)
-                && placement.owner(anchor_cell(unit)).shard == self.shard
+                && placement.owner(unit.cell()).shard == self.shard
             {
                 closed.entry(at).or_default().push(*unit);
             }
@@ -219,7 +219,7 @@ impl ShardWriter {
             return Ok(0);
         }
         let purged = receipts.purged(&closed.keys().copied().collect()).await?;
-        let units: Vec<[u8; 32]> = closed.iter().filter(|(at, _)| purged.contains(at)).flat_map(|(_, units)| units.iter().copied()).collect();
+        let units: Vec<UnitAnchorKey> = closed.iter().filter(|(at, _)| purged.contains(at)).flat_map(|(_, units)| units.iter().copied()).collect();
         if units.is_empty() {
             return Ok(0);
         }

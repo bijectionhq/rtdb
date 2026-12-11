@@ -105,6 +105,12 @@ A derived entry (an index entry, a deadline slot, a held copy, a witness row) li
 Within a place its iid carries 96 bits of identity, as a base row's does: the 32 bits of coordinate it shares with its base row and 64 bits of its own digest, so a pair of derived rows collides with probability `2^-96`, the odds of two base rows of one place colliding on their 96 bits.
 A held copy's index entries (its `sys.held$units` postings, its changes and places entries) are derived entries of the copy, so they lie at the copy's source row's cell too (R75): `tx::typed::hold_places::HeldSources` locates a copy and a posting by their own source columns and any other entry by the copy its record writes beside it.
 Every share of an Xact, a scoped erase's share-less participant, an adopted tail and a replay keep a copy and its entries at one owner, so no owner holds a copy without its postings or a posting without its copy across a split, a move or a merge.
+
+The R97 anchor key pairs the minter's big-endian cell with the full closure digest.
+SHARD uses the cell for anchor reads, freezes, K5 grants and handoff, and records the pair in each durable scope and anchor row.
+The first split gets the pair from retained puts and staged bodies, while attachment markers remain at the writing cells.
+Derived erases recover the keys from the issuer's ledger.
+Digest-only placed anchor records need a coordinated cutover because their cells cannot be reconstructed.
 The payload-free address of a held copy's event and of each of its entries names the source row's cell, so a feed or a cursor pin reads that history where the copy lies, at its giver before a handoff and at its receiver after.
 A handoff moves held state as it is and derives nothing: a held copy ordered before its record wrote source-unit postings (before R75's postings existed) moves without them, and the receiver's state equals the giver's (V8).
 Serving such copies by source unit is a population step of the `sys.held$units` index over the copies a database holds, owned by the index, not by any handoff, and it has not run; until it does, a read by source unit does not name them, at any owner.

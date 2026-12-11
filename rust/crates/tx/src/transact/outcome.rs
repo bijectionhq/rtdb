@@ -5,6 +5,7 @@
 //! version byte: the family's schema identity is the `TxBatch` section's derived `SchemaId`, which a leader admits
 //! through `SchemaAdmitted` before it writes the family.
 
+use rtdb_value::unit_digest::{UnitAnchorKey, UnitDigest};
 use prost::Message;
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, Version as LogVersion}, id::Iid};
 
@@ -504,7 +505,7 @@ fn place_of(bytes: Vec<u8>) -> Result<rtdb_value::id::Place> {
     }
 }
 
-fn anchor_message(unit: &[u8; 32], change: &rtdb_fold_persisted::history::AnchorChange) -> proto::effect::Anchor {
+fn anchor_message(unit: &UnitAnchorKey, change: &rtdb_fold_persisted::history::AnchorChange) -> proto::effect::Anchor {
     use proto::effect::anchor::{self as message, Change};
     use rtdb_fold_persisted::history::AnchorChange;
     let change = match change {
@@ -513,17 +514,20 @@ fn anchor_message(unit: &[u8; 32], change: &rtdb_fold_persisted::history::Anchor
         AnchorChange::Clear { plan } => Change::Clear(plan.to_vec()),
         AnchorChange::Close { plan, at } => Change::Close(message::Close { plan: Some(plan.to_vec()), at: Some(*at) }),
         AnchorChange::Compact => Change::Compact(proto::Empty {}),
-        AnchorChange::Parent { parent } => Change::Parent(message::Parent { parent: parent.map(|parent| parent.to_vec()) }),
-        AnchorChange::Child { child, present } => Change::Child(message::Child { child: Some(child.to_vec()), present: Some(*present) }),
+        AnchorChange::Parent { parent } => Change::Parent(message::Parent { parent: parent.map(|parent| parent.digest().0.to_vec()), cell: parent.map(UnitAnchorKey::cell_number) }),
+        AnchorChange::Child { child, present } => Change::Child(message::Child { child: Some(child.digest().0.to_vec()), present: Some(*present), cell: Some(child.cell_number()) }),
     };
-    proto::effect::Anchor { unit: Some(unit.to_vec()), change: Some(change) }
+    proto::effect::Anchor { unit: Some(unit.digest().0.to_vec()), cell: Some(unit.cell_number()), change: Some(change) }
 }
 
 fn anchor_of(anchor: proto::effect::Anchor) -> Result<Effect> {
     use proto::effect::anchor::Change;
     use rtdb_fold_persisted::history::AnchorChange;
     let digest = |bytes: Vec<u8>, name: &str| crate::family::array::<32>(bytes, name);
-    let unit = digest(required(anchor.unit, "an anchor's unit")?, "anchor unit")?;
+    let key = |unit: Vec<u8>, cell: Option<u64>| -> Result<UnitAnchorKey> {
+        Ok(UnitAnchorKey::from_parts(required(cell, "an anchor's R97 cell")?, UnitDigest(digest(unit, "anchor unit")?)))
+    };
+    let unit = key(required(anchor.unit, "an anchor's unit")?, anchor.cell)?;
     let change = match required(anchor.change, "an anchor's change")? {
         Change::Register(place) => AnchorChange::Register { place: place_of(place)? },
         Change::Erasing(erasing) => AnchorChange::Erasing {
@@ -536,9 +540,15 @@ fn anchor_of(anchor: proto::effect::Anchor) -> Result<Effect> {
             at: required(close.at, "a closure's version")?,
         },
         Change::Compact(_) => AnchorChange::Compact,
-        Change::Parent(parent) => AnchorChange::Parent { parent: parent.parent.map(|parent| digest(parent, "parent unit")).transpose()? },
+        Change::Parent(parent) => AnchorChange::Parent {
+            parent: match (parent.parent, parent.cell) {
+                (None, None) => None,
+                (Some(unit), cell) => Some(key(unit, cell)?),
+                (None, Some(_)) => return Err(invalid_record()),
+            },
+        },
         Change::Child(child) => AnchorChange::Child {
-            child: digest(required(child.child, "a child's unit")?, "child unit")?,
+            child: key(required(child.child, "a child's unit")?, child.cell)?,
             present: required(child.present, "whether a child is present")?,
         },
     };
@@ -728,15 +738,15 @@ mod tests {
             Effect::CensusIndex { table, rows: vec![(Iid([9; 16]), vec![(valid, 24)])] },
             Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[0xaa; 32], [0xbb; 32]] },
             // SHARD-v2 §5.1 (R56): every anchor change and a marker at a placed and at home's cell.
-            Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Register { place: rtdb_value::id::Place::At([1, 2, 3, 4]) } },
-            Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Register { place: rtdb_value::id::Place::Home } },
-            Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Erasing { plan: [0x22; 32], since_micros: -5 } },
-            Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Clear { plan: [0x22; 32] } },
-            Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Close { plan: [0x22; 32], at: 40 } },
-            Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Compact },
-            Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Parent { parent: Some([0x33; 32]) } },
-            Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Parent { parent: None } },
-            Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Child { child: [0x44; 32], present: false } },
+            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Register { place: rtdb_value::id::Place::At([1, 2, 3, 4]) } },
+            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Register { place: rtdb_value::id::Place::Home } },
+            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Erasing { plan: [0x22; 32], since_micros: -5 } },
+            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Clear { plan: [0x22; 32] } },
+            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Close { plan: [0x22; 32], at: 40 } },
+            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Compact },
+            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Parent { parent: Some(UnitAnchorKey::from_parts(0x33, UnitDigest([0x33; 32]))) } },
+            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Parent { parent: None } },
+            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Child { child: UnitAnchorKey::from_parts(0x44, UnitDigest([0x44; 32])), present: false } },
             Effect::Marker { unit: [0x11; 32], cell: rtdb_value::cell::Cell::At(0x0102_0304_0000_0009) },
             Effect::Marker { unit: [0x11; 32], cell: rtdb_value::cell::Cell::Home },
             Effect::Closure { units: vec![[0x11; 32], [0x12; 32]] },
