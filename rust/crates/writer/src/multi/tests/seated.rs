@@ -277,7 +277,7 @@ async fn park_after_a_roll(after: bool) {
     assert_eq!(super::visible_docs(&woken).await, if after { 2 } else { 1 });
 
     handle.raise_restorable_floor(handle.observe_head().await.unwrap(),
-        rtdb_log::restorable_floor::RestorableFloor { position: next_base, time_micros: None }).await.unwrap();
+        rtdb_log::restorable_floor::RestorableFloor { position: next_base, time_micros: None }, logkeeper_contract::Lsn(next_base)).await.unwrap();
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&handle).await.unwrap();
     assert!(read_kept_cut(&cell, Lsn(first_cut)).await.unwrap().is_none());
 }
@@ -342,7 +342,7 @@ async fn awake_restore_at_the_floor_survives_a_crash_between_raise_and_gc() {
     world.set_time(3_000_000);
     writer.apply_transaction(&put(3, 3, "rewound")).await.unwrap();
     let floor = RestorableFloor { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
-    let raised = log.raise_restorable_floor(log.observe_head().await.unwrap(), floor).await.unwrap();
+    let raised = log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
     drop(writer);
 
     assert!(matches!(raised.value, Head::Hot { .. }));
@@ -372,7 +372,7 @@ async fn every_published_root_records_the_restorable_floor_in_force_at_its_publi
     let kept = writer.apply_transaction(&put(1, 1, "below the floor")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     let floor = RestorableFloor { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
-    log.raise_restorable_floor(log.observe_head().await.unwrap(), floor).await.unwrap();
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
     let in_force = RestorableFloor::from_head(&log.observe_head().await.unwrap().head).unwrap().position;
     assert!(in_force >= floor.position);
 
@@ -413,7 +413,7 @@ async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_g
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
 
     let floor = RestorableFloor { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
-    log.raise_restorable_floor(log.observe_head().await.unwrap(), floor).await.unwrap();
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
     drop(writer);
     let observed = log.head().await.unwrap();
     assert_eq!(RestorableFloor::from_head(&observed), Ok(floor));
@@ -950,7 +950,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let archive = Archive::new(units.as_ref(), "test", CHILD);
     let reclaim = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
     let floor = RestorableFloor { position: through, time_micros: None };
-    let cold = child.raise_restorable_floor(child.observe_head().await.unwrap(), floor).await.unwrap();
+    let cold = child.raise_restorable_floor(child.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
     reclaim.collect_db(&child).await.unwrap();
     assert_eq!(archive.birth().await.unwrap(), Some((frame.clone(), original.clone())));
 
@@ -961,7 +961,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     assert!(later > through);
     let floor = RestorableFloor { position: later, time_micros: None };
-    child.raise_restorable_floor(child.observe_head().await.unwrap(), floor).await.unwrap();
+    child.raise_restorable_floor(child.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
     assert_eq!(archive.birth().await.unwrap(), Some((frame, original)));
     reclaim.collect_db(&child).await.unwrap();
     assert_eq!(archive.birth().await.unwrap(), None);

@@ -280,7 +280,7 @@ async fn logical_census_replaces_a_floor_raise_and_erase_during_sealing_under_th
 
     let raised = fixture.log.raise_restorable_floor(observed, RestorableFloor {
         position: fence.position, time_micros: fence.time_micros,
-    }).await.unwrap();
+    }, logkeeper_contract::Lsn(fence.position)).await.unwrap();
     assert_ne!(raised.version, before.version);
     assert!(matches!(fixture.census(before.version).await,
         Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })

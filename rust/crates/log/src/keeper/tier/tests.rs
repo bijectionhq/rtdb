@@ -183,7 +183,7 @@ fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll() {
     let hot = log.seal(cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
     let before_raise = log.observe_head().await.unwrap();
     let floor = RestorableFloor { position: 1, time_micros: Some(5) };
-    log.raise_restorable_floor(before_raise, floor).await.unwrap();
+    log.raise_restorable_floor(before_raise, floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
     let roots = RowDeadlineRoots { slots: Some([1; 32]), fired: None };
     let with_roots = log.compare_row_deadline_roots(log.head().await.unwrap(), roots).await.unwrap();
     assert_eq!(RestorableFloor::from_head(&with_roots), Ok(floor));
@@ -197,13 +197,39 @@ fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll() {
     assert_eq!(rolled.annex, before_roll.head.annex);
     assert!(rolled.version > before_roll.head.version);
     let higher = RestorableFloor { position: 2, time_micros: Some(9) };
-    let raised = log.raise_restorable_floor(before_roll, higher).await.unwrap();
+    let raised = log.raise_restorable_floor(before_roll, higher, logkeeper_contract::Lsn(higher.position)).await.unwrap();
     let current = log.observe_head().await.unwrap();
     assert_eq!(raised, current.head);
     assert_eq!(current.head.value, rolled.value);
     assert_eq!(current.writer_epoch, hot.version.0);
     assert_eq!(RestorableFloor::from_head(&current.head), Ok(higher));
     assert_eq!(RowDeadlineHead::from_head(&current.head), Ok(RowDeadlineHead::Open(roots)));
+    });
+}
+
+/// Engine audit A9 (UNRUN; guess: a created head is cold with its image cut at log position 0): the annex records the floor's
+/// version, and the raise is judged at the floor frame's log position, so a floor whose version lies above the cold cut while its
+/// frame lies at or below it is raised, and one whose frame lies above the cut is refused, whatever its version.
+#[test]
+fn a_floor_raise_is_judged_at_its_frame_log_position_never_its_version() {
+    deterministic(async {
+    use crate::{PoolLog, restorable_floor::RestorableFloor};
+    use logkeeper_contract::Lsn;
+
+    let cell = CellId::new("cell").unwrap();
+    let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
+    let pool = PoolId::new("pool").unwrap();
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let log = PoolLog::new(tier.log(&pool).unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(8));
+    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let logkeeper_contract::Head::Cold(image) = &cold.value else { panic!("a created head is cold") };
+    let through = image.cut.through;
+    let floor = RestorableFloor { position: through.0 + 40, time_micros: Some(5) };
+    let refused = log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, Lsn(through.0 + 1)).await;
+    assert!(matches!(refused, Err(WriteError::Definite(Refusal::InvalidBasis))), "a floor frame above the cold cut: {refused:?}");
+    let raised = log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, through).await.unwrap();
+    assert_eq!(RestorableFloor::from_head(&raised), Ok(floor), "the annex keeps the floor's version");
     });
 }
 

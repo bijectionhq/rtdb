@@ -1042,7 +1042,7 @@ async fn a_pool_move_creates_the_destination_with_the_committed_floor() {
     first.park(db).await.unwrap();
     let source = first.log().database(db.0);
     let floor = RestorableFloor { position, time_micros: Some(time) };
-    let raised = source.raise_restorable_floor(source.observe_head().await.unwrap(), floor).await.unwrap();
+    let raised = source.raise_restorable_floor(source.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
 
     first.move_to(db, "orders", &second).await.unwrap();
     let end = source.observe_head().await.unwrap();
@@ -2376,7 +2376,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let older_evidence = node.seats().cut_seal_for(parent, Lsn(older)).await.unwrap().unwrap().bytes().unwrap();
     let log = node.log().database(parent.0);
     let floor = RestorableFloor { position, time_micros: Some(time) };
-    let parked = log.raise_restorable_floor(log.observe_head().await.unwrap(), floor).await.unwrap();
+    let parked = log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
     let end = parked.value.recorded().0;
     assert!(end > position);
     let expected = TerminalCut { position: end, time_micros: node.seats().cut_time(parent, end).await.unwrap() };

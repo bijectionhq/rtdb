@@ -66,6 +66,14 @@ impl StreamIndex {
         self.frames.binary_search_by_key(&version, |&(_, held)| held).ok().map(|found| self.frames[found].0)
     }
 
+    /// The log position of the stream's last frame at or below `version`, or `None` where the index holds none: the
+    /// physical boundary of a cut at `version`, since every frame of the stream at or below it lies at or below that
+    /// position and every one above it after.
+    pub fn lsn_at_or_below(&self, version: Version) -> Option<Lsn> {
+        let found = self.frames.partition_point(|&(_, held)| held <= version);
+        found.checked_sub(1).map(|index| self.frames[index].0)
+    }
+
     /// The log position of `version`, which a frame of this stream holds. A version the stream does not hold is a
     /// fault.
     pub fn own_lsn(&self, version: Version) -> Result<Lsn> {
@@ -540,6 +548,21 @@ impl Committed {
 
     /// Whether this replay reads home's log of a database of shards, whose frame versions come from their headers.
     pub fn sharded(&self) -> bool { self.sharded }
+
+    /// The log position a restorable floor at `version` lies at in this database's own log (engine audit A9): the physical
+    /// boundary a raise of the floor is judged at ([`rtdb_log::DatabaseLog::raise_restorable_floor`]). Home's log of a
+    /// database of shards holds home's frames at versions no one offset maps, so it is home's last frame at or below the
+    /// floor; at one stream it is the version's own position. The floor at the line's start lies at position 0.
+    pub fn floor_lsn(&self, version: Version) -> Result<Lsn> {
+        if version == Version(0) {
+            return Ok(Lsn(0));
+        }
+        if self.sharded {
+            return self.home.lsn_at_or_below(version)
+                .ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A floor's version lies below every frame home's log holds"));
+        }
+        self.stream.own_lsn(version)
+    }
 
     /// Drops the records a trim below `floor` removed.
     fn trim_to(&mut self, floor: Lsn) {
@@ -1487,5 +1510,18 @@ mod stream_index_tests {
         home.trim_below(Lsn(7));
         assert_eq!(home.lsn(Version(9)), None);
         assert_eq!(home.last(), Some((Lsn(9), Version(14))));
+    }
+
+    #[test]
+    fn a_floor_version_lies_at_home_s_last_frame_at_or_below_it() {
+        let mut home = StreamIndex::default();
+        for (at, version) in [(4_u64, 9_u64), (6, 10), (9, 14)] {
+            home.push(Lsn(at), Version(version)).unwrap();
+        }
+        assert_eq!(home.lsn_at_or_below(Version(8)), None, "no home frame lies at or below version 8");
+        assert_eq!(home.lsn_at_or_below(Version(9)), Some(Lsn(4)));
+        assert_eq!(home.lsn_at_or_below(Version(13)), Some(Lsn(6)), "versions 11 to 13 are other streams': home's frame at 10 bounds them");
+        assert_eq!(home.lsn_at_or_below(Version(14)), Some(Lsn(9)));
+        assert_eq!(home.lsn_at_or_below(Version(u64::MAX)), Some(Lsn(9)));
     }
 }

@@ -215,7 +215,7 @@ async fn park_after_a_roll(after: bool) {
     assert_eq!(super::visible_docs(&woken).await, if after { 2 } else { 1 });
 
     handle.raise_restorable_floor(handle.observe_head().await.unwrap(),
-        rtdb_log::restorable_floor::RestorableFloor { position: next_base, time_micros: None }).await.unwrap();
+        rtdb_log::restorable_floor::RestorableFloor { position: next_base, time_micros: None }, logkeeper_contract::Lsn(next_base)).await.unwrap();
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&handle).await.unwrap();
     assert!(read_kept_cut(&cell, Lsn(first_cut)).await.unwrap().is_none());
 }
@@ -661,7 +661,7 @@ async fn a_shard_flush_root_records_the_restorable_floor_in_force_on_its_databas
 
     use rtdb_log::restorable_floor::RestorableFloor;
     let raised = RestorableFloor { position: home_written, time_micros: None };
-    handle.raise_restorable_floor(handle.observe_head().await.unwrap(), raised).await.unwrap();
+    handle.raise_restorable_floor(handle.observe_head().await.unwrap(), raised, logkeeper_contract::Lsn(raised.position)).await.unwrap();
     let in_force = RestorableFloor::from_head(&handle.observe_head().await.unwrap().head).unwrap().position;
     assert!(in_force >= home_written && in_force > 0, "the floor advanced");
 

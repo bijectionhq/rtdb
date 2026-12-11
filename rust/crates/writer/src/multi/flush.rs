@@ -824,12 +824,15 @@ pub async fn history_floor_in_force(log: &rtdb_log::DatabaseLog) -> Result<u64> 
     Ok(rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?.position)
 }
 
-/// Raises the restorable floor on `log`'s head to `floor` (monotone: a floor at or below the one in force changes
-/// nothing) and returns whether it rose. The head annex is raised before any prefix below it can be retired.
-pub async fn raise_log_floor(log: &rtdb_log::DatabaseLog, floor: rtdb_log::restorable_floor::RestorableFloor) -> Result<bool> {
+/// Raises the restorable floor on `log`'s head to `floor`, whose frame lies at `at` in `log` (monotone: a floor at or below
+/// the one in force changes nothing) and returns whether it rose. The head annex is raised before any prefix below it can be
+/// retired.
+pub async fn raise_log_floor(
+    log: &rtdb_log::DatabaseLog, floor: rtdb_log::restorable_floor::RestorableFloor, at: Lsn,
+) -> Result<bool> {
     let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
     let before = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?.position;
-    log.raise_restorable_floor(observed, floor).await.map_err(rtdb_log::write_error)?;
+    log.raise_restorable_floor(observed, floor, at).await.map_err(rtdb_log::write_error)?;
     Ok(before < floor.position)
 }
 
@@ -853,7 +856,8 @@ impl FlushRead<'_> {
             return Err(no_writer());
         }
         let floor = self.database.fork_history().project_floor(through, window, None).await?;
-        let head = log.raise_restorable_floor(observed, floor).await.map_err(rtdb_log::write_error)?;
+        let at = self.database.state().floor_lsn(rtdb_value::coord::Version(floor.position))?;
+        let head = log.raise_restorable_floor(observed, floor, at).await.map_err(rtdb_log::write_error)?;
         self.database.raised_restorable_floor(&head);
         Ok(head)
     }
@@ -873,7 +877,8 @@ impl FlushRead<'_> {
             return Err(no_writer());
         }
         let before = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?.position;
-        let head = log.raise_restorable_floor(observed, floor).await.map_err(rtdb_log::write_error)?;
+        let at = self.database.state().floor_lsn(rtdb_value::coord::Version(floor.position))?;
+        let head = log.raise_restorable_floor(observed, floor, at).await.map_err(rtdb_log::write_error)?;
         self.database.raised_restorable_floor(&head);
         Ok(before < floor.position)
     }

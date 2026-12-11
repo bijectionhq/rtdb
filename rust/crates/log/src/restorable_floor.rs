@@ -53,8 +53,13 @@ impl DatabaseLog {
     /// Commits the inclusive boundary before a caller can retire its prefix.
     /// A competing seal preserves the annex. Reapply the raise against the
     /// winning version, or use a boundary already raised by another caller.
+    ///
+    /// `floor.position` is a version of the database's line, which the annex records; `at` is the log position of
+    /// the floor's frame in this log, the physical boundary the raise is judged at (engine audit A9): a cold image must
+    /// cover it, and no pending row-deadline append may lie at or below it. Once a database's versions leave its log
+    /// positions the two differ, and neither stands for the other.
     pub async fn raise_restorable_floor(
-        &self, mut observed: HeadObservation, floor: RestorableFloor,
+        &self, mut observed: HeadObservation, floor: RestorableFloor, at: Lsn,
     ) -> WriteResult<Versioned<Head>> {
         let epoch = observed.writer_epoch;
         let original = observed.head.clone();
@@ -78,11 +83,11 @@ impl DatabaseLog {
             if !same_authority && !directly_parked {
                 return Err(Refusal::HeadMoved { current: Box::new(head) }.into());
             }
-            if matches!(head.value, Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) if through < Lsn(floor.position)) {
+            if matches!(head.value, Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) if through < at) {
                 return Err(Refusal::InvalidBasis.into());
             }
             let mut annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
-            if annex.row_deadline_append.is_some_and(|append| append.at().0 <= floor.position) {
+            if annex.row_deadline_append.is_some_and(|append| append.at() <= at) {
                 return Err(Refusal::Busy.into());
             }
             annex.floor = floor;

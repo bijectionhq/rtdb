@@ -904,7 +904,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     }
     assert_eq!(reader.seals_after(wrong_base.try_into().unwrap()).await, Err(Reason::IncompleteHistory(Empty {})));
 
-    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 2, time_micros: Some(2) }).await.unwrap();
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 2, time_micros: Some(2) }, logkeeper_contract::Lsn(2)).await.unwrap();
     assert_eq!(reader.seals_after(from_genesis(&anchor.genesis).try_into().unwrap()).await, Err(Reason::CutRetired(proto::refusal::CutRetired {
         cut: Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: None }),
     })));
@@ -1648,7 +1648,7 @@ async fn heads_reads_the_awake_restorable_floor_from_one_register_version() {
     let key = head_key(&address);
     let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
     let raised = log.raise_restorable_floor(log.observe_head().await.unwrap(),
-        RestorableFloor { position: 1, time_micros: Some(9) }).await.unwrap();
+        RestorableFloor { position: 1, time_micros: Some(9) }, logkeeper_contract::Lsn(1)).await.unwrap();
     let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
     fixture.changing.inner.put(&key, old, Condition::Matches(tag)).await.unwrap();
     *fixture.changing.after_get.lock().unwrap() = Some(new);
@@ -1730,7 +1730,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     let at = Lsn(at.0 + 1);
     writer.append(at, vec![evidence_record(&9i64.to_be_bytes())]).await.unwrap();
     let raised = child_log.raise_restorable_floor(child_log.observe_head().await.unwrap(),
-        RestorableFloor { position: at.0, time_micros: Some(9) }).await.unwrap();
+        RestorableFloor { position: at.0, time_micros: Some(9) }, logkeeper_contract::Lsn(at.0)).await.unwrap();
     let own = fixture.read(principal, &[query(child)]).await.pop().unwrap();
     assert!(matches!(own.head, Some(Kind::Awake(_))));
     assert_eq!(own.version, raised.version.0);
@@ -1772,7 +1772,7 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
 
     writer.append(Lsn(2), vec![evidence_record(&15i64.to_be_bytes())]).await.unwrap();
     log.raise_restorable_floor(log.observe_head().await.unwrap(),
-        RestorableFloor { position: 2, time_micros: Some(15) }).await.unwrap();
+        RestorableFloor { position: 2, time_micros: Some(15) }, logkeeper_contract::Lsn(2)).await.unwrap();
     let after = fixture.read(principal, &[query(db)]).await.pop().unwrap();
     let floor = after.restorable_floor.unwrap();
     assert_eq!(floor.cut.unwrap().position, 2);
@@ -1895,7 +1895,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     let observed = log.observe_head().await.unwrap();
     let key = head_key(&address);
     let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
-    log.raise_restorable_floor(observed, RestorableFloor { position: 1, time_micros: Some(9) }).await.unwrap();
+    log.raise_restorable_floor(observed, RestorableFloor { position: 1, time_micros: Some(9) }, logkeeper_contract::Lsn(1)).await.unwrap();
     let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
     fixture.changing.inner.put(&key, old, Condition::Matches(tag)).await.unwrap();
     *fixture.changing.after_get.lock().unwrap() = Some(new);
@@ -2045,7 +2045,7 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     let log = fixture.logs.of(&Pool::new("pool")).unwrap().database(db.0);
     let key = head_key(&address);
     let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
-    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 1, time_micros: Some(9) })
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 1, time_micros: Some(9) }, logkeeper_contract::Lsn(1))
         .await.unwrap();
     let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
     fixture.changing.inner.put(&key, old, Condition::Matches(tag)).await.unwrap();
@@ -2521,7 +2521,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     };
     assert_eq!(route.seals_after(undone_genesis.try_into().unwrap()).await, Err(expected_undone));
 
-    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 5, time_micros: Some(2) }).await.unwrap();
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 5, time_micros: Some(2) }, logkeeper_contract::Lsn(5)).await.unwrap();
     let expected_retired = Reason::CutRetired(proto::refusal::CutRetired {
         cut: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
     });
@@ -2713,7 +2713,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &missing_end).is_err());
 
     // Raising the restorable floor above marker 4 ends the chain with typed End::Floor carrying authenticated floor evidence.
-    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 6, time_micros: Some(6) }).await.unwrap();
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 6, time_micros: Some(6) }, logkeeper_contract::Lsn(6)).await.unwrap();
     let floored_page = route.restore_chain(full_req).await.unwrap();
     crate::protocol::verbs::directory::restore_chain_reply(full_req, &floored_page).unwrap();
     assert_eq!(floored_page.entries.len(), 1);
@@ -2744,7 +2744,7 @@ async fn retained_floor_answers_the_live_floor_and_pending_collection() {
     writer.unwrap().append(Lsn(1), vec![evidence_record(b"at floor")]).await.unwrap();
     let log = fixture.logs.of(&Pool::new("pool")).unwrap().database(db.0);
     let floor = rtdb_log::restorable_floor::RestorableFloor { position: 1, time_micros: Some(5) };
-    log.raise_restorable_floor(log.observe_head().await.unwrap(), floor).await.unwrap();
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
 
     let id = query(db).database_id;
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
@@ -2880,7 +2880,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
 
     // Raised to 6, above both caps: the live incarnation takes the floor, the incarnation the restore at 7 retired
     // takes that restore's cap, and birth, retired at 4, lies wholly below the floor and is not listed.
-    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 6, time_micros: Some(6) }).await.unwrap();
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 6, time_micros: Some(6) }, logkeeper_contract::Lsn(6)).await.unwrap();
     let floors = route.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     crate::protocol::verbs::directory::restorable_floors_reply(&id, &floors).unwrap();
     assert_eq!(floors.database_floor, cut(6));

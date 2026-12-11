@@ -51,7 +51,7 @@
       ],
       "require": {
         "awake collection waits for the raise and passes its returned head": "let\\s+head\\s+=\\s+self\\.advance_history_floor\\(self\\.database\\.authority\\(\\)\\?\\)\\.await\\?;\\s+let\\s+reclaim\\s+=\\s+&self\\.database\\.options\\.reclaim;[\\s\\S]*?collect_with_shard_evidence\\(&seat\\.log,\\s+&head,\\s+&evidence\\)[\\s\\S]*?reclaim\\.collect\\(&seat\\.log,\\s+&head\\)\\.await",
-        "the awake floor is resolved under the observed writer": "let\\s+observed\\s+=\\s+log\\.observe_head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s+if\\s+!matches!\\(\\&observed\\.head\\.value,\\s+Head::Hot\\s+\\{\\s+segment,\\s+\\.\\.\\s+\\}\\s+if\\s+\\*segment\\s+==\\s+seat\\.segment\\(\\)\\.id\\)\\s+\\|\\|\\s+\\(log\\.scoped_heads\\.is_some\\(\\)\\s+\\&\\&\\s+observed\\.writer_epoch\\s+!=\\s+writer_epoch\\.epoch\\.0\\)\\s+\\{\\s+return\\s+Err\\(no_writer\\(\\)\\);\\s+\\}\\s+let\\s+floor\\s+=\\s+self\\.database\\.fork_history\\(\\)\\.project_floor\\(through,\\s+window,\\s+None\\)\\.await\\?;\\s+let head = log\\.raise_restorable_floor\\(observed,\\s+floor\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\?;\\s+self\\.database\\.raised_restorable_floor\\(\\&head\\);\\s+Ok\\(head\\)"
+        "the awake floor is resolved under the observed writer": "let\\s+observed\\s+=\\s+log\\.observe_head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s+if\\s+!matches!\\(\\&observed\\.head\\.value,\\s+Head::Hot\\s+\\{\\s+segment,\\s+\\.\\.\\s+\\}\\s+if\\s+\\*segment\\s+==\\s+seat\\.segment\\(\\)\\.id\\)\\s+\\|\\|\\s+\\(log\\.scoped_heads\\.is_some\\(\\)\\s+\\&\\&\\s+observed\\.writer_epoch\\s+!=\\s+writer_epoch\\.epoch\\.0\\)\\s+\\{\\s+return\\s+Err\\(no_writer\\(\\)\\);\\s+\\}\\s+let\\s+floor\\s+=\\s+self\\.database\\.fork_history\\(\\)\\.project_floor\\(through,\\s+window,\\s+None\\)\\.await\\?;\\s+let at = self\\.database\\.state\\(\\)\\.floor_lsn\\(rtdb_value::coord::Version\\(floor\\.position\\)\\)\\?;\\s+let head = log\\.raise_restorable_floor\\(observed,\\s+floor,\\s+at\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\?;\\s+self\\.database\\.raised_restorable_floor\\(\\&head\\);\\s+Ok\\(head\\)"
       }
     },
     {
@@ -67,7 +67,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "parked collection waits for the raise and passes its returned head": "let\\s+raised\\s+=\\s+log\\.raise_restorable_floor\\(observed,\\s+candidate\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\?;\\s+return\\s+self\\.collect_confirmed\\(log,\\s+\\&raised\\)\\.await;\\s+\\}\\s+\\}\\s+self\\.collect_confirmed\\(log,\\s+\\&observed\\.head\\)\\.await",
+        "parked collection waits for the raise and passes its returned head": "let\\s+raised\\s+=\\s+log\\.raise_restorable_floor\\(observed,\\s+candidate,\\s+at\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\?;\\s+return\\s+self\\.collect_confirmed\\(log,\\s+\\&raised\\)\\.await;\\s+\\}\\s+\\}\\s+self\\.collect_confirmed\\(log,\\s+\\&observed\\.head\\)\\.await",
         "collection gets its database from the log whose head it used": "pub async fn collect_confirmed_with_shard_evidence\\([\\s\\S]*?\\) -> Result<Collected> \\{\\s*log\\.check_head\\(&head\\.value\\)\\.map_err\\(rtdb_log::log_error\\)\\?;(?:\\s*//[^\\n]*\\n)*\\s*CollectionRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\)\\)\\.resume_segment_drops\\(log, None\\)\\.await\\?;\\s+if let Ok\\(lost\\) = rtdb_log::lost_end::LostEnd::checked\\(log\\.database\\(\\), &head\\.value\\) \\{\\s+return match self\\.release_lost\\(lost\\)\\.await \\{[\\s\\S]*?\\n        \\}\\s+let lost = rtdb_log::lost_end::LostEnd::is_lost\\(&head\\.value\\);\\s+let mut collected = self\\.collect_after_head\\(log\\.database\\(\\), lost, Some\\(head\\),\\s*Some\\(log\\)\\)\\.await",
         "archive retirement uses only the confirmed annex": "let\\s+archive\\s+=\\s+rtdb_unit_store::seal_archive::Archive::new\\(store,\\s+self\\.storage\\.domain_name\\(\\),\\s+db\\);\\s+let\\s+floor\\s+=\\s+head\\.map\\(RestorableFloor::from_head\\)\\.transpose\\(\\)\\.map_err\\(rtdb_log::log_error\\)\\?\\s*\\.map_or\\(0, \\|floor\\| floor\\.position\\);\\s+let mut expired: BTreeSet<_> = archive\\.retired\\(floor\\)\\.await\\?\\.into_iter\\(\\)\\.collect\\(\\);\\s+expired\\.extend\\(tags\\.keys\\(\\)\\.filter\\(\\|key\\| archive\\.expired_upload\\(key, floor\\)\\)\\.cloned\\(\\)\\);",
         "root retirement receives the confirmed head": "if\\s+!keep_upload_tags\\s+\\{\\s+collected\\.deleted\\s+\\+=\\s+self\\.collect_orphans\\(\\&mut\\s+family,\\s+db,\\s+head\\)\\.await\\?;\\s+\\}\\s+if\\s+let\\s+Some\\(head\\)\\s+=\\s+head\\s+\\{[\\s\\S]*?collected\\.deleted\\s+\\+=\\s+root_objects::retire_root_objects\\(\\s+self\\.storage\\.store\\(\\),\\s+self\\.storage\\.object_retirement\\(\\),\\s+self\\.storage\\.domain_name\\(\\),\\s+self\\.storage\\.object_names\\(db\\)\\.await\\?,\\s+cache,\\s+db,\\s+self\\.witnessed_lower\\(db\\)\\.await,\\s+head,\\s+\\)\\.await\\?;",
@@ -176,6 +176,30 @@
       },
       "forbid": {
         "no shard database root records a literal 0 as its history floor": "writer_history_floor:\\s*0\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/restorable_floor.rs"
+      ],
+      "require": {
+        "a floor raise judges the cold cut and pending deadline appends at the floor frame's log position, never its version (engine audit A9)": "if matches!\\(head\\.value, Head::Cold\\(logkeeper_contract::ColdImage \\{ cut: logkeeper_contract::Cut \\{ through, \\.\\. \\}, \\.\\. \\}\\) if through < at\\) \\{\\s+return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s+\\}\\s+let mut annex = HeadAnnex::decode\\(&head\\.annex\\)\\.ok_or\\(Refusal::Corrupted\\)\\?;\\s+if annex\\.row_deadline_append\\.is_some_and\\(\\|append\\| append\\.at\\(\\) <= at\\) \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "the floor's log position is home's last frame at or below it at N > 1, the stream's own position at one stream (engine audit A9)": "pub fn lsn_at_or_below\\(&self, version: Version\\) -> Option<Lsn> \\{\\s+let found = self\\.frames\\.partition_point\\(\\|&\\(_, held\\)\\| held <= version\\);\\s+found\\.checked_sub\\(1\\)\\.map\\(\\|index\\| self\\.frames\\[index\\]\\.0\\)\\s+\\}[\\s\\S]*?pub fn floor_lsn\\(&self, version: Version\\) -> Result<Lsn> \\{\\s+if version == Version\\(0\\) \\{\\s+return Ok\\(Lsn\\(0\\)\\);\\s+\\}\\s+if self\\.sharded \\{\\s+return self\\.home\\.lsn_at_or_below\\(version\\)[\\s\\S]*?\\}\\s+self\\.stream\\.own_lsn\\(version\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
+      "require": {
+        "a parked floor raise is judged at the log position of the floor's signed home frame (engine audit A9)": "let Some\\(frame\\) = archive\\.home_frame\\(rtdb_value::coord::Version\\(candidate\\.position\\), observed\\.head\\.value\\.recorded\\(\\)\\)\\.await\\? else \\{[\\s\\S]*?\\};\\s+let at = frame\\.position\\(\\)\\?;\\s+let raised = log\\.raise_restorable_floor\\(observed, candidate, at\\)"
       }
     }
   ]

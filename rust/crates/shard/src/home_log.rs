@@ -146,11 +146,12 @@ pub trait HomeLog: Send + Sync {
     /// position.
     async fn restorable_floor(&self) -> Result<u64> { Ok(0) }
 
-    /// Raises the restorable floor of this log's database to the log position `position` (SHARD-v2 R1 at N > 1, A21): the
-    /// position of the first frame of its own stream that a history floor raise keeps. Monotone: a position at or below
-    /// the floor in force changes nothing. Returns whether the floor rose. A log with no head annex has no floor to raise.
-    async fn raise_restorable_floor(&self, position: u64) -> Result<bool> {
-        let _ = position;
+    /// Raises the restorable floor of this log's database to `at`, the log position of the first frame of its own stream that a
+    /// history floor raise keeps (SHARD-v2 R1 at N > 1, A21): an owner's own floor is physical, the frame's position in its own
+    /// log, which the version port of home's floor never stands for (engine audit A9). Monotone: a position at or below the floor
+    /// in force changes nothing. Returns whether the floor rose. A log with no head annex has no floor to raise.
+    async fn raise_restorable_floor(&self, at: Lsn) -> Result<bool> {
+        let _ = at;
         Ok(false)
     }
 
@@ -366,9 +367,9 @@ impl HomeLog for SegmentHomeLog {
         rtdb_writer::flush::history_floor_in_force(&seat.log).await
     }
 
-    async fn raise_restorable_floor(&self, position: u64) -> Result<bool> {
+    async fn raise_restorable_floor(&self, at: Lsn) -> Result<bool> {
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        rtdb_writer::flush::raise_log_floor(&seat.log, rtdb_log::restorable_floor::RestorableFloor { position, time_micros: None }).await
+        rtdb_writer::flush::raise_log_floor(&seat.log, rtdb_log::restorable_floor::RestorableFloor { position: at.0, time_micros: None }, at).await
     }
 
     async fn version_ceiling(&self) -> Result<Option<Version>> {

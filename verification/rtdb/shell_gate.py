@@ -16472,12 +16472,12 @@ class ShellTests(unittest.TestCase):
             "        raise.await.map(drop)"
         )
         parked = (
-            "let raised = log.raise_restorable_floor(observed, candidate).await.map_err(rtdb_log::write_error)?;\n"
+            "let raised = log.raise_restorable_floor(observed, candidate, at).await.map_err(rtdb_log::write_error)?;\n"
             "                return self.collect_confirmed(log, &raised).await;"
         )
         parked_early = (
             "let previous = observed.head.clone();\n"
-            "                let raise = log.raise_restorable_floor(observed, candidate);\n"
+            "                let raise = log.raise_restorable_floor(observed, candidate, at);\n"
             "                let collected = self.collect_confirmed(log, &previous).await?;\n"
             "                raise.await.map_err(rtdb_log::write_error)?;\n"
             "                return Ok(collected);"
@@ -16488,6 +16488,21 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "restorable-floor", "parked collection waits for the raise and passes its returned head", parked, (parked_early,),
         )
+
+    def test_a_floor_raise_is_judged_at_the_floor_frame_log_position(self):
+        """Engine audit A9, rt-scales: the annex floor is a version; the cold cut and deadline appends it is judged against are log
+        positions, so the raise carries the floor frame's own position."""
+        phys = "a floor raise judges the cold cut and pending deadline appends at the floor frame's log position, never its version (engine audit A9)"
+        map_ = "the floor's log position is home's last frame at or below it at N > 1, the stream's own position at one stream (engine audit A9)"
+        parked = "a parked floor raise is judged at the log position of the floor's signed home frame (engine audit A9)"
+        for law, original, replacement in (
+            (phys, "if through < at) {", "if through < Lsn(floor.position)) {"),
+            (phys, "append.at() <= at", "append.at().0 <= floor.position"),
+            (map_, "            return self.home.lsn_at_or_below(version)", "            return Some(Lsn(version.0))"),
+            (map_, "found.checked_sub(1).map(|index| self.frames[index].0)", "self.frames.get(found).map(|&(at, _)| at)"),
+            (parked, "                let at = frame.position()?;\n", "                let at = Lsn(candidate.position);\n"),
+        ):
+            self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
     def test_restorable_floor_retains_its_root_and_original_batch(self):
         for law, original, replacement in (

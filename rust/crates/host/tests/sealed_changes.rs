@@ -180,7 +180,7 @@ async fn seal_with_hold(
     let parked = match floor {
         Some((position, time_micros)) => {
             let observed = log.observe_head().await.unwrap();
-            log.raise_restorable_floor(observed, RestorableFloor { position, time_micros: Some(time_micros) }).await.unwrap()
+            log.raise_restorable_floor(observed, RestorableFloor { position, time_micros: Some(time_micros) }, logkeeper_contract::Lsn(position)).await.unwrap()
         }
         None => log.head().await.unwrap(),
     };
@@ -682,7 +682,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
     let log = cell.logs().observer(db.0);
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor {
         position: floor, time_micros: Some(newer.system_time.0),
-    }).await.unwrap();
+    }, logkeeper_contract::Lsn(floor)).await.unwrap();
 
     assert_eq!(held.grant(&cancellation).await.err().unwrap().code, rtdb_writer::errors::CUT_RETIRED);
     let (_, current, live, position) = capture().await.unwrap();
@@ -1008,7 +1008,7 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
 
     let log = logs.of(&pool).unwrap().database(db.0);
     let observed = log.observe_head().await.unwrap();
-    let parked = log.raise_restorable_floor(observed, RestorableFloor { position: floor_pos, time_micros: Some(110) }).await.unwrap();
+    let parked = log.raise_restorable_floor(observed, RestorableFloor { position: floor_pos, time_micros: Some(110) }, logkeeper_contract::Lsn(floor_pos)).await.unwrap();
     let through = parked.value.recorded();
     let children = vec![(Db(Uuid::from_u128(42)), [1; 32]), (Db(Uuid::from_u128(43)), [2; 32])];
     let successors = children.iter().map(|(child, digest)| (log.sibling(child.0).db, *digest)).collect();

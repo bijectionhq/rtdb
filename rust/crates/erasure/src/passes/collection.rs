@@ -633,11 +633,13 @@ impl Reclamation<'_> {
             let candidate = self.storage.parked_retention_floor(log, &observed.head, witnessed).await?;
             if candidate.position > floor.position {
                 let archive = rtdb_unit_store::seal_archive::Archive::new(self.storage.store().as_ref(), self.storage.domain_name(), db);
-                if archive.home_frame(rtdb_value::coord::Version(candidate.position), observed.head.value.recorded()).await?.is_none() {
+                // The floor's signed home frame gives the physical boundary the raise is judged at (engine audit A9).
+                let Some(frame) = archive.home_frame(rtdb_value::coord::Version(candidate.position), observed.head.value.recorded()).await? else {
                     return Err(Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE,
                         "The parked floor's Exact seal is unavailable"));
-                }
-                let raised = log.raise_restorable_floor(observed, candidate).await.map_err(rtdb_log::write_error)?;
+                };
+                let at = frame.position()?;
+                let raised = log.raise_restorable_floor(observed, candidate, at).await.map_err(rtdb_log::write_error)?;
                 return self.collect_confirmed(log, &raised).await;
             }
         }
