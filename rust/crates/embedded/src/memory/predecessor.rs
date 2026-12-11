@@ -3,12 +3,12 @@
 use super::*;
 
 pub(super) struct PredecessorView<'a> {
-    db: &'a MemoryDatabase,
+    pub(super) db: &'a MemoryDatabase,
     reflected: &'a CarryBook,
     clearance: &'a ClearanceIndex,
     family: &'a purge::Family,
-    erased: &'a BTreeSet<UnitDigest>,
-    scope: &'a ReaderScope,
+    pub(super) erased: &'a BTreeSet<UnitDigest>,
+    pub(super) scope: &'a ReaderScope,
     changes: Vec<(Predicate, Version, TableChanges)>,
     indexed_guards: BTreeMap<(Predicate, Option<Version>), Result<IndexedGuardSelection, IndexedGuardError>>,
     units: Vec<UnitVersion>,
@@ -260,8 +260,11 @@ impl Predecessor for PredecessorView<'_> {
                 let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(conflict()); };
                 let Some(registry) = self.db.state.tables.get(&name) else { return Ok(conflict()); };
                 let label = registry.visibility.as_ref().map(|visibility| visibility.column.as_str());
-                let rows = self.rows.iter().filter(|((table, _), _)| table == &name).flat_map(|(_, rows)| rows);
-                let Ok(places) = read::replay_members(&registry.def.def, registry.generation, membership, rows, self.scope.for_table(label.is_some()), label)
+                let (lo, hi) = rtdb_typed::seek::place_rows(&membership.place);
+                let rows: Vec<_> = registry.rows.range(lo..hi)
+                    .flat_map(|(_, events)| registry.visible(events, |event| event.erased(self.erased)))
+                    .map(|(row, _)| row).collect();
+                let Ok(places) = read::replay_members(&registry.def.def, registry.generation, membership, rows.iter(), self.scope.for_table(label.is_some()), label)
                     else { return Ok(conflict()); };
                 members.extend(places);
             }
@@ -276,11 +279,23 @@ impl Predecessor for PredecessorView<'_> {
             return self.compare_ranked_answer(&answer, &table.def, places, time, access)
                 .map(|agrees| if agrees { None } else { conflict() });
         }
-        let rows = self.rows.iter().filter(|((table, _), _)| table == name)
-            .flat_map(|(_, rows)| rows)
-            .filter(|row| members.as_ref().is_none_or(|members| members.contains(&row.place)));
+        let mut selection = query.predicate.clone();
+        if let Some(members) = &members {
+            selection.places.clone_from(members);
+            selection.families.clear();
+            selection.filter = None;
+        }
+        let selected = if members.as_ref().is_some_and(BTreeSet::is_empty) {
+            Vec::new()
+        } else {
+            table.selected_events(&selection)
+        };
+        let rows: Vec<_> = selected.into_iter()
+            .flat_map(|events| table.visible(events, |event| event.erased(self.erased)))
+            .map(|(row, _)| row)
+            .collect();
         let agrees = if is_total {
-            answer.agrees_total(&table.def, table.generation, rows, time, access, label, |section, until| {
+            answer.agrees_total(&table.def, table.generation, rows.iter(), time, access, label, |section, until| {
                 let through = self.db.cut().system_time;
                 let carries = self.reflected.kept_counts.iter().filter_map(|((key, place, at), count)| {
                     (key == section && query.predicate.admits_place(place) && members.as_ref().is_none_or(|members| members.contains(place))
@@ -306,7 +321,7 @@ impl Predecessor for PredecessorView<'_> {
                 )
             })
         } else {
-            answer.agrees(&table.def.def, rows, time, access, label)
+            answer.agrees(&table.def.def, rows.iter(), time, access, label)
         }.map_err(invalid)?;
         Ok(if agrees { None } else { conflict() })
     }
