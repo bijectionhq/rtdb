@@ -190,7 +190,8 @@ impl SpeculativeHead {
         self
     }
 
-    pub(crate) async fn settle_deadline_reads(
+    /// Finishes deadline reads that require retained restore or ancestor evidence.
+    pub async fn settle_deadline_reads(
         &self, head: &HeadState, reads: &mut ReadSet, admission: &mut Admission,
     ) -> Result<()> {
         if (head.meta.last_restore_marker().is_some() || !head.meta.ancestors().is_empty())

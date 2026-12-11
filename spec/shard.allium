@@ -45,6 +45,21 @@ entity ShardedWriter {
     }
 }
 
+-- SHARD-v2 §4 X2, R38 and R43: the shared judge sees common and condition evidence first at the granted predecessor.
+-- An ordered read round opens and collects the selected arm's observations at the same predecessor.
+-- An unselected observation never contributes a witness or an indexed registry selection.
+-- R56 keeps an ordinary observation owner that only reads outside the Xact participants.
+entity OrderedAlternativeEvidence {
+    selection_guard_ordinals: Set<Integer>
+    selected_observation_ordinals: Set<Integer>
+    collected_guard_ordinals: Set<Integer>
+
+    invariant OwnerEvidenceIsScopedToSelectionAndSelectedArm {
+        for ordinal in collected_guard_ordinals:
+            selection_guard_ordinals.contains(ordinal) or selected_observation_ordinals.contains(ordinal)
+    }
+}
+
 -- One grant of versions to a shard: the versions of one batch, granted by home's sequencer.
 entity BatchGrant {
     shard: ShardId

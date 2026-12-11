@@ -3739,3 +3739,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Sliced member decoding preserves the ordering of every dyadic prefix through depth 32. The preimage framing and domain of sliced families differ from the unsliced place input.
 - maps-to: Custody tenancy rev 3 §A.1 SL1 and SL2, R57 §1, `spec/shard.allium`.
 - mutation-controls: Accept uppercase hexadecimal, reverse coordinate digit order, or reuse the unsliced place domain.
+
+## wr-arms-shard ordered Alternative evidence (SHARD-v2 §4 X2, R38, R40, R43)
+
+- status: todo
+- files: `rust/crates/shard/src/owner/writer/cross.rs` (`resolve_across`, `resolve_keys_across`, `judge_witnessed`), `rust/crates/shard/src/multi/sharded/publication.rs` (`publish_across`), `rust/crates/tx/src/transact/answer_replay.rs` (`AnswerReplays::require_arm`), `rust/crates/tx/src/transact/adapter_resolve.rs` (`resolve_adapter`).
+- obligation: at one granted predecessor, only common and condition evidence can precede arm selection, and only the selected observations can then contribute owner reads or a failed-guard footprint. A missing owner of an unselected observation cannot fail an ordinary transaction or take a hold for that observation.
+- maps-to: `spec/shard.allium` (`OrderedAlternativeEvidence`), `verification/rtdb/shells/shard-arm-observations.json`.
+- mutation-controls: collect witnesses for every arm, load primary evidence before selection, load the opposite arm, redeem both arms' seals, resume without the selected evidence.

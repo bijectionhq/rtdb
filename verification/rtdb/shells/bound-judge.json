@@ -101,7 +101,7 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "a shard's own write is decided as a single shard's, so a bound row another shard holds is never staged there (SHARD-v2 R59)": "\\.with_typed_places\\(self\\.typed_places\\)\\.with_single_shard\\(self\\.shard\\)",
+        "a shard's own write is decided as a single shard's, so a bound row another shard holds is never staged there (SHARD-v2 R59)": "\\.with_typed_places\\(typed_places\\)\\.with_single_shard\\(self\\.shard\\)",
         "a write whose spend moves a bound row elsewhere runs again as an Xact with the parent's owner (SHARD-v2 R59)": "error\\.context\\.get\\(\"shard\"\\)\\.and_then\\(\\|owner\\| owner\\.as_u64\\(\\)\\)\\s*\\.and_then\\(\\|owner\\| u32::try_from\\(owner\\)\\.ok\\(\\)\\)\\.map_or\\(ShardId::HOME, ShardId\\);\\s*\\*reply = self\\.transact_cross\\(ready, BTreeSet::from\\(\\[self\\.shard, owner\\]\\)\\)\\.await;",
         "a block is read at the deciding shard and, across shards, at every participant (SHARD-v2 R59)": "ReadKey::Point\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+if\\s+\\*table\\s+==\\s+blocks\\s+=>\\s+local\\.iter\\(\\)\\.copied\\(\\)\\.chain\\(\\[own\\]\\)\\.collect\\(\\),",
         "a shard without peers never reads a foreign bound parent as absent (R59 and R87 §2.7.1)": "let placed = \\|table: &rtdb_value::id::TableRef\\| !head\\.snapshot\\(\\)\\.placement\\(table\\)\\.is_home\\(\\) \\|\\| \\*table == deadlines;\\s*let reaches_placed = \\|key: &ReadKey\\| match key \\{[\\s\\S]*?let blind = split\\.iter\\(\\)\\.any\\(\\|\\(shard, owned\\)\\| \\*shard != own && owned\\.iter\\(\\)\\.any\\(&reaches_placed\\)\\);",

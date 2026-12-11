@@ -51,7 +51,7 @@ use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_tx::request::Request;
 use rtdb_tx::time_window::WindowFit;
-use rtdb_tx::transact::{AnswerOwner, Decision, Effect, Receipt, GuardedWrite, TransactState, TransactionRecord, answer_replay::AnswerReplays};
+use rtdb_tx::transact::{AnswerOwner, Decision, Effect, Receipt, GuardRound, GuardedWrite, TransactState, TransactionRecord, answer_replay::AnswerReplays};
 use rtdb_writer::speculation::SpeculativeHead;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, coord::Cut as Basis, timestamp::Timestamp};
@@ -195,7 +195,7 @@ pub(in crate) fn require_every_owner(round: &ReadSet, owed: &BTreeMap<ReadKey, u
 /// Every owner of the database, a membership owner that receives no share and writes nothing included, supplies its part of each
 /// witness read at the decision's predecessor `before` in `Use::Unchanged`, over the places it owns there, each routed under its own
 /// table ([`crate::owner::reads::witness::ordered_witness_part`]); all the parts of one witness are judged **once**
-/// ([`rtdb_tx::transact::judge_unchanged_witness_parts`]) before the decision picks a branch. An owner whose evidence cannot be
+/// ([`rtdb_tx::transact::judge_unchanged_witness_parts`]) in the round that needs it. An owner whose evidence cannot be
 /// collected (no peer to read it through, a state below the retention floor) refuses: missing or retired evidence never reads as
 /// no change. The judgments are carried on a copy of the request, which the decision takes as the guard's answer in place of
 /// evaluating the witness at its own head, so it neither judges owners separately nor advances the observed version line through
@@ -205,22 +205,28 @@ pub(in crate) fn require_every_owner(round: &ReadSet, owed: &BTreeMap<ReadKey, u
 /// pin ([`select_indexed_guards`]): Home's version line fixes its one basis cut, each owner replays the registry members of the
 /// cells it owns, the destinations are deduplicated, and for Unchanged the registry's first change is judged once over every
 /// owner's part. The data-cell owners stay among the collected heads, so the decision's reads at `v − 1` judge the destinations.
-pub(super) async fn judge_witnessed(
-    pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<&PeerContext<'_>>, own: ShardId, request: &GuardedWrite,
-    typed_places: rtdb_tx::typed::placer::TypedPlaces,
-) -> Result<Option<GuardedWrite>> {
+async fn judge_witnessed(
+    head: &HeadState, buffers: &Arc<BufferPool>, peers: Option<&PeerContext<'_>>, own: ShardId, request: &mut GuardedWrite,
+    typed_places: rtdb_tx::typed::placer::TypedPlaces, round: GuardRound,
+) -> Result<()> {
+    use rtdb_typed::submit::Guard;
     use rtdb_tx::transact::{OwnerJudgment, OwnerKeptPartials, judge_unchanged_witness_parts};
-    let witnessed: Vec<_> = request.opened_witnesses().collect();
-    let answered: Vec<_> = request.opened_answers().collect();
-    let indexed: BTreeSet<(rtdb_typed::filter::Predicate, Option<Version>)> =
-        request.indexed_guards().map(|(predicate, since)| (predicate.clone(), since)).collect();
-    if witnessed.is_empty() && answered.is_empty() && indexed.is_empty() {
-        return Ok(None);
+    request.open_guard_round(round).await;
+    let Some((_, submit)) = request.adapter_submit() else { return Ok(()) };
+    let guards = round.guards(submit);
+    let mut witnessed = Vec::new();
+    let mut answered = Vec::new();
+    let mut indexed = BTreeSet::new();
+    for guard in guards {
+        match guard {
+            Guard::Witnessed { sealed } => witnessed.extend(request.opened_witness(sealed).map(|witness| (sealed.as_slice(), witness))),
+            Guard::Answer { sealed, recipe } => answered.extend(request.opened_answer(sealed, recipe).map(|answer| (sealed.as_slice(), answer))),
+            guard => indexed.extend(guard.indexed_basis().map(|(predicate, since)| (predicate.clone(), since))),
+        }
     }
-    let head = pipeline.read_head(request)?;
     let placement = head.meta.shard_placement().clone();
-    if placement.is_absent() {
-        return Ok(None);
+    if placement.is_absent() || (witnessed.is_empty() && answered.is_empty() && indexed.is_empty()) {
+        return Ok(());
     }
     let before = peers.map_or_else(|| head.cut().basis.version(), |peers| peers.before);
     let owners: BTreeSet<ShardId> = placement.placed_table_owners(own);
@@ -233,7 +239,7 @@ pub(super) async fn judge_witnessed(
         let (state, _) = peers.state_at(shard, buffers).await?;
         heads.push((shard, state.head().clone()));
     }
-    let locator = rtdb_tx::typed::placer::Locator::new(&head, typed_places);
+    let locator = rtdb_tx::typed::placer::Locator::new(head, typed_places);
     let locate = |table: &rtdb_value::id::TableRef, name: &[u8]| locator.place(table, name);
     let unrestricted = rtdb_value::labels::ReaderScope::Unrestricted;
     let scope = request.read_scope().unwrap_or(&unrestricted);
@@ -290,7 +296,8 @@ pub(super) async fn judge_witnessed(
         let partials = OwnerPartials { heads, placement, locator: locator.clone(), before };
         judged = judged.with_owner_kept(OwnerKeptPartials(Arc::new(partials)));
     }
-    Ok(Some(judged))
+    *request = judged;
+    Ok(())
 }
 
 /// Selects each indexed guard of a placed database's request over every owner collected at the ordered predecessor `before`
@@ -505,16 +512,31 @@ pub fn assemble_unique_claims(
 /// each on the head of the one owner of its places that the judge pinned at `v - 1`; only a decision with peers takes them.
 pub(super) async fn resolve_across(
     pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<PeerContext<'_>>, own: ShardId, request: &GuardedWrite,
-    admission: &mut Admission, answers: &AnswerReplays, decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
+    admission: &mut Admission, typed_places: rtdb_tx::typed::placer::TypedPlaces,
+    mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet, &GuardedWrite, Option<&AnswerReplays>) -> Result<Decision>,
 ) -> Result<Decision> {
     let head = pipeline.read_head(request)?;
     let keys = pipeline.read_keys(request, None);
-    let Some(peers) = peers else {
+    if peers.is_none() && head.meta.shard_placement().is_absent() {
         require_peers_for(&head, &keys, own)?;
-        let decide = failing_closed(head, own, decide);
+        let decide = failing_closed(head, own, |pipeline, reads| decide(pipeline, reads, request, None));
         return resolve_rounds(pipeline, buffers, request, None, admission, decide).await;
-    };
-    resolve_keys_across(pipeline, buffers, peers, head, keys, Some(answers), admission, decide).await
+    }
+    let memory = pipeline.durable().memory();
+    let answers = if head.meta.shard_placement().is_absent() { AnswerReplays::new(memory) } else { AnswerReplays::across_owners(memory) };
+    let mut ordered = OrderedGuards { request: request.clone(), answers, typed_places };
+    judge_witnessed(&head, buffers, peers.as_ref(), own, &mut ordered.request, typed_places, GuardRound::Selection).await?;
+    resolve_keys_across(pipeline, buffers, peers.as_ref(), own, head, keys, Some(ordered), admission, |pipeline, reads, ordered| {
+        let ordered = ordered.expect("ordered guard rounds for a write");
+        decide(pipeline, reads, &ordered.request, Some(&ordered.answers))
+    }).await
+}
+
+/// Guard evidence belongs to one granted decision and accumulates only at its pinned predecessor.
+struct OrderedGuards {
+    request: GuardedWrite,
+    answers: AnswerReplays,
+    typed_places: rtdb_tx::typed::placer::TypedPlaces,
 }
 
 /// [`resolve_across`] for a kernel request that is no write: a fork family member's resolution of a family erase (R5c),
@@ -523,11 +545,12 @@ pub(super) async fn resolve_across(
 /// reads this shard's head alone, as [`resolve_across`] does.
 pub(super) async fn resolve_kernel_across(
     pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<PeerContext<'_>>, own: ShardId, kernel: &Request,
-    admission: &mut Admission, decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
+    admission: &mut Admission, mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
     let (head, keys) = pipeline.read_keys_for(kernel, None)?;
     match peers {
-        Some(peers) => resolve_keys_across(pipeline, buffers, peers, head, keys, None, admission, decide).await,
+        Some(peers) => resolve_keys_across(pipeline, buffers, Some(&peers), own, head, keys, None, admission,
+            |pipeline, reads, _| decide(pipeline, reads)).await,
         None => {
             require_peers_for(&head, &keys, own)?;
             let decide = failing_closed(head.clone(), own, decide);
@@ -552,61 +575,73 @@ fn failing_closed(
 
 /// The read rounds of [`resolve_across`], from the head the decision reads at and its first-round `keys`.
 async fn resolve_keys_across(
-    pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: PeerContext<'_>, head: HeadState, mut keys: BTreeSet<ReadKey>,
-    answers: Option<&AnswerReplays>, admission: &mut Admission, mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
+    pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<&PeerContext<'_>>, own: ShardId,
+    head: HeadState, mut keys: BTreeSet<ReadKey>, mut ordered: Option<OrderedGuards>, admission: &mut Admission,
+    mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet, Option<&OrderedGuards>) -> Result<Decision>,
 ) -> Result<Decision> {
     // The coordinator folded every raise below its grant (A13): a decision whose `v - 1` lies below the floor is refused.
-    retired_below(head.meta.raised_floor(), peers.before)?;
+    if let Some(peers) = peers { retired_below(head.meta.raised_floor(), peers.before)?; }
     let cut = head.cut();
     let mut reads: Option<ReadSet> = None;
     let mut foreign: BTreeMap<ShardId, (TransactState, Cut)> = BTreeMap::new();
     loop {
-        let mut split = split_keys(&head, keys, peers.own, &peers.local);
-        let owed = owners_owed(&split);
-        let coverage = coverage_owners(&head, &split);
-        let own = split.remove(&peers.own).unwrap_or_default();
-        let mut round = prefetch(&head, buffers, &own, cut, admission).await?;
-        round.read_across(peers.before.0);
-        for (shard, keys) in split {
-            if !foreign.contains_key(&shard) {
-                let state = peers.state_at(shard, buffers).await?;
-                foreign.insert(shard, state);
+        let round = if let Some(peers) = peers {
+            let mut split = split_keys(&head, keys, peers.own, &peers.local);
+            let owed = owners_owed(&split);
+            let coverage = coverage_owners(&head, &split);
+            let own = split.remove(&peers.own).unwrap_or_default();
+            let mut round = prefetch(&head, buffers, &own, cut, admission).await?;
+            round.read_across(peers.before.0);
+            for (shard, keys) in split {
+                if !foreign.contains_key(&shard) {
+                    let state = peers.state_at(shard, buffers).await?;
+                    foreign.insert(shard, state);
+                }
+                if let Some((state, at)) = foreign.get(&shard) {
+                    round.adopt(prefetch(state.head(), buffers, &keys, *at, admission).await?)?;
+                }
             }
-            if let Some((state, at)) = foreign.get(&shard) {
-                round.adopt(prefetch(state.head(), buffers, &keys, *at, admission).await?)?;
+            require_every_owner(&round, &owed)?;
+            // SHARD-v2 R57 §4: each owner asked a placed table's Coverage names the cells it answers for at the pinned cut by its
+            // own placement map, and the answers tile the whole cell space against the reader's map at that cut, home naming its
+            // gap ranges. An owner left out, or two naming one cell, refuses the read `incomplete`.
+            if !coverage.is_empty() {
+                let mut answers = Vec::with_capacity(coverage.len());
+                for shard in &coverage {
+                    let named = if *shard == peers.own {
+                        head.meta.shard_placement()
+                    } else {
+                        foreign.get(shard).map(|(state, _)| state.head().meta.shard_placement()).ok_or_else(|| not_running(*shard))?
+                    };
+                    answers.push(crate::placement::tiling::Answer::named_by(named, *shard, peers.before.0)?);
+                }
+                crate::placement::tiling::require_tiling(head.meta.shard_placement(), peers.before.0, &rtdb_value::cell::CellRange::ALL, &answers)?;
             }
-        }
-        require_every_owner(&round, &owed)?;
-        // SHARD-v2 R57 §4: each owner asked a placed table's Coverage names the cells it answers for at the pinned cut by its
-        // own placement map, and the answers tile the whole cell space against the reader's map at that cut, home naming its
-        // gap ranges. An owner left out, or two naming one cell, refuses the read `incomplete`.
-        if !coverage.is_empty() {
-            let mut answers = Vec::with_capacity(coverage.len());
-            for shard in &coverage {
-                let named = if *shard == peers.own {
-                    head.meta.shard_placement()
-                } else {
-                    foreign.get(shard).map(|(state, _)| state.head().meta.shard_placement()).ok_or_else(|| not_running(*shard))?
-                };
-                answers.push(crate::placement::tiling::Answer::named_by(named, *shard, peers.before.0)?);
-            }
-            crate::placement::tiling::require_tiling(head.meta.shard_placement(), peers.before.0, &rtdb_value::cell::CellRange::ALL, &answers)?;
-        }
-        let set = match reads.take() {
+            round
+        } else {
+            require_peers_for(&head, &keys, own)?;
+            prefetch(&head, buffers, &keys, cut, admission).await?
+        };
+        let mut set = match reads.take() {
             Some(mut reads) => {
                 reads.merge(round)?;
                 reads
             }
             None => round,
         };
-        let decided = pipeline.within_room(admission.staging_room(), |pipeline| decide(pipeline, &set))?;
+        if peers.is_none() { pipeline.settle_deadline_reads(&head, &mut set, admission).await?; }
+        let decided = pipeline.within_room(admission.staging_room(), |pipeline| decide(pipeline, &set, ordered.as_ref()))?;
         reads = Some(set);
         match decided {
             Decision::NeedReads(more) => {
                 // SHARD-v2 R38: a flagged signed answer is replayed before the next round, on the head its one owner held at the
                 // pin (the decision's own where it owns every place); the judge asked for it with no more keys.
-                if let Some(replays) = answers {
-                    replays.read_at(&head, buffers, admission).await?;
+                if let Some(ordered) = &mut ordered {
+                    ordered.answers.read_at(&head, buffers, admission).await?;
+                    if let Some(branch) = ordered.answers.requested_arm() {
+                        judge_witnessed(&head, buffers, peers, own, &mut ordered.request, ordered.typed_places, GuardRound::Arm(branch)).await?;
+                        ordered.answers.arm_loaded(branch);
+                    }
                 }
                 keys = more;
             }
@@ -1347,15 +1382,7 @@ impl ShardWriter {
         let claims: &dyn ClaimVerifier = opened;
         let memory = Arc::clone(self.pipeline.durable().memory());
         let peers = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, memory, participants.clone());
-        // SHARD-v2 R43: a witnessed guard is judged once over every owner's part at the ordered predecessor, a read-only membership
-        // owner's included, before the decision picks a branch.
-        let judged = match judge_witnessed(&mut self.pipeline, &buffers, peers.as_ref(), self.shard, request, self.typed_places).await {
-            Ok(judged) => judged,
-            Err(error) => {
-                return Ok(Decided::Answered(Err(error)));
-            }
-        };
-        let request = match self.bind_tenure_fences(judged.as_ref().unwrap_or(request), grant) {
+        let request = match self.bind_tenure_fences(request, grant) {
             Ok(request) => request,
             Err(error) => return Ok(Decided::Answered(Err(error))),
         };
@@ -1364,25 +1391,21 @@ impl ShardWriter {
         let floor = floor.max(grant.witnessed_lo);
         // As a single shard's decision: `not_before` is judged on the keepers' witnessed lower bound (Pass E-window).
         let floor = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };
-        let kernel = rtdb_tx::request::Request::Write(Box::new(request.clone()));
-        let context = rtdb_tx::decide::DecisionContext::for_write(
-            frame,
-            floor,
-            rtdb_tx::decide::WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility).with_typed_places(self.typed_places),
-        );
-        // SHARD-v2 R38: only a decision that reads its peers serves signed answer replays between its rounds.
-        let answers = AnswerReplays::new(self.pipeline.durable().memory());
-        let context = if peers.is_some() {
-            rtdb_tx::decide::DecisionContext { write: context.write.with_answer_replays(&answers), ..context }
-        } else {
-            context
-        };
         // SHARD-v2 R40: the candidate of a decision that carries a reservation turn, over every owner's rows at `v - 1`.
         let ordered = request.turn().is_some();
         let mut candidate = None;
-        let decided = resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, admission, &answers,
-            |pipeline, reads: &ReadSet| {
+        let typed_places = self.typed_places;
+        let decided = resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, admission, typed_places,
+            |pipeline, reads: &ReadSet, request, answers| {
                 let base = if ordered { Some(pipeline.read_head(request)?) } else { None };
+                let kernel = Request::Write(Box::new(request.clone()));
+                let write = rtdb_tx::decide::WriteContext::new(FEATURES, claims, None)
+                    .with_visibility(ready.visibility).with_typed_places(typed_places);
+                let write = match answers {
+                    Some(answers) => write.with_answer_replays(answers),
+                    None => write,
+                };
+                let context = rtdb_tx::decide::DecisionContext::for_write(frame, floor, write);
                 let decided = rtdb_writer::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)?;
                 if let (Some(base), Decision::Append { position, .. }) = (&base, &decided) {
                     candidate = Some(super::turns::candidate(pipeline, reads, base, *position)?);

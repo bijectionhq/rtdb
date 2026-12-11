@@ -15,7 +15,7 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "a coordinator refuses a decision whose v-1 lies below the floor it folded (SHARD-v2 R1, X2)": "retired_below\\(head\\.meta\\.raised_floor\\(\\),\\s+peers\\.before\\)\\?;\\s+let\\s+cut\\s+=\\s+head\\.cut\\(\\);"
+        "a coordinator refuses a decision whose v-1 lies below the floor it folded (SHARD-v2 R1, X2)": "if let Some\\(peers\\) = peers \\{ retired_below\\(head\\.meta\\.raised_floor\\(\\),\\s+peers\\.before\\)\\?; \\}\\s*let\\s+cut\\s+=\\s+head\\.cut\\(\\);"
       }
     },
     {

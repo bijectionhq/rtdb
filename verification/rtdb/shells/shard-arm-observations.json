@@ -1,0 +1,31 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/cross.rs"
+      ],
+      "require": {
+        "owner witness collection uses only the requested guard round (SHARD-v2 R38, R43)": "request\\.open_guard_round\\(round\\)\\.await;\\s*let Some\\(\\(_, submit\\)\\) = request\\.adapter_submit\\(\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s*let guards = round\\.guards\\(submit\\);[\\s\\S]*?for guard in guards \\{",
+        "the first owner round collects only selection evidence before the judge runs (SHARD-v2 X2, R43)": "judge_witnessed\\(&head, buffers, peers\\.as_ref\\(\\), own, &mut ordered\\.request, typed_places, GuardRound::Selection\\)\\.await\\?;\\s*resolve_keys_across",
+        "the selected arm opens at the same predecessor before its reads join the decision (SHARD-v2 X2, R43)": "if let Some\\(branch\\) = ordered\\.answers\\.requested_arm\\(\\) \\{\\s*judge_witnessed\\(&head, buffers, peers, own, &mut ordered\\.request, ordered\\.typed_places, GuardRound::Arm\\(branch\\)\\)\\.await\\?;\\s*ordered\\.answers\\.arm_loaded\\(branch\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "selection and arm rounds enumerate disjoint guard scopes (SHARD-v2 R43)": "Self::Selection => None,\\s*Self::Arm\\(branch\\) => Some\\(branch\\),\\s*\\};\\s*submit\\.selection_guards\\(\\)\\.filter\\(move \\|_\\| arm\\.is_none\\(\\)\\)\\s*\\.chain\\(arm\\.into_iter\\(\\)\\.flat_map\\(move \\|branch\\| submit\\.arm_observations\\(branch\\)\\)\\)",
+        "lazy opening of a round does not redeem a seal from either unused guard scope (SHARD-v2 R42)": "let guards = submit\\.selection_guards\\(\\)\\.filter\\(\\|_\\| round\\.is_none_or\\(\\|round\\| round == GuardRound::Selection\\)\\)\\s*\\.chain\\(\\[Branch::Primary, Branch::Alternative\\]\\.into_iter\\(\\)\\s*\\.filter\\(\\|branch\\| round\\.is_none_or\\(\\|round\\| round == GuardRound::Arm\\(\\*branch\\)\\)\\)\\s*\\.flat_map\\(move \\|branch\\| submit\\.arm_observations\\(branch\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/answer_replay.rs"
+      ],
+      "require": {
+        "the judge waits for the selected arm's ordered evidence round (SHARD-v2 X2, R43)": "ArmRead::Selecting => \\*arm = ArmRead::Requested\\(branch\\),\\s*ArmRead::Requested\\(requested\\) if requested == branch => \\{\\}\\s*ArmRead::Loaded\\(loaded\\) if loaded == branch => return Ok\\(\\(\\)\\),[\\s\\S]*?Err\\(super::db_writer::need_reads\\(\\)\\)"
+      }
+    }
+  ]
+}

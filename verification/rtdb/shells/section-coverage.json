@@ -60,7 +60,7 @@
         "a placed table's owners are asked of the one placement function, never spelled inline": "let owners: BTreeSet<ShardId> = placement\\.placed_table_owners\\(own\\);\\s*let mut split",
         "the owners a coverage read is sent to are counted before it is read": "let owed = owners_owed\\(&split\\);",
         "an owner that did not answer is never omitted: the read refuses incomplete": "if answered != \\*owners \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::INCOMPLETE",
-        "every owner is counted before the round is used by a decision": "require_every_owner\\(&round, &owed\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*if !coverage\\.is_empty\\(\\) \\{(?:(?!let set = )[\\s\\S])*?\\}\\s*let set = match reads\\.take\\(\\)"
+        "every owner is counted before the round is used by a decision": "require_every_owner\\(&round, &owed\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*if !coverage\\.is_empty\\(\\) \\{(?:(?!let mut set = )[\\s\\S])*?\\}\\s*round\\s*\\} else \\{\\s*require_peers_for\\(&head, &keys, own\\)\\?;\\s*prefetch\\(&head, buffers, &keys, cut, admission\\)\\.await\\?\\s*\\};\\s*let mut set = match reads\\.take\\(\\)"
       },
       "forbid": {
         "the owners of a placed table are never computed inline, beside the placement function": "\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\.chain\\(\\[ShardId::HOME"

@@ -38,7 +38,7 @@
         "an owner that cannot be read refuses, never reads as no change": "let Some\\(peers\\) = peers else \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::INCOMPLETE",
         "the parts of one witness are judged once, through the ordered predecessor": "match judge_unchanged_witness_parts\\(witness, parts, before\\) \\{",
         "every owner's part is read at the predecessor in the unchanged mode": "for \\(shard, owner_head\\) in &heads \\{",
-        "a cross-shard decision judges its witnessed guards before the branch": "judge_witnessed\\(&mut self\\.pipeline, &buffers, peers\\.as_ref\\(\\), self\\.shard, request, self\\.typed_places\\)"
+        "a cross-shard decision uses the ordered owner witness rounds (SHARD-v2 R43)": "let decided = resolve_across\\(&mut self\\.pipeline, &buffers, peers, self\\.shard, request, admission, typed_places,"
       }
     },
     {
@@ -46,7 +46,7 @@
         "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
-        "a granted decision judges its witnessed guards over every owner before the branch": "cross::judge_witnessed\\(&mut self\\.pipeline, &buffers, peers\\.as_ref\\(\\), self\\.shard, request, self\\.typed_places\\)"
+        "a granted single-shard decision uses the ordered owner witness rounds (SHARD-v2 R43)": "let decided = cross::resolve_across\\(&mut self\\.pipeline, &buffers, peers, self\\.shard, request, &mut admission, typed_places,"
       }
     },
     {

@@ -90,6 +90,38 @@ pub(crate) enum Span {
     Admitted(u64),
 }
 
+/// Guard evidence an ordered reader may open in one round.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GuardRound {
+    Selection,
+    Arm(rtdb_typed::submit::Branch),
+}
+
+impl GuardRound {
+    pub fn guards(self, submit: &rtdb_typed::submit::Submit) -> impl Iterator<Item = &rtdb_typed::submit::Guard> {
+        let arm = match self {
+            Self::Selection => None,
+            Self::Arm(branch) => Some(branch),
+        };
+        submit.selection_guards().filter(move |_| arm.is_none())
+            .chain(arm.into_iter().flat_map(move |branch| submit.arm_observations(branch)))
+    }
+}
+
+/// Access to guarded evidence for a request whose ordered reader opens its seals.
+#[derive(Clone)]
+pub(crate) struct GuardOpening {
+    database: uuid::Uuid,
+    keys: Arc<dyn rtdb_keys::tokens::TokenKeyRing>,
+    answers: Arc<dyn AnswerHolds>,
+}
+
+impl std::fmt::Debug for GuardOpening {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("GuardOpening").field("database", &self.database).finish_non_exhaustive()
+    }
+}
+
 /// An `rtdb.data.v1` typed-table submission carried as its own typed arm on [`GuardedWrite`],
 /// separate from ordinary row/catalog operations.
 #[derive(Clone, Debug)]
@@ -126,6 +158,7 @@ pub struct AdapterSubmission {
     pub(crate) binding_nonces: BindingNonces,
     /// Opened by the writer's token key port. Canonical request bytes contain
     /// the received seals and exclude this request-local evidence.
+    pub(crate) guard_opening: Option<GuardOpening>,
     pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>>>,
     pub(crate) answers: std::collections::BTreeMap<(Vec<u8>, [u8; 32]), Result<rtdb_typed::recorded_answer::RecordedAnswer>>,
     /// Witnessed guards already judged over every owner's part at the ordered predecessor (SHARD-v2 R43), which the
@@ -375,6 +408,39 @@ pub async fn open_adapter_answer(
     rtdb_typed::recorded_answer::RecordedAnswer::open_recorded(body_handle, &held, &recipe)
 }
 
+/// Open only the guards needed by the ordered round, or every submitted guard for eager admission.
+async fn open_adapter_guards(
+    adapter: &mut AdapterSubmission, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
+    answers: &dyn AnswerHolds, round: Option<GuardRound>,
+) {
+    use rtdb_typed::submit::{Branch, Guard};
+    use rtdb_unit_store::crypt::tokens;
+
+    let submit = &adapter.submit;
+    let guards = submit.selection_guards().filter(|_| round.is_none_or(|round| round == GuardRound::Selection))
+        .chain([Branch::Primary, Branch::Alternative].into_iter()
+            .filter(|branch| round.is_none_or(|round| round == GuardRound::Arm(*branch)))
+            .flat_map(move |branch| submit.arm_observations(branch)));
+    for guard in guards {
+        match guard {
+            Guard::Witnessed { sealed } if !adapter.witnesses.contains_key(sealed) => {
+                let opened = tokens::open_derived_witness(database, keys, sealed).await;
+                if let Some(work) = &adapter.work { work.witness_checked(); }
+                adapter.witnesses.insert(sealed.clone(), opened);
+            }
+            Guard::Answer { sealed, recipe } => {
+                let key = (sealed.clone(), rtdb_typed::recorded_answer::recipe_digest(recipe));
+                if !adapter.answers.contains_key(&key) {
+                    let opened = open_adapter_answer(database, keys, answers, sealed, recipe).await;
+                    if let Some(work) = &adapter.work { work.witness_checked(); }
+                    adapter.answers.insert(key, opened);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 impl GuardedWrite {
     pub fn with_fence_premises(mut self, fences: FencePremises) -> Result<Self> {
         self.adapter.as_mut().ok_or_else(invalid_record)?.fences = fences;
@@ -577,7 +643,7 @@ impl GuardedWrite {
                 fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
                 publication_live_until: None, owner_settlements: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility, binding_nonces: Default::default(),
-                witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,
+                guard_opening: None, witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,
                 turn: Default::default(), unique_claims: None, closed_ancestors: false,
             }),
             request_digest: None,
@@ -605,41 +671,32 @@ impl GuardedWrite {
         answers: &dyn AnswerHolds,
     ) -> Self {
         if let Some(adapter) = &mut self.adapter {
-            for guard in adapter.submit.all_guards() {
-                use rtdb_typed::submit::Guard;
-                use rtdb_unit_store::crypt::tokens;
-                match guard {
-                    Guard::Witnessed { sealed } if !adapter.witnesses.contains_key(sealed) => {
-                        let opened = tokens::open_derived_witness(database, keys, sealed).await;
-                        if let Some(work) = &adapter.work { work.witness_checked(); }
-                        adapter.witnesses.insert(sealed.clone(), opened);
-                    }
-                    Guard::Answer { sealed, recipe } => {
-                        let key = (sealed.clone(), rtdb_typed::recorded_answer::recipe_digest(recipe));
-                        if !adapter.answers.contains_key(&key) {
-                            let opened = open_adapter_answer(database, keys, answers, sealed, recipe).await;
-                            if let Some(work) = &adapter.work { work.witness_checked(); }
-                            adapter.answers.insert(key, opened);
-                        }
-                    }
-                    _ => {}
-                }
-            }
+            open_adapter_guards(adapter, database, keys, answers, None).await;
         }
         self
     }
 
-    /// The witnessed guards of this request that opened to a witness, by their seal: the evidence a placed database's owners
-    /// each read their part of (SHARD-v2 R43). Empty for a request with no witnessed guard.
-    pub fn opened_witnesses(&self) -> impl Iterator<Item = (&[u8], &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>)> {
-        self.adapter.iter().flat_map(|adapter| adapter.witnesses.iter())
-            .filter_map(|(sealed, opened)| opened.as_ref().ok().map(|witness| (sealed.as_slice(), witness)))
+    /// The ordered reader opens the seals for each guard round of this request.
+    pub fn with_guard_opening(
+        mut self, database: uuid::Uuid, keys: Arc<dyn rtdb_keys::tokens::TokenKeyRing>, answers: Arc<dyn AnswerHolds>,
+    ) -> Self {
+        if let Some(adapter) = &mut self.adapter {
+            adapter.guard_opening = Some(GuardOpening { database, keys, answers });
+        }
+        self
     }
 
-    /// The indexed Absent and Unchanged guards of this request, ordinary, conditional and staged alike, by predicate and basis:
-    /// the guards a placed database's owners each supply registry members and data-cell evidence for (SHARD-v2 R43).
-    pub fn indexed_guards(&self) -> impl Iterator<Item = (&rtdb_typed::filter::Predicate, Option<rtdb_value::coord::Version>)> {
-        self.adapter.iter().flat_map(|adapter| adapter.submit.all_guards()).filter_map(rtdb_typed::submit::Guard::indexed_basis)
+    pub async fn open_guard_round(&mut self, round: GuardRound) {
+        if let Some(adapter) = &mut self.adapter
+            && let Some(opening) = adapter.guard_opening.clone()
+        {
+            open_adapter_guards(adapter, opening.database, opening.keys.as_ref(), opening.answers.as_ref(), Some(round)).await;
+        }
+    }
+
+    /// The authenticated witness for this seal, if it opened.
+    pub fn opened_witness(&self, sealed: &[u8]) -> Option<&rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>> {
+        self.adapter.as_ref()?.witnesses.get(sealed)?.as_ref().ok()
     }
 
     /// Records the owners' selection of the indexed guard `predicate` at basis `since`, which the decision takes in place of
@@ -659,11 +716,10 @@ impl GuardedWrite {
         self.adapter.as_ref().map(|adapter| adapter.visibility.read_scope())
     }
 
-    /// The answer guards of this request that opened to a recorded answer, by their seal: the evidence a placed database's
-    /// owners each read their part of at the decision's predecessor (SHARD-v2 R38). Empty for a request with no answer guard.
-    pub fn opened_answers(&self) -> impl Iterator<Item = (&[u8], &rtdb_typed::recorded_answer::RecordedAnswer)> {
-        self.adapter.iter().flat_map(|adapter| adapter.answers.iter())
-            .filter_map(|((sealed, _), opened)| opened.as_ref().ok().map(|answer| (sealed.as_slice(), answer)))
+    /// The authenticated answer for this exact seal and recipe, if it opened.
+    pub fn opened_answer(&self, sealed: &[u8], recipe: &[u8]) -> Option<&rtdb_typed::recorded_answer::RecordedAnswer> {
+        let key = (sealed.to_vec(), rtdb_typed::recorded_answer::recipe_digest(recipe));
+        self.adapter.as_ref()?.answers.get(&key)?.as_ref().ok()
     }
 
     /// Records the caller's reservation turn (SHARD-v2 R40): its attempt and standing.

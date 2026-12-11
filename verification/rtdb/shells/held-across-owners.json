@@ -63,7 +63,7 @@
         "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
-        "a placed Publish opens its witness and answer guards through home's custody at rest before it is decided (ix-placeset, SHARD-v2 R42, R52)": "let\\s+resting\\s+=\\s+crate::owner::reads::held::RestingAnswers\\s+\\{\\s+custody:\\s+self\\.held_custody\\(guards\\.database\\),\\s+heads:\\s+&heads\\s+\\};\\s+let\\s+request\\s+=\\s+request\\.open_adapter_witnesses\\(guards\\.database,\\s+guards\\.tokens\\.as_ref\\(\\),\\s+&resting\\)\\.await;"
+        "a placed Publish opens the requested guard round through home's custody and the heads held at rest (SHARD-v2 R42, R52)": "let\\s+resting\\s+=\\s+crate::owner::reads::held::RestingAnswers\\s+\\{\\s+custody:\\s+self\\.held_custody\\(guards\\.database\\),\\s+heads\\s+\\};\\s*let request = if home\\.meta\\.shard_placement\\(\\)\\.is_absent\\(\\) \\{\\s*request\\.open_adapter_witnesses\\(guards\\.database, guards\\.tokens\\.as_ref\\(\\), &resting\\)\\.await\\s*\\} else \\{\\s*request\\.with_guard_opening\\(guards\\.database, Arc::clone\\(&guards\\.tokens\\), Arc::new\\(resting\\)\\)"
       }
     },
     {

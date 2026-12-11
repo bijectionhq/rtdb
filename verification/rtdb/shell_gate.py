@@ -1132,6 +1132,30 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("arm-observations", law, original, mutants)
 
+    def test_shard_arm_observations_only_collect_the_requested_owner_evidence(self):
+        for law, original, mutants in (
+            ("owner witness collection uses only the requested guard round (SHARD-v2 R38, R43)",
+             "let guards = round.guards(submit);",
+             ("let guards = submit.all_guards();",)),
+            ("the first owner round collects only selection evidence before the judge runs (SHARD-v2 X2, R43)",
+             "typed_places, GuardRound::Selection).await?;",
+             ("typed_places, GuardRound::Arm(Branch::Primary)).await?;",)),
+            ("the selected arm opens at the same predecessor before its reads join the decision (SHARD-v2 X2, R43)",
+             "ordered.typed_places, GuardRound::Arm(branch)).await?;",
+             ("ordered.typed_places, GuardRound::Selection).await?;",
+              "ordered.typed_places, GuardRound::Arm(Branch::Primary)).await?;")),
+            ("selection and arm rounds enumerate disjoint guard scopes (SHARD-v2 R43)",
+             "submit.selection_guards().filter(move |_| arm.is_none())",
+             ("submit.all_guards().filter(move |_| arm.is_none())",)),
+            ("lazy opening of a round does not redeem a seal from either unused guard scope (SHARD-v2 R42)",
+             ".filter(|branch| round.is_none_or(|round| round == GuardRound::Arm(*branch)))",
+             (".filter(|_| true)",)),
+            ("the judge waits for the selected arm's ordered evidence round (SHARD-v2 X2, R43)",
+             "ArmRead::Selecting => *arm = ArmRead::Requested(branch),",
+             ("ArmRead::Selecting => return Ok(()),",)),
+        ):
+            self.check_rejected_replacements("shard-arm-observations", law, original, mutants)
+
     def test_pending_dues_scope(self):
         """R78: an owner-scoped, coordinate-windowed pending-dues read resumes from a watermark at any cut."""
         for law, original, mutants in (
@@ -6772,11 +6796,11 @@ class ShellTests(unittest.TestCase):
             (admitted, "Self::Restricted { visibility, .. } => Some(visibility),", "Self::Restricted { .. } => None,"),
             (ready, "let visibility = request.visibility();", "let visibility = None;"),
             ("a shard writer's batch decision reads under the caller's visibility (SHARD-v2 §4)",
-             "WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility).with_typed_places(self.typed_places).with_single_shard(self.shard),",
-             "WriteContext::new(FEATURES, claims, None).with_typed_places(self.typed_places).with_single_shard(self.shard),"),
+             "WriteContext::new(FEATURES, claims, None)\n                        .with_visibility(ready.visibility).with_typed_places(typed_places).with_single_shard(self.shard);",
+             "WriteContext::new(FEATURES, claims, None).with_typed_places(typed_places).with_single_shard(self.shard);"),
             ("a cross-shard coordinator's decision, which reads every other shard at v - 1, reads under the caller's visibility (SHARD-v2 §4)",
-             "WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility).with_typed_places(self.typed_places),",
-             "WriteContext::new(FEATURES, claims, None).with_typed_places(self.typed_places),"),
+             "WriteContext::new(FEATURES, claims, None)\n                    .with_visibility(ready.visibility).with_typed_places(typed_places);",
+             "WriteContext::new(FEATURES, claims, None).with_typed_places(typed_places);"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -7961,7 +7985,7 @@ class ShellTests(unittest.TestCase):
             ("an owner that did not answer is never omitted: the read refuses incomplete",
              "if answered != *owners {", ("if answered == 0 {",)),
             ("every owner is counted before the round is used by a decision",
-             "require_every_owner(&round, &owed)?;\n        // SHARD-v2 R57 §4:", ("// SHARD-v2 R57 §4:",)),
+             "require_every_owner(&round, &owed)?;\n            // SHARD-v2 R57 §4:", ("// SHARD-v2 R57 §4:",)),
             ("an index's activation carries the owners' section coverage into the decision (SHARD-v2 ix-guard)",
              "held: coverage.held, missing: coverage.missing, owners: coverage.owners,",
              ("held: coverage.held, missing: 0, owners: 1,", "held: coverage.held, missing: 0, owners: coverage.owners,")),
@@ -9537,14 +9561,14 @@ class ShellTests(unittest.TestCase):
              ("match judge_unchanged_witness_parts(witness, parts, Version(u64::MAX)) {", "match Ok::<Option<Version>, Anomaly>(None) {")),
             ("every owner's part is read at the predecessor in the unchanged mode",
              "for (shard, owner_head) in &heads {", ("for (shard, owner_head) in heads.iter().take(1) {",)),
-            ("a cross-shard decision judges its witnessed guards before the branch",
-             "judge_witnessed(&mut self.pipeline, &buffers, peers.as_ref(), self.shard, request, self.typed_places)",
+            ("a cross-shard decision uses the ordered owner witness rounds (SHARD-v2 R43)",
+             "resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, admission, typed_places,",
              ("async { Ok::<Option<GuardedWrite>, Anomaly>(None) }",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_rejected_replacements(
-            shell, "a granted decision judges its witnessed guards over every owner before the branch",
-            "cross::judge_witnessed(&mut self.pipeline, &buffers, peers.as_ref(), self.shard, request, self.typed_places)",
+            shell, "a granted single-shard decision uses the ordered owner witness rounds (SHARD-v2 R43)",
+            "cross::resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, &mut admission, typed_places,",
             ("async { Ok::<Option<GuardedWrite>, Anomaly>(None) }",))
         self.check_rejected_replacements(
             shell, "the decision takes the owners' judgment of a witnessed guard in place of its own head's",
@@ -12523,13 +12547,16 @@ class ShellTests(unittest.TestCase):
              "before: Version(version.0.saturating_sub(1))", "before: version"),
             ("the shards' cut times merge by max", "*kept = (*kept).max(time);", ""),
             ("a decision or read over a placed table at N > 1 does not proceed with peers None: it refuses retryably",
-             "        require_peers_for(&head, &keys, own)?;\n        let decide = failing_closed(head, own, decide);", "        let decide = failing_closed(head, own, decide);"),
+             "        require_peers_for(&head, &keys, own)?;\n        let decide = failing_closed(head, own, |pipeline, reads| decide(pipeline, reads, request, None));", "        let decide = failing_closed(head, own, decide);"),
             ("a decision or read over a placed table at N > 1 does not proceed with peers None: it refuses retryably",
              "            require_peers_for(&head, &keys, own)?;\n            let decide = failing_closed(head.clone(), own, decide);", "            let decide = failing_closed(head.clone(), own, decide);"),
             ("a decision or read over a placed table at N > 1 does not proceed with peers None: it refuses retryably",
              "*shard != own && owned.iter().any(&reaches_placed)", "false && owned.iter().any(&reaches_placed)"),
             ("a decision or read over a placed table at N > 1 does not proceed with peers None: it refuses retryably",
              "require_peers_for(&head, more, own)?;", "let _ = more;"),
+            ("a decision or read over a placed table at N > 1 does not proceed with peers None: it refuses retryably",
+             "            require_peers_for(&head, &keys, own)?;\n            prefetch(&head, buffers, &keys, cut, admission).await?",
+             "            prefetch(&head, buffers, &keys, cut, admission).await?"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -12720,7 +12747,7 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             (single, "let window_now = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };",
              "let window_now = floor;"),
-            (single, "                        grant.frame(),\n                        window_now,", "                        grant.frame(),\n                        floor,"),
+            (single, "DecisionContext::for_write(grant.frame(), window_now,", "DecisionContext::for_write(grant.frame(), floor,"),
             (cross, "let floor = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };", ""),
             ("a shard writer's window-pending answer releases its versions and writes no frame",
              "                    released.push(grant.version);\n                    released.extend(grant.terminal);\n                    Planned::Reply(Err(rtdb_tx::decide::window_pending(retry_after)))",
@@ -16073,7 +16100,7 @@ class ShellTests(unittest.TestCase):
             ("a shard keeps an escrowed bound's block only where its key names that shard, never by placement (SHARD-v2 R59)",
              "if owns.shard_local(shard) {", ("if true {",)),
             ("a shard's own write is decided as a single shard's, so a bound row another shard holds is never staged there (SHARD-v2 R59)",
-             ".with_typed_places(self.typed_places).with_single_shard(self.shard),", (".with_typed_places(self.typed_places),",)),
+             ".with_typed_places(typed_places).with_single_shard(self.shard);", (".with_typed_places(self.typed_places),",)),
             ("a write whose spend moves a bound row elsewhere runs again as an Xact with the parent's owner (SHARD-v2 R59)",
              "*reply = self.transact_cross(ready, BTreeSet::from([self.shard, owner])).await;",
              ("*reply = self.transact_cross(ready, BTreeSet::from([self.shard])).await;",)),
@@ -22075,8 +22102,7 @@ class ShellTests(unittest.TestCase):
                  "unnamed cell (SHARD-v2 R43, R57 §3)")
         judged = ("a placed indexed Unchanged guard judges the registry once over every owner's part, and missing evidence is "
                   "unavailable (SHARD-v2 R43)")
-        collected = ("every indexed guard of a placed request is selected over the owners the writer collected at the one pin "
-                     "before the branch (SHARD-v2 R43)")
+        collected = "every indexed guard in the requested round uses all owner parts at the ordered pin (SHARD-v2 R43)"
         line = ("a placed indexed guard's basis takes the version line's one time, Home's where held, else the greatest any "
                 "owner records (SHARD-v2 R36)")
         absorb = "the owners' parts of one indexed guard fold into one deduplicated destination set (SHARD-v2 R43)"
@@ -22092,8 +22118,8 @@ class ShellTests(unittest.TestCase):
              "if let Some(error) = None::<Anomaly> {"),
             (judged, "match rtdb_tx::transact::judge_unchanged_witness_parts(&selected.registry, parts, before) {",
              "match Ok::<_, Anomaly>(None) {"),
-            (collected, "if witnessed.is_empty() && answered.is_empty() && indexed.is_empty() {",
-             "if witnessed.is_empty() && answered.is_empty() {"),
+            (collected, "if placement.is_absent() || (witnessed.is_empty() && answered.is_empty() && indexed.is_empty()) {",
+             "if placement.is_absent() || (witnessed.is_empty() && answered.is_empty()) {"),
             (collected, "let basis = since.unwrap_or(before);", "let basis = before;"),
             (line, "time = time.max(recorded.unwrap_or(Timestamp::MIN));", "time = recorded.unwrap_or(Timestamp::MIN);"),
             (absorb, "(Some(data), Some(more)) => data.places.extend(more.places),", "(Some(data), Some(more)) => data.places = more.places,"),
@@ -22974,7 +23000,7 @@ class ShellTests(unittest.TestCase):
             ("a place's text statistics lie with the owner of its anchor cell at the pin (SHARD-v2 R38, R57 \u00a73.1)",
              "Ok(placement.owner_at(locator.place(&table, place).anchor_cell(), before)?.shard == shard)", ("Ok(true)",)),
             ("a decision with peers serves its signed answer replays between its read rounds (SHARD-v2 R38)",
-             "replays.read_at(&head, buffers, admission).await?;", ("drop(replays);",)),
+             "ordered.answers.read_at(&head, buffers, admission).await?;", ("drop(replays);",)),
             ("a signed answer replay reads the owner head it was pinned to, the decider's own only at a single log (SHARD-v2 R38)",
              "observation.compare(owner.as_ref().unwrap_or(head), buffers, &self.memory, admission)",
              ("observation.compare(head, buffers, &self.memory, admission)",)),
@@ -23790,8 +23816,8 @@ class ShellTests(unittest.TestCase):
             ('a certified reader without a shard runtime redeems a placed set over the heads it follows, under the one judgment (ix-placeset)',
              'return self.redeem_followed(handle, &body, &owner).await;',
              ('let _ = owner;',)),
-            ("a placed Publish opens its witness and answer guards through home's custody at rest before it is decided (ix-placeset, SHARD-v2 R42, R52)",
-             'let request = request.open_adapter_witnesses(guards.database, guards.tokens.as_ref(), &resting).await;',
+            ("a placed Publish opens the requested guard round through home's custody and the heads held at rest (SHARD-v2 R42, R52)",
+             'request.with_guard_opening(guards.database, Arc::clone(&guards.tokens), Arc::new(resting))',
              ('let _ = resting;',)),
             ("home's shard is home's own database, whatever stream the placement names for it (SHARD-v2 R42)",
              'owners.insert(ShardId::HOME, home);',

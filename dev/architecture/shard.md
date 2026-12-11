@@ -109,6 +109,11 @@ A partial moves with its owner's last cell of the place by the handoff's carry, 
 A read sums the partials of every owner of `owners_at(place, cut)`, waits (bounded, then refuses retryably) for a handoff folded at the cut but not yet adopted, and checks that the owners' answers tile the place's cell space.
 A text statistic of a place several shards own is summed from every owner's exact sections at the cut, never from one owner's partial.
 A router is per (table, place, owner): each owner holds and calibrates the generations of the sections it owns, and a read routes through every owner's at the cut.
+The typed Alternative judge reads the common guards and condition at the granted predecessor before requesting an arm's observations.
+The owner collects witness parts and indexed answers for that arm at the same predecessor and resumes the shared judge with the enlarged read set (SHARD-v2 §4 X2, R38, R43).
+An owner reached only by an ordinary observation is a reader and takes no hold (R56).
+A placed Publish opens its seals by the same rounds, through the custody and authenticated heads captured at rest.
+
 A handoff of a range inside a place moves each row, deadline slot and index entry by the cell of its base row and no aggregate of the place (the giver keeps its partial); a held copy is decided by the owner of its source row's cell (its `source_place` and `source_id` columns name the row, so the wire is unchanged); a claim over a placed table commits as an Xact over every owner of a split place, so two guarded writes in different slices are ordered by their holds.
 The placement trail is in canonical form, validated as each `Place` folds and as a snapshot decodes: no empty range, no two adjacent ranges of one owner (a fold joins them), ranges sorted and disjoint; non-adjacent ranges of one owner are legal.
 There is no cap on the slices of a place. The trail's steps share structure (persistent maps), so a `Place` costs the ranges it changes. A split planner applies a minimum interval between splits of one place as a gating global, not as validation.

@@ -1576,3 +1576,58 @@ async fn a_placed_indexed_guard_unions_every_registry_owner_and_judges_the_regis
     assert!(!matches!(early, Ok(ref selection) if selection.registry_changed.is_none()),
         "a basis before the registry existed never reads as an unchanged registry");
 }
+
+
+#[tokio::test]
+async fn an_unselected_shard_arm_reads_no_remote_observation_and_names_no_participant() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use rtdb_typed::{filter::{Predicate, ValidSelect}, submit::{Alternative, AssertionGroup, Branch, Condition, Evidence, Guard}};
+    use crate::owner::reads::peers::PeerReads;
+
+    #[derive(Default)]
+    struct UnavailableOwner(AtomicUsize);
+
+    impl PeerReads for UnavailableOwner {
+        fn peer(&self, shard: ShardId) -> Option<ShardReader> {
+            assert_eq!(shard, ShardId(1));
+            self.0.fetch_add(1, Ordering::Relaxed);
+            None
+        }
+    }
+
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    write_parts(&mut home).await;
+    let peers = Arc::new(UnavailableOwner::default());
+    home.read_peers(peers.clone());
+
+    let submit = |writer: &ShardWriter, retry, place: &[u8]| {
+        let local = Guard::Absent {
+            predicate: Predicate {
+                table: parts_table(), places: BTreeSet::from([place.to_vec()]), families: BTreeSet::new(),
+                valid: ValidSelect::All, filter: None,
+            },
+        };
+        let request = typed(writer, retry, vec![put_part(&[retry], b"new")]);
+        let (_, submit) = request.transact().adapter_submit().unwrap();
+        GuardedWrite::adapter(PRINCIPAL, adapter::Submit {
+            alternative: Some(Alternative {
+                condition: Condition::Guards(AssertionGroup::new(vec![local]).unwrap()),
+                on_false: vec![adapter::Mutation::Observe(Guard::Absent { predicate: granted_parts() })],
+            }),
+            ..submit.clone()
+        })
+    };
+
+    let primary = submit(&home, 4, b"empty");
+    let receipt = home.transact(&[primary]).await.remove(0).unwrap();
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })));
+    assert!(receipt.xact_opening.is_none());
+    assert_eq!(peers.0.load(Ordering::Relaxed), 0);
+
+    let fallback = submit(&home, 5, b"home");
+    let error = home.transact(&[fallback]).await.remove(0).unwrap_err();
+    assert_eq!(error.code, rtdb_writer::errors::INCOMPLETE);
+    assert_eq!(peers.0.load(Ordering::Relaxed), 1);
+}

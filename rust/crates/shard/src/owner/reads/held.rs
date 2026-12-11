@@ -110,14 +110,14 @@ impl HeldCustody {
 /// against the owners' heads it already holds at rest. A record one log served is answered as is; its premise is judged where
 /// the guard is decided. A placed record is judged here under the same dependency-scoped certificate (SHARD-v2 R52) and
 /// authoritative floor (R42) as a read's redemption.
-pub(crate) struct RestingAnswers<'a> {
+pub(crate) struct RestingAnswers {
     pub(crate) custody: HeldCustody,
     /// Every owner's head at rest: home's and every owner's that owns cells.
-    pub(crate) heads: &'a BTreeMap<ShardId, HeadState>,
+    pub(crate) heads: BTreeMap<ShardId, HeadState>,
 }
 
 #[async_trait::async_trait]
-impl<'a> rtdb_tx::transact::AnswerHolds for RestingAnswers<'a> {
+impl rtdb_tx::transact::AnswerHolds for RestingAnswers {
     async fn redeem(&self, address: AnswerHandle) -> Result<bytes::Bytes> {
         let body = self.custody.at_home(address).await?;
         if RecordedAnswer::is_recorded_body(&body) { return Ok(body); }

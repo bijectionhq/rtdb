@@ -204,7 +204,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
             owner_settlements: None, staged_unchanged: Default::default(),
             staged_absent: Default::default(),
-            witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None, turn: Default::default(), unique_claims: None, closed_ancestors: false, submit: Submit {
+            guard_opening: None, witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None, turn: Default::default(), unique_claims: None, closed_ancestors: false, submit: Submit {
             database_id: [3; 32], retry_key: vec![5; 16], guards: Vec::new(),
             ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec() }],
             alternative: None, within: None,
@@ -1402,8 +1402,11 @@ fn owner_evidence_is_request_local_and_an_unopened_answer_is_not_collected() {
     let invalid = Anomaly::from_code(
         rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness).code(), "an answer that does not open",
     );
-    judged.adapter.as_mut().unwrap().answers.insert((vec![9], [0; 32]), Err(invalid));
-    assert_eq!(judged.opened_answers().count(), 0, "only an answer that opened is collected");
+    let sealed = vec![9];
+    let recipe = vec![10];
+    let digest = rtdb_typed::recorded_answer::recipe_digest(&recipe);
+    judged.adapter.as_mut().unwrap().answers.insert((sealed.clone(), digest), Err(invalid));
+    assert!(judged.opened_answer(&sealed, &recipe).is_none(), "only an answer that opened is collected");
     assert!(judged.adapter.as_ref().unwrap().owner_kept.is_some());
 }
 

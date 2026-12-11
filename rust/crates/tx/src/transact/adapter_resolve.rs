@@ -1481,6 +1481,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         match SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, assign,
             adapter.work.as_ref(), || fence_gate.judge(view.meta(), &adapter.fences.claims)) {
             Err(Refusal::ArmObservationsUnread(branch)) => {
+                if let Some(replays) = answer_replays { replays.require_arm(branch)?; }
                 predecessor.read_guards(adapter, submit.arm_observations(branch), assigned, answer_replays, BTreeSet::new())?;
                 predecessor.observed_arm = Some(branch);
             }

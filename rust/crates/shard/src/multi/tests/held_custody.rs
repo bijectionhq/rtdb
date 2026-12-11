@@ -76,7 +76,7 @@ async fn a_publish_opens_held_answers_at_rest_under_the_scoped_premise() {
         rtdb_fold_persisted::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
     ))]);
-    let resting = RestingAnswers { custody: custody.clone(), heads: &heads };
+    let resting = RestingAnswers { custody: custody.clone(), heads };
     assert_eq!(resting.redeem(single).await.unwrap().as_ref(), whole.as_slice());
     let placed = custody.hold(5, parts()).await.unwrap();
     assert!(resting.redeem(placed).await.is_err(), "a placed record is judged through its own premise");
