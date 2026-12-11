@@ -74,7 +74,7 @@
       ],
       "require": {
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: the first split registers a held copy at its source row's cell, by its source columns (K3, R57 §6)": "Locate::HeldSource\\(at\\) => match held_copy_source\\(table, event, memory\\)\\? \\{\\s*Some\\(\\(source, key\\)\\) => at\\(&source, &key\\),\\s*None => Cell::Home,",
-        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held posting registers nothing of its own, its copy registers the units it carries (R75)": "require_hold_selected\\(table, event, memory\\)\\?;\\s*if is_held_posting\\(table\\) \\{\\s*continue;\\s*\\}",
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held posting registers nothing of its own, its copy registers the units it carries (R75)": "require_hold_selected\\(table, event, memory\\)\\?;\\s*if is_held_units\\(table\\) \\{\\s*continue;\\s*\\}",
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: every other table keeps its own cell, a placed table's by its iid and any other at Home (R56)": "Locate::Home => Cell::Home,\\s*Locate::Iid => Cell::At\\(event\\.iid\\.cell\\(\\)\\),"
       }
     },
@@ -92,7 +92,7 @@
         "rust/crates/fold-persisted/src/catalog/unit_filter.rs"
       ],
       "require": {
-        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held copy is current only when its attachments name its hold's unit (R75)": "encoded_unit_digests\\(event, &\\[UNITS\\], memory\\)\\?\\.contains\\(&hold_unit_digest\\(&hold\\)\\)",
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held copy is current only when its attachments name its hold's unit (R75)": "encoded_unit_digests\\(event, &\\[UNITS\\], memory\\)\\?\\.contains\\(&UnitDigest::of\\(&hold_unit\\(&hold\\)\\)\\)",
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held posting is current only when it names an erasure unit (R75)": "!encoded_unit_digests\\(event, &\\[HELD_POSTING_UNITS\\], memory\\)\\?\\.is_empty\\(\\)",
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: the refusal is the typed code, bound to its kind (SHARD-v2 R75)": "Anomaly::from_code\\(crate::errors::PRE_CUTOVER_HELD, message\\.to_owned\\(\\)\\)"
       }
