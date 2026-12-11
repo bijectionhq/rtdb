@@ -219,6 +219,14 @@ async fn a_merged_shard_erase_waits_for_disposal_and_the_witnessed_lease_deadlin
     let [retired] = entry.shards().try_into().expect("the erase named the one placed shard");
     writer.merge_shard(ShardId(1)).await.unwrap();
     writer.flush().await.unwrap();
+    // The merge retires the giver; home's collection ends it once P2′ holds (SHARD-v2 R60 P1 §4): home's checkpoint covers the merge
+    // and home is rooted past v_m⁺, which a later write at a later time and two flush rounds give (GUESSED fixture, unrun).
+    clock.store(125, Ordering::SeqCst);
+    writer.adapter_submit(epoch, [4; 32], adapter::Submit {
+        database_id, retry_key: vec![9; 16], guards: vec![], ops: vec![put(b"after", b"placed", b"tenant/after")], alternative: None, within: None,
+    }, adapter::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    writer.flush().await.unwrap();
+    writer.flush().await.unwrap();
 
     let records = CollectionRecords::new(cell.store().as_ref());
     let progress = rtdb_erasure::progress::EraseProgressRecords::new(cell.storage().units(), "test");
@@ -469,6 +477,9 @@ async fn an_erase_after_a_merge_waits_for_the_retired_owner_database_it_does_not
     let position = *listed.last().unwrap();
     let later = fixtures::suspension::erase_ledger_entry(&cell, "test", DATABASE, position).await;
     assert!(later.shards().is_empty(), "the erase after the merge names no shard database");
+    // The later write rooted home past v_m⁺: the next flush round's collection ends the retired giver once P2′ holds (SHARD-v2
+    // R60 P1 §4; GUESSED fixture, unrun).
+    writer.flush().await.unwrap();
 
     let progress = rtdb_erasure::progress::EraseProgressRecords::new(cell.storage().units(), "test");
     cell.set_keeper_interval(4_000_000, 4_000_001);

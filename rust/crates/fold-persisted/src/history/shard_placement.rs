@@ -18,7 +18,7 @@ use rtdb_history::{Register, Section};
 use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::Place, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::{proto, schemas::{BEFORE_REQUIREMENT_SHARD_PLACEMENT_SNAPSHOT_ID, PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID, PRE_ISSUED_SHARD_PLACEMENT_SNAPSHOT_ID, PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME, UNFENCED_SHARD_PLACEMENT_SNAPSHOT_ID, UNNAMED_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID}};
+use crate::{proto, schemas::{BEFORE_REQUIREMENT_SHARD_PLACEMENT_SNAPSHOT_ID, PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID, PRE_ISSUED_SHARD_PLACEMENT_SNAPSHOT_ID, PRE_MERGED_SHARD_PLACEMENT_SNAPSHOT_ID, PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME, UNFENCED_SHARD_PLACEMENT_SNAPSHOT_ID, UNNAMED_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID}};
 use super::unit_scope::{AnchorChange, CarriedScopes, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes};
 
 /// The refusal of a `Place` record that the placement map cannot fold: an empty cell range, `Home` given to a shard
@@ -193,6 +193,11 @@ pub struct ShardPlacement {
     /// only once each of them is collected or gone, so the record outlives the merge that retired the database.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     retired: BTreeMap<u32, BTreeSet<[u8; 16]>>,
+    /// Every shard database a merge gave back to home, by database (SHARD-v2 R60 P1 §4 P2′): folded at the merge's `Place`, which
+    /// empties the shard, and ended at its `Stream{shard -> nil}`. Kept as `retired` is, so the retired-database pass judges P2′
+    /// on the merge's `Place` and a birth finds a giver merged above its cut. A database that never merged a shard folds none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    merged: BTreeMap<[u8; 16], MergedStream>,
     /// The adoptions home recorded (`Adoption`, SHARD-v2 R63), by shard number and then by the version of the `Place` the
     /// shard adopted, each with the version of the `Adoption` record: the durable evidence that a receiver's stream holds
     /// the `Adopted` of that `Place`, which a reader that sees only home's log judges a deadline holder by. A database of
@@ -297,6 +302,36 @@ impl OwnStream {
     pub fn database(&self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.database) }
 }
 
+/// A shard's own database a merge gave back to home (SHARD-v2 R60 P1 §4 P2′): it held `shard`'s stream from the record at
+/// `since`, the merge whose `Place` is at `place` gave the shard's last cells to home, and the `Stream{shard -> nil}` at `ended`
+/// retired it (`None` until it folds). The giver answers its moved cells below `place`, so it is retained, undisposed and seatable,
+/// until P2′ holds, and a birth at a cut below `place` finds it here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MergedStream {
+    shard: u32,
+    since: u64,
+    place: u64,
+    ended: Option<u64>,
+}
+
+impl MergedStream {
+    /// The shard whose stream the database held.
+    pub fn shard(&self) -> ShardId { ShardId(self.shard) }
+
+    /// The version of the record that named the database, above which the shard's versions lay in it.
+    pub fn since(&self) -> u64 { self.since }
+
+    /// `v_m`: the version of the merge's `Place`, which gave the shard's last cells to home.
+    pub fn place(&self) -> u64 { self.place }
+
+    /// The version of the `Stream{shard -> nil}` that retired the database: the merge procedure finished (its `Adopted`, which
+    /// lies below it, composed the giver's root). `None` while the merge is in flight.
+    pub fn ended(&self) -> Option<u64> { self.ended }
+
+    /// Whether the database held the shard's stream at the cut `at`: from its `Stream` up to, not including, the merge's `Place`.
+    pub fn held_at(&self, at: u64) -> bool { self.since < at && at < self.place }
+}
+
 /// One live turn of home's reservation book, as the `Reservation` records fold it (SHARD-v2 R40): whose it is, the canonical
 /// requirement it holds, the system microsecond it lapses at and its guard footprint in the typed layer's canonical bytes, which this
 /// map carries opaque. The book a home rebuilds on resume is these turns; one a record of `Ended` or `Lapsed` follows is gone.
@@ -369,7 +404,7 @@ impl ShardPlacement {
         self.version == 0 && self.ranges.is_empty() && self.epochs.is_empty() && self.streams.is_empty() && self.prepared.is_empty()
             && self.lease.is_none() && self.mark_w.is_none() && self.last_grants.is_empty() && self.issued.is_empty() && self.fences.is_empty()
             && self.erased_units.is_empty()
-            && self.seats.is_empty() && self.retired.is_empty() && self.adoptions.is_empty()
+            && self.seats.is_empty() && self.retired.is_empty() && self.merged.is_empty() && self.adoptions.is_empty()
             && self.scopes.snapshot_is_empty()
     }
 
@@ -434,6 +469,28 @@ impl ShardPlacement {
         self.retired.iter().flat_map(|(&shard, databases)| {
             databases.iter().map(move |database| (ShardId(shard), uuid::Uuid::from_bytes(*database)))
         })
+    }
+
+    /// The merge that gave `database` back to home, `None` for a database no merge retired: one a `Prepare` orphaned, or one
+    /// lost to a successor (SHARD-v2 R60 P1 §4 P2′).
+    pub fn merged_stream(&self, database: uuid::Uuid) -> Option<MergedStream> { self.merged.get(database.as_bytes()).copied() }
+
+    /// Every database a merge gave back to home, with its merge (SHARD-v2 R60 P1 §4).
+    pub fn merged_streams(&self) -> impl Iterator<Item = (uuid::Uuid, MergedStream)> + '_ {
+        self.merged.iter().map(|(database, merged)| (uuid::Uuid::from_bytes(*database), *merged))
+    }
+
+    /// The database that held `shard`'s stream at the cut `at`: its current one where that one was named at or below `at`, else
+    /// the database a merge above `at` gave back (SHARD-v2 R60 P1 §4, a giver merged above a birth's cut). `None` where the shard's
+    /// versions at `at` lie in no database of its own this map knows.
+    /// A successor named above `at` holds its lost predecessor's history, so the current database answers where no merge does.
+    pub fn database_at(&self, shard: ShardId, at: u64) -> Option<uuid::Uuid> {
+        let current = self.streams.get(&shard.0);
+        if let Some(stream) = current.filter(|stream| stream.since < at) {
+            return Some(stream.database());
+        }
+        self.merged.iter().find(|(_, merged)| merged.shard == shard.0 && merged.held_at(at)).map(|(database, _)| uuid::Uuid::from_bytes(*database))
+            .or_else(|| current.map(OwnStream::database))
     }
 
     pub fn retired_of(&self, shard: ShardId) -> impl Iterator<Item = uuid::Uuid> + '_ {
@@ -579,6 +636,10 @@ impl ShardPlacement {
         }
         if let Some(gave) = self.streams.get(&shard.0).map(|current| current.database).filter(|gave| *gave != database) {
             self.retired.entry(shard.0).or_default().insert(gave);
+            // The merge procedure finished: its `Adopted` composed the giver's root below this record (SHARD-v2 R60 P1 §4).
+            if database == [0; 16] && let Some(merged) = self.merged.get_mut(&gave).filter(|merged| merged.ended.is_none()) {
+                merged.ended = Some(at);
+            }
         }
         if database == [0; 16] {
             self.streams.remove(&shard.0);
@@ -604,7 +665,14 @@ impl ShardPlacement {
         if current.is_some_and(|current| epoch <= current) {
             return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A succession raises the lost shard's epoch"));
         }
+        let lost = self.streams.get(&shard.0).map(|stream| stream.database);
         self.stream(shard, database, at)?;
+        // A giver lost between its merge's `Place` and its `Adopted` (SHARD-v2 R60 P1 §3, L-a): its successor, built from the lost
+        // database's durable checkpoint and log, completes the merge, so the merge retires the successor's database.
+        if let Some(lost) = lost && let Some(merging) = self.merged.get(&lost).copied().filter(|merging| merging.ended.is_none()) {
+            self.merged.remove(&lost);
+            self.merged.insert(database, merging);
+        }
         self.epochs.insert(shard.0, epoch);
         self.fences.insert(shard.0, at);
         Ok(())
@@ -1110,6 +1178,16 @@ impl ShardPlacement {
         if trail.is_empty() {
             trail.push(PlacementStep { version: self.version, ranges: self.ranges.clone(), epochs: self.epochs.clone(), change: None });
         }
+        // A `Place` that gives home a shard's last cells is a merge (SHARD-v2 R60 P1 §4 P2′): the shard's own database is the giver
+        // the merge retires, recorded with the `Place`'s version.
+        if shard == ShardId::HOME {
+            for giver in from.iter().filter(|giver| **giver != ShardId::HOME) {
+                let emptied = !next.values().any(|(_, owner)| *owner == giver.0);
+                if let Some(stream) = self.streams.get(&giver.0).filter(|_| emptied) {
+                    self.merged.entry(stream.database).or_insert(MergedStream { shard: giver.0, since: stream.since, place: at, ended: None });
+                }
+            }
+        }
         self.ranges = next;
         if shard != ShardId::HOME {
             if self.epochs.get(&shard.0).is_some_and(|current| epoch > *current) {
@@ -1209,6 +1287,8 @@ impl Schema for ShardPlacement {
     /// The snapshot that kept its ranges as four-byte prefixes (SHARD-v2 R57 §2), read as the cells they mean. A node that
     /// predates cells reads none of the current schema: it refuses a snapshot it cannot read rather than read it as unplaced.
     const ANCESTORS: &'static [Ancestor<Self>] = &[
+        // The snapshot before the merged givers (SHARD-v2 R60 P1 §4 P2′) reads as one where no merge retired a database it records.
+        Ancestor { id: PRE_MERGED_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode },
         // The snapshot before the issued bounds (SHARD-v2 R60 §1 F1) reads as one where no shard was issued anything.
         Ancestor { id: PRE_ISSUED_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode },
         Ancestor { id: BEFORE_REQUIREMENT_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode },
@@ -1272,6 +1352,10 @@ impl Schema for ShardPlacement {
             reservation_fence: self.reservation_fence.map(|fence| proto::ReservationFenceEntry {
                 through: Some(fence.through), marker: Some(fence.marker), cap: Some(fence.cap), cap_time: fence.cap_time,
             }),
+            merged: self.merged.iter().map(|(database, merged)| proto::MergedStreamEntry {
+                shard: Some(merged.shard), database: Some(database.to_vec()), since: Some(merged.since), place: Some(merged.place),
+                ended: merged.ended,
+            }).collect(),
         }.encode_to_vec())
     }
 
@@ -1364,6 +1448,21 @@ impl ShardPlacement {
                 return Err(invalid_snapshot("A shard retires a database once, and never the nil id"));
             }
         }
+        let mut merged = BTreeMap::<[u8; 16], MergedStream>::new();
+        for entry in snapshot.merged {
+            let shard = not_home(entry.shard.ok_or_else(|| field("a merged stream's shard"))?)?;
+            let database: [u8; 16] = entry.database.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| field("a 16-byte merged database"))?;
+            let stream = MergedStream {
+                shard, since: entry.since.ok_or_else(|| field("a merged stream's version"))?,
+                place: entry.place.ok_or_else(|| field("a merge's Place"))?, ended: entry.ended,
+            };
+            if database == [0; 16] || stream.place <= stream.since || stream.ended.is_some_and(|ended| ended <= stream.place)
+                || stream.ended.is_some() != retired.get(&shard).is_some_and(|databases| databases.contains(&database))
+                || merged.insert(database, stream).is_some()
+            {
+                return Err(invalid_snapshot("A merge retires a database once, above its Place, and the ended ones are retired"));
+            }
+        }
         let mut adoptions = BTreeMap::<u32, BTreeMap<u64, u64>>::new();
         for entry in snapshot.adoptions {
             let shard = not_home(entry.shard.ok_or_else(|| field("an adoption's shard"))?)?;
@@ -1442,6 +1541,7 @@ impl ShardPlacement {
             seats,
             reservations,
             retired,
+            merged,
             adoptions,
             trail: PlacementTrail::default(),
         })
@@ -2519,5 +2619,46 @@ mod tests {
             assert_eq!(reopened.fold_record(&reserve(3), 15).unwrap().reservations().count(), 0);
             assert!(reopened.fold_record(&reserve(4), 15).is_err());
         }
+    }
+
+    /// SHARD-v2 R60 P1 §4 P2′ (unrun): a `Place` that gives home a shard's last cells records the shard's database as a merged
+    /// giver at the `Place`, its `Stream{shard -> nil}` ends it, a birth at a cut below the `Place` finds it, a giver lost mid-merge
+    /// hands the merge to its successor, a root snapshot carries it, and a map that never merged encodes none of it.
+    #[test]
+    fn a_merge_records_its_giver_at_the_place_and_ends_it_at_the_stream() {
+        let (giver, successor) = ([7; 16], [8; 16]);
+        let mut placement = ShardPlacement::default();
+        placement.stream(ShardId(1), giver, 5).unwrap();
+        placement.place(&[prefixes(5, Some(6))], ShardId(1), 1, 10).unwrap();
+        assert!(proto::ShardPlacementSnapshot::decode(placement.encode().unwrap().as_slice()).unwrap().merged.is_empty(), "no merge, no byte");
+        let unmerged = placement.clone();
+        placement.place(&[prefixes(5, Some(6))], ShardId::HOME, 0, 20).unwrap();
+        let merging = placement.merged_stream(uuid::Uuid::from_bytes(giver)).expect("the merge's Place records its giver");
+        assert_eq!((merging.shard(), merging.since(), merging.place(), merging.ended()), (ShardId(1), 5, 20, None));
+        assert_eq!(placement.database_at(ShardId(1), 15), Some(uuid::Uuid::from_bytes(giver)), "the giver held the shard below the Place");
+        assert_eq!(placement.database_at(ShardId(1), 20), Some(uuid::Uuid::from_bytes(giver)), "its stream is current until the Stream");
+
+        // L-a: the giver is lost mid-merge, and its successor completes the merge.
+        let mut lost = placement.clone();
+        lost.succeed(ShardId(1), successor, 2, 22).unwrap();
+        assert!(lost.merged_stream(uuid::Uuid::from_bytes(giver)).is_none(), "the lost database no longer carries the merge");
+        assert_eq!(lost.merged_stream(uuid::Uuid::from_bytes(successor)).map(|merged| merged.place()), Some(20), "its successor does");
+
+        placement.stream(ShardId(1), [0; 16], 25).unwrap();
+        assert_eq!(placement.merged_stream(uuid::Uuid::from_bytes(giver)).and_then(|merged| merged.ended()), Some(25), "the Stream ends the merge");
+        assert_eq!(placement.database_at(ShardId(1), 15), Some(uuid::Uuid::from_bytes(giver)), "a birth below the Place finds the retired giver");
+        assert_eq!(placement.database_at(ShardId(1), 30), None, "no database holds the shard above its merge");
+        let decoded = ShardPlacement::try_decode(&placement.encode().unwrap()).unwrap();
+        assert_eq!(decoded, placement, "the merged giver survives a restart from a root");
+        assert!(ShardPlacement::reads(PRE_MERGED_SHARD_PLACEMENT_SNAPSHOT_ID), "a root written before the merged givers is read");
+        assert!(unmerged.merged_streams().next().is_none(), "a Place that gives home nothing merges nothing");
+
+        let forged = proto::ShardPlacementSnapshot {
+            version: Some(0), merged: vec![proto::MergedStreamEntry {
+                shard: Some(1), database: Some(giver.to_vec()), since: Some(5), place: Some(20), ended: Some(25),
+            }], ..Default::default()
+        };
+        assert_eq!(ShardPlacement::try_decode(&forged.encode_to_vec()).unwrap_err().code.name, crate::errors::INVALID_PLACEMENT_SNAPSHOT.name,
+            "an ended merge names a retired database");
     }
 }

@@ -1171,10 +1171,12 @@ async fn a_database_of_shards_writes_each_shard_to_its_own_logkeeper_database() 
                 "shard {}'s write is merged once the frontier reaches it", shard.0);
         }
 
-        // Merging a shard back copies its tail into home's log and disposes of its database.
+        // Merging a shard back copies its tail into home's log and retires its database, kept seatable until P2′ holds
+        // (SHARD-v2 R60 P1 §4): the retired-database pass ends it then.
         let (shard, database, _) = moved[0];
         writer.merge_shard(shard).await.unwrap();
-        assert!(matches!(databases.log_of(database).await.unwrap().head().await.unwrap().value, Head::End { .. }), "the merged shard's database ended");
+        assert!(!matches!(databases.log_of(database).await.unwrap().head().await.unwrap().value, Head::End { .. }),
+            "the merged shard's database is retired, not ended, by the merge");
     }
 }
 

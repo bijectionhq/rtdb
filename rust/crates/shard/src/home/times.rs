@@ -37,6 +37,16 @@ impl VersionTimes {
     /// The time of the line at `cut`: that of the last timed grant at or below it, `None` where the ledger holds none there.
     pub(super) fn at(&self, cut: Version) -> Option<Timestamp> { self.times.range(..=cut).next_back().map(|(_, time)| *time) }
 
+    /// A version at or above `v⁺`, the first version of the line whose time exceeds the line's time at `v` (SHARD-v2 R60 P1 P2′),
+    /// as far as the ledger shows one: the first timed grant above `v` whose time exceeds the line's at `v`. Where the ledger holds
+    /// nothing at or below `v` (a home that resumed, or a `v` older than the grants it keeps), the line's time at `v` is at most
+    /// its time at the oldest grant kept, which lies above `v`, so the first grant whose time exceeds that one's is still at or
+    /// above `v⁺`: a bound that is never below it. `None` where no grant kept has a later time yet.
+    pub(super) fn after(&self, v: Version) -> Option<Version> {
+        let at = self.at(v).or_else(|| self.times.values().next().copied())?;
+        self.times.range(Version(v.0.saturating_add(1))..).find(|(_, time)| **time > at).map(|(version, _)| *version)
+    }
+
     /// `cut` snapped down below every timed grant that shares the time of the line at it with a grant above it (R60 RC6): the
     /// last version whose line time lies below that time. A cut whose time no grant above it shares is answered as it is, as is
     /// one the ledger holds no grant at or below.
@@ -78,6 +88,20 @@ mod tests {
         assert_eq!(times.snapped(Version(13)), Version(13), "no grant above 13 shares its time");
         assert_eq!(times.snapped(Version(11)), Version(11), "11 reads at 10's time, which nothing above shares");
         assert_eq!(times.snapped(Version(5)), Version(5), "a cut the ledger holds nothing at is answered as it is");
+    }
+
+    #[test]
+    fn the_first_version_after_a_time_is_the_first_grant_later_than_the_line_there() {
+        let mut times = VersionTimes::default();
+        assert_eq!(times.after(Version(5)), None, "an empty ledger shows no later version");
+        times.grant(Version(10), Timestamp(100));
+        times.grant(Version(12), Timestamp(100));
+        times.grant(Version(13), Timestamp(130));
+        assert_eq!(times.after(Version(10)), Some(Version(13)), "12 shares 10's time, so v⁺ is 13 (P2′)");
+        assert_eq!(times.after(Version(11)), Some(Version(13)), "11 reads at 10's time");
+        assert_eq!(times.after(Version(13)), None, "nothing later is granted yet");
+        assert_eq!(times.after(Version(5)), Some(Version(13)),
+            "a version below the ledger is bounded by the first grant later than the oldest one kept, never below v⁺");
     }
 
     #[test]

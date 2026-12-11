@@ -125,7 +125,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if symbol == "SHARD_PLACEMENT_SNAPSHOT" {
             // The schema before the issued bounds (SHARD-v2 R60 §1 F1): `ShardPlacementSnapshot.issued = 22`. Every older ancestor is
             // derived from it.
-            let mut pre_issued = canonical.clone();
+            // The schema before the merged givers (SHARD-v2 R60 P1 §4 P2′): no `MergedStreamEntry` and no
+            // `ShardPlacementSnapshot.merged = 23`. Every older ancestor is derived from it.
+            let mut pre_merged = canonical.clone();
+            let file = pre_merged.file.iter_mut().find(|file| file.name() == "placement.proto").ok_or("the placement file is absent")?;
+            file.message_type.retain(|ty| ty.name() != "MergedStreamEntry");
+            let snapshot = file.message_type.iter_mut().find(|ty| ty.name() == "ShardPlacementSnapshot").ok_or("the placement snapshot is absent")?;
+            snapshot.field.retain(|field| field.number() != 23);
+            let id: [u8; 32] = Sha256::digest(pre_merged.encode_to_vec()).into();
+            writeln!(schemas, "pub const PRE_MERGED_SHARD_PLACEMENT_SNAPSHOT_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+            let mut pre_issued = pre_merged.clone();
             let file = pre_issued.file.iter_mut().find(|file| file.name() == "placement.proto").ok_or("the placement file is absent")?;
             let snapshot = file.message_type.iter_mut().find(|ty| ty.name() == "ShardPlacementSnapshot").ok_or("the placement snapshot is absent")?;
             snapshot.field.retain(|field| field.number() != 22);

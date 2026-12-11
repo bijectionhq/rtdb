@@ -6247,10 +6247,8 @@ class ShellTests(unittest.TestCase):
             ("a tail over U is refused before anything is adopted",
              "let tail = copied_within(&frames, unpublished)?;", "let tail = crate::multi::shard::copied(&frames)?;"),
             ("a merge ends the stream once, only while the map still names it",
-             "let mut adopted = None;\n    // An `Adopted` a replay finds is one whose carries were published first (see `finish_merge_own`).\n    let mut carries_durable = true;\n    if home.placement().stream_of(giver).is_some() {",
-             "let mut adopted = None;\n    // An `Adopted` a replay finds is one whose carries were published first (see `finish_merge_own`).\n    let mut carries_durable = true;\n    if true {"),
-            ("a database already gone is disposed of",
-             "Err(error) if super::is_database_gone(&error) => {}", "Err(error) if false => {}"),
+             "let mut adopted = None;\n    if home.placement().stream_of(giver).is_some() {",
+             "let mut adopted = None;\n    if true {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -7464,7 +7462,7 @@ class ShellTests(unittest.TestCase):
             ("        reclaim.collect_with_shard_evidence(&seat.log, &head, &[]).await\n",))
         self.check_rejected_replacements(
             shell, "each shard's own database is collected before its evidence is read (SHARD-v2 R1)",
-            "sharded.collect_own_databases(core.options().database, reclaim).await;",
+            "sharded.collect_own_databases(core.options().database, checkpoint, reclaim).await;",
             ("",))
         self.check_rejected_replacements(
             shell, "the cell hands each shard's evidence, epoch and position as they are, to collection (SHARD-v2 R1)",
@@ -7513,7 +7511,7 @@ class ShellTests(unittest.TestCase):
             ("match Ok::<(), Anomaly>(()) {\n            Ok(()) => {}\n            Err(error) if super::is_database_gone(&error) => return self.disposal_settled(&log, database).await,",))
         self.check_rejected_replacements(
             shell, "every database a merge retired is driven to its disposal receipt by home's collection, resuming after a crash (SHARD-v2 R1)",
-            "for (shard, database) in self.home.placement().retired() {",
+            "for (shard, database) in placement.retired() {",
             ("for (shard, database) in std::iter::empty::<(ShardId, uuid::Uuid)>() {",))
         self.check_rejected_replacements(
             shell, "the cell disposes of an ended shard database as of any ended database, and reports Gone only for a gone one (SHARD-v2 R1)",
@@ -11104,12 +11102,9 @@ class ShellTests(unittest.TestCase):
              "let _ = decode_copied(&bytes);"),
             (merge, "giver_root.frontier, handoff.place",
              "Version(0), handoff.place"),
-            ("the giver's database is disposed of only after its Adopted and Stream nil are durable",
-             "    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;\n"
-             "    // The giver is the only copy of the carries until home's root holds them: it is disposed of only once they are durable.\n    if !carries_durable {\n        return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,\n            \"The giver's database is disposed of only once the carries it handed home are durable\"));\n    }\n    databases.dispose(port.database()).await?;",
-             "    databases.dispose(port.database()).await?;\n"
-             "    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;\n"
-             "    // The giver is the only copy of the carries until home's root holds them: it is disposed of only once they are durable.\n    if !carries_durable {\n        return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,\n            \"The giver's database is disposed of only once the carries it handed home are durable\"));\n    }\n"),
+            ("the merge ends the giver after its Adopted and appends Stream nil, and disposes of no database: P2′ keeps the giver (SHARD-v2 R60 P1 §4)",
+             "    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;\n    Ok(Merged { handoff, adopted, ended })",
+             "    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;\n    port.database();\n    Ok(Merged { handoff, adopted, ended })"),
             ("a failover takes the own database over before home's fence",
              "let log = databases.take_over(database).await?;", "let log = databases.open(database).await?;"),
             ("only a prepared database no Stream names is disposed of",
@@ -11938,10 +11933,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_a_merge_composes_the_giver_s_root_before_it_disposes_of_the_giver(self):
-        own = ("the own merge ends the giver and disposes of its database only once home's catalog composed the merge "
-               "(SHARD-v2 R60 P1)")
-        remote = ("the remote merge drops the giver's root, ends its stream and disposes of its database only once home's catalog "
-                  "composed the merge (SHARD-v2 R60 P1)")
+        own = "the own merge ends the giver only once home's catalog composed the merge (SHARD-v2 R60 P1)"
+        remote = "the remote merge drops the giver's root and ends its stream only once home's catalog composed the merge (SHARD-v2 R60 P1)"
         shell = "merge-readmit-order"
         for law, original, replacement in (
             (own, "    if !home_writer.composed(handoff.place) {\n        return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,",
@@ -12154,6 +12147,32 @@ class ShellTests(unittest.TestCase):
             (flush, "root.frontier >= fork_frontier(placement, shard, c)))", "root.frontier >= c))"),
             (flush, "let root = flush.flush(writer, needed).await?;", "let root = flush.flush(writer, c).await?;"),
             (flush, "if root.shard != shard || root.frontier < needed {", "if root.shard != shard || root.frontier < c {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_merged_giver_is_disposed_of_only_once_p2_prime_holds_on_v_m_plus(self):
+        """SHARD-v2 R60 P1 §4 P2′: a merged giver is retired at its merge, kept seatable, and disposed of by the retired-database
+        pass only once home's checkpoint covers the merge and home and every owner are rooted at or above v_m⁺."""
+        shell = "r60-dprime"
+        gate = "the retired-database pass disposes of a merged giver only once P2′ holds over it, on v_m⁺ home's line answers (SHARD-v2 R60 P1 §4)"
+        rule = "P2′: the merge finished, home's checkpoint covers the Stream that ended it, and home and every owner are rooted at or above v_m⁺ (SHARD-v2 R60 P1 §4)"
+        for law, original, replacement in (
+            (gate, "                && !retention::giver_disposable(", "                && retention::giver_disposable("),
+            # P2′ on v_m, not v_m⁺.
+            (gate, "self.home.line_after(Version(merged.place()))", "Some(Version(merged.place()))"),
+            (rule, "checkpoint.0 >= ended && checkpoint >= after", "checkpoint >= after"),
+            (rule, "frontier.is_some_and(|frontier| frontier >= after)", "frontier.is_some_and(|frontier| frontier.0 >= merged.place())"),
+            ("P2′ reads every current owner's newest durable root (SHARD-v2 R60 P1 §4)",
+             ".map(|root| root.frontier).max()))", ".map(|root| root.frontier).max().or(Some(Version(u64::MAX)))))"),
+            ("v⁺ is the first timed grant above v whose time exceeds the line's at v, bounded from above where the ledger holds nothing at v (SHARD-v2 R60 P1 §4)",
+             ".find(|(_, time)| **time > at)", ".find(|(_, time)| **time >= at)"),
+            ("a remote merge ends the giver's stream and disposes of no database: P2′ keeps the giver (SHARD-v2 R60 P1 §4)",
+             "    }\n    Ok(RemoteMerged { handoff, adopted })", "    }\n    databases.dispose(database).await?;\n    Ok(RemoteMerged { handoff, adopted })"),
+            ("a Place that gives home a shard's last cells records the shard's database as a merged giver at that Place (SHARD-v2 R60 P1 §4)",
+             "since: stream.since, place: at, ended: None", "since: stream.since, place: self.version, ended: None"),
+            ("the merged giver's Stream{-> nil} ends its merge (SHARD-v2 R60 P1 §4)", "                merged.ended = Some(at);\n", ""),
+            ("a giver lost mid-merge hands its merge to its successor, whose database the merge retires (SHARD-v2 R60 P1 §3 L-a)",
+             "            self.merged.insert(database, merging);\n", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -13078,7 +13097,7 @@ class ShellTests(unittest.TestCase):
             ("fold_fn", "|| place > self.version", ""),
             ("fold_fn", ".entry(place).or_insert(at);", ".insert(place, at);"),
             ("encode", "adoptions: self.adoptions.iter().flat_map(", "adoptions: Vec::<proto::AdoptionEntry>::new().into_iter().chain(self.adoptions.iter().flat_map("),
-            ("decode", "            retired,\n            adoptions,\n            trail: PlacementTrail::default(),", "            retired,\n            adoptions: BTreeMap::new(),\n            trail: PlacementTrail::default(),"),
+            ("decode", "            retired,\n            merged,\n            adoptions,\n            trail: PlacementTrail::default(),", "            retired,\n            merged,\n            adoptions: BTreeMap::new(),\n            trail: PlacementTrail::default(),"),
             ("hot", "head.shard_roots(), home, cell, |_, _| false)?", "&[], home, cell, |_, _| false)?"),
             ("hot", "|_, _| false)?", "|_, _| true)?"),
             ("record", "if shard == ShardId::HOME || self.placement().adopted(shard, place.0) {", "if shard == ShardId::HOME {"),
@@ -13396,7 +13415,6 @@ class ShellTests(unittest.TestCase):
             "a handoff of some cells of a place never drops the receiver's own text partial of it (SHARD-v2 R57 §3.1)",
             "            .with_handed_text_epochs(replace, &Vec::new(), &replaced);",
             ("            .with_handed_text_epochs(replace, &Vec::new(), &replaced).with_handed_text_epochs(absorb, &Vec::new(), &Vec::new());",))
-        durable = "    // The giver is the only copy of the carries until home's root holds them: it is disposed of only once they are durable.\n    if !carries_durable {\n"
         stats = "SHARD-v2 ix-stats, R27"
         for law, original, mutants in (
             (f"a handoff reads the giver's text partials of the places whose last cell it gives from its head, whole ({stats}, R57 §3.1)",
@@ -13453,16 +13471,12 @@ class ShellTests(unittest.TestCase):
             ("a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)",
              "    let carried = receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;\n", ("    let carried = false;\n",)),
             ("a merge into home publishes the carries it folded before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
-             "        carries_durable = home_writer.publish_carries(flush, carried).await?;\n", ("",)),
+             "        home_writer.publish_carries(flush, carried).await?;\n        // The `Adopted` composes the giver's root", ("        // The `Adopted` composes the giver's root",)),
             ("a merge into home publishes the carries it folded before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
-             "        carries_durable = home_writer.publish_carries(flush, carried).await?;\n        // The `Adopted` composes the giver's root into home's catalog as it folds (R60 P1 §3), before anything ends the giver.\n        home_writer.append_merge_adopted(handoff.place, shard, &merge, tail).await?\n",
-             ("        let adopted = home_writer.append_merge_adopted(handoff.place, shard, &merge, tail).await?;\n        carries_durable = home_writer.publish_carries(flush, carried).await?;\n        adopted\n",)),
-            ("a merged giver is disposed of only once the carries are durable, beside its composition (SHARD-v2 ix-guard, R28, V8, R60 P1)",
-             durable, ("    {\n",)),
+             "        home_writer.publish_carries(flush, carried).await?;\n        // The `Adopted` composes the giver's root into home's catalog as it folds (R60 P1 §3), before anything ends the giver.\n        home_writer.append_merge_adopted(handoff.place, shard, &merge, tail).await?\n",
+             ("        let adopted = home_writer.append_merge_adopted(handoff.place, shard, &merge, tail).await?;\n        home_writer.publish_carries(flush, carried).await?;\n        adopted\n",)),
             ("a merge driven from home publishes the carries it folded from the followed head before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
-             "            carries_durable = home_writer.publish_carries(flush, carried).await?;\n", ("",)),
-            ("a merge driven from home disposes of the giver only once the carries are durable (SHARD-v2 ix-guard, R28, V8)",
-             "    if !carries_durable {\n", ("    if false {\n",)),
+             "            home_writer.publish_carries(flush, carried).await?;\n            // The `Adopted` composes the listed root", ("            // The `Adopted` composes the listed root",)),
             ("a receiver on another node carries from the giver's head it is handed (SHARD-v2 ix-guard, R28, V8)",
              "adopt_tail(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished, flush, &floors)",
              ("adopt_tail(complete, home_log, giver_log, &HeadState::default(), handoff, receiver, frontier, unpublished, flush, &floors)",)),

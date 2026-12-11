@@ -59,7 +59,7 @@
         "rust/crates/shard/src/own_log.rs"
       ],
       "require": {
-        "a merge takes the tail only once the giver is complete through the Place": "if\\s*!home\\.complete_through\\(shard,\\s*handoff\\.place\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::GIVER_INCOMPLETE,\\s*\\\"The\\s+giver\\s+holds\\s+a\\s+version\\s+below\\s+the\\s+Place\\s+it\\s+has\\s+not\\s+written;\\s*merge\\s+once\\s+it\\s+is\\s+complete\\\"\\)\\);\\s*\\}\\s*(?://[^\\n]*\\s*)*let\\s+mut\\s+carries_durable[^;]*;\\s*let\\s+merge\\s*=\\s*MergeRoot[^;]*;\\s*let\\s+adopted\\s*=\\s*if\\s+home_writer\\.adopted\\(handoff\\.place\\)"
+        "a merge takes the tail only once the giver is complete through the Place": "if\\s*!home\\.complete_through\\(shard,\\s*handoff\\.place\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::GIVER_INCOMPLETE,\\s*\\\"The\\s+giver\\s+holds\\s+a\\s+version\\s+below\\s+the\\s+Place\\s+it\\s+has\\s+not\\s+written;\\s*merge\\s+once\\s+it\\s+is\\s+complete\\\"\\)\\);\\s*\\}\\s*(?://[^\\n]*\\s*)*let\\s+merge\\s*=\\s*MergeRoot[^;]*;\\s*let\\s+adopted\\s*=\\s*if\\s+home_writer\\.adopted\\(handoff\\.place\\)"
       }
     }
   ]

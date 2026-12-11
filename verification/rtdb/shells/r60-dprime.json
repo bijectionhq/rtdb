@@ -1,0 +1,55 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "the retired-database pass disposes of a merged giver only once P2′ holds over it, on v_m⁺ home's line answers (SHARD-v2 R60 P1 §4)": "for\\s*\\(shard,\\s*database\\)\\s*in\\s*placement\\.retired\\(\\)\\s*\\{(?:\\s*//[^\\n]*)*\\s*if\\s*let\\s*Some\\(merged\\)\\s*=\\s*placement\\.merged_stream\\(database\\)\\s*\\&\\&\\s*!retention::giver_disposable\\(\\&merged,\\s*home_checkpoint,\\s*self\\.home\\.line_after\\(Version\\(merged\\.place\\(\\)\\)\\),\\s*\\&owners\\)\\s*\\{\\s*continue;\\s*\\}\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*custody\\.adopt\\(database\\)",
+        "P2′ reads every current owner's newest durable root (SHARD-v2 R60 P1 §4)": "let\\s*owners:\\s*Vec<\\(ShardId,\\s*Option<Version>\\)>\\s*=\\s*placement\\.own_streams\\(\\)\\s*\\.map\\(\\|\\(shard,\\s*_\\)\\|\\s*\\(shard,\\s*durable\\.iter\\(\\)\\.filter\\(\\|root\\|\\s*root\\.shard\\s*==\\s*shard\\)\\.map\\(\\|root\\|\\s*root\\.frontier\\)\\.max\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/plane.rs"
+      ],
+      "require": {
+        "the retired-database pass judges P2′ against home's newest checkpoint, and an unread checkpoint keeps every giver (SHARD-v2 R60 P1 §4)": "let\\s*checkpoint\\s*=\\s*rtdb_fold_persisted::placed_roots::newest_checkpointed_frontier\\(core\\.unit_store\\(\\)\\.as_ref\\(\\),\\s*core\\.options\\(\\)\\.database\\)\\s*\\.await\\.unwrap_or_else\\(\\|error\\|\\s*\\{[^}]*None\\s*\\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded/retention.rs"
+      ],
+      "require": {
+        "P2′: the merge finished, home's checkpoint covers the Stream that ended it, and home and every owner are rooted at or above v_m⁺ (SHARD-v2 R60 P1 §4)": "let\\s*\\(Some\\(ended\\),\\s*Some\\(checkpoint\\),\\s*Some\\(after\\)\\)\\s*=\\s*\\(merged\\.ended\\(\\),\\s*home_checkpoint,\\s*after\\)\\s*else\\s*\\{\\s*return\\s*false\\s*\\};\\s*checkpoint\\.0\\s*>=\\s*ended\\s*\\&\\&\\s*checkpoint\\s*>=\\s*after\\s*\\&\\&\\s*owners\\.iter\\(\\)\\.all\\(\\|\\(_,\\s*frontier\\)\\|\\s*frontier\\.is_some_and\\(\\|frontier\\|\\s*frontier\\s*>=\\s*after\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home/times.rs"
+      ],
+      "require": {
+        "v⁺ is the first timed grant above v whose time exceeds the line's at v, bounded from above where the ledger holds nothing at v (SHARD-v2 R60 P1 §4)": "let\\s*at\\s*=\\s*self\\.at\\(v\\)\\.or_else\\(\\|\\|\\s*self\\.times\\.values\\(\\)\\.next\\(\\)\\.copied\\(\\)\\)\\?;\\s*self\\.times\\.range\\(Version\\(v\\.0\\.saturating_add\\(1\\)\\)\\.\\.\\)\\.find\\(\\|\\(_,\\s*time\\)\\|\\s*\\*\\*time\\s*>\\s*at\\)\\.map\\(\\|\\(version,\\s*_\\)\\|\\s*\\*version\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/remote_topology.rs"
+      ],
+      "require": {
+        "a remote merge ends the giver's stream and disposes of no database: P2′ keeps the giver (SHARD-v2 R60 P1 §4)": "home\\.begin_global\\(Record::Shard\\(ShardRecord::Stream\\s*\\{\\s*shard:\\s*giver,\\s*database:\\s*Uuid::nil\\(\\)\\s*\\}\\)\\)\\?\\.commit\\(\\)\\.await\\?;\\s*\\}\\s*Ok\\(RemoteMerged\\s*\\{\\s*handoff,\\s*adopted\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "a Place that gives home a shard's last cells records the shard's database as a merged giver at that Place (SHARD-v2 R60 P1 §4)": "if\\s*shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*for\\s*giver\\s*in\\s*from\\.iter\\(\\)\\.filter\\(\\|giver\\|\\s*\\*\\*giver\\s*!=\\s*ShardId::HOME\\)\\s*\\{\\s*let\\s*emptied\\s*=\\s*!next\\.values\\(\\)\\.any\\(\\|\\(_,\\s*owner\\)\\|\\s*\\*owner\\s*==\\s*giver\\.0\\);\\s*if\\s*let\\s*Some\\(stream\\)\\s*=\\s*self\\.streams\\.get\\(\\&giver\\.0\\)\\.filter\\(\\|_\\|\\s*emptied\\)\\s*\\{\\s*self\\.merged\\.entry\\(stream\\.database\\)\\.or_insert\\(MergedStream\\s*\\{\\s*shard:\\s*giver\\.0,\\s*since:\\s*stream\\.since,\\s*place:\\s*at,\\s*ended:\\s*None\\s*\\}\\);",
+        "the merged giver's Stream{-> nil} ends its merge (SHARD-v2 R60 P1 §4)": "if\\s*database\\s*==\\s*\\[0;\\s*16\\]\\s*\\&\\&\\s*let\\s*Some\\(merged\\)\\s*=\\s*self\\.merged\\.get_mut\\(\\&gave\\)\\.filter\\(\\|merged\\|\\s*merged\\.ended\\.is_none\\(\\)\\)\\s*\\{\\s*merged\\.ended\\s*=\\s*Some\\(at\\);\\s*\\}",
+        "a giver lost mid-merge hands its merge to its successor, whose database the merge retires (SHARD-v2 R60 P1 §3 L-a)": "if\\s*let\\s*Some\\(lost\\)\\s*=\\s*lost\\s*\\&\\&\\s*let\\s*Some\\(merging\\)\\s*=\\s*self\\.merged\\.get\\(\\&lost\\)\\.copied\\(\\)\\.filter\\(\\|merging\\|\\s*merging\\.ended\\.is_none\\(\\)\\)\\s*\\{\\s*self\\.merged\\.remove\\(\\&lost\\);\\s*self\\.merged\\.insert\\(database,\\s*merging\\);"
+      }
+    }
+  ]
+}

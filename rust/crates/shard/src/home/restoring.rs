@@ -167,6 +167,10 @@ impl Home {
     /// snaps it again over the owners' durable batch times once they are flushed.
     pub fn snap_ties(&self, cut: Version) -> Version { self.lock().times.snapped(cut) }
 
+    /// A version at or above `v⁺`, the first version whose time exceeds the line's at `v` (SHARD-v2 R60 P1 P2′), as far as home's
+    /// ledger of timed grants shows one, never below it; `None` where it shows none yet.
+    pub fn line_after(&self, v: Version) -> Option<Version> { self.lock().times.after(v) }
+
     /// Waits until every owner of `owners` holds no version granted and unsettled (R60 M1): each one's keyed acknowledgement that
     /// it can give no further acknowledgement of a version the pause holds. Grants are refused meanwhile, so each owner's set only
     /// shrinks. An owner still unsettled after `patience` is unreachable: refused Busy

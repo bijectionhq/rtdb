@@ -287,8 +287,11 @@ async fn a_retired_shard_database_resumes_its_disposal_after_a_crash_and_publish
 
     let cell = Cell::new();
     let (writer, giver, _) = raised_across_a_merge(&cell).await;
+    // The merge retired the giver; home's first collection once P2′ holds (the fixture's later writes and flush root every owner
+    // past the merge, GUESSED) ends it by a drop (SHARD-v2 R60 P1 §4).
+    writer.flush_read().fixture_collect().await.unwrap();
     let Head::End { end, cause: EndCause::Terminal { last: Some(last), .. }, .. } = cell.logs.observer(giver).head().await.unwrap().value
-        else { panic!("a merge disposes of the giver's database by a drop") };
+        else { panic!("the retired-database pass disposes of the giver's database by a drop") };
     // The crash: the terminal segment's drop was admitted and journalled, and nothing after it ran.
     let last = logkeeper_contract::SegmentRef::new(*last);
     let segment = uuid::Uuid::from_u128(last.id.0);

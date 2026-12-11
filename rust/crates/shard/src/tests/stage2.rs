@@ -283,9 +283,9 @@ async fn a_failed_over_own_stream_shard_is_fenced_and_its_undecided_transaction_
 }
 
 /// Migration back (SHARD-v1 §8, SHARD-v2 §2): merging a moved shard into home copies its tail, read from its own log,
-/// into home's `Adopted`, ends the shard, gives its stream back to home's log and disposes of its database.
+/// into home's `Adopted`, ends the shard and gives its stream back to home's log, retiring its database (kept until P2′ holds).
 #[tokio::test]
-async fn merging_a_moved_shard_into_home_copies_its_tail_and_disposes_of_its_database() {
+async fn merging_a_moved_shard_into_home_copies_its_tail_and_retires_its_database() {
     let (database, databases, ports) = staged(2).await;
     let port = &ports[&ShardId(1)];
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
@@ -298,7 +298,7 @@ async fn merging_a_moved_shard_into_home_copies_its_tail_and_disposes_of_its_dat
     assert!(home.adopted(merged.handoff.place));
     assert_eq!(database.home.route(ONE).shard, ShardId::HOME);
     assert!(database.home.placement().stream_of(ShardId(1)).is_none(), "the stream is back in home's log");
-    assert!(!databases.live(database_of(1)), "the shard's database is disposed of");
+    assert!(databases.live(database_of(1)), "the shard's database is retired, kept seatable until P2′ holds (R60 P1 §4)");
     let adopted = merged.adopted.unwrap();
     let (_, frame) = database.log.frames().into_iter().find(|(lsn, _)| *lsn == adopted.lsn).unwrap();
     let Record::Shard(ShardRecord::Adopted { tail: rtdb_format::log_record::shard::AdoptedTail::Copied(copied), .. }) = frame.record else {

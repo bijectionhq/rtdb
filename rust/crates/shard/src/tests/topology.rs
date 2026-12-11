@@ -186,7 +186,7 @@ async fn a_merge_gives_a_shard_s_places_back_and_home_adopts_its_tail_before_it_
     assert_eq!(home.applied_through(), Version(written), "home's state holds the merged shard's tail");
     assert!(home.adopted(merged.handoff.place));
     assert_eq!(merged.ended.cut().basis.position(), written);
-    assert!(!database.databases.live(shard_database(ShardId(1))), "the merged shard's database is disposed of");
+    assert!(database.databases.live(shard_database(ShardId(1))), "the merged shard's database is retired, kept seatable until P2′ holds");
     assert_eq!(database.databases.references(), vec![(None, shard_database(ShardId(1)))],
         "home's reference to the giver's database stands before the Place, so the giver's disposal keeps what home composed (R60 P1 §6)");
     let adopted = merged.adopted.unwrap();
@@ -544,7 +544,8 @@ async fn a_resumed_home_grants_above_a_merged_shard_s_last_time() {
 }
 
 /// A merge that crashed between its `Place` and its `Adopted` rolls forward when repeated (SHARD-v2 R60 P1 §3): the repeat
-/// adopts the tail above the giver's listed root, composes at its `Adopted`, and only then disposes of the giver's database.
+/// adopts the tail above the giver's listed root, composes at its `Adopted`, and retires the giver's database, kept undisposed and
+/// seatable until P2′ holds (SHARD-v2 R60 P1 §4).
 /// GUESSED fixture (unrun): that the receiver's base root is listed in home's root of roots once the split adopted.
 #[tokio::test]
 async fn an_own_merge_crashed_between_its_place_and_its_adopted_rolls_forward_when_repeated() {
@@ -562,12 +563,15 @@ async fn an_own_merge_crashed_between_its_place_and_its_adopted_rolls_forward_wh
     assert!(database.databases.live(shard_database(ShardId(1))));
 
     let merged = crate::own_log::finish_merge_own(
-        &database.home, &port, database.databases.as_ref(), one, &mut home, giver_root, u64::MAX, handoff.clone(), None).await.unwrap();
+        &database.home, &port, one, &mut home, giver_root, u64::MAX, handoff.clone(), None).await.unwrap();
     assert!(home.composed(handoff.place), "the repeat composes the giver's root at its Adopted");
     assert!(home.head().catalog().pending_merges().is_empty());
     assert!(merged.adopted.is_some(), "and appends the one Adopted");
     assert_eq!(home.applied_through(), Version(written), "every row is readable from home");
-    assert!(!database.databases.live(shard_database(ShardId(1))), "the giver's database is disposed of after the composition");
+    assert!(database.databases.live(shard_database(ShardId(1))),
+        "the giver's database is retired, not disposed of: it is kept seatable until P2′ holds (R60 P1 §4)");
+    assert!(database.home.placement().merged_stream(shard_database(ShardId(1))).is_some_and(|merged| merged.ended().is_some()),
+        "the placement records the finished merge that retired it");
 }
 
 // A row's deadline slot is part of the state of the place the row lies at, so it moves with the place (SHARD-v2 R12,
@@ -1255,8 +1259,9 @@ async fn a_receiver_keeps_the_named_holds_before_its_adopted_and_a_repeat_lands_
     assert_eq!(two.named_floor(), Some(Version(1)), "the adopted receiver keeps it");
 }
 
-/// SHARD-v2 ix-guard (R28): home publishes the carries a merge folded, flushing before it appends its `Adopted`, and the
-/// giver's database is disposed of only after that flush.
+/// SHARD-v2 ix-guard (R28): home publishes the carries a merge folded, flushing before it appends its `Adopted`. The merge
+/// disposes of nothing: the giver's database is retired, and the retired-database pass disposes of it once P2′ holds, home's
+/// checkpoint covering the merge first (R60 P1 §4).
 #[tokio::test]
 async fn a_merged_giver_is_not_disposed_of_before_home_publishes_the_carries() {
     let database = Database::new();
@@ -1272,8 +1277,8 @@ async fn a_merged_giver_is_not_disposed_of_before_home_publishes_the_carries() {
     let giver_root = super::listed_root(&home, one.shard());
     let merged = merge_own_into_home(&database.home, &port, &databases, one, &mut home, giver_root, u64::MAX, Some(&flush)).await.unwrap();
     assert!(merged.adopted.is_some());
-    assert_eq!(*events.lock().unwrap(), vec!["flush 2".to_owned(), "dispose".to_owned()],
-        "home publishes the two carries it folded first, and the giver's database is disposed of after");
+    assert_eq!(*events.lock().unwrap(), vec!["flush 2".to_owned()],
+        "home publishes the two carries it folded, and the merge disposes of no database (P2′ waits for home's checkpoint)");
     assert_eq!(home.head().meta.moved_carries(|_, _| true), giver_carries(), "home's carries for the merged places are the giver's");
 }
 
@@ -1373,8 +1378,8 @@ async fn an_epoch_set_follows_its_place_across_a_split_and_survives_a_crash_befo
     assert_eq!(epoch_places(&one.head().meta).len(), 2, "the giver keeps what it held");
 }
 
-/// SHARD-v2 ix-stats (R27): a merge publishes the epoch sets it folded home before the `Adopted`, and the giver's database
-/// is disposed of only after.
+/// SHARD-v2 ix-stats (R27): a merge publishes the epoch sets it folded home before the `Adopted`; the giver's database is
+/// retired, never disposed of by the merge (R60 P1 §4 P2′).
 #[tokio::test]
 async fn a_merged_giver_s_epoch_sets_are_published_by_home_before_the_giver_is_disposed_of() {
     let database = Database::new();
@@ -1389,8 +1394,8 @@ async fn a_merged_giver_s_epoch_sets_are_published_by_home_before_the_giver_is_d
 
     let giver_root = super::listed_root(&home, one.shard());
     merge_own_into_home(&database.home, &port, &databases, one, &mut home, giver_root, u64::MAX, Some(&flush)).await.unwrap();
-    assert_eq!(*events.lock().unwrap(), vec!["flush 0".to_owned(), "dispose".to_owned()],
-        "home flushes for the epoch set though it folded no kept count, and the giver is disposed of after");
+    assert_eq!(*events.lock().unwrap(), vec!["flush 0".to_owned()],
+        "home flushes for the epoch set though it folded no kept count, and the merge disposes of no database");
     assert_eq!(documents_at(&home.head().meta, b"moved").map(|(_, documents)| documents), Some(640));
 }
 

@@ -419,7 +419,7 @@ async fn a_shard_is_given_back_once_and_a_repeat_answers_the_same_place() {
 }
 
 /// A merge driven from home: the giver's writer runs elsewhere and is never called. Home places its ranges back, waits for
-/// it to be complete, fences its database, adopts its tail copied, ends its stream and disposes of its database; asked again
+/// it to be complete, fences its database, adopts its tail copied and ends its stream, retiring its database; asked again
 /// at every point it finishes what is left and answers the same `Place`.
 #[tokio::test]
 async fn a_remote_shard_is_merged_into_home_once_and_a_repeat_finds_each_step_done() {
@@ -438,7 +438,7 @@ async fn a_remote_shard_is_merged_into_home_once_and_a_repeat_finds_each_step_do
     assert!(merged.adopted.is_some());
     assert_eq!(loopback.database.home.route(ONE).shard, ShardId::HOME);
     assert!(loopback.database.home.placement().stream_of(giver).is_none(), "the stream is back in home's log");
-    assert!(!loopback.databases.live(loopback.database_of(1)), "the giver's database is disposed of");
+    assert!(loopback.databases.live(loopback.database_of(1)), "the giver's database is retired, kept seatable until P2′ holds (R60 P1 §4)");
     assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Stream { shard, database } if *shard == giver && database.is_nil())), 1);
     assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Adopted { from, .. } if *from == giver)), 1);
 
@@ -472,7 +472,7 @@ async fn a_merge_before_the_giver_is_complete_is_refused_and_finishes_when_asked
     }).await.unwrap();
     let merged = merge_remote(&loopback.database.home, log, &mut home, &*loopback.shards(), &heads, giver, loopback.database_of(1), u64::MAX, None).await.unwrap();
     assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Place { shard, .. } if *shard == ShardId::HOME)), 1, "one Place for both calls");
-    assert!(!loopback.databases.live(loopback.database_of(1)));
+    assert!(loopback.databases.live(loopback.database_of(1)), "the giver is retired, kept seatable until P2′ holds (R60 P1 §4)");
     assert!(merged.handoff.place >= owed);
 }
 
@@ -523,7 +523,7 @@ async fn a_failover_repeated_after_a_home_restart_answers_the_epoch_it_holds() {
 }
 
 /// A remote merge that crashed between its `Place` and its `Adopted`, repeated, rolls forward (SHARD-v2 R60 P1 §3): it composes
-/// the giver's listed root at its one `Adopted` before it ends the stream and disposes of the giver's database. GUESSED
+/// the giver's listed root at its one `Adopted` before it ends the stream and retires the giver's database. GUESSED
 /// fixture (unrun): that the staged receiver's root is listed in home's root of roots.
 #[tokio::test]
 async fn a_remote_merge_crashed_between_its_place_and_its_adopted_rolls_forward_when_repeated() {
@@ -543,7 +543,7 @@ async fn a_remote_merge_crashed_between_its_place_and_its_adopted_rolls_forward_
     assert!(home.composed(handoff.place), "the repeat composes the giver's root at its Adopted");
     assert!(merged.adopted.is_some());
     assert_eq!(home.applied_through(), Version(written));
-    assert!(!loopback.databases.live(loopback.database_of(1)));
+    assert!(loopback.databases.live(loopback.database_of(1)), "the giver is retired, kept seatable until P2′ holds (R60 P1 §4)");
     assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Adopted { from, .. } if *from == giver)), 1);
 }
 

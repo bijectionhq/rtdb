@@ -692,6 +692,21 @@ pub async fn newest_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<Che
     Ok(objects.into_iter().find_map(|(_, image)| image.basis.checkpoint().cloned()))
 }
 
+/// The frontier of the root `db`'s newest checkpoint carries (SHARD-v2 R60 P1 §4 P2′): every version at or below it is in a root
+/// a replay of `db` from durable state alone starts at or above, so no record at or below it is folded again. `None` where no
+/// root object carries a checkpoint, or the newest one is no flushed root.
+pub async fn newest_checkpointed_frontier(store: &UnitStore, db: Uuid) -> Result<Option<rtdb_value::coord::Version>> {
+    for (_, image) in root_images(store, db).await?.into_iter().rev() {
+        if image.basis.checkpoint().is_some() {
+            return Ok(match image.decode()? {
+                ColdRoot::Root(root) => Some(root.root_publish.frontier),
+                ColdRoot::Fork(_) | ColdRoot::Empty { .. } => None,
+            });
+        }
+    }
+    Ok(None)
+}
+
 pub async fn oldest_root_position(store: &UnitStore, db: Uuid) -> Result<Option<u64>> {
     let Some(oldest) = store.list_page(&roots_prefix_key(db)?, None, 1).await?.pop() else { return Ok(None) };
     let bytes = match store.read_object(&oldest.key, ObjectRead::Fresh).await {

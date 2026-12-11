@@ -147,6 +147,19 @@ message ShardPlacementSnapshot {
   // SHARD-v2 R60 §1 F1, additive: each shard's issued bound, which never falls. A database whose home issued nothing to a shard
   // writing its own database, and every database of one shard, writes none.
   repeated LastGrantEntry issued = 22;
+  // SHARD-v2 R60 P1 §4 P2′, additive: each database a merge gave back to home, with the `Place` that emptied its shard and the
+  // `Stream{shard -> nil}` that retired it. A database that never merged a shard writes none.
+  repeated MergedStreamEntry merged = 23;
+}
+
+// SHARD-v2 R60 P1 §4 P2′: `database` held `shard`'s stream from the record at `since`; the merge whose `Place` is at `place` gave
+// the shard's last cells to home, and the `Stream` at `ended` (absent until it folds) gave the stream back to home's log.
+message MergedStreamEntry {
+  optional uint32 shard = 1;
+  optional bytes database = 2;
+  optional uint64 since = 3;
+  optional uint64 place = 4;
+  optional uint64 ended = 5;
 }
 
 // SHARD-v2 R60 §3: every reservation turn at or below `through` was issued in an incarnation the in-place restore whose marker is

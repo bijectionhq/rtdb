@@ -30,7 +30,7 @@
         "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
-        "home adopts a retired owner's held parts before its disposal, and skips the disposal if it cannot (SHARD-v2 R42)": "for\\s+\\(shard,\\s+database\\)\\s+in\\s+self\\.home\\.placement\\(\\)\\.retired\\(\\)\\s+\\{\\s+if\\s+let\\s+Err\\(error\\)\\s+=\\s+custody\\.adopt\\(database\\)\\.await\\s+\\{[^}]*?continue;\\s+\\}\\s+if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.own\\.drive_disposal\\(database,\\s+reclaim\\)\\.await"
+        "home adopts a retired owner's held parts before its disposal, and skips the disposal if it cannot (SHARD-v2 R42)": "for\\s+\\(shard,\\s+database\\)\\s+in\\s+placement\\.retired\\(\\)\\s+\\{[\\s\\S]*?\\{\\s*continue;\\s*\\}\\s+if\\s+let\\s+Err\\(error\\)\\s+=\\s+custody\\.adopt\\(database\\)\\.await\\s+\\{[^}]*?continue;\\s+\\}\\s+if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.own\\.drive_disposal\\(database,\\s+reclaim\\)\\.await"
       }
     },
     {

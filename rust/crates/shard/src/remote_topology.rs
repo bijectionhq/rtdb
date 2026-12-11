@@ -273,11 +273,11 @@ pub struct RemoteMerged {
 ///    giver's node, which flushes on its own gate, flushes and the merge is asked again.
 /// 3. Home's writer adopts the tail, at most `U` bytes of it, copied, and re-admits the giver's files by `Place` without
 ///    copy from the giver's head, read as a follower reads it (`heads`).
-/// 4. The giver's root leaves the root of roots, home appends `Stream{giver -> nil}`, and the giver's database is disposed of.
+/// 4. The giver's root leaves the root of roots and home appends `Stream{giver -> nil}`. The giver's database is retired, kept
+///    undisposed and seatable until P2′ holds, and the retired-database pass disposes of it then (SHARD-v2 R60 P1 §4).
 ///
 /// Every step is skipped once done, from durable state: the giver owns no place (1), home's writer holds the `Adopted`
-/// keyed by the `Place` (3), the placement map names no stream for the giver (4), and a disposal of a database already
-/// gone is done. A call repeated after a lost reply, or after home restarted between the steps, finishes what is left and
+/// keyed by the `Place` (3), and the placement map names no stream for the giver (4). A call repeated after a lost reply, or after home restarted between the steps, finishes what is left and
 /// answers the same `Place`.
 pub async fn merge_remote(
     home: &Arc<Home>, home_log: &dyn StreamTail, home_writer: &mut ShardWriter, databases: &dyn ShardDatabases,
@@ -301,8 +301,6 @@ pub async fn merge_remote(
     }
     let handoff = give_back_remote(home, home_log, giver).await?;
     let mut adopted = None;
-    // An `Adopted` a replay finds is one whose carries were published first (see `finish_merge_own`).
-    let mut carries_durable = true;
     if home.placement().stream_of(giver).is_some() {
         if !home.complete_through(giver, handoff.place) {
             return Err(Anomaly::from_code(crate::errors::GIVER_INCOMPLETE,
@@ -329,7 +327,7 @@ pub async fn merge_remote(
             let carried = home_writer.carry_kept_totals(&followed, handoff.place, &handoff.places)?;
             let carried = home_writer.carry_staged_parts(&followed, handoff.place, &handoff.places).await? || carried;
             // The carries reach home's root, published, before the `Adopted` that a replay would otherwise find without them.
-            carries_durable = home_writer.publish_carries(flush, carried).await?;
+            home_writer.publish_carries(flush, carried).await?;
             // The `Adopted` composes the listed root into home's catalog as it folds (R60 P1 §3).
             adopted = home_writer.append_merge_adopted(handoff.place, giver, &MergeRoot { root: &listed, census: &followed }, tail).await?;
         } else if !home_writer.composed(handoff.place) {
@@ -345,15 +343,6 @@ pub async fn merge_remote(
         drop_shard_root(home_writer, giver)?;
         home.forget_published_root(giver);
         home.begin_global(Record::Shard(ShardRecord::Stream { shard: giver, database: Uuid::nil() }))?.commit().await?;
-    }
-    // The giver is the only copy of the carries until home's root holds them: it is disposed of only once they are durable.
-    if !carries_durable {
-        return Err(invalid("The giver's database is disposed of only once the carries it handed home are durable"));
-    }
-    match databases.dispose(database).await {
-        Ok(()) => {}
-        Err(error) if super::is_database_gone(&error) => {}
-        Err(error) => return Err(error),
     }
     Ok(RemoteMerged { handoff, adopted })
 }

@@ -54,6 +54,7 @@ pub(crate) mod owner_jobs;
 mod publication;
 pub(crate) use publication::GuardKeys;
 mod restore;
+mod retention;
 mod loss;
 
 pub use loss::OwnerLoss;
@@ -389,12 +390,30 @@ impl Sharded {
     /// floor that a shard's trim and floor raise made collectable go in the shard's own Logkeeper database, which certifies
     /// what it collected on its own head ([`ShardDatabases::storage`]). A pass that fails changes nothing and is tried again
     /// by the next collection of home.
-    pub(crate) async fn collect_own_databases(&self, home: uuid::Uuid, reclaim: &dyn rtdb_writer::reclaim::WriterReclaim) {
+    ///
+    /// `home_checkpoint` is the frontier of home's newest checkpoint, `None` where home has none: a merged giver is disposed of
+    /// only once P2′ holds over it ([`retention::giver_disposable`], SHARD-v2 R60 P1 §4).
+    pub(crate) async fn collect_own_databases(
+        &self, home: uuid::Uuid, home_checkpoint: Option<Version>, reclaim: &dyn rtdb_writer::reclaim::WriterReclaim,
+    ) {
         // A merge retired these databases: each is driven to its disposal receipt, resuming whatever step a crash left
         // (SHARD-v2 R1). Until it settles the shard's floor evidence omits it, and the history floor receipt stays pending.
         // Home adopts each one's held parts first (SHARD-v2 R42), so a held set that names it stays whole until the floor.
         let custody = self.held_custody(home);
-        for (shard, database) in self.home.placement().retired() {
+        let placement = self.home.placement();
+        // P2′ (SHARD-v2 R60 P1 §4): every current owner's newest durable root, which a merged giver's disposal waits on.
+        let durable = self.roots();
+        let owners: Vec<(ShardId, Option<Version>)> = placement.own_streams()
+            .map(|(shard, _)| (shard, durable.iter().filter(|root| root.shard == shard).map(|root| root.frontier).max()))
+            .collect();
+        for (shard, database) in placement.retired() {
+            // A merged giver answers its moved cells below its merge's `Place`: it stays undisposed and seatable, for an H2
+            // transient seat, until no later birth's cut can lie below that `Place`.
+            if let Some(merged) = placement.merged_stream(database)
+                && !retention::giver_disposable(&merged, home_checkpoint, self.home.line_after(Version(merged.place())), &owners)
+            {
+                continue;
+            }
             if let Err(error) = custody.adopt(database).await {
                 tracing::warn!(code = %error.code.name, shard = shard.0, %database, "Could not adopt a retired shard database's held parts");
                 continue;
@@ -1324,7 +1343,7 @@ impl Sharded {
         let home_writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         // The giver's staged parts come back to home on the ground the writer supplied for this merge (SHARD-v2 R57 §7).
         home_writer.supply_staging(self.staging.clone());
-        // The giver's places fold into home's by `Place`, its tail copied, and its database is disposed of.
+        // The giver's places fold into home's by `Place`, its tail copied, and its database is retired, disposed of once P2′ holds.
         let port = self.own_ports.remove(&shard).ok_or_else(|| invalid("No database of its own holds the shard's stream"))?;
         let unpublished = self.limits.unpublished_bytes;
         let merged = merge_own_into_home(&self.home, &port, self.own.as_ref(), giver, home_writer, root, unpublished, Some(&self.flush)).await?;
@@ -1361,7 +1380,7 @@ impl Sharded {
     /// root listing none. Home's writer is all that runs afterwards. Each shard whose tail above its root is unflushed
     /// flushes first, so the tail home copies is short, and home's root of roots lists that root before the merge's
     /// `Adopted` names it and composes from it (§8 step 2, R60 P1 §3); each shard's own database then folds into home's by
-    /// its `Place` and is disposed of ([`merge_own_into_home`]).
+    /// its `Place` and is retired, disposed of once P2′ holds ([`merge_own_into_home`]).
     pub async fn merge_for_park(&mut self) -> Result<Vec<Merged>> {
         self.rest().await?;
         let shards: Vec<ShardId> = self.own_ports.keys().copied().collect();
@@ -1619,7 +1638,7 @@ pub trait ShardedCore: Send + Sync {
     async fn merge_shard_back(&mut self, shard: ShardId) -> Result<Version>;
     /// Merges `shard`, whose writer is seated on another node, into home ([`merge_remote`], SHARD-v2 §2): home gives the
     /// places back, waits for the giver to be complete through the `Place`, fences it by taking its database over, adopts
-    /// its tail and disposes of it. Answers the `Place`'s version. Each step is skipped once done, so a repeat after a lost
+    /// its tail and retires its database (disposed of once P2′ holds, R60 P1 §4). Answers the `Place`'s version. Each step is skipped once done, so a repeat after a lost
     /// reply or a restart finishes what is left and answers the same `Place`.
     async fn merge_shard_remote(&mut self, shard: ShardId) -> Result<Version>;
     /// Fails over `shard`, whose writer on `failed` died ([`Sharded::fail_over`]).

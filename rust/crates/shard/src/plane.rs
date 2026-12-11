@@ -168,7 +168,13 @@ impl Plane for ShardPlane {
     async fn collection_evidence(&self, core: &WriterCore, reclaim: &dyn WriterReclaim) -> Vec<ShardEvidence> {
         match core.sharded() {
             Some(sharded) => {
-                sharded.collect_own_databases(core.options().database, reclaim).await;
+                // Home's newest checkpoint, which a merged giver's disposal waits on (SHARD-v2 R60 P1 §4 P2′); unknown keeps every giver.
+                let checkpoint = rtdb_fold_persisted::placed_roots::newest_checkpointed_frontier(core.unit_store().as_ref(), core.options().database)
+                    .await.unwrap_or_else(|error| {
+                        tracing::warn!(code = %error.code.name, "Home's newest checkpoint was not read; merged givers are kept this pass");
+                        None
+                    });
+                sharded.collect_own_databases(core.options().database, checkpoint, reclaim).await;
                 sharded.collection_evidence().await
             }
             None => Vec::new(),
