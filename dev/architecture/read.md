@@ -487,12 +487,10 @@ The session admits the durable cut and supplies row and section access.
 The typed engine owns query planning, scoring, and continuations.
 Rows, counts, and row aggregates whose predicate requires a unit seek the member unit index and hydrate only the named row keys.
 This plan also supplies the erasure dependencies of a recorded answer, including in a batch with a broader query of the same table.
-The `sys.held` unit index posts precisely the units in the held image and routes the postings with the copy at the source row's owner.
-The family mask uses those same units, including for a read pinned before the closure.
-The `UnitRows` query seeks bounded per-owner prefixes of a unit's postings and returns matches in ascending row storage-key order.
-The page limit counts row keys, with all admitted valid-time slices for each returned key.
-The exclusive `Answer.Rows.resume` key carries no read cut, so a client can persist it with its effects and request the next page at a fresh cut.
-A refusal such as CutRetired leaves the last completed key available for retry.
+The `sys.held` unit index routes the hold and exact generation postings with the copy at the source row's owner.
+A held-unit read selects by the hold's own unit and stays readable after a subject erase.
+R42 and R66 answer records bind the hold and exact generation attachments so either kind of closure invalidates an answer that used the copy.
+Answer handles issued under an earlier attachment rule require a fresh read.
 
 The embedded database supplies in-memory row histories and signed sections through the same typed section source.
 Each retained table generation maintains an ordered unit-digest to row-key index alongside its histories.

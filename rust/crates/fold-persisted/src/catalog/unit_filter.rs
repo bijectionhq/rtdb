@@ -4,7 +4,7 @@ use arrow_array::RecordBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::ColumnReader;
 use rtdb_format::{batch::EventBatch, bloom::{BLOOM_K, BloomFilter}, event::{EncodedEvent, PageEvent, PutColumn}};
-use rtdb_typed::{erase::{HELD_IMAGE, HELD_POSTING_UNITS, held_image_units, unit_column}, model::UNITS};
+use rtdb_typed::{erase::{HELD_POSTING_UNITS, held_erasure_units, unit_columns}, model::UNITS};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::EventOp, unit_digest::UnitDigest, value::Value};
 
 use super::{proto::publication, unit_set::{UnitSet, fingerprint}};
@@ -18,7 +18,7 @@ pub struct UnitEvidence {
 
 /// A passive builder over the pages actually written to one immutable segment.
 pub struct SegmentUnits {
-    column: &'static str,
+    columns: &'static [&'static str],
     filter: BloomFilter,
     charge: Option<Arc<MemoryReservation>>,
     /// The fingerprint of every unit inserted, which becomes the segment's exact set.
@@ -29,24 +29,25 @@ pub struct SegmentUnits {
 /// The bytes one held fingerprint is charged at: its tree node, rounded up.
 const FINGERPRINT_CHARGE: usize = 48;
 
-// Older filters over held files observed the hold attachment, so their negatives cannot exclude an image unit.
+// Older filters over held files did not observe the complete hold and generation set.
+const HELD_EVIDENCE: &[u8] = b"rtdb.held-erasure-filter.v2\0";
 const IMAGE_EVIDENCE: &[u8] = b"rtdb.held-image-filter.v1\0";
 
 impl Default for SegmentUnits {
     fn default() -> Self {
-        Self { column: UNITS, filter: BloomFilter::default(), charge: None, fingerprints: BTreeSet::new(), set_charge: None }
+        Self { columns: &[UNITS], filter: BloomFilter::default(), charge: None, fingerprints: BTreeSet::new(), set_charge: None }
     }
 }
 
 impl SegmentUnits {
     pub fn for_table(table: &TableRef) -> Self {
-        Self { column: unit_column(table), ..Self::default() }
+        Self { columns: unit_columns(table), ..Self::default() }
     }
 
     pub fn observe_page(&mut self, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
         let events = EventBatch::new(batch.clone())?;
         for row in 0..events.len() {
-            for digest in column_units(&events.borrow_event(row)?, self.column, memory)? {
+            for digest in encoded_unit_digests(&events.borrow_event(row)?, self.columns, memory)? {
                 self.observe_unit(digest, memory)?;
             }
         }
@@ -84,41 +85,47 @@ impl SegmentUnits {
     /// The Bloom filter the descriptor carries and the exact set of fingerprints beside it.
     pub fn finish(self) -> Result<UnitEvidence> {
         let bytes = self.filter.to_bytes()?;
-        let filter = if self.column == UNITS { bytes } else { [IMAGE_EVIDENCE, &bytes].concat() };
+        let filter = if self.columns == [UNITS] { bytes } else { [HELD_EVIDENCE, &bytes].concat() };
         Ok(UnitEvidence { filter, set: UnitSet::of(self.fingerprints) })
     }
 }
 
-/// The digests of the units `event` is attached to, none for an event that carries no document (a delete, an erase marker, or a
-/// put of a table with no units column).
+/// The units in a put's own attachment cell, for registration before a file's table is available.
 pub fn event_units(event: &PageEvent, memory: &Arc<MemoryBudget>) -> Result<Vec<UnitDigest>> {
-    column_units(event, UNITS, memory)
+    encoded_unit_digests(event, &[UNITS], memory)
 }
 
-/// The units of a put for K11, including the image units of a held row.
+/// The digests of a put's admitted attachments, including held selection.
 pub fn erasure_units_of(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<Vec<UnitDigest>> {
-    column_units(event, unit_column(table), memory)
+    encoded_unit_digests(event, unit_columns(table), memory)
 }
 
-fn column_units(event: &impl EncodedEvent, column: &str, memory: &Arc<MemoryBudget>) -> Result<Vec<UnitDigest>> {
+pub(crate) fn encoded_unit_digests(
+    event: &impl EncodedEvent, columns: &[&str], memory: &Arc<MemoryBudget>,
+) -> Result<Vec<UnitDigest>> {
     if event.header().op != EventOp::Put { return Ok(Vec::new()); }
-    let _cell;
-    let value = match event.put_column(column) {
-        Some(PutColumn::Stored(field, values, offset)) if !values.is_null(offset) => {
-            _cell = memory.reserve(rtdb_columnar::estimate_read_cell_bytes(field, values, offset)?)?;
-            ColumnReader::new(field)?.read(values, offset)?
-        }
-        _ => Value::Null,
+    let read = |column: &str| -> Result<_> {
+        let Some(PutColumn::Stored(field, values, offset)) = event.put_column(column) else { return Ok(None) };
+        if values.is_null(offset) { return Ok(None); }
+        let charge = memory.reserve(rtdb_columnar::estimate_read_cell_bytes(field, values, offset)?)?;
+        Ok(Some((ColumnReader::new(field)?.read(values, offset)?, charge)))
     };
-    if column == HELD_IMAGE {
-        let invalid_image = || Anomaly::from_code(crate::errors::INVALID_ROW, "A held put has no valid canonical image");
-        let Value::Binary(image) = value else { return Err(invalid_image()) };
-        let units = held_image_units(&image).ok_or_else(invalid_image)?;
+    let [first, rest @ ..] = columns else { return Ok(Vec::new()) };
+    let first = read(first)?;
+    let image = rest.first().map(|column| read(column)).transpose()?.flatten();
+    attachment_digests(columns, first.as_ref().map(|(value, _)| value), image.as_ref().map(|(value, _)| value))
+}
+
+pub(crate) fn attachment_digests(columns: &[&str], first: Option<&Value>, image: Option<&Value>) -> Result<Vec<UnitDigest>> {
+    if columns.len() == 2 {
+        let invalid = || Anomaly::from_code(crate::errors::INVALID_ROW, "A held put has no valid hold or canonical image");
+        let (Some(Value::Binary(hold)), Some(Value::Binary(image))) = (first, image) else { return Err(invalid()) };
+        let units = held_erasure_units(hold, image).ok_or_else(invalid)?;
         return Ok(units.iter().map(|unit| UnitDigest::of(unit)).collect());
     }
-    let Value::List(units) = value else { return Ok(Vec::new()) };
-    if column == HELD_POSTING_UNITS {
-        let invalid = || Anomaly::from_code(crate::errors::INVALID_ROW, "A held posting has an invalid image-unit digest");
+    let Some(Value::List(units)) = first else { return Ok(Vec::new()) };
+    if columns == [HELD_POSTING_UNITS] {
+        let invalid = || Anomaly::from_code(crate::errors::INVALID_ROW, "A held posting has an invalid erasure-unit digest");
         return units.iter().map(|unit| match unit.as_ref() {
             Value::Binary(digest) => <[u8; 32]>::try_from(digest.as_slice()).map(UnitDigest).map_err(|_| invalid()),
             _ => Err(invalid()),
@@ -134,9 +141,9 @@ fn digest_hashes(digest: UnitDigest) -> (i32, i32) {
 }
 
 impl publication::File {
-    /// Whether this file predates evidence over held image units and must be checked without its old unit set.
-    pub fn lacks_image_unit_evidence(&self, table: &TableRef) -> bool {
-        lacks_image_unit_evidence(table, self.unit_filter.as_deref())
+    /// Whether this file predates evidence over held erasure attachments.
+    pub fn lacks_held_unit_evidence(&self, table: &TableRef) -> bool {
+        lacks_held_unit_evidence(table, self.unit_filter.as_deref())
     }
 
     /// False only when this segment's authenticated descriptor supplies negative evidence for every requested unit.
@@ -145,15 +152,15 @@ impl publication::File {
     }
 }
 
-pub(super) fn lacks_image_unit_evidence(table: &TableRef, filter: Option<&[u8]>) -> bool {
-    unit_column(table) != UNITS && !filter.is_some_and(|filter| filter.starts_with(IMAGE_EVIDENCE))
+pub(super) fn lacks_held_unit_evidence(table: &TableRef, filter: Option<&[u8]>) -> bool {
+    unit_columns(table) != [UNITS] && !filter.is_some_and(|filter| filter.starts_with(HELD_EVIDENCE))
 }
 
 pub(super) fn may_contain_units(filter: Option<&[u8]>, units: impl IntoIterator<Item = UnitDigest>) -> Result<bool> {
     let mut units = units.into_iter();
     let Some(first) = units.next() else { return Ok(false) };
     let Some(filter) = filter else { return Ok(true) };
-    let filter = BloomFilter::from_bytes(filter.strip_prefix(IMAGE_EVIDENCE).unwrap_or(filter))?;
+    let filter = BloomFilter::from_bytes(filter.strip_prefix(HELD_EVIDENCE).or_else(|| filter.strip_prefix(IMAGE_EVIDENCE)).unwrap_or(filter))?;
     Ok(std::iter::once(first).chain(units).any(|unit| {
         let (first, step) = digest_hashes(unit);
         filter.contains_hashes(first, step)
@@ -189,22 +196,28 @@ mod tests {
     }
 
     #[test]
-    fn held_files_collect_image_units_and_reject_negative_evidence_from_older_filters() {
+    fn held_files_collect_holds_and_exact_generations_and_reject_older_negative_evidence() {
         use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}};
         use rtdb_value::{id::Iid, ordered::StructFields, time::Interval, timestamp::Timestamp};
 
         let table = TableRef::new("sys", "held");
-        let image = Value::Binary(br#"{"units":[[117]]}"#.to_vec());
-        let old_attachment = Value::list(vec![Value::Binary(b"old-hold-attachment".to_vec())]);
+        use rtdb_typed::erase::{HELD_IMAGE, HOLD_ID, hold_unit};
+        use rtdb_value::unit_digest::GenerationUnit;
+        let old = GenerationUnit { protection: [8; 32], generation: 1 };
+        let next = GenerationUnit { generation: 2, ..old };
+        let image = Value::Binary(serde_json::to_vec(&serde_json::json!({"units":[b"u".to_vec(), old.to_unit()]})).unwrap());
+        let hold = Value::Binary(b"standing".to_vec());
+        let old_attachment = Value::list(vec![Value::Binary(b"u".to_vec())]);
         let rows = [StoredEvent {
             iid: Iid([1; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
             position: None, commit_position: 0, origin: None, recency: None, entity_key: None,
             operation: StoredOperation::Put(StructFields::from([
                 (HELD_IMAGE.into(), image.clone()),
+                (HOLD_ID.into(), hold.clone()),
                 (UNITS.into(), old_attachment.clone()),
             ])),
         }];
-        let fields = StructFields::from([(HELD_IMAGE.into(), image.logical_type()), (UNITS.into(), old_attachment.logical_type())]);
+        let fields = StructFields::from([(HELD_IMAGE.into(), image.logical_type()), (HOLD_ID.into(), hold.logical_type()), (UNITS.into(), old_attachment.logical_type())]);
         let batch = build_event_batch(&rows, Some(fields), None).unwrap();
         let memory = MemoryBudget::new(1 << 20);
         let mut old = SegmentUnits::default();
@@ -214,12 +227,15 @@ mod tests {
         let old = publication::File { unit_filter: Some(old.finish().unwrap().filter), ..Default::default() };
         let images = images.finish().unwrap();
         let file = publication::File { unit_filter: Some(images.filter), ..Default::default() };
-        assert!(old.lacks_image_unit_evidence(&table));
-        assert!(!file.lacks_image_unit_evidence(&table));
-        let unit = UnitDigest::of(b"u");
-        assert!(file.may_contain_units([unit]).unwrap());
-        assert!(images.set.contains(fingerprint(&unit.0)));
-        assert!(!images.set.contains(fingerprint(&UnitDigest::of(b"old-hold-attachment").0)));
+        assert!(old.lacks_held_unit_evidence(&table));
+        assert!(!file.lacks_held_unit_evidence(&table));
+        for unit in [hold_unit(b"standing"), old.to_unit()].iter().map(|unit| UnitDigest::of(unit)) {
+            assert!(file.may_contain_units([unit]).unwrap());
+            assert!(images.set.contains(fingerprint(&unit.0)));
+        }
+        for unit in [b"u".to_vec(), next.to_unit()].iter().map(|unit| UnitDigest::of(unit)) {
+            assert!(!images.set.contains(fingerprint(&unit.0)));
+        }
     }
 
     #[test]

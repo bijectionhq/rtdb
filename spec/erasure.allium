@@ -248,11 +248,13 @@ rule EraseByUnit {
     -- retractions alike, from its cut on (index EraseLogically); no other version loses its entry.
     -- Each erased version is copied to sys.held under the erase's hold with the original version's units in its canonical image.
     -- A source-place hold places each copy at that version's own place in the history selected by the erase, including the restored cut when the erase is replayed after restore.
-    -- The erase judge and the unit index select a held version by precisely the units in its image.
-    -- The committed family mask masks every held image containing a closed unit, including a copy made by the closing erase itself.
-    -- Promotion, fork, handoff and restore preserve the image and its units.
-    -- The purge uses the same units to find files and patches each retained view's exact versions.
-    -- A descriptor predating image-unit evidence cannot rule a held file out.
+    -- A copy belongs to its hold unit and stays readable after a subject erasure, including the erase that created it.
+    -- Erasing the hold unit selects and removes every copy under that hold.
+    -- An exact generation purge also selects copies whose canonical image carries that generation.
+    -- The judge, unit postings, captured mask and physical purge use the same hold and generation attachments.
+    -- Promotion, fork, handoff and restore preserve the hold identity and original image.
+    -- The purge patches the exact matching versions in each retained file view.
+    -- A descriptor predating hold and generation evidence cannot rule a held file out.
     -- A reached row whose version visible at the batch carries an erased unit reads as absent at the batch, and its row
     -- deadlines clear.
     -- No database class is exempt: in a ledger database, which is never forked and so is its own family root, an erase of

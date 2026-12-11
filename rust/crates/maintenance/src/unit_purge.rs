@@ -124,7 +124,7 @@ impl UnitPurge {
                 let hit = match held {
                     Some(held) => held.hit,
                     None => {
-                        let hit = if descriptor.lacks_image_unit_evidence(table) {
+                        let hit = if descriptor.lacks_held_unit_evidence(table) {
                             confirmed(due.clone(), None)
                         } else {
                             file_hit(descriptor, &due, store, memory).await?

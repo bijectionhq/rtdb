@@ -571,7 +571,7 @@ fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
         BTreeSet::from([b"alpha".as_slice(), b"beta".as_slice()]));
     for row in copies {
         assert_eq!(row.columns["source_place"], Value::Binary(row.place.clone()));
-        assert_eq!(row.units, BTreeSet::from([b"subject".to_vec()]));
+        assert_eq!(row.units, BTreeSet::from([rtdb_typed::erase::hold_unit(b"hold")]));
         assert_eq!(row.expires, None);
     }
     assert_eq!(writes.iter().filter(|write| matches!(write, Write::Erase { .. })).count(), 2);

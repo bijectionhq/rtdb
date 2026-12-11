@@ -915,7 +915,7 @@ impl Collector {
         for table in catalog.tables() {
             let tries = catalog.tries(table).await?;
             for file in tries.descriptors() {
-                if units.is_empty() || file.lacks_image_unit_evidence(table)
+                if units.is_empty() || file.lacks_held_unit_evidence(table)
                     || rtdb_maintenance::unit_purge::may_hold_units(file, units, self.storage.store(), &self.storage.options().memory).await?
                 {
                     return Ok(true);

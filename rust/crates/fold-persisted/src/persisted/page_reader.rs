@@ -527,7 +527,7 @@ pub struct HeldVersions {
     _memory: Arc<MemoryReservation>,
 }
 
-/// The exact held puts of this physical file that carry a closed image unit.
+/// The exact held puts of this physical file that carry a closed hold or generation attachment.
 /// Reads through the chosen data view without relying on its metadata key.
 #[doc(hidden)]
 pub async fn held_versions_of(
@@ -538,7 +538,7 @@ pub async fn held_versions_of(
     use rtdb_value::error::{FaultKind, Kind};
 
     let mut found = HeldVersions { versions: BTreeMap::new(), pages: 0, _memory: memory.reserve(0)? };
-    let columns = [rtdb_typed::erase::unit_column(table).to_owned()];
+    let columns: Vec<_> = rtdb_typed::erase::unit_columns(table).iter().map(|column| (*column).to_owned()).collect();
     let mut file = PageReader::for_trie(storage, slug, trie)?;
     let count = match file.open(memory).await {
         Ok(opened) => opened.layout.decoder.page_count(),

@@ -321,12 +321,12 @@ entity TypedRead {
     -- It applies the erasure mask to those indexed candidates at the admitted cut.
     -- For rows, counts and row aggregates, the unit seek is independent of broader queries in the same batch.
     -- A recorded answer of such a query also gathers its erasure dependencies through the unit seek.
-    -- In sys.held, postings name exactly the units in the held image.
+    -- The sys.held unit index supports seeks by hold unit and exact generation purge.
     -- These postings are carried with the held copy at the source row's owner.
     -- Every index entry of a held copy lies with it at the source row's cell, and every handoff, share and replay keeps them at one owner.
     -- A held copy written before its record wrote source-unit postings has none, and a handoff derives none for it.
-    -- Closing any image unit masks the held version at read admission and prevents its old postings from producing a result.
-    -- R42 and R66 answer records that depend on held images carry the image-unit erasure premise.
+    -- Closing the hold unit or an exact image generation masks the held version at read admission.
+    -- R42 and R66 answer records that depend on held images bind the hold and generation attachments.
     -- A record issued before that premise requires a new read and is retired by erasure collection.
     -- UnitRows walks the nominated unit's postings in ascending storage-key order.
     -- Hosted reads nominate live posting and typed row identities solely from ordered key ranges.

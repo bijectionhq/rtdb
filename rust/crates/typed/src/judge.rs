@@ -7,7 +7,7 @@ use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL, SYSTEM_PRINCIPAL};
 use rtdb_index::total::Overflow;
 use crate::submit::{ExpiredEvent, SubmitWork, UniqueCondition, UniqueRead};
-use crate::{erase::{HELD_IMAGE, held_image, row_units}, filter::Predicate, model::{expiry_live_at, held_table, ColumnType, Defined, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use crate::{erase::{HELD_IMAGE, HOLD_ID, erasure_units, held_erasure_units, held_image}, filter::Predicate, model::{expiry_live_at, held_table, ColumnType, Defined, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
 
@@ -539,7 +539,7 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
             }
             Write::Delete { table, key, valid } => self.replace(table, key.clone(), valid.at(self.view.time), None)?,
             Write::Erase { table, key, units, .. } => {
-                let kept = self.slices(table, key)?.iter().filter(|row| row_units(table, row).is_disjoint(units)).cloned().collect();
+                let kept = self.slices(table, key)?.iter().filter(|row| erasure_units(table, row).is_disjoint(units)).cloned().collect();
                 self.rows.insert((table.clone(), key.clone()), kept);
             }
             Write::EndExpiries { .. } | Write::FoldExpired { .. } => {}
@@ -560,22 +560,24 @@ fn held_copy(hold: &crate::submit::Hold, source: &crate::submit::UnitVersion) ->
     digest.update(source.version.version.to_be_bytes());
     digest.update(source.version.ordinal.to_be_bytes());
     let id: Digest = digest.finalize().into();
+    let image = held_image(&source.row);
+    let units = held_erasure_units(&hold.id, &image).expect("a canonical row image");
     Row {
         id: id.to_vec(),
         place: match &hold.at {
             crate::submit::HoldAt::Place(place) => place.clone(),
             crate::submit::HoldAt::Source => source.row.place.clone(),
         },
-        units: row_units(&source.table, &source.row).into_owned(),
+        units,
         valid: ValidTime::ALWAYS,
         expires: None,
         columns: [
-            ("hold".to_owned(), Value::Id(hold.id.clone())),
+            (HOLD_ID.to_owned(), Value::Id(hold.id.clone())),
             ("source_table".to_owned(), Value::Utf8(source.table.to_string())),
             ("source_id".to_owned(), Value::Id(source.row.id.clone())),
             ("source_place".to_owned(), Value::Binary(source.row.place.clone())),
             ("origin".to_owned(), Value::Int64(i64::try_from(source.origin).unwrap_or(i64::MAX))),
-            (HELD_IMAGE.to_owned(), Value::Binary(held_image(&source.table, &source.row))),
+            (HELD_IMAGE.to_owned(), Value::Binary(image)),
         ]
         .into(),
     }
@@ -694,9 +696,7 @@ impl Cancellations {
 /// Refuses `Erased` for a put of operation `mutation` that carries a unit this batch's own erases close, in either
 /// order, or one an erase ordered at or before the predecessor closed ([`crate::erased_units`]).
 fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write, mutation: usize) -> Result<(), Refusal> {
-    let Write::Put { table, row } = write else { return Ok(()) };
-    // The judge authors held copies inside an erase, so the resulting closure masks their images at admission.
-    if table.is_held() { return Ok(()); }
+    let Write::Put { row, .. } = write else { return Ok(()) };
     if let Some(unit) = row.units.intersection(closing).next() {
         return Err(Refusal::Erased { mutation, unit: unit.clone() });
     }
@@ -900,19 +900,23 @@ fn materialize<'v, V: Predecessor>(
                 // Exactly the versions that carry an erased unit are erased, each as a tombstone over its own valid-time
                 // slice; every other version of their rows stays as it was, history included.
                 let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
-                for source in view.unit_versions()?.iter().filter(|version| !row_units(&version.table, &version.row).is_disjoint(&erase.units)) {
-                    if let Some(hold) = &erase.hold {
+                for source in view.unit_versions()?.iter().filter(|version| !erasure_units(&version.table, &version.row).is_disjoint(&erase.units)) {
+                    if let Some(hold) = &erase.hold
+                        && !source.table.is_held()
+                        && !source.row.units.intersection(&closing)
+                            .any(|unit| rtdb_value::unit_digest::GenerationUnit::from_unit(unit).is_some())
+                    {
                         judged.require_visible(&source.table, &source.row)?;
                         emitted.push(Write::Put { table: held_table().table, row: held_copy(hold, source) });
                     }
                     let (versions, units) = rows.entry((source.table.clone(), source.row.key())).or_default();
                     versions.insert(source.version);
-                    units.extend(row_units(&source.table, &source.row).intersection(&erase.units).cloned());
+                    units.extend(erasure_units(&source.table, &source.row).intersection(&erase.units).cloned());
                 }
                 for ((table, key), (versions, units)) in rows {
                     let current = overlay.stored(&table, &key)?;
                     if let Some(row) = &current { judged.require_visible(&table, row)?; }
-                    let ends_visible = current.as_ref().is_some_and(|row| !row_units(&table, row).is_disjoint(&erase.units));
+                    let ends_visible = current.as_ref().is_some_and(|row| !erasure_units(&table, row).is_disjoint(&erase.units));
                     emitted.push(Write::Erase {
                         table, key, permit: erase.permit, units, versions: versions.into_iter().collect(), ends_visible,
                     });

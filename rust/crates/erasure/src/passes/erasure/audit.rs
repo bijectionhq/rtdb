@@ -144,11 +144,11 @@ impl<'a> ContentAudit<'a> {
     /// opens. A punctured page opens for no reader, so nothing on it is held.
     pub(super) async fn data_file(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<Read> {
         let erased: &'a ErasedSubjects = self.subjects;
-        let held = super::plan::may_hold_image_versions(table, file, self.closed_units)?;
+        let held = super::plan::may_hold_attachment_versions(table, file, self.closed_units)?;
         if !held && erased.reach(table).is_none() { return Ok(Read::Clean) }
         let Some(key) = data_key(file, slug)? else { return Ok(Read::Clean) };
         let name = audited_name(&key);
-        let name = if held { format!("held-image:{name}") } else { name };
+        let name = if held { format!("held-attachment:{name}") } else { name };
         if let Some(known) = self.known(&name) { return Ok(known) }
         if !self.admit() { return Ok(Read::Unread) }
         let trie = CatalogTrie::published(file)?;

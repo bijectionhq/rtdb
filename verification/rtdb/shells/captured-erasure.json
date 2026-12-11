@@ -67,7 +67,7 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "published epochs cannot substitute for sections when they lack the unit or historical mask": "if erasures\\.has_inherited_unit_masks\\(\\) && crate::snapshot::unit_mask_column\\(erasures, &key\\.table\\)\\.is_some\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*if erasures\\.table\\(&key\\.table\\)\\.is_some_and\\(\\|table\\| \\{\\s*table\\.exact\\(\\)\\.any\\(\\|\\(_, _, erased_at\\)\\| erased_at > \\(system_time, at\\.0\\)\\)\\s*\\|\\| table\\.marks\\(\\)\\.any\\(\\|\\(_, mark\\)\\| \\(mark\\.time, mark\\.version\\) > \\(system_time, at\\.0\\)\\)\\s*\\}\\) \\{\\s*return Ok\\(None\\);"
+        "published epochs cannot substitute for sections when they lack the unit or historical mask": "if erasures\\.has_inherited_unit_masks\\(\\) && !crate::snapshot::unit_mask_columns\\(erasures, &key\\.table\\)\\.is_empty\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*if erasures\\.table\\(&key\\.table\\)\\.is_some_and\\(\\|table\\| \\{\\s*table\\.exact\\(\\)\\.any\\(\\|\\(_, _, erased_at\\)\\| erased_at > \\(system_time, at\\.0\\)\\)\\s*\\|\\| table\\.marks\\(\\)\\.any\\(\\|\\(_, mark\\)\\| \\(mark\\.time, mark\\.version\\) > \\(system_time, at\\.0\\)\\)\\s*\\}\\) \\{\\s*return Ok\\(None\\);"
       }
     },
     {
@@ -97,8 +97,8 @@
         "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
       ],
       "require": {
-        "decoded row masks match any attached unit by digest": "units\\.iter\\(\\)\\.any\\(\\|unit\\| matches!\\(unit\\.as_ref\\(\\), Value::Binary\\(unit\\) if masks\\.closes\\(&UnitDigest::of\\(unit\\)\\.0\\)\\)\\)",
-        "a directly masked put becomes a tombstone without a coordinate match": "masks\\.slot\\(table, event\\.iid, event\\.system_from, event\\.header\\(\\)\\.version\\(\\)\\.transaction_version\\(\\)\\.0, event\\.header\\(\\)\\.ordinal\\(\\)\\)\\.or_else\\(\\|\\| \\{\\s*let StoredOperation::Put\\(cells\\) = &event\\.operation else \\{ return None \\};\\s*let column = unit_mask_column\\(masks, table\\)\\?;\\s*cells\\.get\\(column\\)\\.map_or\\(column == HELD_IMAGE, \\|units\\| contains_closed_unit\\(masks, column, units\\)\\)\\s*\\.then_some\\(Slot::Tombstone\\)",
+        "decoded row masks match any attached unit by digest": "\\.map_or\\(true, \\|units\\| units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes\\(&unit\\.0\\)\\)\\)",
+        "a directly masked put becomes a tombstone without a coordinate match": "masks\\.slot\\(table, event\\.iid, event\\.system_from, event\\.header\\(\\)\\.version\\(\\)\\.transaction_version\\(\\)\\.0, event\\.header\\(\\)\\.ordinal\\(\\)\\)\\.or_else\\(\\|\\| \\{\\s*let StoredOperation::Put\\(cells\\) = &event\\.operation else \\{ return None \\};\\s*let columns = unit_mask_columns\\(masks, table\\);\\s*let \\[first, rest @ \\.\\.\\] = columns else \\{ return None \\};\\s*crate::catalog::attachment_digests\\(columns, cells\\.get\\(\\*first\\), rest\\.first\\(\\)\\.and_then\\(\\|column\\| cells\\.get\\(\\*column\\)\\)\\)\\s*\\.map_or\\(true, \\|units\\| units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes\\(\\&unit\\.0\\)\\)\\)\\s*\\.then_some\\(Slot::Tombstone\\)",
         "a tombstone keeps the original valid slice and discards the payload": "Some\\(Slot::Tombstone\\) => Some\\(StoredEvent \\{ operation: StoredOperation::Delete, \\.\\.event \\}\\)"
       }
     },
@@ -107,7 +107,7 @@
         "rust/crates/fold-persisted/src/live/state.rs"
       ],
       "require": {
-        "a flush examines typed attachments even when its table has no coordinate mask": "if erased\\.table\\(table\\)\\.is_none\\(\\) && unit_mask_column\\(erased, table\\)\\.is_none\\(\\) \\{ continue; \\}\\s*if let Some\\(\\(rebuilt, versions\\)\\) = live\\.masking_erased\\(erased, memory\\)\\?",
+        "a flush examines typed attachments even when its table has no coordinate mask": "if erased\\.table\\(table\\)\\.is_none\\(\\) && unit_mask_columns\\(erased, table\\)\\.is_empty\\(\\) \\{ continue; \\}\\s*if let Some\\(\\(rebuilt, versions\\)\\) = live\\.masking_erased\\(erased, memory\\)\\?",
         "a frozen row's unit match becomes a tombstone and removes that version's entries": "let slot = stored_event_slot\\(erased, &self\\.table, &event\\);[\\s\\S]*?Some\\(Slot::Tombstone\\) if !matches!\\(event\\.operation, StoredOperation::Delete\\) => \\{\\s*tombstones\\.insert\\(VersionId \\{[\\s\\S]*?event\\.operation = StoredOperation::Delete;[\\s\\S]*?let masked = head\\.masking\\(\\|version\\| \\{\\s*crate::index::hidden\\(erased, &key\\.table, version\\) \\|\\| local\\.is_some_and\\(\\|versions\\| versions\\.contains\\(version\\)\\)"
       }
     },
@@ -116,7 +116,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set.rs"
       ],
       "require": {
-        "projected histories read needed unit attachments and return the requested projection": "let extra = unit_mask_column\\(erased, table\\)[\\s\\S]*?let source_columns = with_units\\.as_deref\\(\\)\\.or\\(put_columns\\);[\\s\\S]*?masked_stored_event\\(erased, table, event\\)[\\s\\S]*?cells\\.remove\\(column\\);[\\s\\S]*?source\\.batch\\.view\\(\\)\\.read_event_with_put_columns\\(source\\.row, source_columns\\)[\\s\\S]*?trie_events_in\\([^;]*selected, source_columns, &mut uncapped\\)"
+        "projected histories read needed unit attachments and return the requested projection": "let extra: Vec<_> = unit_mask_columns\\(erased, table\\)[\\s\\S]*?let source_columns = with_units\\.as_deref\\(\\)\\.or\\(put_columns\\);[\\s\\S]*?masked_stored_event\\(erased, table, event\\)[\\s\\S]*?cells\\.remove\\(\\*column\\);[\\s\\S]*?source\\.batch\\.view\\(\\)\\.read_event_with_put_columns\\(source\\.row, source_columns\\)[\\s\\S]*?trie_events_in\\([^;]*selected, source_columns, &mut uncapped\\)"
       }
     },
     {
@@ -124,7 +124,7 @@
         "rust/crates/query-scan/src/partition.rs"
       ],
       "require": {
-        "SQL fetches masked attachments and overlays deletes before temporal resolution": "unit_mask_column\\(self\\.read\\.snapshot\\.lineage_erasures\\(\\), &scan\\.table\\.name\\.table\\)[\\s\\S]*?columns\\.push\\(column\\.to_owned\\(\\)\\);[\\s\\S]*?if borrowed_event_unit_masked\\(&erasures, column, &event, self\\.read\\.evaluator\\.memory\\(\\)\\)\\? \\{\\s*header\\.op = EventOp::Delete;[\\s\\S]*?resolver\\.resolve\\(header\\)\\?"
+        "SQL fetches masked attachments and overlays deletes before temporal resolution": "unit_mask_columns\\(self\\.read\\.snapshot\\.lineage_erasures\\(\\), &scan\\.table\\.name\\.table\\)[\\s\\S]*?columns\\.push\\(column\\.to_owned\\(\\)\\);[\\s\\S]*?if borrowed_event_unit_masked\\(&erasures, unit_columns, &event, self\\.read\\.evaluator\\.memory\\(\\)\\)\\? \\{\\s*header\\.op = EventOp::Delete;[\\s\\S]*?resolver\\.resolve\\(header\\)\\?"
       }
     },
     {

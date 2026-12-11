@@ -10,7 +10,7 @@ use rtdb_fold_core::erasure::Slot;
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
 use rtdb_format::metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}};
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
-use rtdb_fold_persisted::snapshot::{Snapshot, borrowed_event_unit_masked, unit_mask_column};
+use rtdb_fold_persisted::snapshot::{Snapshot, borrowed_event_unit_masked, unit_mask_columns};
 use rtdb_fold_persisted::meta::ForkCap;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, QualifiedTable, Scan, Schema, TemporalFilter};
@@ -659,10 +659,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 let context = &self.read.evaluator;
                 let scan = &self.read.scan;
                 let mut columns = scan_put_columns(scan, self.visibility.label_column());
-                if let Some(column) = unit_mask_column(self.read.snapshot.lineage_erasures(), &scan.table.name.table)
-                    && !columns.iter().any(|name| name.as_str() == column)
-                {
-                    columns.push(column.to_owned());
+                for &column in unit_mask_columns(self.read.snapshot.lineage_erasures(), &scan.table.name.table) {
+                    if !columns.iter().any(|name| name.as_str() == column) {
+                        columns.push(column.to_owned());
+                    }
                 }
                 let batch = self.files.entries[*file].decode(RangePageRead {
                     page: *page_index, columns, wire, memory: context.memory(),
@@ -828,7 +828,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let erasures = Arc::clone(self.read.snapshot.lineage_erasures());
         let table = &self.read.scan.table.name.table;
         let erased = erasures.table(table);
-        let unit_column = unit_mask_column(&erasures, table);
+        let unit_columns = unit_mask_columns(&erasures, table);
         let caps: Vec<Option<ForkCap>> = selected.iter().map(|index| match self.pages.entries[*index].source {
             PageSource::File { cap, .. } => cap,
             PageSource::Live { .. } => None,
@@ -879,10 +879,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                     Some(Slot::Erased) => continue,
                     Some(Slot::Tombstone) => header.op = EventOp::Delete,
                     None => {
-                        if let Some(column) = unit_column && header.op == EventOp::Put {
+                        if !unit_columns.is_empty() && header.op == EventOp::Put {
                             let (_, batch, row) = rows.batch(head.ordinal)?;
                             let event = batch.view().borrow_event(row as usize)?;
-                            if borrowed_event_unit_masked(&erasures, column, &event, self.read.evaluator.memory())? {
+                            if borrowed_event_unit_masked(&erasures, unit_columns, &event, self.read.evaluator.memory())? {
                                 header.op = EventOp::Delete;
                             }
                         }

@@ -21,7 +21,7 @@ use {
 use crate::live::prepared_order::{same_stage_order, shift_metadata_position};
 use crate::live::{IndexBatch, LiveRelation, LiveRowLineage, RowSource};
 use crate::catalog::TableMeta;
-use crate::snapshot::{stored_event_slot, unit_mask_column};
+use crate::snapshot::{stored_event_slot, unit_mask_columns};
 use rtdb_format::relation_types::{absent_type, declare_column_types, merge_column_types};
 
 #[derive(Clone, Debug)]
@@ -1041,7 +1041,7 @@ impl FrozenLive {
         let mut tables = self.tables.clone();
         let mut tombstones: BTreeMap<TableRef, BTreeSet<VersionId>> = BTreeMap::new();
         for (table, live) in &self.tables {
-            if erased.table(table).is_none() && unit_mask_column(erased, table).is_none() { continue; }
+            if erased.table(table).is_none() && unit_mask_columns(erased, table).is_empty() { continue; }
             if let Some((rebuilt, versions)) = live.masking_erased(erased, memory)? {
                 tables.insert(table.clone(), Arc::new(rebuilt));
                 tombstones.insert(table.clone(), versions);

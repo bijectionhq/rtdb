@@ -111,7 +111,8 @@ impl AnswerObservation {
 const HELD_ENCODING: &[u8] = b"rtdb.held-answer\x03";
 const AGGREGATE_PAGE_ENCODING: &[u8] = b"rtdb.held-answer.aggregate\x03";
 const SIGNED_VECTOR_ENCODING: &[u8] = b"rtdb.held-answer.vector\x03";
-const IMAGE_UNIT_PREMISE: &[u8] = b"rtdb.held-answer.image-units\x01";
+const LEGACY_IMAGE_UNIT_PREMISE: &[u8] = b"rtdb.held-answer.image-units\x01";
+const HELD_ERASURE_PREMISE: &[u8] = b"rtdb.held-answer.hold-generation\x01";
 const RECIPE_ENCODING: &[u8] = b"rtdb.answer-recipe\x01";
 
 pub fn recipe_digest(recipe: &[u8]) -> Digest {
@@ -483,7 +484,7 @@ impl RecordedAnswer {
         let held = HeldAnswer {
             witness: self.witness.clone(), recipe: recipe_digest(&recipe), digest: self.digest, spans_places: self.spans_places, erasure: self.erasure.clone(),
         };
-        let mut bytes = if held.reads_held_images() { IMAGE_UNIT_PREMISE.to_vec() } else { Vec::new() };
+        let mut bytes = if held.reads_held_images() { HELD_ERASURE_PREMISE.to_vec() } else { Vec::new() };
         bytes.extend_from_slice(if self.aggregate_page { AGGREGATE_PAGE_ENCODING }
             else if self.signed_vector { SIGNED_VECTOR_ENCODING }
             else { HELD_ENCODING });
@@ -494,7 +495,7 @@ impl RecordedAnswer {
 
     /// The body stored directly by a single log, or reassembled from a placed set.
     pub fn is_held_body(body: &[u8]) -> bool {
-        let body = body.strip_prefix(IMAGE_UNIT_PREMISE).unwrap_or(body);
+        let body = body.strip_prefix(HELD_ERASURE_PREMISE).or_else(|| body.strip_prefix(LEGACY_IMAGE_UNIT_PREMISE)).unwrap_or(body);
         [HELD_ENCODING, AGGREGATE_PAGE_ENCODING, SIGNED_VECTOR_ENCODING].iter().any(|tag| body.starts_with(tag))
     }
 
@@ -575,13 +576,14 @@ fn decode_held(body: &[u8]) -> Result<(HeldAnswer, bool, bool)> {
 }
 
 fn read_held(body: &[u8]) -> Result<Option<(HeldAnswer, bool, bool)>> {
-    let image_units = body.strip_prefix(IMAGE_UNIT_PREMISE);
-    let body = image_units.unwrap_or(body);
+    if body.starts_with(LEGACY_IMAGE_UNIT_PREMISE) { return Ok(None); }
+    let held_erasure = body.strip_prefix(HELD_ERASURE_PREMISE);
+    let body = held_erasure.unwrap_or(body);
     let (body, aggregate_page, signed_vector) = if let Some(body) = body.strip_prefix(AGGREGATE_PAGE_ENCODING) { (body, true, false) }
         else if let Some(body) = body.strip_prefix(SIGNED_VECTOR_ENCODING) { (body, false, true) }
         else { (body.strip_prefix(HELD_ENCODING).ok_or_else(AnswerReadToken::invalid)?, false, false) };
     let held: HeldAnswer = witness_encoding().with_limit(body.len() as u64).deserialize(body).map_err(|_| AnswerReadToken::invalid())?;
-    Ok((image_units.is_some() == held.reads_held_images()).then_some((held, aggregate_page, signed_vector)))
+    Ok((held_erasure.is_some() == held.reads_held_images()).then_some((held, aggregate_page, signed_vector)))
 }
 
 fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
@@ -669,7 +671,12 @@ mod tests {
         assert!(RecordedAnswer::held_erasure(&old).is_err());
         assert_eq!(RecordedAnswer::held_erasure_for_purge(&old).unwrap(), None);
 
-        let current = [IMAGE_UNIT_PREMISE, &old].concat();
+        let reversed = [LEGACY_IMAGE_UNIT_PREMISE, &old].concat();
+        assert!(RecordedAnswer::is_held_body(&reversed));
+        assert!(RecordedAnswer::held_erasure(&reversed).is_err());
+        assert_eq!(RecordedAnswer::held_erasure_for_purge(&reversed).unwrap(), None);
+
+        let current = [HELD_ERASURE_PREMISE, &old].concat();
         assert!(RecordedAnswer::is_held_body(&current));
         let erasure = RecordedAnswer::held_erasure(&current).unwrap();
         assert!(erasure.intersects(|closed| *closed == unit, |_, _| false));

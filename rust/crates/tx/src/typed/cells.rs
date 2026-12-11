@@ -166,10 +166,12 @@ pub fn row(defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<
         _ => return Err(invalid(format!("A row of {} has no place, or another than its key's", def.table))),
     };
     let units = if def.table.is_held() {
-        let Some(Stored::Binary(image)) = cells.get(rtdb_typed::erase::HELD_IMAGE) else {
-            return Err(invalid("A held row must carry its canonical image"));
+        let (Some(Stored::Binary(hold)), Some(Stored::Binary(image))) =
+            (cells.get(rtdb_typed::erase::HOLD_ID), cells.get(rtdb_typed::erase::HELD_IMAGE))
+        else {
+            return Err(invalid("A held row must carry its hold and canonical image"));
         };
-        rtdb_typed::erase::held_image_units(image).ok_or_else(|| invalid("A held image has invalid units"))?
+        rtdb_typed::erase::held_erasure_units(hold, image).ok_or_else(|| invalid("A held image has invalid units"))?
     } else { match cells.get(UNITS) {
         Some(Stored::List(units)) => units.iter().map(|unit| match unit.as_ref() {
             Stored::Binary(unit) => Ok(unit.clone()),

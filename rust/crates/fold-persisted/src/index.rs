@@ -31,7 +31,7 @@ use crate::catalog::{Admission, CatalogTrie, PublishedObject};
 use crate::head::HeadState;
 use crate::meta::ForkCap;
 use rtdb_format::event::StoredEvent;
-use crate::snapshot::{Snapshot, stored_event_slot, unit_mask_column};
+use crate::snapshot::{Snapshot, stored_event_slot, unit_mask_columns};
 use futures::{StreamExt, TryStreamExt};
 use tokio_util::sync::CancellationToken;
 
@@ -476,7 +476,8 @@ async fn section_mask(
 ) -> Result<EraseMask> {
     let erased = snapshot.lineage_erasures();
     let mut mask = EraseMask::for_sections(sections, |version| hidden(erased, table, version));
-    let Some(column) = unit_mask_column(erased, table) else { return Ok(mask) };
+    let columns = unit_mask_columns(erased, table);
+    if columns.is_empty() { return Ok(mask); }
     let mut scratch = Admission::read(budget)?;
     let mut versions = BTreeSet::new();
     for entry in sections.iter().flat_map(Section::entries) {
@@ -494,7 +495,7 @@ async fn section_mask(
         }
     }
     let selected = crate::persisted::EventSelection::Selected(&iids);
-    let columns = [column.to_owned()];
+    let columns: Vec<_> = columns.iter().map(|column| (*column).to_owned()).collect();
     let mut observe = |event: StoredEvent| {
         let version = derive::version_of(&event);
         if versions.contains(&version) && !mask.hides(&version) && stored_event_slot(erased, table, &event).is_some() {

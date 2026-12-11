@@ -4,7 +4,7 @@ use crate::catalog::CatalogTrie;
 use crate::live::LiveTable;
 use crate::snapshot::Snapshot;
 use super::{StoredEvent, StoredOperation};
-use crate::snapshot::{ReadBasis, hides_stored_event, masked_stored_event, unit_mask_column};
+use crate::snapshot::{ReadBasis, hides_stored_event, masked_stored_event, unit_mask_columns};
 use super::visible;
 use crate::catalog::Admission;
 use crate::row_deadlines::{RowDeadlineIndex, FoldedRowDeadline, decode_folded_row_deadline, row_deadlines_table, ROW_DEADLINE_VALUE_COLUMN};
@@ -1569,19 +1569,20 @@ impl<'a> Reader<'a> {
         &self, table: &TableRef, selected: EventSelection<'_>, put_columns: Option<&[String]>, visit: &mut Visit<'_>,
     ) -> Result<()> {
         let erased = self.snapshot.lineage_erasures();
-        let extra = unit_mask_column(erased, table)
-            .filter(|column| put_columns.is_some_and(|columns| !columns.iter().any(|name| name.as_str() == *column)));
-        let with_units = put_columns.zip(extra).map(|(columns, column)| {
+        let extra: Vec<_> = unit_mask_columns(erased, table).iter().copied()
+            .filter(|column| put_columns.is_some_and(|columns| !columns.iter().any(|name| name.as_str() == *column)))
+            .collect();
+        let with_units = put_columns.filter(|_| !extra.is_empty()).map(|columns| {
             let mut columns = columns.to_vec();
-            columns.push(column.to_owned());
+            columns.extend(extra.iter().map(|column| (*column).to_owned()));
             columns
         });
         let source_columns = with_units.as_deref().or(put_columns);
         let mut admitted = |event: StoredEvent| {
             match masked_stored_event(erased, table, event) {
                 Some(mut event) if self.admits(&event) => {
-                    if let Some(column) = extra && let StoredOperation::Put(cells) = &mut event.operation {
-                        let _ = cells.remove(column);
+                    if let StoredOperation::Put(cells) = &mut event.operation {
+                        for column in &extra { let _ = cells.remove(*column); }
                     }
                     visit(event)
                 }
@@ -1741,7 +1742,7 @@ impl<'a> Reader<'a> {
         let erased = self.snapshot.lineage_erasures();
         let admitted = |event: &StoredEvent| !hides_stored_event(erased, table, event) && self.admits(event);
         let mut identity = vec!["_id".to_owned()];
-        identity.extend(unit_mask_column(erased, table).map(str::to_owned));
+        identity.extend(unit_mask_columns(erased, table).iter().map(|column| (*column).to_owned()));
         let mut held = 4096usize;
         let mut scratch = self.memory.reserve(held)?;
 

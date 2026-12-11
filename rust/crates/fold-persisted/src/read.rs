@@ -179,7 +179,7 @@ pub fn published_text_statistics_at_clock(
     }
     // An issuer's coordinates cannot certify a fork's historical text epochs.
     // Exact summaries net the signed entries under the captured unit mask.
-    if erasures.has_inherited_unit_masks() && crate::snapshot::unit_mask_column(erasures, &key.table).is_some() {
+    if erasures.has_inherited_unit_masks() && !crate::snapshot::unit_mask_columns(erasures, &key.table).is_empty() {
         return Ok(None);
     }
     if erasures.table(&key.table).is_some_and(|table| {

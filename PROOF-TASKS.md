@@ -3035,9 +3035,9 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Held images use one unit selection (R42, R52, R53/K11, R66, R75)
 
-Bind the index, erase judge and family read mask to the same selection over a held image's canonical units in `spec/erasure.allium` and `spec/read.allium`.
+Bind the index, erase judge and family read mask to the hold and exact image generations in `spec/erasure.allium` and `spec/read.allium`.
 Check that a closure masks an image even before a member resolves exact versions, including when a fork, promotion or restore inherits the image.
-Bind retained-file purge to the matching coordinates of that file view and require that a descriptor predating image-unit evidence cannot exclude it.
+Bind retained-file purge to the matching coordinates of that file view and require that a descriptor predating hold and generation evidence cannot exclude it.
 Model reseal as replacement by an injective generation unit and prove that closing an older generation cannot select the successor on that attachment.
 
 ## SHARD-v2 R73, R37, R57 §7: a staged publication carrying reaction edits settles in one Xact over every custody owner
