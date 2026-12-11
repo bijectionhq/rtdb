@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
         "indexed guards replay scoped registry histories at their retained basis and require the owning topology": "(?s)fn indexed_guard_selection\\(\\s*view: &View.*?if !view\\.meta\\(\\)\\.shard_placement\\(\\)\\.is_absent\\(\\) \\{\\s*return Ok\\(owners\\.cloned\\(\\)\\.unwrap_or\\(Err\\(History\\(ChangeError::Unavailable\\)\\)\\)\\);\\s*\\}.*?change_basis_time\\(view, since\\)\\?.*?indexed_guard_basis\\(view, basis_definitions, predicate, cut, scope, None\\)\\?.*?witnessed_changes\\(view, definitions, &basis\\.registry, scope, false\\)\\?.*?fn indexed_guard_basis\\(.*?else \\{ view\\.reads\\.range\\(&table, &lo, &hi\\)\\? \\};.*?let access = scope\\.for_table\\(label\\.is_some\\(\\)\\);.*?if owns\\.is_some_and\\(\\|owns\\| !owns\\(&table, registry\\.place\\.as_slice\\(\\), Some\\(id\\.as_slice\\(\\)\\)\\)\\) \\{ continue; \\}\\s*let history = unmasked_generation\\(view, &table, generation, events\\);.*?cut == view\\.cut \\|\\| !event_after\\(event, cut\\).*?replay_members\\(&defined\\.def, generation, &dependency, rows\\.iter\\(\\), access, label\\)\\?;"
@@ -95,7 +95,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
         "an owner's part of a placed indexed guard refuses a basis it no longer retains and replays only the registry cells it owns": "(?s)pub async fn indexed_guard_part\\(.*?view\\.meta\\(\\)\\.raised_floor\\(\\)\\.filter\\(\\|floor\\| since\\.0 < floor\\.position\\).*?ChangeError::Retired.*?retired_basis\\(since\\.0, cut\\.system_time\\.0, view\\.cut\\.system_time\\.0, window\\).*?ChangeError::Retired.*?let definitions = definitions_at\\(view, cut\\)\\?;\\s*indexed_guard_basis\\(view, &definitions, predicate, cut, scope, Some\\(owns\\)\\)"

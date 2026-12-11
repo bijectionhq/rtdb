@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
         "the durable single-owner guard uses the shared verdict and the ordered count (R77)": "(?s)let predecessor = place_census::Predecessor \\{\\s*version: head\\.basis\\.version\\(\\),.*?let judgment = predecessor\\.judge\\(&table, premise, since, \\|generation, since\\| \\{\\s*view\\.reads\\.count\\(ReadKey::Count \\{ table: table\\.clone\\(\\), range: CountRange::NewlyOccupiedPlaces \\{ generation, since \\} \\}\\)"
@@ -220,7 +220,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
         "durable Submit and Publish supply the live enrollment and witnessed range to the shared judge (R81)": "(?s)let hold = place_census::named_hold\\(name\\.clone\\(\\), pin, floor\\)\\.ok\\(\\);\\s*predecessor\\.judge_range\\(&table, page, since, hold\\.as_ref\\(\\), \\|range, generation, since\\| \\{\\s*view\\.reads\\.count\\(ReadKey::Count \\{ table: table\\.clone\\(\\), range: CountRange::CensusPage \\{ generation, since, range: range\\.clone\\(\\) \\} \\}\\)"
