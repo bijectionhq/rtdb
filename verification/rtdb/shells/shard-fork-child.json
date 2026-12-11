@@ -18,7 +18,7 @@
         "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
-        "R60 P1: an awake fork's child catalog is filtered by the current placement at the fork's version": "child_catalog\\(home_writer\\.head\\(\\)\\.catalog\\(\\),\\s*roots,\\s*&super::placed_ranges\\(&self\\.home\\.placement\\(\\)\\),\\s*c\\)"
+        "R60 P1: an awake fork's child catalog is filtered by the current placement at the fork's version": "child_catalog\\(home_writer\\.head\\(\\)\\.catalog\\(\\),\\s*roots,\\s*&placed_ranges\\(&self\\.home\\.placement\\(\\)\\),\\s*c\\)"
       }
     }
   ]

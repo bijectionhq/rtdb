@@ -4439,7 +4439,7 @@ class ShellTests(unittest.TestCase):
             ("R60 P1: a fork's P* names every shard other than home that holds a range in the current placement",
              ".filter(|(_, ranges)| !ranges.is_empty())", ("",)),
             ("R60 P1: an awake fork's child catalog is filtered by the current placement at the fork's version",
-             "&super::placed_ranges(&self.home.placement()), c)", ("&BTreeMap::new(), c)", "&super::placed_ranges(&self.home.placement()), Version(0))")),
+             "&placed_ranges(&self.home.placement()), c)", ("&BTreeMap::new(), c)", "&placed_ranges(&self.home.placement()), Version(0))")),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
