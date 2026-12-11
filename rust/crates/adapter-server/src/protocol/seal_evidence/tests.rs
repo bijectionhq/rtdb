@@ -53,7 +53,7 @@ pub(crate) fn sealed_frame(
             time: ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(lsn as i64 + offset)),
             coordinates: FrameCoordinates::aligned(offset),
             digest: [lsn as u8; 32],
-            restore_digest: None,
+            placed: false, commitment: None,
         }),
         record_leaf: [lsn as u8; 32],
     }).collect::<Vec<_>>();
@@ -317,7 +317,7 @@ fn sealed_restore_entry(
             time: ContinuingTime::Untimed,
             coordinates: Default::default(),
             digest: [3; 32],
-            restore_digest: Some(opening.digest().unwrap()),
+            placed: false, commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(opening.digest().unwrap())),
         }),
         record_leaf: [5; 32],
     };
@@ -346,7 +346,7 @@ fn exact_floor_evidence(signer: &Signer, seg: &SegmentGenesis, floor_pos: u64) -
     let database_id = Bytes::copy_from_slice(&seg.db.db.0.to_be_bytes());
     let opening = FrameOpening {
         header: FrameHeader::Continuing(ContinuingHeader {
-            time: ContinuingTime::Untimed, coordinates: Default::default(), digest: [3; 32], restore_digest: None,
+            time: ContinuingTime::Untimed, coordinates: Default::default(), digest: [3; 32], placed: false, commitment: None,
         }),
         record_leaf: [5; 32],
     };

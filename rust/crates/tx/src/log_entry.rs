@@ -237,12 +237,12 @@ pub fn agrees_with_header(
         (OpenedBody::Sections(sections), FrameHeader::Continuing(next)) => {
             if next.time != sections_time(sections)? { return Ok(false); }
             if let Some(fields) = restored_control_fields(Lsn(at), next.coordinates, sections)? {
-                return Ok(next.restore_digest == Some(restore_digest(&fields)?));
+                return Ok(next.restore_digest() == Some(restore_digest(&fields)?));
             }
-            Ok(next.restore_digest.is_none())
+            Ok(next.commitment.is_none())
         }
         (OpenedBody::Continuing(_), FrameHeader::Continuing(next)) => Ok(
-            next.time == ContinuingTime::Untimed && next.restore_digest.is_none(),
+            next.time == ContinuingTime::Untimed && next.commitment.is_none(),
         ),
         _ => Ok(false),
     }
@@ -752,7 +752,7 @@ mod tests {
 
         let beacon = Record::Beacon;
         let time = sections_time(&HistoryEntry::default()).unwrap();
-        let header = FrameHeader::Continuing(rtdb_history::frame_header::ContinuingHeader { time, coordinates: Default::default(), digest: [3; 32], restore_digest: None });
+        let header = FrameHeader::Continuing(rtdb_history::frame_header::ContinuingHeader { time, coordinates: Default::default(), digest: [3; 32], placed: false, commitment: None });
         let opening = FrameOpening { header, record_leaf: [7; 32] };
         let frame = StoredFrame { opening, ciphertext: b"ciphertext" }.encode().unwrap();
         let FrameHeader::Continuing(decoded) = StoredFrame::decode(&frame).unwrap().opening.header else { panic!("continuing frame") };

@@ -133,7 +133,7 @@ impl RecordProtection for LogRecordProtection {
                 (FrameHeader::Genesis { birth, coordinates, digest }, None)
             }
             HeaderInput::Continuing(time) => (
-                FrameHeader::Continuing(ContinuingHeader { time, coordinates, digest, restore_digest: None }),
+                FrameHeader::Continuing(ContinuingHeader { time, coordinates, digest, placed: false, commitment: None }),
                 None,
             ),
             HeaderInput::Restored(fields) => {
@@ -144,7 +144,7 @@ impl RecordProtection for LogRecordProtection {
                 }
                 let restored = payload.restored_opening(fields)?;
                 let header = FrameHeader::Continuing(ContinuingHeader {
-                    time: ContinuingTime::Untimed, coordinates, digest, restore_digest: Some(restored.digest()?),
+                    time: ContinuingTime::Untimed, coordinates, digest, placed: false, commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restored.digest()?)),
                 });
                 (header, Some(restored))
             }

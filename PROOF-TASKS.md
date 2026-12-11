@@ -3243,3 +3243,19 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: (1) a retired owner of a lost home is driven to disposal only once its successor's head holds no fork edge and no cap and every live cursor hold of the successor has read past the owner's cut; (2) the successor's history floor receipt is never recorded while a retired owner has no published disposal receipt with its key leases past; (3) a database that succeeds no lost home of shards reads and writes none of it.
 - maps-to: SHARD-v2 R60 §2 H5, R1 (design-r60 NOTE-final); `verification/rtdb/shells/r60-dprime.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_the_retired_owners_of_a_lost_home_are_disposed_of_by_its_successor_under_the_floor_receipt`.
+
+## R79 §3.4 lemma L-V5: any durable Mark with `w ≥ v` certifies `v`
+
+- status: todo
+- files: `verification/rtdb/CertifiedCut.tla` (new invariant), `rust/crates/shard/src/model/protocol.rs` (a law judged by a later Mark), `rust/crates/shard/src/home/mark.rs`, `rust/crates/shard/src/marks.rs` (doc citations of the lemma).
+- obligation: let `M` be a durable Mark with `M.w ≥ v` and `g_s = M.last_grant_s`; if every owner `s` has a durable frame or copy at a version `≥ min(g_s, v)`, or is fenced at or past it, then every record at a version `≤ v` that will ever be durable in any owner's stream is already durable. Model-check it judged by a later Mark, not the earliest, over the seven cases: (1) a release that lowers the listing; (2) home's owed retraction to 0 after its copy landed; (3) an `unknown_through` raise; (4) a release followed by a regrant above `w`; (5) a non-home `Xact` participant's owed entry resolved by a `Void` copy (X7); (6) an R60 `ShardSuccession` discharging grants above `C`; (7) a home failover combined with an owner segment roll under the S3 exemption.
+- maps-to: R79 NOTE-final §3.4, §10 (CR2), §12.1; SHARD-v2 §3 V5′. **Spec amendment owed (later Logkeeper PR, recorded here because lanes do not edit Logkeeper):** SHARD-v2 §3 V5′ "take the earliest durable Mark with `w ≥ v`" becomes "any durable Mark with `w ≥ v`, the earliest being the tightest (lemma L-V5, R79)", a relaxation the lemma proves, not a redesign.
+- mutation-controls: one mutant per case, each a Mark that omits the case's grant while a frame at it is still to land (the model law must fail it).
+
+## R79 §3.1, §3.3: Verus for the fold, the Merkle trees and the range proof
+
+- status: todo
+- files: `rust/crates/history/src/merkle.rs` (`leaf_hash`, `node_hash`, `root`, `Peaks::{push, tree_root}`, `RangeProof::{prove, verifies}`), `rust/crates/history/src/mark_fold.rs` (`MarkFold::{encode, decode}`, every `FoldLeaf::{encode, decode}`), `rust/crates/history/src/frame_header.rs` (`PLACED`, `HEADER_CONTROL`, `mark_fold_digest`, `xact_control_digest`).
+- obligation: (1) `Peaks::tree_root` of the peaks after `n` pushes equals `root` of the `n` leaves (RFC 6962); (2) `RangeProof::verifies(run, tree)` implies `run` is exactly the leaves at `[first, first + run.len())` of the list `tree` commits (binding under collision resistance), and `prove` is complete for every non-empty in-range run; (3) every fold and leaf decoding is the left inverse of its encoding and refuses every other byte string (one encoding); (4) a header carries at most one commitment, `PLACED` only on a continuing frame, and the control kind is bound under the seal.
+- maps-to: R79 NOTE-final §3.1, §3.3, §10 (CR6 premises); unit tests `merkle::tests`, `mark_fold::tests`, `frame_header::tests::{placed_is_bit_0x80_of_the_variant_byte_and_never_rides_on_a_genesis, a_control_commitment_round_trips_at_the_length_of_a_restore_commitment_and_never_beside_one}`.
+- mutation-controls: `RangeProof::verifies` without the unused-hash check; `Peaks::push` merging one peak too few; a decode that accepts a trailing byte.

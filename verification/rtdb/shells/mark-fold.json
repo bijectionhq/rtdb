@@ -1,0 +1,32 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/history/src/merkle.rs"
+      ],
+      "require": {
+        "a range proof verifies only when the recomputed root is the committed root, the run lies inside the committed size and every proof hash is used (R79 §3.3)": "if\\s+n\\s+==\\s+0\\s+\\|\\|\\s+end\\s+>\\s+tree\\.size\\s+\\|\\|\\s+tree\\.size\\s+>\\s+MAX_LEAVES\\s+\\{\\s*return\\s+false;\\s*\\}[\\s\\S]*?computed\\s+==\\s+Some\\(tree\\.root\\)\\s+\\&\\&\\s+left\\.next\\(\\)\\.is_none\\(\\)\\s+\\&\\&\\s+right\\.next\\(\\)\\.is_none\\(\\)",
+        "a leaf and a node hash under distinct prefixes (R79 §3.1)": "hash\\.update\\(\\[0x00\\]\\);\\s*hash\\.update\\(domain\\);[\\s\\S]*?hash\\.update\\(\\[0x01\\]\\);\\s*hash\\.update\\(left\\);\\s*hash\\.update\\(right\\);",
+        "the trail's peaks merge once per trailing set bit of its size (R79 §3.1)": "for\\s+_\\s+in\\s+0\\.\\.self\\.size\\.trailing_ones\\(\\)\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/mark_fold.rs"
+      ],
+      "require": {
+        "a fold decodes only its one encoding: peaks matching the trail's size and no trailing byte (R79 §3.1, CR6)": "let\\s+trail\\s+=\\s+Peaks::from_parts\\(peaks,\\s+trail_size\\)\\?;[\\s\\S]*?cursor\\.is_empty\\(\\)\\.then_some\\(Self\\s+\\{",
+        "a Mark's digest is the domain-separated hash of its fold's canonical bytes (R79 §3.1)": "pub\\s+fn\\s+digest\\(\\&self\\)\\s+\\->\\s+\\[u8;\\s+32\\]\\s+\\{\\s*mark_fold_digest\\(\\&self\\.encode\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/frame_header.rs"
+      ],
+      "require": {
+        "PLACED rides only on a continuing frame's variant byte (R79 §3.1)": "\\[GENESIS\\]\\s+=>\\s+\\(false,\\s+false\\),\\s*\\[CONTINUING\\]\\s+=>\\s+\\(true,\\s+false\\),\\s*\\[variant\\]\\s+if\\s+variant\\s+==\\s+CONTINUING\\s+\\|\\s+PLACED\\s+=>\\s+\\(true,\\s+true\\),",
+        "a header carries at most one commitment, and a restore commitment only untimed (R79 §3.1)": "Some\\(\\(\\&HEADER_RESTORE,\\s+digest\\)\\)\\s+if\\s+time\\s+==\\s+ContinuingTime::Untimed\\s+=>[\\s\\S]*?Some\\(\\(\\&CONTROL_MARK,\\s+digest\\)\\)\\s+=>[\\s\\S]*?Some\\(\\(\\&CONTROL_XACT,\\s+digest\\)\\)\\s+=>[\\s\\S]*?_\\s+=>\\s+return\\s+Err\\(malformed\\(\\)\\),"
+      }
+    }
+  ]
+}

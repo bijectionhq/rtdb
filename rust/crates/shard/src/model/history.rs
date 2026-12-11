@@ -216,7 +216,7 @@ impl LogRecord {
 /// A continuing frame's header at `coordinates` with `time` (a committed transaction's, or none for a control frame),
 /// with a zero hiding digest: the model seals no payload.
 fn continuing(time: ContinuingTime, coordinates: FrameCoordinates) -> FrameHeader {
-    FrameHeader::Continuing(ContinuingHeader { time, coordinates, digest: [0; 32], restore_digest: None })
+    FrameHeader::Continuing(ContinuingHeader { time, coordinates, digest: [0; 32], placed: false, commitment: None })
 }
 
 /// Home's stream for home, the shard's with its epochs otherwise.

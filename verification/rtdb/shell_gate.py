@@ -16728,7 +16728,9 @@ class ShellTests(unittest.TestCase):
             ("a keyless restore opening matches its signed fields and the committed header digest",
              "if parsed.fields != expected_fields {", "if false {"),
             ("log entry metadata must match the opened record",
-             "return Ok(next.restore_digest == Some(restore_digest(&fields)?));", "return Ok(next.restore_digest.is_some());"),
+             "return Ok(next.restore_digest() == Some(restore_digest(&fields)?));", "return Ok(next.restore_digest().is_some());"),
+            ("log entry metadata must match the opened record",
+             "Ok(next.commitment.is_none())", "Ok(true)"),
             ("the read adapter releases only plaintext that agrees with the header",
              "|fields| payload.restore_digest(fields),", "|_| Ok([0; 32]),"),
             ("segment puncture takes each original record with its batch",
@@ -16743,6 +16745,32 @@ class ShellTests(unittest.TestCase):
             ("one restore cap time function", "(cap_micros != i64::MIN).then_some(cap_micros)", "Some(cap_micros)"),
         ):
             self.check_rejected_replacements("frame-commitment", law, original, (replacement,))
+
+    def test_the_mark_fold_trees_proofs_and_header_bits(self):
+        """R79 §3.1, §3.3: the Merkle trees, the range proof, the fold's one encoding, PLACED and HEADER_CONTROL."""
+        for law, original, mutants in (
+            ("a range proof verifies only when the recomputed root is the committed root, the run lies inside the committed size and every proof hash is used (R79 §3.3)",
+             "computed == Some(tree.root) && left.next().is_none() && right.next().is_none()",
+             ("computed == Some(tree.root) && right.next().is_none()", "computed == Some(tree.root)",
+              "computed.is_some() && left.next().is_none() && right.next().is_none()")),
+            ("a range proof verifies only when the recomputed root is the committed root, the run lies inside the committed size and every proof hash is used (R79 §3.3)",
+             "if n == 0 || end > tree.size || tree.size > MAX_LEAVES {", ("if n == 0 || tree.size > MAX_LEAVES {",)),
+            ("a leaf and a node hash under distinct prefixes (R79 §3.1)",
+             "hash.update([0x01]);\n    hash.update(left);", ("hash.update([0x00]);\n    hash.update(left);",)),
+            ("the trail's peaks merge once per trailing set bit of its size (R79 §3.1)",
+             "for _ in 0..self.size.trailing_ones() {", ("for _ in 0..self.size.count_ones() {",)),
+            ("a fold decodes only its one encoding: peaks matching the trail's size and no trailing byte (R79 §3.1, CR6)",
+             "let trail = Peaks::from_parts(peaks, trail_size)?;", ("let trail = Peaks::of(&peaks);",)),
+            ("a Mark's digest is the domain-separated hash of its fold's canonical bytes (R79 §3.1)",
+             "pub fn digest(&self) -> [u8; 32] {\n        mark_fold_digest(&self.encode())", ("pub fn digest(&self) -> [u8; 32] {\n        mark_fold_digest(&[])",)),
+            ("PLACED rides only on a continuing frame's variant byte (R79 §3.1)",
+             "[variant] if variant == CONTINUING | PLACED => (true, true),",
+             ("[variant] if variant & PLACED != 0 => (variant & !PLACED == CONTINUING, true),",)),
+            ("a header carries at most one commitment, and a restore commitment only untimed (R79 §3.1)",
+             "Some((&HEADER_RESTORE, digest)) if time == ContinuingTime::Untimed =>",
+             ("Some((&HEADER_RESTORE, digest)) =>",)),
+        ):
+            self.check_rejected_replacements("mark-fold", law, original, mutants)
 
     def test_logkeeper_keeps_commits_at_their_positions_across_trim(self):
         if self.logkeeper_root is None:

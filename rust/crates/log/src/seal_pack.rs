@@ -350,7 +350,7 @@ mod tests {
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::default(),
                 digest: hiding_digest(&[2; 32], b"beacon"),
-                restore_digest: None,
+                placed: false, commitment: None,
             }),
             record_leaf: record_leaf(&[2; 32], b"beacon"),
         };

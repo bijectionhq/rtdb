@@ -8,6 +8,8 @@ pub mod fork_filter;
 pub mod frame_header;
 pub mod history_pin;
 pub mod lineage;
+pub mod mark_fold;
+pub mod merkle;
 mod register;
 pub mod row_deadline;
 

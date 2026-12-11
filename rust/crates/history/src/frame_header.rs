@@ -305,8 +305,9 @@ const HEADER_VERSION: u8 = 8;
 
 /// The most bytes a continuing frame header encodes to ([`FrameHeader::encode`]): the header version, the variant and the
 /// hiding digest (1 + 1 + 32), the tag byte (1), a time (8), an offset (8), a shard stream's shard, epoch and home
-/// epoch (4 + 8 + 8), an ordinal (4), and a restore commitment (1 + 32), each counted whether or not the others
-/// can occur with it. Genesis headers, which carry a birth, are no batch's frames.
+/// epoch (4 + 8 + 8), an ordinal (4), and a restore or control commitment (1 + 32; the two never coexist, and a control
+/// commitment's kind rides in its tag byte, R79 §3.1), each counted whether or not the others can occur with it. Genesis
+/// headers, which carry a birth, are no batch's frames.
 pub const FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 32) + 1 + 8 + 8 + (4 + 8 + 8) + 4 + (1 + 32);
 
 /// The most bytes a stored frame holds beyond its ciphertext (`StoredFrame::encode`): the magic (12, or the opened magic of 12
@@ -318,6 +319,15 @@ pub const FRAME_OVERHEAD_MAX: usize = 12 + 4 + 4 + 32 + FRAME_HEADER_MAX_BYTES;
 const GENESIS: u8 = 0;
 const CONTINUING: u8 = 1;
 const HEADER_RESTORE: u8 = 2;
+/// R79 §3.1: `HEADER_CONTROL`, variant 3 of the commitment that follows the coordinates. Its low nibble is 3, and its high
+/// nibble names the control kind, so a control commitment is as long as a restore commitment.
+const HEADER_CONTROL: u8 = 3;
+const CONTROL_MARK: u8 = 0x10 | HEADER_CONTROL;
+const CONTROL_XACT: u8 = 0x20 | HEADER_CONTROL;
+/// R79 §3.1: bit 0x80 of the variant byte. A continuing frame carries it iff it lies in a placed database's history: a home
+/// frame iff a `Place` precedes it in home's log, and every frame of a non-home owner's own database. A database that never
+/// placed, and every genesis, never carries it.
+const PLACED: u8 = 0x80;
 const TIME: u8 = 0x0f;
 const OFFSET: u8 = 0x10;
 const SHARD: u8 = 0x20;
@@ -341,10 +351,77 @@ pub struct ContinuingHeader {
     pub time: ContinuingTime,
     pub coordinates: FrameCoordinates,
     pub digest: [u8; 32],
-    pub restore_digest: Option<[u8; 32]>,
+    /// R79 §3.1 `PLACED`: the frame lies in a placed database's history (see [`PLACED`]). Fixed at append from the log
+    /// prefix the frame follows.
+    pub placed: bool,
+    /// The public commitment the frame's control record opens, if it is one: a `Restored` marker's or a home Mark's or a
+    /// coordinator's `Xact`'s. A header holds at most one, by construction.
+    pub commitment: Option<HeaderCommitment>,
+}
+
+/// The public commitment a control frame's header carries (R79 §3.1): never both a restore and a control commitment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeaderCommitment {
+    /// `HEADER_RESTORE`: a `Restored` marker's control fields, opened through [`RestoredRecordOpening`]. Untimed only.
+    Restore([u8; 32]),
+    /// `HEADER_CONTROL`: a home Mark's fold digest, or a coordinator's `Xact` digest over `{v, coordinator, participants}`.
+    Control(ControlCommitment),
+}
+
+/// What a `HEADER_CONTROL` commitment names (R79 §3.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControlKind {
+    /// Home's Mark: the digest is [`mark_fold_digest`] of the Mark's canonical fold.
+    Mark,
+    /// A coordinator's `Xact` commit frame: the digest is [`xact_control_digest`].
+    Xact,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ControlCommitment {
+    pub kind: ControlKind,
+    pub digest: [u8; 32],
+}
+
+/// R79 §3.1: the control digest of a Mark, `SHA-256("rtdb/mark-fold/v1\0" ‖ fold)` over the fold's canonical bytes
+/// ([`crate::mark_fold::MarkFold::encode`]).
+pub fn mark_fold_digest(fold: &[u8]) -> [u8; 32] {
+    hash(b"rtdb/mark-fold/v1\0", &[fold])
+}
+
+/// R79 §3.1: the control digest of a coordinator's `Xact` frame, over the transaction's version, its coordinator and its
+/// participants in ascending order (the coordinator among them), each a big-endian fixed-width field.
+pub fn xact_control_digest(v: Version, coordinator: u32, participants: &[u32]) -> [u8; 32] {
+    let mut sorted = participants.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let mut bytes = Vec::with_capacity(8 + 4 + 4 + 4 * sorted.len());
+    bytes.extend(v.0.to_be_bytes());
+    bytes.extend(coordinator.to_be_bytes());
+    bytes.extend(u32::try_from(sorted.len()).unwrap_or(u32::MAX).to_be_bytes());
+    for participant in sorted {
+        bytes.extend(participant.to_be_bytes());
+    }
+    hash(b"rtdb/xact-control/v1\0", &[&bytes])
 }
 
 impl ContinuingHeader {
+    /// The restore commitment, where the frame is a `Restored` marker's.
+    pub fn restore_digest(&self) -> Option<[u8; 32]> {
+        match self.commitment {
+            Some(HeaderCommitment::Restore(digest)) => Some(digest),
+            Some(HeaderCommitment::Control(_)) | None => None,
+        }
+    }
+
+    /// The control commitment, where the frame is a Mark's or a coordinator's `Xact`'s.
+    pub fn control(&self) -> Option<ControlCommitment> {
+        match self.commitment {
+            Some(HeaderCommitment::Control(control)) => Some(control),
+            Some(HeaderCommitment::Restore(_)) | None => None,
+        }
+    }
+
     pub fn system_time(&self) -> Option<Timestamp> {
         match self.time {
             ContinuingTime::Committed(time) => Some(time),
@@ -383,7 +460,23 @@ impl FrameHeader {
     pub fn restore_digest(&self) -> Option<[u8; 32]> {
         match self {
             Self::Genesis { .. } => None,
-            Self::Continuing(header) => header.restore_digest,
+            Self::Continuing(header) => header.restore_digest(),
+        }
+    }
+
+    /// R79 §3.1: the control commitment of a Mark or `Xact` frame.
+    pub fn control(&self) -> Option<ControlCommitment> {
+        match self {
+            Self::Genesis { .. } => None,
+            Self::Continuing(header) => header.control(),
+        }
+    }
+
+    /// R79 §3.1: whether the frame carries `PLACED`. A genesis never does.
+    pub fn placed(&self) -> bool {
+        match self {
+            Self::Genesis { .. } => false,
+            Self::Continuing(header) => header.placed,
         }
     }
 
@@ -397,7 +490,7 @@ impl FrameHeader {
                 ContinuingTime::Untimed
             }
             Self::Continuing(header) => {
-                bytes.push(CONTINUING);
+                bytes.push(if header.placed { CONTINUING | PLACED } else { CONTINUING });
                 header.time
             }
         };
@@ -426,13 +519,25 @@ impl FrameHeader {
             bytes.extend(home_epoch.to_be_bytes());
         }
         if ordinal != 0 { bytes.extend(ordinal.to_be_bytes()); }
-        if let Some(digest) = self.restore_digest() {
-            if time != ContinuingTime::Untimed {
-                return Err(malformed());
+        let commitment = match self {
+            Self::Genesis { .. } => None,
+            Self::Continuing(header) => header.commitment,
+        };
+        match commitment {
+            None => {}
+            Some(HeaderCommitment::Restore(digest)) => {
+                if time != ContinuingTime::Untimed {
+                    return Err(malformed());
+                }
+                bytes.push(HEADER_RESTORE);
+                bytes.extend(digest);
+                return Ok(bytes);
             }
-            bytes.push(HEADER_RESTORE);
-            bytes.extend(digest);
-            return Ok(bytes);
+            Some(HeaderCommitment::Control(ControlCommitment { kind, digest })) => {
+                bytes.push(match kind { ControlKind::Mark => CONTROL_MARK, ControlKind::Xact => CONTROL_XACT });
+                bytes.extend(digest);
+                return Ok(bytes);
+            }
         }
         if let Some(birth) = self.birth() {
             if let Birth::Created { database, writer_epoch } = birth
@@ -447,9 +552,10 @@ impl FrameHeader {
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut bytes = bytes.strip_prefix(&[HEADER_VERSION]).ok_or_else(malformed)?;
-        let continuing = match take::<1>(&mut bytes)? {
-            [GENESIS] => false,
-            [CONTINUING] => true,
+        let (continuing, placed) = match take::<1>(&mut bytes)? {
+            [GENESIS] => (false, false),
+            [CONTINUING] => (true, false),
+            [variant] if variant == CONTINUING | PLACED => (true, true),
             _ => return Err(malformed()),
         };
         let digest = take(&mut bytes)?;
@@ -491,13 +597,17 @@ impl FrameHeader {
             }
             return Ok(Self::Genesis { birth, coordinates, digest });
         }
-        let restore_digest = match bytes.split_first() {
+        let commitment = match bytes.split_first() {
             None => None,
             Some((&HEADER_RESTORE, digest)) if time == ContinuingTime::Untimed =>
-                Some(digest.try_into().map_err(|_| malformed())?),
+                Some(HeaderCommitment::Restore(digest.try_into().map_err(|_| malformed())?)),
+            Some((&CONTROL_MARK, digest)) =>
+                Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: digest.try_into().map_err(|_| malformed())? })),
+            Some((&CONTROL_XACT, digest)) =>
+                Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Xact, digest: digest.try_into().map_err(|_| malformed())? })),
             _ => return Err(malformed()),
         };
-        Ok(Self::Continuing(ContinuingHeader { time, coordinates, digest, restore_digest }))
+        Ok(Self::Continuing(ContinuingHeader { time, coordinates, digest, placed, commitment }))
     }
 
     pub fn decode_genesis(bytes: &[u8]) -> Result<Self> {
@@ -630,7 +740,7 @@ mod tests {
     const FLAGS: usize = 2 + 32;
 
     fn continuing(time: ContinuingTime, coordinates: FrameCoordinates) -> FrameHeader {
-        FrameHeader::Continuing(ContinuingHeader { time, coordinates, digest: [1; 32], restore_digest: None })
+        FrameHeader::Continuing(ContinuingHeader { time, coordinates, digest: [1; 32], placed: false, commitment: None })
     }
 
     fn genesis(birth: Birth, coordinates: FrameCoordinates) -> FrameHeader {
@@ -699,7 +809,8 @@ mod tests {
             time: ContinuingTime::Committed(Timestamp(-17)),
             coordinates: FrameCoordinates::default(),
             digest: hiding_digest(&[1; 32], plaintext),
-            restore_digest: None,
+            placed: false,
+            commitment: None,
         };
         let second = ContinuingHeader { digest: hiding_digest(&[2; 32], plaintext), ..first.clone() };
         let bytes = FrameHeader::Continuing(first.clone()).encode().unwrap();
@@ -862,7 +973,7 @@ mod tests {
                         let at_coordinates = |coordinates| match &birth {
                             Some(birth) => genesis(birth.clone(), coordinates),
                             None => FrameHeader::Continuing(ContinuingHeader {
-                                time, coordinates, digest: [1; 32], restore_digest,
+                                time, coordinates, digest: [1; 32], placed: false, commitment: restore_digest.map(HeaderCommitment::Restore),
                             }),
                         };
                         let header = at_coordinates(coordinates);
@@ -961,7 +1072,8 @@ mod tests {
             time: ContinuingTime::Untimed,
             coordinates: FrameCoordinates::default(),
             digest: hiding_digest(&record_salt, b"full-record-entry"),
-            restore_digest: Some(digest),
+            placed: false,
+            commitment: Some(HeaderCommitment::Restore(digest)),
         };
         let header = FrameHeader::Continuing(continuing.clone());
         assert!(opening.verifies(&header).unwrap());
@@ -1042,5 +1154,57 @@ mod tests {
         assert_eq!(FrameOpening::decode_continuing(&continuing_bytes).unwrap(), continuing_opening);
         assert_eq!(FrameOpening::decode_genesis(&continuing_bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
         assert_eq!(FrameOpening::decode_continuing(&genesis_bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
+    }
+
+    #[test]
+    fn placed_is_bit_0x80_of_the_variant_byte_and_never_rides_on_a_genesis() {
+        let header = continuing(ContinuingTime::Committed(Timestamp(3)), FrameCoordinates::aligned(2));
+        let FrameHeader::Continuing(inner) = &header else { unreachable!() };
+        let placed = FrameHeader::Continuing(ContinuingHeader { placed: true, ..inner.clone() });
+        let bytes = placed.encode().unwrap();
+        assert_eq!(bytes[1], CONTINUING | PLACED);
+        assert_eq!(bytes[2..], header.encode().unwrap()[2..], "nothing else changes");
+        assert_eq!(FrameHeader::decode(&bytes).unwrap(), placed);
+        assert!(placed.placed() && !header.placed());
+        assert_ne!(placed.commitment(&[4; 32]).unwrap(), header.commitment(&[4; 32]).unwrap(), "the seal binds the bit");
+        let mut genesis_bytes = genesis(created(), FrameCoordinates::default()).encode().unwrap();
+        genesis_bytes[1] |= PLACED;
+        assert_eq!(FrameHeader::decode(&genesis_bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
+    }
+
+    #[test]
+    fn a_control_commitment_round_trips_at_the_length_of_a_restore_commitment_and_never_beside_one() {
+        let at = |commitment| FrameHeader::Continuing(ContinuingHeader {
+            time: ContinuingTime::Untimed, coordinates: FrameCoordinates::aligned(1), digest: [1; 32], placed: true, commitment,
+        });
+        let mark = at(Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: mark_fold_digest(b"fold") })));
+        let xact = at(Some(HeaderCommitment::Control(ControlCommitment {
+            kind: ControlKind::Xact, digest: xact_control_digest(Version(9), 1, &[2, 1, 0]),
+        })));
+        let restore = at(Some(HeaderCommitment::Restore([7; 32])));
+        for header in [&mark, &xact] {
+            let bytes = header.encode().unwrap();
+            assert_eq!(bytes.len(), restore.encode().unwrap().len());
+            assert!(bytes.len() <= FRAME_HEADER_MAX_BYTES);
+            assert_eq!(FrameHeader::decode(&bytes).unwrap(), *header);
+        }
+        assert_eq!(mark.control().unwrap().kind, ControlKind::Mark);
+        assert_eq!(xact.control().unwrap().kind, ControlKind::Xact);
+        assert!(mark.restore_digest().is_none() && restore.control().is_none());
+        assert_eq!(xact_control_digest(Version(9), 1, &[2, 1, 0]), xact_control_digest(Version(9), 1, &[0, 1, 2]), "participants are a set");
+        assert_ne!(xact_control_digest(Version(9), 1, &[0, 1]), xact_control_digest(Version(10), 1, &[0, 1]));
+        let mut bytes = mark.encode().unwrap();
+        let tail = bytes.len() - 33;
+        bytes[tail] = 0x43;
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header", "an unknown control kind");
+        let mut bytes = mark.encode().unwrap();
+        bytes.extend([2]);
+        bytes.extend([7; 32]);
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header", "a second commitment");
+        let timed_restore = FrameHeader::Continuing(ContinuingHeader {
+            time: ContinuingTime::Committed(Timestamp(1)), coordinates: FrameCoordinates::default(), digest: [1; 32], placed: false,
+            commitment: Some(HeaderCommitment::Restore([7; 32])),
+        });
+        assert!(timed_restore.encode().is_err(), "a restore commitment stays untimed");
     }
 }

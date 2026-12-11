@@ -125,7 +125,7 @@ mod tests {
     fn timed_opening(payload: &RecordPayload, time: i64, coordinates: FrameCoordinates) -> FrameOpening {
         FrameOpening {
             header: FrameHeader::Continuing(ContinuingHeader {
-                time: ContinuingTime::Committed(Timestamp(time)), coordinates, digest: payload.digest(), restore_digest: None,
+                time: ContinuingTime::Committed(Timestamp(time)), coordinates, digest: payload.digest(), placed: false, commitment: None,
             }),
             record_leaf: payload.leaf(),
         }
@@ -315,7 +315,7 @@ mod tests {
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::default(),
                 digest: payload.digest(),
-                restore_digest: Some(restored.digest().unwrap()),
+                placed: false, commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restored.digest().unwrap())),
             }),
             record_leaf: payload.leaf(),
         };
