@@ -3578,6 +3578,15 @@ mod transact_kind_tests {
     }
 
     #[test]
+    fn a_mixed_erasure_bypasses_throttling_but_requires_write_admission() {
+        let mixed = submit(vec![erase(), delete()], None);
+        assert_eq!(Throttle::unless_erasing(&mixed), Throttle::Never);
+        assert_eq!(transact_kind(&mixed), RequestKind::Write);
+        let ordinary = submit(vec![delete()], None);
+        assert_eq!(Throttle::unless_erasing(&ordinary), Throttle::Always);
+    }
+
+    #[test]
     fn a_typed_submit_is_the_erasure_kind_iff_every_operation_of_either_branch_erases() {
         assert_eq!(transact_kind(&submit(vec![erase()], None)), RequestKind::Erasure, "an erase-only submit");
         assert_eq!(transact_kind(&submit(vec![erase(), erase()], None)), RequestKind::Erasure, "several erases");

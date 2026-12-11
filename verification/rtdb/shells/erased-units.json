@@ -282,7 +282,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/multi/writer/decisions.rs"
       ],
       "require": {
         "a serial write decision holds the family closure before it reads (R5b)": "let closure = self\\.database\\.erasure_work\\(\\)\\.hold_family_closure\\(\\)\\.await;\\s*self\\.database\\.require_speculative_basis\\(basis\\)\\?;\\s*closure\\?;\\s*if basis\\.is_some\\(\\) && let Some\\(receipt\\) = self\\.database\\.write_view\\(\\)\\.retry_receipt\\(request, scope\\)\\.await\\? \\{\\s*return Ok\\(Planned::Answer\\(receipt\\)\\);\\s*\\}\\s*let\\s+mut\\s+admission\\s*=\\s*self\\.database\\.write_view\\(\\)\\.admit\\(request\\)\\?;",

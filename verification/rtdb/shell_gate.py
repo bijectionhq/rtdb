@@ -20272,7 +20272,7 @@ class ShellTests(unittest.TestCase):
                     "    if erase_only { RequestKind::Erasure } else { RequestKind::Write }")
         shared = "rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())"
         self.check_rejected_replacements(
-            "suspension", "transaction admission requires erase only operations", classify,
+            "suspension", "the erasure transaction kind requires erase-only operations", classify,
             # (a) any submit containing an erase classifies as erasure, which lets its writes through;
             (classify.replace(shared, "submit.all_ops().any(|op| matches!(op, rtdb_typed::submit::Mutation::Erase(_)))"),
              # (b) an erase-only submit classifies as a write, which blocks erasure;
@@ -23113,6 +23113,10 @@ class ShellTests(unittest.TestCase):
              "&& turn.lapse > now.0).map(move |(_, turn)| LiveCharge", ").map(move |(_, turn)| LiveCharge"),
             ("the local order compares the candidate before taking the grant and discards a deferred candidate",
              "pipeline.discard_unpublished_from(position);", ""),
+            ("the local decision checks the turn and judges the candidate before taking the grant",
+             "checked.as_ref(),", "None,"),
+            ("the local decision checks the turn and judges the candidate before taking the grant",
+             "        writer.took(stream, grant, &decision)?;\n        let mut planned", "        let mut planned"),
             ("the local grant ends in the same frame and bounds its append",
              "write.admit_before = Some(ticket.lapse());", ""),
             ("a deferred hosted submission orders again after progress or the blocking lapse",
