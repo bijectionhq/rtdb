@@ -6,7 +6,7 @@ use arrow_buffer::{NullBufferBuilder, OffsetBuffer, ScalarBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_budget::{credit::Credit, memory::MemoryBudget};
-use rtdb_columnar::{ColumnPresence, EXTENSION_NAME_KEY, FundedBinaryBuilder, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedPrimitiveBuilder, FundedStringBuilder, copy_event_cells, copy_nullable_cells, copy_selected_cells, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, from_field, pack_runs};
+use rtdb_columnar::{ColumnPresence, EXTENSION_NAME_KEY, FundedBinaryBuilder, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedPrimitiveBuilder, FundedStringBuilder, copy_event_cells, copy_selected_cells, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, from_field, pack_runs};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 use crate::event::{EncodedEvent, PutColumn, event_size};
@@ -384,19 +384,14 @@ fn exact_packed_children(item: &Field, cells: &[Cell<'_>], width: Option<usize>,
         if reusable_packed_child(slice.as_ref()) { return Ok(Some(slice)); }
     }
     if sources.is_empty() { return Ok(Some(arrow_array::new_null_array(item.data_type(), length))); }
-    if masked {
-        let mut picks = Vec::with_capacity(length);
-        for (source, range) in spans {
-            match source {
-                Some(slot) => picks.extend(range.map(|row| Some((slot, row)))),
-                None => picks.extend(std::iter::repeat_n(None, range.len())),
-            }
-        }
-        return copy_nullable_cells(&sources, &picks).map(Some);
-    }
+    // Both scalar and Arrow-backed fixed lists pad a masked parent with the
+    // child's null array, including its declared null leg in a dense union.
+    let padding = masked.then(|| arrow_array::new_null_array(item.data_type(), width.expect("masked fixed list")));
+    let padding_slot = sources.len();
+    sources.extend(padding.as_deref());
     let mut picks = Vec::with_capacity(length);
     for (source, range) in spans {
-        let slot = source.expect("unmasked spans reference a source array");
+        let slot = source.unwrap_or(padding_slot);
         picks.extend(range.map(|row| (slot, row)));
     }
     copy_selected_cells(&sources, &picks).map(Some)
