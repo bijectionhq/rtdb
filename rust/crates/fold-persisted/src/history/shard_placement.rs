@@ -3054,6 +3054,8 @@ mod tests {
     /// is a `Tables` leaf of its own; an unchanged set adds nothing.
     #[test]
     fn retained_certificate_openings_survive_newer_topology_and_a_snapshot() {
+        use crate::history::DbHead;
+
         let placed = DbHead::genesis([1; 16]).fold_shard_record(&place_record(1, 9), 4).unwrap();
         let placement = placed.shard_placement();
         let marked = placement.fold_sealed(&mark(5, 400, LastGrant::Full(vec![])), 5).unwrap();

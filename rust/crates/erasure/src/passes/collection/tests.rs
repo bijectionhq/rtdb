@@ -203,6 +203,10 @@ impl keyhome::KeyBucket for RecoveryBucket {
         self.objects.get(path)
     }
 
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Vec<String>>> {
+        self.objects.list(prefix)
+    }
+
     fn put<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Option<keyhome::Precondition>)
         -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>>
     {
@@ -211,6 +215,15 @@ impl keyhome::KeyBucket for RecoveryBucket {
                 return Err(keyhome::Error::Unavailable("recovery writes unavailable".into()));
             }
             self.objects.put(path, bytes, condition).await
+        })
+    }
+
+    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<()>> {
+        Box::pin(async move {
+            if self.refuse_writes.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(keyhome::Error::Unavailable("recovery writes unavailable".into()));
+            }
+            self.objects.delete(path).await
         })
     }
 }

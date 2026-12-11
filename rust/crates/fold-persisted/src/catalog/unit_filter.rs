@@ -298,7 +298,8 @@ mod tests {
         for unit in [b"u".to_vec(), old.to_unit()].iter().map(|unit| UnitDigest::of(unit)) {
             assert!(!images.set.contains(fingerprint(&unit.0)));
         }
-        let held = batch.borrow_event(0).unwrap();
+        let events = rtdb_format::batch::EventBatch::new(batch).unwrap();
+        let held = events.borrow_event(0).unwrap();
         let keys = unit_anchor_keys_of(&table, &held, &memory).unwrap();
         assert_eq!(keys, [
             rtdb_value::unit_digest::UnitAnchorKey::of(&hold_unit(b"standing")).unwrap(),

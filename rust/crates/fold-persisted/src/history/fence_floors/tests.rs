@@ -1,6 +1,6 @@
 use rtdb_history::{Entry, lineage::Restored};
 use rtdb_value::{
-    coord::{Cut, Lsn, TimedCut},
+    coord::{Cut, Lsn, SpaceId, TimedCut},
     timestamp::Timestamp,
 };
 
@@ -116,7 +116,7 @@ fn fence_floors_keep_the_head_across_all_restore_folds_and_reenroll_the_fork() -
         8,
         Some(at(2, 200)),
         ForkEdge {
-            predecessor: PARENT,
+            predecessor: SpaceId::catalog(PARENT),
             through: Version(8),
             evidence: [7; 32],
         },

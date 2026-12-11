@@ -1037,7 +1037,13 @@ mod tests {
             .map(|name| TableRef::new("public", name))).unwrap()
     }
     fn oid(table: &TableRef) -> u32 { registry().entry(table).unwrap().oid }
-    fn output(seq: u64) -> ObjectRef { ObjectRef { name: ObjectName { space: database_id().into(), seq }, digest: [seq as u8; 32] } }
+    fn output(seq: u64) -> ObjectRef {
+        let producer = uuid::Uuid::from_u128(0x11000000_0000_4000_8000_000000000002);
+        ObjectRef {
+            name: rtdb_value::object::PhysicalObjectName { database_id: producer, sequence: seq }.history_name(),
+            digest: [seq as u8; 32],
+        }
+    }
     fn l0(seq: u64) -> publication::File {
         let metadata = output(seq + 1_000);
         publication::File {
@@ -2963,7 +2969,7 @@ mod tests {
         assert!(page.windows(4).any(|window| window == [0x11, 0x22, 0x33, 0x44]), "another unit's registration stays");
 
         let current = BoundedCatalog::install(delta.root().unwrap(), store.clone(), keys.clone(), Arc::clone(&cache)).await.unwrap();
-        let row = &current.anchor_table().rows()[&[1; 32]];
+        let row = &current.anchor_table().rows()[&anchor_key(1)];
         assert!(row.places.is_empty() && row.children.is_empty() && row.parent.is_none() && row.erasing.is_none(), "{row:?}");
         assert_eq!((row.closed, row.plans.clone(), row.compacted), (Some(4), vec![[9; 32]], true));
         assert_eq!(current.anchor_table().compactable(&tombstones).count(), 0, "the current root holds only the tombstone");
