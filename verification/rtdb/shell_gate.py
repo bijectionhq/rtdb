@@ -5918,6 +5918,17 @@ class ShellTests(unittest.TestCase):
             "validate_unit_ids(self.all_ops(), self.selected_adds(Branch::Primary))",
             ("validate_unit_ids(&self.ops, &[])",),
         )
+        for law, original, mutant in (
+            ("R97 binds the cell to the complete closure digest of the same unit",
+             "digest: UnitDigest::of(unit) })", "digest: UnitDigest::of(&unit[..8]) })"),
+            ("R97 resolves the anchor's cell at the decision cut",
+             "self.owner_at(anchor.cell(), at)", "self.owner_at(anchor.cell().place().anchor_cell(), at)"),
+            ("R97 retained registration uses stored attachments and skips held postings",
+             "if event.header().op != EventOp::Put || is_held_units(table) {", "if event.header().op != EventOp::Put {"),
+            ("R97 retained registration uses stored attachments and skips held postings",
+             "read_put_column(event, UNITS, memory)? else", "read_put_column(event, \"image\", memory)? else"),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
     def test_a_write_carrying_an_erased_unit_is_refused_on_every_path(self):
         shell = "erased-units"
@@ -13503,8 +13514,11 @@ class ShellTests(unittest.TestCase):
             ("a unit erase retires closed staging before it publishes its ledger entry",
              "            self.discard_stages_closed_at(receipt.basis.position()).await?;\n", ""),
             ("a protected sharded Stage hands the shard runtime its registrations and the marks its units were checked open under (SHARD-v2 R37, R56 K3, K9)",
-             "Some(crate::publication::ProtectedStage { units, registrations, database_mark, lineage })",
-             "Some(crate::publication::ProtectedStage { units, registrations: Vec::new(), database_mark, lineage })"),
+             "Some(crate::publication::ProtectedStage { units, registrations, anchor_keys, database_mark, lineage })",
+             "Some(crate::publication::ProtectedStage { units, registrations: Vec::new(), anchor_keys, database_mark, lineage })"),
+            ("a protected sharded Stage hands the shard runtime its registrations and the marks its units were checked open under (SHARD-v2 R37, R56 K3, K9)",
+             "Some(crate::publication::ProtectedStage { units, registrations, anchor_keys, database_mark, lineage })",
+             "Some(crate::publication::ProtectedStage { units, registrations, anchor_keys: Vec::new(), database_mark, lineage })"),
             ("a protected sharded Stage hands the shard runtime its registrations and the marks its units were checked open under (SHARD-v2 R37, R56 K3, K9)",
              "let protected = if units.is_empty() {\n                None\n            } else {",
              "let protected = if true {\n                None\n            } else {"),
@@ -13632,7 +13646,8 @@ class ShellTests(unittest.TestCase):
         shell = "staged-publication"
         for law, original, replacement in (
             ("Stage registrations are opaque digests at exact cells",
-             "let digest = UnitDigest::of(unit);", "let digest = UnitDigest::of(b\"shared\");"),
+             "let anchor = UnitAnchorKey::of(&unit).map_err(|_| PartError::UnitIdTooShort)?;",
+             "let anchor = UnitAnchorKey::of(b\"shared unit\").map_err(|_| PartError::UnitIdTooShort)?;"),
             ("Stage registrations are opaque digests at exact cells",
              "let cell = crate::typed::placer::cell_in(keys, &table, place, &key);", "let cell = place.anchor_cell();"),
             ("Stage registers newly carried units in both arms and condition creates",

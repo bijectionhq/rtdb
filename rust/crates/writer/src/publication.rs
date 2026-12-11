@@ -92,6 +92,8 @@ pub struct ProtectedStage {
     pub units: std::collections::BTreeSet<Vec<u8>>,
     /// Each unit, by digest, at each cell its rows write ([`rtdb_tx::publication::StageUnits::registrations`]).
     pub registrations: Vec<(rtdb_value::unit_digest::UnitDigest, rtdb_value::cell::Cell)>,
+    /// The minter's cell and exact digest for each unit in `registrations`.
+    pub anchor_keys: Vec<rtdb_value::unit_digest::UnitAnchorKey>,
     /// The database's own erase-ledger mark the units were checked under, and the lineage's ledger mark.
     pub database_mark: Option<u64>,
     pub lineage: rtdb_fold_core::erasure::LedgerMark,

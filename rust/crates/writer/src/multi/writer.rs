@@ -307,6 +307,7 @@ impl WriterCore {
             }
         })?;
         let registrations: Vec<_> = staged_units.registrations().collect();
+        let anchor_keys = staged_units.anchor_keys().collect();
         let units = staged_units.into_units();
         self.require_staging_units_open(&units).await?;
         let receipt_key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
@@ -333,7 +334,7 @@ impl WriterCore {
             } else {
                 let lineage = self.erasure_reader.read_mark().ok_or_else(no_writer)?;
                 let database_mark = lineage.newest(*self.options.database.as_bytes());
-                Some(crate::publication::ProtectedStage { units, registrations, database_mark, lineage })
+                Some(crate::publication::ProtectedStage { units, registrations, anchor_keys, database_mark, lineage })
             };
             let ground = self.ground_of(pages, staging_limit);
             let op = crate::publication::PublicationOp::Stage { id: id.clone(), key, expected, part, protected };

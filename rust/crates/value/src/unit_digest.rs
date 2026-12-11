@@ -61,6 +61,23 @@ impl UnitDigest {
     }
 }
 
+/// The opaque R97 address of a unit's anchor together with its exact closure identity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UnitAnchorKey {
+    cell: Cell,
+    digest: UnitDigest,
+}
+
+impl UnitAnchorKey {
+    pub fn of(unit: &[u8]) -> Result<Self> {
+        Ok(Self { cell: unit_anchor_cell(unit)?, digest: UnitDigest::of(unit) })
+    }
+
+    pub fn cell(self) -> Cell { self.cell }
+
+    pub fn digest(self) -> UnitDigest { self.digest }
+}
+
 /// The highest purged generation of each protection, named by its digest in the erase ledger.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]

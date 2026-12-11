@@ -798,6 +798,11 @@ impl Submit {
         }).flatten().collect()
     }
 
+    /// Opaque anchor addresses for the erase selectors, before opening a scoped grant.
+    pub fn erased_anchor_keys(&self) -> rtdb_value::error::Result<BTreeSet<rtdb_value::unit_digest::UnitAnchorKey>> {
+        self.erased_units().iter().map(|unit| rtdb_value::unit_digest::UnitAnchorKey::of(unit)).collect()
+    }
+
     pub fn validate_unit_ids(&self) -> rtdb_value::error::Result<()> {
         validate_unit_ids(self.all_ops(), self.selected_adds(Branch::Primary))
     }
@@ -1448,6 +1453,27 @@ mod tests {
         assert!(validate_unit_ids([&Mutation::Add(add.clone())], &[]).is_err());
         add.units_on_create = [vec![0; 8]].into();
         assert!(validate_unit_ids([], &[add]).is_ok());
+    }
+
+    #[test]
+    fn r97_exact_generation_selectors_keep_their_opaque_identity() {
+        use rtdb_value::unit_digest::{GenerationUnit, UnitDigest, unit_anchor_cell};
+
+        let previous = GenerationUnit { protection: [8; 32], generation: 1 };
+        let next = GenerationUnit { generation: 2, ..previous };
+        let select = |unit: GenerationUnit| {
+            let submit = Submit {
+                database_id: [0; 32], retry_key: vec![1; 16], guards: vec![], alternative: None, within: None,
+                ops: vec![Mutation::Erase(EraseUnits { units: [unit.to_unit()].into(), permit: [7; 32], hold: None })],
+            };
+            let keys = submit.erased_anchor_keys().unwrap();
+            assert_eq!(keys.len(), 1);
+            let key = keys.into_iter().next().unwrap();
+            assert_eq!(key.cell(), unit_anchor_cell(&unit.to_unit()).unwrap());
+            assert_eq!(key.digest(), UnitDigest::of(&unit.to_unit()));
+            key
+        };
+        assert_ne!(select(previous).digest(), select(next).digest());
     }
 
     #[test]

@@ -16,7 +16,24 @@
       ],
       "require": {
         "R97 reads the minter's cell from the unit id prefix and rejects missing bytes": "let prefix = unit\\.first_chunk::<8>\\(\\)\\.ok_or_else\\(unit_id_too_short\\)\\?;\\s*Ok\\(Cell::At\\(u64::from_be_bytes\\(\\*prefix\\)\\)\\)",
+        "R97 binds the cell to the complete closure digest of the same unit": "Ok\\(Self \\{ cell: unit_anchor_cell\\(unit\\)\\?, digest: UnitDigest::of\\(unit\\) \\}\\)",
         "the unit digest hashes the unit under its dedicated domain": "digest\\.update\\(b\\\"rtdb\\.erased-unit\\.v1\\\\0\\\"\\);\\s*digest\\.update\\(unit\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "R97 resolves the anchor's cell at the decision cut": "pub fn unit_anchor_owner_at\\(&self, anchor: UnitAnchorKey, at: u64\\) -> Result<Owner> \\{\\s*self\\.owner_at\\(anchor\\.cell\\(\\), at\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/unit_filter.rs"
+      ],
+      "require": {
+        "R97 retained registration uses stored attachments and skips held postings": "(?s)pub fn unit_anchor_keys_of\\(.*?require_hold_selected\\(table, event, memory\\)\\?;\\s*if event\\.header\\(\\)\\.op != EventOp::Put \\|\\| is_held_units\\(table\\) \\{\\s*return Ok\\(Vec::new\\(\\)\\);\\s*\\}\\s*let Some\\(\\(Value::List\\(attachments\\), _charge\\)\\) = read_put_column\\(event, UNITS, memory\\)\\?.*?Value::Binary\\(unit\\) => Some\\(UnitAnchorKey::of\\(unit\\)\\)"
       }
     },
     {

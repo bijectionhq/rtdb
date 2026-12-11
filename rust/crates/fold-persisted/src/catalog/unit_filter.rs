@@ -100,6 +100,26 @@ pub fn erasure_units_of(table: &TableRef, event: &impl EncodedEvent, memory: &Ar
     encoded_unit_digests(event, unit_columns(table), memory)
 }
 
+/// Opaque R97 keys for registration from a retained put.
+/// A held copy registers its stored attachments, while its postings register nothing of their own.
+pub fn unit_anchor_keys_of(
+    table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>,
+) -> Result<Vec<rtdb_value::unit_digest::UnitAnchorKey>> {
+    use rtdb_value::unit_digest::UnitAnchorKey;
+
+    require_hold_selected(table, event, memory)?;
+    if event.header().op != EventOp::Put || is_held_units(table) {
+        return Ok(Vec::new());
+    }
+    let Some((Value::List(attachments), _charge)) = read_put_column(event, UNITS, memory)? else {
+        return Ok(Vec::new());
+    };
+    attachments.iter().filter_map(|unit| match unit.as_ref() {
+        Value::Binary(unit) => Some(UnitAnchorKey::of(unit)),
+        _ => None,
+    }).collect()
+}
+
 pub(crate) fn encoded_unit_digests(
     event: &impl EncodedEvent, columns: &[&str], memory: &Arc<MemoryBudget>,
 ) -> Result<Vec<UnitDigest>> {
@@ -278,6 +298,12 @@ mod tests {
         for unit in [b"u".to_vec(), old.to_unit()].iter().map(|unit| UnitDigest::of(unit)) {
             assert!(!images.set.contains(fingerprint(&unit.0)));
         }
+        let held = batch.borrow_event(0).unwrap();
+        let keys = unit_anchor_keys_of(&table, &held, &memory).unwrap();
+        assert_eq!(keys, [
+            rtdb_value::unit_digest::UnitAnchorKey::of(&hold_unit(b"standing")).unwrap(),
+            rtdb_value::unit_digest::UnitAnchorKey::of(&next.to_unit()).unwrap(),
+        ]);
     }
 
     #[test]

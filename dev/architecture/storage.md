@@ -22,6 +22,9 @@ Each recovery-region S3 or KMS origin needs its own entry in the grant.
 R97 unit ids start with the minter's eight-byte R57 cell number in big-endian order.
 Submit and Stage refuse a shorter unit id before ordering, including when a counter creation or alternative arm supplies it.
 The SHA-256 closure digest identifies the entire unit, including its suffix.
+The shared anchor key carries that digest beside the cell for exact-cut ownership lookup, staged registration and retained-put registration.
+For a held copy those keys come from the stored hold and exact-generation attachments, while the markers follow the copy's source cell.
+The ordered R56 coordinator still routes its existing digest-only records until the SHARD cutover carries the key through grants, anchor reads, handoffs and replay.
 
 The shared erase reader retains the admitted entry positions alongside each merged lineage mask.
 An inherited text correction planner can open only the ledger entries after the previously reflected prefix through its captured upper entry.

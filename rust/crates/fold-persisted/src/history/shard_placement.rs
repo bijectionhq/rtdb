@@ -15,7 +15,7 @@ use prost::Message;
 use rtdb_format::log_record::shard::{LastGrant, MarkIssued, PlaceRange, ReservationEvent, ShardId, ShardRecord};
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_history::{Register, Section};
-use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::Place, timestamp::Timestamp};
+use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::Place, timestamp::Timestamp, unit_digest::UnitAnchorKey};
 use serde::{Deserialize, Serialize};
 
 use crate::{proto, schemas::{SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME}};
@@ -937,6 +937,11 @@ impl ShardPlacement {
         Ok(self.owner_in(ranges, epochs, cell))
     }
 
+    /// R97's anchor owner at the same cut used for row-cell ownership.
+    pub fn unit_anchor_owner_at(&self, anchor: UnitAnchorKey, at: u64) -> Result<Owner> {
+        self.owner_at(anchor.cell(), at)
+    }
+
     /// The custody of `cell` at the cut `at`: [`Self::owner_at`], the `Place` that gave the owner the cell, and whether the
     /// owner has adopted it by the one rule of [`Custody`]. `roots` is the shard roots home's catalog lists, which carry
     /// the second half of the rule. The adoption counts from the version of its record: at a cut below it the owner had
@@ -1834,6 +1839,25 @@ mod tests {
         assert!(placement.is_absent());
         assert_eq!(owner(&placement, Place::Home), Owner { shard: ShardId::HOME, epoch: None });
         assert_eq!(owner(&placement, at(7)).shard, ShardId::HOME);
+    }
+
+    #[test]
+    fn r97_a_minter_picks_one_owner_within_a_split_place() {
+        let mut placement = ShardPlacement::default();
+        let place = 7u32;
+        let left_cell = u64::from(place) << 32;
+        let boundary = left_cell + 13;
+        let right_end = u64::from(place + 1) << 32;
+        placement.place(&[cells(left_cell, Some(boundary))], ShardId(1), 1, 10).unwrap();
+        placement.place(&[cells(boundary, Some(right_end))], ShardId(2), 1, 11).unwrap();
+
+        let left = UnitAnchorKey::of(&(boundary - 1).to_be_bytes()).unwrap();
+        let right = UnitAnchorKey::of(&boundary.to_be_bytes()).unwrap();
+        assert_eq!(left.cell().place(), right.cell().place());
+        assert_eq!(placement.owners_at(at(place), 11).unwrap().len(), 2);
+        assert_eq!(placement.unit_anchor_owner_at(left, 11).unwrap().shard, ShardId(1));
+        assert_eq!(placement.unit_anchor_owner_at(right, 10).unwrap().shard, ShardId::HOME);
+        assert_eq!(placement.unit_anchor_owner_at(right, 11).unwrap().shard, ShardId(2));
     }
 
     /// ix-placeset SHARD handoff (SHARD-v2 §2, R46, R60 P1 §4): home holds every cell and stream only once each shard gave both

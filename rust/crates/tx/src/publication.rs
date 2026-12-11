@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::{history::StagingPartRef, snapshot::Snapshot};
 use rtdb_typed::{model::TableName, submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit}};
-use rtdb_value::{cell::{Cell, CellRange}, coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, unit_digest::UnitDigest};
+use rtdb_value::{cell::{Cell, CellRange}, coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, unit_digest::{UnitAnchorKey, UnitDigest}};
 use rtdb_value::labels::ReaderScopeToken;
 use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest as _, Sha256};
@@ -121,15 +121,20 @@ pub enum PartError {
 
 /// Protected staged rows grouped by unit and exact writing cell.
 /// The attach coordinator reads the owners of these cells at its grant.
-pub struct StageUnits(BTreeMap<Vec<u8>, BTreeSet<Cell>>);
+pub struct StageUnits(BTreeMap<Vec<u8>, (UnitAnchorKey, BTreeSet<Cell>)>);
 
 impl StageUnits {
     /// Opaque registration inputs for an admitted Stage.
     pub fn registrations(&self) -> impl Iterator<Item = (UnitDigest, Cell)> + '_ {
-        self.0.iter().flat_map(|(unit, cells)| {
-            let digest = UnitDigest::of(unit);
+        self.0.values().flat_map(|(anchor, cells)| {
+            let digest = anchor.digest();
             cells.iter().map(move |cell| (digest, *cell))
         })
+    }
+
+    /// R97 routing evidence for each attached unit, including at the part custodian.
+    pub fn anchor_keys(&self) -> impl Iterator<Item = UnitAnchorKey> + '_ {
+        self.0.values().map(|(anchor, _)| *anchor)
     }
 
     /// The caller can still receive an erased-unit refusal naming one of its supplied units.
@@ -271,7 +276,10 @@ impl Part {
         for add in self.condition_adds() {
             collect(&add.table, &add.place, &add.id, &add.units_on_create);
         }
-        Ok(StageUnits(units))
+        units.into_iter().map(|(unit, cells)| {
+            let anchor = UnitAnchorKey::of(&unit).map_err(|_| PartError::UnitIdTooShort)?;
+            Ok((unit, (anchor, cells)))
+        }).collect::<Result<_, _>>().map(StageUnits)
     }
 
     /// Recheck a durable part under the complete publication's catalog declarations.
@@ -488,6 +496,9 @@ mod tests {
         assert_eq!(part.validate_cell(&snapshot, PartCell::at(left)), Err(PartError::CellMismatch));
         assert_eq!(part.validate_cell(&snapshot, PartCell::at(right)), Err(PartError::CellMismatch));
         let units = part.validate_stage(&snapshot, PartCell::range(span).unwrap()).unwrap();
+        assert_eq!(units.anchor_keys().collect::<BTreeSet<_>>(), BTreeSet::from([
+            UnitAnchorKey::of(&common).unwrap(), UnitAnchorKey::of(&other).unwrap(),
+        ]));
         assert_eq!(units.registrations().collect::<BTreeSet<_>>(), BTreeSet::from([
             (UnitDigest::of(&common), left), (UnitDigest::of(&common), right), (UnitDigest::of(&other), right),
         ]));
