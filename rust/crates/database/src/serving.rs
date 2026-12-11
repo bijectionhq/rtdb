@@ -589,7 +589,7 @@ impl PlacedDatabase {
                     let register = head.census_register().clone();
                     let rows = crate::feeds::read_typed_at(&head, &storage, &queries, cut, register, scope, None, work).await;
                     if rows.is_err() && work.enabled()
-                        && let Err(error) = self.handle.require_current_family(&InflightBasis::of(&head)).await
+                        && let Err(error) = self.handle.require_current_family(&InflightBasis::of(head.as_ref())).await
                     {
                         work.discard();
                         return Err(error);
@@ -661,7 +661,7 @@ impl PlacedDatabase {
                         &head, &storage, &queries, cut, register, scope, shard_reads.as_ref().map(|reads| (reads, admission)), work,
                     ).await;
                     if rows.is_err() && work.enabled()
-                        && let Err(error) = self.handle.require_current_family(&InflightBasis::of(&head)).await
+                        && let Err(error) = self.handle.require_current_family(&InflightBasis::of(head.as_ref())).await
                     {
                         work.discard();
                         return Err(error);
