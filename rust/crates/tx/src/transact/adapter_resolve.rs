@@ -2053,12 +2053,20 @@ pub(super) fn lower(
     };
     // The row `id` of a placed table, named with the locality value that places it: its key's place.
     let located = |id: &[u8], place: &[u8]| PlacedEntity { id: entity_id(id), locality: entity_id(place) };
-    let entries = |ops: &mut Vec<LoweredOp>, entries: Vec<index::Entry>, permit: Option<[u8; 32]>, placed: bool| {
+    let entries = |ops: &mut Vec<LoweredOp>, entries: Vec<index::Entry>, permit: Option<[u8; 32]>, placed: bool, held: Option<&typed::Row>| {
         for entry in entries {
             ops.push(LoweredOp::Row(match entry {
                 index::Entry::Put { index, key, row, place } => {
                     let mut cells = StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))]);
                     if placed { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }
+                    if let Some(held) = held.filter(|_| index::is_held_units(&index)) {
+                        for column in ["source_table", "source_place", "source_id"] {
+                            if let Some(value) = held.columns.get(column) {
+                                cells.insert(column.to_owned(), cells::stored(value)?);
+                            }
+                        }
+                        cells.insert(typed::UNITS.to_owned(), Value::list(held.units.iter().cloned().map(Value::Binary).collect()));
+                    }
                     put(index, &key, cells, None)
                 }
                 index::Entry::Erase { index, key, place } if placed => {
@@ -2073,6 +2081,7 @@ pub(super) fn lower(
                 },
             }));
         }
+        Ok::<(), Anomaly>(())
     };
     for write in writes {
         match write {
@@ -2120,7 +2129,7 @@ pub(super) fn lower(
                 // An escrowed bound's rows are read by key alone and declare no index (SHARD-v2 R59): a block lies at its own
                 // shard, and no index entry of it lies anywhere else.
                 if !rtdb_typed::bound::is_bound_table(table) {
-                    entries(&mut ops, index::put_entries(table, row, position), None, is_placed);
+                    entries(&mut ops, index::put_entries(table, row, position), None, is_placed, table.is_held().then_some(row))?;
                 }
             }
             adapter::Write::Delete { table, key, valid } => {
@@ -2137,7 +2146,7 @@ pub(super) fn lower(
                 }));
                 // A bound row has no index entry to end (SHARD-v2 R59), as its put writes none.
                 if !rtdb_typed::bound::is_bound_table(table) {
-                    entries(&mut ops, index::removal_entries(table, key, position, false, &BTreeSet::new()), None, is_placed);
+                    entries(&mut ops, index::removal_entries(table, key, position, false, &BTreeSet::new()), None, is_placed, None)?;
                 }
             }
             adapter::Write::Erase { table, key, permit, units, versions, ends_visible } => {
@@ -2148,11 +2157,11 @@ pub(super) fn lower(
                     permit_digest: Some(*permit),
                     ends_visible: *ends_visible,
                 });
-                entries(&mut ops, index::removal_entries(table, key, position, true, units), Some(*permit), is_placed);
+                entries(&mut ops, index::removal_entries(table, key, position, true, units), Some(*permit), is_placed, None)?;
             }
             adapter::Write::EndExpiries { table, key, expiries } => {
                 let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
-                entries(&mut ops, index::expiry_ends(table, key, expiries), None, is_placed);
+                entries(&mut ops, index::expiry_ends(table, key, expiries), None, is_placed, None)?;
             }
             adapter::Write::FoldExpired { table, place, projection, events } => {
                 ops.push(LoweredOp::FoldExpired { table: table.clone(), place: place.clone(), projection: *projection, events: events.clone() });

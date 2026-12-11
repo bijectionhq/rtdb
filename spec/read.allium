@@ -279,6 +279,9 @@ entity TypedRead {
     -- It applies the erasure mask to those indexed candidates at the admitted cut.
     -- For rows, counts and row aggregates, the unit seek is independent of broader queries in the same batch.
     -- A recorded answer of such a query also gathers its erasure dependencies through the unit seek.
+    -- In sys.held, postings include the units in the held image.
+    -- These postings are carried with the held copy at the source row's owner.
+    -- The hold's own unit still governs erasure of the copy and its postings.
     -- A total names a declared summarized ordered projection and one group tuple.
     -- The predicate selects places and valid time, and the total reads only those groups' signed index summaries.
     -- Its exact result is the count of live valid slices and one signed integer sum per declared column.

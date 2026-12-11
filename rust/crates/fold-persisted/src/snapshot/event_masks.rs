@@ -8,7 +8,8 @@ use rtdb_value::{error::Result, id::TableRef, unit_digest::UnitDigest, value::Va
 
 /// The additional put column a projected typed read needs when its captured family mask closes units.
 pub fn unit_mask_column(masks: &LineageErasures, table: &TableRef) -> Option<&'static str> {
-    (masks.has_closed_units() && typed_table(&table.schema, &table.table)).then_some(UNITS)
+    (masks.has_closed_units() && (typed_table(&table.schema, &table.table) || rtdb_typed::seek::is_held_units(table)))
+        .then_some(UNITS)
 }
 
 fn contains_closed_unit(masks: &LineageErasures, value: &Value) -> bool {

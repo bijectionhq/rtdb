@@ -956,7 +956,8 @@ impl Table {
         let image = event.image(&self.def);
         derive_event(&mut held, span(event.valid), image, Some(stamp), &targets, delta);
         if let Some(row) = &event.row {
-            self.unit_keys.extend(row.units.iter().map(|unit| crate::seek::units_key(unit, &key)));
+            self.unit_keys.extend(crate::erase::indexed_units(&self.def.def.table, row).iter()
+                .map(|unit| crate::seek::units_key(unit, &key)));
         }
         self.rows.entry(key).or_default().push(event);
     }
@@ -1574,6 +1575,32 @@ mod tests {
         assert_eq!(mixed.result.answers[1].answer, Answer::Count(2));
         assert_eq!(mixed.result.work[0].access, read::AccessPath::UnitsSeek);
         assert_eq!(mixed.result.work[0].rows_examined, 1);
+    }
+
+    #[test]
+    fn held_unit_postings_name_the_image_units_until_the_hold_is_erased() {
+        use crate::{filter::{Column, Filter}, submit::{Hold, HoldAt}};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "kept", b"subject"), put(2, "outside", b"other")]);
+        apply(&mut db, 3, vec![Mutation::Erase(EraseUnits {
+            units: BTreeSet::from([b"subject".to_vec()]), permit: [1; 32],
+            hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+        })]);
+        let read = |db: &MemoryDatabase, unit: &[u8]| {
+            let mut query = Query { shape: Shape::Count, ..text() };
+            query.predicate.table = held_table().table;
+            query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(unit.to_vec()) });
+            complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None))
+                .unwrap().result.answers.remove(0).answer
+        };
+        assert_eq!(read(&db, b"subject"), Answer::Count(1));
+        assert_eq!(read(&db, b"other"), Answer::Count(0));
+        let hold_unit = crate::model::hold_unit(b"legal");
+        assert_eq!(read(&db, &hold_unit), Answer::Count(1));
+        apply(&mut db, 4, vec![Mutation::Erase(EraseUnits { units: [hold_unit].into(), permit: [2; 32], hold: None })]);
+        assert_eq!(read(&db, b"subject"), Answer::Count(0));
     }
 
     #[test]

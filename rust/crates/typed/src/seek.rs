@@ -104,6 +104,9 @@ pub fn places_key(place: &[u8]) -> Vec<u8> { ordered_place(place) }
 /// The `units` entry of `unit` on the row at storage key `key`: the unit's digest, then the key.
 pub fn units_key(unit: &[u8], key: &[u8]) -> Vec<u8> { [UnitDigest::of(unit).0.as_slice(), key].concat() }
 
+/// The held-image postings also carry the hold's erasure attachments.
+pub fn is_held_units(table: &TableRef) -> bool { table.schema == "sys" && table.table == "held$units" }
+
 /// The `units` entries of `unit`.
 pub fn unit_entries(unit: &[u8]) -> KeyRange { digest_entries(&UnitDigest::of(unit).0) }
 
@@ -222,7 +225,7 @@ pub fn put_entries(table: &TableName, row: &Row, position: u64) -> Vec<Entry> {
     let key = row.key();
     let put = |index: Index, entry: Vec<u8>| Entry::Put { index: index.of(table), key: entry, row: key.clone(), place: row.place.clone() };
     let mut entries = vec![put(Index::Places, places_key(&row.place)), put(Index::Changes, changes_key(&row.place, position, &row.id))];
-    entries.extend(row.units.iter().map(|unit| put(Index::Units, units_key(unit, &key))));
+    entries.extend(crate::erase::indexed_units(table, row).iter().map(|unit| put(Index::Units, units_key(unit, &key))));
     if let Some(expires) = row.expires {
         entries.push(put(Index::Expires, expires_key(&row.place, expires, &row.id)));
     }

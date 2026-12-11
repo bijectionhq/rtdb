@@ -220,7 +220,7 @@ impl RecordedAnswer {
             let destinations = self.witness.footprint().membership_destinations();
             let rows = if let Some(unit) = crate::read::query_unit(&self.query) {
                 crate::read::unit_rows(source, defined, predicate, &unit, destinations.as_ref(), budget).await?
-                    .into_iter().filter(|(_, (row, _))| row.units.contains(&unit)).collect()
+                    .into_iter().filter(|(_, (row, _))| crate::erase::indexed_units(&predicate.table, row).contains(&unit)).collect()
             } else {
                 let places = match destinations {
                     Some(places) => places,

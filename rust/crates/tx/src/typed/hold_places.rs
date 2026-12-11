@@ -17,13 +17,16 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, value::
 use super::placer::Locator;
 use crate::transact::Effect;
 
-/// The source table and the source row's key of the held copy `effect` writes, `None` for any other effect and for a copy
-/// whose source table is no typed table or that names no source row.
+/// The source table and source row's key named by a held copy or one of its unit postings.
 pub fn hold_source(effect: &Effect) -> Option<(TableRef, Vec<u8>)> {
     let Effect::Put { table, cells, .. } = effect else { return None };
-    if *table != held_table().table.table_ref() {
+    if *table != held_table().table.table_ref() && !rtdb_typed::seek::is_held_units(table) {
         return None;
     }
+    hold_source_cells(cells)
+}
+
+pub fn hold_source_cells(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<(TableRef, Vec<u8>)> {
     let Some(Value::Utf8(source)) = cells.get("source_table") else { return None };
     let source = TableName::try_from(source.clone()).ok()?.table_ref();
     match (cells.get("source_place"), cells.get("source_id")) {
@@ -111,6 +114,16 @@ mod tests {
             cells: StructFields::from([("source_place".into(), Value::Binary(b"alpha".to_vec()))]),
         };
         assert_eq!(hold_source(&unnamed), None, "a copy with no source table lies nowhere a placer can locate");
+    }
+
+    #[test]
+    fn a_held_unit_posting_follows_the_source_row_cell() {
+        let Effect::Put { cells, .. } = copy_of(b"far") else { unreachable!() };
+        let posting = Effect::Put {
+            table: rtdb_typed::seek::Index::Units.of(&held_table().table), valid: Interval::ALL, cells,
+        };
+        let placement = shard_two_owns_the_upper_half();
+        assert_eq!(hold_owners(&[posting], &placement, Version(9), &at(far_for_far)).unwrap(), BTreeSet::from([ShardId(2)]));
     }
 
     fn shard_two_owns_the_upper_half() -> ShardPlacement {

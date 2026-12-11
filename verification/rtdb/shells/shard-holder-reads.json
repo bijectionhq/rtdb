@@ -26,7 +26,7 @@
         "rust/crates/tx/src/typed/hold_places.rs"
       ],
       "require": {
-        "only a copy in sys.held names a hold place (SHARD-v2 R33)": "if \\*table != held_table\\(\\)\\.table\\.table_ref\\(\\) \\{\\s*return None;\\s*\\}",
+        "only a held copy or its unit posting names a hold place (SHARD-v2 R33, R75)": "if \\*table != held_table\\(\\)\\.table\\.table_ref\\(\\) && !rtdb_typed::seek::is_held_units\\(table\\) \\{\\s*return None;\\s*\\}",
         "a hold whose source place another shard than the deciding one owns at the grant is refused as a global mixed with placed writes (SHARD-v2 R33, \u00a75)": "if\\s*hold_owners\\(effects,\\s*placement,\\s*grant,\\s*places\\)\\?\\.iter\\(\\)\\.any\\(\\|owner\\|\\s*\\*owner\\s*!=\\s*deciding\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(\\s*crate::errors::GLOBAL_MIXED,",
         "a held copy's row is its source_place and source_id columns (SHARD-v2 R33, R57 \u00a76)": "\\(Some\\(Value::Binary\\(place\\)\\), Some\\(Value::Binary\\(id\\)\\)\\) => Some\\(\\(source, rtdb_value::place::row_key\\(place, id\\)\\)\\),",
         "the owners of the held copies are the owners of their source rows' cells at the grant (SHARD-v2 R33, R57 \u00a76)": "\\.map\\(\\|\\(table,\\s*key\\)\\|\\s*Ok\\(placement\\.owner_at\\(places\\.cell\\(&table,\\s*&key\\),\\s*grant\\.0\\)\\?\\.shard\\)\\)"

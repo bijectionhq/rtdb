@@ -604,7 +604,7 @@ async fn answer_at<S: SectionSource>(
                 let destinations = indexed[number].as_ref().map(|(places, _)| places);
                 let candidates = unit_rows(captured, defined, &query.predicate, unit, destinations, admission).await?;
                 let admitted = candidates.iter().filter(|(_, (row, _))| {
-                    row.units.contains(unit) && query.predicate.valid.admits(&row.valid)
+                    crate::erase::indexed_units(name, row).contains(unit) && query.predicate.valid.admits(&row.valid)
                 });
                 if destinations.is_some() {
                     let expiry = admitted.clone().filter_map(|(_, (row, _))| row.expires.map(Timestamp)).min();

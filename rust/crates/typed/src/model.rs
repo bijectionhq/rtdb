@@ -504,6 +504,8 @@ impl From<TableName> for String {
 }
 
 impl TableName {
+    pub fn is_held(&self) -> bool { self.schema == "sys" && self.name == "held" }
+
     pub fn new(schema: &str, name: &str) -> Option<Self> {
         typed_table(schema, name).then(|| Self { schema: schema.to_owned(), name: name.to_owned() })
     }

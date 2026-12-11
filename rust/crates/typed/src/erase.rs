@@ -2,7 +2,24 @@
 
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::model::{Row, Value};
+use crate::model::{Row, TableName, Value};
+
+/// Readable membership of a row in the member unit index.
+/// A held copy additionally names the units in its image. Its own attachments still control erasure.
+pub fn indexed_units<'a>(table: &TableName, row: &'a Row) -> std::borrow::Cow<'a, std::collections::BTreeSet<Vec<u8>>> {
+    if table.is_held()
+        && let Some(Value::Binary(image)) = row.columns.get("image")
+        && let Ok(image) = serde_json::from_slice::<ImageUnits>(image)
+    {
+        return std::borrow::Cow::Owned(row.units.iter().cloned().chain(image.units).collect());
+    }
+    std::borrow::Cow::Borrowed(&row.units)
+}
+
+#[derive(serde::Deserialize)]
+struct ImageUnits {
+    units: Vec<Vec<u8>>,
+}
 
 /// The port the erased-unit rule reads: whether an erase ordered at or before the decision closed `unit`. A port that
 /// cannot answer for `unit` (a read beyond what it holds) fails, and the decision fails with it.

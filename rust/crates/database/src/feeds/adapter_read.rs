@@ -29,7 +29,7 @@ use rtdb_value::{
     error::{Anomaly, Result},
     id::{EntityId, Iid, Place, TableRef, TypedRange},
     index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place},
-    place::split_key,
+    place::{row_key, split_key},
     labels::{ReaderScope, RowAccess},
     ordered::StructFields,
     time::Interval,
@@ -150,7 +150,9 @@ pub(crate) async fn read_typed_at(
     // The rows and index entries of a table placed across owners lie at its owners' places, so a read of it that spans
     // shards reads every owner at one pinned cut (SHARD-v2): a database of one shard reads its one head, as before.
     let placed_tables: Vec<TableRef> = names.iter().map(TableName::table_ref)
-        .filter(|table| !head.row_iids(table).class().is_home()).collect();
+        .filter(|table| !head.row_iids(table).class().is_home() || queries.iter().any(|query| {
+            query.predicate.table.is_held() && query.predicate.table.table_ref() == *table && read::query_unit(query).is_some()
+        })).collect();
     if placed_database && (indexed || !placed_tables.is_empty()) {
         source.open_placed(queries, &placed_tables, &admission).await?;
         // One pinned cut, one time: expiry and visibility are judged at the version line's time at the cut, the same for
@@ -198,6 +200,7 @@ fn read_roots(head: &CapturedHead, queries: &[Query], placed: &[TableRef]) -> Op
         let table = query.predicate.table.table_ref();
         if !placed.contains(&table) || query.predicate.has_membership() { continue; }
         if query.predicate.every_place() || !query.predicate.families.is_empty() { return None; }
+        if query.predicate.table.is_held() { return None; }
         let iids = head.row_iids(&table);
         roots.extend(query.predicate.places.iter().map(|name| iids.place(&EntityId::Binary(name.clone()))));
     }
@@ -226,6 +229,7 @@ struct PlacedCut {
     heads: BTreeMap<ShardId, CapturedHead>,
     /// Home tables read as part of a membership join on this cut.
     home_tables: BTreeSet<TableRef>,
+    held_units: bool,
 }
 
 fn shard_sections(storage: &DatabaseFiles, budget: &ReadBudget) -> ShardSections {
@@ -237,7 +241,14 @@ impl DurableSections<'_> {
     fn placed_read(&self, table: &TableRef) -> bool {
         self.placed.as_ref().is_some_and(|placed| {
             placed.home_tables.contains(table) || !self.head.row_iids(table).class().is_home()
+                || placed.held_units && (held_table().table.table_ref() == *table || rtdb_typed::seek::is_held_units(table))
         })
+    }
+
+    fn owns_held_source(&self, owner: ShardId, table: &TableRef, key: &[u8]) -> Result<bool> {
+        let (reads, _) = self.shard_read.ok_or_else(missing_rank_owner)?;
+        let source_cell = rtdb_tx::typed::placer::declared_cell(self.head.fold(), table, key);
+        Ok(reads.placement.owner_at(source_cell, self.cut.basis.position())?.shard == owner)
     }
 
     /// The shards that owned a cell of the logical place `name` of `table` at this read's cut, in shard order (SHARD-v2 R57
@@ -332,7 +343,8 @@ impl DurableSections<'_> {
             head.check_erasure_pending(at_owner(&head, self.cut), &tables).await?;
             heads.insert(part.shard(), head);
         }
-        self.placed = Some(PlacedCut { pin: cut, heads, home_tables });
+        let held_units = placed_tables.contains(&held_table().table.table_ref());
+        self.placed = Some(PlacedCut { pin: cut, heads, home_tables, held_units });
         Ok(())
     }
 
@@ -580,6 +592,15 @@ impl SectionSource for DurableSections<'_> {
                 let captured = OrderedRanges::open(head, self.storage, at_owner(head, self.cut), &tables).await?;
                 let seek = seek_ranges(&captured, &table, ranges.clone(), budget).await?;
                 for (id, history) in seek.into_iter().flatten() {
+                    if rtdb_typed::seek::is_held_units(&table) {
+                        let Some(event) = captured.visible(&table, &history) else { continue; };
+                        let StoredOperation::Put(cells) = &event.operation else { continue; };
+                        let (source, key) = rtdb_tx::typed::hold_places::hold_source_cells(cells).ok_or_else(missing_rank_owner)?;
+                        if self.owns_held_source(*owner, &source, &key)? && let EntityId::Binary(bytes) = id {
+                            found.push(bytes);
+                        }
+                        continue;
+                    }
                     if index == KeyIndex::Units && captured.visible(&table, &history).is_none() { continue; }
                     let EntityId::Binary(bytes) = id else { continue };
                     let place = match index {
@@ -615,13 +636,14 @@ impl SectionSource for DurableSections<'_> {
             // A range of one place is its owner's; a range of no one place, every owner's, whose rows are kept where the
             // owner owned their place at the cut.
             let tables = BTreeSet::from([table.clone()]);
+            let held = def.def.table.is_held() && placed.held_units;
             let mut found = Vec::new();
             for (owner, head) in &placed.heads {
-                if placed.home_tables.contains(&table) && *owner != ShardId::HOME { continue; }
+                if !held && placed.home_tables.contains(&table) && *owner != ShardId::HOME { continue; }
                 let mut mine = Vec::new();
                 for range in &ranges {
                     match split_key(&range.0) {
-                        Some((place, _)) if !self.owned_by(*owner, &table, place)? => {}
+                        Some((place, _)) if !held && !self.owned_by(*owner, &table, place)? => {}
                         _ => mine.push(range.clone()),
                     }
                 }
@@ -631,7 +653,17 @@ impl SectionSource for DurableSections<'_> {
                 for group in rows {
                     let mut kept = Vec::with_capacity(group.len());
                     for (version, row) in group {
-                        if self.owns_version(*owner, &table, &row.0.place, version)? { kept.push((version, row)); }
+                        let owns = if held {
+                            use rtdb_typed::model::Value;
+                            let (Some(Value::Utf8(source)), Some(Value::Binary(place)), Some(Value::Id(id))) = (
+                                row.0.columns.get("source_table"), row.0.columns.get("source_place"), row.0.columns.get("source_id"),
+                            ) else { return Err(missing_rank_owner()); };
+                            let source = TableName::try_from(source.clone()).map_err(|_| missing_rank_owner())?.table_ref();
+                            self.owns_held_source(*owner, &source, &row_key(place, id))?
+                        } else {
+                            self.owns_version(*owner, &table, &row.0.place, version)?
+                        };
+                        if owns { kept.push((version, row)); }
                     }
                     found.push(kept);
                 }
