@@ -5542,7 +5542,8 @@ class ShellTests(unittest.TestCase):
             ("outside reach follows the same birth catalog tests for the original and its successors",
              "walk.follow(&mut probes, database, &candidates).await?;", ""),
             ("a sharing probe uses the birth catalog and historical erasure successors",
-             "&mut objects, true).await?;", "&mut objects, false).await?;"),
+             "self.catalog_matches(root, true, |object| wanted.contains(object)).await",
+             "self.catalog_matches(root, false, |object| wanted.contains(object)).await"),
             ("a sharing birth registers under its actual catalog owner before publishing the root",
              "store, fork.catalog_owner(), child, fork.at, fork.catalog_root().digest,",
              "store, fork.parent, child, fork.at, fork.catalog_root().digest,"),
@@ -13269,7 +13270,10 @@ class ShellTests(unittest.TestCase):
             ("the part's authenticated bytes must match its unit descriptor",
              "if decoded.units() != part.units", "if false"),
             ("staging reachability includes the unit custody tree",
-             "            append(&mut objects, cow_tree::reachable(pages, custody).await?)?;\n", ""),
+             "self.abandoned().into_iter().chain(self.unit_custody())", "self.abandoned().into_iter()"),
+            ("staging reachability includes the unit custody tree",
+             "if !visit_tree_pages(pages, root, &mut visit).await? { return Ok(false); }",
+             "let _ = root;"),
             ("a pre-receipt staging snapshot cannot carry a receipt tree",
              "if wire.abandoned.is_some() { return Err(invalid()); }", ""),
             ("a pre-receipt staging edit decodes both of its roots with the old schema",
@@ -13453,7 +13457,7 @@ class ShellTests(unittest.TestCase):
     def test_catalog_membership_keeps_root_pages_files_and_successors_with_staging(self):
         self.check_rejected_replacements(
             "reverse-birth", "catalog membership includes the pages files and successors of the named root",
-            "reachable.insert(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?);",
+            "if !visit(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?) { return Ok(()); }",
             ("",),
         )
 
@@ -22837,6 +22841,8 @@ class ShellTests(unittest.TestCase):
             ("a job pass plans at every shard root running under the writer, after home's (SHARD-v2 §2, §5.1 K11)",
              "for owned in db_writer.owner_roots().await? {",
              ("for owned in Vec::<JobRoot>::new() {", "for owned in db_writer.owner_roots().await.unwrap_or_default() {")),
+            ("a job pass plans at every shard root running under the writer, after home's (SHARD-v2 §2, §5.1 K11)",
+             "replan = self.pass_at(db_id, db_writer, root, cancellation).await?;", ("replan = false;",)),
             ("a built job is published against the root it was planned at (SHARD-v2 §2)",
              "db_writer.publish_job(&request.root, record", ("db_writer.publish_job(&root_of_home, record",)),
             ("a shard's removal standing is the database its stream lives in, so only that shard is throttled (SHARD-v2 §5.1 K11, X20)",
