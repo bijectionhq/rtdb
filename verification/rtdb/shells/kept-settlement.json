@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/typed/src/memory/purge.rs"],
+      "paths": [
+        "rust/crates/typed/src/memory/purge.rs"
+      ],
       "require": {
         "embedded reflection admits each ancestor's mask at the original erase time in family order": "(?s)let lineage: BTreeSet<_> = self\\.lineage\\(id\\).*?filter\\(\\|\\(\\(issuer, _\\), _\\)\\| lineage\\.contains\\(issuer\\)\\).*?masks\\.sort_unstable_by_key\\(\\|\\(_, erase\\)\\| erase\\.sequence\\);.*?if \\*issuer != id && erase\\.sequence > state\\.carries\\.reflected_erases \\{\\s*state\\.admit_inherited_carries\\(&mut reflected, erase\\.erased\\.system_time, &erase\\.units, &previous\\)\\?;",
         "the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage": "(?s)table\\.unit_keys\\.range\\(unit\\.0\\.to_vec\\(\\)\\.\\.\\)\\.take_while\\(move \\|key\\| key\\.starts_with\\(&unit\\.0\\)\\).*?history\\.iter\\(\\)\\.rev\\(\\)\\.find\\(\\|event\\| event\\.version\\.system_from < time\\.0 && event\\.valid\\.contains\\(time\\.0\\)\\);.*?event\\.erased\\(&table\\.def\\.def\\.table, units\\) && !event\\.erased\\(&table\\.def\\.def\\.table, previous\\).*?let keep = if image\\.row\\.live_at\\(time\\.0\\) \\{\\s*keeps_on_erase\\(projection\\)\\s*\\} else \\{\\s*matches!\\(projection\\.kind, ProjectionKind::Ordered\\(Ordered::ExpiryFoldedTotal \\{ \\.\\. \\}\\)\\)\\s*\\};.*?let group = kept_group\\(&table\\.def, projection, &image\\.project\\(added\\)\\)\\?;\\s*carries\\.admit\\(section\\.clone\\(\\), &image\\.row\\.place, image\\.version, group\\.as_ref\\(\\), time\\)\\?;",
@@ -9,7 +11,9 @@
       }
     },
     {
-      "paths": ["rust/crates/typed/src/memory.rs"],
+      "paths": [
+        "rust/crates/typed/src/memory.rs"
+      ],
       "require": {
         "embedded read capture takes the mask and grouped residue from the same family view": "(?s)let \\(erased, carries\\) = \\{\\s*let family = self\\.erasures\\.lock\\(\\).*?\\(family\\.closed_units\\(id\\), family\\.reflect\\(id, state\\)\\?\\).*?let mut source = source::MemorySections::new\\(self\\.id, cut, scope, state, &carries, &erased\\);",
         "embedded settlement is shared by live erase, expiry and reflection and executes once per exact event and projection": "(?s)chain_update\\(version\\.iid\\)\\s*\\.chain_update\\(version\\.system_from\\.to_be_bytes\\(\\)\\)\\.chain_update\\(version\\.version\\.to_be_bytes\\(\\)\\)\\.chain_update\\(version\\.ordinal\\.to_be_bytes\\(\\)\\).*?let event = \\(section\\.clone\\(\\), place\\.to_vec\\(\\), digest\\);\\s*if self\\.settled\\.contains_key\\(&event\\) \\{ return Ok\\(false\\); \\}.*?self\\.admit_group\\(section, group, time\\)\\?;.*?self\\.settled\\.insert\\(event, time\\);",
@@ -17,7 +21,9 @@
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/history/erasure.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/history/erasure.rs"
+      ],
       "require": {
         "an inherited expiry carry uses the original erase time and settles an expiry projection at its cell owner once": "(?s)pub fn settle_inherited_expiry\\(.*?row\\.deadline\\.is_none_or\\(\\|deadline\\| deadline > erased_at\\.0\\).*?owner_at\\(row\\.cell, ending\\)\\?\\.shard.*?if owner != shard.*?Projection::is_expiry_folded_count\\(projection\\).*?next = next\\.settle_kept_event\\(&event, floor\\)\\?;"
       }
@@ -131,7 +137,7 @@
         "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
-        "the evidence of the rows a mask ends is captured BEFORE the mask applies to a shard's census (SHARD-v2 R44)": "captured\\.extend\\(writer\\.head\\(\\)\\.capture_masked_rows\\(\\&buffers,\\s*masks,\\s*\\&rtdb_tx::typed::cells::StoredGroups\\)\\.await\\?\\);\\s*folded\\.push\\(\\(shard,\\s*writer\\.head\\(\\)\\.census_for_lineage_masks\\(time,\\s*masks\\)\\?\\)\\);",
+        "the evidence of the rows a mask ends is captured BEFORE the mask applies to a shard's census (SHARD-v2 R44)": "let mask = writer\\.head\\(\\)\\.capture_mask\\(\\&buffers,\\s*masks,\\s*\\&rtdb_tx::typed::cells::StoredGroups\\)\\.await\\?;\\s*captured\\.extend\\(mask\\.counted\\);\\s*erased\\.insert\\(shard,\\s*mask\\.erased\\);\\s*folded\\.push\\(\\(shard,\\s*writer\\.head\\(\\)\\.census_for_lineage_masks\\(time,\\s*masks\\)\\?\\)\\);",
         "the captured evidence rides in the lineage mask record (SHARD-v2 R44)": "rows, subjects,\\s*\\}\\)\\?\\.into_untyped\\(\\);"
       }
     },

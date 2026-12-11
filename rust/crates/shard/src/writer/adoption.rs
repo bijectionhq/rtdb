@@ -171,7 +171,8 @@ impl ShardWriter {
                 continue;
             };
             // A copy whose delta a crash kept from the index is derived again here; a delta staged already changes nothing
-            // staged again, in version order (SHARD-v2 R69).
+            // staged again, in version order (SHARD-v2 R69). So are the rows a closure it carries ends (R73).
+            self.note_closure(at, &record).await?;
             let applied = self.pipeline.durable_mut().apply_prefetched_staged(&self.buffers, at.0, record).await?;
             self.note_folded(&applied);
         }

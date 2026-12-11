@@ -454,6 +454,15 @@ pub trait ShardPort: Send + Sync {
         Ok(())
     }
 
+    /// Publishes `erased`, in order, to the reaction custody of the database this port appends to, by one head CAS (SHARD-v2
+    /// R73): the rows an erase ended at this owner that no row effect of its frame names (a scoped erase's closure, an
+    /// inherited family mask), which wake the interests whose selection holds one at the erase's version, their wakes
+    /// naming `shard` as their hint (R4). A port that appends to no database of its own holds no custody, and takes none.
+    async fn stage_erased_reactions(&self, shard: ShardId, erased: Vec<rtdb_writer::writer::row_deadlines::ErasedReactions>) -> Result<()> {
+        let _ = (shard, erased);
+        Ok(())
+    }
+
     /// Publishes `edits`, in order, to the automatic-expiry index of the database this port appends to, by one head CAS
     /// (SHARD-v2 R69): the delta of a share the owner folds rather than appends (a participant's copy, a coordinator's own
     /// `Xact` share, a frame its replay folds), a global record's dropped tables, or a validated page's nominations retired.

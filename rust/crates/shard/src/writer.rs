@@ -166,6 +166,9 @@ pub struct ShardWriter {
     /// The automatic-expiry edits of what this owner folded rather than staged under its own append (a share, a replayed
     /// frame, a global drop), published before it decides above them (SHARD-v2 R69).
     folded_expiries: Vec<rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits>,
+    /// The rows an erase this owner folded ended without a row effect naming them (a scoped erase's closure, an inherited
+    /// family mask), published to its reaction custody with the folded expiries, before it decides above them (SHARD-v2 R73).
+    erased_reactions: Vec<rtdb_writer::writer::row_deadlines::ErasedReactions>,
     /// The clock the sweep arms its timer on; `None` runs no sweep. No decision reads it.
     arming: Option<rtdb_writer::expiry::ArmingClock>,
     /// Locates a typed row's place name under its table: the one placer, [`declared_place`](rtdb_tx::typed::placer::declared_place),
@@ -237,7 +240,7 @@ impl ShardWriter {
             uncertain: false,
             peers: None,
             family, erasures,
-            row_expiry: Default::default(), folded_expiries: Vec::new(), arming: None, typed_places: rtdb_tx::typed::placer::declared_place, calibration_due: true,
+            row_expiry: Default::default(), folded_expiries: Vec::new(), erased_reactions: Vec::new(), arming: None, typed_places: rtdb_tx::typed::placer::declared_place, calibration_due: true,
             system_nonce: *uuid::Uuid::new_v4().as_bytes(), system_sequence: 0, staging: None, attaching: BTreeMap::new(),
             cascaded: BTreeSet::new(),
             scope_dues: None,
@@ -350,6 +353,7 @@ impl ShardWriter {
                 continue;
             };
             self.note_router_copy(&record);
+            self.note_closure(at, &record).await?;
             // Folded, not staged under this owner's own append: its automatic-expiry delta is published below (SHARD-v2 R69).
             let applied = self.pipeline.durable_mut().apply_prefetched_staged(&self.buffers, at.0, record).await?;
             self.note_folded(&applied);
@@ -952,6 +956,7 @@ impl ShardWriter {
             self.note_frame(frame.version, frame.lsn);
             if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
                 self.note_router_copy(&record);
+                self.note_closure(at, &record).await?;
                 // A copy home appended on this owner's behalf carries no delta: it is published as it folds (SHARD-v2 R69).
                 let applied = self.pipeline.durable_mut().apply_prefetched_staged(&self.buffers, at.0, record).await?;
                 self.note_folded(&applied);
@@ -1001,6 +1006,7 @@ impl ShardWriter {
             if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
                 // A coordinator's own `Xact` share among them was never staged under its append: its delta is published by
                 // the catch-up below, and staging a landed frame's delta again changes nothing (SHARD-v2 R69).
+                self.note_closure(at, &record).await?;
                 let applied = self.pipeline.recover_staged(at.0, record)?;
                 self.note_folded(&applied);
                 receipts.extend(applied.receipt);
@@ -1387,6 +1393,32 @@ impl ShardWriter {
             return Ok(());
         }
         self.pipeline.fold_control(|meta| Ok(meta.close_units(digests, at.0)))
+    }
+
+    /// Notes the rows `record`, a transaction this owner is about to fold at `at`, ends by a scoped erase's closure of its units
+    /// (SHARD-v2 §5.1 K6): read off the head before the closure folds, every row of this owner carrying one of the units, which
+    /// the closure ends whether or not the share names it. The reaction interests whose selection holds one observe the erase
+    /// at `at` once they are published ([`Self::publish_folded_expiries`], R73). A transaction that closes nothing notes nothing.
+    pub(super) async fn note_closure(&mut self, at: Version, record: &TransactionRecord) -> Result<()> {
+        let TransactionRecord::Tx(tx) = record;
+        let units: BTreeSet<[u8; 32]> = tx.effects().iter().flat_map(|effect| match effect {
+            rtdb_tx::transact::Effect::Closure { units } => units.clone(),
+            _ => Vec::new(),
+        }).collect();
+        if units.is_empty() {
+            return Ok(());
+        }
+        let rows = self.pipeline.durable().head().closed_unit_rows(&self.buffers, &units).await?;
+        self.note_erased(at, rows);
+        Ok(())
+    }
+
+    /// Notes `rows`, ended at this owner at `at` by an erase no row effect of which names them, for its reaction custody
+    /// (SHARD-v2 R73).
+    pub(crate) fn note_erased(&mut self, at: Version, rows: Vec<rtdb_fold_persisted::head::ErasedRow>) {
+        if !rows.is_empty() {
+            self.erased_reactions.push(rtdb_writer::writer::row_deadlines::ErasedReactions::new(at, rows));
+        }
     }
 
     /// The shard's `U` counts its live index once a batch is in it.

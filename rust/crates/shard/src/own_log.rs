@@ -397,6 +397,10 @@ impl ShardPort for OwnLogPort {
         self.log().adopt_expiries(moved, expiries).await
     }
 
+    async fn stage_erased_reactions(&self, shard: ShardId, erased: Vec<rtdb_writer::writer::row_deadlines::ErasedReactions>) -> Result<()> {
+        self.log().stage_erased_reactions(shard, erased).await
+    }
+
     async fn stage_automatic_expiries(&self, edits: Vec<rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits>) -> Result<()> {
         self.log().stage_automatic_expiries(edits).await
     }
@@ -1020,6 +1024,17 @@ impl HomeLog for MemorySeat {
     }
 
     async fn next_automatic_expiry(&self) -> Result<Option<i64>> { self.database.log.next_automatic_expiry().await }
+
+    /// Publishes through this seat, or refuses `rtdb/writer-fenced`, as an append does.
+    async fn stage_erased_reactions(&self, shard: ShardId, erased: Vec<rtdb_writer::writer::row_deadlines::ErasedReactions>) -> Result<()> {
+        if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
+            return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
+        }
+        if *self.database.seat.lock().unwrap_or_else(|error| error.into_inner()) != self.seat {
+            return Err(segment_log_error(SegmentLogError::Fenced));
+        }
+        self.database.log.stage_erased_reactions(shard, erased).await
+    }
 
     /// Publishes through this seat, or refuses `rtdb/writer-fenced`, as an append does.
     async fn stage_automatic_expiries(&self, edits: Vec<rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits>) -> Result<()> {

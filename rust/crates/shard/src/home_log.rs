@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use super::port::CommittedFrame;
 use super::slots::{DeadlineSlots, HandedExpiries, MovedPlaces};
 use super::{StreamTail, stream_shard};
-use rtdb_writer::writer::row_deadlines::{AutomaticExpiryEdits, GuardedElsewhere, DeadlineBatch, DeadlineEdits, DeadlineWriter, MemoryDeadlines, attempt_anomaly, settle as settle_deadlines};
+use rtdb_writer::writer::row_deadlines::{AutomaticExpiryEdits, ErasedReactions, GuardedElsewhere, DeadlineBatch, DeadlineEdits, DeadlineWriter, MemoryDeadlines, attempt_anomaly, settle as settle_deadlines};
 use rtdb_fold_persisted::row_deadlines::ExpiryDeadline;
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_log::append_capacity::AppendKind;
@@ -194,6 +194,14 @@ pub trait HomeLog: Send + Sync {
     async fn adopt_expiries(&self, moved: &MovedPlaces, expiries: HandedExpiries) -> Result<()> {
         let _ = moved;
         self.stage_automatic_expiries(vec![AutomaticExpiryEdits::adopting(expiries)]).await
+    }
+
+    /// Publishes `erased`, in order, to this log's database's reaction custody by one head CAS over the roots its appends
+    /// settled (SHARD-v2 R73), the wakes it arms naming `shard`. A log that settles no deadlines holds no custody, and takes
+    /// none.
+    async fn stage_erased_reactions(&self, shard: ShardId, erased: Vec<ErasedReactions>) -> Result<()> {
+        let _ = (shard, erased);
+        Ok(())
     }
 
     /// Publishes `edits`, in order, to this log's database's automatic-expiry index by one head CAS over the roots its
@@ -391,6 +399,56 @@ impl HomeLog for SegmentHomeLog {
     async fn next_automatic_expiry(&self) -> Result<Option<i64>> {
         let Some((index, roots)) = self.open_index().await? else { return Ok(None) };
         index.next_automatic_expiry(roots).await
+    }
+
+    /// Stages `erased` over the custody root the head holds and publishes it in one head CAS, after any reservation an earlier
+    /// append left is decided, then tells the pool of the wakes it armed (SHARD-v2 R73). Published again it observes again,
+    /// which arms no second wake.
+    async fn stage_erased_reactions(&self, shard: ShardId, erased: Vec<ErasedReactions>) -> Result<()> {
+        if erased.iter().all(ErasedReactions::is_empty) {
+            return Ok(());
+        }
+        let Some(sink) = &self.deadlines else { return Ok(()) };
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.as_str());
+        let index = RowDeadlineIndex::new(&sink.objects, &sink.memory, &pool, rtdb_store::register::Db(self.db_log.database));
+        let target = rtdb_writer::due::DueTarget::Shard(shard);
+        rtdb_writer::writer::row_deadlines::settle(&seat.log).await?;
+        for _ in 0..8 {
+            let observed = seat.log.head().await.map_err(rtdb_log::log_error)?;
+            let roots = match RowDeadlineHead::from_head(&observed) {
+                Ok(RowDeadlineHead::Open(roots)) => roots,
+                Ok(_) => return Err(rtdb_log::no_writer()),
+                Err(Refusal::Busy) => {
+                    rtdb_writer::writer::row_deadlines::settle(&seat.log).await?;
+                    continue;
+                }
+                Err(error) => return Err(rtdb_log::log_error(error)),
+            };
+            let mut staged = roots;
+            let mut armed = Vec::new();
+            for erase in &erased {
+                let (next, woken) = erase.stage(&index, staged, &sink.keys, target).await?;
+                staged = next;
+                armed.extend(woken);
+            }
+            if staged == roots {
+                return Ok(());
+            }
+            // The pool learns of each wake before the root holding it is published, as an append's reservation arms its
+            // timers first: a CAS that then loses arms a due whose slot never holds it, which fires a quiet end.
+            if let Some(reporter) = &sink.reporter {
+                for due in &armed {
+                    reporter.arm_row_deadline(sink.home.0, due).await?;
+                }
+            }
+            match seat.log.compare_row_deadline_roots(observed, staged).await {
+                Ok(_) => return Ok(()),
+                Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Busy)) => {}
+                Err(error) => return Err(rtdb_log::write_error(error)),
+            }
+        }
+        Err(rtdb_log::log_error(Refusal::Busy))
     }
 
     /// Stages `edits` over the roots the head holds and publishes them in one head CAS, after any reservation an earlier
@@ -957,6 +1015,13 @@ impl HomeLog for MemoryHomeLog {
 
     async fn moved_expiries(&self, moved: &MovedPlaces) -> Result<HandedExpiries> {
         Ok(self.deadlines.moved_expiries(&|row| moved.holds(row)))
+    }
+
+    async fn stage_erased_reactions(&self, shard: ShardId, erased: Vec<ErasedReactions>) -> Result<()> {
+        for erase in &erased {
+            let _armed = self.deadlines.observe_erased(erase, &self.keys, rtdb_writer::due::DueTarget::Shard(shard))?;
+        }
+        Ok(())
     }
 
     async fn stage_automatic_expiries(&self, edits: Vec<AutomaticExpiryEdits>) -> Result<()> {

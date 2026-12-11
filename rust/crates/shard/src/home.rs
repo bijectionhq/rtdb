@@ -2276,6 +2276,10 @@ impl ShardPort for Home {
         self.log.adopt_expiries(moved, expiries).await
     }
 
+    async fn stage_erased_reactions(&self, shard: ShardId, erased: Vec<rtdb_writer::writer::row_deadlines::ErasedReactions>) -> Result<()> {
+        self.log.stage_erased_reactions(shard, erased).await
+    }
+
     async fn stage_automatic_expiries(&self, edits: Vec<rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits>) -> Result<()> {
         self.log.stage_automatic_expiries(edits).await
     }

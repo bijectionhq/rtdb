@@ -8618,8 +8618,8 @@ class ShellTests(unittest.TestCase):
              'settle_masked_rows(folded, own, global.version.0, &mask.rows)?',
              ('settle_masked_rows(folded, own, global.version.0, &[])?',)),
             ("the evidence of the rows a mask ends is captured BEFORE the mask applies to a shard's census (SHARD-v2 R44)",
-             'captured.extend(writer.head().capture_masked_rows(&buffers, masks, &rtdb_tx::typed::cells::StoredGroups).await?);\n            folded.push((shard, writer.head().census_for_lineage_masks(time, masks)?));',
-             ('folded.push((shard, writer.head().census_for_lineage_masks(time, masks)?));\n            captured.extend(writer.head().capture_masked_rows(&buffers, masks, &rtdb_tx::typed::cells::StoredGroups).await?);', 'folded.push((shard, writer.head().census_for_lineage_masks(time, masks)?));',)),
+             'let mask = writer.head().capture_mask(&buffers, masks, &rtdb_tx::typed::cells::StoredGroups).await?;\n            captured.extend(mask.counted);\n            erased.insert(shard, mask.erased);\n            folded.push((shard, writer.head().census_for_lineage_masks(time, masks)?));',
+             ('folded.push((shard, writer.head().census_for_lineage_masks(time, masks)?));\n            let mask = writer.head().capture_mask(&buffers, masks, &rtdb_tx::typed::cells::StoredGroups).await?;\n            captured.extend(mask.counted);\n            erased.insert(shard, mask.erased);', 'folded.push((shard, writer.head().census_for_lineage_masks(time, masks)?));',)),
             ('the captured evidence rides in the lineage mask record (SHARD-v2 R44)',
              'rows, subjects,\n            })?.into_untyped();',
              ('rows: Vec::new(), subjects,\n            })?.into_untyped();',)),
@@ -18071,6 +18071,24 @@ class ShellTests(unittest.TestCase):
             ("application = Self::with_reactions(application, decision);", ("let _ = decision;",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
+
+    def test_an_erase_that_names_no_row_wakes_the_interests_holding_the_rows_it_ends(self):
+        for law, original, mutants in (
+            ("an erase that names no row wakes each interest whose selection holds a row it ends, at the erase's version, in the owner's custody (SHARD-v2 R73, §5.1 K6, R52)",
+             "let mut decision = ReactionDecision::new(self.at);", ("let mut decision = ReactionDecision::new(Version(0));",)),
+            ("an erase that names no row wakes each interest whose selection holds a row it ends, at the erase's version, in the owner's custody (SHARD-v2 R73, §5.1 K6, R52)",
+             ".observe_rows(self.rows.iter().map(|row| (&row.table, row.key.as_slice())), keys, &mut decision)?;",
+             (".observe_rows(std::iter::empty(), keys, &mut decision)?;",)),
+            ("an owner reads the rows a scoped erase's closure ends off its head before the closure folds (SHARD-v2 R73, §5.1 K6)",
+             "self.note_erased(at, rows);", ("let _ = rows;",)),
+            ("an owner publishes the rows its folded erases ended to its reaction custody before it decides above them (SHARD-v2 R73)",
+             "self.publish_erased_reactions().await?;", ("",)),
+            ("each owner notes the rows an inherited family mask ends, read before the mask applies, at the mask's version (SHARD-v2 R73, R52)",
+             "writer.note_erased(version, erased.remove(shard).unwrap_or_default());", ("let _ = version;",)),
+            ("each owner notes the rows an inherited family mask ends, read before the mask applies, at the mask's version (SHARD-v2 R73, R52)",
+             "erased.insert(shard, mask.erased);", ("let _ = mask.erased;",)),
+        ):
+            self.check_rejected_replacements("reaction-custody", law, original, mutants)
 
     def test_a_reaction_matches_after_applying_its_enrollment_edits(self):
         law = "the owner matches the selected branch's row effects against its edited enrollment registry (R73)"

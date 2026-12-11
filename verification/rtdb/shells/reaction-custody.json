@@ -239,6 +239,26 @@
       "require": {
         "an enrollment applied at or below the cut that the checkpoint there does not record marks the restore basis unrecorded (SHARD-v2 R73, R60 §4)": "let unrecorded = later\\.into_iter\\(\\)\\.any\\(\\|entry\\| entry\\.enrolled_at <= cut && !held\\.contains\\(&entry\\.interest\\.id\\)\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+      ],
+      "require": {
+        "an erase that names no row wakes each interest whose selection holds a row it ends, at the erase's version, in the owner's custody (SHARD-v2 R73, §5.1 K6, R52)": "let mut decision = ReactionDecision::new\\(self\\.at\\);\\n\\s*ReactionInterests::from_durable\\(enrollments\\)\\?\\n\\s*\\.observe_rows\\(self\\.rows\\.iter\\(\\)\\.map\\(\\|row\\| \\(&row\\.table, row\\.key\\.as_slice\\(\\)\\)\\), keys, &mut decision\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs",
+        "rust/crates/shard/src/writer/row_expiry.rs",
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "an owner reads the rows a scoped erase's closure ends off its head before the closure folds (SHARD-v2 R73, §5.1 K6)": "let rows = self\\.pipeline\\.durable\\(\\)\\.head\\(\\)\\.closed_unit_rows\\(&self\\.buffers, &units\\)\\.await\\?;\\n\\s*self\\.note_erased\\(at, rows\\);",
+        "an owner publishes the rows its folded erases ended to its reaction custody before it decides above them (SHARD-v2 R73)": "self\\.publish_erased_reactions\\(\\)\\.await\\?;\\n\\s*if self\\.folded_expiries\\.is_empty\\(\\) \\{",
+        "each owner notes the rows an inherited family mask ends, read before the mask applies, at the mask's version (SHARD-v2 R73, R52)": "let mask = writer\\.head\\(\\)\\.capture_mask\\(&buffers, masks, &rtdb_tx::typed::cells::StoredGroups\\)\\.await\\?;\\n\\s*captured\\.extend\\(mask\\.counted\\);\\n\\s*erased\\.insert\\(shard, mask\\.erased\\);[\\s\\S]*writer\\.note_erased\\(version, erased\\.remove\\(shard\\)\\.unwrap_or_default\\(\\)\\);\\n\\s*writer\\.catch_up\\(\\)\\.await\\?;"
+      }
     }
   ]
 }

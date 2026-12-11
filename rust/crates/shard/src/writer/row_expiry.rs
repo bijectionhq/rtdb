@@ -169,6 +169,7 @@ impl ShardWriter {
     /// timer at the earliest deadline they arm (SHARD-v2 R69). Run before the owner decides above them. Edits a failed
     /// publication left are kept, ahead of later ones, for the next.
     pub(crate) async fn publish_folded_expiries(&mut self) -> Result<()> {
+        self.publish_erased_reactions().await?;
         if self.folded_expiries.is_empty() {
             return Ok(());
         }
@@ -181,6 +182,23 @@ impl ShardWriter {
         }
         if let Some(at) = armed {
             self.row_expiry.arm(at);
+        }
+        Ok(())
+    }
+
+    /// Publishes the rows the erases this owner folded since ended without a row effect naming them to its reaction custody, in
+    /// fold order, by one head CAS (SHARD-v2 R73): each interest whose selection holds one observes its erase at the erase's
+    /// version, a wake its handler answers by reading the erased rows' address-only entries. Run before the owner decides above
+    /// them, with the folded expiries. What a failed publication left is kept, ahead of later ones, for the next.
+    async fn publish_erased_reactions(&mut self) -> Result<()> {
+        if self.erased_reactions.is_empty() {
+            return Ok(());
+        }
+        let erased = std::mem::take(&mut self.erased_reactions);
+        if let Err(error) = self.port.stage_erased_reactions(self.shard, erased.clone()).await {
+            let later = std::mem::replace(&mut self.erased_reactions, erased);
+            self.erased_reactions.extend(later);
+            return Err(error);
         }
         Ok(())
     }

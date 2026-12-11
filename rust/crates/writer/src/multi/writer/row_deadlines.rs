@@ -469,6 +469,63 @@ impl AutomaticExpiryEdits {
     }
 }
 
+/// The rows an erase ends at one owner that no row effect of its frame names (SHARD-v2 R73): a scoped erase's closure of its
+/// units (§5.1 K6), read off the owner's head before the closure folds, or an inherited family mask (R52), read before it
+/// applies. The reaction interests whose selection holds one of them observe the erase at its version `at`, as an erase that
+/// names its row is observed by the owner's append, so the handler woken reads the erased rows' address-only entries (R61) at
+/// their positions. Travels in process only: the owner that folds the erase publishes it by a head CAS over its custody root
+/// before it decides above it, and an owner that folds it again (a replay, a successor) observes it again, which changes
+/// nothing a wake already holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ErasedReactions {
+    at: Version,
+    rows: Vec<rtdb_fold_persisted::head::ErasedRow>,
+}
+
+impl ErasedReactions {
+    pub fn new(at: Version, rows: Vec<rtdb_fold_persisted::head::ErasedRow>) -> Self { Self { at, rows } }
+
+    pub fn is_empty(&self) -> bool { self.rows.is_empty() }
+
+    /// The version of the erase.
+    pub fn at(&self) -> Version { self.at }
+
+    /// The owner's reaction decision for these rows over `enrollments`, its custody root's: an enrollment at or above the
+    /// erase observes nothing of it. `None` where no interest's selection holds a row.
+    pub fn decision(&self, enrollments: &[ReactionEnrollment], keys: &rtdb_keys::lineage::LineageKeys) -> Result<Option<ReactionDecision>> {
+        if self.rows.is_empty() || enrollments.is_empty() { return Ok(None); }
+        let mut decision = ReactionDecision::new(self.at);
+        ReactionInterests::from_durable(enrollments)?
+            .observe_rows(self.rows.iter().map(|row| (&row.table, row.key.as_slice())), keys, &mut decision)?;
+        Ok((!decision.slots().is_empty()).then_some(decision))
+    }
+
+    /// Stages these observations over `roots`, the custody root a head CAS publishes (SHARD-v2 R73), answering the roots and
+    /// the wakes they arm, which the pool is told of once the CAS lands. No reaction checkpoint is recorded: the erase's own
+    /// version was checkpointed, or not, by the append that ordered it, and a later CAS must not rewrite that exact cut.
+    pub async fn stage(
+        &self, index: &RowDeadlineIndex<'_>, roots: rtdb_log::deadline::RowDeadlineRoots, keys: &rtdb_keys::lineage::LineageKeys,
+        target: DueTarget,
+    ) -> Result<(rtdb_log::deadline::RowDeadlineRoots, Vec<RowDeadlineDue>)> {
+        let enrollments = index.reaction_enrollments(roots).await?;
+        let Some(decision) = self.decision(&enrollments, keys)? else { return Ok((roots, Vec::new())) };
+        let mut rows = BTreeMap::new();
+        let mut armed = Vec::new();
+        for (address, edit) in decision.slots() {
+            let row = address.row();
+            let mut slots = index.slots(roots, row).await?;
+            if let Some(next) = edit.apply(decision.version(), &mut slots)? {
+                armed.push(RowDeadlineDue {
+                    target, table: row.table.clone(), row_key: row.row_key.clone(), role: REACTION_PURPOSE.to_owned(),
+                    at_micros: next.at_micros, event_id: next.event_id,
+                });
+            }
+            rows.insert(row.clone(), slots);
+        }
+        Ok((index.stage_rows(roots, rows).await?, armed))
+    }
+}
+
 /// The deadline transitions at their record offsets in a sealed writer group.
 pub struct DeadlineBatch(Vec<Option<DeadlineEdits>>);
 
@@ -1047,6 +1104,19 @@ impl MemoryDeadlines {
         Ok(ended)
     }
 
+    /// Observes `erased` in this database's custody as [`ErasedReactions::stage`] does over a Logkeeper database's custody root
+    /// (SHARD-v2 R73), answering the wakes it arms. An erase observed again changes nothing.
+    pub fn observe_erased(&self, erased: &ErasedReactions, keys: &rtdb_keys::lineage::LineageKeys, target: DueTarget) -> Result<Vec<RowDeadlineDue>> {
+        let mut reactions = self.reactions.lock().unwrap_or_else(|error| error.into_inner());
+        let enrollments: Vec<ReactionEnrollment> = reactions.enrollments.values().cloned().collect();
+        let Some(decision) = erased.decision(&enrollments, keys)? else { return Ok(Vec::new()) };
+        let mut staged = reactions.clone();
+        let (mut ended, mut armed) = (Vec::new(), Vec::new());
+        staged.apply(&decision, target, &mut ended, &mut armed)?;
+        *reactions = staged;
+        Ok(armed)
+    }
+
     /// The reaction custody slots this database holds now, by custody address (SHARD-v2 R73).
     pub fn reaction_slots(&self) -> BTreeMap<RowAddress, Slots> {
         self.reactions.lock().unwrap_or_else(|error| error.into_inner()).slots.clone()
@@ -1374,6 +1444,49 @@ mod tests {
         assert!(ended.iter().any(|due| due.event_id == participant_wake.event_id), "the covered armed wake ends at the pool");
         assert!(ended.iter().any(|due| due.event_id == fired.event_id), "the consumed firing ends");
         assert!(timers.is_empty(), "no uncovered change re-arms");
+    }
+
+    /// SHARD-v2 R73 over §5.1 K6 and R52: rows an erase ends without a row effect naming them (a scoped erase's closure, an
+    /// inherited family mask) wake every interest whose selection holds one, at the erase's version, in the owner's custody;
+    /// an interest of another place or table, or one enrolled at or above the erase, is not woken. Observed again it arms no
+    /// second wake.
+    #[test]
+    fn rows_an_erase_ends_without_a_row_effect_wake_the_interests_whose_selection_holds_them() {
+        use rtdb_fold_persisted::head::ErasedRow;
+        use rtdb_value::place::{Selector, row_key};
+        let jobs = rtdb_typed::model::TableName::new("app", "jobs").unwrap();
+        let other = rtdb_typed::model::TableName::new("app", "other").unwrap();
+        let enroll = |id: u128, table: &rtdb_typed::model::TableName, members: Option<Selector>, at: u64| ReactionEnrollment {
+            principal: [1; 32],
+            interest: rtdb_typed::submit::reaction::ReactionInterest::new(Uuid::from_u128(id), table.clone(), members, None).unwrap(),
+            enrolled_at: Version(at),
+        };
+        let place_a = enroll(1, &jobs, Some(Selector::Family(b"a".to_vec())), 2);
+        let place_b = enroll(2, &jobs, Some(Selector::Family(b"b".to_vec())), 2);
+        let other_table = enroll(3, &other, None, 2);
+        let late = enroll(4, &jobs, None, 9);
+        let deadlines = MemoryDeadlines::default();
+        deadlines.adopt_enrollments(vec![place_a.clone(), place_b.clone(), other_table.clone(), late.clone()]);
+        let keys = rtdb_keys::lineage::LineageKeys::derive(&[5; 32]).unwrap();
+        // Guessed fixture: a row of `jobs` at the member place `a\0one`, which no effect of the erase's frame names.
+        let erased = ErasedReactions::new(Version(9), vec![ErasedRow { table: jobs.table_ref(), key: row_key(b"a\0one", b"r1") }]);
+        assert!(!erased.is_empty());
+        assert_eq!(erased.at(), Version(9));
+
+        let armed = deadlines.observe_erased(&erased, &keys, DueTarget::Shard(ShardId(1))).unwrap();
+        let woken = ReactionAddress::new(jobs.table_ref(), b"a\0one", place_a.interest.id).unwrap();
+        assert_eq!(armed.len(), 1, "one wake, for the one interest whose selection holds the erased row");
+        assert_eq!(armed[0].row_key, woken.row().row_key);
+        assert_eq!(armed[0].target, DueTarget::Shard(ShardId(1)));
+        let slots = deadlines.reaction_slots();
+        assert!(slots[woken.row()].get(REACTION_PURPOSE).is_some(), "the custody slot holds the erase's wake");
+        assert!(slots.keys().all(|row| ReactionAddress::parts(&row.row_key).is_some_and(|(_, id)| id == place_a.interest.id)),
+            "another place's, another table's and a later enrollment's interests observe nothing");
+
+        let again = deadlines.observe_erased(&erased, &keys, DueTarget::Shard(ShardId(1))).unwrap();
+        assert!(again.is_empty(), "an erase observed again (a replay, a successor) arms no second wake");
+        assert_eq!(deadlines.reaction_slots(), slots);
+        assert!(ErasedReactions::new(Version(9), Vec::new()).decision(&[place_a], &keys).unwrap().is_none(), "no row, no decision");
     }
 
     /// SHARD-v2 R73: the guard of a cursor advance lies with the one custody slot holding its pending firing. Where a held

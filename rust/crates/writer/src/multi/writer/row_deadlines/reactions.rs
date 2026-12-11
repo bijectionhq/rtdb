@@ -35,6 +35,15 @@ impl ReactionInterests {
     pub(super) fn observe(&self, owner: &ResolvedTransact, keys: &LineageKeys, decision: &mut ReactionDecision) -> Result<()> {
         observe(&self.0, owner, keys, decision)
     }
+
+    /// Observes `rows`, the rows an erase ends at this owner without a row effect naming them (SHARD-v2 R73): a scoped erase's
+    /// closure or an inherited family mask. Each interest whose selection holds one observes the erase at the decision's version,
+    /// as an erase that names its row is observed.
+    pub fn observe_rows<'a>(
+        &self, rows: impl IntoIterator<Item = (&'a TableRef, &'a [u8])>, keys: &LineageKeys, decision: &mut ReactionDecision,
+    ) -> Result<()> {
+        self.0.observe(decision, rows, |table, key| coordinate_of(keys, table, key))
+    }
 }
 
 pub(super) fn observe(index: &InterestIndex, owner: &ResolvedTransact, keys: &LineageKeys, decision: &mut ReactionDecision) -> Result<()> {

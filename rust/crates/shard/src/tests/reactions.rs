@@ -347,3 +347,27 @@ async fn a_restore_of_shards_refuses_reaction_custody_it_cannot_adopt_exactly() 
     let refused = crate::fork::restore(&database.home, &mut writers, restored_at(&database, cap, cut).await).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::REACTION_RESTORE_INEXACT, "a Place lies above the checkpoint home would adopt");
 }
+
+/// SHARD-v2 R73 over §5.1 K6 and R52: rows an erase ends at an owner without a row effect naming them (a scoped erase's closure
+/// the owner folded, an inherited family mask) wake the interest whose selection holds one in the owner's custody, published
+/// before the owner decides above them; published again (a replay, a successor's catch-up) they arm no second wake. GUESSED:
+/// the erased row's key `row_key("home", "r9")` lies at the member place `home` of `lasting`.
+#[tokio::test]
+async fn rows_an_erase_ends_without_a_row_effect_wake_the_owner_s_custody_before_it_decides_above_them() {
+    let (database, mut home) = enrolled().await;
+    let erased = || vec![rtdb_fold_persisted::head::ErasedRow {
+        table: lasting().table_ref(), key: rtdb_value::place::row_key(b"home", b"r9"),
+    }];
+    home.note_erased(Version(5), erased());
+    home.publish_folded_expiries().await.unwrap();
+    let slots = database.log.reaction_slots();
+    assert_eq!(slots.keys().cloned().collect::<Vec<_>>(), vec![custody().row().clone()], "the erase wakes the cursor's custody slot");
+    assert!(matches!(slots[custody().row()].get(REACTION_PURPOSE), Some(Slot::Armed(_))), "the erase's wake is armed");
+
+    home.note_erased(Version(5), erased());
+    home.publish_folded_expiries().await.unwrap();
+    assert_eq!(database.log.reaction_slots(), slots, "the erase observed again arms no second wake");
+    home.note_erased(Version(6), Vec::new());
+    home.publish_folded_expiries().await.unwrap();
+    assert_eq!(database.log.reaction_slots(), slots, "an erase that ended no row here observes nothing");
+}

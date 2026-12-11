@@ -1260,9 +1260,12 @@ impl ShardWriter {
         self.pipeline.withdraw();
         let folded = match stream_record(at, record, &rtdb_history::Entry::default(), self.head(), self.shard) {
             // The coordinator's own share is folded after its append, never staged under it: its automatic-expiry delta is
-            // published as it folds, as a participant's copy is (SHARD-v2 R69).
-            Ok(Some((v, share))) => self.pipeline.durable_mut().apply_prefetched_staged(&self.buffers, v.0, share).await
-                .map(|applied| self.note_folded(&applied)),
+            // published as it folds, as a participant's copy is (SHARD-v2 R69), and so are the rows its closure ends (R73).
+            Ok(Some((v, share))) => match self.note_closure(v, &share).await {
+                Ok(()) => self.pipeline.durable_mut().apply_prefetched_staged(&self.buffers, v.0, share).await
+                    .map(|applied| self.note_folded(&applied)),
+                Err(error) => Err(error),
+            },
             Ok(None) => Ok(()),
             Err(error) => Err(error),
         };

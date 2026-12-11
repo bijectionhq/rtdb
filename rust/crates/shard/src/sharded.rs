@@ -244,7 +244,7 @@ impl Sharded {
         &mut self, folds: Vec<(ShardId, CensusFold)>, publication: &rtdb_writer::flush::Publication,
         names: &rtdb_keys::lineage::ObjectNameKey, store: &Arc<UnitStore>,
         sections: impl FnOnce(Vec<PersistedCensus>) -> Result<rtdb_history::Entry>,
-    ) -> Result<()> {
+    ) -> Result<Version> {
         let mut census = Vec::with_capacity(folds.len());
         let mut keys = Vec::new();
         for (shard, fold) in folds {
@@ -254,9 +254,10 @@ impl Sharded {
         }
         publication.keys.publish().await?;
         let pending = self.home.begin_global_sections(sections(census)?).await?;
-        CollectionRecords::new(store.as_ref()).claim_log_tail(self.database, pending.version().0, &keys).await?;
+        let version = pending.version();
+        CollectionRecords::new(store.as_ref()).claim_log_tail(self.database, version.0, &keys).await?;
         pending.commit().await?;
-        Ok(())
+        Ok(version)
     }
 
     /// Whether `shard` coordinates a transaction whose participants' copies are not all durable (X9).
@@ -1705,12 +1706,17 @@ impl ShardedCore for WriterCore {
         // SHARD-v2 R44: the counted rows the mask ends, captured payload-free from every shard's head BEFORE the mask applies and
         // carried in its record. Each shard folds the record and settles the rows it owns once ([`crate::settle_masked_rows`]).
         let mut captured = std::collections::BTreeSet::new();
+        // SHARD-v2 R73: every visible row the mask ends, counted or not, read in the same pass; each owner's reaction interests
+        // whose selection holds one observe the mask at its version, its handler reading the rows' address-only entries.
+        let mut erased = BTreeMap::new();
         for (&shard, writer) in &sharded.writers {
-            captured.extend(writer.head().capture_masked_rows(&buffers, masks, &rtdb_tx::typed::cells::StoredGroups).await?);
+            let mask = writer.head().capture_mask(&buffers, masks, &rtdb_tx::typed::cells::StoredGroups).await?;
+            captured.extend(mask.counted);
+            erased.insert(shard, mask.erased);
             folded.push((shard, writer.head().census_for_lineage_masks(time, masks)?));
         }
         let rows: Vec<_> = captured.into_iter().collect();
-        sharded.commit_census_snapshots(folded, &publication, &names, &store, |entries| {
+        let version = sharded.commit_census_snapshots(folded, &publication, &names, &store, |entries| {
             let mask = Framed::encode(&LineageMask {
                 erases: erases.into_iter().map(|(id, pos)| (DatabaseId(id), Version(pos))).collect(),
                 rows, subjects,
@@ -1719,7 +1725,12 @@ impl ShardedCore for WriterCore {
             rtdb_history::Entry::new(vec![mask, snapshot])
         }).await?;
         sharded.home.raise_commit_ts(time);
-        for writer in sharded.writers.values_mut() { writer.catch_up().await?; }
+        // Each owner folds the record as it catches up, and publishes the rows it ended to its reaction custody before it decides
+        // above it.
+        for (shard, writer) in &mut sharded.writers {
+            writer.note_erased(version, erased.remove(shard).unwrap_or_default());
+            writer.catch_up().await?;
+        }
         sharded.flush_all().await?;
         Ok(())
     }
