@@ -9230,6 +9230,9 @@ class ShellTests(unittest.TestCase):
              ("None, request.owner_kept.as_ref().map(|kept| kept.0.as_ref()),",)),
             ("a placed database's residue is the sum of every owner's partial, never the deciding head's alone",
              "if let Some(owners) = owner_kept {", ("if let Some(owners) = None::<&dyn super::OwnerKept> {",)),
+            ("a placed database's residue is the sum of every owner's partial, never the deciding head's alone",
+             "return places.into_iter().try_fold(0, |count, place| {",
+             ("return places.into_iter().take(1).try_fold(0, |count, place| {",)),
             ("an owner's timeline is refused rather than left out",
              "owners.timeline(section, &place, through)?.into_iter()", ("owners.timeline(section, &place, through).unwrap_or_default().into_iter()",)),
         ):

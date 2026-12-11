@@ -196,7 +196,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
         "a placed database's grouped residue in an answer guard is every owner's partial at the pinned predecessor, never the deciding head's alone (SHARD-v2 R44, R57 §3.1)": "Some\\(owners\\) => owners\\.grouped\\(section, &place, &prefix, view\\.cut, valid_until, width\\)\\?,"

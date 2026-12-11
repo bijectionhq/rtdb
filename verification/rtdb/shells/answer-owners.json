@@ -22,8 +22,15 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "the decision takes the owners' judgment of an answer guard's witness in place of its own head's": "request\\.owner_judgments\\.get\\(sealed\\)\\.copied\\(\\), request\\.owner_kept\\.as_ref\\(\\)\\.map\\(\\|kept\\| kept\\.0\\.as_ref\\(\\)\\),",
-        "a placed database's residue is the sum of every owner's partial, never the deciding head's alone": "if let Some\\(owners\\) = owner_kept \\{",
+        "the decision takes the owners' judgment of an answer guard's witness in place of its own head's": "request\\.owner_judgments\\.get\\(sealed\\)\\.copied\\(\\), request\\.owner_kept\\.as_ref\\(\\)\\.map\\(\\|kept\\| kept\\.0\\.as_ref\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
+      ],
+      "require": {
+        "a placed database's residue is the sum of every owner's partial, never the deciding head's alone": "if let Some\\(owners\\) = owner_kept \\{\\s*let places: BTreeSet<Vec<u8>> = owners\\.places\\(section, through\\)\\.into_iter\\(\\)\\.filter\\(\\|place\\| admitted\\(place\\)\\)\\.collect\\(\\);\\s*return places\\.into_iter\\(\\)\\.try_fold\\(0, \\|count, place\\| \\{\\s*let kept = rtdb_index::total::kept_total\\(owners\\.timeline\\(section, &place, through\\)\\?\\.into_iter\\(\\), valid_until\\)\\?;\\s*rtdb_index::total::add_kept\\(count, kept\\.count\\)",
         "an owner's timeline is refused rather than left out": "owners\\.timeline\\(section, &place, through\\)\\?\\.into_iter\\(\\)",
         "a flagged signed answer of a placed database replays over every owner of its places at the pin, and an uncollected owner is missing evidence (SHARD-v2 R38)": "let owners = match owner_kept \\{\\s*Some\\(owners\\) => match owners\\.answer_owners\\(&table\\.table_ref\\(\\), &places\\)\\? \\{\\s*Some\\(heads\\) => heads,\\s*None => return Ok\\(WitnessCheck::Invalid\\),\\s*\\},\\s*None => Vec::new\\(\\),\\s*\\};\\s*let agrees = replays\\.request\\(key, \\|\\| super::answer_replay::Observation \\{\\s*owners,"
       }
