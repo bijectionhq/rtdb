@@ -8,6 +8,10 @@ use rtdb_log::frame_header::FrameCoordinates;
 use super::*;
 use crate::fork::placed_ranges;
 
+/// The origin a fixture's kept-count state is set under (SHARD-v2 R60 P1 K2): a versioned replace by shard 0 at version 0, so
+/// the head view is exactly the carries set and no own entry of the fixture is superseded.
+const FIXTURE_CARRY: (u32, u64) = (0, 0);
+
 /// A shard flush that publishes a root reaching the version it is asked for, under the shard's catalog id, without
 /// rows: what the fork protocol asks of a shard's flush.
 struct RootAt;
@@ -1056,7 +1060,7 @@ async fn a_split_carries_the_kept_totals_of_the_moved_places_though_the_givers_l
     let at = |place: &[u8]| (key.clone(), place.to_vec(), (Timestamp(100), 1));
     let giver_holds: KeptCarries = KeptCarries::from([(at(b"moved"), 3), (at(b"kept"), 1)]);
     let head = one.head().clone();
-    let meta = head.meta.with_handed_carries(|_, _| true, &giver_holds).unwrap();
+    let meta = head.meta.with_handed_carries(|_, _| true, FIXTURE_CARRY, &giver_holds).unwrap();
     one.rebase(head.with_meta(std::sync::Arc::new(meta))).unwrap();
     assert_eq!(one.head().meta.moved_carries(|_, _| true), giver_holds);
 
@@ -1076,7 +1080,7 @@ async fn a_split_carries_the_kept_totals_of_the_moved_places_though_the_givers_l
     // Keyed by the Place: asked again, the handoff changes nothing, even where the receiver's count moved since.
     let changed = KeptCarries::from([(at(b"moved"), 9)]);
     let head = two.head().clone();
-    let meta = head.meta.with_handed_carries(|_, _| true, &changed).unwrap();
+    let meta = head.meta.with_handed_carries(|_, _| true, FIXTURE_CARRY, &changed).unwrap();
     two.rebase(head.with_meta(std::sync::Arc::new(meta))).unwrap();
     two.carry_kept_totals(one.head(), handoff.place, &[prefixes(0x40, 0x60)]).unwrap();
     assert_eq!(two.head().meta.moved_carries(|_, _| true), changed);
@@ -1093,7 +1097,7 @@ async fn an_answer_guards_kept_total_sums_the_partials_of_the_places_owners_only
     use rtdb_value::timestamp::Timestamp;
     fn hold(writer: &mut ShardWriter, carries: &KeptCarries) {
         let head = writer.head().clone();
-        let meta = head.meta.with_handed_carries(|_, _| true, carries).unwrap();
+        let meta = head.meta.with_handed_carries(|_, _| true, FIXTURE_CARRY, carries).unwrap();
         writer.rebase(head.with_meta(std::sync::Arc::new(meta))).unwrap();
     }
     let database = Database::new();
@@ -1179,7 +1183,7 @@ fn giver_carries() -> rtdb_fold_persisted::history::KeptCarries {
 
 fn with_carries(writer: &mut ShardWriter, carries: &rtdb_fold_persisted::history::KeptCarries) {
     let head = writer.head().clone();
-    let meta = head.meta.with_handed_carries(|_, _| true, carries).unwrap();
+    let meta = head.meta.with_handed_carries(|_, _| true, FIXTURE_CARRY, carries).unwrap();
     writer.rebase(head.with_meta(Arc::new(meta))).unwrap();
 }
 
@@ -1406,7 +1410,7 @@ fn split_half(upper: bool) -> PlaceRange {
 
 fn hold_carries(writer: &mut ShardWriter, carries: &rtdb_fold_persisted::history::KeptCarries) {
     let head = writer.head().clone();
-    let meta = head.meta.with_handed_carries(|_, _| true, carries).unwrap();
+    let meta = head.meta.with_handed_carries(|_, _| true, FIXTURE_CARRY, carries).unwrap();
     writer.rebase(head.with_meta(std::sync::Arc::new(meta))).unwrap();
 }
 

@@ -5,7 +5,7 @@
         "rust/crates/shard/src/slots.rs"
       ],
       "require": {
-        "a giver's partial of a place moves only when every cell it owned of the place just below the Place lies in the moved ranges (SHARD-v2 R57 \u00a73.1)": "Ok\\(!held\\.is_empty\\(\\) && held\\.iter\\(\\)\\.all\\(\\|range\\| moved\\.iter\\(\\)\\.any\\(\\|run\\| run\\.covers\\(range\\)\\)\\)\\)",
+        "a giver's partial of a place moves only when every cell it owned of the place just below the Place lies in the moved ranges (SHARD-v2 R57 §3.1)": "Ok\\(!held\\.is_empty\\(\\) && held\\.iter\\(\\)\\.all\\(\\|range\\| moved\\.iter\\(\\)\\.any\\(\\|run\\| run\\.covers\\(range\\)\\)\\)\\)",
         "the giver's cells are read from the placement map just below the Place, never at its head": "placement\\.cells_of_at\\(giver, at\\.saturating_sub\\(1\\)\\)\\?",
         "a receiver that owned a cell of the place absorbs the giver's partial and one that did not takes it as its own": "Some\\(self\\.moved\\.owned_before\\(self\\.placement, self\\.receiver, place, self\\.at\\)\\?\\)"
       }
@@ -15,9 +15,9 @@
         "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {
-        "an absorbed partial is keyed by (origin shard, Place version), never by the origin alone (SHARD-v2 R57 \u00a73.1)": "absorbed\\.insert\\(\\(section, place, origin\\.0, origin\\.1, at\\), rows\\);",
+        "an absorbed partial is keyed by (origin shard, Place version), never by the origin alone (SHARD-v2 R57 §3.1)": "erasure\\.absorbed_counts\\.insert\\(\\(section,\\ place,\\ origin\\.0,\\ origin\\.1,\\ at\\),\\ rows\\);",
         "an absorption sets the entries of its own (origin, version) and no other, so a replay changes nothing": "\\(\\*shard, \\*version\\) == origin\\)\\s*\\.map\\(\\|\\(key, _\\)\\| key\\.clone\\(\\)\\)\\.collect\\(\\);",
-        "a place's kept count at an owner is its own partial and its absorbed ones, merged by admission time": "for \\(\\(_, _, _, _, at\\), count\\) in self\\.absorbed_in\\(section, place\\) \\{"
+        "a place's kept count at an owner is its own partial and its absorbed ones, merged by admission time": "for\\ \\(\\(_,\\ _,\\ _,\\ version,\\ at\\),\\ count\\)\\ in\\ self\\.absorbed_in\\(section,\\ place\\)\\ \\{"
       }
     },
     {
@@ -33,7 +33,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "a placed read's kept total sums the partials of every owner of the place at the cut, never one owner's alone (SHARD-v2 R57 \u00a73.1)": "for owner in self\\.owners_of\\(&key\\.table, place\\)\\? \\{[\\s\\S]*?kept_count_timeline\\(key, place, \\(self\\.cut\\.system_time, self\\.cut\\.basis\\.position\\(\\)\\)\\)",
+        "a placed read's kept total sums the partials of every owner of the place at the cut, never one owner's alone (SHARD-v2 R57 §3.1)": "for owner in self\\.owners_of\\(&key\\.table, place\\)\\? \\{[\\s\\S]*?kept_count_timeline\\(key, place, \\(self\\.cut\\.system_time, self\\.cut\\.basis\\.position\\(\\)\\)\\)",
         "a read of a place takes its published text statistics from its anchor cell's owner at the cut, never one owner's partial (SHARD-v2 R57 §3.1)": "let Some\\(owner\\) = ranked\\.cut\\.anchor_of\\(place\\) else \\{ return Ok\\(None\\) \\};\\s*let Some\\(head\\) = ranked\\.heads\\.get\\(&owner\\) else \\{ return Ok\\(None\\) \\};"
       }
     },
@@ -54,7 +54,7 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "an aggregate delta lies in the partial of the owner of its row's cell by default (SHARD-v2 R57 \u00a73.1)": "fn partial\\(&self, cell: RowCell\\) -> bool \\{ self\\.cell\\(cell\\) \\}",
+        "an aggregate delta lies in the partial of the owner of its row's cell by default (SHARD-v2 R57 §3.1)": "fn partial\\(&self, cell: RowCell\\) -> bool \\{ self\\.cell\\(cell\\) \\}",
         "each folded expired event travels with the partial of the owner of its cell": "(?s)Effect::FoldExpired \\{ table, place, projection, events \\} => \\{.*?RowCell::At\\(rtdb_value::id::Iid\\(event\\.version\\.iid\\)\\.cell\\(\\)\\).*?owns\\.partial\\(cell\\).*?effects\\.push\\(Effect::FoldExpired"
       }
     },

@@ -182,7 +182,7 @@
         "rust/crates/shard/src/writer/adoption.rs"
       ],
       "require": {
-        "a handoff carries the grouped residues of the places it moves, whole to a new owner and absorbed under (giver, Place version) beside an existing one (SHARD-v2 R44, R57 §3.1)": "(?s)let grouped_replaced = giver\\.meta\\.moved_grouped_carries\\(replace\\)\\?;\\s*let grouped_absorbed = giver\\.meta\\.moved_grouped_carries\\(absorb\\)\\?;.*?meta = meta\\.with_handed_grouped_carries\\(replace, &grouped_replaced\\)\\?;.*?meta = meta\\.with_absorbed_grouped_carries\\(absorb, origin, &grouped_absorbed\\);"
+        "a handoff carries the grouped residues of the places it moves, whole to a new owner and absorbed under (giver, Place version) beside an existing one (SHARD-v2 R44, R57 §3.1)": "(?s)let grouped_replaced = giver\\.meta\\.moved_grouped_carries\\(replace\\)\\?;\\s*let grouped_absorbed = giver\\.meta\\.moved_grouped_carries\\(absorb\\)\\?;.*?let mut meta = head\\.meta\\.with_handed_grouped_carries\\(replace, &grouped_replaced\\)\\?;.*?meta = meta\\.with_absorbed_grouped_carries\\(absorb, origin, &grouped_absorbed\\);"
       }
     },
     {

@@ -8845,11 +8845,11 @@ class ShellTests(unittest.TestCase):
             ("a receiver that owned a cell of the place absorbs the giver's partial and one that did not takes it as its own",
              "Some(self.moved.owned_before(self.placement, self.receiver, place, self.at)?)", ("Some(false)", "Some(true)")),
             ("an absorbed partial is keyed by (origin shard, Place version), never by the origin alone (SHARD-v2 R57 §3.1)",
-             "absorbed.insert((section, place, origin.0, origin.1, at), rows);", ("absorbed.insert((section, place, origin.0, 0, at), rows);",)),
+             "erasure.absorbed_counts.insert((section, place, origin.0, origin.1, at), rows);", ("erasure.absorbed_counts.insert((section, place, origin.0, 0, at), rows);",)),
             ("an absorption sets the entries of its own (origin, version) and no other, so a replay changes nothing",
              "(*shard, *version) == origin)\n            .map(|(key, _)| key.clone()).collect();", ("(*shard, *version) != origin)\n            .map(|(key, _)| key.clone()).collect();",)),
             ("a place's kept count at an owner is its own partial and its absorbed ones, merged by admission time",
-             "for ((_, _, _, _, at), count) in self.absorbed_in(section, place) {", ("for ((_, _, _, _, at), count) in self.absorbed_in(section, &[]) {",)),
+             "for ((_, _, _, version, at), count) in self.absorbed_in(section, place) {", ("for ((_, _, _, version, at), count) in self.absorbed_in(section, &[]) {",)),
             ("an absorbed partial is durable with its origin shard and its Place version",
              "origin_shard: Some(*shard), origin_version: Some(*version),", ("origin_shard: None, origin_version: None,",)),
             ("a placed read's kept total sums the partials of every owner of the place at the cut, never one owner's alone (SHARD-v2 R57 §3.1)",
@@ -13381,8 +13381,8 @@ class ShellTests(unittest.TestCase):
             ("a handoff reads the giver's carries of the moved places from its head, root and tail alike, never the replayed tail alone (SHARD-v2 ix-guard, R28, V8)",
              "let replaced = giver.meta.moved_carries(replace);", ("let replaced = Default::default();",)),
             ("the receiver's carries of the moved places become exactly the giver's, so none of its stale copy survives (SHARD-v2 ix-guard, R28, V8)",
-             "let mut meta = head.meta.with_handed_carries(replace, &replaced)?;",
-             ("let mut meta = head.meta.as_ref().clone();",)),
+             "meta = meta.with_handed_carries(replace, origin, &replaced)?;",
+             ("let _ = &replaced;",)),
             ("a carry handoff is keyed by the Place and writes nothing before the receiver's Place is durable (SHARD-v2 ix-guard, R28, V8)",
              "self.require_placed()?;\n        let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));\n        let head = self.pipeline.durable().head().clone();\n        let placement = head.meta.shard_placement().clone();\n        let handoff = moved.partials(&placement, self.shard, place.0)?;",
              ("let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));\n        let head = self.pipeline.durable().head().clone();\n        let placement = head.meta.shard_placement().clone();\n        let handoff = moved.partials(&placement, self.shard, place.0)?;",)),
@@ -13395,12 +13395,12 @@ class ShellTests(unittest.TestCase):
              "let Some(flush) = flush.filter(|_| due) else { return Ok(true) };",
              ("let Some(flush) = flush else { return Ok(true) };", "let Some(flush) = flush.filter(|_| false) else { return Ok(true) };")),
             ("a head's carries of some places are its kept counts at those places (SHARD-v2 ix-guard, R28, V8)",
-             ".filter(|((section, place, _), _)| keep(&section.table, place))\n            .map(|(key, rows)| (key.clone(), *rows)).collect()",
-             (".map(|(key, rows)| (key.clone(), *rows)).collect()",)),
+             "holds(&section.table, place) && within(at) && self.own_counts(section, place, at.1, u))",
+             ("within(at) && self.own_counts(section, place, at.1, u))",)),
             ("a handed carry replaces the receiver's stale counts at the moved places and only those (SHARD-v2 ix-guard, R28, V8)",
-             "for key in stale {\n            index.erasure.kept_counts.remove(&key);\n        }", ("for key in stale {\n            drop(key);\n        }",)),
+             "            versions.superseded.insert((section, place, origin.1), ());\n", ("",)),
             ("a handed carry replaces the receiver's stale counts at the moved places and only those (SHARD-v2 ix-guard, R28, V8)",
-             "if keep(&key.0.table, &key.1) && *rows != 0 {\n                index.erasure.kept_counts.insert(", ("if *rows != 0 {\n                index.erasure.kept_counts.insert(",)),
+             "if keep(&section.table, place) && *rows != 0 {\n                erasure.absorbed_counts.insert(", ("if *rows != 0 {\n                erasure.absorbed_counts.insert(",)),
             ("a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)",
              "    let carried = receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;\n", ("    let carried = false;\n",)),
             ("a merge into home publishes the carries it folded before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
@@ -20417,6 +20417,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_versioned_kept_carries_keep_every_partial_exact_as_of_a_version(self):
+        """SHARD-v2 R60 P1 K2: versioned replace carries, the as-of view, the holder filter, the fold at P2′ and K-c."""
+        shell = "kept-versioned"
+        for law, original, replacement in (
+            ("a replace carry is versioned: the giver's partial is absorbed under the Place that moved it and the first carry under K2 is recorded, nothing deleted (SHARD-v2 R60 P1 K2, K-c)",
+             "origin.0, origin.1, *at), *rows);", "origin.0, 0, *at), *rows);"),
+            ("the partial as of u counts an own entry unless a replace carry at or below u superseded it (SHARD-v2 R60 P1 K2)",
+             "self.superseded_through(section, place, u).is_none_or(|replaced| at >= replaced)", "self.superseded_through(section, place, u).is_none_or(|_| true)"),
+            ("the partial as of u counts an absorbed entry only under a Place at or below u that no later replace at or below u superseded (SHARD-v2 R60 P1 K2)",
+             "version <= u && self.superseded_through", "self.superseded_through"),
+            ("the as-of partial counts a listing's own and absorbed entries of a place only where the caller's holder filter holds it at u, at or below the cut (SHARD-v2 R60 P1 K-b)",
+             "holds(&section.table, place) && within(at) && self.absorbed_counts_at(section, place, *version, u)", "within(at) && self.absorbed_counts_at(section, place, *version, u)"),
+            ("a fold at P2′ folds every absorbed entry at or below its version into the own entry at its coordinate, never pruning one (SHARD-v2 R60 P1 K-a)",
+             "            erasure.kept_counts.insert(own, total);\n", ""),
+            ("a D′ below a replace carry made before the first versioned carry is refused carry-unversioned, naming the Place (SHARD-v2 R60 P1 K-c)",
+             "since.is_none_or(|since| *place < since)", "since.is_some_and(|since| *place < since)"),
+            ("a head that never carried writes no versioned-carries snapshot, so N = 1 bytes are unchanged (SHARD-v2 R60 P1 K2, §8)",
+             "if !self.versioned_carries.is_empty() {", "if true {"),
+            ("a fork child's kept counts are the parent's partial as of the cut, superseded entries excluded (SHARD-v2 R60 P1 K2)",
+             "parent.kept_carries_as_of(selected.basis.version(), through", "parent.kept_carries_as_of(rtdb_value::coord::Version(u64::MAX), through"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_expiry_counts_only_compact_history_outside_retention(self):
         shell = "expiry-folded-total"
         for law, original, replacement in (
@@ -20457,8 +20480,8 @@ class ShellTests(unittest.TestCase):
              "if !projections.contains(&projection) || groups.iter().any(|held| held.projection == projection)",
              ("if groups.iter().any(|held| held.projection == projection)",)),
             ("a handoff carries the grouped residues of the places it moves, whole to a new owner and absorbed under (giver, Place version) beside an existing one (SHARD-v2 R44, R57 §3.1)",
-             "meta = meta.with_handed_grouped_carries(replace, &grouped_replaced)?;",
-             ("",)),
+             "let mut meta = head.meta.with_handed_grouped_carries(replace, &grouped_replaced)?;",
+             ("let mut meta = (*head.meta).clone();",)),
             ("a handoff carries the grouped residues of the places it moves, whole to a new owner and absorbed under (giver, Place version) beside an existing one (SHARD-v2 R44, R57 §3.1)",
              "meta = meta.with_absorbed_grouped_carries(absorb, origin, &grouped_absorbed);",
              ("",)),

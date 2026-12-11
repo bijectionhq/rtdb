@@ -59,7 +59,7 @@
       ],
       "require": {
         "a handoff reads the giver's carries of the moved places from its head, root and tail alike, never the replayed tail alone (SHARD-v2 ix-guard, R28, V8)": "let replaced = giver\\.meta\\.moved_carries\\(replace\\);\\s*let absorbed = giver\\.meta\\.moved_carries\\(absorb\\);",
-        "the receiver's carries of the moved places become exactly the giver's, so none of its stale copy survives (SHARD-v2 ix-guard, R28, V8)": "let mut meta = head\\.meta\\.with_handed_carries\\(replace, &replaced\\)\\?;",
+        "the receiver's carries of the moved places become exactly the giver's, so none of its stale copy survives (SHARD-v2 ix-guard, R28, V8)": "meta\\ =\\ meta\\.with_handed_carries\\(replace,\\ origin,\\ \\&replaced\\)\\?;",
         "a carry handoff is keyed by the Place and writes nothing before the receiver's Place is durable (SHARD-v2 ix-guard, R28, V8)": "if self\\.adopted\\(place\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*self\\.require_placed\\(\\)\\?;\\s*let moved = MovedPlaces::new\\(places, Locator::new\\(self\\.pipeline\\.durable\\(\\)\\.head\\(\\), self\\.typed_places\\)\\);\\s*let head = self\\.pipeline\\.durable\\(\\)\\.head\\(\\)\\.clone\\(\\);\\s*let placement = head\\.meta\\.shard_placement\\(\\)\\.clone\\(\\);\\s*let handoff = moved\\.partials\\(&placement, self\\.shard, place\\.0\\)\\?;",
         "a repeated carry handoff finds the same counts and changes none (SHARD-v2 ix-guard, R28, V8)": "if meta\\.moved_carries\\(both\\) == head\\.meta\\.moved_carries\\(both\\) && meta\\.moved_settlements\\(touched\\) == head\\.meta\\.moved_settlements\\(touched\\)\\s*&& meta\\.moved_grouped_carries\\(both\\)\\? == head\\.meta\\.moved_grouped_carries\\(both\\)\\?\\s*\\{\\s*return Ok\\(carried\\);\\s*\\}",
         "carries are made durable by flushing the writer, only when the handoff carried some (SHARD-v2 ix-guard, R28, V8)": "let due = carried \\|\\| self\\.unrooted_base;\\s*let Some\\(flush\\) = flush\\.filter\\(\\|_\\| due\\) else \\{ return Ok\\(true\\) \\};\\s*let through = self\\.applied_through\\(\\);\\s*flush\\.flush\\(self, through\\)\\.await\\?;"
@@ -70,8 +70,8 @@
         "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {
-        "a head's carries of some places are its kept counts at those places (SHARD-v2 ix-guard, R28, V8)": "\\.filter\\(\\|\\(\\(section, place, _\\), _\\)\\| keep\\(&section\\.table, place\\)\\)\\s*\\.map\\(\\|\\(key, rows\\)\\| \\(key\\.clone\\(\\), \\*rows\\)\\)\\.collect\\(\\)",
-        "a handed carry replaces the receiver's stale counts at the moved places and only those (SHARD-v2 ix-guard, R28, V8)": "for key in stale \\{\\s*index\\.erasure\\.kept_counts\\.remove\\(&key\\);\\s*\\}[\\s\\S]*?for \\(key, rows\\) in carries \\{\\s*if keep\\(&key\\.0\\.table, &key\\.1\\) && \\*rows != 0 \\{"
+        "a head's carries of some places are its kept counts at those places (SHARD-v2 ix-guard, R28, V8)": "pub fn moved_carries\\(&self, keep: impl Fn\\(&TableRef, &\\[u8\\]\\) -> bool\\) -> KeptCarries \\{\\s*self\\.carries_as_of\\(u64::MAX, None, keep\\)\\s*\\}[\\s\\S]*?\\.filter\\(\\|\\(\\(section, place, at\\), _\\)\\| holds\\(&section\\.table, place\\) && within\\(at\\) && self\\.own_counts\\(section, place, at\\.1, u\\)\\)\\s*\\.map\\(\\|\\(key, rows\\)\\| \\(key\\.clone\\(\\), \\*rows\\)\\)\\.collect\\(\\);",
+        "a handed carry replaces the receiver's stale counts at the moved places and only those (SHARD-v2 ix-guard, R28, V8)": "\\.filter\\(\\|\\(section, place, _\\)\\| keep\\(&section\\.table, place\\)\\)[\\s\\S]*?versions\\.superseded\\.insert\\(\\(section, place, origin\\.1\\), \\(\\)\\);[\\s\\S]*?if keep\\(&section\\.table, place\\) && \\*rows != 0 \\{\\s*erasure\\.absorbed_counts\\.insert\\("
       }
     },
     {

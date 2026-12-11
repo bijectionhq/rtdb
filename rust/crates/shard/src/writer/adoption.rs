@@ -538,9 +538,12 @@ impl ShardWriter {
         let settled = giver.meta.moved_settlements(touched);
         let carried = !replaced.is_empty() || !absorbed.is_empty() || !settled.is_empty()
             || !grouped_replaced.is_empty() || !grouped_absorbed.is_empty();
-        let mut meta = head.meta.with_handed_carries(replace, &replaced)?;
-        meta = meta.with_handed_grouped_carries(replace, &grouped_replaced)?;
+        let mut meta = head.meta.with_handed_grouped_carries(replace, &grouped_replaced)?;
+        // A handoff with no giver moves no partial: neither `replace` nor `absorb` holds a place then. A replace is versioned
+        // under the giver's origin, as an absorb is, so the receiver's partial as of a version below the `Place` stays exact
+        // (SHARD-v2 R60 P1 K2).
         if let Some(origin) = handoff.origin() {
+            meta = meta.with_handed_carries(replace, origin, &replaced)?;
             meta = meta.with_absorbed_carries(absorb, origin, &absorbed);
             meta = meta.with_absorbed_grouped_carries(absorb, origin, &grouped_absorbed);
         }

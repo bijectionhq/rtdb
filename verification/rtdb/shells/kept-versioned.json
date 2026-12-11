@@ -1,0 +1,33 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/erasure.rs"
+      ],
+      "require": {
+        "a replace carry is versioned: the giver's partial is absorbed under the Place that moved it and the first carry under K2 is recorded, nothing deleted (SHARD-v2 R60 P1 K2, K-c)": "erasure\\.absorbed_counts\\.insert\\(\\(section\\.clone\\(\\),\\ place\\.clone\\(\\),\\ origin\\.0,\\ origin\\.1,\\ \\*at\\),\\ \\*rows\\);[\\s\\S]*?versions\\.since\\.get_or_insert\\(Version\\(origin\\.1\\)\\);",
+        "the partial as of u counts an own entry unless a replace carry at or below u superseded it (SHARD-v2 R60 P1 K2)": "self\\.superseded_through\\(section,\\ place,\\ u\\)\\.is_none_or\\(\\|replaced\\|\\ at\\ >=\\ replaced\\)",
+        "the partial as of u counts an absorbed entry only under a Place at or below u that no later replace at or below u superseded (SHARD-v2 R60 P1 K2)": "version\\ <=\\ u\\ \\&\\&\\ self\\.superseded_through\\(section,\\ place,\\ u\\)\\.is_none_or\\(\\|replaced\\|\\ version\\ >=\\ replaced\\)",
+        "the as-of partial counts a listing's own and absorbed entries of a place only where the caller's holder filter holds it at u, at or below the cut (SHARD-v2 R60 P1 K-b)": "holds\\(\\&section\\.table,\\ place\\)\\ \\&\\&\\ within\\(at\\)\\ \\&\\&\\ self\\.own_counts\\(section,\\ place,\\ at\\.1,\\ u\\)[\\s\\S]*?holds\\(\\&section\\.table,\\ place\\)\\ \\&\\&\\ within\\(at\\)\\ \\&\\&\\ self\\.absorbed_counts_at\\(section,\\ place,\\ \\*version,\\ u\\)",
+        "a fold at P2′ folds every absorbed entry at or below its version into the own entry at its coordinate, never pruning one (SHARD-v2 R60 P1 K-a)": "erasure\\.absorbed_counts\\.remove\\(&key\\);\\s*let \\(section, place, _, at, coordinate\\) = key;[\\s\\S]*?erasure\\.kept_counts\\.insert\\(own,\\ total\\);",
+        "a D′ below a replace carry made before the first versioned carry is refused carry-unversioned, naming the Place (SHARD-v2 R60 P1 K-c)": "\\*place\\ >\\ u\\ \\&\\&\\ since\\.is_none_or\\(\\|since\\|\\ \\*place\\ <\\ since\\)[\\s\\S]*?crate::errors::CARRY_UNVERSIONED"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "a head that never carried writes no versioned-carries snapshot, so N = 1 bytes are unchanged (SHARD-v2 R60 P1 K2, §8)": "if !self\\.versioned_carries\\.is_empty\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(&self\\.versioned_carries\\)\\?\\.into_untyped\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
+      ],
+      "require": {
+        "a fork child's kept counts are the parent's partial as of the cut, superseded entries excluded (SHARD-v2 R60 P1 K2)": "erasure_at_birth\\.kept_counts\\ =\\ parent\\.kept_carries_as_of\\(selected\\.basis\\.version\\(\\),\\ through,\\ \\|_,\\ _\\|\\ true\\)"
+      }
+    }
+  ]
+}

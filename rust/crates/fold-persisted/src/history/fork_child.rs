@@ -89,6 +89,7 @@ impl DbHead {
             grouped_expiry_carries, // (2): the parent's payload-free summaries through the fork cut
             catalog: _, // (2): the child's catalog folds its own records
             purge_frontiers: _, // (2): the child's owners log the K11 completions of its own database
+            versioned_carries: _, // (2): the child's kept counts are the parent's partial as of the cut, its carries folded in
             live, // (1)
             limits: _, // (2)
         } = &**index;
@@ -143,9 +144,10 @@ impl DbHead {
         erasure_at_birth.applied_lineage_erases = erasure.applied_lineage_erases.iter()
             .filter(|(_, reflected)| **reflected <= selected.basis.version())
             .map(|(prefix, reflected)| (*prefix, *reflected)).collect();
-        erasure_at_birth.kept_counts = erasure.kept_counts.iter()
-            .filter(|((_, _, at), _)| *at <= through)
-            .map(|(key, rows)| (key.clone(), *rows)).collect();
+        // The parent's partial as of the cut, own and absorbed, less what a replace carry at or below it superseded (SHARD-v2 R60
+        // P1 K2): the child holds it as its own. At N = 1 nothing is absorbed or superseded, so these are the parent's own
+        // entries through the cut, as before.
+        erasure_at_birth.kept_counts = parent.kept_carries_as_of(selected.basis.version(), through, |_, _| true).into_iter().collect();
         let index = IndexHead {
             lineage: Lineage { id: *lineage, depth: fork_depth, caps: fork_caps, ..fresh.lineage.clone() },
             definitions: Definitions { tables: definitions, changed: None },

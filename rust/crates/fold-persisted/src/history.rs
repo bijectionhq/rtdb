@@ -11,6 +11,7 @@ mod erasure;
 mod expiry_carries;
 mod fork_child;
 mod group_counts;
+mod kept_versions;
 mod lineage;
 mod missing_key;
 mod pins;
@@ -38,6 +39,7 @@ pub use text_epochs::{
 pub use text_sample::{HistoryCorrection, TextSamplePublished, published_digest};
 pub use purge::PurgeLogged;
 pub(crate) use purge::PurgeFrontiers;
+pub(crate) use kept_versions::VersionedCarries;
 pub use unit_scope::{
     AnchorChange, AnchorRefusal, CarriedScopes, Erasing, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes, anchor_cell, path_refusal,
     registered_place, reparent_cycle,
@@ -111,6 +113,8 @@ pub struct IndexHead {
     pub(crate) catalog: CatalogHead,
     /// The purge frontier of each closed unit this owner logged a K11 completion of (R60 RE5(a)); empty at N = 1.
     pub(crate) purge_frontiers: PurgeFrontiers,
+    /// The versioning of this owner's kept-count carries (SHARD-v2 R60 P1 K2); empty at N = 1.
+    pub(crate) versioned_carries: VersionedCarries,
     pub(crate) live: LiveRows,
     pub(crate) limits: crate::meta::HeadLimits,
 }
@@ -240,6 +244,7 @@ impl IndexHead {
         LiveRows::NAME,
         StagingRoot::NAME,
         PurgeFrontiers::NAME,
+        VersionedCarries::NAME,
     ];
 
     /// The register snapshots that carry names (table and index names, table definitions, history pin names and the
@@ -266,6 +271,7 @@ impl IndexHead {
             staging: StagingRoot::EMPTY,
             catalog: CatalogHead::default(),
             purge_frontiers: PurgeFrontiers::default(),
+            versioned_carries: VersionedCarries::default(),
             live: LiveRows::default(),
             limits: crate::meta::HeadLimits::default(),
         }
@@ -539,6 +545,10 @@ impl IndexHead {
         if !self.purge_frontiers.is_empty() {
             sections.push(Framed::encode(&self.purge_frontiers)?.into_untyped());
         }
+        // Only where an owner carried a kept count (SHARD-v2 R60 P1 K2): a database that never splits writes what it always wrote.
+        if !self.versioned_carries.is_empty() {
+            sections.push(Framed::encode(&self.versioned_carries)?.into_untyped());
+        }
         Ok(sections)
     }
 
@@ -583,6 +593,13 @@ impl IndexHead {
             }
             None => PurgeFrontiers::default(),
         };
+        let versioned_carries = match snapshots.decode_section::<VersionedCarries>()? {
+            Some(carries) => {
+                carries.validate()?;
+                carries
+            }
+            None => VersionedCarries::default(),
+        };
         Ok(Self {
             cut,
             witness: snapshot(snapshots)?,
@@ -597,6 +614,7 @@ impl IndexHead {
             staging,
             catalog: snapshot(snapshots)?,
             purge_frontiers,
+            versioned_carries,
             live: snapshot(snapshots)?,
             limits: crate::meta::HeadLimits::default(),
         })

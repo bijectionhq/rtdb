@@ -103,7 +103,7 @@
       ],
       "require": {
         "only expiry-folded counts are compacted at checkpoint": "\\.filter\\(\\|\\(\\(section, _, at\\), _\\)\\| at\\.0 < floor && Projection::is_expiry_folded_count\\(&section\\.identity\\)\\)",
-        "compaction combines an exact count per place strictly below the floor": "(?s)let start = \\(section\\.clone\\(\\), place\\.to_vec\\(\\), \\(Timestamp::MIN, 0\\)\\);\\s*let end = \\(section\\.clone\\(\\), place\\.to_vec\\(\\), \\(floor, 0\\)\\);.*?for \\(key, &rows\\) in kept\\.range\\(start\\.\\.end\\) \\{.*?let Some\\(sum\\) = total\\.checked_add\\(rows\\) else \\{ return; \\};.*?kept\\.insert\\(newest, total\\);"
+        "compaction combines an exact count per place strictly below the floor": "(?s)let start = \\(section\\.clone\\(\\), place\\.to_vec\\(\\), \\(Timestamp::MIN, 0\\)\\);\\s*let end = \\(section\\.clone\\(\\), place\\.to_vec\\(\\), \\(floor, 0\\)\\);.*?for \\(key, &rows\\) in kept\\.range\\(start\\.\\.end\\)\\.filter\\(\\|\\(\\(_, _, at\\), _\\)\\| current\\.is_none_or\\(\\|replaced\\| at\\.1 >= replaced\\)\\) \\{.*?let Some\\(sum\\) = total\\.checked_add\\(rows\\) else \\{ return; \\};.*?kept\\.insert\\(newest, total\\);"
       }
     },
     {

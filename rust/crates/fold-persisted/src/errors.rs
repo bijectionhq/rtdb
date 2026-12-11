@@ -12,6 +12,9 @@ pub const BASIS_UNRETAINED: Code = Code::new("rtdb/basis-unretained", Kind::NotF
 pub const BASIS_WINDOW: Code = Code::new("rtdb.read/basis-window", Kind::Incorrect(IncorrectKind::Invalid));
 pub const BIRTH_ROOT: Code = Code::new("rtdb/birth-root", Kind::Incorrect(IncorrectKind::Invalid));
 pub const CANCELLED: Code = Code::new("rtdb.derived/cancelled", Kind::Interrupted(InterruptedKind::Cancelled));
+/// A D′ birth at a cut below a kept-count replace carry made before carries were versioned (SHARD-v2 R60 P1 K-c): that carry
+/// overwrote the receiver's partial, so the partial as of the cut is gone.
+pub const CARRY_UNVERSIONED: Code = Code::new("rtdb.shard/carry-unversioned", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const COMPOUND_INDEX_RANGE: Code = Code::new("rtdb/compound-index-range", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const CONSTRAINT_KEY: Code = Code::new("rtdb/constraint-key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const CORRUPT_PAGE: Code = Code::new("rtdb.catalog/corrupt-page", Kind::Fault(FaultKind::CorruptObject));

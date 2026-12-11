@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// SHARD-v2 R60 P1 K2, N > 1 only: the versioning of a head's kept-count carries. Each replace carry of a place is recorded
+// superseded at the version of the `Place` that moved it, so the partial as of any version stays exact, and the version of
+// the first carry made under K2 bounds the cuts a D′ birth may take (K-c). Written only where it records one, so a database
+// that never carries writes no such snapshot.
+message VersionedCarries {
+  // One replace carry: the place's own entries admitted below `version`, and its partials absorbed under an earlier `Place`,
+  // are superseded from `version` on.
+  message Superseded {
+    optional string schema = 1;
+    optional string table = 2;
+    optional uint64 generation = 3;
+    optional bytes projection = 4;
+    optional bytes place = 5;
+    optional uint64 version = 6;
+  }
+  repeated Superseded superseded = 1;
+  optional uint64 since = 2;
+}
