@@ -718,8 +718,8 @@ class ShellTests(unittest.TestCase):
              'Ok(settled(site, position, &committed.into_entry()).await?.is_some())',
              ('Ok(true)', 'Ok(settled(site, position, &committed.into_entry()).await?.is_none())')),
             ('the adapter answers Purged by the same settlement a purge receipt is read by (SHARD-v2 §2, R1)',
-             'let Some(Settled { routers, kept_totals, purge }) = settled(&site, position, &entry).await? else {',
-             ('let Some(Settled { routers, kept_totals, purge }) = settled(&site, position, &entry).await?.filter(|_| false) else {',)),
+             'let Some(Settled { routers, kept_totals, purge, settlement }) = settled(&site, position, &entry).await? else {',
+             ('let Some(Settled { routers, kept_totals, purge, settlement }) = settled(&site, position, &entry).await?.filter(|_| false) else {',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -11466,6 +11466,17 @@ class ShellTests(unittest.TestCase):
         self.check_forbidden_replacements(shell, never, "    let units: BTreeSet<[u8; 32]> = entry.units.iter().copied().collect();", (
             "    let units: BTreeSet<[u8; 32]> = entry.units.iter().copied().collect();\n    let _ = rtdb_fold_persisted::ledger::erase_ledger::family_resolutions(site.store.as_ref(), &site.domain, site.database, position).await?;",
         ))
+
+    def test_the_purge_receipt_signature_rejects_an_omitted_durable_position(self):
+        law = "the signed receipt binds every durable settlement position (SHARD-v2 R53)"
+        for field in ("member.erase_position", "end", "through", "position"):
+            self.check_rejected_replacements(
+                "purge-receipt", law, f"hash.update({field}.to_be_bytes());", (f"let _ = {field};",),
+            )
+        self.check_rejected_replacements(
+            "purge-receipt", law, "hash.update([3]);\n                    hash.update(at.to_be_bytes());",
+            ("hash.update([3]);\n                    let _ = at;",),
+        )
 
     def test_the_family_wake_is_deleted_outright_with_no_reserved_decode_shim(self):
         shell = "purge-receipt"

@@ -1,5 +1,7 @@
 //! The typed data plane’s erasure outcome and purge evidence.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use rtdb_value::coord::{DatabaseId, TimedCut as Cut};
 use rtdb_value::timestamp::Timestamp;
 
@@ -64,6 +66,27 @@ pub struct SurfaceLine {
     pub settled: Option<Timestamp>,
 }
 
+/// The durable position that discharged a member database.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemberDischarge {
+    /// The issuer's completed rewrite claim at this erase position.
+    RewrittenAt(u64),
+    /// The issuer's completed claim found the member clear at this erase position.
+    ClearAt(u64),
+    /// The member's settled log disposal at this end position.
+    DisposedEnd(u64),
+    /// The member's audited coverage through this position.
+    CoveredThrough(u64),
+}
+
+/// Durable evidence for the issuer's erase and the databases it reached.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DurableSettlement {
+    pub members: BTreeMap<DatabaseId, MemberDischarge>,
+    /// Issuer erase positions whose punctured keyrings settled in both regions.
+    pub key_shredded_positions: BTreeSet<u64>,
+}
+
 /// What the erase job recorded for a purged erase.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PurgeEvidence {
@@ -80,6 +103,7 @@ pub struct PurgeEvidence {
     pub audit: [u8; 32],
     /// Totals whose owners confirmed a payload-free carry through this erase.
     pub kept_totals: std::collections::BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
+    pub durable_settlement: Option<DurableSettlement>,
 }
 
 /// The unsigned typed content of an adapter purge receipt.
@@ -93,8 +117,6 @@ pub struct PurgeOutcome {
     pub evidence: PurgeEvidence,
 }
 
-use std::collections::BTreeSet;
-
 use sha2::{Digest, Sha256};
 
 use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
@@ -102,11 +124,13 @@ use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
 /// Facts of a purge that used a durable log and object store.
 pub struct DurablePurge<'a> {
     pub logged: u64,
+    pub log_databases: u64,
     pub punctured: u64,
     pub landed: &'a BTreeSet<String>,
     pub judged: &'a BTreeSet<String>,
     pub keyrings: [u8; 32],
     pub landings_judged: bool,
+    pub settlement: DurableSettlement,
 }
 
 /// Attested facts counted by the common receipt projection.
@@ -152,7 +176,7 @@ impl PurgeFacts<'_> {
         };
         let (log, objects, backups, key_posture) = match &self.durable {
             Some(durable) => {
-                let log_state = if durable.logged == self.databases.len() as u64 { SurfaceState::Punctured } else { SurfaceState::Pending };
+                let log_state = if durable.logged == durable.log_databases { SurfaceState::Punctured } else { SurfaceState::Pending };
                 let objects_state = if durable.landings_judged { SurfaceState::Punctured } else { SurfaceState::Pending };
                 let key_posture = digest("keys", &mut names(durable.landed).into_iter()
                     .chain(std::iter::once(b"judged".to_vec()))
@@ -188,6 +212,7 @@ impl PurgeFacts<'_> {
         }
         PurgeEvidence {
             surfaces, key_posture, databases: self.databases, held: self.held, audit, kept_totals: self.kept_totals,
+            durable_settlement: self.durable.map(|durable| durable.settlement),
         }
     }
 }

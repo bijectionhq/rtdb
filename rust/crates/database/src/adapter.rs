@@ -1,11 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_erasure::progress::EraseEvidence;
+use rtdb_erasure::receipt::{Discharge, FamilyReceipt};
 use rtdb_index::generation::RouterRetirement;
 use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_tx::publication::{Part, PartKey, PublicationId};
+use rtdb_typed::purge::{DurableSettlement, MemberDischarge};
 use rtdb_typed::submit::HistoryWindow;
-use rtdb_value::{hash::Digest, labels::DecisionVisibility};
+use rtdb_value::{coord::DatabaseId, hash::Digest, labels::DecisionVisibility};
 use rtdb_writer::publication::{PublicationAdmission, StagedPart};
 use uuid::Uuid;
 
@@ -23,6 +25,7 @@ struct Settled {
     routers: std::collections::BTreeSet<RouterRetirement>,
     kept_totals: std::collections::BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
     purge: MemberPurge,
+    settlement: DurableSettlement,
 }
 
 /// The receipt of the erase at `position` of the site's database, whose committed ledger entry is `entry`: `None` while any
@@ -55,6 +58,7 @@ async fn settled(
     } else {
         None
     };
+    let settlement = durable_settlement(position, &evidence, receipt.as_ref().map(|(receipt, _)| receipt));
     let mut purge = MemberPurge::read(site, site.database, position, evidence).await?;
     if let Some((receipt, later)) = receipt {
         for (at, evidence) in later {
@@ -62,7 +66,32 @@ async fn settled(
         }
         purge.attribute(receipt.work);
     }
-    Ok(Some(Settled { routers, kept_totals, purge }))
+    Ok(Some(Settled { routers, kept_totals, purge, settlement }))
+}
+
+fn durable_settlement(position: u64, evidence: &EraseEvidence, family: Option<&FamilyReceipt>) -> DurableSettlement {
+    let mut members: BTreeMap<_, _> = evidence.covered.iter().map(|(&database, &through)| {
+        let discharge = match evidence.disposed.get(database.as_bytes()) {
+            Some(&end) => MemberDischarge::DisposedEnd(end),
+            None => MemberDischarge::CoveredThrough(through),
+        };
+        (DatabaseId::from_uuid(database), discharge)
+    }).collect();
+    let key_shredded_positions = match family {
+        Some(receipt) => {
+            members.extend(receipt.discharged.iter().map(|(&database, &discharge)| {
+                let discharge = match discharge {
+                    Discharge::Rewritten { at, .. } => MemberDischarge::RewrittenAt(at),
+                    Discharge::Clear { at, .. } => MemberDischarge::ClearAt(at),
+                    Discharge::Disposed { end } => MemberDischarge::DisposedEnd(end),
+                };
+                (DatabaseId(database), discharge)
+            }));
+            receipt.positions.clone()
+        }
+        None => BTreeSet::from([position]),
+    };
+    DurableSettlement { members, key_shredded_positions }
 }
 
 /// Whether the purge receipt of the erase at `position` of the site's database landed (SHARD-v2 §2, R1): the same settlement
@@ -192,12 +221,13 @@ impl DatabaseHandle {
         let (target, erase_by) = (rtdb_history::erasure_time::purge_target(entry.t_e), entry.erase_by);
         // The issuer's committed entry is the family mask: every member's reads admit it without resolving the erase.
         let family_masked = true;
-        let Some(Settled { routers, kept_totals, purge }) = settled(&site, position, &entry).await? else {
+        let Some(Settled { routers, kept_totals, purge, settlement }) = settled(&site, position, &entry).await? else {
             return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
         };
-        let databases = std::iter::once(site.database)
-            .chain(purge.logs.keys().copied().filter(|db| *db != site.database))
-            .map(rtdb_value::coord::DatabaseId::from_uuid).collect();
+        let issuer = DatabaseId::from_uuid(site.database);
+        let databases: BTreeSet<_> = purge.logs.keys().copied().map(DatabaseId::from_uuid)
+            .chain(settlement.members.keys().copied()).collect();
+        let databases = std::iter::once(issuer).chain(databases.into_iter().filter(|&db| db != issuer)).collect();
         let logged = purge.logs.values().filter(|logged| **logged).count() as u64;
         let evidence = purge.progress;
         let evidence = rtdb_typed::purge::PurgeFacts {
@@ -206,8 +236,9 @@ impl DatabaseHandle {
             derived: evidence.sketch_pages, sections: evidence.index_sections, settled: evidence.settled.map(Timestamp),
             audited: &evidence.audited, routers: &routers, kept_totals,
             durable: Some(rtdb_typed::purge::DurablePurge {
-                logged, punctured: evidence.punctured, landed: &evidence.landed, judged: &evidence.judged,
-                keyrings: evidence.keyrings_digest(), landings_judged: purge.landings_judged,
+                logged, log_databases: purge.logs.len() as u64,
+                punctured: evidence.punctured, landed: &evidence.landed, judged: &evidence.judged,
+                keyrings: evidence.keyrings_digest(), landings_judged: purge.landings_judged, settlement,
             }),
         }.evidence();
         Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence })
@@ -220,7 +251,7 @@ impl DatabaseHandle {
 /// records. Only a later erase that closes every unit this one closes is read, since only its rewrite can discharge this one.
 async fn family_receipt(
     site: &rtdb_writer::EraseSite, position: u64, entry: &rtdb_fold_persisted::ledger::erase_ledger::Entry, evidence: &EraseEvidence,
-) -> Result<Option<(rtdb_erasure::receipt::FamilyReceipt, Vec<(u64, EraseEvidence)>)>> {
+) -> Result<Option<(FamilyReceipt, Vec<(u64, EraseEvidence)>)>> {
     use rtdb_erasure::receipt::{Position, settle};
     let units: BTreeSet<[u8; 32]> = entry.units.iter().copied().collect();
     let mut read: BTreeMap<u64, (BTreeSet<[u8; 32]>, EraseEvidence)> = BTreeMap::new();
@@ -316,6 +347,33 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
     use rtdb_keys::names::{KeyringId, LineageId};
+
+    #[test]
+    fn durable_settlement_reports_the_family_discharge_in_the_correct_log_coordinates() {
+        let [issuer, child, retired, clear] = [1, 2, 3, 4].map(|id| DatabaseId([id; 16]));
+        let evidence = EraseEvidence {
+            covered: [(Uuid::from_bytes(issuer.0), 16), (Uuid::from_bytes(child.0), 7)].into(),
+            ..EraseEvidence::default()
+        };
+        let family = FamilyReceipt {
+            discharged: [
+                (child.0, Discharge::Rewritten { at: 12, pass: [5; 16] }),
+                (retired.0, Discharge::Disposed { end: 4 }),
+                (clear.0, Discharge::Clear { at: 11, pass: [6; 16] }),
+            ].into(),
+            positions: [10, 11, 12].into(),
+            ..FamilyReceipt::default()
+        };
+        assert_eq!(durable_settlement(10, &evidence, Some(&family)), DurableSettlement {
+            members: [
+                (issuer, MemberDischarge::CoveredThrough(16)),
+                (child, MemberDischarge::RewrittenAt(12)),
+                (retired, MemberDischarge::DisposedEnd(4)),
+                (clear, MemberDischarge::ClearAt(11)),
+            ].into(),
+            key_shredded_positions: [10, 11, 12].into(),
+        });
+    }
 
     #[test]
     fn a_family_purge_receipt_includes_each_jobs_surfaces_and_counts_a_shared_log_once() {

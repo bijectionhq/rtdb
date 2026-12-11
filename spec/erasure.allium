@@ -184,6 +184,8 @@ entity EraseStatusAnswer {
     -- covered at a position it settled from (rule FamilyEraseCompletesInTwoPhases).
     -- A pending answer to an erase by unit states whether the erase is masked across the family (family_masked).
     -- The receipt carries the key posture, the audit digest and the count of held copies the erase made in sys.held.
+    -- Hosted durable settlement includes the erase position covered by each member and the completed issuer rewrite or clear claim, the member's settled disposal end, or its audited coverage watermark.
+    -- It also names each issuer position whose punctured keyrings settled in both regions.
     -- It also carries the owner, table incarnation and projection of each kept total confirmed by a place owner.
     -- A kept summary may read counts and measures over fields outside the erased units' coverage.
     -- A declaration retaining group keys or aggregate values covered by erasable units is refused ErasedAggregateField.
@@ -357,7 +359,7 @@ rule FamilyEraseCompletesInTwoPhases {
     -- A claim is completed by its pass's work record, and attributed to the erase when it is recorded at the erase's position, or at a later position of the issuer whose erase closes every unit this one closes: one rewrite discharges several erases.
     -- Every keyring punctured at the erase, and at each later position whose rewrite discharged it, is shredded in both regions.
     -- Until then, or past the legal deadline, it stays pending, so an unrewritten or undisposed database shows as an overdue pending erase, never as a receipt.
-    -- The receipt names the positions it settled from, and its counts are the work of every pass attributed to the erase, each pass counted once.
+    -- The signed public receipt names the member discharges and the positions it settled from, and its counts are the work of every pass attributed to the erase, each pass counted once.
     -- It includes the audit evidence and keyrings of every position it settled from.
     -- The log line counts each distinct database only after all of its puncture obligations are accounted for.
     -- A witnessed settlement time for the family is the latest witnessed settlement of all its positions.

@@ -70,6 +70,7 @@ fn put_optional(hash: &mut Sha256, value: Option<i64>) {
 
 /// The SHA-256 digest of `receipt`'s canonical content, its `seal` excluded.
 pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
+    use proto::purge_receipt::member_settlement::Discharge;
     use proto::surface_purge::Status;
     let mut hash = Sha256::new();
     hash.update(b"rtdb.data.v1.purge-receipt.v1");
@@ -127,6 +128,37 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
             put_bytes(&mut hash, &total.projection);
         }
     }
+    if let Some(settlement) = &receipt.durable_settlement {
+        hash.update(b"durable-settlement\0");
+        hash.update((settlement.members.len() as u64).to_be_bytes());
+        for member in &settlement.members {
+            put_bytes(&mut hash, &member.database_id);
+            hash.update(member.erase_position.to_be_bytes());
+            match member.discharge {
+                None => hash.update([0]),
+                Some(Discharge::RewrittenAt(at)) => {
+                    hash.update([3]);
+                    hash.update(at.to_be_bytes());
+                }
+                Some(Discharge::ClearAt(at)) => {
+                    hash.update([4]);
+                    hash.update(at.to_be_bytes());
+                }
+                Some(Discharge::DisposedEnd(end)) => {
+                    hash.update([5]);
+                    hash.update(end.to_be_bytes());
+                }
+                Some(Discharge::CoveredThrough(through)) => {
+                    hash.update([6]);
+                    hash.update(through.to_be_bytes());
+                }
+            }
+        }
+        hash.update((settlement.key_shredded_positions.len() as u64).to_be_bytes());
+        for position in &settlement.key_shredded_positions {
+            hash.update(position.to_be_bytes());
+        }
+    }
     hash.finalize().into()
 }
 
@@ -176,6 +208,14 @@ mod tests {
                 database_id: Bytes::from_static(&[2; 16]), table: Some(proto::Table { schema: "app".into(), name: "items".into() }),
                 index: "total".into(), generation: 3, projection: Bytes::from_static(&[6; 32]),
             }],
+            durable_settlement: Some(proto::purge_receipt::DurableSettlement {
+                members: vec![proto::purge_receipt::MemberSettlement {
+                    database_id: Bytes::from_static(&[2; 16]),
+                    erase_position: 10,
+                    discharge: Some(proto::purge_receipt::member_settlement::Discharge::RewrittenAt(12)),
+                }],
+                key_shredded_positions: vec![10, 12],
+            }),
         }
     }
 
@@ -205,5 +245,29 @@ mod tests {
         assert!(verify(&sealed, &PoolSigner::new(2, &[7; 32]).slot()).is_err(), "another activation");
         assert!(verify(&sealed, &PoolSigner::new(1, &[8; 32]).slot()).is_err(), "another key");
         assert!(verify(&receipt(), &signer.slot()).is_err(), "an unsealed receipt");
+    }
+
+    #[test]
+    fn a_purge_seal_binds_each_durable_settlement_position() {
+        use proto::purge_receipt::member_settlement::Discharge;
+        let signer = PoolSigner::new(1, &[7; 32]);
+        let mut sealed = receipt();
+        seal(&mut sealed, "cell", "pool", &signer).unwrap();
+        assert!(verify(&sealed, &signer.slot()).is_ok());
+
+        let mut altered = sealed.clone();
+        altered.durable_settlement.as_mut().unwrap().members[0].erase_position += 1;
+        assert!(verify(&altered, &signer.slot()).is_err());
+        let mut altered = sealed.clone();
+        altered.durable_settlement.as_mut().unwrap().members[0].discharge = Some(Discharge::RewrittenAt(13));
+        assert!(verify(&altered, &signer.slot()).is_err());
+        let mut altered = sealed.clone();
+        altered.durable_settlement.as_mut().unwrap().members[0].discharge = Some(Discharge::DisposedEnd(12));
+        assert!(verify(&altered, &signer.slot()).is_err());
+        let mut altered = sealed.clone();
+        altered.durable_settlement.as_mut().unwrap().key_shredded_positions.pop();
+        assert!(verify(&altered, &signer.slot()).is_err());
+        sealed.durable_settlement = None;
+        assert!(verify(&sealed, &signer.slot()).is_err());
     }
 }

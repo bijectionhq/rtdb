@@ -2266,6 +2266,7 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
         audit: Bytes::from_static(&[9; 32]),
         seal: Bytes::new(),
         kept_totals: Vec::new(),
+        durable_settlement: None,
     };
     backend.erase_status = Some(EraseStatus::Purged(receipt.clone()));
     let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();

@@ -1,8 +1,11 @@
 //! The typed evidence codec used by hosted and embedded purge callers.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use bytes::Bytes;
+use proto::purge_receipt::{DurableSettlement as WireSettlement, MemberSettlement, member_settlement::Discharge};
 use rtdb_index::kept_total::KeptTotalIdentity;
-use rtdb_typed::purge::{PurgeEvidence, PurgeOutcome, StoreSurface, SurfaceLine, SurfaceState};
+use rtdb_typed::purge::{DurableSettlement, MemberDischarge, PurgeEvidence, PurgeOutcome, StoreSurface, SurfaceLine, SurfaceState};
 use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
@@ -56,6 +59,19 @@ pub fn to_wire(outcome: &PurgeOutcome) -> proto::PurgeReceipt {
             generation: total.generation,
             projection: bytes::Bytes::copy_from_slice(&total.projection),
         }).collect(),
+        durable_settlement: evidence.durable_settlement.as_ref().map(|settlement| WireSettlement {
+            members: settlement.members.iter().map(|(database, discharge)| MemberSettlement {
+                database_id: Bytes::copy_from_slice(&database.0),
+                erase_position: outcome.erased.basis.position(),
+                discharge: Some(match *discharge {
+                    MemberDischarge::RewrittenAt(at) => Discharge::RewrittenAt(at),
+                    MemberDischarge::ClearAt(at) => Discharge::ClearAt(at),
+                    MemberDischarge::DisposedEnd(end) => Discharge::DisposedEnd(end),
+                    MemberDischarge::CoveredThrough(through) => Discharge::CoveredThrough(through),
+                }),
+            }).collect(),
+            key_shredded_positions: settlement.key_shredded_positions.iter().copied().collect(),
+        }),
     }
 }
 
@@ -86,6 +102,8 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
             projection: total.projection.as_ref().try_into().map_err(|_| invalid())?,
         })
     }).collect::<Result<_, Status>>()?;
+    let durable_settlement = receipt.durable_settlement.as_ref()
+        .map(|wire| settlement_from_wire(wire, erased.position, database, &databases)).transpose()?;
     Ok(PurgeOutcome {
         erasure,
         erased: TimedCut { basis: Cut::new(database.0, erased.position), system_time: Timestamp(time) },
@@ -99,8 +117,44 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
             held: receipt.held,
             audit: receipt.audit.as_ref().try_into().map_err(|_| invalid())?,
             kept_totals,
+            durable_settlement,
         },
     })
+}
+
+fn settlement_from_wire(
+    wire: &WireSettlement, erased: u64, issuer: DatabaseId, databases: &[DatabaseId],
+) -> Result<DurableSettlement, Status> {
+    let invalid = || invalid_request_status("invalid durable settlement in purge receipt");
+    let mut members = BTreeMap::new();
+    let mut attributed = BTreeSet::from([erased]);
+    let databases: BTreeSet<_> = databases.iter().copied().collect();
+    for member in &wire.members {
+        let database = DatabaseId::from_slice(&member.database_id).ok_or_else(invalid)?;
+        if member.erase_position != erased || !databases.contains(&database) {
+            return Err(invalid());
+        }
+        let discharge = match member.discharge.as_ref().ok_or_else(invalid)? {
+            &Discharge::RewrittenAt(at) if at >= erased => {
+                attributed.insert(at);
+                MemberDischarge::RewrittenAt(at)
+            }
+            &Discharge::ClearAt(at) if at >= erased => {
+                attributed.insert(at);
+                MemberDischarge::ClearAt(at)
+            }
+            &Discharge::DisposedEnd(end) => MemberDischarge::DisposedEnd(end),
+            &Discharge::CoveredThrough(through) => MemberDischarge::CoveredThrough(through),
+            Discharge::RewrittenAt(_) | Discharge::ClearAt(_) => return Err(invalid()),
+        };
+        if members.insert(database, discharge).is_some() {
+            return Err(invalid());
+        }
+    }
+    if !members.contains_key(&issuer) || !wire.key_shredded_positions.iter().copied().eq(attributed.iter().copied()) {
+        return Err(invalid());
+    }
+    Ok(DurableSettlement { members, key_shredded_positions: attributed })
 }
 
 fn surface_from_wire(line: &proto::SurfacePurge) -> Result<SurfaceLine, Status> {
@@ -174,12 +228,13 @@ mod tests {
         assert_eq!(expected.evidence.databases, [root]);
         assert!(expected.evidence.surfaces.iter().all(|line| line.state == SurfaceState::Deleted));
         let wire = proto::PurgeReceipt::decode(to_wire(&expected).encode_to_vec().as_slice()).unwrap();
+        assert!(wire.durable_settlement.is_none());
         assert_eq!(from_wire(&wire).unwrap(), expected);
     }
 
     #[test]
     fn a_purge_receipt_carries_every_surface_its_bounds_and_the_family_root_first() {
-        let (root, child) = (DatabaseId([1; 16]), DatabaseId([2; 16]));
+        let (root, child, retired, clear) = (DatabaseId([1; 16]), DatabaseId([2; 16]), DatabaseId([3; 16]), DatabaseId([4; 16]));
         let line = |surface: StoreSurface, state: SurfaceState, deleted: u64, punctured: u64| {
             let settled = (state != SurfaceState::Pending).then_some(Timestamp(650));
             SurfaceLine { surface, state, deleted, punctured, digest: [surface as u8; 32], settled }
@@ -196,13 +251,22 @@ mod tests {
                 line(StoreSurface::IndexRouters, SurfaceState::Deleted, 1, 0),
             ],
             key_posture: [5; 32],
-            databases: vec![root, child],
+            databases: vec![root, child, retired, clear],
             held: 0,
             audit: [6; 32],
             kept_totals: [rtdb_index::kept_total::KeptTotalIdentity {
                 database: child.0, table: rtdb_value::id::TableRef::new("app", "events"),
                 index: "events_by_place".into(), generation: 3, projection: [7; 32],
             }].into(),
+            durable_settlement: Some(DurableSettlement {
+                members: [
+                    (root, MemberDischarge::CoveredThrough(14)),
+                    (child, MemberDischarge::RewrittenAt(12)),
+                    (retired, MemberDischarge::DisposedEnd(8)),
+                    (clear, MemberDischarge::ClearAt(11)),
+                ].into(),
+                key_shredded_positions: [10, 11, 12].into(),
+            }),
         };
         let erased = proto::Cut { database_id: bytes::Bytes::copy_from_slice(&root.0), position: 10, time_micros: Some(51) };
         let outcome = PurgeOutcome {
@@ -212,6 +276,12 @@ mod tests {
         };
         let receipt = to_wire(&outcome);
         assert_eq!(from_wire(&receipt).unwrap(), outcome);
+        let mut incomplete = receipt.clone();
+        incomplete.durable_settlement.as_mut().unwrap().key_shredded_positions.pop();
+        assert!(from_wire(&incomplete).is_err());
+        let mut wrong_erase = receipt.clone();
+        wrong_erase.durable_settlement.as_mut().unwrap().members[1].erase_position += 1;
+        assert!(from_wire(&wrong_erase).is_err());
         assert_eq!((receipt.erased, receipt.purged_micros, receipt.target_micros, receipt.deadline_micros), (Some(erased), 900, 700, 800));
         let surfaces: Vec<_> = receipt.surfaces.iter().map(|line| line.surface).collect();
         assert_eq!(surfaces, [proto::PurgeSurface::Pages, proto::PurgeSurface::Log, proto::PurgeSurface::Objects,
@@ -225,7 +295,7 @@ mod tests {
         assert!(matches!(receipt.surfaces[1].status, Some(proto::surface_purge::Status::Punctured(_))));
         assert!(matches!(receipt.surfaces[2].status, Some(proto::surface_purge::Status::Pending(_))));
         assert_eq!((receipt.surfaces[0].deleted_count, receipt.surfaces[2].punctured_count), (3, 4));
-        assert_eq!(receipt.databases, vec![bytes::Bytes::copy_from_slice(&root.0), bytes::Bytes::copy_from_slice(&child.0)]);
+        assert_eq!(receipt.databases, [root, child, retired, clear].map(|database| Bytes::copy_from_slice(&database.0)));
         assert_eq!((receipt.key_posture.len(), receipt.audit.len(), receipt.held), (32, 32, 0));
         assert_eq!(receipt.kept_totals, [proto::purge_receipt::KeptTotal {
             database_id: bytes::Bytes::copy_from_slice(&child.0), table: Some(proto::Table { schema: "app".into(), name: "events".into() }),

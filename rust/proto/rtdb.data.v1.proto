@@ -2311,6 +2311,29 @@ message PurgeReceipt {
     // Exactly 32 bytes, identifying the projection.
     bytes projection = 5;
   }
+  message MemberSettlement {
+    // Exactly 16 bytes, identifying the member or owner database.
+    bytes database_id = 1;
+    // The covered erase in the issuer's log, equal to erased.position.
+    uint64 erase_position = 2;
+    oneof discharge {
+      // The issuer's erase position whose completed claim rewrote the member.
+      uint64 rewritten_at = 3;
+      // The issuer's erase position whose completed claim found the member clear.
+      uint64 clear_at = 4;
+      // The end of the member's disposed log, in the member's coordinates.
+      uint64 disposed_end = 5;
+      // The audited coverage watermark in the member's coordinates.
+      uint64 covered_through = 6;
+    }
+  }
+  message DurableSettlement {
+    // One entry per settled database, in database id order.
+    repeated MemberSettlement members = 1;
+    // Issuer erase positions, in ascending order, whose punctured keyrings
+    // are settled in both the serving and recovery regions.
+    repeated uint64 key_shredded_positions = 2;
+  }
   bytes erasure = 1;
   // The commit that masked the units, at the fork-family root.
   Cut erased = 2;
@@ -2338,11 +2361,13 @@ message PurgeReceipt {
   // over CBOR [activation, cell, pool, digest], where digest is the SHA-256 of
   // the receipt's canonical content: every field but this one, in field order
   // (rtdb_adapter_api::evidence::purge::receipt_digest). An empty kept_totals list
-  // contributes no bytes to that content. Empty when the call was not
+  // and an absent durable_settlement contribute no bytes to that content. Empty when the call was not
   // admitted under a capability, whose deployment has no pool signer.
   bytes seal = 13;
   // Distinct totals that kept erased contributions, in owner and projection order.
   repeated KeptTotal kept_totals = 14;
+  // The erase's durable physical-removal evidence. Absent for embedded memory.
+  DurableSettlement durable_settlement = 15;
 }
 
 // Masked at erased; the physical purge is still owed, aimed at target_micros

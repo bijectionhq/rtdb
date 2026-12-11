@@ -461,7 +461,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the adapter answers Purged by the same settlement a purge receipt is read by (SHARD-v2 §2, R1)": "let\\s*Some\\(Settled\\s*\\{\\s*routers,\\s*kept_totals,\\s*purge\\s*\\}\\)\\s*=\\s*settled\\(\\&site,\\s*position,\\s*\\&entry\\)\\.await\\?\\s*else\\s*\\{"
+        "the adapter answers Purged by the same settlement a purge receipt is read by (SHARD-v2 §2, R1)": "let\\s*Some\\(Settled\\s*\\{\\s*routers,\\s*kept_totals,\\s*purge,\\s*settlement\\s*\\}\\)\\s*=\\s*settled\\(\\&site,\\s*position,\\s*\\&entry\\)\\.await\\?\\s*else\\s*\\{"
       }
     },
     {

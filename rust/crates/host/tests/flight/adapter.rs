@@ -2041,6 +2041,13 @@ use rtdb_adapter_server::data::service::DataRoutes;
                 assert_eq!(receipt.erasure, erasure);
                 assert_eq!(receipt.erased.map(|cut| cut.position), Some(erased_at));
                 assert_eq!(receipt.deadline_micros, recorded.erase_by.0, "the receipt states the deadline the ledger entry recorded");
+                let settlement = receipt.durable_settlement.expect("hosted durable settlement");
+                assert_eq!(settlement.key_shredded_positions, [erased_at]);
+                let [member] = settlement.members.as_slice() else { panic!("expected only the issuer") };
+                assert_eq!(member.database_id.as_ref(), DATABASE.as_bytes());
+                assert_eq!(member.erase_position, erased_at);
+                assert!(matches!(member.discharge,
+                    Some(proto::purge_receipt::member_settlement::Discharge::CoveredThrough(through)) if through >= erased_at));
             }
             other => panic!("the erase job covered the erase: {other:?}"),
         }

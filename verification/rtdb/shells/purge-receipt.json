@@ -19,7 +19,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "an originating erase by unit settles only through its family window's receipt (SHARD-v2 R53)": "let receipt = if !entry\\.units\\.is_empty\\(\\) && entry\\.resolves\\.is_empty\\(\\) \\{\\s*let Some\\(receipt\\) = family_receipt\\(site, position, entry, &evidence\\)\\.await\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?pub async fn purge_landed\\([\\s\\S]*?settled\\(site, position, &committed\\.into_entry\\(\\)\\)\\.await\\?\\.is_some\\(\\)[\\s\\S]*?let Some\\(Settled \\{ routers, kept_totals, purge \\}\\) = settled\\(&site, position, &entry\\)\\.await\\? else \\{",
+        "an originating erase by unit settles only through its family window's receipt (SHARD-v2 R53)": "let receipt = if !entry\\.units\\.is_empty\\(\\) && entry\\.resolves\\.is_empty\\(\\) \\{\\s*let Some\\(receipt\\) = family_receipt\\(site, position, entry, &evidence\\)\\.await\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?pub async fn purge_landed\\([\\s\\S]*?settled\\(site, position, &committed\\.into_entry\\(\\)\\)\\.await\\?\\.is_some\\(\\)[\\s\\S]*?let Some\\(Settled \\{ routers, kept_totals, purge, settlement \\}\\) = settled\\(&site, position, &entry\\)\\.await\\? else \\{",
         "the receipt reads every later committed position that closes the erase's units, with its progress records (SHARD-v2 R53)": "for later in listed\\.into_iter\\(\\)\\.filter\\(\\|later\\| \\*later > position\\) \\{[\\s\\S]*?if !units\\.is_subset\\(&closes\\) \\{ continue; \\}\\s*let progress = rtdb_erasure::progress::EraseProgressRecords::new\\(site\\.store\\.as_ref\\(\\), &site\\.domain\\)\\.evidence\\(site\\.database, later\\)\\.await\\?;\\s*read\\.insert\\(later, \\(closes, progress\\)\\);[\\s\\S]*?let Ok\\(receipt\\) = settle\\(position, &positions\\) else \\{ return Ok\\(None\\) \\};"
       }
     },
@@ -39,6 +39,14 @@
       ],
       "forbid": {
         "the family wake due, its DueKind and its reserved decode shims are deleted outright (a hard cutover, no reader of pre-cutover state), and the peer ResolveFamily: nothing arms, routes or runs a member's resolution for a receipt (SHARD-v2 R53)": "\\b(?:arm_family_resolution|resolve_family_member|resolve_family_in_pool|resolve_family_here|DuePurpose::ResolveFamily|DueKey::ResolveFamily|Request::ResolveFamily)\\b|\\bfamily_resolution\\(|\\bResolveFamily \\{ member:|\\bResolveFamily\\b|\\bRetiredPurpose\\b|\\blive_entries\\b|\\bReportedPurpose\\b|\\bfamily_erase_position\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/purge.rs"
+      ],
+      "require": {
+        "the signed receipt binds every durable settlement position (SHARD-v2 R53)": "if let Some\\(settlement\\) = &receipt\\.durable_settlement \\{\\s*hash\\.update\\(b\"durable-settlement\\\\0\"\\);\\s*hash\\.update\\(\\(settlement\\.members\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*for member in &settlement\\.members \\{\\s*put_bytes\\(&mut hash, &member\\.database_id\\);\\s*hash\\.update\\(member\\.erase_position\\.to_be_bytes\\(\\)\\);\\s*match member\\.discharge \\{\\s*None => hash\\.update\\(\\[0\\]\\),\\s*Some\\(Discharge::RewrittenAt\\(at\\)\\) => \\{\\s*hash\\.update\\(\\[3\\]\\);\\s*hash\\.update\\(at\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*Some\\(Discharge::ClearAt\\(at\\)\\) => \\{\\s*hash\\.update\\(\\[4\\]\\);\\s*hash\\.update\\(at\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*Some\\(Discharge::DisposedEnd\\(end\\)\\) => \\{\\s*hash\\.update\\(\\[5\\]\\);\\s*hash\\.update\\(end\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*Some\\(Discharge::CoveredThrough\\(through\\)\\) => \\{\\s*hash\\.update\\(\\[6\\]\\);\\s*hash\\.update\\(through\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*\\}\\s*\\}\\s*hash\\.update\\(\\(settlement\\.key_shredded_positions\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*for position in &settlement\\.key_shredded_positions \\{\\s*hash\\.update\\(position\\.to_be_bytes\\(\\)\\);"
       }
     }
   ]
