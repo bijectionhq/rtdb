@@ -57,6 +57,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             batch_digest: Bytes::copy_from_slice(&batch_digest),
             sealed: None,
             frame: None,
+            xact_opening: None,
             fences: fences.into_iter().map(typed_wire::fences::state_to_wire).collect(),
             fit_denials: fit_denials.iter().map(typed_wire::bound_group_to_wire).collect(),
             escrow: escrow.map(typed_wire::escrow::escrow_receipt_to_wire),
@@ -817,7 +818,7 @@ mod tests {
         let head = tx::Head { cut: LogCut { log, through: cut.version() }, time: Some(time) };
         let fence = FenceState { fence: id, value: FenceValue::at(9).unwrap(), raised_at: Version(8) };
         let receipt = tx::AdapterReceipt {
-            basis: cut, system_time: time, reservation_guard: None,
+            basis: cut, system_time: time, reservation_guard: None, xact_opening: None,
             adapter: Some(tx::Evidence::Validated { head, branch: tx::Branch::Primary, fences: Some(vec![fence]) }),
         };
         let Ok(SubmitResult::FenceNoop(answer)) = receipt_submit(database, &receipt) else { panic!("fence no-op") };

@@ -256,6 +256,134 @@ pub struct Selection {
     pub windows: Vec<CellRange>,
 }
 
+/// The tenant-free opening of a coordinator's committed Xact.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct XactOpening {
+    pub version: u64,
+    pub coordinator: u32,
+    pub participants: Vec<u32>,
+}
+
+impl XactOpening {
+    pub fn valid(&self) -> bool {
+        self.version > 0 && self.participants.binary_search(&self.coordinator).is_ok()
+            && self.participants.windows(2).all(|pair| pair[0] < pair[1])
+    }
+
+    pub fn opens(&self, frame: &OpenedFrame, version: u64) -> bool {
+        self.valid() && self.version == version && version.checked_add(1) == Some(frame.version)
+            && frame.shard() == self.coordinator && frame.header.placed()
+            && frame.header.control().is_some_and(|control| control.kind == ControlKind::Xact
+                && control.digest == xact_control_digest(Version(version), self.coordinator, &self.participants))
+    }
+}
+
+impl OpenedFrame {
+    pub fn shard(&self) -> u32 {
+        match self.header.coordinates().stream {
+            FrameStream::Home | FrameStream::Control => 0,
+            FrameStream::Shard { shard, .. } => shard.get(),
+        }
+    }
+}
+
+/// The roster shipped only on an evidenced, zero-query head refresh.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AckRoster {
+    pub owners: Vec<OwnerRow>,
+    pub segments: Vec<SegmentEntry>,
+    pub tenures: Vec<TenureRow>,
+    pub trail: TrailProof,
+    pub historical: Vec<Vec<OwnerRow>>,
+}
+
+#[derive(Clone, Debug)]
+pub struct VerifiedAckRoster {
+    database: [u8; 16],
+    fold: MarkFold,
+    roster: AckRoster,
+    undone: Vec<UndoneLeaf>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AckVerdict {
+    Verified,
+    Provisional,
+    /// An authenticated owner row or segment range excludes the acknowledged frame.
+    Contradiction(Invalid),
+}
+
+impl AckRoster {
+    pub fn verify(
+        self, certificate: &Certificate, database: [u8; 16], v: u64, state: &mut ClientState,
+    ) -> Result<VerifiedAckRoster, Invalid> {
+        let fold = &certificate.judge.fold;
+        let trail_hashes: Vec<_> = self.trail.leaves.iter().map(FoldLeaf::leaf).collect();
+        if self.trail.leaves.len() != self.historical.len()
+            || self.trail.proof.first.checked_add(trail_hashes.len() as u64) != Some(fold.trail.size())
+            || !self.trail.proof.verifies(&trail_hashes, &fold.trail.tree_root())
+            || self.trail.leaves.windows(2).any(|pair| pair[0].version >= pair[1].version)
+            || self.trail.leaves.iter().zip(&self.historical).any(|(step, rows)| tree_of(rows) != step.owners)
+            || tree_of(&self.owners) != fold.owners || tree_of(&self.segments) != fold.segments
+            || tree_of(&self.tenures) != fold.tenures
+        {
+            return Err(Invalid::Ack);
+        }
+        verify(certificate, database, v, &Selection::default(), &ReadKind::Head, state)?;
+        Ok(VerifiedAckRoster { database, fold: fold.clone(), roster: self, undone: certificate.undone.clone() })
+    }
+}
+
+/// Checks a placed Exact acknowledgement's actual frame under a verified roster. Lack of coverage is provisional.
+pub fn verify_placed_ack(
+    database: [u8; 16], v: u64, frame: &OpenedFrame, cache: Option<&VerifiedAckRoster>, state: &mut ClientState,
+) -> Result<AckVerdict, Invalid> {
+    let Some(cache) = cache.filter(|cache| cache.database == database && cache.fold.w >= frame.version
+        && cache.fold.w >= state.w_cache && cache.fold.home_epoch >= state.home_epoch_floor
+        && cache.fold.incarnation.marker_lsn == state.incarnation_lsn)
+    else { return Ok(AckVerdict::Provisional) };
+    if !frame.header.placed() || v < cache.fold.placed_from {
+        return Err(Invalid::Downgrade);
+    }
+    if cache.undone.iter().any(|interval| interval.holds(v)) { return Err(Invalid::Undone); }
+    if state.known_loss.is_some_and(|loss| v > loss.c0 && cache.fold.w < loss.declared_at) {
+        return Err(Invalid::Loss);
+    }
+    match frame.header.coordinates().stream {
+        FrameStream::Control => return Err(Invalid::Ack),
+        FrameStream::Home => {
+            if frame.database != database { return Err(Invalid::Identity); }
+        }
+        FrameStream::Shard { shard, epoch, home_epoch } => {
+            let shard = shard.get();
+            let current = cache.roster.owners.iter().find(|row| row.shard == shard);
+            let row = match current {
+                Some(row) if frame.version >= row.epoch_from => Some(row),
+                _ => cache.roster.trail.leaves.iter().zip(&cache.roster.historical).rev()
+                    .find(|(step, _)| step.version <= frame.version)
+                    .and_then(|(_, rows)| rows.iter().find(|row| row.shard == shard)),
+            };
+            let Some(row) = row else { return Ok(AckVerdict::Provisional) };
+            if row.epoch != epoch || row.database != frame.database {
+                return Ok(AckVerdict::Contradiction(Invalid::Identity));
+            }
+            let segments = &cache.roster.segments;
+            let index = segments.partition_point(|entry| entry.key() <= (shard, epoch, frame.at));
+            let Some(entry) = index.checked_sub(1).map(|index| &segments[index])
+                .filter(|entry| (entry.shard, entry.epoch) == (shard, epoch))
+            else { return Ok(AckVerdict::Provisional) };
+            if entry.segment != frame.segment || entry.genesis_digest != frame.genesis_digest {
+                return Ok(AckVerdict::Contradiction(Invalid::Segment));
+            }
+            if !cache.roster.tenures.iter().any(|row| row.admits(home_epoch, frame.version)) {
+                return Err(Invalid::HomeEpoch);
+            }
+        }
+    }
+    state.head_watermark = state.head_watermark.max(v);
+    Ok(AckVerdict::Verified)
+}
+
 /// What an acknowledgement commits through.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AckCommit {
@@ -299,6 +427,7 @@ pub struct ClientState {
     pub known_loss: Option<KnownLoss>,
     /// The `w` of the newest verified judge (R79 §3.5): acknowledgements above it are provisional.
     pub w_cache: u64,
+    pub placed_from: Option<u64>,
 }
 
 /// What a verified certificate establishes.
@@ -369,6 +498,9 @@ pub fn verify(
     }
 
     // 2. Tenure, incarnation, undone intervals and a known loss.
+    if state.placed_from.is_some_and(|first| first != fold.placed_from) {
+        return Err(Invalid::Membership);
+    }
     if fold.home_epoch < state.home_epoch_floor {
         return Err(Invalid::Tenure);
     }
@@ -454,12 +586,8 @@ pub fn verify(
         ReadKind::Exact if !frames.values().any(|frame| frame.version == v) => return Err(Invalid::Incomplete),
         ReadKind::Ack(AckCommit::Single { shard }) if frames.get(shard).is_none_or(|frame| frame.version != v) => return Err(Invalid::Ack),
         ReadKind::Ack(AckCommit::Cross { coordinator, participants }) => {
-            let opening = xact_control_digest(Version(v), *coordinator, participants);
-            let commits = frames.get(coordinator).is_some_and(|frame| {
-                v.checked_add(1) == Some(frame.version)
-                    && frame.header.control().is_some_and(|control| control.kind == ControlKind::Xact && control.digest == opening)
-            });
-            if !commits || !participants.contains(coordinator) {
+            let opening = XactOpening { version: v, coordinator: *coordinator, participants: participants.clone() };
+            if !frames.get(coordinator).is_some_and(|frame| opening.opens(frame, v)) {
                 return Err(Invalid::Ack);
             }
         }
@@ -478,6 +606,7 @@ pub fn verify(
         state.known_loss = Some(KnownLoss { c0: restoring.c0, declared_at: restoring.declared_at });
     }
     state.w_cache = state.w_cache.max(fold.w);
+    state.placed_from = Some(fold.placed_from);
     Ok(Verified { w: fold.w, home_epoch: fold.home_epoch, owners: owners.into_iter().collect() })
 }
 

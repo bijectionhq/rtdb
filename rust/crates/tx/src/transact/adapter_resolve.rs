@@ -1258,7 +1258,7 @@ pub(super) fn answer(key: &[u8], cut: Cut, evidence: Evidence) -> Receipt {
     };
     Receipt {
         key: key.to_vec(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
-        erasure: None, adapter: Some(evidence), reservation_guard: None, cancelled_deadlines: Vec::new(), not_after: None,
+        erasure: None, adapter: Some(evidence), reservation_guard: None, xact_opening: None, cancelled_deadlines: Vec::new(), not_after: None,
     }
 }
 
@@ -1468,7 +1468,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     }
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
-        erasure: None, adapter: Some(evidence), reservation_guard: None, cancelled_deadlines: Vec::new(), not_after: None,
+        erasure: None, adapter: Some(evidence), reservation_guard: None, xact_opening: None, cancelled_deadlines: Vec::new(), not_after: None,
     };
     let commit_ts = commit_ts.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     Ok(Decision::Append {

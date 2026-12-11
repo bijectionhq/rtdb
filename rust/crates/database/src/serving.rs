@@ -780,6 +780,9 @@ impl PlacedDatabase {
                                 tracing::debug!(%error, "The admitted placed cut has no verifying certificate");
                                 required()
                             })?;
+                        if queries.is_empty() && kind == rtdb_history::certificate::ReadKind::Head {
+                            rows.ack_roster = Some(reads.ack_roster(&certificate.judge.fold)?);
+                        }
                         rows.certificate = Some(certificate);
                     } else if position != 0 && evidence != AdapterReadEvidence::None {
                         let exact = self.handle.adapter_cut_evidence(position).await?

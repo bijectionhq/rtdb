@@ -38,7 +38,7 @@ impl From<Receipt> for OrderedReceipt {
 impl OrderedReceipt {
     pub fn into_kernel_receipt(self) -> Receipt {
         let Self { key, basis, system_time, outcome, replayed, erasure, adapter, cancelled_deadlines, not_after } = self;
-        Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, cancelled_deadlines, not_after }
+        Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, xact_opening: None, cancelled_deadlines, not_after }
     }
 }
 
@@ -203,7 +203,7 @@ fn native_receipt_keeps_the_armed_erase_deadline_and_row_deadline_cancellations(
         adapter: None,
         cancelled_deadlines: vec![cancelled.clone()],
         not_after: None,
-        reservation_guard: None,
+        reservation_guard: None, xact_opening: None,
     }.into());
     assert_eq!(receipt.basis, basis);
     assert_eq!(receipt.system_time, time);

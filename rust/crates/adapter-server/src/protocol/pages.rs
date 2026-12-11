@@ -396,6 +396,7 @@ pub async fn typed_read_page(
         definitions,
         speculative: None,
         placed_from: read.placed_from,
+        ack_roster: read.ack_roster.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_ack_roster),
     })
 }
 

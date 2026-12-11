@@ -1073,6 +1073,9 @@ pub struct Receipt {
     /// Request-local evidence of the common guard that refused an adapter submission.
     #[serde(skip)]
     pub reservation_guard: Option<rtdb_typed::submit::Guard>,
+    /// The coordinator's public Xact opening, carried by the receipt's protobuf and its copies.
+    #[serde(skip)]
+    pub xact_opening: Option<rtdb_history::certificate::XactOpening>,
     /// The deadlines ended by this ordinary or internal transaction's removal effects.
     #[serde(default)]
     pub cancelled_deadlines: Vec<rtdb_typed::submit::CancelledDeadline>,
@@ -1562,6 +1565,11 @@ impl ResolvedTransact {
         let (_, submit) = request.adapter_submit().ok_or_else(invalid_record)?;
         let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
         Ok(rtdb_typed::generation_floor::purged_generations(ops))
+    }
+
+    pub fn with_xact_opening(mut self, opening: Option<rtdb_history::certificate::XactOpening>) -> Self {
+        self.receipt.xact_opening = opening;
+        self
     }
 
     pub fn receipt(&self) -> &Receipt { &self.receipt }

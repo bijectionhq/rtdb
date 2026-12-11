@@ -128,6 +128,73 @@ impl crate::ShardReads {
     }
 }
 
+impl crate::ShardReads {
+    /// The full owner and segment openings beneath the same Mark as a zero-query head reply.
+    pub fn ack_roster(&self, fold: &rtdb_history::mark_fold::MarkFold) -> Result<certificate::AckRoster> {
+        let placement = self.readers.get(&ShardId::HOME).and_then(|reader| reader.head())
+            .map(|head| head.meta.shard_placement().clone());
+        let missing = || required(Version(fold.w));
+        let (state, judge) = placement.iter().chain(std::iter::once(&self.placement))
+            .map(ShardPlacement::mark_fold_state)
+            .find_map(|state| state.judge().filter(|judge| &judge.fold == fold).map(|judge| (state, judge)))
+            .ok_or_else(missing)?;
+        let size = usize::try_from(fold.trail.size()).map_err(|_| missing())?;
+        let (&first, _) = state.trail().iter().next().ok_or_else(missing)?;
+        let leaves: Vec<_> = state.trail().range(first..size as u64).map(|(_, step)| *step).collect();
+        let historical = (first..size as u64).map(|index| state.trail_opening(index).map(|step| step.owners.clone()))
+            .collect::<Option<Vec<_>>>().ok_or_else(missing)?;
+        let proof = RangeProof::prove(state.trail_hashes().get(..size).ok_or_else(missing)?, first, leaves.len() as u64)
+            .ok_or_else(missing)?;
+        Ok(certificate::AckRoster {
+            owners: judge.owners.clone(), segments: judge.segments.clone(), tenures: judge.tenures.clone(),
+            trail: TrailProof { leaves, proof }, historical,
+        })
+    }
+
+    /// Finds the original committed frame in its owner's log or Exact archive.
+    pub(crate) async fn exact_applied_frame(
+        &self, database: Uuid, receipt: &rtdb_tx::transact::Receipt,
+    ) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+        let version = receipt.basis.position();
+        let unavailable = || required(Version(version));
+        let logs = self.certificate_logs.as_deref().ok_or_else(unavailable)?;
+        let at = if receipt.xact_opening.is_some() {
+            version.checked_add(1).ok_or_else(unavailable)?
+        } else {
+            version
+        };
+        let state = self.placement.mark_fold_state();
+        let (&index, _) = state.trail().iter().rfind(|(_, step)| step.version <= at).ok_or_else(unavailable)?;
+        let rows = &state.trail_opening(index).ok_or_else(unavailable)?.owners;
+        let mut fault = None;
+        for row in rows {
+            if receipt.xact_opening.as_ref().is_some_and(|opening| opening.coordinator != row.shard) { continue; }
+            let owner = if row.shard == 0 { database } else { Uuid::from_bytes(row.database) };
+            let frame = match logs.certificate_frame(owner, ShardId(row.shard), Version(at), Version(at), false).await {
+                Ok(Some(frame)) => frame,
+                Ok(None) => continue,
+                Err(error) => {
+                    fault = Some(error);
+                    continue;
+                }
+            };
+            let opened = frame.open().map_err(certificate::Invalid::anomaly)?;
+            let commits = match &receipt.xact_opening {
+                Some(opening) => opening.opens(&opened, version),
+                None => matches!(&opened.header, rtdb_history::frame_header::FrameHeader::Continuing(header)
+                    if header.control().is_none() && header.system_time() == Some(receipt.system_time) && opened.version == version),
+            };
+            if commits {
+                return Ok(Some(rtdb_log::sealed_frame::SealedFrame {
+                    witness: rtdb_log::writer_seal::WriterSeal { genesis: frame.genesis, seal: Some(frame.seal) },
+                    frame: rtdb_log::sealed_frame::FrameProof { opening: frame.opening, path: frame.path },
+                }));
+            }
+        }
+        match fault { Some(error) => Err(error), None => Ok(None) }
+    }
+}
+
 /// Builds and verifies the certificate against the exact selection the caller used.
 pub(crate) async fn build(
     databases: &dyn CertificateFrames, database: Uuid, placement: &ShardPlacement, version: Version,

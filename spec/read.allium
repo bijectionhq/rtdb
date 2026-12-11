@@ -1,4 +1,5 @@
 -- allium: 3
+-- R79 evidenced zero-query head reads also open the judge's owner rows, segment index and tenures for Exact acknowledgements.
 -- Read subsystem: capture, basis, visibility (Snapshot, visible, names), continuations,
 -- readiness verdicts, CandidatesNarrowResolution, Undone reads, typed-table reads and feed, read consistency and
 -- followed reads at a min cut or an exact position,

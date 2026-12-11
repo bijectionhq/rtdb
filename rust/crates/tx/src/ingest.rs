@@ -317,7 +317,7 @@ mod tests {
             replayed: false,
             erasure: None,
             adapter: None,
-            reservation_guard: None,
+            reservation_guard: None, xact_opening: None,
             cancelled_deadlines: Vec::new(),
             not_after: None,
         };

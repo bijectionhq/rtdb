@@ -3523,3 +3523,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Coverage advances only after the registration receipts and outstanding home frames settle, survives replay and checkpoints, and preserves never-prepared bytes.
 - maps-to: R87 §8(b) K5′, R56 K3 and X12, `spec/shard.allium`, `verification/tla/FirstSplitCellCoverage.tla`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_first_split_cell_coverage` and the move, held and erase controls registered for `FirstSplitCellCoverage`.
+
+## R79 Exact Applied and verified acknowledgement watermarks
+
+- status: todo
+- files: `rust/crates/history/src/certificate.rs`, `rust/crates/shard/src/multi/reads/certificate.rs`, `rust/crates/shard/src/owner/writer/cross.rs`
+- obligation: An Exact Applied raises the watermark only when the original frame and applicable owner identity have both verified.
+  A placed cross-owner commit's opening binds the coordinator's frame at the following version.
+- maps-to: R79 §3.3 step 6, §3.5 and CR3–CR5.
+- mutation-controls: `verification/rtdb/shells/r79-applied.json`.

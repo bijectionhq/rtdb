@@ -45,11 +45,14 @@ fn invalid() -> Anomaly {
 
 /// A decided receipt on the peer stream uses the transaction family's receipt encoding.
 pub fn encode_receipt(receipt: &Receipt) -> Result<Vec<u8>> {
-    Ok(outcome::receipt(receipt)?.encode_to_vec())
+    outcome::with_xact_opening(receipt, outcome::receipt(receipt)?.encode_to_vec())
 }
 
 pub fn decode_receipt(bytes: &[u8]) -> Result<Receipt> {
-    outcome::receipt_of(Some(crate::family::decode(bytes)?))
+    let (opening, bytes) = outcome::split_xact_opening(bytes)?;
+    let mut receipt = outcome::receipt_of(Some(crate::family::decode(bytes)?))?;
+    outcome::install_xact_opening(&mut receipt, opening)?;
+    Ok(receipt)
 }
 
 #[cfg(test)]

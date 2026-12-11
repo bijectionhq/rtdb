@@ -296,7 +296,7 @@ mod tests {
             let receipt: OrderedReceipt = rtdb_tx::transact::Receipt {
                 key: request.key.clone(), basis: rtdb_value::coord::Cut::new([1; 16], writer.decided.len() as u64 + 1),
                 system_time: Timestamp(1), outcome: outcome.clone(), replayed: false, erasure: None, adapter: None,
-                cancelled_deadlines: Vec::new(), not_after: None, reservation_guard: None,
+                cancelled_deadlines: Vec::new(), not_after: None, reservation_guard: None, xact_opening: None,
             }.into();
             if !matches!(outcome, Outcome::Otherwise { .. }) {
                 writer.decided.insert(request.key, (fingerprint, receipt.clone()));

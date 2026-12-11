@@ -17675,6 +17675,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("every-place-authority", law, original, mutants)
 
+    def test_r79_exact_applied_judges_the_original_commit_before_raising_the_watermark(self):
+        for law, original, mutants in (
+            ("the placed coordinator records its ordered participants in each retained copy (R79 §3.5)",
+             "share.with_xact_opening(receipt.xact_opening.clone())", ("share.with_xact_opening(None)",)),
+            ("an Exact placed receipt opens its owner's original archive or log (R79 §3.5)",
+             "reads.exact_applied_frame(database.options().database, &receipt).await?", ("None",)),
+            ("the Xact opens at v plus one under the coordinator's control commitment (R79 §3.5)",
+             "version.checked_add(1) == Some(frame.version)", ("version == frame.version",)),
+            ("the placed watermark rises only after the actual acknowledgement frame verifies (R79 §3.5)",
+             "cache.fold.w >= frame.version", ("cache.fold.w >= v",)),
+            ("the placed watermark rises only after the actual acknowledgement frame verifies (R79 §3.5)",
+             "entry.segment != frame.segment || entry.genesis_digest != frame.genesis_digest", ("false",)),
+            ("the evidenced zero-query head opens the same Mark's roster (R79 §3.5)",
+             "rows.ack_roster = Some(reads.ack_roster(&certificate.judge.fold)?);", ("rows.ack_roster = None;",)),
+        ):
+            self.check_rejected_replacements("r79-applied", law, original, mutants)
+
     def test_r79_span_admission_precedes_ordered_grants_and_last_until_decision(self):
         for law, original, mutants in (
             ('only Write with explicit SPAN and unrestricted Read admits the epoch-free guard (R79 S4)',

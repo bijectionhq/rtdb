@@ -1398,10 +1398,18 @@ message Applied {
   // A fence-only no-op answers from the committed head without a frame, digest or seal.
   repeated FenceState fences = 12;
   EscrowReceipt escrow = 13;
+  // The coordinator's Xact opening for a placed cross-owner Exact commit.
+  XactOpening xact_opening = 14;
   // One 16-byte erasure id per erase in the selected arm, in ordinal order:
   // the batch position (8 bytes) then the erase's ordinal (4 bytes), big-endian,
   // then four zero bytes. erase_status answers for it.
   repeated bytes erasures = 7;
+}
+
+message XactOpening {
+  uint64 version = 1;
+  uint32 coordinator = 2;
+  repeated uint32 participants = 3;
 }
 
 message RowDeadlineCancelled {
@@ -2248,6 +2256,17 @@ message ReadPage {
   // Present on speculative answers. Position is the same as cut.position.
   SpeculativeReadHeader speculative = 11;
   optional uint64 placed_from = 12;
+  // An evidenced zero-query head read refreshes the authenticated Exact acknowledgement roster.
+  AckRoster ack_roster = 13;
+}
+
+message AckRoster {
+  repeated bytes owners = 1;
+  repeated bytes segments = 2;
+  repeated bytes tenures = 3;
+  RangeProof trail = 4;
+  message OwnerRows { repeated bytes rows = 1; }
+  repeated OwnerRows historical = 5;
 }
 
 message ReadReply {

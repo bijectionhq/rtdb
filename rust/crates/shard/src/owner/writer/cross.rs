@@ -1437,7 +1437,7 @@ impl ShardWriter {
             .collect();
         let owners = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, Arc::clone(self.pipeline.durable().memory()), participants.clone());
         let shares = self.with_owner_corrections(shares, owners.as_ref(), &buffers).await?;
-        Self::encoded(shares, &tx)
+        self.encoded(shares, &tx, participants)
     }
 
     /// Decides `kernel`, a router change of a place several shards own, at `grant` (SHARD-v2 R57 §3), and splits the decision
@@ -1474,7 +1474,7 @@ impl ShardWriter {
         &self, head: HeadState, tx: &rtdb_tx::transact::ResolvedTransact, stage: bool, participants: &BTreeSet<ShardId>,
     ) -> Result<Decided> {
         match self.owner_shares(&head, tx, stage, participants, &BTreeSet::new())? {
-            Ok(shares) => Self::encoded(shares, tx),
+            Ok(shares) => self.encoded(shares, tx, participants),
             Err(missed) => Ok(missed),
         }
     }
@@ -1531,11 +1531,22 @@ impl ShardWriter {
     }
 
     /// The decision `shares` encoded, each an `Xact` share (SHARD-v2 §4 X3).
-    fn encoded(shares: Vec<(ShardId, rtdb_tx::transact::ResolvedTransact)>, tx: &rtdb_tx::transact::ResolvedTransact) -> Result<Decided> {
-        let shares = shares.into_iter()
-            .map(|(shard, share)| Ok(Share { shard, payload: TransactionRecord::Tx(share).encode()?.to_vec() }))
-            .collect::<Result<Vec<_>>>()?;
-        Ok(Decided::Writes { shares, receipt: tx.receipt().clone() })
+    fn encoded(
+        &self, shares: Vec<(ShardId, rtdb_tx::transact::ResolvedTransact)>, tx: &rtdb_tx::transact::ResolvedTransact,
+        participants: &BTreeSet<ShardId>,
+    ) -> Result<Decided> {
+        let mut receipt = tx.receipt().clone();
+        if matches!(receipt.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. })) {
+            receipt.xact_opening = Some(rtdb_history::certificate::XactOpening {
+                version: receipt.basis.position(), coordinator: self.shard.0,
+                participants: participants.iter().map(|shard| shard.0).collect(),
+            });
+        }
+        let shares = shares.into_iter().map(|(shard, share)| {
+            let share = share.with_xact_opening(receipt.xact_opening.clone());
+            Ok(Share { shard, payload: TransactionRecord::Tx(share).encode()?.to_vec() })
+        }).collect::<Result<Vec<_>>>()?;
+        Ok(Decided::Writes { shares, receipt })
     }
 
     /// Attaches each owner's authored text-erase corrections to that owner's share (SHARD-v2 R51). Only the owner's head holds

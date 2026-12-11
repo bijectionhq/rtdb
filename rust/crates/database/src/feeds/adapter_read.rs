@@ -60,6 +60,7 @@ pub struct AdapterRows {
     pub certificate: Option<rtdb_history::certificate::Certificate>,
     pub frame: Option<rtdb_log::sealed_frame::FrameProof>,
     pub placed_from: Option<u64>,
+    pub ack_roster: Option<rtdb_history::certificate::AckRoster>,
     pub work: Vec<QueryWork>,
     /// Holds the read's memory admission through response projection.
     pub memory: Arc<ReadBudget>,
@@ -201,7 +202,7 @@ pub(crate) async fn read_typed_at(
     });
     Ok(AdapterRows {
         cut, incarnation, local_sections,
-        register, answers: result.answers, recorded_answers, frame_digest: None, exact_seal: None, certificate: None, frame: None, placed_from: None, work: result.work,
+        register, answers: result.answers, recorded_answers, frame_digest: None, exact_seal: None, certificate: None, frame: None, placed_from: None, ack_roster: None, work: result.work,
         memory: Arc::new(admission), _ranked_pins: source.ranked_pins,
         _placed_pin: source.placed.map(|placed| placed.pin),
         answer_owners,

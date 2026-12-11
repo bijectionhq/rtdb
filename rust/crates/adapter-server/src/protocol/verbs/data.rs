@@ -321,9 +321,13 @@ pub(crate) fn applied(
     };
     let exact = applied.sealed.as_ref().filter(|sealed| sealed.kind() == proto::SealKind::Exact);
     match (exact, applied.frame.as_ref()) {
-        (Some(exact), Some(frame)) => applied_frame(frame, exact, cut),
-        (None, None) => sealed(applied.sealed.as_ref(), cut.position),
-        (Some(_), None) | (None, Some(_)) => Err(internal(
+        (Some(_), Some(_)) => {
+            let database = database.try_into().map_err(|_| internal("adapter commit has an invalid database"))?;
+            rtdb_adapter_api::evidence::certificate::exact_applied_frame(applied, database)
+                .map(|_| ()).map_err(|_| internal("adapter frame proof does not open its cut under its Exact seal"))
+        }
+        (None, None) if applied.xact_opening.is_none() => sealed(applied.sealed.as_ref(), cut.position),
+        _ => Err(internal(
             "an applied submit's frame proof comes exactly with its Exact seal",
         )),
     }
@@ -337,29 +341,9 @@ pub(crate) fn fence_noop(applied: &proto::Applied, database: &[u8]) -> Result<()
     if !applied.batch_digest.is_empty() || applied.sealed.is_some() || applied.frame.is_some()
         || applied.took_alternative || !applied.adds.is_empty() || !applied.condition_adds.is_empty()
         || !applied.row_deadlines.is_empty() || !applied.cancelled_deadlines.is_empty()
-        || !applied.erasures.is_empty() || !applied.fit_denials.is_empty() || applied.escrow.is_some()
+        || !applied.erasures.is_empty() || !applied.fit_denials.is_empty() || applied.escrow.is_some() || applied.xact_opening.is_some()
     {
         return Err(internal("a fence no-op must carry only the committed cut and fence values"));
-    }
-    Ok(())
-}
-
-/// `frame` opens under `exact` at its own log position, its batch's predecessor end plus one plus its batch index, and
-/// its header is a committed frame at `cut`'s version and time.
-fn applied_frame(frame: &proto::FrameEvidence, exact: &proto::SealEvidence, cut: &proto::Cut) -> Result<(), Status> {
-    use crate::protocol::seal_evidence::{decode, verify_frame};
-    use rtdb_history::frame_header::FrameHeader;
-
-    let invalid = || internal("adapter frame proof does not open its cut under its Exact seal");
-    let (_, seal) = decode(exact, None).map_err(|_| invalid())?;
-    let seal = seal.ok_or_else(invalid)?;
-    let at = seal.previous_last.0.checked_add(1).and_then(|first| first.checked_add(frame.batch_index))
-        .map(logkeeper_contract::Lsn).ok_or_else(invalid)?;
-    let header = verify_frame(frame, exact, at).map_err(|_| invalid())?;
-    let FrameHeader::Continuing(header) = header else { return Err(invalid()) };
-    let version = header.coordinates.version(at).map_err(|_| invalid())?;
-    if version.0 != cut.position || header.system_time().map(|time| time.0) != cut.time_micros {
-        return Err(invalid());
     }
     Ok(())
 }

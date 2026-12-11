@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/owner/writer/cross.rs"],
+      "require": {
+        "the placed coordinator records its ordered participants in each retained copy (R79 §3.5)": "participants: participants\\.iter\\(\\)\\.map\\(\\|shard\\| shard\\.0\\)\\.collect\\(\\),[\\s\\S]*?share\\.with_xact_opening\\(receipt\\.xact_opening\\.clone\\(\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/plane.rs"],
+      "require": {
+        "an Exact placed receipt opens its owner's original archive or log (R79 §3.5)": "reads\\.exact_applied_frame\\(database\\.options\\(\\)\\.database, &receipt\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": ["rust/crates/history/src/certificate.rs"],
+      "require": {
+        "the Xact opens at v plus one under the coordinator's control commitment (R79 §3.5)": "version\\.checked_add\\(1\\) == Some\\(frame\\.version\\)[\\s\\S]*?frame\\.shard\\(\\) == self\\.coordinator[\\s\\S]*?control\\.digest == xact_control_digest",
+        "the placed watermark rises only after the actual acknowledgement frame verifies (R79 §3.5)": "cache\\.fold\\.w >= frame\\.version[\\s\\S]*?row\\.epoch != epoch \\|\\| row\\.database != frame\\.database[\\s\\S]*?entry\\.segment != frame\\.segment \\|\\| entry\\.genesis_digest != frame\\.genesis_digest[\\s\\S]*?state\\.head_watermark = state\\.head_watermark\\.max\\(v\\);\\s*Ok\\(AckVerdict::Verified\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/database/src/serving.rs"],
+      "require": {
+        "the evidenced zero-query head opens the same Mark's roster (R79 §3.5)": "if queries\\.is_empty\\(\\) && kind == rtdb_history::certificate::ReadKind::Head \\{\\s*rows\\.ack_roster = Some\\(reads\\.ack_roster\\(&certificate\\.judge\\.fold\\)\\?\\);"
+      }
+    }
+  ]
+}

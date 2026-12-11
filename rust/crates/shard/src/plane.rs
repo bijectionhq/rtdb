@@ -714,7 +714,15 @@ pub(crate) async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::Unb
 /// reads the original seal of the batch holding it, as the main writer's `submit_seal` does.
 pub(crate) async fn shard_seal(database: &mut WriterCore, receipt: Receipt) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
     database.applied_through(receipt.basis.position()).await?;
-    let seal = database.write_view().adapter_exact_seal(&receipt).await?;
+    let seal = match database.sharded().map(Sharded::reads) {
+        Some(reads) if matches!(receipt.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. }))
+            && reads.placement.mark_fold_state().placed_from() > 0
+            && receipt.basis.position() >= reads.placement.mark_fold_state().placed_from() =>
+        {
+            reads.exact_applied_frame(database.options().database, &receipt).await?
+        }
+        _ => database.write_view().adapter_exact_seal(&receipt).await?,
+    };
     Ok((receipt, seal))
 }
 

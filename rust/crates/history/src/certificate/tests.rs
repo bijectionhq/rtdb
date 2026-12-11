@@ -245,7 +245,7 @@ fn a_whole_table_read_answers_for_home_and_every_shard_its_window_meets() {
     let mut state = ClientState::default();
     let verified = check(&world.certificate(58), 58, &ReadKind::Pinned, &mut state).unwrap();
     assert_eq!(verified, Verified { w: 60, home_epoch: 4, owners: vec![0, 2] });
-    assert_eq!(state, ClientState { home_epoch_floor: 4, w_cache: 60, ..ClientState::default() }, "a pinned read raises no head watermark");
+    assert_eq!(state, ClientState { home_epoch_floor: 4, w_cache: 60, placed_from: Some(10), ..ClientState::default() }, "a pinned read raises no head watermark");
     assert_eq!(verified, check(&world.certificate(58), 58, &ReadKind::Pinned, &mut state).unwrap(), "any later Mark judges as well (L-V5)");
 }
 
@@ -455,4 +455,38 @@ fn a_sealed_frame_decodes_from_its_wire_fields_and_a_tampered_one_does_not_open(
     let mut tampered = frame;
     tampered.opening.record_leaf[0] ^= 1;
     assert_eq!(tampered.open(), Err(Invalid::Seal));
+}
+
+#[test]
+fn an_exact_acknowledgement_is_provisional_until_the_actual_frame_is_judged() {
+    let world = World::new();
+    let database = database(HOME);
+    let frame = world.owner_frame().open().unwrap();
+    let mut state = ClientState::default();
+    assert_eq!(verify_placed_ack(database, 55, &frame, None, &mut state), Ok(AckVerdict::Provisional));
+    assert_eq!(state.head_watermark, 0);
+
+    let trail = world.trail();
+    let roster = AckRoster {
+        owners: world.rows.clone(), segments: world.segments(), tenures: world.tenures.clone(),
+        trail: TrailProof { proof: prove(&trail, 0, trail.len()), leaves: trail },
+        historical: vec![world.rows.clone()],
+    };
+    let mut certificate = world.certificate(50);
+    certificate.tables.clear();
+    certificate.placement = None;
+    certificate.owners.truncate(1);
+    let cache = roster.verify(&certificate, database, 50, &mut state).unwrap();
+    let mut newer = frame.clone();
+    newer.version = cache.fold.w + 1;
+    assert_eq!(verify_placed_ack(database, 55, &newer, Some(&cache), &mut state), Ok(AckVerdict::Provisional));
+    assert_eq!(state.head_watermark, 50);
+
+    let mut wrong_segment = frame.clone();
+    wrong_segment.segment = [33; 16];
+    assert_eq!(verify_placed_ack(database, 55, &wrong_segment, Some(&cache), &mut state),
+        Ok(AckVerdict::Contradiction(Invalid::Segment)));
+    assert_eq!(state.head_watermark, 50);
+    assert_eq!(verify_placed_ack(database, 55, &frame, Some(&cache), &mut state), Ok(AckVerdict::Verified));
+    assert_eq!(state.head_watermark, 55);
 }

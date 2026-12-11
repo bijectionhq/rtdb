@@ -854,14 +854,17 @@ impl WriteCall {
         match receipt_submit(database, receipt)? {
             SubmitResult::Applied(applied) => {
                 let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
-                let (sealed, frame) = match kind {
-                    proto::SealKind::Covering => (tip_evidence(self.attachment(), &self.cancellation).await, None),
+                let (sealed, frame, xact_opening) = match kind {
+                    proto::SealKind::Covering => (tip_evidence(self.attachment(), &self.cancellation).await, None, None),
                     proto::SealKind::Exact => {
                         let (sealed, frame) = frame_sealed_exactly(exact, &cut)?;
-                        (Some(sealed), Some(frame))
+                        let opening = receipt.xact_opening.as_ref().map(|opening| proto::XactOpening {
+                            version: opening.version, coordinator: opening.coordinator, participants: opening.participants.clone(),
+                        });
+                        (Some(sealed), Some(frame), opening)
                     }
                 };
-                Ok(SubmitResult::Applied(proto::Applied { sealed, frame, ..applied }))
+                Ok(SubmitResult::Applied(proto::Applied { sealed, frame, xact_opening, ..applied }))
             }
             answered => Ok(answered),
         }
@@ -1417,7 +1420,8 @@ mod tests {
                         database_id: rtdb_value::coord::LogId::of(TENANT).bytes(),
                         retry_key: vec![retry; 16], guards: Vec::new(), ops, alternative: None, within: None,
                     };
-                    raw.adapter_submit(epoch, [7; 32], request, typed::SubmitSeal::ReceiptOnly, None, ReaderScope::Unrestricted.for_decision())
+                    let evidence = if retry == 2 { typed::SubmitSeal::Exact } else { typed::SubmitSeal::ReceiptOnly };
+                    raw.adapter_submit(epoch, [7; 32], request, evidence, None, ReaderScope::Unrestricted.for_decision())
                         .await.unwrap()
                 }
             };
@@ -1441,9 +1445,34 @@ mod tests {
                     expires: None, columns: Default::default(),
                 },
             };
-            send(2, vec![put(&home), put(&remote)]).await;
+            let (receipt, exact) = send(2, vec![put(&home), put(&remote)]).await;
+            let (retry, repeated) = send(2, vec![put(&home), put(&remote)]).await;
+            assert_eq!(receipt.xact_opening, retry.xact_opening);
+            assert_eq!(exact, repeated);
+            let SubmitResult::Applied(mut applied) = receipt_submit(TENANT, &receipt).unwrap() else { panic!("applied") };
+            let (sealed, frame) = frame_sealed_exactly(exact, applied.cut.as_ref().unwrap()).unwrap();
+            let opening = receipt.xact_opening.unwrap();
+            applied.sealed = Some(sealed);
+            applied.frame = Some(frame);
+            applied.xact_opening = Some(proto::XactOpening {
+                version: opening.version, coordinator: opening.coordinator, participants: opening.participants,
+            });
             raw.flush().await.unwrap();
             let writer = Arc::new(PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)));
+            let mut refresh = typed_read();
+            refresh.queries.clear();
+            refresh.require_cut_evidence = true;
+            let mut pages = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&refresh).unwrap()).await.unwrap().chunks;
+            let refreshed = pages.next().await.unwrap().unwrap();
+            use rtdb_adapter_api::evidence::certificate::{AckVerdict, verify_ack_refresh, verify_applied};
+            let mut ack_state = rtdb_history::certificate::ClientState::default();
+            assert_eq!(verify_applied(&applied, writer.database_id(), None, &mut ack_state).unwrap(), AckVerdict::Provisional);
+            assert_eq!(ack_state.head_watermark, 0);
+            let roster = verify_ack_refresh(&refreshed, writer.database_id(), &mut ack_state).unwrap();
+            assert_eq!(verify_applied(&applied, writer.database_id(), Some(&roster), &mut ack_state).unwrap(), AckVerdict::Verified);
+            let mut forged = applied.clone();
+            forged.xact_opening.as_mut().unwrap().participants.clear();
+            assert!(verify_applied(&forged, writer.database_id(), Some(&roster), &mut ack_state).is_err());
             let mut request = typed_read();
             request.queries[0].predicate.as_mut().unwrap().places = vec![home.clone().into(), remote.clone().into()];
             request.require_cut_evidence = true;

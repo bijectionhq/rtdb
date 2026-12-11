@@ -16,6 +16,84 @@ use rtdb_value::error::Result;
 use crate::data::v1 as proto;
 
 pub use rtdb_history::errors::CERTIFICATE_INVALID;
+pub use rtdb_history::certificate::{AckVerdict, VerifiedAckRoster};
+
+/// Opens the frame of an Exact Applied reply. This step authenticates the
+/// commit coordinates and, for an Xact, the coordinator's public opening.
+pub fn exact_applied_frame(applied: &proto::Applied, database: [u8; 16]) -> Result<(u64, core::OpenedFrame)> {
+    use rtdb_history::frame_header::FrameHeader;
+
+    let invalid = || Invalid::Ack.anomaly();
+    let cut = required(&applied.cut)?;
+    if cut.database_id.as_ref() != database || cut.position == 0 || cut.time_micros.is_none()
+        || applied.batch_digest.len() != 32
+    {
+        return Err(invalid());
+    }
+    let frame = sealed_frame(required(&applied.sealed)?, required(&applied.frame)?)?.open().map_err(Invalid::anomaly)?;
+    if let Some(wire) = &applied.xact_opening {
+        let opening = core::XactOpening { version: wire.version, coordinator: wire.coordinator, participants: wire.participants.clone() };
+        if !opening.opens(&frame, cut.position) { return Err(invalid()); }
+    } else {
+        let FrameHeader::Continuing(header) = &frame.header else { return Err(invalid()) };
+        if header.control().is_some() || header.system_time().map(|time| time.0) != cut.time_micros
+            || frame.version != cut.position
+        {
+            return Err(invalid());
+        }
+    }
+    if (frame.shard() == 0 && frame.database != database) || (frame.shard() != 0 && !frame.header.placed()) {
+        return Err(invalid());
+    }
+    Ok((cut.position, frame))
+}
+
+/// Checks an Exact acknowledgement against the current verified roster, if it covers the commit.
+/// A provisional result can be retried locally after an evidenced zero-query head read refreshes the roster.
+pub fn verify_applied(
+    applied: &proto::Applied, database: [u8; 16], cache: Option<&VerifiedAckRoster>, state: &mut ClientState,
+) -> Result<AckVerdict> {
+    let (version, frame) = exact_applied_frame(applied, database)?;
+    if frame.header.placed() {
+        return core::verify_placed_ack(database, version, &frame, cache, state).map_err(Invalid::anomaly);
+    }
+    if state.placed_from.is_some_and(|first| version >= first) {
+        return Err(Invalid::Downgrade.anomaly());
+    }
+    state.head_watermark = state.head_watermark.max(version);
+    Ok(AckVerdict::Verified)
+}
+
+/// Verifies an evidenced zero-query head reply and authenticates the roster
+/// for local verification of Exact acknowledgements.
+pub fn verify_ack_refresh(
+    page: &proto::ReadPage, database: [u8; 16], state: &mut ClientState,
+) -> Result<VerifiedAckRoster> {
+    let cut = required(&page.cut)?;
+    if cut.database_id.as_ref() != database || !page.answers.is_empty() || page.speculative.is_some() {
+        return Err(Invalid::Ack.anomaly());
+    }
+    let certificate = decode(required(&required(&page.evidence)?.certificate)?)?;
+    let wire = required(&page.ack_roster)?;
+    let roster = core::AckRoster {
+        owners: leaves(&wire.owners)?, segments: leaves(&wire.segments)?, tenures: leaves(&wire.tenures)?,
+        trail: {
+            let (leaves, proof) = range(required(&wire.trail)?)?;
+            TrailProof { leaves, proof }
+        },
+        historical: wire.historical.iter().map(|step| leaves(&step.rows)).collect::<Result<_>>()?,
+    };
+    roster.verify(&certificate, database, cut.position, state).map_err(Invalid::anomaly)
+}
+
+pub fn encode_ack_roster(roster: &core::AckRoster) -> proto::AckRoster {
+    fn encoded<L: FoldLeaf>(leaves: &[L]) -> Vec<Bytes> { leaves.iter().map(|leaf| Bytes::from(leaf.encode())).collect() }
+    proto::AckRoster {
+        owners: encoded(&roster.owners), segments: encoded(&roster.segments), tenures: encoded(&roster.tenures),
+        trail: Some(encode_range(&roster.trail.leaves, &roster.trail.proof)),
+        historical: roster.historical.iter().map(|rows| proto::ack_roster::OwnerRows { rows: encoded(rows) }).collect(),
+    }
+}
 
 /// The frame `frame` opens under `sealed`, which must be an Exact seal with its segment's genesis inlined (a certificate
 /// judges an owner's segment by that genesis). Decoding verifies nothing; [`verify`] and [`judge`] do.

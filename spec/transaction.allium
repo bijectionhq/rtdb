@@ -26,6 +26,12 @@
 -- A claim requires enrollment for this writer open, a confirmation in this incarnation, and the exact nonzero value it names.
 -- A raise joins at the greater value and a sealed range dominates every slot of each lineage it contains.
 -- A repeated raise or seal keeps the recorded change position.
+-- R79 Exact Applied opens the original committed frame under its owner's Exact seal.
+-- A cross-owner reply opens the coordinator's Xact at the following version and binds the transaction version and participants.
+-- A placed acknowledgement without a covering authenticated owner roster remains provisional and raises no head watermark.
+-- A zero-query evidenced head read can refresh the roster and judge the retained acknowledgement.
+-- Only an authenticated contradictory owner row or segment range is an acknowledgement integrity contradiction.
+-- Covering acknowledgements carry neither the frame nor the Xact opening.
 -- A Submit's claims and expected database incarnation enter its retry fingerprint.
 -- Each PublicationPart's claims enter the authenticated part body and apply to both arms of the assembled publication.
 -- A different expected incarnation refuses the request before a retained outcome can answer it.
