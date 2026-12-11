@@ -86,6 +86,8 @@ pub enum LifecycleOutcome {
         undone: Option<UndoneInterval>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cause: Option<LostHome>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        certificate: Option<Box<rtdb_history::certificate::Certificate>>,
     },
     HistoryWindowEdited {
         database: Db,

@@ -117,17 +117,43 @@ impl SealedFrame {
     pub fn decode<S: AsRef<[u8]>>(
         segment_id: &[u8], genesis: &[u8], seal: &[u8], header: &[u8], record_leaf: &[u8], batch_index: u64, siblings: &[S],
     ) -> Result<Self, Invalid> {
+        Self::decode_with(segment_id, genesis, seal, header, record_leaf, batch_index, siblings, FrameHeader::decode_continuing)
+    }
+
+    /// The singleton birth opens with the genesis header codec.
+    pub fn decode_birth<S: AsRef<[u8]>>(
+        segment_id: &[u8], genesis: &[u8], seal: &[u8], header: &[u8], record_leaf: &[u8], batch_index: u64, siblings: &[S],
+    ) -> Result<Self, Invalid> {
+        Self::decode_with(segment_id, genesis, seal, header, record_leaf, batch_index, siblings, FrameHeader::decode_genesis)
+    }
+
+    fn decode_with<S: AsRef<[u8]>>(
+        segment_id: &[u8], genesis: &[u8], seal: &[u8], header: &[u8], record_leaf: &[u8], batch_index: u64, siblings: &[S],
+        decode: impl FnOnce(&[u8]) -> rtdb_value::error::Result<FrameHeader>,
+    ) -> Result<Self, Invalid> {
         let segment = SegmentId(u128::from_be_bytes(segment_id.try_into().map_err(|_| Invalid::Malformed)?));
         let genesis = SegmentGenesis::decode(genesis).ok_or(Invalid::Malformed)?;
         if genesis.id() != segment {
             return Err(Invalid::Malformed);
         }
         let seal = BatchSeal::decode(seal).ok_or(Invalid::Malformed)?;
-        let header = FrameHeader::decode_continuing(header).map_err(|_| Invalid::Malformed)?;
+        let header = decode(header).map_err(|_| Invalid::Malformed)?;
         let record_leaf = record_leaf.try_into().map_err(|_| Invalid::Malformed)?;
         let siblings = siblings.iter().map(|sibling| sibling.as_ref().try_into().map_err(|_| Invalid::Malformed))
             .collect::<Result<Vec<[u8; 32]>, _>>()?;
         Ok(Self { genesis, seal, opening: FrameOpening { header, record_leaf }, path: PlainCommitmentPath { index: batch_index, siblings } })
+    }
+
+    pub fn forked_birth(&self) -> Result<crate::lineage::ForkedBirth, Invalid> {
+        let birth = self.opening.header.birth().and_then(crate::lineage::Birth::forked).ok_or(Invalid::Malformed)?;
+        let at = self.genesis.base;
+        if self.seal.last != at || self.seal.previous_last != self.genesis.predecessor_end()
+            || birth.child().0 != self.genesis.db.db.0.to_be_bytes()
+            || !self.opening.matches_seal(&self.genesis, &self.seal, at, &self.path).map_err(|_| Invalid::Malformed)?
+        {
+            return Err(Invalid::Seal);
+        }
+        Ok(birth)
     }
 
     /// Verifies the seal under the genesis and the frame's inclusion at its position, and opens what it names.
@@ -209,6 +235,21 @@ pub struct HomeProof {
     pub frame: SealedFrame,
     #[serde(with = "mark_fold_serde")]
     pub fold: MarkFold,
+}
+
+impl HomeProof {
+    /// Authenticates the keyless Mark opening and the database that published it.
+    pub fn authenticates(&self, database: [u8; 16]) -> Result<(), Invalid> {
+        let judge = self.frame.open()?;
+        let fold = &self.fold;
+        let marks_fold = judge.header.control().is_some_and(|control| control.kind == ControlKind::Mark && control.digest == fold.digest());
+        if judge.database != database || !matches!(judge.header.coordinates().stream, FrameStream::Control | FrameStream::Home)
+            || !judge.header.placed() || !marks_fold || judge.version != fold.w
+        {
+            return Err(Invalid::Judge);
+        }
+        Ok(())
+    }
 }
 
 /// The trail entry in force at a version: the entry, then the next one unless the entry is the last (adjacency).
@@ -544,11 +585,8 @@ pub fn verify(
 ) -> Result<Verified, Invalid> {
     // 1. The judge.
     let fold = &certificate.judge.fold;
-    let judge = certificate.judge.frame.open()?;
-    let marks_fold = judge.header.control().is_some_and(|control| control.kind == ControlKind::Mark && control.digest == fold.digest());
-    if certificate.version != v || judge.database != database || !matches!(judge.header.coordinates().stream, FrameStream::Control | FrameStream::Home)
-        || !judge.header.placed() || !marks_fold || judge.version != fold.w || v > fold.w
-    {
+    certificate.judge.authenticates(database)?;
+    if certificate.version != v || v > fold.w {
         return Err(Invalid::Judge);
     }
 

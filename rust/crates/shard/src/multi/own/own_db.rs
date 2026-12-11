@@ -38,7 +38,7 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::WriterEp
 use rtdb_writer::OwnerPoolResolver;
 use uuid::Uuid;
 
-use crate::owner::home::log::{HomeLog, SegmentHomeLog};
+use crate::owner::home::log::{HomeLog, SegmentHomeLog, certificate_in_stream};
 use super::own_log::{OwnStorage, ShardDatabases};
 
 /// Where `core`'s database family keeps its seal archives: its store, storage domain and units (R79 §3.2). Its owner databases'
@@ -81,6 +81,29 @@ pub struct LogShardDatabases {
 }
 
 impl LogShardDatabases {
+    pub(crate) async fn archived_home_certificate_frame(
+        &self, end: Lsn, from: rtdb_value::coord::Version, through: rtdb_value::coord::Version, judge: Option<[u8; 32]>,
+    ) -> Result<Option<rtdb_history::certificate::SealedFrame>> {
+        use rtdb_history::frame_header::FrameStream;
+        let read = |at| async move {
+            if let Some(frame) = self.archive.archived_frame(self.home.database(), at).await? {
+                return Ok(Some(frame));
+            }
+            self.archive.frame(&self.home, at).await
+        };
+        let mut frame = certificate_in_stream(Lsn(1), end, from, through, |stream| stream == FrameStream::Home, judge, read).await?;
+        if frame.is_none() && judge.is_some() {
+            frame = certificate_in_stream(Lsn(1), end, from, through, |stream| stream == FrameStream::Control, judge, read).await?;
+        }
+        frame.map(|frame| {
+            let seal = frame.witness.seal.ok_or_else(|| Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
+                "The archived home frame has no Exact seal"))?;
+            Ok(rtdb_history::certificate::SealedFrame {
+                seal, genesis: frame.witness.genesis, opening: frame.frame.opening, path: frame.frame.path,
+            })
+        }).transpose()
+    }
+
     /// [`OwnStorage::Gone`] where `database`'s disposal settled, else it certifies nothing yet.
     async fn gone_if_settled(&self, log: &DatabaseLog, database: Uuid) -> Result<OwnStorage> {
         if self.disposal_settled(log, database).await? {
@@ -146,9 +169,25 @@ impl LogShardDatabases {
         self.reader_of(self.home.database(), self.home.clone()).await
     }
 
+    /// Reads both home streams in physical prefix order for loss certification.
+    pub(crate) async fn retained_home(&self) -> Result<(Lsn, Vec<(Lsn, crate::LoggedFrame)>)> {
+        let (log, _) = self.reading_logs(self.home.database(), self.home.clone()).await?;
+        let end = log.head().await.map_err(segment_log_error)?;
+        let (_, retained) = log.read_retained(end, |at, bytes| log.decode(at, bytes)).await?;
+        let frames = retained.into_iter().map(|frame| (frame.at, crate::LoggedFrame {
+            coordinates: frame.entry.coordinates, record: frame.entry.record, sections: frame.entry.sections,
+            expiries: Default::default(), guarded: Default::default(),
+        })).collect();
+        Ok((end, frames))
+    }
+
     /// A read-only seat on the segment `log`'s head names, `database`'s, above the fenced segments down to its newest root object:
     /// it reads the stream back and appends nothing (`Seat::reading`).
     async fn reader_of(&self, database: Uuid, log: DatabaseLog) -> Result<Arc<dyn HomeLog>> {
+        Ok(self.reading_logs(database, log).await?.1)
+    }
+
+    async fn reading_logs(&self, database: Uuid, log: DatabaseLog) -> Result<(SegmentLog, Arc<dyn HomeLog>)> {
         let current = log.head().await.map_err(log_anomaly)?;
         let segment = match &current.value {
             Head::Hot { .. } => current.value.segment().ok_or_else(rtdb_log::no_writer)?,
@@ -163,7 +202,7 @@ impl LogShardDatabases {
             log, writer: Arc::new(Seat::reading(segment, tail, move || now())), epoch: WriterEpoch(current.version.0),
             witnessed: self.witnessed(),
         };
-        self.home_log(database, seat, head, false)
+        self.segment_home_log(database, seat, head, false)
     }
 
     /// The active physical address, following only durable live moves of this same database.
@@ -212,11 +251,6 @@ impl LogShardDatabases {
 
     /// `database`'s log over `seat`, as home's log appends: each frame sealed under home's protection at the
     /// coordinates the port places it at, the next append starting after `head`.
-    fn home_log(&self, database: Uuid, seat: SeatedLog, head: Lsn, writes: bool) -> Result<Arc<dyn HomeLog>> {
-        Ok(self.segment_home_log(database, seat, head, writes)?.1)
-    }
-
-    /// [`Self::home_log`], with the seated log it appends through.
     /// `writes` says the seat is an owner writer's, whose appends feed its database's seal archive (R79 §3.2): a reader's seat
     /// appends nothing, and a lost home's transient seats retire with it.
     fn segment_home_log(&self, database: Uuid, seat: SeatedLog, head: Lsn, writes: bool) -> Result<(SegmentLog, Arc<dyn HomeLog>)> {
@@ -524,62 +558,6 @@ impl crate::CertificateFrames for LogShardDatabases {
     ) -> Result<Option<rtdb_history::certificate::SealedFrame>> {
         ShardDatabases::certificate_frame(self, database, shard, from, through, judge).await
     }
-}
-
-/// Versions are ordered only within the selected stream. Equal Control versions may commit to different folds.
-async fn certificate_in_stream<F, Fut>(
-    start: Lsn, end: Lsn, from: rtdb_value::coord::Version, through: rtdb_value::coord::Version,
-    selected: impl Fn(rtdb_history::frame_header::FrameStream) -> bool, judge: Option<[u8; 32]>, read: F,
-) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>>
-where
-    F: Fn(Lsn) -> Fut,
-    Fut: std::future::Future<Output = Result<Option<rtdb_log::sealed_frame::SealedFrame>>>,
-{
-    use rtdb_history::frame_header::{ControlKind, FrameHeader};
-
-    let (mut low, mut high) = (start.0, end.0);
-    let mut first = None;
-    while low <= high {
-        let middle = low + (high - low) / 2;
-        let mut landed = None;
-        for at in middle..=high {
-            if let Some(frame) = read(Lsn(at)).await?
-                && selected(frame.frame.opening.header.coordinates().stream)
-            {
-                landed = Some((at, frame));
-                break;
-            }
-        }
-        if let Some((at, frame)) = landed {
-            if frame.version()? < from {
-                let Some(next) = at.checked_add(1) else { break };
-                low = next;
-                continue;
-            }
-            first = Some((at, frame));
-        }
-        high = middle - 1;
-    }
-    let Some((first_at, first_frame)) = first else { return Ok(None) };
-    let mut first_frame = Some(first_frame);
-    for at in first_at..=end.0 {
-        let Some(frame) = (if at == first_at { first_frame.take() } else { read(Lsn(at)).await? }) else { continue };
-        let header = &frame.frame.opening.header;
-        if !selected(header.coordinates().stream) {
-            continue;
-        }
-        if frame.version()? > through {
-            break;
-        }
-        if !matches!(header, FrameHeader::Continuing(_)) {
-            continue;
-        }
-        let mark = header.control().filter(|control| control.kind == ControlKind::Mark).map(|control| control.digest);
-        if mark == judge {
-            return Ok(Some(frame));
-        }
-    }
-    Ok(None)
 }
 
 /// The root a shard database's trim just wrote, the one root its drop's checkpoint names.

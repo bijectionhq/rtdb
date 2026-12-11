@@ -374,6 +374,21 @@ impl ControlRecords {
         Ok(())
     }
 
+    pub(crate) async fn record_loss_cut(&self, cell: &Cell, lost: Db, cut: super::LossRecord) -> Result<()> {
+        for _ in 0..8 {
+            let Some(mut previous) = self.named(cell, lost).await? else { break };
+            if previous.value.loss.as_ref() == Some(&cut) { return Ok(()); }
+            if previous.value.loss.is_some() {
+                return Err(Anomaly::from_code(crate::errors::LOSS_DURABLE, "The lost database already names a different surviving cut"));
+            }
+            previous.value.loss = Some(cut.clone());
+            if matches!(self.replace_named(cell, lost, &previous.tag, &previous.value).await?, CasOutcome::Applied(_)) {
+                return Ok(());
+            }
+        }
+        Err(Anomaly::from_code(crate::errors::LOSS_DURABLE_PENDING, "The surviving placed cut has not been published"))
+    }
+
     /// `Bound{lost} → Bound{successor}`: a declared loss's name passes to its successor once the loss is sealed, and
     /// so does its route (the lost database's route is gone; the successor's is claimed in the same pool). A name
     /// that binds anything else is left as it is; a retry finishes the route.

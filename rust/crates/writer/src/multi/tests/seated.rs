@@ -1028,7 +1028,7 @@ async fn a_created_database_seals_and_archives_its_singleton_birth_with_epoch_an
     let units = cell.units();
     let archive = Archive::new(units.as_ref(), "test", DATABASE);
     let (frame, witness) = archive.birth().await.unwrap().expect("archived created birth");
-    let archived = SealedBirth { witness, frame };
+    let archived = SealedBirth { witness, frame, parent_certificate: None };
     archived.verify().unwrap();
     assert_eq!(archived.frame, birth.frame);
     assert_same_batch_seal(&archived.witness, &birth.witness);

@@ -145,7 +145,11 @@ async fn a_fork_child_s_composed_files_are_re_purged_before_it_serves() {
         giver: 0, receiver: 1, places: vec![PrefixRange { start: 0x8000_0000, end: None }], node: None, shards: 2,
     }).await.unwrap();
     assert!(matches!(split, LifecycleOutcome::ShardSplit { receiver: 1, .. }));
-    let before_erase = node.head_evidence(parent).await.unwrap().position;
+    let parent_head = node.head_evidence(parent).await.unwrap();
+    let first_mark = parent_head.placement_mark.unwrap();
+    assert!(first_mark.fold.placed_from > 0);
+    first_mark.authenticates(*parent.0.as_bytes()).unwrap();
+    let before_erase = parent_head.position;
     node.erase(parent, &[1]).await.unwrap();
     let time = rtdb_log::KeeperTime::new(&node.log().database(parent.0));
     rtdb_erasure::Collector::over(&node.collection().erasure(node.storage()), time.clone()).run_erasures(parent.0).await.unwrap();
@@ -195,8 +199,9 @@ async fn an_owner_change_after_the_birth_changes_no_child_s_deadlines_at_the_sam
 async fn a_loss_successor_born_through_the_seats_holds_each_shares_deadline_once() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let (db, _handle, armed) = two_shards_with_duties(&node).await;
+    let (db, handle, armed) = two_shards_with_duties(&node).await;
     node.seats().held(db).expect("the database is awake here").maintenance().flush().await.unwrap();
+    handle.shard_reads().await.unwrap().unwrap().certify().await.unwrap();
 
     let lost: Vec<_> = segment_members(node.log(), db).await.unwrap().into_iter().take(2).collect();
     for keeper in &lost {
@@ -208,8 +213,13 @@ async fn a_loss_successor_born_through_the_seats_holds_each_shares_deadline_once
         statement: "both instances terminated by the operator".into(),
         confirmed: true,
     };
-    let LifecycleOutcome::Lost { successor, .. } = node.declare_lost(db, "deadlines-per-share", Db(uuid::Uuid::new_v4()), evidence).await.unwrap()
+    let LifecycleOutcome::Lost { successor, cut, certificate, .. } = node.declare_lost(db, "deadlines-per-share", Db(uuid::Uuid::new_v4()), evidence).await.unwrap()
         else { panic!("the declaration births D′") };
+
+    let cut = cut.unwrap();
+    let certificate = certificate.unwrap();
+    assert_eq!(certificate.version, cut.version);
+    assert_eq!(certificate.judge.frame.open().unwrap().database, *db.0.as_bytes());
 
     let inherited = ordinary_slots(&node, successor).await;
     assert_eq!(inherited.len(), armed.len(), "one slot per armed row on D′, none doubled or lost with home: {inherited:?}");

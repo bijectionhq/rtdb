@@ -487,6 +487,13 @@ impl Sharded {
         Ok(())
     }
 
+    async fn certify_first_placement(&self, place: Version) -> Result<()> {
+        if self.home.placement().mark_fold_state().placed_from() == place.0 {
+            self.home.mark_through(place).await?;
+        }
+        Ok(())
+    }
+
     /// The parts of a new writer of `shard`, whose stream lives in its own database, sending its frames through `port`
     /// behind the account of its own log: the shard flushes once its own frames above its root exceed `U`, as at N = 1,
     /// and never waits on another shard's flush, since no other stream shares its log.
@@ -539,6 +546,7 @@ impl Sharded {
         if let Some(done) = appended_split(&self.home.placement(), giver, receiver, &places)
             && self.writers.contains_key(&receiver)
         {
+            self.certify_first_placement(done.place).await?;
             return Ok(done);
         }
         if receiver == ShardId::HOME || receiver.0 >= self.factory.shards().get() || self.writers.contains_key(&receiver) {
@@ -607,6 +615,7 @@ impl Sharded {
             self.flush_shard(giver).await?;
         }
         self.publish().await?;
+        self.certify_first_placement(handoff.place).await?;
         self.due.notify_one();
         Ok(handoff)
     }
@@ -744,6 +753,7 @@ impl Sharded {
         self.publish().await?;
         self.serve_seated_elsewhere();
         self.due.notify_one();
+        self.certify_first_placement(handoff.place).await?;
         Ok(handoff)
     }
 

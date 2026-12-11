@@ -81,8 +81,27 @@ impl PlacementPast {
     pub(crate) fn placed(&self) -> bool { !self.placement.is_absent() }
 }
 
+/// Reads home's original evidence from the archive or its recorded prefix, without a fresh quorum round.
+struct LossCertificateFrames<'a> {
+    databases: &'a LogShardDatabases,
+    home_through: Lsn,
+}
+
+#[async_trait::async_trait]
+impl crate::CertificateFrames for LossCertificateFrames<'_> {
+    async fn certificate_frame(
+        &self, database: uuid::Uuid, shard: ShardId, from: Version, through: Version, judge: Option<[u8; 32]>,
+    ) -> Result<Option<rtdb_history::certificate::SealedFrame>> {
+        if shard == ShardId::HOME {
+            self.databases.archived_home_certificate_frame(self.home_through, from, through, judge).await
+        } else {
+            self.databases.certificate_frame(database, shard, from, through, judge).await
+        }
+    }
+}
+
 /// Composes `D′` for `lost` on `core`, the reader that installed the lost checkpoint's root of roots (the module's steps 1–5).
-/// `None` where the lost database never placed a cell.
+/// Returns `None` where the lost database never placed a cell.
 pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Option<ComposedSuccessor>> {
     if core.is_sharded() {
         return Err(Anomaly::from_code(rtdb_writer::errors::RESTORE_AWAKE,
@@ -94,8 +113,11 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let databases = Arc::new(LogShardDatabases::over_reader(core, lost.log.clone())?);
     // 1. The placement at the lost head: the checkpoint's, then the log's past it. A tail that cannot be read proves nothing, and
     //    refuses with the read's own error.
-    let home_log = databases.home_reader().await?;
-    let retained = home_log.stream_end(ShardId::HOME, Version(0)).await?;
+    let (home_through, prefix) = databases.retained_home().await?;
+    let retained = prefix.iter().filter(|(_, frame)| frame.coordinates.stream == FrameStream::Home)
+        .map(|(lsn, frame)| Ok(CommittedFrame {
+            version: frame.version(*lsn)?, lsn: *lsn, record: frame.record.clone(), sections: frame.sections.clone(),
+        })).collect::<Result<Vec<_>>>()?;
     let tail: Vec<CommittedFrame> = retained.iter().filter(|frame| frame.version > lost.frontier).cloned().collect();
     let past = PlacementPast::fold(home.meta.shard_placement(), &tail)?;
     if !past.placed() {
@@ -199,7 +221,11 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
         .collect();
     let composed = rtdb_writer::ComposedChild { at: lost.at, root: lost.root, cut: point.cut, head, owners };
     // Seam D: the cell composes D′'s deadline state at u = C from the same listings, home's checkpoint alone listing no survivor's.
-    let sources = rtdb_writer::plane::SuccessorSources { cut: point.cut, roots };
+    let after_checkpoint = prefix.partition_point(|(at, _)| at.0 <= lost.at);
+    let (_, judged) = crate::HomeResume::of_frames(&prefix[after_checkpoint..], home.meta.as_ref().clone())?;
+    let evidence = LossCertificateFrames { databases: &databases, home_through };
+    let certificate = crate::authenticate_retained_cut(&evidence, lost_database, judged.shard_placement(), cut).await?;
+    let sources = rtdb_writer::plane::SuccessorSources { cut: point.cut, roots, certificate };
     Ok(Some(ComposedSuccessor { composed, first, retired: plan.retired, predecessors, sources }))
 }
 

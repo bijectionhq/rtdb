@@ -80,7 +80,7 @@ impl SealHistory {
     pub(crate) async fn kept_any_birth(&self, log: &DatabaseLog) -> rtdb_value::error::Result<Option<SealedBirth>> {
         let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
         archive.birth().await?.filter(|(_, witness)| witness.genesis.db.same_database(&log.db)).map(|(frame, witness)| {
-            let birth = SealedBirth { witness, frame };
+            let birth = SealedBirth { witness, frame, parent_certificate: None };
             birth.verify()?;
             Ok(birth)
         }).transpose()

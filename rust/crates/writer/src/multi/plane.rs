@@ -157,6 +157,7 @@ pub struct ComposedSuccessor {
 #[derive(Clone, Debug)]
 pub struct SuccessorSources {
     pub cut: rtdb_value::coord::TimedCut,
+    pub certificate: Option<Box<rtdb_history::certificate::Certificate>>,
     pub roots: Vec<(Uuid, rtdb_fold_persisted::catalog::ShardRoot)>,
 }
 

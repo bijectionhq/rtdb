@@ -390,12 +390,22 @@ impl DatabaseLog {
     pub async fn adopt_fork_with_deadlines(
         &self, root: Bytes, basis: RootBasis, roots: crate::deadline::RowDeadlineRoots,
     ) -> WriteResult<Versioned<Head>> {
+        self.adopt_fork_with_evidence(root, basis, roots, None).await
+    }
+
+    /// Retains the parent certificate alongside the child's immutable birth, including across head moves.
+    pub async fn adopt_fork_with_evidence(
+        &self, root: Bytes, basis: RootBasis, roots: crate::deadline::RowDeadlineRoots,
+        certificate: Option<&rtdb_history::certificate::Certificate>,
+    ) -> WriteResult<Versioned<Head>> {
         let RootBasis::Fork { parent, cap } = &basis else { return Err(Refusal::InvalidBasis.into()) };
-        let _deadlines = if roots == crate::deadline::RowDeadlineRoots::default() {
+        let _adoption = if roots == crate::deadline::RowDeadlineRoots::default() && certificate.is_none() {
             None
         } else {
             let registers = self.scoped_heads.as_ref().ok_or(Refusal::Unreachable)?;
-            Some(registers.scope_fork_row_deadlines(self.db.clone(), logkeeper_contract::root_digest(&root), roots))
+            let evidence = certificate.map(serde_json::to_vec).transpose().map_err(|_| Refusal::InvalidBasis)?
+                .map(Bytes::from).unwrap_or_default();
+            Some(registers.scope_fork_row_deadlines(self.db.clone(), logkeeper_contract::root_digest(&root), roots, evidence))
         };
         let cut = fork_child(parent, *cap);
         let birth = Birth { image: ColdImage { root, cut, basis }, feed_key: self.birth_feed_key().await?, after: HeadVersion(0) };

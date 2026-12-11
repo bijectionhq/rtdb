@@ -106,6 +106,8 @@ pub trait HomeLog: Send + Sync {
     /// seal for it and the keepers' witness at it once the group is durable.
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended>;
 
+    async fn publish_first_placement_mark(&self, _fold: &rtdb_history::mark_fold::MarkFold) -> Result<()> { Ok(()) }
+
     /// R79 §3.2 (S2, CR9): registers the segment this owner's log appends to with home through `registrar`, under `shard`'s
     /// epoch `epoch`, before the first append there: once per segment and epoch, and again by every roll in place. A log
     /// that is no owner's seat on a Logkeeper segment (home's, a memory log) registers nothing.
@@ -309,6 +311,7 @@ pub struct SegmentHomeLog {
     /// R79 §3.2: the seal archive of the owner database this log appends to, which every acknowledged append feeds before it
     /// answers, as home's writer feeds its own. `None` for home's log, whose writer feeds home's archive, and for a reader.
     archive: Option<rtdb_writer::cut_evidence::ArchiveFeed>,
+    placement_mark_published: std::sync::atomic::AtomicBool,
 }
 
 struct CensusFence {
@@ -322,7 +325,7 @@ impl SegmentHomeLog {
     pub fn new(db_log: SegmentLog, epoch: WriterEpoch, head: Lsn) -> Result<Self> {
         Ok(Self {
             db_log, epoch, census_fence: None, deadlines: None, enrolled: Mutex::new(None), next: Mutex::new(next(head)?),
-            carried: Mutex::new(None), archive: None,
+            carried: Mutex::new(None), archive: None, placement_mark_published: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -386,6 +389,46 @@ impl SegmentHomeLog {
 
 #[async_trait::async_trait]
 impl HomeLog for SegmentHomeLog {
+    async fn publish_first_placement_mark(&self, fold: &rtdb_history::mark_fold::MarkFold) -> Result<()> {
+        use std::sync::atomic::Ordering::{Acquire, Release};
+        use rtdb_history::{certificate::{HomeProof, SealedFrame}, frame_header::FrameStream};
+
+        if self.placement_mark_published.load(Acquire) { return Ok(()); }
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let Some(registers) = &seat.log.scoped_heads else { return Ok(()) };
+        let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
+        if let Some(proof) = observed.placement_mark(&seat.log.db).map_err(rtdb_log::log_error)? {
+            if &proof.fold != fold { return Err(Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
+                "The installed placement Mark differs from the first Mark in the folded prefix")); }
+            self.placement_mark_published.store(true, Release);
+            return Ok(());
+        }
+        let required = || Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
+            "The original seal of the first placement Mark is unavailable").with_context("cut", fold.w.into());
+        let archive = self.archive.as_ref().ok_or_else(required)?;
+        let end = self.db_log.head().await.map_err(segment_log_error)?;
+        let at = Version(fold.w);
+        let frame = certificate_in_stream(
+            Lsn(1), end, at, at, |stream| stream == FrameStream::Home, Some(fold.digest()),
+            |lsn| archive.original_frame(&seat.log, lsn),
+        ).await?;
+        let frame = match frame {
+            Some(frame) => frame,
+            None => certificate_in_stream(
+                Lsn(1), end, at, at, |stream| stream == FrameStream::Control, Some(fold.digest()),
+                |lsn| archive.original_frame(&seat.log, lsn),
+            ).await?.ok_or_else(required)?,
+        };
+        let seal = frame.witness.seal.ok_or_else(required)?;
+        let proof = HomeProof {
+            frame: SealedFrame { genesis: frame.witness.genesis, seal, opening: frame.frame.opening, path: frame.frame.path },
+            fold: fold.clone(),
+        };
+        registers.publish_placement_mark(&seat.log.db, self.epoch.0, &proof).await.map_err(rtdb_log::log_error)?;
+        self.placement_mark_published.store(true, Release);
+        Ok(())
+    }
+
     fn next(&self) -> Lsn { *self.next.lock().unwrap_or_else(|error| error.into_inner()) }
 
     async fn register_owner(&self, registrar: Arc<dyn rtdb_log::seat::SegmentRegistrar>, shard: ShardId, epoch: u64) -> Result<()> {
@@ -916,6 +959,62 @@ fn reaction_due(row: &RowAddress, armed: rtdb_history::row_deadline::Armed) -> R
         target: rtdb_writer::due::DueTarget::Unsharded, table: row.table.clone(), row_key: row.row_key.clone(),
         role: REACTION_PURPOSE.to_owned(), at_micros: armed.at_micros, event_id: armed.event_id,
     }
+}
+
+/// Versions are ordered only within the selected stream. Equal Control versions may commit to different folds.
+pub(crate) async fn certificate_in_stream<F, Fut>(
+    start: Lsn, end: Lsn, from: rtdb_value::coord::Version, through: rtdb_value::coord::Version,
+    selected: impl Fn(rtdb_history::frame_header::FrameStream) -> bool, judge: Option<[u8; 32]>, read: F,
+) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>>
+where
+    F: Fn(Lsn) -> Fut,
+    Fut: std::future::Future<Output = Result<Option<rtdb_log::sealed_frame::SealedFrame>>>,
+{
+    use rtdb_history::frame_header::{ControlKind, FrameHeader};
+
+    let (mut low, mut high) = (start.0, end.0);
+    let mut first = None;
+    while low <= high {
+        let middle = low + (high - low) / 2;
+        let mut landed = None;
+        for at in middle..=high {
+            if let Some(frame) = read(Lsn(at)).await?
+                && selected(frame.frame.opening.header.coordinates().stream)
+            {
+                landed = Some((at, frame));
+                break;
+            }
+        }
+        if let Some((at, frame)) = landed {
+            if frame.version()? < from {
+                let Some(next) = at.checked_add(1) else { break };
+                low = next;
+                continue;
+            }
+            first = Some((at, frame));
+        }
+        high = middle - 1;
+    }
+    let Some((first_at, first_frame)) = first else { return Ok(None) };
+    let mut first_frame = Some(first_frame);
+    for at in first_at..=end.0 {
+        let Some(frame) = (if at == first_at { first_frame.take() } else { read(Lsn(at)).await? }) else { continue };
+        let header = &frame.frame.opening.header;
+        if !selected(header.coordinates().stream) {
+            continue;
+        }
+        if frame.version()? > through {
+            break;
+        }
+        if !matches!(header, FrameHeader::Continuing(_)) {
+            continue;
+        }
+        let mark = header.control().filter(|control| control.kind == ControlKind::Mark).map(|control| control.digest);
+        if mark == judge {
+            return Ok(Some(frame));
+        }
+    }
+    Ok(None)
 }
 
 /// A stream's frames read from the seated log where they lie (SHARD-v1 §4, stage-1 tailing): the retained log, decoded

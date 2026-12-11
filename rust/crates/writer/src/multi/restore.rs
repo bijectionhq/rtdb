@@ -861,7 +861,7 @@ impl ForkHistory<'_> {
         use rtdb_unit_store::seal_archive::Archive;
         let options = &self.database.options;
         if let Some((frame, witness)) = Archive::new(self.database.store.as_ref(), &options.domain, options.database).birth().await? {
-            let birth = SealedBirth { witness, frame };
+            let birth = SealedBirth { witness, frame, parent_certificate: None };
             birth.verify()?;
             return Ok(birth);
         }

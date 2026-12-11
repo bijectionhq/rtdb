@@ -305,12 +305,15 @@ pub(crate) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
         if let Some(Head::Refusal(refused)) = &evidence.head {
             if evidence.version != 0 || evidence.scope.is_some() || evidence.cut.is_some() || evidence.frame_digest.is_some()
                 || evidence.restorable_floor.is_some() || evidence.birth.is_some() || evidence.last_restore.is_some()
-                || evidence.incarnation_generation.is_some()
+                || evidence.incarnation_generation.is_some() || evidence.placed_from.is_some() || evidence.placement_mark.is_some()
                 || refused.reason.is_none()
                 || refused.effect() == proto::refusal::Effect::Unspecified
             { return Err(invalid()); }
             continue;
         }
+        let database = query.database_id.as_ref().try_into().map_err(|_| invalid())?;
+        rtdb_adapter_api::evidence::certificate::verify_head_observation(evidence, database, &mut Default::default())
+            .map_err(|_| invalid())?;
         let cut = evidence.cut.as_ref().filter(|cut| cut.database_id == query.database_id).ok_or_else(invalid)?;
         let floor = evidence.restorable_floor.as_ref().ok_or_else(invalid)?;
         let scope = serving_scope_reply(evidence.scope.as_ref(), &query.database_id)?;

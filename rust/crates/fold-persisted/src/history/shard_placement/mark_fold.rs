@@ -32,6 +32,7 @@ use rtdb_value::cell::{CellMask, CellRange};
 const STATE_VERSION: u8 = 1;
 const STATE_VERSION_TIME_FLOOR: u8 = 2;
 const STATE_VERSION_SCAN_COVERAGE: u8 = 3;
+const STATE_VERSION_FIRST_JUDGE: u8 = 4;
 
 impl FirstSplitCoverage {
     fn put(&self, bytes: &mut Vec<u8>) {
@@ -134,6 +135,7 @@ pub struct MarkFoldState {
     trail: BTreeMap<u64, TrailLeaf>,
     openings: BTreeMap<u64, std::sync::Arc<TrailOpening>>,
     judge: Option<std::sync::Arc<MarkOpening>>,
+    first_judge: Option<std::sync::Arc<MarkFold>>,
     /// The R96 floor for the enclosing placement's Mark version.
     pub(super) time_floor: Option<i64>,
     /// The cells whose first-split registrations are durable (R87 §8(b)).
@@ -176,6 +178,8 @@ impl MarkFoldState {
 
     pub fn trail_opening(&self, index: u64) -> Option<&TrailOpening> { self.openings.get(&index).map(std::sync::Arc::as_ref) }
 
+    pub fn first_judge(&self) -> Option<&MarkFold> { self.first_judge.as_deref() }
+
     pub fn judge(&self) -> Option<&MarkOpening> { self.judge.as_deref() }
 
     pub fn tenures(&self) -> &[TenureRow] { &self.tenures }
@@ -199,7 +203,11 @@ impl MarkFoldState {
         } else {
             STATE_VERSION
         };
-        let mut bytes = vec![version];
+        let mut bytes = if self.first_judge.is_some() {
+            vec![STATE_VERSION_FIRST_JUDGE, version]
+        } else {
+            vec![version]
+        };
         put_u64(&mut bytes, self.trail_hashes.len() as u64);
         for hash in &self.trail_hashes {
             bytes.extend(hash);
@@ -250,12 +258,17 @@ impl MarkFoldState {
         if let Some(coverage) = &self.first_split_coverage {
             coverage.put(&mut bytes);
         }
+        if let Some(first) = &self.first_judge {
+            put_leaf_bytes(&mut bytes, &first.encode());
+        }
         bytes
     }
 
     /// Decodes [`Self::encode`]'s bytes, refusing any other.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         let mut cursor = bytes;
+        let has_first_judge = cursor.first() == Some(&STATE_VERSION_FIRST_JUDGE);
+        if has_first_judge { cursor = &cursor[1..]; }
         let [version @ (STATE_VERSION | STATE_VERSION_TIME_FLOOR | STATE_VERSION_SCAN_COVERAGE)] = take::<1>(&mut cursor)? else {
             return None;
         };
@@ -325,8 +338,19 @@ impl MarkFoldState {
         } else {
             None
         };
+        let first_judge = if has_first_judge {
+            let first = MarkFold::decode(take_leaf_bytes(&mut cursor)?)?;
+            if first.placed_from != placed_from || placed_from == 0 || first.w < placed_from
+                || judge.as_ref().is_none_or(|latest| first.w > latest.fold.w)
+            {
+                return None;
+            }
+            Some(std::sync::Arc::new(first))
+        } else {
+            None
+        };
         cursor.is_empty().then_some(Self {
-            trail_hashes, trail, openings, judge, time_floor, first_split_coverage, tenures, epoch_from, merge_fences, segments, tables, incarnation, undone, restoring, placed_from, home,
+            trail_hashes, trail, openings, judge, first_judge, time_floor, first_split_coverage, tenures, epoch_from, merge_fences, segments, tables, incarnation, undone, restoring, placed_from, home,
         })
     }
 }
@@ -540,6 +564,9 @@ impl ShardPlacement {
     }
 
     pub(super) fn retain_mark_opening(&mut self, fold: MarkFold) {
+        if self.mark_fold.first_judge.is_none() && fold.placed_from != 0 && fold.w >= fold.placed_from {
+            self.mark_fold.first_judge = Some(std::sync::Arc::new(fold.clone()));
+        }
         self.mark_fold.judge = Some(std::sync::Arc::new(MarkOpening {
             fold,
             owners: self.owner_rows(),

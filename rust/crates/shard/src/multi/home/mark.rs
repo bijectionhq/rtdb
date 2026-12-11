@@ -328,10 +328,18 @@ impl Home {
             state.marks.tenure_due(to_owner) && state.meta.shard_placement().mark_fold_state().placed_from() > 0
         };
         if !due {
-            return Ok(());
+            return if to_owner { self.retain_placement_mark().await } else { Ok(()) };
         }
         let home = self.this.upgrade().ok_or_else(|| stopped("Home stopped while its tenure's Mark was due"))?;
         home.write_mark(None).await.map(|_| ())
+    }
+
+    async fn retain_placement_mark(&self) -> Result<()> {
+        let first = self.lock().meta.shard_placement().mark_fold_state().first_judge().cloned();
+        if let Some(first) = first {
+            self.log.publish_first_placement_mark(&first).await?;
+        }
+        Ok(())
     }
 
     /// Writes one Mark, waiting while another is in flight, and returns where it landed. `lease` extends the lease it
@@ -344,7 +352,10 @@ impl Home {
         let mut committed = self.globals_committed.subscribe();
         loop {
             match self.begin_mark(lease, cover) {
-                Ok(None) => return Ok(None),
+                Ok(None) => {
+                    self.retain_placement_mark().await?;
+                    return Ok(None);
+                }
                 Ok(Some(pending)) => {
                     let landed = pending.commit().await;
                     if landed.is_err() {
@@ -352,7 +363,9 @@ impl Home {
                     }
                     self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
                     self.age_flush();
-                    return landed.map(Some);
+                    let landed = landed?;
+                    self.retain_placement_mark().await?;
+                    return Ok(Some(landed));
                 }
                 Err(error) if error.code == rtdb_writer::errors::MARK_IN_FLIGHT => {
                     if committed.changed().await.is_err() {

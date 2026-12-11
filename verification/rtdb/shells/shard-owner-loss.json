@@ -38,7 +38,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a restore of shards and an owner's loss publish the restore marker of home's Restored, as one log's restore does (round 54)": "let\\s+restored\\s+=\\s+self\\.sharded_or_refuse\\(\\)\\?\\.restore_to_time\\(context,\\s+time,\\s+keep_undone\\)\\.await\\?;\\s+publish_marker\\(self,\\s+&restored\\)\\.await\\?;[\\s\\S]*?let\\s+restored\\s+=\\s+self\\.sharded_or_refuse\\(\\)\\?\\.lose_owners\\(context,\\s+losses,\\s+None\\)\\.await\\?;\\s+publish_marker\\(self,\\s+&restored\\)\\.await\\?;"
+        "a restore of shards and an owner's loss publish the restore marker of home's Restored, as one log's restore does (round 54)": "let\\s+restored\\s+=\\s+self\\.sharded_or_refuse\\(\\)\\?\\.restore_to_time\\(context,\\s+time,\\s+keep_undone\\)\\.await\\?;\\s+publish_marker\\(self,\\s+&restored\\)\\.await\\?;[\\s\\S]*?let\\s+mut\\s+restored\\s+=\\s+self\\.sharded_or_refuse\\(\\)\\?\\.lose_owners\\(context,\\s+losses,\\s+None\\)\\.await\\?;\\s+publish_marker\\(self,\\s+&restored\\)\\.await\\?;"
       }
     },
     {

@@ -103,6 +103,8 @@ message ForkBirthEvidence {
   rtdb.data.v1.SealEvidence sealed = 1;
   // The birth header carries the child, parent cut and optional hiding filter digest.
   rtdb.data.v1.FrameEvidence frame = 2;
+  // The full placed predecessor selection at the signed parent cut.
+  rtdb.data.v1.CutCertificate parent_certificate = 3;
 }
 
 // Every database has exactly one immutable signed singleton birth: either
@@ -624,6 +626,8 @@ message PoolWatchHead {
     PoolWatchEnded ended = 7;
   }
   reserved 8 to 11;
+  optional uint64 placed_from = 12;
+  rtdb.data.v1.HomeProof placement_mark = 13;
 }
 
 message PoolWatchEnded {
@@ -702,6 +706,9 @@ message HeadEvidence {
   // latest restore marker version in this head observation (zero at birth).
   // Compare only generations of the same cell-wide name.
   optional bytes incarnation_generation = 13;
+  // The first Place and the first durable Mark at or after it.
+  optional uint64 placed_from = 14;
+  rtdb.data.v1.HomeProof placement_mark = 15;
 }
 
 // The newest in-place restore committed to a database, from the same head

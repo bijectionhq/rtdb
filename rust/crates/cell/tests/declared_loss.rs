@@ -86,7 +86,7 @@ impl HeadAuthority for QuietHeads {
     }
     async fn birth(&self, db: Db, _: BirthPlan) -> Result<Born> {
         self.standings.lock().insert(db, (1, 10, Standing::default()));
-        Ok(Born { version: 1, lsn: 10, writer_epoch: 1, birth_bytes: Vec::new() })
+        Ok(Born { version: 1, lsn: 10, writer_epoch: 1, birth_bytes: Vec::new(), loss_cut: None })
     }
     async fn prepare_fork(&self, _: Db, _: PreparedFork) -> Result<Born> { unreachable!() }
     async fn require_unclaimed(&self, _: Db) -> Result<()> { Ok(()) }

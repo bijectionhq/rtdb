@@ -5012,8 +5012,8 @@ class ShellTests(unittest.TestCase):
             ("every restore of shards writes its causes and the owners it undid beside its Restored (SHARD-v2 R60 S7)",
              "            Framed::encode(&cause)?.into_untyped(),\n", ("",)),
             ("a restore of shards and an owner's loss publish the restore marker of home's Restored, as one log's restore does (round 54)",
-             "        let restored = self.sharded_or_refuse()?.lose_owners(context, losses, None).await?;\n        publish_marker(self, &restored).await?;",
-             ("        let restored = self.sharded_or_refuse()?.lose_owners(context, losses, None).await?;",)),
+             "        let mut restored = self.sharded_or_refuse()?.lose_owners(context, losses, None).await?;\n        publish_marker(self, &restored).await?;",
+             ("        let mut restored = self.sharded_or_refuse()?.lose_owners(context, losses, None).await?;",)),
             ("a restore of shards and an owner's loss publish the restore marker of home's Restored, as one log's restore does (round 54)",
              "        let restored = self.sharded_or_refuse()?.restore_to_time(context, time, keep_undone).await?;\n        publish_marker(self, &restored).await?;",
              ("        let restored = self.sharded_or_refuse()?.restore_to_time(context, time, keep_undone).await?;",)),
@@ -11107,7 +11107,7 @@ class ShellTests(unittest.TestCase):
              'split_receiver_base(&base, catalog_id(self.database, giver), places)?;\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let mut writer = ShardWriter::new(self.parts('),
             (law9, '&handoff, &mut writer, frontier, self.limits.unpublished_bytes,',
              '&handoff, &mut writer, handoff.place, self.limits.unpublished_bytes,'),
-            (law10, '        if giver != ShardId::HOME {\n            self.flush_shard(giver).await?;\n        }\n        self.publish().await?;\n        self.due.notify_one();\n        Ok(handoff)',
+            (law10, '        if giver != ShardId::HOME {\n            self.flush_shard(giver).await?;\n        }\n        self.publish().await?;\n        self.certify_first_placement(handoff.place).await?;\n        self.due.notify_one();\n        Ok(handoff)',
              '        self.publish().await?;\n        Ok(handoff)'),
             (law11, 'parks_as_one(&self.home, home_writer)?;',
              'let _ = home_writer;'),
@@ -13517,7 +13517,7 @@ class ShellTests(unittest.TestCase):
         globals_law = "a survivor's transient replay folds home's retained global records through C, never a shard record the checkpoint's map holds (SHARD-v2 R60 §2 H2)"
         for law, original, replacement in (
             # Home's decisions read above its checkpoint only.
-            (read, "home_log.stream_end(ShardId::HOME, Version(0)).await?;", "home_log.stream_end(ShardId::HOME, lost.frontier).await?;"),
+            (read, "prefix.iter().filter(|(_, frame)| frame.coordinates.stream == FrameStream::Home)", "prefix.iter().filter(|(at, frame)| at.0 > lost.at && frame.coordinates.stream == FrameStream::Home)"),
             # A survivor's own decisions read above its root only.
             (read, "seat.survivor.shard, Version(0), Version(u64::MAX))", "seat.survivor.shard, after, Version(u64::MAX))"),
             (read, ".chain(retained.iter().cloned())", ".chain(tail.iter().cloned())"),
@@ -17261,10 +17261,10 @@ class ShellTests(unittest.TestCase):
              "self.ensure_durable_fork_birth(epoch, log, segment, through).await", "Ok(())"),
             ("a scoped head encodes birth and restore evidence slots", "let (birth, bytes) = take_evidence(bytes)?;", "let birth = &[];"),
             ("a pool move carries the source's birth slot to the destination head",
-             "(register.birth.clone(), register.restores.clone())", "(Bytes::new(), register.restores.clone())"),
+             "birth: register.birth.clone(), restores: register.restores.clone(),", "birth: Bytes::new(), restores: register.restores.clone(),"),
             ("a pool move carries the source's birth slot to the destination head",
-             "Ok(BirthEvidence { birth: &self.birth, restores: &self.restores })",
-             "Ok(BirthEvidence { birth: &[], restores: &self.restores })"),
+             "birth: &self.birth, restores: &self.restores,\n            placement_mark:",
+             "birth: &[], restores: &self.restores,\n            placement_mark:"),
             ("a pool move carries the source's birth slot to the destination head",
              "let birth = encode_with_birth(next.version.0, adoption.cut, &next.bytes(), birth, next.version);",
              "let birth = encode_with_birth(next.version.0, adoption.cut, &next.bytes(), BirthEvidence::default(), next.version);"),
@@ -17686,6 +17686,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("every-place-authority", law, original, mutants)
 
+    def test_r79_lineage_carriers_bind_the_parent_and_first_placement_mark(self):
+        for law, original, mutants in (
+            ("the fold retains its first Mark after Place independently of the newest judge (R79 §3.5)",
+             "self.mark_fold.first_judge.is_none() && fold.placed_from != 0 && fold.w >= fold.placed_from",
+             ("fold.placed_from != 0 && fold.w >= fold.placed_from",)),
+            ("the ordered Mark append retains the first placed opening after durability (R79 §3.5)",
+             "let landed = landed?;\n                    self.retain_placement_mark().await?;",
+             ("let landed = landed?;",)),
+            ("the child's birth CAS retains the predecessor certificate alongside the original birth (R79 §3.5)",
+             "birth.parent_certificate = certificate;", ("birth.parent_certificate = &[];",)),
+            ("a fork adopts the birth root together with its authenticated parent cut (R79 §6)",
+             "roots, certificate.as_deref()).await {", ("roots, None).await {",)),
+            ("home loss certifies the composed cut against the lost home, after survivor replay (R79 §6)",
+             "authenticate_retained_cut(&evidence, lost_database, judged.shard_placement(), cut).await?",
+             ("authenticate_retained_cut(&evidence, lost_database, judged.shard_placement(), lost.frontier).await?",)),
+            ("head observation authenticates the Mark's own placement boundary before storing it (R79 §3.5)",
+             "proof.fold.placed_from != first", ("false",)),
+            ("the birth certificate is verified at the signed parent's exact cut (R79 §6)",
+             "verify_wire(certificate, parent, point.cut.basis.position(), &coverage(), &ReadKind::Coverage, parent_state)?;",
+             ("verify_wire(certificate, child, point.cut.basis.position(), &coverage(), &ReadKind::Coverage, parent_state)?;",)),
+            ("a Lost reply verifies its surviving predecessor prefix before accepting the certificate (R79 §6)",
+             "Some(wire) => verify_wire(wire, database, cut.position, &coverage(), &ReadKind::Coverage, state).map(Some),", ("Some(_) => Ok(None),",)),
+        ):
+            self.check_rejected_replacements("r79-lineage-head", law, original, mutants)
+
     def test_r79_restore_proves_the_surviving_cut_and_committed_incarnation(self):
         for law, original, mutants in (
             ("a placed restore or owner loss opens all owners in a Mark through its marker (R79 §3.5, §6)",
@@ -17767,8 +17792,11 @@ class ShellTests(unittest.TestCase):
         """R79 §3.3, §3.5, §5: the one verifier's steps, CR1–CR5, and no watermark before verification."""
         for law, original, mutants in (
             ("the judge is home's Mark of D over its fold's digest at w, with v ≤ w (R79 §3.3 step 1)",
-             "|| !judge.header.placed() || !marks_fold || judge.version != fold.w || v > fold.w",
-             ("|| !judge.header.placed() || judge.version != fold.w || v > fold.w", "|| !judge.header.placed() || !marks_fold || judge.version != fold.w")),
+             "|| !judge.header.placed() || !marks_fold || judge.version != fold.w",
+             ("|| !judge.header.placed() || judge.version != fold.w",)),
+            ("the judge is home's Mark of D over its fold's digest at w, with v ≤ w (R79 §3.3 step 1)",
+             "certificate.judge.authenticates(database)?;\n    if certificate.version != v || v > fold.w",
+             ("if certificate.version != v || v > fold.w", "certificate.judge.authenticates(database)?;\n    if certificate.version != v")),
             ("the judge's tenure, incarnation, undone intervals and a known loss bound the cut (R79 §3.3 step 2)",
              "if fold.home_epoch < state.home_epoch_floor {", ("if false {",)),
             ("the judge's tenure, incarnation, undone intervals and a known loss bound the cut (R79 §3.3 step 2)",
@@ -20767,8 +20795,8 @@ class ShellTests(unittest.TestCase):
         law = "a fork birth installs its prospective slots against the exact child root before the create-only put (R73)"
         self.check_rejected_replacements(
             "row-deadline-head", law,
-            "self.fork_row_deadlines_for(&next.db, logkeeper_contract::root_digest(&image.root))",
-            ("self.fork_row_deadlines_for(&next.db, [0; 32])", "None"),
+            "self.fork_head_evidence(&next.db, logkeeper_contract::root_digest(&image.root))",
+            ("self.fork_head_evidence(&next.db, [0; 32])", "None"),
         )
 
     def test_a_reaction_has_one_public_submit_path(self):

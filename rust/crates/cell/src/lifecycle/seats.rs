@@ -1111,7 +1111,13 @@ impl Seats {
             RootBasis::Empty => log.create(root).await,
             basis => {
                 let deadlines = self.fork_reaction_roots(db, &root, successor.as_ref()).await?;
-                log.adopt_fork_with_deadlines(root, basis, deadlines).await
+                let certificate = match plan {
+                    BirthPlan::Forked { parent, cut_position, .. } =>
+                        self.parent_certificate(*parent, rtdb_value::coord::Version(*cut_position)).await?,
+                    BirthPlan::LossSuccessor { .. } => successor.as_ref().and_then(|sources| sources.certificate.clone()),
+                    BirthPlan::Created { .. } => None,
+                };
+                log.adopt_fork_with_evidence(root, basis, deadlines, certificate.as_deref()).await
             }
         };
         match created {
@@ -1133,12 +1139,30 @@ impl Seats {
                 &self.registers, &self.pool, db, roots, self.node.as_str(),
             ).await?;
         }
-        let birth_bytes = log.birth_evidence(&observed.head.value).await?.map(|birth| birth.encode()).transpose()?.unwrap_or_default();
+        let birth = log.birth_evidence(&observed.head.value).await?;
+        let birth_bytes = birth.as_ref().map(|birth| birth.encode()).transpose()?.unwrap_or_default();
+        let parent_certificate = observed.parent_certificate().map_err(log_error)?;
+        let loss_cut = if let Some(certificate) = parent_certificate
+            && matches!(self.birth_origin(db).await?, Some(rtdb_log::scoped_head::BirthOrigin::DeclaredLoss(_)))
+        {
+            let time_micros = match &birth {
+                Some(birth) => birth.forked().and_then(|fork| fork.point()).and_then(|point| point.time_micros()),
+                None => observed.cut.time_micros,
+            };
+            Some(crate::records::LossRecord {
+                successor: db,
+                surviving: crate::records::SurvivingCut { position: certificate.version, time_micros },
+                stage: crate::records::LossStage::Decided,
+                certificate: Some(Box::new(certificate)),
+            })
+        } else {
+            None
+        };
         Ok(super::acts::Born {
             version: observed.head.version.0,
             lsn: observed.head.value.recorded().0,
             writer_epoch: observed.writer_epoch,
-            birth_bytes,
+            birth_bytes, loss_cut,
         })
     }
 

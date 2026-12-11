@@ -684,7 +684,7 @@ async fn adapter_submit_for_a_database_whose_name_was_rebound_is_gone_with_a_res
                 cause: proto::refusal::GoneCause::Rebound.into(),
                 rescope: Some(proto::refusal::Rescope {
                     database_id: Some(Bytes::from_static(&DATABASE)),
-                    surviving_prefix: None,
+                    surviving_prefix: None, certificate: None,
                 }),
             }),
             RefusalEffect::NotApplied,
@@ -2465,6 +2465,8 @@ fn parked(byte: u8) -> proto::HeadEvidence {
         birth: None,
         last_restore: None,
         incarnation_generation: None,
+        placed_from: None,
+        placement_mark: None,
     }
 }
 

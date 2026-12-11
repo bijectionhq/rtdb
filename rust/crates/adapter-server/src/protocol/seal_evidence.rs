@@ -168,6 +168,8 @@ pub fn fork_birth(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_value::er
     Ok(proto::ForkBirthEvidence {
         sealed: Some(seal_evidence(&birth.witness.genesis, birth.witness.seal.as_ref(), proto::SealKind::Exact)),
         frame: Some(frame_evidence(&birth.frame)?),
+        parent_certificate: birth.parent_certificate.as_deref()
+            .map(rtdb_adapter_api::evidence::certificate::encode).transpose()?,
     })
 }
 
@@ -265,6 +267,14 @@ pub fn verify_fork_birth_with_genesis(
     let header = verify_frame(frame, sealed, genesis.base)?;
     let birth = header.birth().and_then(Birth::forked).ok_or(SealRefused::Malformed)?;
     if birth.child().0 != genesis.db.db.0.to_be_bytes() { return Err(SealRefused::Discontinuous); }
+    if let Some(certificate) = &evidence.parent_certificate {
+        let certificate = rtdb_adapter_api::evidence::certificate::decode(certificate).map_err(|_| SealRefused::Discontinuous)?;
+        let mut state = rtdb_history::certificate::ClientState {
+            incarnation_lsn: certificate.judge.fold.incarnation.marker_lsn, ..Default::default()
+        };
+        rtdb_adapter_api::evidence::certificate::verify_fork_birth(evidence, birth.child().0, &mut state)
+            .map_err(|_| SealRefused::Discontinuous)?;
+    }
     Ok((birth, genesis))
 }
 

@@ -34,13 +34,16 @@ pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead
         .map(|restore| last_restore_evidence(&database_id, restore))
         .transpose()
         .map_err(|_| Reason::Unavailable(proto::Empty {}))?;
+    let placed_from = head.placement_mark.as_ref().map(|proof| proof.fold.placed_from);
+    let placement_mark = head.placement_mark.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_home_proof)
+        .transpose().map_err(|error| crate::cell::lifecycle::refusal(&error))?;
     Ok(proto::HeadEvidence {
         database_id, version: head.version, head: Some(kind), scope: Some(scope), cut: Some(cut),
         frame_digest: head.frame_digest.map(|digest| Bytes::copy_from_slice(&digest)),
         incarnation_generation: None,
         restorable_floor: Some(floor),
         birth,
-        last_restore,
+        last_restore, placed_from, placement_mark,
     })
 }
 
@@ -78,20 +81,25 @@ pub fn basis_bytes(basis: &logkeeper_contract::RootBasis) -> Bytes {
 }
 
 pub fn name_gone(state: NameGone) -> Reason {
-    let (cause, database_id, surviving_prefix) = match state {
+    let (cause, database_id, surviving_prefix, certificate) = match state {
         NameGone::Unknown => return gone(GoneCause::Unspecified),
         NameGone::Dropped => return gone(GoneCause::Dropped),
         NameGone::Moved { pool, route_generation } => {
             return Reason::Moved(Moved { pool: pool.to_string(), route_generation: route_generation.0 });
         }
-        NameGone::Rebound(db) => (GoneCause::Rebound, Some(Bytes::copy_from_slice(&db)), None),
-        NameGone::Lost { predecessor, successor, position, time_micros } => (GoneCause::Lost,
-            Some(Bytes::copy_from_slice(&successor)),
-            Some(proto::Cut { database_id: Bytes::copy_from_slice(&predecessor), position, time_micros })),
+        NameGone::Rebound(db) => (GoneCause::Rebound, Some(Bytes::copy_from_slice(&db)), None, None),
+        NameGone::Lost { predecessor, successor, position, time_micros, certificate } => {
+            let certificate = match certificate.as_deref().map(rtdb_adapter_api::evidence::certificate::encode).transpose() {
+                Ok(certificate) => certificate,
+                Err(error) => return crate::cell::lifecycle::refusal(&error),
+            };
+            (GoneCause::Lost, Some(Bytes::copy_from_slice(&successor)),
+                Some(proto::Cut { database_id: Bytes::copy_from_slice(&predecessor), position, time_micros }), certificate)
+        }
     };
     Reason::Gone(Gone {
         cause: cause.into(), current_scope: None,
-        rescope: Some(Rescope { database_id, surviving_prefix }),
+        rescope: Some(Rescope { database_id, surviving_prefix, certificate }),
     })
 }
 
@@ -110,7 +118,7 @@ mod tests {
     #[test]
     fn lost_head_reply_carries_the_predecessors_surviving_prefix() {
         let Reason::Gone(gone) = name_gone(NameGone::Lost {
-            predecessor: [1; 16], successor: [2; 16], position: 7, time_micros: Some(70),
+            predecessor: [1; 16], successor: [2; 16], position: 7, time_micros: Some(70), certificate: None,
         }) else { panic!("expected a Gone reply") };
         assert_eq!(gone.cause, GoneCause::Lost as i32);
         let rescope = gone.rescope.unwrap();

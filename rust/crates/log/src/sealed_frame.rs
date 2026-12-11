@@ -169,6 +169,7 @@ where
 pub struct SealedBirth {
     pub witness: WriterSeal,
     pub frame: FrameProof,
+    pub parent_certificate: Option<Box<rtdb_history::certificate::Certificate>>,
 }
 
 impl SealedBirth {
@@ -185,7 +186,7 @@ impl SealedBirth {
     pub fn from_batch(batch: SealedFrames) -> Result<Self> {
         let SealedFrames { witness, frames } = batch;
         let [frame] = <[FrameProof; 1]>::try_from(frames).map_err(|_| malformed())?;
-        let birth = Self { witness, frame };
+        let birth = Self { witness, frame, parent_certificate: None };
         birth.verify()?;
         Ok(birth)
     }
@@ -240,13 +241,29 @@ impl SealedBirth {
         self.verify()?;
         let witness = self.witness.bytes().ok_or_else(malformed)?;
         let len = u32::try_from(witness.len()).map_err(|_| malformed())?;
-        let mut bytes = len.to_be_bytes().to_vec();
+        let mut bytes = Vec::new();
+        if let Some(certificate) = &self.parent_certificate {
+            let evidence = serde_json::to_vec(certificate).map_err(|_| malformed())?;
+            let size = u32::try_from(evidence.len()).map_err(|_| malformed())?;
+            // A zero witness length was impossible in the earlier encoding.
+            bytes.extend(0_u32.to_be_bytes());
+            bytes.extend(size.to_be_bytes());
+            bytes.extend(evidence);
+        }
+        bytes.extend(len.to_be_bytes());
         bytes.extend(witness);
         bytes.extend(self.frame.opening.encode()?);
         Ok(bytes)
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let (parent_certificate, bytes) = if let Some(rest) = bytes.strip_prefix(&0_u32.to_be_bytes()) {
+            let (length, rest) = rest.split_first_chunk::<4>().ok_or_else(malformed)?;
+            let (certificate, bytes) = rest.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(malformed)?;
+            (Some(Box::new(serde_json::from_slice(certificate).map_err(|_| malformed())?)), bytes)
+        } else {
+            (None, bytes)
+        };
         let (length, rest) = bytes.split_first_chunk::<4>().ok_or_else(malformed)?;
         let (witness, opening) = rest.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(malformed)?;
         let witness = WriterSeal::decode(witness).ok_or_else(malformed)?;
@@ -254,7 +271,7 @@ impl SealedBirth {
             opening: FrameOpening::decode(opening)?,
             path: PlainCommitmentPath { index: 0, siblings: Vec::new() },
         };
-        let birth = Self { witness, frame };
+        let birth = Self { witness, frame, parent_certificate };
         birth.verify()?;
         Ok(birth)
     }

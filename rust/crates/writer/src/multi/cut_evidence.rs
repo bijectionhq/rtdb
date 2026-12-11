@@ -373,6 +373,10 @@ impl ArchiveSource {
         read_kept_cut(self.store.as_ref(), &self.domain, log.database(), at).await
     }
 
+    pub async fn archived_frame(&self, database: Uuid, at: Lsn) -> Result<Option<SealedFrame>> {
+        read_kept_cut(self.store.as_ref(), &self.domain, database, at).await
+    }
+
     /// The feed of `database`'s archive, its packs sealed under publications tagged with the writer epoch `epoch`, as a writer's
     /// own publications are.
     pub fn feed(&self, database: Uuid, epoch: WriterEpoch) -> ArchiveFeed {
@@ -403,6 +407,10 @@ pub fn packs_due(before: u64, through: u64, segment_base: u64) -> (bool, bool) {
 }
 
 impl ArchiveFeed {
+    pub async fn original_frame(&self, log: &DatabaseLog, at: Lsn) -> Result<Option<SealedFrame>> {
+        self.source.frame(log, at).await
+    }
+
     pub fn database(&self) -> Uuid { self.database }
 
     fn archive(&self) -> Archive<'_> {

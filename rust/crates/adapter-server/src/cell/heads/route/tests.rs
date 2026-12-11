@@ -1845,7 +1845,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     let names = fixture.registers.control_records();
     let observed = names.named(&cell, lost).await.unwrap().unwrap();
     let surviving = SurvivingCut { position: 1, time_micros: Some(5) };
-    let record = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Pending }), ..observed.value };
+    let record = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Pending, certificate: None }), ..observed.value };
     names.replace_named(&cell, lost, &observed.tag, &record).await.unwrap().applied().unwrap();
     names.create_named(&cell, successor, &NamedRecord { succeeds: Some(lost), ..NamedRecord::new("orders") })
         .await.unwrap().applied().unwrap();

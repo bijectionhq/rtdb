@@ -500,3 +500,14 @@ fn a_lifecycle_receipt_round_trips_the_authenticated_cut() {
     assert_eq!(decoded, proof);
     assert!(check(&decoded, 58, &ReadKind::Pinned, &mut ClientState::default()).is_ok());
 }
+
+#[test]
+fn a_placement_mark_authenticates_the_boundary_from_its_own_home() {
+    let world = World::new();
+    let mark = world.judge();
+    assert_eq!(mark.authenticates(database(HOME)), Ok(()));
+    assert_eq!(mark.authenticates(database(2)), Err(Invalid::Judge));
+    let mut changed = mark.clone();
+    changed.fold.placed_from += 1;
+    assert_eq!(changed.authenticates(database(HOME)), Err(Invalid::Judge));
+}

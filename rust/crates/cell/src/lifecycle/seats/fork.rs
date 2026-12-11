@@ -41,6 +41,36 @@ fn unreadable_stream() -> Anomaly {
 }
 
 impl Seats {
+    pub(super) async fn parent_certificate(
+        &self, parent: Db, cut: Version,
+    ) -> Result<Option<Box<rtdb_history::certificate::Certificate>>> {
+        use rtdb_shard::WriterShards as _;
+
+        if let Some(serving) = self.held(parent)
+            && let Some(reads) = serving.writer().shard_reads().await?
+        {
+            let from = reads.placement.mark_fold_state().placed_from();
+            if from == 0 || cut.0 < from { return Ok(None); }
+            rtdb_shard::CertifiedRounds::new().mark_for(&reads, cut, None).await?;
+            let reads = serving.writer().shard_reads().await?.ok_or_else(|| {
+                Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED, "The fork's placed parent is no longer seated")
+                    .with_context("cut", cut.0.into())
+            })?;
+            let selection = rtdb_history::certificate::Selection { tables: Vec::new(), windows: vec![rtdb_value::cell::CellRange::ALL] };
+            let incarnation = reads.placement.mark_fold_state().incarnation().marker_lsn;
+            return reads.authenticated_cut(parent.0, cut, &selection, &rtdb_history::certificate::ReadKind::Coverage, incarnation)
+                .await.map(Box::new).map(Some);
+        }
+        let reader = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
+        reader.load_newest_root().await?;
+        let head = reader.applied_head().await?;
+        let placement = head.meta.shard_placement();
+        let from = placement.mark_fold_state().placed_from();
+        if from == 0 || cut.0 < from { return Ok(None); }
+        let logs = reader.certificate_logs().await?;
+        rtdb_shard::authenticate_retained_cut(logs.as_ref(), parent.0, placement, cut).await
+    }
+
     /// Prepares a two-phase fork (`PrepareFork` / `PrepareFilteredFork`): checks an existing child birth
     /// idempotently, verifies signed parent cut evidence and exact cut time (including a retained terminal
     /// parent cut), arms the fork expiry and edge markers, stages the birth root under a fork-staging
@@ -75,7 +105,7 @@ impl Seats {
         if let Some((filter, position, time_micros)) = &selection
             && let Some((root, basis)) = self.prepared_filtered_fork(parent, child, filter, *position, *time_micros).await?
         {
-            self.adopt_fork_head(child, root, basis).await?;
+            self.adopt_fork_head(parent, child, Version(fork.cut.position), root, basis).await?;
             if let Err(error) = self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await {
                 tracing::warn!(target: "rtdb_multi::cell", %child, code = %error.code.name, "A settled fork's edge stays open until its timer");
             }
@@ -188,7 +218,7 @@ impl Seats {
             })
             .await?;
 
-        self.adopt_fork_head(child, root, basis).await?;
+        self.adopt_fork_head(parent, child, Version(fork.cut.position), root, basis).await?;
         if self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await.is_ok() {
             let _ = self.registers.timers().clear(&edge).await;
         }
@@ -199,10 +229,11 @@ impl Seats {
         self.born(child, adopted).await
     }
 
-    async fn adopt_fork_head(&self, child: Db, root: Bytes, basis: RootBasis) -> Result<()> {
+    async fn adopt_fork_head(&self, parent: Db, child: Db, cut: Version, root: Bytes, basis: RootBasis) -> Result<()> {
         let log = self.log(child);
         let roots = self.fork_reaction_roots(child, &root, None).await?;
-        match log.adopt_fork_with_deadlines(root.clone(), basis.clone(), roots).await {
+        let certificate = self.parent_certificate(parent, cut).await?;
+        match log.adopt_fork_with_evidence(root.clone(), basis.clone(), roots, certificate.as_deref()).await {
             Ok(_) => Ok(()),
             Err(error @ WriteError::Unknown(_)) => {
                 self.observe(child).await?.ok_or_else(|| write_error(error))?;

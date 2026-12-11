@@ -195,6 +195,18 @@ impl crate::ShardReads {
     }
 }
 
+/// Authenticates the full placement of a retained lifecycle cut without appending to its home.
+pub async fn authenticate_retained_cut(
+    logs: &dyn CertificateFrames, database: Uuid, placement: &ShardPlacement, version: Version,
+) -> Result<Option<Box<Certificate>>> {
+    let state = placement.mark_fold_state();
+    let first = state.placed_from();
+    if first == 0 || version.0 < first { return Ok(None); }
+    let selection = Selection { tables: Vec::new(), windows: vec![CellRange::ALL] };
+    build(logs, database, placement, version, &selection, &ReadKind::Coverage, state.incarnation().marker_lsn)
+        .await.map(Box::new).map(Some)
+}
+
 /// Builds and verifies the certificate against the exact selection the caller used.
 pub(crate) async fn build(
     databases: &dyn CertificateFrames, database: Uuid, placement: &ShardPlacement, version: Version,

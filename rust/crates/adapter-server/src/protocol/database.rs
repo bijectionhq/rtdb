@@ -22,7 +22,7 @@ pub(crate) fn rebound(bound: DatabaseId) -> Reason {
         cause: GoneCause::Rebound.into(),
         rescope: Some(Rescope {
             database_id: Some(to_wire(bound)),
-            surviving_prefix: None,
+            surviving_prefix: None, certificate: None,
         }),
     })
 }
@@ -51,7 +51,7 @@ mod tests {
                 cause: GoneCause::Rebound.into(),
                 rescope: Some(Rescope {
                     database_id: Some(Bytes::from_static(&[2; 16])),
-                    surviving_prefix: None,
+                    surviving_prefix: None, certificate: None,
                 }),
             }))
         );

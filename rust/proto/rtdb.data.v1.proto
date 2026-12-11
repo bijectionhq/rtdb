@@ -3689,6 +3689,8 @@ message Refusal {
     // loss's own decision, so it stays the same however the successor
     // advances, moves or ends.
     Cut surviving_prefix = 3;
+    // For LOST on a placed source, the complete authenticated surviving prefix.
+    CutCertificate certificate = 4;
   }
   enum GoneCause {
     GONE_CAUSE_UNSPECIFIED = 0;

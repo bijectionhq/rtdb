@@ -106,6 +106,84 @@ pub fn sealed_frame(sealed: &proto::SealEvidence, frame: &proto::FrameEvidence) 
     ).map_err(Invalid::anomaly)
 }
 
+/// Authenticates the placement boundary in one Cell head observation.
+pub fn verify_head_observation(
+    head: &crate::cell::v1::HeadEvidence, database: [u8; 16], state: &mut ClientState,
+) -> Result<()> {
+    if head.database_id.as_ref() != database {
+        return Err(Invalid::Malformed.anomaly());
+    }
+    verify_head_placement(head.placed_from, head.placement_mark.as_ref(), database, state)
+}
+
+/// Shared by Heads and PoolWatch. The first Mark authenticates placement,
+/// and its historical tenure never advances a current-head watermark.
+pub fn verify_head_placement(
+    placed_from: Option<u64>, mark: Option<&proto::HomeProof>, database: [u8; 16], state: &mut ClientState,
+) -> Result<()> {
+    match (placed_from, mark) {
+        (None, None) if state.placed_from.is_none() => Ok(()),
+        (Some(first), Some(mark)) => {
+            let proof = decode_home_proof(mark)?;
+            proof.authenticates(database).map_err(Invalid::anomaly)?;
+            if first == 0 || first > proof.fold.w || proof.fold.placed_from != first
+                || state.placed_from.is_some_and(|known| first != known)
+            {
+                return Err(Invalid::Membership.anomaly());
+            }
+            state.placed_from = Some(first);
+            Ok(())
+        }
+        _ => Err(Invalid::Downgrade.anomaly()),
+    }
+}
+
+/// Verifies a singleton fork or loss successor birth and its predecessor's full placed cut.
+pub fn verify_fork_birth(
+    evidence: &crate::cell::v1::ForkBirthEvidence, child: [u8; 16], parent_state: &mut ClientState,
+) -> Result<rtdb_history::lineage::ForkedBirth> {
+    let sealed = required(&evidence.sealed)?;
+    let opened = required(&evidence.frame)?;
+    if sealed.kind() != proto::SealKind::Exact || sealed.genesis.is_empty() || sealed.seal.is_empty() {
+        return Err(Invalid::Malformed.anomaly());
+    }
+    let frame = SealedFrame::decode_birth(
+        &sealed.segment_id, &sealed.genesis, &sealed.seal, &opened.header, &opened.record_leaf, opened.batch_index, &opened.siblings,
+    ).map_err(Invalid::anomaly)?;
+    let birth = frame.forked_birth().map_err(Invalid::anomaly)?;
+    if birth.child().0 != child { return Err(Invalid::Identity.anomaly()); }
+    match (birth.point(), evidence.parent_certificate.as_ref()) {
+        (Some(point), Some(certificate)) => {
+            let parent = point.cut.basis.database_id();
+            verify_wire(certificate, parent, point.cut.basis.position(), &coverage(), &ReadKind::Coverage, parent_state)?;
+        }
+        (Some(point), None) if parent_state.placed_from.is_some_and(|first| point.cut.basis.position() >= first) => {
+            return Err(Invalid::Downgrade.anomaly());
+        }
+        (None, Some(_)) => return Err(Invalid::Malformed.anomaly()),
+        (_, None) => {}
+    }
+    Ok(birth)
+}
+
+/// Verifies the surviving prefix of a declared home loss.
+pub fn verify_loss(
+    loss: &proto::refusal::Gone, database: [u8; 16], state: &mut ClientState,
+) -> Result<Option<Verified>> {
+    let rescope = required(&loss.rescope)?;
+    let cut = required(&rescope.surviving_prefix)?;
+    if loss.cause() != proto::refusal::GoneCause::Lost || cut.database_id.as_ref() != database
+        || !rescope.database_id.as_ref().is_some_and(|id| id.len() == 16 && id.as_ref() != database)
+    {
+        return Err(Invalid::Loss.anomaly());
+    }
+    match &rescope.certificate {
+        Some(wire) => verify_wire(wire, database, cut.position, &coverage(), &ReadKind::Coverage, state).map(Some),
+        None if state.placed_from.is_some_and(|first| cut.position >= first) => Err(Invalid::Downgrade.anomaly()),
+        None => Ok(None),
+    }
+}
+
 /// Verifies a sharded restore's full surviving cut and the new incarnation named by the signed Mark.
 pub fn verify_restore(
     done: &crate::cell::v1::RestoreDone, database: [u8; 16], state: &mut ClientState,
@@ -198,14 +276,22 @@ fn owner_frame(wire: &proto::OwnerFrame) -> Result<OwnerEvidence> {
     }
 }
 
+fn decode_home_proof(judge: &proto::HomeProof) -> Result<HomeProof> {
+    let fold = MarkFold::decode(&judge.fold).ok_or_else(|| Invalid::Malformed.anomaly())?;
+    Ok(HomeProof { frame: sealed_frame(required(&judge.sealed)?, required(&judge.frame)?)?, fold })
+}
+
+pub fn encode_home_proof(judge: &HomeProof) -> Result<proto::HomeProof> {
+    let (sealed, frame) = encode_frame(&judge.frame)?;
+    Ok(proto::HomeProof { sealed: Some(sealed), frame: Some(frame), fold: Bytes::from(judge.fold.encode()) })
+}
+
 /// Decodes only the authenticated R79 fields. Use [`verify_wire`] to check a reply.
 pub fn decode(wire: &proto::CutCertificate) -> Result<Certificate> {
     if wire.mark_w != 0 || !wire.mark_grants.is_empty() || !wire.seals.is_empty() || wire.rows.len() != wire.owners.len() {
         return Err(Invalid::Malformed.anomaly());
     }
-    let judge = required(&wire.judge)?;
-    let fold = MarkFold::decode(&judge.fold).ok_or_else(|| Invalid::Malformed.anomaly())?;
-    let judge = HomeProof { frame: sealed_frame(required(&judge.sealed)?, required(&judge.frame)?)?, fold };
+    let judge = decode_home_proof(required(&wire.judge)?)?;
     let at_version = trail(required(&wire.at_version)?)?;
     let owners = wire.rows.iter().zip(&wire.owners).map(|(rows, frame)| {
         let at_v = row(required(&rows.at_version)?)?;
@@ -338,8 +424,7 @@ pub fn encode_frame(frame: &SealedFrame) -> Result<(proto::SealEvidence, proto::
 /// Projects a writer's certificate to the authenticated wire fields.
 pub fn encode(certificate: &Certificate) -> Result<proto::CutCertificate> {
     use proto::owner_frame::{Evidence, HistoricalRow, Sealed};
-    let (sealed, frame) = encode_frame(&certificate.judge.frame)?;
-    let judge = proto::HomeProof { sealed: Some(sealed), frame: Some(frame), fold: Bytes::from(certificate.judge.fold.encode()) };
+    let judge = encode_home_proof(&certificate.judge)?;
     let rows = certificate.owners.iter().map(|owner| proto::OwnerRow {
         at_version: Some(encode_range(&[owner.at_v.row], &owner.at_v.proof)),
         at_judge: Some(encode_range(&[owner.at_j.row], &owner.at_j.proof)),
@@ -457,6 +542,25 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(verify_restore(&reply, database, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
+        assert_eq!(state, before);
+    }
+
+    #[test]
+    fn an_observed_placement_or_loss_cannot_downgrade_to_unsigned_evidence() {
+        let mut state = ClientState { placed_from: Some(5), ..ClientState::default() };
+        let before = state.clone();
+        let db = [1; 16];
+        assert_eq!(verify_head_placement(None, None, db, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
+        let loss = proto::refusal::Gone {
+            cause: proto::refusal::GoneCause::Lost.into(),
+            rescope: Some(proto::refusal::Rescope {
+                database_id: Some(Bytes::from_static(&[2; 16])),
+                surviving_prefix: Some(proto::Cut { database_id: Bytes::from_static(&[1; 16]), position: 7, time_micros: None }),
+                certificate: None,
+            }),
+            ..Default::default()
+        };
+        assert_eq!(verify_loss(&loss, db, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
         assert_eq!(state, before);
     }
 

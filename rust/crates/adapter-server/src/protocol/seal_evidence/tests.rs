@@ -248,6 +248,23 @@ pub(crate) fn birth_evidence(
 }
 
 #[test]
+fn a_fork_of_a_known_placed_cut_cannot_strip_the_parent_certificate() {
+    use rtdb_adapter_api::evidence::certificate;
+    use rtdb_history::certificate::ClientState;
+
+    let child = [7; 16];
+    let birth = birth_evidence(child, [3; 16], 20, Some(21), None);
+    let mut state = ClientState::default();
+    let opened = certificate::verify_fork_birth(&birth, child, &mut state).unwrap();
+    assert_eq!(opened.branch().unwrap().cut.basis.position(), 20);
+    assert_eq!(opened.branch().unwrap().cut.basis.database_id(), [3; 16]);
+    state.placed_from = Some(10);
+    let before = state.clone();
+    assert_eq!(certificate::verify_fork_birth(&birth, child, &mut state).unwrap_err().code, certificate::CERTIFICATE_INVALID);
+    assert_eq!(state, before);
+}
+
+#[test]
 fn a_created_birth_evidence_binds_database_epoch_and_scope() {
     let created = created_birth_evidence([6; 16], 2, "p", "c");
     let wrapped = proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created.clone())) };

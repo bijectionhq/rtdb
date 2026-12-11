@@ -62,6 +62,14 @@ pub struct Created {
     pub claim: IdClaim,
 }
 
+fn loss_outcome(database: Db, successor: Db, end_position: u64, born: super::Born) -> LifecycleOutcome {
+    let cut = born.loss_cut.as_ref().map(|record| crate::records::LossCut {
+        version: record.surviving.position, time_micros: record.surviving.time_micros,
+    });
+    let certificate = born.loss_cut.and_then(|record| record.certificate);
+    LifecycleOutcome::Lost { database, successor, end_position, birth_bytes: born.birth_bytes, cut, undone: None, cause: None, certificate }
+}
+
 impl LifecycleActs {
     /// Runs one admitted [`LifecycleAct`] dispatched by the control process's `LifecycleDesk`.
     pub async fn act(&self, act: LifecycleAct) -> Result<LifecycleOutcome> {
@@ -673,14 +681,14 @@ impl LifecycleActs {
         let (successor_name, successor) = successor;
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
-        let records = vec![PostSealRecord::Name(NameWrite::Succeed { name: name.clone(), lost: db, successor })];
+        let records = |loss_cut| vec![PostSealRecord::Name(NameWrite::Succeed { name: name.clone(), lost: db, successor, loss_cut })];
         if let Standing::Ended(TerminalDecision::Lost { successor: sealed, end_position }) = &current {
             if *sealed != successor.0 {
                 return Err(ended(db));
             }
             let born = self.heads.birth(successor, BirthPlan::LossSuccessor { lost: db, window }).await?;
-            self.finish_standing_seal(db, version, *end_position, &after, records).await?;
-            return Ok(LifecycleOutcome::Lost { database: db, successor, end_position: *end_position, birth_bytes: born.birth_bytes, cut: None, undone: None, cause: None });
+            self.finish_standing_seal(db, version, *end_position, &after, records(born.loss_cut.clone())).await?;
+            return Ok(loss_outcome(db, successor, *end_position, born));
         }
         let decision = TerminalDecision::Lost { successor: successor.0, end_position: lsn };
         current.step(StandingEvent::End(decision)).map_err(|refusal| refusal.into_anomaly())?;
@@ -696,16 +704,8 @@ impl LifecycleActs {
             version + 1,
             lsn,
         );
-        match self.execute_seal_plan(db, plan, records).await {
-            Ok(SealOutcome::Sealed { .. }) => Ok(LifecycleOutcome::Lost {
-                database: db,
-                successor,
-                end_position: lsn,
-                birth_bytes: born.birth_bytes,
-                cut: None,
-                undone: None,
-                cause: None,
-            }),
+        match self.execute_seal_plan(db, plan, records(born.loss_cut.clone())).await {
+            Ok(SealOutcome::Sealed { .. }) => Ok(loss_outcome(db, successor, lsn, born)),
             Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("declared loss")),
             Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LossRefuted)) => {
                 let _ = self.end_unbound(successor).await;

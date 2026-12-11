@@ -171,6 +171,7 @@ pub struct Born {
     pub writer_epoch: u64,
     /// The signed birth (created or forked) as Create, Attach and head evidence carry it.
     pub birth_bytes: Vec<u8>,
+    pub loss_cut: Option<crate::records::LossRecord>,
 }
 
 /// Record writes executed after the seal confirms and before the exact report lands.
@@ -193,7 +194,7 @@ pub enum NameWrite {
     /// `Bound{db} → Dropped{db}`: the drop's `End` stands.
     Drop { name: DatabaseName, db: Db },
     /// `Bound{lost} → Bound{successor}`: the declared loss's `End` stands.
-    Succeed { name: DatabaseName, lost: Db, successor: Db },
+    Succeed { name: DatabaseName, lost: Db, successor: Db, loss_cut: Option<crate::records::LossRecord> },
 }
 
 /// Result of attempting a seal against [`HeadAuthority`].
@@ -452,7 +453,10 @@ impl LifecycleActs {
                 self.records.bind_name(&self.cell, &self.pool, name.as_str(), db, route).await
             }
             NameWrite::Drop { name, db } => self.records.drop_name(&self.pool, name.as_str(), db).await,
-            NameWrite::Succeed { name, lost, successor } => {
+            NameWrite::Succeed { name, lost, successor, loss_cut } => {
+                if let Some(cut) = loss_cut {
+                    self.records.record_loss_cut(&self.cell, lost, cut).await?;
+                }
                 self.records.succeed_name(&self.cell, &self.pool, name.as_str(), lost, successor).await
             }
         }
@@ -726,7 +730,7 @@ mod tests {
                 births.push((db, plan));
                 self.events.lock().push(format!("birth:{db}"));
             }
-            Ok(Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: db.0.as_bytes().to_vec() })
+            Ok(Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: db.0.as_bytes().to_vec(), loss_cut: None })
         }
 
         async fn prepare_fork(&self, child: Db, fork: PreparedFork) -> Result<Born> {

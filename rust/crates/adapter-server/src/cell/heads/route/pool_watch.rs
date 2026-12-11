@@ -663,7 +663,12 @@ pub(super) fn wire_head(observed: &HeadObservation, db: &DbRef, id: &Bytes) -> R
             })
         }
     };
+    let proof = observed.placement_mark(db).map_err(|error| super::refusal(&rtdb_log::log_error(error)))?;
+    let placed_from = proof.as_ref().map(|proof| proof.fold.placed_from);
+    let placement_mark = proof.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_home_proof)
+        .transpose().map_err(|error| super::refusal(&error))?;
     Ok(proto::PoolWatchHead {
+        placed_from, placement_mark,
         version: observed.head.version.0,
         head: Some(head),
         scope: Some(proto::ServingScope::placed(

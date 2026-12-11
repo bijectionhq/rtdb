@@ -171,7 +171,7 @@ impl HeadAuthority for FakeHeads {
         let bytes = db.0.as_bytes().to_vec();
         self.births.lock().insert(db, bytes.clone());
         self.events.lock().push(format!("birth:{db}"));
-        Ok(Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: bytes })
+        Ok(Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: bytes, loss_cut: None })
     }
 
     async fn prepare_fork(&self, child: Db, fork: PreparedFork) -> Result<Born> {
@@ -179,7 +179,7 @@ impl HeadAuthority for FakeHeads {
         self.heads.lock().entry(child).or_insert((1, fork.cut.position, 2, Standing::default()));
         let bytes = format!("fork-birth:{child}").into_bytes();
         self.births.lock().insert(child, bytes.clone());
-        Ok(Born { version: 1, lsn: fork.cut.position, writer_epoch: 2, birth_bytes: bytes })
+        Ok(Born { version: 1, lsn: fork.cut.position, writer_epoch: 2, birth_bytes: bytes, loss_cut: None })
     }
 
     async fn require_unclaimed(&self, db: Db) -> Result<()> {

@@ -594,12 +594,14 @@ pub enum ForkDisposition {
 }
 
 /// A declared loss: the successor that continues the history, and the prefix shared with it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LossRecord {
     pub successor: Db,
     pub surviving: SurvivingCut,
     pub stage: LossStage,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<Box<rtdb_history::certificate::Certificate>>,
 }
 
 /// Whether the `End{successor, lost}` that decides a [`LossRecord`] is known to be sealed.
@@ -1756,7 +1758,7 @@ mod tests {
             Lost { database: Db, successor: Db, end_position: u64, birth_bytes: Vec<u8> },
         }
         let (database, successor) = (Db(Uuid::from_u128(7)), Db(Uuid::from_u128(8)));
-        let today = LifecycleOutcome::Lost { database, successor, end_position: 41, birth_bytes: vec![1, 2], cut: None, undone: None, cause: None };
+        let today = LifecycleOutcome::Lost { database, successor, end_position: 41, birth_bytes: vec![1, 2], cut: None, undone: None, cause: None, certificate: None };
         let before = serde_json::to_vec(&Before::Lost { database, successor, end_position: 41, birth_bytes: vec![1, 2] }).unwrap();
         assert_eq!(serde_json::to_vec(&today).unwrap(), before);
         assert_eq!(serde_json::from_slice::<LifecycleOutcome>(&before).unwrap(), today);
@@ -1771,6 +1773,7 @@ mod tests {
             cut: Some(LossCut { version: 30, time_micros: Some(5) }),
             undone: Some(UndoneInterval { after: 30, through: 44, owners: vec![0, 2] }),
             cause: Some(LostHome { lost: database, successor, first_version: (1 << 32) + 1 }),
+            certificate: None,
         };
         let bytes = serde_json::to_vec(&lost).unwrap();
         for field in ["\"cut\"", "\"undone\"", "\"cause\"", "\"first_version\""] {
@@ -2301,6 +2304,7 @@ mod tests {
             successor: db2,
             surviving: SurvivingCut { position: 7, time_micros: Some(70) },
             stage: LossStage::Decided,
+            certificate: None,
         };
         observed.value.loss = Some(loss);
         records.replace_named(&cell, db1, &observed.tag, &observed.value).await.unwrap().applied().unwrap();

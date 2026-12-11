@@ -3612,3 +3612,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: the catalog taken by reference and all live row views exclude the giver's owner-local block rows; the receiver's tail admits only blocks it holds itself.
 - maps-to: R87 §2.7.3 and SHARD-v2 R59, `verification/rtdb/shells/escrow-fold-split-before-place.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_r87_a_split_receiver_keeps_no_giver_block_rows`, `verification/tla/EscrowSplitR59CopyBlock.cfg`.
+
+## R79 durable birth and placement observation
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs`, `rust/crates/log/src/scoped_head.rs`, `rust/crates/shard/src/multi/loss/home_loss/successor.rs`, `rust/crates/adapter-api/src/evidence/certificate.rs`.
+- obligation: The first placed Mark remains pinned to the same head observation across trim and pool adoption.
+  A placed fork or home loss authenticates the full predecessor placement at the cut named in its reply, and the birth CAS retains the parent certificate.
+- maps-to: R79 §3.5 and §6, SHARD-v2 R60 P1 and H1–H5, CR1–CR7.
+- mutation-controls: `verification/rtdb/shells/r79-lineage-head.json`.
