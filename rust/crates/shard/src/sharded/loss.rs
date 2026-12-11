@@ -84,8 +84,11 @@ impl Sharded {
         // Every check first: nothing is sealed or written for a loss this build refuses.
         let mut planned = Vec::with_capacity(losses.len());
         for loss in &losses {
+            // Home's own loss is no owner's (R60 §2 "Home lost"): it is the database's, declared on the database itself (the desk's
+            // `DeclareLost`), and its successor D′ is a new database born at one shard (H1–H5), never a successor seat of home here.
             if loss.shard == ShardId::HOME {
-                return Err(unsupported("Home's own loss is declared on its database; its successor is born at one shard"));
+                return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
+                    "Home's loss is the database's own: declare the database lost (DeclareLost), and its successor is born at one shard"));
             }
             let lost = placement.stream_of(loss.shard).map(|stream| stream.database())
                 .ok_or_else(|| Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "Only an owner writing a database of its own is declared lost"))?;

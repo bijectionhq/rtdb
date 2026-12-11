@@ -4549,6 +4549,16 @@ class ShellTests(unittest.TestCase):
             ("        let restored = serving.writer().fork_lost(vec![loss]).await?;",),
         )
 
+    def test_home_s_own_loss_is_routed_to_the_database_s_declaration(self):
+        # SHARD-v2 R60 §2 "Home lost" H1: home's loss is the database's own, never an owner loss, and never "unsupported".
+        law = "home's own loss is the database's, routed to DeclareLost as a misuse, never an owner loss nor an unsupported refusal (SHARD-v2 R60 §2 H1)"
+        self.check_rejected_replacements(
+            "shard-owner-loss", law,
+            "                return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,\n                    \"Home's loss is the database's own",
+            ("                return Err(Anomaly::from_code(rtdb_writer::errors::RESTORE_UNSUPPORTED_SHARDED,\n                    \"Home's loss is the database's own",),
+        )
+        self.check_rejected_replacements("shard-owner-loss", law, "            if loss.shard == ShardId::HOME {", ("            if false {",))
+
     def test_a_declared_loss_pauses_and_its_succession_undoes_by_cut(self):
         # SHARD-v2 R60 L1, L2, L3, R1: the records of a declared loss of an owner while home survives.
         shell = "shard-loss"

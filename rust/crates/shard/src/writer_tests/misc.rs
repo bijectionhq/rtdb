@@ -164,3 +164,29 @@ async fn a_giver_lost_between_its_merge_place_and_its_adopted_rolls_forward_befo
         || head.catalog().composed_merges().is_empty()), "home's catalog composed the merge (or a root image already pruned it)");
     assert!(writer.sharded().unwrap().roots().iter().all(|root| root.shard != ShardId(1)), "the giver's root left the root of roots");
 }
+
+/// SHARD-v2 R60 §2 "Home lost" H1 (unrun; GUESSED fixture: the refusal comes before any seal, so no keeper is replaced): home named
+/// as a lost owner is a misuse, refused `TOPOLOGY_INVALID` naming the database's own declaration, before anything is sealed or
+/// written; home keeps its writer and the placement is unchanged.
+#[tokio::test]
+async fn home_named_as_a_lost_owner_is_refused_as_the_database_s_own_loss_before_anything_is_written() {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+    writer.split_shard(ShardId::HOME, ShardId(1), places, None).await.unwrap();
+    let placement = writer.sharded().unwrap().home().placement();
+    let evidence = logkeeper_contract::LossEvidence {
+        keepers: vec![logkeeper_contract::KeeperId(1)], statement: bytes::Bytes::from_static(b"terminated by the operator"),
+    };
+    let loss = crate::OwnerLoss { shard: ShardId::HOME, successor: Uuid::from_u128(0x484f_4d45), evidence };
+    let refused = writer.declare_owners_lost(vec![loss]).await.unwrap_err();
+    assert_eq!(refused.code.name, crate::errors::TOPOLOGY_INVALID.name, "{refused:?}");
+    assert_ne!(refused.code.name, rtdb_writer::errors::RESTORE_UNSUPPORTED_SHARDED.name, "home's loss is routed, never unsupported");
+    assert!(refused.message.as_deref().is_some_and(|message| message.contains("DeclareLost")), "it names the database's declaration: {refused:?}");
+    assert_eq!(writer.sharded().unwrap().home().placement(), placement, "nothing was declared");
+    assert!(writer.sharded().unwrap().home().declared_losses().is_empty(), "home holds no declared loss");
+}
