@@ -574,8 +574,8 @@ class ShellTests(unittest.TestCase):
              'self.committed.closes(unit) || self.copies.shard_placement().is_unit_erased(unit)',
              ('self.committed.closes(unit)', 'self.copies.shard_placement().is_unit_erased(unit)',)),
             ("the units a decision lands are its puts' units and the units it registers (SHARD-v2 §5.1 K9)",
-             'Effect::Put { table, cells, .. } => rtdb_tx::erased_units::put_units(table, |column| cells.get(column)).into_iter()\n            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),\n        Effect::Marker { unit, .. } | Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![*unit],',
-             ('Effect::Marker { unit, .. } | Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![*unit],', 'Effect::Put { table, cells, .. } => rtdb_tx::erased_units::put_units(table, |column| cells.get(column)).into_iter()\n            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),', 'Effect::Put { table, cells, .. } => rtdb_tx::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()\n            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),\n        Effect::Marker { unit, .. } | Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![*unit],',)),
+             'Effect::Put { cells, .. } => rtdb_tx::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()\n            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),\n        Effect::Marker { unit, .. } | Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![*unit],',
+             ('Effect::Marker { unit, .. } | Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![*unit],', 'Effect::Put { cells, .. } => rtdb_tx::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()\n            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),', 'Effect::Put { .. } => Vec::new(),\n        Effect::Marker { unit, .. } | Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![*unit],',)),
             ('a refusal at the append withdraws every decision from its version on, moving the speculative generation, and decides the suffix again (SHARD-v2 §5.1 K10)',
              'self.pipeline.withdraw_from(at.0);\n        let (kept, withdrawn): (Vec<ShardFrame>, Vec<ShardFrame>) = frames.into_iter().partition(|frame| frame.version < at);\n        released.extend(withdrawn.iter().map(|frame| frame.version));',
              ('let (kept, withdrawn): (Vec<ShardFrame>, Vec<ShardFrame>) = frames.into_iter().partition(|frame| frame.version < at);\n        released.extend(withdrawn.iter().map(|frame| frame.version));', 'self.pipeline.withdraw_from(at.0);\n        let (kept, withdrawn): (Vec<ShardFrame>, Vec<ShardFrame>) = frames.into_iter().partition(|frame| frame.version <= at);\n        released.extend(withdrawn.iter().map(|frame| frame.version));',)),
@@ -1458,11 +1458,14 @@ class ShellTests(unittest.TestCase):
 
     def test_held_erasure_preserves_subject_copies_and_masks_holds_and_exact_generations(self):
         for law, original, mutant in (
-            ("subject units have no effect on a held copy",
-             "units.retain(|unit| GenerationUnit::from_unit(unit).is_some());", ""),
-            ("subject units have no effect on a held copy",
-             "units.retain(|unit| GenerationUnit::from_unit(unit).is_some());",
-             "units = units.into_iter().filter_map(|unit| GenerationUnit::from_unit(&unit)).map(|gen| gen.protection.to_vec()).collect();"),
+            ("a new held image retains the hold and the source generations that stay open",
+             "source.row.units.difference(closing)", "source.row.units.iter()"),
+            ("a new held image retains the hold and the source generations that stay open",
+             "units.insert(hold_unit(&hold.id));", ""),
+            ("the erase writes the original image before applying source masks",
+             "Value::Binary(held_image(&source.row))", "Value::Binary(Vec::new())"),
+            ("held reads are governed by hold ID",
+             'Visibility { column: "hold".into() }', 'Visibility { column: "_place".into() }'),
             ("generation selection binds both the protection and the exact generation",
              "[Self::DOMAIN, &self.protection, &self.generation.to_be_bytes()].concat()",
              "[Self::DOMAIN, &self.protection].concat()"),
@@ -1471,17 +1474,15 @@ class ShellTests(unittest.TestCase):
              "protections.insert(generation.protection);"),
             ("held read membership is the hold unit",
              "Cow::Owned([hold_unit(hold)].into())", "Cow::Borrowed(&row.units)"),
-            ("held closure matching uses the original image's exact generations and hold",
-             "&& let Some(units) = held_erasure_units(hold, image)", "&& let Some(units) = Some(BTreeSet::new())"),
             ("unit posting membership uses the same held selection",
-             "entries.extend(crate::erase::erasure_units(table, row).iter()", "entries.extend(row.units.iter()"),
+             "entries.extend(row.units.iter()", "entries.extend(BTreeSet::new().iter()"),
             ("the erase judge selects held versions by the unit posting set",
-             "!erasure_units(&version.table, &version.row).is_disjoint(&erase.units)",
-             "!version.row.units.is_disjoint(&erase.units)"),
+             "!version.row.units.is_disjoint(&erase.units)", "true"),
             ("hosted erase decisions recheck the posting candidates by the same membership",
-             "!rtdb_typed::erase::erasure_units(table, row).is_disjoint(units)", "!row.units.is_disjoint(units)"),
-            ("stored held selection uses the hold and exact generations from the same selector",
-             "let units = held_erasure_units(hold, image).ok_or_else(invalid)?;", "let units = [hold_unit(hold)];"),
+             "|row| !row.units.is_disjoint(units)", "|_| true"),
+            ("a version's stored attachment digest is taken from its attachment cell",
+             "Value::Binary(unit) => Some(UnitDigest::of(unit)), _ => None",
+             "Value::Binary(_) => None, _ => None"),
             ("a matching hold unit or exact generation masks the held copy without a member's exact report",
              "units.iter().any(|unit| masks.closes(&unit.0))",
              "units.iter().all(|unit| masks.closes(&unit.0))"),
@@ -18206,25 +18207,19 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
     def test_no_subject_erase_masks_purges_or_refuses_a_held_copy(self):
-        # Bijection legal-hold contract (er-held correction) over R75, SHARD-v2 §5.1 K3, K9, X12: a held copy lands only its
-        # hold's unit and its image's exact generations, every one checked and registered, none exempted by the erase that
-        # writes it; K9 and the first split read the same selector; the owner tests keep each owner's copy readable.
         shell, law = "held-copy-subject-erase", "no subject erase masks, purges or refuses a held copy"
-        put = "let units = erased_units::put_units(table, |column| cells.get(column));"
+        put = "let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));"
+        filtered_put = (
+            "let units: Vec<Vec<u8>> = erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()"
+            ".filter(|unit| !self.closing.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)).collect();"
+        )
         for suffix, original, mutants in (
             (": a decision checks and registers every unit a held copy lands, none exempted by the erase that writes it (R75, SHARD-v2 §5.1 K3)",
-             put,
-             ("let units: Vec<Vec<u8>> = erased_units::put_units(table, |column| cells.get(column)).into_iter()"
-              ".filter(|unit| !self.closing.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)).collect();",
-              "let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));")),
-            (": a held copy lands its hold's unit and its image's exact generations by the shared selector, never a subject unit or a `_units` cell (R75)",
-             "(Some(hold), Some(image)) => rtdb_typed::erase::held_erasure_units(hold, image)",
-             ("(Some(_), Some(image)) => rtdb_typed::erase::held_image_units(image)",
-              "(Some(hold), Some(_)) => Some([rtdb_typed::erase::hold_unit(hold)].into())")),
+             put, (filtered_put, "let units = Vec::new();")),
             (": K9 refuses a held copy's append only by a unit the shared selector lands for it (SHARD-v2 §5.1 K9)",
-             "Effect::Put { table, cells, .. } => rtdb_tx::erased_units::put_units(table, |column| cells.get(column)).into_iter()",
-             ("Effect::Put { table, cells, .. } => rtdb_tx::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()",)),
-            (": the first split registers a held file's copies by their hold and exact generation units, by the table's erasure selector (R75, SHARD-v2 §5.1 K3, X12)",
+             "Effect::Put { cells, .. } => rtdb_tx::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()",
+             ("Effect::Put { .. } => Vec::new().into_iter()",)),
+            (": the first split registers a held file's copies by their stored attachments, by the table's erasure selector (R75, SHARD-v2 §5.1 K3, X12)",
              "for unit in erasure_units_of(table, event, memory)? {",
              ("for unit in rtdb_fold_persisted::catalog::event_units(event, memory)? {",)),
             (": the first split names each file's table to the selector (R75, SHARD-v2 §5.1 K3, X12)",
@@ -18242,9 +18237,10 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law + suffix, original, mutants)
         self.check_forbidden_replacements(
-            shell, law + ": no decision exempts a held copy's units by its own erase (R75)", put,
-            ("let units: Vec<Vec<u8>> = erased_units::put_units(table, |column| cells.get(column)).into_iter()"
-             ".filter(|unit| !rtdb_typed::erase::is_held_row(table) || !self.erases_now(unit)).collect();",))
+            shell, law + ": no decision exempts a held copy's units by its own erase (R75)", put, (filtered_put,))
+        self.check_rejected_replacements(
+            shell, law + ": an exact generation erase keeps its own capture under the hold unit",
+            "assert_eq!(copies[0].1, vec![held]);", ("",))
 
     def test_an_erase_that_names_no_row_wakes_the_interests_holding_the_rows_it_ends(self):
         for law, original, mutants in (

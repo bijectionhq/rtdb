@@ -149,7 +149,7 @@ impl State {
             }).collect();
             for history in keys.into_iter().filter_map(|key| table.rows.get(&key)) {
                 let source = history.iter().rev().find(|event| event.version.system_from < time.0 && event.valid.contains(time.0));
-                let Some(event) = source.filter(|event| event.erased(&table.def.def.table, units) && !event.erased(&table.def.def.table, previous)) else { continue; };
+                let Some(event) = source.filter(|event| event.erased(units) && !event.erased(previous)) else { continue; };
                 let Some(image) = event.image(&table.def) else { continue; };
                 for (_, projection, added, section) in &projections {
                     let keep = if image.row.live_at(time.0) {
@@ -256,7 +256,7 @@ impl MemoryDatabase {
         for entry in self.history.values() {
             for (name, table) in &entry.state.tables {
                 for (key, history) in &table.rows {
-                    if history.iter().any(|event| event.erased(name, units)) {
+                    if history.iter().any(|event| event.erased(units)) {
                         changes.insert(name.clone(), TableChanges { wholesale: Some(position), ..TableChanges::default() });
                         rows.insert((name.clone(), key), &table.visibility);
                     }

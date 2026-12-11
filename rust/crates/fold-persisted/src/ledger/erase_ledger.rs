@@ -514,7 +514,7 @@ pub fn family_mask_digest(issuer: Uuid, units: &[[u8; 32]], subjects: &ErasedSub
     }
 
     let mut hash = Sha256::new();
-    hash.update(b"rtdb.family-mask.hold-generations.v1\0");
+    hash.update(b"rtdb.family-mask.hold-attachments.v1\0");
     hash.update(issuer.as_bytes());
     hash.update(subjects.version.to_be_bytes());
     hash.update(subjects.t_e.0.to_be_bytes());

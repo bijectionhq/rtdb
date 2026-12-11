@@ -975,7 +975,7 @@ mod tests {
             position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
             origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: time, valid_time: Interval::ALL, recency: None,
-            operation: StoredOperation::Put(StructFields::from([("_place".into(), Value::Binary(vec![7]))])),
+            operation: StoredOperation::Put(StructFields::from([("hold".into(), Value::Binary(vec![7]))])),
         };
         assert!(readable_before(&head, &table, &[put(1)], time, Some(2), &scope));
         assert!(!readable_before(&head, &table, &[put(2), put(3)], time, Some(2), &scope));

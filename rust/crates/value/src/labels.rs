@@ -259,9 +259,9 @@ pub struct Visibility {
 }
 
 impl Visibility {
-    /// The kernel's held copies are governed at their in-row place at every cut.
+    /// The kernel's held copies are governed by their hold ID at every cut.
     pub fn builtin(table: &crate::id::TableRef) -> Option<&'static Self> {
-        static HELD: std::sync::LazyLock<Visibility> = std::sync::LazyLock::new(|| Visibility { column: "_place".into() });
+        static HELD: std::sync::LazyLock<Visibility> = std::sync::LazyLock::new(|| Visibility { column: "hold".into() });
         (table.schema == "sys" && table.table == "held").then(|| &*HELD)
     }
 

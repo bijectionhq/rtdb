@@ -121,19 +121,21 @@ mod tests {
         assert_eq!(found.attaches, BTreeSet::from([(UnitDigest::of(b"u").0, Cell::Home)]));
     }
 
-    /// er-held over SHARD-v2 §5.1 K3, X12: the first split registers a held file's rows by the shared selector: each copy's hold
-    /// unit and its image's generation units at the copy's cell, never the `_units` it does not have; a plain image unit, which an
-    /// erase never selects a held copy by, is not registered. GUESSED: a held page encodes `hold` and `image` as binary columns.
     #[test]
     fn a_held_file_registers_each_copy_by_its_hold_and_generation_units() {
         let generation = rtdb_value::unit_digest::GenerationUnit { protection: [7; 32], generation: 2 }.to_unit();
-        let image = serde_json::to_vec(&serde_json::json!({ "units": [b"plain".to_vec(), generation.clone()] })).unwrap();
+        let closed = rtdb_value::unit_digest::GenerationUnit { protection: [8; 32], generation: 1 }.to_unit();
+        let image = serde_json::to_vec(&serde_json::json!({ "units": [closed.clone(), generation.clone()] })).unwrap();
+        let hold_unit = rtdb_typed::erase::hold_unit(b"hold-1");
+        let units = Value::list(vec![Value::Binary(hold_unit.clone()), Value::Binary(generation.clone())]);
         let copy = StoredOperation::Put(StructFields::from([
             ("hold".into(), Value::Binary(b"hold-1".to_vec())),
             ("image".into(), Value::Binary(image)),
+            (rtdb_typed::model::UNITS.into(), units.clone()),
         ]));
         let fields = StructFields::from([
             ("hold".into(), Value::Binary(vec![1]).logical_type()), ("image".into(), Value::Binary(vec![1]).logical_type()),
+            (rtdb_typed::model::UNITS.into(), units.logical_type()),
         ]);
         let iid = [0x40, 0, 0, 1, 0, 0, 0, 2, 9, 9, 9, 9, 9, 9, 9, 9];
         let page = build_event_batch(&[event(iid, 1, copy)], Some(fields), None).unwrap();
@@ -141,9 +143,8 @@ mod tests {
         let mut found = FileAttachments::default();
         found.observe_page(&page, &TableRef::new("sys", "held"), true, &memory).unwrap();
         let cell = Cell::At(Iid(iid).cell());
-        assert_eq!(found.attaches.len(), 2, "the hold's unit and the one generation unit, at the copy's cell");
-        assert!(found.attaches.contains(&(UnitDigest::of(&generation).0, cell)));
-        assert!(!found.attaches.contains(&(UnitDigest::of(b"plain").0, cell)), "a plain image unit selects no held copy");
-        assert!(found.attaches.iter().all(|(_, at)| *at == cell));
+        assert_eq!(found.attaches, [
+            (UnitDigest::of(&hold_unit).0, cell), (UnitDigest::of(&generation).0, cell),
+        ].into());
     }
 }

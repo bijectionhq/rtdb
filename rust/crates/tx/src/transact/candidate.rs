@@ -479,11 +479,8 @@ impl<'a> Candidate<'a> {
                 for row in rows {
                     let (valid, cells, expires_at) = self.put_cells(table, &definition, row)?;
                     self.key_placed(table, &row.id, Some(&cells))?;
-                    // No write lands a row carrying a unit an erase ordered at or before this decision closed. A held copy lands
-                    // its hold's unit and its image's exact generation units (R75, the shared selector), never its subject's: a
-                    // subject erase, the one that creates the copy included, closes none of them, so it neither refuses the copy
-                    // nor registers it under the subject, and only its hold's own erase or a generation purge reaches it.
-                    let units = erased_units::put_units(table, |column| cells.get(column));
+                    // No write lands a row carrying a unit an erase ordered at or before this decision closed.
+                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
                     rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
                     // The first write of a unit into a place at the owner of the row's cell attaches it (SHARD-v2 §5.1 K3).
                     let cell = row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), &row.id, Some(&cells))?;

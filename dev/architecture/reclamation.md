@@ -121,9 +121,11 @@ The attachment encodes a fixed tag, the caller's 32-byte protection identity and
 A reseal replaces the whole row with the current wrapping generations.
 Closing a generation through family erasure selects every version wrapped under that exact generation, even when other protections also wrap it.
 Fork and restore preserve the original bytes and the inherited closure.
-The derived writes and masks commit in the same decision.
-The judge, unit index and masks select held copies by the hold unit or an exact protection generation in the canonical image.
-An ordinary subject erase leaves a held copy readable and never moves its image to a different hold.
+The erase writes each selected source version's canonical image to sys.held before masking the source, and commits both in the same decision.
+A held copy stores its hold unit and the source version's exact generations that the decision leaves open.
+The canonical image retains every original unit.
+The judge, unit index, read masks and physical purge select held copies by their stored attachments.
+Erasing the hold unit removes all its copies, and closing an attached generation removes any existing copy that still carries it.
 Flush and compaction publish hold and generation filter evidence.
 Older evidence keeps a held file eligible for purge.
 R53 patches the actual matching versions in each retained file view, including views inherited across fork and restore.

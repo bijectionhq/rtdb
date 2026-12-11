@@ -3035,7 +3035,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Held images use one unit selection (R42, R52, R53/K11, R66, R75)
 
-Bind the index, erase judge and family read mask to the hold and exact image generations in `spec/erasure.allium` and `spec/read.allium`.
+Bind the index, erase judge and family read mask to the attached hold unit and still-open exact generations in `spec/erasure.allium` and `spec/read.allium`.
 Check that a closure masks an image even before a member resolves exact versions, including when a fork, promotion or restore inherits the image.
 Bind retained-file purge to the matching coordinates of that file view and require that a descriptor predating hold and generation evidence cannot exclude it.
 Model reseal as replacement by an injective generation unit and prove that closing an older generation cannot select the successor on that attachment.
@@ -3080,12 +3080,16 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: SHARD-v2 R73, R60 §4 and §7.1 (layout kept); `verification/rtdb/shells/reaction-custody.json`, `shard-restore-in-place.json`; `spec/control-plane.allium` `AReactionCustodyRestoreAdoptsTheExactCheckpointOrRefuses` (now with `recarried`).
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_restore_of_shards_adopts_each_owner_s_exact_reaction_checkpoint_or_refuses`.
 
-## er-held (R75) over SHARD-v2 §5.1 K3, K9, X12: a held copy registers under its hold, and no subject erase reaches it
+## Held copies register, are judged and are scanned by stored attachments (R75, K3, K9, X12)
 
 - status: todo
-- files: `rust/crates/tx/src/erased_units.rs` (`put_units`), `rust/crates/tx/src/transact/candidate.rs` (`Candidate::execute_row`), `rust/crates/tx/src/transact/state.rs` (held-unit marker prefetch), `rust/crates/shard/src/writer/fold_set.rs` (`written_units`), `rust/crates/maintenance/src/unit_backfill.rs` (`FileAttachments::observe`, `scan_file`), `rust/crates/shard/src/writer/first_split.rs` (`HomeFiles::next`).
-- obligation: (1) the units a put lands are those the erase judge, the index and the family mask select (`erasure_units`): a held copy's hold unit and its image's exact generation units (one per wrapping protection), never a subject unit, every other row's `_units`; (2) a put landing a unit an earlier erase closed is refused `Erased`, and in a registering database each such unit not yet marked at the copy's place is registered there (K3), so X12 holds for held copies at any owner and a held copy registers under its hold, never under its subject; (3) no unit a held copy lands is exempted from (1)–(2) by the erase that writes it; with (1), a subject erase never refuses, masks (K6), K9-refuses or K11-purges a held copy at any owner, and only the erase of the hold's own unit (a lift) or a generation purge reaches it; (4) K9's append check reads the same selector; (5) the first split's registration scan selects each file's puts by its table's selector, legacy held files included; (6) N = 1 unchanged (nothing registers).
-- maps-to: SHARD-v2 §5.1 K3, K6, K9, K11, X12; Bijection legal-hold contract (er-held correction, 4fb5b0488e), spec/erasure.allium EraseByUnit; `verification/rtdb/shells/held-copy-subject-erase.json`, `erased-units.json`, `scoped-erase.json`.
+- files: `rust/crates/typed/src/judge.rs` (`held_copy`), `rust/crates/tx/src/transact/candidate.rs` (`Candidate::execute_row`), `rust/crates/shard/src/writer/fold_set.rs` (`written_units`), `rust/crates/maintenance/src/unit_backfill.rs` (`FileAttachments::observe`, `scan_file`).
+- obligation: capture preserves the canonical image and stores the hold unit and the source generations that the capture decision leaves open.
+  Every attachment is checked for closure and registered at the copy's owner.
+  A write attached to a closed unit is refused `Erased`.
+  A subsequent erase of the hold unit or a stored generation attachment reaches the copy.
+  Marker prefetch, registration, the K9 append check and the first split's file scan use the stored attachments.
+- maps-to: `spec/erasure.allium` `EraseByUnit`, `verification/rtdb/shells/held-copy-subject-erase.json`, `erased-units.json`, `scoped-erase.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_no_subject_erase_masks_purges_or_refuses_a_held_copy`.
 
 ## SHARD-v2 R60 P1 §3: a merge composes home's catalog by owned-cells masks once, at its Adopted

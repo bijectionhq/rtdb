@@ -28,8 +28,8 @@ pub fn stored_event_slot(masks: &LineageErasures, table: &TableRef, event: &Stor
     masks.slot(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()).or_else(|| {
         let StoredOperation::Put(cells) = &event.operation else { return None };
         let columns = unit_mask_columns(masks, table);
-        let [first, rest @ ..] = columns else { return None };
-        crate::catalog::attachment_digests(columns, cells.get(*first), rest.first().and_then(|column| cells.get(*column)))
+        let [column] = columns else { return None };
+        crate::catalog::attachment_digests(columns, cells.get(*column))
             .map_or(true, |units| units.iter().any(|unit| masks.closes(&unit.0)))
             .then_some(Slot::Tombstone)
     })
@@ -95,13 +95,13 @@ mod tests {
     }
 
     #[test]
-    fn a_held_image_is_masked_by_its_hold_or_exact_generation_without_an_exact_resolution() {
+    fn a_held_image_is_masked_by_its_stored_attachments_without_an_exact_resolution() {
         let table = TableRef::new("sys", "held");
         let old = rtdb_value::unit_digest::GenerationUnit { protection: [8; 32], generation: 1 };
-        let next = rtdb_value::unit_digest::GenerationUnit { generation: 2, ..old };
-        let image = Value::Binary(serde_json::to_vec(&serde_json::json!({"units":[b"u".to_vec(), old.to_unit()]})).unwrap());
+        let next = rtdb_value::unit_digest::GenerationUnit { protection: [7; 32], generation: 2 };
+        let image = Value::Binary(serde_json::to_vec(&serde_json::json!({"units":[b"u".to_vec(), old.to_unit(), next.to_unit()]})).unwrap());
         let hold = Value::Binary(b"standing".to_vec());
-        let attachments = Value::list(vec![Value::Binary(b"u".to_vec())]);
+        let attachments = Value::list(vec![Value::Binary(hold_unit(b"standing")), Value::Binary(next.to_unit())]);
         let event = StoredEvent {
             position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(10),
             commit_position: 3, valid_time: Interval::ALL, recency: None,
@@ -117,12 +117,12 @@ mod tests {
         let borrowed = rows.borrow_event(0).unwrap();
         let memory = MemoryBudget::new(1 << 20);
         let mut masks = LineageErasures::default();
-        masks.close_units([UnitDigest::of(b"u").0, UnitDigest::of(&next.to_unit()).0], Timestamp(40));
+        masks.close_units([UnitDigest::of(b"u").0, UnitDigest::of(&old.to_unit()).0], Timestamp(40));
         let columns = unit_mask_columns(&masks, &table);
-        assert_eq!(columns, [HOLD_ID, HELD_IMAGE]);
+        assert_eq!(columns, [UNITS]);
         assert!(!hides_stored_event(&masks, &table, &event));
         assert!(!borrowed_event_unit_masked(&masks, columns, &borrowed, &memory).unwrap());
-        for unit in [hold_unit(b"standing"), old.to_unit()] {
+        for unit in [hold_unit(b"standing"), next.to_unit()] {
             let mut closed = masks.clone();
             closed.close_units([UnitDigest::of(&unit).0], Timestamp(50));
             assert!(hides_stored_event(&closed, &table, &event));

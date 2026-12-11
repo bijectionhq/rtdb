@@ -156,7 +156,7 @@ pub async fn page<S: SectionSource>(
         let mut size = size_of::<Contributor>() + row.id.len() + row.place.len();
         let label = visibility.and_then(|column| row.visibility_label(column)).map(<[u8]>::to_vec);
         size += label.as_ref().map_or(0, Vec::len);
-        let units = crate::erase::erasure_units(table, &row).into_owned();
+        let units = row.units;
         size = units.iter().fold(size, |size, unit| size.saturating_add(size_of::<Vec<u8>>() + unit.len()));
         let mut columns = BTreeMap::new();
         for (name, value) in row.columns.into_iter().filter(|(name, _)| request.columns.contains(name)) {

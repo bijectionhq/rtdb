@@ -132,7 +132,7 @@ impl State {
         };
         let now = self.time.unwrap_or(Timestamp::MIN).0;
         table.rows.get(&row.row_key).and_then(|events| events.iter().rev().find(|event| event.valid.contains(now)))
-            .is_some_and(|event| event.erased(&table.def.def.table, erased))
+            .is_some_and(|event| event.erased(erased))
     }
 
     pub(super) fn erased_armings<'a>(&'a self, erased: &'a BTreeSet<UnitDigest>) -> impl Iterator<Item = Uuid> + 'a {

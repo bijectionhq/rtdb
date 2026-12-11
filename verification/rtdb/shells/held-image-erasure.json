@@ -5,9 +5,7 @@
         "rust/crates/typed/src/erase.rs"
       ],
       "require": {
-        "subject units have no effect on a held copy": "pub fn held_erasure_units[\\s\\S]*?units\\.retain\\(\\|unit\\| GenerationUnit::from_unit\\(unit\\)\\.is_some\\(\\)\\);\\s*units\\.insert\\(hold_unit\\(hold\\)\\);\\s*Some\\(units\\)",
-        "held read membership is the hold unit": "let Some\\(Value::Id\\(hold\\)\\) = row\\.columns\\.get\\(HOLD_ID\\) else \\{ return Cow::Owned\\(BTreeSet::new\\(\\)\\) \\};\\s*Cow::Owned\\(\\[hold_unit\\(hold\\)\\]\\.into\\(\\)\\)",
-        "held closure matching uses the original image's exact generations and hold": "\\&\\& let Some\\(units\\) = held_erasure_units\\(hold, image\\)\\s*\\{\\s*return Cow::Owned\\(units\\);"
+        "held read membership is the hold unit": "let Some\\(Value::Id\\(hold\\)\\) = row\\.columns\\.get\\(HOLD_ID\\) else \\{ return Cow::Owned\\(BTreeSet::new\\(\\)\\) \\};\\s*Cow::Owned\\(\\[hold_unit\\(hold\\)\\]\\.into\\(\\)\\)"
       }
     },
     {
@@ -15,7 +13,7 @@
         "rust/crates/typed/src/seek.rs"
       ],
       "require": {
-        "unit posting membership uses the same held selection": "entries\\.extend\\(crate::erase::erasure_units\\(table, row\\)\\.iter\\(\\)\\.map\\(\\|unit\\| put\\(Index::Units, units_key\\(unit, \\&key\\)\\)\\)\\);"
+        "unit posting membership uses the same held selection": "entries\\.extend\\(row\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| put\\(Index::Units, units_key\\(unit, &key\\)\\)\\)\\);"
       }
     },
     {
@@ -23,7 +21,9 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "the erase judge selects held versions by the unit posting set": "view\\.unit_versions\\(\\)\\?\\.iter\\(\\)\\.filter\\(\\|version\\| !erasure_units\\(\\&version\\.table, \\&version\\.row\\)\\.is_disjoint\\(\\&erase\\.units\\)\\)"
+        "the erase judge selects held versions by the unit posting set": "view\\.unit_versions\\(\\)\\?\\.iter\\(\\)\\.filter\\(\\|version\\| !version\\.row\\.units\\.is_disjoint\\(&erase\\.units\\)\\)",
+        "a new held image retains the hold and the source generations that stay open": "source\\.row\\.units\\.difference\\(closing\\)\\s*\\.filter\\(\\|unit\\| GenerationUnit::from_unit\\(unit\\)\\.is_some\\(\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*units\\.insert\\(hold_unit\\(&hold\\.id\\)\\);",
+        "the erase writes the original image before applying source masks": "Value::Binary\\(held_image\\(&source\\.row\\)\\)[\\s\\S]*?let copy = held_copy\\(hold, source, &closing\\);\\s*emitted\\.push\\(Write::Put \\{ table: held_table\\(\\)\\.table, row: copy \\}\\);[\\s\\S]*?emitted\\.push\\(Write::Erase"
       }
     },
     {
@@ -31,7 +31,7 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "hosted erase decisions recheck the posting candidates by the same membership": "carrying_versions\\(view, definitions, \\&ranges, \\|table, row\\| !rtdb_typed::erase::erasure_units\\(table, row\\)\\.is_disjoint\\(units\\)\\)"
+        "hosted erase decisions recheck the posting candidates by the same membership": "carrying_versions\\(view, definitions, &ranges, \\|row\\| !row\\.units\\.is_disjoint\\(units\\)\\)"
       }
     },
     {
@@ -39,7 +39,7 @@
         "rust/crates/fold-persisted/src/catalog/unit_filter.rs"
       ],
       "require": {
-        "stored held selection uses the hold and exact generations from the same selector": "let units = held_erasure_units\\(hold, image\\)\\.ok_or_else\\(invalid\\)\\?;\\s*return Ok\\(units\\.iter\\(\\)\\.map\\(\\|unit\\| UnitDigest::of\\(unit\\)\\)\\.collect\\(\\)\\);"
+        "a version's stored attachment digest is taken from its attachment cell": "Ok\\(units\\.iter\\(\\)\\.filter_map\\(\\|unit\\| match unit\\.as_ref\\(\\) \\{ Value::Binary\\(unit\\) => Some\\(UnitDigest::of\\(unit\\)\\), _ => None \\}\\)\\.collect\\(\\)\\)"
       }
     },
     {
@@ -47,7 +47,7 @@
         "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
       ],
       "require": {
-        "a matching hold unit or exact generation masks the held copy without a member's exact report": "crate::catalog::attachment_digests\\(columns, cells\\.get\\(\\*first\\), rest\\.first\\(\\)\\.and_then\\(\\|column\\| cells\\.get\\(\\*column\\)\\)\\)\\s*\\.map_or\\(true, \\|units\\| units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes\\(\\&unit\\.0\\)\\)\\)\\s*\\.then_some\\(Slot::Tombstone\\)"
+        "a matching hold unit or exact generation masks the held copy without a member's exact report": "crate::catalog::attachment_digests\\(columns, cells\\.get\\(\\*column\\)\\)\\s*\\.map_or\\(true, \\|units\\| units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes\\(&unit\\.0\\)\\)\\)\\s*\\.then_some\\(Slot::Tombstone\\)"
       }
     },
     {
@@ -80,6 +80,14 @@
       ],
       "require": {
         "a row has one generation per protection and bounds both attachment kinds": "if !protections\\.insert\\(generation\\.protection\\) \\{ return false; \\}[\\s\\S]*?protections\\.len\\(\\) <= MAX_ROW_UNITS && ordinary <= MAX_ROW_UNITS"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/labels.rs"
+      ],
+      "require": {
+        "held reads are governed by hold ID": "static HELD:[\\s\\S]*?Visibility \\{ column: \\\"hold\\\"\\.into\\(\\) \\}[\\s\\S]*?table\\.schema == \\\"sys\\\" && table\\.table == \\\"held\\\""
       }
     }
   ]

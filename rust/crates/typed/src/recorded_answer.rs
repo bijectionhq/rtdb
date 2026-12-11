@@ -120,7 +120,8 @@ const HELD_ENCODING: &[u8] = b"rtdb.held-answer\x03";
 const AGGREGATE_PAGE_ENCODING: &[u8] = b"rtdb.held-answer.aggregate\x03";
 const SIGNED_VECTOR_ENCODING: &[u8] = b"rtdb.held-answer.vector\x03";
 const LEGACY_IMAGE_UNIT_PREMISE: &[u8] = b"rtdb.held-answer.image-units\x01";
-const HELD_ERASURE_PREMISE: &[u8] = b"rtdb.held-answer.hold-generation\x01";
+const PREVIOUS_HELD_ERASURE_PREMISE: &[u8] = b"rtdb.held-answer.hold-generation\x01";
+const HELD_ERASURE_PREMISE: &[u8] = b"rtdb.held-answer.hold-attachments\x01";
 const RECIPE_ENCODING: &[u8] = b"rtdb.answer-recipe\x01";
 
 pub fn recipe_digest(recipe: &[u8]) -> Digest {
@@ -244,7 +245,7 @@ impl RecordedAnswer {
             for (version, (row, _)) in rows.into_iter().filter(|(_, (row, _))| predicate.valid.admits(&row.valid)) {
                 erasure.add_version(&table, version, &row, budget)?;
                 if predicate.table.is_held() && matches!(self.query.shape, Shape::Count | Shape::CompleteCount) {
-                    erasure.add_unit_refs(&crate::erase::erasure_units(&predicate.table, &row), budget)?;
+                    erasure.add_unit_refs(&row.units, budget)?;
                 }
             }
             for row in admitted_staged_rows(&self.query, cut.system_time, access, visibility).filter(|row| predicate.matches(row)) {
@@ -516,7 +517,8 @@ impl RecordedAnswer {
 
     /// The body stored directly by a single log, or reassembled from a placed set.
     pub fn is_held_body(body: &[u8]) -> bool {
-        let body = body.strip_prefix(HELD_ERASURE_PREMISE).or_else(|| body.strip_prefix(LEGACY_IMAGE_UNIT_PREMISE)).unwrap_or(body);
+        let body = [HELD_ERASURE_PREMISE, PREVIOUS_HELD_ERASURE_PREMISE, LEGACY_IMAGE_UNIT_PREMISE].into_iter()
+            .find_map(|premise| body.strip_prefix(premise)).unwrap_or(body);
         [HELD_ENCODING, AGGREGATE_PAGE_ENCODING, SIGNED_VECTOR_ENCODING].iter().any(|tag| body.starts_with(tag))
     }
 
@@ -597,7 +599,7 @@ fn decode_held(body: &[u8]) -> Result<(HeldAnswer, bool, bool)> {
 }
 
 fn read_held(body: &[u8]) -> Result<Option<(HeldAnswer, bool, bool)>> {
-    if body.starts_with(LEGACY_IMAGE_UNIT_PREMISE) { return Ok(None); }
+    if body.starts_with(LEGACY_IMAGE_UNIT_PREMISE) || body.starts_with(PREVIOUS_HELD_ERASURE_PREMISE) { return Ok(None); }
     let held_erasure = body.strip_prefix(HELD_ERASURE_PREMISE);
     let body = held_erasure.unwrap_or(body);
     let (body, aggregate_page, signed_vector) = if let Some(body) = body.strip_prefix(AGGREGATE_PAGE_ENCODING) { (body, true, false) }
@@ -692,10 +694,12 @@ mod tests {
         assert!(RecordedAnswer::held_erasure(&old).is_err());
         assert_eq!(RecordedAnswer::held_erasure_for_purge(&old).unwrap(), None);
 
-        let reversed = [LEGACY_IMAGE_UNIT_PREMISE, &old].concat();
-        assert!(RecordedAnswer::is_held_body(&reversed));
-        assert!(RecordedAnswer::held_erasure(&reversed).is_err());
-        assert_eq!(RecordedAnswer::held_erasure_for_purge(&reversed).unwrap(), None);
+        for premise in [PREVIOUS_HELD_ERASURE_PREMISE, LEGACY_IMAGE_UNIT_PREMISE] {
+            let previous = [premise, &old].concat();
+            assert!(RecordedAnswer::is_held_body(&previous));
+            assert!(RecordedAnswer::held_erasure(&previous).is_err());
+            assert_eq!(RecordedAnswer::held_erasure_for_purge(&previous).unwrap(), None);
+        }
 
         let current = [HELD_ERASURE_PREMISE, &old].concat();
         assert!(RecordedAnswer::is_held_body(&current));

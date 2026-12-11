@@ -7,7 +7,7 @@ use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL, SYSTEM_PRINCIPAL};
 use rtdb_index::total::Overflow;
 use crate::submit::{ExpiredEvent, SubmitWork, UniqueCondition, UniqueRead};
-use crate::{erase::{HELD_IMAGE, HOLD_ID, erasure_units, held_erasure_units, held_image}, filter::Predicate, model::{expiry_live_at, held_table, ColumnType, Defined, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use crate::{erase::{HELD_IMAGE, HOLD_ID, held_image, hold_unit, valid_held_attachments}, filter::Predicate, model::{expiry_live_at, held_table, ColumnType, Defined, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
 
@@ -126,14 +126,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     }
 
     fn require_label(&self, column: Option<&str>, row: &Row) -> Result<(), Refusal> {
-        let label = match column {
-            Some(crate::model::PLACE) => Some(row.place.as_slice()),
-            Some(column) => match row.columns.get(column) {
-                Some(Value::Binary(label)) => Some(label.as_slice()),
-                _ => None,
-            },
-            None => None,
-        }.filter(|label| !label.is_empty());
+        let label = column.and_then(|column| row.visibility_label(column));
         self.visibility.require(column.is_some(), label).map_err(|_| Refusal::ProtectedRowUnreadable)
     }
 
@@ -539,7 +532,7 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
             }
             Write::Delete { table, key, valid } => self.replace(table, key.clone(), valid.at(self.view.time), None)?,
             Write::Erase { table, key, units, .. } => {
-                let kept = self.slices(table, key)?.iter().filter(|row| erasure_units(table, row).is_disjoint(units)).cloned().collect();
+                let kept = self.slices(table, key)?.iter().filter(|row| row.units.is_disjoint(units)).cloned().collect();
                 self.rows.insert((table.clone(), key.clone()), kept);
             }
             Write::EndExpiries { .. } | Write::FoldExpired { .. } => {}
@@ -549,10 +542,11 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
 }
 
 /// The `sys.held` copy of one erased version under `hold`, keyed by the hold, the source row and the version.
-fn held_copy(hold: &crate::submit::Hold, source: &crate::submit::UnitVersion) -> Row {
+fn held_copy(hold: &crate::submit::Hold, source: &crate::submit::UnitVersion, closing: &BTreeSet<Vec<u8>>) -> Row {
+    use rtdb_value::unit_digest::GenerationUnit;
     let mut digest = Sha256::new();
     digest.update(b"rtdb.typed.v1/held\0");
-    for part in [hold.id.as_slice(), source.table.to_string().as_bytes(), &source.row.id] {
+    for part in [hold.id.as_slice(), source.table.to_string().as_bytes(), &source.row.place, &source.row.id] {
         digest.update((part.len() as u64).to_be_bytes());
         digest.update(part);
     }
@@ -560,8 +554,10 @@ fn held_copy(hold: &crate::submit::Hold, source: &crate::submit::UnitVersion) ->
     digest.update(source.version.version.to_be_bytes());
     digest.update(source.version.ordinal.to_be_bytes());
     let id: Digest = digest.finalize().into();
-    let image = held_image(&source.row);
-    let units = held_erasure_units(&hold.id, &image).expect("a canonical row image");
+    // A generation closed in this decision stays in the source image, while the hold takes custody of the copy.
+    let mut units: BTreeSet<_> = source.row.units.difference(closing)
+        .filter(|unit| GenerationUnit::from_unit(unit).is_some()).cloned().collect();
+    units.insert(hold_unit(&hold.id));
     Row {
         id: id.to_vec(),
         place: match &hold.at {
@@ -577,7 +573,7 @@ fn held_copy(hold: &crate::submit::Hold, source: &crate::submit::UnitVersion) ->
             ("source_id".to_owned(), Value::Id(source.row.id.clone())),
             ("source_place".to_owned(), Value::Binary(source.row.place.clone())),
             ("origin".to_owned(), Value::Int64(i64::try_from(source.origin).unwrap_or(i64::MAX))),
-            (HELD_IMAGE.to_owned(), Value::Binary(image)),
+            (HELD_IMAGE.to_owned(), Value::Binary(held_image(&source.row))),
         ]
         .into(),
     }
@@ -840,6 +836,7 @@ fn materialize<'v, V: Predecessor>(
             Mutation::Put { table, row } => {
                 let def = overlay.defined(table)?;
                 let row = identity.row(&def, row, mutation)?;
+                if table.is_held() && !valid_held_attachments(&row) { return Err(Refusal::InvalidMutation { mutation }); }
                 if !row.live_at(identity.time.0) { return Err(Refusal::Expired { mutation }); }
                 emitted.push(Write::Put { table: table.clone(), row });
             }
@@ -896,27 +893,28 @@ fn materialize<'v, V: Predecessor>(
             }
             Mutation::Erase(erase) => {
                 // An erase is issued at the root of its fork family, whence its ledger entry reaches every descendant.
-                if view.has_open_ancestor() { return Err(Refusal::InvalidMutation { mutation }); }
+                if view.has_open_ancestor() || erase.hold.as_ref().is_some_and(|hold| {
+                    hold.id.is_empty() || hold.id.len() > crate::model::MAX_KEY_BYTES
+                }) {
+                    return Err(Refusal::InvalidMutation { mutation });
+                }
                 // Exactly the versions that carry an erased unit are erased, each as a tombstone over its own valid-time
                 // slice; every other version of their rows stays as it was, history included.
                 let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
-                for source in view.unit_versions()?.iter().filter(|version| !erasure_units(&version.table, &version.row).is_disjoint(&erase.units)) {
-                    if let Some(hold) = &erase.hold
-                        && !source.table.is_held()
-                        && !source.row.units.intersection(&closing)
-                            .any(|unit| rtdb_value::unit_digest::GenerationUnit::from_unit(unit).is_some())
-                    {
+                for source in view.unit_versions()?.iter().filter(|version| !version.row.units.is_disjoint(&erase.units)) {
+                    if let Some(hold) = &erase.hold && !source.table.is_held() {
                         judged.require_visible(&source.table, &source.row)?;
-                        emitted.push(Write::Put { table: held_table().table, row: held_copy(hold, source) });
+                        let copy = held_copy(hold, source, &closing);
+                        emitted.push(Write::Put { table: held_table().table, row: copy });
                     }
                     let (versions, units) = rows.entry((source.table.clone(), source.row.key())).or_default();
                     versions.insert(source.version);
-                    units.extend(erasure_units(&source.table, &source.row).intersection(&erase.units).cloned());
+                    units.extend(source.row.units.intersection(&erase.units).cloned());
                 }
                 for ((table, key), (versions, units)) in rows {
                     let current = overlay.stored(&table, &key)?;
                     if let Some(row) = &current { judged.require_visible(&table, row)?; }
-                    let ends_visible = current.as_ref().is_some_and(|row| !erasure_units(&table, row).is_disjoint(&erase.units));
+                    let ends_visible = current.as_ref().is_some_and(|row| !row.units.is_disjoint(&erase.units));
                     emitted.push(Write::Erase {
                         table, key, permit: erase.permit, units, versions: versions.into_iter().collect(), ends_visible,
                     });

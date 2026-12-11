@@ -111,11 +111,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_builtin_held_table_is_governed_by_its_place_at_an_empty_cut() {
+    fn the_builtin_held_table_is_governed_by_its_hold_at_an_empty_cut() {
         let head = CapturedHead::empty_in_memory([1; 16]);
         let table = TableRef::new("sys", "held");
         let visibility = visibility_at(&head, &table, Timestamp::MIN).unwrap();
-        assert_eq!(visibility.column, "_place");
+        assert_eq!(visibility.column, "hold");
         let scope = rtdb_value::labels::ReaderScope::PublicOnly;
         assert_eq!(scope.for_table(visibility_at(&head, &table, Timestamp::MIN).is_some()), rtdb_value::labels::RowAccess::Hidden);
     }

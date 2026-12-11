@@ -754,6 +754,7 @@ impl Row {
         if column == PLACE { return Some(&self.place); }
         match self.columns.get(column) {
             Some(Value::Binary(label)) => Some(label),
+            Some(Value::Id(label)) if column == crate::erase::HOLD_ID => Some(label),
             _ => None,
         }
     }

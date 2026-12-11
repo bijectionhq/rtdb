@@ -1,23 +1,15 @@
 {
   "checks": [
     {
-      "note": "Bijection legal-hold contract (er-held correction) over SHARD-v2 §5.1 K3, K9, K6, K11, X12 and R75: a held copy belongs to its hold, and only its hold's own erase (or lift) or a generation purge of a protection its image wraps reaches it. A subject erase, the one that writes the copy included, never masks, purges or refuses it at any owner.",
+      "note": "A held copy stores its hold unit and any exact generations the decision leaves open (R75, K3, K6, K9, K11, X12).",
       "paths": [
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "no subject erase masks, purges or refuses a held copy: a decision checks and registers every unit a held copy lands, none exempted by the erase that writes it (R75, SHARD-v2 §5.1 K3)": "let units = erased_units::put_units\\(table, \\|column\\| cells\\.get\\(column\\)\\);\\s*rtdb_typed::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;[\\s\\S]*?self\\.register_units\\(cell, &units\\)\\?;"
+        "no subject erase masks, purges or refuses a held copy: a decision checks and registers every unit a held copy lands, none exempted by the erase that writes it (R75, SHARD-v2 §5.1 K3)": "let units = erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\);\\s*rtdb_typed::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;[\\s\\S]*?self\\.register_units\\(cell, &units\\)\\?;"
       },
       "forbid": {
-        "no subject erase masks, purges or refuses a held copy: no decision exempts a held copy's units by its own erase (R75)": "fn erases_now\\b|is_held_row\\(table\\)\\s*\\|\\|\\s*!self\\."
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/erased_units.rs"
-      ],
-      "require": {
-        "no subject erase masks, purges or refuses a held copy: a held copy lands its hold's unit and its image's exact generations by the shared selector, never a subject unit or a `_units` cell (R75)": "if rtdb_typed::erase::is_held_row\\(table\\) \\{[\\s\\S]*?\\(Some\\(hold\\), Some\\(image\\)\\) => rtdb_typed::erase::held_erasure_units\\(hold, image\\)\\.map\\(\\|units\\| units\\.into_iter\\(\\)\\.collect\\(\\)\\)\\.unwrap_or_default\\(\\),\\s*_ => Vec::new\\(\\),\\s*\\};\\s*\\}\\s*row_units\\(cell\\(rtdb_typed::model::UNITS\\)\\)"
+        "no subject erase masks, purges or refuses a held copy: no decision exempts a held copy's units by its own erase (R75)": "fn erases_now\\b|is_held_row\\(table\\)\\s*\\|\\|\\s*!self\\.|filter\\(\\|unit\\| !self\\.closing\\.contains"
       }
     },
     {
@@ -25,7 +17,7 @@
         "rust/crates/shard/src/writer/fold_set.rs"
       ],
       "require": {
-        "no subject erase masks, purges or refuses a held copy: K9 refuses a held copy's append only by a unit the shared selector lands for it (SHARD-v2 §5.1 K9)": "Effect::Put \\{ table, cells, \\.\\. \\} => rtdb_tx::erased_units::put_units\\(table, \\|column\\| cells\\.get\\(column\\)\\)\\.into_iter\\(\\)"
+        "no subject erase masks, purges or refuses a held copy: K9 refuses a held copy's append only by a unit the shared selector lands for it (SHARD-v2 §5.1 K9)": "Effect::Put \\{ cells, \\.\\. \\} => rtdb_tx::erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\)\\.into_iter\\(\\)"
       }
     },
     {
@@ -34,8 +26,8 @@
         "rust/crates/shard/src/writer/first_split.rs"
       ],
       "require": {
-        "no subject erase masks, purges or refuses a held copy: the first split registers a held file's copies by their hold and exact generation units, by the table's erasure selector (R75, SHARD-v2 §5.1 K3, X12)": "for unit in erasure_units_of\\(table, event, memory\\)\\? \\{",
-        "no subject erase masks, purges or refuses a held copy: the first split names each file's table to the selector (R75, SHARD-v2 §5.1 K3, X12)": "trie\\.data_object\\(\\)\\.as_ref\\(\\), &table, placed, &self\\.memory,"
+        "no subject erase masks, purges or refuses a held copy: the first split names each file's table to the selector (R75, SHARD-v2 §5.1 K3, X12)": "trie\\.data_object\\(\\)\\.as_ref\\(\\), &table, placed, &self\\.memory,",
+        "no subject erase masks, purges or refuses a held copy: the first split registers a held file's copies by their stored attachments, by the table's erasure selector (R75, SHARD-v2 §5.1 K3, X12)": "for unit in erasure_units_of\\(table, event, memory\\)\\? \\{"
       }
     },
     {
@@ -45,7 +37,8 @@
       "require": {
         "no subject erase masks, purges or refuses a held copy: a subject erase leaves each owner's copy readable and selected by no subject unit": "async fn a_subject_erase_leaves_its_held_copy_readable_and_unpurged_at_every_owner\\(\\)[\\s\\S]*?assert_eq!\\(copies\\.len\\(\\), 1,[\\s\\S]*?assert!\\(!units\\.contains\\(&subject\\),",
         "no subject erase masks, purges or refuses a held copy: erasing the hold's own unit removes its copies at every owner": "async fn erasing_the_hold_s_own_unit_removes_its_copies_at_every_owner\\(\\)[\\s\\S]*?for writer in \\[&two, &home\\] \\{\\s*assert!\\(held_copies\\(writer\\)\\.await\\.is_empty\\(\\),",
-        "no subject erase masks, purges or refuses a held copy: lifting a hold removes exactly its copies": "async fn lifting_a_hold_removes_its_copies_and_leaves_another_hold_s\\(\\)[\\s\\S]*?assert!\\(held_copies\\(&two\\)\\.await\\.is_empty\\(\\),[\\s\\S]*?assert_eq!\\(kept\\.len\\(\\), 1,"
+        "no subject erase masks, purges or refuses a held copy: lifting a hold removes exactly its copies": "async fn lifting_a_hold_removes_its_copies_and_leaves_another_hold_s\\(\\)[\\s\\S]*?assert!\\(held_copies\\(&two\\)\\.await\\.is_empty\\(\\),[\\s\\S]*?assert_eq!\\(kept\\.len\\(\\), 1,",
+        "no subject erase masks, purges or refuses a held copy: an exact generation erase keeps its own capture under the hold unit": "async fn a_generation_erase_registers_the_capture_at_the_source_row_owner\\(\\)[\\s\\S]*?assert_eq!\\(copies\\[0\\]\\.1, vec!\\[held\\]\\);"
       }
     }
   ]

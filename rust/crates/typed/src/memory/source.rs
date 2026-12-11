@@ -152,7 +152,7 @@ impl SectionSource for MemorySections<'_> {
         for range in ranges {
             let mut rows = Vec::new();
             for (_, history) in table.rows.range(range.0.clone()..).take_while(|(key, _)| inside(&range, key)) {
-                for (row, event) in table.visible(history, |event| event.erased(&table.def.def.table, self.erased)) {
+                for (row, event) in table.visible(history, |event| event.erased(self.erased)) {
                     if row.live_at(live_at.unwrap_or(self.cut.system_time).0) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
                         budget.charge(row.charged_bytes() as u64)?;
                         rows.push((event.version, (row, event.origin(self.database))));
@@ -181,7 +181,7 @@ impl SectionSource for MemorySections<'_> {
                 window.keys_examined += 1;
                 window.set_frontier(key.clone());
                 window.admit_history(history.len(), def.def.valid_time)?;
-                for (row, event) in table.visible(history, |event| event.erased(&table.def.def.table, self.erased)) {
+                for (row, event) in table.visible(history, |event| event.erased(self.erased)) {
                     if row.live_at(self.cut.system_time.0) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
                         budget.charge(row.charged_bytes() as u64)?;
                         window.push(event.version, (row, event.origin(self.database)))?;

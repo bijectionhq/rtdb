@@ -14,8 +14,7 @@ pub fn is_held_row(table: &TableRef) -> bool { table.schema == "sys" && table.ta
 
 /// The columns required to match a stored put against a closure.
 pub fn unit_columns(table: &TableRef) -> &'static [&'static str] {
-    if is_held_row(table) { &[HOLD_ID, HELD_IMAGE] }
-    else if crate::seek::is_held_units(table) { &[HELD_POSTING_UNITS] }
+    if crate::seek::is_held_units(table) { &[HELD_POSTING_UNITS] }
     else { &[crate::model::UNITS] }
 }
 
@@ -33,24 +32,16 @@ pub fn row_units<'a>(table: &TableName, row: &'a Row) -> Cow<'a, BTreeSet<Vec<u8
     Cow::Owned([hold_unit(hold)].into())
 }
 
-/// Exact generation closures also remove a held image wrapped by that generation.
-pub fn held_erasure_units(hold: &[u8], image: &[u8]) -> Option<BTreeSet<Vec<u8>>> {
-    let image = serde_json::from_slice::<ImageUnits>(image).ok()?;
-    let mut units = image.units;
-    units.retain(|unit| GenerationUnit::from_unit(unit).is_some());
-    units.insert(hold_unit(hold));
-    Some(units)
-}
-
-/// The attachment set used by the index, erase judge and family mask.
-pub fn erasure_units<'a>(table: &TableName, row: &'a Row) -> Cow<'a, BTreeSet<Vec<u8>>> {
-    if table.is_held()
-        && let (Some(Value::Id(hold)), Some(Value::Binary(image))) = (row.columns.get(HOLD_ID), row.columns.get(HELD_IMAGE))
-        && let Some(units) = held_erasure_units(hold, image)
-    {
-        return Cow::Owned(units);
-    }
-    row_units(table, row)
+/// An authored held row belongs to its hold and may carry exact generations from its canonical image.
+pub(crate) fn valid_held_attachments(row: &Row) -> bool {
+    let (Some(Value::Id(hold)), Some(Value::Binary(image))) = (row.columns.get(HOLD_ID), row.columns.get(HELD_IMAGE)) else {
+        return false;
+    };
+    let Ok(image) = serde_json::from_slice::<ImageUnits>(image) else { return false };
+    let owner = hold_unit(hold);
+    !hold.is_empty() && row.units.contains(&owner) && row.units.iter().all(|unit| {
+        unit == &owner || GenerationUnit::from_unit(unit).is_some() && image.units.contains(unit)
+    })
 }
 
 #[derive(serde::Deserialize)]

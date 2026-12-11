@@ -567,6 +567,8 @@ message BoundedAdd {
 }
 
 // A standing legal hold an erase copies its versions into sys.held under.
+// The erase writes the original image and masks the source at the same commit.
+// Scoped readers of a copy must have the hold ID in their admitted read labels.
 message Hold {
   bytes id = 1;
   bytes place = 2;
