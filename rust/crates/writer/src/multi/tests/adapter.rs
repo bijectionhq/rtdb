@@ -81,6 +81,49 @@ async fn an_inherited_exact_mask_captures_the_source_deadline_and_projection() {
 }
 
 #[tokio::test]
+async fn row_expiry_deadlines_follow_the_exact_keeper_append() {
+    use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;
+    use rtdb_log::deadline::RowDeadlineHead;
+    use rtdb_store::register::{Db, Pool};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.expires = true;
+    let request = submission(&cell, &writer, 1, vec![], vec![
+        adapter::Mutation::Define(definition.clone()),
+        expiring_put(ADAPTER_PLACE, b"soon", 2_000),
+        expiring_put(ADAPTER_PLACE, b"later", 3_000),
+    ]);
+    assert!(matches!(submit(&mut writer, epoch, request).await.adapter, Some(Evidence::Applied { .. })));
+
+    let log = cell.logs.observer(DATABASE);
+    let pool = Pool::new(log.db.pool.as_str());
+    let objects = writer.options.row_deadline_store.clone().unwrap();
+    let memory = Arc::clone(&writer.options.memory);
+    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let before = log.head().await.unwrap();
+    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&before).await.unwrap() else { panic!("expected an open head"); };
+    assert_eq!(index.next_automatic_expiry(roots).await.unwrap(), Some(2_000));
+    assert!(roots.fired.is_none());
+
+    let database = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(DATABASE.into_bytes())).bytes();
+    let sweep = adapter::Submit::sweep(database, writer.head().cut().basis.position(), vec![adapter::ExpiryEntry {
+        table: definition.table, key: adapter_key(b"soon"), expires: 2_000,
+    }]);
+    cell.at(2_000);
+    let receipt = writer.writes().adapter_submit(epoch, adapter::SWEEP_PRINCIPAL, sweep, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+    let after = log.head().await.unwrap();
+    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&after).await.unwrap() else { panic!("expected an open head"); };
+    assert_eq!(index.next_automatic_expiry(roots).await.unwrap(), Some(3_000));
+    assert!(roots.fired.is_none());
+}
+
+#[tokio::test]
 async fn row_expiry_sweep_pages_and_arms_the_earliest_remaining_place() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

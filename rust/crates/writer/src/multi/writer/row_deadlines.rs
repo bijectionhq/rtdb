@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, SegmentId, Versioned, WriteError};
-use rtdb_fold_persisted::row_deadlines::{DeadlineTransition, RowDeadlineIndex, RowRemovals};
+use rtdb_fold_persisted::row_deadlines::{DeadlineTransition, ExpiryDeadline, RowDeadlineIndex, RowRemovals};
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_budget::memory::MemoryBudget;
 use {
@@ -14,7 +14,7 @@ use {
     rtdb_typed::{judge::BatchOutcome, submit::{Mutation, RowDeadlineEdit, RowDeadlineEdited}},
     rtdb_tx::{adapter::SubmitFrame, transact::TransactionRecord},
 };
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::EntityId, time::Interval, timestamp::Timestamp, value::Value};
 
 use super::{Append, AttemptError, Authority};
 
@@ -24,6 +24,7 @@ pub struct DeadlineEdits {
     removals: RowRemovals,
     edits: Vec<(RowDeadlineEdit, RowDeadlineEdited)>,
     transition: DeadlineTransition,
+    automatic: AutomaticExpiryEdits,
     /// The shard whose frame decided them, which a deadline they arm names as its hint (SHARD-v2 R4); `Unsharded` for a
     /// database of one shard.
     target: DueTarget,
@@ -35,9 +36,19 @@ impl DeadlineEdits {
     fn from_append(write: &Append) -> Result<Option<Self>> {
         let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&write.entry.sections)? else {
             return Ok((!write.head_removals.is_empty())
-                .then(|| Self { removals: write.head_removals.clone(), edits: Vec::new(), transition: DeadlineTransition::LineageMask, target: DueTarget::Unsharded }));
+                .then(|| Self { removals: write.head_removals.clone(), edits: Vec::new(), transition: DeadlineTransition::LineageMask, automatic: AutomaticExpiryEdits::default(), target: DueTarget::Unsharded }));
         };
-        Self::of_transaction(&tx)
+        let application = Self::of_transaction(&tx)?;
+        let automatic = AutomaticExpiryEdits::of_transaction(&tx)?;
+        if automatic.is_empty() { return Ok(application); }
+        Ok(Some(Self {
+            automatic,
+            ..application.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new()))
+        }))
+    }
+
+    fn transaction(removals: RowRemovals, edits: Vec<(RowDeadlineEdit, RowDeadlineEdited)>) -> Self {
+        Self { removals, edits, transition: DeadlineTransition::Transaction, automatic: AutomaticExpiryEdits::default(), target: DueTarget::Unsharded }
     }
 
     /// These edits as `shard`'s frame decided them: the deadlines they arm name it as their hint (SHARD-v2 R4).
@@ -75,7 +86,7 @@ impl DeadlineEdits {
             None => None,
         };
         let Some((branch, row_deadlines)) = row_deadlines else {
-            return Ok((!removals.is_empty()).then_some(Self { removals, edits: Vec::new(), transition: DeadlineTransition::Transaction, target: DueTarget::Unsharded }));
+            return Ok((!removals.is_empty()).then(|| Self::transaction(removals, Vec::new())));
         };
         let request = tx.canonical_request().ok_or_else(invalid_frame)?.decode()?;
         let (_, submit) = request.adapter_submit().ok_or_else(invalid_frame)?;
@@ -84,7 +95,61 @@ impl DeadlineEdits {
             let Some(Mutation::RowDeadline(edit)) = ops.get(receipt.mutation_ordinal as usize) else { return Err(invalid_frame()); };
             Ok((edit.clone(), receipt.clone()))
         }).collect::<Result<Vec<_>>>()?;
-        Ok(Some(Self { removals, edits, transition: DeadlineTransition::Transaction, target: DueTarget::Unsharded }))
+        Ok(Some(Self::transaction(removals, edits)))
+    }
+}
+
+#[derive(Default)]
+struct AutomaticExpiryEdits {
+    removals: RowRemovals,
+    entries: BTreeMap<ExpiryDeadline, bool>,
+}
+
+impl AutomaticExpiryEdits {
+    fn is_empty(&self) -> bool { self.removals.is_empty() && self.entries.is_empty() }
+
+    fn of_transaction(tx: &rtdb_tx::transact::ResolvedTransact) -> Result<Self> {
+        use rtdb_tx::transact::Effect;
+        use rtdb_typed::seek::{expiry_table, split_expires_key};
+
+        let mut edits = Self {
+            removals: RowRemovals { rows: Default::default(), tables: tx.row_removals().tables },
+            entries: BTreeMap::new(),
+        };
+        for effect in tx.effects() {
+            let (index, key, armed) = match effect {
+                Effect::Put { table, cells, .. } if expiry_table(table).is_some() => {
+                    let Some(Value::Binary(key)) = cells.get("_id") else { return Err(invalid_frame()); };
+                    (table, key, true)
+                }
+                Effect::Delete { table, id: EntityId::Binary(key), .. }
+                | Effect::DeletePlaced { table, id: EntityId::Binary(key), .. } if expiry_table(table).is_some() => (table, key, false),
+                Effect::Delete { table, id: EntityId::Binary(key), valid }
+                | Effect::DeletePlaced { table, id: EntityId::Binary(key), valid, .. }
+                    if *valid == Interval::ALL && rtdb_typed::model::typed_table(&table.schema, &table.table) =>
+                {
+                    edits.removals.rows.insert(RowAddress { table: table.clone(), row_key: key.clone() });
+                    continue;
+                }
+                _ => continue,
+            };
+            let table = expiry_table(index).ok_or_else(invalid_frame)?.table_ref();
+            let (place, at_micros, id) = split_expires_key(key).ok_or_else(invalid_frame)?;
+            let row = RowAddress { table, row_key: rtdb_value::place::row_key(&place, id) };
+            edits.entries.insert(ExpiryDeadline { row, at_micros }, armed);
+        }
+        if let Some(request) = tx.canonical_request()
+            && let Some(frame) = tx.adapter_frame().map(SubmitFrame::decode).transpose()?
+            && matches!(frame.outcome(), BatchOutcome::Writes { .. })
+            && let Some((_, submit)) = request.decode()?.adapter_submit()
+            && let Some(entries) = submit.sweep_entries()
+        {
+            for entry in entries {
+                let row = RowAddress { table: entry.table.table_ref(), row_key: entry.key.clone() };
+                edits.entries.insert(ExpiryDeadline { row, at_micros: entry.expires }, false);
+            }
+        }
+        Ok(edits)
     }
 }
 
@@ -101,7 +166,7 @@ impl DeadlineBatch {
     pub(super) fn from_writes(writes: &[Append], objects: Option<&RegisterStore>) -> Result<Option<Self>> {
         let edits = writes.iter().map(DeadlineEdits::from_append).collect::<Result<Vec<_>>>()?;
         if objects.is_none() {
-            if edits.iter().flatten().any(|edits| !edits.edits.is_empty()) {
+            if edits.iter().flatten().any(|edits| !edits.edits.is_empty() || !edits.automatic.entries.is_empty()) {
                 return Err(timer_unavailable());
             }
             return Ok(None);
@@ -343,7 +408,7 @@ impl DeadlineEdits {
             table: fired.row.table, row_key: fired.row.row_key, role: fired.role,
             at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
         }).chain(cancelled.iter().map(RowDeadlineDue::from)));
-        Ok(next)
+        index.stage_automatic_expiry(next, &self.automatic.removals, self.automatic.entries.clone()).await
     }
 }
 
@@ -498,9 +563,7 @@ mod tests {
     use rtdb_format::log_record::shard::ShardId;
 
     fn edits() -> DeadlineEdits {
-        DeadlineEdits {
-            removals: RowRemovals::default(), edits: Vec::new(), transition: DeadlineTransition::Transaction, target: DueTarget::Unsharded,
-        }
+        DeadlineEdits::transaction(RowRemovals::default(), Vec::new())
     }
 
     #[test]

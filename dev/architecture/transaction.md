@@ -151,6 +151,7 @@ A condition refusal uses the condition site, and effects, bounds and receipt att
 Publish admits one uniqueness condition, which can list several tuples, across its manifest and tail.
 An index stage selected by a condition records its arm with the stage and returns that attribution on retry.
 The writer removes expired rows with an ordered sweep page (`rtdb_typed::submit::Mutation::SweepExpired`, transaction.allium `SweepExpiredRows`), admitted only under its system principal and alone in its submission.
+The single owner's row-deadline reservation binds automatic deadline arms and committed sweep retirements to the same keeper append as their transaction.
 An event total can declare `on_expire: Fold` to preserve its contribution through expiry.
 The grouped expiry register shares the event settlement ledger with count-only folds.
 It checks the admitted projection and logical place and evaluates expiry at the original ending cut.
