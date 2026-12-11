@@ -1,6 +1,7 @@
 use rtdb_value::ordered::StructFields;
 use rtdb_value::error::{BusyKind, Kind};
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound::{Excluded, Included, Unbounded};
 use std::sync::{Arc, OnceLock};
 
 use arrow_array::{Array, ArrayRef, NullArray, RecordBatch, StructArray, UnionArray};
@@ -32,8 +33,48 @@ pub struct LiveTable {
     column_types: Arc<StructFields<LogicalType>>,
     declared_columns: Arc<StructFields<LogicalType>>,
     trie: MemoryHashTrie,
+    binary_keys: Option<BinaryKeys>,
     last_system_time: Option<Timestamp>,
     located: LocatedLeaves,
+}
+
+/// Ordered nominations of binary entity identities held by a live typed table.
+/// The immutable directory shares its prefix between versions of the live relation.
+#[derive(Clone, Debug, Default)]
+struct BinaryKeys {
+    entries: imbl::OrdMap<(Arc<[u8]>, Iid), Arc<MemoryReservation>>,
+    bytes: u64,
+}
+
+impl BinaryKeys {
+    fn for_table(table: &TableRef) -> Option<Self> {
+        let name = table.table.strip_suffix("$units").unwrap_or(&table.table);
+        rtdb_typed::model::typed_table(&table.schema, name).then(Self::default)
+    }
+
+    fn append(&mut self, batch: &IndexBatch) -> Result<bool> {
+        let memory = batch.arrow_reservation().budget();
+        for (row, header) in batch.headers().iter().enumerate() {
+            if header.op != EventOp::Put { continue; }
+            let event = batch.view().borrow_event(row)?;
+            let Some((field, array, offset)) = event.put_column("_id") else { continue; };
+            let id = rtdb_columnar::read_entity_id(field, array, offset)?;
+            let rtdb_columnar::EntityIdRef::Binary(bytes) = id else { return Ok(false); };
+            let reserved = memory.reserve(bytes.len().saturating_add(128))?;
+            let key = (Arc::<[u8]>::from(bytes), header.iid);
+            if !self.entries.contains_key(&key) {
+                self.bytes = self.bytes.saturating_add(reserved.bytes() as u64);
+                self.entries.insert(key, reserved);
+            }
+        }
+        Ok(true)
+    }
+
+    fn range<'a>(&'a self, lo: &[u8], hi: &[u8]) -> impl DoubleEndedIterator<Item = (&'a [u8], Iid)> + use<'a> {
+        let lower = Included((Arc::<[u8]>::from(lo), Iid::MIN));
+        let upper = if hi.is_empty() { Unbounded } else { Excluded((Arc::<[u8]>::from(hi), Iid::MIN)) };
+        self.entries.range((lower, upper)).map(|((key, iid), _)| (key.as_ref(), *iid))
+    }
 }
 
 /// A trie leaf's rows in iid order, each located in its table's relation with its header copied out.
@@ -48,7 +89,8 @@ impl Clone for LocatedLeaves { fn clone(&self) -> Self { Self::default() } }
 
 impl LiveTable {
     pub fn new(table: TableRef, config: TrieConfig) -> Self {
-        Self { table, relation: LiveRelation::default(), row_count: 0, lineage: LiveRowLineage::empty(), column_types: Arc::default(), declared_columns: Arc::default(), trie: MemoryHashTrie::new(config), last_system_time: None, located: LocatedLeaves::default() }
+        let binary_keys = BinaryKeys::for_table(&table);
+        Self { table, relation: LiveRelation::default(), row_count: 0, lineage: LiveRowLineage::empty(), column_types: Arc::default(), declared_columns: Arc::default(), trie: MemoryHashTrie::new(config), binary_keys, last_system_time: None, located: LocatedLeaves::default() }
     }
     pub fn relation(&self) -> &LiveRelation { &self.relation }
 
@@ -57,6 +99,13 @@ impl LiveTable {
     pub fn column_types(&self) -> &StructFields<LogicalType> { &self.column_types }
     pub fn declared_columns(&self) -> &StructFields<LogicalType> { &self.declared_columns }
     pub fn trie(&self) -> &MemoryHashTrie { &self.trie }
+
+    pub(crate) fn has_binary_keys(&self) -> bool { self.binary_keys.is_some() }
+
+    pub(crate) fn binary_ids<'a>(&'a self, lo: &[u8], hi: &[u8]) -> impl DoubleEndedIterator<Item = (&'a [u8], Iid)> + use<'a> {
+        let keys = self.binary_keys.as_ref().map(|keys| keys.range(lo, hi));
+        keys.into_iter().flatten()
+    }
     pub fn has_canonical_entity_iids(&self, iids: &TableIids) -> bool {
         self.batches().all(|batch| batch.has_canonical_iids(iids).unwrap_or(false))
     }
@@ -312,7 +361,7 @@ impl LiveTable {
         Ok(Self {
             table: self.table.clone(), relation: self.relation.clone(), row_count: self.row_count,
             lineage: self.lineage.clone(), column_types, declared_columns: Arc::clone(&self.declared_columns), trie: self.trie.clone(),
-            last_system_time: Some(system_time), located: LocatedLeaves::default(),
+            binary_keys: self.binary_keys.clone(), last_system_time: Some(system_time), located: LocatedLeaves::default(),
         })
     }
 
@@ -336,6 +385,9 @@ impl LiveTable {
         let first_new_row = self.row_count;
         let row_count = first_new_row.checked_add(count).ok_or_else(|| invalid("Live table exceeds u32 row address space"))?;
         let trie = self.trie.add_range(&AppendIids { table: self, batch: &batch }, first_new_row, count)?;
+        if let Some(keys) = &mut self.binary_keys && !keys.append(&batch)? {
+            self.binary_keys = None;
+        }
         self.relation.push(first_new_row, batch, pack);
         self.row_count = row_count;
         self.trie = trie;
@@ -953,7 +1005,10 @@ impl LiveSegment {
     }
 
     fn retained_bytes(&self) -> u64 {
-        self.tables.values().fold(0u64, |bytes, table| bytes.saturating_add(table.relation.retained_bytes()))
+        self.tables.values().fold(0u64, |bytes, table| {
+            bytes.saturating_add(table.relation.retained_bytes())
+                .saturating_add(table.binary_keys.as_ref().map_or(0, |keys| keys.bytes))
+        })
     }
 }
 

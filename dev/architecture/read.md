@@ -10,6 +10,8 @@ A statement reads a `rtdb-query::capture::ReadCapture`: `Committed`, a default d
 The SQL database capture retains each partition's admitted read and owner share together through scan execution.
 A scan reader receives that partition and reads its row snapshot at the admitted cut.
 The ordered row seek resolves nominated keys from their live and persisted histories.
+Typed live relations and their unit posting relations maintain an ordered binary identity directory at append.
+An ordered binary seek merges its live key ranges with candidate file bounds and stops at its requested limit.
 It omits a history page when its sealed system-time bound is strictly older than the terminating version of every nominated IID the page could contain.
 The IID and temporal bounds apply to key history resolution, and the seek still uses key bounds to determine which pages can nominate an additional row.
 `rtdb-value::id::TableIids` binds table identities from the snapshot to lineage keying supplied by `rtdb-keys`.

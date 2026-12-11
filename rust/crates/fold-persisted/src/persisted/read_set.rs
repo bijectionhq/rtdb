@@ -1023,8 +1023,9 @@ pub struct RangeSeek {
 }
 
 /// Walks each of `seeks` over `table` at `at` in id order, reading off `head`, which has to hold `table` resident.
-/// The live segments are read whole; of each file only the pages whose `_id` byte bounds meet a range nominate keys, in
-/// the order of those bounds, where the range lies within one type of byte ids, and every page otherwise. A nominated key resolves, its history read from the pages whose IID bounds may hold it,
+/// Typed binary seeks nominate live identities from the snapshot's ordered key ranges. Other live seeks read the
+/// segments whole. Of each file only the pages whose `_id` byte bounds meet a range nominate keys, in the order of those
+/// bounds, where the range lies within one type of byte ids, and every page otherwise. A nominated key resolves, its history read from the pages whose IID bounds may hold it,
 /// once no page left unread can hold a key before it; a seek stops once `wanted` of its resolved histories `count`.
 /// A resolved history holds the versions a read at `at` sees (`visible::VisibleHistory`): a version a newer one
 /// already read supersedes in every valid instant, or a newer erase ends, is neither held nor charged, so a key's cost
@@ -1664,17 +1665,22 @@ impl<'a> Reader<'a> {
         let mut held = 4096usize;
         let mut scratch = self.memory.reserve(held)?;
 
+        let binary_tag = EntityId::Binary(Vec::new()).handle_parts(&mut [0; 8]).0;
+        let ordered_live = seeks.iter().all(|seek| seek.range.start().first() == Some(&binary_tag) && seek.payload().is_some())
+            && self.snapshot.iter_segments(table).all(|segment| segment.has_binary_keys());
         let mut live = Vec::<(Value, Iid)>::new();
-        for segment in self.snapshot.iter_segments(table) {
-            work.versions = work.versions.saturating_add(u64::from(segment.row_count()));
-            for row in segment.ordered_events()? {
-                let event = row.source.batch.view().read_event_with_put_columns(row.source.row, Some(&identity))?;
-                if !admitted(&event) { continue; }
-                let StoredOperation::Put(cells) = &event.operation else { continue };
-                let Some(id) = cells.get("_id") else { continue };
-                held = held.saturating_add(96);
-                grow(&mut scratch, held)?;
-                live.push((id.clone(), event.iid));
+        if !ordered_live {
+            for segment in self.snapshot.iter_segments(table) {
+                work.versions = work.versions.saturating_add(u64::from(segment.row_count()));
+                for row in segment.ordered_events()? {
+                    let event = row.source.batch.view().read_event_with_put_columns(row.source.row, Some(&identity))?;
+                    if !admitted(&event) { continue; }
+                    let StoredOperation::Put(cells) = &event.operation else { continue };
+                    let Some(id) = cells.get("_id") else { continue };
+                    held = held.saturating_add(96);
+                    grow(&mut scratch, held)?;
+                    live.push((id.clone(), event.iid));
+                }
             }
         }
         let tries = self.files(table, None);
@@ -1688,6 +1694,17 @@ impl<'a> Reader<'a> {
         for seek in seeks {
             let mut candidates = BTreeSet::<(Vec<u8>, Iid)>::new();
             let mut resolved = BTreeSet::<Iid>::new();
+            let mut live_runs = Vec::new();
+            if ordered_live {
+                let (lo, hi) = seek.payload().expect("checked binary bounds");
+                for segment in self.snapshot.iter_segments(table) {
+                    let mut keys = segment.binary_ids(lo, hi);
+                    let reverse = seek.reverse;
+                    live_runs.push(std::iter::from_fn(move || {
+                        if reverse { keys.next_back() } else { keys.next() }
+                    }).peekable());
+                }
+            }
             for (id, iid) in &live {
                 if let Some(nominee) = seek.nominee(table, id, *iid)? {
                     held = held.saturating_add(nominee.0.len()).saturating_add(96);
@@ -1708,13 +1725,37 @@ impl<'a> Reader<'a> {
             while seek.wanted.is_none_or(|wanted| counted < wanted) {
                 let room = seek.wanted.map_or(usize::MAX, |wanted| wanted - counted);
                 let following = pages.get(next).map(|(_, _, keys)| keys.as_ref());
-                let is_settled = |(key, _): &&(Vec<u8>, Iid)| seek.settled(key, following);
+                let next_live = live_runs.iter_mut().enumerate().filter_map(|(run, keys)| {
+                    keys.peek().map(|&(key, iid)| (run, key, iid))
+                }).min_by(|(_, left, _), (_, right, _)| {
+                    if seek.reverse { right.cmp(left) } else { left.cmp(right) }
+                });
+                let is_settled = |(key, _): &&(Vec<u8>, Iid)| {
+                    seek.settled(key, following) && next_live.is_none_or(|(_, live, _)| {
+                        if seek.reverse { &key[1..] > live } else { &key[1..] < live }
+                    })
+                };
                 let settled = if seek.reverse {
                     candidates.iter().rev().take(room).take_while(is_settled).count()
                 } else {
                     candidates.iter().take(room).take_while(is_settled).count()
                 };
-                // Resolving waits for a full batch while pages remain, so each history pass serves as many keys as it can.
+                // Fill a prefix from whichever source may nominate the next unsettled key.
+                if settled < room && let Some((run, key, iid)) = next_live {
+                    let mut handle = Vec::with_capacity(key.len() + 1);
+                    handle.push(binary_tag);
+                    handle.extend_from_slice(key);
+                    if seek.settled(&handle, following) {
+                        live_runs[run].next();
+                        work.versions = work.versions.saturating_add(1);
+                        if !resolved.contains(&iid) {
+                            held = held.saturating_add(handle.len()).saturating_add(96);
+                            grow(&mut scratch, held)?;
+                            candidates.insert((handle, iid));
+                        }
+                        continue;
+                    }
+                }
                 if settled < room && let Some((trie, page, _)) = pages.get(next) {
                     next += 1;
                     let events = keyed[*trie].events(*page, &self.memory, Some(&identity)).await?;
@@ -2088,6 +2129,33 @@ mod tests {
         assert!(whole.meets(Some(&(b"x".to_vec(), b"y".to_vec()))));
         assert!(whole.nominee(&table, &Value::I64(3), Iid::MIN).unwrap().is_some(), "an id the range holds, whatever its type");
         assert!(!whole.settled(&binary(b"a").handle_bytes(), Some(Some(&(b"b".to_vec(), b"c".to_vec())))), "settles only past the last page");
+    }
+
+    #[tokio::test]
+    async fn a_bounded_live_unit_seek_nominates_only_the_requested_prefix_in_each_direction() {
+        use crate::live::{IndexBatch, LiveIndex, StagedWrite, TableWrite};
+        use rtdb_format::trie::TrieConfig;
+        use rtdb_value::position::{TransactionKey, TxId};
+
+        let memory = MemoryBudget::new(1 << 24);
+        let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let table = TableRef::new("app", "rows$units");
+        let event = |id, key| put(id, 1, (i64::MIN, i64::MAX), StructFields::from([("_id".into(), Value::Binary(key))]));
+        let mut events = (1..=64).map(|id| event(id, vec![b'a', id])).collect::<Vec<_>>();
+        events.extend([event(70, b"target:first".to_vec()), event(71, b"target:last".to_vec())]);
+        let batch = IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
+        let write = TableWrite::new(StructFields::new(), Some(batch));
+        let tx = TransactionKey { tx_id: TxId(1), system_time: Timestamp(1) };
+        let staged = StagedWrite::new(tx, None, BTreeMap::from([(table.clone(), write)])).unwrap();
+        let live = LiveIndex::new(None, TrieConfig::default()).apply(&staged).unwrap();
+        let snapshot = Snapshot::new(Arc::default(), Arc::default(), Arc::new(live), rtdb_keys::memory::lineage_keys());
+        let reader = Reader::whole(snapshot, &storage, memory);
+        let range = TypedRange::between(&EntityId::Binary(b"target:".to_vec()), Some(&EntityId::Binary(b"target;".to_vec()))).unwrap();
+        let seeks = [false, true].map(|reverse| KeySeek { range: &range, reverse, wanted: Some(1) });
+        let seen = reader.seek(&table, &seeks, &|events| !events.is_empty(), SeekVersions::Visible, &mut |_| Ok(())).await.unwrap();
+        assert_eq!(seen.entries[0][0].0, EntityId::Binary(b"target:first".to_vec()));
+        assert_eq!(seen.entries[1][0].0, EntityId::Binary(b"target:last".to_vec()));
+        assert_eq!(seen.work.versions, 2);
     }
 
     #[test]
