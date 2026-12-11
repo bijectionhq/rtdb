@@ -333,7 +333,7 @@ mod tests {
             .into_iter().flat_map(u32::to_be_bytes).collect();
         assert_eq!(birth_pack.opening_ranges(1, 3, &short_genesis).unwrap_err().code.name, "rtdb.adapter/cut-evidence");
 
-        let signer = Signer::generate();
+        let signer = Signer::generate().unwrap();
         let genesis = test_genesis(&signer, Lsn(1));
         let birth_opening = FrameOpening {
             header: FrameHeader::Genesis {

@@ -423,7 +423,7 @@ mod tests {
 
     #[test]
     fn sealed_restore_round_trips_with_siblings_and_refuses_trailing_or_malformed_bytes() {
-        let signer = Signer::generate();
+        let signer = Signer::generate().unwrap();
         let genesis = test_genesis(&signer, Lsn(1));
 
         let prior_opening = FrameOpening {
@@ -499,7 +499,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_signed_frame_binds_its_version_to_its_own_log_position() {
-        let signer = Signer::generate();
+        let signer = Signer::generate().unwrap();
         let genesis = test_genesis(&signer, Lsn(1));
         let opening = |text: &[u8]| FrameOpening {
             header: FrameHeader::Continuing(ContinuingHeader {

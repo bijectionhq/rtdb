@@ -541,7 +541,7 @@ async fn a_keeper_outside_the_nodes_leaves_is_resolved_by_gets_alone_then_cached
 #[tokio::test]
 async fn a_learned_address_expires_with_its_hint() {
     let store = Arc::new(MemoryRegisters::new());
-    logkeeper_proto::publish_hint(&store, "cell", &hint(1, "z0", now_ms() + 200), now_ms(), &mut 0).await.unwrap();
+    logkeeper_proto::publish_hint(store.as_ref(), "cell", &hint(1, "z0", now_ms() + 200), now_ms(), &mut 0).await.unwrap();
     let hints = Arc::clone(&store) as Arc<dyn Objects>;
     let directory = directory(hints, &zones(&KEEPER_ZONES));
     let discovery = directory.discovery().clone();
@@ -591,7 +591,7 @@ fn a_draining_keepers_refusal_excludes_it_and_the_seal_retries_on_another_keeper
     let pool = PoolId::new("pool").unwrap();
     let store = Arc::new(MemoryRegisters::new());
     for member in keepers.members() {
-        logkeeper_proto::publish_hint(&store, "cell", &hint(member.keeper.0, member.zone.as_str(), now_ms() + 60_000), now_ms(), &mut 0).await.unwrap();
+        logkeeper_proto::publish_hint(store.as_ref(), "cell", &hint(member.keeper.0, member.zone.as_str(), now_ms() + 60_000), now_ms(), &mut 0).await.unwrap();
     }
     let mut first_of_zone = HashSet::new();
     let draining: HashSet<KeeperId> = keepers.members().into_iter()
@@ -621,7 +621,7 @@ fn a_draining_keepers_refusal_excludes_it_and_the_seal_retries_on_another_keeper
 
     for member in keepers.members().into_iter().filter(|member| draining.contains(&member.keeper)) {
         let hint = KeeperHint { state: HintState::Draining, ..hint(member.keeper.0, member.zone.as_str(), now_ms() + 60_000) };
-        logkeeper_proto::publish_hint(&store, "cell", &hint, now_ms(), &mut 0).await.unwrap();
+        logkeeper_proto::publish_hint(store.as_ref(), "cell", &hint, now_ms(), &mut 0).await.unwrap();
     }
     assert_eq!(tier.refresh_keepers().await.unwrap(), 3, "a hint that says draining is not placed on");
     });
