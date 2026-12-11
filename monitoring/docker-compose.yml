@@ -2,6 +2,8 @@ services:
   prometheus:
     image: prom/prometheus:v3.6.0
     container_name: prometheus
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "9090:9090"
     volumes:
@@ -21,7 +23,7 @@ services:
       - grafana-storage:/var/lib/grafana
       - ./datasource.yml:/etc/grafana/provisioning/datasources/datasource.yml
       - ./dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml
-      - ./dev-dashboards:/var/lib/grafana/dashboards
+      - ./dashboards:/var/lib/grafana/dashboards
 
   tempo:
     image: grafana/tempo:2.7.2

@@ -1,0 +1,47 @@
+{
+  "uid": "rtdb-host",
+  "title": "RTDB Host",
+  "tags": ["rtdb"],
+  "schemaVersion": 39,
+  "time": {"from": "now-6h", "to": "now"},
+  "templating": {
+    "list": [
+      {"name": "prometheus", "label": "Prometheus", "type": "datasource", "query": "prometheus"}
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Scrape availability",
+      "datasource": {"type": "prometheus", "uid": "${prometheus}"},
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "targets": [
+        {"refId": "A", "expr": "up{job=\"rtdb\"}", "legendFormat": "{{instance}}"}
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Process memory budget",
+      "datasource": {"type": "prometheus", "uid": "${prometheus}"},
+      "fieldConfig": {"defaults": {"unit": "bytes"}},
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "targets": [
+        {"refId": "A", "expr": "rtdb_allocator_root_memory_allocated_bytes", "legendFormat": "{{node_id}} allocated"},
+        {"refId": "B", "expr": "rtdb_allocator_root_memory_limit_bytes", "legendFormat": "{{node_id}} limit"}
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Query and transaction errors per second",
+      "datasource": {"type": "prometheus", "uid": "${prometheus}"},
+      "gridPos": {"x": 0, "y": 8, "w": 24, "h": 8},
+      "targets": [
+        {"refId": "A", "expr": "rate(query_error_total{job=\"rtdb\"}[5m])", "legendFormat": "{{node_id}} query"},
+        {"refId": "B", "expr": "rate(tx_error_total{job=\"rtdb\"}[5m])", "legendFormat": "{{node_id}} transaction"}
+      ]
+    }
+  ]
+}
