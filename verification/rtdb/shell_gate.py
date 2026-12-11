@@ -24034,6 +24034,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_owner_page_judge_uses_sealed_header_time(self):
+        shell = "owner-page-sealed-judge-time"
+        for law, original, mutants in (
+            ("R96-E opens judge time from the authenticated Mark header",
+             "let judge_time = certificate.judge.authenticated_header(database)?.system_time();",
+             ("let judge_time = Some(Timestamp(fold.lease_t));",)),
+            ("R96-E refuses a judge time below any sealed owner time before updating client state",
+             "|(judge, owner)| judge < owner", ("|(judge, owner)| judge <= owner", "|(_, _)| false")),
+            ("R96-E accepts committed time on a placed Control Mark",
+             "ContinuingTime::Untimed | ContinuingTime::Committed(_)) => true",
+             ("ContinuingTime::Untimed) => true",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_coordinator_trim_reads_every_durable_participant(self):
         shell = "coordinator-trim-x9"
         for law, original, mutants in (

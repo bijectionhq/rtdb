@@ -773,6 +773,19 @@ entity DurableMarkTime {
     }
 }
 
+-- R87 §2.13.1 R96-E: a CutCertificate verifier opens the Mark's committed time from its signed header.
+-- An untimed Mark supplies no judge time.
+-- A timed Mark covers the committed time in every sealed owner header in the certificate, permitting equality under V11.
+-- Failure refuses the judge before the verifier raises any client floor.
+entity CertifiedJudgeTime {
+    judge_time: Integer?
+    sealed_owner_time: Integer?
+
+    invariant JudgeTimeCoversSealedOwnerTime {
+        (judge_time != null and sealed_owner_time != null) implies judge_time >= sealed_owner_time
+    }
+}
+
 -- R87 T5: Home attaches a fresh delta after answering a grant's call key, including a replay.
 -- The owner applies only a full vector or the next delta in the same Home epoch.
 -- A gap discards the cached proof, and the next grant acknowledgement starts at zero.

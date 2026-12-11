@@ -18,6 +18,7 @@
 //!    or fenced at or past that bound; a non-home owner's epoch and database judged by the row in force at `u`, its
 //!    segment at its log position under `J`'s segment index, and its home epoch by the tenure table at `u` (CR4). Home is
 //!    judged against no epoch and no segment index.
+//!    A committed judge time covers every opened owner's committed time (R87 §2.13.1).
 //! 5. By kind: a head read at or above the client's head watermark; a feed page crossing no trail leaf; an
 //!    acknowledgement's commit frame among the verified owners (an `Xact` control opening for a cross-owner commit).
 //! 6. Only then are the client's monotone floor, watermark and known loss raised.
@@ -28,7 +29,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentId};
-use rtdb_value::{cell::CellRange, coord::Version, error::Anomaly};
+use rtdb_value::{cell::CellRange, coord::Version, error::Anomaly, timestamp::Timestamp};
 
 use crate::frame_header::{ControlKind, FrameHeader, FrameOpening, FrameStream, xact_control_digest};
 use crate::mark_fold::{
@@ -44,7 +45,7 @@ pub enum Invalid {
     Malformed,
     /// A seal does not verify under its genesis, or the frame is not under it.
     Seal,
-    /// Step 1: the judge is not a home Mark of `D` at a `w` at or above `v` over the fold it ships.
+    /// Step 1: invalid home Mark, cut or fold, or a judge time below a sealed owner's committed time.
     Judge,
     /// Step 2: the judge's home epoch is below the client's floor.
     Tenure,
@@ -240,6 +241,10 @@ pub struct HomeProof {
 impl HomeProof {
     /// Authenticates the keyless Mark opening and the database that published it.
     pub fn authenticates(&self, database: [u8; 16]) -> Result<(), Invalid> {
+        self.authenticated_header(database).map(|_| ())
+    }
+
+    fn authenticated_header(&self, database: [u8; 16]) -> Result<FrameHeader, Invalid> {
         let judge = self.frame.open()?;
         let fold = &self.fold;
         let marks_fold = judge.header.control().is_some_and(|control| control.kind == ControlKind::Mark && control.digest == fold.digest());
@@ -248,7 +253,7 @@ impl HomeProof {
         {
             return Err(Invalid::Judge);
         }
-        Ok(())
+        Ok(judge.header)
     }
 }
 
@@ -531,6 +536,8 @@ pub struct ClientState {
 pub struct Verified {
     pub w: u64,
     pub home_epoch: u64,
+    /// The committed time opened by the judge's sealed header, when present.
+    pub judge_time: Option<Timestamp>,
     /// The owners of the selection at `v`, home first.
     pub owners: Vec<u32>,
 }
@@ -585,7 +592,7 @@ pub fn verify(
 ) -> Result<Verified, Invalid> {
     // 1. The judge.
     let fold = &certificate.judge.fold;
-    certificate.judge.authenticates(database)?;
+    let judge_time = certificate.judge.authenticated_header(database)?.system_time();
     if certificate.version != v || v > fold.w {
         return Err(Invalid::Judge);
     }
@@ -661,6 +668,9 @@ pub fn verify(
                 if frame.version < owed || frame.version > fold.w {
                     return Err(Invalid::Incomplete);
                 }
+                if judge_time.zip(frame.header.system_time()).is_some_and(|(judge, owner)| judge < owner) {
+                    return Err(Invalid::Judge);
+                }
                 if row.shard == 0 {
                     home_frame(&frame, sealed, database)?;
                 } else {
@@ -700,7 +710,7 @@ pub fn verify(
     }
     state.w_cache = state.w_cache.max(fold.w);
     state.placed_from = Some(fold.placed_from);
-    Ok(Verified { w: fold.w, home_epoch: fold.home_epoch, owners: owners.into_iter().collect() })
+    Ok(Verified { w: fold.w, home_epoch: fold.home_epoch, judge_time, owners: owners.into_iter().collect() })
 }
 
 /// Home's carve-out (R79 §12.2): its genesis names `D` and the frame is no Mark, on home's own stream. Home is judged

@@ -3652,3 +3652,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.10.3–§2.10.9 and §11 step 0b, `spec/shard.allium` `ControlSlot`, `spec/log.allium` `UnknownAppendResealsInPlace`, `verification/tla/ShardControlWriter.tla`.
 - mutation-controls: Advance Home from Control, stamp out of order, bypass CR6, let a blocked Mark hold the slot, overtake a Home frame, append a settlement record, mistake Unknown for a fence, retry a landed batch, or reuse a lost Mark's fold after re-stamping.
 - shell classifications: MOVED — Home mark admission, age flush, lease renewal, issued bounds and owner segment durability bind to the Control slot. Home stream deferral, lost-copy and global read-back, reader epoch and root-chain bindings follow V1-H and SL′. R79 lineage binds the first placement certificate to the durable Control Mark and searches the two version orders independently. Seat fencing, lease checks and recovery distinguish Unknown from authority loss. LOST — none.
+
+### R87 step 3, R96-E sealed judge time
+
+- status: todo
+- files: `rust/crates/history/src/{certificate.rs,frame_header.rs}`, `verification/tla/OwnerPageJudgeTime.tla`
+- obligation: The verifier exposes only committed Mark header time after opening the Exact seal and rejects a timed Mark below any owner's committed time before raising client state. Equality is permitted by V11. Untimed Marks yield no judge time.
+- maps-to: R87 §2.13.1 R96-E (m-v), R79 §3.3, SHARD-v2 §6 V11.
+- mutation-controls: skip the owner-time check, reject a valid tied time, refuse every timed Control Mark.

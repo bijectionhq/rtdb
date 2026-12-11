@@ -426,8 +426,12 @@ pub fn xact_control_digest(v: Version, coordinator: u32, participants: &[u32]) -
 
 impl ContinuingHeader {
     fn valid_control_stream(&self) -> bool {
-        self.placed && self.time == ContinuingTime::Untimed
-            && matches!(self.commitment, None | Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, .. })))
+        self.placed && match (self.commitment, self.time) {
+            (None, ContinuingTime::Untimed) => true,
+            (Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, .. })),
+                ContinuingTime::Untimed | ContinuingTime::Committed(_)) => true,
+            _ => false,
+        }
     }
 
     /// The restore commitment, where the frame is a `Restored` marker's.
@@ -514,6 +518,14 @@ impl FrameHeader {
         match self {
             Self::Genesis { .. } => false,
             Self::Continuing(header) => header.placed,
+        }
+    }
+
+    /// The committed time opened by a continuing frame's header.
+    pub fn system_time(&self) -> Option<Timestamp> {
+        match self {
+            Self::Genesis { .. } => None,
+            Self::Continuing(header) => header.system_time(),
         }
     }
 

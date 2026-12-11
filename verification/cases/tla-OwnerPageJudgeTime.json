@@ -1,0 +1,17 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/OwnerPageJudgeTime.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-owner-page-judge-time",
+      "config": "verification/tla/OwnerPageJudgeTime.cfg"
+    },
+    {
+      "name": "tlc-owner-page-judge-time-skip-check",
+      "config": "verification/tla/OwnerPageJudgeTimeSkipCheck.cfg",
+      "violation": "SealedOwnerTimesCovered"
+    }
+  ]
+}

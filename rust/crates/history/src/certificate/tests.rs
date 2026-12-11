@@ -84,7 +84,10 @@ struct World {
     owner_version: u64,
     owner_epoch: u64,
     owner_control: Option<HeaderCommitment>,
+    owner_time: ContinuingTime,
     home_version: u64,
+    home_time: ContinuingTime,
+    judge_time: ContinuingTime,
 }
 
 impl World {
@@ -110,7 +113,10 @@ impl World {
             owner_version: 55,
             owner_epoch: 3,
             owner_control: None,
+            owner_time: ContinuingTime::Untimed,
             home_version: 50,
+            home_time: ContinuingTime::Untimed,
+            judge_time: ContinuingTime::Untimed,
         }
     }
 
@@ -155,6 +161,13 @@ impl World {
         HomeProof { frame: sealed(&self.home, HOME, self.w, header(self.w, self.w, FrameStream::Home, true, Some(control))), fold }
     }
 
+    fn timed_control_judge(&self) -> HomeProof {
+        let fold = self.fold();
+        let control = HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
+        let header = ContinuingHeader { time: self.judge_time, ..header(self.w, self.w, FrameStream::Control, true, Some(control)) };
+        HomeProof { frame: sealed(&self.home, HOME, self.w, header), fold }
+    }
+
     fn owner_proof(&self, index: usize, evidence: OwnerEvidence) -> OwnerProof {
         let row = ProvenRow { row: self.rows[index], proof: prove(&self.rows, index, 1) };
         OwnerProof { at_v: row.clone(), at_j: row, evidence }
@@ -162,7 +175,9 @@ impl World {
 
     fn owner_frame(&self) -> SealedFrame {
         let stream = shard(2, self.owner_epoch, self.home_epoch);
-        sealed(&self.owner, self.owner_db, self.owner_at, header(self.owner_version, self.owner_at, stream, true, self.owner_control))
+        let header = ContinuingHeader { time: self.owner_time,
+            ..header(self.owner_version, self.owner_at, stream, true, self.owner_control) };
+        sealed(&self.owner, self.owner_db, self.owner_at, header)
     }
 
     fn segment_proof(&self) -> SegmentProof {
@@ -182,7 +197,8 @@ impl World {
     }
 
     fn home_evidence(&self) -> OwnerEvidence {
-        let frame = sealed(&self.home, HOME, self.home_version, header(self.home_version, self.home_version, FrameStream::Home, true, None));
+        let header = ContinuingHeader { time: self.home_time, ..header(self.home_version, self.home_version, FrameStream::Home, true, None) };
+        let frame = sealed(&self.home, HOME, self.home_version, header);
         OwnerEvidence::Sealed(Box::new(SealedOwner { frame, row_at_u: None, segment: None, tenure: None }))
     }
 
@@ -244,9 +260,41 @@ fn a_whole_table_read_answers_for_home_and_every_shard_its_window_meets() {
     let world = World::new();
     let mut state = ClientState::default();
     let verified = check(&world.certificate(58), 58, &ReadKind::Pinned, &mut state).unwrap();
-    assert_eq!(verified, Verified { w: 60, home_epoch: 4, owners: vec![0, 2] });
+    assert_eq!(verified, Verified { w: 60, home_epoch: 4, judge_time: None, owners: vec![0, 2] });
     assert_eq!(state, ClientState { home_epoch_floor: 4, w_cache: 60, placed_from: Some(10), ..ClientState::default() }, "a pinned read raises no head watermark");
     assert_eq!(verified, check(&world.certificate(58), 58, &ReadKind::Pinned, &mut state).unwrap(), "any later Mark judges as well (L-V5)");
+}
+
+#[test]
+fn owner_page_judge_time_comes_from_the_sealed_header_and_accepts_a_tie() {
+    let mut world = World::new();
+    world.judge_time = ContinuingTime::Committed(Timestamp(80));
+    world.owner_time = ContinuingTime::Committed(Timestamp(80));
+    world.home_time = ContinuingTime::Committed(Timestamp(70));
+    let mut proof = world.certificate(58);
+    proof.judge = world.timed_control_judge();
+    let frame = &proof.judge.frame;
+    let header = frame.opening.header.encode().unwrap();
+    assert_eq!(FrameHeader::decode(&header).unwrap(), frame.opening.header);
+
+    let verified = check(&proof, 58, &ReadKind::Pinned, &mut ClientState::default()).unwrap();
+    assert_eq!(verified.judge_time, Some(Timestamp(80)));
+    assert_eq!(check(&world.certificate(58), 58, &ReadKind::Pinned, &mut ClientState::default()).unwrap().judge_time, None);
+}
+
+#[test]
+fn owner_page_judge_time_refuses_a_later_owner_or_home_time_before_raising_client_state() {
+    for (home_time, owner_time) in [(81, 79), (79, 81)] {
+        let mut world = World::new();
+        world.judge_time = ContinuingTime::Committed(Timestamp(80));
+        world.home_time = ContinuingTime::Committed(Timestamp(home_time));
+        world.owner_time = ContinuingTime::Committed(Timestamp(owner_time));
+        let mut proof = world.certificate(58);
+        proof.judge = world.timed_control_judge();
+        let mut state = ClientState::default();
+        assert_eq!(check(&proof, 58, &ReadKind::Head, &mut state), Err(Invalid::Judge));
+        assert_eq!(state, ClientState::default());
+    }
 }
 
 #[test]

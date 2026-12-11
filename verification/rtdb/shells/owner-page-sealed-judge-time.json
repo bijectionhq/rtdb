@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/history/src/certificate.rs"],
+      "require": {
+        "R96-E opens judge time from the authenticated Mark header": "let judge_time = certificate\\.judge\\.authenticated_header\\(database\\)\\?\\.system_time\\(\\);",
+        "R96-E refuses a judge time below any sealed owner time before updating client state": "OwnerEvidence::Sealed\\(sealed\\) => \\{[\\s\\S]*?let frame = sealed\\.frame\\.open\\(\\)\\?;[\\s\\S]*?judge_time\\.zip\\(frame\\.header\\.system_time\\(\\)\\)\\.is_some_and\\(\\|\\(judge, owner\\)\\| judge < owner\\) \\{\\s*return Err\\(Invalid::Judge\\);[\\s\\S]*?state\\.home_epoch_floor ="
+      }
+    },
+    {
+      "paths": ["rust/crates/history/src/frame_header.rs"],
+      "require": {
+        "R96-E accepts committed time on a placed Control Mark": "self\\.placed && match \\(self\\.commitment, self\\.time\\) \\{[\\s\\S]*?kind: ControlKind::Mark, \\.\\. \\}\\)\\),\\s*ContinuingTime::Untimed \\| ContinuingTime::Committed\\(_\\)\\) => true"
+      }
+    }
+  ]
+}
