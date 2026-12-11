@@ -41,6 +41,14 @@
         "a merge guards both lanes and keeps every predecessor frontier (R74)": "(?s)let left = self\\.guarded\\(left, at\\)\\?;\\s*let right = self\\.guarded\\(right, at\\)\\?;.*?if left\\.range\\.end\\(\\) != u64::from\\(right\\.range\\.start\\(\\)\\).*?Lane::with_frontiers\\(range, at, left\\.windows\\(\\)\\.chain\\(right\\.windows\\(\\)\\)\\)",
         "a lane guard compares the exact cursor revision before an ordered edit (R74)": "filter\\(\\|lane\\| lane\\.guard\\(\\) == guard && lane\\.revised_at < at\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/embedded/src/memory/retention.rs"
+      ],
+      "require": {
+        "a keyed lane must read under a live pin covering its least advanced frontier (R74)": "(?s)self\\.held_changes\\(pin, lane\\.retained_after\\(\\), \\|\\| self\\.keyed_lane_changes\\(lane, through, limits, selection, scope\\)\\).*?self\\.require_cursor_pin\\(pin\\)\\?;\\s*if !after\\.covers\\(pin\\.cursor\\)"
+      }
     }
   ]
 }

@@ -23047,6 +23047,12 @@ class ShellTests(unittest.TestCase):
             ("left.windows()", "[(range, left.retained_after().max(right.retained_after()))]"))
         self.check_rejected_replacements(shell, "a lane guard compares the exact cursor revision before an ordered edit (R74)",
             "lane.guard() == guard && lane.revised_at < at", ("lane.revised_at < at",))
+        pin = "a keyed lane must read under a live pin covering its least advanced frontier (R74)"
+        self.check_rejected_replacements(shell, pin, "self.held_changes(pin, lane.retained_after(),",
+            ("self.held_changes(pin, pin.cursor,",))
+        self.check_rejected_replacements(shell, pin,
+            "self.require_cursor_pin(pin)?;\n        if !after.covers(pin.cursor) {",
+            ("if !after.covers(pin.cursor) {", "self.require_cursor_pin(pin)?;\n        if false {"))
 
     def test_shard_dynamic_family_witness_mutants(self):
         shell = "shard-dynamic-family-witness"

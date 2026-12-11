@@ -13,7 +13,7 @@ use rtdb_value::{
 };
 
 use rtdb_typed::{
-    changes::{ChangeCursor, ChangeLimits, Changes, CursorPinLapsing, FeedWindow, PinnedChanges, feed_window},
+    changes::{ChangeCursor, ChangeLimits, Changes, CursorPinLapsing, FeedWindow, KeyedSelection, PinnedChanges, feed_window, lanes::Lane},
     filter::ValidSelect,
     interest::{IndexedSelection, RegistryHistory, RegistryPin, RegistrySnapshot, Selection, indexed_change_window},
 };
@@ -212,12 +212,26 @@ impl MemoryDatabase {
         &self, pin: &CursorPin, after: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
         selection: &Selection, scope: &ReaderScope,
     ) -> Result<PinnedChanges> {
+        self.held_changes(pin, after, || self.changes(after, through, limits, selection, scope))
+    }
+
+    /// Reads a keyed lane under the same retained cursor contract as an ordinary feed.
+    pub fn keyed_lane_changes_held(
+        &self, pin: &CursorPin, lane: &Lane<ChangeCursor>, through: Option<u64>, limits: ChangeLimits,
+        selection: &KeyedSelection, scope: &ReaderScope,
+    ) -> Result<PinnedChanges> {
+        self.held_changes(pin, lane.retained_after(), || self.keyed_lane_changes(lane, through, limits, selection, scope))
+    }
+
+    fn held_changes(
+        &self, pin: &CursorPin, after: ChangeCursor, read: impl FnOnce() -> Result<Changes>,
+    ) -> Result<PinnedChanges> {
         self.require_cursor_pin(pin)?;
         if !after.covers(pin.cursor) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "The read cursor precedes this feed's pin"));
         }
-        let changes = self.changes(after, through, limits, selection, scope)?;
+        let changes = read()?;
         let pin_lapsing = (self.retention.witnessed_time() >= pin.window.warn_at)
             .then_some(CursorPinLapsing { cursor: pin.cursor, expires: pin.window.expires });
         Ok(PinnedChanges { changes, pin_lapsing })

@@ -3980,6 +3980,41 @@ mod tests {
     }
 
     #[test]
+    fn a_merged_lane_pin_covers_its_oldest_constituent_frontier() {
+        use rtdb_typed::changes::lanes::{LaneEdit, LanePartition};
+        use rtdb_value::cell::{KeyHashRange, PLACE_CELLS};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "first", b"fixture/a")]);
+        let initial = ChangeCursor::Commit(Version(1));
+        let later = ChangeCursor::Commit(Version(2));
+        let full = KeyHashRange::new(0, PLACE_CELLS).unwrap();
+        let pivot = 1 << 31;
+        let partition = LanePartition::new(full, initial, Version(1));
+        let partition = partition.decide(LaneEdit::Split { lane: partition.lane(0).unwrap().guard(), at_hash: pivot }, Version(2)).unwrap();
+        let partition = partition.decide(LaneEdit::Advance { lane: partition.lane(0).unwrap().guard(), through: later }, Version(3)).unwrap();
+        let partition = partition.decide(LaneEdit::Merge {
+            left: partition.lane(0).unwrap().guard(), right: partition.lane(pivot).unwrap().guard(),
+        }, Version(4)).unwrap();
+        let lane = partition.lane(0).unwrap();
+        let selection = KeyedSelection::row_id(table(), b"one".to_vec(), full, false).unwrap();
+        let pin = db.enroll_cursor(lane.retained_after(), 1, b"reader", Timestamp(3)).unwrap();
+        let ahead_pin = db.enroll_cursor(later, 2, b"reader", Timestamp(4)).unwrap();
+        assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().basis.version(), Version(1));
+        let read = |db: &MemoryDatabase, pin| db.keyed_lane_changes_held(
+            pin, lane, Some(2), ChangeLimits::default(), &selection, &ReaderScope::Unrestricted,
+        );
+        assert!(read(&db, &pin).is_ok());
+        assert!(read(&db, &ahead_pin).is_err());
+        db.witness_time(pin.warning_at());
+        let warning = read(&db, &pin).unwrap().pin_lapsing.unwrap();
+        assert_eq!(warning.cursor, initial);
+        db.witness_time(warning.expires);
+        assert!(read(&db, &pin).is_err());
+    }
+
+    #[test]
     fn memory_reclaim_honors_witnessed_expiry_and_linked_fork_birth() {
         use rtdb_history::history_pin::FeedPinRequest;
 

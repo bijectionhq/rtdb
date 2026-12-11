@@ -547,6 +547,7 @@ entity EmbeddedKeyedFeedPage {
     -- An empty result can still advance through a complete commit.
     -- A hash range does not attest completeness for the whole storage-key range of its place.
     -- A lane page seeks each constituent hash range after its own exclusive frontier and merges the resulting receipts in order.
+    -- A keyed lane holds history at its least advanced frontier and rejects any pin whose cursor is already ahead of it.
     start_hash: Integer
     end_hash: Integer
     page: EmbeddedTypedFeedPage
