@@ -236,10 +236,10 @@ fn the_feed_crosses_a_roster_leaf_only_as_a_single_version_boundary_page() {
     let world = World::new();
     let version = world.trail()[0].version;
     let proof = world.certificate(version);
-    let at = |kind| check(&proof, version, kind, &mut ClientState::default());
-    assert_eq!(at(&ReadKind::Feed { after: version - 1 }), Err(Invalid::Feed));
-    assert_eq!(at(&ReadKind::FeedBoundary { after: version - 2 }), Err(Invalid::Feed));
-    at(&ReadKind::FeedBoundary { after: version - 1 }).unwrap();
+    let at = |kind| check(&proof, version, &kind, &mut ClientState::default());
+    assert_eq!(at(ReadKind::Feed { after: version - 1 }), Err(Invalid::Feed));
+    assert_eq!(at(ReadKind::FeedBoundary { after: version - 2 }), Err(Invalid::Feed));
+    at(ReadKind::FeedBoundary { after: version - 1 }).unwrap();
 }
 
 #[test]
