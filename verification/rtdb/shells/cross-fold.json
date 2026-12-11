@@ -19,7 +19,7 @@
         "a refused or voided decision masks nothing, and an Xact or a Copy masks as the shares it carries do": "pub\\(crate\\)\\s*fn\\s*masking\\(record:\\s*&Record\\)\\s*->\\s*Result<bool>\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?Record::Shard\\(record\\s*@\\s*\\(ShardRecord::Xact\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*=>\\s*\\{\\s*let\\s*mut\\s*masks\\s*=\\s*false;\\s*for\\s*share\\s*in\\s*carried_shares\\(record\\)\\s*\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*share_transaction\\(share\\)\\?;\\s*masks\\s*\\|=\\s*tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(effect_masks\\);\\s*\\}\\s*masks\\s*\\}",
         "a transaction's batch masks by its effects, as an Apply's share does": "Ok\\(match\\s*TransactionRecord::from_entry\\(sections\\)\\?\\s*\\{\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=>\\s*tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(effect_masks\\),\\s*None\\s*=>\\s*false,\\s*\\}\\)",
         "a refused or voided decision commits nothing beyond erasure, and an Xact or a Copy commits as the shares it carries do": "pub\\s*fn\\s*commits_beyond_erasure\\(entry:\\s*&Entry<Record>\\)\\s*->\\s*Result<bool>\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?Record::Shard\\(record\\s*@\\s*\\(ShardRecord::Xact\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*=>\\s*\\{\\s*let\\s*mut\\s*beyond\\s*=\\s*false;\\s*for\\s*share\\s*in\\s*carried_shares\\(record\\)\\s*\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*share_transaction\\(share\\)\\?;\\s*beyond\\s*\\|=\\s*tx_commits_beyond_erasure\\(\\&tx\\);\\s*\\}\\s*beyond\\s*\\}",
-        "a share that is not one resolved transaction is refused share-invalid, and the share a participant folds is decoded so": "pub\\s*fn\\s*share_transaction\\(share:\\s*&\\[u8\\]\\)\\s*->\\s*Result<TransactionRecord>\\s*\\{\\s*TransactionRecord::decode\\(share\\)\\s*\\.map_err\\(\\|_\\|\\s*Anomaly::from_code\\(crate::errors::SHARE_INVALID,\\s*\\\"[^\\\"]*\\\"\\)\\)\\s*\\}[\\s\\S]*?pub\\s*fn\\s*share_for\\((?:(?!\\n\\}\\n)[\\s\\S])*?\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*share_transaction\\(share\\)\\?;"
+        "a share that is not one resolved transaction is refused share-invalid, and the share a participant folds is decoded so": "pub\\s*fn\\s*share_transaction\\(share:\\s*ShareRef<'_>\\)\\s*->\\s*Result<TransactionRecord>\\s*\\{\\s*TransactionRecord::from_share\\(share\\)\\s*\\}[\\s\\S]*?pub\\s*fn\\s*share_for\\((?:(?!\\n\\}\\n)[\\s\\S])*?\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*share_transaction\\(share\\)\\?;"
       }
     },
     {
@@ -44,6 +44,14 @@
       ],
       "require": {
         "SHARE_INVALID is declared rtdb.shard/share-invalid with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+SHARE_INVALID:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.shard/share\\-invalid\",\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/entry.rs"
+      ],
+      "require": {
+        "the share decoder refuses an invalid payload with share-invalid": "let\\s+Self::Tx\\(mut\\s+tx\\)\\s+=\\s+Self::decode\\(share\\.payload\\)\\.map_err\\(\\|_\\|\\s+\\{\\s+Anomaly::from_code\\(crate::errors::SHARE_INVALID,\\s+\"A\\s+cross\\-shard\\s+share\\s+is\\s+one\\s+resolved\\s+transaction\"\\)\\s+\\}\\)\\?;"
       }
     }
   ]

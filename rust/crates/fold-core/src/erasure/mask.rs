@@ -401,6 +401,14 @@ impl LineageErasures {
     /// Whether an erase of the chain closed the unit whose digest is `unit`.
     pub fn closes(&self, unit: &[u8; 32]) -> bool { self.closed.contains_key(unit) }
 
+    /// Whether a lineage closure can stand in for the local anchor's closure.
+    /// An inherited mask still awaiting its member resolution cannot close the member's anchor.
+    pub fn closes_on_member(&self, unit: &[u8; 32]) -> bool {
+        self.closes(unit) && !self.family.iter().any(|(key, erase)| {
+            !self.resolved.contains(key) && erase.units.contains(unit)
+        })
+    }
+
     pub fn has_closed_units(&self) -> bool { !self.closed.is_empty() }
 
     pub fn closed_units(&self) -> impl Iterator<Item = [u8; 32]> + '_ { self.closed.keys().copied() }
@@ -867,7 +875,7 @@ mod tests {
         fork.extend_inherited(&issued);
         assert_eq!(fork.unresolved(), vec![FamilyErase { issuer: root, position: 5, units: BTreeSet::from([gone]), anchors: BTreeSet::new() }],
             "an erase that closed no unit owes nothing");
-        assert!(fork.closes(&gone) && !fork.closes(&other));
+        assert!(fork.closes(&gone) && !fork.closes_on_member(&gone) && !fork.closes(&other));
 
         let mut parent = LineageErasures::default();
         parent.close_units([gone], Timestamp(50));
@@ -882,6 +890,7 @@ mod tests {
         resolution.resolve(root, 5);
         fork.extend(&resolution);
         assert!(fork.unresolved().is_empty(), "the member's own resolution settles what it owed");
+        assert!(fork.closes_on_member(&gone));
     }
 
     #[test]

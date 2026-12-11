@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/unit_scope.rs"
+      ],
+      "require": {
+        "E.9.2 a standing freeze requires a present matching attempt": "erasing\\.plan\\s+==\\s+\\*plan\\s+\\&\\&\\s+erasing\\.attempt\\s+==\\s+Some\\(attempt\\)"
+      }
+    }
+  ]
+}

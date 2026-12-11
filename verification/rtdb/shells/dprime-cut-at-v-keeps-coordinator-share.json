@@ -21,7 +21,7 @@
         "rust/crates/format/src/log_record/shard.rs"
       ],
       "require": {
-        "CUT-T the committed Xact folds its coordinator's own nonempty share at v": "Self::Xact \\{ v, outcome: XactOutcome::Commit, coordinator, writes, \\.\\. \\} => writes\\.iter\\(\\)\\s*\\.find\\(\\|share\\| share\\.shard == \\*coordinator && !share\\.payload\\.is_empty\\(\\)\\)\\s*\\.map\\(\\|share\\| \\(\\*v, share\\.payload\\.as_slice\\(\\)\\)\\),"
+        "CUT-T the committed Xact folds its coordinator's own nonempty share at v": "Self::Xact \\{ v, outcome: XactOutcome::Commit, coordinator, writes, \\.\\. \\} => writes\\.iter\\(\\)\\s*\\.find\\(\\|share\\| share\\.shard == \\*coordinator && !share\\.payload\\.is_empty\\(\\)\\)\\s*\\.map\\(\\|share\\| \\(\\*v, share\\.as_ref\\(\\)\\)\\),"
       }
     }
   ]

@@ -29,6 +29,8 @@ mod schema;
 mod scoped_hold;
 mod shard_placement;
 mod sliced;
+mod anchor_attempts;
+pub use anchor_attempts::AnchorAttempts;
 mod snapshots;
 mod staging;
 mod text_epochs;
@@ -53,6 +55,7 @@ pub(crate) use purge::PurgeFrontiers;
 pub(crate) use kept_versions::VersionedCarries;
 pub use kept_versions::CarriesFolded;
 pub use unit_scope::{
+    AnchorAttempt, FreezeAttempt,
     AnchorChange, AnchorRefusal, CarriedScopes, Erasing, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes, path_refusal,
     registered_place, reparent_cycle,
 };
@@ -791,15 +794,24 @@ pub type HostRegisters = (CensusHostRegister, ShardPlacement);
 pub type DbHead = Head<HostRegisters>;
 
 impl Head<HostRegisters> {
-    /// The lazy sliced families an inherited definition requires the new log to admit at birth.
-    pub fn inherited_sliced_admission(&self) -> Result<Option<SchemaAdmitted>> {
-        if self.index.definitions.tables.values().all(|history| {
-            history.iter().all(|defined| defined.tenancy_namespace.is_none())
+    /// Repeats the lazy families the birth root carries in the new log's genesis.
+    pub fn inherited_birth_admission(&self) -> Result<Option<SchemaAdmitted>> {
+        let mut families = Vec::new();
+        if self.index.definitions.tables.values().any(|history| {
+            history.iter().any(|defined| defined.tenancy_namespace.is_some())
         }) {
+            self.index.require_sliced_definition_schemas()?;
+            families.extend([SlicedDefinitions::NAME, SlicedDefinitionsSnapshot::NAME]);
+        }
+        if self.shard_placement().unit_scopes().anchors().values()
+            .any(|anchor| anchor.erasing.is_some_and(|freeze| freeze.attempt.is_some()))
+        {
+            families.push(AnchorAttempts::NAME);
+        }
+        if families.is_empty() {
             return Ok(None);
         }
-        self.index.require_sliced_definition_schemas()?;
-        self.index.admitted.repeat_for_birth(&[SlicedDefinitions::NAME, SlicedDefinitionsSnapshot::NAME]).map(Some)
+        self.index.admitted.repeat_for_birth(&families).map(Some)
     }
 
     /// Applies the same signed address section to the transaction's staged or replayed head.

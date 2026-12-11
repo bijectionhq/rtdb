@@ -8,7 +8,7 @@ use std::{
 
 use async_trait::async_trait;
 use rtdb_fold_core::erasure::FamilyErase;
-use rtdb_fold_persisted::history::{AnchorChange, UnitAnchor};
+use rtdb_fold_persisted::history::{AnchorAttempt, AnchorChange, FreezeAttempt, UnitAnchor};
 use rtdb_format::log_record::shard::XactOutcome;
 use rtdb_tx::{anchors::AnchorCommit, request::FamilyResolution};
 use rtdb_value::unit_digest::UnitAnchorKey;
@@ -71,16 +71,16 @@ async fn k4_a_stale_freeze_is_cleared_by_its_anchor_s_owner_after_x8_and_a_live_
     });
     let now = home.head().cut().system_time.0;
     let (stale_plan, live_plan) = ([7; 32], [8; 32]);
-    inject(&mut home, &stale, AnchorChange::Erasing { plan: stale_plan, since_micros: now - 6_000_000 });
-    inject(&mut home, &live, AnchorChange::Erasing { plan: live_plan, since_micros: now });
+    inject(&mut home, &stale, AnchorChange::Erasing { plan: stale_plan, since_micros: now - 6_000_000, attempt: AnchorAttempt::Unqualified });
+    inject(&mut home, &live, AnchorChange::Erasing { plan: live_plan, since_micros: now, attempt: AnchorAttempt::Unqualified });
 
     let (plans, before) = home.stale_freezes();
-    assert_eq!(plans, BTreeMap::from([(stale_plan, vec![stale])]), "only the freeze older than X8 is stale");
+    assert_eq!(plans, BTreeMap::from([((stale_plan, None), vec![stale])]), "only the freeze older than X8 is stale");
     assert_eq!(before.0, now - 5_000_000);
-    inject(&mut two, &stale, AnchorChange::Erasing { plan: stale_plan, since_micros: now - 6_000_000 });
+    inject(&mut two, &stale, AnchorChange::Erasing { plan: stale_plan, since_micros: now - 6_000_000, attempt: AnchorAttempt::Unqualified });
     assert!(two.stale_freezes().0.is_empty(), "a shard that does not own the anchor clears no freeze of it");
 
-    let wrong = home.commit_anchors(AnchorCommit::Clear { plan: [9; 32], units: vec![stale], before }).await;
+    let wrong = home.commit_anchors(AnchorCommit::Clear { plan: [9; 32], attempt: None, units: vec![stale], before }).await;
     assert!(wrong.is_ok(), "a clear of another plan is decided and changes nothing");
     home.catch_up().await.unwrap();
     assert!(anchor_of(&home, &stale).is_some_and(|anchor| anchor.erasing.is_some()), "another plan's clear leaves the freeze");
@@ -100,10 +100,10 @@ async fn k4_a_clear_leaves_a_closed_unit_s_anchor_as_it_is() {
     let (_database, mut home, mut two) = defined().await;
     register_units(&mut home, &mut two).await;
     let unit = key(&unit_anchored_at(&home, ShardId::HOME));
-    inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1 });
-    inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 9 });
+    inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1, attempt: AnchorAttempt::Unqualified });
+    inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 9, attempt: AnchorAttempt::Unqualified });
     assert!(home.stale_freezes().0.is_empty(), "a closed unit holds no freeze to clear");
-    home.commit_anchors(AnchorCommit::Clear { plan: [7; 32], units: vec![unit], before: Timestamp(i64::MAX) }).await.unwrap();
+    home.commit_anchors(AnchorCommit::Clear { plan: [7; 32], attempt: None, units: vec![unit], before: Timestamp(i64::MAX) }).await.unwrap();
     home.catch_up().await.unwrap();
     assert_eq!(anchor_of(&home, &unit).unwrap().closed, Some(9));
 }
@@ -124,8 +124,8 @@ async fn s2_compaction_leaves_no_place_ids_once_the_purge_receipt_landed() {
     let place = rtdb_value::id::Place::At([0x5a, 0x6b, 0x7c, 0x8d]);
     for (unit, at) in [(purged, 9), (waiting, 12)] {
         inject(&mut home, &unit, AnchorChange::Register { place });
-        inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1 });
-        inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at });
+        inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1, attempt: AnchorAttempt::Unqualified });
+        inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at, attempt: AnchorAttempt::Unqualified });
     }
     rooted(&mut home);
     assert!(!home.root_holds_purged_rows(), "no unit is purged yet");
@@ -154,8 +154,8 @@ async fn a_scope_compaction_for_an_earlier_erase_preserves_the_anchor_at_its_pre
     let unit = key(&unit_anchored_at(&home, ShardId::HOME));
     let place = rtdb_value::id::Place::At([0x5a, 0x6b, 0x7c, 0x8d]);
     inject(&mut home, &unit, AnchorChange::Register { place });
-    inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1 });
-    inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 12 });
+    inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1, attempt: AnchorAttempt::Unqualified });
+    inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 12, attempt: AnchorAttempt::Unqualified });
 
     home.commit_anchors(AnchorCommit::Compact { erase: 9, units: vec![unit] }).await.unwrap();
     home.catch_up().await.unwrap();
@@ -181,8 +181,8 @@ async fn s2_an_owner_whose_root_holds_no_purged_unit_writes_no_root() {
             .find(|unit| placement.owner(key(unit).cell()).shard == ShardId::HOME && !anchored.contains_key(&key(unit))).unwrap())
     };
     inject(&mut home, &unit, AnchorChange::Register { place: rtdb_value::id::Place::Home });
-    inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1 });
-    inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 9 });
+    inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1, attempt: AnchorAttempt::Unqualified });
+    inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 9, attempt: AnchorAttempt::Unqualified });
     let due = ScopeJobDue::compaction(ShardId::HOME, 0, uuid::Uuid::nil(), 9);
     let report = home.run_scope_job(&due, &jobs_over(Arc::new(Purges { landed: BTreeSet::from([9]) }))).await.unwrap();
     assert_eq!((report.compacted, report.waiting), (1, false));
@@ -200,8 +200,8 @@ async fn s2_a_compaction_is_done_only_once_the_seat_s_root_holds_the_tombstone_a
     register_units(&mut home, &mut two).await;
     let unit = key(&unit_anchored_at(&home, ShardId::HOME));
     inject(&mut home, &unit, AnchorChange::Register { place: rtdb_value::id::Place::At([0x5a, 0x6b, 0x7c, 0x8d]) });
-    inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1 });
-    inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 9 });
+    inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1, attempt: AnchorAttempt::Unqualified });
+    inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 9, attempt: AnchorAttempt::Unqualified });
     rooted(&mut home);
     let ran = crate::JobsReport { compacted: 1, ..crate::JobsReport::default() };
     assert_eq!(crate::multi::remote::seated::rerooted(&mut home, None, ran.clone()).await.unwrap(), ran, "no unit is purged yet");
@@ -307,7 +307,8 @@ async fn a_receiver_arms_and_clears_a_carried_freeze_before_it_can_adopt() {
     register_units(&mut home, &mut two).await;
     let moved = key(b"\xc0r97-cell/carried-freeze");
     let since = home.head().cut().system_time.0 - 6_000_000;
-    inject(&mut home, &moved, AnchorChange::Erasing { plan: [7; 32], since_micros: since });
+    let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch: home.epoch(), h: home.applied_through().0 };
+    inject(&mut home, &moved, AnchorChange::Erasing { plan: [7; 32], since_micros: since, attempt: AnchorAttempt::Known(attempt) });
     let handoff = split(&database.home, &mut home, ShardId(3), vec![quarter(0xc0)]).await.unwrap();
     let reporter = Arc::new(FailFirstArm::default());
     let issuer = uuid::Uuid::from_u128(0xd0);
@@ -321,6 +322,7 @@ async fn a_receiver_arms_and_clears_a_carried_freeze_before_it_can_adopt() {
     assert_eq!(receiver.append_adopted(handoff.place, handoff.giver, None, tail.clone()).await.unwrap_err().code, TEST_UNREADABLE);
     assert!(!receiver.adopted(handoff.place));
     receiver.append_adopted(handoff.place, handoff.giver, None, tail).await.unwrap().unwrap();
+    assert!(anchor_of(&receiver, &moved).unwrap().frozen_under(&[7; 32], attempt));
     let jobs = reporter.armed.jobs();
     let [(armed_issuer, due, at)] = jobs.as_slice() else { panic!("one clear due: {jobs:?}") };
     assert_eq!((*armed_issuer, due.shard(), due.job, *at), (issuer, Some(ShardId(3)), OwedScope::FreezeClear, since + 5_000_000));
@@ -336,8 +338,8 @@ async fn a_seat_rearms_only_its_folded_open_freezes() {
     let local = key(&unit_anchored_at(&home, ShardId::HOME));
     let remote = key(&unit_anchored_at(&home, ShardId(2)));
     let time = home.head().cut().system_time.0;
-    inject(&mut home, &local, AnchorChange::Erasing { plan: [7; 32], since_micros: time });
-    inject(&mut home, &remote, AnchorChange::Erasing { plan: [8; 32], since_micros: time - 6_000_000 });
+    inject(&mut home, &local, AnchorChange::Erasing { plan: [7; 32], since_micros: time, attempt: AnchorAttempt::Unqualified });
+    inject(&mut home, &remote, AnchorChange::Erasing { plan: [8; 32], since_micros: time - 6_000_000, attempt: AnchorAttempt::Unqualified });
     rooted(&mut home);
     let reporter = Arc::new(Armed::default());
     let issuer = uuid::Uuid::from_u128(0xd0);
@@ -390,14 +392,128 @@ async fn r56_a_fired_job_runs_what_it_owes_and_answers_whether_work_is_left() {
             .find(|unit| placement.owner(key(unit).cell()).shard == ShardId::HOME && key(unit) != first).unwrap())
     });
     let now = home.head().cut().system_time.0;
-    inject(&mut home, &stale, AnchorChange::Erasing { plan: [7; 32], since_micros: now - 6_000_000 });
-    inject(&mut home, &live, AnchorChange::Erasing { plan: [8; 32], since_micros: now });
+    inject(&mut home, &stale, AnchorChange::Erasing { plan: [7; 32], since_micros: now - 6_000_000, attempt: AnchorAttempt::Unqualified });
+    inject(&mut home, &live, AnchorChange::Erasing { plan: [8; 32], since_micros: now, attempt: AnchorAttempt::Unqualified });
     let first = home.run_scope_job(&freeze, &jobs).await.unwrap();
     assert_eq!((first.cleared, first.waiting), (1, true), "the stale freeze clears and the live one waits for a later fire");
     assert_eq!(first.until, Some(Timestamp(now + 5_000_000)), "which comes due when the live freeze passes the bound");
     home.catch_up().await.unwrap();
     assert_eq!(anchor_of(&home, &stale).unwrap().erasing, None);
-    inject(&mut home, &live, AnchorChange::Clear { plan: [8; 32] });
+    inject(&mut home, &live, AnchorChange::Clear { plan: [8; 32], attempt: AnchorAttempt::Unqualified });
     let second = home.run_scope_job(&freeze, &jobs).await.unwrap();
     assert_eq!((second.cleared, second.waiting, second.until), (0, false, None), "nothing is left for a later fire");
+}
+
+struct ClearBeforeScopedGrant {
+    inner: Arc<dyn ShardPort>,
+    owner: tokio::sync::Mutex<ShardWriter>,
+    unit: UnitAnchorKey,
+    attempts: Mutex<Vec<FreezeAttempt>>,
+}
+
+#[async_trait]
+impl crate::OwnerPort for ClearBeforeScopedGrant {
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.inner.grant(ask).await }
+    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> { self.inner.submit(batch).await }
+
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
+        self.inner.forwarded(shard, after, globals_after).await
+    }
+
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+        self.inner.reopen(shard, epoch, home_epoch, after, owed).await
+    }
+
+    fn witnessed_lower(&self) -> Timestamp { self.inner.witnessed_lower() }
+    fn carried_witness(&self) -> Option<Timestamp> { self.inner.carried_witness() }
+
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
+        self.inner.stream_round(shard, epoch, home_epoch).await
+    }
+}
+
+#[async_trait]
+impl ShardPort for ClearBeforeScopedGrant {
+    async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
+        if ask.scoped.is_some() {
+            let mut owner = self.owner.lock().await;
+            owner.catch_up().await?;
+            let erasing = anchor_of(&owner, &self.unit).and_then(|anchor| anchor.erasing);
+            let first = self.attempts.lock().unwrap().is_empty();
+            if let Some(erasing) = erasing {
+                self.attempts.lock().unwrap().push(erasing.attempt.expect("the attempt crossed the owner copy"));
+                if first {
+                    owner.commit_anchors(AnchorCommit::Clear {
+                        plan: erasing.plan, attempt: erasing.attempt, units: vec![self.unit],
+                        before: Timestamp(erasing.since_micros + 1),
+                    }).await?;
+                }
+            }
+        }
+        self.inner.grant_xact(ask).await
+    }
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
+    async fn xact_ready(&self, version: Version) -> Result<()> { self.inner.xact_ready(version).await }
+    async fn xact_end(&self, version: Version) -> Result<XactEnd> { self.inner.xact_end(version).await }
+    async fn mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version> { self.inner.mark(through, principal).await }
+}
+
+async fn intercept_first_scoped_grant(database: &Database, coordinator: &mut ShardWriter, owner: ShardWriter,
+    unit: UnitAnchorKey,
+) -> Arc<ClearBeforeScopedGrant> {
+    let port = Arc::new(ClearBeforeScopedGrant {
+        inner: database.port(coordinator.shard()).await, owner: tokio::sync::Mutex::new(owner),
+        unit, attempts: Mutex::new(Vec::new()),
+    });
+    coordinator.submit_through(port.clone());
+    port
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn client_refreezes_after_clear_and_commits_on_the_second_attempt() {
+    let (database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let unit = unit_anchored_at(&two, ShardId(2));
+    let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
+    let put = anchored(&two, typed(&two, 12, Vec::new(), vec![put_with(&far, b"refreeze", &[&unit], None)]));
+    assert!(applied(&judged(&mut two, put).await));
+    let erase = rtdb_tx::adapter::Mutation::Erase(rtdb_tx::adapter::EraseUnits {
+        units: BTreeSet::from([unit.clone()]), permit: [1; 32], hold: None,
+    });
+    let request = typed(&home, 13, Vec::new(), vec![erase]);
+    let port = intercept_first_scoped_grant(&database, &mut home, two, key(&unit)).await;
+
+    assert!(applied(&judged(&mut home, request).await));
+    let attempts = port.attempts.lock().unwrap();
+    assert_eq!(attempts.len(), 2);
+    assert!(attempts[1].supersedes(attempts[0]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k12_refreezes_after_clear_and_records_the_required_resolution() {
+    let (database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let (own, root) = (uuid::Uuid::from_u128(0xe0), uuid::Uuid::from_u128(0xe1));
+    let (family, marks) = family_before_erase(&database, own, root).await;
+    home.with_family(Arc::clone(&family));
+    two.with_family(Arc::clone(&family));
+    let unit = unit_anchored_at(&two, ShardId(2));
+    let anchor = key(&unit);
+    let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
+    let put = anchored(&two, typed(&two, 12, Vec::new(), vec![put_with(&far, b"resolve", &[&unit], None)]));
+    assert!(applied(&judged(&mut two, put).await));
+    root_erases(&database, &marks, root, &[&unit]).await;
+    let resolution = FamilyResolution { erase: FamilyErase {
+        issuer: *root.as_bytes(), position: 4, units: BTreeSet::from([anchor.digest().0]), anchors: BTreeSet::from([anchor]),
+    } };
+    let port = intercept_first_scoped_grant(&database, &mut home, two, anchor).await;
+
+    home.resolve_family(&resolution).await.unwrap();
+    let attempts = port.attempts.lock().unwrap();
+    assert_eq!(attempts.len(), 2);
+    assert!(attempts[1].supersedes(attempts[0]));
+    assert!(cross_frames(&database).iter().any(|(_, _, record)| matches!(record,
+        ShardRecord::Xact { outcome: XactOutcome::Commit, scoped: Some(scope), .. }
+            if scope.resolves == Some((*root.as_bytes(), 4)))));
 }

@@ -36,7 +36,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState, history::{DbHead, ShardPlacement}};
-use rtdb_format::log_record::{Record, shard::{CopyKind, ShardId, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{Record, shard::{CopyKind, Share, ShardId, ShardRecord, XactOutcome}};
 use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_tx::transact::TransactState;
 use rtdb_typed::fence::FenceRegister;
@@ -371,7 +371,7 @@ fn listed_root(map: &ShardPlacement, listed: &[ShardRoot], shard: ShardId) -> Op
 /// (SHARD-v2 §4 X6, R60 §2 H2, R87 §2.4-X X0).
 fn owed_copies(
     participant: ShardId, rooted: Version, cut: Version, own_stream: &[CommittedFrame], coordinators: &[CommittedFrame],
-) -> BTreeMap<Version, Vec<u8>> {
+) -> BTreeMap<Version, Share> {
     let copied: BTreeSet<Version> = own_stream.iter().filter_map(|frame| match &frame.record {
         Record::Shard(ShardRecord::Copy { v, .. }) => Some(Version(*v)),
         _ => None,
@@ -384,7 +384,7 @@ fn owed_copies(
             continue;
         }
         if let Some(share) = writes.iter().find(|share| share.shard == participant && !share.payload.is_empty()) {
-            owed.insert(v, share.payload.clone());
+            owed.insert(v, share.clone());
         }
     }
     owed
@@ -393,7 +393,7 @@ fn owed_copies(
 /// Appends `owed` to `log`, `shard`'s own log, as the copies home owed it, each at its decision's version under the shard's epochs
 /// (SHARD-v2 §4 X4, X6): one group, in version order, at consecutive positions. Answers them as committed frames.
 async fn append_copies(
-    log: &dyn HomeLog, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, last: Option<Version>, owed: &BTreeMap<Version, Vec<u8>>,
+    log: &dyn HomeLog, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, last: Option<Version>, owed: &BTreeMap<Version, Share>,
 ) -> Result<Vec<CommittedFrame>> {
     let Some((&first_version, _)) = owed.first_key_value() else {
         return Ok(Vec::new());
@@ -411,7 +411,7 @@ async fn append_copies(
         let at = Lsn(first.0 + index as u64);
         let offset = i64::try_from(i128::from(v.0) - i128::from(at.0)).map_err(|_| Anomaly::from_code(rtdb_history::errors::STREAM_MISALIGNED,
             format!("A copy at version {} lies too far from its log position {}", v.0, at.0)))?;
-        let record = Record::Shard(ShardRecord::Copy { v: v.0, kind: CopyKind::Xact { share: share.clone() } });
+        let record = Record::Shard(ShardRecord::Copy { v: v.0, kind: CopyKind::Xact { share: share.payload.clone(), sections: share.sections.clone() } });
         let coordinates = FrameCoordinates { stream: FrameStream::Shard { shard: stream, epoch, home_epoch: home_epoch.0 }, offset, ordinal: 0 };
         logged.push(LoggedFrame::record(coordinates, record.clone()));
         frames.push(CommittedFrame::record(*v, at, record));
@@ -481,21 +481,21 @@ mod tests {
         assert_eq!(floors.confirmations().count(), 0);
     }
 
-    use rtdb_format::log_record::shard::{PlaceRange, Share};
+    use rtdb_format::log_record::shard::PlaceRange;
 
     const A: Uuid = Uuid::from_u128(0xa);
 
     fn xact(v: u64, coordinator: u32, writes: Vec<(u32, &[u8])>, outcome: XactOutcome) -> CommittedFrame {
         CommittedFrame::record(Version(v + 1), Lsn(v + 1), Record::Shard(ShardRecord::Xact {
             v, transaction: [v as u8; 32], coordinator: ShardId(coordinator), outcome,
-            writes: writes.into_iter().map(|(shard, payload)| Share { shard: ShardId(shard), payload: payload.to_vec() }).collect(), scoped: None,
+            writes: writes.into_iter().map(|(shard, payload)| Share { shard: ShardId(shard), payload: payload.to_vec(), sections: Vec::new() }).collect(), scoped: None,
         }))
     }
 
     fn copy(v: u64, frame_version: u64, payload: &[u8]) -> CommittedFrame {
         CommittedFrame::record(Version(frame_version), Lsn(frame_version), Record::Shard(ShardRecord::Copy {
             v,
-            kind: CopyKind::Xact { share: payload.to_vec() },
+            kind: CopyKind::Xact { share: payload.to_vec(), sections: Vec::new() },
         }))
     }
 
@@ -576,7 +576,7 @@ mod tests {
             xact(18, 2, vec![(1, b"")], XactOutcome::Commit),
         ];
         let owed = owed_copies(ShardId(1), Version(10), Version(30), &[], &coordinators);
-        assert_eq!(owed, BTreeMap::from([(Version(12), b"owed".to_vec())]));
+        assert_eq!(owed, BTreeMap::from([(Version(12), Share { shard: ShardId(1), payload: b"owed".to_vec(), sections: Vec::new() })]));
     }
 
     #[test]
@@ -584,7 +584,7 @@ mod tests {
         let coordinators = [xact(12, 2, vec![(1, b"earlier")], XactOutcome::Commit), xact(20, 2, vec![(1, b"later")], XactOutcome::Commit)];
         let retained = [copy(20, 22, b"later")];
         assert_eq!(owed_copies(ShardId(1), Version(10), Version(30), &retained, &coordinators),
-            BTreeMap::from([(Version(12), b"earlier".to_vec())]));
+            BTreeMap::from([(Version(12), Share { shard: ShardId(1), payload: b"earlier".to_vec(), sections: Vec::new() })]));
         assert!(owed_copies(ShardId(1), Version(14), Version(30), &retained, &coordinators).is_empty());
     }
 
@@ -607,13 +607,13 @@ mod tests {
         let decision = xact(cut.0, 2, vec![(2, b"coordinator"), (1, b"participant")], XactOutcome::Commit);
         let coordinator_frames = [decision.clone()];
         let owed = owed_copies(ShardId(1), rooted, cut, &[], &coordinator_frames);
-        assert_eq!(owed, BTreeMap::from([(cut, b"participant".to_vec())]));
-        let participant_frames = [copy(cut.0, cut.0, &owed[&cut])];
+        assert_eq!(owed, BTreeMap::from([(cut, Share { shard: ShardId(1), payload: b"participant".to_vec(), sections: Vec::new() })]));
+        let participant_frames = [copy(cut.0, cut.0, &owed[&cut].payload)];
 
         let coordinator_replay = frames_through_cut(&coordinator_frames, rooted, cut).unwrap();
         assert_eq!(coordinator_replay, vec![decision]);
         let Record::Shard(record) = &coordinator_replay[0].record else { panic!("the coordinator replays its Xact") };
-        assert_eq!(record.share_of(), Some((cut.0, b"coordinator".as_slice())));
+        assert_eq!(record.share_of(), Some((cut.0, rtdb_format::log_record::shard::ShareRef { payload: b"coordinator", sections: &[] })));
         assert_eq!(frames_through_cut(&participant_frames, rooted, cut).unwrap(), participant_frames.to_vec());
     }
 
@@ -639,9 +639,9 @@ mod tests {
         let other_copy = copy(v.0, 14, b"already copied");
         let coordinators = [decision.clone(), other_copy.clone()];
         let rooted = Version(10);
-        assert_eq!(owed_copies(participant, rooted, v, &[], &coordinators), BTreeMap::from([(v, b"owed".to_vec())]));
+        assert_eq!(owed_copies(participant, rooted, v, &[], &coordinators), BTreeMap::from([(v, Share { shard: participant, payload: b"owed".to_vec(), sections: Vec::new() })]));
 
-        for kind in [CopyKind::Xact { share: b"owed".to_vec() }, CopyKind::Refuse, CopyKind::Void] {
+        for kind in [CopyKind::Xact { share: b"owed".to_vec(), sections: Vec::new() }, CopyKind::Refuse, CopyKind::Void] {
             let own_copy = CommittedFrame::record(Version(15), Lsn(5), Record::Shard(ShardRecord::Copy { v: v.0, kind }));
             let coordinators = [decision.clone(), other_copy.clone(), own_copy.clone()];
             assert!(owed_copies(participant, rooted, v, &[own_copy], &coordinators).is_empty());
@@ -664,7 +664,8 @@ mod tests {
         let log = crate::MemoryHomeLog::starting_at(Lsn(4));
         let last = Version(18);
         for version in [Version(16), last] {
-            let owed = BTreeMap::from([(version, b"owed".to_vec()), (Version(20), b"later".to_vec())]);
+            let share = |payload: &[u8]| Share { shard: ShardId(1), payload: payload.to_vec(), sections: Vec::new() };
+            let owed = BTreeMap::from([(version, share(b"owed")), (Version(20), share(b"later"))]);
             let error = append_copies(&log, ShardId(1), 1, WriterEpoch(1), Some(last), &owed).await.unwrap_err();
             assert_eq!(error.code, rtdb_history::errors::STREAM_MISALIGNED);
             assert_eq!(log.next(), Lsn(4));

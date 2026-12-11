@@ -1,5 +1,6 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
+use rtdb_fold_persisted::history::{AnchorAttempt, AnchorChange, FreezeAttempt};
 use rtdb_value::{coord::TimedCut as Cut, labels::DecisionVisibility};
 use super::db_writer::{Effect, DbHead, PlacedWrite, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};
@@ -355,7 +356,7 @@ impl<'a> Candidate<'a> {
         self.fold_tallies()
     }
 
-    pub(super) fn execute_adapter(&mut self, ops: &[super::adapter_resolve::LoweredOp], request_key: &[u8]) -> Result<()> {
+    pub(super) fn execute_adapter(&mut self, ops: &[super::adapter_resolve::LoweredOp], request_key: &[u8], attempt: Option<FreezeAttempt>) -> Result<()> {
         let cut = self.terms();
         for op in ops {
             match op {
@@ -388,7 +389,7 @@ impl<'a> Candidate<'a> {
                 }
                 super::adapter_resolve::LoweredOp::CloseUnits(units) => {
                     for unit in units {
-                        self.close_unit(unit, request_key)?;
+                        self.close_unit(unit, request_key, attempt)?;
                     }
                 }
                 super::adapter_resolve::LoweredOp::FoldExpired { table, place, projection, events } => {
@@ -486,54 +487,42 @@ impl<'a> Candidate<'a> {
     ///
     /// In a member that scopes its erases the resolution is its derived erase (SHARD-v2 §5.1 K12): a write-free scoped `Xact`
     /// whose units' anchors stand frozen under its plan at the predecessor and close in it, as an erase by unit's do.
-    pub(super) fn resolve_family(&mut self, erase: &rtdb_fold_core::erasure::FamilyErase, request_key: &[u8]) -> Result<()> {
+    pub(super) fn resolve_family(&mut self, erase: &rtdb_fold_core::erasure::FamilyErase, request_key: &[u8],
+        attempt: Option<FreezeAttempt>,
+    ) -> Result<()> {
         if self.meta.shard_placement().scopes_erasure() {
-            let plan = crate::anchors::scoped_plan(request_key);
             for unit in erase.anchor_keys()? {
-                let anchor = self.view.reads.anchor(&unit)?.unwrap_or_default();
-                if anchor.closed.is_some() {
-                    continue;
-                }
-                if !anchor.frozen_under(&plan) {
-                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,
-                        "A derived erase's freeze no longer stands at its unit's anchor; it is frozen again and retried"));
-                }
-                self.effects.push(Effect::Anchor {
-                    unit,
-                    change: rtdb_fold_persisted::history::AnchorChange::Close { plan, at: self.cut.basis.position() },
-                });
-                self.closing.insert(unit.digest().0);
+                self.close_scoped_anchor(unit, request_key, attempt)?;
             }
         }
         self.effects.push(Effect::FamilyErase { issuer: erase.issuer, position: erase.position, units: erase.units.iter().copied().collect() });
         Ok(())
     }
 
-    /// Marks `unit` closed at this decision: every later decision, and every later put of this one, that lands a row
-    /// carrying it is refused `Erased` ([`erased_units`]).
-    fn close_unit(&mut self, unit: &[u8], request_key: &[u8]) -> Result<()> {
-        // A database that scopes its erases closes the unit by the scoped `Xact` that carries this decision (SHARD-v2 §5.1 K1,
-        // K6): every participant folds the closure at its version, so the decision writes no marker row at home and is no
-        // global record, and home is no participant unless the erase reaches it. The unit's anchor, read at the predecessor at
-        // its owner, must stand frozen under this erase's plan (K5's X2 check): a freeze its owner cleared after X8 refuses the
-        // erase, retryably, and the retry freezes again. The anchor's owner closes it in this decision.
-        if self.meta.shard_placement().scopes_erasure() {
-            let key = rtdb_value::unit_digest::UnitAnchorKey::of(unit)?;
-            let digest = key.digest().0;
+    fn close_scoped_anchor(&mut self, unit: rtdb_value::unit_digest::UnitAnchorKey, request_key: &[u8],
+        attempt: Option<FreezeAttempt>,
+    ) -> Result<()> {
+        let digest = unit.digest().0;
+        let anchor = self.view.reads.anchor(&unit)?.unwrap_or_default();
+        if anchor.closed.is_none() && !self.view.head.snapshot().lineage_erasures().closes_on_member(&digest)
+            && !self.meta.shard_placement().is_unit_erased(&digest)
+        {
             let plan = crate::anchors::scoped_plan(request_key);
-            let anchor = self.view.reads.anchor(&key)?.unwrap_or_default();
-            if anchor.closed.is_none() {
-                if !anchor.frozen_under(&plan) {
-                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,
-                        "An erase's freeze no longer stands at its unit's anchor; it is frozen again and retried"));
-                }
-                self.effects.push(Effect::Anchor {
-                    unit: key,
-                    change: rtdb_fold_persisted::history::AnchorChange::Close { plan, at: self.cut.basis.position() },
-                });
-            }
-            self.closing.insert(digest);
-            return Ok(());
+            let attempt = attempt.filter(|attempt| anchor.frozen_under(&plan, *attempt)).ok_or_else(||
+                Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,
+                    "An erase's freeze no longer stands under its attempt; the erase must freeze again"))?;
+            self.effects.push(Effect::Anchor {
+                unit, change: AnchorChange::Close { plan, at: self.cut.basis.position(), attempt: AnchorAttempt::Known(attempt) },
+            });
+        }
+        self.closing.insert(digest);
+        Ok(())
+    }
+
+    /// Closes a unit at this decision, at its anchor for a placed member or in the one writer's marker table.
+    fn close_unit(&mut self, unit: &[u8], request_key: &[u8], attempt: Option<FreezeAttempt>) -> Result<()> {
+        if self.meta.shard_placement().scopes_erasure() {
+            return self.close_scoped_anchor(rtdb_value::unit_digest::UnitAnchorKey::of(unit)?, request_key, attempt);
         }
         let id = erased_units::marker_id(unit);
         let cells = StructFields::from([("_id".to_owned(), id.as_value())]);
@@ -1214,10 +1203,10 @@ mod registration_tests {
 
     #[tokio::test]
     async fn k2_an_attach_under_a_freeze_is_refused_retryably_and_after_a_closure_as_erased() {
-        let frozen = [AnchorChange::Erasing { plan: [7; 32], since_micros: 1 }];
+        let frozen = [AnchorChange::Erasing { plan: [7; 32], since_micros: 1, attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified }];
         let refused = register(&head(true, &frozen, false)).await.unwrap_err();
         assert_eq!(refused.code, rtdb_fold_persisted::errors::UNIT_ERASING);
-        let closed = [frozen[0].clone(), AnchorChange::Close { plan: [7; 32], at: 3 }];
+        let closed = [frozen[0].clone(), AnchorChange::Close { plan: [7; 32], at: 3, attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified }];
         let refused = register(&head(true, &closed, false)).await.unwrap_err();
         assert_eq!(refused.erased_unit(), Some(&b"subject-1"[..]));
     }

@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/candidate.rs"
+      ],
+      "require": {
+        "E.9 the predecessor read checks the decision's exact freeze": "attempt\\.filter\\(\\|attempt\\|\\s+anchor\\.frozen_under\\(\\&plan,\\s+\\*attempt\\)\\)\\.ok_or_else\\(\\|\\|"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide/anchors.rs"
+      ],
+      "require": {
+        "E.9 an old clear cannot clear a newer attempt": "\\.filter\\(\\|erasing\\|\\s+erasing\\.plan\\s+==\\s+\\*plan\\s+\\&\\&\\s+erasing\\.attempt\\s+==\\s+\\*attempt\\s+\\&\\&\\s+erasing\\.since_micros\\s+<\\s+before\\.0\\s+\\&\\&\\s+anchor\\.closed\\.is_none\\(\\)\\)"
+      }
+    }
+  ]
+}

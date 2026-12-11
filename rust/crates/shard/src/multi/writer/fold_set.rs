@@ -64,7 +64,7 @@ impl AppendFolds {
     /// part `request`'s Publish installs at an owner (R37).
     pub(crate) fn closed_in_xact(&self, shares: &[Share], request: Option<&GuardedWrite>) -> Result<Option<[u8; 32]>> {
         for share in shares {
-            let TransactionRecord::Tx(tx) = TransactionRecord::decode(&share.payload)?;
+            let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share.as_ref())?;
             if let Some(unit) = self.closed_in(&tx) {
                 return Ok(Some(unit));
             }

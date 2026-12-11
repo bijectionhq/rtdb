@@ -185,7 +185,7 @@ async fn decide(seated: &Seated, grant: ShardGrant) -> ShardRoot {
     seated.loopback.database.home.xact_ready(grant.version).await.unwrap();
     let record = Record::Shard(ShardRecord::Xact {
         v: grant.version.0, transaction: [8; 32], coordinator: SHARD, outcome: XactOutcome::Refuse,
-        writes: [ShardId::HOME, SHARD].into_iter().map(|shard| Share { shard, payload: vec![] }).collect(),
+        writes: [ShardId::HOME, SHARD].into_iter().map(|shard| Share { shard, payload: vec![], sections: Vec::new() }).collect(),
         scoped: None,
     });
     let bound = seated.port.submit(FrameBatch {
@@ -237,7 +237,7 @@ async fn local_xact_floor_keeps_a_decision_when_the_participant_has_only_a_strea
         version: Version(at + 1), lsn: logkeeper_contract::Lsn(at + 1), sections: Default::default(),
         record: Record::Shard(ShardRecord::Xact {
             v: at, transaction: [8; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Refuse,
-            writes: vec![Share { shard: SHARD, payload: vec![] }], scoped: None,
+            writes: vec![Share { shard: SHARD, payload: vec![], sections: Vec::new() }], scoped: None,
         }),
     };
     let observed_home = head.clone().with_meta(Arc::new(head.meta.with_shard_placement(placement)));

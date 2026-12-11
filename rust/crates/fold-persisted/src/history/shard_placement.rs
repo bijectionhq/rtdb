@@ -2496,10 +2496,10 @@ mod tests {
         assert!(placed.registers_units() && placed.scopes_erasure());
         let scoped = placed
             .fold_anchor(&UnitAnchorKey::of(&[1; 8]).unwrap(), &AnchorChange::Register { place: Place::At([0x40, 0, 0, 1]) }).unwrap()
-            .fold_anchor(&UnitAnchorKey::of(&[1; 8]).unwrap(), &AnchorChange::Erasing { plan: [7; 32], since_micros: 50 }).unwrap()
+            .fold_anchor(&UnitAnchorKey::of(&[1; 8]).unwrap(), &AnchorChange::Erasing { plan: [7; 32], since_micros: 50, attempt: crate::history::AnchorAttempt::Unqualified }).unwrap()
             .fold_anchor(&UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Register { place: Place::Home }).unwrap()
-            .fold_anchor(&UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Erasing { plan: [8; 32], since_micros: 51 }).unwrap()
-            .fold_anchor(&UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Close { plan: [8; 32], at: 9 }).unwrap()
+            .fold_anchor(&UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Erasing { plan: [8; 32], since_micros: 51, attempt: crate::history::AnchorAttempt::Unqualified }).unwrap()
+            .fold_anchor(&UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Close { plan: [8; 32], at: 9, attempt: crate::history::AnchorAttempt::Unqualified }).unwrap()
             .fold_anchor(&UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Compact).unwrap()
             .fold_marker(&[1; 32], Place::At([0x40, 0, 0, 1])).fold_marker(&[2; 32], Place::Home)
             .fold_record(&ShardRecord::ScopedGrant {

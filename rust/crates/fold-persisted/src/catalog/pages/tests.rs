@@ -1946,7 +1946,7 @@ async fn a_fork_child_s_catalog_drops_its_parent_s_anchor_table() {
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), keys.clone(), Arc::clone(&cache));
     let frozen = DbHead::genesis([1; 16])
         .fold_anchor(&anchor_key(1), &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) }).unwrap()
-        .fold_anchor(&anchor_key(1), &AnchorChange::Erasing { plan: [7; 32], since_micros: 5 }).unwrap();
+        .fold_anchor(&anchor_key(1), &AnchorChange::Erasing { plan: [7; 32], since_micros: 5, attempt: crate::history::AnchorAttempt::Unqualified }).unwrap();
     let parent = empty.with_head_image(&frozen).unwrap();
     assert!(parent.root.anchors.page.is_some());
     let root = written(&parent, &empty, &store).await;
@@ -1980,8 +1980,8 @@ async fn the_next_root_after_a_purge_names_a_tombstone_only_anchor_table() {
     let installed = BoundedCatalog::install(older, store.clone(), keys.clone(), Arc::clone(&cache)).await.unwrap();
 
     let compacted = installed.head_image().unwrap().unwrap()
-        .fold_anchor(&anchor_key(1), &AnchorChange::Erasing { plan: [9; 32], since_micros: 1 }).unwrap()
-        .fold_anchor(&anchor_key(1), &AnchorChange::Close { plan: [9; 32], at: 4 }).unwrap()
+        .fold_anchor(&anchor_key(1), &AnchorChange::Erasing { plan: [9; 32], since_micros: 1, attempt: crate::history::AnchorAttempt::Unqualified }).unwrap()
+        .fold_anchor(&anchor_key(1), &AnchorChange::Close { plan: [9; 32], at: 4, attempt: crate::history::AnchorAttempt::Unqualified }).unwrap()
         .fold_anchor(&anchor_key(1), &AnchorChange::Compact).unwrap();
     let tombstones = compacted.shard_placement().unit_scopes().tombstones();
     assert_eq!(installed.anchor_table().compactable(&tombstones).count(), 1, "the root still holds the purged unit's places");

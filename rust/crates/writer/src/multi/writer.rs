@@ -3163,7 +3163,7 @@ impl Writes<'_> {
     pub(super) async fn append_genesis(
         &mut self, writer_epoch: AppendAuthority, genesis: rtdb_tx::log_entry::GenesisAppend,
     ) -> Result<()> {
-        let inherited = self.database.state().transactions.head().meta.inherited_sliced_admission()?;
+        let inherited = self.database.state().transactions.head().meta.inherited_birth_admission()?;
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
         if let Some(admission) = inherited {
             write.entry.sections = rtdb_history::Entry::single(&admission)?;

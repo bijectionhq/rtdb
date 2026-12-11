@@ -1332,12 +1332,13 @@ pub(super) struct AdapterResolve<'a> {
     pub(super) single_shard: Option<rtdb_format::log_record::shard::ShardId>,
     pub(super) answer_replays: Option<&'a super::answer_replay::AnswerReplays>,
     pub(super) committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
+    pub(super) scoped_attempt: Option<rtdb_fold_persisted::history::FreezeAttempt>,
 }
 
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned; everything else answers at the head.
 pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention, typed_places, single_shard, answer_replays, committed_fence_head } = input;
+    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention, typed_places, single_shard, answer_replays, committed_fence_head, scoped_attempt } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     let fence_gate = super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate);
     if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
@@ -1499,7 +1500,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         BatchOutcome::Writes { branch, writes, bindings, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
             let closed = closed_units(submit, *branch)?;
-            then.execute_adapter(&lower(writes, &closed, position, cut.system_time, &placed)?, &request.key)?;
+            then.execute_adapter(&lower(writes, &closed, position, cut.system_time, &placed)?, &request.key, scoped_attempt)?;
             then.record_binding_premises(bindings, single_shard)?;
             then.check_constraints(visibility)?;
             let mut decided = then.into_decided();

@@ -252,7 +252,14 @@ impl RootImage {
         let mut head = DbHead::restore(&snapshots, &crate::catalog::roots::host_inventory())?;
         head.census_fold_mut().install_rows(self.census.rows().clone())?;
         if !self.anchors.table.is_empty() {
-            head = head.with_anchors(self.anchors.table.rows().clone());
+            let anchors = self.anchors.table.rows();
+            // The authenticated birth root supplies the admission with the attempt-bearing rows it carries.
+            if anchors.values().any(|anchor| anchor.erasing.is_some_and(|freeze| freeze.attempt.is_some()))
+                && !crate::history::AnchorAttempts::is_admitted(&head)
+            {
+                return Err(corrupt("Anchor attempts in a root require their schema admission"));
+            }
+            head = head.with_anchors(anchors.clone());
         }
         Ok(Some(head))
     }

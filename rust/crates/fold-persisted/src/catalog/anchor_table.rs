@@ -24,7 +24,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::{error::{Anomaly, Result}, id::Place, unit_digest::{UnitAnchorKey, UnitDigest}};
 
-use crate::history::{Erasing, UnitAnchor};
+use crate::history::{Erasing, FreezeAttempt, UnitAnchor};
+use rtdb_format::log_record::shard::ShardId;
 
 const MAGIC: &[u8; 4] = b"RAT1";
 
@@ -33,6 +34,7 @@ const COMPACTED: u8 = 2;
 const PARENT: u8 = 4;
 const ERASING: u8 = 8;
 const R97: u8 = 16;
+const FREEZE_ATTEMPT: u8 = 32;
 
 fn malformed(message: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::ANCHOR_TABLE, format!("An anchor-table page is malformed: {message}"))
@@ -75,7 +77,8 @@ impl AnchorTable {
         for (unit, row) in &self.0 {
             bytes.extend_from_slice(&unit.digest().0);
             let flags = R97 | (if row.closed.is_some() { CLOSED } else { 0 }) | (if row.compacted { COMPACTED } else { 0 })
-                | (if row.parent.is_some() { PARENT } else { 0 }) | (if row.erasing.is_some() { ERASING } else { 0 });
+                | (if row.parent.is_some() { PARENT } else { 0 }) | (if row.erasing.is_some() { ERASING } else { 0 })
+                | (if row.erasing.is_some_and(|freeze| freeze.attempt.is_some()) { FREEZE_ATTEMPT } else { 0 });
             bytes.push(flags);
             bytes.extend_from_slice(&unit.cell_number().to_be_bytes());
             if let Some(closed) = row.closed {
@@ -101,6 +104,11 @@ impl AnchorTable {
             if let Some(erasing) = row.erasing {
                 bytes.extend_from_slice(&erasing.plan);
                 bytes.extend_from_slice(&erasing.since_micros.to_be_bytes());
+                if let Some(attempt) = erasing.attempt {
+                    bytes.extend_from_slice(&attempt.coordinator.0.to_be_bytes());
+                    bytes.extend_from_slice(&attempt.epoch.to_be_bytes());
+                    bytes.extend_from_slice(&attempt.h.to_be_bytes());
+                }
             }
             varint(&mut bytes, row.plans.len() as u64);
             for plan in &row.plans {
@@ -121,8 +129,11 @@ impl AnchorTable {
         for _ in 0..count {
             let digest = UnitDigest(take32(&mut rest)?);
             let flags = take(&mut rest, 1)?[0];
-            if flags & !(CLOSED | COMPACTED | PARENT | ERASING | R97) != 0 {
+            if flags & !(CLOSED | COMPACTED | PARENT | ERASING | R97 | FREEZE_ATTEMPT) != 0 {
                 return Err(malformed("a row carries an unknown flag"));
+            }
+            if flags & FREEZE_ATTEMPT != 0 && flags & ERASING == 0 {
+                return Err(malformed("an attempt requires a freeze"));
             }
             if flags & R97 == 0 {
                 return Err(malformed("a row has no durable R97 anchor cell"));
@@ -159,7 +170,13 @@ impl AnchorTable {
             let erasing = if flags & ERASING != 0 {
                 let plan = take32(&mut rest)?;
                 let since_micros = i64::from_be_bytes(take(&mut rest, 8)?.try_into().expect("eight bytes"));
-                Some(Erasing { plan, since_micros })
+                let attempt = if flags & FREEZE_ATTEMPT != 0 {
+                    let coordinator = ShardId(u32::from_be_bytes(take(&mut rest, 4)?.try_into().expect("four bytes")));
+                    Some(FreezeAttempt { coordinator, epoch: read_cell(&mut rest)?, h: read_cell(&mut rest)? })
+                } else {
+                    None
+                };
+                Some(Erasing { plan, since_micros, attempt })
             } else {
                 None
             };
@@ -245,8 +262,8 @@ mod tests {
             .fold_anchor(&unit(1), &AnchorChange::Register { place: Place::Home }).unwrap()
             .fold_anchor(&unit(1), &AnchorChange::Child { child: unit(3), present: true }).unwrap()
             .fold_anchor(&unit(2), &AnchorChange::Register { place: place(8) }).unwrap();
-        let live = open.fold_anchor(&unit(1), &AnchorChange::Erasing { plan: [9; 32], since_micros: 1 }).unwrap()
-            .fold_anchor(&unit(1), &AnchorChange::Close { plan: [9; 32], at: 4 }).unwrap()
+        let live = open.fold_anchor(&unit(1), &AnchorChange::Erasing { plan: [9; 32], since_micros: 1, attempt: crate::history::AnchorAttempt::Unqualified }).unwrap()
+            .fold_anchor(&unit(1), &AnchorChange::Close { plan: [9; 32], at: 4, attempt: crate::history::AnchorAttempt::Unqualified }).unwrap()
             .fold_anchor(&unit(1), &AnchorChange::Compact).unwrap();
         (AnchorTable::new(open.anchors().clone()).unwrap(), live)
     }
@@ -256,7 +273,7 @@ mod tests {
         let (retained, live) = versions();
         assert_eq!(AnchorTable::decode(&retained.encode()).unwrap(), retained);
         let frozen = AnchorTable::new(BTreeMap::from([(unit(5), UnitAnchor {
-            parent: Some(unit(6)), erasing: Some(Erasing { plan: [2; 32], since_micros: -3 }), plans: vec![[2; 32]], ..UnitAnchor::default()
+            parent: Some(unit(6)), erasing: Some(Erasing { plan: [2; 32], since_micros: -3, attempt: Some(FreezeAttempt { coordinator: ShardId(2), epoch: 3, h: 4 }) }), plans: vec![[2; 32]], ..UnitAnchor::default()
         })])).unwrap();
         assert_eq!(AnchorTable::decode(&frozen.encode()).unwrap(), frozen);
         let compacted = AnchorTable::new(live.anchors().clone()).unwrap();

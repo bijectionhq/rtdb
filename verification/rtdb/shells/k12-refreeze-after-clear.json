@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "E.9 K12 re-freezes after the member's own decision refuses": "cross::CrossWork::Router\\s+\\{\\s+kernel:\\s+\\&kernel,\\s+planned:\\s+\\&planned,\\s+scoped:\\s+Some\\(\\&scoped\\)\\s+\\},\\s+participants,\\s+0,\\s+\\)\\.await;\\s+if\\s+remaining\\s+==\\s+0\\s+\\|\\|\\s+!matches!\\(\\&result,\\s+Err\\(error\\)\\s+if\\s+error\\.code\\s+==\\s+UNIT_ERASING\\)\\s+\\{\\s+return\\s+result;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/flush.rs"
+      ],
+      "require": {
+        "E.9 K12 flush requires the member's resolution": "erasure\\.resolve_family_erasures\\(\\)\\.await\\?;\\s+erasure\\.require_family_resolved\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-core/src/erasure/mask.rs"
+      ],
+      "require": {
+        "E.9 a pending lineage mask does not substitute for the member's closure": "self\\.closes\\(unit\\)\\s+\\&\\&\\s+!self\\.family\\.iter\\(\\)\\.any\\(\\|\\(key,\\s+erase\\)\\|\\s+\\{\\s+!self\\.resolved\\.contains\\(key\\)\\s+\\&\\&\\s+erase\\.units\\.contains\\(unit\\)\\s+\\}\\)"
+      }
+    }
+  ]
+}

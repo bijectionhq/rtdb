@@ -1,0 +1,44 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/entry.rs"
+      ],
+      "require": {
+        "PO-2 replay requires the ordinal row once the family is admitted": "\\&\\&\\s+admitted\\s+!=\\s+\\(\\*attempt\\s+!=\\s+AnchorAttempt::Unqualified\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "PO-2 the transaction fold enforces qualification": "tx\\.check_anchor_attempts\\(\\&self\\.head\\.meta\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts.rs"
+      ],
+      "require": {
+        "PO-2 a copy preserves its share's placed-only sections": "CopyKind::Xact\\s+\\{\\s+share:\\s+share\\.payload\\.clone\\(\\),\\s+sections:\\s+share\\.sections\\.clone\\(\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+      ],
+      "require": {
+        "PO-3 an attempt-bearing birth root holds the schema admission": "\\&\\&\\s+!crate::history::AnchorAttempts::is_admitted\\(\\&head\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "PO-3 genesis repeats the attempt-bearing root's admission": "\\.any\\(\\|anchor\\| anchor\\.erasing\\.is_some_and\\(\\|freeze\\| freeze\\.attempt\\.is_some\\(\\)\\)\\)\\s*\\{\\s*families\\.push\\(AnchorAttempts::NAME\\);"
+      }
+    }
+  ]
+}

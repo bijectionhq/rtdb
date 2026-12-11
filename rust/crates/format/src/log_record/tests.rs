@@ -156,10 +156,10 @@ fn shard_records() -> Vec<shard::ShardRecord> {
     vec![
         ShardRecord::Xact {
             v: 9, transaction: [1; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Commit,
-            writes: vec![Share { shard: ShardId::HOME, payload: vec![1, 2] }, Share { shard: ShardId(2), payload: vec![3] }],
+            writes: vec![Share { shard: ShardId::HOME, payload: vec![1, 2], sections: Vec::new() }, Share { shard: ShardId(2), payload: vec![3], sections: Vec::new() }],
             scoped: None,
         },
-        ShardRecord::Copy { v: 9, kind: CopyKind::Xact { share: vec![3] } },
+        ShardRecord::Copy { v: 9, kind: CopyKind::Xact { share: vec![3], sections: Vec::new() } },
         ShardRecord::Held { v: 9, coordinator: ShardId::HOME, coordinator_epoch: 2, transaction: [1; 32], terminal_at: 11 },
         ShardRecord::Copy { v: 9, kind: CopyKind::Void },
         ShardRecord::Place {
@@ -205,7 +205,7 @@ fn scoped_records() -> Vec<shard::ShardRecord> {
     vec![
         ShardRecord::Xact {
             v: 12, transaction: [2; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
-            writes: vec![Share { shard: ShardId(1), payload: vec![4] }, Share { shard: ShardId(3), payload: vec![] }],
+            writes: vec![Share { shard: ShardId(1), payload: vec![4], sections: Vec::new() }, Share { shard: ShardId(3), payload: vec![], sections: Vec::new() }],
             scoped: Some(issued.clone()),
         },
         ShardRecord::ScopedGrant { v: 12, coordinator: ShardId(1), participants: vec![ShardId(1), ShardId(3)], scope: issued, marked: 4 },
@@ -218,7 +218,7 @@ fn an_unscoped_xact_writes_no_byte_of_the_scope() {
     use shard::{ScopedErase, Share, ShardId, ShardRecord, XactOutcome};
     let xact = |scoped: Option<ScopedErase>| Record::Shard(ShardRecord::Xact {
         v: 9, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
-        writes: vec![Share { shard: ShardId(1), payload: vec![1] }], scoped,
+        writes: vec![Share { shard: ShardId(1), payload: vec![1], sections: Vec::new() }], scoped,
     });
     let unscoped = xact(None).encode().unwrap();
     let scoped = xact(Some(ScopedErase { units: vec![anchor_key(5)], plan: [8; 32], resolves: None })).encode().unwrap();

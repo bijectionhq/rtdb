@@ -1,0 +1,14 @@
+{
+  "defaults": {"tool": "tlc", "source": "verification/tla/ShardFreezeAttempts.tla"},
+  "cases": [
+    {"name": "tlc-shard-freeze-attempts", "config": "verification/tla/ShardFreezeAttempts.cfg"},
+    {"name": "tlc-shard-freeze-replay-freeze", "config": "verification/tla/ShardFreezeAttemptsReplayFreeze.cfg", "violation": "FreezeDurableBeforeDecision"},
+    {"name": "tlc-shard-freeze-rewrite-other", "config": "verification/tla/ShardFreezeAttemptsRewriteOther.cfg", "violation": "OtherCoordinatorCannotRewrite"},
+    {"name": "tlc-shard-freeze-ignore-attempt", "config": "verification/tla/ShardFreezeAttemptsIgnoreAttempt.cfg", "violation": "ExactAttemptDecision"},
+    {"name": "tlc-shard-freeze-skipk12", "config": "verification/tla/ShardFreezeAttemptsSkipK12.cfg", "violation": "MemberResolutionRequired"},
+    {"name": "tlc-shard-freeze-clear-by-plan", "config": "verification/tla/ShardFreezeAttemptsClearByPlan.cfg", "violation": "ClearKeepsNewerFreeze"},
+    {"name": "tlc-shard-freeze-allow-missing", "config": "verification/tla/ShardFreezeAttemptsAllowMissing.cfg", "violation": "MissingAttemptRefused"},
+    {"name": "tlc-shard-freeze-skip-birth", "config": "verification/tla/ShardFreezeAttemptsSkipBirth.cfg", "violation": "BirthAdmitsAnchorAttempts"},
+    {"name": "tlc-shard-freeze-double-run", "config": "verification/tla/ShardFreezeAttemptsDoubleRun.cfg", "violation": "OneLiveRun"}
+  ]
+}

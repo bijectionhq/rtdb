@@ -2043,3 +2043,13 @@ verification/tla/HomeUnitAnchorZeroIsHome.cfg	-	tla	keep	home-prefix	Home unit a
 verification/tla/HomeUnitAnchorInstallAnywhere.cfg	-	tla	keep	home-prefix	Home unit anchor routing and residence InstallAnywhere mutant	design	active
 verification/tla/HomeUnitAnchorHomeReplyEmpty.cfg	-	tla	keep	home-prefix	Home unit anchor routing and residence HomeReplyEmpty mutant	design	active
 verification/tla/HomeUnitAnchorDbScopedPrefix.cfg	-	tla	keep	home-prefix	Home unit anchor routing and residence DbScopedPrefix mutant	design	active
+verification/tla/ShardFreezeAttempts.cfg	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/ShardFreezeAttempts.tla	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/ShardFreezeAttemptsAllowMissing.cfg	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/ShardFreezeAttemptsClearByPlan.cfg	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/ShardFreezeAttemptsDoubleRun.cfg	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/ShardFreezeAttemptsIgnoreAttempt.cfg	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/ShardFreezeAttemptsReplayFreeze.cfg	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/ShardFreezeAttemptsRewriteOther.cfg	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/ShardFreezeAttemptsSkipBirth.cfg	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/ShardFreezeAttemptsSkipK12.cfg	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active

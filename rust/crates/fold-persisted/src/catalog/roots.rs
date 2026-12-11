@@ -120,6 +120,7 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::history::GenerationFloorSection>().expect("unique schema family");
     inventory.add_lazy::<crate::history::FenceFloors>().expect("unique schema family");
     inventory.add_lazy::<crate::history::FenceEdits>().expect("unique schema family");
+    inventory.add_lazy::<crate::history::AnchorAttempts>().expect("unique schema family");
     inventory.add_lazy::<crate::history::SlicedDefinitions>().expect("unique schema family");
     inventory.add_lazy::<crate::history::SlicedDefinitionsSnapshot>().expect("unique schema family");
     inventory.add::<crate::history::TextSamplePublished>().expect("unique schema family");

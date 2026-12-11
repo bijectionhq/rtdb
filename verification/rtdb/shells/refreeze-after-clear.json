@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/anchors.rs"
+      ],
+      "require": {
+        "E.9 each freeze retry key covers its attempt": "Self::Freeze\\s+\\{\\s+plan,\\s+attempt,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+digest\\.update\\(b\"freeze\\\\0\"\\);\\s+digest\\.update\\(plan\\);\\s+hash_attempt\\(\\&mut\\s+digest,\\s+\\*attempt\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "E.9 a client decision losing its freeze takes a new attempt": "let\\s+result\\s+=\\s+self\\.decide_scoped\\(ready,\\s+\\&scoped\\)\\.await;\\s+if\\s+remaining\\s+==\\s+0\\s+\\|\\|\\s+!matches!\\(\\&result,\\s+Err\\(error\\)\\s+if\\s+error\\.code\\s+==\\s+UNIT_ERASING\\)\\s+\\{\\s+return\\s+result;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "E.9 the coordinator starts the attempt at its durable head": "let\\s+attempt\\s+=\\s+FreezeAttempt\\s+\\{\\s+coordinator:\\s+self\\.shard,\\s+epoch:\\s+self\\.epoch,\\s+h:\\s+self\\.pipeline\\.durable\\(\\)\\.cut\\(\\)\\.basis\\.position\\(\\),\\s+\\};"
+      }
+    }
+  ]
+}

@@ -200,6 +200,7 @@ impl ShardWriter {
             self.note_closure(at, &record).await?;
             let applied = self.pipeline.durable_mut().apply_prefetched_staged(&self.buffers, at.0, record).await?;
             self.note_folded(&applied);
+            self.arm_applied_freeze_clears(&applied).await;
         }
         for global in globals {
             self.apply_global(&global).await?;

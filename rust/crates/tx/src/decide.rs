@@ -105,6 +105,7 @@ pub struct DecisionContext<'a> {
     pub now: Timestamp,
     pub write: WriteContext<'a>,
     pub compaction_horizon: Timestamp,
+    pub scoped_attempt: Option<rtdb_fold_persisted::history::FreezeAttempt>,
 }
 
 impl<'a> DecisionContext<'a> {
@@ -113,12 +114,18 @@ impl<'a> DecisionContext<'a> {
         DecisionContext { write: WriteContext { committed_fence_head: Some(head), ..self.write }, ..self }
     }
 
+    pub fn with_scoped_attempt(mut self, attempt: Option<rtdb_fold_persisted::history::FreezeAttempt>) -> Self {
+        self.scoped_attempt = attempt;
+        self
+    }
+
     pub fn for_write(frame: Frame, now: Timestamp, write: WriteContext<'a>) -> Self {
         Self {
             frame,
             now,
             write,
             compaction_horizon: Timestamp::MIN,
+            scoped_attempt: None,
         }
     }
 
@@ -128,6 +135,7 @@ impl<'a> DecisionContext<'a> {
             now,
             write: WriteContext::new(&[], claims, None),
             compaction_horizon,
+            scoped_attempt: None,
         }
     }
 }
@@ -250,12 +258,13 @@ pub(crate) fn dispatch(
                 typed_places: context.write.typed_places,
                 single_shard: context.write.single_shard,
                 legal_erasure_bound: context.write.legal_erasure_bound,
+                scoped_attempt: context.scoped_attempt,
             };
             decide_request(view, input, context.write.adapter_receipt_retention)
                 .map(DispatchOutcome::Transaction)
         }
         Request::Resolve(resolution) => {
-            crate::transact::decide::resolve::decide_resolution(view, resolution, context.frame, context.now, context.write.legal_erasure_bound)
+            crate::transact::decide::resolve::decide_resolution(view, resolution, context.frame, context.now, context.write.legal_erasure_bound, context.scoped_attempt)
                 .map(DispatchOutcome::Transaction)
         }
         Request::Router(router) => {

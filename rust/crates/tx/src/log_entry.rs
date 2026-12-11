@@ -1,7 +1,7 @@
 //! The transaction's records as its log carries them: each [`Record`] encoded into a log entry, and classified masking or not.
 //! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
 
-use rtdb_format::log_record::{Record, shard::ShardRecord};
+use rtdb_format::log_record::{Record, shard::{Share, ShareRef, ShardRecord}};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge, unframe}};
 use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput};
@@ -472,21 +472,20 @@ pub fn decode_copied(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, Record
     Ok((version, record, sections))
 }
 
-/// The transaction a participant's share folds (SHARD-v1 §6): the resolved transaction an `Apply` carries, encoded.
-pub fn share_transaction(share: &[u8]) -> Result<TransactionRecord> {
-    TransactionRecord::decode(share)
-        .map_err(|_| Anomaly::from_code(crate::errors::SHARE_INVALID, "A cross-shard share is one resolved transaction"))
+/// The transaction a participant's share folds, with its placed-only sections paired.
+pub fn share_transaction(share: ShareRef<'_>) -> Result<TransactionRecord> {
+    TransactionRecord::from_share(share)
 }
 
 /// Every non-empty cross-shard share `record` carries: a committed `Xact`'s, one per participant that writes, and a
 /// copy's own (SHARD-v2 §4). Nothing for a refused or voided decision.
-pub fn carried_shares(record: &ShardRecord) -> Vec<&[u8]> {
+pub fn carried_shares(record: &ShardRecord) -> Vec<ShareRef<'_>> {
     use rtdb_format::log_record::shard::{CopyKind, XactOutcome};
     match record {
         ShardRecord::Xact { outcome: XactOutcome::Commit, writes, .. } => {
-            writes.iter().map(|share| share.payload.as_slice()).filter(|share| !share.is_empty()).collect()
+            writes.iter().filter(|share| !share.payload.is_empty()).map(Share::as_ref).collect()
         }
-        ShardRecord::Copy { kind: CopyKind::Xact { share }, .. } if !share.is_empty() => vec![share.as_slice()],
+        ShardRecord::Copy { kind: CopyKind::Xact { share, sections }, .. } if !share.is_empty() => vec![ShareRef { payload: share, sections }],
         _ => Vec::new(),
     }
 }
@@ -496,7 +495,7 @@ pub fn carried_shares(record: &ShardRecord) -> Vec<&[u8]> {
 /// anchor. Whether a receipt row lies elsewhere is never encoded, so each participant decides it from its own placement
 /// map at the fold without re-filtering the coordinator's already-split row effects.
 pub fn share_for(
-    share: &[u8], head: &rtdb_fold_persisted::head::HeadState, own: rtdb_format::log_record::shard::ShardId,
+    share: ShareRef<'_>, head: &rtdb_fold_persisted::head::HeadState, own: rtdb_format::log_record::shard::ShardId,
 ) -> Result<TransactionRecord> {
     let TransactionRecord::Tx(tx) = share_transaction(share)?;
     // A router change's receipt is each owner's, as its rows are (SHARD-v2 R57 §3): every owner answers a retry of it.
@@ -761,7 +760,7 @@ mod tests {
             (Version(7), Record::Shard(ShardRecord::Place {
                 places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 3, seat: None,
             }), HistoryEntry::default()),
-            (Version(9), Record::Shard(ShardRecord::Copy { v: 5, kind: rtdb_format::log_record::shard::CopyKind::Xact { share: vec![1, 2, 3] } }), HistoryEntry::default()),
+            (Version(9), Record::Shard(ShardRecord::Copy { v: 5, kind: rtdb_format::log_record::shard::CopyKind::Xact { share: vec![1, 2, 3], sections: Vec::new() } }), HistoryEntry::default()),
             (Version(u64::MAX), Record::Beacon, entry(rtdb_value::schema::Framed::encode(
                 &rtdb_fold_persisted::sections::TxBatch { payload: vec![9, 8, 7], objects: Vec::new() },
             ).unwrap().into_untyped())),
@@ -1076,7 +1075,7 @@ mod tests {
         assert!(!agrees(mark, &header(control(ControlKind::Xact, [7; 32]))), "another control kind");
         let xact = Record::Shard(ShardRecord::Xact {
             v: 7, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse,
-            writes: vec![Share { shard: ShardId(1), payload: Vec::new() }, Share { shard: ShardId(2), payload: Vec::new() }], scoped: None,
+            writes: vec![Share { shard: ShardId(1), payload: Vec::new(), sections: Vec::new() }, Share { shard: ShardId(2), payload: Vec::new(), sections: Vec::new() }], scoped: None,
         });
         let digest = xact_control_digest(Version(7), 1, &[1, 2]);
         assert!(agrees(xact.clone(), &header(control(ControlKind::Xact, digest))));
@@ -1135,7 +1134,7 @@ mod tests {
         let refused = ShardRecord::Xact { v: 7, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse, writes: Vec::new(), scoped: None };
         let refuse_copy = ShardRecord::Copy { v: 7, kind: CopyKind::Refuse };
         let void_copy = ShardRecord::Copy { v: 7, kind: CopyKind::Void };
-        let empty = ShardRecord::Copy { v: 7, kind: CopyKind::Xact { share: Vec::new() } };
+        let empty = ShardRecord::Copy { v: 7, kind: CopyKind::Xact { share: Vec::new(), sections: Vec::new() } };
         for record in [refused, refuse_copy, void_copy, empty] {
             let entry = entry_of(Record::Shard(record));
             assert!(!masking(&entry.record).unwrap());
@@ -1143,12 +1142,12 @@ mod tests {
             assert!(!gates_shard_grants(&entry).unwrap());
         }
         let invalid_share = b"not-a-resolved-tx".to_vec();
-        assert_eq!(share_transaction(&invalid_share).unwrap_err().code.name, SHARD_SHARE_INVALID);
-        let copy = entry_of(Record::Shard(ShardRecord::Copy { v: 7, kind: CopyKind::Xact { share: invalid_share.clone() } }));
+        assert_eq!(share_transaction(ShareRef { payload: &invalid_share, sections: &[] }).unwrap_err().code.name, SHARD_SHARE_INVALID);
+        let copy = entry_of(Record::Shard(ShardRecord::Copy { v: 7, kind: CopyKind::Xact { share: invalid_share.clone(), sections: Vec::new() } }));
         assert_eq!(masking(&copy.record).unwrap_err().code.name, SHARD_SHARE_INVALID, "a share is one resolved transaction");
         assert_eq!(commits_beyond_erasure(&copy).unwrap_err().code.name, SHARD_SHARE_INVALID);
         let xact = entry_of(Record::Shard(ShardRecord::Xact {
-            v: 7, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit, writes: vec![Share { shard: ShardId(1), payload: invalid_share }],
+            v: 7, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit, writes: vec![Share { shard: ShardId(1), payload: invalid_share, sections: Vec::new() }],
             scoped: None,
         }));
         assert_eq!(masking(&xact.record).unwrap_err().code.name, SHARD_SHARE_INVALID, "an xact's shares are resolved transactions");

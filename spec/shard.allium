@@ -731,14 +731,26 @@ entity UnitFamilyAtCut {
 }
 
 -- SHARD-v2 §5.1 (R56) K1, K4-K8, K12, X11, X18: in a placed database, scoped from its first Place, an erase by unit, and a fork member's resolution of one, leave the gating list.
--- An erase by unit is one Xact scoped to the owners of its units' family: its coordinator freezes each unit's anchor under its plan (Erasing{U, plan}), reads the family's registered places after the freeze, and asks a grant naming every owner of them and of the anchors.
+-- An erase by unit is one Xact scoped to the owners of its units' family.
+-- R87 E.9: the coordinator serializes runs and takes the freeze attempt from its shard, epoch and durable head version.
+-- Freeze receipts are keyed by plan, attempt and units.
+-- A freeze of the same attempt is idempotent.
+-- A later attempt may replace a standing freeze only under the same plan and coordinator, with a new since time and one plan-history entry.
+-- Closed and retired units stay closed.
+-- A member's unresolved family mask still owes its local resolution.
+-- Once the freeze is durable at each anchor owner, the coordinator reads the registered places and asks a grant naming their owners and the anchor owners.
 -- Home grants the erase once no Place is pending and holds the owners of the family's places and the bound R97 cells.
 -- The grant records each unit's cell with its closure digest, so recovery and the Xact use the same scope.
 -- Home makes ScopedGrant{v, P, scope} durable before any hold or grant reply.
 -- A grant it cannot make durable is voided.
--- The decision refuses, retryably, a unit whose freeze no longer stands at v - 1, and closes each anchor; every participant's share carries the units' closure, which its copy folds at v with its writes.
+-- Each still-open anchor must hold the decision's plan and exact attempt at v - 1.
+-- Its owner's Close records that same attempt.
+-- An absent attempt matches no live attempt.
+-- The client erase and the K12 resolution re-freeze and resnapshot on UnitErasing from their decision, for up to three attempts.
+-- Every participant's share carries the units' closure, which its copy folds at v with its writes.
 -- Home writes the erase's one ledger entry from its Xact and the participants' shares, in version order, once every grant at or below it is decided, and the acknowledgement waits until the masking mark passed it.
--- A member's derived erase is the same Xact with no write of its own, its scope naming the family erase it resolves.
+-- A member's derived erase is the same Xact with no client write, its scope naming the family erase it resolves.
+-- A flush still requires the member's resolution to land.
 -- The derived erase takes the anchor keys from the issuer's ledger entry.
 -- No batch waits on the derived erase.
 -- Rust: shard writer::scoped (transact_scoped, derive_erase, commit_anchors, close_shares), home::scoped (scoped_owners, write_scoped_grant, scoped_owed), XactLedger::open_scoped, sharded ledger_scoped_erase over rtdb_writer::erasure::scoped; tx anchors (AnchorCommit) and Effect::Closure; the shell is scoped-erase.
@@ -775,7 +787,12 @@ entity ShardAppendAtCut {
 }
 
 -- SHARD-v2 §5.1 (R56) K4, §2: a shard's anchor table stays honest by two jobs run at the anchor's current owner.
--- A freeze whose coordinator died is cleared by Clear{plan} once slot_window_max (X8) passed, only by the anchor's current owner, only for the named plan and only while the unit is open.
+-- A freeze whose coordinator died is cleared by Clear once slot_window_max (X8) passed.
+-- Only the anchor's current owner clears its open freeze of the named plan and exact attempt, including an explicitly named attemptless freeze.
+-- A rewrite is a newly dated freeze and its owner rearms the clear.
+-- PO-1 and PO-2: a placed-only AnchorAttempts section binds Freeze, Clear and Close by effect ordinal without changing the anchor effect's payload.
+-- Replay rejects a missing qualifier when the family is admitted.
+-- PO-3: a birth carrying attempt-bearing rows repeats the authenticated root's schema admission in its genesis.
 -- R87 E.9 and F2: The receiver of a Place that carries an open freeze arms its clear before it appends Adopted.
 -- Every seat also arms a clear from its own folded freezes when it opens, including a seat that reopened after a merge, lost due or owner loss.
 -- In a database that scopes erasure, the availability of peers does not change scoped erase admission, including after a merge back to Home.

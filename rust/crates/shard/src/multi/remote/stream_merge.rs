@@ -235,10 +235,10 @@ mod tests {
     fn a_merge_takes_each_participants_writes_from_the_xact_once_with_or_without_its_copy() {
         let xact = frame(11, ShardRecord::Xact {
             v: 10, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
-            writes: vec![Share { shard: ShardId(0), payload: vec![7] }, Share { shard: ShardId(1), payload: vec![8] }, Share { shard: ShardId(2), payload: vec![] }],
+            writes: vec![Share { shard: ShardId(0), payload: vec![7], sections: Vec::new() }, Share { shard: ShardId(1), payload: vec![8], sections: Vec::new() }, Share { shard: ShardId(2), payload: vec![], sections: Vec::new() }],
             scoped: None,
         });
-        let copy = frame(12, ShardRecord::Copy { v: 10, kind: CopyKind::Xact { share: vec![7] } });
+        let copy = frame(12, ShardRecord::Copy { v: 10, kind: CopyKind::Xact { share: vec![7], sections: Vec::new() } });
         let without = merge_streams(&[read(0, vec![]), read(1, vec![xact.clone()])], &through(20), Version(0)).unwrap();
         assert_eq!(without.shares(), vec![(Version(10), ShardId(0), vec![7]), (Version(10), ShardId(1), vec![8])],
             "the participant's writes come from the Xact while its copy is absent");
@@ -269,7 +269,7 @@ mod tests {
     fn a_refused_transaction_feeds_nothing() {
         let refused = frame(11, ShardRecord::Xact {
             v: 10, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse,
-            writes: vec![Share { shard: ShardId(0), payload: vec![] }, Share { shard: ShardId(1), payload: vec![] }],
+            writes: vec![Share { shard: ShardId(0), payload: vec![], sections: Vec::new() }, Share { shard: ShardId(1), payload: vec![], sections: Vec::new() }],
             scoped: None,
         });
         let merged = merge_streams(&[read(0, vec![]), read(1, vec![refused])], &through(20), Version(0)).unwrap();

@@ -105,6 +105,19 @@ pub enum XactOutcome {
 pub struct Share {
     pub shard: ShardId,
     pub payload: Vec<u8>,
+    pub sections: Vec<rtdb_value::schema::Framed>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShareRef<'a> {
+    pub payload: &'a [u8],
+    pub sections: &'a [rtdb_value::schema::Framed],
+}
+
+impl Share {
+    pub fn as_ref(&self) -> ShareRef<'_> {
+        ShareRef { payload: &self.payload, sections: &self.sections }
+    }
 }
 
 /// The unflushed tail a shard takes over at a `Place`.
@@ -125,7 +138,7 @@ pub enum AdoptedTail {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CopyKind {
     /// The `Xact` copy: the participant's share of a committed transaction, empty where it writes nothing.
-    Xact { share: Vec<u8> },
+    Xact { share: Vec<u8>, sections: Vec<rtdb_value::schema::Framed> },
     /// The `Refuse` copy of a refused transaction: it carries no writes.
     Refuse,
     /// The `Void` copy of a voided `v`, which exists only when the coordinator failed before its `Xact` was durable
@@ -344,12 +357,12 @@ impl ShardRecord {
     /// committed `Xact` folds its coordinator's own share (it lies on the coordinator's stream), and an `Xact` copy the participant's, each at `v`, the
     /// transaction's one serialization point on every participant. `None` for a record that folds no share: a refused
     /// or voided decision, and a participant that writes nothing.
-    pub fn share_of(&self) -> Option<(u64, &[u8])> {
+    pub fn share_of(&self) -> Option<(u64, ShareRef<'_>)> {
         match self {
-            Self::Copy { v, kind: CopyKind::Xact { share } } if !share.is_empty() => Some((*v, share.as_slice())),
+            Self::Copy { v, kind: CopyKind::Xact { share, sections } } if !share.is_empty() => Some((*v, ShareRef { payload: share, sections })),
             Self::Xact { v, outcome: XactOutcome::Commit, coordinator, writes, .. } => writes.iter()
                 .find(|share| share.shard == *coordinator && !share.payload.is_empty())
-                .map(|share| (*v, share.payload.as_slice())),
+                .map(|share| (*v, share.as_ref())),
             _ => None,
         }
     }

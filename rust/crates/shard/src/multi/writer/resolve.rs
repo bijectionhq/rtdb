@@ -22,7 +22,7 @@ impl ShardWriter {
         }
         // SHARD-v2 R52, §5.1 K12: a placed member resolves a family erase only by its derived erase, once it scopes its
         // erases; before that its reads admit the committed family mask and its versions leave through the normal purge.
-        if !self.head().meta.shard_placement().scopes_erasure() || self.peers.is_none() {
+        if !self.head().meta.shard_placement().scopes_erasure() {
             return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,
                 "A member never placed is not scoped and resolves no family erase"));
         }

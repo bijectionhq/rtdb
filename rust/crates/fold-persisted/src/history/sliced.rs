@@ -215,11 +215,11 @@ mod tests {
         let edge = ForkEdge { predecessor: SpaceId([9; 32]), through: Version(2), evidence: [5; 32] };
         let child = DbHead::fork_child(&parent, DATABASE, [8; 16], 2, None, edge.clone(), HeadLimits::default())?;
         let before_definition = DbHead::fork_child(&parent, DATABASE, [7; 16], 2, Some(cut(1)), edge, HeadLimits::default())?;
-        let admission = child.inherited_sliced_admission()?.unwrap();
+        let admission = child.inherited_birth_admission()?.unwrap();
         assert_eq!(admission.schemas().collect::<Vec<_>>(), [
             (SlicedDefinitions::NAME, SlicedDefinitions::ID), (SlicedDefinitionsSnapshot::NAME, SlicedDefinitionsSnapshot::ID),
         ]);
-        assert!(before_definition.inherited_sliced_admission()?.is_none());
+        assert!(before_definition.inherited_birth_admission()?.is_none());
         Ok(())
     }
 }

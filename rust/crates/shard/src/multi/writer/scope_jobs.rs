@@ -4,7 +4,7 @@
 //!
 //! 1. **The freeze clear (K4).** An erase whose coordinator died before its grant leaves `Erasing{plan}` on its units' anchors.
 //!    The anchor's current owner clears each one once `slot_window_max` (X8) passed since the freeze, by
-//!    [`AnchorCommit::Clear`] naming the plan: a late grant of that erase then finds no freeze at `v - 1` and refuses (K5). A
+//!    [`AnchorCommit::Clear`] naming the plan and attempt: a late grant of that erase then finds no freeze at `v - 1` and refuses (K5). A
 //!    freeze younger than the bound is a live coordinator's, and a freeze of another plan is another erase's: neither clears.
 //! 2. **The post-purge compaction (§2).** Once a closed unit's purge receipt landed, its anchor is reduced to the tombstone
 //!    `{digest, closed, plan history}` by [`AnchorCommit::Compact`] in the live row. The anchor table persists only as the page
@@ -29,6 +29,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_value::unit_digest::UnitAnchorKey;
+use rtdb_fold_persisted::history::FreezeAttempt;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::anchors::AnchorCommit;
 use rtdb_value::{error::Result, timestamp::Timestamp};
@@ -82,6 +83,8 @@ pub struct JobsReport {
     pub elsewhere: bool,
 }
 
+pub(crate) type StaleFreezes = BTreeMap<([u8; 32], Option<FreezeAttempt>), Vec<UnitAnchorKey>>;
+
 impl ShardWriter {
     /// This writer, arming the dues of the jobs it owes or orders through `dues` (SHARD-v2 §5.1 R56).
     pub(crate) fn with_scope_dues(mut self, dues: Option<ScopeDues>) -> Self {
@@ -126,6 +129,17 @@ impl ShardWriter {
             self.arm_scope_job(OwedScope::FreezeClear, self.shard, at).await?;
         }
         Ok(())
+    }
+
+    pub(super) async fn arm_applied_freeze_clears(&self, applied: &rtdb_tx::transact::Applied) {
+        use rtdb_fold_persisted::history::AnchorChange;
+        use rtdb_tx::transact::Effect;
+
+        if applied.effects.iter().any(|effect| matches!(effect, Effect::Anchor { change: AnchorChange::Erasing { .. }, .. }))
+            && let Err(error) = self.arm_folded_freeze_clears().await
+        {
+            tracing::warn!(code = %error.code, shard = self.shard.0, "A folded freeze's clear could not be rearmed");
+        }
     }
 
     /// Runs `job`, which this shard owes (SHARD-v2 §5.1 R56), over `jobs`: what its due, fired by the due runner, asks. Answers
@@ -179,28 +193,28 @@ impl ShardWriter {
     /// The freezes this shard's anchors hold that stand since before `now` less [`FREEZE_CLEAR_AFTER`], by the plan each names
     /// (K4, X8): only those of anchors this shard owns by its placement map now, since only the anchor's current owner clears
     /// one, and none of a unit an erase closed. Each plan's units, in anchor-cell order, and the bound they are cleared before.
-    pub(crate) fn stale_freezes(&self) -> (BTreeMap<[u8; 32], Vec<UnitAnchorKey>>, Timestamp) {
+    pub(crate) fn stale_freezes(&self) -> (StaleFreezes, Timestamp) {
         let before = Timestamp(self.head().cut().system_time.0.saturating_sub(i64::try_from(FREEZE_CLEAR_AFTER.as_micros()).unwrap_or(i64::MAX)));
         let placement = self.head().meta.shard_placement();
-        let mut plans: BTreeMap<[u8; 32], Vec<UnitAnchorKey>> = BTreeMap::new();
+        let mut plans = StaleFreezes::new();
         for (unit, anchor) in placement.unit_scopes().anchors() {
             let Some(erasing) = anchor.erasing else { continue };
             if anchor.closed.is_none() && erasing.since_micros < before.0 && placement.owner(unit.cell()).shard == self.shard {
-                plans.entry(erasing.plan).or_default().push(*unit);
+                plans.entry((erasing.plan, erasing.attempt)).or_default().push(*unit);
             }
         }
         (plans, before)
     }
 
-    /// Clears every stale freeze this shard owns (K4): per plan, one [`AnchorCommit::Clear`] decided at the anchor's owner over
-    /// the anchors as they stand at `v - 1`, which clears only the named plan's freeze and only one that stands since before the
+    /// Clears every stale freeze this shard owns (K4): per plan and attempt, one [`AnchorCommit::Clear`] decided at the anchor's owner over
+    /// the anchors as they stand at `v - 1`, which clears only the named attempt's freeze and only one that stands since before the
     /// bound. Answers the number of units it asked to clear.
     pub(crate) async fn clear_stale_freezes(&mut self) -> Result<usize> {
         let (plans, before) = self.stale_freezes();
         let mut cleared = 0;
-        for (plan, units) in plans {
+        for ((plan, attempt), units) in plans {
             let count = units.len();
-            self.commit_anchors(AnchorCommit::Clear { plan, units, before }).await?;
+            self.commit_anchors(AnchorCommit::Clear { plan, attempt, units, before }).await?;
             cleared += count;
         }
         Ok(cleared)

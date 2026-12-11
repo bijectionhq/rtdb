@@ -8,6 +8,7 @@
 //! client reads. Nothing here runs at N = 1, where no unit registers.
 
 use sha2::{Digest, Sha256};
+use rtdb_fold_persisted::history::FreezeAttempt;
 
 use std::borrow::Cow;
 
@@ -20,11 +21,11 @@ use crate::transact::TxKey;
 pub enum AnchorCommit {
     /// Freezes each of `units` under `plan` (K4): an erase's first step, before its scoped grant. A unit closed already is left
     /// as it is; one frozen under another plan refuses the freeze, retryably.
-    Freeze { plan: [u8; 32], units: Vec<UnitAnchorKey> },
+    Freeze { plan: [u8; 32], attempt: FreezeAttempt, units: Vec<UnitAnchorKey> },
     /// Clears the freeze of `plan` on each of `units` that stands since before `before` (K4, X8): only the anchor's current
     /// owner orders it, once `slot_window_max` passed since the freeze, so an erase whose coordinator failed before its grant
     /// frees its units. A late grant of that erase then finds no freeze at `v − 1` and refuses (K5).
-    Clear { plan: [u8; 32], units: Vec<UnitAnchorKey>, before: Timestamp },
+    Clear { plan: [u8; 32], attempt: Option<FreezeAttempt>, units: Vec<UnitAnchorKey>, before: Timestamp },
     /// Compacts the named anchors still closed by `erase` once its purge receipt landed (§2).
     Compact { erase: u64, units: Vec<UnitAnchorKey> },
     /// Registers each of `attaches` for rows home's files or staged parts held before the database's first `Place` (K3, X12):
@@ -69,14 +70,19 @@ impl AnchorCommit {
         let mut digest = Sha256::new();
         digest.update(b"rtdb/anchor-commit/v1\0");
         match self {
-            Self::Freeze { plan, .. } => {
+            Self::Freeze { plan, attempt, .. } => {
                 digest.update(b"freeze\0");
                 digest.update(plan);
+                hash_attempt(&mut digest, *attempt);
             }
-            Self::Clear { plan, before, .. } => {
+            Self::Clear { plan, attempt, before, .. } => {
                 digest.update(b"clear\0");
                 digest.update(plan);
                 digest.update(before.0.to_be_bytes());
+                digest.update([u8::from(attempt.is_some())]);
+                if let Some(attempt) = attempt {
+                    hash_attempt(&mut digest, *attempt);
+                }
             }
             Self::Compact { erase, .. } => {
                 digest.update(b"compact\0");
@@ -110,6 +116,12 @@ impl AnchorCommit {
     pub fn is_first_split_scan(&self) -> bool { matches!(self, Self::FirstSplitScan { .. }) }
 }
 
+fn hash_attempt(digest: &mut Sha256, attempt: FreezeAttempt) {
+    digest.update(attempt.coordinator.0.to_be_bytes());
+    digest.update(attempt.epoch.to_be_bytes());
+    digest.update(attempt.h.to_be_bytes());
+}
+
 /// The receipt namespace of the anchor table's changes.
 pub fn anchor_namespace() -> [u8; 32] { Sha256::digest(b"rtdb/anchor-namespace/v1").into() }
 
@@ -130,12 +142,23 @@ mod tests {
 
     #[test]
     fn a_change_names_one_receipt_key_and_a_plan_is_its_request_s() {
-        let freeze = AnchorCommit::Freeze { plan: scoped_plan(b"key"), units: vec![unit()] };
+        let attempt = FreezeAttempt { coordinator: rtdb_format::log_record::shard::ShardId(1), epoch: 2, h: 3 };
+        let freeze = AnchorCommit::Freeze { plan: scoped_plan(b"key"), attempt, units: vec![unit()] };
         assert_eq!(freeze.retry(), freeze.clone().retry());
-        assert_ne!(freeze.retry(), AnchorCommit::Freeze { plan: scoped_plan(b"other"), units: vec![unit()] }.retry());
-        assert_ne!(freeze.retry(), AnchorCommit::Clear { plan: scoped_plan(b"key"), units: vec![unit()], before: Timestamp(5) }.retry());
+        assert_ne!(freeze.retry(), AnchorCommit::Freeze { plan: scoped_plan(b"other"), attempt, units: vec![unit()] }.retry());
+        assert_ne!(freeze.retry(), AnchorCommit::Clear { plan: scoped_plan(b"key"), attempt: Some(attempt), units: vec![unit()], before: Timestamp(5) }.retry());
         assert_eq!(freeze.retry().namespace, Some(anchor_namespace()));
         assert_eq!(scoped_plan(b"key"), scoped_plan(b"key"));
+    }
+
+    #[test]
+    fn freeze_retry_keys_change_only_with_the_plan_attempt_or_units() {
+        let issued = FreezeAttempt { coordinator: rtdb_format::log_record::shard::ShardId(1), epoch: 2, h: 3 };
+        let key = |attempt| AnchorCommit::Freeze { plan: scoped_plan(b"erase"), attempt, units: vec![unit()] }.retry();
+        assert_eq!(key(issued), key(issued));
+        assert_ne!(key(issued), key(FreezeAttempt { h: 4, ..issued }));
+        assert_ne!(key(issued), key(FreezeAttempt { epoch: 3, ..issued }));
+        assert_ne!(key(issued), key(FreezeAttempt { coordinator: rtdb_format::log_record::shard::ShardId(2), ..issued }));
     }
 
     #[test]

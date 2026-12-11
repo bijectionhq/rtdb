@@ -3,7 +3,7 @@
 //! owner keeps and folds.
 
 use prost::Message as _;
-use rtdb_fold_persisted::history::AnchorChange;
+use rtdb_fold_persisted::history::{AnchorAttempt, AnchorChange};
 
 use crate::{anchors::{AnchorCommit, anchor_namespace}, family::proto};
 
@@ -30,10 +30,10 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
 /// Decides `commit` at `frame` (K4): a retry answers the receipt its first decision wrote; otherwise each unit's anchor, read at
 /// the predecessor, takes the change it admits.
 ///
-/// - A freeze leaves a closed unit as it is (it erased already), and a unit frozen under the same plan (a retry that lost its
-///   receipt), and refuses [`rtdb_fold_persisted::errors::UNIT_ERASING`], retryably, a unit another plan froze: each anchor
-///   holds at most one plan.
-/// - A clear clears only the named plan's freeze, and only one that stands since before its bound.
+/// - A freeze leaves a closed unit as it is (it erased already), and leaves the same attempt idempotent.
+///   A later attempt by the same coordinator may replace its old freeze for the plan.
+///   Other standing freezes refuse [`rtdb_fold_persisted::errors::UNIT_ERASING`].
+/// - A clear clears only the named attempt's freeze, and only one that stands since before its bound.
 /// - A compaction compacts only an uncompacted anchor still closed by the erase whose purge receipt authorized it.
 ///
 /// - The first split's scan registers each (unit, cell) it found in home's files and staged parts, as an attach does
@@ -53,19 +53,27 @@ pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Fram
     for unit in commit.units().iter().filter(|_| commit.attaches().is_none()) {
         let anchor = view.reads.anchor(unit)?.unwrap_or_default();
         let change = match commit {
-            AnchorCommit::Freeze { plan, .. } => {
-                if anchor.closed.is_some() || anchor.erasing.is_some_and(|erasing| erasing.plan == *plan) {
+            AnchorCommit::Freeze { plan, attempt, .. } => {
+                let digest = unit.digest().0;
+                if anchor.closed.is_some() || view.head.snapshot().lineage_erasures().closes_on_member(&digest)
+                    || view.meta().shard_placement().is_unit_erased(&digest)
+                    || anchor.frozen_under(plan, *attempt)
+                {
                     None
-                } else if anchor.erasing.is_some() {
-                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,
-                        "Another erase froze a unit this erase freezes; it is retried once that erase closes or clears it"));
                 } else {
-                    Some(AnchorChange::Erasing { plan: *plan, since_micros: time.0 })
+                    if anchor.erasing.is_some_and(|erasing| erasing.plan != *plan
+                        || !erasing.attempt.is_some_and(|old| attempt.supersedes(old)))
+                    {
+                        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,
+                            "The anchor is frozen under another erase attempt"));
+                    }
+                    Some(AnchorChange::Erasing { plan: *plan, since_micros: time.0, attempt: AnchorAttempt::Known(*attempt) })
                 }
             }
-            AnchorCommit::Clear { plan, before, .. } => anchor.erasing
-                .filter(|erasing| erasing.plan == *plan && erasing.since_micros < before.0 && anchor.closed.is_none())
-                .map(|_| AnchorChange::Clear { plan: *plan }),
+            AnchorCommit::Clear { plan, attempt, before, .. } => anchor.erasing
+                .filter(|erasing| erasing.plan == *plan && erasing.attempt == *attempt
+                    && erasing.since_micros < before.0 && anchor.closed.is_none())
+                .map(|_| AnchorChange::Clear { plan: *plan, attempt: attempt.map_or(AnchorAttempt::Attemptless, AnchorAttempt::Known) }),
             AnchorCommit::Compact { erase, .. } => (anchor.closed == Some(*erase) && !anchor.compacted).then_some(AnchorChange::Compact),
             AnchorCommit::FirstSplitScan { .. } | AnchorCommit::Stage { .. } => None,
         };

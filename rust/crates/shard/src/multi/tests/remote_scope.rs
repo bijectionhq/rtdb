@@ -58,7 +58,7 @@ async fn seated() -> (Loopback, Arc<dyn HomeSide>, ShardWriter, ShardWriter, Arc
     register_units(&mut coordinator, &mut seat).await;
     let unit = UnitAnchorKey::of(&unit_anchored_at(&seat, SEAT)).unwrap();
     let since = seat.head().cut().system_time.0 - 6_000_000;
-    let meta = seat.head().meta.fold_anchor(&unit, &AnchorChange::Erasing { plan: [7; 32], since_micros: since }).unwrap();
+    let meta = seat.head().meta.fold_anchor(&unit, &AnchorChange::Erasing { plan: [7; 32], since_micros: since, attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified }).unwrap();
     seat.rebase(seat.head().clone().with_meta(Arc::new(meta))).unwrap();
     let node = Arc::new(Node { asked: std::sync::Mutex::new(Vec::new()) });
     (loopback, side, coordinator, seat, node, unit)

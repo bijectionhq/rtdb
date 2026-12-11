@@ -1,7 +1,7 @@
 //! The wire messages of the placed-only shard operations in the record envelope.
 
 use prost::{Message, Oneof};
-use rtdb_value::{error::Result, reservation::Requirement};
+use rtdb_value::{error::Result, reservation::Requirement, schema::{Framed, SchemaId}};
 
 use super::{Kind, invalid};
 use crate::log_record::shard::{
@@ -71,6 +71,38 @@ struct WireShare {
     shard: u32,
     #[prost(bytes = "vec", tag = "2")]
     payload: Vec<u8>,
+    #[prost(message, repeated, tag = "3")]
+    sections: Vec<WireSection>,
+}
+
+#[derive(Message)]
+struct WireSection {
+    #[prost(string, tag = "1")]
+    family: String,
+    #[prost(bytes = "vec", tag = "2")]
+    schema: Vec<u8>,
+    #[prost(bytes = "vec", tag = "3")]
+    body: Vec<u8>,
+}
+
+fn wire_sections(sections: &[Framed]) -> Vec<WireSection> {
+    sections.iter().map(|section| WireSection {
+        family: section.family().to_owned(), schema: section.schema().0.to_vec(), body: section.bytes().to_vec(),
+    }).collect()
+}
+
+fn read_sections(payload: &[u8], sections: Vec<WireSection>) -> Result<Vec<Framed>> {
+    if payload.is_empty() && !sections.is_empty() {
+        return Err(invalid("A share's sections require a transaction record"));
+    }
+    let mut families = std::collections::BTreeSet::new();
+    sections.into_iter().map(|section| {
+        if section.family.is_empty() || !families.insert(section.family.clone()) {
+            return Err(invalid("A share's section families are nonempty and unique"));
+        }
+        let id = section.schema.try_into().map_err(|_| invalid("A share's section names a 32-byte schema"))?;
+        Ok(Framed::from_parts(section.family, SchemaId(id), section.body))
+    }).collect()
 }
 
 #[derive(Message)]
@@ -110,6 +142,8 @@ enum WireCopy {
 struct CopyShare {
     #[prost(bytes = "vec", tag = "1")]
     share: Vec<u8>,
+    #[prost(message, repeated, tag = "2")]
+    sections: Vec<WireSection>,
 }
 
 #[derive(Message)]
@@ -361,7 +395,7 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
         ShardRecord::Xact { v, transaction, coordinator, outcome, writes, scoped } => Kind::Xact(Xact {
             v: *v, transaction: transaction.to_vec(), coordinator: coordinator.0,
             outcome: match outcome { XactOutcome::Commit => COMMIT, XactOutcome::Refuse => REFUSE },
-            writes: writes.iter().map(|share| WireShare { shard: share.shard.0, payload: share.payload.clone() }).collect(),
+            writes: writes.iter().map(|share| WireShare { shard: share.shard.0, payload: share.payload.clone(), sections: wire_sections(&share.sections) }).collect(),
             scoped: scoped.as_ref().map(wire_scoped),
         }),
         ShardRecord::Held { v, coordinator, coordinator_epoch, transaction, terminal_at } => Kind::Held(Held {
@@ -375,7 +409,7 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
         ShardRecord::Copy { v, kind } => Kind::XactCopy(XactCopy {
             v: *v,
             copy: Some(match kind {
-                CopyKind::Xact { share } => WireCopy::Xact(CopyShare { share: share.clone() }),
+                CopyKind::Xact { share, sections } => WireCopy::Xact(CopyShare { share: share.clone(), sections: wire_sections(sections) }),
                 CopyKind::Refuse => WireCopy::Refuse(Empty {}),
                 CopyKind::Void => WireCopy::Void(Empty {}),
             }),
@@ -607,7 +641,10 @@ pub(super) fn xact(xact: Xact) -> Result<ShardRecord> {
     };
     Ok(ShardRecord::Xact {
         v: xact.v, transaction: transaction(xact.transaction)?, coordinator: ShardId(xact.coordinator), outcome,
-        writes: xact.writes.into_iter().map(|share| Share { shard: ShardId(share.shard), payload: share.payload }).collect(),
+        writes: xact.writes.into_iter().map(|share| {
+            let sections = read_sections(&share.payload, share.sections)?;
+            Ok(Share { shard: ShardId(share.shard), payload: share.payload, sections })
+        }).collect::<Result<_>>()?,
         scoped: xact.scoped.map(scoped_erase).transpose()?,
     })
 }
@@ -624,7 +661,7 @@ pub(super) fn held(held: Held) -> Result<ShardRecord> {
 
 pub(super) fn copy(copy: XactCopy) -> Result<ShardRecord> {
     let kind = match copy.copy.ok_or_else(|| invalid("A cross-shard copy is an xact, a refuse or a void"))? {
-        WireCopy::Xact(share) => CopyKind::Xact { share: share.share },
+        WireCopy::Xact(share) => CopyKind::Xact { sections: read_sections(&share.share, share.sections)?, share: share.share },
         WireCopy::Refuse(_) => CopyKind::Refuse,
         WireCopy::Void(_) => CopyKind::Void,
     };

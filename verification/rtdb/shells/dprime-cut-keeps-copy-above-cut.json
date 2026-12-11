@@ -35,7 +35,7 @@
         "rust/crates/format/src/log_record/shard.rs"
       ],
       "require": {
-        "X0-2 only a Copy with a nonempty Xact share uses its decision version": "pub fn share_of\\(&self\\) -> Option<\\(u64, &\\[u8\\]\\)> \\{\\s*match self \\{\\s*Self::Copy \\{ v, kind: CopyKind::Xact \\{ share \\} \\} if !share\\.is_empty\\(\\) => Some\\(\\(\\*v, share\\.as_slice\\(\\)\\)\\),[\\s\\S]*?_ => None,"
+        "X0-2 only a Copy with a nonempty Xact share uses its decision version": "pub fn share_of\\(&self\\) -> Option<\\(u64, ShareRef<'_>\\)> \\{\\s*match self \\{\\s*Self::Copy \\{ v, kind: CopyKind::Xact \\{ share, sections \\} \\} if !share\\.is_empty\\(\\) => Some\\(\\(\\*v, ShareRef \\{ payload: share, sections \\}\\)\\),[\\s\\S]*?_ => None,"
       }
     }
   ]

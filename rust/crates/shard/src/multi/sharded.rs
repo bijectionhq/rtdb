@@ -2010,7 +2010,7 @@ impl ShardedCore for WriterCore {
             // t_e is the erase's granted time, every share's receipt time.
             let mut time = Timestamp(0);
             for share in &erase.writes {
-                let Some(rtdb_tx::transact::TransactionRecord::Tx(tx)) = rtdb_tx::transact::TransactionRecord::decode(&share.payload).ok() else {
+                let Some(rtdb_tx::transact::TransactionRecord::Tx(tx)) = rtdb_tx::log_entry::share_transaction(share.as_ref()).ok() else {
                     continue;
                 };
                 time = tx.receipt().system_time;

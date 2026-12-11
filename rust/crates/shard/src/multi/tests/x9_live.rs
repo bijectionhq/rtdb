@@ -37,7 +37,7 @@ async fn coordinate(port: &OwnLogPort) -> ShardGrant {
 async fn refuse(port: &OwnLogPort, grant: ShardGrant) -> Bound {
     let record = Record::Shard(ShardRecord::Xact {
         v: grant.version.0, transaction: [9; 32], coordinator: COORDINATOR, outcome: XactOutcome::Refuse,
-        writes: vec![Share { shard: COORDINATOR, payload: Vec::new() }, Share { shard: PARTICIPANT, payload: Vec::new() }],
+        writes: vec![Share { shard: COORDINATOR, payload: Vec::new(), sections: Vec::new() }, Share { shard: PARTICIPANT, payload: Vec::new(), sections: Vec::new() }],
         scoped: None,
     });
     port.submit(FrameBatch {

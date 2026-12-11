@@ -248,7 +248,7 @@ async fn a_cross_shard_transaction_commits_across_separate_logs() {
         let xact = Record::Shard(ShardRecord::Xact {
             v: v.0, transaction: TRANSACTION, coordinator, outcome: XactOutcome::Commit,
             writes: participants.iter().map(|shard| Share {
-                shard: *shard, payload: vec![1, 2],
+                shard: *shard, payload: vec![1, 2], sections: Vec::new()
             }).collect(),
             scoped: None,
         });

@@ -1114,9 +1114,9 @@ impl Committed {
             if fork.filter().map(|digest| digest.0) != self.expected_fork_filter_digest {
                 return Err(invalid("The genesis opens another filter than its birth root"));
             }
-            let inherited = self.transactions.head().meta.inherited_sliced_admission()?;
+            let inherited = self.transactions.head().meta.inherited_birth_admission()?;
             if entry.sections.decode_section::<rtdb_history::admission::SchemaAdmitted>()? != inherited {
-                return Err(invalid("The genesis does not admit exactly its inherited sliced definitions"));
+                return Err(invalid("The genesis does not admit exactly its inherited lazy families"));
             }
             self.expected_fork_filter_digest = None;
             self.forked = Some((parent, ForkPin { at: catalog.through.0, root: catalog.root, cap: catalog.cap_time.map(Timestamp), exact: None }));
@@ -1344,6 +1344,7 @@ impl Committed {
                 // A transaction's definitions and scoped hold, which fold with its batch.
                 <rtdb_fold_persisted::history::TableDefinitions as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::SlicedDefinitions as rtdb_value::schema::Schema>::NAME
+                | <rtdb_fold_persisted::history::AnchorAttempts as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::ScopedHoldEdit as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::sections::TextWriteUpdates as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME => {

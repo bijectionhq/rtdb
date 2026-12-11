@@ -507,9 +507,9 @@ fn anchor_message(unit: &UnitAnchorKey, change: &rtdb_fold_persisted::history::A
     use rtdb_fold_persisted::history::AnchorChange;
     let change = match change {
         AnchorChange::Register { place } => Change::Register(place_bytes(*place)),
-        AnchorChange::Erasing { plan, since_micros } => Change::Erasing(message::Erasing { plan: Some(plan.to_vec()), since: Some(*since_micros) }),
-        AnchorChange::Clear { plan } => Change::Clear(plan.to_vec()),
-        AnchorChange::Close { plan, at } => Change::Close(message::Close { plan: Some(plan.to_vec()), at: Some(*at) }),
+        AnchorChange::Erasing { plan, since_micros, .. } => Change::Erasing(message::Erasing { plan: Some(plan.to_vec()), since: Some(*since_micros) }),
+        AnchorChange::Clear { plan, .. } => Change::Clear(plan.to_vec()),
+        AnchorChange::Close { plan, at, .. } => Change::Close(message::Close { plan: Some(plan.to_vec()), at: Some(*at) }),
         AnchorChange::Compact => Change::Compact(proto::Empty {}),
         AnchorChange::Parent { parent } => Change::Parent(message::Parent { parent: parent.map(|parent| parent.digest().0.to_vec()), cell: parent.map(UnitAnchorKey::cell_number) }),
         AnchorChange::Child { child, present } => Change::Child(message::Child { child: Some(child.digest().0.to_vec()), present: Some(*present), cell: Some(child.cell_number()) }),
@@ -528,11 +528,13 @@ fn anchor_of(anchor: proto::effect::Anchor) -> Result<Effect> {
     let change = match required(anchor.change, "an anchor's change")? {
         Change::Register(place) => AnchorChange::Register { place: place_of(place)? },
         Change::Erasing(erasing) => AnchorChange::Erasing {
+            attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified,
             plan: digest(required(erasing.plan, "a freeze's plan")?, "freeze plan")?,
             since_micros: required(erasing.since, "a freeze's time")?,
         },
-        Change::Clear(plan) => AnchorChange::Clear { plan: digest(plan, "cleared plan")? },
+        Change::Clear(plan) => AnchorChange::Clear { plan: digest(plan, "cleared plan")?, attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified },
         Change::Close(close) => AnchorChange::Close {
+            attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified,
             plan: digest(required(close.plan, "a closure's plan")?, "closure plan")?,
             at: required(close.at, "a closure's version")?,
         },
@@ -761,9 +763,9 @@ mod tests {
             // SHARD-v2 §5.1 (R56): every anchor change and a marker at a placed and at home's cell.
             Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Register { place: rtdb_value::id::Place::At([1, 2, 3, 4]) } },
             Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Register { place: rtdb_value::id::Place::Home } },
-            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Erasing { plan: [0x22; 32], since_micros: -5 } },
-            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Clear { plan: [0x22; 32] } },
-            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Close { plan: [0x22; 32], at: 40 } },
+            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Erasing { plan: [0x22; 32], since_micros: -5, attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified } },
+            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Clear { plan: [0x22; 32], attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified } },
+            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Close { plan: [0x22; 32], at: 40, attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified } },
             Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Compact },
             Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Parent { parent: Some(UnitAnchorKey::from_parts(0x33, UnitDigest([0x33; 32]))) } },
             Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Parent { parent: None } },
@@ -986,6 +988,55 @@ mod tests {
         assert_eq!(refused.code, crate::errors::KEPT_EVENT_FORGED);
     }
 
+    #[test]
+    fn anchor_attempt_ordinal_pairs_with_entries_and_xact_copies_without_changing_the_payload() {
+        use rtdb_fold_persisted::history::{AnchorAttempt, AnchorAttempts, AnchorChange, DbHead, FreezeAttempt};
+        use rtdb_format::log_record::shard::{CopyKind, ShardId, ShardRecord, XactOutcome};
+
+        let unit = UnitAnchorKey::from_parts(17, UnitDigest([17; 32]));
+        let plan = [22; 32];
+        let attempt = FreezeAttempt { coordinator: ShardId(1), epoch: 2, h: 3 };
+        let erasing = |attempt| AnchorChange::Erasing { plan, since_micros: 30, attempt };
+        let tx = |attempt| record(vec![
+            Effect::Anchor { unit, change: AnchorChange::Register { place: Place::Home } },
+            Effect::Anchor { unit, change: erasing(attempt) },
+        ], Metadata::default());
+        let qualified = TransactionRecord::Tx(tx(AnchorAttempt::Known(attempt)));
+        let old = TransactionRecord::Tx(tx(AnchorAttempt::Unqualified));
+        assert_eq!(qualified.encode().unwrap(), old.encode().unwrap());
+        let entry = qualified.entry(&Default::default()).unwrap();
+        assert_eq!(entry.decode_section::<AnchorAttempts>().unwrap().unwrap().0,
+            std::collections::BTreeMap::from([(1, Some(attempt))]));
+        let Some(TransactionRecord::Tx(decoded)) = TransactionRecord::from_entry(&entry).unwrap() else { panic!("a transaction entry") };
+        assert_eq!(decoded.effects(), tx(AnchorAttempt::Known(attempt)).effects());
+
+        let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+        let initial = DbHead::genesis([7; 16]);
+        let admission = initial.admitted_schemas().lazy_admissions(&inventory).unwrap().unwrap();
+        let admitted = initial.admit_schemas(admission, &inventory).unwrap();
+        assert!(decoded.check_anchor_attempts(&admitted).is_ok());
+        let TransactionRecord::Tx(missing) = old;
+        assert!(missing.check_anchor_attempts(&initial).is_ok());
+        assert_eq!(missing.check_anchor_attempts(&admitted).unwrap_err().code, crate::errors::ENTRY_METADATA);
+
+        let share = qualified.to_share(attempt.coordinator).unwrap();
+        let records = [
+            ShardRecord::Xact {
+                v: 3, transaction: [0; 32], coordinator: share.shard, outcome: XactOutcome::Commit,
+                writes: vec![share.clone()], scoped: None,
+            },
+            ShardRecord::Copy { v: 3, kind: CopyKind::Xact { share: share.payload, sections: share.sections } },
+        ];
+        for record in records {
+            let wire = rtdb_format::log_record::Record::Shard(record).encode().unwrap();
+            let rtdb_format::log_record::Record::Shard(decoded) = rtdb_format::log_record::Record::decode(&wire).unwrap()
+                else { panic!("a shard record") };
+            let (_, share) = decoded.share_of().unwrap();
+            let TransactionRecord::Tx(transaction) = crate::log_entry::share_transaction(share).unwrap();
+            assert_eq!(transaction.effects(), tx(AnchorAttempt::Known(attempt)).effects());
+        }
+    }
+
     /// SHARD-v2 R51: an owner's share carries its text-erase corrections in the encoded record, additively: a share without
     /// them encodes as before, and a decoded one restores the section the owner's apply settles once. GUESSED fixture (unrun):
     /// `record` is decided at a version above 0.
@@ -1015,12 +1066,12 @@ mod tests {
         let payload = TransactionRecord::Tx(share).encode().unwrap().to_vec();
         let xact = ShardRecord::Xact {
             v: 9, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
-            writes: vec![Share { shard: ShardId(2), payload: payload.clone() }],
+            writes: vec![Share { shard: ShardId(2), payload: payload.clone(), sections: Vec::new() }],
             scoped: None,
         };
-        let copy = ShardRecord::Copy { v: 9, kind: CopyKind::Xact { share: payload.clone() } };
-        assert_eq!(crate::log_entry::carried_shares(&xact), vec![payload.as_slice()]);
-        assert_eq!(crate::log_entry::carried_shares(&copy), vec![payload.as_slice()]);
+        let copy = ShardRecord::Copy { v: 9, kind: CopyKind::Xact { share: payload.clone(), sections: Vec::new() } };
+        assert_eq!(crate::log_entry::carried_shares(&xact), vec![rtdb_format::log_record::shard::ShareRef { payload: &payload, sections: &[] }]);
+        assert_eq!(crate::log_entry::carried_shares(&copy), vec![rtdb_format::log_record::shard::ShareRef { payload: &payload, sections: &[] }]);
         for carried in [crate::log_entry::carried_shares(&xact), crate::log_entry::carried_shares(&copy)] {
             let TransactionRecord::Tx(decoded) = crate::log_entry::share_transaction(carried[0]).unwrap();
             assert_eq!(decoded.text_erase().map(|section| section.cut()), Some(cut));
@@ -1044,7 +1095,7 @@ mod tests {
         ]).unwrap();
         share.appended = Some(crate::transact::MetadataSections::routed(None, None, Some(addresses.clone())));
         let payload = TransactionRecord::Tx(share).encode().unwrap().to_vec();
-        let copy = ShardRecord::Copy { v: 3, kind: CopyKind::Xact { share: payload.clone() } };
+        let copy = ShardRecord::Copy { v: 3, kind: CopyKind::Xact { share: payload.clone(), sections: Vec::new() } };
         let carried = crate::log_entry::carried_shares(&copy);
         let TransactionRecord::Tx(decoded) = crate::log_entry::share_transaction(carried[0]).unwrap();
         assert_eq!(decoded.row_addresses(), Some(&addresses), "the signed receipts survive the encoding and the copy");

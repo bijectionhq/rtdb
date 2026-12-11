@@ -42,6 +42,8 @@
 //! carrying every leg beside it (SHARD-v2 §5.1, R71; [`super::scoped`]). At N = 1 no writer has peers, every key is its own,
 //! and none of this runs.
 
+use super::scoped::ScopedDecision;
+use rtdb_fold_persisted::history::FreezeAttempt;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_budget::memory::MemoryBudget;
@@ -663,9 +665,9 @@ pub(super) enum CrossWork<'r, 'a> {
     Write(&'r Ready<'a>),
     /// A router change, an anchor change (SHARD-v2 §5.1 K4) or a member's derived erase (K12): a kernel request. `scoped` is the
     /// erase by unit a derived erase carries.
-    Router { kernel: &'r Request, planned: &'r rtdb_fold_core::erasure::LedgerMark, scoped: Option<&'r ScopedAsk> },
+    Router { kernel: &'r Request, planned: &'r rtdb_fold_core::erasure::LedgerMark, scoped: Option<&'r ScopedDecision> },
     /// A write that erases by unit in a database that scopes its erases (SHARD-v2 §5.1 K5, K6): its `Xact` carries `scoped`.
-    Scoped { ready: &'r Ready<'a>, scoped: &'r ScopedAsk },
+    Scoped { ready: &'r Ready<'a>, scoped: &'r ScopedDecision },
 }
 
 impl<'r, 'a> CrossWork<'r, 'a> {
@@ -678,12 +680,20 @@ impl<'r, 'a> CrossWork<'r, 'a> {
     }
 
     /// The erase by unit its `Xact` carries (SHARD-v2 §5.1 K5).
-    fn scoped(&self) -> Option<&'r ScopedAsk> {
+    fn scoped_decision(&self) -> Option<&'r ScopedDecision> {
         match *self {
             Self::Write(_) => None,
             Self::Router { scoped, .. } => scoped,
             Self::Scoped { scoped, .. } => Some(scoped),
         }
+    }
+
+    fn scoped(&self) -> Option<&'r ScopedAsk> {
+        self.scoped_decision().map(|scoped| &scoped.ask)
+    }
+
+    fn scoped_attempt(&self) -> Option<FreezeAttempt> {
+        self.scoped_decision().map(|scoped| scoped.attempt)
     }
 }
 
@@ -1123,8 +1133,8 @@ impl ShardWriter {
             Ok(Decided::Answered(Err(Anomaly::from_code(rtdb_tx::errors::WINDOW_EXPIRED, "The transaction window has expired"))))
         } else {
             match work {
-                CrossWork::Write(ready) | CrossWork::Scoped { ready, .. } => self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants).await,
-                CrossWork::Router { kernel, .. } => self.decide_router_cross(kernel, grant, &mut admission, participants).await,
+                CrossWork::Write(ready) | CrossWork::Scoped { ready, .. } => self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants, work.scoped_attempt()).await,
+                CrossWork::Router { kernel, .. } => self.decide_router_cross(kernel, grant, &mut admission, participants, work.scoped_attempt()).await,
             }
         };
         // SHARD-v2 §5.1 K6: a scoped erase closes its units at every participant, in each one's share, at `v`.
@@ -1337,8 +1347,14 @@ impl ShardWriter {
             // The coordinator's own share is folded after its append, never staged under it: its automatic-expiry delta is
             // published as it folds, as a participant's copy is (SHARD-v2 R69), and so are the rows its closure ends (R73).
             Ok(Some((v, share))) => match self.note_closure(v, &share).await {
-                Ok(()) => self.pipeline.durable_mut().apply_prefetched_staged(&self.buffers, v.0, share).await
-                    .map(|applied| self.note_folded(&applied)),
+                Ok(()) => match self.pipeline.durable_mut().apply_prefetched_staged(&self.buffers, v.0, share).await {
+                    Ok(applied) => {
+                        self.note_folded(&applied);
+                        self.arm_applied_freeze_clears(&applied).await;
+                        Ok(())
+                    }
+                    Err(error) => Err(error),
+                },
                 Err(error) => Err(error),
             },
             Ok(None) => Ok(()),
@@ -1375,7 +1391,7 @@ impl ShardWriter {
     /// anchor, this one, which always has a share.
     async fn decide_cross(
         &mut self, ready: &Ready<'_>, grant: crate::ShardGrant, admission: &mut Admission, floor: Timestamp,
-        opened: &dyn ClaimVerifier, participants: &BTreeSet<ShardId>,
+        opened: &dyn ClaimVerifier, participants: &BTreeSet<ShardId>, scoped_attempt: Option<FreezeAttempt>,
     ) -> Result<Decided> {
         let request: &GuardedWrite = &ready.transact;
         let buffers = Arc::clone(&self.buffers);
@@ -1405,7 +1421,7 @@ impl ShardWriter {
                     Some(answers) => write.with_answer_replays(answers),
                     None => write,
                 };
-                let context = rtdb_tx::decide::DecisionContext::for_write(frame, floor, write);
+                let context = rtdb_tx::decide::DecisionContext::for_write(frame, floor, write).with_scoped_attempt(scoped_attempt);
                 let decided = rtdb_writer::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)?;
                 if let (Some(base), Decision::Append { position, .. }) = (&base, &decided) {
                     candidate = Some(super::turns::candidate(pipeline, reads, base, *position)?);
@@ -1481,10 +1497,12 @@ impl ShardWriter {
     /// which every owner holds alike, since every earlier change of it was the same `Xact`.
     async fn decide_router_cross(
         &mut self, kernel: &Request, grant: crate::ShardGrant, admission: &mut Admission, participants: &BTreeSet<ShardId>,
+        scoped_attempt: Option<FreezeAttempt>,
     ) -> Result<Decided> {
         let buffers = Arc::clone(&self.buffers);
         let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
-        let context = rtdb_tx::decide::DecisionContext::for_kernel(grant.frame(), grant.witnessed_lo, Timestamp::MIN, &claims);
+        let context = rtdb_tx::decide::DecisionContext::for_kernel(grant.frame(), grant.witnessed_lo, Timestamp::MIN, &claims)
+            .with_scoped_attempt(scoped_attempt);
         // The router tables are this shard's own copies, read on its own head as a single owner's change reads them, never
         // another shard's at `v − 1`. An anchor change reads each anchor at its owner at `v − 1` (SHARD-v2 §5.1 K4).
         let memory = Arc::clone(self.pipeline.durable().memory());
@@ -1578,7 +1596,7 @@ impl ShardWriter {
         }
         let shares = shares.into_iter().map(|(shard, share)| {
             let share = share.with_xact_opening(receipt.xact_opening.clone());
-            Ok(Share { shard, payload: TransactionRecord::Tx(share).encode()?.to_vec() })
+            TransactionRecord::Tx(share).to_share(shard)
         }).collect::<Result<Vec<_>>>()?;
         Ok(Decided::Writes { shares, receipt })
     }
@@ -1646,9 +1664,9 @@ fn xact_record(
     v: Version, transaction: [u8; 32], coordinator: ShardId, outcome: XactOutcome, shares: &[Share], participants: &BTreeSet<ShardId>,
     scoped: Option<&ScopedAsk>,
 ) -> Record {
-    let writes = participants.iter().map(|&shard| Share {
-        shard,
-        payload: shares.iter().find(|share| share.shard == shard).map(|share| share.payload.clone()).unwrap_or_default(),
+    let writes = participants.iter().map(|&shard| {
+        shares.iter().find(|share| share.shard == shard).cloned()
+            .unwrap_or_else(|| Share { shard, payload: Vec::new(), sections: Vec::new() })
     }).collect();
     // A committed scoped erase's `Xact` carries its scope (SHARD-v2 §5.1 K5); a `Refuse` carries none.
     Record::Shard(ShardRecord::Xact { v: v.0, transaction, coordinator, outcome, writes, scoped: scoped.map(|scoped| scoped.scope.clone()) })

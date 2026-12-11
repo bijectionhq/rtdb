@@ -94,13 +94,13 @@ mod tests {
         };
         let frames = [
             decision(10, XactOutcome::Commit, vec![
-                Share { shard: coordinator, payload: vec![1] },
-                Share { shard: writer, payload: vec![2] },
-                Share { shard: reader, payload: vec![] },
+                Share { shard: coordinator, payload: vec![1], sections: Vec::new() },
+                Share { shard: writer, payload: vec![2], sections: Vec::new() },
+                Share { shard: reader, payload: vec![], sections: Vec::new() },
             ]),
             decision(20, XactOutcome::Refuse, vec![
-                Share { shard: coordinator, payload: vec![] },
-                Share { shard: reader, payload: vec![] },
+                Share { shard: coordinator, payload: vec![], sections: Vec::new() },
+                Share { shard: reader, payload: vec![], sections: Vec::new() },
             ]),
         ];
         let obligations = coordinator_decisions(coordinator, &frames);
@@ -124,7 +124,7 @@ mod tests {
             version: Version(v + 1), lsn: Lsn(v + 1), sections: Default::default(),
             record: Record::Shard(ShardRecord::Xact {
                 v, transaction: [0; 32], coordinator, outcome: XactOutcome::Refuse,
-                writes: participants.iter().map(|&shard| Share { shard, payload: vec![] }).collect(), scoped: None,
+                writes: participants.iter().map(|&shard| Share { shard, payload: vec![], sections: Vec::new() }).collect(), scoped: None,
             }),
         };
         let frames = [refusal(10, &[coordinator, first, second]), refusal(20, &[coordinator, first])];

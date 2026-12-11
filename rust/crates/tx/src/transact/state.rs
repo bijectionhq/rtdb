@@ -628,7 +628,7 @@ impl TransactState {
         claims: &dyn ClaimVerifier, authority: Option<ScopedTransact<'_>>,
     ) -> Result<Resolved> {
         let visibility = authority.map(|authority| rtdb_value::labels::ReaderScope::scoped(authority.labels.clone()).for_decision());
-        let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, single_shard: None, legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta) };
+        let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, single_shard: None, legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta), scoped_attempt: None };
         resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
@@ -647,6 +647,7 @@ impl TransactState {
     /// The checks a record must pass at the committed position. A follower holds no read set,
     /// so a check that needs prior rows or receipts is the leader's, made when it resolved.
     fn check_record(&self, position: u64, tx: &ResolvedTransact) -> Result<()> {
+        tx.check_anchor_attempts(&self.head.meta)?;
         let receipt = &tx.receipt;
         let head = self.cut();
         // An erase's receipt states the deadline of the bound in force at its commit, which a follower holds no configuration to
@@ -862,6 +863,7 @@ pub(crate) struct Input<'a> {
     pub(crate) visibility: Option<&'a rtdb_value::labels::DecisionVisibility>,
     pub(crate) answer_replays: Option<&'a super::answer_replay::AnswerReplays>,
     pub(crate) committed_fence_head: Option<&'a DbHead>,
+    pub(crate) scoped_attempt: Option<rtdb_fold_persisted::history::FreezeAttempt>,
     /// The shard deciding a single shard's write (SHARD-v2 R59, [`crate::decide::WriteContext::single_shard`]).
     pub(crate) single_shard: Option<rtdb_format::log_record::shard::ShardId>,
     /// Locates a typed row's place name under its table (SHARD-v2 R33).

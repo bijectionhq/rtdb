@@ -75,7 +75,7 @@ owner/writer.rs	named_floor_of	1
 owner/writer.rs	owner_control_sections	1
 owner/writer/cross.rs	CrossWork	16
 owner/writer/cross.rs	OwnerPartials	3
-owner/writer/cross.rs	ScopedAsk	5
+owner/writer/cross.rs	ScopedAsk	3
 owner/writer/cross.rs	ShardPort	1
 owner/writer/cross.rs	Void	2
 owner/writer/cross.rs	XactAsk	2

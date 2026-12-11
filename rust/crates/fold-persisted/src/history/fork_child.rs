@@ -294,7 +294,7 @@ mod tests {
         use rtdb_value::id::Place;
         let parent = parent()?
             .fold_anchor(&rtdb_value::unit_digest::UnitAnchorKey::of(&[1; 8]).unwrap(), &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) })?
-            .fold_anchor(&rtdb_value::unit_digest::UnitAnchorKey::of(&[1; 8]).unwrap(), &AnchorChange::Erasing { plan: [7; 32], since_micros: 5 })?;
+            .fold_anchor(&rtdb_value::unit_digest::UnitAnchorKey::of(&[1; 8]).unwrap(), &AnchorChange::Erasing { plan: [7; 32], since_micros: 5, attempt: crate::history::AnchorAttempt::Unqualified })?;
         assert!(!parent.shard_placement().unit_scopes().anchors().is_empty());
         let child = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;
         assert!(child.shard_placement().unit_scopes().anchors().is_empty(), "the parent's frozen plan stays with the parent");

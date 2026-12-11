@@ -75,7 +75,7 @@ struct OpenXact {
     acked: BTreeSet<ShardId>,
     end: Option<XactEnd>,
     /// Each participant's share of a committed transaction, empty where it writes nothing.
-    writes: BTreeMap<ShardId, Vec<u8>>,
+    writes: BTreeMap<ShardId, Share>,
     /// The participants whose copy is durable; the coordinator's is its `Xact`.
     copied: BTreeSet<ShardId>,
     /// The erase by unit a scoped grant opened it for (SHARD-v2 §5.1 K5): its `Xact` carries exactly this scope.
@@ -251,7 +251,11 @@ impl XactLedger {
     pub(crate) fn record(&self, owed: Owed) -> Result<Record> {
         let open = self.open.get(&owed.v).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A copy owed for a transaction that is not open"))?;
         let kind = match open.end {
-            Some(XactEnd::Commit) => CopyKind::Xact { share: open.writes.get(&owed.shard).cloned().unwrap_or_default() },
+            Some(XactEnd::Commit) => {
+                let share = open.writes.get(&owed.shard).ok_or_else(|| Anomaly::from_code(
+                    rtdb_fold_persisted::errors::TRANSACTION_ORDER, "An owed committed copy has a participant share"))?;
+                CopyKind::Xact { share: share.payload.clone(), sections: share.sections.clone() }
+            }
             Some(XactEnd::Refuse) => CopyKind::Refuse,
             Some(XactEnd::Void) | None => CopyKind::Void,
         };
@@ -380,10 +384,10 @@ impl XactLedger {
         }
         let Some(open) = self.open.get_mut(&v) else { return };
         if end == XactEnd::Commit {
-            open.writes = writes.iter().map(|share| (share.shard, share.payload.clone())).collect();
+            open.writes = writes.iter().map(|share| (share.shard, share.clone())).collect();
             let coordinator = open.coordinator;
             let readers: Vec<ShardId> = open.participants.iter().copied()
-                .filter(|shard| *shard != coordinator && open.writes.get(shard).is_none_or(Vec::is_empty)).collect();
+                .filter(|shard| *shard != coordinator && open.writes.get(shard).is_none_or(|share| share.payload.is_empty())).collect();
             open.copied.extend(readers);
         }
         let owed: Vec<Owed> = open.participants.iter().filter(|shard| !open.copied.contains(shard))
@@ -606,7 +610,7 @@ mod tests {
     fn xact(v: u64, outcome: XactOutcome, writes: &[(u32, &[u8])]) -> Record {
         Record::Shard(ShardRecord::Xact {
             v, transaction: [4; 32], coordinator: ShardId(1), outcome,
-            writes: writes.iter().map(|(shard, payload)| Share { shard: ShardId(*shard), payload: payload.to_vec() }).collect(),
+            writes: writes.iter().map(|(shard, payload)| Share { shard: ShardId(*shard), payload: payload.to_vec(), sections: Vec::new() }).collect(),
             scoped: None,
         })
     }
@@ -698,7 +702,7 @@ mod tests {
         assert!(!ledger.holds(ShardId(1)), "the coordinator's Xact is its copy");
         assert_eq!(ledger.take_waiting(), vec![Owed { shard: ShardId(0), v: Version(10) }]);
         let share = ledger.record(Owed { shard: ShardId(0), v: Version(10) }).unwrap();
-        assert_eq!(share, Record::Shard(ShardRecord::Copy { v: 10, kind: CopyKind::Xact { share: vec![9] } }));
+        assert_eq!(share, Record::Shard(ShardRecord::Copy { v: 10, kind: CopyKind::Xact { share: vec![9], sections: Vec::new() } }));
         assert!(ledger.landed(ShardId(0), &share));
         assert!(!ledger.holds(ShardId(0)) && !ledger.open_through(ShardId(0), Version(10)));
         assert_eq!(ledger.end(Version(10)), Some(XactEnd::Commit), "the end outlives the transaction");
@@ -724,7 +728,7 @@ mod tests {
             vec![(Version(10), MarkGrant { shard: ShardId(0), version: 10, owed: Some(ShardId(1)) })],
             "a Mark lists the writer at v and never the reader");
         assert!(ledger.may_end(ShardId(0), Version(10)));
-        let share = Record::Shard(ShardRecord::Copy { v: 10, kind: CopyKind::Xact { share: vec![9] } });
+        let share = Record::Shard(ShardRecord::Copy { v: 10, kind: CopyKind::Xact { share: vec![9], sections: Vec::new() } });
         assert!(ledger.landed(ShardId(0), &share));
         assert_eq!(ledger.end(Version(10)), Some(XactEnd::Commit));
         assert_eq!(ledger.open_floor(ShardId(1)), None, "the coordinator's trim floor no longer waits on the reader (X9)");
@@ -825,7 +829,7 @@ mod tests {
         let frames = vec![
             (Version(21), ShardId(2), Record::Shard(ShardRecord::Xact {
                 v: 20, transaction: [20; 32], coordinator: ShardId(2), outcome: XactOutcome::Commit,
-                writes: vec![Share { shard: ShardId(1), payload: vec![7] }, Share { shard: ShardId(2), payload: vec![6] }],
+                writes: vec![Share { shard: ShardId(1), payload: vec![7], sections: Vec::new() }, Share { shard: ShardId(2), payload: vec![6], sections: Vec::new() }],
                 scoped: None,
             })),
         ];
@@ -843,7 +847,7 @@ mod tests {
             Owed { shard: ShardId(1), v: Version(20) },
         ], "the coordinator of transaction 20 copied it with its Xact");
         assert_eq!(resumed.record(Owed { shard: ShardId(1), v: Version(20) }).unwrap(),
-            Record::Shard(ShardRecord::Copy { v: 20, kind: CopyKind::Xact { share: vec![7] } }));
+            Record::Shard(ShardRecord::Copy { v: 20, kind: CopyKind::Xact { share: vec![7], sections: Vec::new() } }));
     }
 
     #[test]

@@ -365,6 +365,7 @@ impl ShardWriter {
             // Folded, not staged under this owner's own append: its automatic-expiry delta is published below (SHARD-v2 R69).
             let applied = self.pipeline.durable_mut().apply_prefetched_staged(&self.buffers, at.0, record).await?;
             self.note_folded(&applied);
+            self.arm_applied_freeze_clears(&applied).await;
         }
         let mut applied_globals = false;
         for global in globals {
@@ -1011,6 +1012,7 @@ impl ShardWriter {
                 // A copy home appended on this owner's behalf carries no delta: it is published as it folds (SHARD-v2 R69).
                 let applied = self.pipeline.durable_mut().apply_prefetched_staged(&self.buffers, at.0, record).await?;
                 self.note_folded(&applied);
+                self.arm_applied_freeze_clears(&applied).await;
             } else {
                 self.fold_own_controls(frame.version, &frame.sections)?;
             }

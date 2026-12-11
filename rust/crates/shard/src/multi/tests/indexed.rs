@@ -156,7 +156,7 @@ async fn an_xact_copy_applying_a_typed_write_to_an_indexed_table_derives_its_ent
     // The last transaction travels as a participant's copy of a cross-shard share, at the decision's version.
     let shared = frames.pop().unwrap();
     let payload = rtdb_tx::transact::TransactionRecord::from_entry(&shared.sections).unwrap().unwrap().encode().unwrap().to_vec();
-    let copy = Record::Shard(ShardRecord::Copy { v: shared.version.0, kind: CopyKind::Xact { share: payload } });
+    let copy = Record::Shard(ShardRecord::Copy { v: shared.version.0, kind: CopyKind::Xact { share: payload, sections: Vec::new() } });
     frames.push(CommittedFrame::record(Version(shared.version.0 + 1), shared.lsn, copy));
 
     let mut state = empty_state(&database);

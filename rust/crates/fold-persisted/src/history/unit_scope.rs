@@ -39,12 +39,45 @@ use crate::errors::ANCHOR_INVALID;
 /// its iid place prefix.
 pub fn registered_place(cell: Cell) -> Place { cell.place() }
 
+/// The coordinator's identity and durable head when it starts a scoped erase attempt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct FreezeAttempt {
+    pub coordinator: ShardId,
+    pub epoch: u64,
+    pub h: u64,
+}
+
+impl FreezeAttempt {
+    pub fn supersedes(self, old: Self) -> bool {
+        self.coordinator == old.coordinator && self > old
+    }
+}
+
+/// The qualifier of an anchor effect. A clear can explicitly name an attemptless freeze.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum AnchorAttempt {
+    Unqualified,
+    Attemptless,
+    Known(FreezeAttempt),
+}
+
+impl AnchorAttempt {
+    pub fn identity(self) -> Option<FreezeAttempt> {
+        match self {
+            Self::Known(attempt) => Some(attempt),
+            Self::Unqualified | Self::Attemptless => None,
+        }
+    }
+}
+
 /// An erase frozen on an anchor (K4): the coordinator's plan, and the system time the freeze committed at, from which the
 /// anchor's owner may clear it once `slot_window_max` passed (X8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Erasing {
     pub plan: [u8; 32],
     pub since_micros: i64,
+    #[serde(default)]
+    pub attempt: Option<FreezeAttempt>,
 }
 
 /// One row of the anchor table (`a(U)`), as the shard that owns its cell holds it.
@@ -77,7 +110,9 @@ impl UnitAnchor {
 
     /// Whether `plan` stands frozen on this anchor: what X2 at the anchor's owner requires at `v − 1` before the erase's
     /// `Xact` commits (K5).
-    pub fn frozen_under(&self, plan: &[u8; 32]) -> bool { self.erasing.is_some_and(|erasing| erasing.plan == *plan) && self.closed.is_none() }
+    pub fn frozen_under(&self, plan: &[u8; 32], attempt: FreezeAttempt) -> bool {
+        self.closed.is_none() && self.erasing.is_some_and(|erasing| erasing.plan == *plan && erasing.attempt == Some(attempt))
+    }
 }
 
 impl UnitAnchor {
@@ -104,12 +139,12 @@ pub enum AnchorChange {
     /// Registers `place` in the unit's family (an attach).
     Register { place: Place },
     /// Freezes the unit under `plan` (K4).
-    Erasing { plan: [u8; 32], since_micros: i64 },
+    Erasing { plan: [u8; 32], since_micros: i64, attempt: AnchorAttempt },
     /// Clears the freeze of `plan`, by the anchor's current owner after `slot_window_max` (K4, X8); a freeze of another plan
     /// stays.
-    Clear { plan: [u8; 32] },
+    Clear { plan: [u8; 32], attempt: AnchorAttempt },
     /// Closes the unit: the scoped erase of `plan` committed at the version `at` (K6).
-    Close { plan: [u8; 32], at: u64 },
+    Close { plan: [u8; 32], at: u64, attempt: AnchorAttempt },
     /// Reduces the row to its tombstone, once the unit's purge receipt landed (§2).
     Compact,
     /// Sets the unit's parent link: a re-parent's write at `a(Y)` (K2).
@@ -122,7 +157,7 @@ impl UnitAnchor {
     /// This row with `change` folded. Refused [`ANCHOR_INVALID`] where the row's state forbids it: a registration or a child
     /// under a freeze or a closure, a second plan frozen on one anchor, a freeze of a closed unit, the compaction of an open
     /// one, and any change but a closure of the same plan, or a compaction, of a compacted row. A repeated change is folded
-    /// as it was the first time: a registration, a freeze of the same plan, a clear and a closure folded twice change nothing.
+    /// as it was the first time: a registration, a freeze of the same attempt, a clear and a closure folded twice change nothing.
     pub fn folded(&self, change: &AnchorChange) -> Result<Self> {
         let mut next = self.clone();
         let refuse = |message: &str| Err(Anomaly::from_code(ANCHOR_INVALID, message.to_owned()));
@@ -138,32 +173,40 @@ impl UnitAnchor {
                     next.places.insert(*place);
                 }
             }
-            AnchorChange::Erasing { plan, since_micros } => {
+            AnchorChange::Erasing { plan, since_micros, attempt } => {
                 if self.closed.is_some() {
                     return refuse("A closed unit is frozen by no erase");
                 }
-                match self.erasing {
-                    Some(erasing) if erasing.plan == *plan => {}
-                    Some(_) => return refuse("An anchor holds at most one plan"),
-                    None => {
-                        next.erasing = Some(Erasing { plan: *plan, since_micros: *since_micros });
-                        next.plans.push(*plan);
+                let attempt = attempt.identity();
+                if let Some(erasing) = self.erasing {
+                    if erasing.plan == *plan && erasing.attempt == attempt {
+                        return Ok(next);
+                    }
+                    if erasing.plan != *plan || !attempt.zip(erasing.attempt).is_some_and(|(new, old)| new.supersedes(old)) {
+                        return refuse("A freeze rewrite requires a later attempt by the same coordinator for the same plan");
                     }
                 }
+                next.erasing = Some(Erasing { plan: *plan, since_micros: *since_micros, attempt });
+                if !next.plans.contains(plan) {
+                    next.plans.push(*plan);
+                }
             }
-            AnchorChange::Clear { plan } => {
-                if self.erasing.is_some_and(|erasing| erasing.plan == *plan) {
+            AnchorChange::Clear { plan, attempt } => {
+                if self.erasing.is_some_and(|erasing| erasing.plan == *plan && erasing.attempt == attempt.identity()) {
                     next.erasing = None;
                 }
             }
-            AnchorChange::Close { plan, at } => {
+            AnchorChange::Close { plan, at, attempt } => {
                 if self.closed.is_none() {
+                    if let AnchorAttempt::Known(attempt) = attempt && !self.frozen_under(plan, *attempt) {
+                        return refuse("An anchor closes only under the decision's attempt");
+                    }
                     next.closed = Some(*at);
                     if !next.plans.contains(plan) {
                         next.plans.push(*plan);
                     }
                 }
-                if self.erasing.is_some_and(|erasing| erasing.plan == *plan) {
+                if self.erasing.is_some_and(|erasing| erasing.plan == *plan && erasing.attempt == attempt.identity()) {
                     next.erasing = None;
                 }
             }
@@ -489,6 +532,8 @@ mod tests {
 
     fn unit(byte: u8) -> [u8; 32] { [byte; 32] }
 
+    fn test_attempt(h: u64) -> FreezeAttempt { FreezeAttempt { coordinator: ShardId::HOME, epoch: 1, h } }
+
     fn key(byte: u8) -> UnitAnchorKey { UnitAnchorKey::of(&[byte; 8]).unwrap() }
 
     fn place(byte: u8) -> Place { Place::At([byte, 0, 0, 0]) }
@@ -497,11 +542,11 @@ mod tests {
     fn k2_an_attach_is_refused_under_a_freeze_and_after_a_closure() {
         let anchor = UnitAnchor::default().folded(&AnchorChange::Register { place: place(1) }).unwrap();
         assert_eq!(anchor.refuses_attach(), None);
-        let frozen = anchor.folded(&AnchorChange::Erasing { plan: [7; 32], since_micros: 5 }).unwrap();
+        let frozen = anchor.folded(&AnchorChange::Erasing { plan: [7; 32], since_micros: 5, attempt: AnchorAttempt::Known(test_attempt(1)) }).unwrap();
         assert_eq!(frozen.refuses_attach(), Some(AnchorRefusal::Erasing));
         assert!(frozen.folded(&AnchorChange::Register { place: place(2) }).is_err(), "a frozen family takes no new place");
         assert_eq!(frozen.folded(&AnchorChange::Register { place: place(1) }).unwrap(), frozen, "a place registered already is no attach");
-        let closed = frozen.folded(&AnchorChange::Close { plan: [7; 32], at: 9 }).unwrap();
+        let closed = frozen.folded(&AnchorChange::Close { plan: [7; 32], at: 9, attempt: AnchorAttempt::Known(test_attempt(1)) }).unwrap();
         assert_eq!(closed.refuses_attach(), Some(AnchorRefusal::Closed));
         assert_eq!(closed.erasing, None);
         assert!(closed.folded(&AnchorChange::Child { child: key(3), present: true }).is_err());
@@ -509,15 +554,46 @@ mod tests {
 
     #[test]
     fn k4_an_anchor_holds_at_most_one_plan_and_only_its_own_plan_clears_it() {
-        let frozen = UnitAnchor::default().folded(&AnchorChange::Erasing { plan: [7; 32], since_micros: 5 }).unwrap();
-        assert!(frozen.frozen_under(&[7; 32]) && !frozen.frozen_under(&[8; 32]));
-        assert!(frozen.folded(&AnchorChange::Erasing { plan: [8; 32], since_micros: 6 }).is_err());
-        assert_eq!(frozen.folded(&AnchorChange::Erasing { plan: [7; 32], since_micros: 6 }).unwrap(), frozen, "a freeze folded twice");
-        assert_eq!(frozen.folded(&AnchorChange::Clear { plan: [8; 32] }).unwrap(), frozen, "another plan's clear leaves it");
-        let cleared = frozen.folded(&AnchorChange::Clear { plan: [7; 32] }).unwrap();
+        let frozen = UnitAnchor::default().folded(&AnchorChange::Erasing { plan: [7; 32], since_micros: 5, attempt: AnchorAttempt::Known(test_attempt(1)) }).unwrap();
+        assert!(frozen.frozen_under(&[7; 32], test_attempt(1)) && !frozen.frozen_under(&[8; 32], test_attempt(1)));
+        assert!(frozen.folded(&AnchorChange::Erasing { plan: [8; 32], since_micros: 6, attempt: AnchorAttempt::Known(test_attempt(1)) }).is_err());
+        assert_eq!(frozen.folded(&AnchorChange::Erasing { plan: [7; 32], since_micros: 6, attempt: AnchorAttempt::Known(test_attempt(1)) }).unwrap(), frozen, "a freeze folded twice");
+        assert_eq!(frozen.folded(&AnchorChange::Clear { plan: [8; 32], attempt: AnchorAttempt::Known(test_attempt(1)) }).unwrap(), frozen, "another plan's clear leaves it");
+        let cleared = frozen.folded(&AnchorChange::Clear { plan: [7; 32], attempt: AnchorAttempt::Known(test_attempt(1)) }).unwrap();
         assert_eq!(cleared.erasing, None);
         assert_eq!(cleared.plans, vec![[7; 32]], "the plan history keeps a cleared plan");
         assert!(cleared.folded(&AnchorChange::Register { place: place(2) }).is_ok(), "a cleared freeze attaches again");
+    }
+
+    #[test]
+    fn only_a_later_attempt_by_the_same_coordinator_rewrites_a_freeze() {
+        let plan = [7; 32];
+        let first = test_attempt(1);
+        let fresh = test_attempt(4);
+        let other = FreezeAttempt { coordinator: ShardId(1), ..fresh };
+        let freeze = |attempt, since_micros| AnchorChange::Erasing { plan, since_micros, attempt: AnchorAttempt::Known(attempt) };
+        let frozen = UnitAnchor::default().folded(&freeze(first, 5)).unwrap();
+        assert_eq!(frozen.folded(&freeze(first, 7)).unwrap(), frozen);
+        assert!(frozen.folded(&freeze(other, 7)).is_err());
+
+        let rewritten = frozen.folded(&freeze(fresh, 9)).unwrap();
+        assert!(rewritten.frozen_under(&plan, fresh));
+        assert!(!rewritten.frozen_under(&plan, first));
+        assert_eq!(rewritten.erasing.unwrap().since_micros, 9);
+        assert_eq!(rewritten.plans, vec![plan]);
+        assert!(rewritten.folded(&freeze(first, 11)).is_err());
+        assert_eq!(rewritten.folded(&AnchorChange::Clear { plan, attempt: AnchorAttempt::Known(first) }).unwrap(), rewritten);
+        assert!(rewritten.folded(&AnchorChange::Close { plan, attempt: AnchorAttempt::Known(first), at: 12 }).is_err());
+    }
+
+    #[test]
+    fn an_attemptless_freeze_never_matches_a_live_attempt() {
+        let plan = [8; 32];
+        let anchor = UnitAnchor::default().folded(&AnchorChange::Erasing {
+            plan, since_micros: 1, attempt: AnchorAttempt::Unqualified,
+        }).unwrap();
+        assert!(!anchor.frozen_under(&plan, test_attempt(0)));
+        assert!(anchor.folded(&AnchorChange::Clear { plan, attempt: AnchorAttempt::Attemptless }).unwrap().erasing.is_none());
     }
 
     #[test]
@@ -525,8 +601,8 @@ mod tests {
         let anchor = UnitAnchor::default().folded(&AnchorChange::Register { place: place(1) }).unwrap()
             .folded(&AnchorChange::Child { child: key(4), present: true }).unwrap();
         assert!(anchor.folded(&AnchorChange::Compact).is_err(), "an open unit is not compacted");
-        let closed = anchor.folded(&AnchorChange::Erasing { plan: [7; 32], since_micros: 1 }).unwrap()
-            .folded(&AnchorChange::Close { plan: [7; 32], at: 9 }).unwrap();
+        let closed = anchor.folded(&AnchorChange::Erasing { plan: [7; 32], since_micros: 1, attempt: AnchorAttempt::Known(test_attempt(1)) }).unwrap()
+            .folded(&AnchorChange::Close { plan: [7; 32], at: 9, attempt: AnchorAttempt::Known(test_attempt(1)) }).unwrap();
         let tombstone = closed.folded(&AnchorChange::Compact).unwrap();
         assert!(tombstone.places.is_empty() && tombstone.children.is_empty() && tombstone.parent.is_none());
         assert_eq!((tombstone.closed, tombstone.plans.clone(), tombstone.compacted), (Some(9), vec![[7; 32]], true));
@@ -539,8 +615,8 @@ mod tests {
         let open = UnitScopes::default().fold_anchor(&key(1), &AnchorChange::Register { place: place(7) }).unwrap()
             .fold_anchor(&key(2), &AnchorChange::Register { place: place(8) }).unwrap()
             .fold_marker(&unit(1), place(7));
-        let closed = open.fold_anchor(&key(1), &AnchorChange::Erasing { plan: [9; 32], since_micros: 1 }).unwrap()
-            .fold_anchor(&key(1), &AnchorChange::Close { plan: [9; 32], at: 4 }).unwrap()
+        let closed = open.fold_anchor(&key(1), &AnchorChange::Erasing { plan: [9; 32], since_micros: 1, attempt: AnchorAttempt::Known(test_attempt(1)) }).unwrap()
+            .fold_anchor(&key(1), &AnchorChange::Close { plan: [9; 32], at: 4, attempt: AnchorAttempt::Known(test_attempt(1)) }).unwrap()
             .fold_anchor(&key(1), &AnchorChange::Compact).unwrap();
         let tombstones = closed.tombstones();
         assert_eq!(tombstones.keys().copied().collect::<Vec<_>>(), vec![key(1)]);
@@ -629,8 +705,8 @@ mod tests {
     #[test]
     fn k2_a_path_refuses_an_attach_where_any_anchor_on_it_is_frozen_or_closed() {
         let open = UnitAnchor::default();
-        let frozen = open.folded(&AnchorChange::Erasing { plan: [7; 32], since_micros: 1 }).unwrap();
-        let closed = frozen.folded(&AnchorChange::Close { plan: [7; 32], at: 2 }).unwrap();
+        let frozen = open.folded(&AnchorChange::Erasing { plan: [7; 32], since_micros: 1, attempt: AnchorAttempt::Known(test_attempt(1)) }).unwrap();
+        let closed = frozen.folded(&AnchorChange::Close { plan: [7; 32], at: 2, attempt: AnchorAttempt::Known(test_attempt(1)) }).unwrap();
         assert_eq!(path_refusal([Some(&open), None]), None);
         assert_eq!(path_refusal([Some(&open), Some(&frozen)]), Some(AnchorRefusal::Erasing));
         assert_eq!(path_refusal([Some(&frozen), Some(&closed)]), Some(AnchorRefusal::Closed), "a closure is final");

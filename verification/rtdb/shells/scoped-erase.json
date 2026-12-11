@@ -8,7 +8,7 @@
         "every put registers each unit it lands at the owner of its cell (SHARD-v2 §5.1 K3)": "let\\s*cell\\s*=\\s*self\\.registered_cell\\(table,\\s*&row\\.id,\\s*&cells\\)\\?;\\s*self\\.register_units\\(cell,\\s*&units\\)\\?;",
         "a unit the writing owner holds no marker of at the place attaches: its anchor registers the place and the owner takes the marker, in one record (SHARD-v2 §5.1 K3)": "if\\s*!self\\.marked\\.insert\\(\\(digest,\\s*cell\\)\\)\\s*\\|\\|\\s*self\\.view\\.reads\\.marked\\(\\&digest,\\s*cell\\)\\?\\s*\\{\\s*continue;\\s*\\}\\s*let\\s*anchor\\s*=\\s*self\\.attachable\\(\\&key,\\s*unit\\)\\?;\\s*if\\s*!anchor\\.is_some_and\\(\\|anchor\\|\\s*anchor\\.places\\.contains\\(\\&place\\)\\)\\s*\\&\\&\\s*self\\.registered\\.insert\\(\\(digest,\\s*place\\)\\)\\s*\\{\\s*self\\.effects\\.push\\(Effect::Anchor\\s*\\{\\s*unit:\\s*key,\\s*change:\\s*rtdb_fold_persisted::history::AnchorChange::Register\\s*\\{\\s*place\\s*\\},\\s*\\}\\);\\s*\\}\\s*self\\.effects\\.push\\(Effect::Marker\\s*\\{\\s*unit:\\s*digest,\\s*cell\\s*\\}\\);",
         "an attach reads its anchor path and is refused Erased under a closure and retryably under a freeze (SHARD-v2 §5.1 K2)": "match\\s*path_refusal\\(path\\.iter\\(\\)\\.map\\(Option::as_ref\\)\\)\\s*\\{\\s*Some\\(AnchorRefusal::Erasing \\| AnchorRefusal::Closed\\)\\s*if rtdb_typed::erase::binding::BoundUnit::from_bytes\\(unit\\)\\.is_some\\(\\)\\s*=>\\s*Err\\(crate::errors::binding_replan\\(\\)\\),\\s*Some\\(AnchorRefusal::Closed\\)\\s*=>\\s*Err\\(Anomaly::erased\\(unit\\.to_vec\\(\\)\\)\\),\\s*Some\\(AnchorRefusal::Erasing\\)\\s*=>\\s*Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::UNIT_ERASING,",
-        "a scoped erase decides only over its units' freeze standing at v − 1 and closes each anchor (SHARD-v2 §5.1 K5 X2, K6)": "if\\s*!anchor\\.frozen_under\\(\\&plan\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::UNIT_ERASING,\\s*\"An\\s*erase's\\s*freeze"
+        "a scoped erase decides only over its units' freeze standing at v − 1 and closes each anchor (SHARD-v2 §5.1 K5 X2, K6)": "attempt\\.filter\\(\\|attempt\\|\\s+anchor\\.frozen_under\\(\\&plan,\\s+\\*attempt\\)\\)\\.ok_or_else\\(\\|\\|\\s+Anomaly::from_code\\(rtdb_fold_persisted::errors::UNIT_ERASING,\\s+\"An\\s+erase's\\s+freeze"
       }
     },
     {
@@ -17,7 +17,7 @@
       ],
       "require": {
         "an anchor under a freeze or a closure registers no new place, and holds at most one plan (SHARD-v2 §5.1 K2, K4)": "if\\s*self\\.refuses_attach\\(\\)\\.is_some\\(\\)\\s*\\{\\s*return\\s*refuse\\(\"An\\s*anchor\\s*under\\s*a\\s*freeze\\s*or\\s*a\\s*closure\\s*registers\\s*no\\s*place\"\\);\\s*\\}\\s*next\\.places\\.insert\\(\\*place\\);",
-        "an anchor holds at most one frozen plan (SHARD-v2 §5.1 K4)": "Some\\(_\\)\\s*=>\\s*return\\s*refuse\\(\"An\\s*anchor\\s*holds\\s*at\\s*most\\s*one\\s*plan\"\\),"
+        "an anchor holds at most one frozen plan (SHARD-v2 §5.1 K4)": "if\\s+erasing\\.plan\\s+!=\\s+\\*plan\\s+\\|\\|\\s+!attempt\\.zip\\(erasing\\.attempt\\)\\.is_some_and\\(\\|\\(new,\\s+old\\)\\|\\s+new\\.supersedes\\(old\\)\\)\\s+\\{\\s+return\\s+refuse\\(\"A\\s+freeze\\s+rewrite\\s+requires\\s+a\\s+later\\s+attempt\\s+by\\s+the\\s+same\\s+coordinator\\s+for\\s+the\\s+same\\s+plan\"\\);"
       }
     },
     {
@@ -75,7 +75,7 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "a scoped erase freezes its units' anchors under its plan before it reads its family or asks its grant (SHARD-v2 §5.1 K4)": "let\\s*frozen\\s*=\\s*self\\.commit_anchors\\(AnchorCommit::Freeze\\s*\\{\\s*plan,\\s*units:\\s*units\\.clone\\(\\)\\s*\\}\\)\\.await\\?;"
+        "a scoped erase freezes its units' anchors under its plan before it reads its family or asks its grant (SHARD-v2 §5.1 K4)": "let\\s+frozen\\s+=\\s+self\\.commit_anchors\\(AnchorCommit::Freeze\\s+\\{\\s+plan,\\s+attempt,\\s+units:\\s+units\\.to_vec\\(\\)\\s+\\}\\)\\.await\\?;\\s+self\\.catch_up\\(\\)\\.await\\?;\\s+let\\s+places\\s+=\\s+self\\.family_of\\(units,\\s+Version\\(frozen\\.basis\\.position\\(\\)\\)\\)\\.await\\?;"
       }
     },
     {
@@ -229,7 +229,7 @@
         "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
-        "a clear names the plan it clears and the bound it is cleared before (SHARD-v2 §5.1 K4)": "self\\.commit_anchors\\(AnchorCommit::Clear\\s*\\{\\s*plan,\\s*units,\\s*before\\s*\\}\\)\\.await\\?;"
+        "a clear names the plan it clears and the bound it is cleared before (SHARD-v2 §5.1 K4)": "self\\.commit_anchors\\(AnchorCommit::Clear\\s+\\{\\s+plan,\\s+attempt,\\s+units,\\s+before\\s+\\}\\)\\.await\\?;"
       }
     },
     {
@@ -237,7 +237,7 @@
         "rust/crates/tx/src/transact/decide/anchors.rs"
       ],
       "require": {
-        "a clear clears only the named plan's freeze, standing since before its bound, of an open unit (SHARD-v2 §5.1 K4)": "\\.filter\\(\\|erasing\\|\\s*erasing\\.plan\\s*==\\s*\\*plan\\s*\\&\\&\\s*erasing\\.since_micros\\s*<\\s*before\\.0\\s*\\&\\&\\s*anchor\\.closed\\.is_none\\(\\)\\)"
+        "a clear clears only the named plan's freeze, standing since before its bound, of an open unit (SHARD-v2 §5.1 K4)": "\\.filter\\(\\|erasing\\|\\s+erasing\\.plan\\s+==\\s+\\*plan\\s+\\&\\&\\s+erasing\\.attempt\\s+==\\s+\\*attempt\\s+\\&\\&\\s+erasing\\.since_micros\\s+<\\s+before\\.0\\s+\\&\\&\\s+anchor\\.closed\\.is_none\\(\\)\\)"
       }
     },
     {
@@ -293,7 +293,7 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "a coordinator arms the clear of each freeze at the owner of the anchor it freezes, before it decides the freeze (SHARD-v2 §5.1 K4, R56)": "self\\.arm_freeze_clears\\(\\&units\\)\\.await\\?;\\s*let\\s*frozen\\s*=\\s*self\\.commit_anchors\\(AnchorCommit::Freeze\\s*\\{\\s*plan,\\s*units:\\s*units\\.clone\\(\\)\\s*\\}\\)\\.await\\?;"
+        "a coordinator arms the clear of each freeze at the owner of the anchor it freezes, before it decides the freeze (SHARD-v2 §5.1 K4, R56)": "self\\.arm_freeze_clears\\(units\\)\\.await\\?;\\s+let\\s+frozen\\s+=\\s+self\\.commit_anchors\\(AnchorCommit::Freeze\\s+\\{\\s+plan,\\s+attempt,\\s+units:\\s+units\\.to_vec\\(\\)\\s+\\}\\)\\.await\\?;"
       }
     },
     {
