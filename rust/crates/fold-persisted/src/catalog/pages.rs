@@ -382,8 +382,7 @@ fn contributed_through(listing: &TableCat, share: &CellMask) -> Version {
     listing.live_files()
         .filter(|file| !super::publish::owned_cells(listing.owned_of(&file.meta().object.name), &super::publish::file_span(&file.meta().part))
             .intersect(share).is_empty())
-        .filter_map(|file| file.descriptor().trie_key.as_deref()?.parse::<rtdb_format::table_keys::TrieKey>().ok())
-        .map(|key| key.through())
+        .map(LiveFile::through)
         .max()
         .unwrap_or(Version(0))
 }
@@ -417,8 +416,7 @@ impl TableTries {
         let life = |file: &LiveFile| body.and_then(|body| body.cat.life_of(&file.meta().object.name));
         let admitted = |file: &LiveFile| life(file).map_or(Version(0), |life| life.admitted_in(own));
         let capped_at = |file: &LiveFile| if life(file).is_some_and(|life| life.producer == own) { admitted(file) } else {
-            file.descriptor().trie_key.as_deref().and_then(|key| key.parse::<rtdb_format::table_keys::TrieKey>().ok())
-                .map_or(Version(0), |key| key.through())
+            file.through()
         };
         Self { table: table.clone(), files: live().map(|file| file.meta().clone()).collect(),
             descriptors: live().map(|file| Arc::clone(file.descriptor())).collect(),
@@ -1408,6 +1406,15 @@ mod tests {
             }),
             trie_key: Some(rtdb_format::table_keys::TrieKey::l0(rtdb_value::coord::Version(seq)).unwrap().to_string()),
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_catalog_leaf_refuses_a_missing_or_malformed_file_coordinate() {
+        for trie_key in [None, Some("invalid".to_owned())] {
+            let file = publication::File { trie_key, ..l0(100) };
+            let leaf = LeafPage { live: vec![file.descriptor_body()], life: Vec::new() };
+            assert!(leaf.into_leaf().is_err());
         }
     }
     fn flush(lo: u64, hi: u64, out: u64) -> CatalogEvent { flush_of(oid(&table()), lo, hi, out) }

@@ -4,7 +4,7 @@ use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Lsn, V
 use rtdb_keys::names::{LineageId, UnitSeal};
 use sha2::{Digest as _, Sha256};
 
-use crate::catalog::publish::Publication;
+use crate::catalog::publish::{LiveFile, Publication};
 use crate::catalog::proto::{self, publication};
 use rtdb_format::table_keys::TrieKey;
 
@@ -180,6 +180,10 @@ impl TryFrom<publication::File> for ObjectRef {
 
 /// The catalog's view of a published file: its data object, and the level, partition and class its trie key names.
 pub fn file_meta(file: &publication::File) -> Result<FileMeta> {
+    file_identity(file).map(|(meta, _)| meta)
+}
+
+pub(super) fn file_identity(file: &publication::File) -> Result<(FileMeta, Version)> {
     file.check()?;
     let key: TrieKey = file.trie_key.as_deref().ok_or_else(|| missing("output trie key"))?.parse()?;
     let class = match (key.level(), key.recency()) {
@@ -188,12 +192,7 @@ pub fn file_meta(file: &publication::File) -> Result<FileMeta> {
         (_, Some(_)) => FileClass::Historical,
     };
     let level = u32::try_from(key.level()).map_err(|_| invalid_publication("Publication output level exceeds the catalog's range"))?;
-    Ok(FileMeta { object: ObjectRef::try_from(file)?, level, part: key.part().to_vec(), class })
-}
-
-/// The `FileMeta` of each of `wire`'s outputs, in output order.
-pub fn publication_files(wire: &proto::Publication) -> Result<Vec<FileMeta>> {
-    wire.outputs.iter().map(file_meta).collect()
+    Ok((FileMeta { object: ObjectRef::try_from(file)?, level, part: key.part().to_vec(), class }, key.through()))
 }
 
 /// One table's publication with the full descriptor of each output: the body of a log `Publish` record and of a
@@ -204,7 +203,7 @@ pub fn publication_files(wire: &proto::Publication) -> Result<Vec<FileMeta>> {
 pub struct PublishRecord {
     wire: proto::Publication,
     publication: Publication,
-    files: Vec<FileMeta>,
+    files: Vec<LiveFile>,
     derivations: Vec<Derivation>,
     retirements: Vec<Retirement>,
 }
@@ -443,8 +442,8 @@ impl PublishRecord {
 
     pub fn pruning_horizon(&self) -> Option<Timestamp> { self.wire.pruning_horizon.map(Timestamp) }
 
-    /// The `FileMeta` of each output, in output order.
-    pub fn files(&self) -> &[FileMeta] { &self.files }
+    /// Validated files in output order.
+    pub(super) fn files(&self) -> &[LiveFile] { &self.files }
 
     /// The live tries a derived publication extends; empty for any other publication.
     pub fn derivations(&self) -> &[Derivation] { &self.derivations }
@@ -456,7 +455,9 @@ impl PublishRecord {
     pub fn is_derived(&self) -> bool { !self.derivations.is_empty() || !self.retirements.is_empty() }
 
     /// What replay folds: `CatalogEvent::Publish(publication, files)`.
-    pub fn into_parts(self) -> (Publication, Vec<FileMeta>) { (self.publication, self.files) }
+    pub fn into_parts(self) -> (Publication, Vec<FileMeta>) {
+        (self.publication, self.files.into_iter().map(LiveFile::into_meta).collect())
+    }
 
     /// This record with every derived file it adds marked as planned under `ledgers`, the newest entry of each erase
     /// ledger by issuer, in place of any mark it carried.
@@ -500,7 +501,7 @@ impl TryFrom<proto::Publication> for PublishRecord {
     type Error = Anomaly;
 
     fn try_from(wire: proto::Publication) -> Result<Self> {
-        let files = publication_files(&wire)?;
+        let files = wire.outputs.iter().cloned().map(LiveFile::new).collect::<Result<_>>()?;
         let publication = Publication::try_from(&wire)?;
         let derivations = wire.derivations.iter().map(Derivation::try_from_wire).collect::<Result<Vec<_>>>()?;
         let retirements = wire.retirements.iter().map(Retirement::try_from_wire).collect::<Result<Vec<_>>>()?;

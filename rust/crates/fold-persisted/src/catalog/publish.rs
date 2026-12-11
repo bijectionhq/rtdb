@@ -129,14 +129,18 @@ impl<'a> MergeFence<'a> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct LiveFile {
     meta: FileMeta,
+    through: Version,
     descriptor: Arc<publication::File>,
 }
 
 impl LiveFile {
     pub fn new(descriptor: publication::File) -> Result<Self> {
-        Ok(Self { meta: crate::catalog::file_meta(&descriptor)?, descriptor: Arc::new(descriptor) })
+        let (meta, through) = super::publish_record::file_identity(&descriptor)?;
+        Ok(Self { meta, through, descriptor: Arc::new(descriptor) })
     }
     pub fn meta(&self) -> &FileMeta { &self.meta }
+    pub(super) fn into_meta(self) -> FileMeta { self.meta }
+    pub(super) fn through(&self) -> Version { self.through }
     pub fn descriptor(&self) -> &Arc<publication::File> { &self.descriptor }
 }
 
@@ -395,10 +399,11 @@ impl TableCat {
                 if let Some(life) = leaf.life.get_mut(input) && life.removed.is_none() { life.removed = Some(at); }
             });
         }
-        for (file, descriptor) in record.files().iter().zip(&record.wire().outputs) {
-            let leaf = Arc::make_mut(next.leaves.entry(file.part.clone()).or_default());
-            leaf.life.insert(file.object.name, Life { admitted: at, removed: None, first, producer: own, source_catalog });
-            leaf.live.insert(file.object.name, LiveFile { meta: file.clone(), descriptor: Arc::new(descriptor.clone()) });
+        for file in record.files() {
+            let meta = file.meta();
+            let leaf = Arc::make_mut(next.leaves.entry(meta.part.clone()).or_default());
+            leaf.life.insert(meta.object.name, Life { admitted: at, removed: None, first, producer: own, source_catalog });
+            leaf.live.insert(meta.object.name, file.clone());
         }
         if let Some((_, hi)) = p.tail { next.flushed = hi; }
         Ok(next)

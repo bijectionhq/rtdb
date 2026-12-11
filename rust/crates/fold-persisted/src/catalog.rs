@@ -28,7 +28,7 @@ pub use pressure::{Admission, Limits, Share, Shortfall, UnpublishedBudget, Write
 pub use publication::{Decision, PublicationRequest, PublicationView};
 pub use crate::proto::catalog as proto;
 pub use publish_record::{
-    Derivation, PublishRecord, Retirement, derived_publication, derived_retirement, file_meta, publication_files,
+    Derivation, PublishRecord, Retirement, derived_publication, derived_retirement, file_meta,
     sealed_under,
 };
 pub use publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableRetirement, file_span, owned_cells};
