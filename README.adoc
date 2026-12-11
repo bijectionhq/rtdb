@@ -9,6 +9,12 @@ RTDB is an immutable, bitemporal SQL and XTQL database written in Rust, built on
 * *SQL and XTQL*: serves SQL and XTQL over PostgreSQL wire protocol (pgwire) and Arrow Flight SQL.
 * *Object-storage native*: stores columnar Arrow trie segments on S3, Azure Blob Storage, GCS, or local filesystem storage with consensus-backed log durability.
 
+== Cloud deployment
+
+Use the link:aws/terraform/README.adoc[RTDB cell and pool Terraform modules] to provision a hosted deployment on AWS.
+For separately provisioned cell infrastructure, `deployment.cloud.objects` also supports Azure Blob Storage and Google Cloud Storage for domain objects.
+The cloud deployment still uses S3 registers and key buckets, AWS KMS, and CloudWatch.
+
 == Outbound connections
 
 RTDB source adapters, OIDC, Azure Blob Storage, GCS, signed node issuance, OTLP and Azure Monitor reach HTTP endpoints through `rtdb-outbound` over `rtdb-net`.
