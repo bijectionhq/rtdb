@@ -1654,6 +1654,7 @@
    "rtdb.shard/lease-due",
    "rtdb.shard/mark-in-flight",
    "rtdb.shard/merge-compose",
+   "rtdb.shard/merge-folding",
    "rtdb.shard/merge-giver-unrooted",
    "rtdb.shard/misrouted",
    "rtdb.shard/moved",

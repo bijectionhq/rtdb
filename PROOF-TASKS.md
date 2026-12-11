@@ -3629,3 +3629,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: L-a names the installed successor and durably composes its copied adoption while client grants are paused. No succession moves escrow. Fold exactly once by system Xact over the rewound blocks after Restored and the pause. The custody-before-fold shell is MOVED across the end-of-pause boundary. The copied-tail, slots and kept-total laws are MOVED to both merge append branches. The split Lost tail and the home replay rejection remain bound by R60 L8.
 - maps-to: R87 §2.7.4, R60 L-a and L8, `lost-giver-fold-after-restored`, `reaction-custody`.
 - mutation-controls: fold inside succession, accept Lost in home replay, fold before ending the pause, write Lost instead of Copied into home's log.
+
+### R87 step 6a, compose escrow blocks then fold before stream retirement
+
+- status: todo
+- files: rust/crates/{fold-persisted/src/catalog/{pages,publish}.rs,shard/src/multi/{own/own_log.rs,remote/topology.rs,writer/adoption.rs},shard/src/owner/writer/system.rs,tx/src/{typed/bound_places.rs,transact/adapter_resolve.rs}}, verification/tla/EscrowMergeCompletionR59.tla
+- obligation: Preserve spent plus headroom plus free through ordinary merge, restart between adoption and fold, and retirement. The giver's root contributes its block files whole at adoption while the existing receiver blocks are preserved. The listing of a giver in a parent and durable merge placement produce Busy until the fold. The shard-quota merge ordering is MOVED to the post-Adopted fold and the owned-mask bindings are MOVED to the shared composition helper. The bound-judge read-round binding is MOVED to include the folding decision.
+- maps-to: R87 §2.7.3–§2.7.4, R59, escrow-fold-merge-after-adopted, escrow-merge-completion, shard-quota, owned-mask, bound-judge.
+- mutation-controls: fold before adoption, spend after Place, publish giver blocks over home's, borrow through a pending giver, retire with an uncomposed merge.

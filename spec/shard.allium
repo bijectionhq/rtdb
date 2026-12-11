@@ -498,6 +498,9 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- Implemented in rtdb-budget escrow::bound (borrow, restate, reclaim_lapsed, give_back), the typed judge (judge::bounds::system) and the shard writer (writer::system); the shell is system-xact.
 -- R60 P1 and R87 §2.7.3: a merge reply confirms retirement only once the giver's Stream has ended durably.
 -- A retry while the giver's stream still exists resumes the pending merge from the durable placement, including when the giver was colocated.
+-- A giver that has merged into home spends nothing after its Place, while the parent still counts its block.
+-- Home composes the block rows with the durable Adopted and folds them before retiring an ordinary merge's giver stream.
+-- A borrow or reclaim reaching a parent still listing a merging giver answers retryable merge-folding from durable placement and the parent's listing.
 -- SHARD-v2 R59 and R87 §2.7.3: a split's giver folds its headroom back to the parent by a system Xact before the Place, while the parent is still at its pre-Place owner.
 -- A split receiver's base excludes the giver's escrow blocks from its catalog and live rows.
 -- R87 §2.7.4 and R60 L-a: during Restoring a lost merge giver's installed successor contributes an ordinary copied Adopted into home.

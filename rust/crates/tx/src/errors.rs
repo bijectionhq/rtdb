@@ -9,6 +9,8 @@ pub const ARGUMENT_SCHEMA: Code = Code::new("rtdb.tx/argument-schema", Kind::Inc
 /// A spend of an escrowed bound (SHARD-v2 R59) needs a parent or a block row another shard holds: a borrow, a refill or a reclaim.
 /// The deciding writer re-plans the submission as an `Xact` with that shard; nothing is appended.
 pub const BOUND_ELSEWHERE: Code = Code::new("rtdb.shard/bound-elsewhere", Kind::Busy(BusyKind::Busy));
+/// A borrow or reclaim reached a bound listing an owner whose escrow is moving to home (R87 §2.7.3–§2.7.4).
+pub const MERGE_FOLDING: Code = Code::new("rtdb.shard/merge-folding", Kind::Busy(BusyKind::Busy));
 /// A writer whose decision visibility does not clear the constraint domain of a table every branch of its request writes
 /// (SHARD-v2 R45, Bijection K1 point 6): refused before any hold is taken or any effect held, disclosing no count. The text is
 /// the kind's own, as the decision refuses it.

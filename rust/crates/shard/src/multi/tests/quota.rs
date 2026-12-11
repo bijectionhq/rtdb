@@ -81,20 +81,17 @@ async fn u_refuses_exactly_at_the_database_total_and_a_publish_refunds() {
 }
 
 #[tokio::test]
-async fn a_merge_folds_the_givers_block_rows_into_the_receivers_in_the_handoff() {
+async fn a_merge_cannot_lend_from_the_givers_block_before_adoption() {
     let (database, mut home, mut two) = defined(8).await;
     let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
     let request = anchored(&two, typed(&two, 2, Vec::new(), vec![put(&far, b"r1")]));
     assert!(applied(&judged(&mut two, request).await), "shard 2 spends one row of the bound and a block of U");
     assert!(!two.own_bounds().await.unwrap().is_empty(), "shard 2 holds blocks before the merge");
-    crate::give_back(&database.home, &mut two, &mut home).await.unwrap();
-    assert!(home.bounds_listing(ShardId(2)).await.unwrap().is_empty(), "no parent lists the merged shard");
-    assert!(two.own_bounds().await.unwrap().is_empty(), "the giver's block rows are deleted in the handoff");
-    // GUESS: the bounded table's block at home now holds the row shard 2 spent.
-    let quota = RuntimeBound::UnpublishedBytes.key().id();
-    let spent: u64 = home.held_blocks().await.unwrap().into_iter()
-        .filter(|held| held.owner == 0 && held.bound != quota).map(|held| held.block.spent).sum();
-    assert!(spent >= 1, "what shard 2 spent is home's");
+    let handoff = crate::give_back(&database.home, &mut two, &mut home).await.unwrap();
+    assert!(!home.composed(handoff.place));
+    assert!(!two.own_bounds().await.unwrap().is_empty());
+    let refused = home.system_xact(borrow(ShardId::HOME, 0, 1)).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_tx::errors::MERGE_FOLDING);
 }
 
 /// A split keeps the giver's blocks, but not its headroom: the giver folds it back to the parent in the handoff (SHARD-v2 R59), so a

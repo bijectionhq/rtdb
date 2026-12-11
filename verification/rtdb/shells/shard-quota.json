@@ -30,12 +30,13 @@
     },
     {
       "paths": [
+        "rust/crates/shard/src/multi/own/own_log.rs",
         "rust/crates/shard/src/multi/topology.rs",
         "rust/crates/shard/src/multi/remote/topology.rs"
       ],
       "require": {
-        "a merge folds the giver's block rows into the receiver's in the handoff, after the Place that left it owning nothing (SHARD-v2 R59, topology)": "receiver\\.fold_blocks_of\\(giver\\.shard\\(\\),\\s+bounds\\)\\.await\\?;",
-        "a remote merge folds the giver's blocks into home's before the giver is fenced (SHARD-v2 R59, topology)": "let\\s+bounds\\s+=\\s+home_writer\\.bounds_listing\\(giver\\)\\.await\\?;\\s+home_writer\\.fold_blocks_of\\(giver,\\s+bounds\\)\\.await\\?;\\s+let\\s+log\\s+=\\s+databases\\.take_over"
+        "a colocated merge folds its blocks after composition and before retirement, outside Restoring (R87 §2.7.3–§2.7.4)": "if !home_writer\\.composed\\(handoff\\.place\\) \\{[^}]*\\}\\s*if home\\.restoring_cut\\(\\)\\.is_none\\(\\) \\{\\s*home_writer\\.fold_merged_blocks\\(handoff\\.place, shard\\)\\.await\\?;\\s*\\}\\s*let ended = retire\\(",
+        "a remote merge folds its blocks after composition and before retirement (R87 §2.7.3)": "if !home_writer\\.composed\\(handoff\\.place\\) \\{[^}]*\\}\\s*home_writer\\.fold_merged_blocks\\(handoff\\.place, giver\\)\\.await\\?;\\s*drop_shard_root\\(home_writer, giver\\)\\?;"
       }
     },
     {
@@ -97,7 +98,7 @@
         "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
-        "a restore folds every owner's headroom and every absent owner's block, each by a system Xact (SHARD-v2 R59, fork and restore)": "self\\.restored_fold_due\\s+=\\s+true;[\\s\\S]*?pub\\s+async\\s+fn\\s+fold_after_restore\\(&mut\\s+self\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+!self\\.restored_fold_due\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+self\\.fold_own_headroom\\(\\)\\.await\\?;\\s+self\\.fold_absent_owners\\(\\)\\.await\\?;\\s+self\\.restored_fold_due\\s+=\\s+false;"
+        "a restore folds every owner's headroom and every absent owner's block, each by a system Xact (SHARD-v2 R59, fork and restore)": "self\\.restored_fold_due\\s+=\\s+true;[\\s\\S]*?pub\\s+async\\s+fn\\s+fold_after_restore\\(&mut\\s+self\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+!self\\.restored_fold_due\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+self\\.fold_absent_owners\\(\\)\\.await\\?;\\s+self\\.fold_own_headroom\\(\\)\\.await\\?;\\s+self\\.restored_fold_due\\s+=\\s+false;"
       }
     },
     {

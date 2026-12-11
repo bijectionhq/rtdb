@@ -696,6 +696,17 @@ impl ShardWriter {
     /// catalog, so a writer rebuilt by a replay that folded the `Adopted` answers it as the one that appended it.
     pub fn composed(&self, place: Version) -> bool { self.head().catalog().merge_composed(place) }
 
+    /// The giver's blocks enter home with the durable adoption of its root and tail (R87 §2.7.3).
+    pub(crate) async fn fold_merged_blocks(&mut self, place: Version, giver: ShardId) -> Result<()> {
+        if !self.composed(place) {
+            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
+                "Home folds the giver's escrow blocks after composing its durable Adopted"));
+        }
+        let bounds = self.held_blocks().await?.into_iter()
+            .filter(|held| held.owner == u64::from(giver.0)).map(|held| held.bound).collect();
+        self.fold_blocks_of(giver, bounds).await
+    }
+
     /// Notes the census this shard holds before it applies the tail of the `Place` at `place`, the first time only: a merge
     /// that crashed between the tail and the re-admission is repeated over a census that already counts the tail.
     pub(crate) fn note_census_before(&mut self, place: Version) {
@@ -804,8 +815,8 @@ impl ShardWriter {
         if !self.restored_fold_due {
             return Ok(());
         }
-        self.fold_own_headroom().await?;
         self.fold_absent_owners().await?;
+        self.fold_own_headroom().await?;
         self.restored_fold_due = false;
         Ok(())
     }

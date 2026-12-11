@@ -425,7 +425,16 @@ impl TableCat {
     /// catalog's own but `last_erase`, the later of the two: the giver's tail above its root comes over as `Adopted`. A
     /// retired table is unchanged.
     pub fn compose_merge(&self, at: Version, place: Version, own: SpaceId, moved: &CellMask, giver: Option<(&TableCat, SpaceId)>) -> Self {
-        if self.retired.is_some() || moved.is_empty() { return self.clone(); }
+        self.compose_merge_share(at, place, own, moved, moved, giver)
+    }
+
+    /// Admits all of a retired owner's escrow block files alongside the receiving owner's own block files.
+    pub(super) fn compose_merge_blocks(&self, at: Version, place: Version, own: SpaceId, giver: Option<(&TableCat, SpaceId)>) -> Self {
+        self.compose_merge_share(at, place, own, &CellMask::default(), &CellMask::all(), giver)
+    }
+
+    fn compose_merge_share(&self, at: Version, place: Version, own: SpaceId, replaced: &CellMask, received: &CellMask, giver: Option<(&TableCat, SpaceId)>) -> Self {
+        if self.retired.is_some() || received.is_empty() { return self.clone(); }
         let mut next = self.clone();
         for (prefix, leaf) in &self.leaves {
             let narrowed: Vec<(ObjectName, Option<CellMask>)> = leaf.live.iter()
@@ -433,7 +442,7 @@ impl TableCat {
                 .filter_map(|(name, file)| {
                     let span = file_span(&file.meta().part);
                     let reads = owned_cells(leaf.masks.get(name), &span);
-                    (!reads.intersect(moved).is_empty()).then(|| (*name, normalized(reads.minus(moved), &span)))
+                    (!reads.intersect(replaced).is_empty()).then(|| (*name, normalized(reads.minus(replaced), &span)))
                 })
                 .collect();
             if narrowed.is_empty() { continue; }
@@ -447,7 +456,7 @@ impl TableCat {
             let name = file.meta().object.name;
             let Some(life) = given.life_of(&name) else { continue };
             let span = file_span(&file.meta().part);
-            let contributed = owned_cells(given.owned_of(&name), &span).intersect(moved);
+            let contributed = owned_cells(given.owned_of(&name), &span).intersect(received);
             if contributed.is_empty() { continue; }
             if next.live_file(&name).is_some() {
                 let reads = owned_cells(next.owned_of(&name), &span);
@@ -726,6 +735,16 @@ mod tests {
     /// `home` after the composition at [`ADOPTED`] of the merge at [`PLACE`] moving `moved` out of `giver`.
     fn composed(home: &TableCat, moved: &CellMask, giver: &TableCat) -> TableCat {
         home.compose_merge(ADOPTED, PLACE, PRODUCER, moved, Some((giver, GIVER)))
+    }
+
+    #[test]
+    fn a_merge_admits_the_givers_escrow_blocks_alongside_homes() {
+        let home = TableCat::default().publish(Version(6), PRODUCER, PRODUCER, &record(flush(0, 5, 1)), MergeFence::NONE).unwrap();
+        let giver = TableCat::default().publish(Version(6), GIVER, GIVER, &record(flush(0, 5, 2)), MergeFence::NONE).unwrap();
+        let merged = home.compose_merge_blocks(ADOPTED, PLACE, PRODUCER, Some((&giver, GIVER)));
+        assert_eq!(merged.live_entry(&name(1)), home.live_entry(&name(1)));
+        assert_eq!(merged.live_entry(&name(2)), giver.live_entry(&name(2)));
+        assert_eq!(merged.life_of(&name(2)).unwrap().admitted_in(PRODUCER), ADOPTED);
     }
 
     #[test]

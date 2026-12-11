@@ -25,7 +25,7 @@
 //! them into its own, each by a system `Xact` in the step that ends the ownership, so no block stays listed for a shard that no longer
 //! exists.
 
-use std::{collections::BTreeSet, time::{Duration, Instant}};
+use std::{collections::{BTreeMap, BTreeSet}, time::{Duration, Instant}};
 
 use futures::future::BoxFuture;
 use rtdb_budget::escrow::bound::{BlockRow, LEASE_MICROS, SPEND_MICROS};
@@ -122,16 +122,6 @@ impl ShardWriter {
         Ok(rows.iter().filter_map(|row| Some(HeldBlock {
             bound: bound::block_bound(row)?, owner: bound::block_owner(row)?, block: bound::read_block(row)?,
         })).collect())
-    }
-
-    /// Every bound whose parent this shard's head holds that lists a block of `owner`: home's, which holds every parent.
-    pub(crate) async fn bounds_listing(&mut self, owner: ShardId) -> Result<Vec<[u8; 32]>> {
-        let rows = self.stored_bound_rows(&bound::bounds_table()).await?;
-        Ok(rows.iter().filter_map(|row| {
-            let (key, parent) = (bound::read_parent_key(row)?, bound::read_parent(row)?);
-            let owner = u64::from(owner.0);
-            (parent.blocks.contains_key(&owner) || parent.asked.contains(&owner)).then(|| key.id())
-        }).collect())
     }
 
     /// Leases this owner's share of `U` once the placement it holds names owners (SHARD-v2 R59): from then on it holds a block.
@@ -231,7 +221,7 @@ impl ShardWriter {
         Ok(())
     }
 
-    /// Folds into home's every block listed for an owner its placement no longer names (SHARD-v2 R59: a fork's child and a declared
+    /// Folds into home's every block carried from an owner its placement no longer names (SHARD-v2 R59: a fork's child and a declared
     /// loss inherit their ancestor's rows, whose other owners do not exist here; a shard retired without its fold). Home's own step
     /// when it opens over such rows: what they spent is home's, their headroom goes back, and no block stays listed for them.
     pub async fn fold_absent_owners(&mut self) -> Result<()> {
@@ -239,10 +229,14 @@ impl ShardWriter {
             return Ok(());
         }
         let placement = self.head().meta.shard_placement().clone();
-        let rows = self.stored_bound_rows(&bound::bounds_table()).await?;
-        let absent = rtdb_tx::typed::bound_places::absent_owners(&rows, |owner| {
-            owner == u64::from(ShardId::HOME.0) || u32::try_from(owner).is_ok_and(|shard| placement.epoch(ShardId(shard)).is_some())
-        });
+        let mut absent = BTreeMap::<u64, Vec<[u8; 32]>>::new();
+        for held in self.held_blocks().await? {
+            if held.owner != u64::from(ShardId::HOME.0)
+                && u32::try_from(held.owner).is_ok_and(|owner| placement.epoch(ShardId(owner)).is_none())
+            {
+                absent.entry(held.owner).or_default().push(held.bound);
+            }
+        }
         for (owner, bounds) in absent {
             let fold = SystemOrigin::Fold { from: owner, to: u64::from(ShardId::HOME.0), bounds };
             let outcome = self.system_xact(fold).await?;            self.moved(outcome)?;

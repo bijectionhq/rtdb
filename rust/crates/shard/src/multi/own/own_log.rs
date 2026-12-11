@@ -980,6 +980,9 @@ pub(crate) async fn finish_merge_own(
         return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
             "The giver is ended only once home's catalog composed the merge its Adopted names"));
     }
+    if home.restoring_cut().is_none() {
+        home_writer.fold_merged_blocks(handoff.place, shard).await?;
+    }
     let ended = retire(giver, home_writer)?;
     home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;
     Ok(Merged { handoff, adopted, ended })

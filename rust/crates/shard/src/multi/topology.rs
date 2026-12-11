@@ -160,8 +160,7 @@ pub async fn give_back(home: &Arc<Home>, giver: &mut ShardWriter, receiver: &mut
         return Err(invalid("Home never merges into another shard, and no shard merges into itself"));
     }
     giver.catch_up().await?;
-    // The bounds the giver holds blocks of, read while it still owns its places (SHARD-v2 R59): the handoff folds them below.
-    let bounds = giver.own_bounds().await?;
+    let bounds = if receiver.shard() == ShardId::HOME { Vec::new() } else { giver.own_bounds().await? };
     let places: Vec<PlaceRange> = giver.places().iter().map(place_range).collect();
     if places.is_empty() {
         return Err(invalid("A merging shard owns some place"));
@@ -171,11 +170,10 @@ pub async fn give_back(home: &Arc<Home>, giver: &mut ShardWriter, receiver: &mut
     let Bound { through, .. } = home.place(places.clone(), receiver.shard(), epoch).await?;
     giver.catch_up().await?;
     receiver.catch_up().await?;
-    // In the same handoff (SHARD-v2 R59): the giver owns nothing from the `Place` on, so it spends nothing more, and the receiver folds
-    // the giver's blocks into its own by a system `Xact`. What the giver spent is the receiver's, its headroom goes back to the parent,
-    // and no block stays listed for the shard the merge ends.
-    receiver.fold_blocks_of(giver.shard(), bounds).await?;
-    giver.catch_up().await?;
+    if receiver.shard() != ShardId::HOME {
+        receiver.fold_blocks_of(giver.shard(), bounds).await?;
+        giver.catch_up().await?;
+    }
     Ok(Handoff { giver: giver.shard(), receiver: receiver.shard(), places, epoch, place: through })
 }
 

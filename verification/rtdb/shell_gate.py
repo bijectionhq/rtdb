@@ -13180,13 +13180,13 @@ class ShellTests(unittest.TestCase):
         shell = "owned-mask"
         for law, original, replacement in (
             ("composition step 1 narrows each file admitted before the Place to its cells less the moved ones (SHARD-v2 R60 P1 §3)",
-             "normalized(reads.minus(moved), &span)", "normalized(reads.intersect(moved), &span)"),
+             "normalized(reads.minus(replaced), &span)", "normalized(reads.intersect(replaced), &span)"),
             ("composition step 1 narrows each file admitted before the Place to its cells less the moved ones (SHARD-v2 R60 P1 §3)",
              "life.admitted_in(own) < place)", "life.admitted_in(own) <= at)"),
             ("composition step 2 reads a giver file at its owned cells within the moved ones, joining the mask of a file both list (SHARD-v2 R60 P1 §3)",
              "let joined = reads.union(&contributed);", "let joined = reads.intersect(&contributed);"),
             ("composition step 2 reads a giver file at its owned cells within the moved ones, joining the mask of a file both list (SHARD-v2 R60 P1 §3)",
-             "owned_cells(given.owned_of(&name), &span).intersect(moved)", "owned_cells(None, &span).intersect(moved)"),
+             "owned_cells(given.owned_of(&name), &span).intersect(received)", "owned_cells(None, &span).intersect(received)"),
             ("every mask a composition changes takes the Adopted's version (SHARD-v2 R60 P1 §3)",
              "updated.masks.insert(name, OwnedCells { owned, mask_at: at });", "updated.masks.insert(name, OwnedCells { owned, mask_at: place });"),
             ("a publication over an input whose mask changed after its plan is refused, narrowing or widening (SHARD-v2 R60 P1 T2)",
@@ -15960,7 +15960,7 @@ class ShellTests(unittest.TestCase):
              ("state.headroom(view, key)?;\n                    state.settle_block(owner, block, after);\n                    return Ok(None);",
               "state.settle_block(owner, block, block);\n                    return Ok(None);")),
             ("a bound row the judge has not read re-plans the batch at the same view and refuses nothing (SHARD-v2 R59)",
-             "if !predecessor.read_bound_rows(view, keys)? {", ("if true {",)),
+             "if !predecessor.read_bound_rows(view, keys, folding)? {", ("if true {",)),
             ('a capacity refusal is recorded and answered as the one fit/full bit (SHARD-v2 R59, R45)',
              'Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {\n                table: Some(table(&disclosure.table)),\n                index: Some(disclosure.index.clone()),\n                scope: disclosure.scope.iter().map(family::typed::value).collect(),\n                full: Some(disclosure.full),',
              ('Refusal::CapacityExceeded(ref capacity) => Kind::EvidenceUnavailable(\n            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {\n                table: Some(table(&disclosure.table)),\n                index: Some(disclosure.index.clone()),\n                scope: disclosure.scope.iter().map(family::typed::value).collect(),\n                full: Some(disclosure.full),', 'Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {\n                table: Some(table(&disclosure.table)),\n                index: Some(disclosure.index.clone()),\n                scope: disclosure.scope.iter().map(family::typed::value).collect(),\n                full: Some(true),')),
@@ -16254,8 +16254,8 @@ class ShellTests(unittest.TestCase):
         outside = "only a system Xact, which moves the block itself, is admitted outside it (SHARD-v2 R59)"
         moves = "a block of U moves only by a system Xact that states what the owner holds (SHARD-v2 R59)"
         refuse = "a shard refuses Overloaded only on the escrow's refusal, which comes only once no other owner holds headroom, and waits while asked owners give theirs back (SHARD-v2 R59)"
-        merge = "a merge folds the giver's block rows into the receiver's in the handoff, after the Place that left it owning nothing (SHARD-v2 R59, topology)"
-        remote = "a remote merge folds the giver's blocks into home's before the giver is fenced (SHARD-v2 R59, topology)"
+        merge = "a colocated merge folds its blocks after composition and before retirement, outside Restoring (R87 §2.7.3–§2.7.4)"
+        remote = "a remote merge folds its blocks after composition and before retirement (R87 §2.7.3)"
         restore = "a restore folds every owner's headroom and every absent owner's block, each by a system Xact (SHARD-v2 R59, fork and restore)"
         fork = "a fork's child and a declared loss fold the inherited blocks of absent owners into home's before serving (SHARD-v2 R59)"
         delete = "a fold deletes the ended owner's block row, so no block stays listed for a shard that no longer exists (SHARD-v2 R59)"
@@ -16269,9 +16269,9 @@ class ShellTests(unittest.TestCase):
             (moves, "max, owner: u64::from(self.shard.0), held, need };", ("max, owner: u64::from(self.shard.0), held: 0, need };",)),
             (refuse, "Some(Evidence::Unrecorded(Refusal::CapacityExceeded(_))) => return Err(WritePressure::UnpublishedBytes.into_anomaly()),", ("Some(Evidence::Unrecorded(Refusal::CapacityExceeded(_))) => {}",)),
             (refuse, "tokio::time::sleep(pause).await;", ("",)),
-            (merge, "receiver.fold_blocks_of(giver.shard(), bounds).await?;", ("let _ = bounds;",)),
-            (remote, "home_writer.fold_blocks_of(giver, bounds).await?;\n            let log", ("let _ = bounds;\n            let log",)),
-            (restore, "        self.fold_own_headroom().await?;\n        self.fold_absent_owners().await?;\n        self.restored_fold_due = false;",
+            (merge, "if home.restoring_cut().is_none() {\n        home_writer.fold_merged_blocks(handoff.place, shard).await?;", ("if true {\n        home_writer.fold_merged_blocks(handoff.place, shard).await?;",)),
+            (remote, "home_writer.fold_merged_blocks(handoff.place, giver).await?;\n        drop_shard_root", ("drop_shard_root",)),
+            (restore, "        self.fold_absent_owners().await?;\n        self.fold_own_headroom().await?;\n        self.restored_fold_due = false;",
              ("        self.fold_own_headroom().await?;\n        self.restored_fold_due = false;",)),
             (restore, "        self.restored_fold_due = true;\n", ("",)),
             ("a writer here runs its restore fold right after the restore (SHARD-v2 R60 §3, R59)",
@@ -23983,6 +23983,21 @@ class ShellTests(unittest.TestCase):
             ("escrow folds only after the durable restore ends the pause (R87 §2.7.4)",
              "home.leave_restoring();\n    for writer in writers.iter_mut() {\n        writer.fold_after_restore().await?;\n    }",
              ("for writer in writers.iter_mut() {\n        writer.fold_after_restore().await?;\n    }\n    home.leave_restoring();",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_escrow_folds_after_adoption(self):
+        shell = "escrow-fold-merge-after-adopted"
+        for law, original, mutants in (
+            ("the merge cannot fold until durable adoption is composed (R87 §2.7.3)",
+             "pub(crate) async fn fold_merged_blocks(&mut self, place: Version, giver: ShardId) -> Result<()> {\n        if !self.composed(place) {",
+             ("pub(crate) async fn fold_merged_blocks(&mut self, place: Version, giver: ShardId) -> Result<()> {\n        if false {",)),
+            ("merge composition admits every giver block file alongside the existing block files (R87 §2.7.3)",
+             "&CellMask::default(), &CellMask::all(), giver)", ("&CellMask::all(), &CellMask::all(), giver)", "&CellMask::default(), &CellMask::default(), giver)")),
+            ("a borrow reaching a bound still listing a merging giver is refused Busy from durable state (R87 §2.7.3–§2.7.4)",
+             "crate::typed::bound_places::folding_owner(view.meta().shard_placement(), ShardId(owner))", ("false",)),
+            ("a giver owning no places cannot borrow quota for another write (R87 §2.7.3)",
+             "if self.shard != ShardId::HOME && self.places().is_empty() {", ("if false {",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

@@ -29,11 +29,22 @@ pub fn block_shard(effect: &Effect) -> Option<ShardId> {
     Some(ShardId(u32::try_from(block_owner_of_key(&key)?).ok()?))
 }
 
-/// The shard that holds the block rows `owner`'s key names by `placement`: `owner` itself while the placement names it, else
-/// `Home`, which holds what no shard it names holds: a fork's child or a declared loss inherits the blocks of owners that do not
-/// exist there, and home folds them into its own (SHARD-v2 R59).
+/// A pending merge of an owner that gave every range to home. This is derived from the durable placement (R87 §2.7.3).
+pub fn merging_giver(placement: &ShardPlacement, owner: ShardId) -> bool {
+    placement.stream_of(owner).and_then(|stream| placement.merged_stream(stream.database()))
+        .is_some_and(|merge| merge.ended().is_none())
+}
+
+/// A bound that still lists a giver cannot lend or reclaim while the giver's block is being carried or folded.
+pub(crate) fn folding_owner(placement: &ShardPlacement, owner: ShardId) -> bool {
+    merging_giver(placement, owner) || (placement.epoch(owner).is_none()
+        && placement.merged_streams().any(|(_, merge)| merge.shard() == owner && merge.ended().is_some()))
+}
+
+/// The shard responsible for the block rows `owner`'s key names. A merge carries these rows to home before they can be used there.
+/// A fork or restore can also inherit blocks of owners its placement no longer names (SHARD-v2 R59, R87 §2.7.3–§2.7.4).
 pub fn block_holder(placement: &ShardPlacement, owner: ShardId) -> ShardId {
-    if owner == ShardId::HOME || placement.epoch(owner).is_some() { owner } else { ShardId::HOME }
+    if placement.epoch(owner).is_some() && !merging_giver(placement, owner) { owner } else { ShardId::HOME }
 }
 
 /// Whether `effect` writes a bound's parent row.

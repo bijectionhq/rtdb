@@ -701,6 +701,7 @@ impl BoundedCatalog {
         next.root.at = at;
         let tables: BTreeSet<TableRef> = self.tables.keys().chain(giver.tables.keys()).cloned().collect();
         next.require_registered(tables.iter())?;
+        let blocks = rtdb_typed::bound::bound_blocks_table().table.table_ref();
         for table in &tables {
             if self.retirement(table).is_some() { continue; }
             let moved = if next.schema.placement(table).is_home() { CellMask::default() } else { moved.clone() };
@@ -709,7 +710,12 @@ impl BoundedCatalog {
                 _ => None,
             };
             let own = self.tables.table_cat(table, &self.store, &self.cache)?;
-            let cat = own.compose_merge(at, place, self.root.database_id, &moved, given.as_ref().map(|given| (given, giver.root.database_id)));
+            let given = given.as_ref().map(|given| (given, giver.root.database_id));
+            let cat = if *table == blocks {
+                own.compose_merge_blocks(at, place, self.root.database_id, given)
+            } else {
+                own.compose_merge(at, place, self.root.database_id, &moved, given)
+            };
             if cat == own { continue; }
             next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache);
             next.tables.edit_scalars(table, |scalars| Scalars { pruned_through: None, ..scalars });

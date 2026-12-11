@@ -311,10 +311,6 @@ pub async fn merge_remote(
                 "The giver holds a version below the Place it has not written; merge once it is complete"));
         }
         if !home_writer.adopted(handoff.place) {
-            // In the same handoff (SHARD-v2 R59), before the giver is fenced: it owns nothing from the `Place` on, so it spends nothing
-            // more, and home folds every block the parents list for it into its own by a system `Xact`. A repeat finds none listed.
-            let bounds = home_writer.bounds_listing(giver).await?;
-            home_writer.fold_blocks_of(giver, bounds).await?;
             let log = databases.take_over(database).await?;
             // The root the `Adopted` names and composes from (R60 P1 §3): the one home lists now, at or above the giver's last
             // adopted `Place`, and the tail is the giver's frames above it.
@@ -344,6 +340,7 @@ pub async fn merge_remote(
         if !home_writer.composed(handoff.place) {
             return Err(invalid("The giver's root leaves the root of roots only once home's catalog composed the merge"));
         }
+        home_writer.fold_merged_blocks(handoff.place, giver).await?;
         drop_shard_root(home_writer, giver)?;
         home.forget_published_root(giver);
         home.begin_global(Record::Shard(ShardRecord::Stream { shard: giver, database: Uuid::nil() }))?.commit().await?;

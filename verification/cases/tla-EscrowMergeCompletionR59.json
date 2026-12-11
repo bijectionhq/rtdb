@@ -12,6 +12,16 @@
       "name": "tlc-escrow-merge-completion-r59-at-place",
       "config": "verification/tla/EscrowMergeCompletionR59AtPlace.cfg",
       "violation": "CompletedReply"
+    },
+    {
+      "name": "tlc-escrow-merge-completion-r59-foldearly",
+      "config": "verification/tla/EscrowMergeCompletionR59FoldEarly.cfg",
+      "violation": "FoldAfterAdoption"
+    },
+    {
+      "name": "tlc-escrow-merge-completion-r59-giverspends",
+      "config": "verification/tla/EscrowMergeCompletionR59GiverSpends.cfg",
+      "violation": "GiverQuiescent"
     }
   ]
 }

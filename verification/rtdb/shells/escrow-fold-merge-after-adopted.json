@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/writer/adoption.rs"],
+      "require": {
+        "the merge cannot fold until durable adoption is composed (R87 §2.7.3)": "if !self\\.composed\\(place\\) \\{[^}]*\\}\\s*let bounds = self\\.held_blocks\\(\\)\\.await\\?\\.into_iter\\(\\)\\s*\\.filter\\(\\|held\\| held\\.owner == u64::from\\(giver\\.0\\)\\)\\.map\\(\\|held\\| held\\.bound\\)\\.collect\\(\\);\\s*self\\.fold_blocks_of\\(giver, bounds\\)\\.await"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/catalog/publish.rs"],
+      "require": {
+        "merge composition admits every giver block file alongside the existing block files (R87 §2.7.3)": "self\\.compose_merge_share\\(at, place, own, &CellMask::default\\(\\), &CellMask::all\\(\\), giver\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "require": {
+        "a borrow reaching a bound still listing a merging giver is refused Busy from durable state (R87 §2.7.3–§2.7.4)": "if !folding && table == bound::bounds_table\\(\\)\\.table\\s*&& rows\\.iter\\(\\)\\.filter_map\\(bound::read_parent\\)\\.any\\(\\|parent\\| \\{\\s*parent\\.owners\\(\\)[\\s\\S]*?bound_places::folding_owner\\(view\\.meta\\(\\)\\.shard_placement\\(\\), ShardId\\(owner\\)\\)[\\s\\S]*?Anomaly::from_code\\(crate::errors::MERGE_FOLDING,"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/owner/writer/system.rs"],
+      "require": {
+        "a giver owning no places cannot borrow quota for another write (R87 §2.7.3)": "if self\\.shard != ShardId::HOME && self\\.places\\(\\)\\.is_empty\\(\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}"
+      }
+    }
+  ]
+}
