@@ -48,6 +48,7 @@ use rtdb_index::{
     projection::VersionId,
     read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, TokenPayload, TokenSealer},
     section::{IndexDelta, Section, SectionKey},
+    total::clearance::ClearanceIndex,
     witness::{SummaryClock, WitnessEvidence},
 };
 
@@ -129,6 +130,8 @@ struct State {
     incarnation: u64,
     tables: BTreeMap<TableName, Table>,
     sections: BTreeMap<rtdb_index::section::SectionKey, Section>,
+    clearance: ClearanceIndex,
+    clearance_erase_epoch: usize,
     deadlines: BTreeMap<RowAddress, Slots>,
     reactions: Arc<ReactionRegistry>,
     expiries: BTreeSet<(i64, TableName, Vec<u8>)>,
@@ -282,7 +285,7 @@ impl MemoryDatabase {
         }
         if let Some(filter) = inherit {
             admit_fork_filter(filter)?;
-            Arc::make_mut(&mut state).inherit(filter);
+            Arc::make_mut(&mut state).inherit(filter)?;
         }
         if !state.reactions.is_empty() {
             let birth = Sha256::new_with_prefix(b"rtdb/embedded-reaction-birth/v1\0")
@@ -313,6 +316,8 @@ impl MemoryDatabase {
         }
         let marker = self.next_cut(time)?;
         let erased = family.closed_units(id);
+        state.clearance = state.reflected_clearance(&erased, family.erase_epoch())?;
+        state.clearance_erase_epoch = family.erase_epoch();
         self.restore_deadlines(&mut state, cap, marker, &erased);
         state.time = Some(time);
         state.incarnation = self.state.incarnation.saturating_add(1);
@@ -542,7 +547,8 @@ impl MemoryDatabase {
         if !family.open(id) { return Err(Refusal::EvidenceUnavailable); }
         let erased = family.closed_units(id);
         let reflected = family.reflect(id, &self.state).map_err(|_| Refusal::EvidenceUnavailable)?;
-        let view = PredecessorView::new(self, &reflected, request, &erased, &family, visibility.read_scope());
+        let clearance = self.state.reflected_clearance(&erased, family.erase_epoch()).map_err(|_| Refusal::EvidenceUnavailable)?;
+        let view = PredecessorView::new(self, &reflected, &clearance, request, &erased, &family, visibility.read_scope());
         let resolution = SubmitJudge::judge_at(&view, visibility, principal, request, time, fingerprint, |previous| {
             if let Some(previous) = previous && time.0 <= previous {
                 return Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(previous) });
@@ -560,6 +566,8 @@ impl MemoryDatabase {
         };
         let position = prepared.position().0;
         let mut state = self.state.as_ref().clone();
+        state.clearance = clearance;
+        state.clearance_erase_epoch = family.erase_epoch();
         if let std::borrow::Cow::Owned(carries) = reflected {
             state.carries = Arc::new(carries);
         }
@@ -1170,7 +1178,15 @@ impl CarryBook {
 }
 
 impl State {
-    fn inherit(&mut self, filter: &ForkFilter) {
+    fn reflected_clearance(&self, erased: &BTreeSet<UnitDigest>, epoch: usize) -> Result<ClearanceIndex> {
+        let mut clearance = self.clearance.clone();
+        if self.clearance_erase_epoch != epoch {
+            for unit in erased { clearance.close_unit(&unit.0)?; }
+        }
+        Ok(clearance)
+    }
+
+    fn inherit(&mut self, filter: &ForkFilter) -> Result<()> {
         for (name, table) in &mut self.tables {
             let table_ref = name.table_ref();
             table.rows.retain(|key, _| filter.contains(&table_ref, key));
@@ -1181,10 +1197,12 @@ impl State {
             *section = section.retaining(|entry| versions.contains(&entry.version));
             !section.is_empty()
         });
+        self.clearance.retain_versions(|version| versions.contains(&version))?;
         self.deadlines.retain(|row, _| crate::submit::reaction::ReactionAddress::parts(&row.row_key).is_some()
             || filter.contains(&row.table, &row.row_key));
         self.expiries.retain(|(_, table, key)| filter.contains(&table.table_ref(), key));
         Arc::make_mut(&mut self.carries).inherit(filter);
+        Ok(())
     }
 
     fn events(&self) -> impl Iterator<Item = &Event> {
@@ -1245,6 +1263,7 @@ impl State {
                     if !missing.is_empty() {
                         for target in &missing {
                             self.sections.remove(&target.key);
+                            self.clearance.remove(&target.key);
                             delta.remove(&target.key);
                         }
                         for events in table.rows.values() {
@@ -1258,9 +1277,16 @@ impl State {
                     changes.entry(def.table.clone()).or_default().wholesale = Some(Version(at));
                 }
                 Write::Drop(table) => {
-                    self.tables.remove(table);
+                    if let Some(removed) = self.tables.remove(table) {
+                        for (_, projection, _, key) in maintained_keys(&removed.def, removed.generation, time) {
+                            if matches!(projection.kind, rtdb_index::projection::Kind::Ordered(rtdb_index::projection::Ordered::TotalClearance { .. })) {
+                                delta.remove(&key);
+                            }
+                        }
+                    }
                     self.expiries.retain(|(_, name, _)| name != table);
                     self.sections.retain(|key, _| key.table != table.table_ref());
+                    self.clearance.retain_sections(|key| key.table != table.table_ref());
                     changes.entry(table.clone()).or_default().wholesale = Some(Version(at));
                 }
                 Write::Put { table, row } => {
@@ -1328,6 +1354,18 @@ impl State {
                 }
             }
         }
+        for table in changes.keys().filter_map(|name| self.tables.get(name)) {
+            for (_, projection, _, key) in maintained_keys(&table.def, table.generation, time) {
+                if matches!(projection.kind, rtdb_index::projection::Kind::Ordered(rtdb_index::projection::Ordered::TotalClearance { .. }))
+                    && let Some(entries) = delta.remove(&key)
+                {
+                    let section = self.clearance.section_mut(key);
+                    for entry in &entries {
+                        section.apply(entry).map_err(|_| Refusal::EvidenceUnavailable)?;
+                    }
+                }
+            }
+        }
         for (key, entries) in delta.iter() {
             let mut merged = self.sections.get(key).map(|section| section.entries().to_vec()).unwrap_or_default();
             merged.extend(entries.iter().cloned());
@@ -1374,6 +1412,7 @@ impl UnitVersion {
 struct PredecessorView<'a> {
     db: &'a MemoryDatabase,
     reflected: &'a CarryBook,
+    clearance: &'a ClearanceIndex,
     family: &'a purge::Family,
     erased: &'a BTreeSet<UnitDigest>,
     scope: &'a ReaderScope,
@@ -1435,7 +1474,7 @@ impl<'a> PredecessorView<'a> {
     }
 
     fn new(
-        db: &'a MemoryDatabase, reflected: &'a CarryBook, submit: &Submit,
+        db: &'a MemoryDatabase, reflected: &'a CarryBook, clearance: &'a ClearanceIndex, submit: &Submit,
         erased: &'a BTreeSet<UnitDigest>, family: &'a purge::Family, scope: &'a ReaderScope,
     ) -> Self {
         let mut rows = BTreeMap::new();
@@ -1474,7 +1513,7 @@ impl<'a> PredecessorView<'a> {
             }
             Some((predicate.clone(), Version(*since), changes))
         }).collect();
-        Self { db, reflected, family, erased, scope, rows, changes, indexed_guards, units }
+        Self { db, reflected, clearance, family, erased, scope, rows, changes, indexed_guards, units }
     }
 }
 
@@ -1529,31 +1568,11 @@ impl Predecessor for PredecessorView<'_> {
     fn bound_group_clears(
         &self, group: &crate::bound::BoundKey, token: rtdb_value::labels::ReaderScopeToken, at: Timestamp,
     ) -> Result<bool, Refusal> {
-        use rtdb_index::{section::{EraseMask, IndexRead}, total};
-
         let data = self.db.state.tables.get(&group.table).ok_or(Refusal::EvidenceUnavailable)?;
         let identity = crate::index_projection::clearance_identity(&data.def.def, &group.index)
             .ok_or(Refusal::EvidenceUnavailable)?;
         let key = SectionKey { table: group.table.table_ref(), identity, generation: data.generation };
-        let Some(section) = self.db.state.sections.get(&key) else { return Ok(false) };
-        let count = |token| {
-            let range = total::clearance_range(&group.scope, token);
-            let mut hidden = Vec::new();
-            if !self.erased.is_empty() {
-                for entry in section.in_range(&range) {
-                    if total::clearance_unit_closed(entry, |unit| self.erased.contains(&UnitDigest(*unit)))
-                        .map_err(|_| Refusal::EvidenceUnavailable)?
-                    {
-                        hidden.push(entry.version);
-                    }
-                }
-            }
-            let mask = EraseMask::new(hidden);
-            let read = IndexRead::new(std::slice::from_ref(section), self.db.head, &mask);
-            total::clearance_count(&read, &range, at).map_err(|_| Refusal::EvidenceUnavailable)
-        };
-        let total = count(None)?;
-        Ok(total > 0 && count(Some(token))? == total)
+        Ok(self.clearance.section(&key).is_some_and(|entry| entry.support(&group.scope, token, at).clears()))
     }
     fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&IndexedGuardSelection, IndexedGuardError> {
         self.indexed_guards.get(&(predicate.clone(), since)).ok_or(IndexedGuardError::History(ChangeError::Unavailable))?
@@ -1747,12 +1766,13 @@ mod tests {
     }
 
     #[test]
-    fn embedded_bound_clearance_follows_the_committed_total_entry_after_replacement() {
+    fn embedded_bound_clearance_follows_the_committed_total_entry_after_replacement_and_expiry() {
         use crate::model::TotalBound;
         use rtdb_value::labels::ReaderScopeToken;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.expires = true;
         def.columns.extend([
             ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
             ColumnDef { name: "scopes".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
@@ -1770,8 +1790,9 @@ mod tests {
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let old = ReaderScopeToken([1; 32]);
         let new = ReaderScopeToken([2; 32]);
-        let charge = |id, amount, token: ReaderScopeToken| {
+        let charge = |id, amount, token: ReaderScopeToken, expires| {
             let Mutation::Put { table, mut row } = put(id, "escrow", b"u") else { unreachable!() };
+            row.expires = expires;
             row.columns.insert("amount".into(), Term::Value(Value::Int64(amount)));
             row.columns.insert("scopes".into(), Term::Value(Value::Binary(token.0.to_vec())));
             Mutation::Put { table, row }
@@ -1779,18 +1800,19 @@ mod tests {
         let database_id = LogId::of(DatabaseId(db.id)).bytes();
         let debit = |db: &mut MemoryDatabase, time, token| {
             let request = Submit {
-                database_id, retry_key: vec![time; 16], guards: Vec::new(), ops: vec![charge(time, 1, token)],
+                database_id, retry_key: vec![time; 16], guards: Vec::new(), ops: vec![charge(time, 1, token, None)],
                 alternative: None, within: None,
             };
             let visibility = DecisionVisibility::unrestricted().with_reader_scope_token(Some(token));
             db.submit(&request, [4; 32], &visibility, Timestamp(i64::from(time))).unwrap()
         };
 
-        apply(&mut db, 2, vec![charge(1, 0, old)]);
+        apply(&mut db, 2, vec![charge(1, 0, old, None)]);
         assert!(matches!(debit(&mut db, 3, old), Evidence::Refused(cause) if cause.bound_denial().is_some()));
-        apply(&mut db, 4, vec![charge(1, 0, new)]);
+        apply(&mut db, 4, vec![charge(1, 0, new, Some(8))]);
         assert!(matches!(debit(&mut db, 5, new), Evidence::Refused(cause) if cause.bound_denial().is_some()));
         assert!(matches!(debit(&mut db, 6, old), Evidence::Applied { .. }));
+        assert!(matches!(debit(&mut db, 8, old), Evidence::Refused(cause) if cause.bound_denial().is_some()));
     }
 
     fn definition() -> Mutation {

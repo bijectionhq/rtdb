@@ -205,6 +205,28 @@
       "require": {
         "the static scope set grants only opaque token membership (R64)": "token\\.is_some_and\\(\\|token\\| self\\.cleared_reader_scopes\\.contains\\(&token\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/memory.rs"
+      ],
+      "require": {
+        "embedded clearance judges one committed Total group entry (R85)": "Ok\\(self\\.clearance\\.section\\(&key\\)\\.is_some_and\\(\\|entry\\| entry\\.support\\(&group\\.scope, token, at\\)\\.clears\\(\\)\\)\\)",
+        "embedded apply folds the selected projection's assertions and retractions (R85)": "let section = self\\.clearance\\.section_mut\\(key\\);\\s*for entry in &entries \\{\\s*section\\.apply\\(entry\\)\\.map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\?;",
+        "embedded clearance reflects family unit closures before judgement (R85)": "for unit in erased \\{ clearance\\.close_unit\\(&unit\\.0\\)\\?; \\}"
+      },
+      "forbid": {
+        "embedded clearance never walks signed postings (R85)": "fn bound_group_clears\\((?s:(?!\\n    fn ).)*\\.(?:entries|in_range|summary_slices)\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index/src/total/clearance.rs"
+      ],
+      "require": {
+        "a Total clearance entry reads only presence and the asserted token's support (R85)": "let Some\\(group\\) = self\\.groups\\.get\\(scope\\) else \\{ return GroupSupport::default\\(\\) \\};[\\s\\S]*?presence: group\\.presence\\.after\\(at\\),\\s*support: group\\.support\\.get\\(&token\\.0\\)\\.map_or\\(0, \\|support\\| support\\.after\\(at\\)\\),",
+        "a Total clearance counter excludes an expiry at its deciding instant (R85)": "if at >= self\\.max \\{ return 0; \\}"
+      }
     }
   ]
 }

@@ -133,6 +133,9 @@ It nets that read's transaction-local events with the retained sections and appl
   Every visible slice asserts group presence and at most one unit of support for each well-formed token in its declared column.
   A replacement retracts the previous slices and asserts the surviving slices, and expiry and unit masks apply at the deciding cut.
   The judge requests only the group presence and asserted token's support, with coverage at the same predecessor, and opens no data rows for clearance.
+  The embedded fold materializes both counts in one copy-on-write group entry as each commit applies its projection edits.
+  The group entry stores counts by expiry instant, with bounded-depth lookup over the timestamp domain.
+  Unit erasure removes contributions through their attachment index before judgement, including after fork and restore.
   A Decimal input has precision from 1 to 38 digits and scale from zero through precision.
   A non-null value contributes its signed coefficient at the declared scale, and null contributes zero.
   Definition admission refuses unsupported measure types, including Float64.

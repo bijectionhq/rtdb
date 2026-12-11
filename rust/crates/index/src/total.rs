@@ -11,6 +11,8 @@ use crate::projection::{Derived, RowImage};
 use crate::section::{ContributorDigest, IndexRead, SignedEntry, Summary, ValidSlice, WideSummary};
 use serde::{Deserialize, Serialize};
 
+pub mod clearance;
+
 /// A total's evaluation clock. A moving valid instant advances by the same elapsed time as this clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TotalFrame {

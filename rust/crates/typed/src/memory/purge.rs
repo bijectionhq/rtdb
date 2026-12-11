@@ -116,6 +116,8 @@ impl Family {
         self.lineage(id).flat_map(|(_, member)| member.closed_units.iter().copied()).collect()
     }
 
+    pub(super) fn erase_epoch(&self) -> usize { self.erases.len() }
+
     pub(super) fn purged_generation(&self, id: DatabaseId, protection: &[u8; 32]) -> Option<u64> {
         self.lineage(id).filter_map(|(_, member)| member.purged_generations.get(protection)).max()
     }
@@ -389,6 +391,9 @@ impl MemoryDatabase {
                         *section = section.retaining(|signed| !versions.contains(&signed.version));
                         work.sections += 1;
                     }
+                }
+                for unit in units {
+                    state.clearance.close_unit(&unit.0).expect("erasure removes existing clearance contributions");
                 }
                 work.snapshots += 1;
                 if let Some(member) = &self.member {

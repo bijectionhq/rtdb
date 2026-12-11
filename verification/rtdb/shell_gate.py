@@ -15110,6 +15110,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_embedded_bound_clearance_reads_only_the_committed_group_summary(self):
+        shell = "bound-judge"
+        for law, original, mutants in (
+            ("embedded clearance judges one committed Total group entry (R85)",
+             "Ok(self.clearance.section(&key).is_some_and(|entry| entry.support(&group.scope, token, at).clears()))",
+             ("Ok(self.clearance.section(&key).is_some_and(|entry| entry.support(&[], token, at).clears()))",
+              "Ok(self.clearance.section(&key).is_some())")),
+            ("a Total clearance entry reads only presence and the asserted token's support (R85)",
+             "support: group.support.get(&token.0).map_or(0, |support| support.after(at)),",
+             ("support: group.presence.after(at),",)),
+            ("a Total clearance counter excludes an expiry at its deciding instant (R85)",
+             "if at >= self.max { return 0; }", ("if at > self.max { return 0; }",)),
+            ("embedded apply folds the selected projection's assertions and retractions (R85)",
+             "section.apply(entry).map_err(|_| Refusal::EvidenceUnavailable)?;",
+             ("let _ = entry;",)),
+            ("embedded clearance reflects family unit closures before judgement (R85)",
+             "for unit in erased { clearance.close_unit(&unit.0)?; }", ("let _ = erased;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, "embedded clearance never walks signed postings (R85)",
+            "Ok(self.clearance.section(&key).is_some_and(|entry| entry.support(&group.scope, token, at).clears()))",
+            ("let _ = section.entries();\n        Ok(self.clearance.section(&key).is_some_and(|entry| entry.support(&group.scope, token, at).clears()))",),
+        )
+
     def test_group_clearance_uses_only_the_rows_declared_column(self):
         self.check_forbidden_replacements(
             "bound-judge", "clearance cannot ask the typed row port to read a table (R85)",
