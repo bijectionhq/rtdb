@@ -1,0 +1,33 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/publish.rs"
+      ],
+      "require": {
+        "a birth reads each listing's file at the listing's own mask within its share (SHARD-v2 R60 P1 §4)": "let\\s+contributed\\s*=\\s*owned_cells\\(listing\\.owned_of\\(&name\\),\\s*&span\\)\\.intersect\\(share\\);",
+        "a name two listings of a birth hold is read at the union of their cells (SHARD-v2 R60 P1 §4)": "if\\s+let\\s+Some\\(held\\)\\s*=\\s*cells\\.get_mut\\(&name\\)\\s*\\{\\s*\\*held\\s*=\\s*held\\.union\\(&contributed\\);",
+        "a birth keeps each file's listed lifetime, producer included, so every composed file stays inherited (SHARD-v2 R60 P1 §4)": "leaf\\.life\\.insert\\(name,\\s*Life\\s*\\{\\s*removed:\\s*None,\\s*\\.\\.life\\s*\\}\\);",
+        "a birth admits a file whole where its cells cover its span and masks it at the birth's basis otherwise (SHARD-v2 R60 P1 §4)": "if\\s+let\\s+Some\\(owned\\)\\s*=\\s*normalized\\(read,\\s*&span\\)\\s*\\{\\s*next\\.edit_leaf_of\\(&name,\\s*\\|leaf\\|\\s*\\{\\s*leaf\\.masks\\.insert\\(name,\\s*OwnedCells\\s*\\{\\s*owned:\\s*Some\\(owned\\),\\s*mask_at:\\s*basis\\s*\\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages.rs"
+      ],
+      "require": {
+        "a birth's cap reaches every listing's composed files, home's image's included (SHARD-v2 R60 P1 §4)": "for\\s+\\(listing,\\s*share\\)\\s+in\\s+&listings\\s*\\{\\s*cap_floor\\s*=\\s*cap_floor\\.max\\(contributed_through\\(listing,\\s*share\\)\\);",
+        "a birth's child lists no shard root and owns every place (SHARD-v2 R60 P1 §4)": "self\\.reincarnate\\(child,\\s*basis\\)\\.with_places\\(None\\)\\?\\.with_shard_roots\\(Vec::new\\(\\)\\)\\?",
+        "home's share at a birth is every cell no owner holds, and every cell of a table placed at Home (SHARD-v2 R60 P1 §4)": "let\\s+home_share\\s*=\\s*CellMask::all\\(\\)\\.minus\\(&placed\\);[\\s\\S]*?if\\s+at_home\\s*\\{\\s*CellMask::all\\(\\)\\s*\\}\\s*else\\s*\\{\\s*home_share\\.clone\\(\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/purge.rs"
+      ],
+      "require": {
+        "a birth inherits each unit's lowest purge frontier over its listings, none where one lacks it (SHARD-v2 R60 P1 §4, RE5(b))": "rest\\.iter\\(\\)\\.try_fold\\(\\*at,\\s*\\|lowest,\\s*listing\\|\\s*listing\\.get\\(unit\\)\\.map\\(\\|other\\|\\s*lowest\\.min\\(\\*other\\)\\)\\)"
+      }
+    }
+  ]
+}

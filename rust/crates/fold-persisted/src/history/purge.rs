@@ -23,6 +23,18 @@ use rtdb_value::{
 use super::snapshots::{id16, id32, invalid, malformed, required};
 use crate::{proto, schemas::{PURGE_FRONTIERS_ID, PURGE_FRONTIERS_NAME, PURGE_LOGGED_ID, PURGE_LOGGED_NAME}};
 
+impl super::DbHead {
+    /// This head, a birth's child (SHARD-v2 R60 P1 §4), with the purge frontiers its composed root inherits from `listings`,
+    /// the heads of home's image and of every `P*` owner's root ([`PurgeFrontiers::of_birth`]): what the RE5(b) re-purge of the
+    /// child's root reads before the child serves, so a unit some listing never purged is re-purged over every composed file.
+    pub fn with_birth_purge_frontiers(&self, listings: &[&super::DbHead]) -> Self {
+        let frontiers: Vec<&BTreeMap<[u8; 32], u64>> = listings.iter().map(|listing| listing.purge_frontiers()).collect();
+        let mut next = self.clone();
+        next.index_mut().purge_frontiers = PurgeFrontiers::of_birth(&frontiers, self.head().basis.position());
+        next
+    }
+}
+
 /// An owner's log of the K11 completion of the erase at `erase` of `issuer`, which closed `units` (R60 RE5(a)): a control
 /// entry of the owner's own stream, folded at the version it lands at.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,6 +94,18 @@ impl PurgeFrontiers {
 
     pub(crate) fn frontiers(&self) -> &BTreeMap<[u8; 32], u64> { &self.0 }
 
+    /// The frontiers a birth composing `listings` inherits (SHARD-v2 R60 P1 §4, RE5(b) per listing): a unit's lowest frontier
+    /// over every listing, and none where some listing records none, since a file two listings share may hold the unit's
+    /// rows under either and is purged only as far as the less purged of them. Each is lowered to `basis`, the child's first
+    /// position, which no frontier of its head may exceed: a lower frontier only re-purges more.
+    pub(crate) fn of_birth(listings: &[&BTreeMap<[u8; 32], u64>], basis: u64) -> Self {
+        let Some((first, rest)) = listings.split_first() else { return Self::default() };
+        Self(first.iter()
+            .filter_map(|(unit, at)| rest.iter().try_fold(*at, |lowest, listing| listing.get(unit).map(|other| lowest.min(*other)))
+                .map(|lowest| (*unit, lowest.min(basis))))
+            .collect())
+    }
+
     /// A restored register: one that records nothing is never written, and no frontier lies above the head that holds it.
     pub(crate) fn validate(&self, cut: TimedCut) -> Result<()> {
         if self.is_empty() || self.0.values().any(|at| *at > cut.basis.position()) {
@@ -122,6 +146,19 @@ mod tests {
 
     fn logged(units: &[u8]) -> PurgeLogged {
         PurgeLogged { issuer: DatabaseId([1; 16]), erase: Version(4), units: units.iter().map(|unit| [*unit; 32]).collect() }
+    }
+
+    /// R60 P1 §4, RE5(b) (unrun): a birth inherits each unit's lowest frontier over its listings, none where one listing
+    /// records none, never above the child's first position.
+    #[test]
+    fn a_birth_takes_the_lower_purge_frontier_of_its_listings_and_none_where_one_lacks_it() {
+        let home = BTreeMap::from([([1; 32], 30), ([2; 32], 10), ([3; 32], 50)]);
+        let owner = BTreeMap::from([([1; 32], 20), ([3; 32], 90)]);
+        let born = PurgeFrontiers::of_birth(&[&home, &owner], 40);
+        assert_eq!(born.frontiers(), &BTreeMap::from([([1; 32], 20), ([3; 32], 40)]),
+            "the lower of the two, lowered to the basis; a unit the owner never purged is re-purged");
+        assert!(PurgeFrontiers::of_birth(&[], 40).is_empty());
+        assert_eq!(PurgeFrontiers::of_birth(&[&home], 100).frontiers(), &home, "one listing keeps its frontiers");
     }
 
     /// R60 RE5(a) (unrun): a logged completion raises the purge frontier of each unit it names to the version it landed at,

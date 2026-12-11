@@ -289,6 +289,34 @@ impl DbHead {
         Ok(next)
     }
 
+    /// This head, a birth's child (SHARD-v2 R60 P1 §4, "Other head-meta at birth"), with `listing`'s grouped residues at the
+    /// logical places `keep` holds, its share, through `through`, the birth's cut, joined into its own: each admission keeps
+    /// its coordinate and origin, and one the child already holds under the same key, another listing's partial of the same
+    /// place, is summed with it, since a place's total is the sum of its holders' partials. A partial absorbed under a
+    /// `Place` above `u` came after the cut and is not taken. The child's own head starts with none, so folding home's image
+    /// and every `P*` owner's root in turn gives the child the residues of every place at the cut.
+    pub fn with_birth_grouped_carries(
+        &self, listing: &DbHead, keep: impl Fn(&TableRef, &[u8]) -> bool, through: TimedCut, u: Version,
+    ) -> Result<Self> {
+        let cut = (through.system_time, through.basis.version());
+        let taken: Vec<(Admission, WideSummary)> = listing.index.grouped_expiry_carries.0.iter()
+            .filter(|((section, group, at, _, origin), summary)| summary.rows != 0 && *at <= cut
+                && origin.is_none_or(|(_, place)| place <= u.0) && kept_at(&keep, section, group))
+            .map(|(key, summary)| (key.clone(), summary.clone()))
+            .collect();
+        if taken.is_empty() { return Ok(self.clone()); }
+        let mut next = self.clone();
+        let held = &mut next.index_mut().grouped_expiry_carries.0;
+        for (key, summary) in taken {
+            let total = match held.get(&key) {
+                Some(already) => already.add_expiry(&summary)?,
+                None => summary,
+            };
+            held.insert(key, total);
+        }
+        Ok(next)
+    }
+
     /// This head with the giver's grouped partial at the places `keep` holds absorbed under `origin`, the giver's shard and the
     /// version of the `Place` that moved it (SHARD-v2 R44, R57 §3.1): beside this receiver's own partial of the place, which a
     /// read sums with it before overflow applies. The entries under `origin` are **set** to `carries`, so a replayed handoff
@@ -488,5 +516,20 @@ mod tests {
 
         let reopened = DbHead::restore(&absorbed.snapshots().unwrap(), &crate::catalog::roots::host_inventory()).unwrap();
         assert_eq!(read(&reopened), read(&absorbed), "an absorbed residue survives its checkpoint");
+
+        // SHARD-v2 R60 P1 §4 (unrun): a birth folds each listing's residues at its share, summing two holders of one place,
+        // and takes no partial absorbed under a Place above u.
+        let child = fresh(10);
+        let at = child.head();
+        let all = |_: &TableRef, _: &[u8]| true;
+        let born = child.with_birth_grouped_carries(&giver, eu, at, Version(1)).unwrap()
+            .with_birth_grouped_carries(&holder, eu, at, Version(1)).unwrap();
+        assert_eq!(read(&born).rows, 2, "the giver's and the holder's partials of the place sum");
+        let us = |_: &TableRef, place: &[u8]| place == b"us";
+        assert_eq!(child.with_birth_grouped_carries(&giver, us, at, Version(1)).unwrap().moved_grouped_carries(eu).unwrap().len(), 0,
+            "a place outside the listing's share is not taken");
+        assert_eq!(read(&child.with_birth_grouped_carries(&absorbed, all, at, Version(5)).unwrap()).rows, 1,
+            "a partial absorbed under the Place at 6, above u, came after the cut");
+        assert_eq!(read(&child.with_birth_grouped_carries(&absorbed, all, at, Version(6)).unwrap()).rows, 2);
     }
 }

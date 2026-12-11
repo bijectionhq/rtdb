@@ -367,6 +367,27 @@ impl AbsorbedSketches {
     pub fn sketches(&self) -> &BTreeMap<String, Vec<u8>> { &self.sketches }
 }
 
+/// A birth's composed catalog ([`BoundedCatalog::compose_birth`], SHARD-v2 R60 P1 §4).
+#[derive(Clone, Debug)]
+pub struct ComposedBirth {
+    /// The child's catalog: home's image re-identified as the child's, every table composed, no shard root listed.
+    pub catalog: BoundedCatalog,
+    /// The highest data-through of every file composed, home's image's included: the child's `ForkCap.at` lies at or above it.
+    pub cap_floor: Version,
+}
+
+/// The highest data-through of the live files of `listing` that its `share` reads any cell of: the cut each file's trie key
+/// names, as a cap judges an inherited file ([`TableTries`]).
+fn contributed_through(listing: &TableCat, share: &CellMask) -> Version {
+    listing.live_files()
+        .filter(|file| !super::publish::owned_cells(listing.owned_of(&file.meta().object.name), &super::publish::file_span(&file.meta().part))
+            .intersect(share).is_empty())
+        .filter_map(|file| file.descriptor().trie_key.as_deref()?.parse::<rtdb_format::table_keys::TrieKey>().ok())
+        .map(|key| key.through())
+        .max()
+        .unwrap_or(Version(0))
+}
+
 /// The per-table file view handed to scans and point reads: the table's live files.
 #[derive(Debug)]
 pub struct TableTries {
@@ -711,6 +732,54 @@ impl BoundedCatalog {
         next.root.merges.pending.remove(&place);
         next.root.merges.composed.insert(place, at);
         Ok(next)
+    }
+
+    /// A birth's catalog (SHARD-v2 R60 P1 §4, `compose(Birth)`): a fork child or D′, born at one shard at `basis` under the
+    /// database id `child`, from this catalog, home's image at the birth's one `u`, and `owners`, the root of every `P*`
+    /// owner at `u` with its share, the cells it owns at `u`. Home's share is every cell no owner's share holds, and every
+    /// table placed at `Home`. Each table is composed out of every listing that holds it ([`TableCat::compose_birth`]), so
+    /// each file is read at the union of its listings' masks within their shares; no row is copied.
+    ///
+    /// The result is the child's image of home's ([`BoundedCatalog::reincarnate`]): it lists no shard root, owns every
+    /// place, names no anchor table and folds no merge. Its masked files make it write the masked top page. Its fold image is
+    /// home's at `u`, which the caller re-stamps for the child as it does a fork's. The answer's `cap_floor` is the highest
+    /// data-through of every file composed, home's image's included: the child's `ForkCap.at` lies at or above it, so the
+    /// cap judges every inherited file. Refused `BIRTH_COMPOSE` where an owner's share is empty or meets another's, or a
+    /// table one of them holds is not in home's registry.
+    pub async fn compose_birth(&self, child: SpaceId, basis: Version, owners: &[(&BoundedCatalog, CellMask)]) -> Result<ComposedBirth> {
+        let refused = |message: String| Anomaly::from_code(crate::errors::BIRTH_COMPOSE, message);
+        let mut placed = CellMask::default();
+        for (_, share) in owners {
+            if share.is_empty() || !placed.intersect(share).is_empty() {
+                return Err(refused("A birth's owners each hold cells no other holds".to_owned()));
+            }
+            placed = placed.union(share);
+        }
+        let home_share = CellMask::all().minus(&placed);
+        let mut next = self.reincarnate(child, basis).with_places(None)?.with_shard_roots(Vec::new())?;
+        let tables: BTreeSet<TableRef> = self.tables.keys().chain(owners.iter().flat_map(|(owner, _)| owner.tables.keys())).cloned().collect();
+        next.require_registered(tables.iter())
+            .map_err(|CatalogRefusal(decision)| refused(format!("A birth composes a table home does not register: {decision:?}")))?;
+        let mut cap_floor = Version(0);
+        for table in &tables {
+            if self.retirement(table).is_some() { continue; }
+            let at_home = next.schema.placement(table).is_home();
+            let mut listed = vec![(self.loaded_cat(table).await?, if at_home { CellMask::all() } else { home_share.clone() })];
+            if !at_home {
+                for (owner, share) in owners.iter().filter(|(owner, _)| owner.tables.get(table).is_some()) {
+                    listed.push((owner.loaded_cat(table).await?, share.clone()));
+                }
+            }
+            let listings: Vec<(&TableCat, &CellMask)> = listed.iter().map(|(cat, share)| (cat, share)).collect();
+            for (listing, share) in &listings {
+                cap_floor = cap_floor.max(contributed_through(listing, share));
+            }
+            let cat = TableCat::compose_birth(&listings, basis);
+            if cat == listed[0].0 { continue; }
+            next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache);
+            next.tables.edit_scalars(table, |scalars| Scalars { pruned_through: None, ..scalars });
+        }
+        Ok(ComposedBirth { catalog: next, cap_floor })
     }
 
     /// Folds `e` at `at`, the version of the record carrying it under the database's stream map: what the catalog then
@@ -2118,6 +2187,87 @@ mod tests {
         let owned: BTreeMap<u64, Option<CellMask>> = view.files().iter().map(|file| file.object.name.seq).zip(view.owned().iter().cloned()).collect();
         assert_eq!(owned, BTreeMap::from([(100, Some(upper_cells())), (101, Some(CellMask::of([rtdb_value::cell::CellRange::new(0, Some(1 << 63)).unwrap()])))]),
             "each file reads back the cells it is read at");
+    }
+
+    /// SHARD-v2 R60 P1 §4 (unrun; fixtures guessed: an owner split off home is home's image re-identified, flushing beside
+    /// the file it lists by reference): a birth reads each file at the union of its listings' masks within their shares,
+    /// keeps every file inherited, lists no shard root and caps at the highest data-through, home's image's included.
+    #[tokio::test]
+    async fn a_birth_composes_home_and_each_owner_at_their_shares_and_lists_no_shard_root() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let names = rtdb_keys::memory::object_name_key();
+        let empty = BoundedCatalog::empty(database_id(), placed_registry(), store.clone(), names.clone(), Arc::clone(&cache));
+        let home = empty.step(Version(2), &flush(0, 1, 101)).unwrap();
+        let owner_id = shard_catalog_id(database_id(), ShardId(1));
+        let owner = home.with_catalog_id(owner_id).step(Version(3), &flush(1, 2, 100)).unwrap();
+        let child = SpaceId([4; 32]);
+        let born = home.compose_birth(child, Version(5), &[(&owner, upper_cells())]).await.unwrap();
+        let catalog = &born.catalog;
+        assert!(catalog.shard_roots().is_empty() && catalog.places().is_none() && catalog.pending_merges().is_empty(),
+            "the child is born at one shard: no root of roots, every place its own, no merge");
+        assert_eq!(catalog.database_id(), child);
+        let tries = catalog.tries(&table()).await.unwrap();
+        let owned: BTreeMap<u64, Option<CellMask>> = tries.files().iter().map(|file| file.object.name.seq).zip(tries.owned().iter().cloned()).collect();
+        assert_eq!(owned, BTreeMap::from([(100, Some(upper_cells())), (101, None)]),
+            "the owner's file at its share alone; the file both list, home's lower cells joined with the owner's upper ones, whole");
+        assert!(tries.admitted().iter().all(|admitted| *admitted == Version(0)), "every composed file stays inherited");
+        let producers: BTreeMap<u64, SpaceId> = tries.files().iter()
+            .map(|file| (file.object.name.seq, catalog.tables.table_cat(&table(), &catalog.store, &catalog.cache).unwrap()
+                .life_of(&file.object.name).unwrap().producer))
+            .collect();
+        assert_eq!(producers, BTreeMap::from([(100, owner_id), (101, database_id())]), "a birth keeps each file's producer");
+        assert_eq!(born.cap_floor, Version(101), "the cap reaches home's file, whose data-through is the highest");
+
+        let root = written(catalog, &empty.reincarnate(child, Version(5)), &store).await;
+        let installed = BoundedCatalog::install(root, store, names, cache).await.unwrap();
+        let view = installed.tries(&table()).await.unwrap();
+        assert_eq!(view.owned_of(&output(100).name), Some(upper_cells()), "a composed child writes and reads back its masks");
+    }
+
+    /// SHARD-v2 R60 P1 §4 (unrun): a file is not admitted where no listing's share reads a cell of it, a mask a listing
+    /// already holds narrows what it gives, and a name two listings hold is admitted once at the lower admission and first.
+    #[test]
+    fn a_birth_admits_a_shared_name_once_at_its_lower_admission_and_honours_each_listing_s_mask() {
+        use super::super::publish::MergeFence;
+        let own = database_id();
+        let lower = CellMask::of([rtdb_value::cell::CellRange::new(0, Some(1 << 63)).unwrap()]);
+        let record = |event: CatalogEvent| match event { CatalogEvent::Publish(record) => record, _ => unreachable!("a flush") };
+        let early = TableCat::default().publish(Version(2), own, own, &record(flush(0, 1, 101)), MergeFence::NONE).unwrap();
+        fn edit_leaves(cat: &mut TableCat, edit: impl Fn(&mut Leaf)) {
+            let prefixes: Vec<Vec<u8>> = cat.leaves.keys().cloned().collect();
+            for prefix in prefixes { edit(Arc::make_mut(cat.leaves.get_mut(&prefix).unwrap())); }
+        }
+        let mut late = early.clone();
+        edit_leaves(&mut late, |leaf: &mut Leaf| { if let Some(life) = leaf.life.get_mut(&output(101).name) { life.admitted = Version(7); life.first = Version(3); } });
+        // A listing whose mask of 101 already excludes the upper cells gives none of them, whatever its share.
+        let mut masked = early.clone();
+        edit_leaves(&mut masked, |leaf: &mut Leaf| { leaf.masks.insert(output(101).name, OwnedCells { owned: Some(lower.clone()), mask_at: Version(2) }); });
+        let none = CellMask::default();
+        let born = TableCat::compose_birth(&[(&late, &none), (&masked, &upper_cells())], Version(9));
+        assert!(born.live_file(&output(101).name).is_none(), "neither share reads a cell of the file: it is not admitted");
+        let born = TableCat::compose_birth(&[(&late, &lower), (&early, &upper_cells())], Version(9));
+        let life = born.life_of(&output(101).name).unwrap();
+        let first = early.life_of(&output(101).name).unwrap().first.min(Version(3));
+        assert_eq!((life.admitted, life.first, life.removed), (Version(2), first, None), "the lower of the two, live");
+        assert_eq!(born.owned_of(&output(101).name), None, "the two shares cover the span: read whole");
+        let half = TableCat::compose_birth(&[(&early, &lower)], Version(9));
+        assert_eq!(half.owned_of(&output(101).name), Some(&OwnedCells { owned: Some(lower.clone()), mask_at: Version(9) }),
+            "a share short of the span masks the file at the birth's basis");
+    }
+
+    #[tokio::test]
+    async fn a_birth_refuses_owners_whose_shares_overlap_or_are_empty() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let home = BoundedCatalog::empty(database_id(), placed_registry(), store, rtdb_keys::memory::object_name_key(), cache)
+            .step(Version(2), &flush(0, 1, 101)).unwrap();
+        let owner = home.with_catalog_id(shard_catalog_id(database_id(), ShardId(1)));
+        let refused = home.compose_birth(SpaceId([4; 32]), Version(5), &[(&owner, upper_cells()), (&owner, upper_cells())]).await.unwrap_err();
+        assert_eq!(refused.code.name, crate::errors::BIRTH_COMPOSE.name);
+        assert!(home.compose_birth(SpaceId([4; 32]), Version(5), &[(&owner, CellMask::default())]).await.is_err());
+        let alone = home.compose_birth(SpaceId([4; 32]), Version(5), &[]).await.unwrap();
+        assert_eq!(alone.cap_floor, Version(101), "home's image alone still bounds the cap");
     }
 
     #[tokio::test]

@@ -11886,6 +11886,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_birth_composes_its_listings_at_their_shares(self):
+        """SHARD-v2 R60 P1 §4: compose(Birth) reads each file at its listings' masks within their shares, keeps them inherited, and caps over home's image too."""
+        shell = "birth-compose"
+        for law, original, replacement in (
+            ("a birth reads each listing's file at the listing's own mask within its share (SHARD-v2 R60 P1 §4)",
+             "owned_cells(listing.owned_of(&name), &span).intersect(share)", "owned_cells(None, &span).intersect(share)"),
+            ("a name two listings of a birth hold is read at the union of their cells (SHARD-v2 R60 P1 §4)",
+             "*held = held.union(&contributed);", "*held = held.intersect(&contributed);"),
+            ("a birth keeps each file's listed lifetime, producer included, so every composed file stays inherited (SHARD-v2 R60 P1 §4)",
+             "Life { removed: None, ..life }", "Life { removed: None, producer: SpaceId([0; 32]), ..life }"),
+            ("a birth admits a file whole where its cells cover its span and masks it at the birth's basis otherwise (SHARD-v2 R60 P1 §4)",
+             "OwnedCells { owned: Some(owned), mask_at: basis }", "OwnedCells { owned: Some(owned), mask_at: Version(0) }"),
+            ("a birth's cap reaches every listing's composed files, home's image's included (SHARD-v2 R60 P1 §4)",
+             "for (listing, share) in &listings {", "for (listing, share) in &listings[1..] {"),
+            ("a birth's child lists no shard root and owns every place (SHARD-v2 R60 P1 §4)",
+             ".with_places(None)?.with_shard_roots(Vec::new())?", ""),
+            ("home's share at a birth is every cell no owner holds, and every cell of a table placed at Home (SHARD-v2 R60 P1 §4)",
+             "CellMask::all().minus(&placed)", "CellMask::all()"),
+            ("a birth inherits each unit's lowest purge frontier over its listings, none where one lacks it (SHARD-v2 R60 P1 §4, RE5(b))",
+             "listing.get(unit).map(|other| lowest.min(*other))", "listing.get(unit).map(|other| lowest.max(*other))"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_owned_masks_compose_merges_once_fence_them_and_hide_masked_rows(self):
         """SHARD-v2 R60 P1: the composition, the fence, T2, the masked format and the reads that honour masks."""
         shell = "owned-mask"

@@ -483,6 +483,64 @@ impl TableCat {
         next
     }
 
+    /// One table of a birth's composition (SHARD-v2 R60 P1 §4, `compose(Birth)`): the child's table out of `listings`, each
+    /// a listing's table (home's image or a `P*` owner's root, at the birth's one `u`) with the cells of its share. No row is
+    /// copied and no file is rewritten:
+    ///
+    /// - each live file `f` is read at `owned(f) = ⋃_L (owned_L(f) ∩ share_L ∩ span(f))`: a listing's existing mask is
+    ///   honoured, since its rows outside it are another file's; `f` is not admitted where that is empty, and admitted
+    ///   whole, with no mask, where it covers `span(f)`;
+    /// - a name two listings hold is admitted once, under the lower `admitted` and `first` of the two and the `producer` of
+    ///   the listing that admitted it lower, so every file stays a file this child inherited and today's taint rule holds;
+    /// - a masked file's `mask_at` is `basis`, the child's first position: every publication the child plans is planned at
+    ///   or above it, so none is refused `InputMaskChanged` for a mask it was born with;
+    /// - `last_erase` and the history floor are the highest of the listings', and `flushed` and `last_write` too, the
+    ///   listings' versions being one line's.
+    ///
+    /// Removed lifetimes are not carried: the files a listing retired are that listing's database's to collect. A listing
+    /// whose table is retired gives nothing.
+    pub fn compose_birth(listings: &[(&TableCat, &CellMask)], basis: Version) -> Self {
+        let mut next = TableCat::default();
+        let mut cells: BTreeMap<ObjectName, CellMask> = BTreeMap::new();
+        for (listing, share) in listings.iter().filter(|(listing, _)| listing.retired.is_none()) {
+            next.flushed = next.flushed.max(listing.flushed);
+            next.last_write = next.last_write.max(listing.last_write);
+            next.floor = next.floor.max(listing.floor);
+            next.last_erase = next.last_erase.max(listing.last_erase);
+            for file in listing.live_files() {
+                let name = file.meta().object.name;
+                let Some(life) = listing.life_of(&name).copied() else { continue };
+                let span = file_span(&file.meta().part);
+                let contributed = owned_cells(listing.owned_of(&name), &span).intersect(share);
+                if contributed.is_empty() { continue; }
+                if let Some(held) = cells.get_mut(&name) {
+                    *held = held.union(&contributed);
+                    next.edit_leaf_of(&name, |leaf| {
+                        let Some(kept) = leaf.life.get_mut(&name) else { return };
+                        if life.admitted < kept.admitted {
+                            kept.admitted = life.admitted;
+                            kept.producer = life.producer;
+                        }
+                        kept.first = kept.first.min(life.first);
+                    });
+                    continue;
+                }
+                cells.insert(name, contributed);
+                let leaf = Arc::make_mut(next.leaves.entry(file.meta().part.clone()).or_default());
+                leaf.life.insert(name, Life { removed: None, ..life });
+                // The whole descriptor, by reference, so a file's unit filter and derived files come with it.
+                leaf.live.insert(name, LiveFile::clone(file));
+            }
+        }
+        for (name, read) in cells {
+            let Some(span) = next.live_file(&name).map(|file| file_span(&file.part)) else { continue };
+            if let Some(owned) = normalized(read, &span) {
+                next.edit_leaf_of(&name, |leaf| { leaf.masks.insert(name, OwnedCells { owned: Some(owned), mask_at: basis }); });
+            }
+        }
+        next
+    }
+
     /// Drops every derived file each retirement names from every live trie, rewriting only the leaves that held one, then
     /// records each derivation's derived files on the trie it extends, beside the files it already holds.
     /// A derived file is identified by its object name, so a trie may hold several of one definition version.

@@ -110,6 +110,9 @@ pub const SECTION_ROW_BUDGET: Code = Code::new("rtdb.index/section-row-budget", 
 pub const QUERY_FLUSHED_POSITION: Code = Code::new("rtdb/query-flushed-position", Kind::Fault(FaultKind::Internal));
 pub const RANGE_SEEK_UNRESIDENT: Code = Code::new("rtdb/range-seek-unresident", Kind::Fault(FaultKind::Internal));
 pub const RANGE_WORK_UNRESIDENT: Code = Code::new("rtdb/range-work-unresident", Kind::Fault(FaultKind::Internal));
+/// A birth's composition (SHARD-v2 R60 P1 §4) was given owners whose shares are empty or overlap, a table its registry
+/// does not hold, or no listing at all.
+pub const BIRTH_COMPOSE: Code = Code::new("rtdb.shard/birth-compose", Kind::Fault(FaultKind::Internal));
 /// A merge's `Adopted` names a `Place` home's catalog holds no pending merge of (SHARD-v2 R60 P1 §3).
 pub const MERGE_COMPOSE: Code = Code::new("rtdb.shard/merge-compose", Kind::Fault(FaultKind::Internal));
 pub const READ_ADMISSION: Code = Code::new("rtdb.index/read-admission", Kind::Incorrect(IncorrectKind::Invalid));

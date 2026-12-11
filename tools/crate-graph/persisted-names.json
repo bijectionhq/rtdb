@@ -1593,6 +1593,7 @@
    "rtdb.shard-api/unknown-call",
    "rtdb.shard/anchor-invalid",
    "rtdb.shard/attach-elsewhere",
+   "rtdb.shard/birth-compose",
    "rtdb.shard/bound-elsewhere",
    "rtdb.shard/certificate-invalid",
    "rtdb.shard/copied-frame-ambiguous",

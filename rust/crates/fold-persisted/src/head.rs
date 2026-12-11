@@ -366,6 +366,23 @@ impl HeadState {
         Ok(self.census_for_places(keep)?.with_zero_census_moments())
     }
 
+    /// The census of a birth's child (SHARD-v2 R60 P1 §4, "Other head-meta at birth"): each of `listings`, home's image's head
+    /// and every `P*` owner's root's head at the birth's one `u`, gives the census of the rows of its share, those whose cell
+    /// its `keep` holds ([`Self::census_for_split_receiver`], `Cell::Home` being home's), and the child's is their sum
+    /// ([`crate::census::CensusFold::readmit`]). Shares are disjoint, so no row is counted twice. Moments start at zero: the
+    /// child starts its own at its birth time when it opens.
+    pub fn birth_census(listings: &[(&HeadState, &dyn Fn(rtdb_value::cell::Cell) -> bool)]) -> Result<crate::census::CensusFold> {
+        let mut census: Option<crate::census::CensusFold> = None;
+        for (head, keep) in listings {
+            let share = head.census_for_split_receiver(*keep)?.meta.census_fold().clone();
+            match &mut census {
+                Some(census) => census.readmit(&share)?,
+                None => census = Some(share),
+            }
+        }
+        census.ok_or_else(|| Anomaly::from_code(crate::errors::BIRTH_COMPOSE, "A birth composes at least home's image"))
+    }
+
     pub fn with_zero_census_moments(&self) -> Self {
         let mut meta = self.meta.as_ref().clone();
         meta.census_fold_mut().zero_moments();
@@ -1137,6 +1154,20 @@ mod tests {
         assert_eq!(meta.sketches_dropped, Some(crate::catalog::SketchDrop { at: Version(1_000), through: Timestamp(5) }));
         assert_eq!(dropped.snapshot().column_sketches(&docs()).map(BTreeMap::len), Some(0),
             "planning reads the table's sketches again once its log drops them for the erase");
+    }
+
+    /// SHARD-v2 R60 P1 §4 (unrun): a birth's census is each listing's share summed, moments at zero; no listing is refused.
+    #[test]
+    fn a_birth_census_sums_each_listing_s_share() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let (_, flushed) = flushed_head(&store);
+        let all: &dyn Fn(rtdb_value::cell::Cell) -> bool = &|_| true;
+        let none: &dyn Fn(rtdb_value::cell::Cell) -> bool = &|_| false;
+        let alone = HeadState::birth_census(&[(&flushed, all)]).unwrap();
+        assert_eq!(alone.aggregate(), flushed.census_for_split_receiver(|_| true).unwrap().meta.census_fold().aggregate());
+        let joined = HeadState::birth_census(&[(&flushed, all), (&empty(&store), none)]).unwrap();
+        assert_eq!(joined.aggregate(), alone.aggregate(), "a listing whose share holds no row adds nothing");
+        assert_eq!(HeadState::birth_census(&[]).unwrap_err().code.name, crate::errors::BIRTH_COMPOSE.name);
     }
 
     #[tokio::test]

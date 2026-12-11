@@ -294,6 +294,15 @@ impl BoundedCatalog {
         }
     }
 
+    /// The table's fold state, its leaves loaded into the cache if absent: what a composition reads of a catalog whose tables
+    /// it does not hold resident ([`BoundedCatalog::compose_birth`]). A table the catalog does not hold has none.
+    pub(super) async fn loaded_cat(&self, table: &TableRef) -> Result<TableCat> {
+        let Some(slot) = self.tables.get(table) else { return Ok(TableCat::default()) };
+        let leaves = self.load_resident(table).await?.map(|body| body.cat.leaves.clone()).unwrap_or_default();
+        let Scalars { flushed, last_write, last_erase, floor, retired, .. } = slot.scalars;
+        Ok(TableCat { leaves, flushed, last_write, last_erase, floor, retired })
+    }
+
     /// Loads the table's leaf pages into the cache if absent; the TrieCatalog view for scans and point reads.
     pub async fn tries(&self, table: &TableRef) -> Result<Arc<TableTries>> {
         let Some(slot) = self.tables.get(table) else { return Ok(Arc::new(TableTries::of(table, None, None, self.root.database_id))); };
