@@ -4422,10 +4422,6 @@ class ShellTests(unittest.TestCase):
         # SHARD-v2 R60 guard: home's `Forks` reads home's root of roots alone, so every entry refuses a database of shards.
         shell = "shard-lifecycle-guard"
         for law, original, replacements in (
-            ("the sharded refusal is the final unsupported code rtdb.shard/restore-unsupported-sharded",
-             'Code::new("rtdb.shard/restore-unsupported-sharded", Kind::Unsupported(UnsupportedKind::Unsupported));',
-             ('Code::new("rtdb.shard/restore-unsupported-sharded", Kind::Busy(BusyKind::Busy));',
-              'Code::new("rtdb.shard/restore-unsupported-sharded-renamed", Kind::Unsupported(UnsupportedKind::Unsupported));')),
             ("a parked database's fork and loss successor are judged once its root is loaded, and a refusal closes the opened edge",
              "        if let Err(refused) = admit(self) {", ("        if let Ok(()) = admit(self) {",)),
             ("an awake restore of a running database of shards goes through the shard runtime's restore before it reads the head (SHARD-v2 R60 §4)",
@@ -4452,6 +4448,15 @@ class ShellTests(unittest.TestCase):
              ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
+        # R60 P1: every path is lifted, so the retired refusal comes back neither as a constant nor under its persisted name.
+        line = 'pub const REPURGE_UNAVAILABLE: Code = Code::new("rtdb/repurge-unavailable", Kind::Busy(BusyKind::Busy));'
+        self.check_forbidden_replacements(
+            shell,
+            "the retired sharded refusal rtdb.shard/restore-unsupported-sharded has no constant: every fork, restore and declared-loss path at N > 1 runs for real (SHARD-v2 R60, R60 P1)",
+            line,
+            ('pub const RESTORE_UNSUPPORTED_SHARDED: Code =\n    Code::new("rtdb.shard/restore-unsupported-sharded", Kind::Unsupported(UnsupportedKind::Unsupported));\n' + line,
+             'pub const SHARDED_REFUSED: Code = Code::new("rtdb.shard/restore-unsupported-sharded", Kind::Busy(BusyKind::Busy));\n' + line),
+        )
 
     def test_a_restore_of_shards_pauses_flushes_and_cuts_the_whole_line(self):
         # SHARD-v2 R60 §1, §4, L1, M1, M2, L7: the restore in place of a database of more than one shard.
@@ -4592,7 +4597,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "shard-owner-loss", law,
             "                return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,\n                    \"Home's loss is the database's own",
-            ("                return Err(Anomaly::from_code(rtdb_writer::errors::RESTORE_UNSUPPORTED_SHARDED,\n                    \"Home's loss is the database's own",),
+            ("                return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,\n                    \"Home's loss is the database's own",),
         )
         self.check_rejected_replacements("shard-owner-loss", law, "            if loss.shard == ShardId::HOME {", ("            if false {",))
 

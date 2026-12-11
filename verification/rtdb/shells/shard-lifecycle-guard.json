@@ -4,8 +4,8 @@
       "paths": [
         "rust/crates/writer/src/errors.rs"
       ],
-      "require": {
-        "the sharded refusal is the final unsupported code rtdb.shard/restore-unsupported-sharded": "pub\\s+const\\s+RESTORE_UNSUPPORTED_SHARDED:\\s+Code\\s+=\\s+Code::new\\(\"rtdb\\.shard/restore\\-unsupported\\-sharded\",\\s+Kind::Unsupported\\(UnsupportedKind::Unsupported\\)\\);"
+      "forbid": {
+        "the retired sharded refusal rtdb.shard/restore-unsupported-sharded has no constant: every fork, restore and declared-loss path at N > 1 runs for real (SHARD-v2 R60, R60 P1)": "restore\\-unsupported\\-sharded|RESTORE_UNSUPPORTED_SHARDED"
       }
     },
     {

@@ -185,7 +185,6 @@ async fn home_named_as_a_lost_owner_is_refused_as_the_database_s_own_loss_before
     let loss = crate::OwnerLoss { shard: ShardId::HOME, successor: Uuid::from_u128(0x484f_4d45), evidence };
     let refused = writer.declare_owners_lost(vec![loss]).await.unwrap_err();
     assert_eq!(refused.code.name, crate::errors::TOPOLOGY_INVALID.name, "{refused:?}");
-    assert_ne!(refused.code.name, rtdb_writer::errors::RESTORE_UNSUPPORTED_SHARDED.name, "home's loss is routed, never unsupported");
     assert!(refused.message.as_deref().is_some_and(|message| message.contains("DeclareLost")), "it names the database's declaration: {refused:?}");
     assert_eq!(writer.sharded().unwrap().home().placement(), placement, "nothing was declared");
     assert!(writer.sharded().unwrap().home().declared_losses().is_empty(), "home holds no declared loss");

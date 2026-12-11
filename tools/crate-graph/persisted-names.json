@@ -1662,7 +1662,6 @@
    "rtdb.shard/reaction-restore-inexact",
    "rtdb.shard/read-empty",
    "rtdb.shard/reader-scope-not-admitted",
-   "rtdb.shard/restore-unsupported-sharded",
    "rtdb.shard/restoring",
    "rtdb.shard/root-uncovered",
    "rtdb.shard/root-unlisted",
@@ -13551,6 +13550,12 @@
     "error.code rtdb.shard/readmit"
    ],
    "reason": "SHARD-v2 R60 P1 \u00a73: the masked composition replaces the flat re-admission and its merge guard; readmit, merge-unsupported-after-flush and merge-adopted-unreadmittable retire, merge-compose and merge-giver-unrooted (M0) are new"
+  },
+  {
+   "names": [
+    "error.code rtdb.shard/restore-unsupported-sharded"
+   ],
+   "reason": "SHARD-v2 R60, R60 P1: every fork, restore and declared-loss path at N > 1 is wired; the sharded refusal is retired and its name is never reused"
   }
  ]
 }

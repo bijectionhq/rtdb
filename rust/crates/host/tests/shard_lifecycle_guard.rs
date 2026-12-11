@@ -1,6 +1,6 @@
 //! SHARD-v2 R60 guard, lifted path by path (UNRUN; the fixtures follow `shard_erase.rs` and are guesses where marked): fork, restore and
-//! declared loss of a database of more than one shard are refused, finally, with `rtdb.shard/restore-unsupported-sharded`,
-//! until R60 wires the real path. At N = 1 the same calls are unchanged. Lifted: the restore in place (R60 §4), an owner's
+//! declared loss of a database of more than one shard were refused with `rtdb.shard/restore-unsupported-sharded` until
+//! R60 wired each real path; every path is now lifted and the code is retired. At N = 1 the same calls are unchanged. Lifted: the restore in place (R60 §4), an owner's
 //! declared loss (S4), a fork's birth, composed at one u = w through the shard runtime (R60 P1 §4), its filtered form, and the
 //! fork root, fork point and retained root, home's root of roots chosen through the shard runtime (R60 S1).
 #![cfg(feature = "hosted")]
