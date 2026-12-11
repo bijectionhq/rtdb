@@ -123,7 +123,8 @@ struct PlacedWitnessCut {
 impl PlacedWitnessCut {
     async fn pin_membership_union(
         &self, witness: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
-        locate: &(dyn Fn(&TableRef, &[u8]) -> rtdb_value::id::Place + Sync), cut: Cut,
+        locate: &(dyn Fn(&TableRef, &[u8]) -> rtdb_value::id::Place + Sync), registry: &mut dyn rtdb_shard::RegistryAdmission,
+        cut: Cut,
     ) -> Result<rtdb_shard::PinnedCut> {
         let at = cut.basis.version();
         let since = witness.cut().basis.position().min(at.0);
@@ -135,7 +136,7 @@ impl PlacedWitnessCut {
         let mut discovery = vec![registry];
         for membership in witness.footprint().memberships() {
             let pin = self.reads.pin_cut_for_membership(
-                &self.source, &data, &witness.selection().places, Some(membership), locate, since, at,
+                &self.source, &data, &witness.selection().places, Some(membership), locate, &mut *registry, since, at,
             ).await?;
             if pin.time(&self.source).await? != cut.system_time { return Err(missing_witness_owner()); }
             owners.extend(pin.shards());
@@ -818,10 +819,16 @@ impl PlacedDatabase {
             let tables: Vec<_> = std::iter::once(witness.selection().table.table_ref())
                 .chain(memberships.map(|membership| membership.section.table.clone())).collect();
             let locate = |table: &TableRef, name: &[u8]| head.row_iids(table).place(&EntityId::Binary(name.to_vec()));
+            // The registry's reader scope applies while the witness's members are discovered (ix-placeset).
+            let mut budget = self.storage.read_budget()?;
+            let definitions = crate::feeds::registry_definitions(head, &self.storage, observed.cut, &mut budget).await?;
+            let mut registry = crate::feeds::ScopedRegistry {
+                storage: &self.storage, scope, definitions: &definitions, cut: observed.cut, budget: &mut budget,
+            };
             let pin = if witness.footprint().memberships().nth(1).is_some() {
-                placed.pin_membership_union(witness, &locate, observed.cut).await?
+                placed.pin_membership_union(witness, &locate, &mut registry, observed.cut).await?
             } else {
-                placed.reads.pin_cut_for_witness(&placed.source, witness, &locate, observed.cut.basis.version()).await?
+                placed.reads.pin_cut_for_witness(&placed.source, witness, &locate, &mut registry, observed.cut.basis.version()).await?
             };
             if pin.time(&placed.source).await? != observed.cut.system_time {
                 return Err(missing_witness_owner());

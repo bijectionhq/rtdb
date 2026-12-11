@@ -27,7 +27,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::Place, timestamp:
 
 use rtdb_value::{id::TableRef, index_key::KeyRange};
 
-use rtdb_index::{section::SectionKey, witness::{MembershipRange, WitnessEvidence}};
+use rtdb_index::{projection::VersionId, section::SectionKey, witness::{MembershipRange, WitnessEvidence}};
 use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};
 use super::index_read::{IndexSections, SectionSource};
 use super::read::{ShardReader, ShardReads, not_running};
@@ -72,6 +72,19 @@ impl PinnedShard {
         self.require_held()?;
         source.sections(&self.head, key, range, self.version).await
     }
+}
+
+/// Which registry rows a reader may see while the owners its membership nominates are discovered (ix-placeset; R18 under the
+/// committed R52 mask): the scope the typed evaluator applies to the answer's destinations, applied before a grant can nominate
+/// a destination owner, so a hidden grant never opens one.
+#[async_trait::async_trait]
+pub trait RegistryAdmission: Send {
+    /// The versions among `rows`, storage keys of `registry`'s rows that `part` holds at the cut, that the reader is admitted to,
+    /// `part`'s state admitted under `family`. `None` where the reader sees every row of the registry, an empty set where it
+    /// sees none of them.
+    async fn admitted(
+        &mut self, part: &PinnedShard, family: &Arc<LineageErasures>, registry: &TableRef, rows: BTreeSet<Vec<u8>>,
+    ) -> Result<Option<BTreeSet<VersionId>>>;
 }
 
 /// A read's snapshot across the shards that own its places, at one version, holding their retention while it lives.
@@ -276,11 +289,13 @@ impl ShardReads {
     /// so movement and failover use the same rule; the membership is discovered by [`ShardReads::pin_cut_for_membership`].
     pub async fn pin_cut_for_witness(
         &self, source: &SectionSource, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
-        locate: &(dyn Fn(&TableRef, &[u8]) -> Place + Sync), at: Version,
+        locate: &(dyn Fn(&TableRef, &[u8]) -> Place + Sync), registry: &mut dyn RegistryAdmission, at: Version,
     ) -> Result<PinnedCut> {
         let since = witness.cut().basis.position().min(at.0);
         let predicate = witness.selection().predicate();
-        self.pin_cut_for_membership(source, &predicate.table.table_ref(), &predicate.places, witness.footprint().membership(), locate, since, at).await
+        self.pin_cut_for_membership(
+            source, &predicate.table.table_ref(), &predicate.places, witness.footprint().membership(), locate, registry, since, at,
+        ).await
     }
 
     /// The one pinned cut a read of a table's places and a membership group is admitted under (SHARD-v2 R41/R43, ix-placeset): the
@@ -291,15 +306,17 @@ impl ShardReads {
     ///   admitted, erasure-masked signed sections nominate at `at` ([`MembershipRange::members_at`], the one selector typed admission
     ///   uses, over the group's valid window at the cut's line time) are located under the **data** table, so a member that was granted
     ///   after the witness was issued, and had no data then, still has its owner in the cut. The group itself is located under the
-    ///   table of its section. An empty data result still holds the membership owner.
+    ///   table of its section. An empty data result still holds the membership owner. Only the registry rows `registry` admits
+    ///   the reader to nominate a member ([`RegistryAdmission`]): a grant hidden from the reader never opens an owner.
     /// - A selection that names no place and no membership group reads the whole data table, so every owner of it is held. One
     ///   that names a group and no place reads only the members the group admits: the narrowing is the discovery above, so a shard
     ///   owning none of them, and not the group, is never opened.
     /// - The cut is opened once the discovered owners are known, and the discovery cut is dropped only after it: both took their
     ///   line time from the same version line, which is checked equal, never assumed.
+    #[allow(clippy::too_many_arguments)]
     pub async fn pin_cut_for_membership(
         &self, source: &SectionSource, data: &TableRef, places: &BTreeSet<Vec<u8>>, membership: Option<&MembershipRange>,
-        locate: &(dyn Fn(&TableRef, &[u8]) -> Place + Sync), since: u64, at: Version,
+        locate: &(dyn Fn(&TableRef, &[u8]) -> Place + Sync), registry: &mut dyn RegistryAdmission, since: u64, at: Version,
     ) -> Result<PinnedCut> {
         let owners_of = |table: &TableRef, name: &[u8]| self.placement.owners_between(locate(table, name), since.min(at.0), at.0);
         let mut shards = BTreeSet::new();
@@ -324,7 +341,10 @@ impl ShardReads {
         for part in discovery.parts() {
             let sections = part.index(source, &membership.section, &membership.range).await?;
             let read = sections.read();
-            for member in membership.members_at(&read, time) {
+            let rows: BTreeSet<Vec<u8>> = membership.registry_keys_at(&read, time).collect();
+            let admitted = registry.admitted(part, discovery.family(), &membership.section.table, rows).await?;
+            let visible = read.with_admitted_versions(admitted.as_ref());
+            for member in membership.members_at(&visible, time) {
                 shards.extend(owners_of(data, &member)?);
             }
         }

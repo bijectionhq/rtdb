@@ -160,7 +160,7 @@ pub(crate) async fn read_typed_at(
             query.predicate.table.is_held() && query.predicate.table.table_ref() == *table && read::query_unit(query).is_some()
         })).collect();
     if placed_database && (indexed || !placed_tables.is_empty()) {
-        source.open_placed(queries, &placed_tables, &admission).await?;
+        source.open_placed(queries, &placed_tables, &mut admission).await?;
         // One pinned cut, one time: expiry and visibility are judged at the version line's time at the cut, the same for
         // every owner (SHARD-v2 R36), and a cursor binds the state of every owner it read, not home's alone.
         cut = source.cut;
@@ -238,6 +238,48 @@ struct PlacedCut {
     held_units: bool,
 }
 
+/// The registry rows a reader is admitted to while a membership's owners are discovered (ix-placeset; R18 under the committed
+/// R52 mask): the row admission the typed evaluator gives the answer's destinations, read at each discovery owner's own head,
+/// so a grant hidden from the reader never nominates a destination owner.
+pub(crate) struct ScopedRegistry<'a> {
+    pub(crate) storage: &'a DatabaseFiles,
+    pub(crate) scope: &'a ReaderScope,
+    pub(crate) definitions: &'a BTreeMap<TableName, Defined>,
+    /// The discovery's cut and its line time.
+    pub(crate) cut: Cut,
+    pub(crate) budget: &'a mut ReadBudget,
+}
+
+#[async_trait]
+impl rtdb_shard::RegistryAdmission for ScopedRegistry<'_> {
+    async fn admitted(
+        &mut self, part: &rtdb_shard::PinnedShard, family: &Arc<rtdb_fold_core::erasure::LineageErasures>, registry: &TableRef,
+        rows: BTreeSet<Vec<u8>>,
+    ) -> Result<Option<BTreeSet<VersionId>>> {
+        let head = CapturedHead::from(rtdb_shard::admit_owner(part.head(), family));
+        let cut = at_owner(&head, self.cut);
+        let access = self.scope.for_table(visibility_at_cut(&head, registry, cut.basis).is_some());
+        if access == RowAccess::All { return Ok(None); }
+        if access == RowAccess::Hidden { return Ok(Some(BTreeSet::new())); }
+        let name = TableName::new(&registry.schema, &registry.table)
+            .ok_or_else(|| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "The membership registry is not a typed table"))?;
+        let defined = self.definitions.get(&name).ok_or_else(|| unknown_table(&name))?;
+        let captured = OrderedRanges::open(&head, self.storage, cut, &BTreeSet::from([registry.clone()])).await?;
+        let ranges = rows.iter().map(|row| rtdb_typed::seek::row_point(row)).collect();
+        let found = seek_rank_rows(&head, &captured, cut, self.scope, defined, ranges, cut.system_time, self.budget).await?;
+        Ok(Some(found.into_iter().flatten().map(|(version, _)| version).collect()))
+    }
+}
+
+/// The typed definitions `head` holds at `cut`, which a registry's rows are read under while a witness's membership is
+/// discovered ([`ScopedRegistry`]).
+pub(crate) async fn registry_definitions(
+    head: &CapturedHead, storage: &DatabaseFiles, cut: Cut, budget: &mut ReadBudget,
+) -> Result<BTreeMap<TableName, Defined>> {
+    let captured = OrderedRanges::open(head, storage, cut, &BTreeSet::from([cells::definitions()])).await?;
+    registered(&captured, budget).await
+}
+
 fn shard_sections(storage: &DatabaseFiles, budget: &ReadBudget) -> ShardSections {
     ShardSections::new(Arc::clone(storage.engine_files()), Arc::clone(budget.0.reservation().budget()))
 }
@@ -282,7 +324,7 @@ impl DurableSections<'_> {
     }
 
     /// Holds the union of the request's owners at the admitted version.
-    async fn open_placed(&mut self, queries: &[Query], placed_tables: &[TableRef], budget: &ReadBudget) -> Result<()> {
+    async fn open_placed(&mut self, queries: &[Query], placed_tables: &[TableRef], budget: &mut ReadBudget) -> Result<()> {
         let (reads, admission) = self.shard_read.ok_or_else(missing_rank_owner)?;
         let at = self.cut.basis.version();
         admission.require_cut(at.0)?;
@@ -314,7 +356,12 @@ impl DurableSections<'_> {
                 let dependency = read::membership_dependency(
                     &registry.def, membership, family, self.generation(&membership.registry.table.table_ref()), self.cut.system_time,
                 )?;
-                let pin = reads.pin_cut_for_membership(&source, &data, &predicate.places, Some(&dependency), &locate, at.0, at).await?;
+                let mut registry_scope = ScopedRegistry {
+                    storage: self.storage, scope: self.scope, definitions, cut: self.cut, budget: &mut *budget,
+                };
+                let pin = reads.pin_cut_for_membership(
+                    &source, &data, &predicate.places, Some(&dependency), &locate, &mut registry_scope, at.0, at,
+                ).await?;
                 if pin.time(&source).await? != self.cut.system_time { return Err(membership_time_mismatch()); }
                 owners.extend(pin.shards());
                 membership_pins.push(pin);

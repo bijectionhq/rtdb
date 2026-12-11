@@ -138,7 +138,7 @@ pub use read::{
 };
 pub use certified::CertifiedRounds;
 pub use change_scan::{Access, AddressEvents, EventAddress, Marker, address_events, admits_historical, admits_reader, EventPosition, MergedPage, OwnerPage, PageLimits, ScanEvent, historical_owners, merge as merge_change_pages, scan_historical_owner as scan_historical_change_owner, scan_owner as scan_change_owner};
-pub use pinned::{PinnedCut, PinnedShard};
+pub use pinned::{PinnedCut, PinnedShard, RegistryAdmission};
 pub use ranked::{OwnerStatistics, RankedCut, observed_epochs};
 pub use read_lease::ReadLease;
 pub use index_read::{IndexSections, SectionSource};
