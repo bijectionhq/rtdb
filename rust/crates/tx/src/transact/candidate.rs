@@ -591,6 +591,7 @@ impl<'a> Candidate<'a> {
     fn write(&mut self, table: &TableRef, id: EntityId, valid: Interval, put: Option<(StructFields<Value>, Option<Timestamp>)>) -> Result<()> {
         self.remember(table, &id)?;
         let system_from = self.cut.system_time;
+        let position = Some(self.cut.basis.position());
         let mut writes = Vec::new();
         match put {
             Some((mut cells, expires_at)) => {
@@ -607,7 +608,7 @@ impl<'a> Candidate<'a> {
         }
         let by_column = self.placement(table).column().is_some_and(|column| column != "_id");
         for (valid, cells) in writes {
-            self.own(table, &id).versions.insert(0, Version { system_from, valid, cells: cells.clone() });
+            self.own(table, &id).versions.insert(0, Version { system_from, position, valid, cells: cells.clone() });
             self.effects.push(match cells {
                 Some(cells) => Effect::Put { table: table.clone(), valid, cells },
                 // A row of a table placed by another column is deleted at the iid the decision keyed it at (the TTL's
@@ -625,7 +626,8 @@ impl<'a> Candidate<'a> {
     fn delete_at(&mut self, table: &TableRef, id: EntityId, iid: rtdb_value::id::Iid, valid: Interval) -> Result<()> {
         self.remember(table, &id)?;
         let system_from = self.cut.system_time;
-        self.own(table, &id).versions.insert(0, Version { system_from, valid, cells: None });
+        let position = Some(self.cut.basis.position());
+        self.own(table, &id).versions.insert(0, Version { system_from, position, valid, cells: None });
         self.effects.push(Effect::DeletePlaced { table: table.clone(), id, iid, valid });
         self.touched.insert(table.clone());
         Ok(())

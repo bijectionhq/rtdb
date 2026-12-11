@@ -92,6 +92,7 @@ pub(crate) fn count_key(range: &CountRange, index: &IndexDefinition, at: Timesta
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Version {
     pub(crate) system_from: Timestamp,
+    pub(crate) position: Option<u64>,
     pub(crate) valid: Interval,
     /// `None` for a delete; a redacted put also reads as absent.
     pub(crate) cells: Option<StructFields<Value>>,
@@ -104,7 +105,11 @@ impl Version {
             StoredOperation::Delete | StoredOperation::Redacted => None,
             StoredOperation::Erase => return None,
         };
-        Some(Self { system_from: event.system_from, valid: event.valid_time, cells })
+        Some(Self { system_from: event.system_from, position: event_version(event), valid: event.valid_time, cells })
+    }
+
+    pub(crate) fn written_after(&self, cut: Cut) -> bool {
+        written_after(self.position, self.system_from, cut)
     }
 
     pub(crate) fn written(&self) -> Option<Basis> {
@@ -127,8 +132,16 @@ fn versions(events: &[StoredEvent]) -> Vec<Version> {
     events.iter().map_while(Version::from_event).collect()
 }
 
-fn is_erase_after(event: &StoredEvent, at: Timestamp) -> bool {
-    matches!(event.operation, StoredOperation::Erase) && event.system_from > at
+fn event_version(event: &StoredEvent) -> Option<u64> {
+    event.position.and_then(|position| u64::try_from(position.transaction.0).ok())
+}
+
+fn written_after(position: Option<u64>, time: Timestamp, cut: Cut) -> bool {
+    position.map_or(time > cut.system_time, |position| position > cut.basis.position())
+}
+
+fn is_erase_after(event: &StoredEvent, at: Cut) -> bool {
+    matches!(event.operation, StoredOperation::Erase) && written_after(event_version(event), event.system_from, at)
 }
 
 /// The version visible at valid time `at` in a newest-first history.
@@ -317,11 +330,11 @@ impl<'a> Reads<'a> {
 
     /// Whether an erase of `iid` committed after `at`. [`Self::history`] stops at an erase, so
     /// a claim over erased history asks this instead.
-    pub(crate) fn erased_after(&self, table: &TableRef, iid: Iid, at: Timestamp) -> Result<bool> {
+    pub(crate) fn erased_after(&self, table: &TableRef, iid: Iid, at: Cut) -> Result<bool> {
         Ok(self.point(table, iid)?.iter().any(|event| is_erase_after(event, at)))
     }
 
-    pub(crate) fn table_erased_after(&self, table: &TableRef, at: Timestamp) -> Result<bool> {
+    pub(crate) fn table_erased_after(&self, table: &TableRef, at: Cut) -> Result<bool> {
         Ok(self.range(table, &[], &[])?.iter().flat_map(|(_, events)| events).any(|event| is_erase_after(event, at)))
     }
 

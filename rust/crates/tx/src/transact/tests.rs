@@ -279,13 +279,64 @@ fn bytes_that_do_not_re_encode_to_themselves_are_not_a_canonical_request() {
 #[test]
 fn an_expired_interval_reads_as_absent_while_the_put_interval_is_visible() {
     let put = Version {
-        system_from: Timestamp(10), valid: Interval::new(Timestamp(10), Timestamp(20)).unwrap(),
+        system_from: Timestamp(10), position: None, valid: Interval::new(Timestamp(10), Timestamp(20)).unwrap(),
         cells: Some(StructFields::from([("_id".into(), Value::Utf8("a".into()))])),
     };
-    let expired = Version { system_from: Timestamp(10), valid: Interval::new(Timestamp(20), Timestamp::MAX).unwrap(), cells: None };
+    let expired = Version { system_from: Timestamp(10), position: None, valid: Interval::new(Timestamp(20), Timestamp::MAX).unwrap(), cells: None };
     let history = [expired, put];
     assert!(visible(&history, Timestamp(15)).is_some());
     assert!(visible(&history, Timestamp(25)).is_none());
+}
+
+#[tokio::test]
+async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Result<()> {
+    use std::collections::BTreeSet;
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_fold_persisted::{live::TransactionBuffer, persisted::ReadKey};
+    use rtdb_value::claim::{ClaimFootprint, ClaimRegion};
+
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let budget = MemoryBudget::new(1 << 20);
+    let mut head = HeadState::empty(
+        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let table = TableRef::new("public", "docs");
+    let keep = EntityId::Integer(1);
+    let erase = EntityId::Integer(2);
+    let cut = |position| Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(10) };
+    for version in [1, 2] {
+        let at = cut(version);
+        let mut tx = TransactionBuffer::new(head.snapshot().clone(), db_writer::tx_key(at)?, Arc::clone(&budget))?;
+        let row = |id: &EntityId| StructFields::from([("_id".into(), id.as_value()), ("revision".into(), Value::I64(version as i64))]);
+        tx.put(table.clone(), row(&keep), Interval::ALL)?;
+        if version == 1 {
+            tx.put(table.clone(), row(&erase), Interval::ALL)?;
+        } else {
+            tx.erase(table.clone(), &erase)?;
+        }
+        let live = head.live().apply(&tx.stage()?)?;
+        head = HeadState::from_parts((**head.catalog()).clone(), Arc::new(head.meta.advance(at)?), live, head.snapshot().lineage_keys().clone())?;
+    }
+    let iids = [&keep, &erase].map(|id| head.snapshot().lineage_keys().table(&table).of(id));
+    let keys: BTreeSet<_> = iids.into_iter().map(|iid| ReadKey::Point { table: table.clone(), iid })
+        .chain([ReadKey::BatchTime { pos: 1 }]).collect();
+    let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
+    let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget)?;
+    let prefetched = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, cut(2), &mut admission).await?;
+    let reads = db_writer::Reads::new(&prefetched, &head);
+    let view = state::View { head: &head, cut: cut(2), reads: &reads };
+    for iid in iids {
+        let claim = |version| ClaimEvidence {
+            basis: cut(version).basis, footprint: ClaimFootprint::from_regions([ClaimRegion::Row { table: table.clone(), iid }]),
+            binding: Default::default(),
+        };
+        let visibility = DecisionVisibility::unrestricted();
+        assert!(!decide::claim_unchanged(&view, &claim(1), Timestamp(10), &visibility)?);
+        assert!(decide::claim_unchanged(&view, &claim(2), Timestamp(10), &visibility)?);
+    }
+    Ok(())
 }
 
 /// An erase under a hold copies each erased version into `sys.held`, and every typed erase writes its rows' change

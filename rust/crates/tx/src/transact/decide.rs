@@ -261,7 +261,7 @@ fn count_at_most(rows: &dyn Rows, range: &CountRange, time: Timestamp, visibilit
 
 /// Nothing in the claim's footprint changed between its cut and `now`: no write, no erase, no
 /// redeclaration, and no valid-time boundary crossed the reader's clock.
-fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp, visibility: &DecisionVisibility) -> Result<bool> {
+pub(super) fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp, visibility: &DecisionVisibility) -> Result<bool> {
     let basis = claim.basis;
     let cut = state::claim_cut(rows.meta(), rows.reads(), rows.head(), basis)?;
     let meta = rows.meta();
@@ -271,14 +271,14 @@ fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp, visib
             require_version(visibility, rows.meta(), table, version)?;
         }
         Ok(history.iter().any(|version| {
-            version.system_from > cut.system_time || crossed(version.valid.lower()) || crossed(version.valid.upper())
+            version.written_after(cut) || crossed(version.valid.lower()) || crossed(version.valid.upper())
         }))
     };
     let redeclared = |table: &TableRef| meta.defined_at(table).is_some_and(|at| at > basis);
     let Some(regions) = claim.footprint.regions() else {
         if meta.changed_catalog().is_some_and(|at| at > basis) { return Ok(false); }
         for (table, _) in meta.tables(meta.head().basis) {
-            if rows.reads().table_erased_after(table, cut.system_time)? { return Ok(false); }
+            if rows.reads().table_erased_after(table, cut)? { return Ok(false); }
             for (_, history) in rows.entities(table)? {
                 if changed(table, &history)? { return Ok(false); }
             }
@@ -289,7 +289,7 @@ fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp, visib
         let table = region.table();
         if redeclared(table) { return Ok(false); }
         if let ClaimRegion::Row { iid, .. } = region {
-            if rows.reads().erased_after(table, *iid, cut.system_time)? { return Ok(false); }
+            if rows.reads().erased_after(table, *iid, cut)? { return Ok(false); }
             let history = state::current_generation(meta, table, rows.reads().history_iid(table, *iid)?);
             if changed(table, &history)? { return Ok(false); }
             continue;
@@ -303,7 +303,7 @@ fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp, visib
             }
             _ => None,
         };
-        if rows.reads().table_erased_after(table, cut.system_time)? { return Ok(false); }
+        if rows.reads().table_erased_after(table, cut)? { return Ok(false); }
         for (_, history) in rows.entities(table)? {
             if let Some((column, lower, upper)) = &range
                 && !history.iter().filter_map(|version| version.cells.as_ref())

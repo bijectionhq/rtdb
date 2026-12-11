@@ -96,6 +96,8 @@ rule BufferWriteOperation {
 
 rule AttachClaimGuard {
     -- A transaction attaches an Unchanged guard carrying a QueryClaim issued by read.
+    -- For SQL, a later version in the claimed footprint invalidates the claim even when the version has the claimed cut's system time.
+    -- Valid-time boundary crossings are evaluated by time.
     when: GuardAttached(tx, guard)
     requires: tx.state == open and (guard.kind == unchanged implies guard.claim != null)
 

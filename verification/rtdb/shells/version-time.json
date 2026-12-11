@@ -52,6 +52,13 @@
       }
     },
     {
+      "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
+      "require": {
+        "a positioned row change is after a SQL claim only by version": "position\\.map_or\\(time > cut\\.system_time, \\|position\\| position > cut\\.basis\\.position\\(\\)\\)",
+        "the SQL claim tests an erase by its recorded version too": "matches!\\(event\\.operation, StoredOperation::Erase\\) && written_after\\(event_version\\(event\\), event\\.system_from, at\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/shard/src/model/laws.rs"
       ],

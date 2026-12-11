@@ -218,7 +218,7 @@ mod tests {
 
     fn put(room: &[u8], from: i64, until: Timestamp) -> Version {
         Version {
-            system_from: Timestamp(from), valid: Interval::new(Timestamp(from), until).unwrap(),
+            system_from: Timestamp(from), position: None, valid: Interval::new(Timestamp(from), until).unwrap(),
             cells: Some(StructFields::from([("room".into(), Value::Binary(room.to_vec()))])),
         }
     }

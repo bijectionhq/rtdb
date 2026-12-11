@@ -9500,6 +9500,16 @@ class ShellTests(unittest.TestCase):
             ("self.head.meta.definition_at(table, self.cut.system_time).map_or(0, |definition| definition.generation)",),
         )
         self.check_rejected_replacements(
+            shell, "a positioned row change is after a SQL claim only by version",
+            "position.map_or(time > cut.system_time, |position| position > cut.basis.position())",
+            ("time > cut.system_time", "position.map_or(time > cut.system_time, |position| position >= cut.basis.position())"),
+        )
+        self.check_rejected_replacements(
+            shell, "the SQL claim tests an erase by its recorded version too",
+            "matches!(event.operation, StoredOperation::Erase) && written_after(event_version(event), event.system_from, at)",
+            ("matches!(event.operation, StoredOperation::Erase) && event.system_from > at.system_time",),
+        )
+        self.check_rejected_replacements(
             shell, "the model's V11 refuses a time that falls with its version and no other",
             "if high_time < low_time {", ("if high_time <= low_time {", "if false {"),
         )
@@ -13571,9 +13581,11 @@ class ShellTests(unittest.TestCase):
             ("the placed claim uses the retained time of its exact cut",
              "None if position == 0 => Timestamp::MIN,", "None => Timestamp::MIN,"),
             ("a claimed point checks its erase and current generation before accepting",
-             "rows.reads().erased_after(table, *iid, cut.system_time)?", "false"),
+             "rows.reads().erased_after(table, *iid, cut)?", "false"),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
              "cut.system_time < at && at <= now", "cut.system_time < at && at < now"),
+            ("a placed claim rejects a recorded change or a crossed valid time boundary",
+             "version.written_after(cut)", "version.system_from > cut.system_time"),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
              " || crossed(version.valid.upper())", ""),
             ("a compound index claim checks the whole table",
