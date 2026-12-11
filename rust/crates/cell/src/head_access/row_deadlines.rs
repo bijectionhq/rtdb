@@ -866,15 +866,17 @@ mod tests {
     #[test]
     fn a_pending_cursor_names_home_alone_at_one_shard_and_every_owning_database_otherwise() {
         // A database of one shard keeps the cursor it always had: home's fired root.
-        assert_eq!(pending_cursor_root(roots(1), &[], false), Some([1; 32]));
-        assert_eq!(pending_cursor_root(RowDeadlineRoots::default(), &[], false), None);
+        assert_eq!(pending_cursor_root(Some(roots(1)), &[], false), Some([1; 32]));
+        assert_eq!(pending_cursor_root(Some(RowDeadlineRoots::default()), &[], false), None);
+        assert_eq!(pending_cursor_root(None, &[], false), None);
 
         // With shards the cursor binds each database's roots: a fire in a shard's database expires a cursor home's
         // roots alone would not.
-        let before = pending_cursor_root(roots(1), &[(Db(OWN), roots(2))], false);
+        let before = pending_cursor_root(Some(roots(1)), &[(Db(OWN), roots(2))], false);
         assert!(before.is_some());
-        assert_ne!(before, pending_cursor_root(roots(1), &[(Db(OWN), roots(3))], false), "a shard's roots change the cursor");
-        assert_ne!(before, pending_cursor_root(roots(1), &[], false));
-        assert_eq!(pending_cursor_root(RowDeadlineRoots::default(), &[(Db(OWN), RowDeadlineRoots::default())], false), None);
+        assert_ne!(before, pending_cursor_root(Some(roots(1)), &[(Db(OWN), roots(3))], false), "a shard's roots change the cursor");
+        assert_ne!(before, pending_cursor_root(Some(roots(1)), &[], false));
+        assert!(pending_cursor_root(None, &[(Db(OWN), roots(2))], false).is_some());
+        assert_eq!(pending_cursor_root(Some(RowDeadlineRoots::default()), &[(Db(OWN), RowDeadlineRoots::default())], false), None);
     }
 }
