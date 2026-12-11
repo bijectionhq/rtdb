@@ -21,6 +21,7 @@ use rtdb_log::terminal_register::Registers;
 use rtdb_store::register::Db;
 pub use super::masking_mark::MaskingMark;
 use super::masking_mark::MaskingMarkRegisters;
+use super::retirement;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
 use rtdb_seal::layout::FIXED;
@@ -238,6 +239,7 @@ impl MaskingMarks {
 
     /// Reads an erase status from the committed prefix, using the live mark before opening the entry.
     pub async fn committed_entry(&self, store: &UnitStore, issuer: Uuid, position: u64) -> Result<Option<Entry>> {
+        retirement::require_entry(store, &self.domain, issuer, position).await?;
         match self.read(issuer).await?.erase {
             Some(through) if through == position => entry(store, &self.domain, issuer, position).await.map(Some),
             Some(through) if through > position => written_entry(store, &self.domain, issuer, position).await,
@@ -249,10 +251,10 @@ impl MaskingMarks {
     /// Take the mark before listing, so a concurrent preparation cannot become a purge target.
     pub async fn purge_positions(&self, store: &UnitStore, issuer: Uuid) -> Result<(Vec<u64>, bool)> {
         let mark = self.read(issuer).await?;
-        let positions = listed(store, &self.domain, issuer).await?;
+        let (retired, positions) = retained_positions(store, &self.domain, issuer).await?;
         let count = positions.len();
         let positions = match mark.erase {
-            Some(through) => committed_prefix(positions, issuer, through)?,
+            Some(through) => committed_prefix(positions, issuer, through, retired)?,
             None => Vec::new(),
         };
         let prepared = positions.len() < count;
@@ -397,21 +399,25 @@ pub async fn put_unit(sealing: &UnitStore, key: ObjectKey, bytes: Bytes) -> rtdb
     sealing.put_unit(&UnitName::new(key)?, &FIXED, bytes).await.map(drop)
 }
 
-fn entry_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {
+pub(super) fn entry_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {
     Ok(ObjectKey::new(format!("{}/{position:016x}", entries(domain, issuer)))?)
 }
 
 /// Pages live outside the entry directory, so that a listing of it names only entries.
 pub fn page_key(domain: &str, issuer: Uuid, position: u64, table: usize, page: u32) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("data/{domain}/erase-ledger/pages/{}/{position:016x}/{table:08x}.{page:08x}", issuer.simple()))?)
+    Ok(page_prefix(domain, issuer, position)?.join(&ObjectKey::new(format!("{table:08x}.{page:08x}"))?)?)
+}
+
+pub(super) fn page_prefix(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("data/{domain}/erase-ledger/pages/{}/{position:016x}", issuer.simple()))?)
 }
 
 fn corrupt(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::ERASE_LEDGER, error.to_string())
 }
 
-/// The positions of `issuer`'s entries in `domain`, ascending.
-pub async fn listed(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
+/// The physical entry objects still present, including objects whose retirement sweep may be interrupted.
+pub async fn stored_positions(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
     let prefix = entries(domain, issuer);
     let mut listed = Vec::new();
     for object in store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
@@ -427,23 +433,39 @@ pub async fn listed(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Vec
     Ok(listed)
 }
 
-/// Entries committed through the mark this read observed. A later prepared entry can already be listed.
-async fn listed_through(store: &UnitStore, domain: &str, issuer: Uuid, mark: MaskingMark) -> Result<Vec<u64>> {
-    let Some(through) = mark.erase else { return Ok(Vec::new()) };
-    committed_prefix(listed(store, domain, issuer).await?, issuer, through)
+/// The retained positions of `issuer`'s entries in `domain`, ascending.
+pub async fn listed(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
+    retained_positions(store, domain, issuer).await.map(|(_, positions)| positions)
 }
 
-fn committed_prefix(mut positions: Vec<u64>, issuer: Uuid, through: u64) -> Result<Vec<u64>> {
+async fn retained_positions(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<(Option<u64>, Vec<u64>)> {
+    let before = retirement::frontier(store, domain, issuer).await?;
+    let mut positions = stored_positions(store, domain, issuer).await?;
+    let after = retirement::frontier(store, domain, issuer).await?;
+    if before != after {
+        return Err(retirement::erase_retired());
+    }
+    let retired = after.map(|record| record.through);
+    positions.retain(|position| Some(*position) > retired);
+    Ok((retired, positions))
+}
+
+fn committed_prefix(mut positions: Vec<u64>, issuer: Uuid, through: u64, retired: Option<u64>) -> Result<Vec<u64>> {
     positions.truncate(positions.partition_point(|position| *position <= through));
-    if positions.last() != Some(&through) {
+    if positions.last() != Some(&through) && retired != Some(through) {
+        if retired.is_some_and(|retired| through < retired) {
+            return Err(retirement::erase_retired());
+        }
         return Err(corrupt(format!("The erase ledger of {issuer} is missing the entry at its masking mark {through}")));
     }
     Ok(positions)
 }
 
 pub async fn entry(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<Entry> {
-    let bytes = store.read_object(&entry_key(domain, issuer, position)?, ObjectRead::Whole).await?;
-    ciborium::from_reader(bytes.as_ref()).map_err(corrupt)
+    if let Some(entry) = written_entry(store, domain, issuer, position).await? {
+        return Ok(entry);
+    }
+    Err(rtdb_blob::error::Error::MissingObject(entry_key(domain, issuer, position)?.to_string()).into())
 }
 
 async fn publish_entry_keys(
@@ -463,18 +485,23 @@ async fn publish_entry_keys(
 /// The position of `member`'s entry that resolves the family erase `issuer` issued at `position`, where `member`'s
 /// ledger holds one: the member's own erase of the versions of its own history that carry the erase's units.
 pub async fn resolution(store: &UnitStore, domain: &str, member: Uuid, issuer: Uuid, position: u64) -> Result<Option<u64>> {
+    retirement::require_entry(store, domain, issuer, position).await?;
     let erase = (*issuer.as_bytes(), position);
     for at in listed(store, domain, member).await? {
         if entry(store, domain, member, at).await?.resolves.contains(&erase) {
             return Ok(Some(at));
         }
     }
+    retirement::require_entry(store, domain, issuer, position).await?;
     Ok(None)
 }
 
 /// `issuer`'s entry at `position`, where it is written yet.
 pub async fn written_entry(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<Option<Entry>> {
-    match store.read_object(&entry_key(domain, issuer, position)?, ObjectRead::Whole).await {
+    retirement::require_entry(store, domain, issuer, position).await?;
+    let read = store.read_object(&entry_key(domain, issuer, position)?, ObjectRead::Whole).await;
+    retirement::require_entry(store, domain, issuer, position).await?;
+    match read {
         Ok(bytes) => ciborium::from_reader(bytes.as_ref()).map(Some).map_err(corrupt),
         Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
@@ -483,7 +510,9 @@ pub async fn written_entry(store: &UnitStore, domain: &str, issuer: Uuid, positi
 
 /// One page of an entry's subjects, each with its erase's event ordinal, and its exact versions.
 async fn page(store: &UnitStore, domain: &str, issuer: Uuid, position: u64, table: usize, page: u32) -> Result<PageSubjects> {
-    let bytes = store.read_object(&page_key(domain, issuer, position, table, page)?, ObjectRead::Whole).await?;
+    let read = store.read_object(&page_key(domain, issuer, position, table, page)?, ObjectRead::Whole).await;
+    retirement::require_entry(store, domain, issuer, position).await?;
+    let bytes = read?;
     let Page { subjects, versions } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
     Ok((
         subjects.into_iter().map(|(iid, ordinal)| (Iid(iid), ordinal)).collect(),
@@ -685,6 +714,7 @@ impl EraseLedger {
         kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
         purged_generations: rtdb_value::unit_digest::PurgedGenerations,
     ) -> Result<()> {
+        retirement::require_entry(&self.store, &self.domain, self.database, owed.position).await?;
         write_entry(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units,
             owed.resolves, &owed.scope, &owed.shards, owed.source_cursor, owed.inflight, kept_totals, BTreeSet::new(), purged_generations,
@@ -697,6 +727,7 @@ impl EraseLedger {
         confirmed_kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
         purged_generations: rtdb_value::unit_digest::PurgedGenerations,
     ) -> Result<()> {
+        retirement::require_entry(&self.store, &self.domain, self.database, owed.position).await?;
         write_entry(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units,
             owed.resolves, &owed.scope, &owed.shards, owed.source_cursor, owed.inflight, BTreeSet::new(), confirmed_kept_totals, purged_generations,
@@ -749,11 +780,12 @@ struct LedgerCache {
 #[derive(Debug)]
 struct CapturedLedger {
     positions: Vec<u64>,
+    retired: Option<u64>,
     masks: LineageErasures,
 }
 
 impl CapturedLedger {
-    fn newest(&self) -> Option<u64> { self.positions.last().copied() }
+    fn newest(&self) -> Option<u64> { self.positions.last().copied().max(self.retired) }
 }
 
 /// Passive: one database's reader over its lineage chain's erase ledgers (Pass D §4, N22).
@@ -805,6 +837,9 @@ impl ErasureReader {
             let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let ledger = cache.ledgers.get(&issuer).filter(|_| issuer != self.own)
                 .ok_or_else(|| corrupt("The inherited erase suffix names an uncaptured ancestor ledger"))?;
+            if ledger.retired.is_some_and(|retired| Some(retired) > after) {
+                return Err(retirement::erase_retired());
+            }
             let end = ledger.positions.binary_search(&through)
                 .map_err(|_| corrupt("The inherited erase suffix ends outside the captured ledger prefix"))? + 1;
             let start = ledger.positions[..end].partition_point(|position| Some(*position) <= after);
@@ -825,9 +860,9 @@ impl ErasureReader {
     /// With masking marks configured, a ledger is listed only once its database's masking mark is past what was last
     /// read of it: `own`'s mark read afresh, each other database's as `ancestors` says.
     pub async fn refresh(&self, chain: &[Uuid], limit: u64, ancestors: AncestorMarks) -> Result<Arc<LineageErasures>> {
-        let cached_newest: BTreeMap<Uuid, Option<u64>> = {
+        let cached_frontiers: BTreeMap<Uuid, (Option<u64>, Option<u64>)> = {
             let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            cache.ledgers.iter().map(|(db, ledger)| (*db, ledger.newest())).collect()
+            cache.ledgers.iter().map(|(db, ledger)| (*db, (ledger.newest(), ledger.retired))).collect()
         };
         let mut masked = BTreeMap::new();
         if let Some(marks) = &self.marks {
@@ -844,26 +879,36 @@ impl ErasureReader {
         let domain = self.domain.as_str();
         let mut read = BTreeMap::new();
         for db in chain {
-            let cached = cached_newest.get(db).copied();
+            let cached = cached_frontiers.get(db).copied();
+            let retired = retirement::frontier(store, domain, *db).await?.map(|record| record.through);
+            if let Some(mark) = masked.get(db)
+                && cached.is_some_and(|(newest, old_retired)| mark.erase.max(retired) <= newest && retired == old_retired)
+            {
+                continue;
+            }
+            let (retired, positions) = retained_positions(store, domain, *db).await?;
             let positions = match masked.get(db) {
-                Some(mark) if cached.is_some_and(|cached| mark.erase <= cached) => continue,
-                Some(mark) => listed_through(store, domain, *db, *mark).await?,
-                None => listed(store, domain, *db).await?,
+                Some(MaskingMark { erase: Some(through) }) => committed_prefix(positions, *db, (*through).max(retired.unwrap_or(0)), retired)?,
+                Some(_) => Vec::new(),
+                None => positions,
             };
-            let newest = positions.last().copied();
-            if cached.is_some_and(|cached| cached == newest) { continue; }
+            let newest = positions.last().copied().max(retired);
+            if cached == Some((newest, retired)) { continue; }
             let mut erased = LineageErasures::default();
             for &position in &positions {
                 let (entry, subjects) = subjects(store, domain, *db, position).await?;
                 entry.read_into(&mut erased, *db, position, &subjects)?;
                 within(erased.subjects(), limit)?;
             }
-            read.insert(*db, CapturedLedger { positions, masks: erased });
+            read.insert(*db, CapturedLedger { positions, retired, masks: erased });
         }
         // Nothing changes until every ledger is read and the whole fits, so that `mark` never names an entry whose
         // erases `current` does not hold.
         let mut cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        read.retain(|db, ledger| cache.ledgers.get(db).is_none_or(|current| ledger.newest() > current.newest()));
+        read.retain(|db, ledger| cache.ledgers.get(db).is_none_or(|current| {
+            ledger.retired >= current.retired && ledger.newest() >= current.newest()
+                && (ledger.newest(), ledger.retired) != (current.newest(), current.retired)
+        }));
         let dropped = cache.ledgers.keys().any(|db| !chain.contains(db));
         if let Some(current) = &cache.current && read.is_empty() && !dropped {
             return Ok(Arc::clone(current));
@@ -901,9 +946,14 @@ impl ErasureReader {
             let db = Uuid::from_bytes(*db);
             if db == self.own { continue; }
             let mark = marks.fresh(db).await?;
+            let (retired, positions) = retained_positions(store, domain, db).await?;
+            if retired > *newest {
+                return Err(retirement::erase_retired());
+            }
             if mark.erase > *newest {
                 moved = true;
-                for position in listed_through(store, domain, db, mark).await?.into_iter().filter(|position| Some(*position) > *newest) {
+                let through = mark.erase.unwrap_or_default();
+                for position in committed_prefix(positions, db, through, retired)?.into_iter().filter(|position| Some(*position) > *newest) {
                     let (entry, subjects) = subjects(store, domain, db, position).await?;
                     entry.read_into(&mut delta, db, position, &subjects)?;
                     within(delta.subjects(), limit)?;
@@ -921,7 +971,8 @@ impl ErasureReader {
 pub async fn mark(store: &UnitStore, domain: &str, chain: &[Uuid]) -> Result<LedgerMark> {
     let mut mark = Vec::with_capacity(chain.len());
     for db in chain {
-        mark.push((*db.as_bytes(), listed(store, domain, *db).await?.last().copied()));
+        let (retired, positions) = retained_positions(store, domain, *db).await?;
+        mark.push((*db.as_bytes(), positions.last().copied().max(retired)));
     }
     mark.sort_unstable();
     Ok(LedgerMark(mark))
@@ -929,6 +980,12 @@ pub async fn mark(store: &UnitStore, domain: &str, chain: &[Uuid]) -> Result<Led
 
 /// Whether some ledger of `chain` holds an entry newer than `planned` records.
 pub async fn overtaken(store: &UnitStore, domain: &str, chain: &[Uuid], planned: &LedgerMark) -> Result<bool> {
+    for db in chain {
+        let retired = retirement::frontier(store, domain, *db).await?.map(|record| record.through);
+        if retired > planned.newest(*db.as_bytes()) {
+            return Err(retirement::erase_retired());
+        }
+    }
     let current = mark(store, domain, chain).await?;
     Ok(admit_publication(planned, &current) == PublicationAdmission::Overtaken)
 }
@@ -939,12 +996,16 @@ pub async fn chain_erasures(store: &UnitStore, domain: &str, chain: &[Uuid], mar
     let mut erased = LineageErasures::default();
     for (index, db) in chain.iter().enumerate() {
         let through = mark.newest(*db.as_bytes());
+        let (retired, positions) = retained_positions(store, domain, *db).await?;
+        if retired > through {
+            return Err(retirement::erase_retired());
+        }
         if index == 0 {
             erased.read_own_through(through);
         } else {
             erased.read_through(*db.as_bytes(), through);
         }
-        for position in listed(store, domain, *db).await? {
+        for position in positions {
             if through.is_none_or(|through| position > through) { continue; }
             let (entry, subjects) = subjects(store, domain, *db, position).await?;
             let mut read = LineageErasures::default();

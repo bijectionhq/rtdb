@@ -1185,6 +1185,9 @@ impl PlacedDatabase {
             if position == 0 || position > current.basis.position() {
                 return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this position"));
             }
+            if let Some(retired) = self.handle.retired_erase_status(position).await? {
+                return Ok(retired);
+            }
             let erased = rtdb_value::coord::Cut::new(current.basis.database_id(), position);
             let held = self.erase_held(&head, position).await?;
             self.handle.erase_status(erased, &head, held).await

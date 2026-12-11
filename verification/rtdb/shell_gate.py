@@ -1114,16 +1114,16 @@ class ShellTests(unittest.TestCase):
             ("masking reads reject both a prepared suffix and a missing marked entry",
              "positions.truncate(positions.partition_point(|position| *position <= through));", ""),
             ("masking reads reject both a prepared suffix and a missing marked entry",
-             "if positions.last() != Some(&through) {", "if false {"),
+             "if positions.last() != Some(&through) && retired != Some(through) {", "if false {"),
             ("both fresh capture and remasking use the marked ledger prefix",
-             "Some(mark) => listed_through(store, domain, *db, *mark).await?,",
-             "Some(_) => listed(store, domain, *db).await?,"),
+             "Some(MaskingMark { erase: Some(through) }) => committed_prefix(positions, *db, (*through).max(retired.unwrap_or(0)), retired)?,",
+             "Some(_) => positions,"),
             ("both fresh capture and remasking use the marked ledger prefix",
-             "for position in listed_through(store, domain, db, mark).await?.into_iter()",
-             "for position in listed(store, domain, db).await?.into_iter()"),
+             "for position in committed_prefix(positions, db, through, retired)?.into_iter()",
+             "for position in positions.into_iter()"),
             ("an older refresh cannot replace a newer cached ledger prefix",
-             "read.retain(|db, ledger| cache.ledgers.get(db).is_none_or(|current| ledger.newest() > current.newest()));",
-             ""),
+             "ledger.retired >= current.retired && ledger.newest() >= current.newest()",
+             "true"),
             ("inherited correction subjects come only from the bounded captured ancestor suffix",
              "let end = ledger.positions.binary_search(&through)",
              "let end = ledger.positions.binary_search(&ledger.newest().unwrap())"),
@@ -1132,6 +1132,21 @@ class ShellTests(unittest.TestCase):
              "partition_point(|position| Some(*position) < after)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_retirement_keeps_the_strict_floor_and_refuses_a_retired_entry(self):
+        for law, original, mutant in (
+            ("only a position strictly below the signed family floor can retire",
+             "if position >= floor || previous.is_some_and", "if position > floor || previous.is_some_and"),
+            ("exact retirement evidence is checked before a missing entry can be returned",
+             "if at(store, domain, issuer, position).await?.is_some() {", "if false {"),
+            ("entry lookup checks retirement on both sides of the physical read",
+             ".await;\n    retirement::require_entry(store, domain, issuer, position).await?;\n    match read",
+             ".await;\n    match read"),
+            ("physical retirement requires a published exact record",
+             "let Some(record) = at(store, domain, issuer, position).await? else { return Err(invalid()) };",
+             "let record = Retirement { through: position, floor: 0, digest: [0; 32] };"),
+        ):
+            self.check_rejected_replacements("erase-retirement", law, original, (mutant,))
 
     def test_inherited_text_erasure_corrects_the_held_cut_with_its_mask(self):
         shell = "text-statistics-epoch"
@@ -1543,12 +1558,12 @@ class ShellTests(unittest.TestCase):
     def test_the_hosted_purge_stays_behind_the_family_masking_mark(self):
         shell = "captured-erasure"
         mark = "let mark = self.read(issuer).await?;"
-        listing = "let positions = listed(store, &self.domain, issuer).await?;"
+        listing = "let (retired, positions) = retained_positions(store, &self.domain, issuer).await?;"
         for law, original, mutations in (
             ("physical purge captures a masking mark before selecting the committed prefix",
              f"{mark}\n        {listing}", (f"{listing}\n        {mark}",)),
             ("physical purge captures a masking mark before selecting the committed prefix",
-             "Some(through) => committed_prefix(positions, issuer, through)?,",
+             "Some(through) => committed_prefix(positions, issuer, through, retired)?,",
              ("Some(_) => positions,",)),
             ("the cell's purge takes the same masking register as hosted admission",
              ".with_masking_marks(opener.masking_marks().cloned())", ("",)),
@@ -18946,7 +18961,7 @@ class ShellTests(unittest.TestCase):
         for original, replacement in (
             ("let mark = marks.fresh(db).await?;", "let mark = marks.leased(db).await?;"),
             ("if mark.erase > *newest {\n                moved = true;", "if false {\n                moved = true;"),
-            ("for position in listed_through(store, domain, db, mark).await?.into_iter()", "for position in listed(store, domain, db).await?.into_iter()"),
+            ("for position in committed_prefix(positions, db, through, retired)?.into_iter()", "for position in positions.into_iter()"),
             ("if db == self.own { continue; }", "let _ = db;"),
         ):
             self.check_rejected_replacements(shell, remask_law, original, (replacement,))

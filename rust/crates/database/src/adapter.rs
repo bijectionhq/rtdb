@@ -112,11 +112,33 @@ fn durable_settlement(position: u64, evidence: &EraseEvidence, family: Option<&F
 /// woken for it. An erase with no committed entry has no receipt.
 pub async fn purge_landed(site: &rtdb_writer::EraseSite, position: u64) -> Result<bool> {
     let issuer = site.database;
+    if retired_erase(site, position).await?.is_some() {
+        return Ok(true);
+    }
     let Some(committed) = site.committed_entry(issuer, position).await? else { return Ok(false) };
     Ok(matches!(settled(site, position, &committed.into_entry()).await?, Settlement::Purged(_)))
 }
 
+async fn retired_erase(site: &rtdb_writer::EraseSite, position: u64) -> Result<Option<rtdb_typed::purge::ErasureState>> {
+    use rtdb_fold_persisted::ledger::retirement;
+    use rtdb_typed::purge::{ErasureState, Retirement};
+    let Some(retired) = retirement::at(&site.store, &site.domain, site.database, position).await? else {
+        return Ok(None);
+    };
+    let archive = site.purge_archive().ok_or_else(retirement::erase_retired)?;
+    let archived = archive.read(site.database, position).await?.ok_or_else(retirement::erase_retired)?;
+    let mut evidence = archived.evidence;
+    evidence.retired = Some(Retirement { floor: retired.floor, digest: retired.digest });
+    Ok(Some(ErasureState::Purged {
+        erased: archived.erased, observed: archived.observed, target: archived.target, erase_by: archived.erase_by, evidence,
+    }))
+}
+
 impl DatabaseHandle {
+    pub(crate) async fn retired_erase_status(&self, position: u64) -> Result<Option<rtdb_typed::purge::ErasureState>> {
+        retired_erase(&self.writes.erase_site().await?, position).await
+    }
+
     pub async fn adapter_writer(&self) -> Result<AdapterWriter> {
         self.writes.adapter_writer().await
     }
@@ -222,9 +244,24 @@ impl DatabaseHandle {
     pub async fn erase_status(
         &self, erased: rtdb_value::coord::Cut, head: &super::read_capture::CapturedHead, held: Option<u64>,
     ) -> Result<rtdb_typed::purge::ErasureState> {
+        let site = self.writes.erase_site().await?;
+        let position = erased.position();
+        if let Some(retired) = retired_erase(&site, position).await? {
+            return Ok(retired);
+        }
+        match Self::live_erase_status(site.clone(), erased, head, held).await {
+            Err(error) if error.code == rtdb_fold_persisted::errors::ERASE_RETIRED => {
+                retired_erase(&site, position).await?.ok_or(error)
+            }
+            outcome => outcome,
+        }
+    }
+
+    async fn live_erase_status(
+        site: rtdb_writer::EraseSite, erased: rtdb_value::coord::Cut, head: &super::read_capture::CapturedHead, held: Option<u64>,
+    ) -> Result<rtdb_typed::purge::ErasureState> {
         use rtdb_typed::purge::ErasureState;
         let observed = head.cut().system_time;
-        let site = self.writes.erase_site().await?;
         let position = erased.position();
         let Some(committed) = site.committed_entry(site.database, position).await? else {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is published at this position"));

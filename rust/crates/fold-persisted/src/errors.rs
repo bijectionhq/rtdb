@@ -31,6 +31,7 @@ pub const DERIVED_OVER_UNKNOWN_TRIE: Code =
     Code::new("rtdb.index/derived-over-unknown-trie", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ERASED_SINCE_BASIS: Code = Code::new(rtdb_fold_core::erasure::ERASED_SINCE_BASIS, Kind::Busy(BusyKind::Busy));
 pub const ERASE_LEDGER: Code = Code::new("rtdb.multi/erase-ledger", Kind::Fault(FaultKind::Internal));
+pub const ERASE_RETIRED: Code = Code::new("rtdb.erasure/erase-retired", Kind::Conflict(ConflictKind::EraseRetired));
 /// A write was refused because the database's physical removal is behind its deadlines and reprioritizing it did not bring it
 /// inside them (SHARD-v2 §5.1 K11): retry once the removal job has caught up. Never raised for an erase.
 pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Busy(BusyKind::ErasureBehind));

@@ -212,6 +212,10 @@ entity EraseStatusAnswer {
     -- A purged answer carries a receipt built only from what the erase job recorded.
     -- Hosted status archives the first complete, durable receipt under the issuer and exact erase cut.
     -- Later observations cannot overwrite it, and an answer with a pending surface supplies no archive evidence.
+    -- Retirement records advance one committed prefix in issuer order, with a digest chained to the preceding record.
+    -- The exact record is create-only and the monotone retirement head admits it before an entry or selector page is removed.
+    -- The retained ledger excludes entries in the retired prefix even during an interrupted sweep.
+    -- Exact entry access checks retirement on both sides of the object read and refuses EraseRetired for a retired entry.
     -- The embedded plane closes the same unit digests for every family member before it acknowledges the erase.
     -- Its purge rewrites retained snapshots, change images and derived sections while preserving the uncovered history and erased-version tombstones.
     -- Its receipt settles after each reached member has purged or released its copies and uses the same typed facts and wire codec as the hosted receipt.
