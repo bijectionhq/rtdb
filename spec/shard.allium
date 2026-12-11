@@ -733,6 +733,29 @@ entity UnitFamilyAtCut {
     markers_without_registration: Integer
 }
 
+-- R87 A20-P: a Place or Stream drains its receiver, the current givers and Home before it takes its version.
+-- The drain admits plain grants but refuses new intersecting copy participants for an Xact.
+-- The drain waits for existing intersecting decisions and for Home's owed Xact frames.
+-- An unrelated open Xact does not delay a drained Place or Stream.
+-- A requested drain owns no version, and an armed drain lasts until the record's version settles.
+-- A drain blocked on an owner past X8 is withdrawn under R60 M2.
+-- The SPAN admission checks Draining and Armed requests.
+invariant PlacementVersionsFollowTheirDrains {
+    for placement in PlacementDrainAtCut:
+        placement.intersecting_grants_over_drain = 0
+        placement.versions_before_decisions = 0
+        placement.versions_before_home_copies = 0
+        placement.records_waiting_on_unrelated_xacts = 0
+}
+
+entity PlacementDrainAtCut {
+    cut: history/Cut
+    intersecting_grants_over_drain: Integer
+    versions_before_decisions: Integer
+    versions_before_home_copies: Integer
+    records_waiting_on_unrelated_xacts: Integer
+}
+
 -- SHARD-v2 §5.1 (R56) K1, K4-K8, K12, X11, X18: in a placed database, scoped from its first Place, an erase by unit, and a fork member's resolution of one, leave the gating list.
 -- An erase by unit is one Xact scoped to the owners of its units' family.
 -- R87 E.9: the coordinator serializes runs and takes the freeze attempt from its shard, epoch and durable head version.

@@ -83,8 +83,8 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "a scoped grant holds every owner of the family's places and anchors, once no Place is pending (SHARD-v2 §5.1 K5)": "if\\s*state\\.armed\\.places_pending\\(\\)\\s*\\{\\s*break\\s*'step\\s*\\(None,\\s*false\\);\\s*\\}\\s*if\\s*!scoped_owners\\(state\\.meta\\.shard_placement\\(\\),\\s*scoped\\)\\.is_subset\\(\\&ask\\.participants\\)\\s*\\{",
-        "a ScopedGrant is durable before any hold is sent or the grant answered, and a grant it cannot make durable is voided (SHARD-v2 §5.1 K5)": "if\\s*let\\s*Err\\(error\\)\\s*=\\s*home\\.write_scoped_grant\\(v,\\s*ask\\.shard,\\s*\\&ask\\.participants,\\s*\\&scoped\\.scope\\)\\.await\\s*\\{\\s*home\\.lock\\(\\)\\.xacts\\.void\\(v\\);"
+        "a ScopedGrant is durable before any hold is sent or the grant answered, and a grant it cannot make durable is voided (SHARD-v2 §5.1 K5)": "if\\s*let\\s*Err\\(error\\)\\s*=\\s*home\\.write_scoped_grant\\(v,\\s*ask\\.shard,\\s*\\&ask\\.participants,\\s*\\&scoped\\.scope\\)\\.await\\s*\\{\\s*home\\.lock\\(\\)\\.xacts\\.void\\(v\\);",
+        "a scoped grant holds every owner of the family's places and anchors and checks live placement drains (K5, R87 A20-P)": "if\\s*state\\.drains\\.any_draining_or_armed\\(\\)\\s*\\{\\s*break\\s*'step\\s*\\(None,\\s*false\\);\\s*\\}\\s*if\\s*!scoped_owners\\(state\\.meta\\.shard_placement\\(\\),\\s*scoped\\)\\.is_subset\\(\\&ask\\.participants\\)\\s*\\{"
       }
     },
     {

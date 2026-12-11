@@ -211,6 +211,22 @@ impl XactLedger {
         self.open.values().any(|open| open.participants.contains(&shard) && !open.copied.contains(&shard))
     }
 
+    /// A20-P waits for intersecting decisions and for every frame Home owes under X4.
+    pub(crate) fn holds_drain(&self, parties: &BTreeSet<ShardId>) -> bool {
+        self.holds(ShardId::HOME) || self.open.values().any(|open| {
+            open.end.is_none() && !open.participants.is_disjoint(parties)
+        })
+    }
+
+    /// R60 M2: identify a silent owner whose transaction is holding a placement drain.
+    pub(crate) fn unreachable_for_drain(&self, parties: &BTreeSet<ShardId>, unreachable: &BTreeSet<ShardId>) -> Option<ShardId> {
+        self.open.values().filter(|open| {
+            open.end.is_none() && !open.participants.is_disjoint(parties)
+        }).find_map(|open| {
+            std::iter::once(&open.coordinator).chain(&open.participants).find(|shard| unreachable.contains(shard)).copied()
+        })
+    }
+
     /// Whether `shard` is a participant of a transaction at or below `through` whose copy it has not written: it is not
     /// complete through `through` (V5).
     pub(crate) fn open_through(&self, shard: ShardId, through: Version) -> bool {

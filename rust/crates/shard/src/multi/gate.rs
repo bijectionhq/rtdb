@@ -71,9 +71,6 @@ impl Armed {
 
     pub(crate) fn len(&self) -> usize { self.versions.len() }
 
-    /// Whether a `Place` or a `Stream` is armed and uncommitted: a scoped erase is granted only once none is (SHARD-v2 §5.1 K5).
-    pub(crate) fn places_pending(&self) -> bool { self.versions.values().any(|reach| matches!(reach, Reach::Shards(_))) }
-
     /// The oldest armed version that holds back grants to `shard`: none for home, which speculates past every global.
     pub(crate) fn oldest_for(&self, shard: ShardId) -> Option<Version> {
         if shard == ShardId::HOME {

@@ -263,3 +263,13 @@ Rebound in place (same law, new code): `first-split.json` (the node's and each s
 | `answer-guard` | Retire the matched held-answer evidence before settling the purge | MOVED | The authenticated answer's cut selects its common prefix. Controls skip the purge or substitute the issuer line for the answer's line. |
 | `page-successors` | Reuse a resolved leaf, retain independent section and artefact checks, and audit raw and overlaid views | MOVED | Bind each shared view to the same source cut before patch reuse or content audit. The original leaf, derived-object and overlay controls remain. |
 | `held-across-owners` | Judge a placed record through its authenticated manifest and never judge an individual part | MOVED | The decoded storage address authenticates either manifest or whole held evidence before judgement. Existing manifest and part controls remain. |
+
+## Placement drain (R87 step 1, §2.10.1–§2.10-E)
+
+| Existing law | Disposition | Binding |
+| --- | --- | --- |
+| A20 for topology records | MOVED | `placement-drain` binds versionless participant intake and Home's copy wait for Place and Stream. |
+| A20 for other gating records and R60 M2 | MOVED | `xact-hold` and `shard-loss` retain the global decision wait and loss exemptions. `placement-drain` binds the pre-version withdrawal. |
+| V1-H and V6′ | MOVED | `placement-drain` binds Home in the drain and settlement of the armed version. The Home appender still defers a versioned frame over older outstanding Home versions. |
+| SPAN placement exclusion | MOVED | The SPAN check now reads live drains, including those with no version. |
+| K5 owner coverage | MOVED | `scoped-erase` retains owner coverage and binds the live topology drain. Ticket admission will narrow the wait. |

@@ -1,0 +1,32 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/ShardPlacementDrain.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-shard-placement-drain",
+      "config": "verification/tla/ShardPlacementDrain.cfg"
+    },
+    {
+      "name": "tlc-shard-placement-drain-omithome",
+      "config": "verification/tla/ShardPlacementDrainOmitHome.cfg",
+      "violation": "NoGrantThroughDrain"
+    },
+    {
+      "name": "tlc-shard-placement-drain-allowthroughdrain",
+      "config": "verification/tla/ShardPlacementDrainAllowThroughDrain.cfg",
+      "violation": "NoGrantThroughDrain"
+    },
+    {
+      "name": "tlc-shard-placement-drain-skipdrain",
+      "config": "verification/tla/ShardPlacementDrainSkipDrain.cfg",
+      "violation": "AllocateAfterDrain"
+    },
+    {
+      "name": "tlc-shard-placement-drain-wholea20",
+      "config": "verification/tla/ShardPlacementDrainWholeA20.cfg",
+      "violation": "NoUnrelatedA20"
+    }
+  ]
+}

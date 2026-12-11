@@ -69,6 +69,7 @@ pub use tenure::FenceRead;
 pub(crate) use tenure::FenceOpener;
 mod cursor_holds;
 mod control;
+mod drains;
 mod failover;
 mod flush_mail;
 mod handed;
@@ -154,6 +155,7 @@ struct HomeState {
     /// Home's versions that hold a global record that gates, or may, and have not committed: the V6′ gate, which holds
     /// each shard's grants back by what the record concerns (SHARD-v2 §5).
     armed: Armed,
+    drains: drains::Drains,
     /// The global records home began itself ([`Home::begin_global`]) and has not yet appended or released: home's
     /// writer's batches above one of them wait in `deferred`.
     begun: BTreeSet<Version>,
@@ -244,6 +246,7 @@ impl HomeState {
         let begun = self.begun.len();
         for version in versions {
             self.armed.remove(&version);
+            self.drains.settle(version);
             self.begun.remove(&version);
         }
         self.begun.len() != begun
@@ -637,6 +640,7 @@ impl Home {
                 streams: home_stream.map(|version| (ShardId::HOME, version)).into_iter().collect(),
                 outstanding: BTreeMap::new(),
                 armed,
+                drains: drains::Drains::default(),
                 begun: BTreeSet::new(),
                 lost_globals,
                 globals,
@@ -906,36 +910,34 @@ impl Home {
         {
             return Err(home_slot_held());
         }
-        if after_slot && let Record::Shard(ShardRecord::Place { places, shard, .. }) = &record {
-            // A `Place` involves the shard it gives to, home, and each current owner of a range it moves.
-            let placement = state.meta.shard_placement();
-            let involved = std::iter::once(*shard).chain([ShardId::HOME])
-                .chain(places.iter().flat_map(|range| placement.range_owners(&PlacedRange::from(range))));
-            if involved.into_iter().any(|shard| state.xacts.holds(shard)) {
-                return Err(home_slot_held());
-            }
-        }
         if after_slot && restored_cap(&sections)?.is_some() && state.xacts.holds(ShardId::HOME) {
             return Err(home_slot_held());
         }
         if matches!(&record, Record::Shard(ShardRecord::Adopted { .. })) && state.xacts.holds(ShardId::HOME) {
             return Err(home_slot_held());
         }
-        let epoch = state.sequencer.home_epoch();
-        let seat = Seat { shard: ShardId::HOME, epoch: epoch.0 };
-        let ask = [GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
-        // A control record takes a version but no time (SHARD-v1 §5).
         let reach = gate.then(|| reach_of(state.meta.shard_placement(), &record, &sections)).flatten();
-        // SHARD-v2 R60 M2: no gating global begins whose A20 set holds an undecided `Xact` naming an owner past X8.
+        if drains::is_topology_record(&record) && reach.is_some() {
+            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "Place and Stream take a version through the placement drain"));
+        }
         if reach.is_some() {
             state.check_reachable(&record)?;
         }
+        self.take_global(&mut state, record, sections, reach)
+    }
+
+    fn take_global(
+        self: &Arc<Self>, state: &mut HomeState, record: Record, sections: rtdb_history::Entry, reach: Option<Reach>,
+    ) -> Result<PendingGlobal> {
+        let epoch = state.sequencer.home_epoch();
+        let seat = Seat { shard: ShardId::HOME, epoch: epoch.0 };
+        let ask = [GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
         // SHARD-v2 R60 §1 F1: a `Place` is a version at which its receiver receives a record.
         let receiver: Vec<ShardId> = match &record {
             Record::Shard(ShardRecord::Place { shard, .. }) => vec![*shard],
             _ => Vec::new(),
         };
-        let version = self.take(&mut state, seat, GlobalGate::Owner, &ask, false, &receiver)?[0].version;
+        let version = self.take(state, seat, GlobalGate::Owner, &ask, false, &receiver)?[0].version;
         let gate = reach.is_some();
         if let Some(reach) = reach {
             state.armed.insert(version, reach);
@@ -964,7 +966,14 @@ impl Home {
         self: &Arc<Self>, places: Vec<PlaceRange>, shard: ShardId, epoch: u64, seat: Option<String>, after_slot: bool,
     ) -> Result<Bound> {
         self.admit_shard_schemas().await?;
-        self.begin_waiting(Record::Shard(ShardRecord::Place { places, shard, epoch, seat }), rtdb_history::Entry::default(), true, after_slot).await?.commit().await
+        let record = Record::Shard(ShardRecord::Place { places, shard, epoch, seat });
+        let pending = if after_slot {
+            self.begin_placement(record).await?
+        } else {
+            // A V9 fence moves no ranges and decides the open transactions itself.
+            self.begin_waiting(record, rtdb_history::Entry::default(), true, false).await?
+        };
+        pending.commit().await
     }
 
     /// Appends the `SchemaAdmitted` of the lazy families this build writes (the placement map's, `rtdb.fold.ShardPlacementSnapshot`)
@@ -1778,7 +1787,7 @@ impl Home {
                         if state.xacts.undecided_through(self.resumed_through) || state.xacts.has_span(grant) {
                             return Err(span::busy());
                         }
-                        if state.armed.places_pending() ||
+                        if state.drains.any_draining_or_armed() ||
                             !span::owners(state.meta.shard_placement()).all(|owner| ask.participants.contains(&owner))
                         {
                             return Err(stale("The SPAN participants do not cover the current owners"));
@@ -1807,16 +1816,19 @@ impl Home {
                 if state.registry.holds() {
                     break 'step (None, false);
                 }
-                // SHARD-v2 §5.1 K5: a scoped erase is granted once no `Place` is pending, holding every owner of its family's
+                // SHARD-v2 §5.1 K5: a scoped erase waits while a topology request is draining or armed, holding every owner of its family's
                 // places and anchors at home's placement map: a coordinator whose map missed one is refused, catches up and
                 // asks again.
                 if let Some(scoped) = &ask.scoped {
-                    if state.armed.places_pending() {
+                    if state.drains.any_draining_or_armed() {
                         break 'step (None, false);
                     }
                     if !scoped_owners(state.meta.shard_placement(), scoped).is_subset(&ask.participants) {
                         return Err(stale("A scoped erase's participants miss an owner of its family or its anchors"));
                     }
+                }
+                if state.drains.blocks_xact(&ask.participants) {
+                    return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "A placement drain holds a copy participant"));
                 }
                 // SHARD-v2 R60 §1 F1: the transaction's versions name every participant, each held within its issued bound.
                 let participants: Vec<ShardId> = ask.participants.iter().copied().collect();

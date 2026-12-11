@@ -563,7 +563,7 @@ impl Sharded {
         // starts over with a database of its own.
         if self.home.placement().epoch(receiver).is_none() && self.home.placement().stream_of(receiver).is_some() {
             use rtdb_format::log_record::{Record, shard::ShardRecord};
-            self.home.begin_global(Record::Shard(ShardRecord::Stream { shard: receiver, database: uuid::Uuid::nil() }))?.commit().await?;
+            self.home.change_stream(receiver, uuid::Uuid::nil()).await?;
         }
         let port = Arc::new(crate::multi::own::own_log::stream_to_own(&self.home, receiver, databases, database).await?);
         // The receiver's base lists the giver's files by reference: its reference to the giver's own database stands before the

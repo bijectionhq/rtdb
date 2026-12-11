@@ -1593,6 +1593,7 @@
    "rtdb.shard/owner-unreachable",
    "rtdb.shard/part-cut",
    "rtdb.shard/pin-missing",
+   "rtdb.shard/place-draining",
    "rtdb.shard/place-split",
    "rtdb.shard/placement-invalid",
    "rtdb.shard/placement-trimmed",

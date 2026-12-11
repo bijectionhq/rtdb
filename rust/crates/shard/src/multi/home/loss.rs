@@ -171,5 +171,7 @@ impl Home {
 
 impl PendingGlobal {
     /// Whether this record waits on A20 at its commit: a gating global does, unless it is a loss record (R60 R1).
-    pub(super) fn waits_on_a20(&self) -> bool { self.gate && !self.record.as_ref().is_some_and(exempt_from_a20) }
+    pub(super) fn waits_on_a20(&self) -> bool {
+        self.gate && !self.record.as_ref().is_some_and(|record| exempt_from_a20(record) || super::drains::is_topology_record(record))
+    }
 }

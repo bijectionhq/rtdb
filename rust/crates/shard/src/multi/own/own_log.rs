@@ -725,7 +725,7 @@ pub(crate) async fn stream_to_own(home: &Arc<Home>, shard: ShardId, databases: A
     home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database }))?.commit().await?;
     let log = databases.create(database).await?;
     home.ensure_lease().await?;
-    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database }))?.commit().await?;
+    home.change_stream(shard, database).await?;
     Ok(OwnLogPort::new(shard, Arc::clone(home), databases, database, log))
 }
 
@@ -1017,7 +1017,7 @@ pub(crate) async fn finish_merge_own(
         home_writer.fold_merged_blocks(handoff.place, shard).await?;
     }
     let ended = retire(giver, home_writer)?;
-    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;
+    home.change_stream(shard, uuid::Uuid::nil()).await?;
     Ok(Merged { handoff, adopted, ended })
 }
 

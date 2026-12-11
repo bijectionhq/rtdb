@@ -547,7 +547,7 @@ async fn own_shard_port(
     home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database })).unwrap().commit().await.unwrap();
     let log = databases.create(database).await.unwrap();
     home.ensure_lease().await.unwrap();
-    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database })).unwrap().commit().await.unwrap();
+    home.change_stream(shard, database).await.unwrap();
     Arc::new(crate::OwnLogPort::new(shard, Arc::clone(home), databases, database, log))
 }
 

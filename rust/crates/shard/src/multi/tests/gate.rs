@@ -38,7 +38,7 @@ async fn release(database: &Database, versions: Vec<Version>) {
 async fn a_place_between_shards_one_and_two_does_not_delay_a_grant_to_shard_three() {
     let database = three_shards().await;
     let place = Record::Shard(ShardRecord::Place { places: vec![tail_of_one()], shard: ShardId(2), epoch: 1, seat: None });
-    let pending = database.home.begin_global(place).unwrap();
+    let pending = database.home.begin_placement(place).await.unwrap();
 
     let granted = tokio::time::timeout(Duration::from_secs(5), database.home.grant(ask(ShardId(3), 1, HOME_EPOCH)))
         .await.expect("a Place between shards 1 and 2 holds shard 3 back by nothing").unwrap();
@@ -144,7 +144,7 @@ async fn a_window_opens_at_once_when_no_shard_holds_a_grant() {
 }
 
 /// A global of the erase class: an erase keyring swap's `Punctured`, a masking record, so a visible-class global (V6′).
-fn erase_global() -> rtdb_history::Entry {
+pub(super) fn erase_global() -> rtdb_history::Entry {
     let issuer = uuid::Uuid::from_bytes([3; 16]);
     let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::Punctured {
         issuer: issuer.into(), erase: Version(1),

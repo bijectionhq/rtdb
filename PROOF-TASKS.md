@@ -3989,3 +3989,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve ordered tenancy at a retained cut and carry the selected edition into a new incarnation with its original seating identity. Preserve the legacy transaction record while owner shares and birth admission carry the lazy families.
 - maps-to: NOTE-rev3 §R4.1, §R4.3(c), SP6′, PO-1–PO-3.
 - mutation-controls: encode the edit in the transaction payload, omit the edit family's admission at birth, and inherit the parent's latest edition above the cut.
+
+### R87 step 1 placement admission
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/drains.rs`, `rust/crates/shard/src/multi/home.rs`, `rust/crates/shard/src/multi/xacts.rs`, `verification/tla/ShardPlacementDrain.tla`
+- obligation: Prove that Place and Stream take a version only after intersecting decisions and Home copies, exclude every intersecting new Xact from drain through settlement, and advance independently of unrelated open Xacts.
+  Preserve the broader A20 wait for other gating globals, the loss exemptions, and V6′ settlement across an unknown append.
+- maps-to: R87 §2.10.1–§2.10-E, A20-P, V1-H, SPAN, R60 M2 and `spec/shard.allium` `PlacementVersionsFollowTheirDrains`
+- mutation-controls: skip drain, allow an intersecting grant, omit Home, and keep whole-database A20.

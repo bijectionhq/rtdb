@@ -109,7 +109,7 @@ async fn a_pending_place_cannot_stall_renewal_for_an_unrelated_shard() {
     let place = Record::Shard(ShardRecord::Place {
         places: vec![tail_of_one()], shard: ShardId(2), epoch: 1, seat: None,
     });
-    let pending = database.home.begin_global(place).unwrap();
+    let pending = database.home.begin_placement(place).await.unwrap();
     let mut ask = ask(ShardId(3), 1, HOME_EPOCH);
     ask.asks[0].floor = Timestamp(lease_t.0 + 1);
     ask.asks[0].time = TimeReq::Observed(lease_t.0 + 1);

@@ -116,7 +116,7 @@ pub async fn prepare_own(home: &Arc<Home>, shard: ShardId, databases: &dyn Shard
         databases.create(database).await?;
     }
     home.ensure_lease().await?;
-    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database }))?.commit().await?;
+    home.change_stream(shard, database).await?;
     Ok(database)
 }
 
@@ -343,7 +343,7 @@ pub async fn merge_remote(
         home_writer.fold_merged_blocks(handoff.place, giver).await?;
         drop_shard_root(home_writer, giver)?;
         home.forget_published_root(giver);
-        home.begin_global(Record::Shard(ShardRecord::Stream { shard: giver, database: Uuid::nil() }))?.commit().await?;
+        home.change_stream(giver, Uuid::nil()).await?;
     }
     Ok(RemoteMerged { handoff, adopted })
 }

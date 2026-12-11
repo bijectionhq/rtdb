@@ -693,6 +693,35 @@ class ShellTests(unittest.TestCase):
             "Ok(Self::from_parts(unit_prefix_number(unit)?, UnitDigest::of(unit)))",
             ('unreachable!("R97 cells are numeric")',))
 
+    def test_placement_drain_mutants(self):
+        for law, original, mutants in (
+            ('A20-P a Place or Stream arm includes the receiver, every giver and Home',
+             'self.parties = BTreeSet::from([ShardId::HOME, self.receiver]);\n        self.parties.extend(self.ranges.iter().flat_map(|range| placement.range_owners(range)));',
+             ('self.parties = BTreeSet::from([self.receiver]);\n        self.parties.extend(self.ranges.iter().flat_map(|range| placement.range_owners(range)));', 'self.parties = BTreeSet::from([ShardId::HOME, self.receiver]);')),
+            ('A20-P Home waits before taking a version in the same lock as drain admission',
+             "if state.xacts.holds_drain(&parties) {\n                    break 'arm None;\n                }",
+             ("if false {\n                    break 'arm None;\n                }",)),
+            ('A20-P Stream uses the same placement arm as Place',
+             'self.begin_placement(Record::Shard(ShardRecord::Stream { shard, database })).await?.commit().await',
+             ('self.begin_global(Record::Shard(ShardRecord::Stream { shard, database }))?.commit().await',)),
+            ('A20-P ticketless Xacts are refused when a copy party meets a live drain',
+             'if state.drains.blocks_xact(&ask.participants) {\n                    return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING,',
+             ('if false {\n                    return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING,',)),
+            ('SPAN checks active topology drains including unversioned ones',
+             'if state.drains.any_draining_or_armed() ||\n                            !span::owners',
+             ('if false ||\n                            !span::owners',)),
+            ('A20-P waits for intersecting decisions and for Home copies',
+             'self.holds(ShardId::HOME) || self.open.values().any(|open| {\n            open.end.is_none() && !open.participants.is_disjoint(parties)',
+             ('self.open.values().any(|open| {\n            open.end.is_none() && !open.participants.is_disjoint(parties)', 'self.holds(ShardId::HOME) || self.open.values().any(|open| {\n            open.end.is_none()')),
+            ('R60 M2 withdraws a versionless drain that waits on an unreachable owner',
+             'if let Some(shard) = state.xacts.unreachable_for_drain(&parties, &state.unreachable) {\n                    return Err(loss::unreachable(shard));\n                }',
+             ('',)),
+            ('A20-P keeps topology armed until the version settles',
+             'self.armed.remove(&version);\n            self.drains.settle(version);',
+             ('self.armed.remove(&version);',)),
+        ):
+            self.check_rejected_replacements("placement-drain", law, original, mutants)
+
     def test_scoped_erase_attempt_mutants(self):
         for shell, law, original, mutants in (
             ('refreeze-after-clear', 'E.9 each freeze retry key covers its attempt', 'Self::Freeze { plan, attempt, .. } => {\n                digest.update(b"freeze\\0");\n                digest.update(plan);\n                hash_attempt(&mut digest, *attempt);', ('Self::Freeze { plan, attempt, .. } => {\n                digest.update(b"freeze\\0");\n                digest.update(plan);',)),
@@ -725,9 +754,9 @@ class ShellTests(unittest.TestCase):
             ("a scoped erase freezes its units' anchors under its plan before it reads its family or asks its grant (SHARD-v2 §5.1 K4)",
              'let frozen = self.commit_anchors(AnchorCommit::Freeze { plan, attempt, units: units.to_vec() }).await?;\n        self.catch_up().await?;\n        let places = self.family_of(units, Version(frozen.basis.position())).await?;',
              ('let frozen = self.commit_anchors(AnchorCommit::Compact { units: units.to_vec() }).await?;', 'let places = self.family_of(units, Version(0)).await?;')),
-            ("a scoped grant holds every owner of the family's places and anchors, once no Place is pending (SHARD-v2 §5.1 K5)",
-             "if state.armed.places_pending() {\n                        break 'step (None, false);\n                    }\n                    if !scoped_owners(state.meta.shard_placement(), scoped).is_subset(&ask.participants) {",
-             ("if false {\n                        break 'step (None, false);\n                    }\n                    if !scoped_owners(state.meta.shard_placement(), scoped).is_subset(&ask.participants) {", "if state.armed.places_pending() {\n                        break 'step (None, false);\n                    }\n                    if false {",)),
+            ("a scoped grant holds every owner of the family's places and anchors and checks live placement drains (K5, R87 A20-P)",
+             "if state.drains.any_draining_or_armed() {\n                        break 'step (None, false);\n                    }\n                    if !scoped_owners(state.meta.shard_placement(), scoped).is_subset(&ask.participants) {",
+             ("if false {\n                        break 'step (None, false);\n                    }\n                    if !scoped_owners(state.meta.shard_placement(), scoped).is_subset(&ask.participants) {", "if state.drains.any_draining_or_armed() {\n                        break 'step (None, false);\n                    }\n                    if false {",)),
             ('a ScopedGrant is durable before any hold is sent or the grant answered, and a grant it cannot make durable is voided (SHARD-v2 §5.1 K5)',
              'if let Err(error) = home.write_scoped_grant(v, ask.shard, &ask.participants, &scoped.scope).await {\n                        home.lock().xacts.void(v);',
              ('if let Err(error) = Ok::<(), Anomaly>(()) {\n                        home.lock().xacts.void(v);', 'if let Err(error) = home.write_scoped_grant(v, ask.shard, &ask.participants, &scoped.scope).await {',)),
@@ -5356,13 +5385,13 @@ class ShellTests(unittest.TestCase):
         # SHARD-v2 R60 L1, L2, L3, R1: the records of a declared loss of an owner while home survives.
         shell = "shard-loss"
         a20 = "a gating global waits on A20 unless it is a loss record, which decides what A20 waits for (SHARD-v2 R60 R1)"
-        exempt = "only the loss records are exempt from A20 (SHARD-v2 R60 R1)"
+        exempt = "A20 still applies to gating globals outside loss and the predrained Place and Stream (R87 A20-P, R60 R1)"
         undone = "undone by cut takes every undecided transaction above the cut that names the lost shard out of the open set, owing no copy (SHARD-v2 R60 L3)"
         for law, original, replacements in (
             (a20, "        if a20 {\n            self.home.decided_below", ("        if false {\n            self.home.decided_below",)),
             ("a declared loss and its succession gate every shard's grants (SHARD-v2 R60 L1, L2)",
              "ShardRecord::ShardSuccession { .. }) => Some(Reach::Visible),", ("ShardRecord::ShardSuccession { .. }) => None,",)),
-            (exempt, "self.gate && !self.record.as_ref().is_some_and(exempt_from_a20)", ("!self.record.as_ref().is_some_and(exempt_from_a20)", "false")),
+            (exempt, "self.gate && !self.record.as_ref().is_some_and(|record| exempt_from_a20(record) || super::drains::is_topology_record(record))", ("!self.record.as_ref().is_some_and(|record| exempt_from_a20(record) || super::drains::is_topology_record(record))", "false")),
             (exempt, "Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. }))\n}",
              ("Record::Shard(_))\n}",)),
             ("a declared loss pauses writes at the lowest bound declared (SHARD-v2 R60 L1, L7)", "entry.c0 = entry.c0.min(c0);", ("entry.c0 = c0;",)),
@@ -11146,8 +11175,8 @@ class ShellTests(unittest.TestCase):
             ("self.place_record(places, shard, epoch, None, false)",))
         self.check_forbidden_replacements(
             shell, only,
-            "        self.admit_shard_schemas().await?;\n        self.begin_waiting(Record::Shard(ShardRecord::Place",
-            ("        self.admit_shard_schemas().await?;\n        self.place_record(Vec::new(), shard, epoch, None, false).await?;\n        self.begin_waiting(Record::Shard(ShardRecord::Place",))
+            "        self.admit_shard_schemas().await?;\n        let record = Record::Shard(ShardRecord::Place",
+            ("        self.admit_shard_schemas().await?;\n        self.place_record(Vec::new(), shard, epoch, None, false).await?;\n        let record = Record::Shard(ShardRecord::Place",))
         self.check_forbidden_replacements(
             shell, "place_record's wait flag is the literal true or false",
             "self.place_record(places, shard, epoch, None, true)",
@@ -12959,22 +12988,16 @@ class ShellTests(unittest.TestCase):
              "row_cells(&ready.transact, self.head()).into_iter()", "row_places_of(&ready.transact, self.head()).into_iter()"),
             ("a grant carries the copies home appended on the shard's behalf above its applied version",
              "matches!(frame.record, Record::Shard(ShardRecord::Copy { .. }))", "false"),
-            ("a placement record never lands inside a transaction that holds a shard it involves: a Place is refused while its receiver, home or an owner of a range it moves is held",
-             "if involved.into_iter().any(|shard| state.xacts.holds(shard)) {", "if false {"),
-            ("a placement record never lands inside a transaction that holds a shard it involves: a Place is refused while its receiver, home or an owner of a range it moves is held",
-             ".chain([ShardId::HOME])", ""),
-            ("a placement record never lands inside a transaction that holds a shard it involves: a Place is refused while its receiver, home or an owner of a range it moves is held",
-             ".chain(places.iter().flat_map(|range| placement.range_owners(&PlacedRange::from(range))));", ";"),
             ("a restore record never lands inside a transaction that holds home: a Restored section is refused while home is held",
              "if after_slot && restored_cap(&sections)?.is_some() && state.xacts.holds(ShardId::HOME) {",
              "if after_slot && restored_cap(&sections)?.is_some() && false {"),
-            ("a placement change waits for the slot's ending, retrying a refusal until it lands",
+            ("a restore waits for its slot or lease through the same admission on retry",
              "Err(error) if is_home_slot_held(&error) || own::is_lease_due(&error) => {", "Err(error) if false => {"),
             ("a public placement change waits behind a slot, and only a fence, which voids the slot, does not",
              "self.place_record(places, shard, epoch, None, true).await", "self.place_record(places, shard, epoch, None, false).await"),
             ("a placement change begins its Place through the wait",
-             "self.begin_waiting(Record::Shard(ShardRecord::Place { places, shard, epoch, seat }), rtdb_history::Entry::default(), true, after_slot).await?",
-             "self.begin_record(Record::Shard(ShardRecord::Place { places, shard, epoch, seat }), rtdb_history::Entry::default(), true, after_slot)?"),
+             "let pending = if after_slot {\n            self.begin_placement(record).await?",
+             "let pending = if after_slot {\n            self.begin_waiting(record, rtdb_history::Entry::default(), true, false).await?"),
             ("a restore of shards begins its Restored behind an open slot that holds home",
              "home.begin_global_after_slot(sections).await?;", "home.begin_global_sections(sections)?;"),
             ("a gating global's append waits until every Xact below its version is decided",

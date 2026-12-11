@@ -1,0 +1,68 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains.rs"
+      ],
+      "require": {
+        "A20-P a Place or Stream arm includes the receiver, every giver and Home": "self\\.parties\\s+=\\s+BTreeSet::from\\(\\[ShardId::HOME,\\s+self\\.receiver\\]\\);\\s+self\\.parties\\.extend\\(self\\.ranges\\.iter\\(\\)\\.flat_map\\(\\|range\\|\\s+placement\\.range_owners\\(range\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains.rs"
+      ],
+      "require": {
+        "A20-P Home waits before taking a version in the same lock as drain admission": "if\\s+state\\.xacts\\.holds_drain\\(\\&parties\\)\\s+\\{\\s+break\\s+'arm\\s+None;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains.rs"
+      ],
+      "require": {
+        "A20-P Stream uses the same placement arm as Place": "self\\.begin_placement\\(Record::Shard\\(ShardRecord::Stream\\s+\\{\\s+shard,\\s+database\\s+\\}\\)\\)\\.await\\?\\.commit\\(\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "A20-P ticketless Xacts are refused when a copy party meets a live drain": "if\\s+state\\.drains\\.blocks_xact\\(\\&ask\\.participants\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::PLACE_DRAINING,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "SPAN checks active topology drains including unversioned ones": "if\\s+state\\.drains\\.any_draining_or_armed\\(\\)\\s+\\|\\|\\s+!span::owners"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts.rs"
+      ],
+      "require": {
+        "A20-P waits for intersecting decisions and for Home copies": "self\\.holds\\(ShardId::HOME\\)\\s+\\|\\|\\s+self\\.open\\.values\\(\\)\\.any\\(\\|open\\|\\s+\\{\\s+open\\.end\\.is_none\\(\\)\\s+\\&\\&\\s+!open\\.participants\\.is_disjoint\\(parties\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains.rs"
+      ],
+      "require": {
+        "R60 M2 withdraws a versionless drain that waits on an unreachable owner": "if\\s+let\\s+Some\\(shard\\)\\s+=\\s+state\\.xacts\\.unreachable_for_drain\\(\\&parties,\\s+\\&state\\.unreachable\\)\\s+\\{\\s+return\\s+Err\\(loss::unreachable\\(shard\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "A20-P keeps topology armed until the version settles": "self\\.armed\\.remove\\(\\&version\\);\\s+self\\.drains\\.settle\\(version\\);"
+      }
+    }
+  ]
+}
