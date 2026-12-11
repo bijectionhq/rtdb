@@ -58,6 +58,7 @@ pub use retention::CursorPin;
 type Result<T, E = Anomaly> = std::result::Result<T, E>;
 
 type RowKey = (TableName, Vec<u8>);
+type CarryEvent = (SectionKey, Vec<u8>, [u8; 32]);
 
 /// A finished read and its authenticated witnesses, in query order.
 pub struct MemoryRead {
@@ -124,8 +125,16 @@ struct State {
     sections: BTreeMap<rtdb_index::section::SectionKey, Section>,
     deadlines: BTreeMap<RowAddress, Slots>,
     expiries: BTreeSet<(i64, TableName, Vec<u8>)>,
-    kept_counts: BTreeMap<(rtdb_index::section::SectionKey, Vec<u8>, Timestamp), u64>,
-    grouped_expiry: BTreeMap<(rtdb_index::section::SectionKey, Vec<u8>, Timestamp), rtdb_index::section::WideSummary>,
+    carries: Arc<CarryBook>,
+}
+
+/// Payload-free residues and their matching settlement history at one snapshot.
+#[derive(Clone, Default)]
+struct CarryBook {
+    kept_counts: BTreeMap<(SectionKey, Vec<u8>, Timestamp), u64>,
+    grouped: BTreeMap<(SectionKey, Vec<u8>, Timestamp), rtdb_index::section::WideSummary>,
+    settled: BTreeMap<CarryEvent, Timestamp>,
+    reflected_erases: usize,
 }
 
 #[derive(Clone)]
@@ -247,12 +256,21 @@ impl MemoryDatabase {
     /// Create a child at the retained cut, materializing only the selected inheritance before publishing its birth.
     pub fn fork(&self, id: [u8; 16], at: u64, token_key: [u8; 32], inherit: Option<&ForkFilter>) -> Result<Self> {
         self.retained(at)?;
-        let mut state = Arc::clone(&self.history[&at].state);
+        let mut family = self.erasures.lock().expect("memory erase ledger");
+        let retained = &self.history[&at].state;
+        let mut state = Arc::clone(retained);
+        if let std::borrow::Cow::Owned(reflected) = family.reflect(DatabaseId(self.id), retained)? {
+            Arc::make_mut(&mut state).carries = Arc::new(reflected);
+        }
+        let through = state.time.unwrap_or(Timestamp::MIN);
+        if state.carries.settled.values().any(|time| *time > through) {
+            let state = Arc::make_mut(&mut state);
+            Arc::make_mut(&mut state.carries).cap(through);
+        }
         if let Some(filter) = inherit {
             admit_fork_filter(filter)?;
             Arc::make_mut(&mut state).inherit(filter);
         }
-        let mut family = self.erasures.lock().expect("memory erase ledger");
         let member = family.join(DatabaseId(id), Some(DatabaseId(self.id)))?;
         let mut child = Self::born(id, token_key, at, state, Arc::clone(&self.erasures), member);
         child.reservation_limits = self.reservation_limits;
@@ -263,12 +281,20 @@ impl MemoryDatabase {
     }
 
     pub fn restore(&mut self, cap: u64, time: Timestamp) -> Result<TimedCut> {
-        let mut state = self.retained(cap)?.clone();
-        if !self.erasures.lock().expect("memory erase ledger").open(DatabaseId(self.id)) {
+        let retained = self.retained(cap)?;
+        let family = Arc::clone(&self.erasures);
+        let family = family.lock().expect("memory erase ledger");
+        let id = DatabaseId(self.id);
+        if !family.open(id) {
             return Err(Anomaly::gone("The memory database is sealed"));
         }
+        let mut state = retained.clone();
+        if let std::borrow::Cow::Owned(reflected) = family.reflect(id, retained)? {
+            state.carries = Arc::new(reflected);
+        }
         let marker = self.next_cut(time)?;
-        self.restore_deadlines(&mut state, cap, marker);
+        let erased = family.closed_units(id);
+        self.restore_deadlines(&mut state, cap, marker, &erased);
         state.time = Some(time);
         state.incarnation = self.state.incarnation.saturating_add(1);
         let changes = self.state.tables.keys().chain(state.tables.keys()).map(|table| (table.clone(), TableChanges {
@@ -304,9 +330,13 @@ impl MemoryDatabase {
     ) -> Result<MemoryRead> {
         let state = self.retained(at)?;
         let cut = self.timed_cut(at, state);
-        let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
+        let (erased, carries) = {
+            let family = self.erasures.lock().expect("memory erase ledger");
+            let id = DatabaseId(self.id);
+            (family.closed_units(id), family.reflect(id, state)?)
+        };
         let definitions = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
-        let mut source = source::MemorySections::new(self.id, cut, scope, state, &erased);
+        let mut source = source::MemorySections::new(self.id, cut, scope, state, &carries, &erased);
         let erasures = erasure_fingerprint(&erased);
         let mut budget = source::Budget::new(budget);
         let result = read::answer(
@@ -447,7 +477,8 @@ impl MemoryDatabase {
         let id = DatabaseId(self.id);
         if !family.open(id) { return Err(Refusal::EvidenceUnavailable); }
         let erased = family.closed_units(id);
-        let view = PredecessorView::new(self, request, &erased, family.has_open_ancestor(id), visibility.read_scope());
+        let reflected = family.reflect(id, &self.state).map_err(|_| Refusal::EvidenceUnavailable)?;
+        let view = PredecessorView::new(self, &reflected, request, &erased, family.has_open_ancestor(id), visibility.read_scope());
         let prepared = match SubmitJudge::judge_at(&view, visibility, principal, request, time, fingerprint, |previous| {
             if let Some(previous) = previous && time.0 <= previous {
                 return Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(previous) });
@@ -460,6 +491,9 @@ impl MemoryDatabase {
         };
         let position = prepared.position().0;
         let mut state = self.state.as_ref().clone();
+        if let std::borrow::Cow::Owned(carries) = reflected {
+            state.carries = Arc::new(carries);
+        }
         state.time = Some(prepared.time());
         let mut effects = Effects::default();
         let head = self.head_at(position, state.time);
@@ -467,10 +501,8 @@ impl MemoryDatabase {
         if let Some(until) = self.reservations.next_turn(turn, yields_to, &effects.changes, &effects.delta) {
             return Ok(OrderedDecision::Deferred { until });
         }
-        if let Some(recorded) = evidence.recorded(head) {
-            self.receipts.insert((principal, request.retry_key.clone()), RetainedReceipt::Comparable { fingerprint: *prepared.fingerprint(), recorded });
-        }
         let erasing = if let Evidence::Applied { branch, erasures, .. } = &evidence && !erasures.is_empty() {
+            self.reflect_history(&family).map_err(|_| Refusal::EvidenceUnavailable)?;
             for operation in request.selected_ops(*branch).expect("a judged branch was submitted") {
                 if let Mutation::Erase(erase) = operation {
                     effects.closed.extend(erase.units.iter().map(|unit| UnitDigest::of(unit)));
@@ -483,6 +515,9 @@ impl MemoryDatabase {
         } else {
             false
         };
+        if let Some(recorded) = evidence.recorded(head) {
+            self.receipts.insert((principal, request.retry_key.clone()), RetainedReceipt::Comparable { fingerprint: *prepared.fingerprint(), recorded });
+        }
         self.publish(position, state, effects);
         if erasing { self.settle_issued(&mut family, Version(position), time); }
         Ok(OrderedDecision::Settled(evidence))
@@ -748,7 +783,7 @@ impl MemoryDatabase {
                 }
                 let writes = witness.footprint().with_kept_counts(&writes, selection.valid.section_window(), |section, place, time| {
                     if !rtdb_index::total::admits_carry(access, label.is_some_and(|label| label.column == crate::model::PLACE), place) { return None; }
-                    entry.state.kept_counts.get(&(section.clone(), place.to_vec(), time)).copied()
+                    entry.state.carries.kept_counts.get(&(section.clone(), place.to_vec(), time)).copied()
                 })?.into_owned();
                 clock.commit(self.timed_cut(at, &entry.state).system_time, writes, invalidated, &mut matcher)
             } else {
@@ -810,7 +845,7 @@ impl MemoryDatabase {
             for place in places.into_iter().filter(|place| rtdb_index::total::admits_carry(access, label == Some(crate::model::PLACE), place)) {
                 let lo = (section.clone(), place.clone(), Timestamp::MIN);
                 let hi = (section.clone(), place.clone(), cut.system_time);
-                for ((_, _, time), count) in basis.kept_counts.range(lo..=hi) {
+                for ((_, _, time), count) in basis.carries.kept_counts.range(lo..=hi) {
                     slices.extend(footprint.kept_summary_entries(&place, cut.basis.version(), *time, *count));
                 }
             }
@@ -927,14 +962,14 @@ impl Table {
     }
 }
 
-impl State {
+impl CarryBook {
     fn grouped_carries_at(
         &self, key: &SectionKey, prefix: &[u8], through: Timestamp, valid_until: Timestamp, width: usize,
     ) -> Result<(rtdb_index::section::WideSummary, Option<Timestamp>)> {
         let start = (key.clone(), prefix.to_vec(), Timestamp::MIN);
         let mut total = rtdb_index::section::WideSummary::zero(width);
         let mut next = None;
-        for ((_, _, at), summary) in self.grouped_expiry.range(start..)
+        for ((_, _, at), summary) in self.grouped.range(start..)
             .take_while(|((held, group, _), _)| held == key && group.starts_with(prefix))
             .filter(|((_, _, at), _)| *at <= through)
         {
@@ -949,12 +984,50 @@ impl State {
 
     fn admit_group(&mut self, section: SectionKey, group: &KeptGroup, time: Timestamp) -> Result<()> {
         let added = rtdb_index::section::Summary { rows: 1, length: 0, sums: group.sums().to_vec() }.widen();
-        let held = self.grouped_expiry.entry((section, group.key().to_vec(), time))
+        let held = self.grouped.entry((section, group.key().to_vec(), time))
             .or_insert_with(|| rtdb_index::section::WideSummary::zero(group.sums().len()));
         *held = held.add_expiry(&added)?;
         Ok(())
     }
 
+    fn admit(
+        &mut self, section: SectionKey, place: &[u8], version: VersionId, group: Option<&KeptGroup>, time: Timestamp,
+    ) -> Result<bool> {
+        let digest = Sha256::new_with_prefix(b"rtdb.memory/kept-event/v1\0").chain_update(version.iid)
+            .chain_update(version.system_from.to_be_bytes()).chain_update(version.ordinal.to_be_bytes()).finalize().into();
+        let event = (section.clone(), place.to_vec(), digest);
+        if self.settled.contains_key(&event) { return Ok(false); }
+        if let Some(group) = group {
+            self.admit_group(section, group, time)?;
+        } else {
+            let held = self.kept_counts.entry((section, place.to_vec(), time)).or_default();
+            *held = rtdb_index::total::add_kept(*held, 1)?;
+        }
+        self.settled.insert(event, time);
+        Ok(true)
+    }
+
+    fn inherit(&mut self, filter: &ForkFilter) {
+        // A payload-free carry has a place and projection, and has no row id to apply a narrower selection to.
+        let carries_place = |section: &SectionKey, place: &[u8]| filter.entries().iter().any(|entry| {
+            entry.table == section.table && entry.ids.is_none() && entry.selector.admits(place)
+        });
+        self.kept_counts.retain(|(section, place, _), _| carries_place(section, place));
+        self.settled.retain(|(section, place, _), _| carries_place(section, place));
+        self.grouped.retain(|(section, group, _), _| {
+            rtdb_value::index_key::split_ordered_place(group).is_some_and(|(place, _)| carries_place(section, &place))
+        });
+    }
+
+    fn cap(&mut self, through: Timestamp) {
+        self.kept_counts.retain(|(_, _, at), _| *at <= through);
+        self.grouped.retain(|(_, _, at), _| *at <= through);
+        self.settled.retain(|_, at| *at <= through);
+    }
+
+}
+
+impl State {
     fn inherit(&mut self, filter: &ForkFilter) {
         for (name, table) in &mut self.tables {
             let table_ref = name.table_ref();
@@ -968,15 +1041,7 @@ impl State {
         });
         self.deadlines.retain(|row, _| filter.contains(&row.table, &row.row_key));
         self.expiries.retain(|(_, table, key)| filter.contains(&table.table_ref(), key));
-        // A payload-free carry has a place and projection, and has no row id to apply a narrower selection to.
-        self.kept_counts.retain(|(section, place, _), _| filter.entries().iter().any(|entry| {
-            entry.table == section.table && entry.ids.is_none() && entry.selector.admits(place)
-        }));
-        self.grouped_expiry.retain(|(section, group, _), _| {
-            rtdb_value::index_key::split_ordered_place(group).is_some_and(|(place, _)| filter.entries().iter().any(|entry| {
-                entry.table == section.table && entry.ids.is_none() && entry.selector.admits(&place)
-            }))
-        });
+        Arc::make_mut(&mut self.carries).inherit(filter);
     }
 
     fn events(&self) -> impl Iterator<Item = &Event> {
@@ -1088,7 +1153,7 @@ impl State {
                                 carries.push((section, group));
                             }
                             for (section, group) in carries {
-                                self.admit_carry(section, &image.row.place, group.as_ref(), Timestamp(time))
+                                Arc::make_mut(&mut self.carries).admit(section, &image.row.place, image.version, group.as_ref(), Timestamp(time))
                                     .map_err(|_| Refusal::EvidenceUnavailable)?;
                             }
                         }
@@ -1104,9 +1169,9 @@ impl State {
                     let generation = self.tables.get(table).ok_or_else(|| Refusal::UnknownTable { table: table.clone() })?.generation;
                     let key = SectionKey { table: table.table_ref(), identity: *projection, generation };
                     for event in events {
-                        self.admit_carry(key.clone(), place, event.group.as_ref(), Timestamp(time))
+                        let admitted = Arc::make_mut(&mut self.carries).admit(key.clone(), place, event.version, event.group.as_ref(), Timestamp(time))
                             .map_err(|_| Refusal::EvidenceUnavailable)?;
-                        if event.group.is_some() {
+                        if admitted && event.group.is_some() {
                             expiry_transfers.insert((key.clone(), event.version));
                         }
                     }
@@ -1119,15 +1184,6 @@ impl State {
             self.sections.insert(key.clone(), Section::new(merged));
         }
         Ok(evidence)
-    }
-
-    fn admit_carry(&mut self, section: SectionKey, place: &[u8], group: Option<&KeptGroup>, time: Timestamp) -> Result<()> {
-        if let Some(group) = group {
-            return self.admit_group(section, group, time);
-        }
-        let held = self.kept_counts.entry((section, place.to_vec(), time)).or_default();
-        *held = rtdb_index::total::add_kept(*held, 1)?;
-        Ok(())
     }
 
     fn apply_row(
@@ -1167,6 +1223,7 @@ impl UnitVersion {
 
 struct PredecessorView<'a> {
     db: &'a MemoryDatabase,
+    reflected: &'a CarryBook,
     has_open_ancestor: bool,
     erased: &'a BTreeSet<UnitDigest>,
     scope: &'a ReaderScope,
@@ -1183,7 +1240,7 @@ impl<'a> PredecessorView<'a> {
 
         let cut = TimedCut { system_time: time, ..self.db.cut() };
         let state = self.db.state.as_ref();
-        let source = source::MemorySections::new(self.db.id, cut, self.scope, state, self.erased);
+        let source = source::MemorySections::new(self.db.id, cut, self.scope, state, self.reflected, self.erased);
         let ranked = read::ServingRanked(&source);
         let mut budget = source::Budget::new(usize::MAX);
         let mut replay = pin!(read::replay_ranked(&ranked, cut, defined, answer.query(), &places, &mut budget, access));
@@ -1194,7 +1251,7 @@ impl<'a> PredecessorView<'a> {
         }
     }
 
-    fn new(db: &'a MemoryDatabase, submit: &Submit, erased: &'a BTreeSet<UnitDigest>, has_open_ancestor: bool, scope: &'a ReaderScope) -> Self {
+    fn new(db: &'a MemoryDatabase, reflected: &'a CarryBook, submit: &Submit, erased: &'a BTreeSet<UnitDigest>, has_open_ancestor: bool, scope: &'a ReaderScope) -> Self {
         let mut rows = BTreeMap::new();
         let mut units = Vec::new();
         let requested = submit.erased_units();
@@ -1223,7 +1280,7 @@ impl<'a> PredecessorView<'a> {
             }
             Some((predicate.clone(), Version(*since), changes))
         }).collect();
-        Self { db, has_open_ancestor, erased, scope, rows, changes, units }
+        Self { db, reflected, has_open_ancestor, erased, scope, rows, changes, units }
     }
 }
 
@@ -1365,8 +1422,10 @@ impl Predecessor for PredecessorView<'_> {
             .filter(|row| members.as_ref().is_none_or(|members| members.contains(&row.place)));
         let agrees = if is_total {
             answer.agrees_total(&table.def, table.generation, rows, time, access, label, |section, until| {
-                let carries = self.db.state.kept_counts.iter().filter_map(|((key, place, at), count)| {
+                let through = self.db.cut().system_time;
+                let carries = self.reflected.kept_counts.iter().filter_map(|((key, place, at), count)| {
                     (key == section && query.predicate.admits_place(place) && members.as_ref().is_none_or(|members| members.contains(place))
+                        && *at <= through
                         && rtdb_index::total::admits_carry(access, label == Some(crate::model::PLACE), place))
                         .then_some((*at, *count))
                 });
@@ -1382,7 +1441,7 @@ impl Predecessor for PredecessorView<'_> {
                     rtdb_index::section::WideSummary::zero(width), |total, place| {
                         let (prefix, _) = crate::seek::ordered_prefix(&place, group).ok_or_else(AnswerReadToken::invalid)?;
                         let through = self.db.cut().system_time;
-                        let (carry, _) = self.db.state.grouped_carries_at(section, &prefix, through, until, width)?;
+                        let (carry, _) = self.reflected.grouped_carries_at(section, &prefix, through, until, width)?;
                         total.add_expiry(&carry)
                     },
                 )
@@ -1479,7 +1538,7 @@ mod tests {
 
         let state = db.retained(basis).unwrap();
         let erased = BTreeSet::from([UnitDigest::of(b"subject")]);
-        let source = source::MemorySections::new(db.id, db.timed_cut(basis, state), &ReaderScope::Unrestricted, state, &erased);
+        let source = source::MemorySections::new(db.id, db.timed_cut(basis, state), &ReaderScope::Unrestricted, state, &state.carries, &erased);
         let mut budget = source::Budget::new(1024);
         let range = crate::seek::unit_entries(b"subject");
         let keys = complete(read::SectionSource::keys(&source, read::KeyIndex::Units, &table(), vec![range], &mut budget)).unwrap();
@@ -3665,6 +3724,108 @@ mod tests {
         row.expires = Some(crate::submit::Instant::At(20));
         apply(&mut db, 12, vec![Mutation::Put { table, row }]);
         assert_eq!(db.witness_changes(&witness, &scope, Timestamp(12)).unwrap(), Some(db.cut().basis.version()));
+    }
+
+    #[test]
+    fn inherited_grouped_carries_use_the_ancestor_clock_and_survive_purge() {
+        let mut root = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.expires = true;
+        def.columns.push(ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
+        def.indexes = [
+            ("live", true, crate::model::OnExpire::Drop),
+            ("expiry", false, crate::model::OnExpire::Fold),
+            ("both", true, crate::model::OnExpire::Fold),
+        ].into_iter().map(|(name, keeps_erased, on_expire)| IndexDef { name: name.into(), kind: IndexKind::Total {
+            group_by: vec!["body".into()], sums: vec!["amount".into()], keeps_erased, on_expire, overflow: Default::default(), bound: None,
+        } }).collect();
+        apply(&mut root, 1, vec![Mutation::DefineWithCoverage {
+            def, visibility: None, uncovered_fields: ["body".into(), "amount".into()].into(),
+        }]);
+        let mut member = root.fork([2; 16], root.head, [8; 32], None).unwrap();
+        let row = |id, group, amount, deadline, unit: &[u8]| {
+            let Mutation::Put { table, mut row } = put(id, group, unit) else { unreachable!() };
+            row.expires = Some(Instant::At(deadline));
+            row.columns.insert("amount".into(), Term::Value(Value::Int64(amount)));
+            Mutation::Put { table, row }
+        };
+        apply(&mut member, 2, vec![row(1, "x", -7, 5, b"unit"), row(2, "x", 20, 9, b"unit")]);
+        let older = member.head;
+        apply(&mut member, 6, vec![row(2, "x", 11, 9, b"unit")]);
+        apply(&mut member, 10, vec![row(3, "x", 100, 50, b"unit"), row(4, "other", 30, 50, b"open")]);
+        let captured = member.head;
+        apply(&mut root, 8, vec![Mutation::Erase(EraseUnits {
+            units: [b"unit".to_vec()].into(), permit: [8; 32], hold: None,
+        })]);
+
+        let queries = ["live", "expiry", "both"].map(|index| Query {
+            shape: Shape::Total { index: index.into(), group: vec![Value::Utf8("x".into())], frame: None },
+            ..text()
+        });
+        let totals = |db: &MemoryDatabase, at| complete(db.read(&queries, at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20), None))
+            .unwrap().result.answers.into_iter().map(|answer| answer.answer).collect::<Vec<_>>();
+        let expected = [
+            Answer::Total { count: 1, sums: vec![11] },
+            Answer::Total { count: 1, sums: vec![-7] },
+            Answer::Total { count: 2, sums: vec![4] },
+        ];
+        let zero = vec![Answer::Total { count: 0, sums: vec![0] }; 3];
+        assert_eq!(totals(&member, None), expected);
+        assert_eq!(totals(&member, Some(older)), zero);
+        let scope = ReaderScope::Unrestricted;
+        let read = complete(member.read(&queries, None, &scope, 1 << 20, Timestamp(10), None)).unwrap();
+        let guard = read.recorded_answers.into_iter().last().flatten().unwrap().guard();
+        let request = Submit {
+            database_id: LogId::of(DatabaseId(member.id)).bytes(), retry_key: vec![11; 16],
+            guards: vec![guard], ops: Vec::new(), alternative: None, within: None,
+        };
+        assert!(matches!(member.submit(&request, [4; 32], &scope.for_decision(), Timestamp(11)), Ok(Evidence::Validated { .. })));
+        let early_fork = member.fork([3; 16], older, [7; 32], None).unwrap();
+        assert_eq!(totals(&early_fork, None), zero);
+
+        member.purge(Timestamp(14)).unwrap();
+        assert_eq!(totals(&member, None), expected);
+        assert_eq!(totals(&member, Some(captured)), expected);
+        assert!(member.state.events().filter(|event| event.row.is_some()).all(|event| !event.erased(&[UnitDigest::of(b"unit")].into())));
+        let descendant = member.fork([4; 16], member.head, [6; 32], None).unwrap();
+        assert_eq!(totals(&descendant, None), expected);
+        member.purge(Timestamp(15)).unwrap();
+        assert_eq!(totals(&member, None), expected);
+        member.restore(captured, Timestamp(16)).unwrap();
+        assert_eq!(totals(&member, None), expected);
+    }
+
+    #[test]
+    fn an_inherited_mask_does_not_repeat_a_group_already_transferred_by_a_sweep() {
+        let mut root = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.expires = true;
+        def.indexes = vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
+            group_by: vec!["body".into()], sums: vec![], keeps_erased: false, on_expire: crate::model::OnExpire::Fold,
+            overflow: Default::default(), bound: None,
+        } }];
+        apply(&mut root, 1, vec![Mutation::DefineWithCoverage { def, visibility: None, uncovered_fields: ["body".into()].into() }]);
+        let mut member = root.fork([2; 16], root.head, [8; 32], None).unwrap();
+        let Mutation::Put { table, mut row } = put(1, "x", b"subject") else { unreachable!() };
+        row.expires = Some(Instant::At(6));
+        apply(&mut member, 2, vec![Mutation::Put { table, row }]);
+        let basis = member.head;
+        let expired = member.expired_keys(basis, Timestamp(12), None).unwrap();
+        let sweep = Submit::sweep(LogId::of(DatabaseId(member.id)).bytes(), basis, expired);
+        member.submit(&sweep, SWEEP_PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(12)).unwrap();
+        apply(&mut root, 8, vec![Mutation::Erase(EraseUnits {
+            units: [b"subject".to_vec()].into(), permit: [8; 32], hold: None,
+        })]);
+        let query = Query {
+            shape: Shape::Total { index: "events".into(), group: vec![Value::Utf8("x".into())], frame: None },
+            ..text()
+        };
+        let total = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(13), None))
+            .unwrap().result.answers.into_iter().next().unwrap().answer;
+        let expected = Answer::Total { count: 1, sums: vec![] };
+        assert_eq!(total(&member), expected);
+        member.purge(Timestamp(13)).unwrap();
+        assert_eq!(total(&member), expected);
     }
 
     #[test]

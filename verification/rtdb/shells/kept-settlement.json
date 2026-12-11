@@ -1,6 +1,22 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/typed/src/memory/purge.rs"],
+      "require": {
+        "embedded reflection admits each ancestor's mask at the original erase time in family order": "(?s)let lineage: BTreeSet<_> = self\\.lineage\\(id\\).*?filter\\(\\|\\(\\(issuer, _\\), _\\)\\| lineage\\.contains\\(issuer\\)\\).*?masks\\.sort_unstable_by_key\\(\\|\\(_, erase\\)\\| erase\\.sequence\\);.*?if \\*issuer != id && erase\\.sequence > state\\.carries\\.reflected_erases \\{\\s*state\\.admit_inherited_carries\\(&mut reflected, erase\\.erased\\.system_time, &erase\\.units, &previous\\)\\?;",
+        "the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage": "(?s)table\\.unit_keys\\.range\\(unit\\.0\\.to_vec\\(\\)\\.\\.\\)\\.take_while\\(move \\|key\\| key\\.starts_with\\(&unit\\.0\\)\\).*?history\\.iter\\(\\)\\.rev\\(\\)\\.find\\(\\|event\\| event\\.version\\.system_from < time\\.0 && event\\.valid\\.contains\\(time\\.0\\)\\);.*?event\\.erased\\(units\\) && !event\\.erased\\(previous\\).*?let keep = if image\\.row\\.live_at\\(time\\.0\\) \\{\\s*keeps_on_erase\\(projection\\)\\s*\\} else \\{\\s*matches!\\(projection\\.kind, ProjectionKind::Ordered\\(Ordered::ExpiryFoldedTotal \\{ \\.\\. \\}\\)\\)\\s*\\};.*?let group = kept_group\\(&table\\.def, projection, &image\\.project\\(added\\)\\)\\?;\\s*carries\\.admit\\(section\\.clone\\(\\), &image\\.row\\.place, image\\.version, group\\.as_ref\\(\\), time\\)\\?;",
+        "embedded member purge reflects every retained cut before it removes any source payload": "(?s)self\\.reflect_history\\(&family\\)\\?;\\s*for key in pending \\{.*?self\\.purge_payloads\\(&erase\\.units\\);.*?fn reflect_history\\(.*?self\\.history\\.iter\\(\\)\\.filter_map\\(\\|\\(position, entry\\)\\| match family\\.reflect\\(own, &entry\\.state\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/memory.rs"],
+      "require": {
+        "embedded read capture takes the mask and grouped residue from the same family view": "(?s)let \\(erased, carries\\) = \\{\\s*let family = self\\.erasures\\.lock\\(\\).*?\\(family\\.closed_units\\(id\\), family\\.reflect\\(id, state\\)\\?\\).*?let mut source = source::MemorySections::new\\(self\\.id, cut, scope, state, &carries, &erased\\);",
+        "embedded settlement is shared by live erase, expiry and reflection and executes once per exact event and projection": "(?s)chain_update\\(version\\.iid\\)\\s*\\.chain_update\\(version\\.system_from\\.to_be_bytes\\(\\)\\)\\.chain_update\\(version\\.ordinal\\.to_be_bytes\\(\\)\\).*?let event = \\(section\\.clone\\(\\), place\\.to_vec\\(\\), digest\\);\\s*if self\\.settled\\.contains_key\\(&event\\) \\{ return Ok\\(false\\); \\}.*?self\\.admit_group\\(section, group, time\\)\\?;.*?self\\.settled\\.insert\\(event, time\\);",
+        "embedded forks keep only the inherited carry admissions through the selected time": "(?s)let through = state\\.time\\.unwrap_or\\(Timestamp::MIN\\);\\s*if state\\.carries\\.settled\\.values\\(\\)\\.any\\(\\|time\\| \\*time > through\\).*?\\.cap\\(through\\);.*?fn cap\\(&mut self, through: Timestamp\\) \\{\\s*self\\.kept_counts\\.retain\\(\\|\\(_, _, at\\), _\\| \\*at <= through\\);\\s*self\\.grouped\\.retain\\(\\|\\(_, _, at\\), _\\| \\*at <= through\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/fold-persisted/src/history/erasure.rs"],
       "require": {
         "an inherited expiry carry uses the original erase time and settles an expiry projection at its cell owner once": "(?s)pub fn settle_inherited_expiry\\(.*?row\\.deadline\\.is_none_or\\(\\|deadline\\| deadline > erased_at\\.0\\).*?owner_at\\(row\\.cell, ending\\)\\?\\.shard.*?if owner != shard.*?Projection::is_expiry_folded_count\\(projection\\).*?next = next\\.settle_kept_event\\(&event, floor\\)\\?;"

@@ -1,7 +1,7 @@
 {
   "checks": [
     {"paths": ["rust/crates/typed/src/memory/source.rs"], "require": {"embedded signed section replay applies the captured version mask": "(?s)let mask = EraseMask::for_sections\\(&sections, \\|version\\| \\{.*?self\\.section_mask\\.get_or_init\\(\\|\\| \\{.*?self\\.state\\.events\\(\\)\\.filter\\(\\|event\\| event\\.erased\\(self\\.erased\\)\\)\\.map\\(\\|event\\| event\\.version\\)\\.collect\\(\\).*?\\}\\)\\.contains\\(version\\)"}},
-    {"paths": ["rust/crates/typed/src/memory.rs"], "require": {"embedded ranked replay uses admitted sections and the assigned clock only after a possible change": "(?s)fn compare_ranked_answer.*?TimedCut \\{ system_time: time, \\.\\.self\\.db\\.cut\\(\\) \\}.*?let source = source::MemorySections::new\\(self\\.db\\.id, cut, self\\.scope, state, self\\.erased\\);.*?let ranked = read::ServingRanked\\(&source\\);.*?read::replay_ranked\\(&ranked, cut, defined, answer\\.query\\(\\), &places, &mut budget, access\\).*?answer\\.agrees_signed_answer\\(&current\\).*?if !possible \\{ return Ok\\(None\\); \\}.*?if answer\\.requires_local_signed_replay\\(\\) \\{.*?PlaceSeeks::of\\(&query\\.predicate\\)\\.with_members\\(.*?self\\.compare_ranked_answer\\(&answer, &table\\.def, places, time, access\\)"}},
+    {"paths": ["rust/crates/typed/src/memory.rs"], "require": {"embedded ranked replay uses admitted sections and the assigned clock only after a possible change": "(?s)fn compare_ranked_answer.*?TimedCut \\{ system_time: time, \\.\\.self\\.db\\.cut\\(\\) \\}.*?let source = source::MemorySections::new\\(self\\.db\\.id, cut, self\\.scope, state, self\\.reflected, self\\.erased\\);.*?let ranked = read::ServingRanked\\(&source\\);.*?read::replay_ranked\\(&ranked, cut, defined, answer\\.query\\(\\), &places, &mut budget, access\\).*?answer\\.agrees_signed_answer\\(&current\\).*?if !possible \\{ return Ok\\(None\\); \\}.*?if answer\\.requires_local_signed_replay\\(\\) \\{.*?PlaceSeeks::of\\(&query\\.predicate\\)\\.with_members\\(.*?self\\.compare_ranked_answer\\(&answer, &table\\.def, places, time, access\\)"}},
     {
       "paths": ["rust/crates/typed/src/read.rs"],
       "require": {
@@ -224,7 +224,7 @@
     {
       "paths": ["rust/crates/typed/src/memory.rs"],
       "require": {
-        "embedded total replay admits carries only from current cleared members": "(?s)key == section && query\\.predicate\\.admits_place\\(place\\) && members\\.as_ref\\(\\)\\.is_none_or\\(\\|members\\| members\\.contains\\(place\\)\\)\\s*&& rtdb_index::total::admits_carry\\(access, label == Some\\(crate::model::PLACE\\), place\\).*?kept_total\\(carries, until\\)\\?"
+        "embedded total replay admits carries only from current cleared members": "(?s)key == section && query\\.predicate\\.admits_place\\(place\\) && members\\.as_ref\\(\\)\\.is_none_or\\(\\|members\\| members\\.contains\\(place\\)\\)\\s*&& \\*at <= through\\s*&& rtdb_index::total::admits_carry\\(access, label == Some\\(crate::model::PLACE\\), place\\).*?kept_total\\(carries, until\\)\\?"
       }
     },
     {

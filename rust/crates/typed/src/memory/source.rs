@@ -14,22 +14,24 @@ use rtdb_value::{
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey}};
 use crate::{model::{Defined, TableName}, read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, ReadSections, SectionSource, VectorRouting}, seek::places_key};
 
-use super::State;
+use super::{CarryBook, State};
 
 pub(super) struct MemorySections<'a> {
     database: [u8; 16],
     cut: TimedCut,
     scope: &'a ReaderScope,
     state: &'a State,
+    carries: &'a CarryBook,
     erased: &'a BTreeSet<UnitDigest>,
     section_mask: OnceLock<BTreeSet<VersionId>>,
 }
 
 impl<'a> MemorySections<'a> {
     pub(super) fn new(
-        database: [u8; 16], cut: TimedCut, scope: &'a ReaderScope, state: &'a State, erased: &'a BTreeSet<UnitDigest>,
+        database: [u8; 16], cut: TimedCut, scope: &'a ReaderScope, state: &'a State, carries: &'a CarryBook,
+        erased: &'a BTreeSet<UnitDigest>,
     ) -> Self {
-        Self { database, cut, scope, state, erased, section_mask: OnceLock::new() }
+        Self { database, cut, scope, state, carries, erased, section_mask: OnceLock::new() }
     }
 }
 
@@ -102,17 +104,19 @@ impl SectionSource for MemorySections<'_> {
     fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<rtdb_index::total::KeptTotal> {
         let start = (key.clone(), place.to_vec(), Timestamp::MIN);
         let end = (key.clone(), place.to_vec(), self.cut.system_time);
-        rtdb_index::total::kept_total(self.state.kept_counts.range(start..=end).map(|((_, _, at), rows)| (*at, *rows)), valid_until)
+        rtdb_index::total::kept_total(self.carries.kept_counts.range(start..=end).map(|((_, _, at), rows)| (*at, *rows)), valid_until)
     }
 
     fn kept_erased_places<'a>(&'a self, key: &'a SectionKey) -> impl Iterator<Item = &'a [u8]> {
-        self.state.kept_counts.keys().filter_map(move |(section, place, _)| (section == key).then_some(place.as_slice()))
+        self.carries.kept_counts.keys().filter_map(move |(section, place, at)| {
+            (section == key && *at <= self.cut.system_time).then_some(place.as_slice())
+        })
     }
 
     fn grouped_carries(
         &self, key: &SectionKey, prefix: &[u8], valid_until: Timestamp, width: usize,
     ) -> Result<(rtdb_index::section::WideSummary, Option<Timestamp>)> {
-        self.state.grouped_carries_at(key, prefix, self.cut.system_time, valid_until, width)
+        self.carries.grouped_carries_at(key, prefix, self.cut.system_time, valid_until, width)
     }
 
     async fn prepare_units(&mut self, _: &BTreeSet<TableRef>) -> Result<()> { Ok(()) }

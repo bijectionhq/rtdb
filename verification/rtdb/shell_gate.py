@@ -17936,8 +17936,8 @@ class ShellTests(unittest.TestCase):
             ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",
              "let cut = TimedCut { system_time: time, ..self.db.cut() };", "let cut = self.db.cut();"),
             ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",
-             "MemorySections::new(self.db.id, cut, self.scope, state, self.erased)",
-             "MemorySections::new(self.db.id, cut, self.scope, state, &no_erases)"),
+             "MemorySections::new(self.db.id, cut, self.scope, state, self.reflected, self.erased)",
+             "MemorySections::new(self.db.id, cut, self.scope, state, self.reflected, &no_erases)"),
             ("embedded signed section replay applies the captured version mask",
              "self.state.events().filter(|event| event.erased(self.erased))", "self.state.events().filter(|_| false)"),
             ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",
@@ -18045,6 +18045,8 @@ class ShellTests(unittest.TestCase):
              " && members.as_ref().is_none_or(|members| members.contains(place))", ""),
             ("embedded total replay admits carries only from current cleared members",
              " && members.as_ref().is_none_or(|members| members.contains(place))", ""),
+            ("embedded total replay admits carries only from current cleared members",
+             "\n                        && *at <= through", ""),
             ("only a different logical answer conflicts after re-evaluation",
              "Ok(conflict(!answer.agrees(&defined.def, rows.iter(), time, access, label)?))",
              "Ok(conflict(true))"),
@@ -18393,6 +18395,35 @@ class ShellTests(unittest.TestCase):
              "if !erased.erases(iid, from, ordinal) { continue; }", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_embedded_inherited_carries_follow_mask_admission_and_settle_once(self):
+        for law, original, replacement in (
+            ("embedded reflection admits each ancestor's mask at the original erase time in family order",
+             "erase.erased.system_time, &erase.units, &previous", "state.time.unwrap_or(Timestamp::MIN), &erase.units, &previous"),
+            ("embedded reflection admits each ancestor's mask at the original erase time in family order",
+             "masks.sort_unstable_by_key(|(_, erase)| erase.sequence);", ""),
+            ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
+             "event.version.system_from < time.0 && event.valid.contains(time.0)", "event.valid.contains(time.0)"),
+            ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
+             "key.starts_with(&unit.0)", "true"),
+            ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
+             "event.erased(units) && !event.erased(previous)", "event.erased(units)"),
+            ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
+             "let keep = if image.row.live_at(time.0) {", "let keep = if true {"),
+            ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
+             "kept_group(&table.def, projection, &image.project(added))?", "None"),
+            ("embedded member purge reflects every retained cut before it removes any source payload",
+             "self.reflect_history(&family)?;\n        for key in pending", "for key in pending"),
+            ("embedded read capture takes the mask and grouped residue from the same family view",
+             "(family.closed_units(id), family.reflect(id, state)?)", "(family.closed_units(id), Cow::Borrowed(&state.carries))"),
+            ("embedded settlement is shared by live erase, expiry and reflection and executes once per exact event and projection",
+             "if self.settled.contains_key(&event) { return Ok(false); }", ""),
+            ("embedded settlement is shared by live erase, expiry and reflection and executes once per exact event and projection",
+             "self.settled.insert(event, time);", ""),
+            ("embedded forks keep only the inherited carry admissions through the selected time",
+             "Arc::make_mut(&mut state.carries).cap(through);", ""),
+        ):
+            self.check_rejected_replacements("kept-settlement", law, original, (replacement,))
 
     def test_a_pool_head_read_obtains_a_peer_certificate_and_stays_within_its_placement(self):
         for law, original, replacements in (

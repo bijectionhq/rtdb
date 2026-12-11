@@ -1,6 +1,7 @@
 //! Family-wide masking and passive purge settlement for embedded storage.
 
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Weak},
 };
@@ -13,10 +14,15 @@ use rtdb_value::{
     unit_digest::UnitDigest,
 };
 
-use crate::{changes::{ChangeAction, RowChange}, purge::{ErasureState, PurgeFacts}, submit::{TableChanges, erasure_of}};
-use rtdb_index::kept_total::KeptTotalIdentity;
+use crate::{
+    changes::{ChangeAction, RowChange},
+    index_projection::{keeps_on_erase, kept_group, maintained_keys},
+    purge::{ErasureState, PurgeFacts},
+    submit::{TableChanges, erasure_of},
+};
+use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity, projection::{Kind as ProjectionKind, Ordered}};
 
-use super::{Effects, MemoryDatabase, Result, StoredChange, row_erased};
+use super::{CarryBook, Effects, MemoryDatabase, Result, State, StoredChange, row_erased};
 
 #[derive(Default)]
 pub(super) struct Family {
@@ -36,6 +42,7 @@ impl Member {
 }
 
 struct CommittedErase {
+    sequence: usize,
     erased: TimedCut,
     ids: BTreeSet<[u8; 16]>,
     target: Timestamp,
@@ -76,6 +83,28 @@ impl Family {
         self.lineage(id).flat_map(|(_, member)| member.closed_units.iter().copied()).collect()
     }
 
+    pub(super) fn reflect<'s>(&self, id: DatabaseId, state: &'s State) -> Result<Cow<'s, CarryBook>> {
+        if state.carries.reflected_erases == self.erases.len() || self.members[&id].parent.is_none() {
+            return Ok(Cow::Borrowed(&state.carries));
+        }
+        let lineage: BTreeSet<_> = self.lineage(id).map(|(member, _)| member).collect();
+        let mut masks = self.erases.iter().filter(|((issuer, _), _)| lineage.contains(issuer)).collect::<Vec<_>>();
+        masks.sort_unstable_by_key(|(_, erase)| erase.sequence);
+        if !masks.iter().any(|((issuer, _), erase)| *issuer != id && erase.sequence > state.carries.reflected_erases) {
+            return Ok(Cow::Borrowed(&state.carries));
+        }
+        let mut reflected = state.carries.as_ref().clone();
+        let mut previous = BTreeSet::new();
+        for ((issuer, _), erase) in masks {
+            if *issuer != id && erase.sequence > state.carries.reflected_erases {
+                state.admit_inherited_carries(&mut reflected, erase.erased.system_time, &erase.units, &previous)?;
+            }
+            previous.extend(erase.units.iter().copied());
+        }
+        reflected.reflected_erases = self.erases.len();
+        Ok(Cow::Owned(reflected))
+    }
+
     pub(super) fn has_open_ancestor(&self, id: DatabaseId) -> bool {
         self.lineage(id).skip(1).any(|(_, ancestor)| ancestor.open())
     }
@@ -96,10 +125,46 @@ impl Family {
             && self.lineage(**id).any(|(ancestor, _)| ancestor == issuer))
             .map(|(id, member)| (*id, MemberPurge::Awaiting(member.lease.clone()))).collect();
         let receipt = CommittedErase {
+            sequence: self.erases.len() + 1,
             erased, ids: ids.iter().copied().collect(), units, held, kept_totals, members,
             target: purge_target(erased.system_time), erase_by: legal_erase_by(erased.system_time),
         };
         self.erases.insert((issuer, Version(erased.basis.position())), receipt);
+    }
+}
+
+impl State {
+    fn admit_inherited_carries(
+        &self, carries: &mut CarryBook, time: Timestamp, units: &BTreeSet<UnitDigest>, previous: &BTreeSet<UnitDigest>,
+    ) -> Result<()> {
+        for table in self.tables.values() {
+            let projections: Vec<_> = maintained_keys(&table.def, table.generation, time.0)
+                .filter(|(_, projection, _, _)| keeps_on_erase(projection)
+                    || matches!(projection.kind, ProjectionKind::Ordered(Ordered::ExpiryFoldedTotal { .. })))
+                .collect();
+            if projections.is_empty() { continue; }
+            let keys: BTreeSet<_> = units.iter().flat_map(|unit| {
+                table.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))
+                    .filter_map(|key| crate::seek::unit_row(key))
+            }).collect();
+            for history in keys.into_iter().filter_map(|key| table.rows.get(&key)) {
+                let source = history.iter().rev().find(|event| event.version.system_from < time.0 && event.valid.contains(time.0));
+                let Some(event) = source.filter(|event| event.erased(units) && !event.erased(previous)) else { continue; };
+                let Some(image) = event.image(&table.def) else { continue; };
+                for (_, projection, added, section) in &projections {
+                    let keep = if image.row.live_at(time.0) {
+                        keeps_on_erase(projection)
+                    } else {
+                        matches!(projection.kind, ProjectionKind::Ordered(Ordered::ExpiryFoldedTotal { .. }))
+                    };
+                    if keep {
+                        let group = kept_group(&table.def, projection, &image.project(added))?;
+                        carries.admit(section.clone(), &image.row.place, image.version, group.as_ref(), time)?;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -144,20 +209,37 @@ impl MemoryDatabase {
         let family = Arc::clone(&self.erasures);
         let mut family = family.lock().expect("memory erase ledger");
         let own = DatabaseId(self.id);
-        let pending: Vec<_> = family.erases.values_mut().filter(|erase| erase.erased.system_time <= observed
-            && matches!(erase.members.get(&own), Some(MemberPurge::Awaiting(_)))).collect();
+        let pending: Vec<_> = family.erases.iter().filter(|(_, erase)| erase.erased.system_time <= observed
+            && matches!(erase.members.get(&own), Some(MemberPurge::Awaiting(_)))).map(|(key, _)| *key).collect();
         if pending.is_empty() { return Ok(()); }
 
         let position = self.next_cut(observed)?;
-        let units = pending.iter().flat_map(|erase| erase.units.iter().copied()).collect();
+        let units = pending.iter().flat_map(|key| family.erases[key].units.iter().copied()).collect();
         let (changes, feed) = self.purge_changes(&units, Version(position));
-        for erase in pending {
+        self.reflect_history(&family)?;
+        for key in pending {
+            let erase = family.erases.get_mut(&key).expect("a pending erase exists");
             let work = self.purge_payloads(&erase.units);
             erase.members.insert(own, MemberPurge::Settled { observed, work });
         }
         let mut state = self.state.as_ref().clone();
         state.time = Some(observed);
         self.publish(position, state, Effects { changes, feed, ..Effects::default() });
+        Ok(())
+    }
+
+    pub(super) fn reflect_history(&mut self, family: &Family) -> Result<()> {
+        let own = DatabaseId(self.id);
+        let replacements = self.history.iter().filter_map(|(position, entry)| match family.reflect(own, &entry.state) {
+            Ok(Cow::Borrowed(_)) => None,
+            Ok(Cow::Owned(state)) => Some(Ok((*position, Arc::new(state)))),
+            Err(error) => Some(Err(error)),
+        }).collect::<Result<Vec<_>>>()?;
+        for (position, carries) in replacements {
+            let entry = self.history.get_mut(&position).expect("a reflected cut exists");
+            Arc::make_mut(&mut entry.state).carries = carries;
+        }
+        self.state = Arc::clone(&self.history[&self.head].state);
         Ok(())
     }
 

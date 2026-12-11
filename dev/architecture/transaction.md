@@ -155,7 +155,7 @@ An index stage selected by a condition records its arm with the stage and return
 The writer removes expired rows with an ordered sweep page (`rtdb_typed::submit::Mutation::SweepExpired`, transaction.allium `SweepExpiredRows`), admitted only under its system principal and alone in its submission.
 The single owner's row-deadline reservation binds automatic deadline arms and committed sweep retirements to the same keeper append as their transaction.
 An event total can declare `on_expire: Fold` to preserve its contribution through expiry.
-The grouped expiry register shares the event settlement ledger with count-only folds.
+The grouped carry register shares the event settlement ledger with count-only folds.
 It checks the admitted projection and logical place and evaluates expiry at the original ending cut.
 Whole-row unit membership covers every application column, so the admitted fold is an ungrouped count over explicitly selected places or families.
 Folded event tables have expiry without custom valid-time slices and may use their structural place for visibility.
@@ -166,6 +166,11 @@ Each owner's partial settles those events through the R44 per-event ledger, incl
 A family resolution tests the deadline of the current event it names at its assigned time, then records the carry with the version erase.
 An inherited mask can carry the identity of a source version ended by either a whole-row mark or an exact-version erasure.
 The expiry settlement checks that the original ancestor erasure reached the source deadline and folds the contribution once in the cell owner's existing carry register.
+An embedded member seeks the mask's digests in its unit index and derives the transfer from the source version visible at the original ancestor erase time.
+The source's deadline at that time selects either the expiry fold or live `keeps_erased`.
+Embedded reads and ordered comparisons reflect the contribution alongside the family mask at each held cut.
+Before purging the row and its derived entries, the member materializes each retained cut's carries.
+An already transferred event keeps its existing admission and adds nothing on reflection or purge.
 The page names at most 64 entries from the `expires` index, and the judge reads their rows' stored versions at the predecessor.
 If the assigned commit time precedes any entry's expiry, the whole page waits without a write.
 The judge deletes a row when every visible version has expired at the commit time, so a re-extended row survives.

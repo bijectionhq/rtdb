@@ -167,7 +167,7 @@ rule CommitTransaction {
 -- An event total declared with on_expire Fold counts an eligible event through its lifetime and after expiry.
 -- The admitted event table has expiry and no custom valid-time slices.
 -- Whole-row unit coverage admits only input-independent counts.
--- A fresh Home definition can authorize uncovered fields for expiry-only grouped keys and sums.
+-- A fresh Home definition can authorize uncovered fields for grouped keys and sums kept by expiry or live erasure.
 -- The ordered write that removes an expired event retracts its signed entry and adds its payload-free count to the same projection and logical place at one cut.
 -- Each carry names the original event's row iid, version ordinal, system time and deadline, authenticated at the ordered predecessor.
 -- The owner of that row's cell settles the event once, including when a replacement ends it before a sweep.
@@ -176,7 +176,13 @@ rule CommitTransaction {
 -- An ordered family erase resolution uses the exact versions it ends to perform the same transfer.
 -- Inherited mask evidence includes a selected source version ended by a whole-row or exact-version erase.
 -- An inherited expiry carry uses the original ancestor erase time and the owner of the source cell at reflection.
--- A live event removed by that resolution carries a count only under a keeps-erased declaration.
+-- Embedded reflection selects the visible predecessor the ancestor mask ended and tests its deadline at the original ancestor erase time.
+-- An elapsed predecessor transfers only to expiry-folded projections.
+-- An unexpired predecessor transfers only to projections that keep live erasures.
+-- Embedded reads and ordering use the reflected carries before member purge.
+-- Member purge materializes eligible transfers into retained snapshots before removing the source payloads.
+-- The member settles each event and projection once, including if its ordered expiry sweep already transferred it.
+-- A live event removed by that resolution carries a contribution only under a keeps-erased declaration.
 -- An ordered count-range or grouped-count capacity condition judges the selected batch overlay at the assigned time.
 -- The capacity refusal carries only the fit or full result and has retry disposition never.
 -- Ordering checks the caller's authority over each affected constraint before exposing a fit or full result.

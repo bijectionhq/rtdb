@@ -61,11 +61,10 @@ impl MemoryDatabase {
         Ok(fired)
     }
 
-    pub(super) fn restore_deadlines(&mut self, state: &mut State, cap: u64, marker: u64) {
-        let erased = self.erasures.lock().expect("memory erase ledger").closed_units(rtdb_value::coord::DatabaseId(self.id));
-        self.masked_armings.extend(self.state.erased_armings(&erased));
+    pub(super) fn restore_deadlines(&mut self, state: &mut State, cap: u64, marker: u64, erased: &BTreeSet<UnitDigest>) {
+        self.masked_armings.extend(self.state.erased_armings(erased));
         let cap_time = self.timed_cut(cap, state).system_time;
-        let folded = state.deadlines.iter().filter(|(row, _)| !state.deadline_row_erased(row, &erased))
+        let folded = state.deadlines.iter().filter(|(row, _)| !state.deadline_row_erased(row, erased))
             .map(|(row, slots)| {
                 let armings = slots.folded_armings().filter(|(_, armed)| !self.masked_armings.contains(&armed.event_id))
                     .map(|(role, armed)| (role.to_owned(), armed)).collect();
