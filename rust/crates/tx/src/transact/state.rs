@@ -10,7 +10,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
 
 use super::db_writer::{
-    Effect, DbHead, HeadState, ReceiptRow, Reads, RecordBody, RecordRowAddresses, RecordTextWrites, Staged,
+    Effect, DbHead, HeadState, ReceiptKeys, ReceiptRow, Reads, RecordBody, RecordRowAddresses, RecordTextWrites, Staged,
     Version, head_cut, point, stage, visible, whole_table,
 };
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch, read_admission};
@@ -238,7 +238,7 @@ impl TransactState {
         let record = RecordBody {
             metadata: &share.metadata, effects: &share.effects, text_erase: None,
             text_writes: RecordTextWrites::AuthorOwner(owner), foreign_deadlines: &share.foreign_deadlines, kept_owner: owner,
-            row_addresses: RecordRowAddresses::Author, erase_by: receipt.erasure,
+            row_addresses: RecordRowAddresses::Author(None), erase_by: receipt.erasure,
         };
         let predecessor = self.head.cut();
         let mut held = ReadSet::empty(predecessor);
@@ -914,10 +914,23 @@ pub(crate) fn prepare(
             let stored = StoredReceipt::of(tx.receipt.clone(), &tx)?;
             let row = stored.row(tx.receipt_namespace)?;
             let floor = head.catalog().fold().read_floor();
+            let receipt_keys = if head.meta.shard_placement().is_absent()
+                && tx.effects.iter().filter_map(Effect::written_table).any(db_writer::typed_data_table)
+                && let Some(keys) = set.reaction_keys().filter(|keys| !keys.is_empty())
+            {
+                let definitions = super::adapter_resolve::definitions(&view);
+                let misses = reads.misses();
+                if !misses.is_empty() {
+                    return Ok(Resolved::NeedReads(misses));
+                }
+                Some(ReceiptKeys::bind(keys, definitions?)?)
+            } else {
+                None
+            };
             let record = RecordBody {
                 metadata: &tx.metadata, effects: &tx.effects, text_erase: None,
                 text_writes: RecordTextWrites::Author, foreign_deadlines: &tx.foreign_deadlines, kept_owner: tx.kept_owner(),
-                row_addresses: RecordRowAddresses::Author, erase_by: tx.receipt.erasure,
+                row_addresses: RecordRowAddresses::Author(receipt_keys.as_ref()), erase_by: tx.receipt.erasure,
             };
             // The write's index entries derive from the histories of the rows it writes: one the decision did not read is
             // prefetched, and the request decides again.

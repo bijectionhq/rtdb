@@ -26,6 +26,11 @@ use rtdb_fold_persisted::row_deadlines::{RowRemovals};
 use rtdb_fold_persisted::sections::{KeyedRowAddress, RowAddress as ChangeAddress, RowAddresses, RowSlot, SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
 use rtdb_value::schema::Schema;
 use rtdb_history::row_deadline::RowAddress;
+use rtdb_typed::{
+    changes::DeclaredReactionKey,
+    model::{Defined, TableName},
+    submit::reaction::DeclaredReactionKeys,
+};
 use crate::typed::derive::RowHistories;
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
 use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, anchored_receipt_id, receipt_anchor, receipts_columns};
@@ -626,8 +631,57 @@ pub(crate) enum RecordTextWrites<'a> {
 
 #[derive(Clone, Copy)]
 pub(crate) enum RecordRowAddresses<'a> {
-    Author,
+    Author(Option<&'a ReceiptKeys>),
     Replay(Option<&'a RowAddresses>),
+}
+
+/// The ordered declarations and selected columns from which a writer derives signed coordinates.
+pub(crate) struct ReceiptKeys(BTreeMap<TableRef, ReceiptKeyDefinition>);
+
+struct ReceiptKeyDefinition {
+    definition: Defined,
+    keys: Vec<DeclaredReactionKey>,
+}
+
+impl ReceiptKeys {
+    pub(crate) fn bind(keys: &DeclaredReactionKeys, mut definitions: BTreeMap<TableName, Defined>) -> Result<Self> {
+        let bound = keys.bind(|table| definitions.get(table).map(|defined| &defined.def))?;
+        Ok(Self(bound.into_iter().map(|(table, keys)| {
+            let definition = definitions.remove(&table).expect("a bound column has its definition");
+            (table.table_ref(), ReceiptKeyDefinition { definition, keys })
+        }).collect()))
+    }
+}
+
+impl ReceiptKeyDefinition {
+    fn coordinates(
+        &self, lineage: &LineageKeys, table: &TableRef, key: &[u8], valid: Interval, cells: &StructFields<Value>,
+    ) -> Result<BTreeMap<String, u32>> {
+        let row = crate::typed::cells::row(&self.definition, key, valid, cells)?;
+        self.keys.iter().map(|column| {
+            let encoded = column.encode_row(&row)?;
+            let name = column.column();
+            Ok((name.to_owned(), lineage.change_column_coordinate(table, name, &encoded)))
+        }).collect()
+    }
+
+    fn predecessor_coordinates(
+        &self, base: &HeadState, histories: &dyn RowHistories, table: &TableRef, key: &[u8], iid: Iid,
+    ) -> Result<BTreeMap<String, u32>> {
+        let generation = base.meta.table(table).map_or(0, |definition| definition.generation);
+        let erasures = base.snapshot().lineage_erasures();
+        let history = histories.history(table, iid)?;
+        for event in history.iter().take_while(|event| !matches!(event.operation, StoredOperation::Erase)) {
+            let StoredOperation::Put(cells) = &event.operation else { continue; };
+            if crate::typed::cells::written_position(cells).unwrap_or(0) < generation
+                || erasures.slot(table, iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()).is_some()
+            {
+                continue;
+            }
+            return self.coordinates(base.snapshot().lineage_keys(), table, key, event.valid_time, cells);
+        }
+        Ok(BTreeMap::new())
+    }
 }
 
 pub(super) fn admits_text_erase(head: &DbHead) -> bool {
@@ -681,11 +735,16 @@ fn stage_over(
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
     let before = &*base.meta;
-    let address_admitted = matches!(address_source, RecordRowAddresses::Author)
+    let address_admitted = matches!(address_source, RecordRowAddresses::Author(_))
         && before.admitted_schemas().schemas().any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID);
+    let receipt_keys = match address_source {
+        RecordRowAddresses::Author(keys) => keys,
+        RecordRowAddresses::Replay(_) => None,
+    };
     let mut row_addresses = Vec::new();
     let mut row_slots = Vec::new();
     let mut keyed_rows = Vec::new();
+    let mut arm_coordinates = BTreeMap::new();
     // A held copy and its index entries are addressed at the copy's source row's cell, where they lie (SHARD-v2 R33, R57 §1, R75).
     let held = crate::typed::hold_places::HeldSources::of(effects);
     let held_cell = |effect: &Effect| held.source(effect).map(|(source, key)| crate::typed::placer::declared_cell(base, &source, &key));
@@ -815,7 +874,24 @@ fn stage_over(
         if address_admitted && let Some((table, header)) = addressed_event(&buffer, effect)?
         {
             let receipt = rtdb_format::event::writer_change_key(table, header);
-            if let Some(address) = keyed_row_address(base.snapshot().lineage_keys(), effect, table, header.iid, receipt) {
+            let lineage = base.snapshot().lineage_keys();
+            if let Some(key) = keyed_effect_key(effect)
+                && let Some(mut address) = keyed_address_for_key(lineage, table, key, header.iid, receipt)
+            {
+                if let Some(columns) = receipt_keys.and_then(|selected| selected.0.get(table)) {
+                    let row = (table, header.iid);
+                    address.column_coordinates = match effect {
+                        Effect::Put { cells, valid, .. } => {
+                            let coordinates = columns.coordinates(lineage, table, key, *valid, cells)?;
+                            arm_coordinates.insert(row, coordinates.clone());
+                            coordinates
+                        }
+                        _ => match arm_coordinates.get(&row) {
+                            Some(coordinates) => coordinates.clone(),
+                            None => columns.predecessor_coordinates(base, histories, table, key, header.iid)?,
+                        },
+                    };
+                }
                 keyed_rows.push(address);
             }
             if before.shard_placement().is_absent() {
@@ -991,18 +1067,15 @@ fn addressed_event<'a, S: TransactionBase>(
     Ok(Some((table, header)))
 }
 
-fn keyed_row_address(
-    keys: &LineageKeys, effect: &Effect, table: &TableRef, iid: Iid, writer_receipt: [u8; 32],
-) -> Option<KeyedRowAddress> {
-    let key = match effect {
+fn keyed_effect_key(effect: &Effect) -> Option<&[u8]> {
+    match effect {
         Effect::Put { cells, .. } => match cells.get(rtdb_typed::model::ID) {
-            Some(Value::Binary(key)) => key,
-            _ => return None,
+            Some(Value::Binary(key)) => Some(key),
+            _ => None,
         },
-        Effect::Delete { id: EntityId::Binary(key), .. } | Effect::DeletePlaced { id: EntityId::Binary(key), .. } => key,
-        _ => return None,
-    };
-    keyed_address_for_key(keys, table, key, iid, writer_receipt)
+        Effect::Delete { id: EntityId::Binary(key), .. } | Effect::DeletePlaced { id: EntityId::Binary(key), .. } => Some(key),
+        _ => None,
+    }
 }
 
 fn keyed_address_for_key(keys: &LineageKeys, table: &TableRef, key: &[u8], iid: Iid, writer_receipt: [u8; 32]) -> Option<KeyedRowAddress> {
@@ -1057,13 +1130,54 @@ fn keyed_exact_erasure_signs_the_ledger_and_repair_in_the_row_id_namespace() {
 
 #[cfg(test)]
 #[test]
+fn declared_key_receipt_uses_the_bound_column_coordinate() {
+    use rtdb_typed::{
+        model::{ColumnDef, ColumnType, Row, TableDef, ValidTime, Value as Cell},
+        changes::KeySelector,
+        submit::reaction::ReactionInterest,
+    };
+
+    let table = TableName::new("app", "jobs").unwrap();
+    let definition = TableDef {
+        table: table.clone(),
+        columns: vec![
+            ColumnDef { name: "queue".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
+            ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
+        ],
+        indexes: Vec::new(), valid_time: false, expires: false, place_by: None,
+    };
+    let enrollment = ReactionInterest::new_keyed(
+        uuid::Uuid::from_u128(1), table.clone(), None, KeySelector::DeclaredColumn("queue".into()),
+        rtdb_value::cell::KeyHashRange::new(0, 1 << 32).unwrap(),
+    ).unwrap();
+    let columns = ReceiptKeys::bind(
+        &DeclaredReactionKeys::from_interests([&enrollment]),
+        BTreeMap::from([(table.clone(), Defined::fresh(definition.clone()))]),
+    ).unwrap();
+    let row = Row {
+        place: b"input".to_vec(), id: b"x".to_vec(), units: BTreeSet::new(),
+        columns: BTreeMap::from([("queue".into(), Cell::Utf8("east".into())), ("body".into(), Cell::Utf8("message".into()))]),
+        valid: ValidTime::ALWAYS, expires: None,
+    };
+    let table = table.table_ref();
+    let lineage = LineageKeys::derive(&[8; 32]).unwrap();
+    let cells = crate::typed::cells::cells(&row).unwrap();
+    let encoded = DeclaredReactionKey::bind(&definition, "queue").unwrap().encode_row(&row).unwrap();
+    assert_eq!(
+        columns.0[&table].coordinates(&lineage, &table, &row.key(), Interval::ALL, &cells).unwrap(),
+        BTreeMap::from([("queue".into(), lineage.change_column_coordinate(&table, "queue", &encoded))]),
+    );
+}
+
+#[cfg(test)]
+#[test]
 fn keyed_row_address_uses_the_logical_place_and_the_r73_row_coordinate() {
     let keys = LineageKeys::derive(&[8; 32]).unwrap();
     let table = TableRef::new("app", "jobs");
     let row = rtdb_value::place::row_key(b"input", b"x");
     let iid = Iid([5; 16]);
     let effect = Effect::Delete { table: table.clone(), id: EntityId::Binary(row.clone()), valid: Interval::ALL };
-    let position = keyed_row_address(&keys, &effect, &table, iid, [4; 32]).unwrap();
+    let position = keyed_address_for_key(&keys, &table, keyed_effect_key(&effect).unwrap(), iid, [4; 32]).unwrap();
     assert_eq!(position.writer_receipt, [4; 32]);
     assert_eq!(position.iid, iid);
     assert_eq!(position.row_hash, crate::typed::placer::coordinate_of(&keys, &table, &row));

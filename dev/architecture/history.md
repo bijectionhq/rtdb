@@ -54,6 +54,8 @@ For R74 the transaction adds a point route for each addressable typed put or del
 In never-placed history, exact row erasures also sign the existing ledger and possible survivor-repair positions with the row-id coordinate from the erasing effect.
 Only the stored writer positions count toward ordinary Changes slot pagination.
 The signed route can carry one coordinate per bound column, and the checkpoint opens a distinct posting namespace for each selector.
+At a never-placed writer, the ordered predecessor binds the active enrollment columns before the writer signs a put or delete receipt.
+A put uses its canonical typed column value, and a delete takes the coordinate from an earlier put in its arm or the last unmasked retained put of the row's generation.
 Missing column coordinates yield no column posting, and old row-id routes retain their original ordering.
 The route stores the lineage-keyed logical place, row-id coordinate and storage IID.
 The address section carries no cleartext place, row key, label or image.

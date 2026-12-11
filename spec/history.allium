@@ -440,6 +440,8 @@ rule RecordInPlaceRestore {
 -- In never-placed history, an exact row erasure signs the ledger receipt and the possible survivor repair position with the row-id coordinate captured before losing the key.
 -- Synthetic positions are admitted to keyed postings and excluded from the ordinary writer slot stream.
 -- A route can attest multiple declared-column coordinates, each in a different namespace from its row-id coordinate.
+-- A never-placed writer authors put coordinates from the written row under the active enrollments and their ordered column definitions.
+-- The matching delete uses the row's earlier put in the same arm or the last retained unmasked put of its generation.
 -- A keyed route carries the lineage-keyed logical place, row-id hash and storage IID, with no row key, label or image.
 -- A carried owner share retains exactly the routes for the writer receipts it keeps.
 -- The owner derives its keyed postings from those routes on append and when a checkpoint opens.

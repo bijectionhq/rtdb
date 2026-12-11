@@ -24028,6 +24028,12 @@ class ShellTests(unittest.TestCase):
 
     def test_keyed_changes_mutants(self):
         shell = "keyed-changes"
+        receipt_columns = "a signed put and delete retain the bound column coordinate (R74)"
+        self.check_rejected_replacements(shell, receipt_columns,
+            "lineage.change_column_coordinate(table, name, &encoded)", ("lineage.row_coordinate(table, key)",))
+        self.check_rejected_replacements(shell, receipt_columns,
+            "None => columns.predecessor_coordinates(base, histories, table, key, header.iid)?,",
+            ("None => BTreeMap::new(),",))
         self.check_rejected_replacements(shell,
             "an exact single-owner erase signs the ledger and repair routes before folding the receipt index (R74)",
             "[ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage].into_iter().filter_map(move |order|",

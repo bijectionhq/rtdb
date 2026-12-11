@@ -117,6 +117,8 @@ impl DeclaredReactionKeys {
         Ok(keys)
     }
 
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+
     pub fn retained_bytes(&self) -> u64 {
         self.0.iter().map(|(table, column)| (2 * std::mem::size_of::<(TableName, String)>()
             + table.schema.len() + table.name.len() + column.len()) as u64).sum()

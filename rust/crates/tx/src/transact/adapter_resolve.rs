@@ -930,7 +930,7 @@ fn retained(stored: &StoredReceipt, db_log: LogId) -> Result<RetainedReceipt> {
 }
 
 /// Every typed table's definition at the head, `sys.held` and the escrowed bounds' tables (SHARD-v2 R59) included.
-fn definitions(view: &View<'_>) -> Result<BTreeMap<TableName, Defined>> {
+pub(super) fn definitions(view: &View<'_>) -> Result<BTreeMap<TableName, Defined>> {
     definitions_at(view, view.cut)
 }
 
