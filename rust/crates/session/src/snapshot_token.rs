@@ -226,7 +226,7 @@ mod tests {
     fn snapshot_token_round_trips_and_enforces_principal_database_and_history() {
         let db_id = [9u8; 16];
         let history = [0xAA; 32];
-        let capture = committed_capture(db_id, Some(Timestamp(500)));
+        let capture = committed_capture(db_id, Some(Timestamp::MIN));
         let ring = keyring();
         let token = issue(&capture, "xtdb", "alice", history, &ring, None).unwrap();
 
@@ -235,7 +235,7 @@ mod tests {
         assert_eq!(selector, ReadSelector {
             floor,
             point: ReadPoint::Exact(Basis::new(db_id, 0)),
-            cap: Some(Timestamp(500)),
+            cap: Some(Timestamp::MIN),
         });
 
         assert_eq!(

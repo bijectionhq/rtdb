@@ -203,6 +203,7 @@ fn native_receipt_keeps_the_armed_erase_deadline_and_row_deadline_cancellations(
         adapter: None,
         cancelled_deadlines: vec![cancelled.clone()],
         not_after: None,
+        reservation_guard: None,
     }.into());
     assert_eq!(receipt.basis, basis);
     assert_eq!(receipt.system_time, time);

@@ -18,7 +18,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Version, position::{TransactionKey, TxId}, value::Value},
-    rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_fold_persisted::catalog::publish::Publication,
+    rtdb_value::object::{ObjectName, ObjectRef, PhysicalObjectName}, rtdb_value::coord::SpaceId, rtdb_fold_persisted::catalog::publish::Publication,
 };
 
 fn docs() -> TableRef { TableRef::new("public", "docs") }
@@ -40,7 +40,9 @@ fn put(live: &LiveIndex, table: &TableRef, id: i64, memory: &Arc<MemoryBudget>) 
 }
 
 fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
-    let output = ObjectRef { name: ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([9; 32]), seq }, digest: [seq as u8; 32] };
+    let allocator = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0001);
+    let name = PhysicalObjectName { database_id: allocator, sequence: seq }.history_name();
+    let output = ObjectRef { name, digest: [seq as u8; 32] };
     let descriptor = publication::File {
         data: Some(publication::PhysicalObject { sealed: None, name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(64), version: None }),
         metadata: Some(publication::PhysicalObject { sealed: None,

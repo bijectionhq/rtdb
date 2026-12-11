@@ -1220,10 +1220,11 @@ mod shared_plan_tests {
         let state = MemoryDatabase::default();
         put(&state, 1, "public", Value::I64(11), &node);
         let stages: Stages = Arc::default();
+        let cancellation = tokio_util::sync::CancellationToken::new();
         let at = |timezone| {
             let context = session(&[("xtdb", &state)], "xtdb", timezone);
             let observation = rtdb_query::Observation { tracer: Some(Arc::new(PreparationTracer(Arc::clone(&stages)))), ..rtdb_query::Observation::unobserved() };
-            QueryContext::observed(context.catalog.clone(), observation, Arc::clone(&context.memory), context.current_time, context.timezone.clone(), context.options.clone(), &context.cancellation).unwrap()
+            QueryContext::observed(context.catalog.clone(), observation, Arc::clone(&context.memory), context.current_time, context.timezone.clone(), context.options.clone(), &cancellation).unwrap()
         };
         let utc = at("UTC");
         let prepare = || PreparedSql::prepare_typed_with_cache("SELECT v FROM docs", &utc, vec!["public".into()], &[], true, Some(&plans)).unwrap();
@@ -1365,7 +1366,7 @@ mod shared_plan_tests {
         plan_of(source, &context, &plans);
         let reader = plans.read_syntax(source).unwrap();
         let charge = plans.stats().syntax_retained_bytes;
-        for n in 0..32 {
+        for n in 0..128 {
             plan_of(&format!("SELECT {n} AS other"), &context, &plans);
             assert!(plans.stats().syntax_retained_bytes <= (1 << 17));
         }
@@ -1524,7 +1525,7 @@ mod shared_plan_tests {
         let state = MemoryDatabase::default();
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
         let context = session(&[("xtdb", &state)], "xtdb", "UTC");
-        let large = format!("SELECT 1 AS n /* {} */", "x".repeat(1024));
+        let large = format!("SELECT 1 AS n /* {} */", "x".repeat(40 * 1024));
         for source in [r#"XTQL $$(rel [{:n 1}] [n])$$"#, &large] {
             let prepared = PreparedSql::prepare_with_cache(source, &context, Default::default(), Some(&plans)).unwrap();
             assert_eq!(prepared.prepared_schema().unwrap().fields()[0].name, "n");
