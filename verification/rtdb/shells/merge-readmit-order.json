@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
-        "the own merge ends the giver only once home's catalog composed the merge (SHARD-v2 R60 P1)": "if\\s*!home_writer\\.composed\\(handoff\\.place\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::TOPOLOGY_INVALID,[^;]*;\\s*\\}\\s*if home\\.restoring_cut\\(\\)\\.is_none\\(\\) \\{\\s*home_writer\\.fold_merged_blocks\\(handoff\\.place, shard\\)\\.await\\?;\\s*\\}\\s*let\\s+ended\\s*=\\s*retire\\(giver,\\s*home_writer\\)\\?;"
+        "the own merge ends the giver only once home's catalog composed the merge (SHARD-v2 R60 P1)": "^[ \\t]*if\\s*!home_writer\\.composed\\(handoff\\.place\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::TOPOLOGY_INVALID,[^;]*;\\s*\\}\\s*if\\s+home\\.restoring_cut\\(\\)\\.is_none\\(\\)\\s*\\{\\s*home_writer\\.fold_merged_blocks\\(handoff\\.place,\\s*shard\\)\\.await\\?;\\s*\\}\\s*let\\s+ended\\s*=\\s*retire\\(giver,\\s*home_writer\\)\\?;\\s*home\\.begin_global\\(Record::Shard\\(ShardRecord::Stream\\s*\\{\\s*shard,\\s*database:\\s*uuid::Uuid::nil\\(\\)\\s*\\}\\)\\)\\?\\.commit\\(\\)\\.await\\?;"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/shard/src/multi/remote/topology.rs"
       ],
       "require": {
-        "the remote merge drops the giver's root and ends its stream only once home's catalog composed the merge (SHARD-v2 R60 P1)": "if\\s*!home_writer\\.composed\\(handoff\\.place\\)\\s*\\{\\s*return\\s+Err\\(invalid\\([^;]*;\\s*\\}\\s*home_writer\\.fold_merged_blocks\\(handoff\\.place, giver\\)\\.await\\?;\\s*drop_shard_root\\(home_writer,\\s*giver\\)\\?;[\\s\\S]*?home\\.begin_global\\(Record::Shard\\(ShardRecord::Stream\\s*\\{\\s*shard:\\s*giver,\\s*database:\\s*Uuid::nil\\(\\)\\s*\\}\\)\\)\\?\\.commit\\(\\)\\.await\\?;"
+        "the remote merge drops the giver's root and ends its stream only once home's catalog composed the merge (SHARD-v2 R60 P1)": "^[ \\t]*if\\s*!home_writer\\.composed\\(handoff\\.place\\)\\s*\\{\\s*return\\s+Err\\(invalid\\([^;]*;\\s*\\}\\s*home_writer\\.fold_merged_blocks\\(handoff\\.place,\\s*giver\\)\\.await\\?;\\s*drop_shard_root\\(home_writer,\\s*giver\\)\\?;\\s*home\\.forget_published_root\\(giver\\);\\s*home\\.begin_global\\(Record::Shard\\(ShardRecord::Stream\\s*\\{\\s*shard:\\s*giver,\\s*database:\\s*Uuid::nil\\(\\)\\s*\\}\\)\\)\\?\\.commit\\(\\)\\.await\\?;"
       }
     }
   ]

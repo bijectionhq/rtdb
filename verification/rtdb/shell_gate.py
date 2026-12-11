@@ -9065,7 +9065,11 @@ class ShellTests(unittest.TestCase):
              "let commit = AnchorCommit::FirstSplitScan { attaches: batch.to_vec() };",
              ("let commit = AnchorCommit::Stage { attaches: batch.to_vec() };",)),
             ("a file's rows are read as placed or unplaced by its table's placement at the scanned head (SHARD-v2 §5.1 X12)",
-             "} else if head.snapshot().placement(table).is_home() {\n            Locate::Home", ("} else if true {\n            Locate::Home",)),
+             "} else if head.snapshot().placement(table).is_home() {\n            Locate::Home",
+             ("} else if true {\n            Locate::Home", "} else if false {\n            Locate::Home")),
+            ("a file's rows are read as placed or unplaced by its table's placement at the scanned head (SHARD-v2 §5.1 X12)",
+             "&self.storage, &entry.slug, trie, table, locate,",
+             ("&self.storage, &entry.slug, trie, table, Locate::Home,",)),
             ("the files are listed in one total order by table oid and data key, strictly after the last read (SHARD-v2 §5.1 X12)",
              "files.partition_point(|file| after.is_some_and(|after| file.name.as_str() <= after))",
              ("files.partition_point(|file| after.is_some_and(|after| file.name.as_str() < after))", "0")),
@@ -13192,13 +13196,26 @@ class ShellTests(unittest.TestCase):
         own = "the own merge ends the giver only once home's catalog composed the merge (SHARD-v2 R60 P1)"
         remote = "the remote merge drops the giver's root and ends its stream only once home's catalog composed the merge (SHARD-v2 R60 P1)"
         shell = "merge-readmit-order"
-        for law, original, replacement in (
-            (own, "    if !home_writer.composed(handoff.place) {\n        return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,",
-             "    if false {\n        return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,"),
-            (remote, "        if !home_writer.composed(handoff.place) {\n            return Err(invalid(",
-             "        if false {\n            return Err(invalid("),
+        for law, guard, fold, retire in (
+            (own,
+             '    if !home_writer.composed(handoff.place) {\n'
+             '        return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,\n'
+             '            "The giver is ended only once home\'s catalog composed the merge its Adopted names"));\n    }\n',
+             '    if home.restoring_cut().is_none() {\n'
+             '        home_writer.fold_merged_blocks(handoff.place, shard).await?;\n    }\n',
+             '    let ended = retire(giver, home_writer)?;\n'
+             '    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;\n'),
+            (remote,
+             '        if !home_writer.composed(handoff.place) {\n'
+             '            return Err(invalid("The giver\'s root leaves the root of roots only once home\'s catalog composed the merge"));\n        }\n',
+             '        home_writer.fold_merged_blocks(handoff.place, giver).await?;\n',
+             '        drop_shard_root(home_writer, giver)?;\n'
+             '        home.forget_published_root(giver);\n'
+             '        home.begin_global(Record::Shard(ShardRecord::Stream { shard: giver, database: Uuid::nil() }))?.commit().await?;\n'),
         ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
+            original = guard + fold + retire
+            unchecked = guard.replace("if !home_writer.composed(handoff.place)", "if false")
+            self.check_rejected_replacements(shell, law, original, (unchecked + fold + retire, retire + guard + fold))
 
     def test_a_birth_composes_its_listings_at_their_shares(self):
         """SHARD-v2 R60 P1 §4: compose(Birth) reads each file at its listings' masks within their shares, keeps them inherited, and caps over home's image too."""
