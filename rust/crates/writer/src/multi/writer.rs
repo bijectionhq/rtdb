@@ -544,6 +544,7 @@ impl WriterCore {
         let mut resolved = loop {
             match Box::pin(self.resolve_serial_transaction(request, order, basis)).await {
                 Ok(resolved) => break resolved,
+                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => return Err(error),
                 Err(error) => {
                     Box::pin(self.writes().recover_after_failure()).await;
                     if error.is(&Kind::Conflict(ConflictKind::ReadFenceAdvanced)) && attempts < 3 {
@@ -902,6 +903,7 @@ impl WriterHandle {
             .with_fence_premises(fences)?
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
         let mut speculation = speculation;
+        let mut binding_deadline = None;
         loop {
             let mut applied = self.watch_applied();
             let (decided, progress) = oneshot::channel();
@@ -912,6 +914,9 @@ impl WriterHandle {
             });
             let (result, progress) = tokio::join!(submitted, progress);
             match result {
+                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {
+                    self.wait_to_rejudge_binding(&mut applied, &mut binding_deadline).await?;
+                }
                 Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED => {
                     let Some(until) = error.context.get("until-micros").and_then(|until| until.as_i64()) else {
                         return Err(error);
@@ -930,6 +935,25 @@ impl WriterHandle {
                 }
             }
         }
+    }
+
+    /// Releases the append attempt while waiting for the local fold to advance or a remote owner to settle.
+    async fn wait_to_rejudge_binding(
+        &self, applied: &mut rtdb_log::AppliedWatch, deadline: &mut Option<rtdb_effects::monotonic::Tick>,
+    ) -> Result<()> {
+        const PARK_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+        // X8 is five seconds and one owner failover detection interval is ten seconds.
+        const PARK_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
+        let now = self.monotonic.now();
+        let deadline = *deadline.get_or_insert_with(|| now.saturating_add(PARK_LIMIT));
+        if now >= deadline { return Err(binding_incomplete()); }
+        let poll = now.saturating_add(PARK_POLL).min(deadline);
+        tokio::select! {
+            result = applied.local_changed() => result.map_err(|_| binding_incomplete())?,
+            () = self.monotonic.sleep_until(poll) => {}
+        }
+        if self.monotonic.now() >= deadline { return Err(binding_incomplete()); }
+        Ok(())
     }
 
     pub(crate) fn new(database: WriterCore) -> Self {
@@ -2041,6 +2065,10 @@ fn failed_behind(failed: AppendFailed) -> Anomaly {
 /// The shard runtime answered a staged-publication verb with another verb's answer.
 fn misanswered() -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The shard runtime answered another publication verb")
+}
+
+fn binding_incomplete() -> Anomaly {
+    Anomaly::from_code(crate::errors::INCOMPLETE, "The ordered predecessor is incomplete")
 }
 
 /// A discarded speculative decision whose append definitely did not land.

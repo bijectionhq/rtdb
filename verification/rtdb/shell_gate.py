@@ -6222,6 +6222,25 @@ class ShellTests(unittest.TestCase):
             ("            let _ = digest;",),
         )
 
+    def test_blind_binding_freeze_stays_internal(self):
+        shell = "erased-units"
+        for law, original, mutant in (
+            ("both binding intents take the internal park while the anchor is frozen",
+             "Self::Freezing => Err(BindingRefusal::Park),", "Self::Freezing => Err(BindingRefusal::Closed),"),
+            ("anchor closure gives vacancy and an undecided freeze parks",
+             "if anchor.erasing.is_some() { return Ok(BindingState::Freezing); }",
+             "if anchor.erasing.is_some() { return Err(unit_erasing()); }"),
+            ("a selected binding park does not produce an ordered refusal",
+             "Err(Refusal::BindingParked) => return Err(crate::errors::binding_replan()),",
+             "Err(Refusal::BindingParked) => return Err(unit_erasing()),"),
+            ("a parked binding times out with ordinary incomplete Busy",
+             "if now >= deadline { return Err(binding_incomplete()); }", "if false { return Err(binding_incomplete()); }"),
+            ("a parked binding times out with ordinary incomplete Busy",
+             'Anomaly::from_code(crate::errors::INCOMPLETE, "The ordered predecessor is incomplete")',
+             'Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING, "The unit is frozen")'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_a_write_carrying_an_erased_unit_is_refused_on_every_path(self):
         shell = "erased-units"
         for law, original, replacement in (

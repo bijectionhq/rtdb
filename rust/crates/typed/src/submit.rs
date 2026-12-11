@@ -1089,6 +1089,9 @@ pub enum Refusal {
     /// The selected arm requires a binding read at the same predecessor.
     #[serde(skip)]
     BindingUnread(crate::erase::binding::BindingRef),
+    /// Ordering control: retry the selected binding at a new predecessor after the outstanding decision settles.
+    #[serde(skip)]
+    BindingParked,
     /// A new wrapping generation is below this protection's inclusive floor at commit.
     GenerationBelowFloor { mutation: usize, protection: [u8; 32], generation: u64, floor: crate::generation_floor::GenerationFloor },
     #[serde(skip)]

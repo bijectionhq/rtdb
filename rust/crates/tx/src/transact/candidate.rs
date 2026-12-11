@@ -209,6 +209,9 @@ impl<'a> Candidate<'a> {
             path.push(anchor);
         }
         match path_refusal(path.iter().map(Option::as_ref)) {
+            Some(AnchorRefusal::Erasing | AnchorRefusal::Closed)
+                if rtdb_typed::erase::binding::BoundUnit::from_bytes(unit).is_some() =>
+                Err(crate::errors::binding_replan()),
             Some(AnchorRefusal::Closed) => Err(Anomaly::erased(unit.to_vec())),
             Some(AnchorRefusal::Erasing) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,
                 "A unit an erase froze attaches to no new place until the erase closes it or its freeze is cleared")),

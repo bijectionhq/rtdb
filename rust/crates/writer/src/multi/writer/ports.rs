@@ -682,6 +682,7 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+        let mut binding_deadline = None;
         loop {
             let mut applied = self.watch_applied();
             let result = self.call_after_cut(|reply| AfterCutControl::PublishParts {
@@ -689,6 +690,9 @@ impl WriterHandle {
                 turn: turn.clone(), reply,
             }).await;
             match result {
+                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {
+                    self.wait_to_rejudge_binding(&mut applied, &mut binding_deadline).await?;
+                }
                 Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED => {
                     let Some(until) = error.context.get("until-micros").and_then(|until| until.as_i64()) else {
                         return Err(error);

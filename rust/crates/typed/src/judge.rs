@@ -855,7 +855,7 @@ fn judge_arm<V: Predecessor>(
         (_, outcome) => outcome,
     };
     selected.map_err(|cause| match cause {
-        Refusal::BindingUnread(_) => cause,
+        Refusal::BindingUnread(_) | Refusal::BindingParked => cause,
         _ if submit.alternative.is_some() => cause.at(branch.into()),
         _ => cause,
     })
@@ -891,6 +891,7 @@ fn bind_carrier(
         let decision = evidence.decide(binding.intent(), issued.get(&key).copied()).map_err(|refusal| match refusal {
             BindingRefusal::Closed => Refusal::BindingClosed { mutation },
             BindingRefusal::WrongCell => Refusal::EvidenceUnavailable,
+            BindingRefusal::Park => Refusal::BindingParked,
         })?;
         let unit = match decision {
             BindingDecision::Existing(unit) => unit,

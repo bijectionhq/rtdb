@@ -1574,6 +1574,7 @@
    "rtdb.shard-api/unknown-call",
    "rtdb.shard/anchor-invalid",
    "rtdb.shard/attach-elsewhere",
+   "rtdb.shard/binding-replan",
    "rtdb.shard/birth-compose",
    "rtdb.shard/bound-elsewhere",
    "rtdb.shard/carry-unversioned",

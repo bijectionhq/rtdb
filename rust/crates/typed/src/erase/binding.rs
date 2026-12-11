@@ -62,6 +62,7 @@ pub fn definition() -> TableDef {
 pub enum BindingEvidence {
     Vacant { point: BindingPoint, nonce: [u8; 16] },
     Live { point: BindingPoint, unit: BoundUnit },
+    Freezing,
     Closed,
 }
 
@@ -74,6 +75,7 @@ impl BindingEvidence {
             }
             Self::Live { point, unit } =>
                 point.decide(intent, BindingState::Live(unit), || unreachable!("a live binding does not mint")),
+            Self::Freezing => Err(BindingRefusal::Park),
             Self::Closed => Err(BindingRefusal::Closed),
         }
     }
@@ -133,6 +135,7 @@ impl BoundUnit {
 pub enum BindingState {
     Vacant,
     Live(BoundUnit),
+    Freezing,
     Closed,
 }
 
@@ -140,6 +143,7 @@ pub enum BindingState {
 pub enum BindingRefusal {
     Closed,
     WrongCell,
+    Park,
 }
 
 /// Both verdicts attach the unit to the carrier.
@@ -156,6 +160,7 @@ impl BindingPoint {
         -> Result<BindingDecision, BindingRefusal>
     {
         match (intent, state) {
+            (_, BindingState::Freezing) => Err(BindingRefusal::Park),
             (_, BindingState::Live(unit)) if unit.cell != self.cell => Err(BindingRefusal::WrongCell),
             (BindingIntent::ResolveOrCreate, BindingState::Live(unit)) => Ok(BindingDecision::Existing(unit)),
             (BindingIntent::Existing(expected), BindingState::Live(unit)) if unit.anchor().digest() == expected =>

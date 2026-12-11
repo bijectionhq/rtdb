@@ -45,7 +45,9 @@ Only the selected arm can read or create this point internally, under the write 
 The carrier receives the resolved bytes in its ordinary unit set alongside its exact wrapping generations.
 The live binding row carries its own unit, so the existing R97 anchor registration and erase paths include it.
 An exact refusal reports the mutation ordinal without the incumbent's unit or the point's contents.
-An in-flight R97 freeze gives resolve-or-create a retryable erase-in-progress result and refuses an exact reference as closed.
+An in-flight R97 freeze at the binding owner parks both intents in the writer, releasing the current ordering attempt.
+Commit or clear wakes the rejudgement at a current cut via applied-head progress or the poll interval.
+The park ends with ordinary Busy after X8 plus one failover, with the same code used for other incomplete predecessor evidence.
 Once the erase commits and masks the binding, resolving the subject can mint a fresh incarnation and the old exact reference still refuses.
 The canonical request names the binding premises and the applied batch records the chosen carrier attachments.
 The binding row's owner uses its cell at the deciding cut, including inside a split place.

@@ -1159,6 +1159,46 @@ fn ordered_binding_does_not_read_an_unused_arm() {
     assert!(matches!(batch.outcome(), BatchOutcome::Writes { branch: Branch::Primary, writes, .. } if writes.len() == 1));
 }
 
+#[test]
+fn ordered_binding_parks_both_blind_intents_until_the_incumbent_settles() {
+    use rtdb_typed::erase::binding::{self, BindingDecision, BindingEvidence, BindingRef, BindingState};
+    use rtdb_value::labels::{ReaderScope, WriteLabels};
+
+    let binding = BindingRef { place: b"singleton".to_vec(), subject: [42; 32], expected: None };
+    let point = binding.point(54);
+    let BindingDecision::Create(old) = point.decide(binding.intent(), BindingState::Vacant, || [3; 16]).unwrap()
+        else { panic!("a vacant binding creates"); };
+    let exact = BindingRef { expected: Some(old.anchor().digest().0), ..binding.clone() };
+    let scope = ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([binding.place.clone()].into()));
+    let mut view = defined();
+    view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
+    view.label_columns.insert(binding::table(), "_place".into());
+    let request = |binding| {
+        let Mutation::Put { table, row } = put(b"carrier", "writer") else { unreachable!() };
+        submit(vec![Mutation::PutBound { table, row, bindings: vec![binding] }])
+    };
+    let judge = |view: &View, submit: &Submit| {
+        SubmitJudge::judge_at(view, &scope, PRINCIPAL, submit, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
+    };
+    let resolve = request(binding.clone());
+    let existing = request(exact);
+
+    view.bindings.insert(binding.key(), BindingEvidence::Freezing);
+    assert_eq!(judge(&view, &resolve).unwrap_err(), Refusal::BindingParked);
+    assert_eq!(judge(&view, &existing).unwrap_err(), Refusal::BindingParked);
+
+    view.bindings.insert(binding.key(), BindingEvidence::Live { point, unit: old });
+    assert!(matches!(judge(&view, &resolve), Ok(Resolution::Append(_))));
+    assert!(matches!(judge(&view, &existing), Ok(Resolution::Append(_))));
+
+    view.bindings.insert(binding.key(), BindingEvidence::Vacant { point, nonce: [4; 16] });
+    assert_eq!(judge(&view, &existing).unwrap_err(), Refusal::BindingClosed { mutation: 0 });
+    let Resolution::Append(batch) = judge(&view, &resolve).unwrap() else { panic!("settled vacancy creates"); };
+    assert!(matches!(batch.outcome(), BatchOutcome::Writes { writes, .. }
+        if matches!(writes.as_slice(), [Write::Put { row: created, .. }, Write::Put { row: carrier, .. }]
+            if !created.units.contains(&old.bytes()) && created.units == carrier.units)));
+}
+
 fn arm(id: &[u8], at_micros: i64) -> Mutation {
     Mutation::RowDeadline(RowDeadlineEdit {
         address: rtdb_typed::submit::RowDeadlineAddress {

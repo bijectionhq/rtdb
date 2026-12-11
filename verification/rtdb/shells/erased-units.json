@@ -2,6 +2,48 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/typed/src/erase/binding.rs"
+      ],
+      "require": {
+        "both binding intents take the internal park while the anchor is frozen": "Self::Freezing => Err\\(BindingRefusal::Park\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "anchor closure gives vacancy and an undecided freeze parks": "if anchor\\.closed\\.is_some\\(\\) \\{ return Ok\\(BindingState::Vacant\\); \\}\\s*if anchor\\.erasing\\.is_some\\(\\) \\{ return Ok\\(BindingState::Freezing\\); \\}",
+        "a selected binding park does not produce an ordered refusal": "Err\\(Refusal::BindingParked\\) => return Err\\(crate::errors::binding_replan\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "a binding park remains an internal judgement result": "BindingRefusal::Park => Refusal::BindingParked,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "Submit rejudges a parked binding instead of returning it": "Err\\(error\\) if error\\.code == rtdb_tx::errors::BINDING_REPLAN => \\{\\s*self\\.wait_to_rejudge_binding\\(&mut applied, &mut binding_deadline\\)\\.await\\?;",
+        "a parked binding times out with ordinary incomplete Busy": "(?s)let deadline = \\*deadline\\.get_or_insert_with\\(\\|\\| now\\.saturating_add\\(PARK_LIMIT\\)\\);\\s*if now >= deadline \\{ return Err\\(binding_incomplete\\(\\)\\); \\}.*?if self\\.monotonic\\.now\\(\\) >= deadline \\{ return Err\\(binding_incomplete\\(\\)\\); \\}.*?fn binding_incomplete\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::INCOMPLETE,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/ports.rs"
+      ],
+      "require": {
+        "Publish rejudges a parked binding instead of returning it": "Err\\(error\\) if error\\.code == rtdb_tx::errors::BINDING_REPLAN => \\{\\s*self\\.wait_to_rejudge_binding\\(&mut applied, &mut binding_deadline\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/history/unit_scope.rs",
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
