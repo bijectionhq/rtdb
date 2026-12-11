@@ -150,6 +150,9 @@ message ShardPlacementSnapshot {
   // SHARD-v2 R60 P1 §4 P2′, additive: each database a merge gave back to home, with the `Place` that emptied its shard and the
   // `Stream{shard -> nil}` that retired it. A database that never merged a shard writes none.
   repeated MergedStreamEntry merged = 23;
+  // R79 §3.1, additive: the fold a home Mark commits to (the trail, the tenures, the owner segment index, the placed tables,
+  // the incarnation, the undone intervals and the restoring bound), in its canonical encoding. A database never placed writes none.
+  optional bytes mark_fold = 24;
 }
 
 // SHARD-v2 R60 P1 §4 P2′: `database` held `shard`'s stream from the record at `since`; the merge whose `Place` is at `place` gave

@@ -6,8 +6,9 @@
 //! frame at `u`, and every participant, or its successor under X6, writes one at every version it owes, so one clause is
 //! enough: there is no "coordinator fenced, therefore complete" shortcut.
 //!
-//! Any durable Mark with `w ≥ v` is sound, since a later Mark lists at least as much of what could still land at or
-//! below `v`; the earliest is the tightest. A reader that holds only the newest Mark (a follower's folded placement map)
+//! Any durable Mark with `w ≥ v` is sound (R79 §3.4, lemma L-V5): a later Mark may list less than an earlier one (a
+//! release, home's owed retraction, a `Void` copy, a succession that discharged grants above its cut), but every version
+//! it no longer lists never lands; the earliest is the tightest. A reader that holds only the newest Mark (a follower's folded placement map)
 //! is conservative, never wrong. With no Mark at or above `v` a reader asks home for one ([`ShardPort::mark`](super::ShardPort::mark))
 //! or answers `SHARD_INCOMPLETE`.
 
@@ -111,7 +112,7 @@ mod tests {
     fn owed(shard: u32, version: u64, coordinator: u32) -> MarkGrant { MarkGrant { shard: ShardId(shard), version, owed: Some(ShardId(coordinator)) } }
 
     fn mark(version: u64, w: u64, last_grant: LastGrant) -> CommittedFrame {
-        CommittedFrame::record(Version(version), Lsn(version), Record::Shard(ShardRecord::Mark { issued: Vec::new(), w, lease_v: 0, lease_t: 0, lease_r: 0, last_grant }))
+        CommittedFrame::record(Version(version), Lsn(version), Record::Shard(ShardRecord::Mark { issued: Vec::new(), w, lease_v: 0, lease_t: 0, lease_r: 0, last_grant, home_epoch: 0, fold: [0; 32] }))
     }
 
     fn reached(shards: &[(u32, u64)]) -> BTreeMap<ShardId, Version> { shards.iter().map(|(shard, v)| (ShardId(*shard), Version(*v))).collect() }

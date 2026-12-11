@@ -148,8 +148,8 @@ fn shard_records() -> Vec<shard::ShardRecord> {
         ShardRecord::Stream { shard: ShardId(3), database: Uuid::from_u128(12) },
         ShardRecord::Mark { issued: Vec::new(), w: 40, lease_v: u64::MAX, lease_t: 150, lease_r: 0, last_grant: LastGrant::Delta(vec![
             MarkGrant { shard: ShardId(1), version: 31, owed: None }, MarkGrant { shard: ShardId(2), version: 38, owed: Some(ShardId(3)) },
-        ]) },
-        ShardRecord::Mark { issued: Vec::new(), w: 41, lease_v: 100, lease_t: 150, lease_r: 12, last_grant: LastGrant::Full(vec![MarkGrant { shard: ShardId(0), version: 9, owed: None }]) },
+        ]), home_epoch: 2, fold: [9; 32] },
+        ShardRecord::Mark { issued: Vec::new(), w: 41, lease_v: 100, lease_t: 150, lease_r: 12, last_grant: LastGrant::Full(vec![MarkGrant { shard: ShardId(0), version: 9, owed: None }]), home_epoch: 2, fold: [8; 32] },
         ShardRecord::Adoption { place: 11, shard: ShardId(2) },
         ShardRecord::ShardLossDeclared { shard: ShardId(2), lost: Uuid::from_u128(12), successor: Uuid::from_u128(13), c0: 40 },
         ShardRecord::ShardSuccession { shard: ShardId(2), database: Uuid::from_u128(13), epoch: 6, cut: 38 },
@@ -288,7 +288,7 @@ fn malformed_shard_records_are_refused() {
     assert_eq!(Record::decode(&bytes).unwrap_err().code.name, code, "a reservation that is none of a reserve, an end and a lapse");
     assert_eq!(refused(ShardRecord::Mark { issued: Vec::new(), w: 5, lease_v: 9, lease_t: 0, lease_r: 0, last_grant: LastGrant::Delta(vec![
         MarkGrant { shard: ShardId(1), version: 6, owed: None },
-    ]) }), code, "a Mark lists no grant above its w");
+    ]), home_epoch: 1, fold: [0; 32] }), code, "a Mark lists no grant above its w");
 
     // An xact's outcome other than commit (1) or refuse (2), and a transaction not of 32 bytes.
     let mut xact = Vec::new();

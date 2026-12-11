@@ -268,6 +268,12 @@ pub(super) struct Mark {
     /// SHARD-v2 R60 §1 F1: the issued bounds the Mark raises. Additive: absent, as in every older Mark, it writes no byte.
     #[prost(message, repeated, tag = "7")]
     issued: Vec<WireMarkIssued>,
+    /// R79 §3.1: the writer epoch of the home that wrote the Mark.
+    #[prost(uint64, tag = "8")]
+    home_epoch: u64,
+    /// R79 §3.1: the digest of the Mark's fold of home's log, exactly 32 bytes. Hard cut (R79 §8): every Mark carries it.
+    #[prost(bytes = "vec", tag = "9")]
+    fold: Vec<u8>,
 }
 
 #[derive(Message)]
@@ -353,12 +359,13 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
         }),
         ShardRecord::Prepare { shard, database } => Kind::Prepare(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Stream { shard, database } => Kind::Stream(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
-        ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued } => Kind::Mark(Mark {
+        ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, fold } => Kind::Mark(Mark {
             w: *w, lease_v: *lease_v, lease_t: *lease_t, lease_r: *lease_r, full: last_grant.is_full(),
             last_grant: last_grant.grants().iter().map(|grant| WireMarkGrant {
                 shard: grant.shard.0, version: grant.version, owed: grant.owed.map(|coordinator| coordinator.0),
             }).collect(),
             issued: issued.iter().map(|issued| WireMarkIssued { shard: issued.shard.0, version: issued.version }).collect(),
+            home_epoch: *home_epoch, fold: fold.to_vec(),
         }),
     }
 }
@@ -591,10 +598,11 @@ pub(super) fn mark(mark: Mark) -> Result<ShardRecord> {
     if named.len() != issued.len() || named.contains(&ShardId::HOME) {
         return Err(invalid("A Mark names each shard's issued bound once, and none of home's"));
     }
+    let fold: [u8; 32] = mark.fold.as_slice().try_into().map_err(|_| invalid("A Mark carries the 32-byte digest of its fold"))?;
     Ok(ShardRecord::Mark {
         w: mark.w, lease_v: mark.lease_v, lease_t: mark.lease_t, lease_r: mark.lease_r,
         last_grant: if mark.full { LastGrant::Full(grants) } else { LastGrant::Delta(grants) },
-        issued,
+        issued, home_epoch: mark.home_epoch, fold,
     })
 }
 
@@ -606,9 +614,9 @@ fn uuid(bytes: &[u8]) -> Result<uuid::Uuid> {
 mod tests {
     use super::*;
 
-    /// The Mark as every writer before SHARD-v2 R60 encoded it: tags 1 to 6.
+    /// The Mark as every writer before R79 encoded it: tags 1 to 7, no home epoch and no fold.
     #[derive(Message)]
-    struct MarkBeforeIssued {
+    struct MarkBeforeFold {
         #[prost(uint64, tag = "1")]
         w: u64,
         #[prost(uint64, tag = "2")]
@@ -627,20 +635,24 @@ mod tests {
         ShardRecord::Mark {
             w: 41, lease_v: 100, lease_t: 150, lease_r: 12,
             last_grant: LastGrant::Full(vec![MarkGrant { shard: ShardId(1), version: 9, owed: Some(ShardId(2)) }]), issued,
+            home_epoch: 3, fold: [5; 32],
         }
     }
 
-    /// SHARD-v2 R60 §8: a Mark that raises no issued bound, as every older Mark, encodes the bytes it did before R60, and those
-    /// bytes read back as a Mark with none. At N = 1 no home exists, so no Mark is written at all.
+    /// R79 §3.1, §8: a Mark carries its home epoch and its fold's digest, and round-trips them; a Mark without a 32-byte fold,
+    /// as every writer before R79 encoded one, is refused (no placed database predates R79, so none is ever read).
     #[test]
-    fn a_mark_without_issued_bounds_encodes_the_bytes_it_did_before_r60() {
+    fn a_mark_carries_its_home_epoch_and_fold_and_one_without_a_fold_is_refused() {
         let Kind::Mark(mark) = encode(&record(Vec::new())) else { panic!("a Mark encodes as a Mark") };
-        let before = MarkBeforeIssued {
+        assert_eq!(super::mark(Mark::decode(mark.encode_to_vec().as_slice()).unwrap()).unwrap(), record(Vec::new()));
+        let before = MarkBeforeFold {
             w: 41, lease_v: 100, lease_t: 150, full: true, lease_r: 12,
             last_grant: vec![WireMarkGrant { shard: 1, version: 9, owed: Some(2) }],
         };
-        assert_eq!(mark.encode_to_vec(), before.encode_to_vec(), "no issued bound, no byte");
-        assert_eq!(super::mark(Mark::decode(before.encode_to_vec().as_slice()).unwrap()).unwrap(), record(Vec::new()));
+        assert!(super::mark(Mark::decode(before.encode_to_vec().as_slice()).unwrap()).is_err(), "no fold, no Mark");
+        let mut short = Mark::decode(mark.encode_to_vec().as_slice()).unwrap();
+        short.fold.pop();
+        assert!(super::mark(short).is_err(), "a fold of 31 bytes");
     }
 
     /// SHARD-v2 R60 §1 F1: the issued bounds round-trip, and a Mark naming a shard twice, or home, is refused.

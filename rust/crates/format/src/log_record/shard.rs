@@ -242,7 +242,11 @@ pub enum ShardRecord {
     /// `issued` (SHARD-v2 R60 §1 F1) raises each named shard's issued bound, which never falls: a delta names the shards it
     /// raises, a full Mark names every shard that has one. Empty in every Mark of a home that issued nothing to a shard writing its
     /// own database, and in every older Mark, whose bytes it leaves unchanged.
-    Mark { w: u64, lease_v: u64, lease_t: i64, lease_r: u64, last_grant: LastGrant, issued: Vec<MarkIssued> },
+    ///
+    /// R79 §3.1: `home_epoch` is the writer epoch of the home that wrote it, and `fold` the digest of the canonical
+    /// `rtdb_history::mark_fold::MarkFold` of home's log at it, which its frame's `HEADER_CONTROL` commitment carries and a
+    /// follower recomputes during replay. Every Mark carries both (R79 §8: no placed database predates R79).
+    Mark { w: u64, lease_v: u64, lease_t: i64, lease_r: u64, last_grant: LastGrant, issued: Vec<MarkIssued>, home_epoch: u64, fold: [u8; 32] },
     /// SHARD-v2 R63: home's record that `shard`'s durable stream holds the `Adopted` of the `Place` at version `place`.
     /// Home appends it once the receiver's `Adopted` is durable (it learns that as the receiver's batch lands), and the
     /// placement map folds it as the durable adoption evidence a deadline holder is judged by, which no shard's own stream

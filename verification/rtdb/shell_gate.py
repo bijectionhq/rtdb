@@ -8472,8 +8472,8 @@ class ShellTests(unittest.TestCase):
              "                next.scopes = next.scopes.registered(Registration::Scanning);",
              ("                next.scopes = next.scopes.registered(Registration::Placed);", "                let _ = Registration::Scanning;")),
             ("the first Prepare turns registration on and the first Place scopes the database (SHARD-v2 §5.1 K1, K3, R56)",
-             "                next.scopes = next.scopes.registered(Registration::Placed);\n            }\n            ShardRecord::Prepare",
-             ("                next.scopes = next.scopes.registered(Registration::Scanning);\n            }\n            ShardRecord::Prepare",)),
+             "                next.scopes = next.scopes.registered(Registration::Placed);\n                next.push_trail(rtdb_history::mark_fold::TrailKind::Place, at);",
+             ("                next.scopes = next.scopes.registered(Registration::Scanning);\n                next.push_trail(rtdb_history::mark_fold::TrailKind::Place, at);",)),
             ("registration is one-way: it never goes back, not even when the database is merged back to one shard (SHARD-v2 §5.1 R56)",
              "Self { registration: self.registration.max(registration), ..self.clone() }",
              ("Self { registration, ..self.clone() }",)),
@@ -13775,7 +13775,7 @@ class ShellTests(unittest.TestCase):
             ("fold_fn", "|| place > self.version", ""),
             ("fold_fn", ".entry(place).or_insert(at);", ".insert(place, at);"),
             ("encode", "adoptions: self.adoptions.iter().flat_map(", "adoptions: Vec::<proto::AdoptionEntry>::new().into_iter().chain(self.adoptions.iter().flat_map("),
-            ("decode", "            retired,\n            merged,\n            adoptions,\n            trail: PlacementTrail::default(),", "            retired,\n            merged,\n            adoptions: BTreeMap::new(),\n            trail: PlacementTrail::default(),"),
+            ("decode", "            retired,\n            merged,\n            adoptions,\n            mark_fold:", "            retired,\n            merged,\n            adoptions: BTreeMap::new(),\n            mark_fold:"),
             ("hot", "head.shard_roots(), home, cell, |_, _| false)?", "&[], home, cell, |_, _| false)?"),
             ("hot", "|_, _| false)?", "|_, _| true)?"),
             ("record", "if shard == ShardId::HOME || self.placement().adopted(shard, place.0) {", "if shard == ShardId::HOME {"),
@@ -16837,6 +16837,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("frame-commitment", law, original, (replacement,))
 
+    def test_the_mark_fold_is_replayed_composed_and_opens_each_tenure(self):
+        """R79 §3.1, CR4, CR6: the fold a Mark commits to is a function of home's log, its tenure and its merge fences."""
+        for law, original, mutants in (
+            ("every replay of home's log recomputes a Mark's fold and refuses a digest it does not compute (R79 §3.1, CR6)",
+             "if next.mark_fold(*w, *lease_v, *lease_t, *home_epoch).digest() != *fold {",
+             ("if false {", "if next.mark_fold(*w, *lease_v, *lease_t, 0).digest() != *fold {")),
+            ("home composes a Mark's fold over the same step a replay folds (R79 §3.1, CR6)",
+             "Ok(next.mark_fold(w, lease_v, lease_t, home_epoch).digest())", ("Ok(self.mark_fold(w, lease_v, lease_t, home_epoch).digest())",)),
+            ("a merge fences the giver it empties at its final version (R79 §3.1)",
+             "self.merge_fence(*giver, at);", ("let _ = giver;",)),
+            ("roster-changing records are trail leaves (R79 §3.1)",
+             "next.push_trail(rtdb_history::mark_fold::TrailKind::Stream, at);", ("",)),
+            ("a zombie home's Mark under an older home epoch is refused; a new epoch closes the open tenure at its lease (R79 §3.1, V9′, CR4)",
+             "Some(open) if open.home_epoch > home_epoch => Err(", ("Some(open) if open.home_epoch > home_epoch + 1 => Err(",)),
+            ("a Mark is composed only once every global of home's below it folded (R79 §3.1, CR6)",
+             "if !state.begun.is_empty() {", ("if false {",)),
+            ("a tenure's Mark precedes its first grant to an owner other than home, and a resumed home's first grant (R79 §3.1)",
+             "fn tenure_due(&self, to_owner: bool) -> bool { !self.tenure_marked && (to_owner || self.resumed) }",
+             ("fn tenure_due(&self, to_owner: bool) -> bool { !self.tenure_marked && to_owner }",
+              "fn tenure_due(&self, to_owner: bool) -> bool { false && (to_owner || self.resumed) }")),
+            ("home's grants wait for the tenure's Mark (R79 §3.1)",
+             "self.open_tenure(true).await?;", ("",)),
+        ):
+            self.check_rejected_replacements("mark-fold-replay", law, original, mutants)
+
     def test_the_mark_fold_trees_proofs_and_header_bits(self):
         """R79 §3.1, §3.3: the Merkle trees, the range proof, the fold's one encoding, PLACED and HEADER_CONTROL."""
         for law, original, mutants in (
@@ -17563,8 +17588,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "shard-records", "the placement register folds Prepare, Stream and Mark beside Place and every other shard record folds nothing there",
-            "ShardRecord::Stream { shard, database } => next.stream(*shard, database.into_bytes(), at)?,",
-            ("ShardRecord::Stream { .. } => {}",),
+            "next.stream(*shard, database.into_bytes(), at)?;\n                next.push_trail",
+            ("let _ = (shard, database);\n                next.push_trail",),
         )
 
     def test_fold_meta_a_control_section_keeps_the_head_s_cut(self):

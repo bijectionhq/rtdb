@@ -1441,12 +1441,22 @@ mod stage_2_tests {
         let records = [
             ShardRecord::Prepare { shard: ShardId(1), database },
             ShardRecord::Stream { shard: ShardId(1), database },
-            ShardRecord::Mark { issued: Vec::new(), w: 90, lease_v: 90, lease_t: 7, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()) },
+            ShardRecord::Mark { issued: Vec::new(), w: 90, lease_v: 90, lease_t: 7, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] },
         ];
         let mut meta = DbHead::genesis([1; 16]);
         for (offset, record) in records.iter().enumerate() {
             assert!(stage_2(record));
-            meta = meta.fold_shard_record(record, 4 + offset as u64).unwrap();
+            let at = 4 + offset as u64;
+            // R79 §3.1: a Mark carries the fold the replay computes for it, as home writes one.
+            let record = match record {
+                ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, .. } => ShardRecord::Mark {
+                    w: *w, lease_v: *lease_v, lease_t: *lease_t, lease_r: *lease_r, last_grant: last_grant.clone(), issued: issued.clone(),
+                    home_epoch: *home_epoch,
+                    fold: meta.shard_placement().compose_mark_fold(*w, *lease_v, *lease_t, *lease_r, last_grant, issued, *home_epoch, at).unwrap(),
+                },
+                other => other.clone(),
+            };
+            meta = meta.fold_shard_record(&record, at).unwrap();
         }
         let placement = meta.shard_placement();
         assert_eq!(placement.stream_of(ShardId(1)), Some(OwnStream { database: database.into_bytes(), since: 5 }));

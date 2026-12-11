@@ -130,6 +130,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         if symbol == "SHARD_PLACEMENT_SNAPSHOT" {
+            // The schema before the Mark fold (R79 §3.1): no `ShardPlacementSnapshot.mark_fold = 24`. Every older ancestor is
+            // derived from it.
+            let mut pre_fold = canonical.clone();
+            let file = pre_fold.file.iter_mut().find(|file| file.name() == "placement.proto").ok_or("the placement file is absent")?;
+            let snapshot = file.message_type.iter_mut().find(|ty| ty.name() == "ShardPlacementSnapshot").ok_or("the placement snapshot is absent")?;
+            snapshot.field.retain(|field| field.number() != 24);
+            let id: [u8; 32] = Sha256::digest(pre_fold.encode_to_vec()).into();
+            writeln!(schemas, "pub const PRE_MARK_FOLD_SHARD_PLACEMENT_SNAPSHOT_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+            let canonical = pre_fold;
             // The schema before the issued bounds (SHARD-v2 R60 §1 F1): `ShardPlacementSnapshot.issued = 22`. Every older ancestor is
             // derived from it.
             // The schema before the merged givers (SHARD-v2 R60 P1 §4 P2′): no `MergedStreamEntry` and no

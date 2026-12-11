@@ -2111,7 +2111,7 @@ async fn a_writer_of_one_stream_appends_no_reserved_shard_record_and_goes_on_ser
     cell.create(DATABASE).await;
     let (mut writer, _) = writer_with_history(&cell).await;
     let writer_epoch = writer.authority().unwrap();
-    for record in [ShardRecord::Copy { v: 1, kind: rtdb_format::log_record::shard::CopyKind::Void }, ShardRecord::Mark { issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()) }] {
+    for record in [ShardRecord::Copy { v: 1, kind: rtdb_format::log_record::shard::CopyKind::Void }, ShardRecord::Mark { issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] }] {
         let refused = writer.writes().append_group(writer_epoch, vec![Record::Beacon, Record::Shard(record)]).await.unwrap_err();
         assert_eq!(refused.code.name, SHARD_RECORD_UNSUPPORTED);
     }

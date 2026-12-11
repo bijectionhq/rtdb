@@ -287,11 +287,10 @@ impl HomeState {
         // SHARD-v2 R60 L1, L2: a declared loss enters the pause; a succession moves the shard to its successor and decides its
         // transactions above the cut undone.
         if let Record::Shard(loss @ (ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. })) = record {
-            if matches!(loss, ShardRecord::ShardSuccession { .. }) {
-                match self.meta.fold_shard_record(loss, version.0) {
-                    Ok(meta) => self.meta = meta,
-                    Err(error) => tracing::error!(%error, "Home's log holds a succession its placement map refuses"),
-                }
+            // R79 §3.1: both are trail leaves of the fold, so home's map folds both as every replay of its log does.
+            match self.meta.fold_shard_record(loss, version.0) {
+                Ok(meta) => self.meta = meta,
+                Err(error) => tracing::error!(%error, "Home's log holds a loss record its placement map refuses"),
             }
             self.fold_loss(loss);
             stage_2_record = true;
@@ -398,8 +397,11 @@ impl PendingGlobal {
             shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch,
             frames: vec![super::port::ShardFrame::record(self.version, record).with_sections(sections)], released: Vec::new(),
         };
-        self.home.submit(batch).await?
-            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A global record's submission appends it"))
+        let landed = self.home.submit(batch).await.and_then(|bound| bound
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A global record's submission appends it")));
+        // R79 §3.1: a Mark waits for every global of home's below it to fold; this one landed or failed.
+        self.home.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+        landed
     }
 }
 
@@ -407,6 +409,7 @@ impl Drop for PendingGlobal {
     fn drop(&mut self) {
         if self.record.is_some() {
             self.home.release(ShardId::HOME, &[self.version]);
+            self.home.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
         }
     }
 }
@@ -506,7 +509,8 @@ impl HomeResume {
                     meta = meta.fold_shard_record(scope, version.0)?;
                 }
                 // SHARD-v2 R60 L2: a succession moves the lost shard's stream to its successor under its new epoch.
-                Record::Shard(succession @ ShardRecord::ShardSuccession { .. }) => {
+                // R79 §3.1: a declared loss is a trail leaf of the fold, folded as every replay of home's log folds it.
+                Record::Shard(succession @ (ShardRecord::ShardSuccession { .. } | ShardRecord::ShardLossDeclared { .. })) => {
                     meta = meta.fold_shard_record(succession, version.0)?;
                 }
                 _ => {}
@@ -1975,6 +1979,8 @@ impl Home {
     /// rather than wait while home owes that shard a frame its own writer appends (§6.8, V7's beacon): the shard's
     /// port appends it and asks again, since a participant's grant may wait on its own ending.
     pub(crate) async fn grant_for(&self, ask: GrantAsk, own: bool) -> Result<Option<Granted>> {
+        // R79 §3.1: the tenure's Mark precedes its first grant to an owner other than home, and a resumed home's first grant.
+        self.open_tenure(ask.shard != ShardId::HOME).await?;
         let fallback = ask.asks.iter().map(|ask| ask.floor).max().unwrap_or(Timestamp::MIN);
         let (witnessed_lo, witnessed) = self.log.commit_window(fallback).await?;
         let requests = ask.asks.iter().map(|ask| GrantRequest {
@@ -2067,6 +2073,8 @@ impl Home {
     /// each predicted participant is held until it acknowledges, and anything it is granted above `v` waits for its
     /// copy. `own` as for [`Home::grant_for`].
     pub(crate) async fn grant_xact_for(&self, ask: XactAsk, own: bool) -> Result<Option<Granted>> {
+        // R79 §3.1: a cross-shard transaction names owners other than home, so the tenure's Mark precedes it.
+        self.open_tenure(true).await?;
         let fallback = ask.joined.iter().map(|joined| joined.floor).chain([ask.ask.floor]).max().unwrap_or(ask.ask.floor);
         let (witnessed_lo, witnessed) = self.log.commit_window(fallback).await?;
         let floored = |floor: Timestamp| if floor == Timestamp::MIN { witnessed } else { floor };

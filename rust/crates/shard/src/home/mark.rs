@@ -17,6 +17,18 @@
 //! ([`ShardPort::mark`](super::super::ShardPort::mark), [`ShardPort::register`](super::super::ShardPort::register)), so
 //! both reach home wherever the port does; a registration is a lease that a renewal extends without an append. Never while home is idle, and never at N = 1, where no Home runs.
 //!
+//! **What it commits to (R79 §3.1).** Every Mark carries the writer epoch of the home that wrote it and the digest of the
+//! [`MarkFold`](rtdb_history::mark_fold::MarkFold) of home's log at it, which its frame's `HEADER_CONTROL` commitment
+//! carries and every replay of home's log recomputes (`ShardPlacement::compose_mark_fold`, refused
+//! `rtdb.shard/fold-mismatch` where it differs). The fold is a function
+//! of home's log prefix (CR6), so a Mark is composed only once every global record of home's below it has folded
+//! ([`Home::begin_mark`]). A home writes a Mark that opens its tenure before its first grant to an owner other than home
+//! once the database is placed, and a resumed home before its first grant ([`Home::open_tenure`]).
+//!
+//! **Which Mark judges a cut (R79 §3.4, lemma L-V5).** Any durable Mark with `w ≥ v` certifies `v`, the earliest being the
+//! tightest: a later Mark may list a lower last grant after a release, a retraction of home's owed entry, a `Void` copy or
+//! a succession, and the lemma shows every one of those versions never lands.
+//!
 //! A Mark is a control frame of home's own stream, which folds nothing and names no state, so a reader never counts it
 //! as home's frame when it asks whether home's copy of a transaction landed (`StreamRead::reached`): the Mark that lists
 //! home at `v` would otherwise stand in for the copy it waits for. A Mark also settles home's log end after an append of
@@ -81,6 +93,11 @@ pub(super) struct MarkLedger {
     full_w: Option<Version>,
     /// The `w` of the full Mark before the newest, once a newer full Mark landed and its age-bounded flush is not yet posted.
     age_due: Option<Version>,
+    /// Whether a Mark this home composed is durable (R79 §3.1): its tenure is open in the fold, so its grants to owners
+    /// other than home may follow.
+    tenure_marked: bool,
+    /// Whether this home resumed over a log that holds frames: it writes its tenure's Mark before its first grant.
+    resumed: bool,
 }
 
 impl MarkLedger {
@@ -88,7 +105,12 @@ impl MarkLedger {
     pub(super) fn in_flight(&self) -> bool { self.inflight.is_some() }
 
     /// The ledger of a home resumed over a log whose newest Mark has `w`.
-    pub(super) fn resumed(w: Version) -> Self { Self { durable_w: w, ..Self::default() } }
+    pub(super) fn resumed(w: Version) -> Self { Self { durable_w: w, resumed: true, ..Self::default() } }
+
+    /// Whether a Mark of this home's tenure is due before a grant, `to_owner` where it is to an owner other than home, once
+    /// the database is placed (R79 §3.1): before the first grant to an owner other than home, and before a resumed home's
+    /// first grant.
+    fn tenure_due(&self, to_owner: bool) -> bool { !self.tenure_marked && (to_owner || self.resumed) }
 
     /// The `w` of the newest durable Mark.
     pub(super) fn durable_w(&self) -> Version { self.durable_w }
@@ -135,6 +157,7 @@ impl MarkLedger {
         if self.inflight.as_ref().is_some_and(|inflight| inflight.w == w)
             && let Some(Composed { listed, xacts, full, home_owed, .. }) = self.inflight.take()
         {
+            self.tenure_marked = true;
             self.home_owed = home_owed;
             self.listed = listed;
             self.listed_xacts = xacts;
@@ -186,8 +209,8 @@ impl MarkLedger {
 ///   - A lost append keeps its versions listed (the stream's head moves to them) until the shard's log end is fixed by
 ///     a takeover or a fence, and only then are they resolved: landed, or holes.
 ///   - A fence (`Place` bumping the epoch) drops what the old epoch was granted: nothing of it lands after the fence (V9).
-/// A reader at `v` takes the earliest Mark with `w ≥ v`, so a lowered listing is read only by a reader the release
-/// precedes, and across a failover V9′'s registration round bars an old home's grants.
+/// A reader at `v` may take any durable Mark with `w ≥ v` (R79 §3.4, lemma L-V5): a lowered listing names only versions
+/// that never land, and across a failover V9′'s registration round bars an old home's grants.
 fn last_grants(state: &HomeState) -> BTreeMap<ShardId, Version> {
     let mut vector: BTreeMap<ShardId, Version> = BTreeMap::new();
     for (&shard, &head) in &state.streams {
@@ -259,6 +282,11 @@ impl Home {
         if state.marks.in_flight() {
             return Err(mark_in_flight());
         }
+        // R79 §3.1, CR6: the fold is a function of home's log prefix, so every global record of home's below the Mark has
+        // folded into the map it is composed over: a Mark waits while one is begun and not landed or released.
+        if !state.begun.is_empty() {
+            return Err(Anomaly::from_code(rtdb_writer::errors::MARK_IN_FLIGHT, "A global record of home's below the Mark has not folded"));
+        }
         let epoch = state.sequencer.home_epoch();
         let seat = Seat { shard: ShardId::HOME, epoch: epoch.0 };
         let ask = [GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
@@ -271,9 +299,33 @@ impl Home {
         let last_grant = state.marks.compose(w, vector, &state.xacts);
         // SHARD-v2 R60 §1 F1: the issued bounds asked raised, each riding a renewal's lease, and every one in a full Mark.
         let issued = state.issued_listing(last_grant.is_full(), lease);
-        let record = Record::Shard(ShardRecord::Mark { w: w.0, lease_v, lease_t, lease_r, last_grant, issued });
+        // R79 §3.1: the Mark commits to the fold of home's log at it, under this home's epoch.
+        let fold = match state.meta.shard_placement().compose_mark_fold(w.0, lease_v, lease_t, lease_r, &last_grant, &issued, epoch.0, version.0) {
+            Ok(fold) => fold,
+            Err(error) => {
+                state.marks.failed();
+                state.settle_home([version]);
+                return Err(error);
+            }
+        };
+        let record = Record::Shard(ShardRecord::Mark { w: w.0, lease_v, lease_t, lease_r, last_grant, issued, home_epoch: epoch.0, fold });
         drop(guard);
         Ok(PendingGlobal::of(Arc::clone(self), version, record))
+    }
+
+    /// R79 §3.1: writes this home's tenure Mark before a grant, `to_owner` where it is to an owner other than home, where one
+    /// is due ([`MarkLedger::tenure_due`]) and the database is placed: the Mark opens the tenure's row, so every grant of the
+    /// tenure lies in it (CR4).
+    pub(super) async fn open_tenure(&self, to_owner: bool) -> Result<()> {
+        let due = {
+            let state = self.lock();
+            state.marks.tenure_due(to_owner) && state.meta.shard_placement().mark_fold_state().placed_from() > 0
+        };
+        if !due {
+            return Ok(());
+        }
+        let home = self.this.upgrade().ok_or_else(|| stopped("Home stopped while its tenure's Mark was due"))?;
+        home.write_mark(None).await.map(|_| ())
     }
 
     /// Writes one Mark, waiting while another is in flight, and returns where it landed. `lease` extends the lease it

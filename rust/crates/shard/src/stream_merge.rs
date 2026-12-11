@@ -227,7 +227,7 @@ mod tests {
     fn a_merge_over_one_shard_s_stream_is_not_held_back_by_a_stalled_other_shard() {
         use rtdb_format::log_record::shard::{LastGrant, MarkGrant};
         let grant = |shard: u32, version: u64| MarkGrant { shard: ShardId(shard), version, owed: None };
-        let home = vec![frame(20, ShardRecord::Mark { issued: Vec::new(), w: 20, lease_v: 0, lease_t: 0, lease_r: 0, last_grant: LastGrant::Full(vec![grant(1, 18), grant(2, 18)]) })];
+        let home = vec![frame(20, ShardRecord::Mark { issued: Vec::new(), w: 20, lease_v: 0, lease_t: 0, lease_r: 0, last_grant: LastGrant::Full(vec![grant(1, 18), grant(2, 18)]), home_epoch: 0, fold: [0; 32] })];
         let marks = Marks::read(&home, None);
         let void = |version: u64| frame(version, ShardRecord::Copy { v: version - 1, kind: CopyKind::Void });
         let reads = [read(0, home), read(1, vec![void(18)]), read(2, vec![])];
@@ -254,7 +254,7 @@ mod tests {
     #[test]
     fn the_frontier_is_what_home_s_marks_prove_and_an_idle_shard_needs_no_frame_of_its_own() {
         use rtdb_format::log_record::shard::{LastGrant, MarkGrant};
-        let mark = |version: u64, w: u64, last_grant: LastGrant| frame(version, ShardRecord::Mark { issued: Vec::new(), w, lease_v: 0, lease_t: 0, lease_r: 0, last_grant });
+        let mark = |version: u64, w: u64, last_grant: LastGrant| frame(version, ShardRecord::Mark { issued: Vec::new(), w, lease_v: 0, lease_t: 0, lease_r: 0, last_grant, home_epoch: 0, fold: [0; 32] });
         let grant = |shard: u32, version: u64| MarkGrant { shard: ShardId(shard), version, owed: None };
         let plain = |version: u64| frame(version, ShardRecord::Prepare { shard: ShardId(9), database: uuid::Uuid::nil() });
         // Shard 2 wrote at 5 and is idle; shard 1 wrote at 18. Home's Mark at 20 lists both.
