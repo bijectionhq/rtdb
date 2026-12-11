@@ -4287,15 +4287,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("adapter-controls", law, original, mutants)
 
-    def test_named_hold_controls_bind_the_decoded_database_and_order(self):
+    def test_named_feed_pin_controls_bind_the_decoded_database_and_order(self):
         for law, original, mutants in (
-            ("a named hold dispatches only for the decoded database and records after its cursor",
-             "HoldOrder::Record(hold) if hold.database == bound => Ok(hold),",
-             ("HoldOrder::Record(hold) => Ok(hold),",)),
-            ("a named hold dispatches only for the decoded database and records after its cursor",
+            ("a named feed pin dispatches only for the decoded database and records after its cursor",
+             "PinFeedOrder::Record(hold) if hold.database == bound => Ok(hold),",
+             ("PinFeedOrder::Record(hold) => Ok(hold),",)),
+            ("a named feed pin dispatches only for the decoded database and records after its cursor",
              "if cut.position <= after.0 {", ("if cut.position < after.0 {",)),
-            ("a named hold release dispatches only for the decoded database",
+            ("a named feed pin release dispatches only for the decoded database",
              "let after_handoff = request.database == Some(bound);", ("let after_handoff = true;",)),
+            ("a named feed pin release dispatches only for the decoded database",
+             "release(request.pin_id).await", ("release(0).await",)),
         ):
             self.check_rejected_replacements("history-evidence-requests", law, original, mutants)
 
@@ -12988,6 +12990,18 @@ class ShellTests(unittest.TestCase):
             ("Some(edge.through.0) == Some(segment.genesis.base.0)",),
         )
 
+    def test_publication_ingress_preserves_the_admitted_target_and_submit_envelope(self):
+        for law, original, replacement in (
+            ("hosted AdmitPublicationPart lowers its part through the Submit envelope",
+             "}, wire_bytes).map_err(|error| match error {", "}, 0).map_err(|error| match error {"),
+            ("hosted AdmitPublicationPart lowers its part through the Submit envelope",
+             "let part = lower_part(Verb::AdmitPublicationPart, target, part, wire_bytes)?;",
+             "let part = lower_part(Verb::AdmitPublicationPart, target, part, 0)?;"),
+            ("publication routing passes the admitted target to the local call",
+             "local(call, target, body, wire_bytes)", "local(call, publication_target(&None)?, body, wire_bytes)"),
+        ):
+            self.check_rejected_replacements("staged-publication", law, original, (replacement,))
+
     def test_staged_publication_folds_a_bound_manifest_and_judges_all_parts(self):
         shell = "staged-publication"
         for law, original, replacement in (
@@ -13091,16 +13105,9 @@ class ShellTests(unittest.TestCase):
              "if target.database != self.database_id() {", "if false {"),
             ("publication ingress checks the database and binds the ordinary writer",
              "let binding = self.bind_writer(None).await.map_err(pre)?;", ""),
-            ("hosted Stage lowers its part through the Submit envelope",
-             "}, wire_bytes).map_err(|error| match error {", "}, 0).map_err(|error| match error {"),
-            ("hosted Stage lowers its part through the Submit envelope",
-             "let part = lower_part(Verb::Stage, target, part, wire_bytes)?;",
-             "let part = lower_part(Verb::Stage, target, part, 0)?;"),
             ("the staged body passes through the shared submit envelope before lowering",
              "publication_part_envelope(request, wire_bytes).map_err(|error| match error {",
              "Ok(0).map_err(|error| match error {"),
-            ("publication routing passes the admitted target to the local call",
-             "local(call, target, body, wire_bytes)", "local(call, publication_target(&None)?, body, wire_bytes)"),
             ("hosted Stage refuses erasure before queueing",
              "if part.carries_erasure() {", "if false {"),
             ("only a staged false arm may omit its condition while keeping its mutation charge",

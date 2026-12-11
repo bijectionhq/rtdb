@@ -16,7 +16,7 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/service.rs"],
+      "paths": ["rust/crates/adapter-server/src/data/service/publication.rs"],
       "require": {
         "the publication stream rechecks the serving attachment before every page": "(?s)call\\.publish_reply_pages\\(target, body, admitted\\.memory\\(\\)\\).*?for page in pages \\{\\s*service\\.check\\(&admitted, &database, effect\\)\\?;\\s*yield page;"
       }
