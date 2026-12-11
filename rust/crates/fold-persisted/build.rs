@@ -120,6 +120,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         if symbol == "SHARD_PLACEMENT_SNAPSHOT" {
+            // The schema before the issued bounds (SHARD-v2 R60 §1 F1): `ShardPlacementSnapshot.issued = 22`. Every older ancestor is
+            // derived from it.
+            let mut pre_issued = canonical.clone();
+            let file = pre_issued.file.iter_mut().find(|file| file.name() == "placement.proto").ok_or("the placement file is absent")?;
+            let snapshot = file.message_type.iter_mut().find(|ty| ty.name() == "ShardPlacementSnapshot").ok_or("the placement snapshot is absent")?;
+            snapshot.field.retain(|field| field.number() != 22);
+            let id: [u8; 32] = Sha256::digest(pre_issued.encode_to_vec()).into();
+            writeln!(schemas, "pub const PRE_ISSUED_SHARD_PLACEMENT_SNAPSHOT_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+            let canonical = pre_issued;
             // The schema before the restore fence of the reservation book (SHARD-v2 R60 §3): no `ReservationFenceEntry` and no
             // `ShardPlacementSnapshot.reservation_fence = 21`. Every older schema below is derived from it.
             let mut unfenced = canonical.clone();

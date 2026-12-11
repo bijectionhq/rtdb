@@ -84,7 +84,7 @@ impl Home {
             let epoch = state.sequencer.home_epoch();
             let seat = Seat { shard: ShardId::HOME, epoch: epoch.0 };
             let ask = [GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
-            let version = self.take(state, seat, GlobalGate::Owner, &ask, false)?[0].version;
+            let version = self.take(state, seat, GlobalGate::Owner, &ask, false, &[])?[0].version;
             state.begun.insert(version);
             let record = Record::Shard(ShardRecord::ScopedGrant {
                 v: v.0, coordinator, participants: participants.iter().copied().collect(), scope: scope.clone(),

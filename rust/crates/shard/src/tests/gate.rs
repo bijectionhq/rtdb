@@ -87,7 +87,7 @@ fn each_global_record_reaches_the_shards_its_class_names() {
     assert_eq!(reach_of(&placement, &place(vec![quarter(0x40)], 1, 1), &none), shards(&[1]), "a Place gates its receiver");
     assert_eq!(reach_of(&placement, &Record::Shard(ShardRecord::Stream { shard: ShardId(2), database: uuid::Uuid::nil() }), &none),
         shards(&[2]), "a Stream gates the shard it moves");
-    assert_eq!(reach_of(&placement, &Record::Shard(ShardRecord::Mark { w: 9, lease_v: 9, lease_t: 9, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()) }), &none), None, "a Mark gates nobody");
+    assert_eq!(reach_of(&placement, &Record::Shard(ShardRecord::Mark { issued: Vec::new(), w: 9, lease_v: 9, lease_t: 9, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()) }), &none), None, "a Mark gates nobody");
     assert_eq!(reach_of(&placement, &Record::Beacon, &history_window()), None, "a retention-only record gates nobody");
     assert_eq!(reach_of(&placement, &Record::Beacon, &none), None);
 }

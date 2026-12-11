@@ -65,6 +65,7 @@ mod adoption;
 mod cursor_holds;
 mod failover;
 mod flush_mail;
+mod issued;
 mod loss;
 mod mark;
 mod named_floors;
@@ -162,6 +163,8 @@ struct HomeState {
     own: own::OwnStreams,
     /// The Marks home wrote (SHARD-v2 §3).
     marks: mark::MarkLedger,
+    /// The issued bounds home asked raised and no durable Mark carries yet (SHARD-v2 R60 §1 F1).
+    issued: issued::IssuedLedger,
     /// The retention leases of pinned cuts over owners their reader cannot pin in memory (SHARD-v2 ix-interface 2, A21).
     read_leases: read_leases::ReadLeases,
     /// The retention change-feed cursors hold across every owner ([`Home::hold_cursor`], SHARD-v2 R62).
@@ -260,6 +263,8 @@ impl HomeState {
                     self.own.leased(Version(*lease_v), Timestamp(*lease_t), *lease_r);
                 }
                 self.marks.landed(Version(*w));
+                // R60 F1: the raises this Mark carried are durable now.
+                self.issued.landed(|shard| self.meta.shard_placement().issued(shard));
             }
             stage_2_record = true;
         }
@@ -751,6 +756,7 @@ impl Home {
                 xacts,
                 own: own::OwnStreams { unknown_through, ..Default::default() },
                 marks: mark::MarkLedger::resumed(Version(meta_mark_w)),
+                issued: issued::IssuedLedger::default(),
                 read_leases: read_leases::ReadLeases::default(),
                 cursors,
                 times: times::VersionTimes::default(),
@@ -912,12 +918,13 @@ impl Home {
     }
 
     /// Takes the next version for `record` / `sections` as [`Self::begin_record`] does, waiting for the ending of an
-    /// open transaction that holds a participant where the record is refused for it: its copy's landing wakes the wait.
+    /// open transaction that holds a participant where the record is refused for it: its copy's landing wakes the wait. A `Place`
+    /// whose receiver's issued bound is being raised (SHARD-v2 R60 §1 F1) waits for that Mark's landing likewise.
     async fn begin_waiting(self: &Arc<Self>, record: Record, sections: rtdb_history::Entry, gate: bool, after_slot: bool) -> Result<PendingGlobal> {
         let mut committed = self.globals_committed.subscribe();
         loop {
             match self.begin_record(record.clone(), sections.clone(), gate, after_slot) {
-                Err(error) if is_home_slot_held(&error) => {
+                Err(error) if is_home_slot_held(&error) || own::is_lease_due(&error) => {
                     if committed.changed().await.is_err() {
                         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a restore or placement waited on a slot"));
                     }
@@ -957,7 +964,12 @@ impl Home {
         let ask = [GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
         // A control record takes a version but no time (SHARD-v1 §5).
         let reach = gate.then(|| reach_of(state.meta.shard_placement(), &record, &sections)).flatten();
-        let version = self.take(&mut state, seat, GlobalGate::Owner, &ask, false)?[0].version;
+        // SHARD-v2 R60 §1 F1: a `Place` is a version at which its receiver receives a record.
+        let receiver: Vec<ShardId> = match &record {
+            Record::Shard(ShardRecord::Place { shard, .. }) => vec![*shard],
+            _ => Vec::new(),
+        };
+        let version = self.take(&mut state, seat, GlobalGate::Owner, &ask, false, &receiver)?[0].version;
         let gate = reach.is_some();
         if let Some(reach) = reach {
             state.armed.insert(version, reach);
@@ -1194,7 +1206,7 @@ impl Home {
                     let seat = Seat { shard: ShardId::HOME, epoch: epoch.0 };
                     let floor = state.previous.unwrap_or(Timestamp::MIN);
                     let asks = vec![GrantRequest::observed(floor, false); count];
-                    match self.take(&mut state, seat, GlobalGate::Owner, &asks, false) {
+                    match self.take(&mut state, seat, GlobalGate::Owner, &asks, false, &[]) {
                         Ok(grants) => break (grants.iter().map(|grant| grant.version).collect::<Vec<_>>(), self.log.next()),
                         Err(error) => {
                             state.appending = false;
@@ -1479,7 +1491,7 @@ impl Home {
         }
         let seat = Seat { shard, epoch };
         let ask = [GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
-        let version = self.take(state, seat, GlobalGate::Owner, &ask, false)?[0].version;
+        let version = self.take(state, seat, GlobalGate::Owner, &ask, false, &[])?[0].version;
         let record = state.xacts.record(behalf)?;
         Ok(Some(FrameBatch {
             terms: Default::default(), shard, epoch, home_epoch, frames: vec![ShardFrame::record(version, record)], released: Vec::new(),
@@ -1501,8 +1513,10 @@ impl Home {
     }
 
     /// Grants `asks` to `seat` and takes the grant at once, so no other shard is granted the same versions (V1).
-    /// A grant that assigns no time (a control record's) leaves the database-wide predecessor where it was.
-    fn take(&self, state: &mut HomeState, seat: Seat, gate: GlobalGate, asks: &[GrantRequest], timed: bool)
+    /// A grant that assigns no time (a control record's) leaves the database-wide predecessor where it was. `named` are the
+    /// shards other than the seat at which the versions owe or receive a record (a transaction's participants, a `Place`'s
+    /// receiver): each writing its own log, as the seat, takes nothing above its durable issued bound (SHARD-v2 R60 §1 F1).
+    fn take(&self, state: &mut HomeState, seat: Seat, gate: GlobalGate, asks: &[GrantRequest], timed: bool, named: &[ShardId])
         -> Result<Vec<rtdb_writer::sequencer::Grant>>
     {
         let after = Predecessor { next_lsn: self.log.next(), time: state.previous };
@@ -1514,8 +1528,20 @@ impl Home {
             self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
         }
         // V7: a shard writing its own log takes nothing past home's version lease.
-        if state.meta.shard_placement().stream_of(seat.shard).is_some() {
-            self.check_lease(state, &grants)?;
+        let issued = state.issued_shards(seat.shard, named);
+        let last = grants.iter().map(|grant| grant.last()).max();
+        if state.meta.shard_placement().stream_of(seat.shard).is_some()
+            && let Err(error) = self.check_lease(state, &grants)
+        {
+            // R60 F1: the renewal that unblocks the take raises its shards' issued bounds with the lease it carries.
+            if let Some(last) = last.filter(|_| own::is_lease_due(&error)) {
+                state.want_issued(&issued, last);
+            }
+            return Err(error);
+        }
+        // R60 F1: nor past the durable issued bound of a shard writing its own log that the versions name.
+        if let Some(last) = last {
+            self.check_issued(state, &issued, last)?;
         }
         if let Some(last) = grants.last() {
             state.sequencer.took(last.last());
@@ -1965,7 +1991,7 @@ impl Home {
                 let held = state.xacts.holds(ask.shard);
                 if !held && !windowed && !state.armed.gates(ask.shard) {
                     let seat = Seat { shard: ask.shard, epoch: ask.epoch };
-                    let grants = match self.take(&mut state, seat, gate, &requests, true) {
+                    let grants = match self.take(&mut state, seat, gate, &requests, true, &[]) {
                         Ok(grants) => grants,
                         // V7: the lease is being renewed; its landing wakes the wait below.
                         Err(error) if own::is_lease_due(&error) => break 'step false,
@@ -2064,6 +2090,8 @@ impl Home {
                         return Err(stale("A scoped erase's participants miss an owner of its family or its anchors"));
                     }
                 }
+                // SHARD-v2 R60 §1 F1: the transaction's versions name every participant, each held within its issued bound.
+                let participants: Vec<ShardId> = ask.participants.iter().copied().collect();
                 let gate = if ask.shard == ShardId::HOME {
                     GlobalGate::Owner
                 } else {
@@ -2072,7 +2100,7 @@ impl Home {
                 let held = state.xacts.holds(ask.shard);
                 if !held && !state.armed.gates(ask.shard) {
                     let seat = Seat { shard: ask.shard, epoch: ask.epoch };
-                    let taken = match self.take(&mut state, seat, gate, &request, true) {
+                    let taken = match self.take(&mut state, seat, gate, &request, true, &participants) {
                         Ok(grants) => grants,
                         // V7: the lease is being renewed; its landing wakes the wait below.
                         Err(error) if own::is_lease_due(&error) => break 'step (None, false),

@@ -120,7 +120,7 @@ impl OwnStreams {
 /// Whether `error` is home's [`SHARD_LEASE_DUE`].
 pub(super) fn is_lease_due(error: &Anomaly) -> bool { error.code == crate::errors::SHARD_LEASE_DUE }
 
-fn lease_due() -> Anomaly {
+pub(super) fn lease_due() -> Anomaly {
     Anomaly::from_code(crate::errors::SHARD_LEASE_DUE, "The grant waits for home to renew its version lease")
 }
 
@@ -350,7 +350,7 @@ impl Home {
         let Some(epoch) = state.meta.shard_placement().epoch(shard) else { return Ok(()) };
         let seat = super::Seat { shard, epoch };
         let ask = [super::GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
-        let version = self.take(state, seat, super::GlobalGate::Owner, &ask, false)?[0].version;
+        let version = self.take(state, seat, super::GlobalGate::Owner, &ask, false, &[])?[0].version;
         state.own.mail.entry(shard).or_default().push(FrameBatch {
             terms: Default::default(), shard, epoch, home_epoch,
             frames: vec![super::ShardFrame::record(version, Record::Beacon)], released: Vec::new(),

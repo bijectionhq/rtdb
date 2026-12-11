@@ -74,7 +74,7 @@
         "every sequencer round shortens the gap": "state\\.armed\\.tick\\(\\);",
         "a retention-only global never waits for a gate window": "if\\s*!visible\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}",
         "a visible-class global begun through sections waits until a window may open": "if\\s*self\\.lock\\(\\)\\.window_may_open\\(\\)\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}",
-        "a home batch's asks are granted together, at consecutive versions": "let\\s*grants\\s*=\\s*match\\s*self\\.take\\(\\&mut\\s*state,\\s*seat,\\s*gate,\\s*\\&requests,\\s*true\\)\\s*\\{"
+        "a home batch's asks are granted together, at consecutive versions": "let\\s*grants\\s*=\\s*match\\s*self\\.take\\(\\&mut\\s*state,\\s*seat,\\s*gate,\\s*\\&requests,\\s*true,\\s*\\&\\[\\]\\)\\s*\\{"
       }
     },
     {

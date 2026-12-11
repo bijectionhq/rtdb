@@ -138,6 +138,15 @@ pub struct MarkGrant {
     pub owed: Option<ShardId>,
 }
 
+/// One entry of a home [`ShardRecord::Mark`]'s `issued` (SHARD-v2 R60 §1 F1): no version above `version` is one at which
+/// `shard`, a shard writing its own database, owes or receives a record (a plain grant, a cross-shard `Xact` that names it, a copy
+/// owed it, a `ScopedGrant` membership, a `Place` it receives and its `Adopted`) until a later Mark makes a higher bound durable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MarkIssued {
+    pub shard: ShardId,
+    pub version: u64,
+}
+
 /// What a [`ShardRecord::Mark`] lists of the shards' last grants (SHARD-v2 §3). A delta lists only the grants that
 /// changed since the previous Mark, in order; a full Mark lists the last grant of every shard, and so does the Mark
 /// folded into each home root checkpoint, so a reader starting at a root never scans back to genesis.
@@ -225,7 +234,10 @@ pub enum ShardRecord {
     /// (V7). It replaces SHARD-v1's `VersionLease`. No reservation sequence above `lease_r` is issued until a later Mark makes
     /// a later bound durable (SHARD-v2 R40), so a home that takes over resumes the database's reservation sequence above it
     /// and no ticket ever names two reservations; 0 is none (a Mark of a home that issued no reservation, and every older one).
-    Mark { w: u64, lease_v: u64, lease_t: i64, lease_r: u64, last_grant: LastGrant },
+    /// `issued` (SHARD-v2 R60 §1 F1) raises each named shard's issued bound, which never falls: a delta names the shards it
+    /// raises, a full Mark names every shard that has one. Empty in every Mark of a home that issued nothing to a shard writing its
+    /// own database, and in every older Mark, whose bytes it leaves unchanged.
+    Mark { w: u64, lease_v: u64, lease_t: i64, lease_r: u64, last_grant: LastGrant, issued: Vec<MarkIssued> },
     /// SHARD-v2 R63: home's record that `shard`'s durable stream holds the `Adopted` of the `Place` at version `place`.
     /// Home appends it once the receiver's `Adopted` is durable (it learns that as the receiver's batch lands), and the
     /// placement map folds it as the durable adoption evidence a deadline holder is judged by, which no shard's own stream

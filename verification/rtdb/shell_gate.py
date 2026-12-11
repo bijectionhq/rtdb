@@ -10216,7 +10216,7 @@ class ShellTests(unittest.TestCase):
             ("a copy whose append's outcome is lost is recorded with its stream's head before the group, and recovered",
              "drop(runtime.spawn(async move { home.recover_lost().await }));", "drop(runtime);"),
             ("a copy owed again takes a fresh version under the participant's epoch then",
-             "self.take(state, seat, GlobalGate::Owner, &ask, false)?[0].version", "behalf.v"),
+             "self.take(state, seat, GlobalGate::Owner, &ask, false, &[])?[0].version", "behalf.v"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -10427,7 +10427,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law_text, original, (replacement,))
         self.check_rejected_replacements(
             "version-lease", "an owed beacon takes a fresh version and is mailed under the shard's current epoch and this home's",
-            "let version = self.take(state, seat, super::GlobalGate::Owner, &ask, false)?[0].version;",
+            "let version = self.take(state, seat, super::GlobalGate::Owner, &ask, false, &[])?[0].version;",
             ("let version = Version(0);",))
         self.check_rejected_replacements(
             "shard-fence", "admit_batch refuses a batch whose epochs are not current, stale",
@@ -10445,7 +10445,7 @@ class ShellTests(unittest.TestCase):
             ("frames given back are owed again ahead of anything owed since",
              "let later = std::mem::replace(mail, batches);\n        mail.extend(later);", "mail.extend(batches);"),
             ("a grant to a shard writing its own log is checked against the lease before it is taken",
-             "self.check_lease(state, &grants)?;", "let _ = &grants;"),
+             "&& let Err(error) = self.check_lease(state, &grants)", "&& let Err(error) = Result::<(), Anomaly>::Ok(())"),
             ("home takes a lease only once its record committed in home's log",
              "self.own.leased(Version(*lease_v), Timestamp(*lease_t), *lease_r);", "let _ = (lease_v, lease_t, lease_r);"),
             ("a home over a lease takes every own-log shard as unknown through it",
@@ -10660,8 +10660,8 @@ class ShellTests(unittest.TestCase):
              'if self.lock().window_may_open() {\n                return Ok(());\n            }',
              ('if true {\n                return Ok(());\n            }',)),
             ("a home batch's asks are granted together, at consecutive versions",
-             'let grants = match self.take(&mut state, seat, gate, &requests, true) {',
-             ('let grants = match self.take(&mut state, seat, gate, &requests[..1], true) {',)),
+             'let grants = match self.take(&mut state, seat, gate, &requests, true, &[]) {',
+             ('let grants = match self.take(&mut state, seat, gate, &requests[..1], true, &[]) {',)),
             ('home has no gating version',
              'if shard == ShardId::HOME {\n            return None;\n        }',
              ('if false {\n            return None;\n        }',)),
@@ -10916,7 +10916,7 @@ class ShellTests(unittest.TestCase):
              "if after_slot && restored_cap(&sections)?.is_some() && state.xacts.holds(ShardId::HOME) {",
              "if after_slot && restored_cap(&sections)?.is_some() && false {"),
             ("a placement change waits for the slot's ending, retrying a refusal until it lands",
-             "Err(error) if is_home_slot_held(&error) => {", "Err(error) if false => {"),
+             "Err(error) if is_home_slot_held(&error) || own::is_lease_due(&error) => {", "Err(error) if false => {"),
             ("a public placement change waits behind a slot, and only a fence, which voids the slot, does not",
              "self.place_record(places, shard, epoch, None, true).await", "self.place_record(places, shard, epoch, None, false).await"),
             ("a placement change begins its Place through the wait",
@@ -19483,6 +19483,38 @@ class ShellTests(unittest.TestCase):
              "        home.roots_listed(home_head.catalog().shard_roots());\n", ("",)),
             ("only a shard's own writer pulls its flush over the wire (SHARD-v2 R60 S3)",
              "    role.owns(q.shard)?;\n    let through = endpoint.flush_work(", ("    let through = endpoint.flush_work(",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_a_shard_s_issued_bound_is_durable_before_any_version_above_it_and_never_falls(self):
+        # SHARD-v2 R60 §1 F1: home takes no version a shard writing its own log owes or receives a record at above its durable
+        # issued bound, raises it to the lease's bound riding the lease Mark, names it in every full Mark, and never lowers it.
+        shell = "issued-bounds"
+        for law, original, mutants in (
+            ('a take stays within the durable issued bound of every shard writing its own log that its versions name (SHARD-v2 R60 §1 F1)',
+             'self.check_issued(state, &issued, last)?;', ('let _ = (&issued, last);',)),
+            ("a take waiting on the lease asks its shards' issued bounds raised by the renewal it waits on (SHARD-v2 R60 §1 F1)",
+             'state.want_issued(&issued, last);', ('let _ = (&issued, last);',)),
+            ("a cross-shard transaction's versions name every participant (SHARD-v2 R60 §1 F1)",
+             'self.take(&mut state, seat, gate, &request, true, &participants)', ('self.take(&mut state, seat, gate, &request, true, &[])',)),
+            ("a Place's version names its receiver (SHARD-v2 R60 §1 F1)",
+             'Record::Shard(ShardRecord::Place { shard, .. }) => vec![*shard],', ('Record::Shard(ShardRecord::Place { .. }) => Vec::new(),',)),
+            ("a shard's issued bound is raised to the lease's bound, once per lease (SHARD-v2 R60 §1 F1)",
+             '*wanted = (*wanted).max(last).max(lease);', ('*wanted = (*wanted).max(last);',)),
+            ('a raise rides the renewal Mark, to the bound of the lease it carries (SHARD-v2 R60 §1 F1)',
+             '*wanted = (*wanted).max(lease.through);', ('let _ = (wanted, lease);',)),
+            ('a full Mark names every durable issued bound (SHARD-v2 R60 §1 F1)',
+             'listing.extend(self.meta.shard_placement().issued_bounds());', ('let _ = full;',)),
+            ("a cut is chosen from the durable bound home's metadata folded, never from the vector of last grants (SHARD-v2 R60 §1 F1)",
+             'self.lock().meta.shard_placement().issued(shard).map(Version)', ('self.lock().meta.shard_placement().last_grant(shard).map(Version)',)),
+            ("every Mark names the issued bounds asked, each riding a renewal's lease (SHARD-v2 R60 §1 F1)",
+             'let issued = state.issued_listing(last_grant.is_full(), lease);', ('let issued = Vec::new();',)),
+            ("the placement map folds a Mark's issued bounds by maximum and never lowers one (SHARD-v2 R60 §1 F1)",
+             '*held = (*held).max(bound.version);', ('*held = bound.version;',)),
+            ("a root checkpoint's placement snapshot carries every issued bound (SHARD-v2 R60 §1 F1)",
+             'issued: self.issued.iter().map(|(&shard, &version)| proto::LastGrantEntry { shard: Some(shard), version: Some(version) }).collect(),', ('issued: Vec::new(),',)),
+            ("a Mark names each shard's issued bound once, and none of home's (SHARD-v2 R60 §1 F1)",
+             'if named.len() != issued.len() || named.contains(&ShardId::HOME) {', ('if false {',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

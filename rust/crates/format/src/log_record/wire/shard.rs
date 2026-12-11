@@ -5,7 +5,7 @@ use rtdb_value::{error::Result, reservation::Requirement};
 
 use super::{Kind, invalid};
 use crate::log_record::shard::{
-    AdoptedTail, CopyKind, LastGrant, MarkGrant, PlaceRange, ReservationEvent, ScopedErase, Share, ShardId, ShardRecord,
+    AdoptedTail, CopyKind, LastGrant, MarkGrant, MarkIssued, PlaceRange, ReservationEvent, ScopedErase, Share, ShardId, ShardRecord,
     XactOutcome,
 };
 
@@ -261,6 +261,17 @@ pub(super) struct Mark {
     /// SHARD-v2 R40: the reservation sequence bound. Additive: an older Mark reads as 0, no bound.
     #[prost(uint64, tag = "6")]
     lease_r: u64,
+    /// SHARD-v2 R60 §1 F1: the issued bounds the Mark raises. Additive: absent, as in every older Mark, it writes no byte.
+    #[prost(message, repeated, tag = "7")]
+    issued: Vec<WireMarkIssued>,
+}
+
+#[derive(Message)]
+struct WireMarkIssued {
+    #[prost(uint32, tag = "1")]
+    shard: u32,
+    #[prost(uint64, tag = "2")]
+    version: u64,
 }
 
 #[derive(Message)]
@@ -337,11 +348,12 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
         }),
         ShardRecord::Prepare { shard, database } => Kind::Prepare(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Stream { shard, database } => Kind::Stream(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
-        ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant } => Kind::Mark(Mark {
+        ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued } => Kind::Mark(Mark {
             w: *w, lease_v: *lease_v, lease_t: *lease_t, lease_r: *lease_r, full: last_grant.is_full(),
             last_grant: last_grant.grants().iter().map(|grant| WireMarkGrant {
                 shard: grant.shard.0, version: grant.version, owed: grant.owed.map(|coordinator| coordinator.0),
             }).collect(),
+            issued: issued.iter().map(|issued| WireMarkIssued { shard: issued.shard.0, version: issued.version }).collect(),
         }),
     }
 }
@@ -568,12 +580,75 @@ pub(super) fn mark(mark: Mark) -> Result<ShardRecord> {
     if grants.iter().any(|grant| grant.version > mark.w) {
         return Err(invalid("A Mark lists no grant above the version it was written at"));
     }
+    let issued: Vec<MarkIssued> = mark.issued.into_iter().map(|issued| MarkIssued { shard: ShardId(issued.shard), version: issued.version }).collect();
+    let named: std::collections::BTreeSet<ShardId> = issued.iter().map(|issued| issued.shard).collect();
+    if named.len() != issued.len() || named.contains(&ShardId::HOME) {
+        return Err(invalid("A Mark names each shard's issued bound once, and none of home's"));
+    }
     Ok(ShardRecord::Mark {
         w: mark.w, lease_v: mark.lease_v, lease_t: mark.lease_t, lease_r: mark.lease_r,
         last_grant: if mark.full { LastGrant::Full(grants) } else { LastGrant::Delta(grants) },
+        issued,
     })
 }
 
 fn uuid(bytes: &[u8]) -> Result<uuid::Uuid> {
     uuid::Uuid::from_slice(bytes).map_err(|err| invalid(err.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Mark as every writer before SHARD-v2 R60 encoded it: tags 1 to 6.
+    #[derive(Message)]
+    struct MarkBeforeIssued {
+        #[prost(uint64, tag = "1")]
+        w: u64,
+        #[prost(uint64, tag = "2")]
+        lease_v: u64,
+        #[prost(int64, tag = "3")]
+        lease_t: i64,
+        #[prost(bool, tag = "4")]
+        full: bool,
+        #[prost(message, repeated, tag = "5")]
+        last_grant: Vec<WireMarkGrant>,
+        #[prost(uint64, tag = "6")]
+        lease_r: u64,
+    }
+
+    fn record(issued: Vec<MarkIssued>) -> ShardRecord {
+        ShardRecord::Mark {
+            w: 41, lease_v: 100, lease_t: 150, lease_r: 12,
+            last_grant: LastGrant::Full(vec![MarkGrant { shard: ShardId(1), version: 9, owed: Some(ShardId(2)) }]), issued,
+        }
+    }
+
+    /// SHARD-v2 R60 §8: a Mark that raises no issued bound, as every older Mark, encodes the bytes it did before R60, and those
+    /// bytes read back as a Mark with none. At N = 1 no home exists, so no Mark is written at all.
+    #[test]
+    fn a_mark_without_issued_bounds_encodes_the_bytes_it_did_before_r60() {
+        let Kind::Mark(mark) = encode(&record(Vec::new())) else { panic!("a Mark encodes as a Mark") };
+        let before = MarkBeforeIssued {
+            w: 41, lease_v: 100, lease_t: 150, full: true, lease_r: 12,
+            last_grant: vec![WireMarkGrant { shard: 1, version: 9, owed: Some(2) }],
+        };
+        assert_eq!(mark.encode_to_vec(), before.encode_to_vec(), "no issued bound, no byte");
+        assert_eq!(super::mark(Mark::decode(before.encode_to_vec().as_slice()).unwrap()).unwrap(), record(Vec::new()));
+    }
+
+    /// SHARD-v2 R60 §1 F1: the issued bounds round-trip, and a Mark naming a shard twice, or home, is refused.
+    #[test]
+    fn issued_bounds_round_trip_and_a_shard_named_twice_or_home_is_refused() {
+        let raised = record(vec![MarkIssued { shard: ShardId(1), version: 400 }, MarkIssued { shard: ShardId(3), version: 900 }]);
+        let Kind::Mark(mark) = encode(&raised) else { panic!("a Mark encodes as a Mark") };
+        assert_eq!(super::mark(Mark::decode(mark.encode_to_vec().as_slice()).unwrap()).unwrap(), raised);
+        for refused in [
+            vec![MarkIssued { shard: ShardId(1), version: 400 }, MarkIssued { shard: ShardId(1), version: 500 }],
+            vec![MarkIssued { shard: ShardId::HOME, version: 400 }],
+        ] {
+            let Kind::Mark(mark) = encode(&record(refused)) else { panic!("a Mark encodes as a Mark") };
+            assert!(super::mark(Mark::decode(mark.encode_to_vec().as_slice()).unwrap()).is_err());
+        }
+    }
 }

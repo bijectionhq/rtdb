@@ -251,13 +251,15 @@ impl Home {
         let seat = Seat { shard: ShardId::HOME, epoch: epoch.0 };
         let ask = [GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
         // A control record takes a version but no time (SHARD-v1 §5), and gates no grant.
-        let version = self.take(state, seat, GlobalGate::Owner, &ask, false)?[0].version;
+        let version = self.take(state, seat, GlobalGate::Owner, &ask, false, &[])?[0].version;
         state.begun.insert(version);
         let w = state.sequencer.last();
         let (lease_v, lease_t, lease_r) = lease.or(state.own.lease).map_or((0, 0, 0), |lease| (lease.through.0, lease.time.0, lease.reservation));
         let vector = last_grants(state);
         let last_grant = state.marks.compose(w, vector, &state.xacts);
-        let record = Record::Shard(ShardRecord::Mark { w: w.0, lease_v, lease_t, lease_r, last_grant });
+        // SHARD-v2 R60 §1 F1: the issued bounds asked raised, each riding a renewal's lease, and every one in a full Mark.
+        let issued = state.issued_listing(last_grant.is_full(), lease);
+        let record = Record::Shard(ShardRecord::Mark { w: w.0, lease_v, lease_t, lease_r, last_grant, issued });
         drop(guard);
         Ok(PendingGlobal::of(Arc::clone(self), version, record))
     }

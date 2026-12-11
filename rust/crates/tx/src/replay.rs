@@ -1389,7 +1389,7 @@ mod stage_2_tests {
         let records = [
             ShardRecord::Prepare { shard: ShardId(1), database },
             ShardRecord::Stream { shard: ShardId(1), database },
-            ShardRecord::Mark { w: 90, lease_v: 90, lease_t: 7, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()) },
+            ShardRecord::Mark { issued: Vec::new(), w: 90, lease_v: 90, lease_t: 7, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()) },
         ];
         let mut meta = DbHead::genesis([1; 16]);
         for (offset, record) in records.iter().enumerate() {

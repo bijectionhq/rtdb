@@ -144,6 +144,9 @@ message ShardPlacementSnapshot {
   repeated ReservationRedemptionEntry reservation_redemptions = 20;
   // SHARD-v2 R60 §3, additive: the newest in-place restore that fenced home's reservation book. A database never placed writes none.
   ReservationFenceEntry reservation_fence = 21;
+  // SHARD-v2 R60 §1 F1, additive: each shard's issued bound, which never falls. A database whose home issued nothing to a shard
+  // writing its own database, and every database of one shard, writes none.
+  repeated LastGrantEntry issued = 22;
 }
 
 // SHARD-v2 R60 §3: every reservation turn at or below `through` was issued in an incarnation the in-place restore whose marker is
