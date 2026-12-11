@@ -1,0 +1,616 @@
+use super::*;
+use crate::due::DueKey;
+use rtdb_value::id::TableRef;
+
+struct MockExecutor {
+    head: Mutex<HeadFireState>,
+    row_fires: Mutex<Vec<Uuid>>,
+    reseats: Mutex<Vec<Db>>,
+    purposes: Mutex<Vec<Db>>,
+    fired: Mutex<Vec<DuePurpose>>,
+    disposals: Mutex<Vec<DueMarker>>,
+    disposal: Mutex<Disposal>,
+    outcome: Mutex<FireOutcome>,
+    gate: Semaphore,
+}
+
+impl Default for MockExecutor {
+    fn default() -> Self {
+        Self {
+            head: Mutex::new(HeadFireState::default()),
+            row_fires: Mutex::new(Vec::new()),
+            reseats: Mutex::new(Vec::new()),
+            purposes: Mutex::new(Vec::new()),
+            fired: Mutex::new(Vec::new()),
+            disposals: Mutex::new(Vec::new()),
+            disposal: Mutex::new(Disposal::Disposed),
+            outcome: Mutex::new(FireOutcome::Done),
+            gate: Semaphore::new(1),
+        }
+    }
+}
+
+struct Owner(Mutex<bool>);
+
+impl ShardOwnership for Owner {
+    fn owns(&self, _rank_key: &str, _now: Millis) -> bool { *self.0.lock() }
+}
+
+fn runner_with(exec: Arc<MockExecutor>, config: DueRunnerConfig, owner: Arc<Owner>) -> (Registers, DueRunner) {
+    let registers = Registers::in_memory();
+    let runner = DueRunner::new(DueRunnerParts {
+        pool: Pool::new("p"),
+        node: NodeId::new("n"),
+        monotonic: rtdb_effects::system::monotonic(),
+        wall: rtdb_effects::system::wall(),
+        config,
+        registers: registers.clone(),
+        executor: exec,
+        ownership: owner,
+    });
+    (registers, runner)
+}
+
+fn runner(exec: Arc<MockExecutor>) -> (Registers, DueRunner) {
+    runner_with(exec, DueRunnerConfig::default(), Arc::new(Owner(Mutex::new(true))))
+}
+
+impl Default for HeadFireState {
+    fn default() -> Self { Self::Cold }
+}
+
+#[async_trait]
+impl DueExecutor for MockExecutor {
+    async fn holds_due_for_move(&self, _db: Db) -> Result<bool> { Ok(false) }
+    async fn head_state(&self, _db: Db) -> Result<HeadFireState> { Ok(*self.head.lock()) }
+    async fn park_if_idle(&self, _db: Db) -> Result<()> { Ok(()) }
+    async fn reseat(&self, db: Db) -> Result<()> { self.reseats.lock().push(db); Ok(()) }
+    async fn fire_row_deadline(&self, _db: Db, row: &RowDeadlineDue) -> Result<()> {
+        self.row_fires.lock().push(row.event_id);
+        Ok(())
+    }
+    async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome> {
+        self.purposes.lock().push(db);
+        self.fired.lock().push(purpose.clone());
+        drop(self.gate.acquire().await.expect("gate open"));
+        Ok(self.outcome.lock().clone())
+    }
+    async fn dispose_registers(&self, marker: &DueMarker) -> Result<Disposal> {
+        self.disposals.lock().push(marker.clone());
+        Ok(*self.disposal.lock())
+    }
+}
+
+#[tokio::test]
+async fn a_claimed_fire_reads_its_payload_from_the_claim_and_disposes_the_armed_invitation() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let pool = Pool::new("p");
+    let timers = registers.timers();
+    let db = Db(Uuid::from_u128(79));
+    let row = rtdb_fold_persisted::row_deadlines::RowDeadlineTimer {
+        target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
+        table: TableRef::new("public", "seats"), row_key: b"seat".to_vec(), role: "hold".into(), at_micros: 0,
+        event_id: Uuid::from_u128(80),
+    };
+    row_deadlines::arm(&registers, &pool, db, &row, "n").await.unwrap();
+    let marker = DueMarker::of_row_deadline(pool.clone(), db, &row);
+    let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
+        .find(|work| work.marker == marker).unwrap();
+    runner.fire_work(&work, false).await.unwrap();
+    assert_eq!(*exec.row_fires.lock(), vec![row.event_id], "the row deadline fired from the payload its claim carries");
+    assert!(timers.markers_of(&pool, &marker.id).await.unwrap().is_empty());
+
+    let disposed = Db(Uuid::from_u128(81));
+    let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, disposed);
+    timers.arm(&disposal, "n").await.unwrap();
+    let work = timers.due(&pool, &disposal.prefix(), 0, 8).await.unwrap().into_iter()
+        .find(|work| work.marker == disposal).unwrap();
+    runner.fire_work(&work, false).await.unwrap();
+    let asked = exec.disposals.lock().clone();
+    assert_eq!(asked.len(), 1);
+    assert_eq!((asked[0].kind, asked[0].db()), (DueKind::RegisterDisposal, Some(disposed)));
+    assert!(asked[0].at > 0, "disposal names the claim's successor, not the retired invitation");
+    assert!(timers.markers_of(&pool, &disposed.to_string()).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_erase_follow_up_is_one_due_per_owner_and_fires_its_payload_at_the_issuer() {
+    use crate::due::{AfterErase, DueTarget, OwedAfterErase};
+    use rtdb_format::log_record::shard::ShardId;
+
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let pool = Pool::new("p");
+    let issuer = Db(Uuid::from_u128(90));
+    let after = AfterErase {
+        position: 0x2a, owed: OwedAfterErase::RouterRetirement, owner: DueTarget::Shard(ShardId(2)), placed: 5,
+        database: Uuid::from_u128(91),
+    };
+    let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "n");
+    reporter.arm_after_erase(issuer.0, after).await.unwrap();
+    reporter.arm_after_erase(issuer.0, after).await.unwrap();
+    let marker = DueMarker::after_erase(pool.clone(), issuer, &after);
+    assert_eq!(DueMarker::parse(&marker.key()).unwrap(), marker, "the follow-up's key reads back as its marker");
+    assert_eq!(marker.db(), Some(issuer), "the due is the issuer's, whoever owes it");
+    let unsharded = AfterErase { owner: DueTarget::Unsharded, placed: 0, ..after };
+    let kept = AfterErase { owed: OwedAfterErase::KeptTotals, ..after };
+    let elsewhere = AfterErase { owner: DueTarget::Shard(ShardId(3)), ..after };
+    for other in [unsharded, kept, elsewhere, AfterErase { placed: 6, ..after }] {
+        assert_ne!(DueMarker::after_erase(pool.clone(), issuer, &other).id, marker.id, "{other:?} is its own due");
+    }
+
+    let timers = registers.timers();
+    let armed: Vec<_> = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
+        .filter(|work| work.marker == marker).collect();
+    assert_eq!(armed.len(), 1, "armed again, the follow-up is the same due");
+    runner.fire_work(&armed[0], false).await.unwrap();
+    assert_eq!(*exec.purposes.lock(), vec![issuer]);
+    assert_eq!(*exec.fired.lock(), vec![DuePurpose::AfterErase(after)], "the fire carries the payload its marker names");
+    assert!(!DuePurpose::AfterErase(after).is_pool_level(), "a follow-up reaches a writer, under a wake permit");
+}
+
+#[tokio::test]
+async fn a_shard_hand_off_mid_fire_neither_double_fires_nor_loses_the_due() {
+    let exec = Arc::new(MockExecutor::default());
+    let old_owner = Arc::new(Owner(Mutex::new(true)));
+    let (registers, old) = runner_with(exec.clone(), DueRunnerConfig::default(), old_owner.clone());
+    let new = DueRunner::new(DueRunnerParts {
+        pool: Pool::new("p"),
+        node: NodeId::new("m"),
+        monotonic: rtdb_effects::system::monotonic(),
+        wall: rtdb_effects::system::wall(),
+        config: DueRunnerConfig::default(),
+        registers: registers.clone(),
+        executor: exec.clone(),
+        ownership: Arc::new(Owner(Mutex::new(true))),
+    });
+    let db = Db(Uuid::from_u128(77));
+    let marker = DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, db);
+    registers.timers().arm(&marker, "n").await.unwrap();
+    let work = registers.timers().due(&Pool::new("p"), &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
+
+    // The old owner claims the invitation and is mid-fire when ownership moves.
+    let gate = exec.gate.acquire().await.unwrap();
+    let firing = old.fire_work(&work, false);
+    tokio::pin!(firing);
+    tokio::select! {
+        _ = &mut firing => panic!("the held fire finished early"),
+        _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
+    }
+    *old_owner.0.lock() = false;
+
+    // The new owner acquires the shard while the old fire is in flight: the claimed generation does not fire again.
+    new.fire_work(&work, false).await.unwrap();
+    assert_eq!(*exec.purposes.lock(), vec![db]);
+    let claimed = registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap();
+    assert_eq!(claimed.len(), 1, "the claim's successor is still queued, so the due is not lost");
+
+    drop(gate);
+    firing.await.unwrap();
+    assert_eq!(*exec.purposes.lock(), vec![db], "exactly one fire");
+    assert!(registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_runner_that_stops_mid_fire_leaves_the_due_to_the_next_owner_at_its_claim() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, old) = runner(exec.clone());
+    let db = Db(Uuid::from_u128(78));
+    let marker = DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, db);
+    registers.timers().arm(&marker, "n").await.unwrap();
+    let work = registers.timers().due(&Pool::new("p"), &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
+
+    let gate = exec.gate.acquire().await.unwrap();
+    {
+        let firing = old.fire_work(&work, false);
+        tokio::pin!(firing);
+        tokio::select! {
+            _ = &mut firing => panic!("the held fire finished early"),
+            _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
+        }
+    }
+    drop(gate);
+
+    let successor = registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap().pop()
+        .expect("a dropped fire leaves its claim's successor queued");
+    let ceiling = i64::try_from(DueRunnerConfig::default().escalation_ceiling.as_millis()).unwrap();
+    let now = crate::wall_millis(rtdb_effects::system::wall().as_ref());
+    assert!(successor.at > now + ceiling / 2, "the successor comes due only when the claim lapses");
+    let rebuilt = registers.timers().rebuild(&Pool::new("p"), &successor.prefix()).await.unwrap();
+    let next = rebuilt.into_iter().find(|work| work.marker == successor).expect("the next owner reconciles it from its shard");
+    old.fire_work(&next, false).await.unwrap();
+    assert_eq!(*exec.purposes.lock(), vec![db, db]);
+    assert!(registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_runner_fires_only_the_shards_it_owns_and_reconciles_a_shard_when_it_acquires_it() {
+    let exec = Arc::new(MockExecutor::default());
+    let owner = Arc::new(Owner(Mutex::new(false)));
+    let (registers, runner) = runner_with(exec.clone(), DueRunnerConfig::default(), owner.clone());
+    let runner = Arc::new(runner);
+    let db = Db(Uuid::from_u128(79));
+    registers.timers().arm(&DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, db), "elsewhere").await.unwrap();
+
+    let cancellation = CancellationToken::new();
+    let running = tokio::spawn(Arc::clone(&runner).run(cancellation.clone()));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(exec.purposes.lock().is_empty(), "a node that owns no shard fires nothing");
+
+    *owner.0.lock() = true;
+    registers.timer_notices().topology().notify_one();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while exec.purposes.lock().is_empty() { tokio::time::sleep(Duration::from_millis(10)).await; }
+    }).await.expect("the acquired shard's invitation was armed by another node and is fired from its reconciliation");
+    assert_eq!(*exec.purposes.lock(), vec![db]);
+    cancellation.cancel();
+    running.await.unwrap();
+}
+
+#[tokio::test]
+async fn amendment_7_row_deadlines_defer_while_suspended_and_fire_after_resume() {
+    let exec = Arc::new(MockExecutor::default());
+    let (_registers, runner) = runner(exec.clone());
+    let db = Db(Uuid::from_u128(3));
+    let event_id = Uuid::from_u128(99);
+    let row = RowDeadlineDue {
+        target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
+        table: TableRef::new("public", "tasks"),
+        row_key: vec![1],
+        role: "due".into(),
+        at_micros: 123_456,
+        event_id,
+    };
+
+    *exec.head.lock() = HeadFireState::Suspended;
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Deferred);
+    assert!(exec.row_fires.lock().is_empty());
+
+    *exec.head.lock() = HeadFireState::Cold;
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Done);
+    assert_eq!(*exec.row_fires.lock(), vec![event_id]);
+
+    *exec.head.lock() = HeadFireState::EndMoved;
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::RowDeadline(row)).await.unwrap(), FireOutcome::Superseded);
+}
+
+#[test]
+fn t34_escalation_requires_non_zero_ceiling_and_caps_attempts() {
+    assert!(DueRunnerConfig::new(3, Duration::from_secs(1), Duration::ZERO, 4).is_err());
+    let cfg = DueRunnerConfig::new(2, Duration::from_secs(1), Duration::from_secs(30), 4).unwrap();
+    let exec = Arc::new(MockExecutor::default());
+    let (_registers, runner) = runner_with(exec, cfg, Arc::new(Owner(Mutex::new(true))));
+
+    let (s1, d1) = runner.record_failure(None, 1_000, "err1".into());
+    assert_eq!(d1, Duration::from_secs(1));
+    assert!(matches!(s1, DueItemState::Backing { attempts: 1, .. }));
+
+    let (s2, d2) = runner.record_failure(Some(&s1), 2_000, "err2".into());
+    assert_eq!(d2, Duration::from_secs(30));
+    assert_eq!(s2, DueItemState::Escalated { since_micros: 2_000, last_error: "err2".into(), attempts: 2 });
+
+    let (s3, d3) = runner.record_failure(Some(&s2), 50_000, "err3".into());
+    assert_eq!(d3, Duration::from_secs(30));
+    assert_eq!(s3, DueItemState::Escalated { since_micros: 2_000, last_error: "err3".into(), attempts: 3 });
+}
+
+#[test]
+fn in_memory_deadlines_queue_visits_only_due_keys() {
+    let start = Instant::now();
+    let second = Duration::from_secs(1);
+    let park = start + Duration::from_secs(300);
+    let mut queue = Deadlines::default();
+    let mut slots = vec![None; 10];
+    for key in 0..10 {
+        let at = if key < 3 { start + second } else { park };
+        assert_eq!(queue.schedule(key, &mut slots[key], at), key == 0);
+    }
+    assert!(queue.take_due(start).is_empty());
+    assert_eq!(queue.take_due(start + second), vec![0, 1, 2]);
+    assert_eq!(queue.next(), Some(park));
+}
+
+#[test]
+fn timer_failure_counters_are_owner_held_and_isolated() {
+    use crate::due_queue::DueKind;
+
+    let first = TimerFailureCounters::default();
+    let second = TimerFailureCounters::default();
+    first.record(DueKind::Erasure, 1);
+    first.record(DueKind::Erasure, crate::due_queue::CAPPED_ATTEMPT);
+    let first_erasure: Vec<_> = first.totals().filter(|(kind, _, _)| *kind == DueKind::Erasure.as_str()).collect();
+    let second_erasure: Vec<_> = second.totals().filter(|(kind, _, _)| *kind == DueKind::Erasure.as_str()).collect();
+    assert_eq!(first_erasure, vec![("erasure", "backoff", 1), ("erasure", "capped", 1)]);
+    assert_eq!(second_erasure, vec![("erasure", "backoff", 0), ("erasure", "capped", 0)]);
+}
+
+#[tokio::test]
+async fn due_runner_report_reclaim_projects_reclaim_due_items_directly() {
+    use rtdb_reclaim::{CheckedEnding, DueEvidence};
+    use rtdb_value::timestamp::Timestamp;
+
+    let exec = Arc::new(MockExecutor::default());
+    let (_registers, runner) = runner(exec);
+    let db = Uuid::from_u128(55);
+    let evidence = DueEvidence {
+        database: db,
+        owed_erases: vec![(db, Timestamp(400)), (Uuid::from_u128(56), Timestamp(250))],
+        collection_pending: true,
+        ending: Some(CheckedEnding::dropped(db, 12, Some(Timestamp(900)))),
+        disposal_remaining: true,
+    };
+
+    let outcome = runner
+        .report_reclaim(&evidence, ReportPosition::sealed(1, 5), &crate::due::DeriveInput::default(), crate::due::Disposition::Serving)
+        .await
+        .unwrap();
+    let ApplyReportOutcome::Applied { record, .. } = outcome else {
+        panic!("expected applied report");
+    };
+    let keys = record.set.by_key();
+    assert_eq!(keys.get(&DueKey::Erase), Some(&DuePurpose::Erase { due_at_micros: Some(250) }));
+    assert_eq!(keys.get(&DueKey::Collect), Some(&DuePurpose::Collect { due_at_micros: None }));
+
+    let dropped = runner
+        .report_reclaim(
+            &evidence,
+            ReportPosition::sealed(2, 12),
+            &crate::due::DeriveInput::default(),
+            crate::due::Disposition::Ended(crate::due::EndDisposition::Dropped),
+        )
+        .await
+        .unwrap();
+    let ApplyReportOutcome::Applied { record, .. } = dropped else {
+        panic!("expected applied dropped report");
+    };
+    assert_eq!(record.set.by_key().get(&DueKey::Dispose), Some(&DuePurpose::Dispose { at_micros: 900 }));
+}
+
+#[tokio::test]
+async fn an_archived_erase_receipt_arms_the_existing_collection_chain() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, _) = runner(exec);
+    let pool = Pool::new("p");
+    let database = Db(Uuid::from_u128(90));
+    let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "node");
+    reporter.arm_erase_collection(database.0).await.unwrap();
+    reporter.arm_erase_collection(database.0).await.unwrap();
+    assert_eq!(
+        registers.timers().markers_of(&pool, &database.to_string()).await.unwrap(),
+        vec![DueMarker::of_db(pool, 0, DueKind::Collect, database)],
+    );
+}
+
+#[tokio::test]
+async fn a_report_while_a_claim_runs_is_absorbed_by_the_claim_and_fires_again_after_it() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let pool = Pool::new("p");
+    let db = Db(Uuid::from_u128(90));
+    let collect = DueSet::from_iter([DuePurpose::Collect { due_at_micros: None }]);
+    runner.apply_report(db, ReportPosition::sealed(1, 5), collect.clone()).await.unwrap();
+    let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db);
+    let work = registers.timers().due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
+        .find(|work| work.marker == marker).unwrap();
+
+    let gate = exec.gate.acquire().await.unwrap();
+    let firing = runner.fire_work(&work, false);
+    tokio::pin!(firing);
+    tokio::select! {
+        _ = &mut firing => panic!("the held fire finished early"),
+        _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
+    }
+    runner.apply_report(db, ReportPosition::sealed(2, 6), collect.clone()).await.unwrap();
+    runner.apply_report(db, ReportPosition::sealed(3, 7), collect).await.unwrap();
+    assert_eq!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().len(), 1, "one chain while the claim runs");
+
+    drop(gate);
+    firing.await.unwrap();
+    let after = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
+    assert_eq!(after.len(), 1, "the reports the claim absorbed fire again, as one item");
+    assert_eq!(registers.timers().invitation(&after[0]).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None });
+}
+
+#[tokio::test]
+async fn a_failing_item_backs_off_as_one_chain_whatever_the_report_rate() {
+    let exec = Arc::new(MockExecutor::default());
+    *exec.outcome.lock() = FireOutcome::Failed { error: "down".into() };
+    let (registers, runner) = runner(exec.clone());
+    let pool = Pool::new("p");
+    let db = Db(Uuid::from_u128(91));
+    let collect = DueSet::from_iter([DuePurpose::Collect { due_at_micros: None }]);
+    runner.apply_report(db, ReportPosition::sealed(1, 5), collect.clone()).await.unwrap();
+    let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db);
+    let work = registers.timers().due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
+        .find(|work| work.marker == marker).unwrap();
+    runner.fire_work(&work, false).await.unwrap();
+    let backed_off = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
+    for version in 2..10 {
+        runner.apply_report(db, ReportPosition::sealed(version, version + 4), collect.clone()).await.unwrap();
+    }
+    assert_eq!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap(), backed_off, "reports neither add a chain nor re-time the back-off");
+    assert_eq!(*exec.purposes.lock(), vec![db]);
+}
+
+#[tokio::test]
+async fn reconciling_row_deadlines_keeps_a_claimed_deadline_and_clears_only_one_no_longer_armed() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, _runner) = runner(exec);
+    let pool = Pool::new("p");
+    let timers = registers.timers();
+    let db = Db(Uuid::from_u128(92));
+    let row = rtdb_fold_persisted::row_deadlines::RowDeadlineTimer {
+        target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
+        table: TableRef::new("public", "seats"), row_key: b"seat".to_vec(), role: "hold".into(), at_micros: 0,
+        event_id: Uuid::from_u128(93),
+    };
+    row_deadlines::arm(&registers, &pool, db, &row, "n").await.unwrap();
+    let marker = DueMarker::of_row_deadline(pool.clone(), db, &row);
+    let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
+        .find(|work| work.marker == marker).unwrap();
+    let claim = timers.retime(&work, 60_000, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap();
+
+    row_deadlines::reconcile_timers(&registers, &pool, db, std::slice::from_ref(&row), "n").await.unwrap();
+    assert_eq!(timers.markers_of(&pool, &marker.id).await.unwrap(), [claim.work.marker.clone()], "the claimed successor stands");
+    assert!(matches!(timers.invitation(&claim.work.marker).await.unwrap(),
+        crate::due_queue::Invitation::Armed { claim: Some(held) } if held.rearmed));
+
+    row_deadlines::reconcile_timers(&registers, &pool, db, &[], "n").await.unwrap();
+    assert!(timers.markers_of(&pool, &marker.id).await.unwrap().is_empty());
+}
+
+async fn fired_once(registers: &Registers, runner: &DueRunner, marker: &DueMarker) -> DueMarker {
+    let work = registers.timers().due(&marker.pool, &marker.prefix(), Millis::MAX, 64).await.unwrap().into_iter()
+        .find(|work| work.marker == *marker).unwrap();
+    runner.fire_work(&work, false).await.unwrap();
+    let mut left = registers.timers().markers_of(&marker.pool, marker.subject()).await.unwrap();
+    assert_eq!(left.len(), 1, "the item stays one chain");
+    left.pop().unwrap()
+}
+
+fn counted(runner: &DueRunner) -> u64 { runner.failures().totals().map(|(_, _, total)| total).sum() }
+
+#[tokio::test]
+async fn an_act_that_asks_to_fire_later_is_deferred_or_not_yet_waits_without_counting_a_failure() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let pool = Pool::new("p");
+    let db = Db(Uuid::from_u128(95));
+    let wanted = crate::wall_millis(rtdb_effects::system::wall().as_ref()) + 3_600_000;
+    *exec.outcome.lock() = FireOutcome::Later { at: wanted };
+    let mut marker = DueMarker::of_db(pool.clone(), 0, DueKind::Dispose, db);
+    registers.timers().arm(&marker, "n").await.unwrap();
+    for _ in 0..3 {
+        marker = fired_once(&registers, &runner, &marker).await;
+        assert_eq!(marker.at, wanted, "the act's requested time, not a back-off");
+    }
+    assert_eq!(counted(&runner), 0);
+
+    let ceiling = millis(DueRunnerConfig::default().escalation_ceiling);
+    for waiting in [FireOutcome::Deferred, FireOutcome::NotYet, FireOutcome::NotYet] {
+        *exec.outcome.lock() = waiting;
+        let before = crate::wall_millis(rtdb_effects::system::wall().as_ref());
+        marker = fired_once(&registers, &runner, &marker).await;
+        assert!(marker.at >= before + ceiling, "a deferred or not-yet item is re-checked at the ceiling");
+        assert_eq!(registers.timers().invitation(&marker).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None });
+    }
+    assert_eq!(counted(&runner), 0);
+    *exec.outcome.lock() = FireOutcome::Failed { error: "outage".into() };
+    fired_once(&registers, &runner, &marker).await;
+    assert_eq!(counted(&runner), 1, "only a failed act counts");
+}
+
+#[tokio::test]
+async fn a_register_disposal_the_control_process_routes_to_another_owner_is_re_routed_without_counting_a_failure() {
+    let exec = Arc::new(MockExecutor::default());
+    *exec.disposal.lock() = Disposal::NotOwner;
+    let (registers, runner) = runner(exec.clone());
+    let pool = Pool::new("p");
+    let db = Db(Uuid::from_u128(96));
+    let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
+    registers.timers().arm(&marker, "n").await.unwrap();
+    let before = crate::wall_millis(rtdb_effects::system::wall().as_ref());
+    let rerouted = fired_once(&registers, &runner, &marker).await;
+    assert_eq!(exec.disposals.lock().len(), 1);
+    assert!(rerouted.at >= before + millis(SHARD_REVIEW_EVERY));
+    assert!(rerouted.at < before + millis(DueRunnerConfig::default().escalation_ceiling), "re-routed after a shard review, not backed off");
+    assert_eq!(counted(&runner), 0);
+    assert_eq!(registers.timers().invitation(&rerouted).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None });
+}
+
+#[tokio::test]
+async fn an_act_longer_than_its_claim_runs_to_its_end_while_the_runner_renews_the_claim() {
+    let exec = Arc::new(MockExecutor::default());
+    let ceiling = Duration::from_millis(200);
+    let config = DueRunnerConfig::new(5, Duration::from_millis(10), ceiling, 4).unwrap();
+    let (registers, runner) = runner_with(exec.clone(), config, Arc::new(Owner(Mutex::new(true))));
+    let pool = Pool::new("p");
+    let db = Db(Uuid::from_u128(97));
+    let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db);
+    registers.timers().arm(&marker, "n").await.unwrap();
+    let work = registers.timers().due(&pool, &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
+
+    let gate = exec.gate.acquire().await.unwrap();
+    let firing = runner.fire_work(&work, false);
+    tokio::pin!(firing);
+    tokio::select! {
+        _ = &mut firing => panic!("the held fire finished early"),
+        _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
+    }
+    let first = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().pop().unwrap();
+    tokio::select! {
+        _ = &mut firing => panic!("the act outlived its claim and was cut short"),
+        () = tokio::time::sleep(ceiling * 3) => {}
+    }
+    let held = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
+    assert_eq!(held.len(), 1);
+    assert!(held[0].at > first.at, "the claim was renewed past its first lapse");
+    let now = crate::wall_millis(rtdb_effects::system::wall().as_ref());
+    assert!(held[0].at > now, "a renewed claim never comes due while its act runs");
+    let crate::due_queue::Invitation::Armed { claim: Some(claim) } = registers.timers().invitation(&held[0]).await.unwrap() else {
+        panic!("the renewed successor keeps its claim");
+    };
+    assert_eq!(claim.node, NodeId::new("n"));
+
+    drop(gate);
+    firing.await.unwrap();
+    assert_eq!(*exec.purposes.lock(), vec![db], "the act ran once, to its end");
+    assert!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().is_empty(), "the finished act settles its last claim");
+}
+
+#[tokio::test]
+async fn an_act_whose_claim_is_retired_while_it_runs_stops_and_settles_nothing() {
+    let exec = Arc::new(MockExecutor::default());
+    let ceiling = Duration::from_millis(200);
+    let config = DueRunnerConfig::new(5, Duration::from_millis(10), ceiling, 4).unwrap();
+    let (registers, runner) = runner_with(exec.clone(), config, Arc::new(Owner(Mutex::new(true))));
+    let pool = Pool::new("p");
+    let db = Db(Uuid::from_u128(98));
+    let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db);
+    registers.timers().arm(&marker, "n").await.unwrap();
+    let work = registers.timers().due(&pool, &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
+
+    let _gate = exec.gate.acquire().await.unwrap();
+    let firing = runner.fire_work(&work, false);
+    tokio::pin!(firing);
+    tokio::select! {
+        _ = &mut firing => panic!("the held fire finished early"),
+        _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
+    }
+    let claimed = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().pop().unwrap();
+    registers.timers().clear(&claimed).await.unwrap();
+    tokio::time::timeout(ceiling * 2, &mut firing).await.expect("the act stops at its next renewal").unwrap();
+    assert!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_tenure_that_loses_its_shard_mid_batch_fires_nothing_more_from_it() {
+    let exec = Arc::new(MockExecutor::default());
+    let owner = Arc::new(Owner(Mutex::new(true)));
+    let (registers, runner) = runner_with(exec.clone(), DueRunnerConfig::default(), owner.clone());
+    let runner = Arc::new(runner);
+    let pool = Pool::new("p");
+    let first = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, Db(Uuid::from_u128(99)));
+    let second = (100..).map(|id| DueMarker::of_db(pool.clone(), 0, DueKind::Collect, Db(Uuid::from_u128(id))))
+        .find(|other| other.prefix() == first.prefix()).unwrap();
+    registers.timers().arm(&first, "n").await.unwrap();
+    registers.timers().arm(&second, "n").await.unwrap();
+
+    let gate = exec.gate.acquire().await.unwrap();
+    let (_review_ranges, review_range) = watch::channel(());
+    let tenure = tokio::spawn(Arc::clone(&runner).run_shard(first.prefix(), false, CancellationToken::new(), review_range));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while exec.purposes.lock().is_empty() { tokio::time::sleep(Duration::from_millis(5)).await; }
+    }).await.expect("the batch's first item fires");
+    *owner.0.lock() = false;
+    drop(gate);
+    tokio::time::timeout(Duration::from_secs(5), tenure).await.expect("the tenure ends once it no longer ranks first").unwrap();
+
+    let fired = exec.purposes.lock().clone();
+    assert_eq!(fired.len(), 1, "the rest of the batch is left to the shard's next owner");
+    let unfired = if fired[0] == first.db().unwrap() { &second } else { &first };
+    let left = registers.timers().markers_of(&pool, unfired.subject()).await.unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(registers.timers().invitation(&left[0]).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None });
+}

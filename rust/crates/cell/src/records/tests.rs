@@ -1,0 +1,721 @@
+use super::*;
+use std::sync::Arc;
+use crate::due::{DueSet, ReportPosition};
+
+/// SHARD-v2 R60 §8: a declared loss at N = 1 states no cut, interval or cause, and its receipt encodes exactly the bytes it
+/// encoded before S7, and decodes from them.
+#[test]
+fn an_n1_loss_receipt_is_byte_identical_and_decodes_its_old_bytes() {
+    #[derive(Serialize)]
+    enum Before {
+        Lost { database: Db, successor: Db, end_position: u64, birth_bytes: Vec<u8> },
+    }
+    let (database, successor) = (Db(Uuid::from_u128(7)), Db(Uuid::from_u128(8)));
+    let today = LifecycleOutcome::Lost { database, successor, end_position: 41, birth_bytes: vec![1, 2], cut: None, undone: None, cause: None, certificate: None };
+    let before = serde_json::to_vec(&Before::Lost { database, successor, end_position: 41, birth_bytes: vec![1, 2] }).unwrap();
+    assert_eq!(serde_json::to_vec(&today).unwrap(), before);
+    assert_eq!(serde_json::from_slice::<LifecycleOutcome>(&before).unwrap(), today);
+}
+
+/// SHARD-v2 R60 S7: a home-loss receipt carries its cut, its undone interval and its cause, and round-trips them.
+#[test]
+fn a_home_loss_receipt_states_its_cut_interval_and_cause() {
+    let (database, successor) = (Db(Uuid::from_u128(7)), Db(Uuid::from_u128(8)));
+    let lost = LifecycleOutcome::Lost {
+        database, successor, end_position: 41, birth_bytes: vec![1],
+        cut: Some(LossCut { version: 30, time_micros: Some(5) }),
+        undone: Some(UndoneInterval { after: 30, through: 44, owners: vec![0, 2] }),
+        cause: Some(LostHome { lost: database, successor, first_version: (1 << 32) + 1 }),
+        certificate: None,
+    };
+    let bytes = serde_json::to_vec(&lost).unwrap();
+    for field in ["\"cut\"", "\"undone\"", "\"cause\"", "\"first_version\""] {
+        assert!(String::from_utf8_lossy(&bytes).contains(field), "{field}");
+    }
+    assert_eq!(serde_json::from_slice::<LifecycleOutcome>(&bytes).unwrap(), lost);
+}
+
+fn one_log_receipt() -> RestoreReceipt {
+    let scope = ServingScope {
+        r#ref: ScopeRef { database_id: Db(Uuid::from_u128(1)), writer_epoch: 3 },
+        pool: Pool::new("p1"),
+        cell: Cell::new("c1"),
+    };
+    RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None, cut: None, undone: None, cause: Vec::new(), marker_home_lsn: None, certificate: None }
+}
+
+#[test]
+fn a_receipt_of_one_log_keeps_its_bytes_without_the_fields_of_a_restore_of_shards() {
+    let receipt = one_log_receipt();
+    let bytes = serde_json::to_value(&receipt).unwrap();
+    let keys: BTreeSet<&str> = bytes.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(keys, BTreeSet::from(["predecessor", "successor", "restored"]), "SHARD-v2 R60 S7: N = 1 writes no new field");
+    let mut earlier = bytes.clone();
+    earlier.as_object_mut().unwrap().retain(|key, _| key != "cut" && key != "undone" && key != "cause");
+    assert_eq!(serde_json::from_value::<RestoreReceipt>(earlier).unwrap(), receipt, "a receipt written before S7 reads as one log's");
+}
+
+#[test]
+fn a_receipt_of_a_restore_of_shards_names_its_cut_its_undone_interval_and_every_cause() {
+    let receipt = RestoreReceipt {
+        cut: Some(LossCut { version: 40, time_micros: Some(7) }),
+        marker_home_lsn: Some(rtdb_value::coord::Lsn(15)),
+        undone: Some(UndoneInterval { after: 40, through: 52, owners: vec![0, 2] }),
+        cause: vec![rtdb_history::lineage::Cause::OwnerLost {
+            shard: 2, lost: Uuid::from_u128(5), successor: Uuid::from_u128(6), frontier: 40,
+        }],
+        ..one_log_receipt()
+    };
+    let read: RestoreReceipt = serde_json::from_slice(&serde_json::to_vec(&receipt).unwrap()).unwrap();
+    assert_eq!(read, receipt);
+}
+
+#[test]
+fn every_control_family_has_unique_name_and_rtdb_cell_owner() {
+    let mut names = BTreeSet::new();
+    for family in ControlFamily::ALL {
+        let decl = family.declaration();
+        assert_eq!(decl.owner().as_str(), "rtdb-cell");
+        assert!(names.insert(decl.family()), "duplicate family name {}", decl.family());
+        let key = family.key("scope-1", &["item"]).unwrap();
+        assert!(key.as_str().starts_with("rtdb/"));
+    }
+}
+
+#[test]
+fn routes_are_control_owned_and_name_binding_is_cell_create_only() {
+    let binding = ControlFamily::NameBinding.declaration();
+    assert_eq!((binding.scope_kind(), binding.grant_class()), (ScopeKind::Cell, GrantClass::CellCreateOnly));
+    assert!(ControlFamily::NameBinding.key("c1", &["item"]).unwrap().as_str().starts_with("rtdb/cell/c1/cell-create/rtdb-cell/"));
+
+    for family in [ControlFamily::Route, ControlFamily::RouteName, ControlFamily::RouteJournal, ControlFamily::RouteJournalBounds,
+        ControlFamily::RoutePoolClosure, ControlFamily::RoutePoolReference]
+    {
+        let decl = family.declaration();
+        assert_eq!((decl.scope_kind(), decl.grant_class()), (ScopeKind::Cell, GrantClass::CellAdmin));
+        assert!(family.key("c1", &["item"]).unwrap().as_str().starts_with("rtdb/cell/c1/cell-admin/rtdb-cell/"));
+    }
+
+    let cell_only = ControlFamily::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "probe", 1);
+    assert_eq!(cell_only.scope_kind(), ScopeKind::Cell);
+    assert_eq!(cell_only.grant_class(), GrantClass::CellCreateOnly);
+
+    let pool_only = ControlFamily::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "probe", 1);
+    assert_eq!(pool_only.scope_kind(), ScopeKind::Pool);
+    assert_eq!(pool_only.grant_class(), GrantClass::PoolCreateOnly);
+}
+
+#[test]
+fn history_policy_enforces_pool_cap_and_default() {
+    let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
+    assert_eq!(policy.resolve(None).unwrap(), Duration::from_secs(3600));
+    assert_eq!(policy.resolve(Some(Duration::from_secs(7200))).unwrap(), Duration::from_secs(7200));
+    assert!(policy.resolve(Some(Duration::from_secs(0))).is_err());
+    assert!(policy.resolve(Some(Duration::from_secs(86_401))).is_err());
+}
+
+#[test]
+fn fork_retry_key_has_a_single_timestamp_and_nonce_encoding() {
+    let mut bytes = [3; 32];
+    bytes[..8].copy_from_slice(&123_i64.to_be_bytes());
+    let key = ForkRetryKey::from_wire(&bytes).unwrap();
+    assert_eq!(key.wire_bytes(), bytes);
+    assert_eq!(key.receipt_key("caller").issued_at_millis, 123);
+    assert!(ForkRetryKey::from_wire(&bytes[..24]).is_err());
+    bytes[0] = 0xff;
+    assert!(ForkRetryKey::from_wire(&bytes).is_err());
+}
+
+#[test]
+fn receipt_key_enforces_watermark_and_skew() {
+    let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "k1".into() };
+    assert!(key.check_admission(1_000, 30_000, 999).is_ok());
+    assert_eq!(key.check_admission(1_000, 30_000, 1_000).unwrap_err().code.name, "rtdb.multi/receipt-expired");
+    assert_eq!(key.check_admission(0, 500, 0).unwrap_err().code.name, "rtdb.multi/receipt-skew");
+}
+
+#[test]
+fn member_role_carries_writer_key_only_on_node_and_checks_schema_eligibility() {
+    let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+    let advertised = inventory.advertised();
+    let current = rtdb_history::admission::AdmittedSchemas::default()
+        .apply(rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap(), &inventory)
+        .unwrap();
+    let unknown = rtdb_history::admission::AdmittedSchemas::default()
+        .apply(
+            rtdb_history::admission::SchemaAdmitted::from_single("rtdb.test.Unknown", rtdb_value::schema::SchemaId([9; 32])),
+            &{
+                struct Unknown;
+                impl rtdb_value::schema::Schema for Unknown {
+                    const NAME: &'static str = "rtdb.test.Unknown";
+                    const ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId([9; 32]);
+                    fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
+                    fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
+                }
+                let mut inv = rtdb_history::admission::SchemaInventory::default();
+                inv.add::<Unknown>().unwrap();
+                inv
+            },
+        )
+        .unwrap();
+    let node = MemberRecord {
+        node: NodeId::new("n1"),
+        instance: Uuid::from_u128(1),
+        zone: "z1".into(),
+        role: MemberRole::Node {
+            writer_key: [1; 32],
+            addr: "10.0.0.1:1".into(),
+            peer_cache: None,
+            cache: Some("cache-1".into()),
+            schemas: advertised.clone(),
+            draining: false,
+        },
+        expires_at_millis: 100,
+        utilization: 0.2,
+        writer_append_capacity: Some(WriterAppendCapacity {
+            appends_per_second: 500,
+            valid_until_millis: 80,
+            grouping: Some(WriterSubmitGrouping { submits_per_batch_milli: 2_500, valid_until_millis: 70 }),
+        }),
+        placement_load: Some(MemberPlacementLoad {
+            sampled_at_millis: 60,
+            appends: Some(DatabaseLoadCounts { total: 14, heaviest: vec![(Db(Uuid::from_u128(50)), 12)] }),
+            reads: None,
+        }),
+    };
+    let worker = MemberRecord {
+        node: NodeId::new("w1"),
+        instance: Uuid::from_u128(2),
+        zone: "z1".into(),
+        role: MemberRole::Worker {
+            addr: "10.0.0.2:1".into(),
+            peer_cache: None,
+            cache: None,
+            schemas: advertised,
+            draining: false,
+        },
+        expires_at_millis: 100,
+        utilization: 0.0,
+        writer_append_capacity: None,
+        placement_load: None,
+    };
+    let control = MemberRecord {
+        node: NodeId::new("c1"),
+        instance: Uuid::from_u128(3),
+        zone: "z1".into(),
+        role: MemberRole::Control { addr: "10.0.0.3:1".into() },
+        expires_at_millis: 100,
+        utilization: 0.0,
+        writer_append_capacity: None,
+        placement_load: None,
+    };
+    assert_eq!(node.writer_key(), Some([1; 32]));
+    assert_eq!(worker.writer_key(), None);
+    assert_eq!(control.writer_key(), None);
+    assert_eq!(node.rank_id(), "cache-1");
+    assert!(node.is_candidate(50, Some(&current)));
+    assert!(!node.is_candidate(50, Some(&unknown)));
+    assert!(worker.is_worker(50));
+    assert!(!worker.is_candidate(50, None));
+
+    let advert = node.advert();
+    let lease = node.lease();
+    assert_eq!(MemberRecord::joined(&advert, &lease), node);
+    assert_eq!((lease.expires_at_millis, lease.utilization), (100, 0.2));
+    assert_eq!(MemberRecord::joined(&worker.advert(), &worker.lease()), worker);
+    assert_eq!(MemberRecord::joined(&control.advert(), &control.lease()), control);
+}
+
+#[test]
+fn a_membership_summary_without_writer_capacity_decodes_the_lease_without_an_estimate() {
+    let encoded = br#"{"format":1,"value":{"version":1,"through":0,"checkpoint":0,"log_floor":0,
+        "updated_at_millis":100,"refresh_by_millis":150,
+        "leases":[{"node":"n1","expires_at_millis":200,"utilization":0.2}]}}"#;
+    let summary = ControlRecords::decode_summary(encoded).unwrap();
+    assert_eq!(summary.leases[0].writer_append_capacity, None);
+    assert_eq!(summary.leases[0].placement_load, None);
+}
+
+#[test]
+fn a_membership_summary_with_only_append_capacity_decodes_without_grouping() {
+    let encoded = br#"{"format":1,"value":{"version":1,"through":0,"checkpoint":0,"log_floor":0,
+        "updated_at_millis":100,"refresh_by_millis":150,
+        "leases":[{"node":"n1","expires_at_millis":200,"utilization":0.2,
+            "writer_append_capacity":{"appends_per_second":500,"valid_until_millis":135}}]}}"#;
+    let summary = ControlRecords::decode_summary(encoded).unwrap();
+    assert_eq!(summary.leases[0].writer_append_capacity, Some(WriterAppendCapacity {
+        appends_per_second: 500,
+        valid_until_millis: 135,
+        grouping: None,
+    }));
+}
+
+#[tokio::test]
+async fn member_lookup_and_summary_discovery_use_control_families_without_aliases() {
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let pool = Pool::new("p1");
+    let node = NodeId::new("n1");
+    let record = MemberRecord {
+        node: node.clone(),
+        instance: Uuid::from_u128(9),
+        zone: "z1".into(),
+        role: MemberRole::Node {
+            writer_key: [9; 32],
+            addr: "10.0.0.1:7000".into(),
+            peer_cache: None,
+            cache: Some("cache-1".into()),
+            schemas: Default::default(),
+            draining: false,
+        },
+        expires_at_millis: 1_000,
+        utilization: 0.0,
+        writer_append_capacity: None,
+        placement_load: None,
+    };
+    let key = records.member_key(&pool, &node).unwrap();
+    records.members().create(&key, &record).await.unwrap();
+    assert_eq!(records.read_member(&pool, &node).await.unwrap(), Some(record.clone()));
+    assert_eq!(records.member_by_writer(&pool, [9; 32], 500).await.unwrap(), Some(record.clone()));
+    assert_eq!(records.member_by_writer(&pool, [9; 32], 1_000).await.unwrap(), None);
+
+    let summary = MembershipSummaryRecord {
+        version: 1, through: 0, checkpoint: 0, log_floor: 0, updated_at_millis: 500, refresh_by_millis: 900,
+        leases: vec![record.lease()],
+    };
+    records.put_membership_summary(&pool, None, &summary).await.unwrap().applied().unwrap();
+    assert_eq!(records.membership_pools().await.unwrap(), vec![pool]);
+    let other_format = rtdb_store::register::encode_envelope(2, &summary).unwrap();
+    assert!(ControlRecords::decode_summary(&other_format).is_err());
+}
+
+#[tokio::test]
+async fn a_membership_checkpoint_reads_back_from_its_shards_and_retires_below_its_floors() {
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let pool = Pool::new("p1");
+    let adverts: Vec<MemberAdvert> = (0..40)
+        .map(|index| MemberAdvert {
+            node: NodeId::new(format!("n{index}")),
+            instance: Uuid::from_u128(index),
+            zone: "z1".into(),
+            role: MemberRole::Control { addr: format!("10.0.0.1:{index}") },
+        })
+        .collect();
+    assert_eq!(records.read_membership_view(&pool, 0).await.unwrap(), Some(Vec::new()));
+    assert_eq!(records.read_membership_view(&pool, 3).await.unwrap(), None);
+    records.write_membership_view(&pool, 3, adverts.clone()).await.unwrap();
+    records.write_membership_view(&pool, 3, adverts.clone()).await.unwrap();
+    records.write_membership_view(&pool, 7, adverts[..10].to_vec()).await.unwrap();
+    let mut read = records.read_membership_view(&pool, 3).await.unwrap().unwrap();
+    read.sort_by(|a, b| a.instance.cmp(&b.instance));
+    assert_eq!(read, adverts);
+
+    for version in 1..=7 {
+        let delta = MembershipDelta { version, changes: vec![MemberChange::Withdrawn(NodeId::new(format!("n{version}")))] };
+        records.append_membership_delta(&pool, &delta).await.unwrap().applied().unwrap();
+        assert_eq!(records.append_membership_delta(&pool, &delta).await.unwrap(), CasOutcome::Conflict);
+    }
+    let deltas = records.read_membership_deltas(&pool, 2, 7).await.unwrap().unwrap();
+    assert_eq!(deltas.iter().map(|delta| delta.version).collect::<Vec<_>>(), vec![3, 4, 5, 6, 7]);
+
+    records.retire_membership(&pool, 3, 7).await.unwrap();
+    assert_eq!(records.read_membership_deltas(&pool, 2, 7).await.unwrap(), None);
+    assert_eq!(records.read_membership_deltas(&pool, 3, 7).await.unwrap().unwrap().len(), 4);
+    assert_eq!(records.read_membership_view(&pool, 3).await.unwrap(), None);
+    assert_eq!(records.read_membership_view(&pool, 7).await.unwrap().unwrap().len(), 10);
+}
+
+#[tokio::test]
+async fn listing_members_reads_every_record_beyond_one_batch_of_concurrent_reads() {
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let pool = Pool::new("p1");
+    let count = 3 * MEMBER_READS + 1;
+    for index in 0..count {
+        let node = NodeId::new(format!("n{index}"));
+        let record = MemberRecord {
+            node: node.clone(),
+            instance: Uuid::from_u128(index as u128),
+            zone: "z1".into(),
+            role: MemberRole::Control { addr: format!("10.0.0.1:{index}") },
+            expires_at_millis: 1_000,
+            utilization: 0.0,
+            writer_append_capacity: None,
+            placement_load: None,
+        };
+        records.members().create(&records.member_key(&pool, &node).unwrap(), &record).await.unwrap();
+    }
+    let listed: BTreeSet<_> = records.list_members(&pool).await.unwrap().into_iter().map(|record| record.node).collect();
+    assert_eq!(listed, (0..count).map(|index| NodeId::new(format!("n{index}"))).collect());
+}
+
+#[test]
+fn a_member_record_with_its_load_inside_the_role_is_refused() {
+    let old = br#"{"format":2,"value":{}}"#;
+    let error = rtdb_store::register::decode_envelope::<MemberRecord>(ControlFamily::Member.declaration().format(), old)
+        .unwrap_err();
+    assert_eq!(error.code.name, "rtdb.directory/format-unsupported");
+}
+
+#[test]
+fn a_receipt_from_before_history_label_removal_is_refused() {
+    let old = br#"{"format":1,"value":{}}"#;
+    let error = rtdb_store::register::decode_envelope::<ReceiptRecord>(ControlFamily::Receipt.declaration().format(), old)
+        .unwrap_err();
+    assert_eq!(error.code.name, "rtdb.directory/format-unsupported");
+}
+
+#[tokio::test]
+async fn due_report_record_and_typed_receipt_round_trip() {
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let pool = Pool::new("p1");
+    let db = Db(Uuid::from_u128(42));
+
+    let expiry = crate::due::DuePurpose::RowExpiry { at_micros: 10 };
+    let expiry_key = expiry.key();
+    let cover = DueSet::from_iter([expiry]);
+    let applied = records.apply_due_report(&pool, db, ReportPosition::cover(2), cover).await.unwrap();
+    let ApplyReportOutcome::Applied { record, .. } = applied else { panic!("cover must apply") };
+    assert_eq!(record.position, ReportPosition::cover(2));
+
+    let exact = DueSet::empty();
+    let applied = records.apply_due_report(&pool, db, ReportPosition::sealed(2, 5), exact).await.unwrap();
+    let ApplyReportOutcome::Applied { superseded, .. } = applied else { panic!("exact must apply") };
+    assert_eq!(superseded, vec![expiry_key]);
+
+    let rkey = ReceiptKey { issued_at_millis: 500, principal: "p".into(), key: "k".into() };
+    let initial = ReceiptRecord { request_fingerprint: [3; 32], planned: Some(db), outcome: None, issued_at_millis: 500 };
+    assert!(records.begin_receipt(&pool, &rkey, &initial).await.unwrap().is_ok());
+    let outcome = LifecycleOutcome::Forked { child: db, parent: Db(Uuid::from_u128(1)), writer_epoch: 1, pool: pool.clone(), birth_bytes: vec![1] };
+    assert!(outcome.admits_fork(db));
+    let finished = records.finish_receipt(&pool, &rkey, [3; 32], outcome.clone()).await.unwrap();
+    assert!(matches!(finished, UpdateOutcome::Applied(Tagged { value, .. }) if value.outcome == Some(outcome)));
+    assert!(matches!(records.advance_receipt_watermark(&pool, 500).await.unwrap(), UpdateOutcome::Applied(_)));
+}
+
+#[tokio::test]
+async fn control_names_enforce_transitions_paging_and_envelope_format() {
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let pool = Pool::new("p");
+    let db1 = Db(Uuid::from_u128(1));
+    let db2 = Db(Uuid::from_u128(2));
+    let db3 = Db(Uuid::from_u128(3));
+
+    for name in ["alpha", "beta", "gamma"] {
+        records.put_name(&pool, name, None, &NameRecord::bound(db1)).await.unwrap().applied().unwrap();
+    }
+    let mut expected = ["alpha", "beta", "gamma"];
+    expected.sort_by_key(|name| records.name_key(&pool, name).unwrap());
+    let first = records.name_page(&pool, None, 1).await.unwrap();
+    assert_eq!(first, vec![expected[0]]);
+    assert_eq!(records.name_page(&pool, first.first().map(String::as_str), 2).await.unwrap(), expected[1..]);
+
+    let old_key = records.name_key(&pool, "old").unwrap();
+    let bad_bytes = rtdb_store::register::encode_envelope(99, &NameRecord::bound(db2)).unwrap();
+    records.store().create(old_key.as_str(), bad_bytes).await.unwrap();
+    assert_eq!(records.name(&pool, "old").await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
+
+    assert!(records.put_name(&pool, "orders", None, &NameRecord::bound(db1)).await.unwrap().applied().is_some());
+    assert_eq!(records.put_name(&pool, "orders", None, &NameRecord::bound(db1)).await.unwrap(), CasOutcome::Conflict);
+    let bound = records.name(&pool, "orders").await.unwrap().unwrap();
+    assert!(records.put_name(&pool, "orders", Some(&bound), &NameRecord::Dropped { db: db2 }).await.is_err());
+    records.put_name(&pool, "orders", Some(&bound), &NameRecord::Dropped { db: db1 }).await.unwrap().applied().unwrap();
+    let dropped = records.name(&pool, "orders").await.unwrap().unwrap();
+    assert!(records.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db1)).await.is_err());
+    records.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db2)).await.unwrap().applied().unwrap();
+    assert_eq!(records.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db3)).await.unwrap(), CasOutcome::Conflict);
+}
+
+#[tokio::test]
+async fn control_census_fence_only_moves_forward_and_forgets() {
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let cell = Cell::new("cell");
+    let db = Db(Uuid::from_u128(1));
+    assert_eq!(records.read_census_fence(&cell, db).await.unwrap(), None);
+    assert_eq!(records.advance_census_fence(&cell, db, 500).await.unwrap(), 500);
+    assert_eq!(records.advance_census_fence(&cell, db, 300).await.unwrap(), 500);
+    assert_eq!(records.advance_census_fence(&cell, db, 900).await.unwrap(), 900);
+    assert_eq!(rtdb_writer::CensusFenceReader::read(&records, &cell, db).await.unwrap(), Some(900));
+    records.forget_census_fence(&cell, db).await.unwrap();
+    assert_eq!(records.read_census_fence(&cell, db).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn control_routes_claim_move_forget_and_refuse_wrong_format() {
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let cell = Cell::new("c");
+    let pool_a = Pool::new("a");
+    let pool_b = Pool::new("b");
+    let db1 = Db(Uuid::from_u128(1));
+
+    records.claim_route(&cell, "orders", &pool_a, db1, true).await.unwrap();
+    assert_eq!(records.claim_route(&cell, "orders", &pool_b, db1, false).await.unwrap_err().code.name, "rtdb/name-taken");
+    let route = records.read_named_route(&cell, "orders").await.unwrap().unwrap();
+    assert_eq!((route.value.pool.clone(), route.value.database), (pool_a.clone(), db1));
+    assert_eq!(route.value.generation, RouteGeneration::FIRST);
+
+    records.put_name(&pool_b, "orders", None, &NameRecord::bound(db1)).await.unwrap();
+    let moved = records.route_name_to(&cell, "orders", &pool_b, db1).await.unwrap();
+    assert_eq!(records.read_named_route(&cell, "orders").await.unwrap().unwrap().value, moved);
+    assert_eq!(moved.pool, pool_b);
+    assert_eq!(moved.generation, RouteGeneration(2), "a change of pool advances the route generation");
+    assert_eq!(moved.incarnation, route.value.incarnation, "a move keeps the route's claim");
+
+    records.forget_route(&cell, &pool_a, db1, route.value.stamp()).await.unwrap();
+    assert!(records.read_named_route(&cell, "orders").await.unwrap().is_some(), "a stale stamp forgets nothing");
+    records.forget_route(&cell, &pool_b, db1, moved.stamp()).await.unwrap();
+    assert!(records.read_named_route(&cell, "orders").await.unwrap().is_none());
+
+    let legacy = Db(Uuid::from_u128(2));
+    let old_key = records.route_key(&cell, legacy).unwrap();
+    let old_bytes = br#"{"format":99,"value":{"pool":"a","tier":"standard"}}"#;
+    records.store().create(old_key.as_str(), old_bytes.as_slice()).await.unwrap();
+    assert_eq!(records.read_route(&cell, legacy).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
+}
+
+#[test]
+fn a_deadline_only_drop_record_from_the_previous_format_is_refused() {
+    assert!(serde_json::from_str::<DropRecord>(r#"{"unreadable_by_micros":10}"#).is_err());
+}
+
+#[test]
+fn a_drop_record_without_its_scope_field_is_refused() {
+    assert!(serde_json::from_str::<DropRecord>(
+        r#"{"unreadable_by_micros":10,"origin":{"caller_label":[],"retry":null}}"#,
+    ).is_err());
+}
+
+#[tokio::test]
+async fn the_first_recorded_drop_stands() {
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let pool = Pool::new("p");
+    let db1 = Db(Uuid::from_u128(1));
+    let db2 = Db(Uuid::from_u128(2));
+    let first = DropRecord {
+        unreadable_by_micros: 10,
+        origin: DropOrigin { caller_label: vec![0, 255], ..DropOrigin::default() },
+    };
+    assert_eq!(records.record_drop(&pool, db1, &first).await.unwrap(), first);
+    assert_eq!(
+        records
+            .record_drop(&pool, db1, &DropRecord { unreadable_by_micros: 20, origin: DropOrigin::default() })
+            .await
+            .unwrap(),
+        first
+    );
+    assert_eq!(records.dropped(&pool, db1).await.unwrap(), Some(first));
+    assert_eq!(records.dropped(&pool, db2).await.unwrap(), None);
+    records.forget_drop(&pool, db1).await.unwrap();
+    assert_eq!(records.dropped(&pool, db1).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_later_park_replaces_the_kept_seal_and_old_format_is_refused() {
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let cell = Cell::new("cell");
+    let db1 = Db(Uuid::from_u128(1));
+    assert_eq!(records.parked_seal(&cell, db1).await.unwrap(), None);
+    let older = ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] };
+    let newer = ParkedSeal::FenceBacked(rtdb_log::fence_backed::FenceBacked {
+        writer_epoch: 2,
+        checkpoint: vec![2],
+    });
+    for seal in [&older, &newer] {
+        let put = records.keep_parked_seal(&cell, db1, seal).await.unwrap();
+        assert!(matches!(put, CasOutcome::Applied(_)));
+        assert_eq!(records.parked_seal(&cell, db1).await.unwrap().as_ref(), Some(seal));
+    }
+    assert_eq!(records.keep_parked_seal(&cell, db1, &older).await.unwrap(), CasOutcome::Conflict);
+    assert_eq!(records.parked_seal(&cell, db1).await.unwrap(), Some(newer));
+    records.forget_parked_seal(&cell, db1).await.unwrap();
+    assert_eq!(records.parked_seal(&cell, db1).await.unwrap(), None);
+
+    let key = records.parked_seal_key(&cell, db1).unwrap();
+    records
+        .store()
+        .create(key.as_str(), br#"{"format":1,"value":{"sealed":[1]}}"#.as_slice())
+        .await
+        .unwrap();
+    assert_eq!(records.parked_seal(&cell, db1).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
+}
+
+#[tokio::test]
+async fn named_records_enforce_immutable_feed_key_formats_and_loss() {
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let cell = Cell::new("c");
+    let pool = Pool::new("p");
+    let db1 = Db(Uuid::from_u128(1));
+    let db2 = Db(Uuid::from_u128(2));
+
+    records.create_named(&cell, db1, &NamedRecord::new("orders")).await.unwrap().applied().unwrap();
+    assert_eq!(records.create_named(&cell, db1, &NamedRecord::new("other")).await.unwrap(), CasOutcome::Conflict);
+    let mut observed = records.named(&cell, db1).await.unwrap().unwrap();
+    assert_eq!(observed.value.feed_key, db1.0.as_bytes());
+    let mut bad_fk = observed.value.clone();
+    bad_fk.feed_key = vec![3];
+    assert_eq!(records.replace_named(&cell, db1, &observed.tag, &bad_fk).await.unwrap_err().code.name, "rtdb.multi/feed-key");
+
+    let loss = LossRecord {
+        successor: db2,
+        surviving: SurvivingCut { position: 7, time_micros: Some(70) },
+        stage: LossStage::Decided,
+        certificate: None,
+    };
+    observed.value.loss = Some(loss);
+    records.replace_named(&cell, db1, &observed.tag, &observed.value).await.unwrap().applied().unwrap();
+    assert_eq!(records.named(&cell, db1).await.unwrap().unwrap().value, observed.value);
+
+    // Old NamedRecord envelope formats (3, 5, 6) and unknown ForkDisposition format (2) are refused.
+    for (ver, id) in [(3, 10u128), (5, 11), (6, 12)] {
+        let key = records.named_key(&cell, Db(Uuid::from_u128(id))).unwrap();
+        let raw = format!(r#"{{"format":{ver},"value":{{"name":"orders","feed_key":[1]}}}}"#);
+        records.store().create(key.as_str(), raw.into_bytes()).await.unwrap();
+        assert_eq!(records.named(&cell, Db(Uuid::from_u128(id))).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
+    }
+    let disp_key = records.fork_disposition_key(&pool, db2).unwrap();
+    records.store().create(disp_key.as_str(), br#"{"format":2,"value":{"name":"orders","principals":["ada"]}}"#.as_slice()).await.unwrap();
+    assert_eq!(records.fork_disposition(&pool, db2).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
+
+    // TenantAccess representation round-trip.
+    let wire = r#"{"state":"granted","principals":["ada"]}"#;
+    let access = serde_json::from_str::<TenantAccess>(wire).unwrap();
+    assert!(access.admits(Some("ada")));
+    assert!(!access.admits(Some("bea")));
+    assert!(!access.admits(None));
+    assert_eq!(serde_json::to_string(&access).unwrap(), wire);
+    assert_eq!(serde_json::to_string(&TenantAccess::Hidden).unwrap(), r#"{"state":"hidden"}"#);
+}
+
+#[tokio::test]
+async fn quarantine_keeps_first_incident_and_rejects_same_segment_reopen_or_old_format() {
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let cell = Cell::new("cell");
+    let db1 = Db(Uuid::from_u128(1));
+    let db2 = Db(Uuid::from_u128(2));
+    let incident = QuarantineRecord {
+        genesis: vec![1],
+        held: Some(vec![2]),
+        sent: vec![3],
+        status: QuarantineStatus::Pending,
+    };
+    records.require_clear_quarantine(&cell, db1).await.unwrap();
+    records.record_quarantine(&cell, db1, &incident).await.unwrap();
+    records
+        .record_quarantine(&cell, db1, &QuarantineRecord { held: None, ..incident.clone() })
+        .await
+        .unwrap();
+    assert_eq!(records.quarantine(&cell, db1).await.unwrap(), Some(incident.clone()));
+    assert_eq!(
+        records.require_clear_quarantine(&cell, db1).await.unwrap_err().code.name,
+        rtdb_value::error::WRITER_QUARANTINED
+    );
+    records.require_clear_quarantine(&cell, db2).await.unwrap();
+
+    // Accepting prevents re-opening the same segment genesis, while a new segment re-quarantines.
+    let current = records.observe_quarantine(&cell, db1).await.unwrap().unwrap();
+    let bound = QuarantineBound { through: 3, seal: vec![2] };
+    let status = QuarantineStatus::Accepted { bound, successor: [4; 16] };
+    records.advance_quarantine(&cell, db1, &current, status.clone()).await.unwrap().applied().unwrap();
+    records.record_quarantine(&cell, db1, &incident).await.unwrap();
+    assert_eq!(records.quarantine(&cell, db1).await.unwrap().unwrap().status, status);
+    records.require_clear_quarantine(&cell, db1).await.unwrap();
+    records
+        .record_quarantine(&cell, db1, &QuarantineRecord { genesis: vec![4], ..incident })
+        .await
+        .unwrap();
+    assert_eq!(
+        records.require_clear_quarantine(&cell, db1).await.unwrap_err().code.name,
+        rtdb_value::error::WRITER_QUARANTINED
+    );
+
+    // Unknown format or missing status field fails closed.
+    let bad_fmt = records.quarantine_key(&cell, Db(Uuid::from_u128(9))).unwrap();
+    records.store().create(bad_fmt.as_str(), br#"{"format":0,"value":{"genesis":[1],"held":null,"sent":[2]}}"#.as_slice()).await.unwrap();
+    assert_eq!(records.quarantine(&cell, Db(Uuid::from_u128(9))).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
+    let missing_status = records.quarantine_key(&cell, Db(Uuid::from_u128(10))).unwrap();
+    records.store().create(missing_status.as_str(), br#"{"format":1,"value":{"genesis":[1],"held":null,"sent":[2]}}"#.as_slice()).await.unwrap();
+    assert_eq!(records.quarantine(&cell, Db(Uuid::from_u128(10))).await.unwrap_err().code.name, "rtdb.directory/codec");
+}
+
+#[tokio::test]
+async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delete() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use bytes::Bytes;
+    use rtdb_blob::{
+        BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
+        StagePayload, StorageRoot, Tag, UploadToken, error::Result as BlobResult, key::ObjectKey, memory::MemoryBlobStore,
+    };
+
+    /// A provider leaf that, once armed, finishes the receipt right after the first read of it observes it.
+    struct FinishBetweenReadAndDeleteStore {
+        inner: Arc<dyn BlobStore>,
+        receipt_key: ObjectKey,
+        finished_bytes: Bytes,
+        armed: AtomicBool,
+    }
+
+    #[async_trait::async_trait]
+    impl BlobStore for FinishBetweenReadAndDeleteStore {
+        fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+        async fn create(&self, key: &ObjectKey, bytes: Bytes) -> BlobResult<CreateOutcome> { self.inner.create(key, bytes).await }
+        async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> BlobResult<ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
+        async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> BlobResult<bool> { self.inner.delete_tagged(key, tag).await }
+        async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> BlobResult<Bytes> { self.inner.read(key, range, ctx).await }
+        async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<BlobMeta> { self.inner.head(key, ctx).await }
+        async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<Option<(Bytes, Tag)>> {
+            let observed = self.inner.get_tagged(key, ctx).await?;
+            if key == &self.receipt_key
+                && let Some((_, ref tag)) = observed
+                && self.armed.swap(false, Ordering::SeqCst)
+            {
+                let outcome = self.inner.replace(key, tag, self.finished_bytes.clone()).await?;
+                assert!(matches!(outcome, ReplaceOutcome::Replaced(_)));
+            }
+            Ok(observed)
+        }
+        async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> BlobResult<ListPage> {
+            self.inner.list_page(prefix, continuation, limit, ctx).await
+        }
+        async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> BlobResult<UploadToken> { self.inner.stage(key, payload).await }
+        async fn complete(&self, token: &UploadToken) -> BlobResult<CreateOutcome> { self.inner.complete(token).await }
+        async fn abort(&self, token: &UploadToken) -> BlobResult<()> { self.inner.abort(token).await }
+        async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> { self.inner.completed(token).await }
+    }
+
+    let blob = MemoryBlobStore::new("ns-receipts");
+    let (plain, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
+    let seed = ControlRecords::new(plain.registers.clone());
+    let pool = Pool::new("p1");
+    let receipt_key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "k1".into() };
+    let fingerprint = [0x42; 32];
+    let initial = ReceiptRecord {
+        request_fingerprint: fingerprint,
+        planned: Some(Db(Uuid::from_u128(1))),
+        outcome: None,
+        issued_at_millis: 1_000,
+    };
+    let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 5 };
+    let finished = ReceiptRecord { outcome: Some(winner.clone()), ..initial.clone() };
+    let reg_key = seed.receipt_key(&pool, &receipt_key).unwrap();
+    let finished_bytes = Bytes::from(
+        rtdb_store::register::encode_envelope(ControlFamily::Receipt.declaration().format(), &finished).unwrap(),
+    );
+    assert!(seed.begin_receipt(&pool, &receipt_key, &initial).await.unwrap().is_ok());
+
+    let receipt_at = plain.registers.qualify(&ObjectKey::new(reg_key.as_str()).unwrap()).unwrap();
+    let (racing, _) = blob.open_decorated(&StorageRoot::root(), |inner| Arc::new(FinishBetweenReadAndDeleteStore {
+        inner,
+        receipt_key: receipt_at,
+        finished_bytes,
+        armed: AtomicBool::new(true),
+    })).unwrap();
+    let racing_records = ControlRecords::new(racing.registers);
+    racing_records.delete_unfinished_receipt(&pool, &receipt_key, fingerprint).await.unwrap();
+
+    let kept = seed.receipts().read(&reg_key).await.unwrap().expect("finished receipt must survive conditional delete");
+    assert_eq!(kept.value.outcome, Some(winner));
+
+    // When no concurrent finish raced, an unfinished receipt of the same fingerprint is removed.
+    let clean_key = ReceiptKey { issued_at_millis: 1_001, principal: "alice".into(), key: "k2".into() };
+    assert!(seed.begin_receipt(&pool, &clean_key, &initial).await.unwrap().is_ok());
+    seed.delete_unfinished_receipt(&pool, &clean_key, fingerprint).await.unwrap();
+    assert!(seed.receipts().read(&seed.receipt_key(&pool, &clean_key).unwrap()).await.unwrap().is_none());
+}
