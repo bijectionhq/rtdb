@@ -3248,7 +3248,6 @@ async fn signed_ranked_answer_guards_replay_valid_slices_and_unindexed_family_me
     use rtdb_typed::{
         model::{ColumnDef, ColumnType, F32, IndexDef, IndexKind, Value},
         query::{Answer, Nearness, Projection, Shape, TextProbe, VectorProbe},
-        recorded_answer::RecordedAnswer,
         submit::{Evidence, Instant, Mutation, Refusal, SubmitSeal, Term},
     };
     use rtdb_value::labels::ReaderScope;
@@ -3315,8 +3314,8 @@ async fn signed_ranked_answer_guards_replay_valid_slices_and_unindexed_family_me
             _ => panic!("expected a ranked continuation"),
         };
         assert_eq!(valid_from, 30);
-        let answer = RecordedAnswer::capture(page.cut, page.incarnation, &scope, page.erasure_fingerprint, &query, &page.answers[0]).unwrap().unwrap();
-        guards.push(driver.read_tokens().seal_answer(&answer).await.unwrap().guard());
+        let answer = page.recorded_answers[0].as_ref().unwrap();
+        guards.push(driver.read_tokens().seal_answer(answer).await.unwrap().guard());
     }
 
     let submit = |request| driver.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel);
