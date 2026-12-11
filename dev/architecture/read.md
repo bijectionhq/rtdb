@@ -475,6 +475,8 @@ Its history pin covers the least advanced frontier, and the same expiry and warn
 Each hosted typed row event carries a writer receipt with its commit cut and an opaque event key.
 The hosted owner point reader seeks a keyed lane's constituent windows in the owner postings and merges them in original receipt order.
 The certified routing caller supplies the authorized historical owner receipts and the common window bound.
+The owner page bounds examined matching receipts before opening point histories and returns the last examined receipt when another match exceeds the allowance.
+When it exhausts the matching postings, it returns the certified upper cursor, including for a range without visible images.
 The reader opens histories by the selected IIDs and runs the ordinary masking, visibility and before-image projection at those receipts.
 Missing images can produce markers under the same signed visibility admission as the unkeyed feed.
 The hosted key uses the event's retained identity and ordinal, independently of any before or after image and the interest that reads it.

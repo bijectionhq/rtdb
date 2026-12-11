@@ -16,13 +16,13 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::RangeInclusive, sync::Arc};
 
 use rtdb_format::{event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, writer_change_key}, log_record::shard::ShardId};
 use rtdb_value::id::RowIids;
-use rtdb_fold_persisted::{history::{IndexHead, ShardPlacement}, sections::RowAddresses};
+use rtdb_fold_persisted::{history::{IndexHead, ShardPlacement}, sections::{KeyedRowAddress, RowAddresses}};
 use rtdb_shard::{
     Access, EventAddress, EventPosition, Marker, MergedPage, PageLimits, PlacementChange, ScanEvent,
     SectionSource as ShardSections, admits_reader, merge_change_pages, scan_historical_change_owner,
 };
 use rtdb_value::coord::Version;
-use rtdb_typed::{changes::{CHANGE_WINDOW, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
+use rtdb_typed::{changes::{CHANGE_WINDOW, WriterChangeCursor, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::FeedHistory;
 use crate::ordered_reads::{RangeErasures, SeenRangeErase};
@@ -94,6 +94,55 @@ pub struct KeyedOwnerWindow {
     pub after_time: Timestamp,
     pub through: rtdb_value::coord::TimedCut,
     pub frontier: Option<EventPosition>,
+}
+
+/// A bounded projection of a certified lane window. Its cursor also covers examined receipts hidden by authorization.
+pub struct KeyedOwnerPage {
+    pub through: WriterChangeCursor,
+    pub touches: Vec<AdapterTouch>,
+    pub markers: Vec<Marker>,
+}
+
+/// Read a lane at the owner that certified its receipt window. `route` names the receipts this owner is responsible for
+/// projecting and supplies the original receipt's marker admission evidence.
+pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> + Send>(
+    head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, budget: &mut ReadBudget,
+    mut window: KeyedOwnerWindow, place: Iid, lane: &Lane<WriterChangeCursor>,
+    mut route: impl FnMut(Version, &KeyedRowAddress) -> Result<Option<Access>> + Send,
+    time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::history::DbHead,
+) -> Result<KeyedOwnerPage> {
+    let certified = window.frontier.map_or_else(
+        || WriterChangeCursor::commit(window.through.basis.version()),
+        |position| WriterChangeCursor::event(position.at, position.key),
+    );
+    let index = head.fold().meta.index();
+    let windows = lane.windows().map(|(range, after)| (range, after.unconsumed()));
+    let candidates = index.keyed_lane_row_addresses(&request.table, place, windows, certified.version());
+    let maximum = rtdb_typed::changes::ChangeLimits::default().event_limit();
+    let limit = request.scan_events.unwrap_or(maximum).clamp(1, maximum);
+    let mut receipts = Vec::new();
+    let mut through = certified;
+    for (at, row) in candidates {
+        let candidate = WriterChangeCursor::event(at, row.writer_receipt);
+        if candidate > certified { break; }
+        if !request.retains_event(at.0, row.writer_receipt) { continue; }
+        let Some(access) = route(at, row)? else { continue; };
+        if receipts.len() == limit {
+            let last: &KeyedOwnerReceipt = receipts.last().expect("a positive limit selected a receipt");
+            through = WriterChangeCursor::event(last.position.at, last.position.key);
+            window.frontier = Some(last.position);
+            break;
+        }
+        receipts.push(KeyedOwnerReceipt { position: EventPosition { at, key: row.writer_receipt }, iid: row.iid, access });
+    }
+    if through.version() < window.through.basis.version() {
+        window.through = rtdb_value::coord::TimedCut {
+            basis: Basis::new(window.through.basis.database_id(), through.version().0),
+            system_time: time_at(through.version().0).await?,
+        };
+    }
+    let (touches, markers) = read_keyed_owner_touches(head, storage, request, budget, window, receipts, time_at, order).await?;
+    Ok(KeyedOwnerPage { through, touches, markers })
 }
 
 /// Project the selected receipts held by one owner after historical routing has certified the window.
@@ -1083,6 +1132,55 @@ mod tests {
         assert_eq!(touch.key, row_key(b"queue", b"a"));
         assert_eq!(touch.before[0].1.get("value"), Some(&Value::Int64(1)));
         assert!(matches!(&touch.change, AdapterChange::Put { cells, .. } if cells.get("value") == Some(&Value::Int64(2))));
+    }
+
+    #[tokio::test]
+    async fn a_hosted_lane_bounds_pages_by_matching_receipts_and_resumes_after_its_own_cursor() {
+        use rtdb_fold_persisted::sections::RowSlot;
+        use rtdb_typed::changes::lanes::{LaneEdit, LanePartition};
+        use rtdb_value::cell::KeyHashRange;
+
+        let database = [1; 16];
+        let base = CapturedHead::empty_in_memory(database);
+        let table = TableRef::new("app", "jobs");
+        let cut = |at| rtdb_value::coord::TimedCut {
+            basis: Basis::new(database, at), system_time: Timestamp(at as i64 * 10),
+        };
+        let place = Iid([5; 16]);
+        let mut meta = base.state().meta.as_ref().clone();
+        for (at, row_hash) in [(1, 2), (2, 20), (3, 2)] {
+            let receipt = [at as u8; 32];
+            meta = meta.advance(cut(at)).unwrap();
+            let signed = RowAddresses::from_local_slots(database, Version(at), vec![RowSlot {
+                table: table.clone(), writer_receipt: receipt,
+            }]).unwrap().with_keyed_rows(vec![KeyedRowAddress {
+                writer_receipt: receipt, place_digest: place, iid: Iid([7; 16]), row_hash,
+            }]).unwrap();
+            meta.record_row_addresses(signed).unwrap();
+        }
+        let head = CapturedHead::from(base.state().clone().with_meta(Arc::new(meta)));
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            1 << 20, rtdb_effects::system::monotonic(),
+        )));
+        let request = AdapterChangesRequest {
+            table, ranges: Vec::new(), after: 0, after_event: None, scan_events: Some(1),
+            through: Some(3), scope: ReaderScope::Unrestricted,
+        };
+        let range = KeyHashRange::new(0, 10).unwrap();
+        let lanes = LanePartition::new(range, WriterChangeCursor::commit(Version(0)), Version(0));
+        let lane = lanes.lane(0).unwrap();
+        let time_at = |at| async move { Ok(cut(at).system_time) };
+        let window = || KeyedOwnerWindow { after_time: Timestamp::MIN, through: cut(3), frontier: None };
+        let mut budget = storage.read_budget().unwrap();
+        let page = read_keyed_lane_owner_page(&head, &storage, &request, &mut budget, window(), place, lane,
+            |_, _| Ok(Some(Access::default())), &time_at, &head.fold().meta).await.unwrap();
+        assert_eq!(page.through, WriterChangeCursor::event(Version(1), [1; 32]));
+        assert_eq!(page.markers.iter().map(|marker| marker.position.at).collect::<Vec<_>>(), [Version(1)]);
+        let lanes = lanes.decide(LaneEdit::Advance { lane: lane.guard(), through: page.through }, Version(4)).unwrap();
+        let page = read_keyed_lane_owner_page(&head, &storage, &request, &mut budget, window(), place, lanes.lane(0).unwrap(),
+            |_, _| Ok(Some(Access::default())), &time_at, &head.fold().meta).await.unwrap();
+        assert_eq!(page.through, WriterChangeCursor::commit(Version(3)));
+        assert_eq!(page.markers.iter().map(|marker| marker.position.at).collect::<Vec<_>>(), [Version(3)]);
     }
 
     #[tokio::test]

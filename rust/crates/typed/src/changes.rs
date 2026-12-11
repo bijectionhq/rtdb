@@ -1,6 +1,6 @@
 //! Typed row events and the projection shared by hosted and embedded feeds.
 
-use std::num::NonZeroU64;
+use std::{num::NonZeroU64, ops::Bound};
 use std::collections::BTreeSet;
 
 use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
@@ -63,6 +63,40 @@ impl Ord for ChangeCursor {
 
 impl PartialOrd for ChangeCursor {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) }
+}
+
+/// A hosted lane's exclusive cursor in the writer's signed receipt order.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct WriterChangeCursor {
+    version: Version,
+    end: WriterCommitEnd,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum WriterCommitEnd {
+    Receipt([u8; 32]),
+    Complete,
+}
+
+impl WriterChangeCursor {
+    pub fn commit(version: Version) -> Self { Self { version, end: WriterCommitEnd::Complete } }
+
+    pub fn event(version: Version, receipt: [u8; 32]) -> Self {
+        Self { version, end: WriterCommitEnd::Receipt(receipt) }
+    }
+
+    pub fn version(self) -> Version { self.version }
+
+    pub fn receipt(self) -> Option<[u8; 32]> {
+        match self.end {
+            WriterCommitEnd::Receipt(receipt) => Some(receipt),
+            WriterCommitEnd::Complete => None,
+        }
+    }
+
+    pub fn unconsumed(self) -> Bound<(Version, [u8; 32])> {
+        Bound::Excluded((self.version, self.receipt().unwrap_or([u8::MAX; 32])))
+    }
 }
 
 /// The committing writer's database and version, and this event's position in that commit.

@@ -23358,6 +23358,13 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, "the hosted owner projects only routed receipts from point histories (R74)",
             "let selected_receipt = |at, key| selected.contains(&EventPosition { at: Version(at), key });",
             ("let selected_receipt = |_, _| true;",))
+        owner_page = "a hosted owner page seeks each constituent cursor and stops at its last examined matching receipt (R74)"
+        self.check_rejected_replacements(shell, owner_page, "(range, after.unconsumed())",
+            ("(range, lane.retained_after().unconsumed())",))
+        self.check_rejected_replacements(shell, owner_page, "if candidate > certified { break; }", ("",))
+        self.check_rejected_replacements(shell, owner_page,
+            "through = WriterChangeCursor::event(last.position.at, last.position.key);",
+            ("through = candidate;",))
         immutable = "an ordered put guards the declared key before changing the arm overlay (R74)"
         self.check_rejected_replacements(shell, immutable, "overlay.guard_reaction_keys(&write)?;", ("",))
         self.check_rejected_replacements(shell, immutable, "self.view.view.versions(table, &row_key)?",

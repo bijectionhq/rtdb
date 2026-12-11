@@ -10,7 +10,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use super::ChangeCursor;
+use super::{ChangeCursor, WriterChangeCursor};
 
 /// One version of a live lane. Replacing the lane invalidates this guard even if it keeps the same start.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -94,6 +94,10 @@ pub trait LaneCursor: Copy + Ord {
 
 impl LaneCursor for ChangeCursor {
     fn version(self) -> Version { ChangeCursor::version(self) }
+}
+
+impl LaneCursor for WriterChangeCursor {
+    fn version(self) -> Version { WriterChangeCursor::version(self) }
 }
 
 /// The cursor and slot replacements for one ordered owner decision.
