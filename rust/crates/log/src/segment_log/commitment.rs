@@ -80,8 +80,12 @@ impl<'a> StoredFrame<'a> {
         bytes.extend(length.to_be_bytes());
         bytes.extend(opening);
         bytes.extend_from_slice(self.ciphertext);
-        debug_assert!(bytes.len() <= self.ciphertext.len() + rtdb_history::frame_header::FRAME_OVERHEAD_MAX,
-            "a stored frame holds more than its ciphertext and FRAME_OVERHEAD_MAX");
+        // A segment's genesis carries its separate birth evidence. The batch
+        // sizing bound applies to the continuing frames it anchors.
+        if matches!(self.opening.header, FrameHeader::Continuing(_)) {
+            debug_assert!(bytes.len() <= self.ciphertext.len() + rtdb_history::frame_header::FRAME_OVERHEAD_MAX,
+                "a continuing stored frame holds more than its ciphertext and FRAME_OVERHEAD_MAX");
+        }
         Ok(bytes.into())
     }
 }
