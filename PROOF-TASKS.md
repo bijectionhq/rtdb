@@ -3879,3 +3879,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.4-X X.7 X0 fixes 2 and 4 and X.15.1 X0-3, SHARD-v2 X5 and X6, SHARD-v1 V1, `spec/shard.allium` (`DPrimeCopyOwed`, `DPrimeReplayOrder`, `DPrimeCopyAppend`).
 - mutation-controls: look for other streams' copies, ignore non-Xact Copy kinds, check order after filtering, skip inversion refusal, allow an equal append version, or omit the fenced end.
 - shell classifications: MOVED — H2, RV2 and X5/X6/X9 bindings use the full survivor stream, with the original root and cut selection after validation. LOST — none.
+
+## Custody tenancy SP7′, R79 verifier steps 3′ and 5′
+
+- status: todo
+- files: `rust/crates/history/src/{mark_fold,certificate}.rs`, `rust/crates/adapter-api/src/evidence/certificate.rs`, `spec/shard.allium`.
+- obligation: Prove that a consecutive authenticated tenancy run establishes the occupied and vacant cells in a selection, that clipping and placement yield the owner epochs, and that crossing a tenancy trail entry preserves every selected cell when its changed hull is disjoint.
+- maps-to: NOTE-rev3 §A.4, §A.7 and §R4.3(e), R79 steps 3′ and 5′.
+- mutation-controls: omit a neighbouring span at a window edge, require a whole-span tile for a clipped window, omit the birth database from seating, and skip an intersecting edit.

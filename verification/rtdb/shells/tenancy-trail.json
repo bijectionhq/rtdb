@@ -1,0 +1,25 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/history/src/mark_fold.rs"
+      ],
+      "require": {
+        "legacy trail bytes end before any tenancy root (SP7′)": "if let Some\\(tenancy\\) = self\\.tenancy \\{\\s*tenancy\\.encode_into\\(&mut bytes\\);",
+        "kind 7 opens the changed hull only after its committed tenancy root (SP7′)": "57 if tag == 7 => Some\\(TreeRoot::take\\(&mut cursor\\)\\?\\),[\\s\\S]*?TrailKind::Tenancy \\{ changed: decode_cell_range\\(&mut cursor\\)\\? \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "step 3′ authenticates the tenancy run and vacant neighbours": "proof\\.proof\\.verifies\\(&hashes, &root\\)[\\s\\S]*?proof\\.proof\\.first != 0 && first\\.cells\\.start > window\\.start[\\s\\S]*?proof\\.proof\\.end\\(proof\\.leaves\\.len\\(\\)\\) != Some\\(root\\.size\\) && last\\.cells\\.end_wide\\(\\) < window\\.end_wide\\(\\)",
+        "step 3′ tiles the clipped span with authenticated owner epochs": "span\\.cells\\.intersect\\(window\\)[\\s\\S]*?\\.intersect\\(&clipped\\)[\\s\\S]*?CellRange::tiles\\(&tiled, &clipped\\)\\.ok\\(\\)\\?;[\\s\\S]*?shard, epoch: \\*epochs\\.get\\(&shard\\)\\?",
+        "step 3′ seats spans in the authenticated database and marker version (SP6′)": "v, database, fold\\.incarnation\\.marker_version,[\\s\\S]*?span\\.seated_database == database && span\\.seated_marker == marker",
+        "step 5′ ignores a tenancy edit only outside every selected window": "entry\\.version > after && affects_selection\\(entry, windows\\)[\\s\\S]*?TrailKind::Tenancy \\{ changed \\} => windows\\.iter\\(\\)\\.any\\(\\|window\\| changed\\.overlaps\\(window\\)\\)",
+        "step 5′ opens a consecutive trail run covering the feed window": "!proof\\.proof\\.verifies\\(&hashes, trail\\)[\\s\\S]*?first\\.version > after && proof\\.proof\\.first != 0[\\s\\S]*?through == proof\\.leaves\\.len\\(\\) && proof\\.proof\\.end\\(through\\) != Some\\(trail\\.size\\)"
+      }
+    }
+  ]
+}

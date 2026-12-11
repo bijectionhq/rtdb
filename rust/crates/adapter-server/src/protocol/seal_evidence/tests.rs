@@ -652,7 +652,7 @@ pub(crate) fn placed_cut_certificate(
         PlacementLeaf { start: 1 << 63, end: None, shard: 2 },
     ];
     let empty = rtdb_history::merkle::TreeRoot::empty();
-    let trail = [TrailLeaf { version: 10, kind: TrailKind::Place, placement: tree_of(&tiling), tables: empty, owners: tree_of(&rows) }];
+    let trail = [TrailLeaf { version: 10, kind: TrailKind::Place, placement: tree_of(&tiling), tables: empty, owners: tree_of(&rows), tenancy: None }];
     let undone = if incarnation.marker_lsn == 0 { Vec::new() } else {
         vec![UndoneLeaf { cap_version: incarnation.cap_version, marker_version: incarnation.marker_version }]
     };
@@ -689,6 +689,7 @@ pub(crate) fn placed_cut_certificate(
             OwnerProof { at_v: row.clone(), at_j: row, evidence: OwnerEvidence::Fenced }
         }).collect(),
         undone,
+        tenancy: None,
     };
     rtdb_adapter_api::evidence::certificate::encode(&certificate).unwrap()
 }

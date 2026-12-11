@@ -17,6 +17,8 @@
 //! - `tables`: the placed tables, by oid.
 //! - `undone`: the retained undone version intervals `(cap_version, marker_version]`, by `cap_version`.
 
+use rtdb_value::cell::CellRange;
+
 use crate::frame_header::mark_fold_digest;
 use crate::merkle::{Hash, Peaks, TreeRoot, leaf_hash};
 
@@ -208,6 +210,7 @@ pub enum TrailKind {
     ShardSuccession,
     Restored,
     Tables,
+    Tenancy { changed: CellRange },
 }
 
 impl TrailKind {
@@ -219,6 +222,7 @@ impl TrailKind {
             Self::ShardSuccession => 4,
             Self::Restored => 5,
             Self::Tables => 6,
+            Self::Tenancy { .. } => 7,
         }
     }
 
@@ -244,18 +248,27 @@ pub struct TrailLeaf {
     pub placement: TreeRoot,
     pub tables: TreeRoot,
     pub owners: TreeRoot,
+    /// Absent until the first span. From then on even a vacant tree has an explicit root.
+    #[serde(default)]
+    pub tenancy: Option<TreeRoot>,
 }
 
 impl FoldLeaf for TrailLeaf {
     const DOMAIN: &'static [u8] = b"rtdb/mark-fold/trail/v1\0";
 
     fn encode(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(9 + 3 * 40);
+        let mut bytes = Vec::with_capacity(186);
         bytes.extend(self.version.to_be_bytes());
         bytes.push(self.kind.tag());
         self.placement.encode_into(&mut bytes);
         self.tables.encode_into(&mut bytes);
         self.owners.encode_into(&mut bytes);
+        if let Some(tenancy) = self.tenancy {
+            tenancy.encode_into(&mut bytes);
+            if let TrailKind::Tenancy { changed } = self.kind {
+                encode_cell_range(&mut bytes, changed);
+            }
+        }
         bytes
     }
 
@@ -263,12 +276,87 @@ impl FoldLeaf for TrailLeaf {
         let mut cursor = bytes;
         let version = u64::from_be_bytes(take(&mut cursor)?);
         let [tag] = take::<1>(&mut cursor)?;
-        let kind = TrailKind::of(tag)?;
         let placement = TreeRoot::take(&mut cursor)?;
         let tables = TreeRoot::take(&mut cursor)?;
         let owners = TreeRoot::take(&mut cursor)?;
-        cursor.is_empty().then_some(Self { version, kind, placement, tables, owners })
+        let tenancy = match cursor.len() {
+            0 if tag != 7 => None,
+            40 if tag != 7 => Some(TreeRoot::take(&mut cursor)?),
+            57 if tag == 7 => Some(TreeRoot::take(&mut cursor)?),
+            _ => return None,
+        };
+        let kind = if tag == 7 {
+            TrailKind::Tenancy { changed: decode_cell_range(&mut cursor)? }
+        } else {
+            TrailKind::of(tag)?
+        };
+        cursor.is_empty().then_some(Self { version, kind, placement, tables, owners, tenancy })
     }
+}
+
+/// A tenancy span in the authenticated cell order, with only server-computed participant and decision digests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TenancyLeaf {
+    pub cells: CellRange,
+    pub participant: Hash,
+    pub tenure: u64,
+    pub decision: Hash,
+    pub seated_database: [u8; 16],
+    /// The version of the Restored marker, zero at birth.
+    pub seated_marker: u64,
+    pub claims_required: bool,
+}
+
+impl FoldLeaf for TenancyLeaf {
+    const DOMAIN: &'static [u8] = b"rtdb/mark-fold/tenancy/v1\0";
+
+    fn encode(&self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(114);
+        encode_cell_range(&mut bytes, self.cells);
+        bytes.extend(self.participant);
+        bytes.extend(self.tenure.to_be_bytes());
+        bytes.extend(self.decision);
+        bytes.extend(self.seated_database);
+        bytes.extend(self.seated_marker.to_be_bytes());
+        bytes.push(u8::from(self.claims_required));
+        bytes
+    }
+
+    fn decode(mut bytes: &[u8]) -> Option<Self> {
+        let cells = decode_cell_range(&mut bytes)?;
+        let participant = take(&mut bytes)?;
+        let tenure = u64::from_be_bytes(take(&mut bytes)?);
+        let decision = take(&mut bytes)?;
+        let seated_database = take(&mut bytes)?;
+        let seated_marker = u64::from_be_bytes(take(&mut bytes)?);
+        let claims_required = match take::<1>(&mut bytes)? {
+            [0] => false,
+            [1] => true,
+            _ => return None,
+        };
+        (bytes.is_empty() && tenure > 0).then_some(Self {
+            cells, participant, tenure, decision, seated_database, seated_marker, claims_required,
+        })
+    }
+}
+
+/// A fixed 17-byte cell range. The top of the space has one spelling.
+fn encode_cell_range(bytes: &mut Vec<u8>, range: CellRange) {
+    bytes.extend(range.start.to_be_bytes());
+    bytes.push(u8::from(range.end.is_some()));
+    bytes.extend(range.end.unwrap_or_default().to_be_bytes());
+}
+
+fn decode_cell_range(bytes: &mut &[u8]) -> Option<CellRange> {
+    let start = u64::from_be_bytes(take(bytes)?);
+    let [tag] = take::<1>(bytes)?;
+    let end = u64::from_be_bytes(take(bytes)?);
+    let end = match tag {
+        0 if end == 0 => None,
+        1 => Some(end),
+        _ => return None,
+    };
+    CellRange::new(start, end).ok()
 }
 
 /// An owner's row (R79 §3.1): its database and epoch, the version its epoch began at, the version it is fenced through
@@ -473,6 +561,25 @@ mod tests {
     use super::*;
     use crate::merkle::RangeProof;
 
+    #[test]
+    fn tenancy_trail_extensions_preserve_legacy_lengths_and_refuse_missing_hulls() {
+        let empty = TreeRoot::empty();
+        let base = TrailLeaf { version: 3, kind: TrailKind::Place, placement: empty, tables: empty, owners: empty, tenancy: None };
+        let rooted = TrailLeaf { tenancy: Some(empty), ..base };
+        let changed = TrailLeaf { kind: TrailKind::Tenancy { changed: CellRange { start: u64::MAX, end: None } }, ..rooted };
+        for (leaf, size) in [(base, 129), (rooted, 169), (changed, 186)] {
+            let bytes = leaf.encode();
+            assert_eq!(bytes.len(), size);
+            assert_eq!(TrailLeaf::decode(&bytes), Some(leaf));
+        }
+        let bytes = changed.encode();
+        assert_eq!(&bytes[129..169], &rooted.encode()[129..169]);
+        assert_eq!(TrailLeaf::decode(&bytes[..169]), None);
+        let mut noncanonical = bytes;
+        noncanonical[185] = 1;
+        assert_eq!(TrailLeaf::decode(&noncanonical), None);
+    }
+
     fn fold() -> MarkFold {
         let rows = [
             OwnerRow { shard: 0, database: [1; 16], epoch: 0, epoch_from: 0, fenced_through: 0, last_grant: 0 },
@@ -481,7 +588,7 @@ mod tests {
         let tiling = [PlacementLeaf { start: 0, end: Some(1 << 40), shard: 0 }, PlacementLeaf { start: 1 << 40, end: None, shard: 2 }];
         let mut trail = Peaks::default();
         for version in [12, 40] {
-            trail.push(TrailLeaf { version, kind: TrailKind::Place, placement: tree_of(&tiling), tables: tree_of(&[TableLeaf { oid: 7 }]), owners: tree_of(&rows) }.leaf());
+            trail.push(TrailLeaf { version, kind: TrailKind::Place, placement: tree_of(&tiling), tables: tree_of(&[TableLeaf { oid: 7 }]), owners: tree_of(&rows), tenancy: None }.leaf());
         }
         MarkFold {
             w: 60, lease_v: 90, lease_t: 1_000, home_epoch: 4, placed_from: 12,

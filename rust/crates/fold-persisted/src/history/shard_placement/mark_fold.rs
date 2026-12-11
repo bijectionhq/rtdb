@@ -386,6 +386,7 @@ impl ShardPlacement {
         let opening = TrailOpening { placement: self.placement_leaves(), tables: self.table_leaves(), owners: self.owner_rows() };
         let leaf = TrailLeaf {
             version: at, kind, placement: tree_of(&opening.placement), tables: tree_of(&opening.tables), owners: tree_of(&opening.owners),
+            tenancy: None,
         };
         let index = self.mark_fold.trail_hashes.len() as u64;
         self.mark_fold.trail_hashes.push(leaf.leaf());

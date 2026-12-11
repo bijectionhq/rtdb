@@ -2064,6 +2064,8 @@ message CutCertificate {
   repeated OwnerFrame owners = 8;
   RangeProof placement = 9;
   TableProof tables = 10;
+  // The tenancy run under the cut's trail entry, with neighbours proving vacancy.
+  RangeProof tenancy = 11;
 }
 
 message HomeProof {

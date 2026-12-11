@@ -88,6 +88,7 @@ struct World {
     home_version: u64,
     home_time: ContinuingTime,
     judge_time: ContinuingTime,
+    tenancy_trail: Vec<TrailLeaf>,
 }
 
 impl World {
@@ -117,6 +118,7 @@ impl World {
             home_version: 50,
             home_time: ContinuingTime::Untimed,
             judge_time: ContinuingTime::Untimed,
+            tenancy_trail: Vec::new(),
         }
     }
 
@@ -138,7 +140,11 @@ impl World {
     }
 
     fn trail(&self) -> Vec<TrailLeaf> {
-        vec![TrailLeaf { version: 10, kind: TrailKind::Place, placement: tree_of(&self.tiling), tables: tree_of(&self.tables), owners: tree_of(&self.rows) }]
+        let first = TrailLeaf {
+            version: 10, kind: TrailKind::Place, placement: tree_of(&self.tiling),
+            tables: tree_of(&self.tables), owners: tree_of(&self.rows), tenancy: None,
+        };
+        std::iter::once(first).chain(self.tenancy_trail.iter().copied()).collect()
     }
 
     fn fold(&self) -> MarkFold {
@@ -207,11 +213,11 @@ impl World {
         Certificate {
             version: v,
             judge: self.judge(),
-            at_version: TrailProof { leaves: trail.clone(), proof: prove(&trail, 0, 1) },
+            at_version: TrailProof { leaves: trail.clone(), proof: prove(&trail, 0, trail.len()) },
             tables: vec![TableClass { oid: 7, run: vec![TableLeaf { oid: 7 }], proof: Some(prove(&self.tables, 0, 1)) }],
             placement: Some(PlacementProof { leaves: self.tiling.clone(), proof: prove(&self.tiling, 0, self.tiling.len()) }),
             owners: vec![self.owner_proof(0, self.home_evidence()), self.owner_proof(1, self.sealed_owner(self.owner_frame()))],
-            undone: self.undone.clone(),
+            undone: self.undone.clone(), tenancy: None,
         }
     }
 }
@@ -260,7 +266,7 @@ fn a_whole_table_read_answers_for_home_and_every_shard_its_window_meets() {
     let world = World::new();
     let mut state = ClientState::default();
     let verified = check(&world.certificate(58), 58, &ReadKind::Pinned, &mut state).unwrap();
-    assert_eq!(verified, Verified { w: 60, home_epoch: 4, judge_time: None, owners: vec![0, 2], owner_page: None });
+    assert_eq!(verified, Verified { w: 60, home_epoch: 4, judge_time: None, owners: vec![0, 2], owner_page: None, tenancy: Vec::new() });
     assert_eq!(state, ClientState { home_epoch_floor: 4, w_cache: 60, placed_from: Some(10), ..ClientState::default() }, "a pinned read raises no head watermark");
     assert_eq!(verified, check(&world.certificate(58), 58, &ReadKind::Pinned, &mut state).unwrap(), "any later Mark judges as well (L-V5)");
 }
@@ -650,4 +656,74 @@ fn a_placement_mark_authenticates_the_boundary_from_its_own_home() {
     let mut changed = mark.clone();
     changed.fold.placed_from += 1;
     assert_eq!(changed.authenticates(database(HOME)), Err(Invalid::Judge));
+}
+
+
+fn span(world: &World, cells: CellRange) -> TenancyLeaf {
+    TenancyLeaf {
+        cells, participant: [1; 32], tenure: 40, decision: [2; 32],
+        seated_database: world.rows[0].database, seated_marker: 0, claims_required: true,
+    }
+}
+
+#[test]
+fn tenancy_certificate_clips_one_span_to_two_owners_and_checks_the_incarnation() {
+    let mut world = World::new();
+    let cells = CellRange { start: TOP - 10, end: Some(TOP + 10) };
+    let span = span(&world, cells);
+    let inherited = TenancyLeaf {
+        cells: CellRange { start: TOP + 11, end: Some(TOP + 20) },
+        seated_database: database(9),
+        ..span
+    };
+    let leaves = vec![span, inherited];
+    let base = world.trail()[0];
+    world.tenancy_trail.push(TrailLeaf {
+        version: 40, kind: TrailKind::Tenancy { changed: cells }, tenancy: Some(tree_of(&leaves)), ..base
+    });
+    let mut cert = world.certificate(55);
+    cert.at_version.leaves.remove(0);
+    cert.at_version.proof = prove(&world.trail(), 1, 1);
+    let selected = Selection { tables: vec![7], windows: vec![CellRange { start: TOP - 1, end: Some(TOP + 15) }] };
+    let check = |cert: &Certificate| verify(cert, database(HOME), 55, &selected, &ReadKind::Tenancy, &mut ClientState::default());
+    assert_eq!(check(&cert), Err(Invalid::Tenancy));
+
+    cert.tenancy = Some(TenancyProof { proof: prove(&leaves, 0, 1), leaves: vec![span] });
+    assert_eq!(check(&cert), Err(Invalid::Tenancy));
+
+    cert.tenancy = Some(TenancyProof { proof: prove(&leaves, 0, 2), leaves });
+    let verified = check(&cert).unwrap();
+    assert_eq!(verified.tenancy, vec![
+        VerifiedTenancy { span, seated: true, owners: vec![
+            TenancyOwner { shard: 0, epoch: 0, cells: vec![CellRange { start: TOP - 1, end: Some(TOP) }] },
+            TenancyOwner { shard: 2, epoch: 3, cells: vec![CellRange { start: TOP, end: Some(TOP + 10) }] },
+        ] },
+        VerifiedTenancy { span: inherited, seated: false, owners: vec![
+            TenancyOwner { shard: 2, epoch: 3, cells: vec![CellRange { start: TOP + 11, end: Some(TOP + 15) }] },
+        ] },
+    ]);
+}
+
+#[test]
+fn tenancy_feed_proves_all_crossed_steps_before_ignoring_nonintersecting_edits() {
+    let mut world = World::new();
+    let base = world.trail()[0];
+    let far = CellRange { start: 5, end: Some(10) };
+    let near = CellRange { start: TOP, end: Some(TOP + 10) };
+    let root = tree_of(&[span(&world, far), span(&world, near)]);
+    world.tenancy_trail.extend([
+        TrailLeaf { version: 40, kind: TrailKind::Tenancy { changed: near }, tenancy: Some(root), ..base },
+        TrailLeaf { version: 45, kind: TrailKind::Tenancy { changed: far }, tenancy: Some(root), ..base },
+    ]);
+    let selected = Selection { tables: vec![7], windows: vec![near] };
+    let check = |proof: &Certificate, after| verify(
+        proof, database(HOME), 55, &selected, &ReadKind::Feed { after }, &mut ClientState::default(),
+    );
+    let mut proof = world.certificate(55);
+    assert_eq!(check(&proof, 39), Err(Invalid::Feed));
+    assert!(check(&proof, 40).is_ok());
+
+    proof.at_version.leaves = world.trail()[2..].to_vec();
+    proof.at_version.proof = prove(&world.trail(), 2, 1);
+    assert_eq!(check(&proof, 39), Err(Invalid::Membership));
 }

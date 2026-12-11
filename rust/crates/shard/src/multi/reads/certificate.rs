@@ -41,14 +41,19 @@ fn row(rows: &[OwnerRow], shard: u32) -> Option<ProvenRow> {
     Some(ProvenRow { row: rows[index], proof: proof(rows, index, 1)? })
 }
 
-fn trail_at<'a>(state: &'a MarkFoldState, judge: &MarkOpening, version: u64) -> Option<(&'a TrailOpening, TrailProof)> {
+fn trail_at<'a>(
+    state: &'a MarkFoldState, judge: &MarkOpening, version: u64, feed_after: Option<u64>,
+) -> Option<(&'a TrailOpening, TrailProof)> {
     let size = usize::try_from(judge.fold.trail.size()).ok()?;
-    let (&index, &leaf) = state.trail().iter().rev().find(|&(index, leaf)| *index < size as u64 && leaf.version <= version)?;
-    let mut leaves = vec![leaf];
-    if index + 1 < size as u64 {
-        leaves.push(*state.trail().get(&(index + 1))?);
-    }
-    let proof = RangeProof::prove(state.trail_hashes().get(..size)?, index, leaves.len() as u64)?;
+    let (&index, _) = state.trail().range(..size as u64).rev().find(|(_, leaf)| leaf.version <= version)?;
+    let first = match feed_after {
+        Some(after) => state.trail().range(..=index).rev().find(|(_, leaf)| leaf.version <= after)
+            .map_or(0, |(&first, _)| first),
+        None => index,
+    };
+    let end = (index + 2).min(size as u64);
+    let leaves = (first..end).map(|index| state.trail().get(&index).copied()).collect::<Option<Vec<_>>>()?;
+    let proof = RangeProof::prove(state.trail_hashes().get(..size)?, first, leaves.len() as u64)?;
     Some((state.trail_opening(index)?, TrailProof { leaves, proof }))
 }
 
@@ -99,7 +104,7 @@ fn owner_opening(
     let FrameStream::Shard { shard, epoch, home_epoch } = opened.header.coordinates().stream else { return None };
     if shard.get() != current.shard { return None; }
     let row_at_u = if opened.version < current.epoch_from {
-        let (at, trail) = trail_at(state, judge, opened.version)?;
+        let (at, trail) = trail_at(state, judge, opened.version, None)?;
         Some(RowAtU { trail, row: row(&at.owners, shard.get())? })
     } else {
         None
@@ -217,7 +222,11 @@ pub(crate) async fn build(
     let judge = state.judge().filter(|judge| judge.fold.w >= version.0).ok_or_else(missing)?;
     let w = Version(judge.fold.w);
     let judge_frame = databases.certificate_frame(database, ShardId::HOME, w, w, Some(judge.fold.digest())).await?.ok_or_else(missing)?;
-    let (opening, at_version) = trail_at(state, judge, version.0).ok_or_else(missing)?;
+    let feed_after = match kind {
+        ReadKind::Feed { after } => Some(*after),
+        _ => None,
+    };
+    let (opening, at_version) = trail_at(state, judge, version.0, feed_after).ok_or_else(missing)?;
     let (tables, placement, selected) = selection_at(opening, selection, kind).ok_or_else(missing)?;
     let mut owners = Vec::new();
     for shard in selected {
@@ -245,7 +254,7 @@ pub(crate) async fn build(
     }
     let certificate = Certificate {
         version: version.0, judge: HomeProof { frame: judge_frame, fold: judge.fold.clone() },
-        at_version, tables, placement, owners, undone: judge.undone.clone(),
+        at_version, tables, placement, owners, undone: judge.undone.clone(), tenancy: None,
     };
     let mut client = ClientState { incarnation_lsn, ..ClientState::default() };
     certificate::verify(&certificate, database.into_bytes(), version.0, selection, kind, &mut client)

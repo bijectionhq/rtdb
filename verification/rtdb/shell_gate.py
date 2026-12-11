@@ -16145,6 +16145,25 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_tenancy_trail_checks_roots_clips_proofs_and_keeps_unrelated_feeds_open(self):
+        for law, original, mutants in (
+            ('legacy trail bytes end before any tenancy root (SP7′)',
+             'if let Some(tenancy) = self.tenancy {\n            tenancy.encode_into(&mut bytes);', ('if let Some(tenancy) = Some(self.tenancy.unwrap_or_else(TreeRoot::empty)) {\n            tenancy.encode_into(&mut bytes);',)),
+            ('kind 7 opens the changed hull only after its committed tenancy root (SP7′)',
+             '57 if tag == 7 => Some(TreeRoot::take(&mut cursor)?),', ('40 if tag == 7 => Some(TreeRoot::take(&mut cursor)?),',)),
+            ('step 3′ authenticates the tenancy run and vacant neighbours',
+             'proof.proof.first != 0 && first.cells.start > window.start', ('false',)),
+            ('step 3′ tiles the clipped span with authenticated owner epochs',
+             'CellRange::tiles(&tiled, &clipped).ok()?;', ('CellRange::tiles(&tiled, &span.cells).ok()?;',)),
+            ('step 3′ seats spans in the authenticated database and marker version (SP6′)',
+             'span.seated_database == database && span.seated_marker == marker', ('span.seated_marker == marker', 'span.seated_database == database && span.tenure > 0')),
+            ('step 5′ ignores a tenancy edit only outside every selected window',
+             'windows.iter().any(|window| changed.overlaps(window))', ('true', 'false')),
+            ('step 5′ opens a consecutive trail run covering the feed window',
+             'first.version > after && proof.proof.first != 0', ('false',)),
+        ):
+            self.check_rejected_replacements("tenancy-trail", law, original, mutants)
+
     def test_a_cut_across_owners_carries_a_certificate_that_checks_the_mark_and_every_owner_s_seal(self):
         shell = "cut-certificate"
         for law, original, mutants in (

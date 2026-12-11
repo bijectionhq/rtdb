@@ -7,7 +7,7 @@
 use bytes::Bytes;
 use rtdb_history::{
     certificate::{self as core, Certificate, ClientState, CutEvidence, HomeProof, Invalid, OwnerEvidence, OwnerProof, PlacementProof,
-        ProvenRow, ReadKind, RowAtU, SealedFrame, SealedOwner, SegmentProof, Selection, TableClass, TenureProof, TrailProof, Verdict, Verified},
+        ProvenRow, ReadKind, RowAtU, SealedFrame, SealedOwner, SegmentProof, Selection, TableClass, TenancyProof, TenureProof, TrailProof, Verdict, Verified},
     mark_fold::{FoldLeaf, MarkFold, UndoneLeaf},
     merkle::RangeProof,
 };
@@ -328,7 +328,11 @@ pub fn decode(wire: &proto::CutCertificate) -> Result<Certificate> {
         };
         Ok(TableClass { oid: class.oid, run, proof })
     }).collect::<Result<_>>()?;
-    Ok(Certificate { version: wire.version, judge, at_version, tables, placement, owners, undone })
+    let tenancy = wire.tenancy.as_ref().map(|proof| {
+        let (leaves, proof) = range(proof)?;
+        Ok::<_, rtdb_value::error::Anomaly>(TenancyProof { leaves, proof })
+    }).transpose()?;
+    Ok(Certificate { version: wire.version, judge, at_version, tables, placement, owners, undone, tenancy })
 }
 
 /// Checks the certificate from a wire reply against the requested cut and selection.
@@ -466,6 +470,7 @@ pub fn encode(certificate: &Certificate) -> Result<proto::CutCertificate> {
     Ok(proto::CutCertificate {
         version: certificate.version, judge: Some(judge), at_version: Some(encode_trail(&certificate.at_version)), rows, owners,
         placement: certificate.placement.as_ref().map(|at| encode_range(&at.leaves, &at.proof)), tables: Some(tables),
+        tenancy: certificate.tenancy.as_ref().map(|at| encode_range(&at.leaves, &at.proof)),
     })
 }
 

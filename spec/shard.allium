@@ -1097,3 +1097,9 @@ entity CertifiedOwnerPage {
             or (witness_version != null and witness_version <= through and time == witness_time)
     }
 }
+
+-- Custody tenancy §A.4 and §A.7 (SP6′ and SP7′): placed readers accept a legacy trail entry, an entry with a tenancy root, or a tenancy edit with its root and changed cell hull.
+-- A tenancy proof opens consecutive spans and the neighbours that establish vacancy at the selected window edges.
+-- The verifier clips spans to the requested windows, tiles each clipped span with authenticated placement, and derives its owners and epochs from the same trail entry.
+-- A span is seated when its database and restore marker version match the authenticated incarnation.
+-- A certified feed opens the trail through its cut and crosses a tenancy edit only if its changed cell hull misses every selected window.
