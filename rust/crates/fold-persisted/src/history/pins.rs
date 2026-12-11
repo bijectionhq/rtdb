@@ -23,6 +23,22 @@ impl DbHead {
         self.index.retention.pins.get(name).copied().filter(|pin| pin.holds(self.index.witness.0))
     }
 
+    /// This head with the change-feed cursor holds of `lost`, the database it succeeds as the successor `D′` of a lost home of shards,
+    /// carried (SHARD-v2 R60 §3 "Cursor holds", R62): each live cursor hold whose position is at or below `cut` (`C`) clamps this
+    /// head's floor as it clamped the lost database's, so the cursor continues here; one above `C` read versions the loss undid, and
+    /// is refused `feed-restored` by the birth's restore mark rather than carried. A named hold that is no cursor's is not carried:
+    /// it held the lost database's own history, which no successor writes.
+    pub fn with_carried_holds(&self, lost: &DbHead, cut: u64) -> Self {
+        let mut next = self.clone();
+        let pins = &mut next.index_mut().retention.pins;
+        for (name, pin) in lost.live_pins(None) {
+            if pin.cursor_started.is_some() && pin.after.is_none_or(|after| after <= cut) {
+                pins.insert(name.clone(), pin);
+            }
+        }
+        next
+    }
+
     /// The lowest time any pin still holds, which the history floor and the compaction horizon stay at or below.
     pub fn oldest_pin(&self) -> Option<Timestamp> {
         self.index.retention.pins.values().filter(|pin| pin.holds(self.index.witness.0)).map(|pin| pin.time).min()
@@ -91,6 +107,22 @@ mod tests {
 
     fn release(meta: &DbHead, name: &str) -> Result<DbHead> {
         meta.fold_control(&control_section(&HistoryPinReleased { name: name.into() }), 1)
+    }
+
+    /// SHARD-v2 R60 §3, R62 (unrun; guessed fixture: a cursor hold folded from a `HistoryPin` naming `cursor_started`): the successor
+    /// of a lost home carries each cursor hold at or below `C` and none above it, nor a named hold that is no cursor's.
+    #[test]
+    fn a_successor_carries_the_cursor_holds_at_or_below_its_cut() -> Result<()> {
+        let cursor = |meta: &DbHead, name: &str, after: u64| meta.fold_control(&control_section(&HistoryPin {
+            name: name.into(), time: 5, expires: 100, after: Some(rtdb_value::coord::Version(after)), original_at: None,
+            cursor_started: Some(1),
+        }), after);
+        let lost = cursor(&cursor(&pin(&DbHead::genesis([1; 16]), "nightly", 5, 100)?, "at-or-below", 30)?, "above", 40)?;
+        let carried = DbHead::genesis([2; 16]).with_carried_holds(&lost, 30);
+        assert!(carried.pin("at-or-below").is_some(), "a cursor at or below C continues on the successor");
+        assert!(carried.pin("above").is_none(), "a cursor above C met the loss's undone interval");
+        assert!(carried.pin("nightly").is_none(), "a named hold that is no cursor's held only the lost database's history");
+        Ok(())
     }
 
     #[test]

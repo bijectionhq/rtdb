@@ -3171,3 +3171,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: (1) a receiver adopts with a lost tail exactly when the database that held its giver's stream at the `Place` was retired by a `ShardSuccession` (neither the giver's current stream nor a merged one), so a live giver's tail is never skipped; (2) the receiver's state after its `Adopted{Lost}` equals the giver's durable root restricted to the moved places plus home's globals through the `Place`, and every version of the giver above that root lies above the loss's cut C (RC2, RC4 hold at C); (3) home never folds a lost tail (its lost giver's merge completes through the successor, L-a); (4) the adoption is idempotent, keyed by the `Place`.
 - maps-to: SHARD-v2 R60 §2 L8, S4 (`docs/endgame/shard/SHARD-v2.md`, design-r60 NOTE-final); `verification/rtdb/shells/owner-loss-l8.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_receiver_whose_giver_was_lost_after_the_place_adopts_with_a_lost_tail`.
+
+## SHARD-v2 R60 RV2: a lost home's successor starts its line at F′
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/history/restore.rs` (`DbHead::{with_succession, birth_succession}`), `rust/crates/fold-persisted/src/history/pins.rs` (`DbHead::with_carried_holds`), `rust/crates/tx/src/replay.rs` (the fork birth's fixed stream), `rust/crates/tx/src/log_entry.rs` (`encode_genesis`'s offset rule).
+- obligation: (1) D′'s first frame holds `F′` > `C` and every later frame is aligned at `F′ − (at + 1)`, so no version of D′ equals one the lost line used at or above `C`; (2) `(C, F′)` is refused `feed-restored` and by `check_not_undone`, and every cursor at or below `C` continues; (3) only a declared-loss successor forked at a point may seal its genesis off offset 0, and only above its log position.
+- maps-to: SHARD-v2 R60 §2 H4, §3 "Restore chain", "Cursor holds", §6 RV2 (design-r60 NOTE-final); `verification/rtdb/shells/r60-dprime.json`, `frame-address.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::{test_a_lost_homes_successor_starts_its_line_at_f_prime, test_every_genesis_is_sealed_at_offset_zero}`.

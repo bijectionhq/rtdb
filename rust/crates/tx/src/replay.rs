@@ -333,7 +333,14 @@ impl Committed {
                 if let rtdb_fold_persisted::placed_roots::ForkCut::DeclaredLoss { lost } = fork.cut {
                     head.meta = Arc::new(DbHead::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
+                let succession = head.meta.birth_succession();
                 let mut state = Self::over(head, catalogs, receipt_retention, next(Lsn(fork.at))?, None)?;
+                // SHARD-v2 R60 RV2: the successor `D′` of a lost home of shards places its first frame at `F′`, through the aligned
+                // offset its birth fixes (A6), above every version the lost line used. Every other birth's first frame fixes it.
+                if let Some(first) = succession {
+                    state.stream = FrameCoordinates::aligned_at(next(Lsn(fork.at))?, first)?;
+                    state.stream_fixed = true;
+                }
                 state.expected_fork_filter_digest = fork.filtered_child(fork.parent, database).map(|image| image.filter_digest);
                 // The child's window is the one its fork root names, not the parent's its fold copied.
                 state.born_with_window(fork.window)?;

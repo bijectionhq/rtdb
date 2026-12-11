@@ -114,8 +114,13 @@ impl RecordLog for SegmentLog {
             }
         };
         let is_empty_loss = birth.forked().is_some_and(|fork| fork.point().is_none());
-        // Every genesis, created, forked or empty-loss, is sealed at offset 0: its version is its log position.
-        let at_birth = coordinates.version(lsn)?.0 == lsn.0;
+        // Every genesis, created, forked or empty-loss, is sealed at offset 0: its version is its log position. The one exception is
+        // the successor `D′` of a lost home of shards (SHARD-v2 R60 RV2), forked from the lost checkpoint: its first frame lies at
+        // `F′`, above every version the lost line used, through the aligned offset its birth root fixes, which its replay checks.
+        let succeeds_at_point = birth.forked().is_some_and(|fork| fork.point().is_some()
+            && matches!(fork.origin(), rtdb_history::lineage::ForkOrigin::SucceedsLoss { .. }));
+        let version = coordinates.version(lsn)?.0;
+        let at_birth = version == lsn.0 || (succeeds_at_point && version > lsn.0);
         if !matches!(entry.record, Record::Beacon) || birth.database().0 != self.database.into_bytes()
             || (birth.created().is_some() && (lsn != Lsn(1) || self.database.is_nil() || entry.epoch.0 == 0))
             || (is_empty_loss && lsn != Lsn(1))
@@ -717,6 +722,26 @@ mod tests {
         // unprotected log then refuses for another reason.
         let error = log.encode_genesis(Lsn(5), FrameCoordinates::default(), &mut entry(), &forked()).await.unwrap_err();
         assert_ne!(error.code.name, "rtdb.log/plain-commitment");
+    }
+
+    /// SHARD-v2 R60 RV2 (unrun): the genesis of the successor `D′` of a lost home of shards may lie above its log position, at `F′`
+    /// through the aligned offset its birth fixes; a branch fork's, a smaller offset than zero, and any other genesis stay at offset 0.
+    #[tokio::test]
+    async fn a_lost_homes_successor_seals_its_genesis_at_its_aligned_offset() {
+        use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth, LossStart};
+        use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+
+        let database = uuid::Uuid::from_u128(1);
+        let point = ForkPoint { cut: TimedCut { basis: Cut::new([2; 16], 4), system_time: Timestamp(10) }, filter: None };
+        let successor = ForkedBirth::new(database.into(), ForkOrigin::SucceedsLoss { lost: uuid::Uuid::from_bytes([2; 16]).into(), start: LossStart::At(point) }).unwrap();
+        let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
+        let mut log = SegmentLog::new(database);
+        log.set_fork_birth(successor, None);
+        let entry = || Entry { epoch: WriterEpoch(2), record: Record::Beacon, witnessed: Vec::new(), fork: None, sections: HistoryEntry::default(), coordinates: FrameCoordinates::default() };
+        let forked = || GenesisAppend::Forked { catalog, opening: None };
+        // The aligned offset passes the genesis checks and reaches sealing, which this unprotected log refuses for another reason.
+        let error = log.encode_genesis(Lsn(5), FrameCoordinates::aligned(46), &mut entry(), &forked()).await.unwrap_err();
+        assert_ne!(error.code.name, "rtdb.log/plain-commitment", "F′ = 51 at log position 5");
     }
 
     #[test]

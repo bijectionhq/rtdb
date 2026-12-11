@@ -307,6 +307,39 @@ impl DbHead {
     }
 }
 
+impl DbHead {
+    /// The birth head of `D′`, the successor of a lost home of a database of shards (SHARD-v2 R60 §2 H4, §3 "Restore chain", §6
+    /// RV2): it continues the lost database's line through `cut` (`C`, whose time is `cap`), born on the root of roots at log
+    /// position `through` with top-page digest `root`, and its own line starts at `first` (`F′`). The interval `(C, F′)` it never
+    /// holds is the first mark of its new restore chain, its birth's `RestoreCutProof::DeclaredLoss`: [`DbHead::check_not_undone`]
+    /// and the change feeds refuse a cursor inside it `feed-restored`, a cursor at or below `C` continues, and a restore of `D′`
+    /// later names this mark as its predecessor. Its replay places its first frame at `first` through the aligned offset (A6,
+    /// [`DbHead::birth_succession`]). Refused `rtdb/restore-chain` unless `C < F′` and the head records no restore of its own yet: a
+    /// birth starts a chain.
+    pub fn with_succession(&self, cut: u64, cap: Timestamp, first: u64, through: u64, root: [u8; 32]) -> Result<Self> {
+        if first <= cut || self.index.lineage.last_restore_marker().is_some() {
+            return Err(Anomaly::from_code(crate::errors::RESTORE_CHAIN,
+                "A successor's line starts above the cut it continues, at the first mark of a new restore chain"));
+        }
+        let mut next = self.clone();
+        next.index_mut().lineage.record_restore(Restore {
+            position: cut, cap, at: first, through, root, kept: None, scope_change: None, previous_marker: None,
+        });
+        Ok(next)
+    }
+
+    /// `F′`, where this is the birth head of the successor of a lost home of shards ([`DbHead::with_succession`]): the marker of the
+    /// one restore its birth records, read only off a birth root's head, which records no other. `None` for every other birth,
+    /// N = 1's declared loss included, whose line continues at its log positions.
+    pub fn birth_succession(&self) -> Option<rtdb_value::coord::Version> {
+        self.succeeds_loss()?;
+        match self.index.lineage.restores() {
+            [mark] if mark.previous_marker.is_none() && mark.kept.is_none() => Some(rtdb_value::coord::Version(mark.at)),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -365,6 +398,23 @@ mod tests {
         assert_eq!(meta.restored_global_replica(Restore {
             position: 0, cap: Timestamp(500), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
         })?.census_register(), &r3);
+        Ok(())
+    }
+
+    /// SHARD-v2 R60 RV2, §3 (unrun): `D′` continues the lost line through `C` and starts its own at `F′`; the interval between is the
+    /// first mark of its chain, refused `feed-restored` to a cursor inside it, and a second succession or one at or below `C` is refused.
+    #[test]
+    fn a_successor_of_a_lost_home_starts_its_line_at_f_prime_and_refuses_the_skipped_interval() -> Result<()> {
+        let born = at(9, 900).succeeding_loss([2; 16]).with_succession(30, Timestamp(300), 51, 9, [7; 32])?;
+        assert_eq!(born.birth_succession(), Some(rtdb_value::coord::Version(51)));
+        assert!(born.check_not_undone(30).is_ok(), "a cursor at C continues");
+        assert!(born.check_not_undone(31).is_err() && born.check_not_undone(50).is_err(), "(C, F′) was never the successor's");
+        assert!(born.check_not_undone(51).is_ok(), "F′ is the successor's own first version");
+        assert_eq!(born.lineage().check_feed_resume(40).unwrap_err().code.name, "rtdb/feed-restored");
+        assert_eq!(born.with_succession(30, Timestamp(300), 52, 9, [7; 32]).unwrap_err().code, crate::errors::RESTORE_CHAIN);
+        assert_eq!(at(9, 900).with_succession(30, Timestamp(300), 30, 9, [7; 32]).unwrap_err().code, crate::errors::RESTORE_CHAIN);
+        assert_eq!(at(9, 900).with_succession(30, Timestamp(300), 51, 9, [7; 32])?.birth_succession(), None,
+            "only a declared-loss successor's birth is placed at F′");
         Ok(())
     }
 

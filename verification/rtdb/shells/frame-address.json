@@ -52,7 +52,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "every genesis (created, forked or empty-loss) is sealed at offset 0, the birth address its filter is staged at": "let\\s+at_birth\\s+=\\s+coordinates\\.version\\(lsn\\)\\?\\.0\\s+==\\s+lsn\\.0;\\s+if\\s+!matches!\\(entry\\.record,\\s+Record::Beacon\\)[\\s\\S]*?checked_add\\(1\\)\\s+!=\\s+Some\\(lsn\\.0\\)\\)\\)\\s+\\|\\|\\s+!at_birth\\s+\\{\\s+return\\s+Err\\(invalid_genesis\\(\\)\\);\\s+\\}"
+        "every genesis (created, forked or empty-loss) is sealed at offset 0, the birth address its filter is staged at, but a lost home's successor forked at a point, whose genesis lies above its log position at F′ (SHARD-v2 R60 RV2)": "let\\s+succeeds_at_point\\s+=\\s+birth\\.forked\\(\\)\\.is_some_and\\(\\|fork\\|\\s+fork\\.point\\(\\)\\.is_some\\(\\)\\s+\\&\\&\\s+matches!\\(fork\\.origin\\(\\),\\s+rtdb_history::lineage::ForkOrigin::SucceedsLoss\\s+\\{\\s+\\.\\.\\s+\\}\\)\\);\\s+let\\s+version\\s+=\\s+coordinates\\.version\\(lsn\\)\\?\\.0;\\s+let\\s+at_birth\\s+=\\s+version\\s+==\\s+lsn\\.0\\s+\\|\\|\\s+\\(succeeds_at_point\\s+\\&\\&\\s+version\\s+>\\s+lsn\\.0\\);\\s+if\\s+!matches!\\(entry\\.record,\\s+Record::Beacon\\)[\\s\\S]*?checked_add\\(1\\)\\s+!=\\s+Some\\(lsn\\.0\\)\\)\\)\\s+\\|\\|\\s+!at_birth\\s+\\{\\s+return\\s+Err\\(invalid_genesis\\(\\)\\);\\s+\\}"
       }
     }
   ]

@@ -12090,11 +12090,18 @@ class ShellTests(unittest.TestCase):
 
     def test_every_genesis_is_sealed_at_offset_zero(self):
         shell = "frame-address"
-        law = "every genesis (created, forked or empty-loss) is sealed at offset 0, the birth address its filter is staged at"
+        law = ("every genesis (created, forked or empty-loss) is sealed at offset 0, the birth address its filter is staged at, but a "
+               "lost home's successor forked at a point, whose genesis lies above its log position at F′ (SHARD-v2 R60 RV2)")
         for original, replacement in (
             ("            || !at_birth\n", "            || (!at_birth && fork.is_none())\n"),
             ("            || !at_birth\n", "            || (!at_birth && !is_empty_loss)\n"),
-            ("let at_birth = coordinates.version(lsn)?.0 == lsn.0;", "let at_birth = coordinates.version(lsn)?.0 <= lsn.0;"),
+            ("let at_birth = version == lsn.0 || (succeeds_at_point && version > lsn.0);", "let at_birth = version <= lsn.0;"),
+            # Any fork may leave offset 0, a branch included.
+            ("&& matches!(fork.origin(), rtdb_history::lineage::ForkOrigin::SucceedsLoss { .. }));", ");"),
+            # An empty-loss successor, which no point fixes F′ for.
+            ("fork.point().is_some()\n            && matches!", "fork.point().is_none()\n            && matches!"),
+            # Below its log position.
+            ("(succeeds_at_point && version > lsn.0)", "succeeds_at_point"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -12433,6 +12440,26 @@ class ShellTests(unittest.TestCase):
              "crate::birth_head(home, listings, composed, placement, locator, point, child, limits)"),
             ("every listing, home's included, is checked against every Place that handed it cells (SHARD-v2 R60 P1 K-c)",
              "    home.require_versioned_carries(cut, carry_places(placement, ShardId::HOME))?;\n", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_lost_homes_successor_starts_its_line_at_f_prime(self):
+        """SHARD-v2 R60 RV2, §3: D′'s birth records (C, F′) as its chain's first mark, its replay fixes the stream at F′, and it
+        carries the cursor holds at or below C."""
+        shell = "r60-dprime"
+        replay = "D′'s replay fixes its stream at F′ from its birth succession before any frame folds (SHARD-v2 R60 RV2, A6)"
+        chain = "D′'s birth starts a new restore chain whose first mark is (C, F′), with F′ above C (SHARD-v2 R60 RV2, §3)"
+        carried = "D′ carries every live cursor hold of the lost database at or below C, and none above it (SHARD-v2 R60 §3, R62)"
+        for law, original, replacement in (
+            (replay, "                    state.stream_fixed = true;\n", ""),
+            # The first frame at its log position: F′ dropped.
+            (replay, "FrameCoordinates::aligned_at(next(Lsn(fork.at))?, first)?", "FrameCoordinates::default()"),
+            (chain, "if first <= cut ||", "if first < cut ||"),
+            (chain, "position: cut, cap, at: first,", "position: first, cap, at: first,"),
+            ("F′ is read only off a declared-loss birth recording exactly its succession mark (SHARD-v2 R60 RV2)",
+             "        self.succeeds_loss()?;\n        match self.index.lineage.restores() {", "        match self.index.lineage.restores() {"),
+            (carried, "pin.after.is_none_or(|after| after <= cut)", "pin.after.is_none_or(|_| true)"),
+            (carried, "if pin.cursor_started.is_some() && ", "if "),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
