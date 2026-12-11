@@ -164,6 +164,7 @@ mod tests {
         PoolId, ReadResult, HeadReads, Record, Scope, Sealed, Versioned, Writer, chain_base,
     };
     use logkeeper_testkit::MemorySegmentKeys;
+    use rtdb_effects::WallTime;
     use rtdb_effects::deterministic::{
         CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,
     };
@@ -221,7 +222,8 @@ mod tests {
     }
 
     fn run<F: std::future::Future>(plan: FaultPlan, test: impl FnOnce(Keepers) -> F) -> F::Output {
-        let det = DeterministicEffects::new(Seed(9), plan).unwrap();
+        let epoch = WallTime::from_system_time(std::time::SystemTime::now());
+        let det = DeterministicEffects::with_epoch(Seed(9), epoch, plan).unwrap();
         let keepers = det.block_on(async { keepers(&det) });
         det.block_on(test(keepers))
     }

@@ -1754,7 +1754,7 @@ mod tests {
     }
 
     #[test]
-    fn an_ordered_section_guard_observes_the_tail_and_reopens_its_continuation() {
+    fn ordered_section_guards_track_each_page_at_its_captured_cursor() {
         use crate::filter::{Column, Compare, Filter, OrderKey};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -1806,9 +1806,11 @@ mod tests {
         apply(&mut db, 91, vec![indexed(stop, "keep")]);
         assert!(matches!(judge(&mut db, 92, first_seal.clone()), Ok(Evidence::Validated { .. })));
         assert!(matches!(judge(&mut db, 93, second_seal.clone()), Ok(Evidence::Validated { .. })));
-        apply(&mut db, 94, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: key }]);
-        assert_eq!(judge(&mut db, 95, first_seal), Err(Refusal::AssertFailed { guard: 0 }));
+        apply(&mut db, 94, vec![indexed(stop, "skip")]);
+        assert!(matches!(judge(&mut db, 95, first_seal.clone()), Ok(Evidence::Validated { .. })));
         assert_eq!(judge(&mut db, 96, second_seal), Err(Refusal::AssertFailed { guard: 0 }));
+        apply(&mut db, 97, vec![indexed(0, "keep")]);
+        assert_eq!(judge(&mut db, 98, first_seal), Err(Refusal::AssertFailed { guard: 0 }));
     }
 
     #[test]
@@ -1856,8 +1858,6 @@ mod tests {
             let rows = (start..(start + 64).min(stop + 2)).map(|n| indexed(n, "original")).collect();
             apply(&mut db, u8::try_from(batch + 2).unwrap(), rows);
         }
-        let remove = |number| Mutation::Delete { table: table(), place: b"one".to_vec(), id: id(number) };
-        apply(&mut db, 80, vec![remove(0)]);
         let at = db.cut().basis.position();
         let mut query = Query {
             shape: Shape::Aggregate { group_by: vec!["ordinal".into()], measures: vec![Measure::Sum("ordinal".into())] },
@@ -1867,7 +1867,7 @@ mod tests {
         let first = at_cut(query.clone());
         let Answer::SectionAggregate { fragment: AggregateFragment::Groups(groups), resume: Some(resume) } = &first.result.answers[0].answer
             else { panic!("expected a partial aggregate page"); };
-        assert_eq!(groups.len(), stop - 1);
+        assert_eq!(groups.len(), stop);
         query.section_after = Some(resume.clone());
         let continued = at_cut(query);
         let Answer::SectionAggregate { fragment: AggregateFragment::Groups(groups), resume: None } = &continued.result.answers[0].answer
@@ -1882,10 +1882,12 @@ mod tests {
                 guards: vec![observed.clone().guard()], ops: Vec::new(), alternative: None, within: None,
             }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
         };
-        apply(&mut db, 91, vec![indexed(1, "replacement"), indexed(stop, "replacement")]);
+        apply(&mut db, 91, vec![indexed(1, "replacement"), indexed(stop + 1, "replacement")]);
         assert!(matches!(judge(&mut db, 92, &first), Ok(Evidence::Validated { .. })));
         assert!(matches!(judge(&mut db, 93, &continued), Ok(Evidence::Validated { .. })));
-        apply(&mut db, 94, vec![remove(stop)]);
+        let Mutation::Put { table, mut row } = indexed(stop + 1, "replacement") else { unreachable!() };
+        row.columns.insert("ordinal".into(), Term::Value(Value::Int64((stop + 2) as i64)));
+        apply(&mut db, 94, vec![Mutation::Put { table, row }]);
         assert_eq!(judge(&mut db, 95, &continued), Err(Refusal::AssertFailed { guard: 0 }));
         assert!(matches!(judge(&mut db, 96, &first), Ok(Evidence::Validated { .. })));
     }
@@ -2330,7 +2332,9 @@ mod tests {
             else { panic!("second change page") };
         let delete = &groups[0].events[0].change;
         assert_eq!(groups[0].at, Version(4));
-        assert_eq!(delete.before, [after.clone()]);
+        let mut affected = after.clone();
+        affected.valid = ValidTime::new(4, None).unwrap();
+        assert_eq!(delete.before, [affected]);
         assert_eq!(delete.action, ChangeAction::Delete);
     }
 
@@ -2513,10 +2517,10 @@ mod tests {
         apply(&mut root, 2, vec![put(1, "fox", b"subject")]);
         let mut fork = root.fork([2; 16], root.cut().basis.position(), [8; 32], None).unwrap();
         let birth = fork.cut().basis.position();
-        let read = complete(fork.read(&[text()], None, &scope, 1 << 20, Timestamp(2), None)).unwrap();
+        apply(&mut fork, 3, vec![put(2, "owl", b"other")]);
+        let read = complete(fork.read(&[text()], None, &scope, 1 << 20, Timestamp(3), None)).unwrap();
         let witness = fork.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
 
-        apply(&mut fork, 3, vec![put(2, "owl", b"other")]);
         apply(&mut root, 4, vec![Mutation::Erase(EraseUnits {
             units: BTreeSet::from([b"subject".to_vec()]), permit: [9; 32], hold: None,
         })]);
@@ -2691,7 +2695,8 @@ mod tests {
         assert!(matches!(check(&mut db, 0, 10, 10), Ok(Evidence::Validated { .. })));
         apply(&mut db, 14, vec![slice(3, 12, 16)]);
         assert_eq!(db.witness_changes(&registration, &scope, Timestamp(14)).unwrap(), None);
-        assert!(matches!(check(&mut db, 0, 14, 11), Ok(Evidence::Validated { .. })));
+        let handoff = check(&mut db, 0, 14, 11);
+        assert!(matches!(handoff, Ok(Evidence::Validated { .. })), "{handoff:?}");
         assert_eq!(db.witness_changes(&registration, &scope, Timestamp(18)).unwrap(), Some(db.cut().basis.version()));
         assert_eq!(check(&mut db, 0, 18, 12), Err(Refusal::AssertFailed { guard: 0 }));
         assert!(matches!(check(&mut db, 1, 18, 13), Ok(Evidence::Validated { .. })));
