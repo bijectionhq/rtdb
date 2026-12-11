@@ -56,7 +56,8 @@ async fn image_changes(since: &BoundedCatalog, next: &BoundedCatalog, store: &Un
 /// superseded top page is retired. For every shard `since` and `catalog` list under another root, the two shard images are
 /// compared the same way and the two shard top pages are retired and added; a shard listed by one image alone is compared
 /// against the empty image of its catalog id. A catalog that lists no shard root is compared as a database of one shard always
-/// was, so its records are those they were.
+/// was, so its records are those they were. Where either image lists a shard root, nothing any image of `catalog` reaches is
+/// retired (`reached_by_every_image`).
 pub async fn root_changes(
     since: &BoundedCatalog, catalog: &BoundedCatalog, previous: Option<ObjectRef>, root: &ObjectRef, names: &ObjectNameKey,
     store: &UnitStore,
@@ -90,5 +91,25 @@ pub async fn root_changes(
             changes.added.insert(root_key(&listed.root, names)?);
         }
     }
+    if !since.shard_roots().is_empty() || !catalog.shard_roots().is_empty() {
+        let reached = reached_by_every_image(catalog, store).await?;
+        changes.retired.retain(|key| !reached.contains(key));
+    }
     Ok(changes)
+}
+
+/// Everything `catalog`, a root of roots, reaches across home's image and every shard image it lists, without the top pages.
+///
+/// Each image is diffed on its own above, but the images of one root of roots share objects: a shard split off another lists
+/// the giver's files and pages by reference, and a merge re-admits the merged shard's files at home. An object one image
+/// dropped is retired only where no image of the new root of roots still reaches it (SHARD-v2 §2, K11); the root whose
+/// images all stop reaching it retires it.
+async fn reached_by_every_image(catalog: &BoundedCatalog, store: &UnitStore) -> Result<BTreeSet<ObjectKey>> {
+    let mut reached = RootChanges::default();
+    image_changes(&catalog.empty_fork_image(), catalog, store, &mut reached).await?;
+    for listed in catalog.shard_roots() {
+        let image = catalog.install_listed(listed.root).await?;
+        image_changes(&image.empty_fork_image(), &image, store, &mut reached).await?;
+    }
+    Ok(reached.added)
 }

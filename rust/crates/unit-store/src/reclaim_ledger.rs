@@ -505,14 +505,19 @@ impl Retirement {
         Self { format: COLLECTION_FORMAT, at, root, retired, added }
     }
 
+    /// The record of the root at `at` with top digest `root`. An object the root adds is never one it retires, whichever image
+    /// of a root of roots dropped it (SHARD-v2 §2, K11): a merge drops the merged shard's image while home re-admits its files,
+    /// so each re-admitted key is added and not retired.
     pub fn from_keys(
         at: u64,
         root: [u8; 32],
         retired: impl IntoIterator<Item = ObjectKey>,
         added: impl IntoIterator<Item = ObjectKey>,
     ) -> Result<Self> {
-        let retired = retired.into_iter().map(RetiredObject::from_key).collect::<Result<BTreeSet<_>>>()?;
         let added = added.into_iter().map(RetiredObject::from_key).collect::<Result<BTreeSet<_>>>()?;
+        let retired = retired.into_iter().map(RetiredObject::from_key)
+            .filter(|object| !object.as_ref().is_ok_and(|object| added.contains(object)))
+            .collect::<Result<BTreeSet<_>>>()?;
         Ok(Self::new(at, root, retired, added))
     }
 
@@ -1487,6 +1492,17 @@ mod tests {
         assert!(matches!(store.replace(&key, &tag, Bytes::from_static(bad)).await.unwrap(), ReplaceOutcome::Replaced(_)));
         let refused = records.read_root_register(db).await.unwrap_err();
         assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Unsupported, "rtdb/root-registry-format"));
+    }
+
+    /// SHARD-v2 §2, K11 (unrun): a key a root both drops from one image and adds to another, as a merge re-admits the merged
+    /// shard's files at home, is recorded as added and never as retired.
+    #[test]
+    fn a_record_never_retires_a_key_it_adds() {
+        let readmitted = ObjectKey::new("~objects/ab/0000000000000001").unwrap();
+        let dropped = ObjectKey::new("~objects/ab/0000000000000002").unwrap();
+        let retirement = Retirement::from_keys(7, [9; 32], [readmitted.clone(), dropped.clone()], [readmitted.clone()]).unwrap();
+        assert_eq!(retirement.retired_keys(), vec![dropped]);
+        assert_eq!(retirement.added_keys(), vec![readmitted]);
     }
 
     #[tokio::test]

@@ -2027,6 +2027,103 @@ mod tests {
             "a shard root lists no other root and reaches its own files alone");
     }
 
+    /// The published key of `output(seq)`, the data object of `l0(seq)`.
+    fn data_key(seq: u64) -> ObjectKey {
+        ObjectKey::new(rtdb_value::object::published_object_key(output(seq).name).unwrap()).unwrap()
+    }
+
+    /// A compaction of `inputs` into `out`, planned at `base`.
+    fn compaction(base: u64, inputs: &[u64], out: u64) -> CatalogEvent {
+        let publication = Publication {
+            table_oid: oid(&table()), base: Lsn(base), inputs: inputs.iter().map(|seq| output(*seq).name).collect(),
+            tail: None, outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon: None,
+        };
+        CatalogEvent::Publish(PublishRecord::new(&publication, vec![l0(out)]).unwrap())
+    }
+
+    /// A split's two images over one store: home flushed file 100 at version 2, shard 1 split off it then, taking file 100 over
+    /// by reference under its own catalog id, and home flushed file 101 at version 3 into the root of roots that lists shard 1.
+    /// Answers home's image at 3, its root, shard 1's image and its listed entry.
+    async fn split_images(store: &Arc<UnitStore>, names: &ObjectNameKey, cache: &Arc<PageCache>)
+        -> (BoundedCatalog, ObjectRef, BoundedCatalog, ShardRoot)
+    {
+        let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+        let home_empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(cache));
+        let giver = home_empty.step(Version(2), &flush(0, 1, 100)).unwrap();
+        written(&giver, &home_empty, store).await;
+        let shard = giver.with_catalog_id(shard_catalog_id(database_id(), ShardId(1))).with_places(Some(places.clone())).unwrap()
+            .with_shard_roots(Vec::new()).unwrap().with_frontier(Version(2), Lsn(2));
+        let shard_root = written(&shard, &shard.empty_fork_image(), store).await;
+        let entry = ShardRoot { shard: ShardId(1), places, root: shard_root, frontier: Version(2), through: Lsn(2) };
+        let home = giver.step(Version(3), &flush(1, 2, 101)).unwrap().with_shard_roots(vec![entry.clone()]).unwrap();
+        let home_root = written(&home, &giver, store).await;
+        (home, home_root, shard, entry)
+    }
+
+    /// SHARD-v2 §2, K11 (unrun): after a split, home's compaction of a file shard 1 still lists by reference does not retire it,
+    /// and the file only home's image reached is retired. Fails before `root_changes` judged the root of roots whole.
+    #[tokio::test]
+    async fn a_file_home_compacts_away_is_not_retired_while_a_split_receiver_lists_it() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let names = rtdb_keys::memory::object_name_key();
+        let (home, home_root, _, _) = split_images(&store, &names, &cache).await;
+        let compacted = home.step(Version(4), &compaction(3, &[100, 101], 102)).unwrap();
+        let root = written(&compacted, &home, &store).await;
+
+        let changes = crate::catalog::retirement::root_changes(&home, &compacted, Some(home_root), &root, &names, store.as_ref())
+            .await.unwrap();
+        assert!(!changes.retired.contains(&data_key(100)), "shard 1 still lists file 100: {:?}", changes.retired);
+        assert!(changes.retired.contains(&data_key(101)), "file 101 only home's image reached");
+        assert!(changes.added.contains(&data_key(102)));
+        assert!(changes.retired.contains(&root_key(&home_root, &names).unwrap()), "the superseded top page is retired");
+    }
+
+    /// SHARD-v2 §2, K11 (unrun): after a split, shard 1's compaction of a file it took over from home does not retire it while
+    /// home's image still lists it.
+    #[tokio::test]
+    async fn a_file_a_split_receiver_compacts_away_is_not_retired_while_home_lists_it() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let names = rtdb_keys::memory::object_name_key();
+        let (home, home_root, shard, entry) = split_images(&store, &names, &cache).await;
+        let compacted = shard.step(Version(4), &compaction(2, &[100], 103)).unwrap().with_frontier(Version(4), Lsn(4));
+        let shard_root = written(&compacted, &shard, &store).await;
+        let next = home.step(Version(5), &flush(2, 3, 104)).unwrap()
+            .with_shard_roots(vec![ShardRoot { root: shard_root, frontier: Version(4), through: Lsn(4), ..entry.clone() }]).unwrap();
+        let root = written(&next, &home, &store).await;
+
+        let changes = crate::catalog::retirement::root_changes(&home, &next, Some(home_root), &root, &names, store.as_ref())
+            .await.unwrap();
+        assert!(!changes.retired.contains(&data_key(100)), "home still lists file 100: {:?}", changes.retired);
+        assert!(changes.added.contains(&data_key(103)));
+        assert!(changes.retired.contains(&root_key(&entry.root, &names).unwrap()), "shard 1's superseded root is retired");
+    }
+
+    /// SHARD-v2 §2, K11 (unrun): a merge that drops shard 1 from the root of roots while home re-admits its file retires shard
+    /// 1's root and not the re-admitted file, which the record names as added.
+    #[tokio::test]
+    async fn a_merge_retires_the_merged_shard_s_root_and_not_the_files_home_readmits() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let names = rtdb_keys::memory::object_name_key();
+        let (home, _, shard, entry) = split_images(&store, &names, &cache).await;
+        let flushed = shard.step(Version(4), &flush(3, 4, 200)).unwrap().with_frontier(Version(4), Lsn(4));
+        let shard_root = written(&flushed, &shard, &store).await;
+        let listed = ShardRoot { root: shard_root, frontier: Version(4), through: Lsn(4), ..entry };
+        let before = home.step(Version(5), &flush(2, 3, 104)).unwrap().with_shard_roots(vec![listed.clone()]).unwrap();
+        let before_root = written(&before, &home, &store).await;
+        // Home re-admits shard 1's file under its own name, and its root of roots lists no shard any more.
+        let merged = before.step(Version(6), &flush(4, 5, 200)).unwrap().with_shard_roots(Vec::new()).unwrap();
+        let root = written(&merged, &before, &store).await;
+
+        let changes = crate::catalog::retirement::root_changes(&before, &merged, Some(before_root), &root, &names, store.as_ref())
+            .await.unwrap();
+        assert!(!changes.retired.contains(&data_key(200)), "home re-admitted file 200: {:?}", changes.retired);
+        assert!(changes.added.contains(&data_key(200)));
+        assert!(changes.retired.contains(&root_key(&shard_root, &names).unwrap()), "the merged shard's root is retired");
+    }
+
     /// SHARD-v2 R4: a receiver that takes over its giver's files by reference (`with_catalog_id`, no copy) reaches each of
     /// them through its own root, by the same `ObjectRef` life edges the giver's root does, so a file a live receiver
     /// references is reachable and the giver's disposal cannot reclaim it.
