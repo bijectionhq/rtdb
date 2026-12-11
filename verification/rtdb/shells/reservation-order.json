@@ -32,7 +32,7 @@
       ],
       "require": {
         "a remote redemption carries the deciding identity to home, additive on the reserve verb (SHARD-v2 R40)": "predecessor: conflict\\.deciding\\(\\)\\.map\\(\\|id\\| id\\.predecessor\\), attempt: conflict\\.deciding\\(\\)\\.map\\(\\|id\\| id\\.attempt\\.to_vec\\(\\)\\)",
-        "home redeems the identity a remote reserve names, and refuses half of it (SHARD-v2 R40)": "\\(Some\\(predecessor\\), Some\\(attempt\\)\\) => \\{\\s*conflict = conflict\\.redeeming\\(rtdb_typed::reservation::ConflictId \\{ predecessor, attempt: array\\(attempt, \"deciding attempt\"\\)\\? \\}\\);\\s*\\}\\s*_ => return Err\\(malformed"
+        "home redeems the identity a remote reserve names, and refuses half of it (SHARD-v2 R40)": "\\(Some\\(predecessor\\), Some\\(attempt\\)\\) => \\{\\s*conflict = conflict\\.redeeming\\(rtdb_shard::reservation::ConflictId \\{ predecessor, attempt: array\\(attempt, \"deciding attempt\"\\)\\? \\}\\);\\s*\\}\\s*_ => return Err\\(malformed"
       }
     },
     {
