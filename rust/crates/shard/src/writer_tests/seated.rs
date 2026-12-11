@@ -2643,3 +2643,52 @@ async fn the_files_a_merge_readmits_are_still_read_at_home_after_collection() {
     assert!(stored(&cell, &merged).await, "every object of a re-admitted file is still stored");
     assert_eq!(super::visible_docs(&writer).await, 4, "home reads shard 1's two rows and its own two");
 }
+
+/// R79 §3.2 "Sources of seals" 4: an owner writer keeps its own database's seal archive with home's code (`ArchiveFeed`): once
+/// its appends fill a pack, the pack is archived before the append that filled it answers, and a retained cut of the owner's
+/// opens from the archive with the owner's `PLACED` frame under its original seal, whatever its log still holds. Fixture guessed
+/// from `a_shard_flush_root_records_...`: every `transact` below appends at least one owner frame, so 256 of them (the writer's
+/// `PACK_RECORDS`) fill the owner's first pack.
+#[tokio::test]
+async fn an_owner_writer_archives_its_full_packs_in_its_own_database_before_it_answers() {
+    use crate::ShardWriter;
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_value::{id::Place, coord::Version};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
+    let databases: Arc<dyn crate::ShardDatabases> = writer.shard_databases().unwrap();
+    let mut runtime = writer.shard_runtime().unwrap();
+    runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
+    let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options().database, writer.catalogs());
+    let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options().memory));
+    let unpublished = rtdb_fold_persisted::catalog::UnpublishedBudget::new(writer.options().limits).unwrap();
+    let port = own_shard_port(&runtime.home, databases, ShardId(1)).await;
+    let owner = port.database();
+    let parts = runtime.writer_parts(ShardId(1), 1, durable, unpublished, Version(0)).unwrap();
+    let mut one = ShardWriter::open(crate::ShardWriterParts { port: port as Arc<dyn crate::ShardPort>, ..parts }).await.unwrap();
+    let units = cell.units();
+    let archive = rtdb_unit_store::seal_archive::Archive::new(units.as_ref(), "test", owner);
+    assert!(archive.certified_ranges().await.unwrap().1.is_empty(), "no pack is due before the owner fills one");
+
+    for key in 0..256_u32 {
+        let name = format!("owner-pack-{key:04}");
+        one.transact(&[shard_delete(name.as_bytes(), Place::At([0x50, 0, 0, 0]))]).await.remove(0).unwrap();
+    }
+    // The append that filled the pack answered only after the pack was archived.
+    let (_, ranges) = archive.certified_ranges().await.unwrap();
+    let &(first, last) = ranges.first().expect("the owner's first full pack is archived in its own database");
+    assert!(last >= first);
+    let kept = archive.cut(Lsn(first)).await.unwrap().expect("a retained owner cut opens from the owner's archive");
+    assert!(kept.frame.opening.header.placed(), "an owner database's frame carries PLACED (R79 §3.1)");
+    assert!(kept.witness.seal.is_some_and(|seal| seal.verifies_batch(&kept.witness.genesis.header())),
+        "the archived frame stands under the owner's original seal");
+    assert_eq!(rtdb_log::log_address::database(&kept.witness.genesis.db).into_bytes(), owner.into_bytes(),
+        "the pack lies in the owner's own database's archive, not home's");
+    let home_archive = rtdb_unit_store::seal_archive::Archive::new(units.as_ref(), "test", DATABASE);
+    assert!(home_archive.cut(Lsn(first)).await.unwrap().is_none_or(|home| home.witness.genesis.db != kept.witness.genesis.db),
+        "home's archive holds no owner pack");
+}

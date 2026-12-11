@@ -16999,6 +16999,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("mark-fold-header", law, original, mutants)
 
+    def test_owners_feed_their_seal_archive_before_replying(self):
+        """R79 §3.2 "Sources of seals" 4: every owner writer feeds its own database's seal archive with home's code."""
+        for law, original, mutants in (
+            ("an owner writer keeps the packs its append made due in its own archive before the append answers (R79 §3.2)",
+             "if let Some(archive) = &self.archive {\n            archive.keep_committed(seat, Lsn(first.0 - 1), last).await?;\n        }",
+             ("if let Some(archive) = &self.archive {\n            let _ = archive.keep_committed(seat, Lsn(first.0 - 1), last);\n        }",
+              "if let Some(archive) = &self.archive {\n            archive.keep_committed(seat, last, last).await?;\n        }")),
+            ("every owner writer's seat feeds its own database's seal archive (R79 §3.2)",
+             "segment = segment.with_archive(self.archive.feed(database, epoch));",
+             ("let _ = self.archive.feed(database, epoch);",
+              "segment = segment.with_archive(self.archive.feed(self.home.database(), epoch));")),
+            ("every owner writer's seat feeds its own database's seal archive (R79 §3.2)",
+             "let (db_log, log) = self.segment_home_log(database, seat, head, true)?;",
+             ("let (db_log, log) = self.segment_home_log(database, seat, head, false)?;",)),
+            ("home and owners keep packs through one feed, due by one rule (R79 §3.2)",
+             "let (rolled, full) = packs_due(before.0, through.0, segment_base);",
+             ("let (rolled, full) = (false, false);",)),
+            ("home's writer decides due packs by the shared rule (R79 §3.2)",
+             "let (rolled, full) = super::cut_evidence::packs_due(before, through.0, segment_base);",
+             ("let (rolled, full) = (before <= segment_base, false);",)),
+        ):
+            self.check_rejected_replacements("owner-seal-archive", law, original, mutants)
+
     def test_the_mark_fold_trees_proofs_and_header_bits(self):
         """R79 §3.1, §3.3: the Merkle trees, the range proof, the fold's one encoding, PLACED and HEADER_CONTROL."""
         for law, original, mutants in (

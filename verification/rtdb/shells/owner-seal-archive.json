@@ -1,0 +1,30 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/home_log.rs"
+      ],
+      "require": {
+        "an owner writer keeps the packs its append made due in its own archive before the append answers (R79 §3.2)": "if\\s+let\\s+Some\\(archive\\)\\s+=\\s+\\&self\\.archive\\s+\\{\\s*archive\\.keep_committed\\(seat,\\s+Lsn\\(first\\.0\\s+\\-\\s+1\\),\\s+last\\)\\.await\\?;\\s*\\}\\s*let\\s+seal\\s+=\\s+seat\\.writer\\.committed_seal\\(last\\)\\.await[\\s\\S]*?Ok\\(HomeAppended\\s+\\{\\s+seal:\\s+seal\\.chain,\\s+upper\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/own_db.rs"
+      ],
+      "require": {
+        "every owner writer's seat feeds its own database's seal archive (R79 §3.2)": "if\\s+writes\\s+\\&\\&\\s+self\\.registering\\s+\\{\\s*segment\\s+=\\s+segment\\.with_archive\\(self\\.archive\\.feed\\(database,\\s+epoch\\)\\);\\s*\\}[\\s\\S]*?let\\s+\\(db_log,\\s+log\\)\\s+=\\s+self\\.segment_home_log\\(database,\\s+seat,\\s+head,\\s+true\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/cut_evidence.rs",
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "home and owners keep packs through one feed, due by one rule (R79 §3.2)": "self\\.archive_feed\\(epoch\\)\\.keep_packs\\(log,\\s+head,\\s+segment,\\s+through,\\s+closed,\\s+self\\.birth_segment\\(segment\\)\\)\\.await[\\s\\S]*?pub\\s+async\\s+fn\\s+keep_committed\\(\\&self,\\s+seat:\\s+\\&SeatedLog,\\s+before:\\s+Lsn,\\s+through:\\s+Lsn\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{[\\s\\S]*?packs_due\\(before\\.0,\\s+through\\.0,\\s+segment_base\\)",
+        "home's writer decides due packs by the shared rule (R79 §3.2)": "let\\s+\\(rolled,\\s+full\\)\\s+=\\s+super::cut_evidence::packs_due\\(before,\\s+through\\.0,\\s+segment_base\\);"
+      }
+    }
+  ]
+}

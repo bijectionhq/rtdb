@@ -3315,3 +3315,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   A reaction-custody handoff replay cannot change ordinary slots.
 - maps-to: SHARD-v2 R60 §3, §4 and S2, P1 §4 seam D; `spec/shard.allium`; `verification/rtdb/shells/shard-restore-in-place.json`.
 - mutation-controls: skip an owner's ROW rewind, read the current head instead of C, remove its cell filter, omit deletion of slots absent at C, publish without its marker, or replay ordinary handoff slots along with reaction custody.
+
+## R79 §3.2: owner writers feed their seal archives through home's pack code
+
+- status: todo
+- files: `rust/crates/writer/src/multi/cut_evidence.rs` (`ArchiveSource`, `ArchiveFeed::{keep_packs, keep_committed}`, `packs_due`; `WriteView::keep_evidence` now delegates), `rust/crates/writer/src/multi/writer.rs` (home's commit decides due packs by `packs_due`), `rust/crates/shard/src/home_log.rs` (`SegmentHomeLog::append` keeps due packs before answering), `rust/crates/shard/src/own_db.rs` (every owner seat gets its database's feed).
+- obligation: (1) re-point the mounts in `RTDB/Multi/GroupCommit.lean`, `RTDB/Serve/ForkBirthRetention.lean`, `RTDB/Reclaim/PlacedRegister.lean` from `WriteView::keep_evidence`'s body to `ArchiveFeed::keep_packs` (same steps, same order: pack, publish keys, repair name, index); (2) for owners: every Exact cut of an owner database at or above its restorable floor is, once its pack is full or its segment fenced, in that database's archive before the append that completed it answers, so a retained cut's owner seal outlives the segment (R79 §3.2 "Sources of seals" 4).
+- maps-to: R79 NOTE-final §3.2, §10 seams (rtdb-writer: the owner archive feed); `verification/rtdb/shells/owner-seal-archive.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_owners_feed_their_seal_archive_before_replying`.

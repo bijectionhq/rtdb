@@ -310,6 +310,9 @@ pub struct SegmentHomeLog {
     next: Mutex<Lsn>,
     /// The newest keeper-witnessed lower bound a frame appended through this log carries.
     carried: Mutex<Option<Timestamp>>,
+    /// R79 §3.2: the seal archive of the owner database this log appends to, which every acknowledged append feeds before it
+    /// answers, as home's writer feeds its own. `None` for home's log, whose writer feeds home's archive, and for a reader.
+    archive: Option<rtdb_writer::cut_evidence::ArchiveFeed>,
 }
 
 impl SegmentHomeLog {
@@ -317,8 +320,14 @@ impl SegmentHomeLog {
     pub fn new(db_log: SegmentLog, epoch: WriterEpoch, head: Lsn) -> Result<Self> {
         Ok(Self {
             db_log, epoch, census_fence_reader: None, deadlines: None, enrolled: Mutex::new(None), next: Mutex::new(next(head)?),
-            carried: Mutex::new(None),
+            carried: Mutex::new(None), archive: None,
         })
+    }
+
+    /// This log, an owner writer's, feeding `archive`, its own database's seal archive, after every acknowledged append and
+    /// before the append answers (R79 §3.2 "Sources of seals" 4).
+    pub fn with_archive(self, archive: rtdb_writer::cut_evidence::ArchiveFeed) -> Self {
+        Self { archive: Some(archive), ..self }
     }
 
     /// Attaches a census fence reader so grants and appends honor the database's durable census read fence.
@@ -895,6 +904,11 @@ impl HomeLog for SegmentHomeLog {
         }
         let seat = self.db_log.seat()
             .ok_or_else(rtdb_log::no_writer)?;
+        // R79 §3.2: an owner keeps the packs this append made due in its own database's archive before it answers, as home's
+        // writer keeps its own after each commit, so a retained cut's owner seal outlives the segment that holds it.
+        if let Some(archive) = &self.archive {
+            archive.keep_committed(seat, Lsn(first.0 - 1), last).await?;
+        }
         let seal = seat.writer.committed_seal(last).await.map_err(|error| segment_log_error(log_error(error)))?;
         Ok(HomeAppended { seal: seal.chain, upper })
     }

@@ -200,7 +200,7 @@
       ],
       "require": {
         "original cut evidence reads the original keeper seal or its pack": "if let Some\\(\\(log, segment\\)\\) = holding\\.filter\\(\\|\\(log, segment\\)\\| segment\\.genesis\\.db == log\\.db\\) \\{\\s*match log\\.frame_batch\\(&segment, at\\)\\.await \\{\\s*Ok\\(batch\\) => return batch\\.take\\(at\\)\\.map\\(Some\\),\\s*Err\\(error\\) if matches!\\(error\\.category\\(\\), AnomalyCategory::NotFound \\| AnomalyCategory::Unavailable\\) => \\{\\}\\s*Err\\(error\\) => return Err\\(error\\),\\s*\\}\\s*\\}\\s*(?://[^\\n]*\\s*)*if let Some\\(kept\\) = self\\.kept_cut\\(at\\)\\.await\\? \\{\\s*return Ok\\(Some\\(kept\\)\\);\\s*\\}",
-        "the pack lands before the segment key is released": "let bytes = seal_pack::encode\\(&segment\\.genesis, &seals, &openings\\)\\?;[\\s\\S]*?let pack = archive\\.keep\\(publication\\.store\\.as_ref\\(\\), range, bytes\\)\\.await\\?;\\s*publication\\.keys\\.publish\\(\\)\\.await\\?;\\s*archive\\.repair_pack_name\\(&pack, options\\.units\\.keys\\(\\), &publication\\.keys\\)\\.await\\?;\\s*archive\\.publish\\(pack\\)\\.await\\?;"
+        "the pack lands before the segment key is released": "let bytes = seal_pack::encode\\(&segment\\.genesis, &seals, &openings\\)\\?;[\\s\\S]*?let pack = archive\\.keep\\(publication\\.store\\.as_ref\\(\\), range, bytes\\)\\.await\\?;\\s*publication\\.keys\\.publish\\(\\)\\.await\\?;\\s*archive\\.repair_pack_name\\(&pack, self\\.source\\.units\\.keys\\(\\), &publication\\.keys\\)\\.await\\?;\\s*archive\\.publish\\(pack\\)\\.await\\?;"
       }
     },
     {

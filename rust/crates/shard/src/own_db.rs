@@ -39,6 +39,15 @@ use uuid::Uuid;
 use super::home_log::{HomeLog, SegmentHomeLog};
 use super::own_log::{OwnStorage, ShardDatabases};
 
+/// Where `core`'s database family keeps its seal archives: its store, storage domain and units (R79 §3.2). Its owner databases'
+/// archives lie beside home's, sealed under the family's units as home's packs are.
+fn archive_source(core: &rtdb_writer::WriterCore) -> rtdb_writer::cut_evidence::ArchiveSource {
+    let options = core.options();
+    rtdb_writer::cut_evidence::ArchiveSource {
+        store: Arc::clone(core.unit_store()), domain: options.domain.clone(), units: options.units.clone(),
+    }
+}
+
 /// How many times a disposal reads the head again after it moved or reported another end.
 const DISPOSE_ATTEMPTS: usize = 4;
 
@@ -60,6 +69,8 @@ pub struct LogShardDatabases {
     unpublished: u64,
     /// The newest writer's seat on each shard database, which a trim drops that database's segments through.
     seats: Mutex<BTreeMap<Uuid, SegmentLog>>,
+    /// Where the shard databases' seal archives lie (R79 §3.2): every owner seat feeds its own database's.
+    archive: rtdb_writer::cut_evidence::ArchiveSource,
     /// Whether each seat is an owner's that registers its segments with home before appending there (R79 §3.2, CR9). A lost
     /// home's successor seats its owners transiently, with no home to register with ([`Self::over_reader`]): D′ is born
     /// never placed (R79 §6), and the owners it composes are retired, so their frames are never a placed reply's evidence.
@@ -89,11 +100,17 @@ impl LogShardDatabases {
 
     /// `owners` resolves the pool each shard database lies in: the database's hosted resolver
     /// (`WriterCore::owner_pool_resolver`, `DatabaseOpener::owner_pool_resolver`), or home's own pool for a standalone database.
+    /// `archive` is where every owner seat's database keeps its seal archive (R79 §3.2).
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         home: DatabaseLog, owners: Arc<dyn OwnerPoolResolver>, store: Arc<UnitStore>, protection: Arc<dyn RecordProtection>,
         runtime_now: Arc<dyn Fn() -> std::time::Instant + Send + Sync>, unpublished: u64,
+        archive: rtdb_writer::cut_evidence::ArchiveSource,
     ) -> Self {
-        Self { home, owners, store, protection, runtime_now, deadlines: None, unpublished, seats: Mutex::new(BTreeMap::new()), registering: true }
+        Self {
+            home, owners, store, protection, runtime_now, deadlines: None, unpublished, seats: Mutex::new(BTreeMap::new()), registering: true,
+            archive,
+        }
     }
 
     /// These databases, each settling the row deadlines its frames edit into `deadlines` (SHARD-v2 R12).
@@ -111,7 +128,7 @@ impl LogShardDatabases {
             registering: false,
             ..Self::new(
                 home, owners, Arc::clone(core.unit_store()), protection, Arc::new(move || monotonic.now().into_std()),
-                core.options().limits.unpublished_bytes,
+                core.options().limits.unpublished_bytes, archive_source(core),
             )
         })
     }
@@ -139,7 +156,7 @@ impl LogShardDatabases {
             log, writer: Arc::new(Seat::reading(segment, tail, move || now())), epoch: WriterEpoch(current.version.0),
             witnessed: self.witnessed(),
         };
-        self.home_log(database, seat, head)
+        self.home_log(database, seat, head, false)
     }
 
     /// `database`'s log in the pool it lies in now: a sibling of home's where it was born under this home, the earlier
@@ -156,15 +173,20 @@ impl LogShardDatabases {
 
     /// `database`'s log over `seat`, as home's log appends: each frame sealed under home's protection at the
     /// coordinates the port places it at, the next append starting after `head`.
-    fn home_log(&self, database: Uuid, seat: SeatedLog, head: Lsn) -> Result<Arc<dyn HomeLog>> {
-        Ok(self.segment_home_log(database, seat, head)?.1)
+    fn home_log(&self, database: Uuid, seat: SeatedLog, head: Lsn, writes: bool) -> Result<Arc<dyn HomeLog>> {
+        Ok(self.segment_home_log(database, seat, head, writes)?.1)
     }
 
     /// [`Self::home_log`], with the seated log it appends through.
-    fn segment_home_log(&self, database: Uuid, seat: SeatedLog, head: Lsn) -> Result<(SegmentLog, Arc<dyn HomeLog>)> {
+    /// `writes` says the seat is an owner writer's, whose appends feed its database's seal archive (R79 §3.2): a reader's seat
+    /// appends nothing, and a lost home's transient seats retire with it.
+    fn segment_home_log(&self, database: Uuid, seat: SeatedLog, head: Lsn, writes: bool) -> Result<(SegmentLog, Arc<dyn HomeLog>)> {
         let epoch = seat.epoch;
         let db_log = SegmentLog::new(database).with_record_protection(Arc::clone(&self.protection)).seated(seat);
         let mut segment = SegmentHomeLog::new(db_log.clone(), epoch, head)?;
+        if writes && self.registering {
+            segment = segment.with_archive(self.archive.feed(database, epoch));
+        }
         if let Some(deadlines) = &self.deadlines {
             segment = segment.with_deadlines(deadlines.clone());
         }
@@ -196,7 +218,7 @@ impl LogShardDatabases {
                 .attributed_to(Some(self.home.database()))),
             log, epoch: WriterEpoch(version.0), witnessed: self.witnessed(),
         };
-        let (db_log, log) = self.segment_home_log(database, seat, head)?;
+        let (db_log, log) = self.segment_home_log(database, seat, head, true)?;
         self.seats.lock().unwrap_or_else(|error| error.into_inner()).insert(database, db_log);
         Ok(log)
     }
@@ -441,7 +463,7 @@ impl OwnDbCore for rtdb_writer::WriterCore {
         let owners = self.owner_pool_resolver().cloned().unwrap_or_else(|| Arc::new(seat.log.pool()));
         Ok(Arc::new(LogShardDatabases::new(
             seat.log.clone(), owners, Arc::clone(self.unit_store()), protection, Arc::new(move || monotonic.now().into_std()),
-            self.options().limits.unpublished_bytes,
+            self.options().limits.unpublished_bytes, archive_source(self),
         ).with_deadlines(self.shard_deadlines())))
     }
 

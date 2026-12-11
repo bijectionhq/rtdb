@@ -3084,11 +3084,12 @@ impl Writes<'_> {
             self.database.row_expiry.arm(deadline);
         }
         let segment_base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.predecessor_end().0;
-        if before <= segment_base {
+        // R79 §3.2: the packs a commit makes due, decided as every owner writer decides them (`ArchiveFeed::keep_committed`).
+        let (rolled, full) = super::cut_evidence::packs_due(before, through.0, segment_base);
+        if rolled {
             self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         }
-        let pack_records = super::cut_evidence::PACK_RECORDS;
-        if before.saturating_sub(segment_base) / pack_records < through.0.saturating_sub(segment_base) / pack_records {
+        if full {
             self.database.write_view().keep_full_evidence_packs(writer_epoch, through).await?;
         }
         let stream = self.database.state().stream;

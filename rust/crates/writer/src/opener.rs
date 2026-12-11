@@ -264,6 +264,17 @@ impl DatabaseOpener {
     }
 
     /// The key every iid of `db_id` is derived under, from its lineage secret.
+    /// Where `db_id`'s family keeps its seal archives (R79 §3.2): the store, the domain and the family's units, confined as
+    /// [`Self::open`] confines a writer's. A node that runs an owner of `db_id` away from its home feeds the owner's archive
+    /// through it.
+    pub async fn archive_source(&self, db_id: Uuid) -> Result<crate::cut_evidence::ArchiveSource> {
+        let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
+        Ok(crate::cut_evidence::ArchiveSource {
+            store: Arc::clone(&self.store), domain: self.domain.as_str().to_owned(),
+            units: UnitStore::confined_to(self.units.clone(), rtdb_keys::names::LineageId(founder.into_bytes())),
+        })
+    }
+
     pub async fn lineage_keys(&self, db_id: Uuid) -> Result<rtdb_keys::lineage::LineageKeys> {
         rtdb_keys::lineage::LineageKeys::of(&*self.settings.lineage_secrets.of(*db_id.as_bytes())).await
     }

@@ -8,6 +8,10 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 use super::writer::WriteView;
+use rtdb_log::segment_log::SeatedLog;
+use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
+use rtdb_value::coord::WriterEpoch;
+use std::sync::Arc;
 
 const ARCHIVE_PAGE: usize = 128;
 pub(super) const PACK_RECORDS: u64 = 256;
@@ -214,46 +218,14 @@ impl WriteView<'_> {
         &self, epoch: super::AppendAuthority, log: &DatabaseLog, head: &Versioned<Head>,
         segment: &SegmentRef, through: Lsn, closed: bool,
     ) -> Result<()> {
-        if through < segment.genesis.base { return Ok(()); }
-        let floor = RestorableFloor::from_head(head).map_err(log_error)?;
-        if through.0 < floor.position { return Ok(()); }
+        self.archive_feed(epoch).keep_packs(log, head, segment, through, closed, self.birth_segment(segment)).await
+    }
+
+    /// Home's archive feed: its packs sealed under the publications `publications_under(epoch)` gives its flushes.
+    fn archive_feed(&self, epoch: super::AppendAuthority) -> ArchiveFeed {
         let options = &self.database.options;
-        let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database);
-        let Some(first) = archive.first_unarchived(archive_range(segment, through)).await? else { return Ok(()); };
-        let mut first = Lsn(first);
-        while first <= through {
-            let target = Lsn(first.0.saturating_add(PACK_RECORDS - 1));
-            if !closed && target > through { break; }
-            let seals = pack_seals(log, segment, Lsn(first.0 - 1), target.min(through), through).await?;
-            let last = seals.last().ok_or_else(invalid_evidence)?.last;
-            let mut at = first;
-            let mut openings = Vec::new();
-            'records: loop {
-                let max = (last.0 - at.0 + 1).min(ARCHIVE_PAGE as u64) as usize;
-                let page = log.segments.read(segment, at, max).await.map_err(log_error)?;
-                if page.records.is_empty() { return Err(invalid_evidence()); }
-                for (position, record) in page.records {
-                    if position != at { return Err(invalid_evidence()); }
-                    let opening = StoredFrame::opening(&record.bytes)?;
-                    if opening.commitment()? != record.plain_commit { return Err(invalid_evidence()); }
-                    openings.push(opening);
-                    if at == last { break 'records; }
-                    at = next(at)?;
-                }
-            }
-            let birth = first == segment.genesis.base && self.birth_segment(segment);
-            if birth != openings.first().is_some_and(|frame| frame.header.birth().is_some()) { return Err(invalid_evidence()); }
-            let bytes = seal_pack::encode(&segment.genesis, &seals, &openings)?;
-            let publication = self.database.flush_read().publications_under(epoch).publication();
-            let range = SegmentRange { first: first.0, last: last.0, segment: segment.id.0 };
-            let pack = archive.keep(publication.store.as_ref(), range, bytes).await?;
-            publication.keys.publish().await?;
-            archive.repair_pack_name(&pack, options.units.keys(), &publication.keys).await?;
-            archive.publish(pack).await?;
-            if last == through { break; }
-            first = next(last)?;
-        }
-        Ok(())
+        ArchiveSource { store: Arc::clone(&self.database.store), domain: options.domain.clone(), units: options.units.clone() }
+            .feed(options.database, WriterEpoch::new(epoch.epoch.0))
     }
 
     pub async fn puncture_parked_records(&self, log: &DatabaseLog, segment: &SegmentRef, coverage: &logkeeper_contract::Checkpoint) -> Result<()> {
@@ -376,6 +348,116 @@ pub async fn drop_journalled_segment(
     }
     records.acknowledge_segment_drop(log, segment_id).await.map_err(DropCoveredError::Evidence)?;
     Ok(DropDisposition::Dropped)
+}
+
+/// Where a database family's seal archives lie and what seals their packs (SEALREC-v1, R79 §3.2 "Sources of seals" 4): the
+/// store, the storage domain and the family's units. Home's writer feeds its own database's archive through it, and every owner
+/// writer of a placed database feeds its own database's, with the one code ([`ArchiveFeed::keep_packs`]).
+#[derive(Clone)]
+pub struct ArchiveSource {
+    pub store: Arc<UnitStore>,
+    pub domain: String,
+    pub units: LineageStore,
+}
+
+impl ArchiveSource {
+    /// The feed of `database`'s archive, its packs sealed under publications tagged with the writer epoch `epoch`, as a writer's
+    /// own publications are.
+    pub fn feed(&self, database: Uuid, epoch: WriterEpoch) -> ArchiveFeed {
+        ArchiveFeed { tag: UploadTag::writer(Arc::clone(&self.store), database, epoch), source: self.clone(), database }
+    }
+}
+
+/// One database's seal archive feed under one writer epoch (R79 §3.2): what keeps the packs of the segments that writer
+/// appended to.
+#[derive(Clone)]
+pub struct ArchiveFeed {
+    source: ArchiveSource,
+    database: Uuid,
+    tag: UploadTag,
+}
+
+/// Whether a commit that moved a seat's acknowledged head from `before` to `through`, on a segment whose records start after
+/// `segment_base`, makes packs due: the fenced segments' once the seat rolled since `before`, and the seat's own full packs once
+/// the commit crossed a pack boundary. Home's writer and every owner writer decide by it (R79 §3.2).
+pub fn packs_due(before: u64, through: u64, segment_base: u64) -> (bool, bool) {
+    let rolled = before <= segment_base;
+    let full = before.saturating_sub(segment_base) / PACK_RECORDS < through.saturating_sub(segment_base) / PACK_RECORDS;
+    (rolled, full)
+}
+
+impl ArchiveFeed {
+    pub fn database(&self) -> Uuid { self.database }
+
+    fn archive(&self) -> Archive<'_> {
+        Archive::new(self.source.store.as_ref(), &self.source.domain, self.database)
+    }
+
+    /// Keeps the packs of `segment` through `through` that the archive does not hold: every one where the segment is `closed`
+    /// (a roll fenced it), else only full ones. `birth` says the segment's first record is the database's birth frame.
+    pub async fn keep_packs(
+        &self, log: &DatabaseLog, head: &Versioned<Head>, segment: &SegmentRef, through: Lsn, closed: bool, birth: bool,
+    ) -> Result<()> {
+        if through < segment.genesis.base { return Ok(()); }
+        let floor = RestorableFloor::from_head(head).map_err(log_error)?;
+        if through.0 < floor.position { return Ok(()); }
+        let archive = self.archive();
+        let Some(first) = archive.first_unarchived(archive_range(segment, through)).await? else { return Ok(()); };
+        let mut first = Lsn(first);
+        while first <= through {
+            let target = Lsn(first.0.saturating_add(PACK_RECORDS - 1));
+            if !closed && target > through { break; }
+            let seals = pack_seals(log, segment, Lsn(first.0 - 1), target.min(through), through).await?;
+            let last = seals.last().ok_or_else(invalid_evidence)?.last;
+            let mut at = first;
+            let mut openings = Vec::new();
+            'records: loop {
+                let max = (last.0 - at.0 + 1).min(ARCHIVE_PAGE as u64) as usize;
+                let page = log.segments.read(segment, at, max).await.map_err(log_error)?;
+                if page.records.is_empty() { return Err(invalid_evidence()); }
+                for (position, record) in page.records {
+                    if position != at { return Err(invalid_evidence()); }
+                    let opening = StoredFrame::opening(&record.bytes)?;
+                    if opening.commitment()? != record.plain_commit { return Err(invalid_evidence()); }
+                    openings.push(opening);
+                    if at == last { break 'records; }
+                    at = next(at)?;
+                }
+            }
+            let born = first == segment.genesis.base && birth;
+            if born != openings.first().is_some_and(|frame| frame.header.birth().is_some()) { return Err(invalid_evidence()); }
+            let bytes = seal_pack::encode(&segment.genesis, &seals, &openings)?;
+            let publication = super::flush::Publications::sealed(self.source.units.clone(), self.tag.clone()).publication();
+            let range = SegmentRange { first: first.0, last: last.0, segment: segment.id.0 };
+            let pack = archive.keep(publication.store.as_ref(), range, bytes).await?;
+            publication.keys.publish().await?;
+            archive.repair_pack_name(&pack, self.source.units.keys(), &publication.keys).await?;
+            archive.publish(pack).await?;
+            if last == through { break; }
+            first = next(last)?;
+        }
+        Ok(())
+    }
+
+    /// What an owner writer runs after each acknowledged append, before its reply (R79 §3.2): the packs [`packs_due`] makes due
+    /// on `seat`, whose head moved from `before` to `through`, exactly as home's writer keeps its own after each commit. An owner
+    /// database is born on an empty root, never forked, so no segment of it opens with a birth frame.
+    pub async fn keep_committed(&self, seat: &SeatedLog, before: Lsn, through: Lsn) -> Result<()> {
+        let stand = seat.stand();
+        let segment_base = stand.segment.genesis.predecessor_end().0;
+        let (rolled, full) = packs_due(before.0, through.0, segment_base);
+        if !rolled && !full { return Ok(()); }
+        let head = seat.log.head().await.map_err(log_error)?;
+        if rolled {
+            for (segment, next_segment) in stand.tail.iter().zip(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))) {
+                self.keep_packs(&seat.log, &head, segment, next_segment.genesis.predecessor_end(), true, false).await?;
+            }
+        }
+        if full {
+            self.keep_packs(&seat.log, &head, &stand.segment, through, false, false).await?;
+        }
+        Ok(())
+    }
 }
 
 async fn pack_seals(log: &DatabaseLog, segment: &SegmentRef, mut after: Lsn, target: Lsn, through: Lsn) -> Result<Vec<BatchSeal>> {
