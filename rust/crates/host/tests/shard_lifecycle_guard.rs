@@ -269,6 +269,56 @@ async fn a_fork_after_a_split_a_merge_and_a_re_split_composes_every_owner_at_the
     assert!(born.filtered.as_ref().is_some_and(|selected| selected.position == position), "the filtered child is born at the cut");
 }
 
+/// SHARD-v2 R60 P1 §4 (UNRUN; fixtures guessed: shard 1's definition takes versions home's log never holds, so the root of roots'
+/// version frontier passes home's log position; the child is borne and seated at epoch 1): a fork child of a database of shards caps
+/// its inherited files at its root of roots' version frontier, never home's log position, and its own line starts above that cap,
+/// so its first write is never capped as inherited.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fork_child_of_shards_caps_at_its_root_frontier_and_writes_above_it() {
+    let clock = Arc::new(AtomicI64::new(100));
+    let (cell, writer, _defined) = flushed(&clock).await;
+    writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), second_quarter()).await.unwrap();
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    clock.store(300, Ordering::SeqCst);
+    let later = adapter::Mutation::Define(TableDef {
+        table: TableName::new("app", "later").unwrap(),
+        columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+        indexes: Vec::new(), valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
+    });
+    writer.adapter_submit(
+        epoch, [9; 32], adapter::Submit { database_id, retry_key: vec![9; 16], guards: vec![], ops: vec![later], alternative: None, within: None },
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    ).await.unwrap();
+
+    let child = Uuid::from_u128(0x5348_4152_4452_3660);
+    let image = writer.fork_image(child, ForkFrom::Head, None, WINDOW, None, None).await.expect("a fork of a database of shards composes");
+    assert_composed(&image, child);
+    let ColdRoot::Fork(fork) = image.decode().unwrap() else { panic!("a fork root") };
+    let ForkCut::Exact { position, .. } = fork.cut else { panic!("a composed birth reads one exact cut") };
+    cell.logs().bear(child, &image).await.expect("the child is born on its composed root");
+    let seated = cell.writer(child, 1).await;
+    let head = seated.applied_head().await.unwrap();
+    let capped = head.meta.fork_caps().iter().map(|cap| cap.at).max().expect("the composed child holds its birth cap");
+    assert!(capped >= position, "the cap judges inherited files through the root of roots' version frontier, at or above the cut");
+    assert_eq!(head.meta.fork_line_start(fork.at + 1), (capped > fork.at).then(|| rtdb_value::coord::Version(capped + 1)));
+
+    let child_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(seated.database_id())).bytes();
+    let child_epoch = seated.adapter_writer().await.unwrap().epoch;
+    clock.store(400, Ordering::SeqCst);
+    let own = adapter::Mutation::Define(TableDef {
+        table: TableName::new("app", "own").unwrap(),
+        columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+        indexes: Vec::new(), valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
+    });
+    let (written, _) = seated.adapter_submit(
+        child_epoch, [10; 32], adapter::Submit { database_id: child_id, retry_key: vec![10; 16], guards: vec![], ops: vec![own], alternative: None, within: None },
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    ).await.unwrap();
+    assert!(written.basis.position() > capped, "the child's own write lies above its birth cap");
+}
+
 /// SHARD-v2 R60 P1 §4, S1 (UNRUN; fixtures guessed: nothing is written between the retained root and the fork root, so both are
 /// the same root of roots): a filtered fork of a database of shards selects over the composed head, every owner's rows read once
 /// through its mask, and owns the rows it selected rather than a composed catalog.

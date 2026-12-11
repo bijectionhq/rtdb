@@ -347,8 +347,11 @@ impl Committed {
                 let mut state = Self::over(head, catalogs, receipt_retention, next(Lsn(fork.at))?, None).await?;
                 // SHARD-v2 R60 RV2: the successor `D′` of a lost home of shards places its first frame at `F′`, through the aligned
                 // offset its birth fixes (A6), above every version the lost line used. Every other birth's first frame fixes it.
-                if let Some(first) = succession {
-                    state.stream = FrameCoordinates::aligned_at(next(Lsn(fork.at))?, first)?;
+                // A fork child composed from a database of shards places its first frame above its birth cap, its parent's root of
+                // roots' version frontier (R60 P1 §4); at one aligned stream the cap lies below its first log position.
+                let first_lsn = next(Lsn(fork.at))?;
+                if let Some(first) = succession.or_else(|| state.transactions.head().meta.fork_line_start(first_lsn.0)) {
+                    state.stream = FrameCoordinates::aligned_at(first_lsn, first)?;
                     state.stream_fixed = true;
                 }
                 state.expected_fork_filter_digest = fork.filtered_child(fork.parent, database).map(|image| image.filter_digest);

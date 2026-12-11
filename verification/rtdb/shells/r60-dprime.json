@@ -135,7 +135,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "D′'s replay fixes its stream at F′ from its birth succession before any frame folds (SHARD-v2 R60 RV2, A6)": "let\\s+succession\\s+=\\s+head\\.meta\\.birth_succession\\(\\);\\s+let\\s+mut\\s+state\\s+=\\s+Self::over\\(head,[^;]*;(?:\\s*//[^\\n]*)*\\s*if\\s+let\\s+Some\\(first\\)\\s+=\\s+succession\\s+\\{\\s+state\\.stream\\s+=\\s+FrameCoordinates::aligned_at\\(next\\(Lsn\\(fork\\.at\\)\\)\\?,\\s+first\\)\\?;\\s+state\\.stream_fixed\\s+=\\s+true;\\s+\\}"
+        "D′'s replay fixes its stream at F′ from its birth succession before any frame folds (SHARD-v2 R60 RV2, A6)": "let\\s+succession\\s+=\\s+head\\.meta\\.birth_succession\\(\\);\\s+let\\s+mut\\s+state\\s+=\\s+Self::over\\(head,[^;]*;(?:\\s*//[^\\n]*)*\\s*let\\s+first_lsn\\s+=\\s+next\\(Lsn\\(fork\\.at\\)\\)\\?;\\s+if\\s+let\\s+Some\\(first\\)\\s+=\\s+succession\\.or_else\\(\\|\\|\\s+state\\.transactions\\.head\\(\\)\\.meta\\.fork_line_start\\(first_lsn\\.0\\)\\)\\s+\\{\\s+state\\.stream\\s+=\\s+FrameCoordinates::aligned_at\\(first_lsn,\\s+first\\)\\?;\\s+state\\.stream_fixed\\s+=\\s+true;\\s+\\}"
       }
     },
     {

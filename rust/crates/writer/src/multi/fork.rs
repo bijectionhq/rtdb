@@ -188,7 +188,12 @@ impl Forks<'_> {
         filter: &ForkFilter, cut: Cut, staging: Option<&rtdb_store::fork_upload::staging::WritingForkStaging>,
     ) -> Result<ColdImage> {
         filter.check()?;
-        let ComposedChild { at, root, cut: composed_cut, head, owners: _ } = composed;
+        let ComposedChild { at, root, cut: composed_cut, mut head, owners: _ } = composed;
+        // The child's rows are written anew at its cut, so no cap of the composed birth, at the parent's root of roots' version
+        // frontier (SHARD-v2 R60 P1 §4), outlives them: its line stays at its log positions, the birth address its filter is staged at.
+        if let Some(capped) = head.meta.fork_caps().iter().map(|cap| cap.at).max() {
+            head.meta = Arc::new(head.meta.materialized_through(capped));
+        }
         let database = self.database.options.database;
         rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), database, child, self.database.options.wall.now().as_micros(), Some((at, root))).await?;
         rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), database, child, at, root).await?;

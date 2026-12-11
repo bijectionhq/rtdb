@@ -154,8 +154,10 @@ fn holds_place(placement: &ShardPlacement, locator: &Locator, shard: ShardId, ta
 /// `at` with top-page digest `root`, the cut the child reads it at, and `capped`, the version on the parent's line through which the
 /// child's cap judges every inherited file: a file's data-through is a version, and `at` a log position of home's log, which lies
 /// below the line's versions once owners other than home were granted any. `D′` caps at the root of roots' version frontier, below
-/// `F′`, where its own line starts (SHARD-v2 R60 RV2); a fork child, whose own versions start at its log position past `at`, caps at
-/// `at`.
+/// `F′`, where its own line starts (SHARD-v2 R60 RV2); a fork child caps at its root of roots' version frontier too
+/// ([`root_frontier`]), and its own line starts above it ([`DbHead::fork_line_start`]), never at its log position past `at`.
+///
+/// [`DbHead::fork_line_start`]: rtdb_fold_persisted::history::DbHead::fork_line_start
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BirthPoint {
     pub parent: uuid::Uuid,
@@ -163,6 +165,15 @@ pub struct BirthPoint {
     pub root: [u8; 32],
     pub cut: TimedCut,
     pub capped: Version,
+}
+
+/// The version frontier of the root of roots a fork child is born on (SHARD-v2 R60 P1 §4): the highest version home's head at it and
+/// every listing's root reach, never below `at`, its position in home's log. Every composed file holds data through at most this
+/// version, so the child's cap judges inherited files through it, and its own line starts above it.
+pub(crate) fn root_frontier(home: &HeadState, owners: &[OwnerListing], at: Version) -> Version {
+    owners.iter().map(|owner| owner.head.cut().basis.version())
+        .chain(std::iter::once(home.cut().basis.version()))
+        .fold(at, Version::max)
 }
 
 /// Refuses [`FORK_UNFLUSHED`] a birth whose composed files hold data through a version above `capped`, the version its cap judges
@@ -283,7 +294,7 @@ pub async fn compose_listed(
     let listings = birth_listings(home, home.catalog().shard_roots(), &placement, Version(cut.basis.position())).await?;
     let composed = child_catalog(home.catalog(), &listings, database_id(child), at).await?;
     let locator = Locator::new(home, rtdb_tx::typed::placer::declared_place);
-    let point = BirthPoint { parent, at, root: root.1, cut, capped: at };
+    let point = BirthPoint { parent, at, root: root.1, cut, capped: root_frontier(home, &listings, at) };
     let head = birth_head(home, &listings, composed, &placement, &locator, point, child, limits)?;
     Ok(rtdb_writer::ComposedChild { at: at.0, root: root.1, cut, head, owners: birth_owner_databases(&placement) })
 }

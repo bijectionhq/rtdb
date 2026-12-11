@@ -12316,20 +12316,36 @@ class ShellTests(unittest.TestCase):
 
     def test_every_genesis_is_sealed_at_offset_zero(self):
         shell = "frame-address"
-        law = ("every genesis (created, forked or empty-loss) is sealed at offset 0, the birth address its filter is staged at, but a "
-               "lost home's successor forked at a point, whose genesis lies above its log position at F′ (SHARD-v2 R60 RV2)")
+        law = "every genesis (created, forked or empty-loss) is sealed at offset 0, the birth address its filter is staged at, but a birth forked at an unfiltered point whose line its birth root places above its log position: a lost home's successor at F′ (SHARD-v2 R60 RV2), a fork child of a database of shards above its birth cap (R60 P1 §4)"
         for original, replacement in (
             ("            || !at_birth\n", "            || (!at_birth && fork.is_none())\n"),
             ("            || !at_birth\n", "            || (!at_birth && !is_empty_loss)\n"),
-            ("let at_birth = version == lsn.0 || (succeeds_at_point && version > lsn.0);", "let at_birth = version <= lsn.0;"),
-            # Any fork may leave offset 0, a branch included.
-            ("&& matches!(fork.origin(), rtdb_history::lineage::ForkOrigin::SucceedsLoss { .. }));", ");"),
-            # An empty-loss successor, which no point fixes F′ for.
-            ("fork.point().is_some()\n            && matches!", "fork.point().is_none()\n            && matches!"),
+            ("let at_birth = version == lsn.0 || (placed_at_point && version > lsn.0);", "let at_birth = version <= lsn.0;"),
+            # A filtered fork, whose filter is staged at the birth address, may leave offset 0.
+            ("fork.point().is_some_and(|point| point.filter.is_none())", "fork.point().is_some()"),
+            # An empty-loss successor, which no point fixes a line for.
+            ("fork.point().is_some_and(|point| point.filter.is_none())", "fork.point().is_none_or(|point| point.filter.is_none())"),
             # Below its log position.
-            ("(succeeds_at_point && version > lsn.0)", "succeeds_at_point"),
+            ("(placed_at_point && version > lsn.0)", "placed_at_point"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_fork_child_of_shards_caps_at_its_root_frontier_and_starts_its_line_above_it(self):
+        """SHARD-v2 R60 P1 §4: a composed fork child's cap judges inherited files on the version line, and its own line starts above."""
+        line = "a fork child's own line starts above its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)"
+        replay = "a fork child's replay fixes its line from its birth root's cap, as D′'s from F′ (SHARD-v2 R60 P1 §4, RV2)"
+        frontier = "a fork child of a database of shards caps at its root of roots' version frontier, never home's log position (SHARD-v2 R60 P1 §4)"
+        filtered = 'a filtered composed child, whose rows are written anew, keeps no cap of the composed birth (SHARD-v2 R60 P1 §4)'
+        for law, original, replacement in (
+            (line, "(capped >= first).then(", "(capped > first).then("),
+            (line, "rtdb_value::coord::Version(capped.saturating_add(1))", "rtdb_value::coord::Version(first)"),
+            (replay, "succession.or_else(|| state.transactions.head().meta.fork_line_start(first_lsn.0))", "succession"),
+            (frontier, "        .fold(at, Version::max)", "        .fold(Version(0), Version::max)"),
+            (frontier, "capped: root_frontier(home, &listings, at) }", "capped: at }"),
+            (frontier + " at the awake runtime", "let capped = crate::fork::root_frontier(&home_head, &listings, at);", "let capped = at;"),
+            (filtered, "            head.meta = Arc::new(head.meta.materialized_through(capped));\n", ""),
+        ):
+            self.check_rejected_replacements("r60-birth", law, original, (replacement,))
 
     def test_merge_composition_keeps_producer_relative_erase_checks_sound(self):
         shell = "merge-readmission"
@@ -12745,7 +12761,9 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             (replay, "                    state.stream_fixed = true;\n", ""),
             # The first frame at its log position: F′ dropped.
-            (replay, "FrameCoordinates::aligned_at(next(Lsn(fork.at))?, first)?", "FrameCoordinates::default()"),
+            (replay, "FrameCoordinates::aligned_at(first_lsn, first)?", "FrameCoordinates::default()"),
+            # D′ dropped for the fork child's line alone.
+            (replay, "if let Some(first) = succession.or_else(", "if let Some(first) = None.or(succession).xor("),
             (chain, "if first <= cut ||", "if first < cut ||"),
             (chain, "position: cut, cap, at: first,", "position: first, cap, at: first,"),
             ("F′ is read only off a declared-loss birth recording exactly its succession mark (SHARD-v2 R60 RV2)",

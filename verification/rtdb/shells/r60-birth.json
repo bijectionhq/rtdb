@@ -32,6 +32,47 @@
         "a composed child is born on its own root at the cut, never on home's root of roots (SHARD-v2 R60 P1 §4)": "cut:\\s*ForkCut::Exact\\s*\\{\\s*position,\\s*time,\\s*cap:\\s*Some\\(time\\)\\s*\\}[\\s\\S]*?shared:\\s*Some\\(CappedFork\\s*\\{\\s*owner:\\s*child,\\s*digest:\\s*written\\.digest,\\s*time\\s*\\}\\),",
         "a fork of a parked database references every owner database its trail names before its child's catalog is durable (SHARD-v2 R60 P1 §6, §8)": "let\\s*owners\\s*=\\s*self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.owner_databases\\(\\);\\s*rtdb_unit_store::crypt::lineage::reference_owners\\(\\s*self\\.database\\.store\\.as_ref\\(\\),\\s*child,\\s*owners\\.current\\.into_iter\\(\\)\\.chain\\(owners\\.retired\\),\\s*\\)\\.await\\?;\\s*if\\s*matches!\\(fork\\.cut,\\s*ForkCut::Head\\)\\s*\\{"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
+      ],
+      "require": {
+        "a fork child's own line starts above its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)": "pub fn fork_line_start\\(&self, first: u64\\) -> Option<rtdb_value::coord::Version> \\{\\s+let capped = self\\.index\\.lineage\\.fork_caps\\(\\)\\.iter\\(\\)\\.map\\(\\|cap\\| cap\\.at\\)\\.max\\(\\)\\?;\\s+\\(capped >= first\\)\\.then\\(\\|\\| rtdb_value::coord::Version\\(capped\\.saturating_add\\(1\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "a fork child's replay fixes its line from its birth root's cap, as D′'s from F′ (SHARD-v2 R60 P1 §4, RV2)": "let first_lsn = next\\(Lsn\\(fork\\.at\\)\\)\\?;\\s+if let Some\\(first\\) = succession\\.or_else\\(\\|\\| state\\.transactions\\.head\\(\\)\\.meta\\.fork_line_start\\(first_lsn\\.0\\)\\) \\{\\s+state\\.stream = FrameCoordinates::aligned_at\\(first_lsn, first\\)\\?;\\s+state\\.stream_fixed = true;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/fork.rs",
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "a fork child of a database of shards caps at its root of roots' version frontier, never home's log position (SHARD-v2 R60 P1 §4)": "(?=[\\s\\S]*pub\\(crate\\) fn root_frontier\\(home: &HeadState, owners: &\\[OwnerListing\\], at: Version\\) -> Version \\{\\s+owners\\.iter\\(\\)\\.map\\(\\|owner\\| owner\\.head\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\s+\\.chain\\(std::iter::once\\(home\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\)\\s+\\.fold\\(at, Version::max\\))(?=[\\s\\S]*capped: root_frontier\\(home, &listings, at\\) \\})"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "a fork child of a database of shards caps at its root of roots' version frontier, never home's log position (SHARD-v2 R60 P1 §4) at the awake runtime": "let capped = crate::fork::root_frontier\\(&home_head, &listings, at\\);\\s+let birth = crate::fork::BirthPoint \\{ parent: self\\.database, at, root: point\\.root, cut, capped \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/fork.rs"
+      ],
+      "require": {
+        "a filtered composed child, whose rows are written anew, keeps no cap of the composed birth (SHARD-v2 R60 P1 §4)": "if let Some\\(capped\\) = head\\.meta\\.fork_caps\\(\\)\\.iter\\(\\)\\.map\\(\\|cap\\| cap\\.at\\)\\.max\\(\\) \\{\\s+head\\.meta = Arc::new\\(head\\.meta\\.materialized_through\\(capped\\)\\);\\s+\\}"
+      }
     }
   ]
 }
