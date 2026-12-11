@@ -17811,6 +17811,10 @@ class ShellTests(unittest.TestCase):
         """R79 §3.3, §3.5, §5: the one verifier's steps, CR1–CR5, and no watermark before verification."""
         for law, original, mutants in (
             ("the judge is home's Mark of D over its fold's digest at w, with v ≤ w (R79 §3.3 step 1)",
+             "let judge = self.frame.open()?;", ("let judge = unchecked;",)),
+            ("the judge is home's Mark of D over its fold's digest at w, with v ≤ w (R79 §3.3 step 1)",
+             "if judge.database != database || !matches!", ("if !matches!",)),
+            ("the judge is home's Mark of D over its fold's digest at w, with v ≤ w (R79 §3.3 step 1)",
              "|| !judge.header.placed() || !marks_fold || judge.version != fold.w",
              ("|| !judge.header.placed() || judge.version != fold.w",)),
             ("the judge is home's Mark of D over its fold's digest at w, with v ≤ w (R79 §3.3 step 1)",
@@ -23460,6 +23464,10 @@ class ShellTests(unittest.TestCase):
              ("    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {\n"
               "        self.bound_scope().await?;",
               "    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {")),
+            ("the certifying call checks the caller and passes managed scope into its one round",
+             "self.attachment().adapter_read_index(scope, self.mark_principal()).await",
+             ("self.attachment().adapter_read_index(None, self.mark_principal()).await",
+              "self.attachment().adapter_read_index(scope, None).await")),
             ("the relay rotates only inside the demand-sized follower prefix",
              "        placed.truncate(width);",
              ("",)),
