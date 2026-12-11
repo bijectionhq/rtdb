@@ -929,6 +929,9 @@ impl Home {
         if after_slot && restored_cap(&sections)?.is_some() && state.xacts.holds(ShardId::HOME) {
             return Err(home_slot_held());
         }
+        if matches!(&record, Record::Shard(ShardRecord::Adopted { .. })) && state.xacts.holds(ShardId::HOME) {
+            return Err(home_slot_held());
+        }
         let epoch = state.sequencer.home_epoch();
         let seat = Seat { shard: ShardId::HOME, epoch: epoch.0 };
         let ask = [GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];

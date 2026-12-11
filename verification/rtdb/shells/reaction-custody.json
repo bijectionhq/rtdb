@@ -265,7 +265,7 @@
         "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {
-        "a restore carries again, over the restored roots, the custody each handoff above a receiver's checkpoint moved, before any later fold (SHARD-v2 R73, R60 §4)": "recarry_reaction_custody\\(home,\\s*writers,\\s*recarried\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*for writer in writers\\.iter_mut\\(\\) \\{\\s*writer\\.fold_after_restore\\(\\)\\.await\\?;",
+        "a restore carries again, over the restored roots, the custody each handoff above a receiver's checkpoint moved, before any later fold (SHARD-v2 R73, R60 §4)": "recarry_reaction_custody\\(home,\\s*writers,\\s*recarried\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*home\\.leave_restoring\\(\\);\\s*for writer in writers\\.iter_mut\\(\\) \\{\\s*writer\\.fold_after_restore\\(\\)\\.await\\?;",
         "each handoff carried again joins its giver's enrollments into the receiver, then reconciles the giver's restored slots of the moved places (SHARD-v2 R73, R60 §4)": "receiver\\.adopt_reaction_enrollments\\(giver\\.reaction_enrollments\\(\\)\\.await\\?\\)\\.await\\?;\\s*receiver\\.adopt_slots\\(&moved,\\s*giver\\.moved_slots\\(&moved\\)\\.await\\?\\)\\.await\\?;"
       }
     },

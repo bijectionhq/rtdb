@@ -18,7 +18,7 @@
 
 use std::sync::Arc;
 
-use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId, ShardRecord, XactOutcome}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use super::{Bound, Home, HomeState, PendingGlobal};
@@ -98,6 +98,25 @@ impl Home {
         }
         let record = Record::Shard(ShardRecord::ShardSuccession { shard, database, epoch, cut: cut.0 });
         self.begin_record(record, rtdb_history::Entry::default(), true, false)?.commit().await
+    }
+
+    /// Appends the copied adoption of a succeeded giver while ordinary grants are paused (R60 L-a, R87 §2.7.4).
+    pub(crate) async fn adopt_lost_merge(
+        self: &Arc<Self>, from: ShardId, place: Version, root: [u8; 32], copied: Vec<Vec<u8>>,
+    ) -> Result<Bound> {
+        let succeeded = {
+            let state = self.lock();
+            state.restoring.is_some() && state.declared.get(&from).is_some_and(|loss| {
+                loss.cut.is_some() && state.meta.shard_placement().merged_stream(loss.successor)
+                    .is_some_and(|merge| merge.shard() == from && merge.place() == place.0 && merge.ended().is_none())
+            })
+        };
+        if !succeeded {
+            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
+                "A restore adopts a pending merge only from the declared giver's installed successor"));
+        }
+        let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root: Some(root), tail: AdoptedTail::Copied(copied) });
+        self.begin_waiting(record, rtdb_history::Entry::default(), false, true).await?.commit().await
     }
 
     /// The owners home holds declared lost, each with its lost database, its successor, its bound and its cut once succeeded.

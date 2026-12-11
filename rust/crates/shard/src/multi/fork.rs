@@ -418,7 +418,8 @@ where
     }
     // SHARD-v2 R73, R60 §4: the custody the handoffs above the checkpoints moved, carried again over the restored roots.
     recarry_reaction_custody(home, writers, recarried).await?;
-    // A fork's child and a declared loss take the same fold when their home opens ([`ShardWriter::fold_absent_owners`]).
+    // R87 §2.7.4: these system Xacts take fresh grants above the durable restore, after the pause ends.
+    home.leave_restoring();
     for writer in writers.iter_mut() {
         writer.fold_after_restore().await?;
     }

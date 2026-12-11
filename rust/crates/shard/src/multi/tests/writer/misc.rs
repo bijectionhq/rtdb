@@ -155,6 +155,15 @@ async fn a_giver_lost_between_its_merge_place_and_its_adopted_rolls_forward_befo
         .expect("a giver lost mid-merge rolls forward and the database restores in place");
     assert!(restored.cut.is_some(), "the receipt names the cut");
 
+    let restored_at = restored.undone.as_ref().unwrap().1;
+    let frames = crate::multi::own::own_log::own_tail(log.as_ref(), ShardId::HOME, handoff.place, restored_at).await.unwrap();
+    let adopted = frames.iter().find(|frame| matches!(&frame.record,
+        rtdb_format::log_record::Record::Shard(rtdb_format::log_record::shard::ShardRecord::Adopted {
+            place, from: ShardId(1), root: Some(_), tail: rtdb_format::log_record::shard::AdoptedTail::Copied(_),
+        }) if *place == handoff.place.0)).expect("the loss successor is adopted with a copied tail");
+    assert!(adopted.version < restored_at);
+    assert!(home.restoring_cut().is_none());
+
     let placement = writer.sharded().unwrap().home().placement();
     let merged = placement.merged_stream(successor).expect("the succession moved the merge to the successor's database");
     assert!(merged.ended().is_some(), "the successor completed the merge before the Restored");

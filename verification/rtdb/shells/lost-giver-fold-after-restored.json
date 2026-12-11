@@ -1,0 +1,31 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/loss.rs"
+      ],
+      "require": {
+        "home adopts a succeeded merge giver with an ordinary copied tail (R87 §2.7.4)": "loss\\.cut\\.is_some\\(\\) && state\\.meta\\.shard_placement\\(\\)\\.merged_stream\\(loss\\.successor\\)[\\s\\S]*?let record = Record::Shard\\(ShardRecord::Adopted \\{ place: place\\.0, from, root: Some\\(root\\), tail: AdoptedTail::Copied\\(copied\\) \\}\\);"
+      },
+      "forbid": {
+        "the loss succession never folds escrow (R87 §2.7.4)": "\\b(?:fold_absent_owners|fold_blocks_of|fold_own_headroom|system_xact)\\s*\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/fork.rs"
+      ],
+      "require": {
+        "escrow folds only after the durable restore ends the pause (R87 §2.7.4)": "let bound = pending\\.commit\\(\\)\\.await\\?;[\\s\\S]*?recarry_reaction_custody\\(home, writers, recarried\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*home\\.leave_restoring\\(\\);\\s*for writer in writers\\.iter_mut\\(\\) \\{\\s*writer\\.fold_after_restore\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "home replay rejects a Lost tail (R87 §2.7.4, R60 L8)": "AdoptedTail::Lost => \\{\\s*return Err\\(invalid\\(\\\"Home adopts no lost tail"
+      }
+    }
+  ]
+}

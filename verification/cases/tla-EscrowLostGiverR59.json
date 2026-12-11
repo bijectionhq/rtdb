@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/EscrowLostGiverR59.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-escrow-lost-giver-r59",
+      "config": "verification/tla/EscrowLostGiverR59.cfg"
+    },
+    {
+      "name": "tlc-escrow-lost-giver-r59-foldinsuccession",
+      "config": "verification/tla/EscrowLostGiverR59FoldInSuccession.cfg",
+      "violation": "NoFoldDuringRestoring"
+    },
+    {
+      "name": "tlc-escrow-lost-giver-r59-acceptlost",
+      "config": "verification/tla/EscrowLostGiverR59AcceptLost.cfg",
+      "violation": "CopiedAdoption"
+    }
+  ]
+}

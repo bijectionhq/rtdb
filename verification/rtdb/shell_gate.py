@@ -14922,7 +14922,7 @@ class ShellTests(unittest.TestCase):
             ("a merge into home publishes the carries it folded before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
              "        home_writer.publish_carries(flush, carried).await?;\n        // The `Adopted` composes the giver's root", ("        // The `Adopted` composes the giver's root",)),
             ("a merge into home publishes the carries it folded before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
-             "        home_writer.publish_carries(flush, carried).await?;\n        // The `Adopted` composes the giver's root into home's catalog as it folds (R60 P1 §3), before anything ends the giver.\n        home_writer.append_merge_adopted(handoff.place, shard, &merge, tail).await?\n",
+             "        home_writer.publish_carries(flush, carried).await?;\n        // The `Adopted` composes the giver's root into home's catalog as it folds (R60 P1 §3), before anything ends the giver.\n        if home.restoring_cut().is_some() {",
              ("        let adopted = home_writer.append_merge_adopted(handoff.place, shard, &merge, tail).await?;\n        home_writer.publish_carries(flush, carried).await?;\n        adopted\n",)),
             ("a merge driven from home publishes the carries it folded from the followed head before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
              "            home_writer.publish_carries(flush, carried).await?;\n            // The `Adopted` composes the listed root", ("            // The `Adopted` composes the listed root",)),
@@ -23916,6 +23916,22 @@ class ShellTests(unittest.TestCase):
             ("a replayed pending merge does not require the initial root listing again (R60 P1, R87 §2.7.3)",
              "if placement.stream_of(giver).is_some() && placement.merged_stream(database).is_none() {",
              ("if placement.stream_of(giver).is_some() {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_lost_merge_folds_after_restored(self):
+        shell = "lost-giver-fold-after-restored"
+        self.check_forbidden_replacements(shell, "the loss succession never folds escrow (R87 §2.7.4)",
+            "self.xacts.undo_by_cut(*shard, cut);",
+            ("self.xacts.undo_by_cut(*shard, cut); self.fold_absent_owners();",))
+        for law, original, mutants in (
+            ("home adopts a succeeded merge giver with an ordinary copied tail (R87 §2.7.4)",
+             "tail: AdoptedTail::Copied(copied) });", ("tail: AdoptedTail::Lost });",)),
+            ("home replay rejects a Lost tail (R87 §2.7.4, R60 L8)",
+             'return Err(invalid("Home adopts no lost tail: a lost giver\'s merge completes through its successor"));', ("return Ok(());",)),
+            ("escrow folds only after the durable restore ends the pause (R87 §2.7.4)",
+             "home.leave_restoring();\n    for writer in writers.iter_mut() {\n        writer.fold_after_restore().await?;\n    }",
+             ("for writer in writers.iter_mut() {\n        writer.fold_after_restore().await?;\n    }\n    home.leave_restoring();",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

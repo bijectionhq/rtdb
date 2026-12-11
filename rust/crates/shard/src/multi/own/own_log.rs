@@ -811,8 +811,8 @@ pub(crate) async fn adopt_lost_tail(
     home_log: &dyn StreamTail, giver_head: &HeadState, handoff: &crate::Handoff, receiver: &mut ShardWriter, frontier: Version,
     flush: Option<&dyn ShardFlush>, floors: &rtdb_writer::plane::NamedFloors,
 ) -> Result<Option<Bound>> {
-    if receiver.shard() != handoff.receiver {
-        return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "Only the shard a Place gave places to adopts its tail"));
+    if receiver.shard() == ShardId::HOME || receiver.shard() != handoff.receiver {
+        return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "Only a split receiver adopts a lost tail"));
     }
     if receiver.adopted(handoff.place) {
         return Ok(None);
@@ -967,7 +967,14 @@ pub(crate) async fn finish_merge_own(
         // The carries reach home's root, published, before the `Adopted` that a replay would otherwise find without them.
         home_writer.publish_carries(flush, carried).await?;
         // The `Adopted` composes the giver's root into home's catalog as it folds (R60 P1 §3), before anything ends the giver.
-        home_writer.append_merge_adopted(handoff.place, shard, &merge, tail).await?
+        if home.restoring_cut().is_some() {
+            let rtdb_format::log_record::shard::AdoptedTail::Copied(copied) = tail else {
+                return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A merge through a loss successor carries a copied tail"));
+            };
+            Some(home_writer.append_lost_merge_adopted(home, handoff.place, shard, &merge, copied).await?)
+        } else {
+            home_writer.append_merge_adopted(handoff.place, shard, &merge, tail).await?
+        }
     };
     if !home_writer.composed(handoff.place) {
         return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,

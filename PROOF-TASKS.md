@@ -3621,3 +3621,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   A placed fork or home loss authenticates the full predecessor placement at the cut named in its reply, and the birth CAS retains the parent certificate.
 - maps-to: R79 §3.5 and §6, SHARD-v2 R60 P1 and H1–H5, CR1–CR7.
 - mutation-controls: `verification/rtdb/shells/r79-lineage-head.json`.
+
+### R87 step 6a, lost merge giver adopts before the rewind and folds after it
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{home/loss.rs,own/own_log.rs,writer/adoption.rs,fork.rs}`, `rust/crates/tx/src/replay.rs`, `verification/tla/EscrowLostGiverR59.tla`
+- obligation: L-a names the installed successor and durably composes its copied adoption while client grants are paused. No succession moves escrow. Fold exactly once by system Xact over the rewound blocks after Restored and the pause. The custody-before-fold shell is MOVED across the end-of-pause boundary. The copied-tail, slots and kept-total laws are MOVED to both merge append branches. The split Lost tail and the home replay rejection remain bound by R60 L8.
+- maps-to: R87 §2.7.4, R60 L-a and L8, `lost-giver-fold-after-restored`, `reaction-custody`.
+- mutation-controls: fold inside succession, accept Lost in home replay, fold before ending the pause, write Lost instead of Copied into home's log.

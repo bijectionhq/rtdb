@@ -238,6 +238,18 @@ impl ShardWriter {
         self.append_adopted_composing(place, from, Some(merge.root.root.digest), tail, Some(merge)).await
     }
 
+    pub(crate) async fn append_lost_merge_adopted(
+        &mut self, home: &Arc<crate::Home>, place: Version, from: ShardId, merge: &MergeRoot<'_>, copied: Vec<Vec<u8>>,
+    ) -> Result<Bound> {
+        let bound = home.adopt_lost_merge(from, place, merge.root.root.digest, copied).await?;
+        self.note_frame(bound.through, bound.lsn);
+        self.adopted.insert(place.0);
+        self.owed_compositions.insert(place.0, bound.through);
+        self.compose_owed(place, merge).await?;
+        self.reopen_row_expiry();
+        Ok(bound)
+    }
+
     async fn append_adopted_composing(
         &mut self, place: Version, from: ShardId, root: Option<[u8; 32]>, tail: AdoptedTail, merge: Option<&MergeRoot<'_>>,
     ) -> Result<Option<Bound>> {
