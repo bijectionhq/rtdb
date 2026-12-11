@@ -13,7 +13,7 @@ use std::{
     sync::Arc,
 };
 
-use rtdb_typed::interest::{Selection, WitnessInterest};
+use rtdb_typed::interest::{PlaceFamilyRows, Selection, WitnessInterest};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_effects::WallTime;
 use rtdb_typed::model::TableName;
@@ -63,6 +63,7 @@ struct Registered<A> {
 
 pub enum Target {
     Selection(Selection),
+    LatestRows(PlaceFamilyRows),
     Witnessed(WitnessInterest),
 }
 
@@ -70,6 +71,7 @@ impl Target {
     fn selection(&self) -> Option<&Selection> {
         match self {
             Self::Selection(selection) => Some(selection),
+            Self::LatestRows(rows) => Some(rows.selection()),
             Self::Witnessed(witness) => witness.rows(),
         }
     }
@@ -248,9 +250,16 @@ impl<A> InterestIndex<A> {
         self.interests.get(&id).map(|registered| &registered.target)
     }
 
+    pub fn latest_rows(&self) -> impl Iterator<Item = &PlaceFamilyRows> {
+        self.interests.values().filter_map(|registered| match &registered.target {
+            Target::LatestRows(rows) => Some(rows),
+            Target::Selection(_) | Target::Witnessed(_) => None,
+        })
+    }
+
     pub fn witnesses(&self) -> impl Iterator<Item = (InterestId, &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>, &ReaderScope)> {
         self.interests.iter().filter_map(|(&id, registered)| match &registered.target {
-            Target::Selection(_) => None,
+            Target::Selection(_) | Target::LatestRows(_) => None,
             Target::Witnessed(witness) => Some((id, &witness.evidence, &registered.admission.scope)),
         })
     }

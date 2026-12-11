@@ -1805,6 +1805,11 @@ message Selection {
 // One target under an id the client chooses, distinct among the feed's live
 // interests. SealedChanges accepts selection targets.
 message Interest {
+  // Whole-row updates of one place family in a table without valid time.
+  message LatestRows {
+    Table table = 1;
+    bytes family = 2;
+  }
   message HeldAnswerWithRecipe {
     // The opaque Answer.recorded_answer.
     bytes handle = 1;
@@ -1826,6 +1831,11 @@ message Interest {
     // large to carry in a ReadFootprint.derived.
     // Positioned Changes also apply the recipe's row predicate to those events.
     HeldAnswerWithRecipe held_answer_with_recipe = 5;
+    // Requires ChangesOpen.event_pages. Within each delivered cursor interval
+    // only the last admitted point change per (place,id) survives, without
+    // before-images. Schema, range erasures and address-only erasures retain
+    // their ordering and visibility. Resume from the page's through cursor.
+    LatestRows latest_rows = 6;
   }
 }
 
@@ -2049,7 +2059,7 @@ message RowEvent {
 // Writer position of a delivered change, independent of interest and images.
 message ChangeWriterReceipt {
   // Its position is the version that committed this event, even when its
-  // images have been erased. A put's after-image was written at that version.
+  // images have been erased. An erasure can re-emit a surviving older image.
   Cut commit = 1;
   // The opaque 32-byte identity of the event within the commit.
   bytes event_key = 2;

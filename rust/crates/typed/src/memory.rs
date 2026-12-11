@@ -21,11 +21,11 @@ use rtdb_value::{
 use sha2::{Digest as _, Sha256};
 
 use crate::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, ReceiptedChange, RowChange, feed_window, group_limit, prior_images},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, ReceiptedChange, RowChange, feed_window, group_limit, prior_images, retain_latest_rows},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
-    interest::{Selection, WitnessInterest},
+    interest::{PlaceFamilyRows, Selection, WitnessInterest},
     judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
     model::{Defined, Row, SectionCoverage, TableName, ValidTime, Value, held_table},
     query::{Query, Shape},
@@ -555,6 +555,22 @@ impl MemoryDatabase {
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &Selection, scope: &ReaderScope,
     ) -> Result<Changes> {
         self.change_page(cursor, through, limits, Some(selection), ValidSelect::All, scope)
+    }
+
+    /// The latest whole-row updates in the covered interval, under the ordinary change feed's authority and mask.
+    pub fn latest_rows(
+        &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, rows: &PlaceFamilyRows, scope: &ReaderScope,
+    ) -> Result<Changes> {
+        let selection = rows.selection();
+        if self.state.tables.get(&selection.table).is_some_and(|table| table.def.def.valid_time) {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "A latest-rows interest requires a table without valid time"));
+        }
+        let mut page = self.changes(cursor, through, limits, selection, scope)?;
+        if let Changes::Page { groups, .. } = &mut page {
+            retain_latest_rows(groups, |event| event.change.coalescing_key());
+        }
+        Ok(page)
     }
 
     fn change_page(
@@ -2836,6 +2852,36 @@ mod tests {
         affected.valid = ValidTime::new(4, None).unwrap();
         assert_eq!(delete.before, [affected]);
         assert_eq!(delete.action, ChangeAction::Delete);
+    }
+
+    #[test]
+    fn latest_family_rows_collapse_only_the_covered_cursor_interval() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "initial", b"a"), put(2, "independent", b"b")]);
+        apply(&mut db, 3, vec![put(1, "replacement", b"a")]);
+        apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1] }]);
+        let rows = PlaceFamilyRows::new(table(), b"one".to_vec()).unwrap();
+        let scope = ReaderScope::Unrestricted;
+        let limits = ChangeLimits { groups: 2, ..Default::default() };
+        let Changes::Page { cursor, groups, .. } = db.latest_rows(ChangeCursor::Commit(Version(1)), None, limits, &rows, &scope).unwrap()
+            else { panic!("first page") };
+        assert_eq!(cursor, ChangeCursor::Commit(Version(3)));
+        assert_eq!(groups.iter().map(|group| group.at).collect::<Vec<_>>(), [Version(2), Version(3)]);
+        assert_eq!(groups[0].events.len(), 1);
+        assert_eq!(groups[0].events[0].change.id, [2]);
+        assert_eq!(groups[1].events.len(), 1);
+        let row = &groups[1].events[0].change;
+        assert_eq!(row.id, [1]);
+        assert!(row.before.is_empty());
+        assert!(matches!(&row.action, ChangeAction::Put(row) if row.columns["body"] == Value::Utf8("replacement".into())));
+
+        let Changes::Page { cursor, groups, .. } = db.latest_rows(cursor, None, limits, &rows, &scope).unwrap()
+            else { panic!("resumed page") };
+        assert_eq!(cursor, ChangeCursor::Commit(Version(4)));
+        let [deleted] = groups[0].events.as_slice() else { panic!("one removal") };
+        assert_eq!(deleted.change.action, ChangeAction::Delete);
+        assert!(deleted.change.before.is_empty());
     }
 
     #[test]

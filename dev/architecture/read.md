@@ -206,6 +206,12 @@ Scoped SQL Changes selects image visibility from each batch's own version.
 Typed row origins use the recorded write position when the row has no written-basis stamp.
 `_origin` exposes the originating commit version on that database's version line, with `_origin_database` identifying an ancestor when applicable.
 `rtdb.data.v1.ChangeWriterReceipt.commit.position` exposes the version of the change event, including when its images have been erased.
+An `Interest.latest_rows` registration follows one place family of a table without valid time on a positioned Changes feed.
+The existing event, byte and group bounds first select the covered cursor interval.
+The coalescer retains the last visible and unmasked point change for each interest, place and row id in that interval.
+It drops before-images and keeps schema, range and address-only erasure events in their admitted order.
+The coalescer holds one address per distinct point and does not change the resumable cursor, including partial commits.
+Embedded `MemoryDatabase::latest_rows` applies the same page projection after the embedded authority and mask.
 Admission checks the Write right for a cursor pin before opening the writer route, and the decoded cursor, limits and seal requirement drive the feed and its reply checks.
 Its Active Object (`rtdb_adapter_server::protocol::verbs::change_feed`) holds a persistent interest index (`rtdb_adapter_server::protocol::interests::InterestIndex`): the client registers, renews and unregisters one interest at a time, each charged to the feed's memory (at most 64 MiB), and never resends the set.
 After a registration or an applied advance the feed reads each interested table's touches after its own position under the table's definition at the head, only at the key ranges of its interests' explicit places (`InterestIndex::table_read`; the whole table only when an interest on it follows every place or a place family), finds the interests reading each touched row by table and place through the index, matches their filters, and pushes one page by batch, each event naming its interest's id.

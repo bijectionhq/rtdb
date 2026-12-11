@@ -1,6 +1,7 @@
 //! Typed row events and the projection shared by hosted and embedded feeds.
 
 use std::num::NonZeroU64;
+use std::collections::BTreeSet;
 
 use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
 
@@ -133,6 +134,18 @@ pub struct ChangeGroup<T = RowChange> {
     pub events: Vec<T>,
 }
 
+/// Collapse an already bounded, ordered page, preserving its original coverage.
+/// A point keeps one key in the working set, and an event with no key survives unchanged.
+pub fn retain_latest_rows<T, K: Ord>(groups: &mut Vec<ChangeGroup<T>>, mut key: impl FnMut(&mut T) -> Option<K>) {
+    let mut seen = BTreeSet::new();
+    for group in groups.iter_mut().rev() {
+        group.events.reverse();
+        group.events.retain_mut(|event| key(event).is_none_or(|key| seen.insert(key)));
+        group.events.reverse();
+    }
+    groups.retain(|group| !group.events.is_empty());
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RowChange {
     pub table: TableName,
@@ -153,6 +166,16 @@ pub enum ChangeAction {
 }
 
 impl RowChange {
+    /// Point changes can be applied as a whole-row replacement or removal.
+    pub fn coalescing_key(&mut self) -> Option<Vec<u8>> {
+        self.before.clear();
+        match self.action {
+            ChangeAction::Put(_) | ChangeAction::Touched | ChangeAction::Delete | ChangeAction::Erased =>
+                Some(rtdb_value::place::row_key(&self.place, &self.id)),
+            ChangeAction::Schema => None,
+        }
+    }
+
     pub(crate) fn charged_bytes(&self) -> usize {
         let address = self.table.schema.len().saturating_add(self.table.name.len())
             .saturating_add(self.place.len()).saturating_add(self.id.len());

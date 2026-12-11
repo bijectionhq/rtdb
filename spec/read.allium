@@ -406,6 +406,10 @@ entity SealedSnapshotRead {
 -- At equal system times, a later declaration does not change an earlier exact cut's visibility or generation.
 -- A positioned change uses its own version's visibility declaration.
 -- Its writer receipt exposes the event's original commit version, and a typed read row exposes its own originating commit version, including for inherited rows.
+-- A latest-row interest selects one place family of a table without valid time.
+-- It keeps only the last admitted point change per place and id within each bounded cursor interval and omits the before-images.
+-- Each interest is coalesced independently under its own visibility and the family erasure mask.
+-- Schema, range and address-only events retain their admitted order, and resumption uses the ordinary covered cursor.
 -- A positioned delete or erase takes earlier readable puts from versions strictly below its own, including puts at the same system time.
 -- Filters, pagination and aggregates operate on rows admitted by visibility.
 -- Signed index totals and text corpus statistics account only for versions admitted by the same visibility rule.

@@ -30,6 +30,22 @@ impl Selection {
     }
 }
 
+/// One family of whole-row images, with no row predicate or valid-time projection.
+pub struct PlaceFamilyRows(Selection);
+
+impl PlaceFamilyRows {
+    pub fn new(table: TableName, family: Vec<u8>) -> Option<Self> {
+        if family.len() > usize::from(u16::MAX) || rtdb_value::place::family_of(&family) != family.as_slice() {
+            return None;
+        }
+        Some(Self(Selection {
+            table, places: BTreeSet::new(), families: BTreeSet::from([family]), filter: None, ids_only: false,
+        }))
+    }
+
+    pub fn selection(&self) -> &Selection { &self.0 }
+}
+
 /// A live dependency and, for a positioned feed, the rows it can deliver.
 pub struct WitnessInterest {
     pub evidence: WitnessEvidence<WitnessSelection, SummaryWitness>,

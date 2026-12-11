@@ -7,7 +7,7 @@
 
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
-use rtdb_typed::interest::WitnessInterest;
+use rtdb_typed::interest::{PlaceFamilyRows, WitnessInterest};
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 use crate::protocol::database::{admit, rebound, to_wire};
@@ -772,6 +772,13 @@ async fn register<P: ChangeFeedPort>(
             let admission = port.admit(&authority, &selection).await?;
             (Target::Selection(selection), admission)
         }
+        proto::interest::Target::LatestRows(selection) => {
+            if !positioned { return Err(invalid()); }
+            let table = typed_wire::table(selection.table.as_ref()).map_err(|_| invalid())?;
+            let rows = PlaceFamilyRows::new(table, selection.family.to_vec()).ok_or_else(invalid)?;
+            let admission = port.admit(&authority, rows.selection()).await?;
+            (Target::LatestRows(rows), admission)
+        }
         proto::interest::Target::Witnessed(sealed) => {
             let (admission, witness) = port.admit_witness(&authority, sealed).await?;
             (Target::Witnessed(WitnessInterest::new(witness, None, positioned)), admission)
@@ -808,6 +815,7 @@ async fn renew<P: ChangeFeedPort>(
     let charge = memory.try_reserve(4 * (INTEREST_OVERHEAD + renewal.encoded_len())).ok_or_else(change_feed_bytes_refusal)?;
     let admission = match target {
         Target::Selection(selection) => port.admit(&authority, selection).await?,
+        Target::LatestRows(rows) => port.admit(&authority, rows.selection()).await?,
         Target::Witnessed(witness) => port.renew_witness(&authority, &witness.evidence).await?,
     };
     let lapses_at = admission.lapses_at;

@@ -14,11 +14,11 @@ use {
     rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows},
 };
 use rtdb_value::{coord::{DatabaseId, Version}, id::TableRef};
-use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, RowChange, group_limit};
+use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, RowChange, group_limit, retain_latest_rows};
 use rtdb_typed::model::{Defined, TableName};
 
 use crate::protocol::{
-    Outcome, RowChangeResponse, database::to_wire, interests::{InterestIndex, TableRead}, proto::{self, refusal::Reason},
+    Outcome, RowChangeResponse, database::to_wire, interests::{InterestIndex, TableRead, Target}, proto::{self, refusal::Reason},
 };
 
 /// The head a typed change page reads: an attached database's, or a terminally sealed history's.
@@ -89,6 +89,10 @@ async fn project_change_window<A>(
     for table in read.interests.tables() {
         let def = source.definition(table).await?;
         tables.insert(table.clone(), def);
+    }
+    let coalesced = read.interests.latest_rows().next().is_some();
+    if read.interests.latest_rows().any(|rows| read.event_pages.is_none() || tables[&rows.selection().table].def.valid_time) {
+        return Err(Reason::InvalidRequest(proto::Empty {}));
     }
     let mut seen = u64::MAX;
     let mut frontier = (u64::MAX, CommitEnd::Complete);
@@ -223,25 +227,41 @@ async fn project_change_window<A>(
         groups.retain(|at, _| *at <= last);
         through = last;
     }
-    let (groups, mut last, mut through_event) = match read.event_pages {
-        Some(limits) => bounded_groups(groups, &tables, limits, through)?,
+    let (mut wire_groups, mut last, mut through_event) = match read.event_pages {
+        Some(limits) => bounded_groups(&mut groups, &tables, limits, through)?,
         None => {
-            let groups = groups.into_iter().map(|(at, events)| encode_group(at, events, &tables)).collect::<Outcome<Vec<_>>>()?;
+            let groups = std::mem::take(&mut groups).into_iter().map(|(at, events)| encode_group(at, events, &tables)).collect::<Outcome<Vec<_>>>()?;
             (groups, through, None)
         }
     };
     if matches!(end, CommitEnd::Event(_)) && last == frontier.0 && through_event.is_none() {
-        let group = groups.last().ok_or_else(incomplete)?;
+        let group = wire_groups.last().ok_or_else(incomplete)?;
         let event = group.events.last().ok_or_else(incomplete)?;
         let receipt = event.writer_receipt.as_ref().ok_or_else(incomplete)?;
         last = group.at;
         through_event = Some(proto::ChangeEventPosition { event_key: receipt.event_key.clone(), interest: event.interest });
     }
+    if coalesced {
+        // The ordinary bounds chose the resumable prefix. Compact only inside it, so a dropped image
+        // always has a successor in this same page, including when the page stopped inside a commit.
+        let mut covered = wire_groups.drain(..).map(|group| {
+            let mut events = groups.remove(&group.at).expect("an encoded group came from the projected events");
+            events.truncate(group.events.len());
+            ChangeGroup { at: Version(group.at), events }
+        }).collect::<Vec<_>>();
+        retain_latest_rows(&mut covered, |event| match (&mut event.change, read.interests.target(event.interest)) {
+            (HostedChange::Row(row), Some(Target::LatestRows(_))) => {
+                row.coalescing_key().map(|key| (event.interest, key))
+            }
+            _ => None,
+        });
+        wire_groups = covered.into_iter().map(|group| encode_group(group.at.0, group.events, &tables)).collect::<Outcome<_>>()?;
+    }
     let time = times.get(&last).ok_or_else(incomplete)?;
     let page = proto::RowChangePage {
         after: read.after,
         through: Some(proto::Cut { database_id: to_wire(database), position: last, time_micros: (last > 0).then_some(time.0) }),
-        groups,
+        groups: wire_groups,
         sealed: None,
         after_event: read.after_event.cloned(),
         through_event,
@@ -259,13 +279,13 @@ fn delivery_position(event: &InterestChange) -> (&[u8], u64) {
 }
 
 fn bounded_groups(
-    groups: BTreeMap<u64, Vec<InterestChange>>, tables: &BTreeMap<TableName, Defined>,
+    groups: &mut BTreeMap<u64, Vec<InterestChange>>, tables: &BTreeMap<TableName, Defined>,
     limits: ChangeLimits, through: u64,
 ) -> Outcome<(Vec<proto::RowChangeGroup>, u64, Option<proto::ChangeEventPosition>)> {
     let mut remaining_events = limits.event_limit();
     let mut remaining_bytes = limits.byte_limit();
     let mut page: Vec<proto::RowChangeGroup> = Vec::new();
-    for (at, mut events) in groups {
+    for (&at, events) in groups {
         events.sort_by(|left, right| delivery_position(left).cmp(&delivery_position(right)));
         events.dedup();
         // A receipt can have several retained fragments. Stop before the entire receipt if its fragments do not fit.
@@ -511,8 +531,11 @@ mod tests {
             self.0.lock().unwrap().push((request.table.table.clone(), request.ranges));
             let through = self.1.last().map_or(0, |touch| touch.at)
                 .max(self.2.last().map_or(0, |marker| marker.position.at.0));
+            let times = self.1.iter().map(|touch| (touch.at, Timestamp(7)))
+                .chain(self.2.iter().map(|marker| (marker.position.at.0, Timestamp(7))))
+                .chain([(through, Timestamp(7))]).collect();
             Ok(AdapterChanges::Touches {
-                seen: through, through, through_event: None, touches: self.1.clone(), markers: self.2.clone(), times: BTreeMap::from([(through, Timestamp(7))]),
+                seen: through, through, through_event: None, touches: self.1.clone(), markers: self.2.clone(), times,
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()), placements: Vec::new(),
             })
         }
@@ -770,6 +793,51 @@ mod tests {
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()), placements: Vec::new(),
             })
         }
+    }
+
+    #[tokio::test]
+    async fn latest_family_rows_share_a_cursor_with_ordinary_interests() {
+        use rtdb_typed::interest::PlaceFamilyRows;
+        use rtdb_database::feeds::AdapterTouch;
+        use rtdb_value::time::Interval;
+
+        let put = |at, place: &[u8], id: &[u8]| AdapterTouch {
+            at, event_key: [at as u8; 32], key: rtdb_value::place::row_key(place, id),
+            change: AdapterChange::Put {
+                cells: rtdb_value::ordered::StructFields::from([(
+                    rtdb_typed::model::PLACE.to_owned(), rtdb_value::value::Value::Binary(place.to_vec()),
+                )]),
+                valid: Interval::ALL,
+            },
+            before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
+        };
+        let source = Recording(Mutex::new(Vec::new()), vec![
+            put(1, b"seats\0a", b"head"),
+            put(2, b"seats\0b", b"head"),
+            put(3, b"seats\0a", b"head"),
+            put(4, b"other\0a", b"head"),
+        ], Vec::new());
+        let mut interests = InterestIndex::default();
+        let admission = || Admission::request(ReaderScope::Unrestricted);
+        let ordinary = selection("items", &[b"seats\0a"]);
+        let rows = PlaceFamilyRows::new(ordinary.table.clone(), b"seats".to_vec()).unwrap();
+        interests.register(1, ordinary, admission(), None).unwrap();
+        interests.register_target(2, Target::LatestRows(rows), admission(), None).unwrap();
+        let read = |after| TypedChangesRead {
+            interests: &interests, after, through: None, limit_groups: 0, after_event: None,
+            event_pages: Some(ChangeLimits::default()),
+        };
+        let database = DatabaseId([1; 16]);
+        let RowChangeResponse::Page(page) = project_typed_changes(&source, database, read(0)).await.unwrap()
+            else { panic!("first page") };
+        let delivered: Vec<_> = page.groups.iter().flat_map(|group| group.events.iter().map(|event| (group.at, event.interest))).collect();
+        assert_eq!(delivered, [(1, 1), (2, 2), (3, 1), (3, 2)]);
+        assert!(page.through_event.is_none());
+        let through = page.through.unwrap().position;
+        assert_eq!(through, 4);
+        let RowChangeResponse::Page(resumed) = project_typed_changes(&source, database, read(through)).await.unwrap()
+            else { panic!("resumed page") };
+        assert!(resumed.groups.is_empty());
     }
 
     #[tokio::test]
