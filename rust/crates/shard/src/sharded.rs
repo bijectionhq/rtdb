@@ -1684,6 +1684,8 @@ pub trait ShardedCore: Send + Sync {
     /// The fork point at `from` ([`Sharded::fork_point`], SHARD-v2 R60 S1), its root of roots' object written on its checkpoint
     /// ([`Self::publish_home_checkpoint`]), which a child's basis names.
     async fn shard_fork_point(&mut self, from: ForkFrom) -> Result<ShardedPoint>;
+    /// Pins `pinned`, a root of roots home published, for its child ([`Sharded::pin_fork`], SHARD-v2 R60 S1, P1 §6).
+    async fn shard_pin_fork(&mut self, pinned: rtdb_history::lineage::ForkPinned) -> Result<()>;
     /// The cut at `from` on the line of the root this writer holds, loaded with no shard runtime (SHARD-v2 R60 P1 §8):
     /// [`crate::fork::listed_cut`].
     async fn shard_listed_cut(&self, from: ForkFrom) -> Result<rtdb_value::coord::TimedCut>;
@@ -2318,6 +2320,12 @@ impl ShardedCore for WriterCore {
         let epoch = self.authority()?;
         self.publish_home_checkpoint(epoch).await?;
         Ok(point)
+    }
+
+    async fn shard_pin_fork(&mut self, pinned: rtdb_history::lineage::ForkPinned) -> Result<()> {
+        let store = Arc::clone(self.unit_store());
+        let now = self.commit_time().await?.0;
+        self.sharded_or_refuse()?.pin_fork(store.as_ref(), now, pinned).await
     }
 
     async fn shard_listed_cut(&self, from: ForkFrom) -> Result<rtdb_value::coord::TimedCut> {

@@ -231,7 +231,7 @@ impl Sharded {
             (Some(time), Some(at)) if at == cut => time,
             _ => line_time(&heads, &context.buffers, cut).await?,
         };
-        let restored = self.commit_restore(context, cut, cap, &home_root, &heads, causes, &above).await?;
+        let restored = self.commit_restore(context, cut, cap, &home_root, &heads, causes, &above, None).await?;
         self.home.end_losses();
         self.release_to_seats(&lost);
         Ok(restored)

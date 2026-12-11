@@ -215,14 +215,7 @@ impl Forks<'_> {
     /// holds the name and is still pinned here; whether any other database holds it only the control plane can see,
     /// and it checks that when it binds the name.
     fn kept_fork(&self, name: String, at: u64) -> Result<KeptFork> {
-        let meta = &self.database.state().transactions.head().meta;
-        let taken = meta.restores().iter().filter_map(|restore| restore.kept)
-            .any(|child| meta.kept_name(&child) == Some(name.as_str()) && meta.fork_pin(&child).is_some());
-        if taken {
-            return Err(Anomaly::from_code(crate::errors::NAME_TAKEN,
-                "An earlier restore's kept fork still holds this name"));
-        }
-        Ok(KeptFork { child: rtdb_value::coord::DatabaseId(kept_id(self.database.options.database, &name, at).into_bytes()), name })
+        kept_fork_at(&self.database.state().transactions.head().meta, self.database.options.database, name, at)
     }
 
     pub async fn restore_cold(&mut self, log: &DatabaseLog, time: Timestamp, expected: HeadVersion) -> Result<(Versioned<Head>, Restored)> {
@@ -1003,6 +996,19 @@ fn unrooted_restore() -> Anomaly {
 
 /// The database a restore of `database` keeps its undone head at `at` in under `name`: every restore undoes a head
 /// above the last one's record, so two restores keeping one name never derive one database.
+/// The fork of `database`, whose fold is `meta`, that keeps the head a restore undoes, pinned at root position `at`, under `name`
+/// (SHARD-v2 R60 §4 at N > 1, as at N = 1): its database is derived from `database`, `name` and `at`. Refuses `rtdb/name-taken`
+/// when an earlier restore's kept fork holds the name and is still pinned here.
+pub fn kept_fork_at(meta: &rtdb_fold_persisted::history::DbHead, database: Uuid, name: String, at: u64) -> Result<KeptFork> {
+    let taken = meta.restores().iter().filter_map(|restore| restore.kept)
+        .any(|child| meta.kept_name(&child) == Some(name.as_str()) && meta.fork_pin(&child).is_some());
+    if taken {
+        return Err(Anomaly::from_code(crate::errors::NAME_TAKEN,
+            "An earlier restore's kept fork still holds this name"));
+    }
+    Ok(KeptFork { child: rtdb_value::coord::DatabaseId(kept_id(database, &name, at).into_bytes()), name })
+}
+
 fn kept_id(database: Uuid, name: &str, at: u64) -> Uuid {
     let mut hash = Sha256::new();
     hash.update(b"rtdb.db.restore-kept.v3");

@@ -362,7 +362,8 @@ async fn an_erase_by_unit_over_a_placed_table_is_covered_in_every_owner() {
     }
 }
 
-#[ignore = "SHARD-v2 R60: restore at N > 1 is refused (rtdb.shard/restore-unsupported-sharded) until R60 wires it; see shard_lifecycle_guard.rs"]
+/// SHARD-v2 R60 §4, §3 RE1 (UNRUN since its unignore; the restore in place at N > 1 runs through the shard runtime): a scoped erase's
+/// closure at the owning shard survives a restore of the database of shards to before the erase, and the placement is kept.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn scoped_erase_closure_survives_restore_at_the_owning_shard() {
     use std::{collections::BTreeSet, num::NonZeroU32};

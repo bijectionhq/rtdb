@@ -14,7 +14,6 @@
       ],
       "require": {
         "a database of more than one shard, running or loaded with a placement, is refused as unsupported": "if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\|\\|\\s+!self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.is_absent\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(\\s+crate::errors::RESTORE_UNSUPPORTED_SHARDED,",
-        "a fork pin refuses a database of shards before any effect": "pub\\s+async\\s+fn\\s+fork\\(\\&mut\\s+self,\\s+child:\\s+DatabaseId,\\s+at:\\s+u64\\)\\s+\\->\\s+Result<\\(u64,\\s+\\[u8;\\s+32\\]\\)>\\s+\\{\\s+Box::pin\\(async\\s+move\\s+\\{\\s+self\\.refuse_sharded\\(\"A\\s+fork\"\\)\\?;",
         "a declared-loss successor of a running database of shards is refused before any read": "if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+self\\.refuse_sharded\\(\"A\\s+declared\\-loss\\s+successor\"\\)\\?;\\s+\\}",
         "a parked database's fork and loss successor are judged once its root is loaded, and a refusal closes the opened edge": "if\\s*let\\s*Err\\(refused\\)\\s*=\\s*admit\\(self\\)\\s*\\{\\s*rtdb_unit_store::crypt::lineage::close_edge\\(self\\.database\\.store\\.as_ref\\(\\),\\s*parent,\\s*child\\)\\.await\\?;\\s*return\\s*Err\\(refused\\);",
         "a declared loss reads the log past its newest checkpoint before the fork over its root (G2)": "self\\.refuse_sharded_since\\(Lsn\\(durable\\.through\\.0\\)\\)\\.await\\?;\\s*let\\s*\\(point,\\s*_\\)\\s*=\\s*self\\.fork_over\\(root,\\s*child,\\s*ForkFrom::Head,",

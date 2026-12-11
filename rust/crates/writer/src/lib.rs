@@ -32,7 +32,7 @@ extern crate self as rtdb_writer;
 #[cfg(test)]
 use multi::test_support::cell_logs;
 pub use multi::cut_evidence::read_kept_cut;
-pub use multi::restore::{BIRTH_EVIDENCE_MISSING, RecordedRestore, Restored};
+pub use multi::restore::{BIRTH_EVIDENCE_MISSING, RecordedRestore, Restored, kept_fork_at};
 
 mod record_protection;
 pub use record_protection::DomainRecordKeys;

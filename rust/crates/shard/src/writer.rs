@@ -891,6 +891,18 @@ impl ShardWriter {
         Ok(version)
     }
 
+    /// Appends `sections`, a lineage record of home's own (a `ForkPinned`, SHARD-v2 R60 S1), on this writer's stream as a control
+    /// entry that gates no other shard's grants, and folds each section into the head at the version it landed at, as a replay of
+    /// the log folds it. Returns that version.
+    pub async fn append_home_sections(&mut self, sections: rtdb_history::Entry) -> Result<Version> {
+        let folded = sections.clone();
+        let version = self.append_control_frame(Record::Beacon, sections, false).await?;
+        for section in folded.sections() {
+            self.pipeline.fold_control(|meta| meta.fold_control(section, version.0))?;
+        }
+        Ok(version)
+    }
+
     async fn append_control_frame(&mut self, record: Record, sections: rtdb_history::Entry, global: bool) -> Result<Version> {
         self.append_control_frame_before(record, sections, global, None).await.map(|(version, _)| version)
     }

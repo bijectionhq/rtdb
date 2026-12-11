@@ -101,10 +101,12 @@ async fn fork_restore_and_declared_loss_of_a_database_of_shards_are_refused() {
     let point = writer.fork_point(defined).await.expect("a fork point of a database of shards is home's root of roots");
     assert!(point.at >= basis.point.at, "the later point's root of roots is no older");
     // SHARD-v2 R60 §4: a restore in place now runs across every owner. Nothing is later than the definition, so it undoes nothing
-    // (guess: the split's records take no time). Keeping the undone head is a fork of a database of shards: still refused.
+    // (guess: the split's records take no time). Keeping the undone head is lifted too: with nothing undone it keeps no fork, as at
+    // N = 1.
     let restored = writer.restore_to(defined, None).await.expect("a restore of a database of shards runs through its runtime");
     assert_eq!(restored.cap, defined);
-    refused(writer.restore_to(defined, Some("kept".to_owned())).await);
+    let kept = writer.restore_to(defined, Some("kept".to_owned())).await.expect("a restore keeping its undone head runs at N > 1");
+    assert!(kept.kept.is_none(), "a restore that undoes nothing keeps no fork");
     refused(writer.fork_lost(&durable, CHILD, defined).await);
     // G1, lifted (R60 S1): a retained root flushes every owner and publishes home's root of roots through the shard runtime, the
     // one appender, never on the database's own writer.
@@ -269,4 +271,40 @@ async fn a_cold_fork_of_a_root_of_roots_composes_the_owners_it_lists() {
     assert!(origin.exact.is_some(), "a root placing owners forks at an exact cut on the version line");
     let image = reader.shared_birth(child, &origin, WINDOW, None).await.expect("a cold fork of a root of roots composes its owners");
     assert_composed(&image, child);
+}
+
+/// SHARD-v2 R60 §4 A2, S1, P1 §6 (UNRUN; fixtures guessed: a second definition at a later time is a batch the restore undoes, and the
+/// restore's flush publishes the root of roots the kept fork is pinned on): a restore of a database of shards that keeps its undone
+/// head keeps a fork of the database of shards at the pre-restore root of roots, named by the `Restored` record, and a pin of a
+/// child at a root of roots home published is taken through the shard runtime, a repeat answering the first pin.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restore_of_shards_keeping_its_undone_head_and_a_pin_keep_the_root_of_roots() {
+    let clock = Arc::new(AtomicI64::new(100));
+    let (_cell, writer, defined) = flushed(&clock).await;
+    writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), second_quarter()).await.unwrap();
+
+    // The pin: home's root of roots at the retained root, every owner's root it lists protected for the child.
+    let (at, root) = writer.retained_root(None).await.unwrap();
+    let pinned = rtdb_value::coord::DatabaseId::from(Uuid::from_u128(0x5348_4152_4452_3670));
+    assert_eq!(writer.fork_at(pinned, at).await.expect("a pin of a database of shards is taken through its runtime"), (at, root));
+    assert_eq!(writer.fork_at(pinned, at).await.unwrap(), (at, root), "a repeat answers the first pin");
+
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    clock.store(300, Ordering::SeqCst);
+    let later = adapter::Mutation::Define(TableDef {
+        table: TableName::new("app", "kept").unwrap(),
+        columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+        indexes: Vec::new(), valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
+    });
+    writer.adapter_submit(
+        epoch, [6; 32], adapter::Submit { database_id, retry_key: vec![3; 16], guards: vec![], ops: vec![later], alternative: None, within: None },
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    ).await.unwrap();
+
+    let restored = writer.restore_to(defined, Some("before".to_owned())).await.expect("a restore of shards keeps its undone head");
+    let kept = restored.kept.expect("a restore that undoes a batch keeps its fork");
+    assert_eq!(kept.name, "before");
+    assert!(restored.at >= at, "the kept fork is pinned on the pre-restore root of roots, at or above the earlier one");
 }

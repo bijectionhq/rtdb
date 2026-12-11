@@ -13,7 +13,8 @@
         "a birth of a parent whose root places owners composes them, awake through the shard runtime and loaded from the roots its root lists (SHARD-v2 R60 P1 §4, §8)": "if\\s*self\\.database\\.is_sharded\\(\\)\\s*\\{\\s*return\\s*plane\\.compose_fork\\(self\\.database,\\s*child,\\s*origin_from\\(origin\\)\\)\\.await\\.map\\(Some\\);\\s*\\}\\s*if\\s*!places_owners\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*plane\\.compose_listed\\(self\\.database,\\s*child,\\s*origin_from\\(origin\\),\\s*\\(origin\\.point\\.at,\\s*origin\\.point\\.root\\)\\)\\.await\\.map\\(Some\\)",
         "a shared and a filtered birth compose before they read home's root (SHARD-v2 R60 P1 §4)": "pub\\s*async\\s*fn\\s*filtered_birth\\([\\s\\S]*?filter\\.check\\(\\)\\?;\\s*if\\s*let\\s*Some\\(composed\\)\\s*=\\s*self\\.compose_basis\\(child,\\s*origin\\)\\.await\\?\\s*\\{\\s*return\\s*self\\.filtered_composed\\([\\s\\S]*?pub\\s*async\\s*fn\\s*shared_birth\\([\\s\\S]*?if\\s*let\\s*Some\\(composed\\)\\s*=\\s*self\\.compose_basis\\(child,\\s*origin\\)\\.await\\?\\s*\\{\\s*return\\s*self\\.composed_root\\(",
         "a filtered birth of a database of shards selects over the composed head at the cut (SHARD-v2 R60 P1 §4)": "let\\s*ComposedChild\\s*\\{\\s*at,\\s*root,\\s*cut:\\s*composed_cut,\\s*head,\\s*owners:\\s*_\\s*\\}\\s*=\\s*composed;[\\s\\S]*?check_filtered_cut\\(&fork,\\s*cut\\)\\?;[\\s\\S]*?self\\.filtered_root\\(child,\\s*fork,\\s*&parent,\\s*parent_root,\\s*head,\\s*filter,\\s*cut,\\s*staging\\)\\.await",
-        "a cold fork of a root placing owners resolves its cut exact on the version line over every root it lists (SHARD-v2 R60 P1 §8)": "let\\s*\\(cap,\\s*exact\\)\\s*=\\s*if\\s*places_owners\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\)\\s*\\{\\s*let\\s*plane\\s*=\\s*self\\.database\\.plane\\(\\);\\s*let\\s*cut\\s*=\\s*plane\\.listed_cut\\(self\\.database,\\s*from\\)\\.await\\?;\\s*\\(Some\\(cut\\.system_time\\),\\s*Some\\(\\(cut\\.basis\\.position\\(\\),\\s*cut\\.system_time\\)\\)\\)"
+        "a cold fork of a root placing owners resolves its cut exact on the version line over every root it lists (SHARD-v2 R60 P1 §8)": "let\\s*\\(cap,\\s*exact\\)\\s*=\\s*if\\s*places_owners\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\)\\s*\\{\\s*let\\s*plane\\s*=\\s*self\\.database\\.plane\\(\\);\\s*let\\s*cut\\s*=\\s*plane\\.listed_cut\\(self\\.database,\\s*from\\)\\.await\\?;\\s*\\(Some\\(cut\\.system_time\\),\\s*Some\\(\\(cut\\.basis\\.position\\(\\),\\s*cut\\.system_time\\)\\)\\)",
+        "a fork pin of a database of shards is appended by home's writer through the shard runtime, after the checks a pin at N = 1 makes (SHARD-v2 R60 S1)": "meta\\.fold_control\\(&section,\\s*meta\\.head\\(\\)\\.basis\\.position\\(\\)\\)\\?;\\s*if\\s*self\\.database\\.is_sharded\\(\\)\\s*\\{\\s*let\\s*plane\\s*=\\s*self\\.database\\.plane\\(\\);\\s*plane\\.pin_fork\\(self\\.database,\\s*rtdb_history::lineage::ForkPinned\\s*\\{\\s*child,\\s*at:\\s*rtdb_value::coord::Lsn\\(through\\),\\s*root\\s*\\}\\)\\.await\\?;\\s*return\\s*Ok\\(\\(through,\\s*root\\)\\);"
       }
     },
     {
@@ -51,6 +52,25 @@
         "a cold fork of a root of roots composes home's image with every owner root it lists at the root's placement, each reaching its fork frontier (SHARD-v2 R60 P1 §8)": "let\\s*cut\\s*=\\s*listed_cut\\(home,\\s*parent,\\s*from,\\s*buffers\\)\\.await\\?;\\s*let\\s*placement\\s*=\\s*home\\.meta\\.shard_placement\\(\\)\\.clone\\(\\);[\\s\\S]*?let\\s*listings\\s*=\\s*birth_listings\\(home,\\s*home\\.catalog\\(\\)\\.shard_roots\\(\\),\\s*&placement,\\s*Version\\(cut\\.basis\\.position\\(\\)\\)\\)\\.await\\?;\\s*let\\s*composed\\s*=\\s*child_catalog\\(home\\.catalog\\(\\),\\s*&listings,\\s*database_id\\(child\\),\\s*at\\)\\.await\\?;",
         "a cold composition resolves the cut over home's head and every owner root the root of roots lists (SHARD-v2 R60 P1 §8)": "let\\s*mut\\s*heads\\s*=\\s*vec!\\[\\(ShardId::HOME,\\s*home\\.clone\\(\\)\\)\\];\\s*for\\s*root\\s*in\\s*home\\.catalog\\(\\)\\.shard_roots\\(\\)\\s*\\{\\s*heads\\.push\\(\\(root\\.shard,\\s*home\\.shard_root_head\\(root\\)\\.await\\?\\)\\);",
         "a cold composition references every owner database the root's trail names (SHARD-v2 R60 P1 §6)": "Ok\\(rtdb_writer::ComposedChild\\s*\\{\\s*at:\\s*at\\.0,\\s*root:\\s*root\\.1,\\s*cut,\\s*head,\\s*owners:\\s*birth_owner_databases\\(&placement\\)\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded/restore.rs"
+      ],
+      "require": {
+        "a pin of a database of shards is protected before any record naming it: the child's edge on the root of roots and home's reference to every owner database (SHARD-v2 R60 S1, P1 §6)": "rtdb_unit_store::crypt::lineage::open_edge\\(store,\\s*self\\.database,\\s*child,\\s*now,\\s*Some\\(\\(at,\\s*root\\)\\)\\)\\.await\\?;\\s*rtdb_unit_store::crypt::lineage::root_edge\\(store,\\s*self\\.database,\\s*child,\\s*at,\\s*root\\)\\.await\\?;\\s*for\\s*owner\\s*in\\s*crate::birth_owner_databases\\(&self\\.home\\.placement\\(\\)\\)\\s*\\{\\s*self\\.own\\.reference\\(None,\\s*owner\\)\\.await\\?;",
+        "a pin of a database of shards is protected, then appended by home's writer (SHARD-v2 R60 S1)": "self\\.protect_pin\\(store,\\s*now,\\s*&pinned\\)\\.await\\?;\\s*let\\s*section\\s*=\\s*Framed::encode\\(&pinned\\)\\?\\.into_untyped\\(\\);[\\s\\S]*?home_writer\\.append_home_sections\\(rtdb_history::Entry::new\\(vec!\\[section\\]\\)\\?\\)\\.await\\?;",
+        "a restore of shards keeping its undone head pins A2's root of roots for the kept fork, protected before the Restored record names it (SHARD-v2 R60 §4)": "Some\\(name\\)\\s*=>\\s*Some\\(self\\.keep_undone\\(context,\\s*&home_head\\.meta,\\s*name,\\s*&home_root\\)\\.await\\?\\),[\\s\\S]*?let\\s*kept\\s*=\\s*rtdb_writer::kept_fork_at\\(meta,\\s*context\\.database,\\s*name,\\s*home_root\\.through\\.0\\)\\?;[\\s\\S]*?self\\.protect_pin\\(context\\.store\\.as_ref\\(\\),\\s*context\\.commit_time\\.0,\\s*&pinned\\)\\.await\\?;",
+        "the Restored record and its fold name the kept fork (SHARD-v2 R60 §4)": "kept:\\s*kept\\.as_ref\\(\\)\\.map\\(\\|kept\\|\\s*rtdb_fold_persisted::history::KeptFork\\s*\\{\\s*child:\\s*kept\\.child\\.0,\\s*name:\\s*kept\\.name\\.clone\\(\\)\\s*\\}\\),[\\s\\S]*?root:\\s*home_root\\.root\\.digest,\\s*kept:\\s*kept\\.clone\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "home's own lineage record is folded into home's head at the version it landed at (SHARD-v2 R60 S1)": "let\\s*version\\s*=\\s*self\\.append_control_frame\\(Record::Beacon,\\s*sections,\\s*false\\)\\.await\\?;\\s*for\\s*section\\s*in\\s*folded\\.sections\\(\\)\\s*\\{\\s*self\\.pipeline\\.fold_control\\(\\|meta\\|\\s*meta\\.fold_control\\(section,\\s*version\\.0\\)\\)\\?;"
       }
     }
   ]

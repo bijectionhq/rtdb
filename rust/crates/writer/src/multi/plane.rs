@@ -307,6 +307,12 @@ pub trait Plane: Send + Sync + 'static {
         &self, core: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom, root: (u64, [u8; 32]),
     ) -> Result<crate::multi::fork::ComposedChild>;
 
+    /// Pins `pinned`, a root of roots home published, for its child (SHARD-v2 R60 S1, P1 §6): the child's edge on that root of
+    /// roots in this database's lineage, home's reference to every owner database, then `ForkPinned` appended on home's stream by
+    /// home's writer and folded into home's head, so home's collection and every owner's keep what the pinned point reaches. Never
+    /// called at N = 1, where the writer appends its own pin.
+    async fn pin_fork(&self, core: &mut WriterCore, pinned: rtdb_history::lineage::ForkPinned) -> Result<()>;
+
     /// A request of the runtime's handle, run between two of the writer's own requests.
     async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer>;
 }
@@ -380,6 +386,7 @@ impl Plane for NoPlane {
     async fn compose_listed(
         &self, _: &mut WriterCore, _: Uuid, _: rtdb_fold_persisted::persisted::history::ForkFrom, _: (u64, [u8; 32]),
     ) -> Result<crate::multi::fork::ComposedChild> { Err(unsupported()) }
+    async fn pin_fork(&self, _: &mut WriterCore, _: rtdb_history::lineage::ForkPinned) -> Result<()> { Err(unsupported()) }
     async fn call(&self, _: &mut WriterCore, _: PlaneRequest) -> Result<PlaneAnswer> { Err(unsupported()) }
 }
 

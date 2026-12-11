@@ -317,6 +317,10 @@ impl Plane for ShardPlane {
         core.shard_fork_point(from).await
     }
 
+    async fn pin_fork(&self, core: &mut WriterCore, pinned: rtdb_history::lineage::ForkPinned) -> Result<()> {
+        core.shard_pin_fork(pinned).await
+    }
+
     async fn listed_cut(
         &self, core: &WriterCore, from: rtdb_fold_persisted::persisted::history::ForkFrom,
     ) -> Result<rtdb_value::coord::TimedCut> {
