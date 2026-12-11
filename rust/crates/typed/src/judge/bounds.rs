@@ -143,6 +143,24 @@ impl Held {
         Ok(block)
     }
 
+    /// Reclaimable room before any effect of this arm, at the common predecessor.
+    fn headroom<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey) -> Result<u64, Unread> {
+        let parent = self.parent(view, key)?;
+        let mut spent = 0u64;
+        let mut unread = Vec::new();
+        for owner in parent.owners() {
+            match self.block(view, key, owner, true) {
+                Ok(block) => spent = spent.saturating_add(block.spent),
+                Err(Unread::Keys(keys)) => unread.extend(keys),
+                Err(refused) => return Err(refused),
+            }
+        }
+        if !unread.is_empty() {
+            return Err(Unread::Keys(unread));
+        }
+        Ok(self.max.saturating_sub(spent))
+    }
+
     /// The bound's parent, read once; a bound never lent is all free.
     fn parent<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey) -> Result<BoundRow, Unread> {
         if let Some(parent) = &self.parent {
@@ -278,13 +296,10 @@ pub(super) struct OrderedWrites<'a> {
 }
 
 impl OrderedWrites<'_> {
-    /// The first submitted mutation whose signed prefix exceeds `headroom`, the group's free room before the batch (SHARD-v2 R65).
-    /// Every owner's effect on the group is merged here by its mutation's original submitted ordinal, at the one cut the whole
-    /// decision is judged at: the prefix is the group's, never one owner's, so a group spent at several owners crosses at the
-    /// mutation that exceeds the room the group has altogether.
-    fn first_crossing<V: Predecessor>(
-        &self, overlay: &Overlay<'_, V>, changes: &Changes<'_>, key: &BoundKey, headroom: u64,
-    ) -> Result<Option<BoundCrossing>, Refusal> {
+    /// The group's signed prefix after each submitted mutation, merging all owners at the ordered cut.
+    fn prefixes<V: Predecessor>(
+        &self, overlay: &Overlay<'_, V>, changes: &Changes<'_>, key: &BoundKey,
+    ) -> Result<Vec<i128>, Refusal> {
         let def = overlay.defined(&key.table)?;
         let totals = bounded(&def);
         let total = totals.iter().find(|total| total.index == key.index).expect("held bound");
@@ -305,7 +320,7 @@ impl OrderedWrites<'_> {
 
         let mut cursor = start;
         let mut prefix = 0i128;
-        let mut first = None;
+        let mut prefixes = Vec::with_capacity(self.mutation_ends.len());
         for (slot, end) in std::iter::once(self.initial).chain(self.mutation_ends.iter().copied()).enumerate() {
             for write in &self.writes[cursor..end.max(start)] {
                 let (table, row_key) = match write {
@@ -325,13 +340,49 @@ impl OrderedWrites<'_> {
                 prefix += contribution(replay.stored(table, &row_key)?) - before;
             }
             cursor = end.max(start);
-            if slot > 0 && first.is_none() && prefix > i128::from(headroom) {
-                let mutation_index = u32::try_from(slot - 1).expect("submitted mutation ordinal");
-                first = Some(BoundCrossing { mutation_index, headroom });
+            if slot > 0 {
+                prefixes.push(prefix);
             }
         }
-        Ok(first)
+        Ok(prefixes)
     }
+}
+
+/// A cleared group's first crossing or a refusal of its final ledger spend.
+#[derive(Clone, Copy)]
+struct Denial {
+    full: bool,
+    crossing: Option<BoundCrossing>,
+}
+
+impl Denial {
+    fn order(self) -> Option<u32> { self.crossing.map(|crossing| crossing.mutation_index) }
+}
+
+fn judge_group<V: Predecessor>(
+    view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, changes: &Changes<'_>, ordered: &OrderedWrites<'_>,
+    key: &BoundKey, state: &mut Held,
+) -> Result<Option<Denial>, Unread> {
+    if state.cleared {
+        let prefixes = ordered.prefixes(overlay, changes, key)?;
+        let peak = prefixes.iter().copied().max().unwrap_or(0);
+        if peak > 0 {
+            let local = if state.spends.len() == 1 {
+                let owner = *state.spends.keys().next().expect("one spending owner");
+                state.block(view, key, owner, false)?.live_headroom(state.max, view.time)
+            } else {
+                0
+            };
+            if peak > i128::from(local) {
+                let headroom = state.headroom(view, key)?;
+                if let Some(first) = prefixes.iter().position(|prefix| *prefix > i128::from(headroom)) {
+                    let mutation_index = u32::try_from(first).expect("submitted mutation ordinal");
+                    return Ok(Some(Denial { full: headroom == 0, crossing: Some(BoundCrossing { mutation_index, headroom }) }));
+                }
+            }
+        }
+    }
+    Ok(judge_bound(view, key, state)?.map(|refused| Denial { full: refused.full(), crossing: None }))
 }
 
 pub(super) enum Spend {
@@ -385,37 +436,23 @@ pub(super) fn spend<V: Predecessor>(
         if !state.cleared {
             return Err(Refusal::ConstraintAboveWriter.at(crate::submit::SubmitSite::Condition));
         }
-        if judge_bound(view, key, state).map_err(refusal)?.is_some() {
+        if judge_group(view, overlay, changes, ordered, key, state).map_err(refusal)?.is_some() {
             return Ok(Spend::DoesNotFit);
         }
     }
     let mut unread = Vec::new();
+    let mut denied: Option<(&BoundKey, Denial)> = None;
     for (key, state) in &mut held {
         if fit == Some(key) {
             continue;
         }
-        match judge_bound(view, key, state) {
+        match judge_group(view, overlay, changes, ordered, key, state) {
             Ok(None) => {}
-            Ok(Some((applied, refused))) => {
-                let first_crossing = if state.cleared {
-                    // The group's room before the batch: what is left after the reclaim, with every owner's net the judge applied
-                    // before this refusal given back. At one spending owner nothing was applied, and this is the single owner's.
-                    let left = i128::from(refused.max) - i128::from(refused.spent) + applied;
-                    let headroom = u64::try_from(left.max(0)).unwrap_or(u64::MAX);
-                    ordered.first_crossing(overlay, changes, key, headroom)?
-                } else {
-                    None
-                };
-                let mut contributors = BoundContributors::default();
-                for (&owner, sources) in &state.contributors {
-                    if state.spends[&owner] > 0 {
-                        contributors.mutations.extend(&sources.mutations);
-                        contributors.condition_adds.extend(&sources.condition_adds);
-                    }
+            Ok(Some(denial)) => {
+                let order = |denial: Denial| (denial.order().is_none(), denial.order());
+                if denied.is_none_or(|(_, previous)| order(denial) < order(previous)) {
+                    denied = Some((key, denial));
                 }
-                return Err(Capacity::with_contributors(
-                    key.table.clone(), key.index.clone(), state.scope.clone(), state.cleared, refused.full(), contributors, first_crossing,
-                ));
             }
             Err(Unread::Keys(keys)) => unread.extend(keys),
             Err(Unread::Refused(refusal)) => return Err(refusal),
@@ -423,6 +460,19 @@ pub(super) fn spend<V: Predecessor>(
     }
     if !unread.is_empty() {
         return Err(Refusal::BoundUnread { keys: unread });
+    }
+    if let Some((key, denial)) = denied {
+        let state = &held[key];
+        let mut contributors = BoundContributors::default();
+        for (&owner, sources) in &state.contributors {
+            if state.spends[&owner] > 0 {
+                contributors.mutations.extend(&sources.mutations);
+                contributors.condition_adds.extend(&sources.condition_adds);
+            }
+        }
+        return Err(Capacity::with_contributors(
+            key.table.clone(), key.index.clone(), state.scope.clone(), state.cleared, denial.full, contributors, denial.crossing,
+        ));
     }
     let mut moved = Vec::new();
     for (key, state) in held {
@@ -477,19 +527,15 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
 
 /// Every owner's net change of one bound, refunds first (they never refuse, and what they return a reclaim folds back), each judged
 /// over the rows as the earlier ones left them.
-///
-/// A refusal returns the refused proof with the net change of every owner judged before it, which the ledger already holds: the
-/// group's room before the batch is the proof's plus that net (SHARD-v2 R65).
+
 fn judge_bound<V: Predecessor>(
     view: &AtCommit<'_, V>, key: &BoundKey, bound: &mut Held,
-) -> Result<Option<(i128, ledger::Refused)>, Unread> {
-    let mut applied = 0i128;
+) -> Result<Option<ledger::Refused>, Unread> {
     let mut spends: Vec<(u64, i128)> = bound.spends.iter().map(|(owner, delta)| (*owner, *delta)).filter(|(_, delta)| *delta != 0).collect();
     spends.sort_by_key(|(_, delta)| *delta);
     for (owner, delta) in spends {
         let delta = i64::try_from(delta).unwrap_or(if delta > 0 { i64::MAX } else { i64::MIN });
         let block = bound.block(view, key, owner, false)?;
-        let net = i128::from(delta);
         let (mut parent, mut others) = (None, None);
         loop {
             match ledger::judge(owner, block, delta, bound.max, view.time, parent.as_ref(), others.as_ref(), bound.on_full()) {
@@ -521,7 +567,7 @@ fn judge_bound<V: Predecessor>(
                     }
                     break;
                 }
-                Judged::Refused(refused) => return Ok(Some((applied, refused))),
+                Judged::Refused(refused) => return Ok(Some(refused)),
                 Judged::NeedsParent => parent = Some(bound.parent(view, key)?),
                 Judged::NeedsBlocks(_) => {
                     let read = parent.clone().unwrap_or_else(|| BoundRow::new(bound.max));
@@ -529,7 +575,6 @@ fn judge_bound<V: Predecessor>(
                 }
             }
         }
-        applied += net;
     }
     Ok(None)
 }

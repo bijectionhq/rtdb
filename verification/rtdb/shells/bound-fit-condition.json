@@ -30,7 +30,7 @@
         "rust/crates/typed/src/judge/bounds.rs"
       ],
       "require": {
-        "only the named cleared group can select the false arm and any unread balance remains an error (R59)": "if let Some\\(key\\) = fit && let Some\\(state\\) = held\\.get_mut\\(key\\) \\{\\s*if !state\\.cleared \\{\\s*return Err\\(Refusal::ConstraintAboveWriter\\.at\\(crate::submit::SubmitSite::Condition\\)\\);\\s*\\}\\s*if judge_bound\\(view, key, state\\)\\.map_err\\(refusal\\)\\?\\.is_some\\(\\) \\{\\s*return Ok\\(Spend::DoesNotFit\\);\\s*\\}\\s*\\}\\s*let mut unread = Vec::new\\(\\);\\s*for \\(key, state\\) in &mut held \\{\\s*if fit == Some\\(key\\) \\{\\s*continue;\\s*\\}"
+        "only the named cleared group can select the false arm and any unread balance remains an error (R59)": "if let Some\\(key\\) = fit && let Some\\(state\\) = held\\.get_mut\\(key\\) \\{\\s*if !state\\.cleared \\{\\s*return Err\\(Refusal::ConstraintAboveWriter\\.at\\(crate::submit::SubmitSite::Condition\\)\\);\\s*\\}\\s*if judge_group\\(view, overlay, changes, ordered, key, state\\)\\.map_err\\(refusal\\)\\?\\.is_some\\(\\) \\{\\s*return Ok\\(Spend::DoesNotFit\\);\\s*\\}\\s*\\}\\s*let mut unread = Vec::new\\(\\);\\s*let mut denied: [^;]+;\\s*for \\(key, state\\) in &mut held \\{\\s*if fit == Some\\(key\\) \\{\\s*continue;\\s*\\}"
       }
     }
   ]

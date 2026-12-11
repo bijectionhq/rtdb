@@ -185,9 +185,10 @@ rule CommitTransaction {
 -- A clear unique verdict selects the primary arm.
 -- Unavailable evidence or an invalid condition provides no verdict and refuses the submission.
 -- The resulting receipt identifies the arm that commits, and a refusal of the condition identifies the condition site.
--- A declared total's bound (SHARD-v2 R59, R45) is judged at the commit over the batch's net change of the bounded quantity, by scope group and by the owner of each changed row.
+-- A declared total's bound (SHARD-v2 R59, R45) uses the cleared group's signed mutation prefixes at commit and settles the selected arm's net change by row owner.
 -- The judge spends each owner's escrowed block in the same batch: within its live headroom a local add, past it a borrow from the bound's parent, past what is free a reclaim of every other owner's headroom at the same cut.
--- The batch is refused CapacityExceeded only after that reclaim, so the refusal holds exactly when the bounded quantity plus the change exceeds the maximum; refunds and credits are never refused.
+-- A capacity denial uses reclaimable headroom at the ordered cut, accounting for every listed owner's committed spend.
+-- Signed refunds and credits contribute to later prefixes.
 -- A capacity refusal names its bound as the refused write supplied it (the table, the bounded total's index, the scope columns' values) and carries the one fit/full bit: whether the bound has room for any positive spend.
 -- Only the arm a Condition selects and the successful condition's adds spend against a bound.
 -- FitsBound selects on the proposed primary arm's net spend of one declared bound group, named by table, index and exact scope values in declared order (R59).
@@ -202,9 +203,10 @@ rule CommitTransaction {
 -- A cleared total-bound denial records the selected arm in the receipt and ledger at the ordered cut, without applying the denied batch's writes.
 -- Its attribution lists sorted, distinct zero-based indices for the net debit, separately for the selected arm's mutations and the successful condition's adds.
 -- Overwritten effects, unrelated rows, zero-net row changes and net refunds do not attribute a refused debit.
--- A cleared refusal with one spending owner may include a first crossing when an ordered mutation prefix exceeds the group's available headroom at judgement.
+-- A cleared group refuses as soon as an ordered mutation prefix exceeds its available headroom at judgement, merging all owners' effects by submitted ordinal.
 -- Starting with the successful condition's adds, the signed prefix includes every effect of each submitted mutation before testing that mutation's zero-based index.
--- A later refund or overwrite does not erase an earlier crossing, and the final net debit still decides whether the arm fits.
+-- A later refund or overwrite does not erase an earlier crossing even if the final net debit fits.
+-- When several groups refuse, report the earliest submitted mutation with a crossing across the groups, breaking ties in bound-key order.
 -- The recorded crossing pairs the first such mutation index with the group's headroom at judgement.
 -- An identity-free capacity refusal carries no scope, bound identity, fit bit, mutation indices or crossing.
 -- A denied Publish retains its staged parts for Abandon, and an exact retry returns the recorded denial even after those parts are released.

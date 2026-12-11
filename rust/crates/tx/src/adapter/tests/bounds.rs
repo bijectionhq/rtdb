@@ -586,6 +586,26 @@ fn the_first_crossing_uses_signed_mutation_prefixes_even_when_a_later_write_over
     assert_eq!(disclosure.contributors.mutations, [1, 4].into());
 }
 
+#[test]
+fn the_earliest_crossing_refuses_even_when_the_group_finishes_under_its_limit() {
+    fn in_group(mut op: Mutation, group: &str) -> Mutation {
+        let Mutation::Put { row, .. } = &mut op else { panic!("put") };
+        row.columns.insert("label".into(), Term::Value(Value::Utf8(group.into())));
+        op
+    }
+
+    let empty = view(5, "amount", &[]);
+    let edits = vec![
+        in_group(put_seat(b"first", 6), "z"),
+        in_group(put_seat(b"second", 7), "a"),
+        in_group(put_seat(b"first", 2), "z"),
+    ];
+    let cause = denied(decide(&empty, &submit(edits)));
+    let (_, disclosure) = cause.bound_denial().unwrap();
+    assert_eq!(disclosure.scope, vec![Value::Utf8("z".into())]);
+    assert_eq!(disclosure.first_crossing, Some(BoundCrossing { mutation_index: 0, headroom: 5 }));
+}
+
 /// SHARD-v2 R65: a group spent at two owners crosses where the merged signed prefix, ordered by the submitted mutations, first exceeds
 /// the group's room before the batch, whichever owner each mutation's row lies at. Written unrun; the fixture rows' owners are guesses.
 #[test]
