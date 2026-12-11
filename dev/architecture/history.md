@@ -14,9 +14,10 @@ Application deadline cursors keep their own fired root.
 `rtdb-value` owns `DatabaseId`, `SpaceId`, `LogId` and the `LogCut` carried by both the embedded and durable typed submitters.
 Its `coord::Cut` carries a database ID and the history version of a read or receipt basis.
 `rtdb-value` owns the generic `Schema` and `SchemaId` framing, and `rtdb-history` owns `SchemaAdmitted`.
+Each family advertises and admits its current signed descriptor.
+Opening a frame or admitting a database that names a superseded descriptor refuses with `rtdb.history/behind-schema` before decoding its payload.
 Open admits the current `rtdb.fold.TxBatch` descriptor for every database.
 Every transaction entry frames its batch under that descriptor after its metadata sections.
-Replay refuses a superseded descriptor with `rtdb.history/behind-schema` before decoding the payload.
 `rtdb-format` owns trie encodings, copy-on-write page decoding and plaintext log record encoding.
 `rtdb-fold-core` computes pure fold, temporal visibility, and erase-mask decisions; `rtdb-fold-persisted` applies them to `IndexHead` and `DbHead`.
 `IndexHead` holds registers only.
@@ -121,12 +122,8 @@ Once the caller supplies the witnessed time at the one-minute warning, the embed
 The durable retention register folds cursor enrollments and their acknowledged commit moves through `HistoryPin`.
 The opening record position identifies the enrollment across replay and checkpoint, and a move must name that generation and preserve its original expiry.
 The move replaces the cut in the same live quota slot and rejects an older position or time.
-The retention controls and checkpoint registers admit the earlier signed named-pin descriptor.
-The family binds each readable ancestor identity to an owner decoder into the current value.
-Pool members advertise that readable set, and election and restoration require readability of the admitted identities.
-The earlier text sample identity opens samples that carry no corrections.
-The current sample encoder omits the corrections field when the list is empty, leaving the payload bytes unchanged.
-An older pin or checkpoint cannot carry a cursor enrollment.
+The current retention control and checkpoint descriptors carry cursor enrollments.
+The current sample encoder omits the corrections field for an empty list and the decoder restores that list empty.
 The single-owner writer resolves the cursor on its retained version line and starts the deadline from a fresh keeper witness.
 The enrollment is admitted through the same writer ordering as a transition to multiple owners.
 A live single-owner enrollment prevents that transition until expiry, so the floor cannot be transferred ahead of an outstanding consumer.
@@ -137,9 +134,8 @@ Typed snapshot reads of a sealed parent are `SealedRead` (`rtdb_adapter_server::
 The staged-publication register checkpoints the immutable directory root together with its staging-stock balance.
 Protected parts keep ordered page references in their directory leaf so reachability can enumerate their payload allocations after a key puncture.
 The same checkpoint carries the abandonment receipt tree even when the remaining staging charge is zero.
-The staging families retain their pre-receipt schema ID for edits and snapshots with no abandonment tree.
-They retain the pre-custody ID for edits and snapshots with no custody tree.
-An edit decodes both its predecessor and its next root under the identity it was signed with.
+An edit decodes both its predecessor and its next root under the current staging root rules.
+The staged-directory checkpoint and its edits each refuse superseded descriptor identities.
 The history storage layer owns the staging leaf reference so reachability can read it independently of transaction bodies.
 The leaf descriptor keeps its original `rtdb.tx.PublicationPartRef` wire name and field numbers.
 The history storage layer opens its body through a complete ordered visit of the authenticated tree.

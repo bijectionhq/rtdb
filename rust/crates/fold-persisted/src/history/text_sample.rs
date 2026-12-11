@@ -99,7 +99,7 @@ impl Schema for TextSamplePublished {
             floor: Some(self.floor.0),
             sum: codec().serialize(&self.sum).map_err(|_| invalid())?,
             published: self.published.to_vec(),
-            // Empty where no erase corrected the place's samples, so such a record is the bytes it always was.
+            // An empty corrections field is omitted from the payload.
             corrections: if self.corrections.is_empty() { Vec::new() } else {
                 codec().serialize(&self.corrections).map_err(|_| invalid())?
             },
@@ -112,7 +112,6 @@ impl Schema for TextSamplePublished {
 }
 
 impl TextSamplePublished {
-    /// The layout before the signed corrections: a sample applied none.
     fn decode_frame(frame: proto::TextSamplePublished) -> Result<Self> {
         let database: [u8; 16] = frame.database.and_then(|id| id.try_into().ok()).ok_or_else(invalid)?;
         let basis = Cut::new(database, frame.version.ok_or_else(invalid)?);
@@ -154,7 +153,14 @@ mod tests {
             sample: TimedCut { basis: Cut::new([1; 16], 12), system_time: Timestamp(120) },
             floor: Version(2), sum: BTreeMap::new(), corrections: Vec::new(), published: [3; 32],
         };
-        assert_eq!(Framed::encode(&sample).unwrap().into_untyped().decode::<TextSamplePublished>().unwrap(), sample);
+        let frame = Framed::encode(&sample).unwrap().into_untyped();
+        let without_corrections = proto::TextSamplePublished {
+            key: codec().serialize(&sample.key).unwrap(), place: b"one".to_vec(), database: Some(vec![1; 16]),
+            version: Some(12), clock: Some(120), floor: Some(2), sum: codec().serialize(&sample.sum).unwrap(),
+            published: vec![3; 32], corrections: Vec::new(),
+        };
+        assert_eq!(frame.bytes(), without_corrections.encode_to_vec().as_slice());
+        assert_eq!(frame.decode::<TextSamplePublished>().unwrap(), sample);
 
         sample.corrections.push(HistoryCorrection { decision: 11, owner: 5, correction: BTreeMap::new() });
         assert_eq!(Framed::encode(&sample).unwrap().into_untyped().decode::<TextSamplePublished>().unwrap(), sample);

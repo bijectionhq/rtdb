@@ -51,17 +51,7 @@
       "paths": ["rust/crates/fold-persisted/src/history/staging.rs"],
       "require": {
         "a staging directory edit folds against the exact predecessor": "if &self\\.predecessor != held \\|\\| self\\.next == self\\.predecessor \\{ return Err\\(invalid\\(\\)\\); \\}\\s*Ok\\(self\\.next\\)",
-        "an older staging root cannot claim a unit custody tree": "fn before_unit_custody\\(wire: proto::StagingRoot\\) -> Result<Self> \\{\\s*if wire\\.unit_custody\\.is_some\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*Self::from_wire\\(wire\\)",
-        "a pre-receipt staging snapshot cannot carry a receipt tree": "fn before_abandon\\(wire: proto::StagingRoot\\) -> Result<Self> \\{\\s*if wire\\.abandoned\\.is_some\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*Self::before_unit_custody\\(wire\\)",
-        "a pre-receipt staging edit decodes both of its roots with the old schema": "id: STAGING_BEFORE_ABANDON,\\s*decode_and_upgrade: \\|bytes\\| Self::decode_with\\(bytes, StagingRoot::before_abandon\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/sections/rows.rs"
-      ],
-      "require": {
-        "transaction replay keeps the recent publication batch descriptor IDs": "(?s)const ANCESTORS: &'static \\[Ancestor<Self>\\] = &\\[\\s*Ancestor \\{ id: Self::BASE_ID, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: Self::R97_ID, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: BEFORE_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_ESCROWED_BOUND, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_EMBEDDED_PART_DESCRIPTOR, decode_and_upgrade: Self::try_decode \\}.*?Ancestor \\{ id: BEFORE_CELL_KEYED_PARTS, decode_and_upgrade: Self::try_decode \\}"
+        "both sides of a staging edit use the current root decoder": "(?s)impl Schema for StagingRootEdit \\{.*?fn try_decode\\(bytes: &\\[u8\\]\\) -> Result<Self> \\{\\s*let wire = proto::StagingRootEdit::decode\\(bytes\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*Ok\\(Self \\{\\s*predecessor: StagingRoot::from_wire\\(wire\\.predecessor\\.ok_or_else\\(invalid\\)\\?\\)\\?,\\s*next: StagingRoot::from_wire\\(wire\\.next\\.ok_or_else\\(invalid\\)\\?\\)\\?,"
       }
     },
     {

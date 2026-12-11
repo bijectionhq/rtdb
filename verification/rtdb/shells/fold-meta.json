@@ -1,27 +1,15 @@
 {
   "checks": [
     {
-      "paths": [
-        "rust/crates/fold-persisted/build.rs"
-      ],
+      "paths": ["rust/crates/value/src/schema.rs"],
       "require": {
-        "the named pin descriptor removes the optional field and its synthetic oneof before hashing": "(?s)let named_pins = before_cursor_pins\\(&canonical\\)\\?;\\s*let id: \\[u8; 32\\] = Sha256::digest\\(named_pins\\.encode_to_vec\\(\\)\\)\\.into\\(\\);.*?pins\\.field\\.pop\\(\\);\\s*pins\\.oneof_decl\\.pop\\(\\);"
+        "a framed payload opens only at its current schema identity": "if self\\.schema != T::ID \\{\\s*return Err\\(behind_schema\\(&self\\.family, self\\.schema\\)\\);\\s*\\}\\s*T::try_decode\\(&self\\.bytes\\)"
       }
     },
     {
-      "paths": [
-        "rust/crates/fold-persisted/src/sections.rs"
-      ],
+      "paths": ["rust/crates/history/src/admission.rs"],
       "require": {
-        "the older named control schema rejects cursor data": "(?s)NAMED_HISTORY_PIN_ID, decode_and_upgrade: Self::decode_named.*?let pin = Self::try_decode\\(bytes\\)\\?;\\s*if pin\\.cursor_started\\.is_some\\(\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/history/snapshots.rs"
-      ],
-      "require": {
-        "the older named snapshot schema rejects cursor data": "(?s)NAMED_RETENTION_SNAPSHOT_ID, decode_and_upgrade: Self::decode_named.*?let snapshot = Self::try_decode\\(bytes\\)\\?;\\s*if snapshot\\.pins\\.values\\(\\)\\.any\\(\\|pin\\| pin\\.cursor_started\\.is_some\\(\\)\\)"
+        "admission refuses a family whose signed identity differs from its current one": "schemas\\.write == id[\\s\\S]*?for \\(family, schema\\) in admission\\.schemas\\(\\) \\{\\s*if !self\\.reads\\(family, schema\\) \\{\\s*return Err\\(behind_schema\\(family, schema\\)\\);"
       }
     },
     {

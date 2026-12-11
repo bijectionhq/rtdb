@@ -275,6 +275,38 @@ mod tests {
     use rtdb_value::schema::Framed;
 
     #[test]
+    fn retired_staging_ids_cannot_install_either_root() -> Result<()> {
+        let directory = RootRef {
+            address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
+            digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
+        };
+        let staged = StagingRoot::new(Some(directory.clone()), 2048, None, Some(directory.clone()))?;
+        let abandoned = StagingRoot::new(None, 0, Some(directory), None)?;
+        let edit = StagingRootEdit { predecessor: staged.clone(), next: abandoned.clone() };
+        let staged_bytes = staged.encode()?;
+        let abandoned_bytes = abandoned.encode()?;
+        let edit_bytes = edit.encode()?;
+        for id in [
+            SchemaId([
+                0xf1, 0xb2, 0xd2, 0x8d, 0x15, 0x1a, 0xf3, 0x2c, 0xc3, 0xd2, 0x12, 0x1a, 0xe9, 0x99, 0x68, 0x90,
+                0x4f, 0x3b, 0xc0, 0x48, 0x49, 0x77, 0xd6, 0xe3, 0x72, 0xf5, 0xcb, 0xd7, 0x0a, 0x0c, 0x31, 0xc9,
+            ]),
+            SchemaId([
+                0x13, 0x23, 0xe6, 0x9e, 0xbd, 0xf2, 0x0e, 0xfa, 0xe8, 0x05, 0x1f, 0x64, 0xd4, 0x11, 0xed, 0xa8,
+                0x42, 0x1b, 0x25, 0x2f, 0x78, 0x0d, 0x9a, 0xf8, 0xbd, 0x69, 0x36, 0x96, 0x0c, 0x98, 0x44, 0xb9,
+            ]),
+        ] {
+            for bytes in [&staged_bytes, &abandoned_bytes] {
+                let snapshot = Framed::from_parts(StagingRoot::NAME.into(), id, bytes.to_vec());
+                assert_eq!(snapshot.decode::<StagingRoot>().unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
+            }
+            let frame = Framed::from_parts(StagingRootEdit::NAME.into(), id, edit_bytes.clone());
+            assert_eq!(frame.decode::<StagingRootEdit>().unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn a_staging_part_reference_preserves_the_original_transaction_wire() {
         let root = RootRef {
             address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },

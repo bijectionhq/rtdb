@@ -1,9 +1,8 @@
 -- allium: 3
 -- Each persisted family reads and writes its current schema identity.
--- Frame reading, restoration and candidate admission refuse any other identity.
--- Named-pin ancestry admits the pre-cursor descriptor and refuses cursor data at that identity.
--- A text sample with no corrections retains its original payload bytes.
--- The pre-correction sample identity refuses correction data.
+-- Frame reading, restoration and candidate admission refuse superseded identities as BehindSchema.
+-- The current history pin and retention checkpoint identities carry cursor enrollments.
+-- A text sample without corrections omits the corrections field and restores an empty list.
 -- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
 -- restore chains, derived-salt openings, signed births, and intra-database shard stream coordinates.
 -- The shard records that fold into the head (global metadata, placement) are specified in shard.allium.
@@ -529,10 +528,9 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- A stage-directory control edit compares its predecessor and changes both the directory and its charge without advancing the row cut.
     -- A fork starts with an empty staging directory, and a restore discards the restored database's pending directory.
     -- Checkpoints preserve retained abandonment receipts with the staged directory and its charge.
-    -- Replay and recovery accept staged-directory edits and snapshots signed before abandonment receipts were introduced.
-    -- Replay opens transaction batches from the retained publication descriptor transitions and hands their original record bytes to the transaction decoder.
-    -- Both sides of a staging edit obey its schema identity.
-    -- A pre-receipt identity cannot carry an abandonment tree, and a pre-custody identity cannot carry a unit custody tree.
+    -- Replay and recovery open staged-directory edits, snapshots and transaction batches only at their current schema identities.
+    -- Replay hands the original transaction record bytes from a current batch to the transaction decoder.
+    -- Both roots of a staging edit decode under the current staging root rules.
     -- A current checkpoint reaches its directory pages, the body pages named by its part references, and retained receipt pages.
     -- A historical birth reference excludes its source's unpublished staging objects.
     -- A register with an absent state writes no snapshot while absent and restores absent from an image without one: a database of one shard records no placement snapshot, and an image recording the absent placement map is refused.

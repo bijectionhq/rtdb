@@ -7630,10 +7630,12 @@ class ShellTests(unittest.TestCase):
             (f"a sample's corrections are ordered and distinct by (decision, owner), so a replay settles the same pairs ({s})",
              "(pair[0].decision, pair[0].owner) < (pair[1].decision, pair[1].owner)",
              ("(pair[0].decision, pair[0].owner) <= (pair[1].decision, pair[1].owner)",)),
-            (f"a record without corrections is the bytes it always was, and the schema before them still decodes ({s})",
-             "        if !frame.corrections.is_empty() { return Err(invalid()); }\n", ("",)),
-            (f"a record without corrections is the bytes it always was, and the schema before them still decodes ({s})",
-             "decode_and_upgrade: Self::decode_uncorrected", ("decode_and_upgrade: Self::try_decode",)),
+            (f"a text sample with no corrections omits the field and restores an empty list ({s})",
+             "corrections: if self.corrections.is_empty() { Vec::new() } else {",
+             ("corrections: if false { Vec::new() } else {",)),
+            (f"a text sample with no corrections omits the field and restores an empty list ({s})",
+             "if frame.corrections.is_empty() { Vec::new() } else {",
+             ("if false { Vec::new() } else {",)),
             (f"an owner's erase owes the anchor its signed correction, authored under its own shard ({s})",
              "            epochs.owed.insert((key.clone(), place.to_vec(), at.0, owner), Arc::new(owed));",
              ("            let _ = (owed, owner);",)),
@@ -13855,8 +13857,6 @@ class ShellTests(unittest.TestCase):
              "edit.next = edit.next.with_abandoned(None);"),
             ("abandonment expiry uses a bounded page below keeper time",
              "Ok(edits.len() < 2 * ABANDON_PRUNE_PAGE)", "Ok(true)"),
-            ("an older staging root cannot claim a unit custody tree",
-             "if wire.unit_custody.is_some() { return Err(invalid()); }", ""),
             ("a staging edit installs the custody tree with the directory and charge",
              "StagingRoot::new(directory, charge, abandoned, custody)", "StagingRoot::new(directory, charge, abandoned, None)"),
             ("the part's authenticated bytes must match its unit descriptor",
@@ -13866,17 +13866,12 @@ class ShellTests(unittest.TestCase):
             ("staging reachability includes the unit custody tree",
              "if !visit_tree_pages(pages, root, &mut visit).await? { return Ok(false); }",
              "let _ = root;"),
-            ("a pre-receipt staging snapshot cannot carry a receipt tree",
-             "if wire.abandoned.is_some() { return Err(invalid()); }", ""),
-            ("a pre-receipt staging edit decodes both of its roots with the old schema",
-             "decode_and_upgrade: |bytes| Self::decode_with(bytes, StagingRoot::before_abandon),",
-             "decode_and_upgrade: Self::try_decode,"),
-            ("transaction replay keeps the recent publication batch descriptor IDs",
-             "        Ancestor { id: BEFORE_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode },\n", ""),
-            ("transaction replay keeps the recent publication batch descriptor IDs",
-             "        Ancestor { id: WITH_EMBEDDED_PART_DESCRIPTOR, decode_and_upgrade: Self::try_decode },\n", ""),
-            ("transaction replay keeps the recent publication batch descriptor IDs",
-             "        Ancestor { id: BEFORE_CELL_KEYED_PARTS, decode_and_upgrade: Self::try_decode },\n", ""),
+            ("both sides of a staging edit use the current root decoder",
+             "predecessor: StagingRoot::from_wire(wire.predecessor.ok_or_else(invalid)?)?,",
+             "predecessor: StagingRoot::EMPTY,"),
+            ("both sides of a staging edit use the current root decoder",
+             "next: StagingRoot::from_wire(wire.next.ok_or_else(invalid)?)?,",
+             "next: StagingRoot::EMPTY,"),
             ("a publication manifest binds the cell range independently of the part name",
              "        digest.update(key.cell.encode());\n", ""),
             ("each staged row address must lie within the claimed cell range",
@@ -18295,18 +18290,18 @@ class ShellTests(unittest.TestCase):
             "self.retention.witnessed_time() >= pin.window.warn_at", ("self.cut().system_time >= pin.window.warn_at",),
         )
 
-    def test_cursor_pin_history_admits_the_prior_descriptor_without_cursor_data(self):
-        for law, original in (
-            ("the named pin descriptor removes the optional field and its synthetic oneof before hashing", "pins.oneof_decl.pop();"),
-            ("the named pin descriptor removes the optional field and its synthetic oneof before hashing", "pins.field.pop();"),
-            ("the older named snapshot schema rejects cursor data", "snapshot.pins.values().any(|pin| pin.cursor_started.is_some())"),
-        ):
-            replacement = "" if original.endswith(";") else "false"
-            self.check_rejected_replacements("fold-meta", law, original, (replacement,))
+    def test_owned_schema_identity_is_required_for_admission_and_decode(self):
         self.check_rejected_replacements(
-            "fold-meta", "the older named control schema rejects cursor data",
-            "if pin.cursor_started.is_some() {\n            return Err(invalid(\"The named pin schema cannot encode a cursor enrollment\"));",
-            ("if false {\n            return Err(invalid(\"The named pin schema cannot encode a cursor enrollment\"));",),
+            "fold-meta", "a framed payload opens only at its current schema identity",
+            "if self.schema != T::ID {", ("if false {",),
+        )
+        self.check_rejected_replacements(
+            "fold-meta", "admission refuses a family whose signed identity differs from its current one",
+            "|schemas| schemas.write == id", ("|_| true",),
+        )
+        self.check_rejected_replacements(
+            "fold-meta", "admission refuses a family whose signed identity differs from its current one",
+            "if !self.reads(family, schema) {", ("if false {",),
         )
 
     def test_change_receipts_name_the_page_database_and_event_commit(self):
