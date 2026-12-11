@@ -1548,6 +1548,18 @@ fn retaining_places_carries_the_decisions_original_writer_receipts_to_each_owner
     Ok(())
 }
 
+#[test]
+fn a_disabled_reservation_authority_refuses_with_a_definite_typed_kind() {
+    use rtdb_typed::reservation::Refusal;
+    use rtdb_value::error::{Kind, OutcomeEffect, Retry, UnsupportedKind};
+
+    let refused = reservation_refused(Refusal::Disabled);
+    assert_eq!(refused.code, crate::errors::RESERVATION_DISABLED);
+    assert_eq!(refused.kind, Kind::Unsupported(UnsupportedKind::ReservationDisabled));
+    assert_eq!(refused.effect(), OutcomeEffect::NotApplied);
+    assert_eq!(refused.kind.retry(), Retry::Never);
+}
+
 /// SHARD-v2 R60 §3: a restore's and a succession's reservation refusals are of the `CutUndone` kind under their own codes, and
 /// carry the context the adapter's typed `Undone` refusal names: the restore's marker and cut, or the successor and its cut.
 /// (Unrun.)

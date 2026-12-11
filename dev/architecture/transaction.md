@@ -180,6 +180,7 @@ An ordered row section guard compares the projected rows and the scan continuati
 Its witness includes the tail of a truncated scan because a continuation also observes that the scan has work left.
 For a sealed guard, it checks the observed cut and reader scope and reuses the authenticated dependency against candidate writes.
 The serving reservation boundary maps a lapsed turn to the existing terminal `Expired` refusal without a mutation index.
+An ordering owner with reservations disabled returns a definite `ReservationDisabled` refusal through Data and the shared anomaly codec.
 Hosted Submit, Stage and Publish carry `standing`, one opaque token set per writer clause.
 Stage binds its admitted standing into the durable part digest and unary and paged Publish order under the publication's own standing.
 An empty standing denotes a public writer and still reaches the deciding book.

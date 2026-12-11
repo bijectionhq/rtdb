@@ -795,6 +795,7 @@ mod tests {
             (Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter), ErrorKind::ForbiddenConstraintAboveWriter),
             (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::RowDeadlines)), ErrorKind::IncorrectLimitExceeded),
             (Kind::Unsupported(UnsupportedKind::Unsupported), ErrorKind::Unsupported),
+            (Kind::Unsupported(UnsupportedKind::ReservationDisabled), ErrorKind::UnsupportedReservationDisabled),
             (Kind::Unsupported(UnsupportedKind::BehindSchema), ErrorKind::UnsupportedBehindSchema),
         ];
         let mut seen = std::collections::BTreeSet::new();
