@@ -1,3 +1,5 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use rtdb_history::{fork_filter::ForkFilter, row_deadline::RowAddress};
 use rtdb_value::{
     cell::KeyHashRange,
@@ -11,7 +13,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{changes::KeySelector, model::{MAX_KEY_BYTES, TableName, declared_identifier}};
+use crate::{changes::{DeclaredReactionKey, KeySelector}, model::{MAX_KEY_BYTES, TableDef, TableName, declared_identifier}};
 
 mod decision;
 pub use decision::{EnrollmentEdit, InterestIndex, ReactionDecision, ReactionRegistry, ReactionSlotEdit};
@@ -89,6 +91,36 @@ impl KeyedReaction {
     pub fn key(&self) -> &KeySelector { &self.key }
 
     pub fn range(&self) -> KeyHashRange { self.range }
+}
+
+/// Distinct column names protected by the enrollments at an ordered predecessor.
+#[derive(Clone, Debug, Default)]
+pub struct DeclaredReactionKeys(BTreeSet<(TableName, String)>);
+
+impl DeclaredReactionKeys {
+    pub fn from_interests<'a>(interests: impl IntoIterator<Item = &'a ReactionInterest>) -> Self {
+        Self(interests.into_iter().filter_map(|interest| {
+            let KeySelector::DeclaredColumn(column) = interest.keyed()?.key() else { return None; };
+            Some((interest.table.clone(), column.clone()))
+        }).collect())
+    }
+
+    pub fn bind<'def>(
+        &self, mut definition: impl FnMut(&TableName) -> Option<&'def TableDef>,
+    ) -> Result<BTreeMap<TableName, Vec<DeclaredReactionKey>>> {
+        let mut keys = BTreeMap::<_, Vec<_>>::new();
+        for (table, column) in &self.0 {
+            if let Some(definition) = definition(table) {
+                keys.entry(table.clone()).or_default().push(DeclaredReactionKey::bind(definition, column)?);
+            }
+        }
+        Ok(keys)
+    }
+
+    pub fn retained_bytes(&self) -> u64 {
+        self.0.iter().map(|(table, column)| (2 * std::mem::size_of::<(TableName, String)>()
+            + table.schema.len() + table.name.len() + column.len()) as u64).sum()
+    }
 }
 
 impl ReactionInterest {

@@ -219,6 +219,7 @@ struct ViewPredecessor<'view, 'reads> {
     receipt: Option<RetainedReceipt>,
     escrow_retry_floor: Option<i64>,
     definitions: BTreeMap<TableName, Defined>,
+    reaction_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredReactionKey>>,
     label_columns: BTreeMap<TableName, String>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
     bindings: BTreeMap<(rtdb_typed::erase::binding::BindingRef, adapter::Key), rtdb_typed::erase::binding::BindingEvidence>,
@@ -273,7 +274,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             escrow_retry_floor: view.meta().witnessed_lo().map(|lo| {
                 lo.0.saturating_sub(i64::try_from(retention.as_micros()).unwrap_or(i64::MAX))
             }),
-            definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
+            definitions: BTreeMap::new(), reaction_keys: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             bindings: BTreeMap::new(),
             unique_counts: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
@@ -288,6 +289,9 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             return Ok(predecessor);
         }
         predecessor.definitions = definitions(view)?;
+        if let Some(keys) = view.reads.reaction_keys() {
+            predecessor.reaction_keys = keys.bind(|table| predecessor.definitions.get(table).map(|defined| &defined.def))?;
+        }
         let Some(assigned) = assigned else { return Ok(predecessor) };
         if submit.fit_condition().is_some() {
             if rtdb_typed::bound::require_fit_clearance(submit, &request.visibility, &predecessor, assigned.0).is_err() {
@@ -691,6 +695,10 @@ impl Predecessor for ViewPredecessor<'_, '_> {
 
     fn definition(&self, table: &TableName) -> std::result::Result<Option<&Defined>, Refusal> {
         Ok(self.definitions.get(table))
+    }
+
+    fn declared_reaction_keys(&self, table: &TableName) -> &[rtdb_typed::changes::DeclaredReactionKey] {
+        self.reaction_keys.get(table).map_or(&[], Vec::as_slice)
     }
 
     fn row(&self, table: &TableName, id: &[u8]) -> std::result::Result<Option<typed::Row>, Refusal> {

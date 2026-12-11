@@ -1,7 +1,7 @@
 //! Reads the retained state at the transaction predecessor.
 
 use super::*;
-use rtdb_typed::changes::DeclaredReactionKey;
+use rtdb_typed::{changes::DeclaredReactionKey, submit::reaction::DeclaredReactionKeys};
 
 pub(super) struct PredecessorView<'a> {
     pub(super) db: &'a MemoryDatabase,
@@ -89,7 +89,8 @@ impl<'a> PredecessorView<'a> {
                 }
             }
         }
-        let reaction_keys = db.state.reactions.bind_declared_keys(|table| db.state.tables.get(table).map(|stored| &stored.def.def))
+        let enrolled_keys = DeclaredReactionKeys::from_interests(db.state.reactions.enrollments().map(|entry| &entry.interest));
+        let reaction_keys = enrolled_keys.bind(|table| db.state.tables.get(table).map(|stored| &stored.def.def))
             .map_err(|error| Refusal::Reaction(Box::new(error)))?;
         let mut view = Self {
             db, reflected, clearance, family, erased, scope, changes: Vec::new(), indexed_guards: BTreeMap::new(),

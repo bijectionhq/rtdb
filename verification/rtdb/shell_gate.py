@@ -23933,6 +23933,12 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell,
             "the embedded predecessor gives the ordered judge the keys bound by its registry (R74)",
             "self.reaction_keys.get(table).map_or(&[], Vec::as_slice)", ("&[]",))
+        self.check_rejected_replacements(shell,
+            "the hosted predecessor binds declared keys from the captured deadline register (R74)",
+            "predecessor.reaction_keys = keys.bind(|table| predecessor.definitions.get(table).map(|defined| &defined.def))?;", ("",))
+        self.check_rejected_replacements(shell,
+            "a changed read cut discards the earlier captured reaction keys (R74)",
+            "self.reaction_keys = None;", ("",))
         ordered = "the keyed feed seeks the disjoint hash cover in original receipt order (R74)"
         projection = "keyed candidates use original positions and the ordinary visibility and mask projection (R74)"
         self.check_rejected_replacements(shell, ordered,

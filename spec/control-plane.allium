@@ -1365,6 +1365,8 @@ value ReactionSlotTransition {
     -- Seeding a due seeks the newest matching receipt at each covered prefix without visiting the receipts before it.
     -- A declared column key supplied by an active enrollment is immutable for a row in the ordered predecessor.
     -- The embedded predecessor binds distinct declared key columns from the active registry at its own cut.
+    -- For a never-placed hosted database the writer captures the protected columns from its committed deadline root and binds them against the ordered predecessor's definitions.
+    -- A new predecessor capture discards the previous cut's held key evidence.
     -- Withdrawal releases the constraint when the last active enrollment using the column leaves the registry.
     -- Every retained valid-time slice supplies the same key evidence before a put can publish a replacement.
     -- A delete followed by a put in one arm does not remove that arm's key guard.

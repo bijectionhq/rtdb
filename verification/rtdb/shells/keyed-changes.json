@@ -2,10 +2,26 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "the hosted predecessor binds declared keys from the captured deadline register (R74)": "(?s)predecessor\\.definitions = definitions\\(view\\)\\?;.*?if let Some\\(keys\\) = view\\.reads\\.reaction_keys\\(\\) \\{\\s*predecessor\\.reaction_keys = keys\\.bind\\(\\|table\\| predecessor\\.definitions\\.get\\(table\\)\\.map\\(\\|defined\\| &defined\\.def\\)\\)\\?;.*?fn declared_reaction_keys\\(&self, table: &TableName\\).*?self\\.reaction_keys\\.get\\(table\\)\\.map_or\\(&\\[\\], Vec::as_slice\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "a changed read cut discards the earlier captured reaction keys (R74)": "(?s)pub fn rebase\\(.*?if self\\.cut != at \\{\\s*self\\.coverages\\.clear\\(\\);\\s*self\\.reaction_keys = None;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/embedded/src/memory/predecessor.rs"
       ],
       "require": {
-        "the embedded predecessor gives the ordered judge the keys bound by its registry (R74)": "(?s)let reaction_keys = db\\.state\\.reactions\\.bind_declared_keys\\(\\|table\\| db\\.state\\.tables\\.get\\(table\\)\\.map\\(\\|stored\\| &stored\\.def\\.def\\)\\).*?units, observed_arm: None, reaction_keys,.*?fn declared_reaction_keys\\(&self, table: &TableName\\).*?self\\.reaction_keys\\.get\\(table\\)\\.map_or\\(&\\[\\], Vec::as_slice\\)"
+        "the embedded predecessor gives the ordered judge the keys bound by its registry (R74)": "(?s)let enrolled_keys = DeclaredReactionKeys::from_interests\\(db\\.state\\.reactions\\.enrollments\\(\\)\\.map\\(\\|entry\\| &entry\\.interest\\)\\);\\s*let reaction_keys = enrolled_keys\\.bind\\(\\|table\\| db\\.state\\.tables\\.get\\(table\\)\\.map\\(\\|stored\\| &stored\\.def\\.def\\)\\).*?units, observed_arm: None, reaction_keys,.*?fn declared_reaction_keys\\(&self, table: &TableName\\).*?self\\.reaction_keys\\.get\\(table\\)\\.map_or\\(&\\[\\], Vec::as_slice\\)"
       }
     },
     {

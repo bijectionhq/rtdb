@@ -194,6 +194,9 @@ impl SpeculativeHead {
     pub async fn settle_deadline_reads(
         &self, head: &HeadState, reads: &mut ReadSet, admission: &mut Admission,
     ) -> Result<()> {
+        if head.meta.shard_placement().is_absent() && let Some((log, objects)) = &self.deadline_index {
+            reads.settle_reaction_keys(log, objects, admission).await?;
+        }
         if (head.meta.last_restore_marker().is_some() || !head.meta.ancestors().is_empty())
             && let Some((log, objects)) = &self.deadline_index
         {

@@ -21,6 +21,7 @@ use {
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_index::section::SectionKey;
 use rtdb_index::total::clearance::{ClearanceSection, GroupSupport};
+use rtdb_typed::submit::reaction::DeclaredReactionKeys;
 use tokio_util::sync::CancellationToken;
 
 /// One read a resolve may make, fetched before it runs.
@@ -156,6 +157,7 @@ pub struct ReadSet {
     /// Whether each owner read holds the marker of a unit at a cell's place (SHARD-v2 §5.1 K3).
     markers: BTreeMap<([u8; 32], rtdb_value::cell::Cell), bool>,
     settled_deadlines: BTreeMap<uuid::Uuid, Option<Armed>>,
+    reaction_keys: Option<DeclaredReactionKeys>,
     /// Set when the set reads across shards for a decision at `below + 1` (SHARD-v1 §6.3 step 3): every other shard it
     /// adopted was read complete through `below`, and every cut time on every shard.
     across: Option<u64>,
@@ -166,13 +168,32 @@ impl ReadSet {
     fn new(cut: Cut) -> Self {
         Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), receipts: BTreeMap::new(),
             batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), coverages: BTreeMap::new(), anchors: BTreeMap::new(),
-            markers: BTreeMap::new(), settled_deadlines: BTreeMap::new(), across: None, bytes: 0,
+            markers: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, across: None, bytes: 0,
             clearance: BTreeMap::new(), clearance_seeds: BTreeMap::new() }
     }
 
     pub fn empty(cut: Cut) -> Self { Self::new(cut) }
 
     pub fn cut(&self) -> Cut { self.cut }
+
+    /// Reads the single owner's protected columns from its committed deadline root.
+    /// An enrollment edit is a writer barrier, so ordinary speculative writes share that committed registry.
+    pub async fn settle_reaction_keys(&mut self, log: &DatabaseLog, objects: &RegisterStore, admission: &mut Admission) -> Result<()> {
+        if self.reaction_keys.is_some() { return Ok(()); }
+        let observed = log.head().await.map_err(rtdb_log::log_error)?;
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
+            else { return Err(rtdb_log::no_writer()); };
+        let memory = Arc::clone(admission.reservation_mut().budget());
+        let pool = Pool::new(log.db.pool.as_str());
+        let index = RowDeadlineIndex::new(objects, &memory, &pool, Db(log.database()));
+        let enrollments = index.reaction_enrollments(roots).await?;
+        let keys = DeclaredReactionKeys::from_interests(enrollments.iter().map(|entry| &entry.interest));
+        admission.charge(keys.retained_bytes())?;
+        self.reaction_keys = Some(keys);
+        Ok(())
+    }
+
+    pub fn reaction_keys(&self) -> Option<&DeclaredReactionKeys> { self.reaction_keys.as_ref() }
 
     /// Gets the head's settlement of each durable arming named by the decision's deadline seeks.
     /// A restore may rekey it, and an inherited mask may already have ended it.
@@ -677,6 +698,7 @@ impl ReadSet {
         }
         if self.cut != at {
             self.coverages.clear();
+            self.reaction_keys = None;
         }
         self.cut = at;
         self.points.extend(fresh.points);
@@ -2263,6 +2285,22 @@ fn labels_meet(labels: Option<&Value>, read: &BTreeSet<Vec<u8>>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changing_the_read_cut_discards_predecessor_reaction_keys() {
+        use rtdb_typed::{changes::KeySelector, model::TableName, submit::reaction::ReactionInterest};
+        use rtdb_value::{cell::KeyHashRange, coord::Cut as Basis};
+
+        let cut = |version| Cut { basis: Basis::new([1; 16], version), system_time: Timestamp(version as i64) };
+        let enrollment = ReactionInterest::new_keyed(uuid::Uuid::from_u128(74), TableName::new("app", "jobs").unwrap(),
+            None, KeySelector::DeclaredColumn("tenant".into()), KeyHashRange::new(0, 100).unwrap()).unwrap();
+        let mut reads = ReadSet::new(cut(1));
+        reads.reaction_keys = Some(DeclaredReactionKeys::from_interests([&enrollment]));
+        let same = reads.rebase(cut(1), ReadSet::new(cut(1))).unwrap();
+        assert!(same.reaction_keys().is_some());
+        let newer = same.rebase(cut(2), ReadSet::new(cut(2))).unwrap();
+        assert!(newer.reaction_keys().is_none());
+    }
 
     fn put(iid: u8, system_from: i64, valid: (i64, i64), cells: StructFields<Value>) -> StoredEvent {
         StoredEvent {

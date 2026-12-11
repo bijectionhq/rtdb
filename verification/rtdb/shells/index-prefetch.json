@@ -23,7 +23,7 @@
       ],
       "require": {
         "section coverage is read at the prefetched decision basis with the catalog resident": "let named: BTreeSet<TableRef> = keys\\.iter\\(\\)\\.filter_map\\(\\|key\\| match key \\{\\s*ReadKey::Count \\{ range: CountRange::TotalClearance \\{ \\.\\. \\}, \\.\\. \\} => None,\\s*ReadKey::Coverage \\{ table, identity, generation \\} if materialized\\(table, \\*identity, \\*generation\\) => None,\\s*_ => key\\.table\\(\\),\\s*\\}\\)\\.collect\\(\\);\\s*let missing = head\\.unresident\\(&named\\);[\\s\\S]*?resident = head\\.make_resident\\(&missing\\)\\.await\\?;[\\s\\S]*?let coverage = if summary_at_cut && reader\\.at_head && reader\\.snapshot\\.holds_total_clearance\\(&section\\) \\{\\s*crate::index::SectionCoverage \\{ held: 1, missing: 0, owners: 1, stalled: None \\}\\s*\\} else \\{\\s*if !head\\.unresident\\(\\[table\\]\\)\\.is_empty\\(\\) \\{\\s*return Err\\([^\\n]+\\n\\s*\\}\\s*crate::index::section_coverage\\(&reader\\.snapshot, &section, at\\.basis\\.position\\(\\)\\)\\s*\\};",
-        "coverage evidence cannot be reused at another decision basis": "if self\\.cut != at \\{\\s*self\\.coverages\\.clear\\(\\);\\s*\\}\\s*self\\.cut = at;"
+        "coverage evidence cannot be reused at another decision basis": "if self\\.cut != at \\{\\s*self\\.coverages\\.clear\\(\\);\\s*self\\.reaction_keys = None;\\s*\\}\\s*self\\.cut = at;"
       }
     },
     {
