@@ -93,3 +93,26 @@ async fn a_wait_for_a_covering_root_resolves_once_listed_and_is_refused_busy_aft
     waiting.await.unwrap().unwrap();
     assert_eq!(home.flush_owed(SEAT), None);
 }
+
+/// SHARD-v2 R60 F2: once a full Mark lands, an owner whose listed root lies below the previous full Mark's `w` and whose issued
+/// bound lies above that root owes `FlushThrough{w_prev}`; an owner issued nothing owes none. (GUESS: shards 1 and 2 staged by
+/// the loopback, shard 1 writing between Marks, no root of either listed.)
+#[tokio::test]
+async fn a_full_mark_posts_the_age_bounded_flush_to_every_lagging_owner() {
+    let loopback = Loopback::new();
+    let ports = loopback.staged(3).await;
+    let mut one = loopback.database.writer_on(ShardId(1), 1, Arc::clone(&ports[&ShardId(1)]) as Arc<dyn ShardPort>).await;
+    let home = Arc::clone(&loopback.database.home);
+    for key in 0..(2 * MARK_FULL_EVERY) {
+        version(&one.transact(&[delete(&key.to_be_bytes(), ONE)]).await[0]);
+        home.mark_through(Version(u64::MAX)).await.unwrap();
+    }
+    let fulls: Vec<u64> = loopback.database.log.frames().into_iter().filter_map(|(_, frame)| match frame.record {
+        Record::Shard(ShardRecord::Mark { w, last_grant, .. }) if last_grant.is_full() => Some(w),
+        _ => None,
+    }).collect();
+    assert!(fulls.len() >= 2, "two full Marks landed: {fulls:?}");
+    assert!(home.flush_owed(ShardId(1)).is_some_and(|through| through >= Version(fulls[0])), "the lagging writer owes a flush");
+    assert_eq!(home.flush_owed(ShardId(2)), None, "an owner issued nothing owes no flush");
+}
+

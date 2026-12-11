@@ -19578,6 +19578,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_a_full_mark_posts_the_age_bounded_flush_to_every_lagging_owner(self):
+        # SHARD-v2 R60 F2: at each full Mark home posts FlushThrough{w_prev} to every owner whose listed root lies below the
+        # previous full Mark and whose issued bound lies above that root, so every owner's lag stays within about two full Marks.
+        shell = "age-flush"
+        for law, original, mutants in (
+            ("a full Mark that lands makes the previous full Mark's w the age-bounded flush's bound (SHARD-v2 R60 F2)",
+             'self.age_due = self.full_w.or(self.age_due);', ('self.age_due = self.age_due;',)),
+            ('home posts the age-bounded flush after every Mark it writes (SHARD-v2 R60 F2)',
+             'self.age_flush();', ('',)),
+            ('the age-bounded flush reaches every owner below the previous full Mark that holds something above its root, and only those (SHARD-v2 R60 F2)',
+             'frontier < w_prev && above', ('frontier < w_prev', 'above')),
+            ('a shard holds something above its root by its durable issued bound, never by its retracting last grant (SHARD-v2 R60 F1, F2)',
+             'placement.issued(shard).is_some_and(|bound| Version(bound) > frontier)', ('placement.last_grant(shard).is_some_and(|bound| Version(bound) > frontier)',)),
+            ('a lagging owner owes FlushThrough of the previous full Mark (SHARD-v2 R60 F2)',
+             'self.flush_through(shard, w_prev);', ('let _ = (shard, w_prev);',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_owner_declared_codes_keep_their_text_and_kind(self):
         for shell, law, original, replacements in OWNER_CODES:
             with self.subTest(shell=shell, law=law):

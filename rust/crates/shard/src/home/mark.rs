@@ -77,6 +77,10 @@ pub(super) struct MarkLedger {
     next_attached: u64,
     /// Whether the backstop task runs.
     backstopping: bool,
+    /// The `w` of the newest durable full Mark (SHARD-v2 R60 F2).
+    full_w: Option<Version>,
+    /// The `w` of the full Mark before the newest, once a newer full Mark landed and its age-bounded flush is not yet posted.
+    age_due: Option<Version>,
 }
 
 impl MarkLedger {
@@ -135,8 +139,16 @@ impl MarkLedger {
             self.listed = listed;
             self.listed_xacts = xacts;
             self.since_full = Some(if full { 0 } else { self.since_full.map_or(0, |since| since + 1) });
+            // SHARD-v2 R60 F2: a full Mark landed; the one before it bounds every owner's lag.
+            if full {
+                self.age_due = self.full_w.or(self.age_due);
+                self.full_w = Some(w);
+            }
         }
     }
+
+    /// The previous full Mark's `w`, once a newer full Mark landed (SHARD-v2 R60 F2): taken once, by the flush it makes due.
+    pub(super) fn take_age_due(&mut self) -> Option<Version> { self.age_due.take() }
 
     /// Records that the Mark in flight did not land, or its outcome is unknown: the next one is full.
     fn failed(&mut self) {
@@ -276,6 +288,7 @@ impl Home {
                         self.lock().marks.failed();
                     }
                     self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+                    self.age_flush();
                     return landed;
                 }
                 Err(error) if error.code == rtdb_writer::errors::MARK_IN_FLIGHT => {

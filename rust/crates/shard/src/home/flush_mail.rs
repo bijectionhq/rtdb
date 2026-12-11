@@ -81,6 +81,26 @@ impl HomeState {
     }
 }
 
+impl HomeState {
+    /// The owners the age-bounded flush at `w_prev` makes due (SHARD-v2 R60 F2): each placed owner, home included, whose listed
+    /// root's frontier is below `w_prev` and that holds something above that frontier: a shard's durable issued bound above it,
+    /// home's stream head above it.
+    pub(super) fn age_lagging(&self, w_prev: Version) -> Vec<ShardId> {
+        let placement = self.meta.shard_placement();
+        placement.shards().filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()).chain([ShardId::HOME])
+            .filter(|&shard| {
+                let frontier = self.own.listed.get(&shard).map_or(Version(0), |(frontier, _)| *frontier);
+                let above = if shard == ShardId::HOME {
+                    self.streams.get(&shard).is_some_and(|head| *head > frontier)
+                } else {
+                    placement.issued(shard).is_some_and(|bound| Version(bound) > frontier)
+                };
+                frontier < w_prev && above
+            })
+            .collect()
+    }
+}
+
 fn uncovered(shard: ShardId, through: Version) -> Anomaly {
     Anomaly::from_code(crate::errors::SHARD_ROOT_UNCOVERED, "Home's root of roots lists no root of the owner that covers the version yet")
         .with_context("shard", shard.0.into())
@@ -112,6 +132,22 @@ impl Home {
             return None;
         }
         Some(through)
+    }
+
+    /// F2, the age-bounded flush (SHARD-v2 R60 §1): once a full Mark landed, every owner whose listed root's frontier is below the
+    /// previous full Mark's `w_prev` and that holds something above that frontier (a shard's durable issued bound, home's stream
+    /// head, above it) owes `FlushThrough{w_prev}`. This bounds every owner's lag, and with it what a loss undoes, at about two full
+    /// Marks of the version line. The bound is in versions: an idle home writes no Mark, and then the line does not advance either.
+    /// No decision reads a clock.
+    pub(super) fn age_flush(&self) {
+        let (w_prev, due) = {
+            let mut state = self.lock();
+            let Some(w_prev) = state.marks.take_age_due() else { return };
+            (w_prev, state.age_lagging(w_prev))
+        };
+        for shard in due {
+            self.flush_through(shard, w_prev);
+        }
     }
 
     /// Every flush owed that no listed root covers, by owner: what the sharded runtime's flush pipeline runs for the owners whose
