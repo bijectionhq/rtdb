@@ -87,16 +87,23 @@ impl JobDispatcher {
                 tracing::warn!(code = %error.code.name, "Retiring derived files failed; the next pass retries");
                 true
             });
-        let requests = self.jobs.compaction_requests(db_id, root).await?;
+        let requests = self.jobs.compaction_requests(db_id, root).await.unwrap_or_else(|error| {
+            replan = true;
+            tracing::warn!(code = %error.code.name, "Could not plan compaction");
+            Vec::new()
+        });
         replan |= !requests.is_empty();
         let decisions = self.publish_requests(db_writer, requests, cancellation).await?;
         // A writer with an unflushed tail can defer publishing the root of an applied compaction.
         if let Some(after) = Self::current_root(db_writer, &root).await?
             && (after.through != root.through || after.digest != root.digest || !decisions.contains(&Decision::Applied))
         {
-            let requests = self.jobs.section_requests(db_id, after).await?;
-            replan |= !requests.is_empty();
-            self.publish_requests(db_writer, requests, cancellation).await?;
+            let sections = self.jobs.section_requests(db_id, after).await?;
+            replan |= !sections.requests.is_empty() || !sections.unreadable.is_empty();
+            for (table, error) in sections.unreadable {
+                tracing::warn!(%table, code = %error.code.name, "Could not plan sections for a table");
+            }
+            self.publish_requests(db_writer, sections.requests, cancellation).await?;
         }
         if let Some(root) = Self::current_root(db_writer, &root).await? {
             let requests = self.jobs.artefact_requests(db_id, root, cancellation).await?;

@@ -2565,7 +2565,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     let authority = writer.authority().unwrap();
     writer.flush_writer().flush_as(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
     let root = writer.flush_read().job_root().unwrap();
-    let requests = cell.jobs.section_requests(DATABASE, root).await.unwrap();
+    let requests = cell.jobs.section_requests(DATABASE, root).await.unwrap().complete().unwrap();
     let [backfill] = requests.as_slice() else { panic!("expected one table's section backfill") };
     let cancellation = tokio_util::sync::CancellationToken::new();
     let built = cell.jobs.build(backfill, &cancellation).await.unwrap().unwrap();

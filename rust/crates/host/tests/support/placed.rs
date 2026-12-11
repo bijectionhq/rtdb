@@ -274,7 +274,7 @@ impl Placed {
             let Some(root) = seat.maintenance().job_root().await.unwrap() else { return };
             let mut requests = self.cell.jobs().compaction_requests(db_id, root).await.unwrap();
             requests.extend(self.cell.jobs().artefact_requests(db_id, root, &cancellation).await.unwrap());
-            requests.extend(self.cell.jobs().section_requests(db_id, root).await.unwrap());
+            requests.extend(self.cell.jobs().section_requests(db_id, root).await.unwrap().complete().unwrap());
             let mut applied = false;
             for request in requests {
                 if let Some(reply @ JobReply::Built(_)) = self.jobs.dispatch(request.clone()).await.unwrap() {

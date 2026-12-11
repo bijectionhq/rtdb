@@ -64,7 +64,7 @@ impl DatabaseMaintenance<'_> {
         let cancellation = CancellationToken::new();
         let db_id = Uuid::from_bytes(self.0.handle.database_id());
         let mut requests = worker.compaction_requests(db_id, root).await?;
-        requests.extend(worker.section_requests(db_id, root).await?);
+        requests.extend(worker.section_requests(db_id, root).await?.complete()?);
         for request in requests {
             if let Some(built) = worker.build(&request, &cancellation).await? {
                 self.accept_job(request, JobReply::Built(built)).await?;

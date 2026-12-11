@@ -69,6 +69,22 @@ pub trait JobWriter: Send + Sync {
     async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<bool>;
 }
 
+/// Section jobs whose table evidence opened, with the tables whose evidence still needs a retry.
+#[derive(Default)]
+pub struct SectionPlan {
+    pub requests: Vec<JobRequest>,
+    pub unreadable: Vec<(TableRef, Anomaly)>,
+}
+
+impl SectionPlan {
+    pub fn complete(self) -> Result<Vec<JobRequest>> {
+        match self.unreadable.into_iter().next() {
+            Some((_, error)) => Err(error),
+            None => Ok(self.requests),
+        }
+    }
+}
+
 /// The database whose removal standing the files of `catalog`, which `root` of `db_id` names, are judged under (SHARD-v2 §5.1 K11,
 /// X20): `db_id` for home's root, and for a shard's own root the database its stream lives in as the root's placement names it,
 /// home's where the shard's stream is still home's.
@@ -346,7 +362,7 @@ impl DomainJobs {
         let hits = self.removal.purge.scan(&catalog, &erased, &self.store, &self.memory, None).await?;
         let Some(job) = offered_compaction(&catalog, Some(erased), table, output, root.compaction_horizon(), &hits).await? else { return Ok(None); };
         let Some(value) = self.root_partition(db_id, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
-        let head = self.root_head(db_id, &catalog).await?;
+        let head = self.root_head(db_id, &catalog).await?.make_resident(std::slice::from_ref(table)).await?;
         let storage = self.section_storage();
         let projections = self.derived_kinds.sections().maintained(&head, &storage, self.stage_time(), table).await?;
         let compactor = SegmentCompactor::new(Arc::clone(store), Arc::new(AtRoot(value)),
@@ -362,10 +378,10 @@ impl DomainJobs {
         JobPublication { store: self.units.sealing(Arc::clone(&keys), tag), keys }
     }
 
-    /// The head `catalog`'s root holds for `db_id`, every table resident, under its chain's erasures as they stand now.
+    /// The head `catalog`'s root holds for `db_id`, under its chain's erasures as they stand now.
     async fn root_head(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<HeadState> {
         let erased = self.chain_erasures_now(db_id, catalog).await?;
-        head_of(catalog, None, self.lineage_keys(db_id).await?, erased).await
+        head_of(catalog, Some(&[]), self.lineage_keys(db_id).await?, erased).await
     }
 
     /// A buffer pool over the domain's units for one section job's reads.
@@ -378,24 +394,31 @@ impl DomainJobs {
     }
 
     /// The missing index sections at `root`, each published independently.
-    pub async fn section_requests(&self, db_id: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
-        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
+    pub async fn section_requests(&self, db_id: Uuid, root: JobRoot) -> Result<SectionPlan> {
+        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(SectionPlan::default()); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
         let head = self.root_head(db_id, &catalog).await?;
         let storage = self.section_storage();
         let stage_time = self.stage_time();
-        let mut requests = Vec::new();
+        let mut plan = SectionPlan::default();
         for table in catalog.tables() {
-            if head.snapshot().trie_entries(table).is_empty() { continue; }
-            let maintained = self.derived_kinds.sections().maintained(&head, &storage, stage_time, table).await?;
-            for key in maintained.keys {
-                for trie in unsectioned(head.snapshot(), &key) {
-                    requests.push(JobRequest::sections(*db_id.as_bytes(), root, ledger.clone(), key.clone(), trie.key.to_string()));
+            let table_plan = async {
+                let resident = head.make_resident(std::slice::from_ref(table)).await?;
+                if resident.snapshot().trie_entries(table).is_empty() { return Ok(()); }
+                let maintained = self.derived_kinds.sections().maintained(&resident, &storage, stage_time, table).await?;
+                for key in maintained.keys {
+                    for trie in unsectioned(resident.snapshot(), &key) {
+                        plan.requests.push(JobRequest::sections(*db_id.as_bytes(), root, ledger.clone(), key.clone(), trie.key.to_string()));
+                    }
                 }
+                Ok(())
+            }.await;
+            if let Err(error) = table_plan {
+                plan.unreadable.push((table.clone(), error));
             }
         }
-        Ok(requests)
+        Ok(plan)
     }
 
     /// Builds all runs of one file's section. The writer attaches them to its descriptor in one publication.
@@ -403,7 +426,7 @@ impl DomainJobs {
         &self, db_id: Uuid, root: JobRoot, key: &SectionKey, trie: &str, store: &Arc<UnitStore>, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
-        let head = self.root_head(db_id, &catalog).await?;
+        let head = self.root_head(db_id, &catalog).await?.make_resident(std::slice::from_ref(&key.table)).await?;
         let storage = self.section_storage();
         let maintained = self.derived_kinds.sections().maintained(&head, &storage, self.stage_time(), &key.table).await?;
         if !maintained.keys.contains(key) { return Ok(None); }
@@ -532,9 +555,16 @@ async fn head_of(
 ) -> Result<HeadState> {
     let meta = catalog.head_image()?
         .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_META, "The job's root records no fold metadata"))?;
-    let all = catalog.tables().cloned().collect::<Vec<_>>();
+    let all;
+    let tables = match tables {
+        Some(tables) => tables,
+        None => {
+            all = catalog.tables().cloned().collect::<Vec<_>>();
+            &all
+        }
+    };
     Ok(HeadState::from_parts(catalog.clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), lineage_keys)?
-        .make_resident(tables.unwrap_or(&all)).await?
+        .make_resident(tables).await?
         .with_lineage_erasures(erased))
 }
 

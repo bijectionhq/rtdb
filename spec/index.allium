@@ -78,6 +78,7 @@ value PurgeLine {
 -- Each maintenance projection pass evaluates stage expiry once using its injected process clock.
 -- A resident writer plans again on observed progress, or retries a pass that discovered unresolved maintenance work.
 -- Section planning point-reads the definition of each table with retained files at the owner's root.
+-- An unreadable table leaves its section plan outstanding while other tables can publish their admitted plans.
 -- Activation requires complete section coverage at the same planned basis and admitted training units.
 -- Taint precludes activation and retirement requires removal of the learned model.
 -- The owner orders these transactions under its writer authority and its current lineage erase marks.
