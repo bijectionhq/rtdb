@@ -2,16 +2,23 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/appender.rs"
       ],
       "require": {
-        "a group lands in version order": "frames\\.sort_by_key\\(\\|\\(version,\\s*\\.\\.\\)\\|\\s*\\*version\\);\\s*let\\s+first\\s*=\\s*self\\.log\\.next\\(\\);",
         "each appended frame becomes its stream's last version": "state\\.streams\\.insert\\(shard,\\s*version\\);\\s*resumed\\s*\\|=\\s*state\\.passed\\(shard,\\s*version\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/appender.rs"
+      ],
+      "require": {
+        "a group lands in version order": "frames\\.sort_by_key\\(\\|\\(version,\\s*\\.\\.\\)\\|\\s*\\*version\\);\\s*let\\s+first\\s*=\\s*self\\.log\\.next\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/appender.rs"
       ],
       "require": {
         "V1-H defers a Home frame above any lower outstanding version outside its group": "\\&\\&\\s+state\\.outstanding\\.get\\(\\&ShardId::HOME\\)\\.is_some_and\\(\\|outstanding\\|\\s+\\{[\\s\\S]*?outstanding\\.range\\(\\.\\.first\\.version\\)\\.any\\(\\|version\\|\\s+!in_group\\.contains\\(version\\)\\)[\\s\\S]*?state\\.deferred\\.push\\(Queued\\s+\\{\\s+batch,\\s+reply,\\s+on_behalf,\\s+fence_read\\s+\\}\\);"
@@ -46,7 +53,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/appender.rs"
       ],
       "require": {
         "a frame is admitted only above the last version appended for its own stream": "let\\s+mut\\s+previous\\s+=\\s+state\\.streams\\.get\\(\\&batch\\.shard\\)\\.copied\\(\\);[\\s\\S]*?if\\s+previous\\.is_some_and\\(\\|previous\\|\\s+frame\\.version\\s+<=\\s+previous\\)\\s+\\{[\\s\\S]*?return\\s+Err\\(stale\\(\"The\\s+frame's\\s+version\\s+is\\s+not\\s+above\\s+the\\s+last\\s+one\\s+appended\\s+for\\s+its\\s+stream\"\\)\\);[\\s\\S]*?previous\\s+=\\s+Some\\(frame\\.version\\);"

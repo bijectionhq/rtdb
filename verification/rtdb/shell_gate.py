@@ -6812,6 +6812,8 @@ class ShellTests(unittest.TestCase):
              "matches!(hold.command, ScopedHoldCommand::Release { .. })", "false"),
             ("home's own global ask is outstanding and armed at its version",
              "                                state.armed.insert(grant.version, Reach::Visible);\n", ""),
+            ("the Home appender passes older holes before settling the landed Home version",
+             "state.streams.insert(shard, version);\n                resumed |= state.passed(shard, version);\n                if shard == ShardId::HOME {\n                    resumed = true;\n                    let armed = state.armed.contains(&version);\n                    resumed |= state.settle_home([version]);", "state.streams.insert(shard, version);\n                if shard == ShardId::HOME {\n                    resumed = true;\n                    let armed = state.armed.contains(&version);\n                    resumed |= state.settle_home([version]);\n                    resumed |= state.passed(shard, version);"),
             ("a frame of home's passes its outstanding holes out of the gate before settling its own",
              "self.settle_home(holes.into_iter().filter(|hole| *hole < version))", "self.settle_home(std::iter::empty())"),
             ("a resumed home ships home's frames that ship, in version order",

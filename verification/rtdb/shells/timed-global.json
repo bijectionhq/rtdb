@@ -91,7 +91,15 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "a frame of home's passes its outstanding holes out of the gate before settling its own": "shard\\s+==\\s+ShardId::HOME\\s+\\&\\&\\s+self\\.settle_home\\(holes\\.into_iter\\(\\)\\.filter\\(\\|hole\\|\\s+\\*hole\\s+<\\s+version\\)\\)[\\s\\S]*?resumed\\s+\\|=\\s+state\\.passed\\(shard,\\s+version\\);[\\s\\S]*?if\\s+shard\\s+==\\s+ShardId::HOME\\s+\\{\\s+resumed\\s+=\\s+true;[\\s\\S]*?resumed\\s+\\|=\\s+state\\.settle_home\\(\\[version\\]\\);"
+        "a frame of home's passes its outstanding holes out of the gate before settling its own": "fn\\s+passed\\([^{}]+\\)\\s*->\\s*bool\\s*\\{[^}]+\\};[^}]+shard\\s+==\\s+ShardId::HOME\\s+\\&\\&\\s+self\\.settle_home\\(holes\\.into_iter\\(\\)\\.filter\\(\\|hole\\|\\s+\\*hole\\s+<\\s+version\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/appender.rs"
+      ],
+      "require": {
+        "the Home appender passes older holes before settling the landed Home version": "state\\.streams\\.insert\\(shard,\\s*version\\);\\s*resumed\\s+\\|=\\s+state\\.passed\\(shard,\\s+version\\);[\\s\\S]*?if\\s+shard\\s+==\\s+ShardId::HOME\\s+\\{\\s+resumed\\s+=\\s+true;[\\s\\S]*?resumed\\s+\\|=\\s+state\\.settle_home\\(\\[version\\]\\);"
       }
     }
   ]
