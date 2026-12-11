@@ -261,33 +261,31 @@ pub fn lower_data_submit(
     wire_bytes: usize,
 ) -> Result<tx::Submit, DataSubmitError> {
     let frame = crate::protocol::verbs::data::submit(request, wire_bytes)?;
-    if frame.over_envelope {
-        return Err(DataSubmitError::EnvelopeExceeded);
-    }
+    let append_bytes = frame.append_bytes.ok_or(DataSubmitError::EnvelopeExceeded)?;
     if frame.database != writer.database {
         return Err(invalid_request_status("adapter submission names another database").into());
     }
-    Ok(decode_transaction(request, frame.within)?.bind(writer.db_log))
+    Ok(decode_transaction(request, frame.within, append_bytes)?.bind(writer.db_log))
 }
 
 /// Decode a part under a publication target that admission has already decoded.
 pub(crate) fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Part, DataSubmitError> {
     use crate::protocol::verbs::data::{SubmitError, publication_part_envelope};
 
-    publication_part_envelope(request, wire_bytes).map_err(|error| match error {
+    let append_bytes = publication_part_envelope(request, wire_bytes).map_err(|error| match error {
         SubmitError::Malformed(status) => DataSubmitError::Malformed(status),
         SubmitError::EnvelopeExceeded => DataSubmitError::EnvelopeExceeded,
     })?;
     let part = match &request.alternative {
         Some(continuation) if continuation.condition.is_none() => {
-            let rows = bounded_rows(request)?;
+            let rows = bounded_rows(request, append_bytes)?;
             let primary = lower_mutations(&request.mutations, &rows)?;
             let on_false = lower_mutations(&continuation.on_false, &rows)?;
             let guards = request.guards.iter().map(typed_wire::guard).collect::<Result<_, _>>()?;
             Part::fragment(guards, primary, None, on_false)
         }
         _ => {
-            let transaction = decode_transaction(request, None)?;
+            let transaction = decode_transaction(request, None, append_bytes)?;
             Part::new(transaction.guards, transaction.ops, transaction.alternative)
         }
     };
@@ -331,14 +329,14 @@ impl DecodedSubmit {
     pub(crate) fn decode(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Self, Status> {
         let frame = crate::protocol::verbs::data::submit(request, wire_bytes)?;
         let seal = request.seal_evidence();
-        let reader_scope_token = if frame.over_envelope { None } else {
+        let reader_scope_token = if frame.append_bytes.is_none() { None } else {
             request.reader_scope_token.as_deref().map(typed_wire::reader_scope_token).transpose()?
         };
-        let reserve_on_conflict = if frame.over_envelope { None } else {
+        let reserve_on_conflict = if frame.append_bytes.is_none() { None } else {
             request.reserve_on_conflict.as_ref().map(ConflictReservation::decode).transpose()?
         };
-        let order = (!frame.over_envelope).then(|| SubmitOrder {
-            transaction: decode_transaction(request, frame.within),
+        let order = frame.append_bytes.map(|append_bytes| SubmitOrder {
+            transaction: decode_transaction(request, frame.within, append_bytes),
             turn: reservation_turn(request.reservation_ticket.as_ref(), &request.yields_to),
             seal,
             basis: frame.basis,
@@ -377,8 +375,11 @@ impl SubmitTransaction {
     }
 }
 
-fn decode_transaction(request: &proto::SubmitRequest, within: Option<tx::HistoryWindow>) -> Result<SubmitTransaction, DataSubmitError> {
-    let (ops, alternative) = lower_submit_branches(request)?;
+fn decode_transaction(
+    request: &proto::SubmitRequest, within: Option<tx::HistoryWindow>, append_bytes: usize,
+) -> Result<SubmitTransaction, DataSubmitError> {
+    let rows = bounded_rows(request, append_bytes)?;
+    let (ops, alternative) = lower_branches(request, &rows)?;
     Ok(SubmitTransaction {
         retry_key: request.retry_key.to_vec(),
         guards: request.guards.iter().map(typed_wire::guard).collect::<Result<_, _>>()?,
@@ -408,19 +409,25 @@ pub(crate) fn reservation_turn(ticket: Option<&proto::ReservationTicket>, tokens
 pub fn lower_submit_branches(
     request: &proto::SubmitRequest,
 ) -> Result<(Vec<tx::Mutation>, Option<tx::Alternative>), DataSubmitError> {
-    let rows = bounded_rows(request)?;
+    use crate::protocol::verbs::data::{SubmitError, submit_envelope};
+
+    let append_bytes = submit_envelope(request, request.encoded_len()).map_err(|error| match error {
+        SubmitError::Malformed(status) => DataSubmitError::Malformed(status),
+        SubmitError::EnvelopeExceeded => DataSubmitError::EnvelopeExceeded,
+    })?;
+    let rows = bounded_rows(request, append_bytes)?;
     lower_branches(request, &rows)
 }
 
-fn bounded_rows(request: &proto::SubmitRequest) -> Result<BTreeMap<TableName, Vec<SubmitRow>>, DataSubmitError> {
+fn bounded_rows(request: &proto::SubmitRequest, append_bytes: usize) -> Result<BTreeMap<TableName, Vec<SubmitRow>>, DataSubmitError> {
     let rows = typed_wire::submit_rows(&request.rows)?;
-    charge_named_rows(request, &rows)?;
+    charge_named_rows(request, &rows, append_bytes)?;
     Ok(rows)
 }
 
 /// Charges a typed submission's envelope (`AppendEnvelope`) with the key and value bytes of the typed row each put of
 /// either arm names, each time it names it ([`rtdb_typed::model::Row::charged_bytes`]): a put with its row is one operation, and the
-/// encoded submission with every charged row is the whole. A row a thousand puts name costs a thousand times its
+/// append bytes and every charged row are the whole. A row a thousand puts name costs a thousand times its
 /// bytes, so a submission can materialise no more than its envelope however its puts share rows.
 /// Over either bound it refuses `AppendEnvelopeExceeded`, before anything is lowered; the wire size was bounded
 /// before the rows were decoded ([`crate::protocol::verbs::data::submit`]).
@@ -428,13 +435,14 @@ fn bounded_rows(request: &proto::SubmitRequest) -> Result<BTreeMap<TableName, Ve
 fn charge_named_rows(
     request: &proto::SubmitRequest,
     rows: &BTreeMap<TableName, Vec<SubmitRow>>,
+    append_bytes: usize,
 ) -> Result<(), DataSubmitError> {
     use proto::mutation::Op;
 
     let envelope = crate::protocol::APPEND_ENVELOPE;
     let arms = request.mutations.iter()
         .chain(request.alternative.iter().flat_map(|alternative| alternative.on_false.iter()));
-    let mut charged = prost::Message::encoded_len(request);
+    let mut charged = append_bytes;
     for mutation in arms {
         let Some(Op::Put(put)) = &mutation.op else { continue };
         let Ok(table) = typed_wire::table(put.table.as_ref()) else { continue };

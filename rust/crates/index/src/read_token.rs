@@ -11,6 +11,9 @@ const DERIVATION_CONTEXT: &[u8] = b"rtdb.v1/aes-siv-512/1";
 const HEADER_BYTES: usize = FORMAT.len() + 16 + 8 + 32;
 const TAG_BYTES: usize = 16;
 
+/// Byte budget for a typed read request or the sealed answer recipes replayed by a Submit.
+pub const READ_ENVELOPE_BYTES: usize = 4 * 1024 * 1024;
+
 pub trait TokenPayload {
     const PURPOSE: &'static str;
     const MAX_BYTES: usize;
@@ -46,7 +49,7 @@ pub struct AnswerRecipeToken;
 
 impl TokenPayload for AnswerRecipeToken {
     const PURPOSE: &'static str = "rtdb.read/answer-recipe/v1";
-    const MAX_BYTES: usize = 8 * 1024 * 1024;
+    const MAX_BYTES: usize = READ_ENVELOPE_BYTES - HEADER_BYTES - TAG_BYTES;
 
     fn invalid() -> Anomaly { AnswerReadToken::invalid() }
 }

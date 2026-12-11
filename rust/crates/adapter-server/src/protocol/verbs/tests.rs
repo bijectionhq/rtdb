@@ -1951,18 +1951,18 @@ fn append_envelope_counts_group_members_and_both_mutation_arms() {
         condition: Some(Condition::Guards(proto::AssertionGroup { guards: vec![append_envelope_guard()] })),
         on_false: vec![append_envelope_put()],
     });
-    assert!(!data::submit(&request, 0).unwrap().over_envelope);
+    assert!(data::submit(&request, 0).unwrap().append_bytes.is_some());
 
     request.guards.push(append_envelope_guard());
-    assert!(data::submit(&request, 0).unwrap().over_envelope);
+    assert!(data::submit(&request, 0).unwrap().append_bytes.is_none());
     request.guards.pop();
     request.mutations.push(append_envelope_put());
-    assert!(data::submit(&request, 0).unwrap().over_envelope);
+    assert!(data::submit(&request, 0).unwrap().append_bytes.is_none());
     request.mutations.pop();
     let add = proto::BoundedAdd { table: Some(items()), overflow: proto::Overflow::Refuse.into(), ..Default::default() };
     request.alternative.as_mut().unwrap().condition =
         Some(Condition::Adds(proto::BoundedAddGroup { adds: vec![add] }));
-    assert!(data::submit(&request, 0).unwrap().over_envelope);
+    assert!(data::submit(&request, 0).unwrap().append_bytes.is_none());
 }
 
 #[test]
@@ -1979,17 +1979,49 @@ fn append_envelope_charges_each_guard_against_the_per_operation_limit() {
     let fits = (1..limit).rev().find(|bytes| guard(*bytes).encoded_len() <= limit).unwrap();
     let mut request = submit(52);
     request.guards = vec![guard(fits)];
-    assert!(!data::submit(&request, 0).unwrap().over_envelope);
+    assert!(data::submit(&request, 0).unwrap().append_bytes.is_some());
     request.guards = vec![guard(fits + 1)];
-    assert!(data::submit(&request, 0).unwrap().over_envelope);
+    assert!(data::submit(&request, 0).unwrap().append_bytes.is_none());
+}
+
+#[test]
+fn submit_answer_recipes_use_the_read_envelope_at_the_sealed_boundary() {
+    use rtdb_index::read_token::{AnswerReadToken, AnswerRecipeToken, READ_ENVELOPE_BYTES, TokenPayload, TokenSealer};
+
+    crate::data::decode::require_read_request_budget(READ_ENVELOPE_BYTES).unwrap();
+    assert!(crate::data::decode::require_read_request_budget(READ_ENVELOPE_BYTES + 1).is_err());
+    let sealer = TokenSealer::new([2; 16]);
+    let key = [7; 32];
+    let sealed = sealer.seal::<AnswerReadToken>(0, &key, &[0; AnswerReadToken::MAX_BYTES]).unwrap().into_bytes();
+    let recipe = sealer.seal::<AnswerRecipeToken>(0, &key, &vec![0; AnswerRecipeToken::MAX_BYTES]).unwrap().into_bytes();
+    assert_eq!(recipe.len(), READ_ENVELOPE_BYTES);
+    let answer = |recipe: Bytes| proto::Guard {
+        guard: Some(proto::guard::Guard::Answer(Bytes::copy_from_slice(&sealed))),
+        answer_recipe: recipe,
+    };
+    let mut request = submit(52);
+    request.guards = vec![answer(Bytes::from(recipe))];
+    let wire = request.encoded_len();
+    assert!(wire > APPEND_ENVELOPE.max_bytes as usize);
+    let writer = TestBackend::new().bind_writer().unwrap();
+    assert!(crate::protocol::lower_data_submit(&writer, &request, wire).is_ok());
+    assert!(matches!(data::publication_part_envelope(&request, wire), Err(data::SubmitError::EnvelopeExceeded)));
+
+    request.alternative = Some(proto::Alternative {
+        condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup {
+            guards: vec![answer(Bytes::from_static(&[0]))],
+        })),
+        on_false: Vec::new(),
+    });
+    assert!(data::submit(&request, request.encoded_len()).unwrap().append_bytes.is_none());
 }
 
 #[test]
 fn append_envelope_caps_flight_bytes() {
     let request = submit(52);
     let limit = APPEND_ENVELOPE.max_bytes as usize;
-    assert!(!data::submit(&request, limit).unwrap().over_envelope);
-    assert!(data::submit(&request, limit + 1).unwrap().over_envelope);
+    assert!(data::submit(&request, limit).unwrap().append_bytes.is_some());
+    assert!(data::submit(&request, limit + 1).unwrap().append_bytes.is_none());
 }
 
 /// A submission whose typed rows carry `body` bytes each, one row per entry of `bodies`, in table `app.items`.
@@ -2069,7 +2101,7 @@ fn append_envelope_charges_a_put_with_its_row_against_the_per_operation_limit() 
     let mut request = submit_with_rows(&[limit]);
     request.mutations = vec![app_items_put(0)];
     assert!(request.encoded_len() < APPEND_ENVELOPE.max_bytes as usize);
-    assert!(!data::submit(&request, request.encoded_len()).unwrap().over_envelope, "the put's own message is small");
+    assert!(data::submit(&request, request.encoded_len()).unwrap().append_bytes.is_some(), "the put's own message is small");
     assert!(matches!(
         lower_data_submit(&binding, &request, request.encoded_len()),
         Err(DataSubmitError::EnvelopeExceeded)

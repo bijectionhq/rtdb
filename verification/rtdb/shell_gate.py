@@ -11062,7 +11062,7 @@ class ShellTests(unittest.TestCase):
              "let part = lower_part(Verb::Stage, target, part, 0)?;"),
             ("the staged body passes through the shared submit envelope before lowering",
              "publication_part_envelope(request, wire_bytes).map_err(|error| match error {",
-             "Ok(()).map_err(|error| match error {"),
+             "Ok(0).map_err(|error| match error {"),
             ("publication routing passes the admitted target to the local call",
              "local(call, target, body, wire_bytes)", "local(call, publication_target(&None)?, body, wire_bytes)"),
             ("hosted Stage refuses erasure before queueing",
@@ -16572,9 +16572,9 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         self.check_rejected_replacements(
             "suspension", "the writer lowers a submit's branches as the wake lowers them",
-            "let (ops, alternative) = lower_submit_branches(request)?;",
+            "let (ops, alternative) = lower_branches(request, &rows)?;\n    Ok(SubmitTransaction {",
             # The writer lowers its own branches, which may diverge from the ones the wake classifies.
-            ("let (ops, alternative) = (lower_mutations(&request.mutations, &typed_wire::submit_rows(&request.rows)?)?, None);",),
+            ("let (ops, alternative) = (lower_mutations(&request.mutations, &rows)?, None);\n    Ok(SubmitTransaction {",),
         )
         self.check_rejected_replacements(
             "suspension", "the writer lowers a submit's branches as the wake lowers them",
@@ -17502,9 +17502,9 @@ class ShellTests(unittest.TestCase):
             ("read ingress checks the whole request byte budget before charging memory",
              "require_read_request_budget(body.encoded_len())?;", ("require_read_request_budget(body.queries.len())?;",)),
             ("read byte overflow carries the typed limit and the maximum",
-             "require_limit(bytes <= MAX_READ_REQUEST_BYTES, proto::refusal::LimitKind::ReadRequestBytes,",
+             "require_limit(bytes <= READ_ENVELOPE_BYTES, proto::refusal::LimitKind::ReadRequestBytes,",
              ("require_limit(true, proto::refusal::LimitKind::ReadRequestBytes,",
-              "require_limit(bytes <= MAX_READ_REQUEST_BYTES, proto::refusal::LimitKind::BatchSize,")),
+              "require_limit(bytes <= READ_ENVELOPE_BYTES, proto::refusal::LimitKind::BatchSize,")),
             ("both read RPCs use the byte-budgeted wire codec",
              "Grpc::new(ReadCodec::default())", ("Grpc::new(ProstCodec::default())",)),
             ("both read RPCs use the byte-budgeted wire codec",
@@ -17514,6 +17514,19 @@ class ShellTests(unittest.TestCase):
             ("sealed read admits bytes before query decoding",
              "require_read_request_budget(request.encoded_len()).map_err(Malformed)?;",
              ("", "require_read_request_budget(request.queries.len()).map_err(Malformed)?;")),
+            ("one four MiB read envelope also bounds the sealed recipe including its framing",
+             "const MAX_BYTES: usize = READ_ENVELOPE_BYTES - HEADER_BYTES - TAG_BYTES;",
+             ("const MAX_BYTES: usize = 8 * 1024 * 1024;", "const MAX_BYTES: usize = READ_ENVELOPE_BYTES;")),
+            ("Submit admits total answer recipes from both guard arms under the read envelope and charges the rest to append",
+             "if recipe_bytes > READ_ENVELOPE_BYTES {",
+             ("if recipe_bytes > APPEND_ENVELOPE.max_bytes_per_operation as usize {", "if false {")),
+            ("Submit admits total answer recipes from both guard arms under the read envelope and charges the rest to append",
+             "request.guards.iter().chain(condition_guards)", ("request.guards.iter()",)),
+            ("only a Submit answer guard deducts its recipe contents from the operation charge",
+             "guard.encoded_len().saturating_sub(answer_recipe_bytes(guard))",
+             ("guard.encoded_len()", "0")),
+            ("row lowering still charges every named row to the admitted append bytes",
+             "let mut charged = append_bytes;", ("let mut charged = 0;",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 

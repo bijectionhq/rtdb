@@ -7,6 +7,7 @@ use prost::Message;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_history::history_pin::FeedHoldRequest;
+use rtdb_index::read_token::READ_ENVELOPE_BYTES;
 use rtdb_typed::changes::ChangeLimits;
 use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, error::{Anomaly, Code, IncorrectKind, Kind, Result}, id::TableRef};
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
@@ -16,12 +17,9 @@ use crate::protocol::verbs::{directory::MAX_HEADS, fields::{require, require_lim
 use crate::protocol::interests::SealedInterests;
 use rtdb_adapter_api::data::v1 as proto;
 
-/// Maximum encoded protobuf size of one typed read request, across all queries.
-pub(crate) const MAX_READ_REQUEST_BYTES: usize = 4 * 1024 * 1024;
-
 pub(crate) fn require_read_request_budget(bytes: usize) -> std::result::Result<(), Status> {
-    require_limit(bytes <= MAX_READ_REQUEST_BYTES, proto::refusal::LimitKind::ReadRequestBytes,
-        MAX_READ_REQUEST_BYTES as u64, "the typed read exceeds its request byte budget")
+    require_limit(bytes <= READ_ENVELOPE_BYTES, proto::refusal::LimitKind::ReadRequestBytes,
+        READ_ENVELOPE_BYTES as u64, "the typed read exceeds its request byte budget")
 }
 
 /// Checks the full protobuf payload before Prost discards unknown fields or coalesces repeated singular fields.
@@ -711,10 +709,10 @@ mod tests {
     #[test]
     fn typed_reads_refuse_the_whole_request_byte_budget() {
         use crate::protocol::status::decode_status_refusal;
-        require_read_request_budget(MAX_READ_REQUEST_BYTES).unwrap();
+        require_read_request_budget(READ_ENVELOPE_BYTES).unwrap();
         let query = proto::Query {
             predicate: Some(proto::Predicate {
-                places: vec![Bytes::from(vec![1; MAX_READ_REQUEST_BYTES / 2])],
+                places: vec![Bytes::from(vec![1; READ_ENVELOPE_BYTES / 2])],
                 ..Default::default()
             }),
             ..Default::default()
@@ -730,7 +728,7 @@ mod tests {
             assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
             assert!(matches!(refusal.reason, Some(proto::refusal::Reason::LimitExceeded(limit))
                 if limit.kind() == proto::refusal::LimitKind::ReadRequestBytes
-                    && limit.limit == Some(MAX_READ_REQUEST_BYTES as u64)));
+                    && limit.limit == Some(READ_ENVELOPE_BYTES as u64)));
         }
     }
 
@@ -742,22 +740,22 @@ mod tests {
             let encoded = request.encode_to_vec();
             let mut payload = encoded.clone();
             payload.extend_from_slice(&encoded);
-            assert!(payload.len() > MAX_READ_REQUEST_BYTES);
-            assert!(M::decode(payload.as_slice()).unwrap().encoded_len() <= MAX_READ_REQUEST_BYTES);
+            assert!(payload.len() > READ_ENVELOPE_BYTES);
+            assert!(M::decode(payload.as_slice()).unwrap().encoded_len() <= READ_ENVELOPE_BYTES);
             let Some(status) = decode_read_frame::<M>(payload.as_slice()).err() else { panic!("oversized frame admitted") };
             let refusal = decode_status_refusal(&status).unwrap();
             assert!(matches!(refusal.reason, Some(proto::refusal::Reason::LimitExceeded(limit))
                 if limit.kind() == proto::refusal::LimitKind::ReadRequestBytes));
         }
 
-        repeated_field(proto::ReadRequest { database: "x".repeat(MAX_READ_REQUEST_BYTES / 2), ..Default::default() });
-        repeated_field(proto::SealedReadRequest { database_id: Bytes::from(vec![1; MAX_READ_REQUEST_BYTES / 2]), ..Default::default() });
+        repeated_field(proto::ReadRequest { database: "x".repeat(READ_ENVELOPE_BYTES / 2), ..Default::default() });
+        repeated_field(proto::SealedReadRequest { database_id: Bytes::from(vec![1; READ_ENVELOPE_BYTES / 2]), ..Default::default() });
     }
 
     #[test]
     fn a_read_at_the_byte_limit_routes_by_its_cursor() {
         let mut request = proto::ReadRequest {
-            database: "x".repeat(MAX_READ_REQUEST_BYTES),
+            database: "x".repeat(READ_ENVELOPE_BYTES),
             queries: vec![proto::Query {
                 predicate: Some(proto::Predicate {
                     table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
@@ -772,9 +770,9 @@ mod tests {
             }],
             ..Default::default()
         };
-        let overflow = request.encoded_len() - MAX_READ_REQUEST_BYTES;
+        let overflow = request.encoded_len() - READ_ENVELOPE_BYTES;
         request.database.truncate(request.database.len() - overflow);
-        assert_eq!(request.encoded_len(), MAX_READ_REQUEST_BYTES);
+        assert_eq!(request.encoded_len(), READ_ENVELOPE_BYTES);
         let decoded = DecodedRead::try_from(&request).unwrap();
         assert_eq!(decoded.at, ReadAt::Exact(17));
         assert_eq!(decoded.database, Some(DatabaseId([2; 16])));

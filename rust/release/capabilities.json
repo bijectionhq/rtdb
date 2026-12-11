@@ -42,6 +42,7 @@
     "typed.place-set-row-witness",
     "typed.place-set-union",
     "typed.read-request-bytes",
+    "typed.shared-answer-recipe-budget",
     "typed.stage-lease",
     "typed.speculative-read",
     "typed.total-frame"

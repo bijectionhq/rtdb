@@ -434,13 +434,12 @@ pub struct SubmitEnvelope {
 }
 
 const MAX_SUBMIT_RECORDS: u32 = 4096;
-const MAX_SUBMIT_BYTES: u32 = 4 * 1024 * 1024;
 
 pub const SUBMIT_ENVELOPE: SubmitEnvelope = SubmitEnvelope {
     max_guards: MAX_SUBMIT_RECORDS / 2,
     max_mutations: MAX_SUBMIT_RECORDS - MAX_SUBMIT_RECORDS / 2,
-    max_bytes: MAX_SUBMIT_BYTES,
-    max_bytes_per_operation: MAX_SUBMIT_BYTES / 2,
+    max_bytes: rtdb_index::read_token::READ_ENVELOPE_BYTES as u32,
+    max_bytes_per_operation: 2 * 1024 * 1024,
 };
 
 /// Which side of a [`HistoryWindow`] an assigned history time fell outside.

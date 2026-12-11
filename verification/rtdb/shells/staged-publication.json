@@ -231,7 +231,7 @@
         "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
-        "the staged body passes through the shared submit envelope before lowering": "(?s)fn lower_publication_part\\([^\\n]*\\{.*?publication_part_envelope\\(request, wire_bytes\\)\\.map_err.*?let rows = bounded_rows\\(request\\)\\?;.*?decode_transaction\\(request, None\\)"
+        "the staged body passes through the shared submit envelope before lowering": "(?s)fn lower_publication_part\\([^\\n]*\\{.*?let append_bytes = publication_part_envelope\\(request, wire_bytes\\)\\.map_err.*?let rows = bounded_rows\\(request, append_bytes\\)\\?;.*?decode_transaction\\(request, None, append_bytes\\)"
       }
     },
     {

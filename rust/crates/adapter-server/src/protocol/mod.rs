@@ -28,6 +28,7 @@ pub const APPEND_ENVELOPE: proto::AppendEnvelope = proto::AppendEnvelope {
     max_mutations: SUBMIT_ENVELOPE.max_mutations,
     max_bytes: SUBMIT_ENVELOPE.max_bytes,
     max_bytes_per_operation: SUBMIT_ENVELOPE.max_bytes_per_operation,
+    max_answer_recipe_bytes: rtdb_index::read_token::READ_ENVELOPE_BYTES as u32,
 };
 
 pub use anomaly::anomaly_refusal;

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
 use prost::Message;
+use rtdb_index::read_token::READ_ENVELOPE_BYTES;
 use rtdb_log::writer_seal::VerifiedSeal;
 use tonic::Status;
 
@@ -92,6 +93,9 @@ pub(crate) fn guard(guard: &proto::Guard, budget: &mut AppendBudget) -> Result<(
     let predicate = match &guard.guard {
         Some(Guard::Unchanged(unchanged)) => unchanged.predicate.as_ref(),
         Some(Guard::Absent(predicate)) => Some(predicate),
+        Some(Guard::Answer(_)) if matches!(budget.0, ConditionSource::Submission) => {
+            return budget.operation_bytes(guard.encoded_len().saturating_sub(answer_recipe_bytes(guard)));
+        }
         Some(Guard::Witnessed(_) | Guard::Answer(_)) => return budget.operation(guard),
         None => None,
     };
@@ -111,11 +115,15 @@ impl From<Status> for SubmitError {
     }
 }
 
-pub(crate) struct AppendBudget;
+pub(crate) struct AppendBudget(ConditionSource);
 
 impl AppendBudget {
     fn operation(&mut self, message: &impl Message) -> Result<(), SubmitError> {
-        if message.encoded_len() > APPEND_ENVELOPE.max_bytes_per_operation as usize {
+        self.operation_bytes(message.encoded_len())
+    }
+
+    fn operation_bytes(&self, bytes: usize) -> Result<(), SubmitError> {
+        if bytes > APPEND_ENVELOPE.max_bytes_per_operation as usize {
             return Err(SubmitError::EnvelopeExceeded);
         }
         Ok(())
@@ -126,7 +134,7 @@ pub(crate) struct SubmitFrame {
     pub(crate) database: DatabaseId,
     pub(crate) basis: Option<SpeculativeGeneration>,
     pub(crate) within: Option<HistoryWindow>,
-    pub(crate) over_envelope: bool,
+    pub(crate) append_bytes: Option<usize>,
 }
 
 /// Admit the frame and distinguish wire errors from the typed envelope refusal.
@@ -138,19 +146,19 @@ pub(crate) fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Resul
         HistoryWindow::from_bounds(window.not_before_micros.map(Timestamp), window.before_micros.map(Timestamp))
             .map_err(|_| invalid_request_status("adapter history window requires not_before_micros < before_micros"))
     }).transpose()?.flatten();
-    let over_envelope = match submit_envelope(request, wire_bytes) {
-        Ok(()) => false,
-        Err(SubmitError::EnvelopeExceeded) => true,
+    let append_bytes = match submit_envelope(request, wire_bytes) {
+        Ok(bytes) => Some(bytes),
+        Err(SubmitError::EnvelopeExceeded) => None,
         Err(SubmitError::Malformed(status)) => return Err(status),
     };
-    Ok(SubmitFrame { database, basis, within, over_envelope })
+    Ok(SubmitFrame { database, basis, within, append_bytes })
 }
 
-pub(crate) fn submit_envelope(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<(), SubmitError> {
+pub(crate) fn submit_envelope(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<usize, SubmitError> {
     transaction_envelope(request, wire_bytes, ConditionSource::Submission)
 }
 
-pub(crate) fn publication_part_envelope(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<(), SubmitError> {
+pub(crate) fn publication_part_envelope(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<usize, SubmitError> {
     transaction_envelope(request, wire_bytes, ConditionSource::Manifest)
 }
 
@@ -167,7 +175,30 @@ enum ConditionSource {
     Manifest,
 }
 
-fn transaction_envelope(request: &proto::SubmitRequest, wire_bytes: usize, source: ConditionSource) -> Result<(), SubmitError> {
+fn answer_recipe_bytes(guard: &proto::Guard) -> usize {
+    if matches!(&guard.guard, Some(proto::guard::Guard::Answer(_))) {
+        guard.answer_recipe.len()
+    } else {
+        0
+    }
+}
+
+/// Submit funds answer recipe bytes under the read envelope and all framing under the append envelope.
+pub(crate) fn submit_append_bytes(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<usize, SubmitError> {
+    let condition_guards = match request.alternative.as_ref().and_then(|alternative| alternative.condition.as_ref()) {
+        Some(proto::alternative::Condition::Guards(group)) => group.guards.as_slice(),
+        _ => &[],
+    };
+    let recipe_bytes = request.guards.iter().chain(condition_guards).fold(0usize, |bytes, guard| {
+        bytes.saturating_add(answer_recipe_bytes(guard))
+    });
+    if recipe_bytes > READ_ENVELOPE_BYTES {
+        return Err(SubmitError::EnvelopeExceeded);
+    }
+    Ok(wire_bytes.max(request.encoded_len()).saturating_sub(recipe_bytes))
+}
+
+fn transaction_envelope(request: &proto::SubmitRequest, wire_bytes: usize, source: ConditionSource) -> Result<usize, SubmitError> {
     use proto::alternative::Condition;
 
     let alternative = request.alternative.as_ref();
@@ -185,8 +216,14 @@ fn transaction_envelope(request: &proto::SubmitRequest, wire_bytes: usize, sourc
         .saturating_add(alternative.map_or(0, |alt| alt.on_false.len()));
     if guard_count > APPEND_ENVELOPE.max_guards as usize
         || mutation_count > APPEND_ENVELOPE.max_mutations as usize
-        || wire_bytes.max(request.encoded_len()) > APPEND_ENVELOPE.max_bytes as usize
     {
+        return Err(SubmitError::EnvelopeExceeded);
+    }
+    let append_bytes = match source {
+        ConditionSource::Submission => submit_append_bytes(request, wire_bytes)?,
+        ConditionSource::Manifest => wire_bytes.max(request.encoded_len()),
+    };
+    if append_bytes > APPEND_ENVELOPE.max_bytes as usize {
         return Err(SubmitError::EnvelopeExceeded);
     }
     let mut tables = BTreeSet::new();
@@ -195,7 +232,7 @@ fn transaction_envelope(request: &proto::SubmitRequest, wire_bytes: usize, sourc
         let named = rows.table.as_ref().map(|table| (&table.schema, &table.name));
         require(tables.insert(named), "adapter rows name one table once")?;
     }
-    let mut budget = AppendBudget;
+    let mut budget = AppendBudget(source);
     for predicate in &request.guards {
         guard(predicate, &mut budget)?;
     }
@@ -242,7 +279,7 @@ fn transaction_envelope(request: &proto::SubmitRequest, wire_bytes: usize, sourc
         }
         mutations(&alternative.on_false, &mut budget)?;
     }
-    Ok(())
+    Ok(append_bytes)
 }
 
 /// An applied submit's reply: its cut, frame digest and time, and its seal. An Exact seal comes with the inclusion

@@ -383,6 +383,7 @@ The byte count includes unknown or repeated fields that protobuf normalization w
 Continuation routing derives the exact cut without adding fields to the request.
 The adapter reports `LimitExceeded(ReadRequestBytes)` with the byte limit before admitting an oversized query.
 This contract is advertised as `typed.read-request-bytes`.
+The same byte limit bounds the sealed answer recipe, including its authentication framing, so every recipe issued for an answer fits the replay budget of a Submit.
 Reads without a place set or without access to the data table report zero member roots.
 A summary reports live inputs, and `rows_returned` counts row payloads rather than the contents of scalar or grouped results.
 `sections_read` counts contributing logical index views and is independent of files and compaction.

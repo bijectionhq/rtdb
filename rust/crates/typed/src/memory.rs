@@ -1823,6 +1823,29 @@ mod tests {
     }
 
     #[test]
+    fn a_wide_read_recipe_round_trips_into_an_ordered_memory_guard() {
+        use crate::filter::{Column, Compare, Filter};
+        use rtdb_index::read_token::READ_ENVELOPE_BYTES;
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        let mut query = Query { shape: Shape::Count, ..text() };
+        query.predicate.filter = Some(Filter::Compare {
+            column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("x".repeat(3 << 20)),
+        });
+        let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 24, Timestamp(1), None)).unwrap();
+        let answer = read.recorded_answers.into_iter().next().flatten().unwrap();
+        assert!(answer.recipe.len() > crate::submit::SUBMIT_ENVELOPE.max_bytes_per_operation as usize);
+        assert!(answer.recipe.len() <= READ_ENVELOPE_BYTES);
+        let request = Submit {
+            database_id: LogId::of(DatabaseId(db.id)).bytes(),
+            retry_key: vec![2; 16], guards: vec![answer.guard()], ops: Vec::new(), alternative: None, within: None,
+        };
+        assert!(matches!(db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(2)),
+            Ok(Evidence::Validated { .. })));
+    }
+
+    #[test]
     fn a_held_answer_lapses_only_when_erasure_reaches_its_admitted_units() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);

@@ -455,7 +455,7 @@ impl RecordedAnswer {
 
     pub fn hold(&self) -> Result<(AnswerHandle, Vec<u8>, Vec<u8>)> {
         let mut recipe = RECIPE_ENCODING.to_vec();
-        witness_encoding().with_limit(AnswerRecipeToken::MAX_BYTES as u64)
+        witness_encoding().with_limit((AnswerRecipeToken::MAX_BYTES - RECIPE_ENCODING.len()) as u64)
             .serialize_into(&mut recipe, &(
                 self.query.predicate.filter.as_ref(), &self.query.shape, &self.query.staged, &self.query.section_after,
             )).map_err(|_| AnswerReadToken::invalid())?;

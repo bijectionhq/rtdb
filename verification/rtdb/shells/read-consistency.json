@@ -2,6 +2,31 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/index/src/read_token.rs"
+      ],
+      "require": {
+        "one four MiB read envelope also bounds the sealed recipe including its framing": "(?s)pub const READ_ENVELOPE_BYTES: usize = 4 \\* 1024 \\* 1024;.*?impl TokenPayload for AnswerRecipeToken \\{.*?const MAX_BYTES: usize = READ_ENVELOPE_BYTES - HEADER_BYTES - TAG_BYTES;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs/data.rs"
+      ],
+      "require": {
+        "Submit admits total answer recipes from both guard arms under the read envelope and charges the rest to append": "(?s)use rtdb_index::read_token::READ_ENVELOPE_BYTES;.*?fn answer_recipe_bytes\\(guard: &proto::Guard\\) -> usize \\{\\s*if matches!\\(&guard\\.guard, Some\\(proto::guard::Guard::Answer\\(_\\)\\)\\) \\{\\s*guard\\.answer_recipe\\.len\\(\\).*?Some\\(proto::alternative::Condition::Guards\\(group\\)\\) => group\\.guards\\.as_slice\\(\\),.*?request\\.guards\\.iter\\(\\)\\.chain\\(condition_guards\\).*?if recipe_bytes > READ_ENVELOPE_BYTES \\{\\s*return Err\\(SubmitError::EnvelopeExceeded\\);\\s*\\}\\s*Ok\\(wire_bytes\\.max\\(request\\.encoded_len\\(\\)\\)\\.saturating_sub\\(recipe_bytes\\)\\).*?ConditionSource::Submission => submit_append_bytes\\(request, wire_bytes\\)\\?,\\s*ConditionSource::Manifest => wire_bytes\\.max\\(request\\.encoded_len\\(\\)\\),\\s*\\};\\s*if append_bytes > APPEND_ENVELOPE\\.max_bytes as usize",
+        "only a Submit answer guard deducts its recipe contents from the operation charge": "(?s)Some\\(Guard::Answer\\(_\\)\\) if matches!\\(budget\\.0, ConditionSource::Submission\\) => \\{\\s*return budget\\.operation_bytes\\(guard\\.encoded_len\\(\\)\\.saturating_sub\\(answer_recipe_bytes\\(guard\\)\\)\\);\\s*\\}\\s*Some\\(Guard::Witnessed\\(_\\) \\| Guard::Answer\\(_\\)\\) => return budget\\.operation\\(guard\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/native.rs"
+      ],
+      "require": {
+        "row lowering still charges every named row to the admitted append bytes": "(?s)let order = frame\\.append_bytes\\.map\\(\\|append_bytes\\| SubmitOrder \\{\\s*transaction: decode_transaction\\(request, frame\\.within, append_bytes\\),.*?fn decode_transaction.*?let rows = bounded_rows\\(request, append_bytes\\)\\?;.*?fn bounded_rows.*?charge_named_rows\\(request, &rows, append_bytes\\)\\?;.*?let mut charged = append_bytes;.*?charged = charged\\.saturating_add\\(row_bytes\\);\\s*if charged > envelope\\.max_bytes as usize"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/database/src/read.rs"
       ],
       "require": {
@@ -34,7 +59,7 @@
         "rust/crates/adapter-server/src/data/decode.rs"
       ],
       "require": {
-        "read byte overflow carries the typed limit and the maximum": "require_limit\\(bytes <= MAX_READ_REQUEST_BYTES, proto::refusal::LimitKind::ReadRequestBytes,\\s*MAX_READ_REQUEST_BYTES as u64,",
+        "read byte overflow carries the typed limit and the maximum": "require_limit\\(bytes <= READ_ENVELOPE_BYTES, proto::refusal::LimitKind::ReadRequestBytes,\\s*READ_ENVELOPE_BYTES as u64,",
         "a read frame checks its length before decoding protobuf": "(?s)impl<Request: Message \\+ Default> Decoder for ReadDecoder<Request> \\{.*?decode_read_frame\\(frame\\)\\.map\\(Some\\).*?fn decode_read_frame.*?require_read_request_budget\\(frame\\.remaining\\(\\)\\)\\?;\\s*M::decode\\(frame\\)",
         "sealed read admits bytes before query decoding": "use SealedReadDecodeError::\\{InvalidPredicate, Malformed\\};\\s*require_read_request_budget\\(request\\.encoded_len\\(\\)\\)\\.map_err\\(Malformed\\)\\?;"
       }

@@ -284,7 +284,7 @@
         "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
-        "the writer lowers a submit's branches as the wake lowers them": "(?s)transaction: decode_transaction\\(request, frame\\.within\\),.*?pub\\(crate\\) fn erases_only\\(&self\\) -> bool \\{\\s*self\\.order\\.as_ref\\(\\)\\s*\\.and_then\\(\\|order\\| order\\.transaction\\.as_ref\\(\\)\\.ok\\(\\)\\)\\s*\\.is_some_and\\(\\|transaction\\| tx::erases_only\\(&transaction\\.ops, transaction\\.alternative\\.as_ref\\(\\)\\)\\).*?fn decode_transaction\\([^\\n]*\\{\\s*let \\(ops, alternative\\) = lower_submit_branches\\(request\\)\\?;\\s*Ok\\(SubmitTransaction \\{[^}]*?\\s+ops,\\s+alternative,"
+        "the writer lowers a submit's branches as the wake lowers them": "(?s)transaction: decode_transaction\\(request, frame\\.within, append_bytes\\),.*?pub\\(crate\\) fn erases_only\\(&self\\) -> bool \\{\\s*self\\.order\\.as_ref\\(\\)\\s*\\.and_then\\(\\|order\\| order\\.transaction\\.as_ref\\(\\)\\.ok\\(\\)\\)\\s*\\.is_some_and\\(\\|transaction\\| tx::erases_only\\(&transaction\\.ops, transaction\\.alternative\\.as_ref\\(\\)\\)\\).*?fn decode_transaction\\(.*?\\{\\s*let rows = bounded_rows\\(request, append_bytes\\)\\?;\\s*let \\(ops, alternative\\) = lower_branches\\(request, &rows\\)\\?;\\s*Ok\\(SubmitTransaction \\{[^}]*?\\s+ops,\\s+alternative,"
       }
     },
     {

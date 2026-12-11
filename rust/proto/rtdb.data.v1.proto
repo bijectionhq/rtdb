@@ -983,12 +983,17 @@ message AppendEnvelope {
   // condition group. An asserting condition is a guard; an add is a mutation.
   uint32 max_guards = 1;
   uint32 max_mutations = 2;
-  // Caps the encoded SubmitRequest plus the
-  // key and value bytes charged each time a guard or mutation references a row.
+  // Caps the encoded SubmitRequest plus the key and value bytes charged each time a guard
+  // or mutation references a row. Submit accounts for answer recipe contents in
+  // max_answer_recipe_bytes and for their protobuf framing here.
   uint32 max_bytes = 3;
   // One guard, mutation or condition member's encoded protobuf message
-  // plus the key and value bytes of every row it references.
+  // plus the key and value bytes of every row it references. Submit accounts for answer
+  // recipe contents in max_answer_recipe_bytes.
   uint32 max_bytes_per_operation = 4;
+  // Total sealed answer recipe bytes in one Submit, including guards in its condition.
+  // The maximum is the same byte budget as one Read or SealedRead request.
+  uint32 max_answer_recipe_bytes = 5;
 }
 
 message Applied {

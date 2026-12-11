@@ -683,6 +683,7 @@ entity FollowedRead {
     -- A replica admits a caller's bounded read or a head read bounded by its writer's certified cut.
     -- The adapter decodes each live read's database, selected cut, evidence and queries once and uses that selection for local routing and reply checks.
     -- Read and SealedRead admit at most 4 MiB of encoded protobuf across the complete request, including every explicit place and family selector.
+    -- The same byte budget limits the sealed recipe returned for an ordered answer guard, including the recipe's authentication framing.
     -- The wire byte count includes fields discarded by protobuf decoding.
     -- Continuation routing leaves the request payload unchanged.
     -- Exceeding that budget refuses LimitExceeded(ReadRequestBytes) before query admission.

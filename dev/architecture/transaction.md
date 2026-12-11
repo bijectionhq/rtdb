@@ -195,7 +195,12 @@ The ordered writer reads the slots named by its deadline seeks after a restore a
 On a fork it also omits a durable arming already ended at the head by an ancestor mask.
 The restored census excludes rows absent at the cap from deadline rewind, and the slot root excludes armings ended by a permanent mask.
 The native transaction response exposes this list in `rtdb.v1.Receipt.cancelled_deadlines`.
-One submit is one batch and one log append, bounded by its envelope (`rtdb_typed::submit::SUBMIT_ENVELOPE`, published as `Capabilities.append_envelope`): at most 2048 guards and 2048 mutations (half each of Logkeeper's 4096 records per append, both arms and every condition member counted), a wire size of at most 4 MiB, and at most 4 MiB charged, being its encoding plus the key and value bytes of the typed row each put names, each time a put names it (`Row::charged_bytes`); one operation with the row it names is at most 2 MiB.
+One submit is one batch and one log append, bounded by `rtdb_typed::submit::SUBMIT_ENVELOPE`, published as `Capabilities.append_envelope`.
+At most 2048 guards and 2048 mutations count toward the append, including both arms and every condition member.
+The request's encoding plus the key and value bytes of every named typed row can cost up to 4 MiB, and one operation with its row can cost up to 2 MiB.
+Each put pays for the row it names through `Row::charged_bytes`.
+With `typed.shared-answer-recipe-budget`, the sealed contents of answer recipes in ordinary and conditional guards use the same 4 MiB budget as Read and SealedRead.
+`AppendEnvelope.max_answer_recipe_bytes` advertises that allowance, while handles and protobuf framing count toward the append.
 The hosted transaction adapter checks at compile time that the portable submit envelope's combined guard and mutation count equals Logkeeper's append record limit.
 `rtdb-adapter-server` checks the counts and the encoded bytes before the writer (`verbs::data::submit`) and charges the named rows once they are decoded, in the one lowering the writer and the suspended wake share (`native::lower_submit_branches`); either refuses `AppendEnvelopeExceeded`, `NOT_APPLIED`, and leaves the submit session open.
 A submit reads its guards at the ordered predecessor, with at most 2048 predicates, each over at most 64 places and families and 1024 filter terms.
