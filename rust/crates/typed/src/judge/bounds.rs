@@ -278,8 +278,12 @@ pub(super) struct OrderedWrites<'a> {
 }
 
 impl OrderedWrites<'_> {
+    /// The first submitted mutation whose signed prefix exceeds `headroom`, the group's free room before the batch (SHARD-v2 R65).
+    /// Every owner's effect on the group is merged here by its mutation's original submitted ordinal, at the one cut the whole
+    /// decision is judged at: the prefix is the group's, never one owner's, so a group spent at several owners crosses at the
+    /// mutation that exceeds the room the group has altogether.
     fn first_crossing<V: Predecessor>(
-        &self, overlay: &Overlay<'_, V>, changes: &Changes<'_>, key: &BoundKey, owner: u64, headroom: u64,
+        &self, overlay: &Overlay<'_, V>, changes: &Changes<'_>, key: &BoundKey, headroom: u64,
     ) -> Result<Option<BoundCrossing>, Refusal> {
         let def = overlay.defined(&key.table)?;
         let totals = bounded(&def);
@@ -318,11 +322,7 @@ impl OrderedWrites<'_> {
                 }
                 let before = contribution(replay.stored(table, &row_key)?);
                 replay.record(write)?;
-                let delta = contribution(replay.stored(table, &row_key)?) - before;
-                if delta != 0 && overlay.view.view.bound_owner(table, &row_key) != owner {
-                    return Ok(None);
-                }
-                prefix += delta;
+                prefix += contribution(replay.stored(table, &row_key)?) - before;
             }
             cursor = end.max(start);
             if slot > 0 && first.is_none() && prefix > i128::from(headroom) {
@@ -396,10 +396,13 @@ pub(super) fn spend<V: Predecessor>(
         }
         match judge_bound(view, key, state) {
             Ok(None) => {}
-            Ok(Some((owner, refused))) => {
-                let first_crossing = if state.cleared && state.spends.len() == 1 {
-                    let headroom = refused.max.saturating_sub(refused.spent);
-                    ordered.first_crossing(overlay, changes, key, owner, headroom)?
+            Ok(Some((applied, refused))) => {
+                let first_crossing = if state.cleared {
+                    // The group's room before the batch: what is left after the reclaim, with every owner's net the judge applied
+                    // before this refusal given back. At one spending owner nothing was applied, and this is the single owner's.
+                    let left = i128::from(refused.max) - i128::from(refused.spent) + applied;
+                    let headroom = u64::try_from(left.max(0)).unwrap_or(u64::MAX);
+                    ordered.first_crossing(overlay, changes, key, headroom)?
                 } else {
                     None
                 };
@@ -474,14 +477,19 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
 
 /// Every owner's net change of one bound, refunds first (they never refuse, and what they return a reclaim folds back), each judged
 /// over the rows as the earlier ones left them.
+///
+/// A refusal returns the refused proof with the net change of every owner judged before it, which the ledger already holds: the
+/// group's room before the batch is the proof's plus that net (SHARD-v2 R65).
 fn judge_bound<V: Predecessor>(
     view: &AtCommit<'_, V>, key: &BoundKey, bound: &mut Held,
-) -> Result<Option<(u64, ledger::Refused)>, Unread> {
+) -> Result<Option<(i128, ledger::Refused)>, Unread> {
+    let mut applied = 0i128;
     let mut spends: Vec<(u64, i128)> = bound.spends.iter().map(|(owner, delta)| (*owner, *delta)).filter(|(_, delta)| *delta != 0).collect();
     spends.sort_by_key(|(_, delta)| *delta);
     for (owner, delta) in spends {
         let delta = i64::try_from(delta).unwrap_or(if delta > 0 { i64::MAX } else { i64::MIN });
         let block = bound.block(view, key, owner, false)?;
+        let net = i128::from(delta);
         let (mut parent, mut others) = (None, None);
         loop {
             match ledger::judge(owner, block, delta, bound.max, view.time, parent.as_ref(), others.as_ref(), bound.on_full()) {
@@ -513,7 +521,7 @@ fn judge_bound<V: Predecessor>(
                     }
                     break;
                 }
-                Judged::Refused(refused) => return Ok(Some((owner, refused))),
+                Judged::Refused(refused) => return Ok(Some((applied, refused))),
                 Judged::NeedsParent => parent = Some(bound.parent(view, key)?),
                 Judged::NeedsBlocks(_) => {
                     let read = parent.clone().unwrap_or_else(|| BoundRow::new(bound.max));
@@ -521,6 +529,7 @@ fn judge_bound<V: Predecessor>(
                 }
             }
         }
+        applied += net;
     }
     Ok(None)
 }

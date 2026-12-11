@@ -586,6 +586,30 @@ fn the_first_crossing_uses_signed_mutation_prefixes_even_when_a_later_write_over
     assert_eq!(disclosure.contributors.mutations, [1, 4].into());
 }
 
+/// SHARD-v2 R65: a group spent at two owners crosses where the merged signed prefix, ordered by the submitted mutations, first exceeds
+/// the group's room before the batch, whichever owner each mutation's row lies at. Written unrun; the fixture rows' owners are guesses.
+#[test]
+fn the_first_crossing_merges_every_owners_effects_by_submitted_ordinal() {
+    let mut view = two_owners();
+    for id in [b"a", b"c", b"e"] {
+        view.owners.insert(seat(id, 0).key(), 7);
+    }
+    let ones: Vec<Mutation> = [b"a", b"b", b"c", b"d", b"e"].iter().map(|id| put_seat(*id, 1)).collect();
+    assert_eq!(
+        denied(decide(&view, &submit(ones))),
+        capacity(false, &[0, 1, 2, 3, 4], (4, 4)).at(SubmitSite::Primary),
+        "home nets 2 and shard 7 nets 3 against 4 free: only the fifth mutation, at shard 7, crosses",
+    );
+    let mut sum = two_owners();
+    sum.owners.insert(seat(b"a", 0).key(), 7);
+    let threes = vec![put_seat(b"a", 3), put_seat(b"b", 3)];
+    assert_eq!(
+        denied(decide(&sum, &submit(threes))),
+        capacity(false, &[0, 1], (1, 4)).at(SubmitSite::Primary),
+        "the refused owner's own net is 3, under the room of 4: the crossing is the group's, at the second mutation",
+    );
+}
+
 #[test]
 fn a_system_borrow_of_a_runtime_bound_writes_its_parent_and_block_alone() {
     let borrow = SystemOrigin::EscrowBorrow { bound: RuntimeBound::UnpublishedBytes, max: 100, owner: 0, held: 0, need: 10 };

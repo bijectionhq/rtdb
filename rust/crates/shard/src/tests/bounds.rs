@@ -7,6 +7,7 @@ use rtdb_typed::{
     model::{IndexDef, IndexKind, TableDef, TotalBound},
     submit::{self as adapter, Branch, CapacityDisclosure, Evidence},
 };
+use rtdb_typed::model::{ColumnType, Value};
 use rtdb_value::labels::ReaderScopeToken;
 
 use super::{executor::{Registry, cross_frames}, expiring::{applied, judged, typed, typed_under}, placed::{anchored, definition, name_in, placed, put, written_at}, *};
@@ -30,14 +31,17 @@ pub(super) fn bounded(max: u64) -> TableDef {
 }
 
 /// Home and shard 2, which owns the quarter from `0x80`, reading each other, with the bounded table defined.
-pub(super) async fn defined(max: u64) -> (Database, ShardWriter, ShardWriter) {
+pub(super) async fn defined(max: u64) -> (Database, ShardWriter, ShardWriter) { defined_as(bounded(max)).await }
+
+/// The same two shards with `bounded` defined.
+pub(super) async fn defined_as(bounded: TableDef) -> (Database, ShardWriter, ShardWriter) {
     let database = Database::new();
     database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
     let registry = Arc::new(Registry::default());
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     registry.join(&mut home);
     home.catch_up().await.unwrap();
-    let request = typed(&home, 1, Vec::new(), vec![adapter::Mutation::Define(bounded(max))]);
+    let request = typed(&home, 1, Vec::new(), vec![adapter::Mutation::Define(bounded)]);
     assert!(applied(&judged(&mut home, request).await));
     let mut two = database.writer(ShardId(2), 1).await;
     registry.join(&mut two);
@@ -193,4 +197,92 @@ async fn a_refusal_receipt_lands_across_two_owners_with_no_effect_and_is_shown_o
 
     let uncleared = spend_as(&mut two, 5, None, &far, b"over2").await;
     assert!(denial(&uncleared).is_none(), "a caller that is not cleared is shown no refusal of the bound");
+}
+
+/// SHARD-v2 R65: a refused spend whose mutations lie at two owners names its first crossing by merging both owners' signed effects by
+/// the mutations' original submitted ordinals at the one cut it was decided over, and the receipt keeps that pair across a retry. Written
+/// unrun; fixtures are guesses: of a bound of 4, one row at home and one at shard 2 leave a room of 2, and three mutations (far, near,
+/// far) put 1, 1, then 1 more at the two owners, so only the third, at shard 2, crosses.
+#[tokio::test]
+async fn the_first_crossing_merges_both_owners_effects_by_submitted_ordinal_and_replays_with_the_receipt() {
+    let (_database, mut home, mut two) = defined(4).await;
+    let far = full(&mut home, &mut two).await;
+    let near = name_in(two.head().snapshot().lineage_keys(), 0xC0);
+    let ops = || vec![put(&far, b"a"), put(&near, b"b"), put(&far, b"c")];
+    let request = |writer: &ShardWriter| anchored(writer, typed_under(writer, 4, Some(CLEARED), Vec::new(), ops()));
+
+    let first = request(&two);
+    let refused = judged(&mut two, first).await;
+    let (_, disclosure) = denial(&refused).expect("the cleared caller is shown the refusal");
+    assert_eq!(disclosure.first_crossing, Some(adapter::BoundCrossing { mutation_index: 2, headroom: 2 }),
+        "the prefixes 1, 2, 3 against the group's room of 2 cross at the third submitted mutation, whichever owner each lies at");
+    assert_eq!(disclosure.contributors.mutations, [0u32, 1, 2].into(), "every owner's mutations contribute to the refused spend");
+
+    let retry = request(&two);
+    assert_eq!(judged(&mut two, retry).await, refused, "a retry reads the receipt with the crossing the decision recorded");
+    let uncleared = spend_as(&mut two, 5, None, &far, b"over").await;
+    assert!(denial(&uncleared).is_none(), "the crossing is shown to cleared callers only");
+}
+
+/// Another scope the grouped fixtures clear for their second group. Fixture guess: any 32 bytes name a scope.
+const OTHER: ReaderScopeToken = ReaderScopeToken([8; 32]);
+
+/// The placed table whose bound is per group (SHARD-v2 R64, `Bound.cleared_reader_scope_column = 5`): the `owner` column holds each group's
+/// concatenated 32-byte tokens, and a group holds at most `max` rows.
+fn grouped(max: u64) -> TableDef {
+    let mut def = bounded(max);
+    def.columns[0].ty = ColumnType::Binary;
+    let IndexKind::Total { bound, .. } = &mut def.indexes[0].kind else { unreachable!("bounded declares a total") };
+    *bound = Some(TotalBound {
+        cleared_reader_scope_column: Some("owner".to_owned()), ..TotalBound::new(String::new(), max, vec!["owner".to_owned()])
+    });
+    def
+}
+
+/// A put of the row `id` at `place` into the group named by `tokens`.
+fn put_group(place: &[u8], id: &[u8], tokens: &ReaderScopeToken) -> adapter::Mutation {
+    adapter::Mutation::Put {
+        table: placed(),
+        row: adapter::PutRow {
+            id: id.to_vec(), place: place.to_vec(), units: Vec::new(), valid_from: None, valid_to: None, expires: None,
+            columns: [("owner".to_owned(), adapter::Term::Value(Value::Binary(tokens.0.to_vec())))].into(),
+        },
+    }
+}
+
+/// SHARD-v2 R64: a group's clearance is its own, kept with the request to every owner it reaches. Two groups, each at its bound of 1 row at
+/// shard 2, clear opposite tokens; one request spends both across the split, home's side and shard 2's. Under the first group's token the
+/// spend of the first group is refused and disclosed, naming that group, and the spend of the second is owed as debt; under the other
+/// token the groups swap; a token neither group lists is refused nowhere. Written unrun; fixtures are guesses.
+#[tokio::test]
+async fn a_groups_clearance_is_its_own_on_both_sides_of_a_split() {
+    let (_database, _home, mut two) = defined_as(grouped(1)).await;
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let (far, near) = (name_in(&keys, 0x80), name_in(&keys, 0xC0));
+    let under = |writer: &ShardWriter, retry: u8, token: Option<ReaderScopeToken>, ops| anchored(writer, typed_under(writer, retry, token, Vec::new(), ops));
+
+    let fill = under(&two, 2, Some(CLEARED), vec![put_group(&far, b"a1", &CLEARED), put_group(&far, b"a2", &OTHER)]);
+    assert!(applied(&judged(&mut two, fill).await), "each group fits its bound of 1");
+
+    let overflow = |writer: &ShardWriter| under(writer, 3, Some(CLEARED), vec![put_group(&near, b"n2", &OTHER), put_group(&far, b"f1", &CLEARED)]);
+    let request = overflow(&two);
+    let first = judged(&mut two, request).await;
+    let (_, disclosure) = denial(&first).expect("the token clears the first group: its overflow at shard 2 is refused and disclosed");
+    assert_eq!(disclosure.scope, vec![Value::Binary(CLEARED.0.to_vec())], "the refusal names the group the token clears, never the one it does not");
+
+    let request = under(&two, 4, Some(CLEARED), vec![put_group(&near, b"n2", &OTHER), put_group(&far, b"f2", &OTHER)]);
+    let owed = judged(&mut two, request).await;
+    assert!(applied(&owed), "the same token does not clear the second group, on either side of the split: its overflow is owed as debt");
+
+    let request = under(&two, 5, Some(OTHER), vec![put_group(&near, b"n3", &CLEARED), put_group(&far, b"f3", &OTHER)]);
+    let second = judged(&mut two, request).await;
+    let (_, disclosure) = denial(&second).expect("the other token clears the second group");
+    assert_eq!(disclosure.scope, vec![Value::Binary(OTHER.0.to_vec())]);
+
+    let request = under(&two, 6, Some(ReaderScopeToken([9; 32])), vec![put_group(&near, b"n4", &CLEARED), put_group(&far, b"f4", &OTHER)]);
+    let none = judged(&mut two, request).await;
+    assert!(applied(&none) && denial(&none).is_none(), "a token no group lists is the least clearance at every owner");
+
+    let retry = overflow(&two);
+    assert_eq!(judged(&mut two, retry).await, first, "a retry under the admitted token reads the recorded refusal of the group it was decided for");
 }

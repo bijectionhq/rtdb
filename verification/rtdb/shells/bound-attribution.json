@@ -29,8 +29,9 @@
         "rust/crates/typed/src/judge/bounds.rs"
       ],
       "require": {
-        "first crossing uses the signed prefix after each submitted mutation and only the first excess (R65)": "\\bfor \\(slot, end\\) in std::iter::once\\(self\\.initial\\)\\.chain\\(self\\.mutation_ends\\.iter\\(\\)\\.copied\\(\\)\\)\\.enumerate\\(\\)[\\s\\S]*?let delta = contribution\\(replay\\.stored\\(table, &row_key\\)\\?\\) - before;[\\s\\S]*?prefix \\+= delta;[\\s\\S]*?if slot > 0 && first\\.is_none\\(\\) && prefix > i128::from\\(headroom\\) \\{\\s*let mutation_index = u32::try_from\\(slot - 1\\)\\.expect\\(\"submitted mutation ordinal\"\\);",
-        "headroom is taken from the decisive reclaim only for a cleared single-owner debit (R65)": "let first_crossing = if state\\.cleared && state\\.spends\\.len\\(\\) == 1 \\{\\s*let headroom = refused\\.max\\.saturating_sub\\(refused\\.spent\\);\\s*ordered\\.first_crossing\\(overlay, changes, key, owner, headroom\\)\\?\\s*\\} else \\{\\s*None"
+        "first crossing uses the signed prefix after each submitted mutation and only the first excess (R65)": "\\bfor \\(slot, end\\) in std::iter::once\\(self\\.initial\\)\\.chain\\(self\\.mutation_ends\\.iter\\(\\)\\.copied\\(\\)\\)\\.enumerate\\(\\)[\\s\\S]*?prefix \\+= contribution\\(replay\\.stored\\(table, &row_key\\)\\?\\) - before;[\\s\\S]*?if slot > 0 && first\\.is_none\\(\\) && prefix > i128::from\\(headroom\\) \\{\\s*let mutation_index = u32::try_from\\(slot - 1\\)\\.expect\\(\"submitted mutation ordinal\"\\);",
+        "headroom is the cleared group's room before the batch, the decisive reclaim's plus what every owner judged before it applied, merged across owners (R65)": "let first_crossing = if state\\.cleared \\{\\s*(?://[^\\n]*\\s*)*let left = i128::from\\(refused\\.max\\) - i128::from\\(refused\\.spent\\) \\+ applied;\\s*let headroom = u64::try_from\\(left\\.max\\(0\\)\\)\\.unwrap_or\\(u64::MAX\\);\\s*ordered\\.first_crossing\\(overlay, changes, key, headroom\\)\\?\\s*\\} else \\{\\s*None",
+        "each owner's net the judge applied is counted, so the group's room before the batch is recovered from the refused proof (R65)": "\\}\\s*applied \\+= net;\\s*\\}\\s*Ok\\(None\\)"
       }
     },
     {
