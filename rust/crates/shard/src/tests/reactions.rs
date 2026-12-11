@@ -279,7 +279,8 @@ fn advance(writer: &ShardWriter, retry: u8, event: uuid::Uuid, through: Version)
 #[tokio::test]
 async fn a_cursor_advance_whose_firing_a_participant_holds_commits_and_the_participant_consumes_it() {
     let (database, mut writers, event, observed) = fired_at_home().await;
-    let reply = writers[1].run(std::slice::from_ref(&advance(&writers[1], 3, event, observed))).await.remove(0);
+    let request = advance(&writers[1], 3, event, observed);
+    let reply = writers[1].run(std::slice::from_ref(&request)).await.remove(0);
     assert!(reply.is_ok(), "the firing a held participant holds guards the advance: {reply:?}");
     for writer in &mut writers {
         writer.catch_up().await.unwrap();
@@ -294,7 +295,8 @@ async fn a_cursor_advance_whose_firing_a_participant_holds_commits_and_the_parti
 async fn a_cursor_advance_whose_firing_no_owner_holds_is_refused_stale_and_nothing_commits() {
     let (database, mut writers, _, observed) = fired_at_home().await;
     let home_slots = database.log.reaction_slots();
-    let reply = writers[1].run(std::slice::from_ref(&advance(&writers[1], 4, uuid::Uuid::from_u128(0xdead), observed))).await.remove(0);
+    let request = advance(&writers[1], 4, uuid::Uuid::from_u128(0xdead), observed);
+    let reply = writers[1].run(std::slice::from_ref(&request)).await.remove(0);
     assert!(reply.is_err(), "no custody slot holds the firing: {reply:?}");
     for writer in &mut writers {
         writer.catch_up().await.unwrap();

@@ -426,7 +426,7 @@ async fn home_charges_both_stocks_after_the_replay_lookup_and_releases_them_once
 
     let exhausted = |error: rtdb_value::error::Anomaly, stock, limit| {
         let expected = rtdb_tx::transact::reservation_refused(Refusal::StockExhausted(ReservationStockExhaustion { stock, limit }));
-        assert_eq!((error.code, error.to_string()), (expected.code, expected.to_string()),
+        assert_eq!((&error.code, error.to_string()), (&expected.code, expected.to_string()),
             "the refusal names the exhausted stock and the limit that set it");
     };
     let class = Requirement::clauses(&[[[1; 32]]], |set| set).unwrap();
