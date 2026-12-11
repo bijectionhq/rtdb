@@ -197,6 +197,23 @@
     },
     {
       "paths": [
+        "rust/crates/fold-persisted/src/read.rs"
+      ],
+      "require": {
+        "a captured read carries the exact version into the primary snapshot and its label declarations": "(?s)with_system_time_cap\\(Some\\(cut\\.system_time\\)\\)\\?\\.with_position_cap\\(cut\\.basis\\.version\\(\\)\\).*?let label_basis = if reads_suffix \\{ meta\\.head\\(\\)\\.basis \\} else \\{ cut\\.basis \\};.*?\\.tables\\(label_basis\\)",
+        "published text epochs cannot cover an exact erase later than the selected version": "if erasures\\.exact_boundaries\\(&key\\.table\\)\\.is_some_and\\(\\|rows\\| \\{\\s*rows\\.values\\(\\)\\.flatten\\(\\)\\.any\\(\\|\\(erased_at, _\\)\\| \\*erased_at > at\\)\\s*\\}\\) \\{\\s*return Ok\\(None\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query-scan/src/partition.rs"
+      ],
+      "require": {
+        "both scan and covered-page pruning respect the selected position": "(?s)if anchor\\.iid == iid && !capped && self\\.read\\.snapshot\\.admits_event_position\\(&anchor\\) && covers_history\\(anchor, self\\.read\\.bounds\\).*?if !self\\.read\\.snapshot\\.admits_event_position\\(&head\\.header\\)\\s*\\|\\| caps\\[head\\.active\\]"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/model/laws.rs"
       ],
       "require": {

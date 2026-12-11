@@ -35,6 +35,7 @@ struct VisibleState {
     staged_times: BTreeMap<u64, Timestamp>,
     basis: Option<TransactionKey>,
     system_time_cap: Option<Timestamp>,
+    position_cap: Option<Version>,
     /// The history floor the read law admitted this snapshot above: no cap may lower it below.
     read_floor: Timestamp,
     lineage_keys: LineageKeys,
@@ -69,6 +70,7 @@ impl Clone for VisibleState {
             staged_times: self.staged_times.clone(),
             basis: self.basis,
             system_time_cap: self.system_time_cap,
+            position_cap: self.position_cap,
             read_floor: self.read_floor,
             lineage_keys: self.lineage_keys.clone(),
             erased: Arc::clone(&self.erased),
@@ -116,7 +118,7 @@ impl Snapshot {
         Self {
             visible: Arc::new(VisibleState {
                 trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(), staged_times: BTreeMap::new(),
-                basis, system_time_cap, read_floor: Timestamp::MIN, lineage_keys, erased: rtdb_fold_core::erasure::LineageErasures::none(), label_columns: Arc::default(), remask: None, memos: SnapshotMemos::default(),
+                basis, system_time_cap, position_cap: None, read_floor: Timestamp::MIN, lineage_keys, erased: rtdb_fold_core::erasure::LineageErasures::none(), label_columns: Arc::default(), remask: None, memos: SnapshotMemos::default(),
             }),
             catalog_publication: None, holds: ReadHolds::default(),
         }
@@ -304,6 +306,23 @@ impl Snapshot {
     }
 
     pub fn system_time_cap(&self) -> Option<Timestamp> { self.visible.system_time_cap }
+
+    pub(crate) fn with_position_cap(mut self, cap: Version) -> Self {
+        let cap = Some(self.visible.position_cap.map_or(cap, |held| held.min(cap)));
+        if self.visible.position_cap != cap {
+            self.visible = Arc::new(VisibleState { position_cap: cap, ..(*self.visible).clone() });
+        }
+        self
+    }
+
+    /// An exact captured cut limits durable assertions; erases and this read's own overlays have separate admission.
+    pub fn admits_event_position(&self, event: &rtdb_value::time::EventHeader) -> bool {
+        event.op == rtdb_value::time::EventOp::Erase || self.visible.position_cap.is_none_or(|cap| {
+            event.position.and_then(|position| u64::try_from(position.transaction.0).ok()).is_none_or(|position| {
+                position <= cap.0 || self.visible.staged_times.contains_key(&position)
+            })
+        })
+    }
     /// Bounds a clone's owned overlay map, table names and segment references; immutable index buffers stay shared.
     pub fn clone_allocation_bound(&self) -> Result<usize> {
         let overflow = || Anomaly::from_code(crate::errors::SNAPSHOT_SIZE, "Snapshot clone metadata exceeds addressable memory");
@@ -484,6 +503,9 @@ impl Snapshot {
             }
             if segments.keys().any(|table| visible.table_catalog.entry(table).is_none()) {
                 visible.table_catalog = Arc::new(visible.table_catalog.with_entries_for(segments.keys().cloned())?);
+            }
+            if let Ok(position) = u64::try_from(tx_key.tx_id.0) {
+                visible.staged_times.insert(position, tx_key.system_time);
             }
             visible.basis = Some(tx_key);
             visible.system_time_cap = Some(tx_key.system_time);

@@ -9569,6 +9569,22 @@ class ShellTests(unittest.TestCase):
              "let position = u64::try_from(event.position?.transaction.0).ok()?;", "let position = 0;"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
+        for name, law, original, mutant in (
+            (shell, "a captured read carries the exact version into the primary snapshot and its label declarations",
+             ".with_position_cap(cut.basis.version())", ""),
+            (shell, "a captured read carries the exact version into the primary snapshot and its label declarations",
+             ".tables(label_basis)", ".tables_at(cut.system_time)"),
+            (shell, "both scan and covered-page pruning respect the selected position",
+             " && self.read.snapshot.admits_event_position(&anchor)", ""),
+            (shell, "both scan and covered-page pruning respect the selected position",
+             "if !self.read.snapshot.admits_event_position(&head.header)", "if false"),
+            (shell, "published text epochs cannot cover an exact erase later than the selected version",
+             "rows.values().flatten().any(|(erased_at, _)| *erased_at > at)", "false"),
+            ("text-statistics-epoch", "an unapplied ancestor mask refuses the old text statistics",
+             "head.meta.index().definition(&key.table, basis)?.visibility.as_ref()",
+             "head.meta.visibility_at(&key.table, system_time)"),
+        ):
+            self.check_rejected_replacements(name, law, original, (mutant,))
         law = "a feed window over a version that records its position is a window over positions"
         window = "(after < position || (request.after_event.is_some() && after == position)) && position <= through;"
         self.check_rejected_replacements(shell, law, window, (

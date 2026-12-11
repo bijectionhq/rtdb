@@ -67,7 +67,7 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Re
     let reads_suffix = suffix.is_some();
     let (snapshot, meta) = match suffix {
         None if cut == root.cut() => (snapshot, Arc::clone(&root.meta)),
-        None => (snapshot.with_system_time_cap(Some(cut.system_time))?, Arc::clone(&root.meta)),
+        None => (snapshot.with_system_time_cap(Some(cut.system_time))?.with_position_cap(cut.basis.version()), Arc::clone(&root.meta)),
         Some(suffix) => {
             if cut != root.cut() {
                 return Err(Anomaly::from_code(crate::errors::SUFFIX_CUT, "A read over a suffix reads at the top of its root"));
@@ -76,9 +76,9 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Re
         }
     };
     let masks = Arc::clone(snapshot.lineage_erasures());
-    let label_time = if reads_suffix { meta.head().system_time } else { cut.system_time };
+    let label_basis = if reads_suffix { meta.head().basis } else { cut.basis };
     let label_columns = meta
-        .tables_at(label_time)
+        .tables(label_basis)
         .filter_map(|(table, definition)| {
             definition.visibility.as_ref().map(|visibility| (table.clone(), visibility.column.clone()))
         })
@@ -184,7 +184,15 @@ pub fn published_text_statistics_at_clock(
     }) {
         return Ok(None);
     }
-    let visibility = head.meta.visibility_at(&key.table, system_time).map(|held| held.column.as_str());
+    if erasures.exact_boundaries(&key.table).is_some_and(|rows| {
+        rows.values().flatten().any(|(erased_at, _)| *erased_at > at)
+    }) {
+        return Ok(None);
+    }
+    let basis = rtdb_value::coord::Cut::new(head.cut().basis.database_id(), at.0);
+    let visibility = rtdb_value::labels::Visibility::builtin(&key.table)
+        .or_else(|| head.meta.index().definition(&key.table, basis)?.visibility.as_ref())
+        .map(|held| held.column.as_str());
     let Some(epochs) = head.meta.text_epochs(key, place).filter(|epochs| epochs.matches_visibility(visibility)) else {
         return Ok(None);
     };
@@ -345,6 +353,38 @@ mod tests {
         let root = HeadState::new(snapshot, Arc::clone(empty.catalog()), Arc::new(meta));
         assert_eq!(read(&root, None, timed(1, 100))?.definition(&docs()), Some(&old));
         assert_eq!(read(&root, None, root.cut())?.definition(&docs()), Some(&altered));
+        Ok(())
+    }
+
+    #[test]
+    fn a_tied_sql_cut_keeps_its_label_declaration_and_excludes_later_assertions() -> Result<()> {
+        use crate::live::LiveIndex;
+        use rtdb_value::{labels::Visibility, position::{TransactionKey, TxId}, time::{EventHeader, EventOp, EventPosition, Interval}};
+
+        let timed = |position| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(100) };
+        let definition = |column: &str| BranchTable {
+            visibility: Some(Visibility { column: column.into() }), ..BranchTable::default()
+        };
+        let meta = DbHead::genesis([7; 16]).advance(timed(1))?.define(docs(), definition("old"), Timestamp::MIN)?
+            .advance(timed(2))?.define(docs(), definition("new"), Timestamp::MIN)?;
+        let empty = head();
+        let key = |version| TransactionKey { tx_id: TxId(version), system_time: Timestamp(100) };
+        let live = LiveIndex::new(Some(key(2)), Default::default());
+        let snapshot = Snapshot::new(Arc::default(), Arc::clone(empty.catalog().table_catalog()), Arc::new(live), rtdb_keys::memory::lineage_keys());
+        let root = HeadState::new(snapshot, Arc::clone(empty.catalog()), Arc::new(meta));
+        let read = read(&root, None, timed(1))?;
+        let event = |version, op| EventHeader {
+            position: Some(EventPosition { transaction: TxId(version), ordinal: 1 }),
+            iid: Iid::MIN, system_from: Timestamp(100), commit_position: 0, valid_time: Interval::ALL, op,
+        };
+        assert_eq!(read.snapshot().label_column(&docs()), Some("old"));
+        assert!(read.snapshot().admits_event_position(&event(1, EventOp::Put)));
+        assert!(!read.snapshot().admits_event_position(&event(2, EventOp::Delete)));
+        assert!(read.snapshot().admits_event_position(&event(2, EventOp::Erase)));
+
+        let overlaid = read.snapshot().with_transaction_segments(key(3), &BTreeMap::new())?;
+        assert!(overlaid.admits_event_position(&event(3, EventOp::Put)));
+        assert!(!overlaid.admits_event_position(&event(2, EventOp::Delete)));
         Ok(())
     }
 

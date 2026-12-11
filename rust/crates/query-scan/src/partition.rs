@@ -720,7 +720,11 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let row = rows.seek(0, |header| header.iid < iid || (header.iid == iid && header.system_from > system_lower))?;
         if row == rows.len() { return Ok(()); }
         let anchor = rows.header(row)?;
-        if anchor.iid == iid && covers_history(anchor, self.read.bounds) {
+        let capped = match self.pages.entries[index].source {
+            PageSource::File { cap, .. } => cap.is_some_and(|cap| cap.hides(&anchor)),
+            PageSource::Live { .. } => false,
+        };
+        if anchor.iid == iid && !capped && self.read.snapshot.admits_event_position(&anchor) && covers_history(anchor, self.read.bounds) {
             // A newer page may still shadow the anchor. Every page at its timestamp may affect an equal-time tie.
             selected.retain(|&index| self.pages.entries[index].summary.temporal
                 .is_none_or(|summary| summary.max_system_from >= anchor.system_from));
@@ -864,7 +868,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 continue;
             }
             // A fork ancestor's assertion above the fork's cap is no state of the fork; its erases still apply.
-            if caps[head.active].is_some_and(|cap| cap.hides(&head.header)) {
+            if !self.read.snapshot.admits_event_position(&head.header)
+                || caps[head.active].is_some_and(|cap| cap.hides(&head.header))
+            {
                 continue;
             }
             let mut header = head.header;

@@ -1140,7 +1140,7 @@ pub async fn rebuild_census(
     let tables = head.catalog().tables().chain(head.snapshot().table_names()).collect::<BTreeSet<_>>();
     for table in tables {
         if !census::includes(table) || head.catalog().retirement(table).is_some() { continue; }
-        let definition = head.meta.definition_at(table, cut.system_time);
+        let definition = head.meta.index().definition(table, cut.basis);
         if definition.is_some_and(|definition| definition.dropped) { continue; }
         let generation = definition.map_or(0, |definition| definition.generation);
         let resident = head.make_resident(std::slice::from_ref(table)).await?;
