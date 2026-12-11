@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/evidence.rs"
+        "rust/crates/shard/src/owner/reads/evidence.rs"
       ],
       "require": {
         "a certificate's Mark reaches the cut it certifies (SHARD-v2 R58, V5')": "if\\s+self\\.mark\\.w\\s+<\\s+self\\.version\\s+\\{\\s+return\\s+Err\\(invalid\\(",
@@ -16,7 +16,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_log.rs"
+        "rust/crates/shard/src/owner/home/log.rs"
       ],
       "require": {
         "a log's tip seal is the writer's committed seal at the log head, signed now under its segment's key (SHARD-v2 R58)": "let\\s+head\\s+=\\s+self\\.db_log\\.head\\(\\)\\.await\\.map_err\\(segment_log_error\\)\\?;\\s+if\\s+head\\s+<\\s+genesis\\.base\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+let\\s+seal\\s+=\\s+seat\\.writer\\.committed_seal\\(head\\)"

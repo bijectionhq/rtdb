@@ -24,8 +24,8 @@ Laws:
 
 Production correspondence (`shells/group-commit.json`):
 - `rust/crates/shard/src/multi/home.rs`: `take_group`, `GROUP_FRAMES`, `Home::lead`'s use of it;
-- `rust/crates/shard/src/writer/entry.rs`: `ShardRequest::alone` (an adapter submission);
-- `rust/crates/shard/src/writer.rs`: `ShardWriter::{run, attempt}` (an adapter submission runs alone in its
+- `rust/crates/shard/src/owner/writer/entry.rs`: `ShardRequest::alone` (an adapter submission);
+- `rust/crates/shard/src/owner/writer.rs`: `ShardWriter::{run, attempt}` (an adapter submission runs alone in its
   batch and marks it `alone`);
 - `rust/crates/tx/src/replay.rs`: `StreamIndexes::lsn`; `rust/crates/writer/src/multi/cut_evidence.rs`:
   `WriteView::cut_lsn`.

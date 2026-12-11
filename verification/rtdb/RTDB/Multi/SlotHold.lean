@@ -18,7 +18,7 @@ resurrect the row at the old place.
 
 Production correspondence (`shells/xact-hold.json`; the grant wait and `take_granted`'s order are also bound in
 `shells/global-gate.json`):
-- `rust/crates/shard/src/writer/cross.rs`: `ShardWriter::cross_participants`.
+- `rust/crates/shard/src/owner/writer/cross.rs`: `ShardWriter::cross_participants`.
 - `rust/crates/shard/src/multi/xacts.rs`: `XactLedger::holds`.
 - `rust/crates/shard/src/multi/home.rs`: `Home::ack_holds` (X1, the participant acknowledges the hold).
 - `rust/crates/shard/src/multi/home.rs`: `Home::grant_for`'s `held`, `pushed_frames`.

@@ -24,8 +24,8 @@ use rtdb_value::{coord::Version, error::Result, id::Place};
 use tokio::sync::OnceCell;
 
 use crate::{
-    pinned::PinnedCut,
-    read::{ShardReads, not_running},
+    owner::reads::pinned::PinnedCut,
+    owner::reads::fresh::{ShardReads, not_running},
 };
 
 /// One certification round: its answer, set by the first caller to run it.

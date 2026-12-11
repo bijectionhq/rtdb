@@ -6,7 +6,7 @@
 //! `OrderedRanges::index_sections`; a [`SectionSource`] hands a pinned shard's state to it with the storage the files are
 //! read through, the memory a repair is charged to and the typed store's derivation from the definitions at the pinned cut (not the head's). The owned
 //! [`IndexSections`] it returns holds the sections and the erase mask, so a statistics phase and a scoring phase read
-//! them through [`IndexSections::read`] from the one pinned snapshot. The pin ([`super::ReadPin`]) keeps every segment
+//! them through [`IndexSections::read`] from the one pinned snapshot. The pin ([`crate::ReadPin`]) keeps every segment
 //! the sections name from being compacted away or retired while the cut lives.
 //!
 //! A segment visible at the cut whose section of the index is missing or damaged has it derived again from its own rows

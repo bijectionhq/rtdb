@@ -23,8 +23,8 @@ refusal. The absolute bound on the bytes above the trim point is the task's ques
 Production correspondence (`shells/trim-admission.json`):
 - `rust/crates/shard/src/multi/home.rs`: `admit_terms` (`admitTerms`), `Home::append_group` (the lower read once
   before the group is checked and appended; the refusal, `refuse`).
-- `rust/crates/shard/src/writer.rs`, `home.rs`: every shard batch's `AppendTerms { admit_before: None, .. }`.
-- `rust/crates/shard/src/flush.rs`: `TrimLedger::admit` (`admitGate`), `TrimGate::submit`.
+- `rust/crates/shard/src/owner/writer.rs`, `home.rs`: every shard batch's `AppendTerms { admit_before: None, .. }`.
+- `rust/crates/shard/src/owner/flush.rs`: `TrimLedger::admit` (`admitGate`), `TrimGate::submit`.
 - `rust/crates/shard/src/multi/sharded.rs`: `start_shards` (`submit_through` the gate), `writer_parts`.
 -/
 

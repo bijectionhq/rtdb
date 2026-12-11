@@ -67,7 +67,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "home's own lineage record is folded into home's head at the version it landed at (SHARD-v2 R60 S1)": "let\\s*version\\s*=\\s*self\\.append_control_frame\\(Record::Beacon,\\s*sections,\\s*false\\)\\.await\\?;\\s*for\\s*section\\s*in\\s*folded\\.sections\\(\\)\\s*\\{\\s*self\\.pipeline\\.fold_control\\(\\|meta\\|\\s*meta\\.fold_control\\(section,\\s*version\\.0\\)\\)\\?;"

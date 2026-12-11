@@ -31,7 +31,7 @@ use rtdb_index::{projection::VersionId, section::SectionKey, witness::{Membershi
 use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};
 use crate::placement::tiling::{Answer, require_tiling};
 use super::index_read::{IndexSections, SectionSource};
-use super::read::{ShardReader, ShardReads, not_running};
+use crate::owner::reads::fresh::{ShardReader, ShardReads, not_running};
 use crate::multi::reads::read_lease::ReadLease;
 use rtdb_writer::read_pins::ReadPin;
 
@@ -182,7 +182,7 @@ impl ShardReads {
     /// every one is complete through it (V5'), and keeps what each published. Refused Busy [`SHARD_INCOMPLETE`] where a shard
     /// is not complete in the readers' patience, or where no writer runs here for it; the pins release then.
     ///
-    /// [`SHARD_INCOMPLETE`]: super::read::SHARD_INCOMPLETE
+    /// [`SHARD_INCOMPLETE`]: crate::owner::reads::fresh::SHARD_INCOMPLETE
     pub async fn pin_cut(&self, shards: &BTreeSet<ShardId>, at: Version) -> Result<PinnedCut> {
         self.require_not_retired(at)?;
         // A giver a merge retired runs no writer; its receivers' adopted state holds its history (`retired_history`), so it is no part.
@@ -224,7 +224,7 @@ impl ShardReads {
         let family = self.admit_family().await?;
         let mut parts = BTreeMap::new();
         for (reader, pin) in readers.into_iter().zip(pins) {
-            let head = super::admit_owner(&reader.head().ok_or_else(|| not_running(reader.shard()))?, &family);
+            let head = crate::admit_owner(&reader.head().ok_or_else(|| not_running(reader.shard()))?, &family);
             let shard = reader.shard();
             let held = if remote.contains(&shard) { lease.clone() } else { None };
             parts.insert(shard, PinnedShard { shard, version: at, head, reader: Some(reader), _pin: pin, lease: held });

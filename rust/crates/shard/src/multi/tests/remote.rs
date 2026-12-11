@@ -90,7 +90,7 @@ async fn a_shard_writes_its_own_log_through_a_port_whose_home_is_remote() {
     let receipt = one.transact(&[delete(b"a", ONE)]).await;
     let v = Version(version(&receipt[0]));
     assert!(remote.databases.frames(database_of(1)).unwrap().into_iter()
-        .any(|(lsn, frame)| frame.version(lsn).unwrap() == v && crate::writer::holds_transaction(&frame.sections)));
+        .any(|(lsn, frame)| frame.version(lsn).unwrap() == v && crate::owner::writer::holds_transaction(&frame.sections)));
     assert!(remote.database.home.completeness(ShardId(1), v).await.unwrap());
     assert_eq!(remote.database.home.stream_head(ShardId(1)), Some(v));
 }

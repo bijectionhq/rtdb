@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "a write that may gate, an unsettled writer or an inadmissible transaction shares nothing: the writes run as the batch they were": "let\\s+gates\\s+=\\s+neighbours\\.iter\\(\\)\\.any\\(\\|neighbour\\|\\s+self\\.shard\\s+==\\s+ShardId::HOME\\s+\\&\\&\\s+may_gate\\(\\&neighbour\\.transact\\)\\);\\s+let\\s+shared\\s+=\\s+!neighbours\\.is_empty\\(\\)\\s+\\&\\&\\s+!gates\\s+\\&\\&\\s+!self\\.uncertain\\s+\\&\\&\\s+self\\.hold_family\\(\\)\\.await\\.is_ok\\(\\)\\s+\\&\\&\\s+self\\.admit_cross\\(\\&ready\\.transact\\)\\.await\\.is_ok\\(\\);",

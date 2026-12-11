@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/text_sum.rs"
+        "rust/crates/shard/src/owner/reads/text_sum.rs"
       ],
       "require": {
         "only the owner of the place's anchor cell at the cut advances its published history (SHARD-v2 R57 \u00a73.1)": "if reader\\.owner_at\\(place\\.anchor_cell\\(\\), cut\\.version\\(\\)\\.0\\)\\?\\.shard != own \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_STALE,",
@@ -101,10 +101,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
-        "the anchor appends its sample to its own stream and folds it at the version it landed at (SHARD-v2 R57 §3.1)": "let record = crate::text_sum::anchor_sample\\(reader, self\\.shard, cut, sample, &self\\.head\\(\\)\\.meta, key, name, place\\)\\?;[\\s\\S]*?let version = self\\.append_control_frame\\(Record::Beacon, rtdb_history::Entry::new\\(vec!\\[section\\.clone\\(\\)\\]\\)\\?, false\\)\\.await\\?;\\s*self\\.pipeline\\.fold_control\\(\\|meta\\| meta\\.fold_control\\(&section, version\\.0\\)\\)\\?;"
+        "the anchor appends its sample to its own stream and folds it at the version it landed at (SHARD-v2 R57 §3.1)": "let record = crate::owner::reads::text_sum::anchor_sample\\(reader, self\\.shard, cut, sample, &self\\.head\\(\\)\\.meta, key, name, place\\)\\?;[\\s\\S]*?let version = self\\.append_control_frame\\(Record::Beacon, rtdb_history::Entry::new\\(vec!\\[section\\.clone\\(\\)\\]\\)\\?, false\\)\\.await\\?;\\s*self\\.pipeline\\.fold_control\\(\\|meta\\| meta\\.fold_control\\(&section, version\\.0\\)\\)\\?;"
       }
     },
     {
@@ -127,7 +127,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/text_sum.rs"
+        "rust/crates/shard/src/owner/reads/text_sum.rs"
       ],
       "require": {
         "the owners' signed corrections reach the anchor with the sum, read from every owner's pinned head (SHARD-v2 R57 §3.1, R51)": "let owed = owner_text_corrections\\(reader, cut, key, name, place\\)\\?;\\s*meta\\.text_sample\\(key, name, sample, sum, owed\\)",
@@ -176,7 +176,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a giver releases its history copy when the receiver's adoption of its anchor cell folds (SHARD-v2 R57 §3.1, R51)": "if let Record::Shard\\(ShardRecord::Adoption \\{ place, shard \\}\\) = &global\\.record \\{\\s*self\\.release_handed_histories\\(\\*place, \\*shard\\)\\?;",
@@ -196,7 +196,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/text_sum.rs"
+        "rust/crates/shard/src/owner/reads/text_sum.rs"
       ],
       "require": {
         "a place born split has no history: its first sample is due once the owners' partials sum to anything (SHARD-v2 R57 \u00a73.1)": "None => !record\\.sum\\.is_empty\\(\\),"
@@ -204,7 +204,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/text_sum.rs"
+        "rust/crates/shard/src/owner/reads/text_sum.rs"
       ],
       "require": {
         "an owner folds an inherited mask through the text sources it holds, then its census, once (SHARD-v2 R57 \u00a73.1, R51)": "head\\.meta\\.with_masked_text\\(shard\\.0, rtdb_value::coord::Version\\(at\\), &erases, &mask\\.subjects, floor\\)\\?;\\s*Ok\\(head\\.clone\\(\\)\\.with_meta\\(std::sync::Arc::new\\(meta\\.with_census_fold\\(census\\)\\)\\)\\)"
@@ -244,7 +244,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a shared place's anchor is the owner of its anchor cell at the placement (SHARD-v2 R57 \u00a73.1)": "for \\(key, name\\) in head\\.meta\\.text_partial_places\\(\\) \\{\\s*let place = locator\\.place\\(&key\\.table, &name\\);\\s*let anchor = placement\\.owner_at\\(place\\.anchor_cell\\(\\), placement\\.version\\(\\)\\)\\?\\.shard;"
@@ -252,18 +252,18 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
-        "a shard folds an inherited mask's text subjects live through the one owner path (SHARD-v2 R57 \u00a73.1, R51)": "crate::text_sum::fold_lineage_mask\\(head, self\\.shard, global\\.version\\.0, &mask, census\\)\\?"
+        "a shard folds an inherited mask's text subjects live through the one owner path (SHARD-v2 R57 \u00a73.1, R51)": "crate::owner::reads::text_sum::fold_lineage_mask\\(head, self\\.shard, global\\.version\\.0, &mask, census\\)\\?"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/exact.rs"
+        "rust/crates/shard/src/owner/reads/exact.rs"
       ],
       "require": {
-        "an exact replay folds an inherited mask's text subjects as the live fold does (SHARD-v2 R57 \u00a73.1, R51)": "crate::text_sum::fold_lineage_mask\\(head, own, global\\.version\\.0, &mask, census\\)\\?"
+        "an exact replay folds an inherited mask's text subjects as the live fold does (SHARD-v2 R57 \u00a73.1, R51)": "crate::owner::reads::text_sum::fold_lineage_mask\\(head, own, global\\.version\\.0, &mask, census\\)\\?"
       }
     },
     {

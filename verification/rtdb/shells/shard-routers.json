@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/writer/routers.rs"
+        "rust/crates/shard/src/owner/writer/routers.rs"
       ],
       "require": {
         "only an owner of a cell of the place, at its own epoch, orders its router change (SHARD-v2 ix-routers I3, R57 §3)": "owner\\.shard == shard && owner\\.epoch\\.is_none_or\\(\\|held\\| held == epoch\\)",
@@ -96,7 +96,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/ranked.rs"
+        "rust/crates/shard/src/owner/reads/ranked.rs"
       ],
       "require": {
         "a ranked read routes each place to every shard that owned a cell of it at the read's cut (SHARD-v2 ix-routers I4, R57 §3)": "for \\(_, owner\\) in self\\.placement\\.owners_at\\(place, at\\.0\\)\\? \\{\\s*routed\\.entry\\(owner\\.shard\\)",
@@ -115,7 +115,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/routers.rs"
+        "rust/crates/shard/src/owner/writer/routers.rs"
       ],
       "require": {
         "a router change of a place several shards own is one Xact over every owner of the place (SHARD-v2 R57 §3)": "Some\\(owners\\) => \\{\\s*self\\.transact_cross_from\\(cross::CrossWork::Router \\{ kernel: &kernel, planned: &planned, scoped: None \\}, owners, 0\\)",
@@ -125,7 +125,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "a router Xact is admitted by the router port and decided as a router change, split into every owner's copy (SHARD-v2 R57 §3)": "CrossWork::Router \\{ kernel, planned, \\.\\. \\} => self\\.admit_router\\(planned, kernel\\)\\.await,",
@@ -143,7 +143,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "an owner that folds a router change as an Xact's copy makes its calibration pass due (SHARD-v2 R57 §3)": "self\\.calibration_due \\|= tx\\.is_router_change\\(\\);"

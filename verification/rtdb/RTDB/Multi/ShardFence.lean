@@ -25,7 +25,7 @@ Production correspondence (`shells/shard-fence.json`):
   `Home::grant_slot_for`'s epoch check, `Home::fence` (`fence`, `holesAfterFence`).
 - `rust/crates/fold-persisted/src/history/shard_placement.rs`: `ShardPlacement::place`'s epoch rule
   (`Placement.place`), `ShardPlacement::epoch`.
-- `rust/crates/shard/src/writer.rs`: `ShardWriter::transact_batch`'s re-admission (`readmits`),
+- `rust/crates/shard/src/owner/writer.rs`: `ShardWriter::transact_batch`'s re-admission (`readmits`),
   `ShardWriter::fenced` (`writerFenced`).
 - `rust/crates/shard/src/port.rs`: `is_definite` (`isDefinite`).
 - `rust/crates/shard/src/multi/sharded.rs`: `WriterCore::shard_dispatch` (`dispatch`).

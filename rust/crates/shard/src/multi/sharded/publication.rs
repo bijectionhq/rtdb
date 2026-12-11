@@ -41,7 +41,7 @@ use rtdb_writer::publication::{
 use tokio::sync::oneshot;
 
 use super::{AtRestHome, Sharded};
-use crate::{DatabaseHeads, HomeLog, HomeView, ParticipantHeads, ShardRequest, StreamTail, lane::Reply};
+use crate::{DatabaseHeads, HomeLog, HomeView, ParticipantHeads, ShardRequest, StreamTail, owner::lane::Reply};
 
 fn moved(message: &'static str) -> Anomaly { Anomaly::from_code(rtdb_writer::errors::STAGING_ROOT_MOVED, message) }
 
@@ -325,7 +325,7 @@ impl Sharded {
         // The publication's witness and answer guards open here, as one owner's Publish opens them before it decides
         // (ix-placeset SHARD handoff). A placed answer is redeemed through home's custody and judged against the owners' heads
         // this writer holds at rest, under its own dependencies and the authoritative floor (SHARD-v2 R42, R52).
-        let resting = crate::held::RestingAnswers { custody: self.held_custody(guards.database), heads: &heads };
+        let resting = crate::owner::reads::held::RestingAnswers { custody: self.held_custody(guards.database), heads: &heads };
         let request = request.open_adapter_witnesses(guards.database, guards.tokens.as_ref(), &resting).await;
         // SHARD-v2 §5.1 K1, K4-K6 (R56): a Publish whose terminal part erases by unit is one scoped erase `Xact`, the erase and the
         // parts' writes atomic at its one grant: its coordinator freezes the units, takes the scoped grant over their family, every
@@ -346,13 +346,13 @@ impl Sharded {
         // every settlement judged and installed in its owner's share, wherever the parts lie.
         let placement = home.meta.shard_placement();
         let settling: BTreeSet<ShardId> = request.owner_settlements().map(|owners| owners.keys().copied().collect()).unwrap_or_default();
-        let mut involved: BTreeSet<ShardId> = crate::writer::row_cells(&request, &home).into_iter()
+        let mut involved: BTreeSet<ShardId> = crate::owner::writer::row_cells(&request, &home).into_iter()
             .map(|cell| placement.owner(cell).shard).chain(settling.iter().copied()).collect();
         // SHARD-v2 R73, R37, R57 §7: reaction edits the parts or the terminal carry edit every custody root and advance a cursor's
         // custody slots wherever they lie, so every custody owner is involved and the publication settles in the one reaction `Xact`
         // over all of them, its manifest with it; at home alone only while home holds every place.
-        if crate::writer::reacts(&request) {
-            involved.extend(crate::writer::custody_owners(placement));
+        if crate::owner::writer::reacts(&request) {
+            involved.extend(crate::owner::writer::custody_owners(placement));
         }
         let request = if !scoped && involved.iter().all(|shard| *shard == ShardId::HOME) {
             for (shard, settlement) in request.owner_settlements().into_iter().flatten() {

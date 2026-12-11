@@ -75,7 +75,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/read.rs"
+        "rust/crates/shard/src/owner/reads/fresh.rs"
       ],
       "require": {
         "a read or feed covers every owner shard of the ranges it touches": "std::iter::once\\(ShardId::HOME\\)\\s*\\.chain\\(self\\.placement\\.shards\\(\\)\\.filter\\(\\|shard\\|\\s*!self\\.placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\)\\s*\\.collect\\(\\)"

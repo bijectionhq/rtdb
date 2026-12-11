@@ -41,7 +41,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/pinned.rs"
+        "rust/crates/shard/src/owner/reads/pinned.rs"
       ],
       "require": {
         "a cut holds the owners its reader cannot pin in memory by one read lease at home": "let remote: BTreeSet<ShardId> = readers\\.iter\\(\\)\\.filter\\(\\|reader\\| reader\\.is_remote\\(\\)\\)\\.map\\(ShardReader::shard\\)\\.collect\\(\\);\\s*let lease = match readers\\.iter\\(\\)\\.find\\(\\|reader\\| reader\\.is_remote\\(\\)\\) \\{\\s*Some\\(reader\\) => Some\\(Arc::new\\(reader\\.lease\\(remote\\.clone\\(\\), at\\)\\.await\\?\\)\\),",
@@ -63,7 +63,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/ranked.rs"
+        "rust/crates/shard/src/owner/reads/ranked.rs"
       ],
       "require": {
         "a ranked read opens only on a cut whose lease is held": "cut\\.require_held\\(\\)\\?;[\\s\\S]*?Ok\\(RankedCut \\{ cut, time, parts, anchors \\}\\)"
@@ -71,7 +71,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/witness.rs"
+        "rust/crates/shard/src/owner/reads/witness.rs"
       ],
       "require": {
         "a witness is judged only on a cut whose lease is held": "cut\\.require_held\\(\\)\\?;\\s*// Row expiry"

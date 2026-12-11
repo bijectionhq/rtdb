@@ -221,7 +221,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/witness.rs"
+        "rust/crates/shard/src/owner/reads/witness.rs"
       ],
       "require": {
         "each place belongs to the part of the shard that owns it at the pinned cut (SHARD-v2 ix-guard)": "placement\\.owner_shards_at\\(place, version\\.0\\)\\.map\\(\\|owners\\| owners\\.contains\\(&shard\\)\\)",

@@ -24,7 +24,7 @@ Laws:
 
 Production correspondence (`shells/root-chain.json`):
 - `rust/crates/shard/src/multi/home.rs`: `Home::{append_exclusive, append_rooted}`, `sealed_root`;
-- `rust/crates/shard/src/home_log.rs`: `SegmentHomeLog::chain` (and `HomeLog::chain`'s refusal);
+- `rust/crates/shard/src/owner/home/log.rs`: `SegmentHomeLog::chain` (and `HomeLog::chain`'s refusal);
 - `rust/crates/shard/src/catalog_flush.rs`: `CatalogFlush::flush_home` (the `RootPublish` at the beacon,
   the anchor moved to `(sealed, bound.lsn)`);
 - `rust/crates/writer/src/multi/flush.rs`: `FlushRead::{chain_from, chain_at}`;

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "an answer guard's witness is judged by the common merge over every owner at the one pinned predecessor (SHARD-v2 R38)": "\\.chain\\(answered\\.iter\\(\\)\\.map\\(\\|\\(sealed, answer\\)\\| \\(\\*sealed, answer\\.witness\\(\\)\\)\\)\\);",

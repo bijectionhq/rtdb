@@ -23,12 +23,12 @@ use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp}
 use uuid::Uuid;
 
 use crate::multi::home::{admit_terms, coordinates};
-use crate::home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog};
+use crate::owner::home::log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog};
 use crate::multi::remote::home_side::{BatchGranted, CallKey, HomeSide, LocalHome, Report, SubmitAnswer, is_peer_lost};
 use crate::port::{Bound, CommittedFrame, FrameBatch, Forwarded, GrantAsk, Granted, Registration, Reopened, ShardPort, StreamRound, XactAsk};
 use crate::multi::xacts::XactEnd;
 use crate::{FailedOver, Home, Merged, ShardFlush, ShardWriter, StreamTail, give_back, retire, successor_node};
-use crate::writer::MergeRoot;
+use crate::owner::writer::MergeRoot;
 
 /// Creates, takes over and disposes of the shards' own Logkeeper databases (SHARD-v1 §9 stage 2).
 #[async_trait::async_trait]
@@ -164,7 +164,7 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> { mutex.lock().un
 
 impl OwnLogPort {
     /// The writer's seal of this shard's own log tip (SHARD-v2 R58): the owner's signed head of a cut certificate.
-    pub async fn tip_seal(&self) -> Result<Option<crate::evidence::SealedHead>> {
+    pub async fn tip_seal(&self) -> Result<Option<crate::owner::reads::evidence::SealedHead>> {
         let log = Arc::clone(&self.log.lock().unwrap_or_else(|error| error.into_inner()));
         log.tip_seal().await
     }

@@ -13,7 +13,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_log.rs"
+        "rust/crates/shard/src/owner/home/log.rs"
       ],
       "require": {
         "home's log links the evidence of every frame from the anchor through the covered record, in log order": "async\\s+fn\\s+chain\\(&self,\\s*chain:\\s*\\[u8;\\s*32\\],\\s*from:\\s*Lsn,\\s*through:\\s*Lsn\\)\\s*->\\s*Result<\\[u8;\\s*32\\]>\\s*\\{\\s*use\\s+futures::StreamExt\\s+as\\s+_;\\s*let\\s+mut\\s+chain\\s*=\\s*chain;\\s*let\\s+mut\\s+records\\s*=\\s*self\\.db_log\\.records\\(from\\.\\.=through\\);\\s*while\\s+let\\s+Some\\(record\\)\\s*=\\s*records\\.next\\(\\)\\.await\\s*\\{\\s*let\\s+\\(_,\\s*bytes\\)\\s*=\\s*record\\.map_err\\(rtdb_writer::flush::flush_chain_scan_error\\)\\?;\\s*chain\\s*=\\s*rtdb_fold_core::digest::chain_link\\(chain,\\s*rtdb_log::segment_log::commitment::frame_evidence\\(&bytes\\)\\?\\.0\\);\\s*\\}\\s*Ok\\(chain\\)\\s*\\}"

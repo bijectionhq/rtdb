@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/system.rs"
+        "rust/crates/shard/src/owner/writer/system.rs"
       ],
       "require": {
         "a system Xact runs through the client's path: the same judge, Xact and receipt key (SHARD-v2 R59)": "let\\s+mut\\s+write\\s+=\\s+GuardedWrite::adapter\\(SYSTEM_PRINCIPAL,\\s+Submit::system\\(database,\\s+retry_key,\\s+origin\\)\\);\\s+write\\.anchor\\s+=\\s+self\\.own_anchor\\(\\);\\s+let\\s+requests\\s+=\\s+\\[ShardRequest::Plain\\(write\\)\\];\\s+self\\.run_boxed\\(&requests\\)\\.await[\\s\\S]*?Box::pin\\(self\\.run\\(requests\\)\\)"

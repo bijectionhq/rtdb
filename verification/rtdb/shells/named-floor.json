@@ -30,7 +30,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "an owner keeps the set in its own stream, folded at the version the control entry landed at (R76)": "let\\s+version\\s*=\\s*self\\.append_control_frame\\(Record::Beacon,\\s*rtdb_history::Entry::new\\(sections\\.clone\\(\\)\\)\\?,\\s*false\\)\\.await\\?;\\s*for\\s+section\\s+in\\s+&sections\\s*\\{\\s*self\\.pipeline\\.fold_control\\(\\|meta\\|\\s*meta\\.fold_control\\(section,\\s*version\\.0\\)\\)\\?;\\s*\\}"
@@ -82,7 +82,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded/owner_jobs.rs"
+        "rust/crates/shard/src/owner/owner_jobs.rs"
       ],
       "require": {
         "an owner's job is planned and published under its own floor's horizon (R76)": "head\\.map_or\\(horizon,\\s*\\|head\\|\\s*crate::multi::floors::named_floor::owner_horizon\\(&head\\.meta,\\s*horizon\\)\\)",

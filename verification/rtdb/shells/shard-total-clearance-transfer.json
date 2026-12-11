@@ -31,7 +31,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "every owner re-seats its clearance image at each Place it folds (R85)": "self\\.pipeline\\.withdraw\\(\\);\\s*self\\.pipeline\\.durable_mut\\(\\)\\.fold_place\\(place, global\\.version\\.0, self\\.shard\\)\\?;\\s*self\\.pipeline\\.withdraw\\(\\);"

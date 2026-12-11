@@ -26,7 +26,7 @@ use rtdb_fold_persisted::history::anchor_cell;
 use rtdb_tx::{anchors::{AnchorCommit, scoped_plan}, request::{FamilyResolution, Request}, transact::{OwnedBy, Receipt, TransactionRecord}};
 use rtdb_value::{cell::Cell, coord::Version, error::{Anomaly, Result}, id::Place, unit_digest::UnitDigest};
 
-use super::super::port::ScopedAsk;
+use crate::port::ScopedAsk;
 use super::{ShardWriter, cross, entry::Ready, row_cells};
 
 impl ShardWriter {

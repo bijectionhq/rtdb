@@ -14,7 +14,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "a placed table's Coverage is tiled by its owners' answers at the pinned version before it is conjoined (SHARD-v2 R57 \u00a74)": "crate::placement::tiling::require_tiling\\(head\\.meta\\.shard_placement\\(\\), peers\\.before\\.0, &rtdb_value::cell::CellRange::ALL, &answers\\)\\?;",
@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/pinned.rs"
+        "rust/crates/shard/src/owner/reads/pinned.rs"
       ],
       "require": {
         "a pinned read of places tiles each place's cell space at the pinned cut (SHARD-v2 R57 \u00a74)": "cut\\.require_tiling\\(&self\\.placement, \\*place\\)\\?;"
@@ -32,7 +32,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/ranked.rs"
+        "rust/crates/shard/src/owner/reads/ranked.rs"
       ],
       "require": {
         "a ranked read tiles each place's cell space at the pinned cut (SHARD-v2 R57 \u00a74)": "cut\\.require_tiling\\(&self\\.placement, place\\)\\?;"
@@ -40,7 +40,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/pinned.rs"
+        "rust/crates/shard/src/owner/reads/pinned.rs"
       ],
       "require": {
         "a cut's owners name their cells by their own pinned head's placement map, judged against the reader's": "Answer::at_cut\\(reader, part\\.head\\(\\)\\.meta\\.shard_placement\\(\\), part\\.shard\\(\\), at\\)"
@@ -57,7 +57,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/witness.rs"
+        "rust/crates/shard/src/owner/reads/witness.rs"
       ],
       "require": {
         "a witness's owners name their cells by their own pinned heads' maps, judged at the pinned cut (SHARD-v2 R57 \u00a74)": ".map\\(\\|part\\| Answer::at_cut\\(&self\\.placement, part\\.head\\(\\)\\.meta\\.shard_placement\\(\\), part\\.shard\\(\\), at\\)\\)"

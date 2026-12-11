@@ -88,7 +88,7 @@ async fn a_split_into_stage_2_adopts_the_giver_s_tail_into_the_receiver_s_own_lo
         let served = version(&fresh.transact(&[delete(b"b", ONE)]).await[0]);
         assert!(served > adopted.through.0, "the receiver serves the moved places");
         assert!(memory.frames(target).unwrap().into_iter()
-            .any(|(lsn, frame)| frame.version(lsn).unwrap().0 == served && crate::writer::holds_transaction(&frame.sections)));
+            .any(|(lsn, frame)| frame.version(lsn).unwrap().0 == served && crate::owner::writer::holds_transaction(&frame.sections)));
     }
 }
 

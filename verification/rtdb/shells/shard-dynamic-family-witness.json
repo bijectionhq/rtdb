@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/pinned.rs"
+        "rust/crates/shard/src/owner/reads/pinned.rs"
       ],
       "require": {
         "a witness naming a dynamic place family pins every owner of its window (R86)": "if !predicate\\.families\\.is_empty\\(\\) \\{\\s*let mut owners = self\\.owners_across\\(since, at\\)\\?;[\\s\\S]*?return self\\.pin_cut\\(&owners, at\\)\\.await;",
@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/witness.rs"
+        "rust/crates/shard/src/owner/reads/witness.rs"
       ],
       "require": {
         "a live witness judges expiry at the later of the cut's time and the admitted clock (R86)": "pub async fn live_witness_at\\([\\s\\S]*?let now = cut\\.time\\(source\\)\\.await\\?\\.max\\(clock\\);",

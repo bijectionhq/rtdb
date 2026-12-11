@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_log.rs"
+        "rust/crates/shard/src/owner/home/log.rs"
       ],
       "require": {
         "a shard's frame settles through a writer that reports under home's database, never under its own (SHARD-v2 R4, R12)": "DeadlineWriter::of_shard\\(\\s*seat,\\s*rtdb_store::register::Db\\(self\\.db_log\\.database\\),\\s*sink\\.home,",
@@ -62,7 +62,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/read.rs"
+        "rust/crates/shard/src/owner/reads/fresh.rs"
       ],
       "require": {
         "home's writer resolves the owner of the row's cell from its placement at its head, through owner_at (SHARD-v2 R4)": "let\\s+custody\\s*=\\s*placement\\.custody_at\\(cell,\\s*placement\\.version\\(\\),\\s*roots\\)\\?;\\s*let\\s+owner\\s*=\\s*custody\\.owner;"

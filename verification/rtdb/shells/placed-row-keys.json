@@ -105,11 +105,11 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a DeletePlaced is routed to the cell of its row's iid at its locality value": "RowEffect::DeletePlaced\\s+\\{\\s+table,\\s+rows,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+iids\\s+=\\s+rows_of\\(table\\);\\s+if\\s+!iids\\.class\\(\\)\\.is_home\\(\\)\\s+\\{\\s+cells\\.extend\\(rows\\.iter\\(\\)\\.filter_map\\(\\|row\\|\\s+iids\\.cell\\(&row\\.id,\\s+Some\\(&row\\.locality\\)\\)\\)\\);",
-        "a placed delete is row work, not home's alone": "pub\\(super\\)\\s+fn\\s+home_only\\(request:\\s+&GuardedWrite\\)\\s+->\\s+bool\\s+\\{\\s+request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_,\\s*submit\\)\\|\\s*submit\\.sweep_entries\\(\\)\\.is_none\\(\\)\\s+&&\\s+request\\.anchor\\.is_home\\(\\)\\)\\s+\\|\\|\\s+!request\\.then\\.catalog\\.is_empty\\(\\)\\s+\\|\\|\\s+!request\\.otherwise\\.catalog\\.is_empty\\(\\)\\s+\\}",
+        "a placed delete is row work, not home's alone": "pub\\(crate\\)\\s+fn\\s+home_only\\(request:\\s+&GuardedWrite\\)\\s+->\\s+bool\\s+\\{\\s+request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_,\\s*submit\\)\\|\\s*submit\\.sweep_entries\\(\\)\\.is_none\\(\\)\\s+&&\\s+request\\.anchor\\.is_home\\(\\)\\)\\s+\\|\\|\\s+!request\\.then\\.catalog\\.is_empty\\(\\)\\s+\\|\\|\\s+!request\\.otherwise\\.catalog\\.is_empty\\(\\)\\s+\\}",
         "a placed delete never gates a grant": "fn\\s+may_gate\\(request:\\s+&GuardedWrite\\)\\s+->\\s+bool\\s+\\{\\s+request\\.adapter\\.is_some\\(\\)\\s+\\|\\|\\s+!request\\.then\\.catalog\\.is_empty\\(\\)\\s+\\|\\|\\s+!request\\.otherwise\\.catalog\\.is_empty\\(\\)\\s+\\|\\|\\s+request\\.then\\.rows\\.iter\\(\\)\\.chain\\(&request\\.otherwise\\.rows\\)\\s+\\.any\\(\\|effect\\|\\s+!matches!\\(effect,\\s+RowEffect::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+RowEffect::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+RowEffect::DeletePlaced\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)",
         "a write deciding alone is refused for a row at a cell another shard owns": "if\\s+let\\s+Some\\(cell\\)\\s+=\\s+misplaced_row\\(request,\\s+self\\.head\\(\\),\\s+self\\.shard\\)\\s+\\{\\s+return\\s+Err\\(misrouted\\("
       }
@@ -158,7 +158,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "a cross-shard transaction's participants are this writer and every row cell's owner, once one lies elsewhere": "let\\s+mut\\s+shards:\\s+BTreeSet<ShardId>\\s+=\\s+row_cells\\(&ready\\.transact,\\s+self\\.head\\(\\)\\)\\.into_iter\\(\\)\\s+\\.map\\(\\|cell\\|\\s+placement\\.owner\\(cell\\)\\.shard\\)\\.collect\\(\\);\\s+(?://[^\\n]*\\n\\s*)*shards\\.extend\\(claimed\\.iter\\(\\)\\.copied\\(\\)\\);\\s*(?://[^\\n]*\\n\\s*)*if\\s+let\\s+Some\\(settlements\\)\\s*=\\s*ready\\.transact\\.owner_settlements\\(\\)\\s*\\{\\s*shards\\.extend\\(settlements\\.keys\\(\\)\\.copied\\(\\)\\);\\s*\\}\\s*(?:(?://[^\\n]*\\n\\s*)*if\\s+super::reacts\\(&ready\\.transact\\)\\s*\\{[^}]*\\}\\s*)?if\\s+shards\\.iter\\(\\)\\.all\\(\\|shard\\|\\s+\\*shard\\s+==\\s+self\\.shard\\)\\s+\\{\\s+return\\s+None;\\s+\\}\\s+shards\\.insert\\(self\\.shard\\);\\s+Some\\(shards\\)",

@@ -34,7 +34,7 @@ use sha2::{Digest, Sha256};
 
 use crate::placement::tiling::{Answer, require_tiling};
 
-use crate::{errors::{DUE_INVENTORY_CURSOR, DUE_INVENTORY_INVALID}, evidence::{CutCertificate, OwnerSeal}, read::ShardReads};
+use crate::{errors::{DUE_INVENTORY_CURSOR, DUE_INVENTORY_INVALID}, owner::reads::evidence::{CutCertificate, OwnerSeal}, owner::reads::fresh::ShardReads};
 
 const COVERAGE_DOMAIN: &[u8] = b"rtdb.shard/due-inventory-coverage/v1\0";
 const CURSOR_DOMAIN: &[u8] = b"rtdb.shard/due-inventory-cursor/v1\0";
@@ -306,7 +306,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::evidence::{MarkEvidence, SealedHead};
+    use crate::owner::reads::evidence::{MarkEvidence, SealedHead};
 
     // Guessed fixtures (unrun): home `H`; shard 1 streams into its own database `A` and owns cells [100, 200) from version 10;
     // shard 2 owns [200, 300) from 20 with its stream in home's log; shard 3 streams into `C` and owns [300, 400) from 30.

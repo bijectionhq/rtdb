@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/family.rs"
+        "rust/crates/shard/src/owner/family.rs"
       ],
       "require": {
         "an owner's fence is the committed family mask read afresh through every ledger's masking mark, with the mark it was read at (SHARD-v2 R52, R53)": "let\\s*committed\\s*=\\s*read\\.refresh\\(ancestors\\)\\.await\\?;\\s*Ok\\(MaskFence\\s*\\{\\s*committed,\\s*mark:\\s*Some\\(read\\.reader\\.mark\\(\\)\\)\\s*\\}\\)",
@@ -12,10 +12,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
-        "an owner's write fence reads the committed mask afresh before every batch and installs it under every decision (SHARD-v2 R52, R53)": "pub\\(super\\)\\s*async\\s*fn\\s*hold_family\\(\\&mut\\s*self\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.hold_committed\\(\\)\\.await\\s*\\}"
+        "an owner's write fence reads the committed mask afresh before every batch and installs it under every decision (SHARD-v2 R52, R53)": "pub\\(crate\\)\\s*async\\s*fn\\s*hold_family\\(\\&mut\\s*self\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.hold_committed\\(\\)\\.await\\s*\\}"
       }
     },
     {
@@ -56,7 +56,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/fence.rs"
+        "rust/crates/shard/src/owner/writer/fence.rs"
       ],
       "require": {
         "an owner witnesses its fence only once its writer applied the erase, and after it read the committed mask (SHARD-v2 R52, R53)": "if\\s*self\\.applied_through\\(\\)\\s*<=\\s*erased_at\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_writer::errors::OWNER_FENCE_PENDING,\\s*\"A\\s*shard\\s*has\\s*not\\s*applied\\s*the\\s*erase\\s*whose\\s*mask\\s*fence\\s*it\\s*owes\"\\)\\);\\s*\\}\\s*self\\.hold_committed\\(\\)\\.await\\?;\\s*Ok\\(OwnerFence\\s*\\{\\s*database:\\s*\\*database\\.as_bytes\\(\\),\\s*erased_at:\\s*erased_at\\.0\\s*\\}\\)"
@@ -177,7 +177,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/family.rs"
+        "rust/crates/shard/src/owner/family.rs"
       ],
       "require": {
         "a certified follower's closure admits the committed mask its own read admission took, never none (SHARD-v2 R52, ix-placeset)": "let\\s*Some\\(read\\)\\s*=\\s*&self\\.read\\s*else\\s*\\{\\s*return\\s*Ok\\(self\\.committed\\.clone\\(\\)\\.unwrap_or_else\\(LineageErasures::none\\)\\);"

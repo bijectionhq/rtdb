@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/lane.rs"
+        "rust/crates/shard/src/owner/lane.rs"
       ],
       "require": {
         "a request answered Moved is routed again at most REROUTES times": "pub\\s*const\\s*REROUTES:\\s*usize\\s*=\\s*2;",
@@ -14,7 +14,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a writer answers Moved before applying a request its own map gives another shard by its anchor's first cell, or a home-only one off home": "let\\s*anchor\\s*=\\s*request\\.anchor\\.anchor_cell\\(\\);[\\s\\S]{0,400}?let\\s*owner\\s*=\\s*placement\\.owner\\(anchor\\);\\s*if\\s*owner\\.shard\\s*!=\\s*self\\.shard\\s*\\{\\s*return\\s*Err\\(moved\\(placement\\.version\\(\\),\\s*owner\\.shard\\)\\);\\s*\\}\\s*if\\s*self\\.shard\\s*!=\\s*ShardId::HOME\\s*\\&\\&\\s*home_only\\(request\\)\\s*\\{\\s*return\\s*Err\\(moved\\(placement\\.version\\(\\),\\s*ShardId::HOME\\)\\);"
@@ -36,7 +36,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/runtime.rs"
+        "rust/crates/shard/src/owner/runtime.rs"
       ],
       "require": {
         "a database of one shard builds no runtime": "if\\s*shards\\.get\\(\\)\\s*==\\s*1\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_UNSUPPORTED,",

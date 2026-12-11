@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/read.rs"
+        "rust/crates/shard/src/owner/reads/fresh.rs"
       ],
       "require": {
         "a fresh read asks a head of each owner that is not a carried giver": "let\\s+readers\\s+=\\s+self\\.readable\\(shards\\)\\.iter\\(\\)"
@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/pinned.rs"
+        "rust/crates/shard/src/owner/reads/pinned.rs"
       ],
       "require": {
         "a pinned cut holds each owner that is not a carried giver": "let\\s+readers\\s+=\\s+self\\.readable\\(shards\\)\\.iter\\(\\)"

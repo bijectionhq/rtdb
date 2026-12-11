@@ -45,7 +45,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_log.rs"
+        "rust/crates/shard/src/owner/home/log.rs"
       ],
       "require": {
         "a receiver publishes the carried slots by one head CAS over the roots it holds, once per Place (SHARD-v2 R12, V8)": "index\\.stage_handed\\(roots,\\s*incoming,\\s*&ordinary_rows\\)\\.await\\?;\\s*if next == roots \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*match seat\\.log\\.compare_row_deadline_roots\\(observed,\\s*next\\)"

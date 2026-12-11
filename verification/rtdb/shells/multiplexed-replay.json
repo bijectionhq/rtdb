@@ -13,7 +13,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_log.rs"
+        "rust/crates/shard/src/owner/home/log.rs"
       ],
       "require": {
         "home seals each frame under its writer epoch at the coordinates it placed the frame at": "let\\s*mut\\s*entry\\s*=\\s*Entry\\s*\\{\\s*epoch:\\s*self\\.epoch,\\s*record:\\s*frame\\.record,\\s*fork:\\s*None,\\s*sections:\\s*frame\\.sections,\\s*witnessed:\\s*Vec::new\\(\\),\\s*coordinates:\\s*frame\\.coordinates,\\s*\\};\\s*let\\s*prepared\\s*=\\s*self\\.db_log\\.encode_placed\\(at,\\s*frame\\.coordinates,\\s*\\&mut\\s*entry\\)\\.await\\?;",

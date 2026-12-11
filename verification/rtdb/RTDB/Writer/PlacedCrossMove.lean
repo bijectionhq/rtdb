@@ -32,9 +32,9 @@ the new place's shard (a write deciding on the old place's shard is serialised b
 Source, bound in `shells/placed-row-keys.json`:
 - `session/src/connection/placed_route.rs`: `statement_places` for `Dml::Update`, `assigned_places` (the places an
   update reads and the place of the locality value it assigns); no `refuse_cross_move` or `cross_move`.
-- `shard/src/writer.rs`: `row_places` (the `DeletePlaced` arm already bound), `misplaced_row` at a
+- `shard/src/owner/writer.rs`: `row_places` (the `DeletePlaced` arm already bound), `misplaced_row` at a
   single-shard write's admission.
-- `shard/src/writer/cross.rs`: `ShardWriter::cross_participants`, `decide_cross` (the shares by
+- `shard/src/owner/writer/cross.rs`: `ShardWriter::cross_participants`, `decide_cross` (the shares by
   `retaining_places`, the misses).
 - `tx/src/transact.rs`: `ResolvedTransact::retaining_places` (bound by the placed-delete rules).
 

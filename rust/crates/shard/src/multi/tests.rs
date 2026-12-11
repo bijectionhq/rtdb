@@ -588,7 +588,7 @@ async fn a_shard_s_timed_write_is_decided_at_ordering_by_its_grant_time() {
 
         let frames = database.own_frames(ShardId(1));
         let at = |version: u64| frames.iter().find(|(lsn, frame)| frame.version(*lsn).unwrap() == Version(version))
-            .map(|(_, frame)| crate::writer::holds_transaction(&frame.sections));
+            .map(|(_, frame)| crate::owner::writer::holds_transaction(&frame.sections));
         assert_eq!(at(v), Some(true), "the single timed decision lies at v");
         assert_eq!(at(v + 1), Some(true), "the following decision lies at v + 1");
         assert_eq!(one.head().cut().basis.position(), v + 1);
@@ -668,7 +668,7 @@ async fn a_lost_batch_is_resolved_by_the_writer_itself_reading_its_own_log_back(
         assert_eq!(reader.epoch(), 1);
         assert!(database.home.complete_through(ShardId(1), Version(u64::MAX)),
             "ack {ack}: from the takeover nothing of the lost batch can land, so none of its versions stays outstanding");
-        let landed = database.own_frames(ShardId(1)).iter().filter(|(_, frame)| crate::writer::holds_transaction(&frame.sections)).count();
+        let landed = database.own_frames(ShardId(1)).iter().filter(|(_, frame)| crate::owner::writer::holds_transaction(&frame.sections)).count();
         assert_eq!(landed, if ack { 2 } else { 0 }, "ack {ack}: the batch landed once or not at all");
 
         let next = one.transact(&[delete(b"c", ONE)]).await;
@@ -709,7 +709,7 @@ impl ShardPort for Together {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn four_shard_writers_run_as_their_own_tasks_each_appending_to_its_own_log() {
-    use crate::lane::{Job, Lane, Reply, Routes};
+    use crate::owner::lane::{Job, Lane, Reply, Routes};
     use crate::ShardRequest;
     use rtdb_value::id::PlacementClass;
 
@@ -785,7 +785,7 @@ async fn four_shard_writers_run_as_their_own_tasks_each_appending_to_its_own_log
             let at = frame.version(*lsn).unwrap();
             assert!(last.is_none_or(|previous| at > previous), "shard {shard}: versions increase along its own log (V1)");
             last = Some(at);
-            requests += usize::from(crate::writer::holds_transaction(&frame.sections));
+            requests += usize::from(crate::owner::writer::holds_transaction(&frame.sections));
         }
         // Home's log also holds its declaration.
         assert_eq!(requests, usize::from(ROUNDS) + usize::from(shard == 0), "shard {shard} appended its own rounds to its own log");
@@ -1219,7 +1219,7 @@ async fn home_s_own_timed_write_that_may_write_a_global_record_runs_and_ships_wh
         if settles {
             assert_eq!(shipped.iter().map(|global| global.version).collect::<Vec<_>>(), vec![at],
                 "witness {witness}: the admitted timed global write ships at its own version");
-            assert!(crate::writer::holds_transaction(&shipped[0].sections), "it ships as the transaction's TxBatch entry");
+            assert!(crate::owner::writer::holds_transaction(&shipped[0].sections), "it ships as the transaction's TxBatch entry");
         } else {
             assert!(shipped.is_empty(), "witness {witness}: a refused timed write ships nothing: {shipped:?}");
         }
@@ -1249,7 +1249,7 @@ async fn a_shard_stream_folds_a_cross_shard_share_at_its_version_and_nothing_els
         rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections).ok().flatten().map(|record| record.encode().unwrap().to_vec())
     }).unwrap();
     let copy = Record::Shard(ShardRecord::Copy { v: 5, kind: CopyKind::Xact { share: share.clone() } });
-    let (folds_at, record) = crate::writer::stream_record(Version(9), &copy, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().unwrap();
+    let (folds_at, record) = crate::owner::writer::stream_record(Version(9), &copy, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().unwrap();
     assert_eq!(folds_at, Version(5), "a share folds at the decision's version, not at its copy's");
     assert!(matches!(record, rtdb_tx::transact::TransactionRecord::Tx(_)));
 
@@ -1258,14 +1258,14 @@ async fn a_shard_stream_folds_a_cross_shard_share_at_its_version_and_nothing_els
         writes: vec![Share { shard: ShardId::HOME, payload: share }, Share { shard: ShardId(1), payload: vec![9] }],
         scoped: None,
     });
-    let (folds_at, _) = crate::writer::stream_record(Version(6), &xact, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().unwrap();
+    let (folds_at, _) = crate::owner::writer::stream_record(Version(6), &xact, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().unwrap();
     assert_eq!(folds_at, Version(5), "the coordinator folds its own share from its Xact, at the decision's version");
 
     let refused = ShardRecord::Xact { v: 5, transaction: [2; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse, writes: Vec::new(), scoped: None };
     let empty = ShardRecord::Copy { v: 5, kind: CopyKind::Xact { share: Vec::new() } };
     for record in [refused, empty, ShardRecord::Copy { v: 5, kind: CopyKind::Refuse }, ShardRecord::Copy { v: 5, kind: CopyKind::Void }] {
         let record = Record::Shard(record);
-        assert!(crate::writer::stream_record(Version(9), &record, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().is_none(), "{record:?}");
+        assert!(crate::owner::writer::stream_record(Version(9), &record, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().is_none(), "{record:?}");
     }
 }
 

@@ -29,7 +29,7 @@ Production correspondence (`shells/global-gate.json`):
 - `rust/crates/shard/src/multi/home.rs`: `Home::{grant_for, grant_slot_for}` (`mayGrant`, `grantShips`),
   `Home::begin_record` and `grant_for`'s arming of home's own global write, `HomeState::settle_home` (`settle`),
   `Home::append_group` (settling, and `globals.push` of each committed record that ships), `Home::release`.
-- `rust/crates/shard/src/writer.rs`: `ShardWriter::decide_granted` (`planAll`; `take_granted` first,
+- `rust/crates/shard/src/owner/writer.rs`: `ShardWriter::decide_granted` (`planAll`; `take_granted` first,
   `appliedAfter`), `may_gate` in `attempt`'s asks.
 - `rust/crates/writer/src/multi.rs`: `Speculation::grant` with `GlobalGate::Owner`.
 

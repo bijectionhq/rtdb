@@ -50,7 +50,6 @@ rust/crates/shard/src/home/scoped.rs	rust/crates/shard/src/multi/home/scoped.rs	
 rust/crates/shard/src/home/segments.rs	rust/crates/shard/src/multi/home/segments.rs	multi
 rust/crates/shard/src/home/staging_mail.rs	rust/crates/shard/src/multi/home/staging_mail.rs	multi
 rust/crates/shard/src/home/times.rs	rust/crates/shard/src/owner/home/times.rs	owner
-rust/crates/shard/src/home/times.rs	rust/crates/shard/src/multi/home/times.rs	multi
 rust/crates/shard/src/home_log.rs	rust/crates/shard/src/owner/home/log.rs	owner
 rust/crates/shard/src/home_loss.rs	rust/crates/shard/src/multi/loss/home_loss.rs	multi
 rust/crates/shard/src/home_loss/disposal.rs	rust/crates/shard/src/multi/loss/home_loss/disposal.rs	multi
@@ -65,9 +64,7 @@ rust/crates/shard/src/lib.rs	rust/crates/shard/src/lib.rs	root
 rust/crates/shard/src/marks.rs	rust/crates/shard/src/multi/marks.rs	multi
 rust/crates/shard/src/model.rs	rust/crates/shard/src/multi/tests/model.rs	multi
 rust/crates/shard/src/model/differential.rs	rust/crates/shard/src/owner/tests/differential.rs	owner
-rust/crates/shard/src/model/differential.rs	rust/crates/shard/src/multi/tests/model/differential.rs	multi
 rust/crates/shard/src/model/differential_tests.rs	rust/crates/shard/src/owner/tests/differential/tests.rs	owner
-rust/crates/shard/src/model/differential_tests.rs	rust/crates/shard/src/multi/tests/model/differential_tests.rs	multi
 rust/crates/shard/src/model/history.rs	rust/crates/shard/src/multi/tests/model/history.rs	multi
 rust/crates/shard/src/model/laws.rs	rust/crates/shard/src/multi/tests/model/laws.rs	multi
 rust/crates/shard/src/model/matrix.rs	rust/crates/shard/src/multi/tests/model/matrix.rs	multi
@@ -107,7 +104,6 @@ rust/crates/shard/src/sharded/custody.rs	rust/crates/shard/src/owner/owners/cust
 rust/crates/shard/src/sharded/custody.rs	rust/crates/shard/src/multi/sharded/custody.rs	multi
 rust/crates/shard/src/sharded/loss.rs	rust/crates/shard/src/multi/sharded/loss.rs	multi
 rust/crates/shard/src/sharded/owner_jobs.rs	rust/crates/shard/src/owner/owner_jobs.rs	owner
-rust/crates/shard/src/sharded/owner_jobs.rs	rust/crates/shard/src/multi/sharded/owner_jobs.rs	multi
 rust/crates/shard/src/sharded/publication.rs	rust/crates/shard/src/multi/sharded/publication.rs	multi
 rust/crates/shard/src/sharded/restore.rs	rust/crates/shard/src/multi/sharded/restore.rs	multi
 rust/crates/shard/src/sharded/retention.rs	rust/crates/shard/src/multi/sharded/retention.rs	multi
@@ -190,6 +186,7 @@ rust/crates/shard/src/writer/adoption.rs	rust/crates/shard/src/multi/writer/adop
 rust/crates/shard/src/writer/carries.rs	rust/crates/shard/src/owner/writer/carries.rs	owner
 rust/crates/shard/src/writer/cross.rs	rust/crates/shard/src/multi/writer/cross.rs	multi
 rust/crates/shard/src/writer/cross.rs	rust/crates/shard/src/owner/reads/peers.rs	owner
+rust/crates/shard/src/writer/cross.rs	rust/crates/shard/src/owner/writer/cross.rs	owner
 rust/crates/shard/src/writer/entry.rs	rust/crates/shard/src/owner/writer/entry.rs	owner
 rust/crates/shard/src/writer/fence.rs	rust/crates/shard/src/owner/writer/fence.rs	owner
 rust/crates/shard/src/writer/first_split.rs	rust/crates/shard/src/multi/writer/first_split.rs	multi

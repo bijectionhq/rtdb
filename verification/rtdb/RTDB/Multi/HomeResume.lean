@@ -55,7 +55,7 @@ Production correspondence (`shells/home-resume.json`):
   adopted frame`).
 - `rust/crates/writer/src/multi/sequencer.rs`: `Sequencer::{home, grant_on}`'s first version.
 - `rust/crates/shard/src/lib.rs`: `reseat_in_memory_home`.
-- `rust/crates/shard/src/runtime.rs`: `WriterCore::shard_runtime`.
+- `rust/crates/shard/src/owner/runtime.rs`: `WriterCore::shard_runtime`.
 - `rust/crates/shard/src/multi/sharded.rs`: `WriterCore::start_shards` (`globals_through`, `raise_time`).
 -/
 

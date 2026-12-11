@@ -68,7 +68,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_log.rs"
+        "rust/crates/shard/src/owner/home/log.rs"
       ],
       "require": {
         "an owner folds the ordinary ROW state at the cut for its own cells (SHARD-v2 R60 §3, S2)": "let selector = RowSelector::Cells \\{ ranges: &own, home: restore\\.shard == ShardId::HOME, cell_of: &\\*cell_of \\};[\\s\\S]*?persisted::folded_row_deadlines\\(restore\\.head, restore\\.buffers, &sink\\.memory, cut\\)\\.await\\?;[\\s\\S]*?index\\.restored_row_slots\\(roots, folded\\.clone\\(\\), &before, cut, marker, upper, &selector\\)",

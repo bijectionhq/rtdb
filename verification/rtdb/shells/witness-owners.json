@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/pinned.rs"
+        "rust/crates/shard/src/owner/reads/pinned.rs"
       ],
       "require": {
         "the membership group's owners are pinned first and held while the data owners are discovered (SHARD-v2 R43)": "let discovery = self\\.pin_cut\\(&group, at\\)\\.await\\?;",
@@ -17,7 +17,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/witness.rs"
+        "rust/crates/shard/src/owner/reads/witness.rs"
       ],
       "require": {
         "every owner's live part is collected with the table-aware predicate (SHARD-v2 R41)": "witness_part_for_tables\\(part\\.head\\(\\), source\\.storage\\(\\), witness, scope, Use::Live, &owns\\)",
@@ -31,7 +31,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "every owner of the database, home and a read-only membership owner included, supplies a part": "placement\\.placed_table_owners\\(own\\);\\s*let mut heads = vec!\\[\\(own, head\\.clone\\(\\)\\)\\];",
@@ -43,7 +43,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a granted decision judges its witnessed guards over every owner before the branch": "cross::judge_witnessed\\(&mut self\\.pipeline, &buffers, peers\\.as_ref\\(\\), self\\.shard, request, self\\.typed_places\\)"

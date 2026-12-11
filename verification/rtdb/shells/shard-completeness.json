@@ -25,7 +25,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/read.rs"
+        "rust/crates/shard/src/owner/reads/fresh.rs"
       ],
       "require": {
         "a reader is complete from its writer's own head, else asks home": "if\\s*self\\.progress\\.applied\\(\\)\\s*>=\\s*through\\s*\\{\\s*return\\s*Ok\\(true\\);\\s*\\}\\s*self\\.port\\.completeness\\(self\\.shard,\\s*through\\)\\.await"

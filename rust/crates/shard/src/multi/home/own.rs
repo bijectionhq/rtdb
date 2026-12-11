@@ -34,7 +34,7 @@ use rtdb_fold_persisted::catalog::ShardRoot;
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
-use crate::home_log::HomeLog;
+use crate::owner::home::log::HomeLog;
 use crate::port::{CommittedFrame, FrameBatch};
 use super::{Home, HomeState};
 

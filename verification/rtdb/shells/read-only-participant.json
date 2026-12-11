@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "a cross-shard transaction names as participants only the shards owning a cell it writes, never one it only reads": "let\\s+mut\\s+shards:\\s+BTreeSet<ShardId>\\s+=\\s+row_cells\\(\\&ready\\.transact,\\s+self\\.head\\(\\)\\)\\.into_iter\\(\\)\\s+\\.map\\(\\|cell\\|\\s+placement\\.owner\\(cell\\)\\.shard\\)\\.collect\\(\\);"

@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/shard/src/ranked.rs"],
+      "paths": ["rust/crates/shard/src/owner/reads/ranked.rs"],
       "forbid": {
         "the shard layer never orders or merges ranked results itself; it hands out sources and the typed engine is the only comparator (SHARD-v2 ix-stats, R34)": "\\.sort|\\.cmp\\(|BinaryHeap|RankedWindow|RankOrder|RankedCursor|fn merge|fn fuse",
         "the shard layer holds no second Total path: a total is the typed engine's partial/combine/finish over SectionSource::owner_sections (SHARD-v2 R35)": "total::|WideSummary|Overflow|fn total|total_partials"

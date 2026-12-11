@@ -28,8 +28,8 @@ Production correspondence (`shells/idle-cover.json`; the marker section's writer
 `shells/idle-marker.json`):
 - `rust/crates/shard/src/multi/home.rs`: `HomeState::content` (raised only by a non-marker frame, on the append
   and on the lost-append path), `<Home as ShardPort>::lags`.
-- `rust/crates/shard/src/writer.rs`: `ShardWriter::{mark_idle, append_control_frame}`.
-- `rust/crates/shard/src/lane.rs`: `drive`, `cover`, `IDLE_MARK`.
+- `rust/crates/shard/src/owner/writer.rs`: `ShardWriter::{mark_idle, append_control_frame}`.
+- `rust/crates/shard/src/owner/lane.rs`: `drive`, `cover`, `IDLE_MARK`.
 - `rust/crates/writer/src/multi.rs`: `MultiDatabase::follower_shard_heads`.
 - `rust/crates/database/src/sharded_read.rs`: `FollowerPart::complete_through`, `complete_cuts`.
 -/

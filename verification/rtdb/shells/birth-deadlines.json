@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/read.rs"
+        "rust/crates/shard/src/owner/reads/fresh.rs"
       ],
       "require": {
         "a birth judges a deadline's custody at its version u, never at the map's head (SHARD-v2 R60 P1 §4 D-a)": "let\\s+mut\\s+at\\s*=\\s*u\\.0;\\s*loop\\s*\\{\\s*let\\s+custody\\s*=\\s*birth_custody\\(placement,\\s*cell,\\s*at,\\s*u,\\s*&at_u,\\s*unadopted\\)\\?;[\\s\\S]*?let\\s+custody\\s*=\\s*placement\\.custody_judged\\(cell,\\s*at,\\s*u\\.0,\\s*at_u\\)",

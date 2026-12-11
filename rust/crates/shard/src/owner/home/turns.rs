@@ -17,7 +17,7 @@ use rtdb_typed::reservation::{AfterConflict, ChargingLimits, Check, Requirement,
 use rtdb_value::{error::Result, hash::Digest, timestamp::Timestamp};
 use rtdb_writer::turns::{ReservationLimitsSource, TurnAuthority, TurnClock};
 
-use super::Home;
+use crate::Home;
 
 /// Home's reservation book, as the writer's authority over it.
 pub struct HomeTurns {

@@ -33,7 +33,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "every shard writer folds Prepare, Stream and Mark at their versions": "Record::Shard\\(stage_2\\s*@\\s*\\(ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Stream\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Mark\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adoption\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Reservation\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::ShardSuccession\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*=>\\s*\\{\\s*self\\.pipeline\\.fold_control\\(\\|meta\\|\\s*meta\\.fold_shard_record\\(stage_2,\\s*global\\.version\\.0\\)\\)\\?;",

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home_log.rs"
+        "rust/crates/shard/src/owner/home/log.rs"
       ],
       "require": {
         "a shard's append settles the deadline edits of its frames through the shared deadline writer, which reserves each keeper append's roots over the earlier ones' and settles them in order once acknowledged (SHARD-v2 R12, R16)": "DeadlineEdits::of_owner_frame\\(&frame\\.record,\\s*&frame\\.sections,\\s*&frame\\.expiries,\\s*&sink\\.keys,\\s*sink\\.reporter\\.is_some\\(\\),\\s*&frame\\.guarded\\)\\?[\\s\\S]*?DeadlineBatch::from_frames\\(edited\\)[\\s\\S]*?DeadlineWriter::of_shard\\([\\s\\S]*?\\);\\s*writer\\.append\\(&batch,\\s*&records,\\s*AppendKind::Other\\)\\.await\\.map_err\\(\\|error\\|\\s*attempt_anomaly\\(error\\.into_attempt\\(\\)\\)\\)",
@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "the folded deadline table is read on every shard, since each shard folds the markers of the rows it owns (SHARD-v2 R12)": "ReadKey::Range\\s*\\{\\s*table,\\s*\\.\\.\\s*\\}\\s*\\|\\s*ReadKey::Seek\\s*\\{\\s*table,\\s*\\.\\.\\s*\\}\\s*if\\s*\\*table\\s*==\\s*deadlines\\s*=>\\s*every\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),"
@@ -40,7 +40,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/runtime.rs"
+        "rust/crates/shard/src/owner/runtime.rs"
       ],
       "require": {
         "home's own log settles the deadlines its frames edit (SHARD-v2 R12)": "if let Some\\(deadlines\\) = self\\.shard_deadlines\\(\\) \\{\\s*segment = segment\\.with_deadlines\\(deadlines\\);\\s*\\}"

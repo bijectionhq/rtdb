@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::Result};
 
-use crate::read::{ShardReads, not_running};
+use crate::owner::reads::fresh::{ShardReads, not_running};
 
 impl ShardReads {
     /// Whether `giver`'s history is wholly in its receivers' adopted state, so no reader of it is owed (see the module). `false`

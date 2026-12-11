@@ -55,8 +55,8 @@
       "paths": [
         "rust/crates/shard/src/claims.rs",
         "rust/crates/shard/src/placement/footprint.rs",
-        "rust/crates/shard/src/writer/cross.rs",
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs",
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a claim over a placed table reads every owner of a split place: its owners are the claim's participants (SHARD-v2 R57 §5)": "if reaches_places \\{ placement\\.split_owners\\(\\) \\}",

@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a submission's stream position is read before it is submitted": "let\\s+before\\s*=\\s*self\\.stream_applied\\(\\);\\s*let\\s+batch\\s*=\\s*FrameBatch\\s*\\{[\\s\\S]*?\\};\\s*let\\s+submitted\\s*=\\s*match\\s+self\\.port\\.submit\\(batch\\)\\.await\\s*\\{",

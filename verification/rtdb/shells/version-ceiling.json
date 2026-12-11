@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_log.rs"
+        "rust/crates/shard/src/owner/home/log.rs"
       ],
       "require": {
         "home's Logkeeper log raises the ceiling on its database head": "async\\s*fn\\s*raise_version_ceiling\\(\\&self,\\s*ceiling:\\s*Version\\)\\s*\\->\\s*Result<Version>\\s*\\{\\s*let\\s*seat\\s*=\\s*self\\.db_log\\.seat\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?;\\s*seat\\.log\\.raise_version_ceiling\\(ceiling\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\s*\\}"

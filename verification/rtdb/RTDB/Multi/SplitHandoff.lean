@@ -28,7 +28,7 @@ Production correspondence (`shells/split-handoff.json`):
 - `rust/crates/shard/src/multi/topology.rs`: `split`, `adopt`, `give_back`, `take_back`, `retire`,
   `merge_into_home`, `global_records`, `reference`.
 - `rust/crates/shard/src/multi/writer/adoption.rs`: `ShardWriter::{apply_tail, append_adopted, adopted}`.
-- `rust/crates/shard/src/writer.rs`: `ShardWriter::route`.
+- `rust/crates/shard/src/owner/writer.rs`: `ShardWriter::route`.
 - `rust/crates/tx/src/log_entry.rs`: `masking`, `commits_beyond_erasure` for `Adopted`.
 
 A write is `(version, place)`; a state is the writes it has applied. Global records, interleaved by version in

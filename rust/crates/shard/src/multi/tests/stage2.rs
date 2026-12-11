@@ -59,7 +59,7 @@ async fn a_shard_moved_to_its_own_database_appends_there_below_home_s_lease() {
     let v = Version(version(&receipt[0]));
     assert!(v.0 > since && v <= through, "a version above Stream, within the lease (V7)");
     assert!(databases.frames(database_of(1)).unwrap().into_iter()
-        .any(|(lsn, frame)| frame.version(lsn).unwrap() == v && crate::writer::holds_transaction(&frame.sections)));
+        .any(|(lsn, frame)| frame.version(lsn).unwrap() == v && crate::owner::writer::holds_transaction(&frame.sections)));
     assert!(!home_streams(&database).iter().any(|(stream, at)| *stream == 1 && at.0 > since), "home's log holds none of it");
     assert!(database.home.completeness(ShardId(1), v).await.unwrap());
     assert_eq!(database.home.stream_head(ShardId(1)), Some(v));

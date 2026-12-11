@@ -937,8 +937,8 @@ class ShellTests(unittest.TestCase):
              'let merged = merged_occupancy(&owners, placement, buffers, buffers.read_memory(), &table, &range, before).await?;\n    let new = occupancy::count_new(&merged.read(), &range, premise.generation, since)?;\n    Ok(OwnerJudgment::Checked { first: (new != 0).then_some(before), expiry: None })',
              ('let merged = merged_occupancy(&owners[..1], placement, buffers, buffers.read_memory(), &table, &range, before).await?;\n    let new = occupancy::count_new(&merged.read(), &range, premise.generation, since)?;\n    Ok(OwnerJudgment::Checked { first: (new != 0).then_some(before), expiry: None })', 'let merged = merged_occupancy(&owners, placement, buffers, buffers.read_memory(), &table, &range, before).await?;\n    let new = occupancy::count_new(&merged.read(), &range, premise.generation, since)?;\n    Ok(OwnerJudgment::Checked { first: None, expiry: None })',)),
             ('a placed census witness is judged over every owner at the ordered predecessor, never owner by owner (R77, SHARD-v2 R43)',
-             'let judgment = crate::census::judge_placed_census(&heads, &placement, buffers, witness, premise, scope, &family, before).await?;',
-             ('let judgment = crate::census::judge_placed_census(&heads[..1], &placement, buffers, witness, premise, scope, &family, before).await?;',)),
+             'let judgment = crate::owner::reads::census::judge_placed_census(&heads, &placement, buffers, witness, premise, scope, &family, before).await?;',
+             ('let judgment = crate::owner::reads::census::judge_placed_census(&heads[..1], &placement, buffers, witness, premise, scope, &family, before).await?;',)),
             ('a placed census reads every owner on a certified cut and merges their postings by cell custody (R77)',
              'None => reads.census_cut(cut.basis.version()).await?,',
              ('None => reads.pin_cut(&std::collections::BTreeSet::from([ShardId::HOME]), cut.basis.version()).await?,',)),
@@ -1613,7 +1613,7 @@ class ShellTests(unittest.TestCase):
         shell = "owner-family-admission"
         for law, original, mutants in (
             ("a fresh read admits every owner's state under the committed family mask it read once the owners were complete (SHARD-v2 R52)",
-             "Ok(ShardHead { shard: reader.shard(), head: super::admit_owner(&head, &family) })",
+             "Ok(ShardHead { shard: reader.shard(), head: crate::admit_owner(&head, &family) })",
              ("Ok(ShardHead { shard: reader.shard(), head })",)),
             ("a fresh read admits every owner's state under the committed family mask it read once the owners were complete (SHARD-v2 R52)",
              "        let family = self.admit_family().await?;\n        let heads",
@@ -1621,7 +1621,7 @@ class ShellTests(unittest.TestCase):
             ("the runtime's read admission is the family closure read afresh at its publication boundary (SHARD-v2 R52)",
              "self.family.admit(ancestors).await", ("Ok(self.family.current())",)),
             ("a pinned cut admits every part under one committed family mask read once every owner is complete (SHARD-v2 R52)",
-             "let head = super::admit_owner(&reader.head().ok_or_else(|| not_running(reader.shard()))?, &family);",
+             "let head = crate::admit_owner(&reader.head().ok_or_else(|| not_running(reader.shard()))?, &family);",
              ("let head = reader.head().ok_or_else(|| not_running(reader.shard()))?;",)),
             ("the committed family mask reads every ledger of the chain afresh through its masking mark (SHARD-v2 R52)",
              "        let Some(read) = &self.read else {\n            return Ok(self.committed.clone().unwrap_or_else(LineageErasures::none));\n        };\n        read.refresh(ancestors).await\n    }\n\n    /// The fence an owner's",
@@ -7443,10 +7443,10 @@ class ShellTests(unittest.TestCase):
             (f"the sharded mask's record holds the subjects the owners retire ({s})",
              "rows, subjects,\n            })?.into_untyped();", ("rows,\n            })?.into_untyped();",)),
             (f"a shard folds an inherited mask's text subjects live through the one owner path ({s})",
-             "crate::text_sum::fold_lineage_mask(head, self.shard, global.version.0, &mask, census)?",
+             "crate::owner::reads::text_sum::fold_lineage_mask(head, self.shard, global.version.0, &mask, census)?",
              ("head.clone().with_folded_lineage_mask(global.version, &[], census)",)),
             (f"an exact replay folds an inherited mask's text subjects as the live fold does ({s})",
-             "crate::text_sum::fold_lineage_mask(head, own, global.version.0, &mask, census)?",
+             "crate::owner::reads::text_sum::fold_lineage_mask(head, own, global.version.0, &mask, census)?",
              ("head.clone().with_folded_lineage_mask(global.version, &[], census)",)),
             (f"an owner folds an inherited mask through the text sources it holds, then its census, once ({s})",
              "head.meta.with_masked_text(shard.0, rtdb_value::coord::Version(at), &erases, &mask.subjects, floor)?;",
@@ -7892,7 +7892,7 @@ class ShellTests(unittest.TestCase):
             ("",))
         self.check_rejected_replacements(
             shell, "an idle shard folds the raise before it is acknowledged, and home waits for every placed shard's acknowledgement",
-            "self.home.await_globals_applied(self.home.last_global(), crate::read::READ_PATIENCE).await",
+            "self.home.await_globals_applied(self.home.last_global(), crate::owner::reads::fresh::READ_PATIENCE).await",
             ("Ok(())",))
         self.check_rejected_replacements(
             shell, "an idle shard folds the raise before it is acknowledged, and home waits for every placed shard's acknowledgement",
@@ -14910,7 +14910,7 @@ class ShellTests(unittest.TestCase):
             (f"a typed submission's rows lie at the cells it reaches ({v})",
              "cells.extend(rtdb_tx::typed::spread::reach(head.snapshot(), submit).cells().iter().copied());", ("",)),
             ("an admitted typed submission is anchored at the place its reach names, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)",
-             "transact.anchor = reach.anchor(head.meta.shard_placement()).ok_or_else(crate::writer::typed_global_mixed)?;",
+             "transact.anchor = reach.anchor(head.meta.shard_placement()).ok_or_else(crate::owner::writer::typed_global_mixed)?;",
              ("transact.anchor = reach.anchor(head.meta.shard_placement()).unwrap_or(Place::Home);",)),
             ("an expiry sweep alone is its owner's, and every other typed submission is row work at the places it names (SHARD-v2 §4)",
              "if ready.transact.adapter_submit().is_some_and(|(_, submit)| submit.sweep_entries().is_some()) {\n            return None;\n        }", ("",
@@ -14937,9 +14937,9 @@ class ShellTests(unittest.TestCase):
         )
         self.check_forbidden_replacements(
             shell, f"no placer locates a typed place by its bytes alone: every locator names the table ({v})",
-            "pub(super) fn typed_global_mixed() -> Anomaly {",
-            ("fn home_place(_: &[u8]) -> Place { Place::Home }\npub(super) fn typed_global_mixed() -> Anomaly {",
-             "static PLACES: fn(&[u8]) -> Place = |_| Place::Home;\npub(super) fn typed_global_mixed() -> Anomaly {"),
+            "pub(crate) fn typed_global_mixed() -> Anomaly {",
+            ("fn home_place(_: &[u8]) -> Place { Place::Home }\npub(crate) fn typed_global_mixed() -> Anomaly {",
+             "static PLACES: fn(&[u8]) -> Place = |_| Place::Home;\npub(crate) fn typed_global_mixed() -> Anomaly {"),
         )
         self.check_forbidden_replacements(
             shell, "no typed write is refused SHARD_CROSS_SHARD: a submission across owners is a cross-shard transaction (SHARD-v2 §4)",
@@ -14949,8 +14949,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_forbidden_replacements(
             shell, "no typed submission is refused for spanning owners: the refusal of a global mixed with placed writes is the only one (SHARD-v2 §4, §5)",
-            "pub(super) fn typed_global_mixed() -> Anomaly {",
-            ("pub(super) fn typed_cross_shard() -> Anomaly { typed_global_mixed() }\npub(super) fn typed_global_mixed() -> Anomaly {",),
+            "pub(crate) fn typed_global_mixed() -> Anomaly {",
+            ("pub(super) fn typed_cross_shard() -> Anomaly { typed_global_mixed() }\npub(crate) fn typed_global_mixed() -> Anomaly {",),
         )
 
     def test_a_placed_typed_read_orders_nothing_in_the_shard_layer_applies_a_total_s_policy_once_and_merges_the_feed_by_version(self):
@@ -20078,8 +20078,8 @@ class ShellTests(unittest.TestCase):
             (owners, ".chain([ShardId::HOME])\n}", ("\n}",)),
             (owners, "placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()).chain([ShardId::HOME])",
              ("placement.shards().filter(|shard| placement.ranges_of(*shard).is_empty()).chain([ShardId::HOME])",)),
-            (published, "            involved.extend(crate::writer::custody_owners(placement));\n", ("",)),
-            (published, "if crate::writer::reacts(&request) {\n            involved", ("if false {\n            involved",)),
+            (published, "            involved.extend(crate::owner::writer::custody_owners(placement));\n", ("",)),
+            (published, "if crate::owner::writer::reacts(&request) {\n            involved", ("if false {\n            involved",)),
             (scoped, "            participants.extend(super::custody_owners(&placement));\n", ("",)),
             (staged, "if self.is_sharded() && part.has_reaction_edits() {\n            self.require_reaction_index()?;",
              ("if self.is_sharded() && part.has_reaction_edits() {\n            let _ = self.require_reaction_index();",)),
@@ -20991,8 +20991,8 @@ class ShellTests(unittest.TestCase):
             (part, "if rtdb_typed::judge::judge_step::retired_basis(since.0, cut.system_time.0, view.cut.system_time.0, window) {",
              "if false {"),
             (union, "selected.absorb(part);", ""),
-            (union, "let owns = super::super::witness::owns_at(placement, *shard, owner_head, before, locate, &refused);",
-             "let owns = super::super::witness::owns_at(placement, ShardId::HOME, owner_head, before, locate, &refused);"),
+            (union, "let owns = crate::owner::reads::witness::owns_at(placement, *shard, owner_head, before, locate, &refused);",
+             "let owns = crate::owner::reads::witness::owns_at(placement, ShardId::HOME, owner_head, before, locate, &refused);"),
             (union, "if let Some(error) = refused.into_inner().expect(\"the refusal lock is not poisoned\") {",
              "if let Some(error) = None::<Anomaly> {"),
             (judged, "match rtdb_tx::transact::judge_unchanged_witness_parts(&selected.registry, parts, before) {",
@@ -22165,7 +22165,7 @@ class ShellTests(unittest.TestCase):
             ("a probe is occupied only by a retained posting at its generation, merged across owners by cell custody (R81)",
              "probe.generation)? {", ("0)? {",)),
             ("a probe is occupied only by a retained posting at its generation, merged across owners by cell custody (R81)",
-             "crate::census::merged_occupancy(&heads,", ("crate::census::merged_occupancy(&heads[..1],",)),
+             "crate::owner::reads::census::merged_occupancy(&heads,", ("crate::owner::reads::census::merged_occupancy(&heads[..1],",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
@@ -22618,7 +22618,7 @@ class ShellTests(unittest.TestCase):
              '        head.check_answer_erasure(&erasure)?;\n',
              ('',)),
             ("a placed record redeemed at rest or by a certified reader is judged under its own dependencies against every owner's head and the authoritative floor (SHARD-v2 R42, R52)",
-             'crate::read::retired_below(floor, at).map_err(|_| AnswerReadToken::invalid())?;',
+             'crate::owner::reads::fresh::retired_below(floor, at).map_err(|_| AnswerReadToken::invalid())?;',
              ('let _ = floor;',)),
             ("a placed record redeemed at rest or by a certified reader is judged under its own dependencies against every owner's head and the authoritative floor (SHARD-v2 R42, R52)",
              'let floor = heads.clone().filter_map(|head| head.meta.raised_floor()).max_by_key(|raised| raised.position);',

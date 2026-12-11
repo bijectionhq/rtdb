@@ -36,7 +36,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Place, TableRef}
 
 use super::index_read::SectionSource;
 use super::pinned::PinnedCut;
-use super::read::ShardReads;
+use crate::owner::reads::fresh::ShardReads;
 use crate::placement::tiling::{Answer, require_tiling};
 
 /// Where a witness's named places lie: `locate` places a table's place name, as [`ShardReads::ranked_cut`] does.

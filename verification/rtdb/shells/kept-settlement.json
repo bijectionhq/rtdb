@@ -80,7 +80,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "each owner's authored text-erase corrections ride in that owner's share (SHARD-v2 R51)": "Some\\(evidence\\) => share\\.with_owner_text_erase\\(evidence\\)\\?,",
@@ -118,7 +118,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a shard folding a lineage mask record settles the rows it carries through the settle-once ledger (SHARD-v2 R44)": "settle_masked_rows\\(folded,\\s*self\\.shard,\\s*global\\.version\\.0,\\s*\\&mask\\.rows\\)\\?"
@@ -126,7 +126,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/exact.rs"
+        "rust/crates/shard/src/owner/reads/exact.rs"
       ],
       "require": {
         "an exact replay of a lineage mask record settles the rows it carries as the live fold does (SHARD-v2 R44)": "settle_masked_rows\\(folded,\\s*own,\\s*global\\.version\\.0,\\s*\\&mask\\.rows\\)\\?"
@@ -204,7 +204,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "only the owners of the place at the pinned predecessor contribute a grouped partial, each one combined before overflow (SHARD-v2 R44)": "(?s)fn grouped\\(.*?let owners = self\\.placement\\.owner_shards_at\\(self\\.locator\\.place\\(&section\\.table, place\\), self\\.before\\.0\\)\\?;.*?for \\(_, head\\) in self\\.heads\\.iter\\(\\)\\.filter\\(\\|\\(shard, _\\)\\| owners\\.contains\\(shard\\)\\) \\{\\s*let \\(partial, _\\) = head\\.meta\\.grouped_carries_at\\(section, prefix, cut, valid_until, width\\)\\?;\\s*total = total\\.add_expiry\\(&partial\\)\\?;"

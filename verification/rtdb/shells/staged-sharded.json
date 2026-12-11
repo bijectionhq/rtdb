@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "a publication across owners holds every owner that settles a part as a participant (SHARD-v2 R37, R57 §7)": "if let Some\\(settlements\\) = ready\\.transact\\.owner_settlements\\(\\) \\{\\s*shards\\.extend\\(settlements\\.keys\\(\\)\\.copied\\(\\)\\);\\s*\\}",
@@ -67,7 +67,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/lane.rs"
+        "rust/crates/shard/src/owner/lane.rs"
       ],
       "require": {
         "a Stage's attach runs at its custodian's lane while every lane runs (SHARD-v2 R56 K3, R37)": "Work::Anchors \\{ at, \\.\\. \\} => self\\.home\\.placement\\(\\)\\.owner\\(\\*at\\)\\.shard,[\\s\\S]*?Work::Anchors \\{ at, commit \\} => anchors\\.push\\(\\(at, commit, hops, reply\\)\\),[\\s\\S]*?for \\(at, commit, hops, reply\\) in anchors \\{\\s*match writer\\.commit_anchors\\(commit\\.clone\\(\\)\\)\\.await \\{"
@@ -75,7 +75,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a shard's staging edit installs only over the root it was built over (SHARD-v2 R37)": "if held != edit\\.predecessor \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::STAGING_ROOT_MOVED"

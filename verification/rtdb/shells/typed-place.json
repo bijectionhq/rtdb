@@ -67,7 +67,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a typed submission is coordinated by the owner of its anchor's first cell, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)": "let\\s*anchor\\s*=\\s*reach\\.anchor\\(placement\\)\\.ok_or_else\\(typed_global_mixed\\)\\?;\\s*let\\s*owner\\s*=\\s*placement\\.owner\\(anchor\\.anchor_cell\\(\\)\\)\\.shard;\\s*if\\s*owner\\s*!=\\s*self\\.shard\\s*\\{\\s*return\\s*Err\\(misrouted\\(placement\\.version\\(\\),\\s*owner\\)\\);\\s*\\}",
@@ -80,12 +80,12 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "an admitted typed submission is anchored at the place its reach names, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)": "transact\\.anchor\\s*=\\s*reach\\.anchor\\(head\\.meta\\.shard_placement\\(\\)\\)\\.ok_or_else\\(crate::writer::typed_global_mixed\\)\\?;"
+        "an admitted typed submission is anchored at the place its reach names, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)": "transact\\.anchor\\s*=\\s*reach\\.anchor\\(head\\.meta\\.shard_placement\\(\\)\\)\\.ok_or_else\\(crate::owner::writer::typed_global_mixed\\)\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "an expiry sweep alone is its owner's, and every other typed submission is row work at the places it names (SHARD-v2 §4)": "if\\s*ready\\.transact\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_,\\s*submit\\)\\|\\s*submit\\.sweep_entries\\(\\)\\.is_some\\(\\)\\)\\s*\\{\\s*return\\s*None;\\s*\\}",
@@ -129,8 +129,8 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs",
-        "rust/crates/shard/src/writer/cross.rs",
+        "rust/crates/shard/src/owner/writer.rs",
+        "rust/crates/shard/src/owner/writer/cross.rs",
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "forbid": {

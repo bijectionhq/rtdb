@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a shard writer is fenced when the map names another epoch for its shard": "pub\\s+fn\\s+fenced\\(\\&self\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.shard\\s*!=\\s*ShardId::HOME\\s*\\&\\&\\s*self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.epoch\\(self\\.shard\\)\\s*!=\\s*Some\\(self\\.epoch\\)\\s*\\}",

@@ -39,7 +39,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/ranked.rs"
+        "rust/crates/shard/src/owner/reads/ranked.rs"
       ],
       "require": {
         "a split place's read takes the statistic its anchor published at the read's cut, from the anchor cell's owner then (SHARD-v2 R57 §3.1)": "let Some\\(&shard\\) = self\\.anchors\\.get\\(place\\) else \\{ return Ok\\(None\\) \\};[\\s\\S]*?published_text_statistics\\(\\s*head, &erasures, key, place, terms, access, self\\.cut\\.version\\(\\)",

@@ -54,7 +54,7 @@ use tokio::sync::{Notify, oneshot, watch};
 
 use rtdb_writer::sequencer::{GlobalGate, GrantRequest, Predecessor, Seat, Sequencer, Slots};
 use super::gate::{Armed, Reach};
-use crate::home_log::{HomeAppended, HomeLog, LoggedFrame};
+use crate::owner::home::log::{HomeAppended, HomeLog, LoggedFrame};
 use crate::port::{
     Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ReadLeaseGrant, Registration, Reopened, ShardFrame, ShardGrant, ShardPort,
     XactAsk, StreamRound, stale,
@@ -78,6 +78,7 @@ mod scope_mail;
 mod staging_mail;
 mod scoped;
 mod segments;
+#[path = "../owner/home/times.rs"]
 mod times;
 
 pub use scoped::ScopedOwed;

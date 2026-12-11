@@ -62,7 +62,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "V9': a shard refuses a new grant of an older home epoch than the one it registered": "pub\\s*fn\\s*register_home\\(&mut\\s*self,\\s*home_epoch:\\s*WriterEpoch\\)\\s*\\{\\s*self\\.home_epoch\\s*=\\s*self\\.home_epoch\\.max\\(home_epoch\\);\\s*\\}[\\s\\S]*?fn\\s*check_grant\\(&self,\\s*grant:\\s*&ShardGrant\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*\\(grant\\.shard,\\s*grant\\.epoch,\\s*grant\\.home_epoch\\)\\s*!=\\s*\\(self\\.shard,\\s*self\\.epoch,\\s*self\\.home_epoch\\)"

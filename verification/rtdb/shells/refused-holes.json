@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "anything but a definite refusal leaves the writer uncertain": "match\\s*self\\.attempt\\(requests\\)\\.await\\s*\\{\\s*Ok\\(replies\\)\\s*=>\\s*return\\s*replies,\\s*Err\\(error\\)\\s*=>\\s*\\{\\s*self\\.pipeline\\.withdraw\\(\\);[\\s\\S]*?self\\.uncertain\\s*\\|=\\s*!is_definite\\(\\&error\\);",
@@ -31,7 +31,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "an unknown outcome is settled by catching up on what home holds of the stream, and no frame is appended for it (SHARD-v2 §3)": "pub\\s+async\\s+fn\\s+settle\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+self\\.uncertain\\s*\\{\\s*self\\.catch_up\\(\\)\\.await\\?;\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"

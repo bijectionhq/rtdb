@@ -3,7 +3,7 @@
 //! grants, and submits its frames to home, which appends them (stage 1, V9). It never holds the Logkeeper writer.
 //!
 //! The writer runs one batch at a time to its acknowledgement, so a refused batch withdraws only its own decisions. A
-//! [`SHARD_STALE`](super::SHARD_STALE) refusal re-admits the batch after catching up on what home forwards, unless the
+//! [`SHARD_STALE`](crate::SHARD_STALE) refusal re-admits the batch after catching up on what home forwards, unless the
 //! catch-up shows this writer's epoch fenced, in which case the refusal is final. A submission whose outcome the writer
 //! did not learn may have landed: the writer resolves it at once, as today's writer recovers after an `Unknown`. Home
 //! fences the writer's epoch and reads its stream's end ([`ShardPort::reopen`]), the writer applies what landed and
@@ -13,7 +13,7 @@
 //! that batch's frame lands above them (V5).
 //!
 //! In stage 1 a shard other than home runs only row work (puts, deletes and erases of rows) for places it owns. Work for
-//! another place, and every other operation, which home owns, is refused [`SHARD_MOVED`](super::SHARD_MOVED).
+//! another place, and every other operation, which home owns, is refused [`SHARD_MOVED`](crate::SHARD_MOVED).
 //!
 //! Each kind of write runs through the same batch ([`ShardRequest`]): an ordinary transaction or a granted serving
 //! write whose grant is checked at its admission.
@@ -26,12 +26,12 @@
 //!
 //! The writer opens its batch's claims before the grant and verifies each against the places it owns at the head it
 //! decides at. With peers it reads a claim's footprint on every shard at the version below its decision's; without, a
-//! claim that reaches another shard's places is refused [`SHARD_CROSS_SHARD`](super::SHARD_CROSS_SHARD). A request
+//! claim that reaches another shard's places is refused [`SHARD_CROSS_SHARD`](crate::SHARD_CROSS_SHARD). A request
 //! whose rows lie on several shards is a cross-shard transaction (`writer/cross.rs`, SHARD-v1 §6) where the writer
 //! has peers.
 //!
 //! The writer does not take a request's anchor as proof of where its rows lie: a request one of whose rows lies at a
-//! place another shard owns is refused [`SHARD_MISROUTED`](super::SHARD_MISROUTED), definitely, at its admission and
+//! place another shard owns is refused [`SHARD_MISROUTED`](crate::SHARD_MISROUTED), definitely, at its admission and
 //! again at its decision.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -52,8 +52,8 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{cell::Cell as RowCell, error::{Anomaly, Result}, id::{EntityId, TableRef}, coord::Version, timestamp::Timestamp};
 
 use rtdb_writer::writer::FEATURES;
-use super::claims::{ClaimOpener, SHARD_CROSS_SHARD, placed};
-#[path = "multi/writer/adoption.rs"]
+use crate::claims::{ClaimOpener, SHARD_CROSS_SHARD, placed};
+#[path = "../multi/writer/adoption.rs"]
 mod adoption;
 mod carries;
 mod cross;
@@ -61,20 +61,20 @@ mod cross;
 pub(in crate) use cross::{owners_owed, require_every_owner, require_peers_for, split_keys};
 mod entry;
 mod fence;
-#[path = "multi/writer/first_split.rs"]
+#[path = "../multi/writer/first_split.rs"]
 mod first_split;
-#[path = "multi/writer/fold_set.rs"]
+#[path = "../multi/writer/fold_set.rs"]
 mod fold_set;
 #[cfg(test)]
 pub(in crate) use fold_set::AppendFolds;
 pub use row_expiry::{row_cell, row_cell_by};
-#[path = "multi/writer/resolve.rs"]
+#[path = "../multi/writer/resolve.rs"]
 mod resolve;
 mod routers;
 mod row_expiry;
-#[path = "multi/writer/scope_jobs.rs"]
+#[path = "../multi/writer/scope_jobs.rs"]
 mod scope_jobs;
-#[path = "multi/writer/scoped.rs"]
+#[path = "../multi/writer/scoped.rs"]
 mod scoped;
 mod system;
 mod turns;
@@ -92,17 +92,17 @@ pub use entry::ShardRequest;
 use entry::{Kind, Ready};
 
 use super::family::FamilyClosure;
-use super::read::{ShardProgress, ShardReader};
+use crate::owner::reads::fresh::{ShardProgress, ShardReader};
 use rtdb_fold_core::erasure::LineageErasures;
-use super::port::{
+use crate::port::{
     AppendTerms, Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, ShardFrame, ShardGrant, ShardPort, is_definite, is_stale,
     home_only_anchor_elsewhere, misrouted, moved, stale,
 };
 
 /// The most transactions one batch decides: the pipeline's speculative suffix.
-pub(super) const BATCH: usize = 64;
+pub(crate) const BATCH: usize = 64;
 
-/// How many times a batch is re-admitted after a [`SHARD_STALE`](super::SHARD_STALE) refusal before the refusal is
+/// How many times a batch is re-admitted after a [`SHARD_STALE`](crate::SHARD_STALE) refusal before the refusal is
 /// final.
 const READMISSIONS: usize = 8;
 
@@ -482,7 +482,7 @@ impl ShardWriter {
     /// Runs again, as a cross-shard transaction with the owners of the anchors it attaches at, each of `requests` whose
     /// single-shard decision attached a unit whose anchor lies at another shard ([`crate::errors::ATTACH_ELSEWHERE`], SHARD-v2
     /// §5.1 K3): the registration at the anchor and the marker here are one `Xact`. Nothing of the first attempt was staged.
-    pub(super) async fn replan_attaches(&mut self, requests: &[Ready<'_>], replies: &mut [Result<Receipt>]) {
+    pub(crate) async fn replan_attaches(&mut self, requests: &[Ready<'_>], replies: &mut [Result<Receipt>]) {
         let attaching = std::mem::take(&mut self.attaching);
         for (index, (ready, reply)) in requests.iter().zip(replies.iter_mut()).enumerate() {
             let Some(owners) = attaching.get(&index) else { continue };
@@ -496,7 +496,7 @@ impl ShardWriter {
     /// Decides again, as a batch of their own, each of `requests` the fold-set check at its append withdrew because it was decided
     /// over a request it refused (SHARD-v2 §5.1 K10), up to [`READMISSIONS`] rounds; one still withdrawn then keeps its retryable
     /// answer. Nothing of a withdrawn decision was appended, and its versions were released.
-    pub(super) async fn rerun_cascaded(&mut self, requests: &[Ready<'_>], replies: &mut [Result<Receipt>]) {
+    pub(crate) async fn rerun_cascaded(&mut self, requests: &[Ready<'_>], replies: &mut [Result<Receipt>]) {
         let mut cascaded: Vec<usize> = std::mem::take(&mut self.cascaded).into_iter().filter(|index| *index < requests.len()).collect();
         let mut rounds = 0;
         while !cascaded.is_empty() && rounds < READMISSIONS {
@@ -522,7 +522,7 @@ impl ShardWriter {
     /// row another shard holds ([`rtdb_tx::errors::BOUND_ELSEWHERE`], SHARD-v2 R59): a borrow or a refill from the parent at `Home` is an
     /// `Xact` between the block's owner and the parent's, and a reclaim's misses name every other owner. Nothing of the first attempt
     /// was staged. A writer with no peers answers the refusal as it is.
-    pub(super) async fn replan_bound_spends(&mut self, requests: &[Ready<'_>], replies: &mut [Result<Receipt>]) {
+    pub(crate) async fn replan_bound_spends(&mut self, requests: &[Ready<'_>], replies: &mut [Result<Receipt>]) {
         if self.peers.is_none() {
             return;
         }
@@ -572,7 +572,7 @@ impl ShardWriter {
     /// afresh first, so a decision begun after the family root acknowledged an erase by unit holds its closure. Every
     /// decision of the batch, a cross-shard coordinator's included, then reads its pipeline's lineage erasures. Nothing
     /// was submitted, so a failure here leaves no outcome unknown.
-    pub(super) async fn hold_family(&mut self) -> Result<()> {
+    pub(crate) async fn hold_family(&mut self) -> Result<()> {
         self.hold_committed().await
     }
 
@@ -580,7 +580,7 @@ impl ShardWriter {
     /// at the family's publication boundary ([`FamilyClosure::fence`]), so a write decided after an erase by unit was
     /// acknowledged anywhere in the family carries no closed unit, whether or not this owner folded the erase and whether or
     /// not any member resolved it. Nothing was submitted, so a failure here leaves no outcome unknown.
-    pub(super) async fn hold_committed(&mut self) -> Result<()> {
+    pub(crate) async fn hold_committed(&mut self) -> Result<()> {
         let ancestors = self.pipeline.durable().head().meta.ancestors().iter()
             .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         let erasures = self.family.fence(ancestors).await?.for_write();
@@ -835,10 +835,10 @@ impl ShardWriter {
     /// version.
     #[allow(clippy::too_many_arguments)]
     pub async fn publish_text_sample(
-        &mut self, reader: &rtdb_fold_persisted::history::ShardPlacement, cut: &crate::pinned::PinnedCut,
+        &mut self, reader: &rtdb_fold_persisted::history::ShardPlacement, cut: &crate::owner::reads::pinned::PinnedCut,
         sample: rtdb_value::coord::TimedCut, key: &rtdb_index::section::SectionKey, name: &[u8], place: rtdb_value::id::Place,
     ) -> Result<Version> {
-        let record = crate::text_sum::anchor_sample(reader, self.shard, cut, sample, &self.head().meta, key, name, place)?;
+        let record = crate::owner::reads::text_sum::anchor_sample(reader, self.shard, cut, sample, &self.head().meta, key, name, place)?;
         self.publish_text_record(&record).await
     }
 
@@ -1238,7 +1238,7 @@ impl ShardWriter {
 
     /// Holds the room in this owner's block of `U` that `requests` need ([`ShardWriter::hold_quota`]): every one's admission bytes but
     /// a system `Xact`'s, which moves the block itself. A batch of system `Xact`s alone holds nothing.
-    pub(super) async fn hold_quota_for<'r>(&mut self, requests: impl IntoIterator<Item = &'r GuardedWrite>) -> Result<()> {
+    pub(crate) async fn hold_quota_for<'r>(&mut self, requests: impl IntoIterator<Item = &'r GuardedWrite>) -> Result<()> {
         let mut bytes = None::<u64>;
         for request in requests.into_iter().filter(|request| !system::is_system(request)) {
             bytes = Some(bytes.unwrap_or(0).saturating_add(request.admission_bytes()?));
@@ -1255,7 +1255,7 @@ impl ShardWriter {
     ///
     /// A write is refused `rtdb/erasure-behind` while this database's physical removal is throttled (SHARD-v2 §5.1 K11); an
     /// admission that `erasing` (an erase, a router change or a resolution, the maintenance of its removal) never is.
-    pub(super) async fn admit_quota(&self, bytes: u64, max_l0: u32, erasing: bool) -> Result<Admission> {
+    pub(crate) async fn admit_quota(&self, bytes: u64, max_l0: u32, erasing: bool) -> Result<Admission> {
         self.lease_quota();
         if erasing { self.unpublished.admit_erasing(bytes, max_l0) } else { self.unpublished.admit(bytes, max_l0) }
     }
@@ -1270,7 +1270,7 @@ impl ShardWriter {
 
     /// Routes by the request's anchor place (§3 step 1): a place another shard owns is refused `Moved` with the
     /// placement map's version, and so is any operation but row work on a shard other than home. The anchor is not
-    /// trusted for the rows: a row at a place another shard owns is refused [`SHARD_MISROUTED`](super::SHARD_MISROUTED).
+    /// trusted for the rows: a row at a place another shard owns is refused [`SHARD_MISROUTED`](crate::SHARD_MISROUTED).
     fn route(&self, request: &GuardedWrite) -> Result<()> {
         let placement = self.head().meta.shard_placement();
         // Home runs a home-only write, so a `Moved` to its anchor's owner would come straight back: refused definitely.
@@ -1367,7 +1367,7 @@ impl ShardWriter {
                     let census = head.load_lineage_mask_census(&snapshot.entries, self.shard).await?;
                     // The mask's erases, then this owner's text sources the record's rows name retired from what it holds, once
                     // (SHARD-v2 R57 §3.1, R51), then the kept counts of its counted rows (R44).
-                    let folded = crate::text_sum::fold_lineage_mask(head, self.shard, global.version.0, &mask, census)?;
+                    let folded = crate::owner::reads::text_sum::fold_lineage_mask(head, self.shard, global.version.0, &mask, census)?;
                     self.rebase(crate::kept_owner::settle_masked_rows(folded, self.shard, global.version.0, &mask.rows)?)?;
                 }
                 // SHARD-v2 A13, A21: a history floor raise folds at home's version `vg`, raising this shard's read floor
@@ -1459,7 +1459,7 @@ impl ShardWriter {
     /// (SHARD-v2 §5.1 K6): read off the head before the closure folds, every row of this owner carrying one of the units, which
     /// the closure ends whether or not the share names it. The reaction interests whose selection holds one observe the erase
     /// at `at` once they are published ([`Self::publish_folded_expiries`], R73). A transaction that closes nothing notes nothing.
-    pub(super) async fn note_closure(&mut self, at: Version, record: &TransactionRecord) -> Result<()> {
+    pub(crate) async fn note_closure(&mut self, at: Version, record: &TransactionRecord) -> Result<()> {
         let TransactionRecord::Tx(tx) = record;
         let units: BTreeSet<[u8; 32]> = tx.effects().iter().flat_map(|effect| match effect {
             rtdb_tx::transact::Effect::Closure { units } => units.clone(),
@@ -1507,7 +1507,7 @@ impl ShardWriter {
 /// share its coordinator's own `Xact` carries. `None` for a record that folds no transaction: a refused or voided
 /// decision, and a copy with no writes. A share writes the transaction's receipt row only
 /// where `own`, by `head`'s placement map, owns the transaction's anchor ([`rtdb_tx::log_entry::share_for`]).
-pub(super) fn stream_record(
+pub(crate) fn stream_record(
     version: Version, record: &Record, sections: &rtdb_history::Entry, head: &HeadState, own: ShardId,
 ) -> Result<Option<(Version, TransactionRecord)>> {
     // A transaction is its entry's `TxBatch` section (Pass B), whatever its record.
@@ -1524,7 +1524,7 @@ pub(super) fn stream_record(
 }
 
 /// Whether an entry's sections carry a transaction (a `TxBatch` section, Pass B).
-pub(super) fn holds_transaction(sections: &rtdb_history::Entry) -> bool {
+pub(crate) fn holds_transaction(sections: &rtdb_history::Entry) -> bool {
     sections.section(<rtdb_fold_persisted::sections::TxBatch as Schema>::NAME).is_some()
 }
 
@@ -1612,13 +1612,13 @@ pub(crate) fn row_cells(request: &GuardedWrite, head: &HeadState) -> Vec<RowCell
 /// typed submission over placed tables that one owner decides, which names the place of its rows as its anchor
 /// ([`ShardWriter::route`] checks it: the admission anchors it, a definition, a drop and an erase are global records and
 /// stay at `Home`).
-pub(super) fn home_only(request: &GuardedWrite) -> bool {
+pub(crate) fn home_only(request: &GuardedWrite) -> bool {
     request.adapter_submit().is_some_and(|(_, submit)| submit.sweep_entries().is_none() && request.anchor.is_home())
         || !request.then.catalog.is_empty() || !request.otherwise.catalog.is_empty()
 }
 
 /// Whether `request` edits a reaction enrollment or advances a reaction cursor (SHARD-v2 R73).
-pub(super) fn reacts(request: &GuardedWrite) -> bool {
+pub(crate) fn reacts(request: &GuardedWrite) -> bool {
     request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits())
 }
 
@@ -1631,7 +1631,7 @@ pub(crate) fn custody_owners(placement: &rtdb_fold_persisted::history::ShardPlac
 }
 
 /// Whether `request` erases by unit, alone or beside writes: the physical-removal throttle never refuses it (SHARD-v2 §5.1 K11).
-pub(super) fn erases(request: &GuardedWrite) -> bool {
+pub(crate) fn erases(request: &GuardedWrite) -> bool {
     request.adapter_submit().is_some_and(|(_, submit)| submit.erases())
 }
 
@@ -1639,7 +1639,7 @@ pub(super) fn erases(request: &GuardedWrite) -> bool {
 /// scope its erases, and writes a place another shard owns: a global record (V6') mixed with placed writes, which stays
 /// refused in a cross-shard transaction (SHARD-v2 §5). A scoped erase is no global and writes beside it anywhere (§5.1, R71).
 /// Definite: nothing of it was granted.
-pub(super) fn typed_global_mixed() -> Anomaly {
+pub(crate) fn typed_global_mixed() -> Anomaly {
     Anomaly::from_code(rtdb_tx::errors::GLOBAL_MIXED,
         "A definition, a drop or an unscoped erase by unit is a global record, which writes no place another shard owns")
 }

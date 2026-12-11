@@ -27,7 +27,7 @@ concurrent write there cannot be missed (no resurrection at the old place throug
 Production correspondence: `claim_cut`, `exact` and the claim checks are bound in `shells/funded-clock-range.json`
 (`test_placed_claim_checks_point_erasure_valid_boundaries_and_compound_ranges`); the fan-out and the merge in
 `shells/claim-across.json`:
-- `rust/crates/shard/src/writer/cross.rs`: `split_keys` (`cutTimeShards`, `pointShard`; `readOn` models the point read), `resolve_across` (`read_across` at
+- `rust/crates/shard/src/owner/writer/cross.rs`: `split_keys` (`cutTimeShards`, `pointShard`; `readOn` models the point read), `resolve_across` (`read_across` at
   `peers.before`, the peers' reads adopted), `peer_context` (`before = v − 1`).
 - `rust/crates/fold-persisted/src/persisted/read_set.rs`: `ReadSet::adopt` (`mergeCutTimes`), `ReadSet::cut_time`.
 - `rust/crates/tx/src/transact/state.rs`: `claim_cut`, `exact`.

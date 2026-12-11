@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "a placed table's section coverage is asked of every owner at the pinned basis (SHARD-v2 ix-guard)": "ReadKey::Coverage \\{ table, \\.\\. \\} if placed\\(table\\) => owners\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),",
@@ -104,7 +104,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/index_read.rs"
+        "rust/crates/shard/src/owner/reads/index_read.rs"
       ],
       "require": {
         "the SQL declarations at a cut resolve through the one path the typed definitions do (SHARD-v2 ix-cut)": "Ok\\(self\\.maintained_at\\(head, cut\\)\\.await\\?\\.declarations\\)"

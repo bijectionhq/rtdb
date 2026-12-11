@@ -132,7 +132,7 @@ impl<'a> rtdb_tx::transact::AnswerHolds for RestingAnswers<'a> {
 pub fn judge_held_record<'h>(manifest: &HeldManifest, record: &[u8], heads: impl Iterator<Item = &'h HeadState> + Clone) -> Result<()> {
     let at = Version(manifest.position());
     let floor = heads.clone().filter_map(|head| head.meta.raised_floor()).max_by_key(|raised| raised.position);
-    crate::read::retired_below(floor, at).map_err(|_| AnswerReadToken::invalid())?;
+    crate::owner::reads::fresh::retired_below(floor, at).map_err(|_| AnswerReadToken::invalid())?;
     let (_, erasure) = RecordedAnswer::recorded_erasure(record)?;
     for head in heads {
         head.check_not_undone(at.0).map_err(|_| AnswerReadToken::invalid())?;

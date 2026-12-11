@@ -728,3 +728,5 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
     }
     Ok(broken)
 }
+
+mod tests;

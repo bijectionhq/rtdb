@@ -26,11 +26,11 @@ after it lists none (no place outside home: `RTDB.Multi.SplitHandoff` (h); today
 (e) At N = 1 `shard_runtime` refuses and no runtime runs, so `run` takes today's path for every submission.
 
 Production correspondence (`shells/shard-runtime.json`):
-- `rust/crates/shard/src/lane.rs`: `Routes::{owner, dispatch}`, `REROUTES`, the lane's `Moved` handling.
-- `rust/crates/shard/src/writer.rs`: `ShardWriter::route`, `home_only`.
+- `rust/crates/shard/src/owner/lane.rs`: `Routes::{owner, dispatch}`, `REROUTES`, the lane's `Moved` handling.
+- `rust/crates/shard/src/owner/writer.rs`: `ShardWriter::route`, `home_only`.
 - `rust/crates/shard/src/multi/sharded.rs`: `Sharded::{dispatch, split, merge_for_park, flush_all}`,
   `MultiDatabase::start_shards`.
-- `rust/crates/shard/src/runtime.rs`: `MultiDatabase::shard_runtime`.
+- `rust/crates/shard/src/owner/runtime.rs`: `MultiDatabase::shard_runtime`.
 - `rust/crates/writer/src/multi/writer.rs`: `run`, the N > 1 routing.
 -/
 

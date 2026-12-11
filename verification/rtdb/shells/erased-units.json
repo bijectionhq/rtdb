@@ -103,7 +103,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/exact.rs"
+        "rust/crates/shard/src/owner/reads/exact.rs"
       ],
       "require": {
         "a replay of home's log folds each erase global into the shard's ledger at its version, as the live shard does": "state\\.fold_declared_placements\\(&tx\\)\\?;\\s*state\\.fold_erased_units\\(&tx,\\s*version\\.0\\)\\?;"
@@ -111,7 +111,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a shard applies an erase global to its ledger before any later version, in the durable head and every staged decision's metadata": "closed_by\\(tx\\.effects\\(\\)\\)\\.into_iter\\(\\)\\.map\\(\\|digest\\|\\s*digest\\.0\\)\\.collect\\(\\);\\s*self\\.close_units\\(&closed,\\s*global\\.version\\)\\?;",
@@ -187,7 +187,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a shard writer's pipeline decides under the family closure it is built over, at home and at every other shard (R5b)": "let\\s+erasures\\s*=\\s*family\\.current\\(\\);\\s*pipeline\\.set_lineage_erasures\\(Arc::clone\\(&erasures\\)\\);\\s*Ok\\(Self\\s*\\{",
@@ -208,7 +208,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "a cross-shard coordinator holds the family closure before it decides, so a family-closed unit is a Refuse everywhere (R5b)": "self\\.hold_family\\(\\)\\.await\\?;\\s*let\\s+mut\\s+participants\\s*=\\s*participants;"
@@ -216,7 +216,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/family.rs"
+        "rust/crates/shard/src/owner/family.rs"
       ],
       "require": {
         "the family closure re-reads every other chain ledger's masking mark afresh from the object store, never through home (R5b)": "self\\.reader\\.refresh\\(&chain,\\s*self\\.limit,\\s*AncestorMarks::Fresh\\)\\.await"
@@ -224,7 +224,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/runtime.rs"
+        "rust/crates/shard/src/owner/runtime.rs"
       ],
       "require": {
         "home's writer and every other shard's writer read the family closure over the database's erasure reader (R5b)": "let\\s+family\\s*=\\s*FamilyClosure::over\\(\\s*Arc::clone\\(self\\.erasure_reader\\(\\)\\),\\s*Arc::clone\\(&self\\.options\\(\\)\\.domain_objects\\),\\s*self\\.options\\(\\)\\.database,\\s*self\\.options\\(\\)\\.erase_ledger_bytes,\\s*\\);",

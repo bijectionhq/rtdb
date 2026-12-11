@@ -103,7 +103,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/turns.rs"
+        "rust/crates/shard/src/owner/home/turns.rs"
       ],
       "require": {
         "home's turn authority redeems a deciding conflict at home's durable journal (SHARD-v2 R40)": "async fn redeem_conflict\\(&self, conflict: AfterConflict, requirement: Requirement, deadline: Timestamp\\) -> Result<Grant> \\{\\s*self\\.home\\.redeem_conflict\\(conflict, requirement, \\(self\\.clock\\)\\(\\), deadline\\)\\.await"
@@ -289,7 +289,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "an owner's deferred or lapsed attempt is withdrawn before anything of it is submitted (SHARD-v2 R40)": "Ok\\(\\(\\)\\) => Ok\\(Decision::Append \\{ position, entry \\}\\),\\s*Err\\(error\\) => \\{\\s*self\\.pipeline\\.withdraw_from\\(position\\);\\s*Err\\(error\\)"
@@ -297,7 +297,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "a coordinator orders a turn before any participant's share exists (SHARD-v2 R40)": "&& let Err\\(error\\) = self\\.order_turn\\(request, candidate, floor\\)\\.await\\s*\\{\\s*return Ok\\(Decided::Answered\\(Err\\(error\\)\\)\\);",
@@ -397,7 +397,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/turns.rs"
+        "rust/crates/shard/src/owner/home/turns.rs"
       ],
       "require": {
         "home's authority reserves on its own clock, floored by home at the keepers' witness, and the requester's deadline only shortens its turn (SHARD-v2 R40)": "self\\.home\\.reserve\\(conflict,\\ requirement,\\ \\(self\\.clock\\)\\(\\),\\ deadline\\)\\.await",
@@ -523,7 +523,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a shard writer's unrecorded conflict answers its deciding guard to the adapter, which Publish's reserve_on_conflict seals (SHARD-v2 R40)": "Ok\\(Decision::Answer\\(receipt\\)\\) => \\{\\s*released\\.push\\(grant\\.version\\);\\s*released\\.extend\\(grant\\.terminal\\);\\s*Planned::Reply\\(Ok\\(receipt\\)\\)"
@@ -531,7 +531,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "an Xact coordinator's unrecorded conflict answers the decision's own receipt, deciding guard included (SHARD-v2 R40)": "Ok\\(Decision::Answer\\(receipt\\)\\) => return Ok\\(Err\\(Decided::Answered\\(Ok\\(receipt\\)\\)\\)\\),"

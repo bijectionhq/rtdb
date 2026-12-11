@@ -45,7 +45,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/lane.rs"
+        "rust/crates/shard/src/owner/lane.rs"
       ],
       "require": {
         "an idle participant folds what home appended on its behalf": "changed\\s*=\\s*pushed\\.changed\\(\\)\\s*=>\\s*\\{[\\s\\S]*?if\\s*\\(owed\\s*\\|\\|\\s*routes\\.home\\(\\)\\.stream_head\\(shard\\)\\.is_some_and\\(\\|head\\|\\s*head\\s*>\\s*writer\\.stream_through\\(\\)\\)\\)\\s*\\&\\&\\s*let\\s*Err\\(error\\)\\s*=\\s*writer\\.catch_up\\(\\)\\.await"

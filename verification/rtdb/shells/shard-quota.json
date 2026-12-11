@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a batch holds its spend of U in its owner's block before any of it is admitted (SHARD-v2 R59)": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.hold_quota_for\\(requests\\.iter\\(\\)\\.map\\(\\|ready\\|\\s+&\\*ready\\.transact\\)\\)\\.await\\s+\\{",
@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/system.rs"
+        "rust/crates/shard/src/owner/writer/system.rs"
       ],
       "require": {
         "a block of U moves only by a system Xact that states what the owner holds (SHARD-v2 R59)": "SystemOrigin::EscrowBorrow\\s+\\{\\s+bound:\\s+RuntimeBound::UnpublishedBytes,\\s+max,\\s+owner:\\s+u64::from\\(self\\.shard\\.0\\),\\s+held,\\s+need\\s+\\}",
@@ -60,7 +60,7 @@
       "paths": [
         "rust/crates/fold-persisted/src/catalog/pressure.rs",
         "rust/crates/fold-persisted/src/history/shard_placement.rs",
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "forbid": {
         "no static share of U: the even split is deleted, one mechanism remains (SHARD-v2 R59, from R60 item 6)": "owner_count|admit_within|fn\\s+share_of\\(u:|share:\\s+AtomicU64"
@@ -73,8 +73,8 @@
         "rust/crates/shard/src/multi/home.rs",
         "rust/crates/shard/src/multi/remote/home_side.rs",
         "rust/crates/shard/src/port.rs",
-        "rust/crates/shard/src/writer.rs",
-        "rust/crates/shard/src/writer/system.rs",
+        "rust/crates/shard/src/owner/writer.rs",
+        "rust/crates/shard/src/owner/writer/system.rs",
         "rust/crates/shard-api/src/service.rs",
         "rust/crates/shard-api/src/client.rs"
       ],
@@ -84,8 +84,8 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs",
-        "rust/crates/shard/src/writer/routers.rs",
+        "rust/crates/shard/src/owner/writer/cross.rs",
+        "rust/crates/shard/src/owner/writer/routers.rs",
         "rust/crates/shard/src/multi/writer/resolve.rs"
       ],
       "forbid": {

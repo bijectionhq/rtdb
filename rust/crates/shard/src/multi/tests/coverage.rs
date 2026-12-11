@@ -9,7 +9,7 @@ use rtdb_tx::transact::Row;
 
 use super::executor::{id_on, orders, placed, plain};
 use super::*;
-use crate::writer::{owners_owed, require_every_owner, require_peers_for, split_keys};
+use crate::owner::writer::{owners_owed, require_every_owner, require_peers_for, split_keys};
 
 fn coverage(table: &TableRef, identity: u8) -> ReadKey {
     ReadKey::Coverage { table: table.clone(), identity: [identity; 32], generation: 1 }

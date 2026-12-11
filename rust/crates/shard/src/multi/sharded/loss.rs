@@ -357,8 +357,8 @@ impl Sharded {
             // The giver is lost too: nothing of its log above its durable root is read (L8, the giver's side).
             crate::multi::own::own_log::stage_lost_adoption(self.log.as_ref(), &giver_head, &handoff, &mut writer, frontier, &floors).await?;
         } else {
-            let giver_log: Arc<dyn crate::home_log::HomeLog> = if handoff.giver == ShardId::HOME {
-                Arc::clone(&self.log) as Arc<dyn crate::home_log::HomeLog>
+            let giver_log: Arc<dyn crate::owner::home::log::HomeLog> = if handoff.giver == ShardId::HOME {
+                Arc::clone(&self.log) as Arc<dyn crate::owner::home::log::HomeLog>
             } else {
                 let database = self.home.placement().database_at(handoff.giver, handoff.place.0)
                     .ok_or_else(|| invalid("The giver's stream lives in a database of its own"))?;

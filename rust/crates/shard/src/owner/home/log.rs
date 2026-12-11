@@ -14,7 +14,7 @@ use rtdb_tx::log_entry::RecordLog;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
-use super::port::CommittedFrame;
+use crate::port::CommittedFrame;
 use crate::multi::topology::handoff::{DeadlineSlots, HandedExpiries, MovedPlaces};
 use crate::{StreamTail, stream_shard};
 use rtdb_writer::writer::row_deadlines::{AutomaticExpiryEdits, ErasedReactions, GuardedElsewhere, DeadlineBatch, DeadlineEdits, DeadlineWriter, MemoryDeadlines, attempt_anomaly, settle as settle_deadlines};
@@ -104,7 +104,7 @@ pub trait HomeLog: Send + Sync {
 
     /// The writer's seal of this log's committed tip, signed now under its segment's key (SHARD-v2 R58, a cut certificate's owner
     /// seal): `None` for a log with no writer seat or no batch yet, and for one that seals nothing (the in-memory log).
-    async fn tip_seal(&self) -> Result<Option<super::evidence::SealedHead>> { Ok(None) }
+    async fn tip_seal(&self) -> Result<Option<crate::owner::reads::evidence::SealedHead>> { Ok(None) }
 
     /// Appends `frames` at consecutive log positions from [`Self::next`] as one group, and returns home's committed
     /// seal for it and the keepers' witness at it once the group is durable.
@@ -151,7 +151,7 @@ pub trait HomeLog: Send + Sync {
     }
 
     /// `shard`'s frames above `after` that the log holds, read where they lie, in version order: what home reads when a
-    /// writer reopens its stream after a submission whose outcome is unknown ([`super::ShardPort::reopen`]). A log that
+    /// writer reopens its stream after a submission whose outcome is unknown ([`crate::ShardPort::reopen`]). A log that
     /// reads no frame back refuses.
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
         let _ = (shard, after);
@@ -274,7 +274,7 @@ pub trait HomeLog: Send + Sync {
     }
 
     /// Reconciles ordinary ROW deadlines before this owner applies a sharded restore.
-    async fn restore_row_deadlines(&self, _restore: &super::RowRestore<'_>) -> Result<()> { Ok(()) }
+    async fn restore_row_deadlines(&self, _restore: &crate::RowRestore<'_>) -> Result<()> { Ok(()) }
 
     /// Rewinds this log's database's reaction custody to its exact checkpoint at `cut`, under the restore whose `Restored` frame
     /// lies at `marker` and caps time at `cap` (SHARD-v2 R73 at N > 1, R60 §4, R63): the same transition the single owner's
@@ -384,7 +384,7 @@ impl HomeLog for SegmentHomeLog {
         seat.writer.register_owner(registrar, shard.0, epoch).await
     }
 
-    async fn tip_seal(&self) -> Result<Option<super::evidence::SealedHead>> {
+    async fn tip_seal(&self) -> Result<Option<crate::owner::reads::evidence::SealedHead>> {
         let Some(seat) = self.db_log.seat() else { return Ok(None) };
         let genesis = seat.segment().genesis;
         let head = self.db_log.head().await.map_err(segment_log_error)?;
@@ -394,7 +394,7 @@ impl HomeLog for SegmentHomeLog {
         let seal = seat.writer.committed_seal(head).await.map_err(|error| segment_log_error(log_error(error)))?;
         let database = rtdb_log::log_address::database(&genesis.db).into_bytes();
         Ok(rtdb_log::writer_seal::WriterSeal { genesis, seal: Some(seal) }.bytes()
-            .map(|seal| super::evidence::SealedHead { database, lsn: head.0, seal }))
+            .map(|seal| crate::owner::reads::evidence::SealedHead { database, lsn: head.0, seal }))
     }
 
     async fn restorable_floor(&self) -> Result<u64> {
@@ -617,7 +617,7 @@ impl HomeLog for SegmentHomeLog {
     }
 
     /// Publishes an owner's ordinary slots, fired order and restore marker in one fenced head CAS.
-    async fn restore_row_deadlines(&self, restore: &super::RowRestore<'_>) -> Result<()> {
+    async fn restore_row_deadlines(&self, restore: &crate::RowRestore<'_>) -> Result<()> {
         let Some(sink) = &self.deadlines else { return Ok(()) };
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let segment = seat.segment().id;

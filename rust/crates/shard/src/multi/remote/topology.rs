@@ -29,9 +29,9 @@ use rtdb_fold_persisted::{head::HeadState, history::{PlacedRange, ShardPlacement
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 use uuid::Uuid;
 
-use crate::writer::MergeRoot;
+use crate::owner::writer::MergeRoot;
 
-use crate::home_log::HomeLog;
+use crate::owner::home::log::HomeLog;
 use super::home_side::HomeSide;
 use crate::multi::own::own_log::{ShardDatabases, adopt_lost_tail, adopt_tail, copied_within, own_tail};
 use crate::port::CommittedFrame;

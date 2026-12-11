@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/writer/routers.rs"
+        "rust/crates/shard/src/owner/writer/routers.rs"
       ],
       "require": {
         "a calibration is ordered by the place's owner only, as every router change but a retirement is (SHARD-v2 ix-routers)": "Request::RouterCalibration\\(request\\) => Ok\\(\\(&request\\.id\\.scope\\.table,\\s*&request\\.id\\.scope\\.place,\\s*true\\)\\),",
@@ -95,7 +95,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/routers.rs"
+        "rust/crates/shard/src/owner/writer/routers.rs"
       ],
       "require": {
         "a shard owner measures a placed router's calibration on the rows of its own cells (SHARD-v2 R57 \u00a73)": "!placed \\|\\| placement\\.owner\\(rtdb_value::cell::Cell::At\\(Iid\\(iid\\)\\.cell\\(\\)\\)\\)\\.shard == shard"

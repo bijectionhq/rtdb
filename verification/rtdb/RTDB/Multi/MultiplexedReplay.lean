@@ -28,7 +28,7 @@ Production correspondence (`shells/multiplexed-replay.json`):
   check before `StreamIndexes::push`, `pushLast`), `Committed::apply` (the `Global` and `Nothing` arms advance; the `Tx`
   arm applies at `frame_version`), `Committed::fold_global` (`selected .global`: the rooted skip, the table-less
   metadata effects and the `Place`), `Committed::read_multiplexed`.
-- `rust/crates/shard/src/home_log.rs`: `SegmentHomeLog::append` (`positions`, `nextAfter`), sealing each
+- `rust/crates/shard/src/owner/home/log.rs`: `SegmentHomeLog::append` (`positions`, `nextAfter`), sealing each
   entry under `self.epoch` at `frame.coordinates` through `RecordLog::encode_placed`.
 
 A frame is its log position, the writer epoch its entry carries, its stream, its header's version and its record. A

@@ -2,14 +2,14 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/writer/turns.rs"
+        "rust/crates/shard/src/owner/writer/turns.rs"
       ],
       "require": {
         "an owner judges home's book with the certified predecessor occupancy of its census probes (R81)": "let defer = match self\\.port\\.check_turn\\(ask\\.check\\(\\)\\)\\.await \\{\\s*Ok\\(check\\) => \\{\\s*let probes = check\\.occupancy_probes\\(&candidate\\.delta\\);\\s*let occupied = if probes\\.is_empty\\(\\) \\{ probes \\} else \\{ self\\.certified_occupancy\\(candidate, probes\\)\\.await\\? \\};\\s*check\\.defer_with_occupancy\\(&candidate\\.changes, &candidate\\.delta, &occupied\\)",
         "a port that reaches no book this way orders without occupancy evidence (R81)": "Err\\(error\\) if error\\.code == rtdb_writer::errors::SHARD_UNSUPPORTED => self\\.port\\.order_turn\\(ask\\)\\.await\\?\\.defer,\\s*Err\\(error\\) => return Err\\(error\\),",
         "occupancy is read at the ordered predecessor of the decision (R81)": "let before = Version\\(candidate\\.version\\.0\\.saturating_sub\\(1\\)\\);",
         "occupancy is read at every owner of a placed table, each under the committed family mask (R81)": "for shard in placement\\.placed_table_owners\\(self\\.shard\\)\\.into_iter\\(\\)\\.filter\\(\\|shard\\| \\*shard != self\\.shard\\) \\{[\\s\\S]*?let heads: Vec<\\(ShardId, HeadState\\)> = heads\\.iter\\(\\)\\.map\\(\\|\\(shard, head\\)\\| \\(\\*shard, crate::admit_owner\\(head, &family\\)\\)\\)\\.collect\\(\\);",
-        "a probe is occupied only by a retained posting at its generation, merged across owners by cell custody (R81)": "let merged = crate::census::merged_occupancy\\(&heads, &placement, &self\\.buffers, self\\.buffers\\.read_memory\\(\\), probe\\.table, &range, before\\)\\.await\\?;\\s*let read = merged\\.read\\(\\);\\s*if rtdb_index::occupancy::has_retained\\(read\\.entries\\(&range, ScanDirection::Forward\\)\\.map\\(Ok\\), probe\\.generation\\)\\? \\{\\s*occupied\\.insert\\(probe\\);"
+        "a probe is occupied only by a retained posting at its generation, merged across owners by cell custody (R81)": "let merged = crate::owner::reads::census::merged_occupancy\\(&heads, &placement, &self\\.buffers, self\\.buffers\\.read_memory\\(\\), probe\\.table, &range, before\\)\\.await\\?;\\s*let read = merged\\.read\\(\\);\\s*if rtdb_index::occupancy::has_retained\\(read\\.entries\\(&range, ScanDirection::Forward\\)\\.map\\(Ok\\), probe\\.generation\\)\\? \\{\\s*occupied\\.insert\\(probe\\);"
       }
     }
   ]

@@ -30,7 +30,7 @@ exactly when it landed (V3).
 Production correspondence (`shells/refused-holes.json`):
 - `rust/crates/shard/src/multi/home.rs`: `Home::append_group`'s refusal (`refuse`), its append (`passed`, the
   stream's last), `Home::release`.
-- `rust/crates/shard/src/writer.rs`: `ShardWriter::{transact_batch, attempt, settle, catch_up,
+- `rust/crates/shard/src/owner/writer.rs`: `ShardWriter::{transact_batch, attempt, settle, catch_up,
   close_holes}`, the `uncertain` flag (`onSubmitError`, `settle`).
 - `rust/crates/shard/src/port.rs`: `is_definite`.
 -/

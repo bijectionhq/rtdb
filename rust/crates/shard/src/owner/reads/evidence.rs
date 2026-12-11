@@ -19,7 +19,7 @@ use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
-use crate::{errors::CERTIFICATE_INVALID, multi::marks::MarkVector, pinned::PinnedCut, read::{ShardReads, not_running}};
+use crate::{errors::CERTIFICATE_INVALID, multi::marks::MarkVector, owner::reads::pinned::PinnedCut, owner::reads::fresh::{ShardReads, not_running}};
 
 /// One owner's signed head: the writer's seal of the tip of its own log, with the genesis of its segment (`WriterSeal::bytes`), the
 /// database it seals and the log position it holds.
@@ -156,8 +156,8 @@ impl ShardReads {
 
 /// The owners' sealers of one database: home's log, and the port of each shard that writes a log of its own.
 pub struct LogSealers {
-    pub home: Arc<dyn super::HomeLog>,
-    pub owns: BTreeMap<ShardId, Arc<super::OwnLogPort>>,
+    pub home: Arc<dyn crate::HomeLog>,
+    pub owns: BTreeMap<ShardId, Arc<crate::OwnLogPort>>,
 }
 
 #[async_trait::async_trait]

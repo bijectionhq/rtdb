@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/read.rs"
+        "rust/crates/shard/src/owner/reads/fresh.rs"
       ],
       "require": {
         "a deadline holder is answered for a moved cell only once its owner's stream holds the Adopted of the Place that gave it the cell, else retryably (SHARD-v2 R63)": "if\\s+let\\s+Some\\(place\\)\\s*=\\s*custody\\.place\\.filter\\(\\|_\\|\\s*owner\\.shard\\s*!=\\s*ShardId::HOME\\s*&&\\s*!custody\\.adopted\\)\\s*\\{\\s*if\\s+!live\\(owner\\.shard,\\s*Version\\(place\\)\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::DEADLINE_HOLDER_UNADOPTED",
@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "every Adopted a shard's stream shows is told to its readers, which answer the deadline holder from it (SHARD-v2 R63) (a forwarded or reopened frame)": "ShardRecord::Adopted\\s*\\{\\s*place,\\s*\\.\\.\\s*\\}\\)\\s*=\\s*&frame\\.record\\s*\\{\\s*self\\.note_adopted\\(Version\\(\\*place\\)\\);[\\s\\S]*?ShardRecord::Adopted\\s*\\{\\s*place,\\s*\\.\\.\\s*\\}\\)\\s*=\\s*&frame\\.record\\s*\\{\\s*self\\.note_adopted\\(Version\\(\\*place\\)\\);"

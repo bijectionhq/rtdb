@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/change_scan.rs",
+        "rust/crates/shard/src/owner/reads/change_scan.rs",
         "rust/crates/shard/src/placement/custody.rs"
       ],
       "require": {

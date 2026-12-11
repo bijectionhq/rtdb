@@ -11,10 +11,10 @@ use rtdb_tx::{system_time::TimeReq, transact::{OwnedBy, Owns, RowCell, TransactS
 use rtdb_value::{error::{Anomaly, Result}, id::Place, coord::Version, timestamp::Timestamp};
 
 use super::{ShardWriter, holds_transaction};
-use super::super::home_log::HomeLog;
+use crate::owner::home::log::HomeLog;
 use crate::multi::topology::handoff::MovedPlaces;
 use rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits;
-use super::super::port::{Ask, Bound, CommittedFrame, FrameBatch, GlobalRecord, GrantAsk, ShardFrame, ShardPort};
+use crate::port::{Ask, Bound, CommittedFrame, FrameBatch, GlobalRecord, GrantAsk, ShardFrame, ShardPort};
 
 /// The code of the refusal of a tail holding a transaction at or below the adopting shard's head. The shard's live
 /// index is keyed by version and only grows at its head, so the giver flushes that tail into its own catalog first,

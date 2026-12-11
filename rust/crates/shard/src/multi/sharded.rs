@@ -38,9 +38,9 @@ use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Lsn, Version}, ti
 
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_writer::{ComposedChild, ShardedPoint, WriterCore, flush::Publications};
-use crate::lane::{Job, Lane, Queue, Reply, Routes, Work};
+use crate::owner::lane::{Job, Lane, Queue, Reply, Routes, Work};
 use crate::multi::own::own_log::stage_adoption;
-use crate::runtime::{RuntimeCore as _, ShardFactory};
+use crate::owner::runtime::{RuntimeCore as _, ShardFactory};
 use crate::multi::own::own_db::OwnDbCore as _;
 use crate::{
     Bound, CatalogFlush, FailedOver, Handoff, Home, HomeLog, Merged, OwnLogPort, SegmentHomeLog, ShardDatabases, ShardFlush,
@@ -50,6 +50,7 @@ use crate::{
     roots_for_fork, split_remote, split_seated, merge_remote, DatabaseHeads, HomeView, StreamTail,
 };
 
+#[path = "../owner/owner_jobs.rs"]
 pub(crate) mod owner_jobs;
 mod publication;
 pub(crate) use publication::GuardKeys;
@@ -352,7 +353,7 @@ impl Sharded {
                 writer.catch_up().await?;
             }
         }
-        self.home.await_globals_applied(self.home.last_global(), crate::read::READ_PATIENCE).await
+        self.home.await_globals_applied(self.home.last_global(), crate::owner::reads::fresh::READ_PATIENCE).await
     }
 
     /// Raises each shard database's restorable floor to the first frame of its own stream at or above `raised_to`
@@ -1938,7 +1939,7 @@ impl ShardedCore for WriterCore {
         if reach.is_home() {
             return Ok(transact);
         }
-        transact.anchor = reach.anchor(head.meta.shard_placement()).ok_or_else(crate::writer::typed_global_mixed)?;
+        transact.anchor = reach.anchor(head.meta.shard_placement()).ok_or_else(crate::owner::writer::typed_global_mixed)?;
         Ok(transact)
     }
 

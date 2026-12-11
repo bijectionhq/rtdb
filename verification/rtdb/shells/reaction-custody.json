@@ -40,7 +40,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_log.rs"
+        "rust/crates/shard/src/owner/home/log.rs"
       ],
       "require": {
         "a receiver reconciles a handed reaction custody slot with its own, and keeps its own slots of cursors the giver hands none of (SHARD-v2 R73)": "let ordinary_rows = \\|row: &RowAddress\\| ReactionAddress::parts\\(&row\\.row_key\\)\\.is_none\\(\\) && moved\\.holds\\(row\\);[\\s\\S]*?let \\(merged, ended\\) = given\\.reconcile_reaction\\(&index\\.slots\\(roots, row\\)\\.await\\?\\);[\\s\\S]*?index\\.stage_handed\\(roots,\\s*incoming,\\s*&ordinary_rows\\)\\.await\\?;",
@@ -66,7 +66,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "a reaction edit reaches every custody owner, each holding a share whatever it writes (SHARD-v2 R73)": "if super::reacts\\(&ready\\.transact\\) \\{\\s*shards\\.extend\\(super::custody_owners\\(placement\\)\\);\\s*\\}[\\s\\S]*?\\(reacts && participants\\.contains\\(&shard\\)\\)"
@@ -74,7 +74,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a reaction edit is an ordering barrier, decided and appended alone (SHARD-v2 R73)": "if reacts\\(&ready\\.transact\\) \\{\\s*let neighbours = std::mem::take\\(&mut batch\\);[\\s\\S]*?Some\\(participants\\) => replies\\.extend\\(self\\.transact_cross_after\\(&\\[\\], &ready, participants\\)\\.await\\),\\s*None => replies\\.extend\\(self\\.transact_batch\\(std::slice::from_ref\\(&ready\\)\\)\\.await\\),"
@@ -99,7 +99,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "every custody owner of a reaction edit is home and every shard the map gives a range (SHARD-v2 R73, R57 §1)": "pub\\(crate\\) fn custody_owners\\(placement: &rtdb_fold_persisted::history::ShardPlacement\\) -> impl Iterator<Item = ShardId> \\+ '_ \\{\\s*placement\\.shards\\(\\)\\.filter\\(\\|shard\\| !placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\.chain\\(\\[ShardId::HOME\\]\\)"
@@ -110,7 +110,7 @@
         "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
-        "a Publish whose parts or terminal carry reaction edits involves every custody owner and settles in the one reaction Xact (SHARD-v2 R73, R37, R57 §7)": "if crate::writer::reacts\\(&request\\) \\{\\s*involved\\.extend\\(crate::writer::custody_owners\\(placement\\)\\);\\s*\\}\\s*let request = if !scoped && involved\\.iter\\(\\)\\.all\\(\\|shard\\| \\*shard == ShardId::HOME\\)"
+        "a Publish whose parts or terminal carry reaction edits involves every custody owner and settles in the one reaction Xact (SHARD-v2 R73, R37, R57 §7)": "if crate::owner::writer::reacts\\(&request\\) \\{\\s*involved\\.extend\\(crate::owner::writer::custody_owners\\(placement\\)\\);\\s*\\}\\s*let request = if !scoped && involved\\.iter\\(\\)\\.all\\(\\|shard\\| \\*shard == ShardId::HOME\\)"
       }
     },
     {
@@ -150,7 +150,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/read.rs"
+        "rust/crates/shard/src/owner/reads/fresh.rs"
       ],
       "require": {
         "a synthetic reaction address resolves by its member place's custody, never as an ordinary row, and a split member place names each of its owners as a custodian, each judged on a cell it owns (SHARD-v2 R73, R57 §1)": "let runs = placement\\.owners_at\\(place, placement\\.version\\(\\)\\)\\?;[\\s\\S]*?first_cells\\.entry\\(owner\\.shard\\)\\.or_insert\\(rtdb_value::cell::Cell::At\\(range\\.start\\)\\);[\\s\\S]*?if first_cells\\.len\\(\\) <= 1 \\{[\\s\\S]*?\\.map\\(DeadlineHolders::Custodians\\)[\\s\\S]*?if let Some\\(\\(member, _\\)\\) = rtdb_typed::submit::reaction::ReactionAddress::parts\\(row_key\\) \\{[\\s\\S]*?return reaction_holders_in\\("
@@ -190,7 +190,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "the coordinator places each advance's guard at the custody slot holding its firing, read once every participant answered its hold, and appends it beside its Xact (SHARD-v2 R73)": "self\\.port\\.xact_ready\\(v\\)[\\s\\S]*?Ok\\(Decided::Writes \\{ shares, receipt \\}\\) if answered\\.is_ok\\(\\) => match self\\.guarded_elsewhere\\(work, participants\\)\\.await \\{\\s*Ok\\(guarded\\) => \\(Ok\\(Decided::Writes \\{ shares, receipt \\}\\), guarded\\),\\s*Err\\(error\\) => \\(Ok\\(Decided::Answered\\(Err\\(error\\)\\)\\), GuardedElsewhere::default\\(\\)\\),[\\s\\S]*?frames\\.push\\(ShardFrame::record\\(xact_at, record\\)\\.with_guarded\\(if committing \\{ guarded \\} else \\{ GuardedElsewhere::default\\(\\) \\}\\)\\);",
@@ -199,7 +199,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_log.rs"
+        "rust/crates/shard/src/owner/home/log.rs"
       ],
       "require": {
         "a custody read answers the custodian database's own index at its head, home's where it names none (SHARD-v2 R73)": "let database = custodian\\.unwrap_or\\(sink\\.home\\.0\\);[\\s\\S]*?let log = seat\\.log\\.sibling\\(database\\);[\\s\\S]*?RowDeadlineIndex::new\\(&sink\\.objects, &sink\\.memory, &pool, rtdb_store::register::Db\\(database\\)\\);[\\s\\S]*?pending_firing\\(&index\\.slots\\(roots, address\\.row\\(\\)\\)\\.await\\?\\)"
@@ -250,8 +250,8 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs",
-        "rust/crates/shard/src/writer/row_expiry.rs",
+        "rust/crates/shard/src/owner/writer.rs",
+        "rust/crates/shard/src/owner/writer/row_expiry.rs",
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {

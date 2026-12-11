@@ -31,7 +31,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/index_read.rs"
+        "rust/crates/shard/src/owner/reads/index_read.rs"
       ],
       "require": {
         "a pinned shard's index sections come from the one read path, repaired_sections_at, over its head's snapshot at the cut": "repaired_sections_at\\(head\\.snapshot\\(\\),\\s*&self\\.storage,\\s*key,\\s*range,\\s*cut\\.0,\\s*repair\\)\\.await"
@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/index_read.rs"
+        "rust/crates/shard/src/owner/reads/index_read.rs"
       ],
       "require": {
         "a pinned cut repairs sections with the definitions at the cut, not the head's (SHARD-v2 ix-cut)": "let maintained = self\\.maintained_at\\(head,\\s*cut\\)\\.await\\?;",

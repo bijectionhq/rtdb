@@ -12,7 +12,7 @@ Source, bound in `shells/shard-image.json`:
   and its root of roots entry is `ShardRoot { .., frontier, through }`, the same pair.
 - `fold-persisted/src/pages/pages/shards.rs`: `ShardRoot::serves_exact_read(v)` is `frontier <= v`, and
   `exact_read_root` picks, among a shard's candidates that serve `v`, the greatest by `(frontier, through)`.
-- `shard/src/exact.rs` (`plan_exact`): every listed shard's part starts from its `exact_read_root` and
+- `shard/src/owner/reads/exact.rs` (`plan_exact`): every listed shard's part starts from its `exact_read_root` and
   adds its stream's frames with versions in `(frontier, v]` (`StreamIndex::frames_in`); home starts from its own root
   where its frontier is at or below `v`.
 - `fold-persisted/src/pages/pages/tables.rs`: `image_complete(frontier)` is `RTDB.Repr.Flush.imageComplete`.

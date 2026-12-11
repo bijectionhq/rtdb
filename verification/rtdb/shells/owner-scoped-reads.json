@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/read.rs"
+        "rust/crates/shard/src/owner/reads/fresh.rs"
       ],
       "require": {
         "a feed or read over places waits on the owners of those places over its window, and over no places on every shard (SHARD-v2 R58)": "let\\s+Some\\(places\\)\\s+=\\s+places\\.filter\\(\\|places\\|\\s+!places\\.is_empty\\(\\)\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(self\\.every_shard\\(\\)\\)\\s+\\};\\s+let\\s+mut\\s+owners\\s+=\\s+BTreeSet::new\\(\\);\\s+for\\s+place\\s+in\\s+places\\s+\\{\\s+owners\\.extend\\(self\\.placement\\.owners_between\\(\\*place,\\s+after\\.0,\\s+through\\.0\\)\\?\\);"

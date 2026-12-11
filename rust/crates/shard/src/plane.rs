@@ -33,7 +33,7 @@ use crate::{
     SectionSource, ShardReads, ShardRequest, ShardServing, Sharded,
     ShardReply,
     HomeTurns,
-    multi::own::own_db::OwnDbCore, runtime::RuntimeCore, multi::remote::seated::SeatedCore, multi::sharded::ShardedCore, multi::remote::stream_merge::MergeCore,
+    multi::own::own_db::OwnDbCore, owner::runtime::RuntimeCore, multi::remote::seated::SeatedCore, multi::sharded::ShardedCore, multi::remote::stream_merge::MergeCore,
 };
 
 /// The shard runtime of a node: what a database's writer starts when it runs more than one shard (SHARD-v2 R4).
@@ -126,7 +126,7 @@ impl Plane for ShardPlane {
 
     /// Orders a reaction edit across its custody owners (SHARD-v2 R73): admitted as the single-shard writer admits it, then
     /// routed as any write, where the shard writer decides it alone and runs it as one `Xact` over every custody owner
-    /// ([`crate::writer`]'s `cross_participants`). Each owner's append projects its own share: the coordinator's guards the
+    /// ([`crate::owner::writer`]'s `cross_participants`). Each owner's append projects its own share: the coordinator's guards the
     /// cursor and refuses a stale one before the `Xact` commits, and each participant's copy covers its own custody slots,
     /// so a logical cursor spanning owners advances all of them at the one version, or none.
     async fn write_reaction(&self, core: &mut WriterCore, seal_jobs: &mpsc::UnboundedSender<SealJob>, request: GuardedWrite, origin: Origin) {

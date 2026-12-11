@@ -103,7 +103,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a purge log is a control frame of the owner's own stream, folded at the version it lands at, which every mark names (R60 RE5(a))": "let version = self\\.append_control_frame\\(Record::Beacon, rtdb_history::Entry::new\\(vec!\\[section\\.clone\\(\\)\\]\\)\\?, false\\)\\.await\\?;\\s*self\\.pipeline\\.fold_control\\(\\|meta\\| meta\\.fold_control\\(&section, version\\.0\\)\\)\\?;\\s*Ok\\(passes\\.iter\\(\\)\\.map\\(\\|pass\\| rtdb_fold_persisted::ledger::erase_ledger::PurgeMark \\{\\s*database: \\*database\\.as_bytes\\(\\), pass: \\*pass, at: version\\.0,"

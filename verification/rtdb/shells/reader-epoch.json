@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/read.rs"
+        "rust/crates/shard/src/owner/reads/fresh.rs"
       ],
       "require": {
         "a shard reader holds no epoch of its own, only its writer's progress": "pub\\s+struct\\s+ShardReader\\s*\\{\\s*shard:\\s*ShardId,\\s*home_epoch:\\s*WriterEpoch,\\s*port:\\s*Arc<dyn\\s+ShardPort>,\\s*progress:\\s*Arc<ShardProgress>,\\s*patience:\\s*Duration,\\s*\\}",
@@ -15,7 +15,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "the writer takes an epoch and publishes it to its progress in one step": "fn\\s+hold_epoch\\(&mut\\s+self,\\s*epoch:\\s*u64\\)\\s*\\{\\s*self\\.epoch\\s*=\\s*epoch;\\s*self\\.progress\\.hold_epoch\\(epoch\\);\\s*\\}",

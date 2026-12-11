@@ -46,7 +46,7 @@ never will once a later append of home's (the fence's `Place`, or home's marker)
 
 Production correspondence (`shells/lost-resolution.json`; the definite set and the uncertain flag also in
 `shells/refused-holes.json`, the fence's drop in `shells/shard-fence.json`, the held epoch in `shells/reader-epoch.json`):
-- `rust/crates/shard/src/writer.rs`: `ShardWriter::{transact_batch, attempt, append_control_frame,
+- `rust/crates/shard/src/owner/writer.rs`: `ShardWriter::{transact_batch, attempt, append_control_frame,
   reopen_lost, stream_applied}`.
 - `rust/crates/shard/src/port.rs`: `is_definite`.
 - `rust/crates/shard/src/multi/home.rs`: `<Home as ShardPort>::reopen`, `Home::fence`, `Home::append_marker`,

@@ -65,8 +65,8 @@ All 46 shard-runtime shell rules that had been classified `GONE BY DESIGN` below
 | 9 | `shard/src/multi/home.rs` | `home ships every stage-2 record to the shards` | **MOVED BACK** | Restored in `aligned-switch.json` on `shard/src/multi/home.rs` + `shell_gate.py`. |
 | 10 | `shard/src/multi/home.rs` | `home's timed globals ship through ships_to_shards` | **MOVED BACK** | Restored in `aligned-switch.json` on `shard/src/multi/home.rs` (adapted from deleted `TimedGlobals::step` to single-record `Record::Tx` in `ships_to_shards` after `9d2d9492d5` retired `Record::{Settle, Refuse}`) + `shell_gate.py`. |
 | 11 | `shard/src/multi/topology.rs` | `a shard's global records are the frames home ships` | **MOVED BACK** | Restored in `aligned-switch.json` on `shard/src/multi/topology.rs`. |
-| 12 | `shard/src/writer.rs` | `every shard writer folds Prepare, Stream and VersionLease at their versions` | **MOVED BACK** | Restored in `aligned-switch.json` on `shard/src/writer.rs` + `shell_gate.py`. |
-| 13 | `shard/src/writer.rs` | `home's writer of shards folds every frame's witness after a split, as its replay of home's log does` | **MOVED BACK** | Restored in `aligned-switch.json` on `shard/src/writer.rs` + `shell_gate.py`. |
+| 12 | `shard/src/owner/writer.rs` | `every shard writer folds Prepare, Stream and VersionLease at their versions` | **MOVED BACK** | Restored in `aligned-switch.json` on `shard/src/owner/writer.rs` + `shell_gate.py`. |
+| 13 | `shard/src/owner/writer.rs` | `home's writer of shards folds every frame's witness after a split, as its replay of home's log does` | **MOVED BACK** | Restored in `aligned-switch.json` on `shard/src/owner/writer.rs` + `shell_gate.py`. |
 | 14 | `shard/src/catalog_flush.rs` | `a root of roots folds the witnesses home's log carries and those its group's first frame carries` | **MOVED BACK** | Restored in `aligned-switch.json` on `shard/src/catalog_flush.rs` + `shell_gate.py`. |
 
 ### 2.2 `shard-image.json` (12 rules: 8 RESTORED in `1db01892bc`, 4 MOVED BACK)
@@ -83,8 +83,8 @@ All 46 shard-runtime shell rules that had been classified `GONE BY DESIGN` below
 | 8 | `fold-persisted/src/pages/pages/tables.rs` | `image_complete compares versions against the root's frontier` | **RESTORED** | Restored in `shard-image.json` at `rust/crates/fold-persisted/src/catalog/pages/tables.rs` + `shell_gate.py`. |
 | 9 | `shard/src/catalog_flush.rs` | `a shard's root records the frontier and position its entry carries` | **MOVED BACK** | Restored in `shard-image.json` on `shard/src/catalog_flush.rs` + `shell_gate.py`. |
 | 10 | `shard/src/catalog_flush.rs` | `a shard's flush publishes its root only when its image is complete, as home's flush does` | **MOVED BACK** | Restored in `shard-image.json` on `shard/src/catalog_flush.rs` + `shell_gate.py`. |
-| 11 | `shard/src/exact.rs` | `plan_exact plans every shard's part from its read root and its stream above that root's frontier` | **MOVED BACK** | Restored in `shard-image.json` on `shard/src/exact.rs` + `shell_gate.py`. |
-| 12 | `shard/src/exact.rs` | `a part's suffix is its streams' frames in (frontier, v]` | **MOVED BACK** | Restored in `shard-image.json` on `shard/src/exact.rs`. |
+| 11 | `shard/src/owner/reads/exact.rs` | `plan_exact plans every shard's part from its read root and its stream above that root's frontier` | **MOVED BACK** | Restored in `shard-image.json` on `shard/src/owner/reads/exact.rs` + `shell_gate.py`. |
+| 12 | `shard/src/owner/reads/exact.rs` | `a part's suffix is its streams' frames in (frontier, v]` | **MOVED BACK** | Restored in `shard-image.json` on `shard/src/owner/reads/exact.rs`. |
 
 ### 2.3 `lost-own.json` (12 rules: all 12 MOVED BACK)
 
@@ -119,7 +119,7 @@ All 46 shard-runtime shell rules that had been classified `GONE BY DESIGN` below
 | 10 | `shard/src/multi/home/own.rs` | `resumed_own raises the stream's head to the replayed head` | **MOVED BACK** | Restored in `own-wake.json` on `shard/src/multi/home/own.rs` + `shell_gate.py`. |
 | 11 | `shard/src/multi/home.rs` | `a home over a lease resumes above its version and time` | **MOVED BACK** | Restored in `own-wake.json` on `shard/src/multi/home.rs` + `shell_gate.py`. |
 | 12 | `shard/src/multi/home.rs` | `a version of the old lease above the stream's head is not complete` | **MOVED BACK** | Restored in `own-wake.json` on `shard/src/multi/home.rs` + `shell_gate.py`. |
-| 13 | `shard/src/flush.rs` | `the trim point is the lowest replay start, at most the tail` | **MOVED BACK** | Restored in `own-wake.json` on `shard/src/flush.rs` + `shell_gate.py`. |
+| 13 | `shard/src/owner/flush.rs` | `the trim point is the lowest replay start, at most the tail` | **MOVED BACK** | Restored in `own-wake.json` on `shard/src/owner/flush.rs` + `shell_gate.py`. |
 
 ### 2.5 Trimmed rules in surviving shells (`d3b8d044b9`) — all 11 MOVED BACK
 
@@ -128,14 +128,14 @@ All 46 shard-runtime shell rules that had been classified `GONE BY DESIGN` below
 | `funded-clock-range.json` | `session/src/connection/placed_write.rs` | `the anchor chooses only the request's place and the claim is sealed from the evidence alone` | **MOVED BACK** | Restored in `funded-clock-range.json` on `session/src/connection/placed_write.rs` (with `route.anchor` via `placed_route.rs`) + `shell_gate.py`. |
 | `funded-clock-range.json` | `resolve/src/resolver/writer_batch.rs` | `an across batch's base is home's part re-cut at the read's version` | **MOVED BACK** | Restored in `funded-clock-range.json` on `resolve/src/resolver/writer_batch.rs` + `shell_gate.py`. |
 | `funded-clock-range.json` | `resolve/src/resolver/writer_batch.rs` | `materialization looks an entity up in the base and every other part holding its table, keeping the first found` | **MOVED BACK** | Restored in `funded-clock-range.json` on `resolve/src/resolver/writer_batch.rs` + `shell_gate.py`. |
-| `global-stamp.json` | `shard/src/exact.rs` | `an exact image folds a global transaction's table-free effects at its version and the time it took` | **MOVED BACK** | Restored in `global-stamp.json` on `shard/src/exact.rs` + `shell_gate.py`. |
-| `global-stamp.json` | `shard/src/writer.rs` | `a live shard writer folds a global transaction's table-free effects at its version and the time it took` | **MOVED BACK** | Restored in `global-stamp.json` on `shard/src/writer.rs` + `shell_gate.py`. |
-| `placed-row-keys.json` | `shard/src/writer.rs` | `a DeletePlaced is routed to the place of its row's iid at its locality value` | **MOVED BACK** | Restored in `placed-row-keys.json` on `shard/src/writer.rs` + `shell_gate.py`. |
-| `placed-row-keys.json` | `shard/src/writer.rs` | `a placed delete is row work, not home's alone` | **MOVED BACK** | Restored in `placed-row-keys.json` on `shard/src/writer.rs` + `shell_gate.py`. |
-| `placed-row-keys.json` | `shard/src/writer.rs` | `a placed delete never gates a grant` | **MOVED BACK** | Restored in `placed-row-keys.json` on `shard/src/writer.rs` + `shell_gate.py`. |
-| `window-pending.json` | `shard/src/writer.rs` | `a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound` | **MOVED BACK** | Restored in `window-pending.json` on `shard/src/writer.rs` + `shell_gate.py`. |
-| `window-pending.json` | `shard/src/writer.rs` | `a shard writer's window-pending answer releases its versions and writes no frame` | **MOVED BACK** | Restored in `window-pending.json` on `shard/src/writer.rs` + `shell_gate.py`. |
-| `window-pending.json` | `shard/src/writer/cross.rs` | `a cross-shard coordinator judges a write's not_before on its grant's keeper-witnessed lower bound and answers window-pending without a frame` | **MOVED BACK** | Restored in `window-pending.json` on `shard/src/writer/cross.rs` + `shell_gate.py`. |
+| `global-stamp.json` | `shard/src/owner/reads/exact.rs` | `an exact image folds a global transaction's table-free effects at its version and the time it took` | **MOVED BACK** | Restored in `global-stamp.json` on `shard/src/owner/reads/exact.rs` + `shell_gate.py`. |
+| `global-stamp.json` | `shard/src/owner/writer.rs` | `a live shard writer folds a global transaction's table-free effects at its version and the time it took` | **MOVED BACK** | Restored in `global-stamp.json` on `shard/src/owner/writer.rs` + `shell_gate.py`. |
+| `placed-row-keys.json` | `shard/src/owner/writer.rs` | `a DeletePlaced is routed to the place of its row's iid at its locality value` | **MOVED BACK** | Restored in `placed-row-keys.json` on `shard/src/owner/writer.rs` + `shell_gate.py`. |
+| `placed-row-keys.json` | `shard/src/owner/writer.rs` | `a placed delete is row work, not home's alone` | **MOVED BACK** | Restored in `placed-row-keys.json` on `shard/src/owner/writer.rs` + `shell_gate.py`. |
+| `placed-row-keys.json` | `shard/src/owner/writer.rs` | `a placed delete never gates a grant` | **MOVED BACK** | Restored in `placed-row-keys.json` on `shard/src/owner/writer.rs` + `shell_gate.py`. |
+| `window-pending.json` | `shard/src/owner/writer.rs` | `a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound` | **MOVED BACK** | Restored in `window-pending.json` on `shard/src/owner/writer.rs` + `shell_gate.py`. |
+| `window-pending.json` | `shard/src/owner/writer.rs` | `a shard writer's window-pending answer releases its versions and writes no frame` | **MOVED BACK** | Restored in `window-pending.json` on `shard/src/owner/writer.rs` + `shell_gate.py`. |
+| `window-pending.json` | `shard/src/owner/writer/cross.rs` | `a cross-shard coordinator judges a write's not_before on its grant's keeper-witnessed lower bound and answers window-pending without a frame` | **MOVED BACK** | Restored in `window-pending.json` on `shard/src/owner/writer/cross.rs` + `shell_gate.py`. |
 
 ## 3. New shell `shard-clock.json` (shard-restore follow-up, SHARD design review 2026-12-07)
 
@@ -180,7 +180,7 @@ The orchestrator's ruling with finish-rtdb deletes the unscoped mode of a placed
 | `scoped-erase.json` | `shard/src/multi/writer/scope_jobs.rs` | `a file's sidecar is published only after its pairs are registered` | **GONE BY DESIGN** | No sidecar is backfilled. |
 | `scoped-erase.json` | `shard/src/multi/writer/scope_jobs.rs` | `home appends Scoped only once its own scan is complete and every shard's is` | **MOVED** | `first-split.json`, `the first Place of a database never appends before its registration scan completes` (in-process and seated splits) + mutants. |
 | `scoped-erase.json` | `shard/src/multi/writer/scope_jobs.rs` | `a scan fired before the database registers units waits for its switch, and runs nothing` | **MOVED** | `first-split.json`, `the scan runs only at home, between the first Prepare and the first Place` + mutants. |
-| `scoped-erase.json` | `shard/src/writer.rs` | `the switch-over arms the scan of every owner before it appends Registering, so a writer that stops in between arms them again` | **MOVED** | `first-split.json`, `each batch the scan registers is one durable FirstSplitScan record, so its progress survives a crash` and `the first Place ... never appends before ...`: a split interrupted mid-scan is run again and scans again. |
+| `scoped-erase.json` | `shard/src/owner/writer.rs` | `the switch-over arms the scan of every owner before it appends Registering, so a writer that stops in between arms them again` | **MOVED** | `first-split.json`, `each batch the scan registers is one durable FirstSplitScan record, so its progress survives a crash` and `the first Place ... never appends before ...`: a split interrupted mid-scan is run again and scans again. |
 | `scoped-erase.json` | `shard/src/multi/writer/scope_jobs.rs` | `a scan is armed for every owner of the database, home and each shard that owns a place, and for no other` | **GONE BY DESIGN** | Only home scans, once. |
 | `erasure-removal.json` | `fold-persisted/src/catalog/publish.rs` | `a unit set sidecar is admitted over a file an erase has reached, being a superset of what remains (K11)` | **GONE BY DESIGN** | No file predates the sets, so no sidecar is derived; replaced by `a unit set is written with its file, never added to a live file by a derived publication (K11)` on `publish_record.rs` + mutants. |
 

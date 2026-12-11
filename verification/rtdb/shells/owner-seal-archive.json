@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home_log.rs"
+        "rust/crates/shard/src/owner/home/log.rs"
       ],
       "require": {
         "an owner writer keeps the packs its append made due in its own archive before the append answers (R79 §3.2)": "if\\s+let\\s+Some\\(archive\\)\\s+=\\s+\\&self\\.archive\\s+\\{\\s*archive\\.keep_committed\\(seat,\\s+Lsn\\(first\\.0\\s+\\-\\s+1\\),\\s+last\\)\\.await\\?;\\s*\\}\\s*let\\s+seal\\s+=\\s+seat\\.writer\\.committed_seal\\(last\\)\\.await[\\s\\S]*?Ok\\(HomeAppended\\s+\\{\\s+seal:\\s+seal\\.chain,\\s+upper\\s+\\}\\)"

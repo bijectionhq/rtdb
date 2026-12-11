@@ -76,7 +76,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a read of the cells a merge gives home waits for the merge's composition (SHARD-v2 R60 P1 M4)": "&&\\s*\\(self\\.shard\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*change\\.places"
@@ -151,7 +151,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/tests/model/differential.rs"
+        "rust/crates/shard/src/owner/tests/differential.rs"
       ],
       "require": {
         "the N = 1 structural law refuses a root in the masked format, holding a merge, or reading a file masked (SHARD-v2 R60 P1 §8, BYTES)": "if\\s*catalog\\.writes_masked_format\\(\\)\\?\\s*\\|\\|\\s*!catalog\\.pending_merges\\(\\)\\.is_empty\\(\\)\\s*\\|\\|\\s*!catalog\\.composed_merges\\(\\)\\.is_empty\\(\\)\\s*\\{[\\s\\S]*?if\\s*catalog\\.masked_files\\(\\&table\\)\\s*!=\\s*0\\s*\\|\\|\\s*catalog\\.tries\\(\\&table\\)\\.await\\?\\.files\\(\\)\\.iter\\(\\)\\.any\\(\\|file\\|\\s*file\\.serving_cells\\.is_some\\(\\)\\)\\s*\\{"

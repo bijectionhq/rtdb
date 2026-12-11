@@ -29,7 +29,7 @@ use super::index_read::{IndexSections, SectionSource};
 use super::pinned::{PinnedCut, PinnedShard};
 use rtdb_index::text::epochs::{EpochSelection, PartitionBudget, PartitionLimit, PublishedStatistics, TextEpochs};
 use rtdb_value::{labels::RowAccess, timestamp::Timestamp};
-use super::read::ShardReads;
+use crate::owner::reads::fresh::ShardReads;
 
 /// One shard's part of a ranked read: its sections of the key over the range at the cut, and the places it serves.
 struct RankedPart {
@@ -204,7 +204,7 @@ impl ShardReads {
         // The cut's one time, the function every pinned read takes (home's time of the version line at the cut).
         let time = cut.time(source).await?;
         for (shard, places) in routed {
-            let part = cut.part(shard).ok_or_else(|| super::read::not_running(shard))?;
+            let part = cut.part(shard).ok_or_else(|| crate::owner::reads::fresh::not_running(shard))?;
             parts.insert(shard, RankedPart { sections: part.index(source, key, range).await?, places });
         }
         cut.require_held()?;

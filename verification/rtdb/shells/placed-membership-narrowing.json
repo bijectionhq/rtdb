@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/pinned.rs"
+        "rust/crates/shard/src/owner/reads/pinned.rs"
       ],
       "require": {
         "only a selector with neither places nor a membership group reads the whole data table; an indexed selector opens its group's owners and its admitted members' (ix-placeset a88ca2c04f, SHARD-v2 R41/R43)": "if\\s+places\\.is_empty\\(\\)\\s+&&\\s+membership\\.is_none\\(\\)\\s+\\{\\s+shards\\.extend\\(self\\.every_shard\\(\\)\\);",

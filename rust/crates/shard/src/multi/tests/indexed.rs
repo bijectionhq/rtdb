@@ -859,7 +859,7 @@ async fn an_ordered_witnessed_guard_judges_every_owners_part_once_and_names_the_
     ) -> Vec<rtdb_tx::transact::WitnessPart> {
         let mut parts = Vec::new();
         for (shard, head) in [(ShardId::HOME, home.head()), (ShardId(1), one.head())] {
-            parts.push(crate::witness::ordered_witness_part(placement, shard, head, buffers, witness, scope, before, &ranked_places).await.unwrap());
+            parts.push(crate::owner::reads::witness::ordered_witness_part(placement, shard, head, buffers, witness, scope, before, &ranked_places).await.unwrap());
         }
         parts
     }
@@ -1180,7 +1180,7 @@ async fn a_sharded_inherited_mask_corrects_df_and_length_at_whole_and_split_plac
     }]);
     let mask = LineageMask { erases: vec![(DatabaseId([9; 16]), Version(7))], rows: Vec::new(), subjects };
     let fold = |head: &rtdb_fold_persisted::head::HeadState, shard| {
-        crate::text_sum::fold_lineage_mask(head, shard, at, &mask, head.meta.census_fold().clone()).unwrap()
+        crate::owner::reads::text_sum::fold_lineage_mask(head, shard, at, &mask, head.meta.census_fold().clone()).unwrap()
     };
 
     let folded = fold(&one, ShardId(1));
@@ -1260,7 +1260,7 @@ async fn a_placed_census_guard_merges_every_owner_at_the_predecessor_and_conflic
     let premise = witness.footprint().place_census_premise().unwrap().clone();
     let (buffers, placement, scope) = (buffers_of(&database), database.home.placement(), ReaderScope::Unrestricted);
 
-    let judged = crate::census::judge_placed_census(&heads(&home, &one), &placement, &buffers, &witness, &premise, &scope, &family, minted)
+    let judged = crate::owner::reads::census::judge_placed_census(&heads(&home, &one), &placement, &buffers, &witness, &premise, &scope, &family, minted)
         .await.unwrap();
     assert!(matches!(judged, OwnerJudgment::Checked { first: None, .. }), "nothing changed since the census");
 
@@ -1268,7 +1268,7 @@ async fn a_placed_census_guard_merges_every_owner_at_the_predecessor_and_conflic
     let reply = home.run(std::slice::from_ref(&request)).await;
     let rewritten = Version(version(&reply[0]));
     one.catch_up().await.unwrap();
-    let judged = crate::census::judge_placed_census(&heads(&home, &one), &placement, &buffers, &witness, &premise, &scope, &family, rewritten)
+    let judged = crate::owner::reads::census::judge_placed_census(&heads(&home, &one), &placement, &buffers, &witness, &premise, &scope, &family, rewritten)
         .await.unwrap();
     assert!(matches!(judged, OwnerJudgment::Checked { first: None, .. }), "a later put of a listed place is no new place");
 
@@ -1276,12 +1276,12 @@ async fn a_placed_census_guard_merges_every_owner_at_the_predecessor_and_conflic
     let reply = home.run(std::slice::from_ref(&request)).await;
     let created = Version(version(&reply[0]));
     one.catch_up().await.unwrap();
-    let judged = crate::census::judge_placed_census(&heads(&home, &one), &placement, &buffers, &witness, &premise, &scope, &family, created)
+    let judged = crate::owner::reads::census::judge_placed_census(&heads(&home, &one), &placement, &buffers, &witness, &premise, &scope, &family, created)
         .await.unwrap();
     assert!(matches!(judged, OwnerJudgment::Checked { first: Some(first), .. } if first == created), "a new place conflicts at the predecessor");
 
     let stale_premise = stale.footprint().place_census_premise().unwrap().clone();
-    let judged = crate::census::judge_placed_census(&heads(&home, &one), &placement, &buffers, &stale, &stale_premise, &scope, &family, created)
+    let judged = crate::owner::reads::census::judge_placed_census(&heads(&home, &one), &placement, &buffers, &stale, &stale_premise, &scope, &family, created)
         .await.unwrap();
     assert!(matches!(judged, OwnerJudgment::Invalid), "evidence under another erasure state is never judged");
 }
@@ -1318,7 +1318,7 @@ async fn judge_range(
     page: &rtdb_index::witness::PlaceCensusRangePremise, before: Version,
 ) -> rtdb_tx::transact::OwnerJudgment {
     let scope = rtdb_value::labels::ReaderScope::Unrestricted;
-    crate::census::judge_placed_census_range(&heads, &database.home.placement(), &buffers_of(database), witness, page, &scope, family, before)
+    crate::owner::reads::census::judge_placed_census_range(&heads, &database.home.placement(), &buffers_of(database), witness, page, &scope, family, before)
         .await.unwrap()
 }
 
@@ -1392,7 +1392,7 @@ async fn every_owner_must_keep_the_named_hold_exactly_as_home_recorded_it() {
     let one = database.writer(ShardId(1), 1).await.head().clone();
     let hold = feed_hold();
     let certify = |owners: &[(ShardId, HeadState)]| {
-        crate::census::certify_holds(owners.iter().map(|(shard, head)| (*shard, head)), &hold)
+        crate::owner::reads::census::certify_holds(owners.iter().map(|(shard, head)| (*shard, head)), &hold)
     };
     let kept = keeping(&home, super::named_floors::feed(1, 2));
     let other = keeping(&one, rtdb_fold_persisted::sections::HistoryPin { original_at: Some(Version(3)), ..super::named_floors::feed(1, 2) });
@@ -1555,7 +1555,7 @@ async fn a_placed_indexed_guard_unions_every_registry_owner_and_judges_the_regis
     };
     let predicate = granted_parts();
 
-    let absent = crate::writer::select_indexed_guard(&predicate, None, basis(minted, &home), &heads(&home, &one), &placement, &buffers,
+    let absent = crate::owner::writer::select_indexed_guard(&predicate, None, basis(minted, &home), &heads(&home, &one), &placement, &buffers,
         &scope, minted, &ranked_places).await.unwrap().ok().expect("every owner answers at the predecessor");
     assert_eq!(absent.data.expect("the registry names destinations").places,
         BTreeSet::from([b"team\0a".to_vec(), b"team\0b".to_vec()]), "two grants of one member are one destination");
@@ -1565,13 +1565,13 @@ async fn a_placed_indexed_guard_unions_every_registry_owner_and_judges_the_regis
     let reply = home.run(std::slice::from_ref(&request)).await;
     let regranted = Version(version(&reply[0]));
     one.catch_up().await.unwrap();
-    let unchanged = crate::writer::select_indexed_guard(&predicate, Some(minted), basis(minted, &home), &heads(&home, &one), &placement,
+    let unchanged = crate::owner::writer::select_indexed_guard(&predicate, Some(minted), basis(minted, &home), &heads(&home, &one), &placement,
         &buffers, &scope, regranted, &ranked_places).await.unwrap().ok().expect("the basis is retained");
     assert_eq!(unchanged.registry_changed, Some(regranted), "a new grant since the basis is the guard's first registry change");
     assert_eq!(unchanged.data.expect("the basis names destinations").places.len(), 2, "the destinations are the basis's, not the head's");
 
     // A basis before the registry was defined is never judged unchanged: it refuses or names a change.
-    let early = crate::writer::select_indexed_guard(&predicate, Some(Version(0)), basis(Version(0), &home), &heads(&home, &one),
+    let early = crate::owner::writer::select_indexed_guard(&predicate, Some(Version(0)), basis(Version(0), &home), &heads(&home, &one),
         &placement, &buffers, &scope, regranted, &ranked_places).await.unwrap();
     assert!(!matches!(early, Ok(ref selection) if selection.registry_changed.is_none()),
         "a basis before the registry existed never reads as an unchanged registry");

@@ -58,7 +58,7 @@ Production correspondence (`shells/timed-global.json`):
 - `rust/crates/tx/src/log_entry.rs`: `gates_shard_grants`, `sections_masking` (`gates`), `folds_on_shards`
   (`foldsOnShards`).
 - `rust/crates/tx/src/replay.rs`: `fold_global`'s `TxBatch` arm, `fold_global_effects` (`replayFolds`).
-- `rust/crates/shard/src/writer.rs`: `ShardWriter::apply_global`'s `TxBatch` arm (`liveApplies`),
+- `rust/crates/shard/src/owner/writer.rs`: `ShardWriter::apply_global`'s `TxBatch` arm (`liveApplies`),
   `may_gate`.
 - `rust/crates/writer/src/multi/writer.rs` `plan` and `rust/crates/tx/src/transact/entry.rs`
   `TransactionRecord::entry`: the frame's sections are the transaction's metadata sections, then its `TxBatch`.

@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "exclude": ["rust/crates/shard/src/multi/tests.rs", "rust/crates/shard/src/multi/tests/**/*.rs"],
+      "exclude": ["rust/crates/shard/src/test_support.rs", "rust/crates/shard/src/multi/tests.rs", "rust/crates/shard/src/multi/tests/**/*.rs", "rust/crates/shard/src/owner/tests.rs", "rust/crates/shard/src/owner/tests/**/*.rs", "rust/crates/shard/src/owner/reads/text_sum.rs"],
       "paths": [
         "rust/crates/tx/src/[!t]*.rs",
         "rust/crates/tx/src/t[!e]*.rs",
@@ -13,9 +13,8 @@
         "rust/crates/tx/src/transaction_api/**/*.rs",
         "rust/crates/tx/src/typed/**/*.rs",
         "rust/crates/tx/src/values/**/*.rs",
-        "rust/crates/shard/src/[!t]*.rs",
-        "rust/crates/shard/src/t[!e]*.rs",
-        "rust/crates/shard/src/writer/**/*.rs",
+        "rust/crates/shard/src/*.rs",
+        "rust/crates/shard/src/owner/**/*.rs",
         "rust/crates/shard/src/multi/**/*.rs",
         "rust/crates/shard/src/placement/**/*.rs",
         "rust/crates/database/src/**/*.rs",
@@ -77,7 +76,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/text_sum.rs"
+        "rust/crates/shard/src/owner/reads/text_sum.rs"
       ],
       "forbid": {
         "no consumer reads one owner's own or absorbed text partial on its own: a share is read only through the sum over own and absorbed partials (SHARD-v2 R57 \u00a73.1) (cut sum)": "\\.own_text_partial\\(",
@@ -129,7 +128,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "a placed total's kept counts sum the merged timeline of every owner of the place at the cut (SHARD-v2 R57 \u00a73.1)": "for \\(shard, head\\) in &self\\.heads \\{\\s*if !owners\\.contains\\(shard\\) \\{\\s*continue;\\s*\\}\\s*for \\(time, count\\) in head\\.meta\\.kept_count_timeline\\(section, place, through\\) \\{\\s*\\*merged\\.entry\\(time\\)\\.or_default\\(\\) \\+= count;"

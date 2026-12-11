@@ -2,12 +2,12 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs",
-        "rust/crates/shard/src/lane.rs",
+        "rust/crates/shard/src/owner/writer.rs",
+        "rust/crates/shard/src/owner/lane.rs",
         "rust/crates/shard/src/multi/home.rs",
         "rust/crates/shard/src/multi/home/own.rs",
         "rust/crates/shard/src/multi/home/mark.rs",
-        "rust/crates/shard/src/read.rs",
+        "rust/crates/shard/src/owner/reads/fresh.rs",
         "rust/crates/shard/src/multi/own/own_log.rs",
         "rust/crates/fold-persisted/src/sections.rs",
         "rust/crates/tx/src/replay.rs"
@@ -18,8 +18,8 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/lane.rs",
-        "rust/crates/shard/src/writer.rs",
+        "rust/crates/shard/src/owner/lane.rs",
+        "rust/crates/shard/src/owner/writer.rs",
         "rust/crates/shard/src/multi/home/mark.rs",
         "rust/crates/shard/src/multi/home/own.rs"
       ],
@@ -285,7 +285,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/flush.rs"
+        "rust/crates/shard/src/owner/flush.rs"
       ],
       "require": {
         "the unpublished gate passes a registration through to its port": "async\\s+fn\\s+register\\(&self,\\s*held:\\s*Option<u64>\\)\\s*->\\s*Result<Registration>\\s*\\{\\s*self\\.port\\.register\\(held\\)\\.await\\s*\\}"
@@ -313,7 +313,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/read.rs"
+        "rust/crates/shard/src/owner/reads/fresh.rs"
       ],
       "require": {
         "a registration renews through its port every third of the lease home answered": "let\\s+period\\s*=\\s*\\(first\\.ttl\\s*/\\s*3\\)\\.clamp\\("

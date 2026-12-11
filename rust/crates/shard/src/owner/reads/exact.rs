@@ -14,7 +14,7 @@ use std::sync::Arc;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
-use super::port::{CommittedFrame, GlobalRecord};
+use crate::port::{CommittedFrame, GlobalRecord};
 
 /// The code of the refusal of an exact read at a version below every root a shard has listed: an older root of roots
 /// names the root it starts from.
@@ -153,7 +153,7 @@ async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, globa
                     .decode()?;
                 let head = state.head();
                 let census = head.load_lineage_mask_census(&snapshot.entries, own).await?;
-                let folded = crate::text_sum::fold_lineage_mask(head, own, global.version.0, &mask, census)?;
+                let folded = crate::owner::reads::text_sum::fold_lineage_mask(head, own, global.version.0, &mask, census)?;
                 state.rebase(crate::kept_owner::settle_masked_rows(folded, own, global.version.0, &mask.rows)?)?;
             }
             // SHARD-v2 A13: a history floor raise folds at home's version, as the live shard folds it.
@@ -181,7 +181,7 @@ async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, globa
 
 /// Folds what home's global record at `version` does to the escrowed-bound blocks lying at `own` (SHARD-v2 R59): a definition
 /// that ends a bound deletes each block where its key names, as the live shard writer folds it
-/// ([`super::ShardWriter::fold_bound_blocks`]). Home's part folds its own frames whole.
+/// ([`crate::ShardWriter::fold_bound_blocks`]). Home's part folds its own frames whole.
 async fn fold_bound_blocks(
     state: &mut TransactState, buffers: &Arc<BufferPool>, version: Version, sections: &rtdb_history::Entry, own: ShardId,
 ) -> Result<()> {

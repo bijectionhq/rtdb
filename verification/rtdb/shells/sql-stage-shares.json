@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "a validated SQL stage-only record is the one refusal a cross decision still turns into shares (SHARD-v2 ix-stage)": "let\\s+stage\\s+=\\s+refused\\s+&&\\s+tx\\.is_sql_stage\\(&head\\.meta\\)\\?;(?:\\s*//[^\\n]*)*\\s+let\\s+recorded\\s+=\\s+refused\\s+&&\\s+tx\\.is_recorded_total_bound_refusal\\(\\);\\s+if\\s+refused\\s+&&\\s+!stage\\s+&&\\s+!recorded\\s+\\{",

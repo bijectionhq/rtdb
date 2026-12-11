@@ -21,7 +21,7 @@ version at or below it. Completeness also waits on open slots and stage-2 lost a
 Production correspondence (`shells/shard-completeness.json`): `rust/crates/shard/src/multi/home.rs`
 `ShardPort::completeness for Home` (`complete`), `Home::complete_through`, `Home::take` (`take`), `Home::release`,
 `HomeState::passed` (`append`'s filter), `Home::admit_batch` (`append`'s admission), `Home::fence` (`fence`);
-`rust/crates/writer/src/multi/sequencer.rs` `Sequencer::{last, took}`; `rust/crates/shard/src/read.rs`
+`rust/crates/writer/src/multi/sequencer.rs` `Sequencer::{last, took}`; `rust/crates/shard/src/owner/reads/fresh.rs`
 `ShardReader::complete`.
 -/
 

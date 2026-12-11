@@ -19,7 +19,7 @@ use rtdb_fold_persisted::persisted::history::basis_retired;
 use rtdb_value::{coord::Version, error::Result};
 use rtdb_writer::plane::CursorCover;
 
-use crate::{Home, ShardReads, index_read::SectionSource, multi::sharded::Sharded};
+use crate::{Home, ShardReads, owner::reads::index_read::SectionSource, multi::sharded::Sharded};
 
 impl Sharded {
     /// [`ShardReads::cover_cursor`] over this runtime's own readers and home.

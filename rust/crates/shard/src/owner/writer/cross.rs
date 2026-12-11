@@ -37,7 +37,7 @@
 //! A definition, a custody change or any other operation only home runs is a global record (V6), never a cross-shard
 //! transaction, and neither is a scoped write nor a global mixed with placed writes: they stay refused, a typed global
 //! (a definition, a drop, an erase by unit in a database that does not scope its erases)
-//! [`GLOBAL_MIXED`](rtdb_tx::errors::GLOBAL_MIXED), the rest [`SHARD_CROSS_SHARD`](super::super::SHARD_CROSS_SHARD), where
+//! [`GLOBAL_MIXED`](rtdb_tx::errors::GLOBAL_MIXED), the rest [`SHARD_CROSS_SHARD`](crate::SHARD_CROSS_SHARD), where
 //! they reach another shard. An erase by unit in a database that scopes its erases is no global: it is one scoped `Xact`
 //! carrying every leg beside it (SHARD-v2 §5.1, R71; [`super::scoped`]). At N = 1 no writer has peers, every key is its own,
 //! and none of this runs.
@@ -59,10 +59,10 @@ use sha2::{Digest, Sha256};
 
 use rtdb_writer::writer::{FEATURES, resolve_prefetched, resolve_rounds};
 use rtdb_writer::writer::row_deadlines::{CursorFiring, GuardedElsewhere};
-use super::super::claims::SHARD_CROSS_SHARD;
-use super::super::exact::fold_exact;
-use super::super::port::{AppendTerms, Ask, FrameBatch, Granted, ScopedAsk, ShardFrame, ShardPort, XactAsk, is_definite, is_stale, late, moved, stale};
-use super::super::read::{READ_PATIENCE, ShardReader, retired_below};
+use crate::claims::SHARD_CROSS_SHARD;
+use crate::owner::reads::exact::fold_exact;
+use crate::port::{AppendTerms, Ask, FrameBatch, Granted, ScopedAsk, ShardFrame, ShardPort, XactAsk, is_definite, is_stale, late, moved, stale};
+use crate::owner::reads::fresh::{READ_PATIENCE, ShardReader, retired_below};
 use crate::multi::xacts::XactEnd;
 use super::entry::{Kind, Ready};
 use super::{Admitted, Planned, READMISSIONS, ShardWriter, home_only, may_gate, replies_of, row_cells, stream_record};
@@ -165,7 +165,7 @@ impl PeerContext<'_> {
 
     /// The time of the version line at `before`, by version (SHARD-v2 V11, R70, ix-interface 2): home's, where its ledger holds
     /// the predecessor; otherwise the batch time `state`, the shard's head, durably records at `before`, as a pinned read's
-    /// durable fallback takes it ([`crate::index_read`]). `Timestamp::MIN` where nothing at or below `before` is recorded.
+    /// durable fallback takes it ([`crate::owner::reads::index_read`]). `Timestamp::MIN` where nothing at or below `before` is recorded.
     async fn predecessor_time(&self, state: &TransactState, buffers: &Arc<BufferPool>) -> Result<Timestamp> {
         if let Some(time) = self.port.cut_time(self.before).await? {
             return Ok(time);
@@ -300,7 +300,7 @@ pub(in crate) fn require_every_owner(round: &ReadSet, owed: &BTreeMap<ReadKey, u
 ///
 /// Every owner of the database, a membership owner that receives no share and writes nothing included, supplies its part of each
 /// witness read at the decision's predecessor `before` in `Use::Unchanged`, over the places it owns there, each routed under its own
-/// table ([`crate::witness::ordered_witness_part`]); all the parts of one witness are judged **once**
+/// table ([`crate::owner::reads::witness::ordered_witness_part`]); all the parts of one witness are judged **once**
 /// ([`rtdb_tx::transact::judge_unchanged_witness_parts`]) before the decision picks a branch. An owner whose evidence cannot be
 /// collected (no peer to read it through, a state below the retention floor) refuses: missing or retired evidence never reads as
 /// no change. The judgments are carried on a copy of the request, which the decision takes as the guard's answer in place of
@@ -354,7 +354,7 @@ pub(super) async fn judge_witnessed(
         // pin, under the deciding writer's family mask; never owner by owner.
         if let Some(premise) = witness.footprint().place_census_premise() {
             let family = Arc::clone(head.snapshot().lineage_erasures());
-            let judgment = crate::census::judge_placed_census(&heads, &placement, buffers, witness, premise, scope, &family, before).await?;
+            let judgment = crate::owner::reads::census::judge_placed_census(&heads, &placement, buffers, witness, premise, scope, &family, before).await?;
             judged = judged.with_owner_judgment(sealed.to_vec(), judgment);
             continue;
         }
@@ -362,14 +362,14 @@ pub(super) async fn judge_witnessed(
         // alone, and only while every owner keeps the hold it was issued under.
         if let Some(page) = witness.footprint().place_census_range_premise() {
             let family = Arc::clone(head.snapshot().lineage_erasures());
-            let judgment = crate::census::judge_placed_census_range(&heads, &placement, buffers, witness, page, scope, &family, before).await?;
+            let judgment = crate::owner::reads::census::judge_placed_census_range(&heads, &placement, buffers, witness, page, scope, &family, before).await?;
             judged = judged.with_owner_judgment(sealed.to_vec(), judgment);
             continue;
         }
         let mut parts = Vec::with_capacity(heads.len());
         let mut unreadable = false;
         for (shard, owner_head) in &heads {
-            match super::super::witness::ordered_witness_part(&placement, *shard, owner_head, buffers, witness, scope, before, &locate).await {
+            match crate::owner::reads::witness::ordered_witness_part(&placement, *shard, owner_head, buffers, witness, scope, before, &locate).await {
                 Ok(part) => parts.push(part),
                 Err(error) if error.is(&invalid) => unreadable = true,
                 Err(error) => return Err(error),
@@ -406,7 +406,7 @@ pub(super) async fn judge_witnessed(
 async fn select_indexed_guards(
     mut judged: GuardedWrite, indexed: &BTreeSet<(rtdb_typed::filter::Predicate, Option<Version>)>, heads: &[(ShardId, HeadState)],
     placement: &rtdb_fold_persisted::history::ShardPlacement, buffers: &Arc<BufferPool>, peers: Option<&PeerContext<'_>>,
-    scope: &rtdb_value::labels::ReaderScope, before: Version, locate: super::super::witness::Locate<'_>,
+    scope: &rtdb_value::labels::ReaderScope, before: Version, locate: crate::owner::reads::witness::Locate<'_>,
 ) -> Result<GuardedWrite> {
     let Some((_, deciding)) = heads.first() else { return Ok(judged) };
     let database = deciding.cut().basis.database_id();
@@ -434,7 +434,7 @@ async fn select_indexed_guards(
 pub(crate) async fn select_indexed_guard(
     predicate: &rtdb_typed::filter::Predicate, since: Option<Version>, cut: Cut, heads: &[(ShardId, HeadState)],
     placement: &rtdb_fold_persisted::history::ShardPlacement, buffers: &Arc<BufferPool>, scope: &rtdb_value::labels::ReaderScope,
-    before: Version, locate: super::super::witness::Locate<'_>,
+    before: Version, locate: crate::owner::reads::witness::Locate<'_>,
 ) -> Result<std::result::Result<rtdb_typed::submit::IndexedGuardSelection, rtdb_typed::submit::IndexedGuardError>> {
     use rtdb_typed::submit::{ChangeError, IndexedGuardBasis, IndexedGuardError, IndexedGuardSelection};
     let unavailable = IndexedGuardError::History(ChangeError::Unavailable);
@@ -442,7 +442,7 @@ pub(crate) async fn select_indexed_guard(
     let mut selected: Option<IndexedGuardBasis> = None;
     for (shard, owner_head) in heads {
         let refused = std::sync::Mutex::new(None);
-        let owns = super::super::witness::owns_at(placement, *shard, owner_head, before, locate, &refused);
+        let owns = crate::owner::reads::witness::owns_at(placement, *shard, owner_head, before, locate, &refused);
         let part = rtdb_tx::transact::indexed_guard_part(owner_head, buffers, predicate, since, cut, scope, &owns).await?;
         drop(owns);
         if let Some(error) = refused.into_inner().expect("the refusal lock is not poisoned") {
@@ -462,7 +462,7 @@ pub(crate) async fn select_indexed_guard(
     let registry_changed = if since.is_some() {
         let mut parts = Vec::with_capacity(heads.len());
         for (shard, owner_head) in heads {
-            match super::super::witness::ordered_witness_part(placement, *shard, owner_head, buffers, &selected.registry, scope, before, locate).await {
+            match crate::owner::reads::witness::ordered_witness_part(placement, *shard, owner_head, buffers, &selected.registry, scope, before, locate).await {
                 Ok(part) => parts.push(part),
                 Err(error) if error.is(&invalid) => return Ok(Err(unavailable)),
                 Err(error) => return Err(error),
@@ -1433,7 +1433,7 @@ impl ShardWriter {
     /// a shard outside `participants` is a miss. The transaction's receipt row is in the share of the shard owning its
     /// anchor, this one, which always has a share.
     async fn decide_cross(
-        &mut self, ready: &Ready<'_>, grant: super::super::port::ShardGrant, admission: &mut Admission, floor: Timestamp,
+        &mut self, ready: &Ready<'_>, grant: crate::port::ShardGrant, admission: &mut Admission, floor: Timestamp,
         opened: &dyn ClaimVerifier, participants: &BTreeSet<ShardId>,
     ) -> Result<Decided> {
         let request: &GuardedWrite = &ready.transact;
@@ -1547,7 +1547,7 @@ impl ShardWriter {
     /// owner at the one version `v` of the `Xact`, or on none. The decision reads this shard's own copy of the generation,
     /// which every owner holds alike, since every earlier change of it was the same `Xact`.
     async fn decide_router_cross(
-        &mut self, kernel: &Request, grant: super::super::port::ShardGrant, admission: &mut Admission, participants: &BTreeSet<ShardId>,
+        &mut self, kernel: &Request, grant: crate::port::ShardGrant, admission: &mut Admission, participants: &BTreeSet<ShardId>,
     ) -> Result<Decided> {
         let buffers = Arc::clone(&self.buffers);
         let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();

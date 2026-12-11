@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/carries.rs"
+        "rust/crates/shard/src/owner/writer/carries.rs"
       ],
       "require": {
         "a shard confirms an erase's totals only once it applied the erase (SHARD-v2 ix-guard, R28)": "!carried\\.is_empty\\(\\) && self\\.applied_through\\(\\) <= erased_at",

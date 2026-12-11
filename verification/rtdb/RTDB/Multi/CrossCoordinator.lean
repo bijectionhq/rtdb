@@ -25,13 +25,13 @@ committed iff the committed `Settle` landed before it; a committed attempt whose
 writer's published head only. This is bound in the shell, not modelled.
 
 Production correspondence (`shells/cross-coordinator.json`):
-- `shard/src/writer/cross.rs`: `PeerContext::state_at`, `peer_context`, `resolve_across`,
+- `shard/src/owner/writer/cross.rs`: `PeerContext::state_at`, `peer_context`, `resolve_across`,
   `ShardWriter::{admit_cross, cross_attempt, decide_cross, fold_own_ending}`.
-- `shard/src/writer.rs`: `run` (a write on several shards runs alone through `transact_cross`) and the
+- `shard/src/owner/writer.rs`: `run` (a write on several shards runs alone through `transact_cross`) and the
   granted decision's `peer_context` and `resolve_across`.
-- `shard/src/exact.rs`: `fold_exact`, `folds_at`; `tx/src/replay.rs`: the `Apply` fold;
+- `shard/src/owner/reads/exact.rs`: `fold_exact`, `folds_at`; `tx/src/replay.rs`: the `Apply` fold;
   `tx/src/log_entry.rs`: `share_for`; `shard/src/multi/xacts.rs`: `SlotLedger::admit`;
-  `shard/src/lane.rs`: `Routes` as `PeerReads`.
+  `shard/src/owner/lane.rs`: `Routes` as `PeerReads`.
 -/
 
 namespace RTDB.Multi.CrossCoordinator

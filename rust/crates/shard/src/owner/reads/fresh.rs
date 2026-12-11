@@ -75,8 +75,8 @@ pub struct ShardProgress {
     /// ([`ReadPin`]).
     pins: Arc<ReadPins>,
     /// Whether the shard's writer runs on another node, or the progress is a follower's: its state is read through its database
-    /// ([`super::RemotePeers`]), and no trim or compaction of that database reads [`ShardProgress::pin`]. A cut over it holds its
-    /// retention as a read lease at home instead ([`super::ReadLease`], SHARD-v2 ix-interface 2).
+    /// ([`crate::RemotePeers`]), and no trim or compaction of that database reads [`ShardProgress::pin`]. A cut over it holds its
+    /// retention as a read lease at home instead ([`crate::ReadLease`], SHARD-v2 ix-interface 2).
     remote: bool,
 }
 
@@ -500,7 +500,7 @@ pub struct ShardReads {
     pub sealer: Option<Arc<dyn super::evidence::OwnerSealer>>,
     /// The database's fork family closure, which every read of an owner is admitted under (SHARD-v2 R52,
     /// [`ShardReads::admit_family`]).
-    pub family: Arc<super::FamilyClosure>,
+    pub family: Arc<crate::FamilyClosure>,
 }
 
 /// One shard's part of a fresh read: the state its writer published, which holds every frame of its stream at or
@@ -515,7 +515,7 @@ pub struct ShardHead {
 #[derive(Clone, Debug)]
 pub struct FreshRead {
     pub version: Version,
-    /// Each owner's state, admitted under [`FreshRead::family`] ([`admit_owner`](super::admit_owner)).
+    /// Each owner's state, admitted under [`FreshRead::family`] ([`admit_owner`](crate::admit_owner)).
     pub heads: Vec<ShardHead>,
     /// The committed family mask the read was admitted under (SHARD-v2 R52).
     pub family: Arc<LineageErasures>,
@@ -734,7 +734,7 @@ pub fn birth_cell_of(locator: &rtdb_tx::typed::placer::Locator, head: &HeadState
     let locator = locator.clone();
     let head = head.clone();
     Arc::new(move |row: &rtdb_history::row_deadline::RowAddress| {
-        let cell = super::writer::row_cell_by(&locator, &row.table, &row.row_key);
+        let cell = crate::owner::writer::row_cell_by(&locator, &row.table, &row.row_key);
         if cfg!(debug_assertions)
             && let rtdb_value::cell::Cell::At(_) = cell
             && rtdb_typed::model::typed_table(&row.table.schema, &row.table.table)
@@ -772,7 +772,7 @@ impl ShardReads {
             progress.publish(&head, streamed);
             readers.insert(shard, ShardReader::new(shard, home_epoch, Arc::clone(&port), progress));
         }
-        Ok(Self { readers, placement, born: BTreeMap::new(), sealer: None, family: super::FamilyClosure::committed(committed) })
+        Ok(Self { readers, placement, born: BTreeMap::new(), sealer: None, family: crate::FamilyClosure::committed(committed) })
     }
 }
 
@@ -800,7 +800,7 @@ impl ShardReads {
             });
         }
         let cell = match head {
-            Some(head) => super::writer::row_cell(&head, table, row_key),
+            Some(head) => crate::owner::writer::row_cell(&head, table, row_key),
             None => rtdb_value::cell::Cell::Home,
         };
         self.deadline_owner_of(home, cell).map(DeadlineHolders::One)
@@ -923,14 +923,14 @@ impl ShardReads {
         let family = self.admit_family().await?;
         let heads = readers.iter().map(|reader| {
             let head = reader.head().ok_or_else(|| not_running(reader.shard()))?;
-            Ok(ShardHead { shard: reader.shard(), head: super::admit_owner(&head, &family) })
+            Ok(ShardHead { shard: reader.shard(), head: crate::admit_owner(&head, &family) })
         }).collect::<Result<Vec<ShardHead>>>()?;
         Ok(FreshRead { version, heads, family })
     }
 
     /// The committed family mask a read of these owners is admitted under (SHARD-v2 R52): the database's family closure read
-    /// afresh at the family's publication boundary ([`FamilyClosure::admit`](super::FamilyClosure::admit)), never a member's
-    /// resolution of it. Every owner state the shard runtime hands a read is admitted under it ([`admit_owner`](super::admit_owner)):
+    /// afresh at the family's publication boundary ([`FamilyClosure::admit`](crate::FamilyClosure::admit)), never a member's
+    /// resolution of it. Every owner state the shard runtime hands a read is admitted under it ([`admit_owner`](crate::admit_owner)):
     /// [`ShardReads::fresh`] and [`ShardReads::pin_cut`], which every pinned, ranked, witness, certified and coverage read opens.
     pub async fn admit_family(&self) -> Result<Arc<LineageErasures>> {
         let ancestors = self.readers.values().find_map(ShardReader::head)
@@ -952,7 +952,7 @@ pub fn retired_below(floor: Option<rtdb_fold_persisted::history::RaisedFloor>, a
     }
 }
 
-pub(super) fn not_running(shard: ShardId) -> Anomaly {
+pub(crate) fn not_running(shard: ShardId) -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "No writer of a shard the read touches serves here")
         .with_context("shard", shard.0.into())
 }

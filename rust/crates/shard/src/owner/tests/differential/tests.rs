@@ -10,7 +10,7 @@
 //! then copy them in). From then on they change only in an explicit commit that names the format change it absorbs, for
 //! example "re-capture: pass B sections".
 
-use super::differential::{self, WORKLOADS};
+use super::{self as differential, WORKLOADS};
 
 #[tokio::test]
 async fn n1_frames_keyring_names_and_units_equal_the_pre_shard_build() {

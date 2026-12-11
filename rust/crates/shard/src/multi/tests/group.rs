@@ -88,7 +88,7 @@ async fn writes_queued_at_a_shard_writer_are_one_grant_and_one_append_in_arrival
     assert!(versions.windows(2).all(|pair| pair[0] < pair[1]), "decided in arrival order at ascending versions: {versions:?}");
     assert_eq!(*tally.grants.lock().unwrap(), vec![4], "one grant request for the batch, one ask per write");
     assert_eq!(*tally.appends.lock().unwrap(), vec![4], "one append of the batch's four frames");
-    let landed = database.own_frames(ShardId(1)).iter().filter(|(_, frame)| crate::writer::holds_transaction(&frame.sections)).count();
+    let landed = database.own_frames(ShardId(1)).iter().filter(|(_, frame)| crate::owner::writer::holds_transaction(&frame.sections)).count();
     assert_eq!(landed, 4, "the shard's own log holds each write's frame");
 }
 

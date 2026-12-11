@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home/times.rs"
+        "rust/crates/shard/src/owner/home/times.rs"
       ],
       "require": {
         "v⁺ is the first timed grant above v whose time exceeds the line's at v, bounded from above where the ledger holds nothing at v (SHARD-v2 R60 P1 §4)": "let\\s*at\\s*=\\s*self\\.at\\(v\\)\\.or_else\\(\\|\\|\\s*self\\.times\\.values\\(\\)\\.next\\(\\)\\.copied\\(\\)\\)\\?;\\s*self\\.times\\.range\\(Version\\(v\\.0\\.saturating_add\\(1\\)\\)\\.\\.\\)\\.find\\(\\|\\(_,\\s*time\\)\\|\\s*\\*\\*time\\s*>\\s*at\\)\\.map\\(\\|\\(version,\\s*_\\)\\|\\s*\\*version\\)"
@@ -97,7 +97,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a live owner folds home's CarriesFolded at its version (SHARD-v2 R60 P1 K-a)": "<rtdb_fold_persisted::history::CarriesFolded\\s*as\\s*Schema>::NAME\\s*=>\\s*\\{\\s*self\\.pipeline\\.fold_control\\(\\|owner\\|\\s*owner\\.fold_control\\(section,\\s*global\\.version\\.0\\)\\)\\?;\\s*\\}"
@@ -105,7 +105,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/exact.rs"
+        "rust/crates/shard/src/owner/reads/exact.rs"
       ],
       "require": {
         "an owner's replay folds home's CarriesFolded at its version, as the live owner does (SHARD-v2 R60 P1 K-a)": "<rtdb_fold_persisted::history::CarriesFolded\\s*as\\s*Schema>::NAME\\s*=>\\s*\\{\\s*state\\.fold_control\\(\\|owner\\|\\s*owner\\.fold_control\\(section,\\s*global\\.version\\.0\\)\\)\\?;\\s*\\}"

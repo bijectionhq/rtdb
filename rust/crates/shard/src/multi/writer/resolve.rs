@@ -10,7 +10,7 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::{request::FamilyResolution, transact::{Receipt, ResolvedTransact, TransactionRecord}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
-use super::super::port::{FrameBatch, is_definite};
+use crate::port::{FrameBatch, is_definite};
 use super::ShardWriter;
 
 impl ShardWriter {

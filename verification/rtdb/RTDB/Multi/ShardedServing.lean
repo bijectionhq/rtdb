@@ -66,7 +66,7 @@ Production correspondence (`shells/sharded-serving.json`):
 - `rust/crates/session/src/cut.rs`: `statement_shards`; `rust/crates/database/src/placement.rs`:
   `Placement::read_shards`; `rust/crates/plan/src/access.rs`: `TableKeys::for_scan` (point access), `ScanKeys::places`.
 - `rust/crates/database/src/feeds/merged.rs`: `owned_window`, `merged_change_page`.
-- `rust/crates/shard/src/read.rs`: `ShardReads::{every_shard, fresh, provable_through}`, `not_running`
+- `rust/crates/shard/src/owner/reads/fresh.rs`: `ShardReads::{every_shard, fresh, provable_through}`, `not_running`
   (rules `a read or feed covers every owner shard of the ranges it touches`, `a follower proves nothing through a shard
   no writer serves`, and, on `merged_changes`, `the merged feed's progress is bounded by every placed owner's provable
   version`; their mutants are `Controls.everyRunning`, `Controls.provableUnguarded` and the feed over the running

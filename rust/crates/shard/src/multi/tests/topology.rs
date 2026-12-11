@@ -1118,7 +1118,7 @@ async fn a_split_carries_the_kept_totals_of_the_moved_places_though_the_givers_l
 async fn an_answer_guards_kept_total_sums_the_partials_of_the_places_owners_only() {
     use rtdb_fold_persisted::history::KeptCarries;
     use rtdb_tx::transact::OwnerKept;
-    use crate::writer::OwnerPartials;
+    use crate::owner::writer::OwnerPartials;
     use rtdb_value::timestamp::Timestamp;
     fn hold(writer: &mut ShardWriter, carries: &KeptCarries) {
         let head = writer.head().clone();
@@ -1578,7 +1578,7 @@ fn hold_carries(writer: &mut ShardWriter, carries: &rtdb_fold_persisted::history
 #[tokio::test]
 async fn a_split_place_s_kept_total_sums_the_giver_s_and_the_receiver_s_partials_after_an_erase_at_the_receiver() {
     use rtdb_fold_persisted::history::KeptCarries;
-    use crate::writer::OwnerPartials;
+    use crate::owner::writer::OwnerPartials;
     use rtdb_tx::transact::OwnerKept;
     use rtdb_value::timestamp::Timestamp;
     let database = Database::new();
@@ -2067,7 +2067,7 @@ async fn a_declared_loss_pauses_writes_and_its_succession_moves_the_shard_to_its
 async fn a_signed_answer_replays_over_every_owner_of_its_places_at_the_pin() {
     use std::collections::BTreeSet;
     use rtdb_tx::transact::OwnerKept;
-    use crate::writer::OwnerPartials;
+    use crate::owner::writer::OwnerPartials;
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let home = database.writer(ShardId::HOME, HOME_EPOCH.0).await.with_typed_places(slot_places);

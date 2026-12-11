@@ -37,10 +37,10 @@ touched shard complete through it (`the_reported_version_is_provable_on_every_to
 
 Production correspondence (`shells/idle-marker.json`):
 - `fold-persisted/src/sections.rs`: `IdleMarker`, `idle_marker`, `is_idle_marker`, `is_marker_with_data`.
-- `shard/src/writer.rs`: `append_idle_marker`, `mark_idle`, `close_holes`, `append_control_frame`,
+- `shard/src/owner/writer.rs`: `append_idle_marker`, `mark_idle`, `close_holes`, `append_control_frame`,
   `note_stream_frame`, `real_applied`, `settle_live`; `home.rs`: `append_marker`, `recover_lost`, the reopen branch,
   `HomeState::mark`, `is_marker`, the `admit_batch` refusal.
-- `shard/src/read.rs`: `ShardProgress::{publish, real}`, `ShardReader::fresh`, `fresh_across`,
+- `shard/src/owner/reads/fresh.rs`: `ShardProgress::{publish, real}`, `ShardReader::fresh`, `fresh_across`,
   `ShardReads::{real_below, provable_through}`. `fresh_across`'s wait and its clamp are bound in
   `shells/fresh-read.json` (rules `a read of one shard is fresh, and across shards waits until every touched shard is
   complete through v_r`, whose `checked` is the model's `checked`, and `a fresh read across shards answers at or below

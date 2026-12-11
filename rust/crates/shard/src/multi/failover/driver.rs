@@ -30,12 +30,12 @@ use uuid::Uuid;
 
 use crate::multi::home::Home;
 use crate::multi::own::own_log::ShardDatabases;
-use crate::read::READ_PATIENCE;
+use crate::owner::reads::fresh::READ_PATIENCE;
 use crate::multi::remote::topology::{Seat, complete_registration, fail_over_stalled};
 use crate::multi::remote::seat_candidates::SeatCandidates;
 use crate::multi::remote::seat_intents::{SeatIntents, Seating};
 use crate::multi::topology::FailedOver;
-use crate::writer::SLOT_WINDOW_MAX;
+use crate::owner::writer::SLOT_WINDOW_MAX;
 
 /// One detection interval (SHARD-v2 §4, §7): the period of the driver, and how long a shard may stay unregistered.
 pub const DETECTION_INTERVAL: Duration = READ_PATIENCE;

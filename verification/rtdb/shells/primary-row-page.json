@@ -58,7 +58,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/key_frontier.rs"
+        "rust/crates/shard/src/owner/reads/key_frontier.rs"
       ],
       "require": {
         "a merged owner key page never outruns an owner that stopped early and holds at most one window (SHARD-v2 R57 §3, ix-paging)": "(?s)let order = \\|left: &\\[u8\\], right: &\\[u8\\]\\| if reverse \\{ right\\.cmp\\(left\\) \\} else \\{ left\\.cmp\\(right\\) \\};.*?for window in windows\\.iter\\(\\)\\.filter\\(\\|window\\| !window\\.exhausted\\) \\{\\s*let frontier = window\\.keys\\.last\\(\\)\\.ok_or_else\\(blind_owner\\)\\?;\\s*if bound\\.as_deref\\(\\)\\.is_none_or\\(\\|bound\\| order\\(frontier\\.as_slice\\(\\), bound\\) == Ordering::Less\\) \\{\\s*bound = Some\\(frontier\\.clone\\(\\)\\);.*?if bound\\.as_deref\\(\\)\\.is_none_or\\(\\|bound\\| order\\(key\\.as_slice\\(\\), bound\\) != Ordering::Greater\\) \\{\\s*merged\\.entry\\(key\\)\\.or_default\\(\\)\\.insert\\(window\\.shard\\);.*?keys\\.truncate\\(wanted\\.get\\(\\)\\);\\s*Ok\\(MergedKeys \\{ exhausted: bound\\.is_none\\(\\) && keys\\.len\\(\\) == total, keys \\}\\)"

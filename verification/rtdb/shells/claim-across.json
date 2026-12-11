@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "a claim's cut time is read on every placed shard, home and the decider": "let\\s+every:\\s*BTreeSet<ShardId>\\s*=\\s*placement\\.shards\\(\\)\\.chain\\(\\[ShardId::HOME,\\s*own\\]\\)\\.collect\\(\\);[\\s\\S]*?ReadKey::CutTime\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*every\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),",

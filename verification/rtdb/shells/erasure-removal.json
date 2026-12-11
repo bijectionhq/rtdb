@@ -150,7 +150,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a shard writer's admission never throttles an erase (K11)": "if\\ erasing\\ \\{\\ self\\.unpublished\\.admit_erasing\\(bytes,\\ max_l0\\)\\ \\}\\ else\\ \\{\\ self\\.unpublished\\.admit\\(bytes,\\ max_l0\\)\\ \\}"
@@ -158,7 +158,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/routers.rs"
+        "rust/crates/shard/src/owner/writer/routers.rs"
       ],
       "require": {
         "a shard's family erase resolution is admitted as an erase (K11)": "self\\.admit_quota\\(kernel\\.admission_bytes\\(\\)\\?,\\s*max_l0,\\s*true\\)\\.await"
@@ -275,7 +275,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/runtime.rs"
+        "rust/crates/shard/src/owner/runtime.rs"
       ],
       "require": {
         "every shard writer of a sharded database stamps the configured legal erasure bound at home (K11)": "let\\ durable\\ =\\ self\\.durable_transactions\\(\\)\\.clone\\(\\)\\.with_legal_erasure_bound\\(self\\.options\\(\\)\\.legal_erasure_bound\\);"
@@ -283,7 +283,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/runtime.rs"
+        "rust/crates/shard/src/owner/runtime.rs"
       ],
       "require": {
         "every other shard writer stamps the configured legal erasure bound (K11)": "let\\ durable\\ =\\ durable\\.with_legal_erasure_bound\\(self\\.legal_erasure_bound\\);"

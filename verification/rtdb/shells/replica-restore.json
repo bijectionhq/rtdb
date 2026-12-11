@@ -55,7 +55,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "the live writer restores at the global record's version": "<rtdb_history::lineage::Restored\\s*as\\s*Schema>::NAME\\s*=>\\s*\\{\\s*self\\.apply_restored\\(global\\.version,\\s*\\&global\\.sections\\)\\.await\\?;",

@@ -2,24 +2,24 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/read.rs"
+        "rust/crates/shard/src/owner/reads/fresh.rs"
       ],
       "require": {
-        "a fresh read admits every owner's state under the committed family mask it read once the owners were complete (SHARD-v2 R52)": "let family = self\\.admit_family\\(\\)\\.await\\?;\\s*let heads = readers\\.iter\\(\\)\\.map\\(\\|reader\\| \\{\\s*let head = reader\\.head\\(\\)\\.ok_or_else\\(\\|\\| not_running\\(reader\\.shard\\(\\)\\)\\)\\?;\\s*Ok\\(ShardHead \\{ shard: reader\\.shard\\(\\), head: super::admit_owner\\(&head, &family\\) \\}\\)",
+        "a fresh read admits every owner's state under the committed family mask it read once the owners were complete (SHARD-v2 R52)": "let family = self\\.admit_family\\(\\)\\.await\\?;\\s*let heads = readers\\.iter\\(\\)\\.map\\(\\|reader\\| \\{\\s*let head = reader\\.head\\(\\)\\.ok_or_else\\(\\|\\| not_running\\(reader\\.shard\\(\\)\\)\\)\\?;\\s*Ok\\(ShardHead \\{ shard: reader\\.shard\\(\\), head: crate::admit_owner\\(&head, &family\\) \\}\\)",
         "the runtime's read admission is the family closure read afresh at its publication boundary (SHARD-v2 R52)": "pub async fn admit_family\\(&self\\) -> Result<Arc<LineageErasures>> \\{[\\s\\S]*?self\\.family\\.admit\\(ancestors\\)\\.await\\s*\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/pinned.rs"
+        "rust/crates/shard/src/owner/reads/pinned.rs"
       ],
       "require": {
-        "a pinned cut admits every part under one committed family mask read once every owner is complete (SHARD-v2 R52)": "let family = self\\.admit_family\\(\\)\\.await\\?;\\s*let mut parts = BTreeMap::new\\(\\);\\s*for \\(reader, pin\\) in readers\\.into_iter\\(\\)\\.zip\\(pins\\) \\{\\s*let head = super::admit_owner\\(&reader\\.head\\(\\)\\.ok_or_else\\(\\|\\| not_running\\(reader\\.shard\\(\\)\\)\\)\\?, &family\\);"
+        "a pinned cut admits every part under one committed family mask read once every owner is complete (SHARD-v2 R52)": "let family = self\\.admit_family\\(\\)\\.await\\?;\\s*let mut parts = BTreeMap::new\\(\\);\\s*for \\(reader, pin\\) in readers\\.into_iter\\(\\)\\.zip\\(pins\\) \\{\\s*let head = crate::admit_owner\\(&reader\\.head\\(\\)\\.ok_or_else\\(\\|\\| not_running\\(reader\\.shard\\(\\)\\)\\)\\?, &family\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/family.rs"
+        "rust/crates/shard/src/owner/family.rs"
       ],
       "require": {
         "the committed family mask reads every ledger of the chain afresh through its masking mark (SHARD-v2 R52)": "pub async fn admit\\(&self, ancestors: Vec<Uuid>\\) -> Result<Arc<LineageErasures>> \\{\\s*let Some\\(read\\) = &self\\.read else \\{\\s*return Ok\\(self\\.committed\\.clone\\(\\)\\.unwrap_or_else\\(LineageErasures::none\\)\\);\\s*\\};\\s*read\\.refresh\\(ancestors\\)\\.await\\s*\\}",
@@ -64,11 +64,11 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/read.rs",
-        "rust/crates/shard/src/pinned.rs",
+        "rust/crates/shard/src/owner/reads/fresh.rs",
+        "rust/crates/shard/src/owner/reads/pinned.rs",
         "rust/crates/shard/src/multi/reads/certified.rs",
-        "rust/crates/shard/src/ranked.rs",
-        "rust/crates/shard/src/witness.rs",
+        "rust/crates/shard/src/owner/reads/ranked.rs",
+        "rust/crates/shard/src/owner/reads/witness.rs",
         "rust/crates/database/src/sharded_read.rs",
         "rust/crates/database/src/serving.rs",
         "rust/crates/database/src/read.rs",

@@ -32,7 +32,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a shard writer folds the shipped global records before it decides at its grant": "if\\s+granted\\.grants\\.len\\(\\)\\s*!=\\s*admitted\\.len\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::TRANSACTION_ORDER,\\s*\"A\\s+grant\\s+answers\\s+every\\s+ask\"\\)\\);\\s*\\}\\s*self\\.take_granted\\(\\&granted\\)\\.await\\?;",

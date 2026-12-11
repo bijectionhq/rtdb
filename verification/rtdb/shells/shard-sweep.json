@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/writer/row_expiry.rs"
+        "rust/crates/shard/src/owner/writer/row_expiry.rs"
       ],
       "require": {
         "an owner nominates only rows whose cell it owns at its cut (SHARD-v2 R11, R57, R69)": "fired\\.into_iter\\(\\)\\.filter\\(\\|deadline\\|\\s*self\\.owns_row\\(&head,\\s*deadline\\)\\)\\.collect\\(\\)",
@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "an adapter submission is home's alone unless it is an expiry sweep or a typed submission anchored at its owner's place (SHARD-v2 R11)": "request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_,\\s*submit\\)\\|\\s*submit\\.sweep_entries\\(\\)\\.is_none\\(\\)\\s+&&\\s+request\\.anchor\\.is_home\\(\\)\\)",
@@ -32,7 +32,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "a coordinator's own Xact share, folded after its append, publishes its delta as a copy does (SHARD-v2 R69)": "apply_prefetched_staged\\(&self\\.buffers,\\s*v\\.0,\\s*share\\)\\.await\\s*\\.map\\(\\|applied\\|\\s*self\\.note_folded\\(&applied\\)\\)"
@@ -40,7 +40,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_log.rs"
+        "rust/crates/shard/src/owner/home/log.rs"
       ],
       "require": {
         "an owner's append stages its frame's automatic-expiry delta under that append's reservation (SHARD-v2 R69)": "DeadlineEdits::of_owner_frame\\(&frame\\.record,\\s*&frame\\.sections,\\s*&frame\\.expiries,\\s*&sink\\.keys,\\s*sink\\.reporter\\.is_some\\(\\),\\s*&frame\\.guarded\\)\\?\\s*\\.map\\(\\|edits\\|\\s*edits\\.by_shard\\(shard\\)\\)"
@@ -73,7 +73,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/lane.rs"
+        "rust/crates/shard/src/owner/lane.rs"
       ],
       "require": {
         "each owner's lane runs its own sweep when its own next expiry is due (SHARD-v2 R11, R69)": "if\\s*expiry\\.is_some\\(\\)\\s*=>\\s*\\{\\s*match\\s*writer\\.sweep_row_expiry_page\\(\\)\\.await"

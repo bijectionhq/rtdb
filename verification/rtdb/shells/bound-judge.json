@@ -97,8 +97,8 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs",
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer.rs",
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "a shard's own write is decided as a single shard's, so a bound row another shard holds is never staged there (SHARD-v2 R59)": "\\.with_typed_places\\(self\\.typed_places\\)\\.with_single_shard\\(self\\.shard\\)",
@@ -123,9 +123,9 @@
     {
       "paths": [
         "rust/crates/tx/src/transact.rs",
-        "rust/crates/shard/src/writer.rs",
+        "rust/crates/shard/src/owner/writer.rs",
         "rust/crates/shard/src/multi/writer/resolve.rs",
-        "rust/crates/shard/src/exact.rs"
+        "rust/crates/shard/src/owner/reads/exact.rs"
       ],
       "require": {
         "a shard applies of a definition exactly the deletes of the bound blocks whose key names it (SHARD-v2 R59)": "\\.filter\\(\\|effect\\|\\s+crate::typed::bound_places::block_shard\\(effect\\)\\s+==\\s+Some\\(own\\)\\)",
@@ -146,7 +146,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "a recorded refusal of a total bound installs no owner's staging settlement, so a denied Publish leaves its parts staged (SHARD-v2 R65)": "let\\s+settlements\\s+=\\s+if\\s+recorded\\s+\\{\\s+Default::default\\(\\)\\s+\\}\\s+else\\s+\\{\\s+request\\.owner_settlements\\(\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\)\\s+\\};",

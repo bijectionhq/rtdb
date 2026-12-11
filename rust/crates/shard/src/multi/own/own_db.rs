@@ -36,7 +36,7 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::WriterEp
 use rtdb_writer::OwnerPoolResolver;
 use uuid::Uuid;
 
-use crate::home_log::{HomeLog, SegmentHomeLog};
+use crate::owner::home::log::{HomeLog, SegmentHomeLog};
 use super::own_log::{OwnStorage, ShardDatabases};
 
 /// Where `core`'s database family keeps its seal archives: its store, storage domain and units (R79 §3.2). Its owner databases'

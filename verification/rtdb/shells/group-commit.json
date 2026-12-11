@@ -13,7 +13,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/entry.rs",
+        "rust/crates/shard/src/owner/writer/entry.rs",
         "rust/crates/shard/src/port.rs"
       ],
       "forbid": {
@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "every request that reaches one shard joins the batch in arrival order, an adapter submission included; a cross-shard request shares its append with the batch before it": "for\\s+request\\s+in\\s+requests\\s*\\{\\s*let\\s+ready\\s*=\\s*self\\.ready\\(request\\);\\s*let\\s+claimed\\s*=\\s*self\\.claim_owners\\(&ready\\)\\.await;(?:\\s*//[^\\n]*)*\\s*if let Some\\(units\\) = self\\.scoped_erase_of\\(&ready\\) \\{[\\s\\S]*?continue;\\s*\\}(?:\\s*(?://[^\\n]*)*\\s*if reacts\\(&ready\\.transact\\) \\{[\\s\\S]*?continue;\\s*\\})?\\s*match\\s+self\\.cross_participants\\(&ready,\\s*&claimed\\)\\s*\\{(?:\\s*//[^\\n]*)*\\s*Some\\(participants\\)\\s*=>\\s*\\{\\s*let\\s*neighbours\\s*=\\s*std::mem::take\\(&mut\\s+batch\\);\\s*replies\\.extend\\(self\\.transact_cross_after\\(&neighbours,\\s*&ready,\\s*participants\\)\\.await\\);\\s*\\}\\s*None\\s*=>\\s*batch\\.push\\(ready\\),\\s*\\}\\s*if\\s+batch\\.len\\(\\)\\s*==\\s*BATCH\\s*\\{",

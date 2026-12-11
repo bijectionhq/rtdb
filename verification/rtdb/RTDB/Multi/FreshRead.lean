@@ -23,9 +23,9 @@ shard is complete through `v_r` (V5): from then on no frame at or below `v_r` la
 refuses otherwise (`shells/fresh-read.json`).
 (e) At N = 1 a read touches one shard and `fresh_across` is `fresh` (`shells/fresh-read.json`).
 
-Production correspondence (`shells/fresh-read.json`): `rust/crates/shard/src/read.rs`
+Production correspondence (`shells/fresh-read.json`): `rust/crates/shard/src/owner/reads/fresh.rs`
 `ShardProgress::{request, settled}`, `GrantRequested::drop`, `ShardReader::fresh` (the round, then `settled(issued())`,
-then the writer's head through the round's), `fresh_across`; `rust/crates/shard/src/writer.rs`
+then the writer's head through the round's), `fresh_across`; `rust/crates/shard/src/owner/writer.rs`
 `ShardWriter::attempt` and the control-frame path (the guard taken before `port.grant` and dropped as the attempt ends,
 after `acknowledge`); `rust/crates/shard/src/multi/home.rs` `Home::stream_round`.
 -/

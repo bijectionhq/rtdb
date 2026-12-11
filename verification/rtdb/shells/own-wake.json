@@ -56,7 +56,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/flush.rs"
+        "rust/crates/shard/src/owner/flush.rs"
       ],
       "require": {
         "a root never moves back and covers only the frames at or below it": "pub\\s+fn\\s+rooted\\(&mut\\s+self,\\s*through:\\s*Lsn\\)\\s*\\{\\s*self\\.through\\s*=\\s*self\\.through\\.max\\(through\\);\\s*self\\.frames\\s*=\\s*self\\.frames\\.split_off\\(&Lsn\\(self\\.through\\.0\\.saturating_add\\(1\\)\\)\\);\\s*\\}"

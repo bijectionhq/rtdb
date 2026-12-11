@@ -66,7 +66,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "an owner's append of a lease-bearing edit asks home for a grant strictly before its cutoff, so the keepers' witnessed time at the grant judges the lease (SHARD-v2 R37, R71)": "let window = rtdb_tx::time_window::TimeWindow \\{ not_before: None, before: strictly_before \\};"
@@ -74,7 +74,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a grant that sat at or past the cutoff appends an empty frame: its version is filled and nothing the edit carries lands (SHARD-v2 R71)": "let \\(record, sections\\) = if fit == rtdb_tx::time_window::WindowFit::Inside \\{\\s*\\(record, sections\\)\\s*\\} else \\{\\s*\\(Record::Beacon, rtdb_history::Entry::default\\(\\)\\)\\s*\\};"
@@ -82,7 +82,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "an edit whose append sat past its cutoff is refused STAGE_LEASE_LAPSED and folded nowhere (SHARD-v2 R71)": "if fit != rtdb_tx::time_window::WindowFit::Inside \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::STAGE_LEASE_LAPSED,[^\\n]*\\);\\s*\\}\\s*self\\.pipeline\\.fold_control"
@@ -90,7 +90,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a staging edit's cutoff reaches its owner's grant (SHARD-v2 R37, R71)": "Record::Beacon, rtdb_history::Entry::new\\(vec!\\[section\\.clone\\(\\)\\]\\)\\?, false, lease_cutoff,"

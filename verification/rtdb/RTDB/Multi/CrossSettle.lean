@@ -26,7 +26,7 @@ Also on record: `Home appended no Settle`, a failed `reopen_lost` and a failed `
 `Settle` was submitted, so they rest on O-M2 alone, as the task states; the model counts that `Settle`.
 
 Production correspondence (`shells/xact-refuse.json`):
-- `rust/crates/shard/src/writer/cross.rs`: `ShardWriter::{cross_attempt, refuse_granted}`.
+- `rust/crates/shard/src/owner/writer/cross.rs`: `ShardWriter::{cross_attempt, refuse_granted}`.
 -/
 
 namespace RTDB.Multi.CrossSettle

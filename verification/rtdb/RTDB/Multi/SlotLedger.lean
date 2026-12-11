@@ -65,7 +65,7 @@ Production correspondence (`shells/xact-ledger.json`; `SlotLedger::holds`, the g
   installed, open_through, resumed}`.
 - `rust/crates/shard/src/multi/home.rs`: `Home::{behalf_batch, admit_batch, append_group, fence, install_end,
   complete_through, grant_for, grant_slot_for}`, `<Home as ShardPort>::completeness`, `HomeResume::of_frames`.
-- `rust/crates/shard/src/lane.rs`: `drive` (an idle participant folds what home appended on its behalf).
+- `rust/crates/shard/src/owner/lane.rs`: `drive` (an idle participant folds what home appended on its behalf).
 -/
 
 namespace RTDB.Multi.SlotLedger

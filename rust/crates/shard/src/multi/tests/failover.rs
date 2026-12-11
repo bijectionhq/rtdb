@@ -140,7 +140,7 @@ async fn a_zombie_old_home_cannot_grant_below_the_new_home_s_first_version_on_a_
     let error = reply.expect_err("a registered shard refuses a new grant of an older home epoch");
     assert!(is_stale(&error), "{error:?}");
     assert!(databases.frames(database_of(2)).unwrap().into_iter()
-        .all(|(_, frame)| !crate::writer::holds_transaction(&frame.sections)),
+        .all(|(_, frame)| !crate::owner::writer::holds_transaction(&frame.sections)),
         "no transaction of the zombie's grant landed on shard 2");
 }
 

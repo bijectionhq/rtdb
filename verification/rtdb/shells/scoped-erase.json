@@ -30,7 +30,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "an anchor read goes to the owner of the anchor cell and a marker read to the owner of the writing cell (SHARD-v2 §5.1 K2, K3)": "ReadKey::Anchor\\s*\\{\\s*unit\\s*\\}\\s*=>\\s*vec!\\[placement\\.owner\\(rtdb_fold_persisted::history::anchor_cell\\(unit\\)\\)\\.shard\\],\\s*ReadKey::Marker\\s*\\{\\s*cell,\\s*\\.\\.\\s*\\}\\s*=>\\s*vec!\\[placement\\.owner\\(\\*cell\\)\\.shard\\],",
@@ -47,7 +47,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a single shard's decision that attaches at another shard's anchor is withdrawn and runs again as an Xact with it (SHARD-v2 §5.1 K3)": "if\\s*elsewhere\\.is_empty\\(\\)\\s*\\{\\s*Ok\\(Decision::Append\\s*\\{\\s*position,\\s*entry\\s*\\}\\)\\s*\\}\\s*else\\s*\\{\\s*self\\.pipeline\\.withdraw_from\\(position\\);\\s*self\\.attaching\\.insert\\(index,\\s*elsewhere\\);",
@@ -138,7 +138,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer.rs"
+        "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
         "a batch's decisions are checked at their append against the fold set there, and a refusal cascades (SHARD-v2 §5.1 K9, K10, X19)": "Ok\\(Some\\(folds\\)\\)\\s*=>\\s*self\\.cascade\\(\\&folds,\\s*frames,\\s*released,\\s*\\&mut\\s*planned\\)\\.map\\(\\|\\(frames,\\s*released,\\s*_\\)\\|\\s*\\(frames,\\s*released\\)\\),"
@@ -186,7 +186,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "a cross-shard transaction's writes and staged parts are checked at its append, and one decided over a withdrawn write refuses and runs again (SHARD-v2 §5.1 K9, K10)": "_\\s*if\\s*withdrawn\\s*=>\\s*Ok\\(Decided::Withdrawn\\),\\s*Ok\\(Decided::Writes\\s*\\{\\s*shares,\\s*receipt\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s*request\\s*=\\s*work\\.write\\(\\)\\.map\\(\\|ready\\|\\s*\\&\\*ready\\.transact\\);\\s*match\\s*folds\\.closed_in_xact\\(\\&shares,\\s*request\\)\\s*\\{"
@@ -194,7 +194,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/cross.rs"
+        "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
         "the cross-shard fold set is read after every participant answered, right before the Xact (SHARD-v2 §5.1 K9)": "let\\s*\\(frames,\\s*released,\\s*decided\\)\\s*=\\s*match\\s*self\\.folds_at_append\\(\\&decided_under,\\s*granted\\.erased_through\\)\\.await\\s*\\{"
@@ -330,7 +330,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/lane.rs"
+        "rust/crates/shard/src/owner/lane.rs"
       ],
       "require": {
         "a lane keeps no clock for the scoped-erase jobs: its driver selects on its stop, its queue, home's push and its expiry, in that order and no other (SHARD-v2 §5.1 R56)": "\\s*continue;\\s*\\}\\s*\\(\\)\\s*=\\s*async\\s*\\{\\s*tokio::time::sleep\\(expiry\\.expect\\(\"an\\s*armed\\s*expiry\"\\)\\)\\.await\\s*\\},\\s*if\\s*expiry\\.is_some\\(\\)\\s*=>\\s*\\{"
