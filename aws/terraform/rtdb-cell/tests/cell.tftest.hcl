@@ -390,6 +390,7 @@ run "the_edge_admits_only_the_store_client_security_group" {
   assert {
     condition = (
       aws_lb.ingress.internal &&
+      toset(aws_lb.ingress.security_groups) == toset([output.ingress_endpoint.security_group_id]) &&
       length(aws_vpc_security_group_ingress_rule.nlb) == length(aws_lb_listener.ingress) &&
       alltrue([for rule in values(aws_vpc_security_group_ingress_rule.nlb) :
         rule.referenced_security_group_id == "sg-44444444" && rule.cidr_ipv4 == null && rule.cidr_ipv6 == null

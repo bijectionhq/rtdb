@@ -55,7 +55,7 @@ Remove any old `!CloudWatch` entry from the engine settings when upgrading the i
 
 | `pool_contract` | The one input of every `rtdb-pool` root of this cell (its `cell` variable), passed unchanged: the ECS cluster, subnets, the node, worker and follower security groups and execution roles, the registers bucket, the node role pattern, the storage domain and key homes, the deployment document, trust anchors and launcher, the `domainStorage` timings, the optional node engine secret, the node, worker and follower storage grants, and the client hostname.
 | `genesis_databases` | Map keyed by `<role>/<pool_class>` whose values contain `database_id`, `pool`, and `name` strings. The UUID is available after the first apply, and `pool` is the initial route.
-| `ingress_endpoint` | The client hostname, under which clients name pool `p` as `p.<host>`, and the pgwire and Flight ports.
+| `ingress_endpoint` | The client hostname, under which clients name pool `p` as `p.<host>`, the pgwire and Flight ports, and `security_group_id` of the internal load balancer.
 | `identity` | The issuance function's URL and ARN, the CA's ARN, its PEM certificate and chain, and `signing_algorithm`.
 | `registers` | The registers bucket and the control role.
 | `keepers` | The keepers' zones, security group, role and timings.

@@ -60,11 +60,12 @@ output "genesis_databases" {
 }
 
 output "ingress_endpoint" {
-  description = "The cell's client hostname, under which clients name pool `p` as `p.<host>`, its pgwire port and, when enabled, its Flight port."
+  description = "The cell's client hostname, pgwire and optional Flight ports, and the internal NLB's security group."
   value = {
-    host   = var.ingress.dns.hostname
-    pgwire = local.pgwire_port
-    flight = local.flight ? 443 : null
+    host              = var.ingress.dns.hostname
+    pgwire            = local.pgwire_port
+    flight            = local.flight ? 443 : null
+    security_group_id = aws_security_group.nlb.id
   }
 }
 
