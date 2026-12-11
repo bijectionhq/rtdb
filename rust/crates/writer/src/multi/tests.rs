@@ -829,7 +829,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     let tainted = |writer: &WriterCore| {
         let catalog = Arc::clone(writer.state().transactions.head().catalog());
-        async move { catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count() }
+        async move { catalog.tries(&table()).await.unwrap().files().iter().filter(|file| file.tainted).count() }
     };
     assert_eq!(tainted(&writer).await, 1, "the level-1 file admitted before the erase may hold its rows");
     let root = writer.flush_read().job_root().unwrap();
@@ -1660,7 +1660,7 @@ async fn an_erase_after_a_pin_is_absent_at_the_pins_time_before_and_after_its_ma
     let later = capped_fork_as(&cell, &mut writer, time, Uuid::from_u128(0xc2)).await;
     assert_eq!(visible_docs(&later).await, 1, "after the rewrite too");
     let catalog = Arc::clone(writer.state().transactions.head().catalog());
-    assert_eq!(catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count(), 0,
+    assert_eq!(catalog.tries(&table()).await.unwrap().files().iter().filter(|file| file.tainted).count(), 0,
         "after the rewrite, no file the pin keeps holds the erased rows");
 }
 
@@ -2388,7 +2388,7 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
     let outputs = compaction.publication().outputs.iter().map(|output| output.name).collect::<Vec<_>>();
     let published = async |pipeline: &crate::WriterHandle| {
         let catalog = Arc::clone(pipeline.applied_head().await.unwrap().catalog());
-        catalog.tries(&table()).await.unwrap().files().iter().any(|file| outputs.contains(&file.object.name))
+        catalog.tries(&table()).await.unwrap().files().iter().any(|file| outputs.contains(&file.meta.object.name))
     };
     let held = pipeline.inspect(|db| Arc::clone(&db.write_state.waiting_held)).await;
 
@@ -2755,7 +2755,7 @@ async fn catalog_files(catalog: &rtdb_fold_persisted::catalog::BoundedCatalog) -
 /// The files `catalog` names for `table`.
 async fn table_files(catalog: &rtdb_fold_persisted::catalog::BoundedCatalog, table: &TableRef) -> Vec<rtdb_blob::key::ObjectKey> {
     let mut files = Vec::new();
-    for descriptor in catalog.tries(table).await.unwrap().descriptors() {
+    for descriptor in catalog.tries(table).await.unwrap().files().iter().map(|entry| &entry.descriptor) {
         for name in descriptor.object_names() {
             files.push(rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap());
         }

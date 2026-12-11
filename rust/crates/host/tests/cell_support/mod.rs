@@ -1184,7 +1184,7 @@ impl Node {
         let read = driver.query().admit(ReadSelector::linearizable(), self.server.node().now(), &CancellationToken::new()).await?;
         let capture = read.into_admitted().open(&[docs()], std::sync::Arc::clone(driver.placed().files().engine_files())).await?;
         let tries = capture.partitions().first().read().head().catalog().tries(&docs()).await?;
-        Ok(tries.descriptors().iter()
+        Ok(tries.files().iter().map(|file| &file.descriptor)
             .map(|file| file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == "search")).count())
             .sum())
     }

@@ -19,7 +19,7 @@ mod unit_set;
 pub use page_view::{page_overlay, page_view};
 pub use pages::{
     AbsorbedSketches, BoundedCatalog, CatalogChanges, ComposedBirth, CatalogDelta, FoldImage, OutputSketches,
-    ShardRoot, TableTries, catalog_id, database_id, exact_read_root, page_key, root_key,
+    CatalogFile, ShardRoot, TableTries, catalog_id, database_id, exact_read_root, page_key, root_key,
     root_name, root_ref, shard_catalog_id, write_census_snapshot,
 };
 pub use pages::read::{DEFAULT_SKETCH_FETCHES, PageCache, reachable_index_pages, reachable_pages};

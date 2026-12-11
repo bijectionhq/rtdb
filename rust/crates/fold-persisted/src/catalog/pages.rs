@@ -387,81 +387,62 @@ fn contributed_through(listing: &TableCat, share: &CellMask) -> Version {
         .unwrap_or(Version(0))
 }
 
-/// The per-table file view handed to scans and point reads: the table's live files.
+/// One file read from a table's catalog, with its original identity and current descriptor.
+#[derive(Debug)]
+pub struct CatalogFile {
+    pub meta: FileMeta,
+    pub descriptor: Arc<publication::File>,
+    /// The earliest row version in the file.
+    pub first: Version,
+    /// Admission in the reader's catalog, zero for inherited files.
+    pub admitted: Version,
+    /// The catalog version line used by the file's logical coordinates.
+    pub source_catalog: SpaceId,
+    /// The catalog whose log supplied the file's admission.
+    pub producer: SpaceId,
+    /// The coordinate an inherited cut compares with the file.
+    pub capped_at: Version,
+    /// The cells this catalog reads, or the whole file when no mask is required.
+    pub owned: Option<CellMask>,
+    /// Whether this admission predates the table's latest erase.
+    pub tainted: bool,
+}
+
+/// The live files of a table, each with its admission and read evidence.
 #[derive(Debug)]
 pub struct TableTries {
     table: TableRef,
-    files: Vec<FileMeta>,
-    /// The descriptor each of `files` was published with, in the same order.
-    descriptors: Vec<Arc<publication::File>>,
-    /// The lowest position each of `files` holds rows of, in the same order.
-    firsts: Vec<Version>,
-    /// The position each of `files` was admitted at in this catalog's own log ([`Life::admitted_in`]), in the same order.
-    admitted: Vec<Version>,
-    /// The logical source catalog of each file, by object name.
-    source_catalogs: BTreeMap<ObjectName, SpaceId>,
-    /// The position a fork or restore cap judges each of `files` at, in the same order.
-    capped_at: Vec<Version>,
-    /// The cells each of `files` is read at, `None` for its whole span, in the same order (SHARD-v2 R60 P1 §5).
-    owned: Vec<Option<CellMask>>,
+    files: Vec<CatalogFile>,
     last_erase: Option<Version>,
 }
 
 impl TableTries {
-    /// `own` is the database id of the catalog reading: a file another database id's catalog admitted is inherited, and a
-    /// cap judges it by its data-through, the cut its trie key names, since the log position its `Publish` landed at lies
-    /// above the parent root's cut, where the child's own positions also run. A file of its own is judged by its admission.
     fn of(table: &TableRef, body: Option<&TableBody>, last_erase: Option<Version>, own: SpaceId) -> Self {
-        let live = || body.into_iter().flat_map(|body| body.cat.live_files());
-        let life = |file: &LiveFile| body.and_then(|body| body.cat.life_of(&file.meta().object.name));
-        let admitted = |file: &LiveFile| life(file).map_or(Version(0), |life| life.admitted_in(own));
-        let capped_at = |file: &LiveFile| if life(file).is_some_and(|life| life.producer == own) { admitted(file) } else {
-            file.through()
-        };
-        Self { table: table.clone(), files: live().map(|file| file.meta().clone()).collect(),
-            descriptors: live().map(|file| Arc::clone(file.descriptor())).collect(),
-            firsts: live().map(|file| life(file).map_or(Version(0), |life| life.first)).collect(),
-            admitted: live().map(admitted).collect(),
-            source_catalogs: live().filter_map(|file| Some((file.meta().object.name, life(file)?.source_catalog))).collect(),
-            capped_at: live().map(capped_at).collect(),
-            owned: live().map(|file| body.and_then(|body| body.cat.owned_of(&file.meta().object.name)?.owned.clone())).collect(),
-            last_erase }
+        let files = body.into_iter().flat_map(|body| body.cat.leaves.values()).flat_map(|leaf| {
+            leaf.live.iter().map(move |(name, file)| {
+                let life = &leaf.life[name];
+                let admitted = life.admitted_in(own);
+                CatalogFile {
+                    meta: file.meta().clone(), descriptor: Arc::clone(file.descriptor()),
+                    first: life.first, admitted, source_catalog: life.source_catalog, producer: life.producer,
+                    capped_at: if life.producer == own { admitted } else { file.through() },
+                    owned: leaf.masks.get(name).and_then(|mask| mask.owned.clone()),
+                    tainted: last_erase.is_some_and(|erase| admitted < erase),
+                }
+            })
+        }).collect();
+        Self { table: table.clone(), files, last_erase }
     }
-    /// The view through `successors`: each file's descriptor as the reading database opens it. The catalog's own names
-    /// stay in [`TableTries::files`].
+
     async fn follow(mut self, successors: &dyn super::Successors) -> Result<Self> {
-        for descriptor in &mut self.descriptors {
-            *descriptor = successors.follow(descriptor).await?;
+        for file in &mut self.files {
+            file.descriptor = successors.follow(&file.descriptor).await?;
         }
         Ok(self)
     }
+
     pub fn table(&self) -> &TableRef { &self.table }
-    pub fn files(&self) -> &[FileMeta] { &self.files }
-    /// The descriptor of each of [`TableTries::files`], in the same order.
-    pub fn descriptors(&self) -> &[Arc<publication::File>] { &self.descriptors }
-    /// The lowest position each of [`TableTries::files`] holds rows of, in the same order.
-    pub fn firsts(&self) -> &[Version] { &self.firsts }
-    /// Whether each of [`TableTries::files`] was admitted before the table's last erase, and so may still hold rows it
-    /// erased (DEC-E8, with every file's summary opaque), in the same order.
-    pub fn tainted(&self) -> impl Iterator<Item = bool> + '_ {
-        self.admitted.iter().map(|admitted| self.last_erase.is_some_and(|erase| *admitted < erase))
-    }
-    /// The position each of [`TableTries::files`] was admitted at in this catalog's own log, in the same order: an
-    /// inherited file's is 0, since it was live from that log's start.
-    pub fn admitted(&self) -> &[Version] { &self.admitted }
-    /// The database catalog whose logical version line the physical file uses.
-    pub fn source_catalog(&self, file: ObjectName) -> Option<SpaceId> { self.source_catalogs.get(&file).copied() }
-    /// The position a fork or restore cap judges each of [`TableTries::files`] at, in the same order: an inherited
-    /// file's data-through, or the admission of one this catalog's database id admitted.
-    pub fn capped_at(&self) -> &[Version] { &self.capped_at }
-    /// The cells each of [`TableTries::files`] is read at, in the same order: `None` for a file read whole, as every file
-    /// of a database never placed is; a masked file's rows outside its mask belong to no state of this catalog
-    /// (SHARD-v2 R60 P1 §5).
-    pub fn owned(&self) -> &[Option<CellMask>] { &self.owned }
-    /// The cells the file `name` is read at, `None` for its whole span or for a file this view does not hold.
-    pub fn owned_of(&self, name: &ObjectName) -> Option<CellMask> {
-        self.files.iter().position(|file| file.object.name == *name).and_then(|index| self.owned[index].clone())
-    }
+    pub fn files(&self) -> &[CatalogFile] { &self.files }
     /// The table's latest erase, the witness a publication consuming a tainted file names.
     pub fn last_erase(&self) -> Option<Version> { self.last_erase }
 }
@@ -1218,6 +1199,9 @@ impl LeafPage {
                 Life { admitted: Version(life.admitted), removed: life.removed.map(Version), first: Version(life.first),
                     producer: SpaceId(life.producer), source_catalog: SpaceId(life.source_catalog) });
         }
+        if leaf.live.keys().any(|name| !leaf.life.contains_key(name)) {
+            return Err(corrupt("A live catalog file lacks its admission evidence"));
+        }
         Ok(leaf)
     }
 }
@@ -1590,14 +1574,14 @@ mod tests {
         let resident = empty.step(Version(2), &flush(0, 1, 100)).unwrap();
         let root = written(&resident, &empty, &store).await;
         let cached = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), cache).await.unwrap();
-        assert_eq!(cached.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [false]);
+        assert_eq!(cached.tries(&table()).await.unwrap().files().iter().map(|file| file.tainted).collect::<Vec<_>>(), [false]);
 
         let event = crate::catalog::Taint::erased(Version(3), rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0);
         for before in [resident, cached] {
             let erased = before.step(Version(3), &event).unwrap();
-            assert_eq!(before.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [false]);
-            assert_eq!(erased.resident_tries(&table()).unwrap().tainted().collect::<Vec<_>>(), [true]);
-            assert_eq!(erased.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [true]);
+            assert_eq!(before.tries(&table()).await.unwrap().files().iter().map(|file| file.tainted).collect::<Vec<_>>(), [false]);
+            assert_eq!(erased.resident_tries(&table()).unwrap().files().iter().map(|file| file.tainted).collect::<Vec<_>>(), [true]);
+            assert_eq!(erased.tries(&table()).await.unwrap().files().iter().map(|file| file.tainted).collect::<Vec<_>>(), [true]);
         }
     }
 
@@ -1876,7 +1860,7 @@ mod tests {
         assert!(installed.resident_tries(&table()).is_none(), "an installed table's leaves are read only on demand");
         let tries = installed.tries(&table()).await.unwrap();
         assert_eq!(tries.files().len(), 1);
-        assert_eq!(tries.descriptors()[0].as_ref(), &l0(100), "a leaf page keeps the descriptor a file was published with");
+        assert_eq!(tries.files()[0].descriptor.as_ref(), &l0(100), "a leaf page keeps the descriptor a file was published with");
 
         let second = installed.step(Version(3), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(3) }).unwrap()
             .step(Version(4), &flush(1, 3, 101)).unwrap();
@@ -1915,7 +1899,7 @@ mod tests {
         assert_eq!(reopened.database_id(), child);
         assert_eq!(reopened.top_digest().unwrap(), next.top_digest().unwrap());
         let tries = reopened.tries(&table()).await.unwrap();
-        let capped_at: BTreeMap<_, _> = tries.files().iter().map(|file| file.object.name.seq).zip(tries.capped_at().iter().copied()).collect();
+        let capped_at: BTreeMap<_, _> = tries.files().iter().map(|file| (file.meta.object.name.seq, file.capped_at)).collect();
         assert_eq!(capped_at, BTreeMap::from([(100, Version(100)), (101, Version(4))]),
             "the parent's file is judged by its data-through, and the one the child admitted by its admission, whatever its name");
         assert!(reopened.tries(&other).await.unwrap().files().is_empty(), "an untouched table reads the parent's page");
@@ -2181,7 +2165,7 @@ mod tests {
         assert!(merged.merge_composed(Version(4)) && merged.pending_merges().is_empty());
         assert_eq!(merged.at(), Version(5));
         let tries = merged.tries(&table()).await.unwrap();
-        let admitted: BTreeMap<u64, Version> = tries.files().iter().map(|file| file.object.name.seq).zip(tries.admitted().iter().copied()).collect();
+        let admitted: BTreeMap<u64, Version> = tries.files().iter().map(|file| (file.meta.object.name.seq, file.admitted)).collect();
         assert_eq!(admitted, BTreeMap::from([(100, Version(5)), (101, Version(2))]), "the giver's file is admitted here at the Adopted");
         assert_eq!(merged.compose_merge(Version(6), Version(4), &giver).unwrap().top_digest().unwrap(), merged.top_digest().unwrap(),
             "a merge composed already composes nothing again");
@@ -2191,7 +2175,7 @@ mod tests {
         assert!(installed.merge_composed(Version(4)));
         assert_eq!(installed.top_digest().unwrap(), merged.top_digest().unwrap(), "the masked format reads back to the image it wrote");
         let view = installed.tries(&table()).await.unwrap();
-        let owned: BTreeMap<u64, Option<CellMask>> = view.files().iter().map(|file| file.object.name.seq).zip(view.owned().iter().cloned()).collect();
+        let owned: BTreeMap<u64, Option<CellMask>> = view.files().iter().map(|file| (file.meta.object.name.seq, file.owned.clone())).collect();
         assert_eq!(owned, BTreeMap::from([(100, Some(upper_cells())), (101, Some(CellMask::of([rtdb_value::cell::CellRange::new(0, Some(1 << 63)).unwrap()])))]),
             "each file reads back the cells it is read at");
     }
@@ -2215,13 +2199,12 @@ mod tests {
             "the child is born at one shard: no root of roots, every place its own, no merge");
         assert_eq!(catalog.database_id(), child);
         let tries = catalog.tries(&table()).await.unwrap();
-        let owned: BTreeMap<u64, Option<CellMask>> = tries.files().iter().map(|file| file.object.name.seq).zip(tries.owned().iter().cloned()).collect();
+        let owned: BTreeMap<u64, Option<CellMask>> = tries.files().iter().map(|file| (file.meta.object.name.seq, file.owned.clone())).collect();
         assert_eq!(owned, BTreeMap::from([(100, Some(upper_cells())), (101, None)]),
             "the owner's file at its share alone; the file both list, home's lower cells joined with the owner's upper ones, whole");
-        assert!(tries.admitted().iter().all(|admitted| *admitted == Version(0)), "every composed file stays inherited");
+        assert!(tries.files().iter().all(|file| file.admitted == Version(0)), "every composed file stays inherited");
         let producers: BTreeMap<u64, SpaceId> = tries.files().iter()
-            .map(|file| (file.object.name.seq, catalog.tables.table_cat(&table(), &catalog.store, &catalog.cache).unwrap()
-                .life_of(&file.object.name).unwrap().producer))
+            .map(|file| (file.meta.object.name.seq, file.producer))
             .collect();
         assert_eq!(producers, BTreeMap::from([(100, owner_id), (101, database_id())]), "a birth keeps each file's producer");
         assert_eq!(born.cap_floor, Version(101), "the cap reaches home's file, whose data-through is the highest");
@@ -2229,7 +2212,7 @@ mod tests {
         let root = written(catalog, &empty.reincarnate(child, Version(5)), &store).await;
         let installed = BoundedCatalog::install(root, store, names, cache).await.unwrap();
         let view = installed.tries(&table()).await.unwrap();
-        assert_eq!(view.owned_of(&output(100).name), Some(upper_cells()), "a composed child writes and reads back its masks");
+        assert_eq!(view.files().iter().find(|file| file.meta.object.name == output(100).name).and_then(|file| file.owned.clone()), Some(upper_cells()), "a composed child writes and reads back its masks");
     }
 
     /// SHARD-v2 R60 P1 §4 (unrun): a file is not admitted where no listing's share reads a cell of it, a mask a listing
@@ -2328,14 +2311,14 @@ mod tests {
         let reopened = BoundedCatalog::install(root, store, names, cache).await.unwrap();
         let name = output(100).name;
         let tries = reopened.tries(&table()).await.unwrap();
-        assert_eq!(tries.admitted(), &[Version(5)]);
-        assert_eq!(tries.source_catalog(name), Some(database_id()));
+        assert_eq!(tries.files().iter().map(|file| file.admitted).collect::<Vec<_>>(), &[Version(5)]);
+        assert_eq!(tries.files().iter().find(|file| file.meta.object.name == name).map(|file| file.source_catalog), Some(database_id()));
         let child = SpaceId([7; 32]);
         let fork = reopened.reincarnate(child, Version(5)).step(Version(7), &flush(0, 6, 200)).unwrap();
         let tries = fork.tries(&table()).await.unwrap();
-        assert_eq!(tries.admitted(), &[Version(0), Version(7)]);
-        assert_eq!(tries.source_catalog(name), Some(database_id()));
-        assert_eq!(tries.source_catalog(output(200).name), Some(child));
+        assert_eq!(tries.files().iter().map(|file| file.admitted).collect::<Vec<_>>(), &[Version(0), Version(7)]);
+        assert_eq!(tries.files().iter().find(|file| file.meta.object.name == name).map(|file| file.source_catalog), Some(database_id()));
+        assert_eq!(tries.files().iter().find(|file| file.meta.object.name == output(200).name).map(|file| file.source_catalog), Some(child));
     }
 
     /// SHARD-v2 R60 P1 §3 (unrun; GUESSED fixture: the merge's records fold through `DbHead::fold_shard_record` alone): a root's image
@@ -2384,8 +2367,8 @@ mod tests {
         let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }];
         let receiver = giver.with_catalog_id(shard_catalog_id(database_id(), ShardId(2))).with_places(Some(places)).unwrap();
         let held = receiver.tries(&table()).await.unwrap();
-        assert_eq!(held.descriptors().len(), 1);
-        assert_eq!(held.descriptors()[0].unit_filter, Some(filter), "the by-reference file keeps its filter under the receiver's places");
+        assert_eq!(held.files().len(), 1);
+        assert_eq!(held.files()[0].descriptor.unit_filter, Some(filter), "the by-reference file keeps its filter under the receiver's places");
     }
 
     #[tokio::test]
@@ -2602,7 +2585,7 @@ mod tests {
         assert_eq!(reopened.fold().readable_from, None);
         assert_eq!(reopened.fold().read_floor(), Timestamp::MIN);
         assert_eq!(reopened.top_digest().unwrap(), root.digest);
-        assert_eq!(reopened.tries(&table()).await.unwrap().files(), &[crate::catalog::file_meta(&l0(100)).unwrap()]);
+        assert_eq!(reopened.tries(&table()).await.unwrap().files()[0].meta, crate::catalog::file_meta(&l0(100)).unwrap());
     }
 
     #[tokio::test]

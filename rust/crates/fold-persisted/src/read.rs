@@ -103,7 +103,7 @@ pub async fn check_erasure_pending(head: &HeadState, cut: Cut, tables: &[TableRe
             continue;
         }
         let mut live = head.live().table_segments(table);
-        if head.catalog().tries(table).await?.tainted().any(|tainted| tainted)
+        if head.catalog().tries(table).await?.files().iter().any(|file| file.tainted)
             || live.try_fold(false, |held, segment| Ok::<_, Anomaly>(held || segment.holds_erase()?))?
         {
             return Err(Anomaly::from_code(

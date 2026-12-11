@@ -60,7 +60,7 @@ async fn a_sidecar_publishes_all_runs_once_and_clears_the_file_failure() {
     let marker = derived_publication(oid, Version(2), vec![(name(1), vec![failure])]).unwrap();
     let failed = before.step(Version(3), &CatalogEvent::Publish(marker)).unwrap();
     let tries = failed.tries(&table).await.unwrap();
-    let failed_view = CatalogTrie::published(&tries.descriptors()[0]).unwrap();
+    let failed_view = CatalogTrie::published(&tries.files()[0].descriptor).unwrap();
     assert_eq!(failed_view.index_sections().failure(&key).map(|code| &**code), Some(error.code.name));
     assert!(matches!(section_object(&failed_view, &key), Beside::Missing));
 
@@ -70,12 +70,12 @@ async fn a_sidecar_publishes_all_runs_once_and_clears_the_file_failure() {
     ])]).unwrap();
     let ready = failed.step(Version(4), &CatalogEvent::Publish(sidecar(50))).unwrap();
     let written = ready.tries(&table).await.unwrap();
-    assert_eq!(written.files(), tries.files());
-    assert_eq!(written.firsts(), tries.firsts());
-    assert_eq!(written.descriptors()[0].data, tries.descriptors()[0].data);
-    assert_eq!(written.descriptors()[0].metadata, tries.descriptors()[0].metadata);
+    assert_eq!(written.files()[0].meta, tries.files()[0].meta);
+    assert_eq!(written.files()[0].first, tries.files()[0].first);
+    assert_eq!(written.files()[0].descriptor.data, tries.files()[0].descriptor.data);
+    assert_eq!(written.files()[0].descriptor.metadata, tries.files()[0].descriptor.metadata);
     assert_eq!(ready.decide(Version(5), &sidecar(60)), Decision::AlreadyApplied);
-    let ready_view = CatalogTrie::published(&written.descriptors()[0]).unwrap();
+    let ready_view = CatalogTrie::published(&written.files()[0].descriptor).unwrap();
     assert!(ready_view.index_sections().failure(&key).is_none());
     assert!(matches!(section_object(&ready_view, &key), Beside::Held(_)));
     assert_eq!(ready_view.index_sections().runs(&key).map(|run| run.name).collect::<Vec<_>>(), [name(50), name(51)]);

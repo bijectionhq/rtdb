@@ -101,7 +101,7 @@ impl FirstSplitFiles for HomeFiles {
         for table in catalog.tables() {
             let Some(entry) = registry.entry(table) else { continue };
             let tries = catalog.tries(table).await?;
-            for descriptor in tries.descriptors() {
+            for descriptor in tries.files().iter().map(|entry| &entry.descriptor) {
                 let key = CatalogTrie::published(descriptor)?.data_key(&entry.slug)?;
                 let name = file_name(entry.oid, key.as_str());
                 if after.is_some_and(|after| name.as_str() <= after) || least.as_ref().is_some_and(|(least, _, _)| *least <= name) {

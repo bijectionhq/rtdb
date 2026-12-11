@@ -8,7 +8,7 @@ use rtdb_unit_store::crypt::lineage::{self, lineage};
 use rtdb_fold_persisted::catalog::proto::publication;
 use rtdb_value::object::published_object_key;
 use rtdb_fold_persisted::catalog::CatalogTrie;
-use rtdb_fold_persisted::catalog::{BoundedCatalog, NoSuccessors, TableTries, database_id};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, NoSuccessors, database_id};
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_index::generation::{router_models_table, router_section_identity};
@@ -128,10 +128,6 @@ impl SourceCuts {
         Ok(SourceCut { line, through })
     }
 
-    pub(super) fn file(&self, tries: &TableTries, name: ObjectName) -> Result<SourceCut> {
-        let source = tries.source_catalog(name).ok_or_else(|| super::corrupt("A retained file has no source version line"))?;
-        self.bind(source)
-    }
 }
 
 impl Erased<'_> {
@@ -151,7 +147,7 @@ impl Erased<'_> {
                         if tables.contains(table) { continue; }
                         let tries = catalog.with_successors(Arc::new(NoSuccessors)).tries(table).await?;
                         let followed = catalog.tries(table).await?;
-                        if tries.descriptors().iter().chain(followed.descriptors()).any(|file| {
+                        if tries.files().iter().chain(followed.files()).map(|file| &file.descriptor).any(|file| {
                             file.sections.iter().any(|held| retired_router_section(held, &routers))
                         }) {
                             tables.insert(table.clone());
@@ -543,7 +539,7 @@ async fn reach_tables(catalog: &BoundedCatalog, tables: &[TableRef], reached: &m
     for table in tables {
         let oid = catalog.table_catalog().entry(table).map(|entry| entry.oid);
         reached.extend(oid.map(|oid| catalog.sketch_page_key(oid)).transpose()?.flatten());
-        for descriptor in catalog.tries(table).await?.descriptors() {
+        for descriptor in catalog.tries(table).await?.files().iter().map(|entry| &entry.descriptor) {
             for name in descriptor.object_names() {
                 reached.insert(ObjectKey::new(published_object_key(name)?)?);
             }

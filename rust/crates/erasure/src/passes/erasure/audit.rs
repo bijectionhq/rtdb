@@ -313,7 +313,8 @@ impl<'a> ErasureAudit<'a> {
                     // An original only the subtree reads is read as it is stored, past its successors: a page of it
                     // holding an erased version must no longer open.
                     let originals = catalog.with_successors(Arc::new(NoSuccessors)).tries(table).await?;
-                    for (file, descriptor) in originals.files().iter().zip(originals.descriptors()) {
+                    for file in originals.files() {
+                        let descriptor = &file.descriptor;
                         for held in descriptor.sections.iter().filter(|held| super::plan::retired_router_section(held, &routers)) {
                             let (object, _, _) = super::sealed_object(held.object.as_ref())?
                                 .ok_or_else(|| corrupt("A retired router section has no sealed object"))?;
@@ -323,7 +324,7 @@ impl<'a> ErasureAudit<'a> {
                         }
                         let Some((key, _, _)) = data_object(descriptor, self.storage.incidents())? else { continue };
                         if outside.contains(&key) { continue; }
-                        let source = sources.file(&originals, file.object.name)?;
+                        let source = sources.bind(file.source_catalog)?;
                         if content.data_file(table, &slug, descriptor, source).await? == Read::Holds {
                             files.insert(key.clone());
                         }
@@ -335,8 +336,9 @@ impl<'a> ErasureAudit<'a> {
                         }
                     }
                     let tries = catalog.tries(table).await?;
-                    for (file, descriptor) in tries.files().iter().zip(tries.descriptors()) {
-                        let source = sources.file(&tries, file.object.name)?;
+                    for file in tries.files() {
+                        let descriptor = &file.descriptor;
+                        let source = sources.bind(file.source_catalog)?;
                         if content.data_file(table, &slug, descriptor, source).await? == Read::Holds {
                             files.extend(data_key(descriptor, &slug)?);
                         }

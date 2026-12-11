@@ -117,8 +117,9 @@ impl UnitPurge {
         let mut live = Vec::new();
         for table in catalog.tables() {
             let tries = catalog.tries(table).await?;
-            for (meta, descriptor) in tries.files().iter().zip(tries.descriptors()) {
-                let name = meta.object.name;
+            for file in tries.files() {
+                let name = file.meta.object.name;
+                let descriptor = &file.descriptor;
                 live.push(name);
                 let held = self.verdicts().get(&catalog.database_id()).and_then(|verdicts| verdicts.get(&name)).filter(|held| now.is_some() && held.window == window && held.due == key).cloned();
                 let hit = match held {

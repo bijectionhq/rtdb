@@ -933,7 +933,7 @@ impl Collector {
     async fn may_hold_units(&self, catalog: &rtdb_fold_persisted::catalog::BoundedCatalog, units: &[[u8; 32]]) -> Result<bool> {
         for table in catalog.tables() {
             let tries = catalog.tries(table).await?;
-            for file in tries.descriptors() {
+            for file in tries.files().iter().map(|entry| &entry.descriptor) {
                 if units.is_empty() || file.lacks_held_unit_evidence(table)
                     || rtdb_maintenance::unit_purge::may_hold_units(file, units, self.storage.store(), &self.storage.options().memory).await?
                 {

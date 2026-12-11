@@ -408,12 +408,10 @@ impl DomainJobs {
         let Some(input) = unsectioned(snapshot, key).into_iter().find(|input| input.key.to_string() == trie)
             else { return Ok(None) };
         let tries = catalog.tries(&key.table).await?;
-        let (file, tainted) = tries.files().iter().zip(tries.tainted()).zip(tries.descriptors())
-            .find_map(|((file, tainted), descriptor)| {
-                (descriptor.trie_key.as_deref() == Some(trie)).then_some((file, tainted))
-            }).ok_or_else(|| Anomaly::from_code(crate::errors::SECTION_FILE_NOT_NAMED,
+        let file = tries.files().iter().find(|file| file.descriptor.trie_key.as_deref() == Some(trie))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::SECTION_FILE_NOT_NAMED,
                 format!("Live trie {trie} of {} has no file in the catalog", key.table)))?;
-        if tainted { return Ok(None); }
+        if file.tainted { return Ok(None); }
         let repair = Repair { memory: &self.memory, derivation: maintained.derivation.as_ref() };
         let mut names = FreshNames::new();
         let built: Result<Vec<_>> = async {
@@ -441,7 +439,7 @@ impl DomainJobs {
             }
         };
         let oid = catalog.table_catalog().require_entry(&key.table)?.oid;
-        rtdb_fold_persisted::catalog::derived_publication(oid, catalog.at(), vec![(file.object.name, added)]).map(Some)
+        rtdb_fold_persisted::catalog::derived_publication(oid, catalog.at(), vec![(file.meta.object.name, added)]).map(Some)
     }
 
     /// The intrinsic entity-history jobs offered by the pinned root.

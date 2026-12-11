@@ -1998,7 +1998,7 @@ async fn live_files(head: &rtdb_fold_persisted::head::HeadState) -> Vec<std::syn
     let catalog = head.catalog();
     let mut files = Vec::new();
     for table in catalog.tables() {
-        files.extend(catalog.tries(table).await.unwrap().descriptors().iter().cloned());
+        files.extend(catalog.tries(table).await.unwrap().files().iter().map(|file| Arc::clone(&file.descriptor)));
     }
     files
 }

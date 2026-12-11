@@ -32,7 +32,7 @@ async fn a_childs_erase_of_a_row_only_an_inherited_file_holds_is_rewritten_in_th
     child.retained_root(None).await.unwrap();
     let tainted = async |writer: &WriterHandle| {
         let catalog = Arc::clone(writer.applied_head().await.unwrap().catalog());
-        catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count()
+        catalog.tries(&table()).await.unwrap().files().iter().filter(|file| file.tainted).count()
     };
     assert_eq!(tainted(&child).await, 1, "the inherited file may hold the erased row");
 
@@ -349,7 +349,7 @@ async fn a_patched_file_names_no_derived_file_so_a_search_reads_it_exactly() {
     drop(child);
     let metadata = async |reader: &WriterHandle| {
         let catalog = Arc::clone(reader.applied_head().await.unwrap().catalog());
-        catalog.tries(&table()).await.unwrap().descriptors().iter()
+        catalog.tries(&table()).await.unwrap().files().iter().map(|file| &file.descriptor)
             .map(|descriptor| (descriptor.metadata.as_ref().and_then(|metadata| metadata.name.clone()), descriptor.artefacts.len()))
             .collect::<Vec<_>>()
     };
@@ -487,7 +487,7 @@ async fn a_fork_taken_before_a_loss_reads_the_successors_its_lost_parents_succes
 
     let files = async |reader: &WriterHandle| {
         let catalog = Arc::clone(reader.applied_head().await.unwrap().catalog());
-        catalog.tries(&table()).await.unwrap().descriptors().iter()
+        catalog.tries(&table()).await.unwrap().files().iter().map(|file| &file.descriptor)
             .map(|descriptor| descriptor.data.as_ref().and_then(|data| data.name.clone())).collect::<Vec<_>>()
     };
     let before = files(&cell.reader(SIBLING).await).await;
@@ -670,7 +670,7 @@ async fn the_audit_reads_an_erased_version_in_a_file_whose_summary_says_it_holds
     let slug = catalog.table_catalog().entry(&table).expect("the child holds the table").slug.clone();
 
     let mut caught = 0;
-    for descriptor in catalog.tries(&table).await.unwrap().descriptors() {
+    for descriptor in catalog.tries(&table).await.unwrap().files().iter().map(|entry| &entry.descriptor) {
         if !ErasureAudit::over(&cell.erasure()).content_holds(&table, &slug, descriptor, &subjects).await.unwrap() { continue; }
         let mut misleading = descriptor.as_ref().clone();
         misleading.summary.get_or_insert_with(Default::default).metadata.get_or_insert_with(Default::default)
@@ -797,7 +797,7 @@ async fn an_original_the_locators_reach_is_left_unrewritten_only_once_read_whole
     let slug = catalog.table_catalog().entry(&table).expect("the child holds the table").slug.clone();
 
     let mut holding = 0;
-    for descriptor in catalog.tries(&table).await.unwrap().descriptors() {
+    for descriptor in catalog.tries(&table).await.unwrap().files().iter().map(|entry| &entry.descriptor) {
         let holds = ErasureAudit::over(&cell.erasure()).content_holds(&table, &slug, descriptor, &subjects).await.unwrap();
         let clean = ErasureAudit::over(&cell.erasure()).content_file_clean(&table, &slug, descriptor, &subjects, usize::MAX).await.unwrap();
         assert_eq!(clean, !holds, "a file read whole is clean exactly where its pages hold no erased version");
@@ -890,7 +890,7 @@ struct Stored {
 /// The data objects `db`'s root publishes for the table, as it published them, past any successor.
 async fn published_data(db: &WriterHandle) -> Vec<Stored> {
     let catalog = db.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
-    catalog.tries(&table()).await.unwrap().descriptors().iter().map(|descriptor| stored(descriptor.data.as_ref().unwrap())).collect()
+    catalog.tries(&table()).await.unwrap().files().iter().map(|file| &file.descriptor).map(|descriptor| stored(descriptor.data.as_ref().unwrap())).collect()
 }
 
 fn stored(object: &rtdb_fold_persisted::catalog::proto::publication::PhysicalObject) -> Stored {
@@ -949,7 +949,8 @@ async fn page_bytes(units: &rtdb_unit_store::unit_store::UnitStore, key: &rtdb_b
 async fn followed_file(reader: &WriterHandle) -> (Arc<rtdb_fold_persisted::catalog::proto::publication::File>, rtdb_blob::key::ObjectKey) {
     let catalog = reader.applied_head().await.unwrap().catalog().clone();
     let tries = catalog.tries(&table()).await.unwrap();
-    let [descriptor] = tries.descriptors() else { panic!("one file") };
+    let [file] = tries.files() else { panic!("one file") };
+    let descriptor = &file.descriptor;
     let slug = catalog.table_catalog().entry(&table()).unwrap().slug.clone();
     let key = rtdb_fold_persisted::catalog::CatalogTrie::published(descriptor).unwrap().data_key(&slug).unwrap();
     (Arc::clone(descriptor), key)
@@ -963,7 +964,7 @@ async fn an_erase_patches_only_the_pages_it_reached_and_every_other_page_is_byte
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
-    let original = catalog.tries(&table()).await.unwrap().descriptors()[0].clone();
+    let original = catalog.tries(&table()).await.unwrap().files()[0].descriptor.clone();
     let holding = ErasePlan::over(&cell.erasure()).erased_data_pages(&catalog, &table(), &original, &subjects).await.unwrap()
         .expect("the file has a page index");
     assert_eq!(holding.len(), 1, "one row is on one page: {holding:?}");
@@ -1026,7 +1027,7 @@ fn leaves(metadata: &rtdb_format::metadata::MetadataFile) -> BTreeMap<usize, rtd
 /// and the seed its statistics hash under.
 async fn patched_metadata() -> (rtdb_format::metadata::MetadataFile, rtdb_format::metadata::MetadataFile, rtdb_value::id::StatsSeed) {
     let (cell, writer, _data) = one_row_of_many_erased().await;
-    let original = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors)).tries(&table()).await.unwrap().descriptors()[0].clone();
+    let original = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors)).tries(&table()).await.unwrap().files()[0].descriptor.clone();
     let before = opened_metadata(&cell, &original).await;
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let (followed, _) = followed_file(&cell.reader(DATABASE).await).await;
@@ -1081,7 +1082,7 @@ async fn the_issuers_view_follows_the_patch_and_the_completeness_gate_records_co
 async fn a_patched_files_metadata_is_punctured_whole_and_its_data_only_where_the_erase_reached() {
     let (cell, writer, data) = one_row_of_many_erased().await;
     let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
-    let descriptor = catalog.tries(&table()).await.unwrap().descriptors().iter().find(|descriptor| stored(descriptor.data.as_ref().unwrap()).key == data.key).unwrap().clone();
+    let descriptor = catalog.tries(&table()).await.unwrap().files().iter().map(|file| &file.descriptor).find(|descriptor| stored(descriptor.data.as_ref().unwrap()).key == data.key).unwrap().clone();
     let metadata = stored(descriptor.metadata.as_ref().expect("a flushed file has a metadata object"));
     assert!(opening_pages(&cell, &metadata).await.iter().all(|opens| *opens));
 
@@ -1135,7 +1136,7 @@ async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_one
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
-    let descriptor = catalog.tries(&table()).await.unwrap().descriptors().iter().find(|descriptor| stored(descriptor.data.as_ref().unwrap()).key == data.key).unwrap().clone();
+    let descriptor = catalog.tries(&table()).await.unwrap().files().iter().map(|file| &file.descriptor).find(|descriptor| stored(descriptor.data.as_ref().unwrap()).key == data.key).unwrap().clone();
     let holding = ErasePlan::over(&cell.erasure()).erased_data_pages(&catalog, &table(), &descriptor, &subjects).await.unwrap()
         .expect("the file has a page index");
     assert_eq!(holding.len(), 1, "one row is on one page: {holding:?}");
@@ -1579,7 +1580,7 @@ async fn terminal_retention_uses_a_monotone_keeper_lower_bound() {
 async fn an_erase_reaching_an_object_stored_unsealed_refuses_and_raises_an_incident_rather_than_skip_it() {
     let (cell, writer, data) = one_row_of_many_erased().await;
     let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
-    let descriptor = catalog.tries(&table()).await.unwrap().descriptors().iter().find(|descriptor| stored(descriptor.data.as_ref().unwrap()).key == data.key).unwrap().clone();
+    let descriptor = catalog.tries(&table()).await.unwrap().files().iter().map(|file| &file.descriptor).find(|descriptor| stored(descriptor.data.as_ref().unwrap()).key == data.key).unwrap().clone();
     let mut unsealed_data = descriptor.as_ref().clone();
     unsealed_data.data.as_mut().unwrap().sealed = None;
     let mut unsealed_metadata = descriptor.as_ref().clone();
@@ -1630,7 +1631,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
     writer.transact(put(2, 2, "kept")).await.unwrap();
     writer.retained_root(None).await.unwrap();
     let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
-    let descriptors = catalog.tries(&table()).await.unwrap().descriptors().to_vec();
+    let descriptors = catalog.tries(&table()).await.unwrap().files().iter().map(|file| Arc::clone(&file.descriptor)).collect::<Vec<_>>();
     assert_eq!(descriptors.len(), 1, "one flush publishes one file");
     let original = &descriptors[0];
     let metadata = stored(original.metadata.as_ref().unwrap());
@@ -1855,7 +1856,7 @@ async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_ho
 
     let reader = cell.reader(CHILD).await;
     let slug = reader.applied_head().await.unwrap().catalog().table_catalog().entry(&table()).unwrap().slug.clone();
-    let files = reader.applied_head().await.unwrap().catalog().clone().tries(&table()).await.unwrap().descriptors().to_vec();
+    let files = reader.applied_head().await.unwrap().catalog().clone().tries(&table()).await.unwrap().files().iter().map(|file| Arc::clone(&file.descriptor)).collect::<Vec<_>>();
     for issuer in [DATABASE, CHILD] {
         let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", issuer).await.unwrap()[0];
         let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", issuer, position).await.unwrap();
@@ -2261,7 +2262,7 @@ async fn a_childs_history_built_before_an_erase() -> (Cell, WriterHandle, Writer
 async fn history_objects(db: &WriterHandle) -> BTreeSet<rtdb_blob::key::ObjectKey> {
     let catalog = db.applied_head().await.unwrap().catalog().clone();
     let tries = catalog.tries(&table()).await.unwrap();
-    tries.descriptors().iter().flat_map(|descriptor| descriptor.artefacts.iter())
+    tries.files().iter().map(|file| &file.descriptor).flat_map(|descriptor| descriptor.artefacts.iter())
         .filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str()))
         .map(|artefact| {
             let name: rtdb_value::object::ObjectName = artefact.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
@@ -2393,7 +2394,7 @@ async fn an_erase_pass_keeps_a_put_ordered_after_the_erase_at_its_time_and_patch
     let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let catalog = reader.applied_head().await.unwrap().catalog().clone();
     let slug = catalog.table_catalog().entry(&table()).unwrap().slug.clone();
-    for descriptor in catalog.tries(&table()).await.unwrap().descriptors() {
+    for descriptor in catalog.tries(&table()).await.unwrap().files().iter().map(|entry| &entry.descriptor) {
         assert!(!ErasureAudit::over(&cell.erasure()).content_holds(&table(), &slug, descriptor, &subjects).await.unwrap(),
             "the re-insert is no version the erase covers");
     }

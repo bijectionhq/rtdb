@@ -142,9 +142,10 @@ impl<'a> EraseSwap<'a> {
                 for table in &tables {
                     let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
                     let tries = catalog.tries(table).await?;
-                    for (file, descriptor) in tries.files().iter().zip(tries.descriptors()) {
+                    for file in tries.files() {
+                        let descriptor = &file.descriptor;
                         let Some((original, seal, sealed_pages)) = data_object(descriptor, self.storage.incidents())? else { continue };
-                        let source = sources.file(&tries, file.object.name)?;
+                        let source = sources.bind(file.source_catalog)?;
                         let index = pages.at(catalog, source);
                         let subjects = source.subjects(subjects);
                         let trie = CatalogTrie::published(descriptor)?;
@@ -242,7 +243,7 @@ impl<'a> EraseSwap<'a> {
             for catalog in &plan.retained_catalogs(member).await? {
                 for table in tables {
                     let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
-                    for descriptor in catalog.tries(table).await?.descriptors() {
+                    for descriptor in catalog.tries(table).await?.files().iter().map(|entry| &entry.descriptor) {
                         if sealed_object(descriptor.data.as_ref())?.is_none() { continue; }
                         let trie = CatalogTrie::published(descriptor)?;
                         let artefacts = carried.entry((trie.data_key(&slug)?, trie.metadata_key(&slug)?)).or_default();

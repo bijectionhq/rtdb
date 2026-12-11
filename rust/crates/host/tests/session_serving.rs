@@ -669,7 +669,7 @@ fn erase_note(key: u8, id: i64) -> GuardedWrite {
 async fn notes_tainted(seat: &Seat) -> bool {
     seat.handle().coalesced_head().await.unwrap();
     let reply = seat.maintenance().applied_head().await.unwrap();
-    reply.catalog().tries(&TableRef::new("public", "notes")).await.unwrap().tainted().any(|tainted| tainted)
+    reply.catalog().tries(&TableRef::new("public", "notes")).await.unwrap().files().iter().any(|file| file.tainted)
 }
 
 /// Runs, in this process, every compaction the writer's newest root offers, which includes the erasure rewrite.
