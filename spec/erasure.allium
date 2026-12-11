@@ -220,6 +220,7 @@ entity EraseStatusAnswer {
     -- Exact entry access checks retirement on both sides of the object read and refuses EraseRetired for a retired entry.
     -- Single-owner collection computes one minimum over checkpoint-verified published roots of all lineage members, including forks and loss successors.
     -- A member stays in the floor calculation until its disposal has settled, and an unavailable member floor prevents retirement.
+    -- A disposal publishes its retention edge before unlinking the live fork, and releases it only after the disposal receipt lands.
     -- Collection examines a prefix of committed entries and stops at the first one whose cut is at or above the family minimum or whose complete purge receipt is not archived.
     -- It also stops while the keepers' witnessed lower bound has not passed the witness window, the decision lease plus skew, or the admission's recorded in-flight bound.
     -- The retirement head retains the joined protected-generation floors and a source replay refuses if a required whole-subject selector has retired.

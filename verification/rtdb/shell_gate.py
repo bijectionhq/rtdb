@@ -1151,7 +1151,9 @@ class ShellTests(unittest.TestCase):
             ("retirement needs both elapsed windows against the witnessed lower bound",
              "windows, now.lower(), previous", "windows, now.upper(), previous"),
             ("the signed floor covers recursive forks and applies the least checked published floor",
-             "members.extend(lineage::descendants(store, root).await?);", ""),
+             "pending.extend(lineage::children(store, member).await?);", ""),
+            ("the signed floor covers recursive forks and applies the least checked published floor",
+             "pending.extend(lineage::disposing_children(store, member).await?);", ""),
             ("the signed floor covers recursive forks and applies the least checked published floor",
              "floor = floor.min(root.root_publish.writer_history_floor);", "floor = floor.max(root.root_publish.writer_history_floor);"),
             ("the signed floor covers recursive forks and applies the least checked published floor",
@@ -1164,6 +1166,11 @@ class ShellTests(unittest.TestCase):
             ("the hosted archive precedes arming collection on every settled status retry",
              "archive.archive(site.database, position, receipt).await?;\n                site.arm_erase_collection().await?;",
              "site.arm_erase_collection().await?;\n                archive.archive(site.database, position, receipt).await?;"),
+            ("disposal keeps its retirement membership from unlink through the settled receipt",
+             "lineage::hold_disposing_child(store, parent, db_id).await?;", ""),
+            ("disposal keeps its retirement membership from unlink through the settled receipt",
+             "if let Some(parent) = parent && collection.disposal_settled(db_id).await?.is_some() {",
+             "if let Some(parent) = parent {"),
         ):
             self.check_rejected_replacements("erase-retirement", law, original, (mutant,))
         self.check_rejected_replacements(

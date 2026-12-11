@@ -1617,6 +1617,7 @@ impl Reclamation<'_> {
             self.storage.families().destroy(db_id).await?;
         }
         if let Some(parent) = parent {
+            lineage::hold_disposing_child(store, parent, db_id).await?;
             lineage::forget_child(store, parent, db_id).await?;
         }
         lineage_secrets::forget_birth(store, db_id).await?;
@@ -1676,7 +1677,11 @@ impl Reclamation<'_> {
         } else {
             collection.forget_tombstones(tombstones).await?;
         }
-        Ok((deleted, self.disposal_progress(db_id).await?))
+        let progress = self.disposal_progress(db_id).await?;
+        if let Some(parent) = parent && collection.disposal_settled(db_id).await?.is_some() {
+            lineage::release_disposing_child(store, parent, db_id).await?;
+        }
+        Ok((deleted, progress))
     }
 
     /// The pages and published files each root reaches.

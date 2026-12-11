@@ -26,6 +26,7 @@ pub type LossLinks = BTreeSet<(Uuid, Uuid)>;
 
 const FORMAT: u8 = 5;
 const CHILDREN: &str = "children";
+const DISPOSING_CHILDREN: &str = "disposing-children";
 const LOSSES: &str = "losses";
 
 /// One fork edge: when the fork opened it, the parent's newest root then, and the roots the fork has read since, each
@@ -249,6 +250,22 @@ pub async fn children(store: &UnitStore, parent: Uuid) -> Result<BTreeSet<Uuid>>
         }
     }
     Ok(children)
+}
+
+/// Children still represented in the family's retention floor while disposal unlinks them.
+pub async fn disposing_children(store: &UnitStore, parent: Uuid) -> Result<BTreeSet<Uuid>> {
+    indexed(store, parent, DISPOSING_CHILDREN).await
+}
+
+/// Keeps the child visible to floor readers before its live child edge is unlinked.
+pub async fn hold_disposing_child(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
+    child_entry(parent, DISPOSING_CHILDREN, child)?.write(store, framed(FORMAT, &[])).await?;
+    Ok(())
+}
+
+/// Releases the retention membership after the settled disposal receipt is durable.
+pub async fn release_disposing_child(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
+    crate::passthrough::delete_missing_ok(store, child_entry(parent, DISPOSING_CHILDREN, child)?.key()).await
 }
 
 const BIRTH_ROOTS: &str = "birth-roots";

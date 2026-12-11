@@ -16,7 +16,7 @@ use super::{Collected, Reclamation};
 pub enum SignedLineageFloor {
     Waiting,
     Placed,
-    Signed(u64),
+    Signed { floor: u64, members: BTreeSet<Uuid> },
 }
 
 async fn family_members(store: &UnitStore, issuer: Uuid) -> Result<BTreeSet<Uuid>> {
@@ -28,8 +28,13 @@ async fn family_members(store: &UnitStore, issuer: Uuid) -> Result<BTreeSet<Uuid
         }
         root = parent;
     }
-    let mut members = BTreeSet::from([root]);
-    members.extend(lineage::descendants(store, root).await?);
+    let mut members = BTreeSet::new();
+    let mut pending = vec![root];
+    while let Some(member) = pending.pop() {
+        if !members.insert(member) { continue; }
+        pending.extend(lineage::children(store, member).await?);
+        pending.extend(lineage::disposing_children(store, member).await?);
+    }
     if !members.contains(&issuer) {
         return Err(Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The lineage's child index does not yet include the issuer"));
     }
@@ -60,6 +65,7 @@ impl Reclamation<'_> {
             };
             if checkpoint.db.cell != log.db.cell || checkpoint.db.db != DbId(member.as_u128())
                 || !checkpoint.names(&image.root) || checkpoint.verify_evidence(log.verifier.as_ref()).is_err()
+                || root.root_publish.writer_history_floor > root.root_publish.frontier.0
             {
                 return Err(Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE,
                     "A lineage member's root lacks a checkpoint authenticating its floor"));
@@ -82,7 +88,7 @@ impl Reclamation<'_> {
         if family_members(store, issuer).await? != family {
             return Ok(SignedLineageFloor::Waiting);
         }
-        Ok(SignedLineageFloor::Signed(floor))
+        Ok(SignedLineageFloor::Signed { floor, members: family })
     }
 
     pub(super) async fn retire_erases(&self, log: &DatabaseLog) -> Result<Collected> {
@@ -102,14 +108,15 @@ impl Reclamation<'_> {
         }
         let (positions, _) = self.storage.purge_positions(issuer).await?;
         if positions.is_empty() { return Ok(result); }
-        let floor = match self.min_signed_restorable_floor(log).await? {
+        let (floor, members) = match self.min_signed_restorable_floor(log).await? {
             SignedLineageFloor::Placed => return Ok(result),
             SignedLineageFloor::Waiting => {
                 result.pending += 1;
                 return Ok(result);
             }
-            SignedLineageFloor::Signed(floor) => floor,
+            SignedLineageFloor::Signed { floor, members } => (floor, members),
         };
+        let records = CollectionRecords::new(store);
         let now = self.time.bounded().await?;
         for position in positions {
             let (entry, subjects) = erase_ledger::subjects(store, domain, issuer, position).await?;
@@ -123,10 +130,24 @@ impl Reclamation<'_> {
                 }
             }
             let archived = archive.read(issuer, position).await?;
+            if let Some(archived) = &archived {
+                let expected = entry.scope().into_iter()
+                    .chain(archived.evidence.databases.iter().map(|member| member.uuid()));
+                for member in expected {
+                    if !members.contains(&member) && records.disposal_settled(member).await?.is_none() {
+                        result.pending += 1;
+                        return Ok(result);
+                    }
+                }
+            }
             let Some(eligible) = retirement::retire_through(issuer, position, &entry, &subjects, floor, archived.as_ref(), windows, now, previous) else {
                 result.pending += 1;
                 break;
             };
+            if family_members(store, issuer).await? != members {
+                result.pending += 1;
+                break;
+            }
             let record = retirement::publish(store, domain, eligible).await?;
             retirement::remove(store, objects, domain, issuer, position).await?;
             previous = Some(record);
@@ -150,5 +171,17 @@ mod tests {
         lineage::record_child(&store, sibling, grandchild, fork).await.unwrap();
         lineage::record_loss(&store, grandchild, successor, 9).await.unwrap();
         assert_eq!(family_members(&store, issuer).await.unwrap(), BTreeSet::from([root, issuer, sibling, grandchild, successor]));
+    }
+
+    #[tokio::test]
+    async fn unlink_keeps_a_disposing_fork_in_the_retirement_family() {
+        let store = rtdb_unit_store::memory::units();
+        let [root, child] = [1, 2].map(Uuid::from_u128);
+        lineage::record_child(&store, root, child, lineage::Birth::Fork { at: 10, as_of: None }).await.unwrap();
+        lineage::hold_disposing_child(&store, root, child).await.unwrap();
+        lineage::forget_child(&store, root, child).await.unwrap();
+        lineage::remove(&store, child).await.unwrap();
+        assert!(lineage::children(&store, root).await.unwrap().is_empty());
+        assert_eq!(family_members(&store, root).await.unwrap(), BTreeSet::from([root, child]));
     }
 }
