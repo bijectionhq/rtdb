@@ -520,7 +520,7 @@ mod tests {
         def.columns[0].ty = ColumnType::Float64;
         let make = |id: &[u8], from, value| {
             let (mut row, extra) = row(id, b"p", 0, "");
-            row.valid = ValidTime::new(from, from + 1).unwrap();
+            row.valid = ValidTime::new(from, Some(from + 1)).unwrap();
             row.columns.insert("n".into(), value);
             (row, extra)
         };

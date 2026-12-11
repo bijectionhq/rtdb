@@ -169,8 +169,9 @@ impl Query {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::MAX_TOKEN_BYTES;
     #[cfg(feature = "arrow")]
-    use {arrow_array::Array, crate::MAX_TOKEN_BYTES};
+    use arrow_array::Array;
 
     fn tokens(text: &str) -> Vec<String> { Analyzer::Simple.tokens(text) }
     #[cfg(feature = "arrow")]

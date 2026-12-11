@@ -247,7 +247,7 @@ mod iid_tests {
         assert_eq!(one.name(&digest), ObjectNameKey::derive(&[1; 32]).unwrap().name(&digest));
         assert_ne!(one.name(&digest), digest);
         assert_ne!(one.name(&digest), one.name(&[8; 32]));
-        assert_ne!(ObjectNameKey::derive(&TEST_SECRET).unwrap().0.bytes, LineageKeys::derive(&TEST_SECRET).unwrap().0.iid.bytes, "each label derives its own key");
+        assert_ne!(ObjectNameKey::derive(&TEST_SECRET).unwrap().0.bytes, LineageKeys::derive(&TEST_SECRET).unwrap().0.ids.iid.bytes, "each label derives its own key");
         assert_eq!(LineageKeys::derive(&TEST_SECRET).unwrap().object_names(), &ObjectNameKey::derive(&TEST_SECRET).unwrap(), "a lineage's keys come from one secret");
     }
 

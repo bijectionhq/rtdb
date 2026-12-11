@@ -1227,9 +1227,10 @@ mod tests {
     use crate::{
         filter::ValidSelect,
         model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef},
-        query::{Answer, Projection, Shape},
-        submit::{EraseUnits, PutRow, Term},
+        query::{AggregateFragment, Answer, Projection, Shape},
+        submit::{EraseUnits, Instant, PutRow, SWEEP_PRINCIPAL, Term},
     };
+    use rtdb_index::total::TotalFrame;
     use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
 
     fn complete<F: Future>(future: F) -> F::Output {
@@ -2649,8 +2650,6 @@ mod tests {
 
     #[test]
     fn a_moving_total_witness_and_answer_guard_net_handoffs() {
-        use crate::query::TotalFrame;
-
         let scope = ReaderScope::Unrestricted;
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -3173,7 +3172,7 @@ mod tests {
 
     #[test]
     fn a_folding_total_is_constant_through_expiry_sweep_and_retry() {
-        use crate::{model::OnExpire, query::TotalFrame};
+        use crate::model::OnExpire;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };

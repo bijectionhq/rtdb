@@ -86,40 +86,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn register_reads_absent_swaps_with_fresh_loss_and_removes() {
+    async fn register_reads_absent_and_preserves_values_on_create_and_tag_conflicts() {
         let store = MemoryBlobStore::new("ns-reg");
         let (opened, _) = store.open_with_retirement(&StorageRoot::parse("cell-1").unwrap()).unwrap();
-        let reg = Register::new(opened.registers);
+        let reg = opened.registers;
         let key = ObjectKey::new("head").unwrap();
         let ctx = ReadContext::foreground();
 
-        assert_eq!(reg.read(&key, &ctx).await.unwrap(), RegisterState::Absent);
-        let SwapOutcome::Swapped(t1) = reg.create(&key, Bytes::from_static(b"v1")).await.unwrap() else {
+        assert_eq!(reg.get_tagged(&key, &ctx).await.unwrap(), None);
+        let CreateOutcome::Created(t1) = reg.create(&key, Bytes::from_static(b"v1")).await.unwrap() else {
             panic!("expected created");
         };
-        let SwapOutcome::Lost(RegisterState::Present { value, witness }) =
-            reg.create(&key, Bytes::from_static(b"v1-dup")).await.unwrap()
-        else {
-            panic!("expected lost with fresh state");
-        };
-        assert_eq!(value, Bytes::from_static(b"v1"));
-        assert_eq!(witness, t1);
+        assert_eq!(reg.create(&key, Bytes::from_static(b"v1-dup")).await.unwrap(), CreateOutcome::Occupied);
+        assert_eq!(reg.get_tagged(&key, &ctx).await.unwrap(), Some((Bytes::from_static(b"v1"), t1.clone())));
 
-        let SwapOutcome::Swapped(t2) = reg.swap(&key, &t1, Bytes::from_static(b"v2")).await.unwrap() else {
+        let ReplaceOutcome::Replaced(t2) = reg.replace(&key, &t1, Bytes::from_static(b"v2")).await.unwrap() else {
             panic!("expected swap");
         };
-        let SwapOutcome::Lost(RegisterState::Present { value, witness }) =
-            reg.swap(&key, &t1, Bytes::from_static(b"stale")).await.unwrap()
-        else {
-            panic!("expected stale loss");
-        };
-        assert_eq!(value, Bytes::from_static(b"v2"));
-        assert_eq!(witness, t2);
+        assert_eq!(reg.replace(&key, &t1, Bytes::from_static(b"stale")).await.unwrap(), ReplaceOutcome::Conflict);
+        assert_eq!(reg.get_tagged(&key, &ctx).await.unwrap(), Some((Bytes::from_static(b"v2"), t2.clone())));
 
-        assert!(!reg.remove(&key, &t1).await.unwrap());
-        assert!(reg.remove(&key, &t2).await.unwrap());
-        assert_eq!(reg.read(&key, &ctx).await.unwrap(), RegisterState::Absent);
-        assert!(reg.remove(&key, &t2).await.unwrap());
+        assert!(!reg.delete_tagged(&key, &t1).await.unwrap());
+        assert!(reg.delete_tagged(&key, &t2).await.unwrap());
+        assert_eq!(reg.get_tagged(&key, &ctx).await.unwrap(), None);
+        assert!(reg.delete_tagged(&key, &t2).await.unwrap());
     }
 
     #[tokio::test]

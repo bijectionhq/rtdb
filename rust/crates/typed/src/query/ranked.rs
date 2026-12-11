@@ -292,7 +292,10 @@ mod tests {
     /// SHARD-v2 R34: two owners' postings feed one shared window; the order is the window's, never the feed's.
     fn page(feed: &[&Owner], after: Option<&RankedCursor>, limit: u32) -> RankedPage<(Row, ())> {
         let project = Projection::All;
-        let footprint = ReadFootprint { table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(), derived: None };
+        let footprint = ReadFootprint {
+            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            derived: None, text_statistics_partition_limit: false,
+        };
         let mut window = RankedWindow::<()>::new(
             RankOrder::Fused, Cut::new([1; 16], 5), GENERATION, RANKING, after, &project, limit, footprint,
         ).unwrap();

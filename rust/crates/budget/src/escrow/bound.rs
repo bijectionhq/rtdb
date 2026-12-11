@@ -566,7 +566,7 @@ mod tests {
         let mut bound = BoundRow::new(100);
         let block = lent(&mut bound, 1, 10).spend(50, 100, NOW).expect("within the block");
         assert_eq!((block.spent, block.headroom, bound.free), (50, 0, 50));
-        assert!(matches!(judge(1, block, 5, 100, NOW, None, None), Judged::NeedsParent), "only a block out of room reads the parent");
+        assert!(matches!(judge(1, block, 5, 100, NOW, None, None, OnFull::Refuse), Judged::NeedsParent), "only a block out of room reads the parent");
         let Judged::Borrowed { bound: after, block } = judge(1, block, 5, 100, NOW, Some(&bound), None, OnFull::Refuse) else { panic!("borrowed") };
         assert_eq!((block.spent, block.headroom), (55, 20), "half of the 50 free, of which the spend took 5");
         assert_eq!(after.free, 25);
@@ -582,7 +582,7 @@ mod tests {
         a = a.spend(i64::try_from(a.headroom).unwrap(), 100, NOW).unwrap();
         b = b.spend(5, 100, NOW).unwrap();
         let free = bound.free;
-        assert!(matches!(judge(1, a, 30, 100, NOW, Some(&bound), None), Judged::NeedsBlocks(Missing { ref owners }) if *owners == vec![2]),
+        assert!(matches!(judge(1, a, 30, 100, NOW, Some(&bound), None, OnFull::Refuse), Judged::NeedsBlocks(Missing { ref owners }) if *owners == vec![2]),
             "{free} free is short: B's headroom must come back before anyone is refused");
         let others = BTreeMap::from([(2, b)]);
         let Judged::Reclaimed { bound: after, block, others } = judge(1, a, 30, 100, NOW, Some(&bound), Some(&others), OnFull::Refuse) else { panic!("room after the reclaim") };
@@ -592,7 +592,7 @@ mod tests {
         assert!(after.accounts().conserved());
         let Judged::Refused(refused) = judge(1, block, 16, 100, NOW, Some(&after), Some(&others), OnFull::Refuse) else { panic!("exactly full") };
         assert_eq!(refused, Refused { max: 100, spent: 85, delta: 16 }, "refused only when Σ spent + delta exceeds max");
-        assert!(matches!(judge(1, block, 15, 100, NOW, Some(&after), Some(&others)), Judged::Borrowed { .. } | Judged::Reclaimed { .. }));
+        assert!(matches!(judge(1, block, 15, 100, NOW, Some(&after), Some(&others), OnFull::Refuse), Judged::Borrowed { .. } | Judged::Reclaimed { .. }));
     }
 
     #[test]
@@ -616,7 +616,7 @@ mod tests {
         let refunded = block.spend(-4, 1, late).expect("a refund is never refused, lapsed or lowered");
         assert_eq!((refunded.spent, refunded.headroom), (6, 4));
         assert_eq!(refunded.spend(-100, 1, late).unwrap().spent, 0, "a refund returns no more than was spent");
-        assert!(matches!(judge(1, block, -3, 10, late, None, None), Judged::Local(_)));
+        assert!(matches!(judge(1, block, -3, 10, late, None, None, OnFull::Refuse), Judged::Local(_)));
     }
 
     #[test]
@@ -642,7 +642,7 @@ mod tests {
         let bound = BoundRow::new(8);
         let Judged::Borrowed { bound, block } = judge(0, BlockRow::default(), 8, 8, NOW, Some(&bound), None, OnFull::Refuse) else { panic!("lent") };
         assert_eq!(block.spent, 8);
-        assert!(matches!(judge(0, block, 1, 8, NOW, Some(&bound), None), Judged::Refused(_)), "no other owner: the parent alone decides");
+        assert!(matches!(judge(0, block, 1, 8, NOW, Some(&bound), None, OnFull::Refuse), Judged::Refused(_)), "no other owner: the parent alone decides");
     }
 
     #[test]
