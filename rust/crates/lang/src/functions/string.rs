@@ -63,6 +63,11 @@ fn eval_str(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
             }
             Value::Uuid(u) => out.push_str(&uuid::Uuid::from_bytes(*u).to_string()),
             Value::Uri(u) => out.push_str(u),
+            Value::List(values) | Value::FixedSizeList(values) => {
+                let view = values.view();
+                let text = crate::value_ops::float_list_text(view, 0..view.len()).unwrap_or_else(|| format!("{arg:?}"));
+                out.push_str(&text);
+            }
             other => out.push_str(&format!("{other:?}")),
         }
     }

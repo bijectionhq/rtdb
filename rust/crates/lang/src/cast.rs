@@ -19,6 +19,7 @@ use rtdb_value::{
     numeric::{integer, number},
     temporal_text,
     value::Value,
+    zone::ZoneId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -483,6 +484,33 @@ fn cast_to_date(value: &Value, millis: bool, ctx: &EvalContext<'_>) -> Result<Va
     }
 }
 
+pub(crate) fn date_timestamp_ticks(days: i64, unit: TimeUnit, zone: Option<&ZoneId>) -> Result<i64> {
+    let date = CivilDate::from_epoch_day(days)?;
+    match zone {
+        Some(zone) => zone.start_of_day(date)?.checked_mul(unit.units_per_second()).ok_or_else(overflow),
+        None => unit.midnight_ticks(days),
+    }
+}
+
+fn instant_timestamp_ticks(instant: Instant, unit: TimeUnit) -> Result<i64> {
+    let per_sec = unit.units_per_second();
+    let sub = i64::from(instant.nanos()) / (1_000_000_000 / per_sec);
+    instant.seconds().checked_mul(per_sec).and_then(|seconds| seconds.checked_add(sub)).ok_or_else(overflow)
+}
+
+pub(crate) fn text_timestamp_ticks(text: &str, unit: TimeUnit, zone: Option<&ZoneId>) -> Result<i64> {
+    let text = text.trim();
+    let instant = Instant::parse_iso(text).or_else(|_| {
+        let date = CivilDate::parse_iso(text)?;
+        let seconds = match zone {
+            Some(zone) => zone.start_of_day(date)?,
+            None => date.epoch_day() * 86_400,
+        };
+        Instant::new(seconds, 0)
+    })?;
+    instant_timestamp_ticks(instant, unit)
+}
+
 fn cast_to_timestamp(
     value: &Value,
     unit: TimeUnit,
@@ -490,13 +518,7 @@ fn cast_to_timestamp(
     ctx: &EvalContext<'_>,
 ) -> Result<Value> {
     let per_sec = unit.units_per_second();
-    let instant_to_ticks = |inst: Instant| -> Result<i64> {
-        let sub = i64::from(inst.nanos()) / (1_000_000_000 / per_sec);
-        inst.seconds()
-            .checked_mul(per_sec)
-            .and_then(|s| s.checked_add(sub))
-            .ok_or_else(overflow)
-    };
+    let zone = target_tz.map(|_| &ctx.timezone);
     let ticks = match value {
         Value::Timestamp { value: v, unit: src_unit, timezone: src_tz } => {
             let sp = src_unit.units_per_second();
@@ -506,7 +528,7 @@ fn cast_to_timestamp(
                 (true, true) | (false, false) => src_unit.rescale_ticks(*v, unit)?,
                 (false, true) => {
                     let local = CivilDateTime::from_epoch_second(secs, nanos)?;
-                    instant_to_ticks(ctx.timezone.resolve_local(local, None)?)?
+                    instant_timestamp_ticks(ctx.timezone.resolve_local(local, None)?, unit)?
                 }
                 (true, false) => {
                     let local = ctx.timezone.local_datetime(Instant::new(secs, nanos)?)?;
@@ -521,30 +543,9 @@ fn cast_to_timestamp(
         }
         Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => {
             let days = value.date_days().ok_or_else(|| cast_err("Invalid date"))?;
-            let date = CivilDate::from_epoch_day(days)?;
-            if target_tz.is_some() {
-                let sec = ctx.timezone.start_of_day(date)?;
-                sec.checked_mul(per_sec).ok_or_else(overflow)?
-            } else {
-                unit.midnight_ticks(days)?
-            }
+            date_timestamp_ticks(days, unit, zone)?
         }
-        Value::Utf8(s) => {
-            let text = s.trim();
-            if target_tz.is_some() {
-                let inst = Instant::parse_iso(text).or_else(|_| {
-                    let date = CivilDate::parse_iso(text)?;
-                    Instant::new(ctx.timezone.start_of_day(date)?, 0)
-                })?;
-                instant_to_ticks(inst)?
-            } else {
-                let inst = Instant::parse_iso(text).or_else(|_| {
-                    let date = CivilDate::parse_iso(text)?;
-                    Instant::new(date.epoch_day() * 86_400, 0)
-                })?;
-                instant_to_ticks(inst)?
-            }
-        }
+        Value::Utf8(s) => text_timestamp_ticks(s, unit, zone)?,
         _ => return Err(cast_err("Cannot cast value to timestamp")),
     };
     Ok(Value::Timestamp {

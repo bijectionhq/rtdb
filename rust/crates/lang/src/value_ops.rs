@@ -2,7 +2,7 @@
 //! SQL equality via `rtdb_value::order::OrderKey`, decimal arithmetic helpers, Arrow cell
 //! formatting.
 
-use std::sync::Arc;
+use std::{ops::Range, sync::Arc};
 
 use arrow_array::{
     Array, ArrayRef, ArrowPrimitiveType, PrimitiveArray, UnionArray,
@@ -26,7 +26,7 @@ use rtdb_value::{
     decimal_text::DecimalValue,
     error::{Anomaly, Result},
     instant_text::Instant,
-    list_value::{ListValue, ListView},
+    list_value::{FloatComponent, ListValue, ListView},
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
     order::OrderKey,
     sql_time::{parse_query_clock, parse_timestamp},
@@ -118,18 +118,8 @@ pub fn cast_date_timestamp_ticks(
     zoned: bool,
     timezone: &str,
 ) -> Result<i64> {
-    let seconds = if zoned {
-        parse_zone(timezone)?.start_of_day(CivilDate::from_epoch_day(days)?)?
-    } else {
-        days.checked_mul(86_400).ok_or_else(overflow)?
-    };
-    seconds.checked_mul(unit.units_per_second()).ok_or_else(overflow)
-}
-
-fn rescale_units(value: i64, source: TimeUnit, target: TimeUnit) -> Result<i64> {
-    let scaled = (i128::from(value) * i128::from(target.units_per_second()))
-        .div_euclid(i128::from(source.units_per_second()));
-    i64::try_from(scaled).map_err(|_| overflow())
+    let zone = zoned.then(|| parse_zone(timezone)).transpose()?;
+    crate::cast::date_timestamp_ticks(days, unit, zone.as_ref())
 }
 
 /// Casts a selected plain text or timestamp Arrow cell to raw storage ticks of a declared timestamp.
@@ -146,11 +136,8 @@ pub fn cast_bound_timestamp(
         return cell
             .utf8()
             .map(|text| {
-                let instant = parse_query_clock(text, timezone)?;
-                let hz = unit.units_per_second();
-                let ticks = i128::from(instant.seconds()) * i128::from(hz)
-                    + i128::from(instant.nanos()) * i128::from(hz) / 1_000_000_000;
-                i64::try_from(ticks).map_err(|_| overflow())
+                let zone = zoned.then(|| parse_zone(timezone)).transpose()?;
+                crate::cast::text_timestamp_ticks(text, unit, zone.as_ref())
             })
             .transpose();
     };
@@ -180,11 +167,8 @@ pub fn cast_bound_timestamp(
             TimeUnit::Nanosecond,
         ),
     };
-    if source == unit && zone.is_some() == zoned {
-        return Ok(Some(raw));
-    }
     if zone.is_some() == zoned {
-        return rescale_units(raw, source, unit).map(Some);
+        return source.rescale_ticks(raw, unit).map(Some);
     }
     let value = Value::Timestamp {
         value: raw,
@@ -609,44 +593,30 @@ pub fn arrow_text(cell: ArrowCell<'_>, allocation: &AllocationScope) -> Result<O
         .and_then(|bytes| bytes.checked_add(8192))
         .ok_or_else(overflow)?;
     allocation.reserve(bytes)?;
-    let single = |value: f32| rtdb_value::float_text::java_f32_text(value);
-    let double = |value: f64| rtdb_value::float_text::java_f64_text(value);
+    Ok(float_list_text(view, range))
+}
+
+pub(crate) fn float_list_text(view: ListView<'_>, range: Range<usize>) -> Option<String> {
+    let mut is_float = view.is_float();
     let mut output = String::from("[");
-    let mut first = true;
-    for row in range {
-        if !first {
+    for (index, row) in range.enumerate() {
+        if index != 0 {
             output.push(' ');
         }
-        first = false;
-        let part = match view {
-            ListView::F32(array) => array.is_valid(row).then(|| single(array.value(row))),
-            ListView::F64(array) => array.is_valid(row).then(|| double(array.value(row))),
-            ListView::Union(array) => {
-                let leg = array.child(array.type_id(row));
-                let offset = array.value_offset(row);
-                if leg.is_null(offset) {
-                    None
-                } else {
-                    match leg.data_type() {
-                        DataType::Float32 => {
-                            Some(single(leg.as_primitive::<Float32Type>().value(offset)))
-                        }
-                        DataType::Float64 => {
-                            Some(double(leg.as_primitive::<Float64Type>().value(offset)))
-                        }
-                        _ => None,
-                    }
-                }
+        match view.typed_float(row)? {
+            FloatComponent::Null => output.push_str("nil"),
+            FloatComponent::F32(value) => {
+                is_float = true;
+                output.push_str(&rtdb_value::float_text::java_f32_text(value));
             }
-            _ => unreachable!(),
-        };
-        match part {
-            Some(text) => output.push_str(&text),
-            None => output.push_str("nil"),
+            FloatComponent::F64(value) => {
+                is_float = true;
+                output.push_str(&rtdb_value::float_text::java_f64_text(value));
+            }
         }
     }
     output.push(']');
-    Ok(Some(output))
+    is_float.then_some(output)
 }
 
 /// Evaluates three-valued SQL truth to a filter boolean (`true` only for `Value::Bool(true)`).
