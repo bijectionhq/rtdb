@@ -15498,6 +15498,9 @@ class ShellTests(unittest.TestCase):
              "Ok(self.clearance.section(&key).is_some_and(|entry| entry.support(&group.scope, token, at).clears()))",
              ("Ok(self.clearance.section(&key).is_some_and(|entry| entry.support(&[], token, at).clears()))",
               "Ok(self.clearance.section(&key).is_some())")),
+            ("embedded clearance judges one committed Total group entry (R85)",
+             "let key = SectionKey { table: group.table.table_ref(), identity, generation: data.generation };",
+             ("let key = SectionKey { table: group.table.table_ref(), identity, generation: 0 };",)),
             ("a Total clearance entry reads only presence and the asserted token's support (R85)",
              "support: group.support.get(&token.0).map_or(0, |support| support.after(at)),",
              ("support: group.presence.after(at),",)),
@@ -15506,8 +15509,16 @@ class ShellTests(unittest.TestCase):
             ("embedded apply folds the selected projection's assertions and retractions (R85)",
              "section.apply(entry).map_err(|_| Refusal::EvidenceUnavailable)?;",
              ("let _ = entry;",)),
+            ("embedded apply folds the selected projection's assertions and retractions (R85)",
+             "if matches!(projection.kind, rtdb_index::projection::Kind::Ordered(rtdb_index::projection::Ordered::TotalClearance { .. }))\n                    && let Some(entries) = delta.remove(&key)",
+             ("if let Some(entries) = delta.remove(&key)",)),
             ("embedded clearance reflects family unit closures before judgement (R85)",
              "for unit in erased { clearance.close_unit(&unit.0)?; }", ("let _ = erased;",)),
+            ("embedded clearance reflects family unit closures before judgement (R85)",
+             "if self.clearance_erase_epoch != epoch {", ("if false {",)),
+            ("the embedded judge consumes clearance reflected under the family epoch (R85)",
+             "PredecessorView::new(self, &reflected, &clearance, request, &erased, &family, visibility.read_scope())",
+             ("PredecessorView::new(self, &reflected, &self.state.clearance, request, &erased, &family, visibility.read_scope())",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(

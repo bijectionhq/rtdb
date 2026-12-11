@@ -208,15 +208,30 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory.rs"
+        "rust/crates/embedded/src/memory/predecessor.rs"
       ],
       "require": {
-        "embedded clearance judges one committed Total group entry (R85)": "Ok\\(self\\.clearance\\.section\\(&key\\)\\.is_some_and\\(\\|entry\\| entry\\.support\\(&group\\.scope, token, at\\)\\.clears\\(\\)\\)\\)",
-        "embedded apply folds the selected projection's assertions and retractions (R85)": "let section = self\\.clearance\\.section_mut\\(key\\);\\s*for entry in &entries \\{\\s*section\\.apply\\(entry\\)\\.map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\?;",
-        "embedded clearance reflects family unit closures before judgement (R85)": "for unit in erased \\{ clearance\\.close_unit\\(&unit\\.0\\)\\?; \\}"
+        "embedded clearance judges one committed Total group entry (R85)": "(?s)fn bound_group_clears\\(.*?let identity = rtdb_typed::index_projection::clearance_identity\\(&data\\.def\\.def, &group\\.index\\)\\s*\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;\\s*let key = SectionKey \\{ table: group\\.table\\.table_ref\\(\\), identity, generation: data\\.generation \\};\\s*Ok\\(self\\.clearance\\.section\\(&key\\)\\.is_some_and\\(\\|entry\\| entry\\.support\\(&group\\.scope, token, at\\)\\.clears\\(\\)\\)\\)"
       },
       "forbid": {
         "embedded clearance never walks signed postings (R85)": "fn bound_group_clears\\((?s:(?!\\n    fn ).)*\\.(?:entries|in_range|summary_slices)\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/embedded/src/memory/state.rs"
+      ],
+      "require": {
+        "embedded apply folds the selected projection's assertions and retractions (R85)": "(?s)for table in changes\\.keys\\(\\)\\.filter_map\\(\\|name\\| self\\.tables\\.get\\(name\\)\\) \\{\\s*for \\(_, projection, _, key\\) in maintained_keys\\(&table\\.def, table\\.generation, time\\) \\{\\s*if matches!\\(projection\\.kind, rtdb_index::projection::Kind::Ordered\\(rtdb_index::projection::Ordered::TotalClearance \\{ \\.\\. \\}\\)\\)\\s*&& let Some\\(entries\\) = delta\\.remove\\(&key\\)\\s*\\{\\s*let section = self\\.clearance\\.section_mut\\(key\\);\\s*for entry in &entries \\{\\s*section\\.apply\\(entry\\)\\.map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\?;",
+        "embedded clearance reflects family unit closures before judgement (R85)": "(?s)fn reflected_clearance\\(.*?let mut clearance = self\\.clearance\\.clone\\(\\);\\s*if self\\.clearance_erase_epoch != epoch \\{\\s*for unit in erased \\{ clearance\\.close_unit\\(&unit\\.0\\)\\?; \\}\\s*\\}\\s*Ok\\(clearance\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/embedded/src/memory.rs"
+      ],
+      "require": {
+        "the embedded judge consumes clearance reflected under the family epoch (R85)": "(?s)fn decide_ordered\\(.*?let erased = family\\.closed_units\\(id\\);.*?let clearance = self\\.state\\.reflected_clearance\\(&erased, family\\.erase_epoch\\(\\)\\)\\.map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\?;\\s*let view = PredecessorView::new\\(self, &reflected, &clearance, request, &erased, &family, visibility\\.read_scope\\(\\)\\);\\s*let resolution = SubmitJudge::judge_at\\(&view, visibility, principal, request, time, fingerprint,"
       }
     },
     {
