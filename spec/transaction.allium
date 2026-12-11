@@ -346,6 +346,7 @@ rule CommitTransaction {
 -- A composed redemption charges the exact reservation address, its creation time, exclusive expiry and installation bound.
 -- A linked charge can refund only with removal of that same reservation, or with an absent reservation at or past its exclusive expiry.
 -- A different version at the same address supplies no evidence for a refund.
+-- Commit-position terms in a reservation take the granted append position, including when it skips past the local predecessor.
 -- The charge ID derives from the exact reservation address and its closed record survives through the reservation deadline.
 -- A held linked charge remains in the generation seal when its holder dies.
 -- A hosted external movement requires a verified operator tenure for the exact database, bound, account and generation.

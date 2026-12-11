@@ -3,7 +3,8 @@
     {
       "paths": ["rust/crates/typed/src/judge.rs"],
       "require": {
-        "external debit is staged after the common point guard and appended only with the successful primary arm": "(?s)selected\\(&judged, head, submit\\)\\?;.*?let movement = escrow_order\\.map\\(\\|order\\| \\{\\s*let effect = match &order \\{.*?bounds::external\\(&judged, principal, order\\.movement\\(\\), effect\\)\\s*\\}\\)\\.transpose\\(\\)\\?;.*?let mut outcome = judge_arm\\(&judged, submit, branch, writes, ops, identity, &mut reclaims\\)\\?;.*?\\(Some\\(\\(escrow_writes, receipt\\)\\), BatchOutcome::Writes \\{ branch: Branch::Primary, writes, \\.\\. \\}\\) => \\{\\s*writes\\.extend\\(escrow_writes\\);\\s*Some\\(receipt\\)"
+        "external debit is staged after the common point guard and appended only with the successful primary arm": "(?s)selected\\(&judged, head, submit\\)\\?;.*?let movement = escrow_order\\.map\\(\\|order\\| \\{\\s*let effect = match &order \\{.*?bounds::external\\(&judged, principal, order\\.movement\\(\\), effect\\)\\s*\\}\\)\\.transpose\\(\\)\\?;.*?let mut outcome = judge_arm\\(&judged, submit, branch, writes, ops, identity, &mut reclaims\\)\\?;.*?\\(Some\\(\\(escrow_writes, receipt\\)\\), BatchOutcome::Writes \\{ branch: Branch::Primary, writes, \\.\\. \\}\\) => \\{\\s*writes\\.extend\\(escrow_writes\\);\\s*Some\\(receipt\\)",
+        "reservation terms use the granted position when it skips the predecessor": "(?s)let granted = granted_position\\.unwrap_or\\(position\\);\\s*if granted < position \\{\\s*return Err\\(Refusal::EvidenceUnavailable\\);\\s*\\}\\s*let position = granted;.*?let identity = BatchIdentity \\{ fingerprint: &fingerprint, time, position \\};"
       }
     },
     {
@@ -15,7 +16,8 @@
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
-        "replay binds the successful debit to the exact reservation and its committed effect": "(?s)if actual_table != table \\|\\| actual != &expected \\|\\| !actual\\.live_at\\(cut\\.system_time\\.0\\)\\s*\\|\\| !escrow_put_matches\\(table, actual, effects, cut\\)"
+        "replay binds the successful debit to the exact reservation and its committed effect": "(?s)if actual_table != table \\|\\| actual != &expected \\|\\| !actual\\.live_at\\(cut\\.system_time\\.0\\)\\s*\\|\\| !escrow_put_matches\\(table, actual, effects, cut\\)",
+        "the hosted resolver supplies the append position to the same judge": "SubmitJudge::judge_at_with_fences\\(&predecessor, visibility, \\*principal, submit, now, fingerprint, assign,\\s*Some\\(Version\\(position\\)\\), adapter\\.work\\.as_ref\\(\\),"
       }
     }
   ]

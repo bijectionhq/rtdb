@@ -142,6 +142,7 @@ A hosted escrow movement can retire released charge records once the generation 
 The parent retains outstanding charges and the account generation watermark.
 With `typed.external-escrow-linked-reservation`, the reservation put must expire and the redemption ID is SHA-256 over `rtdb.escrow/reservation/v1\0`, the big-endian u64 table-name length, the UTF-8 qualified table name, and the typed storage key.
 The charge binds the exact installed row's creation time, expiry and installation bound.
+Reservation replay resolves commit terms against the granted append position even when that position skips a local stream gap.
 An authorized linked release supplies a Delete at the same address.
 The judge can settle a row that was already removed once its bound expiry is reached.
 A different row at that address cannot stand in for the charged version.

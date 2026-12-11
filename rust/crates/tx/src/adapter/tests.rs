@@ -1684,7 +1684,7 @@ fn a_fence_refusal_records_before_either_arm_and_replays_its_current_value() {
     let request = submit(Vec::new());
     let decide = |cause| SubmitJudge::judge_at_with_fences(
         &View::default(), &DecisionVisibility::unrestricted(), PRINCIPAL, &request,
-        Timestamp(105), super::fingerprint, |_| Ok(Timestamp(105)), None, || Err(cause),
+        Timestamp(105), super::fingerprint, |_| Ok(Timestamp(105)), None, None, || Err(cause),
     );
     let Resolution::Append(batch) = decide(cause).unwrap() else { panic!("a definite refusal must be recorded") };
     let frame = SubmitFrame::from_batch(batch).encode().unwrap();

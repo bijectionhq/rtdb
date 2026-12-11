@@ -16324,6 +16324,12 @@ class ShellTests(unittest.TestCase):
             ("replay binds the successful debit to the exact reservation and its committed effect",
              "|| !escrow_put_matches(table, actual, effects, cut)",
              ("", "|| !escrow_put_matches(table, &expected, effects, cut)")),
+            ("reservation terms use the granted position when it skips the predecessor",
+             "let position = granted;",
+             ("let _ = granted;",)),
+            ("the hosted resolver supplies the append position to the same judge",
+             "Some(Version(position)), adapter.work.as_ref(),",
+             ("None, adapter.work.as_ref(),",)),
         ):
             self.check_rejected_replacements("external-escrow-reservation", law, original, mutants)
 

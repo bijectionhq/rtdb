@@ -787,6 +787,7 @@ fn external_redemption_and_installation_fit_share_the_create_once_decision() {
         let mut put = put_seat(id, 1);
         let Mutation::Put { row, .. } = &mut put else { unreachable!() };
         row.expires = Some(Instant::At(NOW + 100));
+        row.columns.insert("amount".into(), Term::CommitPosition);
         Submit {
             guards: vec![Guard::Absent { predicate: Predicate {
                 table: seats(), places: BTreeSet::from([b"home".to_vec()]), families: BTreeSet::new(),
@@ -804,19 +805,20 @@ fn external_redemption_and_installation_fit_share_the_create_once_decision() {
     let judge = |view: &View, request: &Submit| {
         let visibility = DecisionVisibility::unrestricted().with_reader_scope_token(Some(CLEARED));
         let at = rtdb_value::timestamp::Timestamp(NOW);
-        rtdb_typed::judge::SubmitJudge::judge_at(view, &visibility, holder, request, at,
-            super::super::fingerprint, |_| Ok(at))
+        rtdb_typed::judge::SubmitJudge::judge_at_with_fences(view, &visibility, holder, request, at,
+            super::super::fingerprint, |_| Ok(at), Some(rtdb_value::coord::Version(9)), None, || Ok(()))
     };
     let request = order(b"attempt");
     let reservation = reservation_address(&seats(), &rtdb_value::place::row_key(b"home", b"attempt"));
     for (max, expected, booked) in [(1, Branch::Primary, true), (0, Branch::Alternative, false)] {
         let Resolution::Append(batch) = judge(&setup(max), &request).unwrap() else { panic!("recorded decision") };
-        let frame = crate::adapter::SubmitFrame::from_batch(batch);
+        let frame = crate::adapter::SubmitFrame::from_batch(batch.at_log_position(rtdb_value::coord::Version(9)).unwrap());
         let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
         let BatchOutcome::Writes { branch, writes, fit_denials, .. } = frame.outcome() else { panic!("writes") };
         assert_eq!(*branch, expected);
         assert_eq!(frame.escrow(), booked.then_some(Receipt::Redeemed { reservation, units: 2 }));
-        assert_eq!(writes.iter().any(|write| matches!(write, Write::Put { table, row } if *table == seats() && row.id == b"attempt")), booked);
+        assert_eq!(writes.iter().any(|write| matches!(write, Write::Put { table, row }
+            if *table == seats() && row.id == b"attempt" && row.columns.get("amount") == Some(&Value::Int64(9)))), booked);
         assert_eq!(writes.iter().any(|write| matches!(write, Write::Put { table, row }
             if *table == bound::bounds_table().table && row.key() == role_bound.bound_key().parent_key())), booked);
         assert_eq!(fit_denials.as_slice(), if booked { &[][..] } else { std::slice::from_ref(&installation) });
@@ -829,7 +831,7 @@ fn external_redemption_and_installation_fit_share_the_create_once_decision() {
         let Write::Put { table, row } = write else { panic!("initial acquisition puts only") };
         if table == seats() {
             held.expiry_versions.insert((table.clone(), row.key()), rtdb_index::projection::VersionId {
-                iid: [1; 16], system_from: NOW, version: 6, ordinal: 1,
+                iid: [1; 16], system_from: NOW, version: 9, ordinal: 1,
             });
         }
         held.rows.insert((table, row.key()), vec![row]);

@@ -1411,10 +1411,11 @@ impl SubmitJudge {
         assign_time: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
         work: Option<&SubmitWork>,
     ) -> Result<Resolution, Refusal> {
-        Self::judge_at_with_fences(view, visibility, principal, submit, observed, fingerprint, assign_time, work, || Ok(()))
+        Self::judge_at_with_fences(view, visibility, principal, submit, observed, fingerprint, assign_time, None, work, || Ok(()))
     }
 
     /// Judge the common fence claims before either arm's row guards and mutations.
+    /// A hosted grant can assign a position beyond the next local predecessor position.
     pub fn judge_at_with_fences(
         view: &impl Predecessor,
         visibility: &DecisionVisibility,
@@ -1423,6 +1424,7 @@ impl SubmitJudge {
         observed: Timestamp,
         fingerprint: impl Fn(&Submit) -> Result<Digest, Refusal>,
         assign_time: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
+        granted_position: Option<Version>,
         work: Option<&SubmitWork>,
         fences: impl FnOnce() -> Result<(), crate::fence::FenceRefusal>,
     ) -> Result<Resolution, Refusal> {
@@ -1489,6 +1491,11 @@ impl SubmitJudge {
         let position = judge_step::next_position(head.cut.through.0, head.time.map(|time| time.0))
             .map(Version)
             .ok_or(Refusal::EvidenceUnavailable)?;
+        let granted = granted_position.unwrap_or(position);
+        if granted < position {
+            return Err(Refusal::EvidenceUnavailable);
+        }
+        let position = granted;
         let previous = head.time.map(|time| time.0);
         let time = assign_time(previous)?;
         crate::bound::require_fit_clearance(submit, visibility, view, time.0)?;
