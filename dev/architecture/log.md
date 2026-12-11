@@ -15,6 +15,10 @@ A rootless live move keeps the final genesis and its sealed checkpoint in the so
 `DatabaseLog::take_over_from` calls Logkeeper as the receiving pool and resumes an interrupted live move from its source end.
 The scoped head register checks the source end's destination, epoch and fenced predecessor before it lets the receiving pool create the successor.
 The successor carries the source feed key, annex, recorded cut and birth and restore evidence in that same create-only CAS.
+An empty head annex is encoded as zero bytes.
+A nondefault annex without a version ceiling or stamp namespaces starts with `rtdb/head-annex/v4\0`.
+An annex with a ceiling uses `rtdb/head-annex/v5\0` followed by the eight-byte big-endian ceiling and the same body.
+A nonempty ledger namespace set prefixes either encoding with `rtdb/head-annex/v6\0`, a two-byte big-endian count, and the 32-byte namespaces in strictly ascending order.
 RTDB's sole write fence is `SeatWriter` over pass C's per-database `WriterEpoch` and `handoff`: at most one writer epoch appends at any order point.
 The adapter admits the decoded database and optional predecessor for Handoff, then checks the returned cut and the authenticated predecessor's immediate successor.
 Keeper equivocation withdraws the writer, fences its seat, and durably quarantines the database until resolved through a verified held seal chain or explicit drop.

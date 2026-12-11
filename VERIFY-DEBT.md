@@ -4609,3 +4609,5 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
   Static `python3 -B verification/rtdb/shell_gate.py` found only the existing `scoped-delivery` and `seal-evidence` rules on `writer/src/multi/park.rs`. `python3 tools/crate-graph/persisted.py --check` was clean (its wrapper invoked Cargo metadata only). After rebase, the static shell also flagged the upstream `version-ceiling` law, and the persisted check with cached metadata listed only upstream `rtdb.data.v1` additions.
 
 - fx-gate11 cold park (unrun): `cargo test --locked -p rtdb-writer --lib cold_park_archives_exact_evidence_before_the_head_is_sealed`; `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh` (invokes Cargo metadata).
+
+- fx-gate11 head-annex encodings (unrun): `cargo test --locked -p rtdb-log --lib head_annex::tests`; `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh` (invokes Cargo metadata).

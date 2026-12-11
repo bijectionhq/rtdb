@@ -37,7 +37,8 @@ pub struct HeadAnnex {
     /// R60 RV2: no version of the database's line above it was ever granted. Home raises it by compare-and-set, in strides
     /// of [`crate::version_ceiling::VERSION_CEILING_STRIDE`], before any version lease passes it, and a home-loss successor
     /// reads it from the ended head to place its first version above every version the lost home could have granted.
-    /// `None` on every database home never leased for, a database of one shard included: its annex encodes as v4.
+    /// `None` on every database home never leased for, a database of one shard included: its annex uses the v4 body.
+    /// A ledger stamp namespace set may prefix that body with v6.
     pub version_ceiling: Option<Version>,
     /// Namespaces for which this database is a ledger with a started stamp append.
     pub lineage_stamps: BTreeSet<[u8; 32]>,
@@ -341,15 +342,27 @@ mod tests {
     #[test]
     fn lineage_stamp_annex_is_sparse_and_canonical_over_earlier_annex_versions() {
         let namespaces = BTreeSet::from([[2; 32], [7; 32]]);
-        for original in [HeadAnnex::default(), full(), HeadAnnex { version_ceiling: Some(Version(12)), ..full() }] {
+        let tag_and_count = b"rtdb/head-annex/v6\0\0\x02";
+        let prefix = [tag_and_count.as_slice(), &[2; 32], &[7; 32]].concat();
+        let default_body = [b"rtdb/head-annex/v4\0".as_slice(), &[0; 14]].concat();
+        let v4 = v4_bytes();
+        let mut v5 = b"rtdb/head-annex/v5\0\x01\x02\x03\x04\x05\x06\x07\x08".to_vec();
+        v5.extend_from_slice(v4.strip_prefix(b"rtdb/head-annex/v4\0".as_slice()).unwrap());
+        let ceiled = HeadAnnex { version_ceiling: Some(Version(0x0102_0304_0506_0708)), ..full() };
+        for (original, body) in [(HeadAnnex::default(), default_body), (full(), v4), (ceiled, v5)] {
             let stamped = HeadAnnex { lineage_stamps: namespaces.clone(), ..original.clone() };
-            let bytes = stamped.encode();
-            assert!(bytes.starts_with(TAG_V6));
-            assert_eq!(HeadAnnex::decode(&bytes), Some(stamped));
-            let mut unordered = bytes.to_vec();
-            let start = TAG_V6.len() + 2;
-            unordered[start..start + 32].fill(8);
-            assert!(HeadAnnex::decode(&unordered).is_none());
+            let expected = [prefix.as_slice(), body.as_slice()].concat();
+            assert_eq!(stamped.encode().as_ref(), expected.as_slice());
+            assert_eq!(HeadAnnex::decode(&expected), Some(stamped));
+            assert_eq!(HeadAnnex::decode(&expected[..prefix.len()]), None);
+            let empty_prefix = [b"rtdb/head-annex/v6\0\0\0".as_slice(), body.as_slice()].concat();
+            assert_eq!(HeadAnnex::decode(&empty_prefix), None);
+            let first_namespace = tag_and_count.len();
+            for first_namespace_byte in [7, 8] {
+                let mut noncanonical = expected.clone();
+                noncanonical[first_namespace..first_namespace + 32].fill(first_namespace_byte);
+                assert_eq!(HeadAnnex::decode(&noncanonical), None);
+            }
             assert!(!original.encode().starts_with(TAG_V6));
         }
     }

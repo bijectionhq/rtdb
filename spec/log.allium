@@ -17,6 +17,9 @@
 -- Before its first ledger lineage stamp, a writer adds the namespace to the monotone stamp set of the current head by tagged compare-and-set.
 -- A competing or uncertain compare-and-set is settled from the winning head at the same writer epoch before the stamp append can proceed.
 -- The stamp set is absent from heads that never started a ledger stamp and is carried in the annex through a pool move.
+-- A nonempty annex without a version ceiling or stamp namespaces uses v4.
+-- A version ceiling uses v5, with the big-endian ceiling before the unchanged v4 body.
+-- Stamp namespaces add a single v6 prefix with a nonzero big-endian count and strictly ascending 32-byte names before the complete v4 or v5 encoding.
 
 use "./rtdb.allium" as rtdb
 use "./history.allium" as history

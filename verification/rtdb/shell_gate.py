@@ -11772,16 +11772,37 @@ class ShellTests(unittest.TestCase):
         shell = "version-ceiling"
         encodes = "an annex with no version ceiling encodes the v4 tag and body, and one with a ceiling the v5 tag and the ceiling ahead of the same body"
         decodes = "the decoder reads a v5 ceiling ahead of the v4 body and a v4 annex as carrying none"
+        tags = "the v4, v5 and v6 tags are distinct versions of the annex"
+        wraps = "a nonempty namespace set prefixes the unchanged v4 or v5 annex with v6 and a counted ordered set"
+        unwraps = "the decoder consumes one canonical v6 namespace prefix before decoding the same v4 or v5 ceiling and body"
         stride = "the ceiling rises in strides of 2^32"
         covers = "home raises the ceiling to the stride over the lease and refuses a ceiling below it"
         for law, original, replacements in (
-            (encodes, "None => TAG.to_vec(),", ("None => TAG_V5.to_vec(),",)),
-            (encodes, "Some(ceiling) => [TAG_V5, ceiling.0.to_be_bytes().as_slice()].concat(),",
-             ("Some(ceiling) => [TAG, ceiling.0.to_be_bytes().as_slice()].concat(),", "Some(_) => TAG_V5.to_vec(),")),
-            (decodes, "None => (None, bytes.strip_prefix(TAG)?),", ("None => (None, bytes),",)),
+            (encodes, "None => bytes.extend_from_slice(TAG),", ("None => bytes.extend_from_slice(TAG_V5),",)),
+            (encodes, "bytes.extend_from_slice(TAG_V5);", ("bytes.extend_from_slice(TAG);",)),
+            (encodes, "bytes.extend_from_slice(&ceiling.0.to_be_bytes());",
+             ("", "bytes.extend_from_slice(&ceiling.0.to_le_bytes());")),
+            (decodes, "None => (None, bytes.strip_prefix(TAG)?),",
+             ("None => (None, bytes),", "None => (Some(Version(0)), bytes.strip_prefix(TAG)?),")),
             (decodes, "let (ceiling, body) = v5.split_first_chunk::<8>()?;", ("let (body, ceiling) = v5.split_last_chunk::<8>()?;",)),
-            ("the v4 and v5 tags are distinct versions of the annex",
-             'const TAG_V5: &[u8] = b"rtdb/head-annex/v5\\0";', ('const TAG_V5: &[u8] = b"rtdb/head-annex/v4\\0";',)),
+            (decodes, "u64::from_be_bytes(*ceiling)", ("u64::from_le_bytes(*ceiling)",)),
+            (tags, 'const TAG: &[u8] = b"rtdb/head-annex/v4\\0";', ('const TAG: &[u8] = b"rtdb/head-annex/v5\\0";',)),
+            (tags, 'const TAG_V5: &[u8] = b"rtdb/head-annex/v5\\0";', ('const TAG_V5: &[u8] = b"rtdb/head-annex/v4\\0";',)),
+            (tags, 'const TAG_V6: &[u8] = b"rtdb/head-annex/v6\\0";', ('const TAG_V6: &[u8] = b"rtdb/head-annex/v5\\0";',)),
+            (wraps, "if !self.lineage_stamps.is_empty() {", ("if true {", "if false {")),
+            (wraps, "bytes.extend_from_slice(TAG_V6);", ("",)),
+            (wraps, "bytes.extend_from_slice(&count.to_be_bytes());", ("bytes.extend_from_slice(&count.to_le_bytes());",)),
+            (wraps, "for namespace in &self.lineage_stamps {", ("for namespace in self.lineage_stamps.iter().rev() {",)),
+            (wraps, "bytes.extend_from_slice(namespace);", ("",)),
+            (unwraps, "bytes.strip_prefix(TAG_V6)", ("bytes.strip_prefix(TAG_V5)",)),
+            (unwraps, "usize::from(u16::from_be_bytes(*count))", ("usize::from(u16::from_le_bytes(*count))",)),
+            (unwraps, "if count == 0 { return None; }", ("",)),
+            (unwraps, "remaining.split_at_checked(count * 32)?", ("remaining.split_at_checked(count)?",)),
+            (unwraps, "lineage_stamps.last().is_some_and(|last| *last >= namespace)",
+             ("lineage_stamps.last().is_some_and(|last| *last > namespace)", "false")),
+            (unwraps, "            remaining\n        } else {\n            bytes\n        };\n",
+             ("            namespaces\n        } else {\n            bytes\n        };\n",)),
+            (unwraps, "            lineage_stamps,\n        };", ("            lineage_stamps: BTreeSet::new(),\n        };",)),
             (stride, "pub const VERSION_CEILING_STRIDE: u64 = 1 << 32;", ("pub const VERSION_CEILING_STRIDE: u64 = 1 << 16;",)),
             (stride, "checked_next_multiple_of(VERSION_CEILING_STRIDE)", ("checked_add(0)",)),
             ("a raise refuses an End head, whose ceiling is final",
