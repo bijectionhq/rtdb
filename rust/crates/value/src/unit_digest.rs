@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use crate::id::EntityId;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// One generation of a caller-assigned protection identity.
@@ -28,7 +29,7 @@ impl GenerationUnit {
 /// The domain-separated SHA-256 of an erased unit: what the marker row, the erase's global record and every shard's
 /// ledger name a closed unit by, so no store keeps a plaintext unit once the erase is purged. One shape for every
 /// carrier of an erased-unit list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct UnitDigest(pub [u8; 32]);
 
 impl UnitDigest {

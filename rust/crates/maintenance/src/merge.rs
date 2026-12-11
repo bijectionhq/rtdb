@@ -586,7 +586,7 @@ impl SegmentCompactor {
         let rebuild = self.projections.as_ref().map(|(projections, _)| {
             let keys = projections.keys.iter().filter(|key| key.table == job.table
                 && (job.horizon.is_some() || rtdb_index::occupancy::is_occupancy(key))).collect::<Vec<_>>();
-            (projections, keys)
+            (projections.as_ref(), keys)
         }).filter(|(_, keys)| !keys.is_empty());
         loop {
             let mut initial = MergeOutput::pending(spill.clone(), initial_recency, &job.part, initial_schema.clone());
