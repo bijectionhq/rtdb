@@ -38,6 +38,12 @@ pub const LOG_POSITION: Code = Code::new("rtdb/log-position", Kind::Fault(FaultK
 /// unadmitted at that owner, never accepted. Its absence is the least clearance and is never refused.
 pub const READER_SCOPE_NOT_ADMITTED: Code = Code::new("rtdb.shard/reader-scope-not-admitted", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const READ_EMPTY: Code = Code::new("rtdb.shard/read-empty", Kind::Incorrect(IncorrectKind::Invalid));
+/// A write while the database is being restored, or a declared loss is being applied (SHARD-v2 R60 §2 L1, §4 A1): no grant, and
+/// no owner's client batch above the restore's cut, until the `Restored` record lands. The context names the held cut. Retryable.
+pub const RESTORING: Code = Code::new("rtdb.shard/restoring", Kind::Busy(BusyKind::Busy));
+/// An owner that did not answer within the detection interval (SHARD-v2 R60 M2): a restore's keyed completion, or a gating global
+/// that would wait on an undecided `Xact` naming it, is refused until it answers or is declared lost. The context names the shard.
+pub const OWNER_UNREACHABLE: Code = Code::new("rtdb.shard/owner-unreachable", Kind::Busy(BusyKind::Busy));
 /// A system `Xact` (SHARD-v2 R59) answered what the escrow's judge never answers a movement of bounds: neither applied, validated
 /// nor refused for capacity.
 pub const SYSTEM_XACT_ANSWER: Code = Code::new("rtdb.shard/system-xact-answer", Kind::Fault(FaultKind::Internal));

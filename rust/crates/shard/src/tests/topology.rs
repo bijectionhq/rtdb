@@ -7,14 +7,6 @@ use rtdb_log::frame_header::FrameCoordinates;
 
 use super::*;
 
-/// A shard flush this process cannot run: it records what it was asked and refuses.
-#[derive(Default)]
-struct NoFlush {
-    asked: Mutex<Vec<(ShardId, Version)>>,
-}
-
-const NO_FLUSH: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/no-flush", rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported));
-
 /// A shard flush that publishes a root reaching the version it is asked for, under the shard's catalog id, without
 /// rows: what the fork protocol asks of a shard's flush.
 struct RootAt;
@@ -32,14 +24,6 @@ pub(super) fn listed_root(head: &HeadState, shard: ShardId, frontier: Version) -
         shard, places: vec![quarter(0x40)],
         root: ObjectRef { name: root_name(catalog_id, rtdb_value::coord::Lsn(frontier.0)), digest: [7; 32] },
         frontier, through: rtdb_value::coord::Lsn(frontier.0),
-    }
-}
-
-#[async_trait::async_trait]
-impl ShardFlush for NoFlush {
-    async fn flush(&self, writer: &mut ShardWriter, through: Version) -> Result<ShardRoot> {
-        self.asked.lock().unwrap().push((writer.shard(), through));
-        Err(Anomaly::from_code(NO_FLUSH, "No shard flush in this test"))
     }
 }
 
@@ -327,11 +311,11 @@ async fn a_fork_of_two_shards_is_born_at_one_shard_listing_each_shard_s_root() {
     assert!(roots_for_fork(&alone.home.placement(), &RootAt, &mut [], &[], Version(1)).await.unwrap().is_empty());
 }
 
-async fn restored(database: &Database, cap: i64, shards: &[ShardId]) -> rtdb_history::Entry {
+async fn restored(database: &Database, cap: i64, position: Version, shards: &[ShardId]) -> rtdb_history::Entry {
     let census = database.persist_empty_census(Timestamp(cap), shards).await;
     rtdb_history::Entry::new(vec![
         rtdb_value::schema::Framed::encode(&rtdb_history::lineage::Restored {
-            cap, position: Version(0), at: rtdb_value::coord::Lsn(0), root: [0; 32], kept: None, scope_change: None,
+            cap, position, at: rtdb_value::coord::Lsn(0), root: [0; 32], kept: None, scope_change: None,
             previous_marker: None,
         }).unwrap().into_untyped(),
         rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot { entries: census }).unwrap().into_untyped(),
@@ -347,20 +331,19 @@ async fn a_restore_of_shards_is_a_global_record_each_applies_before_a_later_vers
     let mut two = database.writer(ShardId(2), 1).await;
     ok(two.transact(&[delete(b"a", TWO)]).await);
 
-    // A shard holding unflushed rows is flushed first; when it cannot be, the record is released and nothing waits on it.
-    let flush = NoFlush::default();
-    let refused = restore(&database.home, &flush, std::slice::from_mut(&mut two), restored(&database, 500, &[ShardId::HOME, ShardId(1), ShardId(2)]).await).await.unwrap_err();
-    assert_eq!(refused.code, NO_FLUSH);
+    // SHARD-v2 R60 A2: a shard holding rows above the cut is refused before any record is begun, so nothing waits on it.
+    let refused = restore(&database.home, std::slice::from_mut(&mut two), restored(&database, 500, Version(0), &[ShardId::HOME, ShardId(1), ShardId(2)]).await).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_writer::errors::RESTORE_UNFLUSHED);
     let granted = tokio::time::timeout(std::time::Duration::from_secs(5), own_port(&database, ShardId(1)).await.grant(ask(ShardId(1), 1, HOME_EPOCH)))
         .await.expect("a released Restored gates no grant").unwrap();
     let release = FrameBatch { terms: Default::default(),
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, frames: Vec::new(), released: vec![granted.grants[0].version],
     };
     own_port(&database, ShardId(1)).await.submit(release).await.unwrap();
-    assert_eq!(restore(&database.home, &flush, &mut [], rtdb_history::Entry::default()).await.unwrap_err().code, crate::errors::TOPOLOGY_INVALID);
+    assert_eq!(restore(&database.home, &mut [], rtdb_history::Entry::default()).await.unwrap_err().code, crate::errors::TOPOLOGY_INVALID);
 
     // Restored to a time after every batch: no shard has a row to undo, and each takes the record at its version.
-    let bound = restore(&database.home, &flush, std::slice::from_mut(&mut one), restored(&database, 1_000_000_000, &[ShardId::HOME, ShardId(1), ShardId(2)]).await).await.unwrap();
+    let bound = restore(&database.home, std::slice::from_mut(&mut one), restored(&database, 1_000_000_000, Version(u64::from(u32::MAX)), &[ShardId::HOME, ShardId(1), ShardId(2)]).await).await.unwrap();
     assert_eq!(one.globals_through(), bound.through, "a given writer applies the Restored at once");
     let later = ok(two.transact(&[delete(b"b", TWO)]).await);
     assert!(later > bound.through.0);
@@ -394,7 +377,7 @@ async fn a_restore_undoes_a_definition_an_idle_shard_applied_after_the_cap() {
         "the shard's replica is stamped at the time home's record took");
 
     // Shard 1 is idle since before the cap: it has no row to undo, but the definition it applied after the cap is undone.
-    let bound = restore(&database.home, &RootAt, std::slice::from_mut(&mut one), restored(&database, cap.0, &[ShardId::HOME, ShardId(1)]).await).await.unwrap();
+    let bound = restore(&database.home, std::slice::from_mut(&mut one), restored(&database, cap.0, Version(written), &[ShardId::HOME, ShardId(1)]).await).await.unwrap();
     assert_eq!(one.globals_through(), bound.through);
     assert_eq!(one.head().cut().basis.position(), written, "the idle shard's own rows stay");
     assert!(one.head().meta.defined_at(&table).is_none(), "the restore takes the shard's definitions back to the cap, as home's");
@@ -434,8 +417,8 @@ async fn a_restore_raises_home_time_above_cap_across_live_grants_and_resume() {
     ok(two.transact(&[delete(b"a", TWO)]).await);
 
     let cap = 1_000_000_000;
-    let bound = restore(&database.home, &NoFlush::default(), std::slice::from_mut(&mut one),
-        restored(&database, cap, &[ShardId::HOME, ShardId(1), ShardId(2)]).await).await.unwrap();
+    let bound = restore(&database.home, std::slice::from_mut(&mut one),
+        restored(&database, cap, Version(u64::from(u32::MAX)), &[ShardId::HOME, ShardId(1), ShardId(2)]).await).await.unwrap();
     assert_eq!(one.head().meta.census_fold().time(), Timestamp(cap));
 
     let (resume, _) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
@@ -1677,4 +1660,55 @@ async fn a_split_keeps_a_protected_part_s_keys_while_any_owner_holds_it_and_reti
     assert!(kept_keys.iter().all(|key| all.contains(key)));
     assert_eq!(&all[..after_release.len()], after_release.as_slice(), "the moved keys retired first, never again");
     drop(giver_log);
+}
+
+/// SHARD-v2 R60 A1, L1, M1, M2, L7 (unrun; guessed fixture: one own-log shard whose grant is still in flight).
+#[tokio::test]
+async fn while_home_restores_no_grant_is_given_and_a_client_batch_above_the_cut_is_held() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let port = own_port(&database, ShardId(1)).await;
+    let granted = port.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap();
+    let v = granted.grants[0].version;
+
+    database.home.enter_restoring(Version(v.0 - 1));
+    database.home.enter_restoring(Version(u64::MAX));
+    assert_eq!(database.home.restoring_cut(), Some(Version(v.0 - 1)), "a further pause only lowers the held cut (L7)");
+    assert_eq!(port.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap_err().code, crate::errors::RESTORING,
+        "no grant while home restores (A1)");
+
+    let batch = FrameBatch { terms: Default::default(), shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH,
+        frames: vec![ShardFrame { version: v, record: Record::Beacon, sections: rtdb_history::Entry::default() }], released: Vec::new() };
+    assert_eq!(database.home.admit_own(&batch, false).unwrap_err().code, crate::errors::RESTORING,
+        "a client's frame above the held cut is refused before its append (L1)");
+    assert!(database.home.admit_own(&batch, true).is_ok(), "a copy owed on the shard's behalf is decided by the cut, never held");
+
+    let owners = std::collections::BTreeSet::from([ShardId(1)]);
+    let unsettled = database.home.await_owners_settled(&owners, std::time::Duration::from_millis(50)).await.unwrap_err();
+    assert_eq!(unsettled.code, crate::errors::OWNER_UNREACHABLE, "an owner holding a granted version is not settled (M1, M2)");
+    let release = FrameBatch { terms: Default::default(), shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, frames: Vec::new(), released: vec![v] };
+    port.submit(release).await.unwrap();
+    database.home.await_owners_settled(&owners, std::time::Duration::from_secs(5)).await.expect("the released version settles the owner");
+
+    database.home.leave_restoring();
+    assert!(port.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.is_ok(), "grants resume once the pause is left");
+}
+
+/// SHARD-v2 R60 §1: the cut of a restore to a time over the line (unrun; guessed fixture: two shards' heads with one batch each).
+#[tokio::test]
+async fn the_cut_of_a_restore_to_a_time_is_the_lowest_last_version_of_the_later_heads() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await;
+    let mut two = database.writer(ShardId(2), 1).await;
+    let early = ok(one.transact(&[delete(b"a", ONE)]).await);
+    let between = one.head().cut().system_time;
+    let late = ok(two.transact(&[delete(b"b", TWO)]).await);
+    let heads = vec![(ShardId(1), one.head().clone()), (ShardId(2), two.head().clone())];
+    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic()));
+    let cut = crate::sharded::line_batch_at(&heads, &buffers, between).await.unwrap();
+    assert!(cut.is_some_and(|cut| cut.0 >= early && cut.0 < late), "the cut keeps shard 1's batch and undoes shard 2's");
+    assert_eq!(crate::sharded::line_batch_at(&heads, &buffers, two.head().cut().system_time).await.unwrap(), None,
+        "no head later than the time: nothing is undone");
 }

@@ -4043,8 +4043,11 @@ class ShellTests(unittest.TestCase):
              '            if self.database.is_sharded() { self.refuse_sharded("A declared-loss successor")?; }\n', ("",)),
             ("a parked database's fork and loss successor refuse once its root is loaded and close the opened edge",
              "        if let Err(refused) = self.refuse_sharded(", ("        if let Ok(()) = self.refuse_sharded(",)),
-            ("an awake restore refuses a database of shards before it reads the head",
-             '        self.refuse_sharded("A restore")?;\n        self.database.require_admitted', ("        self.database.require_admitted",)),
+            ("an awake restore of a running database of shards goes through the shard runtime's restore, and one loaded with a placement is refused, before it reads the head (SHARD-v2 R60 §4)",
+             "        if self.database.is_sharded() {\n            let plane = self.database.plane();",
+             ("        if false {\n            let plane = self.database.plane();",)),
+            ("an awake restore of a running database of shards goes through the shard runtime's restore, and one loaded with a placement is refused, before it reads the head (SHARD-v2 R60 §4)",
+             '        self.refuse_sharded("A restore")?;\n        Box::pin(async move {', ("        Box::pin(async move {",)),
             ("a parked restore refuses a database of shards once its root is loaded, before the restore record",
              '        self.refuse_sharded("A restore")?;\n        let database = &mut self.database;', ("        let database = &mut self.database;",)),
             ("a never-flushed birth root is admitted as the base of a loss successor only when it names no placement, any full root is refused",
@@ -4069,6 +4072,48 @@ class ShellTests(unittest.TestCase):
              "Empty { window: Duration, lost: Option<Uuid>, census: CensusRegister },", ("Empty { window: Duration, lost: Option<Uuid>, census: CensusRegister, placement: Vec<u8> },",)),
             ("a birth root is Empty without any placement field or a Fork root, and the loss successor of any other birth is refused",
              '        _ => return Err(malformed("a birth root object is not on its birth basis")),', ('        _ => return Ok((birth, RootBasis::Empty)),',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
+    def test_a_restore_of_shards_pauses_flushes_and_cuts_the_whole_line(self):
+        # SHARD-v2 R60 §1, §4, L1, M1, M2, L7: the restore in place of a database of more than one shard.
+        shell = "shard-restore-in-place"
+        settled = "an owner is settled once it holds no version granted and unsettled, and one unsettled past its patience is named unreachable (SHARD-v2 R60 M1, M2)"
+        order = "every owner settles, every owner's rows go into files and the root of roots is published before the cut is chosen and the record begun (SHARD-v2 R60 M1, A2)"
+        held = "only a client's frame above the held cut is held: a copy owed on the owner's behalf and a shard record are decided by the cut (SHARD-v2 R60 L1)"
+        cut = "the cut of a restore to a time is the lowest, over the owners whose head is later than the time, of their last version at it (SHARD-v2 R60 §1, RC6)"
+        begun = "a writer that wrote above the cut with a live row is refused before the restore's record is begun (SHARD-v2 R60 A2)"
+        applied = "a shard applies a restore only with no live row above the cut (SHARD-v2 R60 A2)"
+        for law, original, replacements in (
+            ("while home is Restoring no grant is given, home's own included (SHARD-v2 R60 A1, L1)",
+             "                state.check_not_restoring()?;\n                // SHARD-v2 §7 step 4: a resumed home", ("                // SHARD-v2 §7 step 4: a resumed home",)),
+            ("while home is Restoring no cross-shard transaction is granted (SHARD-v2 R60 A1, L1)",
+             "                state.check_not_restoring()?;\n                // SHARD-v2 §7 step 4: as in", ("                // SHARD-v2 §7 step 4: as in",)),
+            ("an owner's batch is checked against the acknowledgement hold before its append (SHARD-v2 R60 L1, A1)",
+             "        state.check_admission_held(batch, on_behalf)?;\n", ("",)),
+            (held, "        if on_behalf {\n            return Ok(());\n        }\n        let client", ("        let client",)),
+            (held, "!matches!(record, Record::Shard(_));", ("true;",)),
+            (held, "frame.version > pause.held_above && client", ("frame.version >= pause.held_above && client", "client")),
+            ("a further pause only lowers the held cut (SHARD-v2 R60 L7)",
+             "pause.held_above.min(held_above)", ("pause.held_above.max(held_above)", "held_above")),
+            (settled, ".is_some_and(|versions| !versions.is_empty()))", (".is_some_and(|versions| versions.len() > 1))",)),
+            (settled, "                None => Ok(()),\n                Some(shard) => Err(", ("                Some(_) => Ok(()),\n                None => Err(",)),
+            ("a restore of shards pauses, and leaves the pause whatever it answered (SHARD-v2 R60 A1)",
+             "        self.home.leave_restoring();\n        restored", ("        restored",)),
+            ("a restore of shards pauses, and leaves the pause whatever it answered (SHARD-v2 R60 A1)",
+             "        self.home.enter_restoring(Version(u64::MAX));\n", ("",)),
+            (order, "        self.home.await_owners_settled(owners, DETECTION_INTERVAL).await?;\n", ("",)),
+            (order, "        self.await_published(&flushing).await?;\n", ("",)),
+            (order, "                flushing.push((*shard, head));\n", ("",)),
+            (order, "        let home_root = self.publish().await?;", ("        let home_root = self.roots().into_iter().next().ok_or_else(|| invalid(\"no root\"))?;",)),
+            (cut, "cut.min(at)", ("cut.max(at)",)),
+            (cut, "        if head.cut().system_time <= time {\n            continue;\n        }\n", ("",)),
+            ("every owner's held answers before the record retire (SHARD-v2 R60 §3, R42)",
+             "        self.retire_held_answers(context.database, bound.through).await?;\n", ("",)),
+            (begun, "        writer.check_restorable(restored.position)?;\n", ("",)),
+            (applied, "        self.check_restorable(position)?;\n", ("",)),
+            (applied, "head.cut().basis.position() > position.0 && head.live().row_count() != 0",
+             ("head.cut().basis.position() > position.0 && head.live().row_count() > 1",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 

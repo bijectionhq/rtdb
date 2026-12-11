@@ -69,6 +69,7 @@ mod mark;
 mod own;
 mod read_leases;
 mod reservations;
+mod restoring;
 mod scope_mail;
 mod staging_mail;
 mod scoped;
@@ -176,6 +177,9 @@ struct HomeState {
     /// passed, which every grant carries ([`Granted::erased_through`]); `None` while home does not know it, and every shard
     /// then reads its ledger again at its append.
     erased_through: Option<Version>,
+    /// The write pause of a restore or a declared loss at N > 1 (SHARD-v2 R60 §2 L1, §4 A1): no grant, and no owner's own client
+    /// batch above its held cut, until the `Restored` record commits. `None` outside one, and always at N = 1, where no home runs.
+    restoring: Option<restoring::Restoring>,
 }
 
 /// A restore or placement record refused because a participant it involves has an open cross-shard transaction: it
@@ -708,6 +712,7 @@ impl Home {
                 takeover,
                 scoped_marked: Version(0),
                 erased_through,
+                restoring: None,
             }),
             globals_committed: watch::channel(0).0,
             idle: Notify::new(),
@@ -1891,6 +1896,8 @@ impl Home {
                 if own && Self::owes_frames(&state, ask.shard) {
                     return Ok(None);
                 }
+                // SHARD-v2 R60 A1, L1: no client commit, home's own included, while a restore or a declared loss pauses writes.
+                state.check_not_restoring()?;
                 // SHARD-v2 §7 step 4: a resumed home grants nothing until every shard registered its epoch or was failed over.
                 if state.registry.holds() {
                     break 'step false;
@@ -1991,6 +1998,8 @@ impl Home {
                 if own && Self::owes_frames(&state, ask.shard) {
                     return Ok(None);
                 }
+                // SHARD-v2 R60 A1, L1: as in `grant_for`.
+                state.check_not_restoring()?;
                 // SHARD-v2 §7 step 4: as in `grant_for`.
                 if state.registry.holds() {
                     break 'step (None, false);

@@ -43,7 +43,8 @@ pub struct Restored {
 }
 
 impl Forks<'_> {
-    /// Restores this database in place to system time `time` in its restorable range.
+    /// Restores this database in place to system time `time` in its restorable range. A database of more than one shard restores
+    /// through its shard runtime ([`super::plane::Plane::restore`], SHARD-v2 R60 §4); what follows is the one log's restore.
     ///
     /// The writer flushes and publishes its head and then appends `Restored`: from that record on, every batch after
     /// `time` reads as never written, at the head and in any as-of read between `time` and the restore, and writes go
@@ -61,8 +62,13 @@ impl Forks<'_> {
     /// when rows remain above the flushed head, `rtdb/name-taken` (Conflict) when an earlier restore's kept fork still
     /// pinned here holds the name, and `rtdb/fold-meta-full` (Busy) when the fork-pin budget is full.
     pub async fn restore_to(&mut self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
-        self.refuse_sharded("A restore")?;
         self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
+        // SHARD-v2 R60 §4: a database of more than one shard restores across every owner, through its shard runtime.
+        if self.database.is_sharded() {
+            let plane = self.database.plane();
+            return plane.restore(self.database, time, keep_undone).await;
+        }
+        self.refuse_sharded("A restore")?;
         Box::pin(async move {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;

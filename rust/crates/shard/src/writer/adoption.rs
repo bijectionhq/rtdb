@@ -606,6 +606,7 @@ impl ShardWriter {
     pub(super) async fn apply_restored(&mut self, version: Version, sections: &rtdb_history::Entry) -> Result<()> {
         let Some(section) = sections.section(<rtdb_history::lineage::Restored as Schema>::NAME) else { return Ok(()) };
         let rtdb_history::lineage::Restored { cap, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
+        self.check_restorable(position)?;
         let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = sections
             .section(<rtdb_fold_persisted::sections::CensusSnapshot as Schema>::NAME)
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The restore entry carries no persisted census snapshot"))?
@@ -620,6 +621,18 @@ impl ShardWriter {
         let restored = durable.head().restored_shard(restore.clone())?;
         let census = restored.load_restore_census(&restore, &snapshot.entries, Some(self.shard)).await?;
         self.rebase(restored.with_census(census))
+    }
+
+    /// SHARD-v2 R60 A2: a restore to `position` reads this shard's undone rows out of files only, so a shard that wrote above the cut
+    /// must hold no row in its live index: the restore flushed it before its record. One whose head is at or below the cut keeps
+    /// every row it holds, live or not. Refuses `rtdb/restore-unflushed`.
+    pub(crate) fn check_restorable(&self, position: Version) -> Result<()> {
+        let head = self.pipeline.durable().head();
+        if head.cut().basis.position() > position.0 && head.live().row_count() != 0 {
+            return Err(Anomaly::from_code(rtdb_writer::errors::RESTORE_UNFLUSHED,
+                "A shard holds rows above the restore's cut in its live index; it flushes before the record"));
+        }
+        Ok(())
     }
 
     /// Ends this shard once it has merged into another (SHARD-v1 §8 step 4): its writer stops, and its state is handed

@@ -44,13 +44,17 @@ use super::own_db::OwnDbCore as _;
 use super::{
     Bound, CatalogFlush, FailedOver, Handoff, Home, HomeLog, Merged, OwnLogPort, SegmentHomeLog, ShardDatabases, ShardFlush,
     ShardPort, ShardReads, ShardRequest, ShardWriter, ShardWriterParts, UnpublishedGate, child_catalog,
-    appended_split, merged_at, dispose_prepared, fail_over_own, merge_own_into_home, own_tail, parks_as_one, prepare_own, restore,
+    appended_split, merged_at, dispose_prepared, fail_over_own, merge_own_into_home, own_tail, parks_as_one, prepare_own,
     roots_for_fork, split_remote, split_seated, merge_remote, DatabaseHeads, HomeView, StreamTail,
 };
 
 pub(crate) mod owner_jobs;
 mod publication;
 pub(crate) use publication::GuardKeys;
+mod restore;
+
+#[cfg(test)]
+pub(crate) use restore::line_batch_at;
 
 /// Whether a runtime on `node` starts the shard seated on `seat` (SHARD-v2 R4): a node starts exactly the shards seated on
 /// it. A shard no `Place` seated starts only in the in-process configuration, which names no node; a production node seats
@@ -1298,18 +1302,6 @@ impl Sharded {
         child_catalog(home_writer.head().catalog(), roots)
     }
 
-    /// Restores the database by home's global `sections`, carrying a Pass B `Restored` section (SHARD-v1 §8 "Restore"),
-    /// across every writer here.
-    pub async fn restore(&mut self, sections: rtdb_history::Entry) -> Result<Bound> {
-        self.rest().await?;
-        let mut writers: Vec<ShardWriter> = std::mem::take(&mut self.writers).into_values().collect();
-        let bound = restore(&self.home, &self.flush, &mut writers, sections).await;
-        for writer in writers {
-            self.writers.insert(writer.shard(), writer);
-        }
-        bound
-    }
-
     /// Sets the policy [`WriterCore::apply_placement_policy`] asks.
     pub fn set_placement_policy(&mut self, policy: Box<dyn PlacementPolicy>) { self.policy = Some(policy); }
 
@@ -1482,8 +1474,9 @@ pub trait ShardedCore: Send + Sync {
     async fn fail_over_shard(&mut self, shard: ShardId, nodes: &[String], failed: &str) -> Result<FailedOver>;
     /// The roots a fork at `c` lists ([`Sharded::fork_roots`]).
     async fn shard_fork_roots(&mut self, c: Version) -> Result<Vec<ShardRoot>>;
-    /// Restores every shard by home's Pass B `Restored` entry ([`Sharded::restore`]).
-    async fn restore_shards(&mut self, sections: rtdb_history::Entry) -> Result<Bound>;
+    /// Restores the database of shards in place to `time` (SHARD-v2 R60 §4, [`Sharded::restore_to_time`]): what
+    /// [`rtdb_writer::Forks::restore_to`] answers at N = 1.
+    async fn restore_shards(&mut self, time: rtdb_value::timestamp::Timestamp, keep_undone: Option<String>) -> Result<rtdb_writer::Restored>;
     /// Makes the split the placement policy proposes, if any ([`Sharded::apply_placement_policy`]).
     async fn apply_placement_policy(&mut self) -> Result<Option<Handoff>>;
     /// Parks a database of more than one shard (SHARD-v1 §8 "Park"): every shard merges into home and home publishes
@@ -2051,8 +2044,18 @@ impl ShardedCore for WriterCore {
         self.sharded_or_refuse()?.fork_roots(c).await
     }
 
-    async fn restore_shards(&mut self, sections: rtdb_history::Entry) -> Result<Bound> {
-        self.sharded_or_refuse()?.restore(sections).await
+    async fn restore_shards(&mut self, time: rtdb_value::timestamp::Timestamp, keep_undone: Option<String>) -> Result<rtdb_writer::Restored> {
+        let epoch = self.authority()?;
+        let context = restore::RestoreContext {
+            database: self.options().database,
+            buffers: self.buffers(),
+            memory: Arc::clone(&self.options().memory),
+            publication: self.flush_read().publications_under(epoch).publication(),
+            names: self.catalogs().lineage_keys.object_names().clone(),
+            store: Arc::clone(self.unit_store()),
+            commit_time: self.commit_time().await?,
+        };
+        self.sharded_or_refuse()?.restore_to_time(context, time, keep_undone).await
     }
 
     async fn apply_placement_policy(&mut self) -> Result<Option<Handoff>> {

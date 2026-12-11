@@ -5671,6 +5671,7 @@ dependencies = [
  "rtdb-log",
  "rtdb-maintenance",
  "rtdb-observe",
+ "rtdb-source-state",
  "rtdb-store",
  "rtdb-tx",
  "rtdb-typed",

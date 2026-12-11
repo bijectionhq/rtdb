@@ -1,4 +1,4 @@
-//! SHARD-v2 R60 guard (UNRUN; the fixtures follow `shard_erase.rs` and are guesses where marked): fork, restore and
+//! SHARD-v2 R60 guard, lifted path by path (UNRUN; the fixtures follow `shard_erase.rs` and are guesses where marked): fork, restore and
 //! declared loss of a database of more than one shard are refused, finally, with `rtdb.shard/restore-unsupported-sharded`,
 //! until R60 wires the real path. At N = 1 the same calls are unchanged.
 #![cfg(feature = "hosted")]
@@ -76,7 +76,11 @@ async fn fork_restore_and_declared_loss_of_a_database_of_shards_are_refused() {
 
     refused(writer.fork_root(CHILD, ForkFrom::Head).await);
     refused(writer.fork_point(defined).await);
-    refused(writer.restore_to(defined, None).await);
+    // SHARD-v2 R60 §4: a restore in place now runs across every owner. Nothing is later than the definition, so it undoes nothing
+    // (guess: the split's records take no time). Keeping the undone head is a fork of a database of shards: still refused.
+    let restored = writer.restore_to(defined, None).await.expect("a restore of a database of shards runs through its runtime");
+    assert_eq!(restored.cap, defined);
+    refused(writer.restore_to(defined, Some("kept".to_owned())).await);
     refused(writer.fork_lost(&durable, CHILD, defined).await);
     // G1: a retained root flushes and publishes on the one appender's own writer, so it refuses at N > 1 too.
     refused(writer.retained_root(None).await);

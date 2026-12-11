@@ -246,6 +246,10 @@ impl Plane for ShardPlane {
         core.sharded().map(|sharded| sharded.owner_job_roots(horizon, epoch)).unwrap_or_default()
     }
 
+    async fn restore(&self, core: &mut WriterCore, time: Timestamp, keep_undone: Option<String>) -> Result<rtdb_writer::Restored> {
+        core.restore_shards(time, keep_undone).await
+    }
+
     async fn publish_owner_job(
         &self, core: &mut WriterCore, owner: ShardId, request: rtdb_fold_persisted::catalog::PublicationRequest, horizon: Timestamp,
     ) -> Result<rtdb_fold_persisted::catalog::Decision> {

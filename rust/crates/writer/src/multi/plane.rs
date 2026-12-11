@@ -204,6 +204,11 @@ pub trait Plane: Send + Sync + 'static {
         request: rtdb_fold_persisted::catalog::PublicationRequest, horizon: Timestamp,
     ) -> Result<rtdb_fold_persisted::catalog::Decision>;
 
+    /// Restores a database of more than one shard in place to `time` (SHARD-v2 R60 §4), answering what [`crate::Forks::restore_to`]
+    /// answers at N = 1: the whole database rolls back to one version of home's line, under a write pause, after every owner's rows
+    /// are in files. Never called at N = 1, where the writer restores its own log.
+    async fn restore(&self, core: &mut WriterCore, time: Timestamp, keep_undone: Option<String>) -> Result<super::restore::Restored>;
+
     /// A request of the runtime's handle, run between two of the writer's own requests.
     async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer>;
 }
@@ -259,6 +264,7 @@ impl Plane for NoPlane {
         &self, _: &mut WriterCore, _: rtdb_format::log_record::shard::ShardId, _: rtdb_fold_persisted::catalog::PublicationRequest,
         _: Timestamp,
     ) -> Result<rtdb_fold_persisted::catalog::Decision> { Err(unsupported()) }
+    async fn restore(&self, _: &mut WriterCore, _: Timestamp, _: Option<String>) -> Result<super::restore::Restored> { Err(unsupported()) }
     async fn call(&self, _: &mut WriterCore, _: PlaneRequest) -> Result<PlaneAnswer> { Err(unsupported()) }
 }
 

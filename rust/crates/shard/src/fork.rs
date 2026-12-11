@@ -6,7 +6,8 @@
 //!   (`DbHead::fork_child`), and its catalog lists each parent shard's root, read under the child's cap like every
 //!   file it inherits. It inherits no shard log record, so Logkeeper's single-parent fork and `masking_base` stay as
 //!   they are.
-//! - A restore is home's global `Restored` record (V6), which every shard applies before any later version.
+//! - A restore is home's global `Restored` record (V6), which every shard applies before any later version. The procedure that
+//!   leads to it, the pause, the flush, the cut and the census, is [`crate::Sharded`]'s (SHARD-v2 R60 §4).
 //!
 //! At N = 1 no shard is listed: the child's catalog is home's image as today, and a restore is today's.
 
@@ -66,21 +67,37 @@ pub fn child_catalog(parent: &BoundedCatalog, roots: Vec<ShardRoot>) -> Result<B
     parent.with_places(None)?.with_shard_roots(roots)
 }
 
-/// Restores a database of more than one shard by home's global `sections`, carrying a Pass B `Restored` section
-/// (SHARD-v1 §8 "Restore"): home begins it, which holds every other shard's grants below it (V6), each of `writers`
-/// whose live index holds rows flushes through it, since a shard restores only a head whose rows are all in files, then
-/// it commits and each writer applies it at once. A writer not given applies it with its next grant, before any later
-/// version.
-pub async fn restore(home: &Arc<Home>, flush: &dyn ShardFlush, writers: &mut [ShardWriter], sections: rtdb_history::Entry) -> Result<Bound> {
-    let Some(cap) = super::home::restored_cap(&sections)? else {
+/// Restores a database of more than one shard by home's global `sections`, carrying a Pass B `Restored` section (SHARD-v2 R60 §4):
+/// [`restore_with`] with nothing to claim at the record's version.
+pub async fn restore(home: &Arc<Home>, writers: &mut [ShardWriter], sections: rtdb_history::Entry) -> Result<Bound> {
+    restore_with(home, writers, sections, |_| async { Ok(()) }).await
+}
+
+/// Restores a database of more than one shard by home's global `sections`, carrying a Pass B `Restored` section (SHARD-v2 R60 §4).
+///
+/// A2: every owner's rows are in files before the record exists ([`crate::Sharded`]'s restore flushes them first), so a writer of
+/// `writers` that wrote above the cut and whose live index holds a row is refused `rtdb/restore-unflushed` before anything is begun
+/// ([`ShardWriter::check_restorable`]). Home then begins the record
+/// after any open slot of its own (A20), `claim` runs at its version (the restore's census objects are claimed under the log tail),
+/// and it commits once every `Xact` below it is decided; each of `writers` applies it at once, and a writer not given applies it with
+/// its next grant, before any later version. The restored database is a new incarnation (R59): every writer here folds its headroom
+/// back into each parent, and home folds the blocks of any owner the restored placement no longer names.
+pub(crate) async fn restore_with<F, Fut>(
+    home: &Arc<Home>, writers: &mut [ShardWriter], sections: rtdb_history::Entry, claim: F,
+) -> Result<Bound>
+where
+    F: FnOnce(Version) -> Fut,
+    Fut: std::future::Future<Output = Result<()>>,
+{
+    let Some(restored) = sections.decode_section::<rtdb_history::lineage::Restored>()? else {
         return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A restore of shards is home's Restored entry"));
     };
-    let pending = home.begin_global_after_slot(sections).await?;
-    for writer in writers.iter_mut() {
-        if writer.head().live().row_count() != 0 {
-            flush.flush(writer, pending.version()).await?;
-        }
+    let cap = rtdb_value::timestamp::Timestamp(restored.cap);
+    for writer in writers.iter() {
+        writer.check_restorable(restored.position)?;
     }
+    let pending = home.begin_global_after_slot(sections).await?;
+    claim(pending.version()).await?;
     let bound = pending.commit().await?;
     home.raise_time(cap);
     for writer in writers.iter_mut() {
@@ -89,9 +106,7 @@ pub async fn restore(home: &Arc<Home>, flush: &dyn ShardFlush, writers: &mut [Sh
         home.raise_time(census.time());
         home.raise_commit_ts(census.moment_time());
     }
-    // The restored database is a new incarnation (SHARD-v2 R59): every owner folds its headroom back into each parent by a system
-    // `Xact`, keeping only what its restored rows spent, and home folds the blocks of any owner the restored placement no longer
-    // names. A fork's child and a declared loss take the same fold when their home opens ([`ShardWriter::fold_absent_owners`]).
+    // A fork's child and a declared loss take the same fold when their home opens ([`ShardWriter::fold_absent_owners`]).
     for writer in writers.iter_mut() {
         writer.fold_own_headroom().await?;
         writer.fold_absent_owners().await?;
