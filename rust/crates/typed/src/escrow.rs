@@ -5,6 +5,7 @@ use serde::Serialize;
 use crate::{model::TableName, submit::{BoundGroup, FitCondition, PutRow}};
 
 pub use rtdb_budget::escrow::tenure::{AccountId, Action, Receipt, ReclaimSeal, Refusal, Request, Reservation, ReservationEffect};
+pub use rtdb_budget::escrow::bound::LEASE_MICROS;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Movement {

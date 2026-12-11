@@ -145,3 +145,9 @@ Both the typed Unauthorized refusal and the ingress error can identify a refused
 The pool signer also reports the pool named by the chain.
 A known current version comes from the same fresh observation used to check the chain.
 A caller can refresh the public root set when the current version differs from the refused version.
+
+## External escrow tenure
+
+The operator root signs the exact database, bound, account generation, actor and holder through its current signature rule.
+Admission requires the root's write ceiling to contain the connection capability and the actor to match its proven subject key.
+The issuer namespace depends on the named root and database, so authorized recovery survives replacement of the workload or the root's signing keys.

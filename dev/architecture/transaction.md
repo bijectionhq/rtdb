@@ -146,6 +146,10 @@ An authorized linked release supplies a Delete at the same address.
 The judge can settle a row that was already removed once its bound expiry is reached.
 A different row at that address cannot stand in for the charged version.
 The released charge continues blocking a new redemption of that address through its deadline.
+Under `typed.external-escrow-authenticated-tenure`, hosted escrow attaches `SubmitRequest.external_tenure` with the operator root and its signatures.
+The claim binds the database log, declared bound identity, account ID, generation, authenticated actor key, holder key, access and expiry.
+Issue authorizes the attested holder and bounds the new lease by the attestation.
+Hold and Recover have distinct authority, and recovery acts as the stable issuer only for the signed generation.
 An issuing principal must clear the declared bound group and name itself as the account issuer.
 The recipient redeems as its authenticated RTDB principal and can release its own reservations after tenure loss.
 The issuer receives the number of unspent units returned in `Applied.escrow`, including on a retained retry.

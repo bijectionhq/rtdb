@@ -1279,6 +1279,12 @@ message ExpectGlobal {
   uint64 generation = 2;
 }
 
+message ExternalTenureAttestation {
+  string operator_root = 1;
+  // The root's COSE signatures over one rtdb.trust/external-tenure/v1 claim.
+  repeated bytes signatures = 2;
+}
+
 message SubmitRequest {
   bytes database_id = 1;
   // Stable across sessions. The authenticated principal scopes this key.
@@ -1317,6 +1323,9 @@ message SubmitRequest {
   repeated FenceClaim fence_claims = 20;
   optional bytes expected_incarnation = 21;
   repeated ExpectGlobal expect_global = 22;
+  // Required for hosted external escrow. Binds the operation to an
+  // authenticated workload and a specific account generation.
+  ExternalTenureAttestation external_tenure = 23;
 }
 
 message PublicationTarget {

@@ -16153,6 +16153,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_hosted_external_escrow_requires_scoped_authenticated_tenure(self):
+        for law, original, mutants in (
+            ("external tenure is signed by a current scoped root and binds the proved actor",
+             "claim.actor != capability.subject_key()", ("false",)),
+            ("external tenure is signed by a current scoped root and binds the proved actor",
+             "!root.ceiling().coverage.contains(capability.coverage())", ("false",)),
+            ("all hosted external movements order under their proved tenure principal",
+             "let tenure = self.external_tenure(&submit, order.external_tenure.as_ref())?;",
+             ("let tenure = None;",)),
+            ("the attested account generation bounds issuance and scopes recovery separately from holding",
+             "request.generation != tenure.generation", ("false",)),
+            ("the attested account generation bounds issuance and scopes recovery separately from holding",
+             "holder == tenure.holder() && before <= tenure.expires.0.saturating_sub(LEASE_MICROS)",
+             ("holder == tenure.holder()", "before <= tenure.expires.0.saturating_sub(LEASE_MICROS)")),
+        ):
+            self.check_rejected_replacements("external-escrow-authenticated-tenure", law, original, mutants)
+
     def test_external_escrow_reservation_orders_and_replays_both_effects(self):
         for law, original, mutants in (
             ("external debit is staged after the common point guard and appended only with the successful primary arm",
@@ -23302,9 +23319,9 @@ class ShellTests(unittest.TestCase):
             ("Publish redeems the assembled conflict through the same path as Submit",
              "let reserve_on_conflict = request.reserve_on_conflict.as_ref().map(|offer| ConflictReservation::decode(offer, Verb::Publish)).transpose()?;", "let reserve_on_conflict = None;"),
             ("Publish redeems the assembled conflict through the same path as Submit",
-             "self.add_conflict_reservation(writer.epoch.0, &retry_key, &receipt, within, reserve_on_conflict, &mut result).await", "Ok::<(), Reason>(())"),
+             "self.add_conflict_reservation(writer.epoch.0, principal, &retry_key, &receipt, within, reserve_on_conflict, &mut result).await", "Ok::<(), Reason>(())"),
             ("Submit redeems its deciding conflict through the common hosted path",
-             "self.add_conflict_reservation(epoch, &retry_key, &receipt, within, reserve_on_conflict, &mut reply).await?;", ""),
+             "self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_on_conflict, &mut reply).await?;", ""),
             ("the hosted conflict returns a ticket only from a durable redemption",
              "let reservation = attachment.redeem_adapter_conflict(epoch, evidence, offer.requirement, deadline, &self.cancellation)",
              "let reservation = arbitrary_grant(epoch, evidence, offer.requirement, deadline, &self.cancellation)"),

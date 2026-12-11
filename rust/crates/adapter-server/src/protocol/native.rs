@@ -402,6 +402,7 @@ pub(crate) struct SubmitOrder {
     pub(crate) reader_scope_token: Option<ReaderScopeToken>,
     pub(crate) reserve_on_conflict: Option<ConflictReservation>,
     pub(crate) report_work: bool,
+    pub(crate) external_tenure: Option<proto::ExternalTenureAttestation>,
 }
 
 impl DecodedSubmit {
@@ -422,6 +423,7 @@ impl DecodedSubmit {
             reader_scope_token,
             reserve_on_conflict,
             report_work: request.report_work,
+            external_tenure: request.external_tenure.clone(),
         });
         Ok(Self { database: frame.database, seal, basis: frame.basis, order })
     }

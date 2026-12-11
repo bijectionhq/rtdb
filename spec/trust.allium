@@ -374,6 +374,11 @@ rule StoreIngressAdmitsOnlyTheStoreClientGroup {
         ingress.connection_admitted = true
 }
 
+-- An external tenure is admitted only under a current operator root with database write authority.
+-- The operator ceiling contains the caller's admitted capability scope.
+-- The root's verification rule authenticates the complete claim, and the actor key equals the admitted connection key.
+-- A holder claim also names that actor as holder.
+
 rule GrantRootEditsRunUnderControlTenure {
     -- Grant roots are the cell's: one root set, registered once, under which every pool of the cell admits chains; no edit, read or register names a pool.
     -- The cell's grant roots are read, registered, widened and removed only at the cell control listener over `rtdb.admin.v1`, by a connection whose certificate names the cell's control pool.

@@ -36,6 +36,7 @@
     "typed.count-contributor-witness",
     "typed.describe",
     "typed.empty-range-witness",
+    "typed.external-escrow-authenticated-tenure",
     "typed.external-escrow-capacity",
     "typed.external-escrow-linked-reservation",
     "typed.external-escrow-reclaim-seal",

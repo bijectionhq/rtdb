@@ -348,6 +348,10 @@ rule CommitTransaction {
 -- A different version at the same address supplies no evidence for a refund.
 -- The charge ID derives from the exact reservation address and its closed record survives through the reservation deadline.
 -- A held linked charge remains in the generation seal when its holder dies.
+-- A hosted external movement requires a verified operator tenure for the exact database, bound, account and generation.
+-- Issuance opens the holder derived from that tenure and cannot lend past its attested expiry.
+-- The holder's signed authority supplies the redeeming principal.
+-- A separate recovery authority for the retired account generation uses the stable issuer for reclaim and linked release.
 -- Every successful movement returns its durable ordered receipt, including the unspent units a reclaim returned.
 -- Issuance requires the admitted token to clear the bound's scope and the authenticated principal to match its issuer.
 -- A definition cannot delete a bound while it holds external credit or live reservations.

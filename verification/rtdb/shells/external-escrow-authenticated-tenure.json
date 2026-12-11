@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/trust/src/escrow.rs"],
+      "require": {
+        "external tenure is signed by a current scoped root and binds the proved actor": "(?s)let roots = capability\\.observed_roots\\(now\\)\\?;.*?let root = roots\\.roots\\(\\)\\.root\\(root_id\\)\\.ok_or_else\\(invalid\\)\\?;.*?!root\\.ceiling\\(\\)\\.coverage\\.contains\\(capability\\.coverage\\(\\)\\).*?let claim: Self = root\\.rule\\(\\)\\.verify\\(&signed\\)\\.ok_or_else\\(invalid\\)\\?;\\s*if &claim\\.root != root_id \\|\\| claim\\.root_version != root\\.version\\(\\) \\|\\| &claim\\.cell != capability\\.cell\\(\\)\\s*\\|\\| claim\\.actor != capability\\.subject_key\\(\\) \\|\\| now\\.as_micros\\(\\) >= claim\\.expires\\.0\\s*\\|\\| claim\\.access == Access::Hold && claim\\.holder != claim\\.actor"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/data/adapter.rs"],
+      "require": {
+        "all hosted external movements order under their proved tenure principal": "(?s)let tenure = self\\.external_tenure\\(&submit, order\\.external_tenure\\.as_ref\\(\\)\\)\\?;.*?let principal = tenure\\.map_or_else\\(\\|\\| self\\.receipt_principal\\(\\), \\|\\(principal, _\\)\\| principal\\);.*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, seal, grant.*?let proof = proof\\.ok_or_else\\(tenure_denied\\)\\?;.*?rtdb_trust::escrow::Tenure::verify\\(capability, &root, &proof\\.signatures, self\\.wall\\.now\\(\\)\\)",
+        "the attested account generation bounds issuance and scopes recovery separately from holding": "(?s)if submit\\.database_id != tenure\\.database \\|\\| movement\\.bound\\.bound_key\\(\\)\\.id\\(\\) != tenure\\.bound\\s*\\|\\| request\\.account\\.issuer != issuer \\|\\| request\\.account\\.account != tenure\\.account \\|\\| request\\.generation != tenure\\.generation.*?\\(Access::Issue, Action::Issue \\{ holder, \\.\\. \\}\\)\\s*if holder == tenure\\.holder\\(\\) && before <= tenure\\.expires\\.0\\.saturating_sub\\(LEASE_MICROS\\) => Some\\(issuer\\),\\s*\\(Access::Issue, Action::SettleCapacity \\{ \\.\\. \\}\\) \\| \\(Access::Recover, Action::Reclaim \\| Action::Release \\{ \\.\\. \\}\\)\\s*if before <= tenure\\.expires\\.0 => Some\\(issuer\\),\\s*\\(Access::Hold, Action::Redeem \\{ \\.\\. \\} \\| Action::Release \\{ \\.\\. \\}\\)\\s*if before <= tenure\\.expires\\.0 => Some\\(tenure\\.holder\\(\\)\\)"
+      }
+    }
+  ]
+}

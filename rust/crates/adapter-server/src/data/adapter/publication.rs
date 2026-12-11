@@ -158,6 +158,7 @@ impl WriteCall {
             .map_err(|reason| refusal(Verb::Publish, reason, false))?;
         let reserve_on_conflict = request.reserve_on_conflict.as_ref().map(|offer| ConflictReservation::decode(offer, Verb::Publish)).transpose()?;
         let (writer, id) = self.publication_binding(Verb::Publish, &target).await?;
+        let principal = id.principal;
         let retry_key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
         let asserted = request.reader_scope_token.as_deref().map(rtdb_adapter_api::typed::reader_scope_token).transpose()?;
         let visibility = self.principal.decision_visibility(self.database.name(), asserted);
@@ -176,7 +177,7 @@ impl WriteCall {
             .await.map_err(|error| writer_refusal(Verb::Publish, error))?;
         let mut result = self.submit_receipt(writer.database, &receipt, exact, kind).await
             .map_err(|reason| refusal(Verb::Publish, reason, true))?;
-        self.add_conflict_reservation(writer.epoch.0, &retry_key, &receipt, within, reserve_on_conflict, &mut result).await
+        self.add_conflict_reservation(writer.epoch.0, principal, &retry_key, &receipt, within, reserve_on_conflict, &mut result).await
             .map_err(|reason| refusal(Verb::Publish, reason, true))?;
         publish_reply(to_wire(target.database), result, kind)
             .map_err(|error| status_after_handoff(Verb::Publish, error))

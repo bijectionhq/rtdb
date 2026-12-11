@@ -763,6 +763,7 @@ impl WriteCall {
         })?;
         let fences = std::mem::take(&mut transaction.fences);
         let submit = transaction.bind(writer.db_log);
+        let tenure = self.external_tenure(&submit, order.external_tenure.as_ref())?;
         if basis_generation.is_some() && submit.erases() {
             self.bound_scope().await?;
         } else if basis_generation.is_some() && submit.explicitly_raises_generation_floor() {
@@ -771,12 +772,16 @@ impl WriteCall {
         let turn = order.turn?;
         let epoch = self.writer_epoch.unwrap_or(writer.epoch.0);
         let grant = submit_grant(&self.principal);
+        let grant = grant.map(|mut grant| {
+            if let Some((_, expires)) = tenure { grant.expiry = grant.expiry.min(expires); }
+            grant
+        });
         let within = submit.within;
         let reserve_on_conflict = order.reserve_on_conflict;
         let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
         let span = self.span_for_guard(every)?;
         let speculation = rtdb_writer::adapter_submit::SpeculativeSubmit { basis_generation, decided: Some(decided), span };
-        let principal = self.receipt_principal();
+        let principal = tenure.map_or_else(|| self.receipt_principal(), |(principal, _)| principal);
         let retry_key = submit.retry_key.clone();
         let kind = order.seal;
         let seal = match kind {
@@ -790,15 +795,29 @@ impl WriteCall {
             ).await
             .map_err(|error| refusal_of(&error))?;
         let mut reply = self.submit_receipt(writer.database, &receipt, exact, kind).await?;
-        self.add_conflict_reservation(epoch, &retry_key, &receipt, within, reserve_on_conflict, &mut reply).await?;
+        self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_on_conflict, &mut reply).await?;
         Ok(reply)
     }
 
+    fn external_tenure(
+        &self, submit: &rtdb_typed::submit::Submit, proof: Option<&proto::ExternalTenureAttestation>,
+    ) -> Outcome<Option<([u8; 32], rtdb_value::timestamp::Timestamp)>> {
+        if submit.names_external_escrow().is_none() && proof.is_none() {
+            return Ok(None);
+        }
+        let proof = proof.ok_or_else(tenure_denied)?;
+        let root = rtdb_value::names::RootId::try_from(proof.operator_root.clone()).map_err(|_| tenure_denied())?;
+        let capability = self.principal.capability().ok_or_else(tenure_denied)?;
+        let tenure = rtdb_trust::escrow::Tenure::verify(capability, &root, &proof.signatures, self.wall.now())
+            .map_err(|_| tenure_denied())?;
+        let principal = escrow_principal(submit, &tenure).ok_or_else(tenure_denied)?;
+        Ok(Some((principal, tenure.expires)))
+    }
+
     async fn add_conflict_reservation(
-        &self, epoch: u64, retry_key: &[u8], receipt: &rtdb_typed::submit::AdapterReceipt,
+        &self, epoch: u64, principal: [u8; 32], retry_key: &[u8], receipt: &rtdb_typed::submit::AdapterReceipt,
         within: Option<rtdb_typed::submit::HistoryWindow>, reserve_on_conflict: Option<ConflictReservation>, reply: &mut SubmitResult,
     ) -> Outcome<()> {
-        let principal = self.receipt_principal();
         if let SubmitResult::Refused { reason: Reason::AssertFailed(failed), .. } = reply {
             let Some((conflict, incarnation)) = self.seal_failed_guard(principal, retry_key, receipt).await else {
                 if reserve_on_conflict.is_some() {
@@ -990,6 +1009,40 @@ pub(crate) fn submit_principal(principal: &Principal) -> [u8; 32] {
     }
 }
 
+fn tenure_denied() -> Reason {
+    Reason::EscrowDenied(proto::refusal::EscrowDenied {
+        kind: proto::refusal::escrow_denied::Kind::Unauthorized as i32,
+    })
+}
+
+fn escrow_principal(submit: &rtdb_typed::submit::Submit, tenure: &rtdb_trust::escrow::Tenure) -> Option<[u8; 32]> {
+    use rtdb_trust::escrow::Access;
+    use rtdb_typed::{escrow::{Action, LEASE_MICROS}, submit::HistoryWindow};
+
+    let order = submit.external_escrow()?;
+    let movement = order.movement();
+    let request = &movement.request;
+    let issuer = tenure.issuer();
+    if submit.database_id != tenure.database || movement.bound.bound_key().id() != tenure.bound
+        || request.account.issuer != issuer || request.account.account != tenure.account || request.generation != tenure.generation
+    {
+        return None;
+    }
+    let before = match submit.within? {
+        HistoryWindow::Before(before) | HistoryWindow::Between { before, .. } => before.0,
+        HistoryWindow::NotBefore(_) => return None,
+    };
+    match (tenure.access, request.action) {
+        (Access::Issue, Action::Issue { holder, .. })
+            if holder == tenure.holder() && before <= tenure.expires.0.saturating_sub(LEASE_MICROS) => Some(issuer),
+        (Access::Issue, Action::SettleCapacity { .. }) | (Access::Recover, Action::Reclaim | Action::Release { .. })
+            if before <= tenure.expires.0 => Some(issuer),
+        (Access::Hold, Action::Redeem { .. } | Action::Release { .. })
+            if before <= tenure.expires.0 => Some(tenure.holder()),
+        _ => None,
+    }
+}
+
 /// The data ports of a writer call: each checks the call's scope before it drives the catalog attachment.
 impl WriteCall {
     /// The status of an erase a typed submit recorded.
@@ -1124,6 +1177,43 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
 
     use super::*;
+
+    #[test]
+    fn external_tenure_scope_is_exact_and_successor_recovery_uses_the_stable_issuer() {
+        use rtdb_trust::escrow::{Access, Tenure};
+        use rtdb_typed::{escrow::{AccountId, Action, LEASE_MICROS, Movement, Request}, model::TableName,
+            submit::{BoundGroup, HistoryWindow, Mutation, Submit}};
+        use rtdb_value::timestamp::Timestamp;
+
+        let bound = BoundGroup { table: TableName::new("app", "roles").unwrap(), index: "slots".into(), scope: Vec::new() };
+        let mut tenure = Tenure {
+            cell: rtdb_value::names::CellName::try_from("cell".to_owned()).unwrap(),
+            root: rtdb_value::names::RootId::try_from("provider".to_owned()).unwrap(),
+            root_version: 1, database: [1; 32], bound: bound.bound_key().id(), account: [2; 32], generation: 7,
+            actor: [3; 32], holder: [4; 32], access: Access::Issue, expires: Timestamp(10 * LEASE_MICROS),
+        };
+        let issuer = tenure.issuer();
+        let holder = tenure.holder();
+        let mut submit = Submit {
+            database_id: tenure.database, retry_key: vec![1; 16], guards: Vec::new(), alternative: None,
+            ops: vec![Mutation::ExternalEscrow(Movement {
+                bound, request: Request { account: AccountId { issuer, account: tenure.account }, generation: 7,
+                    action: Action::Issue { holder, units: 1 } },
+            })],
+            within: Some(HistoryWindow::Before(Timestamp(9 * LEASE_MICROS))),
+        };
+        assert_eq!(super::escrow_principal(&submit, &tenure), Some(issuer));
+        submit.within = Some(HistoryWindow::Before(tenure.expires));
+        assert_eq!(super::escrow_principal(&submit, &tenure), None);
+        let Mutation::ExternalEscrow(movement) = &mut submit.ops[0] else { panic!("escrow") };
+        movement.request.action = Action::Reclaim;
+        tenure.actor = [5; 32];
+        tenure.root_version = 2;
+        tenure.access = Access::Recover;
+        assert_eq!(super::escrow_principal(&submit, &tenure), Some(issuer));
+        tenure.generation += 1;
+        assert_eq!(super::escrow_principal(&submit, &tenure), None);
+    }
 
     #[test]
     fn a_submit_decodes_the_reservation_ticket_and_canonical_standing() {

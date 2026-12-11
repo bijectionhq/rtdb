@@ -411,6 +411,31 @@ mod tests {
     }
 
     #[test]
+    fn signed_external_tenure_binds_the_proved_connection_key_and_current_operator() {
+        use crate::escrow::{Access, Tenure};
+        let det = DeterministicEffects::new(Seed(17), FaultPlan::empty()).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        let operator = PoolSigner::new(1, &[7; 32]);
+        let pool_key = PoolSigner::new(1, &[8; 32]);
+        let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+        roots.install(with_operator(&pool_key, &operator), monotonic.now());
+        let now = WallTime::from_micros(1);
+        let chain = pool_key.issue(&cell(), &pool(), [1; 16], vec![0], [2; 32], Timestamp(1)).unwrap();
+        let capability = roots.admit(&chain, [2; 32], now).unwrap();
+        let mut tenure = Tenure {
+            cell: cell(), root: root_id(), root_version: 1, database: [1; 32], bound: [3; 32], account: [4; 32],
+            generation: 1, actor: [2; 32], holder: [2; 32], access: Access::Hold, expires: Timestamp(10),
+        };
+        let signature = |tenure: &Tenure, key: &PoolSigner| [Signed::sign(tenure, key).unwrap().into_bytes()];
+        assert_eq!(Tenure::verify(&capability, &root_id(), &signature(&tenure, &operator), now).unwrap(), tenure);
+        assert!(Tenure::verify(&capability, &root_id(), &signature(&tenure, &pool_key), now).is_err());
+        assert!(Tenure::verify(&capability, &root_id(), &signature(&tenure, &operator), WallTime::from_micros(10)).is_err());
+        tenure.actor = [5; 32];
+        tenure.holder = [5; 32];
+        assert!(Tenure::verify(&capability, &root_id(), &signature(&tenure, &operator), now).is_err());
+    }
+
+    #[test]
     fn capability_refusal_distinguishes_rotation_from_a_wrong_connection_key() {
         let det = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
