@@ -73,6 +73,13 @@ fn query(shape: Shape) -> Query {
 /// 48 places each hold one row: the first half is written at home, then the quarter `[0x40, 0x80)` splits off to shard 1,
 /// and the second half is written after, so some places' histories span both owners.
 async fn two_owners() -> (PlacedDatabase, PlacedCell) {
+    let (writer, cell, _, _) = seeded().await;
+    (PlacedDatabase::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory)), cell)
+}
+
+/// [`two_owners`] before its writer is wrapped, with the clock the cell reads and the epoch its submissions carry, for a test
+/// that goes on writing, merging or erasing after the read it holds.
+async fn seeded() -> (Arc<rtdb_writer::WriterHandle>, PlacedCell, Arc<AtomicI64>, u64) {
     let clock = Arc::new(AtomicI64::new(100));
     let cell = PlacedCell::new({
         let clock = Arc::clone(&clock);
@@ -99,7 +106,7 @@ async fn two_owners() -> (PlacedDatabase, PlacedCell) {
         send(2 + index, vec![put(index)]).await.unwrap_or_else(|error| panic!("the row {index} is decided by its owner: {error:?}"));
     }
     writer.flush().await.unwrap();
-    (PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory)), cell)
+    (Arc::new(writer), cell, clock, epoch)
 }
 
 /// A total over both owners is the unsharded total: each owner's partial combines exactly and the policy acts once.
@@ -379,4 +386,99 @@ async fn a_held_typed_feed_delivers_a_retired_owners_touch_at_its_original_posit
             assert!(markers.is_empty());
         }
     }
+}
+
+// ---- SHARD-v2 ix-placeset: certified counts and their contributors across owners (unrun; GUESSED fixtures, see VERIFY-DEBT) ----
+
+/// A count of the 48 places, held at the head: the cut's position, and the sealed handle and recipe the redemption echoes.
+/// The count must be recorded (its places are explicit) and the hold divides its record across the owners the read pinned.
+async fn hold_count(driver: &PlacedDatabase, shape: Shape) -> (u64, rtdb_typed::recorded_answer::AnswerObservation) {
+    let (read, _) = driver.adapter_read(vec![query(shape)], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
+    assert_eq!(read.answers[0].answer, Answer::Count(u64::from(ROWS)), "the count spans both owners");
+    let recorded = read.recorded_answers[0].as_ref().expect("a placed count over explicit places is recorded");
+    let observation = read.hold_answer(&driver.read_tokens(), recorded).await.unwrap();
+    (read.cut.basis.position(), observation)
+}
+
+/// One page of the held count's contributors at the cut it was held at, with the `tag` column projected.
+async fn contributors(
+    driver: &PlacedDatabase, position: u64, observation: &rtdb_typed::recorded_answer::AnswerObservation, offset: u64,
+) -> rtdb_value::error::Result<rtdb_typed::count_contributors::Page> {
+    let request = rtdb_typed::count_contributors::Request {
+        handle: observation.sealed.clone(), answer_recipe: observation.recipe.clone(), columns: BTreeSet::from(["tag".to_owned()]), offset,
+    };
+    let redeem = Query { shape: Shape::CountContributors(request), ..query(Shape::Count) };
+    let (mut read, _) = driver.adapter_read(vec![redeem], Some(position), NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await?;
+    Ok(read.answers.remove(0).count_contributors.expect("a redemption carries its page"))
+}
+
+fn named(page: &rtdb_typed::count_contributors::Page) -> BTreeSet<Vec<u8>> {
+    page.contributors.iter().map(|contributor| contributor.id.clone()).collect()
+}
+
+fn every_row() -> BTreeSet<Vec<u8>> { (0..ROWS).map(|index| format!("n-{index:02}").into_bytes()).collect() }
+
+/// ix-placeset: a complete count over a place set whose histories span a split is held across the owners it read, and its
+/// contributors page from the same pinned cut: each committed contributor appears once whichever owner holds it, carries its
+/// own occurrence (every row was its own commit, so the positions are distinct), and the offset pages the one merged order.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_complete_count_over_two_owners_redeems_each_contributor_once_across_a_split() {
+    let (driver, _cell) = two_owners().await;
+    for shape in [Shape::Count, Shape::CompleteCount] {
+        let (position, observation) = hold_count(&driver, shape).await;
+        let page = contributors(&driver, position, &observation, 0).await.unwrap();
+        assert_eq!(page.contributors.len(), usize::from(ROWS));
+        assert_eq!(named(&page), every_row(), "each row once, whichever owner held it");
+        assert!(page.next_offset.is_none());
+        assert!(page.contributors.iter().all(|contributor| contributor.columns.get("tag") == Some(&Value::Utf8("fox".into()))));
+        let positions: BTreeSet<_> = page.contributors.iter()
+            .map(|contributor| contributor.occurrence.as_ref().expect("a committed contributor names its occurrence").position).collect();
+        assert_eq!(positions.len(), usize::from(ROWS), "every row was its own commit");
+
+        let tail = contributors(&driver, position, &observation, 40).await.unwrap();
+        assert_eq!(tail.contributors.len(), usize::from(ROWS) - 40);
+        assert_eq!(tail.contributors.iter().map(|contributor| contributor.id.clone()).collect::<Vec<_>>(),
+            page.contributors[40..].iter().map(|contributor| contributor.id.clone()).collect::<Vec<_>>(), "an offset resumes the same order");
+    }
+}
+
+/// ix-placeset: owner movement after the hold does not change what the held count redeems: the cut it was held at is read
+/// through the history the receiver adopted, each contributor still once (GUESSED: that a merge of shard 1 keeps the held cut
+/// retained and its record redeemable, as the typed feed's held cursor does).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_count_redeems_the_same_contributors_after_an_owner_merges_away() {
+    let (writer, cell, _, _) = seeded().await;
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
+    let (position, observation) = hold_count(&driver, Shape::CompleteCount).await;
+    let before = named(&contributors(&driver, position, &observation, 0).await.unwrap());
+
+    writer.merge_shard(ShardId(1)).await.unwrap();
+    writer.flush().await.unwrap();
+    let after = contributors(&driver, position, &observation, 0).await.unwrap();
+    assert_eq!(named(&after), before, "movement leaves the redeemed set unchanged");
+    assert_eq!(before, every_row());
+}
+
+/// ix-placeset: a selective erase of a unit a contributor holds invalidates the held count, whichever owner holds the row: the
+/// redemption is judged against every owner's committed masks, and after the pinned read against each owner's own head too
+/// (GUESSED: that the unit `indexed`, which rows 0, 8, ... carry, is enough to invalidate, and the refusal's kind).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_selective_erase_of_a_contributor_s_unit_invalidates_the_held_count() {
+    let (writer, cell, clock, epoch) = seeded().await;
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
+    let (position, observation) = hold_count(&driver, Shape::CompleteCount).await;
+    assert_eq!(named(&contributors(&driver, position, &observation, 0).await.unwrap()), every_row());
+
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    clock.fetch_add(10, Ordering::SeqCst);
+    let erase = Mutation::Erase(adapter::EraseUnits { units: [b"indexed".to_vec()].into(), permit: [5; 32], hold: None });
+    writer.adapter_submit(
+        epoch, [4; 32],
+        adapter::Submit { database_id, retry_key: vec![200; 16], guards: vec![], ops: vec![erase], alternative: None, within: None },
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    ).await.unwrap();
+    writer.flush().await.unwrap();
+
+    let refused = contributors(&driver, position, &observation, 0).await.expect_err("the erased contributors are no longer redeemable");
+    assert!(refused.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)), "{refused:?}");
 }

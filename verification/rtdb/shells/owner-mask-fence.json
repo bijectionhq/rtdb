@@ -31,6 +31,14 @@
     },
     {
       "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "a held count's redemption judges its occurrences against the committed masks of every owner it pinned, not home's head alone (SHARD-v2 R52, ix-placeset)": "if\\s*let\\s*\\(Some\\(\\(\\[_\\],\\s*observation,\\s*_\\)\\),\\s*Some\\(placed\\)\\)\\s*=\\s*\\(\\&redemption,\\s*\\&source\\.placed\\)\\s*\\{\\s*for\\s*owner\\s*in\\s*placed\\.heads\\.values\\(\\)\\s*\\{\\s*owner\\.fold\\(\\)\\.check_answer_erasure\\(observation\\.erasure\\(\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/sharded.rs"
       ],
       "require": {

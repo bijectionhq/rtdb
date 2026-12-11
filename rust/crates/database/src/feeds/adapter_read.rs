@@ -176,6 +176,13 @@ pub(crate) async fn read_typed_at(
         // every owner (SHARD-v2 R36), and a cursor binds the state of every owner it read, not home's alone.
         cut = source.cut;
         erasures = source.bound_erasures(erasures);
+        // A held count's occurrences are judged against the committed masks of every owner the read pinned, each admitted under
+        // the family mask, not home's head alone (SHARD-v2 R52, ix-placeset): a selective erase an owner folded names its unit there.
+        if let (Some(([_], observation, _)), Some(placed)) = (&redemption, &source.placed) {
+            for owner in placed.heads.values() {
+                owner.fold().check_answer_erasure(observation.erasure())?;
+            }
+        }
     }
     let now = || storage.engine_files().monotonic().now().into_std();
     let clock = work.enabled().then_some(&now as read::WorkClock<'_>);
