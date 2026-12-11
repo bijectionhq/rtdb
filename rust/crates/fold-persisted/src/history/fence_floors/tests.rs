@@ -156,10 +156,12 @@ fn fence_floors_reject_an_empty_image_a_zero_raise_and_duplicate_ledger_scopes()
 fn fence_floors_keep_stamp_and_issuer_independently_at_the_birth() -> Result<()> {
     use rtdb_typed::fence::FenceWrite;
     let previous = FenceIssuer {
+        store_epoch: 0,
         generation: NonZeroU64::new(1).unwrap(),
         lineage: LINEAGE,
     };
     let current = FenceIssuer {
+        store_epoch: 0,
         generation: NonZeroU64::new(2).unwrap(),
         lineage: FenceLineage {
             epoch: 2,
@@ -170,7 +172,7 @@ fn fence_floors_keep_stamp_and_issuer_independently_at_the_birth() -> Result<()>
     let mut floors = FenceRegister::default();
     assert!(
         floors
-            .record_issuer(NAMESPACE, &FenceWrite::Stamp(stamp.clone()))
+            .record_issuer(NAMESPACE, &FenceWrite::Stamp { stamp: stamp.clone(), ledger: false })
             .unwrap()
     );
     assert!(

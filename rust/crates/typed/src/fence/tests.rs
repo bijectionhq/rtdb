@@ -227,10 +227,12 @@ fn fence_rc7_joins_values_and_receipt_floors_without_inheriting_admission() {
 #[test]
 fn a_seal_of_a_retired_range_still_requires_the_current_issuer() {
     let previous = FenceIssuer {
+        store_epoch: 0,
         generation: NonZeroU64::new(1).unwrap(),
         lineage: lineage(2),
     };
     let current = FenceIssuer {
+        store_epoch: 0,
         generation: NonZeroU64::new(2).unwrap(),
         lineage: lineage(3),
     };
@@ -263,15 +265,17 @@ fn a_seal_of_a_retired_range_still_requires_the_current_issuer() {
 #[test]
 fn a_fence_birth_joins_the_newest_issuer_even_when_its_stamp_is_elsewhere() {
     let previous = FenceIssuer {
+        store_epoch: 0,
         generation: NonZeroU64::new(8).unwrap(),
         lineage: lineage(2),
     };
     let current = FenceIssuer {
+        store_epoch: 0,
         generation: NonZeroU64::new(9).unwrap(),
         lineage: lineage(3),
     };
     let stamp = LineageStamp::new(previous, BTreeSet::new(), previous.lineage).unwrap();
-    let previous_write = FenceWrite::Stamp(stamp.clone());
+    let previous_write = FenceWrite::Stamp { stamp: stamp.clone(), ledger: false };
     let mut origin = FenceRegister::default();
     let mut successor = FenceRegister::default();
     assert_eq!(origin.record_issuer(NAMESPACE, &previous_write), Ok(true));
@@ -299,4 +303,28 @@ fn a_fence_birth_joins_the_newest_issuer_even_when_its_stamp_is_elsewhere() {
         successor.record_issuer(FenceNamespace([7; 32]), &previous_write),
         Ok(true)
     );
+}
+
+#[test]
+fn fence_issuer_uses_the_store_epoch_before_generation() {
+    let before = FenceIssuer {
+        store_epoch: 0,
+        generation: NonZeroU64::new(9).unwrap(),
+        lineage: lineage(3),
+    };
+    let after = FenceIssuer {
+        store_epoch: 1,
+        generation: NonZeroU64::new(4).unwrap(),
+        ..before
+    };
+    let stamp = LineageStamp::new(after, BTreeSet::new(), after.lineage).unwrap();
+    let confirm = |issued_under| FenceWrite::Confirm { lineage: after.lineage, issued_under };
+    assert_eq!(stamp.admit(&confirm(before), false), Err(FenceAuthorityRefusal::RegisterRebuilt));
+
+    let old = FenceAuthority::new(before, None).unwrap();
+    let new = FenceAuthority::new(after, Some(stamp)).unwrap();
+    assert_eq!(old.join(&new), Ok(new.clone()));
+    assert_eq!(new.admit_floor(before), Err(FenceAuthorityRefusal::RegisterRebuilt));
+    assert_eq!(new.admit_floor(FenceIssuer { lineage: lineage(2), ..before }),
+               Err(FenceAuthorityRefusal::Superseded));
 }

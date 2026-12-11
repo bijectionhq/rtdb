@@ -117,12 +117,9 @@ pub(super) fn prepare_fence_edits(
             .admit(operation, enrolling)
             .map_err(authority_refusal)?;
         if let Some(issuer) = operation.issuer()
-            && head
-                .fence_floors()
-                .authority(namespace)
-                .is_some_and(|local| issuer.generation < local.floor().generation)
+            && let Some(local) = head.fence_floors().authority(namespace)
         {
-            return Err(authority_refusal(FenceAuthorityRefusal::Superseded));
+            local.admit_floor(issuer).map_err(authority_refusal)?;
         }
     }
     let folded = edits.fold(head.fence_floors(), at)?;
@@ -170,6 +167,10 @@ fn authority_refusal(refusal: FenceAuthorityRefusal) -> Anomaly {
             rtdb_typed::errors::FENCE_REGISTER_BEHIND,
             "The cell fence register is behind the issued lineage",
         ),
+        FenceAuthorityRefusal::RegisterRebuilt => (
+            rtdb_typed::errors::FENCE_REGISTER_REBUILT,
+            "The same fence lineage has been rebuilt at a later store edition",
+        ),
         FenceAuthorityRefusal::Superseded | FenceAuthorityRefusal::InconsistentGeneration => (
             rtdb_typed::errors::FENCE_LINEAGE_SUPERSEDED,
             "The issued fence lineage is superseded",
@@ -193,6 +194,7 @@ mod tests {
         let namespace = FenceNamespace([5; 32]);
         let lineage = FenceLineage::first(ledger);
         let issuer = FenceIssuer {
+            store_epoch: 0,
             generation: NonZeroU64::new(1).unwrap(),
             lineage,
         };

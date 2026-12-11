@@ -59,14 +59,14 @@
   "rtdb.fold.FenceEdits": {
    "crate": "rtdb-fold-persisted",
    "type": "FenceEdits",
-   "schema_id": "proto:2756bfc6cb07f7d5ed5631211f02333a6827770133617b1f57ce06f60e1ae54a",
+   "schema_id": "proto:55c2962490a9e73908de80b9920b9b8feb7af14f9c42444e4d6dab59e750e231",
    "ancestors": [],
    "proto_scope": "rtdb.fold.FenceEdits"
   },
   "rtdb.fold.FenceFloors": {
    "crate": "rtdb-fold-persisted",
    "type": "FenceFloors",
-   "schema_id": "proto:24cc260cc6736af51be28a456b4b2123a043eb8f990edf2d1d8ef7442b1940ff",
+   "schema_id": "proto:f8282448181e73c01cb38349495efcdb6c3ebc1ec725cf7448c11bb3396915c1",
    "ancestors": [],
    "proto_scope": "rtdb.fold.FenceFloors"
   },
@@ -1871,6 +1871,7 @@
    "rtdb/fence-certificate",
    "rtdb/fence-lineage-superseded",
    "rtdb/fence-register-behind",
+   "rtdb/fence-register-rebuilt",
    "rtdb/fence-registers-unavailable",
    "rtdb/fenced",
    "rtdb/fences-unconfirmed",
@@ -4519,6 +4520,7 @@
    "rtdb.fold.FenceEdits.Confirm.issued_under=2",
    "rtdb.fold.FenceEdits.Confirm.lineage=1",
    "rtdb.fold.FenceEdits.Operation.confirm=3",
+   "rtdb.fold.FenceEdits.Operation.ledger_stamp=5",
    "rtdb.fold.FenceEdits.Operation.raise=1",
    "rtdb.fold.FenceEdits.Operation.seal=2",
    "rtdb.fold.FenceEdits.Operation.stamp=4",
@@ -4545,6 +4547,7 @@
    "rtdb.fold.FenceFloors.Entry.sealed=3",
    "rtdb.fold.FenceFloors.Issuer.generation=1",
    "rtdb.fold.FenceFloors.Issuer.lineage=2",
+   "rtdb.fold.FenceFloors.Issuer.store_epoch=3",
    "rtdb.fold.FenceFloors.Ledger.confirmations=6",
    "rtdb.fold.FenceFloors.Ledger.enrolled=3",
    "rtdb.fold.FenceFloors.Ledger.entries=4",

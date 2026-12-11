@@ -191,6 +191,7 @@ pub(super) fn issuer_to_wire(issuer: FenceIssuer) -> wire::Issuer {
     wire::Issuer {
         generation: issuer.generation.get(),
         lineage: Some(issuer.lineage.bytes().to_vec()),
+        store_epoch: issuer.store_epoch,
     }
 }
 
@@ -200,6 +201,7 @@ pub(super) fn issuer_of(issuer: Option<&wire::Issuer>) -> Result<FenceIssuer> {
         .ok_or_else(|| invalid("A fence issuer must name a positive generation"))?;
     let lineage = FenceLineage::from_bytes(fixed(issuer.lineage.as_deref())?);
     Ok(FenceIssuer {
+        store_epoch: issuer.store_epoch,
         generation,
         lineage,
     })

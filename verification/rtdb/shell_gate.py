@@ -18996,9 +18996,11 @@ class ShellTests(unittest.TestCase):
     def test_tenure_fences_refuse_a_different_issuer_and_keep_the_stamp_floor(self):
         for law, original, mutants in (
             ("a lineage-carrying mutation must name the observed issuer exactly (R84 D1)",
-             "if issuer != self.issuer {", ("if false {", "if issuer.generation < self.issuer.generation {")),
+             "if issuer != self.issuer {", ("if false {", "if issuer.edition() < self.issuer.edition() {")),
             ("a lineage-carrying mutation must name the observed issuer exactly (R84 D1)",
              "return Err(FenceAuthorityRefusal::RegisterBehind);", ("return Ok(());",)),
+            ("the issuer edition orders the store epoch before generation (R84 Appendix F)",
+             "(self.store_epoch, self.generation)", ("(0, self.generation)",)),
             ("an ordered issuer is checked against its namespace stamp floor (R84 D2)",
              "authority.admit_floor(issuer)?;", ("let _ = (authority, issuer);",)),
         ):

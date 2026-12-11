@@ -33,6 +33,7 @@ message FenceEdits {
       Confirm confirm = 3;
       FenceFloors.Stamp stamp = 4;
     }
+    bool ledger_stamp = 5;
   }
   optional bytes namespace = 1;
   optional bytes incarnation = 2;

@@ -37,6 +37,7 @@ message FenceFloors {
   message Issuer {
     uint64 generation = 1;
     optional bytes lineage = 2;
+    uint64 store_epoch = 3;
   }
   message Stamp {
     Issuer issuer = 1;

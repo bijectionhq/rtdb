@@ -64,6 +64,11 @@ impl FenceEdits {
         let mut changed = false;
         let mut keys = BTreeSet::new();
         for operation in &self.operations {
+            if let FenceWrite::Stamp { stamp, ledger: true } = operation
+                && stamp.issuer().lineage.ledger != self.incarnation.database
+            {
+                return Err(invalid("A fence ledger stamp must be written in its own ledger database"));
+            }
             if let FenceWrite::Raise { key, .. } = operation {
                 keys.insert(*key);
             }
@@ -164,9 +169,10 @@ pub fn encode_fence_operation(operation: &FenceWrite) -> wire::Operation {
             lineage: Some(lineage.bytes().to_vec()),
             issued_under: Some(issuer_to_wire(*issued_under)),
         }),
-        FenceWrite::Stamp(stamp) => Kind::Stamp(stamp_to_wire(stamp)),
+        FenceWrite::Stamp { stamp, .. } => Kind::Stamp(stamp_to_wire(stamp)),
     };
-    wire::Operation { kind: Some(kind) }
+    let ledger_stamp = matches!(operation, FenceWrite::Stamp { ledger: true, .. });
+    wire::Operation { kind: Some(kind), ledger_stamp }
 }
 
 fn stamp_to_wire(stamp: &LineageStamp) -> fence_floors::Stamp {
@@ -179,6 +185,9 @@ fn stamp_to_wire(stamp: &LineageStamp) -> fence_floors::Stamp {
 
 pub fn decode_fence_operation(operation: wire::Operation) -> Result<FenceWrite> {
     use wire::operation::Kind;
+    if operation.ledger_stamp && !matches!(&operation.kind, Some(Kind::Stamp(_))) {
+        return Err(invalid("Only a lineage stamp can be a ledger stamp"));
+    }
     Ok(
         match operation
             .kind
@@ -224,7 +233,10 @@ pub fn decode_fence_operation(operation: wire::Operation) -> Result<FenceWrite> 
                 lineage: FenceLineage::from_bytes(fixed(confirm.lineage.as_deref())?),
                 issued_under: issuer_of(confirm.issued_under.as_ref())?,
             },
-            Kind::Stamp(stamp) => FenceWrite::Stamp(stamp_of(&stamp)?),
+            Kind::Stamp(stamp) => FenceWrite::Stamp {
+                stamp: stamp_of(&stamp)?,
+                ledger: operation.ledger_stamp,
+            },
         },
     )
 }

@@ -12,6 +12,7 @@ fn a_fence_edit_folds_its_enrollment_issuer_and_point_once() -> Result<()> {
     let ledger = DatabaseId([7; 16]);
     let lineage = FenceLineage::first(ledger);
     let issuer = FenceIssuer {
+        store_epoch: 0,
         generation: NonZeroU64::new(1).unwrap(),
         lineage,
     };
@@ -59,10 +60,12 @@ fn a_stale_fence_edit_cannot_change_a_newer_register() -> Result<()> {
     let ledger = DatabaseId([7; 16]);
     let lineage = FenceLineage::first(ledger);
     let old = FenceIssuer {
+        store_epoch: 0,
         generation: NonZeroU64::new(1).unwrap(),
         lineage,
     };
     let current = FenceIssuer {
+        store_epoch: 0,
         generation: NonZeroU64::new(2).unwrap(),
         lineage: FenceLineage {
             epoch: 1,
@@ -74,7 +77,7 @@ fn a_stale_fence_edit_cannot_change_a_newer_register() -> Result<()> {
         marker: Version(0),
     };
     let stamp = LineageStamp::new(current, Default::default(), current.lineage).unwrap();
-    let edits = FenceEdits::new(namespace, incarnation, vec![FenceWrite::Stamp(stamp)]).unwrap();
+    let edits = FenceEdits::new(namespace, incarnation, vec![FenceWrite::Stamp { stamp, ledger: false }]).unwrap();
     let register = edits.fold(&FenceRegister::default(), Version(8))?.register;
     let late = FenceEdits::new(
         namespace,

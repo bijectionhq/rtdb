@@ -607,7 +607,7 @@ impl FenceRegister {
             authority.admit_floor(issuer)?;
         }
         let stamp = match write {
-            FenceWrite::Stamp(stamp) => Some(stamp.clone()),
+            FenceWrite::Stamp { stamp, .. } => Some(stamp.clone()),
             _ => None,
         };
         let observed = FenceAuthority::new(issuer, stamp)?;

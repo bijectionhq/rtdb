@@ -111,6 +111,8 @@ pub enum FenceLineageSwap {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HeldFenceLineage {
+    #[serde(default)]
+    store_epoch: u64,
     generation: NonZeroU64,
     lineage: FenceLineage,
     sealed_ids: BTreeSet<DatabaseId>,
@@ -120,7 +122,7 @@ struct HeldFenceLineage {
 impl HeldFenceLineage {
     fn stamp(self) -> Result<LineageStamp> {
         LineageStamp::new(
-            FenceIssuer { generation: self.generation, lineage: self.lineage },
+            FenceIssuer { store_epoch: self.store_epoch, generation: self.generation, lineage: self.lineage },
             self.sealed_ids,
             self.sealed_below,
         ).ok_or_else(invalid_record)
@@ -131,6 +133,7 @@ impl From<&LineageStamp> for HeldFenceLineage {
     fn from(stamp: &LineageStamp) -> Self {
         let issuer = stamp.issuer();
         Self {
+            store_epoch: issuer.store_epoch,
             generation: issuer.generation,
             lineage: issuer.lineage,
             sealed_ids: stamp.sealed_ids().clone(),
@@ -166,7 +169,7 @@ impl FenceLineages {
     pub async fn install(&self, namespace: FenceNamespace, first: FenceLineage) -> Result<LineageStamp> {
         let key = self.store.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
         let initial = LineageStamp::new(
-            FenceIssuer { generation: NonZeroU64::MIN, lineage: first },
+            FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage: first },
             BTreeSet::new(),
             FenceLineage::first(first.ledger),
         ).ok_or_else(invalid_proposal)?;
@@ -227,7 +230,7 @@ fn successor(current: &LineageStamp, proposal: &FenceLineageProposal) -> Result<
             Anomaly::from_code(Kind::Fault(FaultKind::Internal).code(), "Fence lineage generation exhausted")
         })?;
     LineageStamp::new(
-        FenceIssuer { generation, lineage: proposal.next }, sealed_ids, sealed_below,
+        FenceIssuer { generation, lineage: proposal.next, ..current.issuer() }, sealed_ids, sealed_below,
     ).ok_or_else(invalid_proposal)
 }
 

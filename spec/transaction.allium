@@ -1,4 +1,7 @@
 -- allium: 3
+-- A fence issuer is ordered by store epoch and then by lineage generation.
+-- An issuer from an earlier edition of the same lineage is retryable so the caller can adopt the current edition.
+-- An ordered ledger stamp can only name its own database as the ledger.
 -- R77 Submit and Publish judge a retained place census witness at the ordered predecessor.
 -- MemoryDatabase Submit in rtdb-embedded uses rtdb-typed's publication premise over retained occupancy at the ordered predecessor.
 -- A place whose first surviving put is above the census cut fails the assertion, while another put at an already occupied place leaves it true.

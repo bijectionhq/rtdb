@@ -903,7 +903,7 @@ mod tests {
 
         let database = DatabaseId([6; 16]);
         let lineage = FenceLineage::first(DatabaseId([7; 16]));
-        let issued_under = FenceIssuer { generation: NonZeroU64::new(1).unwrap(), lineage };
+        let issued_under = FenceIssuer { store_epoch: 0, generation: NonZeroU64::new(1).unwrap(), lineage };
         let edits = FenceEdits::new(FenceNamespace([8; 32]), FenceIncarnation { database, marker: Version(0) },
             vec![FenceWrite::Confirm { lineage, issued_under }]).unwrap();
         assert!(gates_shard_grants(&section_entry(&edits)).unwrap());
