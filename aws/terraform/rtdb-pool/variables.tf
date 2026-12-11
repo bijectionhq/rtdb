@@ -115,6 +115,17 @@ variable "pgwire" {
   }
 }
 
+variable "source_park_after_secs" {
+  description = "Quiet period before an unused writer supervising a running source may park. Null uses the RTDB default. Zero disables parking those writers."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.source_park_after_secs == null ? true : var.source_park_after_secs >= 0 && var.source_park_after_secs < pow(2, 64) && floor(var.source_park_after_secs) == var.source_park_after_secs
+    error_message = "Give source_park_after_secs as whole nonnegative seconds within the unsigned 64-bit range."
+  }
+}
+
 variable "node" {
   description = "The node service's CPU target tracking range and task size; each one not given is the class's."
   type = object({

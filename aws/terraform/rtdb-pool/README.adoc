@@ -18,6 +18,7 @@ Adding a pool applies a new root and retiring one destroys its root; neither tou
 | `class` | The pool's class, a key of link:pool-classes.json[`pool-classes.json`]: `cell` or `installation`, Bijection's store-pool classes. Its entry gives every limit and size the root is not given; see <<classes>>.
 | `limits` | A node's `quotaBytes`, `maxRecordBytes` and `maxHoldings` (`max_open_per_node`); each one not given is the class's.
 | `pgwire` | `served` (the default) or `off`: whether the pool's nodes serve pgwire beside Flight SQL, rendered as `process.node.pgwire`. Off, a node runs no pgwire server and binds no pgwire listener; a pool reached only by typed gRPC sets it off.
+| `source_park_after_secs` | Quiet time in seconds for parking an unused writer supervising a running source. Null uses the RTDB default and zero disables parking those writers.
 | `node`, `worker` | Each service's CPU target tracking range (`min`, `max`) and task size (`cpu`, `memory`); each one not given is the class's. The node service's `max` is the pool's node bound (`maxNodes`), published with its `limits` in the pool envelope (`rtdb.cell.v1` `Cell.PoolEnvelope`).
 | `tags` | Resource tags.
 |===
@@ -77,7 +78,9 @@ While the pool has no follower, its nodes serve every bounded read from their ow
 
 The node's task role can publish metrics only to the same deployment namespace that the follower alarms read.
 
-No account authenticates on a node: a client's authority is a capability chain from one of the cell's grant roots, which every pool admits, so a pool registers no root of its own.
+The default node settings accept client capability chains from the cell's grant roots and configure an empty password account list and grant map.
+If an explicit engine configuration uses `!UserList` or `!OpenIdConnect`, its `grants` must name each authorized subject and database and give the `access` and `labels` for that database.
+An OIDC grant is keyed by the verified subject of the configured issuer.
 
 == What a pool may do
 

@@ -102,6 +102,7 @@ locals {
     authn: !UserList
       users: {}
       rules: []
+      grants: {}
   YAML
 
   # Each unit's `process` section. No node id is passed: a node's `me` is its transport's SPKI digest, taken from the
@@ -124,6 +125,7 @@ locals {
           maxNodes: ${local.units.node.size.max}
           followerReadTarget: ${local.sizing.followers.target}
           pgwire: ${var.pgwire}
+          sourceParkAfterSecs: ${jsonencode(var.source_park_after_secs)}
           memoryLimitBytes: ${local.memory_limit.node}
     YAML
     worker = <<-YAML

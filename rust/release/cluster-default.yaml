@@ -1,4 +1,3 @@
-defaultV1Serving: true
 diskCache:
   path: /var/lib/rtdb/cache
   maxSizeBytes: 8589934592
@@ -6,5 +5,7 @@ server: null
 flightSql:
   host: 0.0.0.0
   port: 3000
-authn: !SingleRootUser
-  password: !Env RTDB_ROOT_PASSWORD
+authn: !UserList
+  users: {}
+  rules: []
+  grants: {}

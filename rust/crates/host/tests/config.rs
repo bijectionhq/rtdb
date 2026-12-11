@@ -21,14 +21,14 @@ authn: !ManagedWorkloadOidc
 
 #[test]
 fn cluster_default_image_config_funds_the_required_remote_disk_cache() {
-    let environment = |name: &str| match name {
-        "RTDB_ROOT_PASSWORD" => Some("fixture".into()),
-        _ => None,
-    };
     let config = NodeConfiguration::from_yaml_with_environment(
-        include_str!("../../../release/cluster-default.yaml"), &environment, false, std::time::UNIX_EPOCH,
+        include_str!("../../../release/cluster-default.yaml"), &|_| None, false, std::time::UNIX_EPOCH,
     ).unwrap();
-    assert!(config.default_v1_serving);
+    let AuthConfig::UserList { users, grants, .. } = config.auth else {
+        panic!("the cluster config has an explicit account and grant list");
+    };
+    assert!(users.is_empty());
+    assert!(grants.is_empty());
     let cache = config.disk_cache.unwrap();
     assert_eq!(cache.path, std::path::Path::new("/var/lib/rtdb/cache"));
     assert_eq!(cache.maximum_bytes, Some(8 << 30));

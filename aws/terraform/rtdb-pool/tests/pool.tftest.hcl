@@ -102,9 +102,22 @@ run "a_pool_root_runs_its_node_and_worker_under_its_own_roles" {
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "quotaBytes: 1073741824") &&
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "domain: main") &&
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "authn: !UserList") &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "grants: {}") &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "sourceParkAfterSecs: null") &&
       aws_ecs_task_definition.unit["node"].execution_role_arn == var.cell.execution_roles.node
     )
     error_message = "A node runs the cell's deployment with its pool's limits and admits capability chains only."
+  }
+}
+
+run "a_pool_can_disable_parking_writers_with_running_sources" {
+  command = apply
+  variables {
+    source_park_after_secs = 0
+  }
+  assert {
+    condition     = strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "sourceParkAfterSecs: 0")
+    error_message = "A zero source parking override reaches the node configuration."
   }
 }
 
