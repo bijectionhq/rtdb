@@ -1968,11 +1968,14 @@ class ShellTests(unittest.TestCase):
              "interest.drained(cursor.version().0, cursor.ordinal().is_some(), at.0)", ("cursor.version() >= at",)),
             ("embedded positioned pages judge the witness and drain its selected rows at the observed cut",
              "interest.rows(), interest.evidence.selection().valid, scope", ("interest.rows(), ValidSelect::All, scope",)),
-            ("positioned pages judge a witnessed interest independently of its row receipt",
+            ("positioned pages without row interests preserve the cursor and read progress at the witness head",
              "request.after, request.after_event.is_some()", ("request.after, false",)),
             ("positioned pages judge a witnessed interest independently of its row receipt",
              "if request.interests.witnesses().next().is_some() {",
              ("if request.after_event.is_none() && request.interests.witnesses().next().is_some() {",)),
+            ("positioned pages judge a witnessed interest independently of its row receipt",
+             "self.opened.poll_changes(request, head.as_ref()).await",
+             ("self.opened.poll_changes(request, None).await",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
@@ -17619,6 +17622,14 @@ class ShellTests(unittest.TestCase):
             "change-feed", law,
             "lapsed.push((id, reason));",
             ("",),
+        )
+
+    def test_adapter_feed_bound_scope_cannot_skip_authority_checks(self):
+        law = "the feed's bound authority checks its writer lease and revalidates credentials after the snapshot"
+        self.check_rejected_replacements(
+            "change-feed", law,
+            "if let Some(epoch) = self.writer_epoch {",
+            ("if let Some(epoch) = None {",),
         )
         self.check_rejected_replacements(
             "change-feed", law,

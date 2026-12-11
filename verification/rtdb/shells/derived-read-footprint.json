@@ -155,11 +155,16 @@
       }
     },
     {
+      "paths": ["rust/crates/adapter-server/src/data/adapter/change_feed.rs"],
+      "require": {
+        "live registration redeems the seal under its own authority before admitting its read": "(?s)async fn admit_witness\\([^}]+let admission = self\\.admit_authority\\(authority\\)\\.await\\?;.*?\\.read_tokens\\(\\)\\.open_witness\\(\\s*sealed, head\\.incarnation\\(\\), &admission\\.scope,\\s*\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*admission\\.authority\\.admit_every_place\\(\\s*witness\\.selection\\(\\)\\.places\\.is_empty\\(\\) && witness\\.selection\\(\\)\\.families\\.is_empty\\(\\),\\s*\\)\\?;\\s*attachment\\.adapter_live_witness\\(&head, &witness, &admission\\.scope, now\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "live registration redeems the seal under its own authority before admitting its read": "(?s)async fn admit_witness\\([^}]+let admission = self\\.admit_authority\\(authority\\)\\.await\\?;.*?\\.read_tokens\\(\\)\\.open_witness\\(\\s*sealed, head\\.incarnation\\(\\), &admission\\.scope,\\s*\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*admission\\.authority\\.admit_every_place\\(\\s*witness\\.selection\\(\\)\\.places\\.is_empty\\(\\) && witness\\.selection\\(\\)\\.families\\.is_empty\\(\\),\\s*\\)\\?;\\s*attachment\\.adapter_live_witness\\(&head, &witness, &admission\\.scope, now\\)",
         "a placed answer seals only eligible committed place-set evidence (R43, R66)": "(?s)let indexed_members = answer\\.read_footprint\\(\\)\\.and_then\\(\\|footprint\\| footprint\\.derived\\.as_ref\\(\\)\\)\\s*\\.is_some_and\\(\\|footprint\\| footprint\\.memberships\\(\\)\\.next\\(\\)\\.is_some\\(\\)\\);.*?if \\(read\\.local_sections \\|\\| \\(\\(indexed_members \\|\\| exact_destinations \\|\\| placed_summary\\) && speculative\\.is_none\\(\\)\\)\\).*?WitnessEvidence::new\\(read\\.cut, read\\.incarnation, &scope, selection, footprint, now\\).*?tokens\\.seal_witness\\(&evidence\\)"
       }
     },
@@ -236,7 +241,13 @@
     {
       "paths": ["rust/crates/adapter-server/src/data/adapter.rs"],
       "require": {
-        "positioned pages judge a witnessed interest independently of its row receipt": "(?s)if request\\.interests\\.tables\\(\\)\\.next\\(\\)\\.is_none\\(\\).*?adapter_changes_progress\\(head, request\\.after, request\\.after_event\\.is_some\\(\\)\\)\\.await.*?after_event: request\\.after_event\\.cloned\\(\\), through_event: None,.*?let head = if request\\.interests\\.witnesses\\(\\)\\.next\\(\\)\\.is_some\\(\\) \\{.*?attachment\\.adapter_witness_head\\(\\)\\.await.*?self\\.witness_advances\\(request\\.interests, witness_head\\)\\.await"
+        "positioned pages without row interests preserve the cursor and read progress at the witness head": "(?s)async fn poll_changes\\(.*?if request\\.interests\\.tables\\(\\)\\.next\\(\\)\\.is_none\\(\\).*?adapter_changes_progress\\(head, request\\.after, request\\.after_event\\.is_some\\(\\)\\)\\.await.*?after_event: request\\.after_event\\.cloned\\(\\), through_event: None,"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/data/adapter/change_feed.rs"],
+      "require": {
+        "positioned pages judge a witnessed interest independently of its row receipt": "(?s)pub\\(crate\\) async fn change_page\\(.*?let head = if request\\.interests\\.witnesses\\(\\)\\.next\\(\\)\\.is_some\\(\\) \\{.*?attachment\\.adapter_witness_head\\(\\)\\.await.*?let page = self\\.opened\\.poll_changes\\(request, head\\.as_ref\\(\\)\\)\\.await;\\s*let witness_head = head\\.as_ref\\(\\)\\.filter\\(\\|_\\| matches!\\(&page, Ok\\(RowChangeResponse::Page\\(_\\)\\)\\)\\);\\s*let \\(advances, invalid\\) = self\\.witness_advances\\(request\\.interests, witness_head\\)\\.await"
       }
     },
     {

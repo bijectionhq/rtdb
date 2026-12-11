@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
+        "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
       ],
       "require": {
         "indexed Changes admits the registration scope and charges retained evidence before installation": "(?s)async fn admit_indexed_selection.*?let admission = self\\.admit_authority\\(authority\\)\\.await\\?;.*?attachment\\.adapter_indexed_interest\\(selection, basis, positioned, now, &admission\\.scope, &self\\.opened\\.cancellation\\).*?let captured = interest\\.captured_bytes\\(\\).*?charge\\.grow_to\\(charge\\.bytes\\(\\)\\.saturating_add\\(captured\\.saturating_mul\\(4\\)\\)\\).*?attachment\\.adapter_live_witness\\(&head, &interest\\.evidence, &admission\\.scope, now\\)\\.await.*?admission\\.authority\\.interest_scope_after_snapshot"
