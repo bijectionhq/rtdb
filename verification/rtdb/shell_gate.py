@@ -14031,11 +14031,11 @@ class ShellTests(unittest.TestCase):
             (HELD_TOGETHER,
              "let held = HeldSources::of(&self.effects);", ("let held = HeldSources::of(&[]);",)),
             (HELD_NAMES,
-             "if !is_held_table(table) {\n            return None;\n        }",
-             ("", "if *table != held_table().table.table_ref() {\n            return None;\n        }")),
+             "if !is_legal_hold_storage(table) {\n            return None;\n        }",
+             ("", "if *table != legal_hold_definition().table.table_ref() {\n            return None;\n        }")),
             (HELD_NAMES,
-             "Some(Value::Binary(row)) if *table != held_table().table.table_ref() => self.copies.get(row).cloned(),",
-             ("Some(Value::Binary(_)) if *table != held_table().table.table_ref() => None,",
+             "Some(Value::Binary(row)) if *table != legal_hold_definition().table.table_ref() => self.copies.get(row).cloned(),",
+             ("Some(Value::Binary(_)) if *table != legal_hold_definition().table.table_ref() => None,",
               "Some(Value::Binary(row)) => self.copies.get(row).cloned(),")),
             ("a held copy's row is its source_place and source_id columns (SHARD-v2 R33, R57 §6)",
              "(Some(Value::Binary(place)), Some(Value::Binary(id))) => Some((source, rtdb_value::place::row_key(place, id))),",
@@ -14130,8 +14130,12 @@ class ShellTests(unittest.TestCase):
         shell = "shard-holder-reads"
         for law, original, mutants in (
             ("the held tables are sys.held and its own index tables alone (SHARD-v2 R33, R75)",
-             'table.schema == "sys" && (table.table == "held" || table.table.starts_with("held$"))',
-             ('table.schema == "sys" && table.table == "held"', 'table.table.starts_with("held")')),
+             "table.schema == schema && (table.table == name || table.table.split_once('$').is_some_and(|(base, _)| base == name))",
+             ("table.schema == schema && table.table == name", "table.table.starts_with(name)")),
+            ("held-copy routing uses the canonical sys.held identity (SHARD-v2 R33, R75)",
+             'pub const LEGAL_HOLD_TABLE: (&str, &str) = ("sys", "held");',
+             ('pub const LEGAL_HOLD_TABLE: (&str, &str) = ("public", "held");',
+              'pub const LEGAL_HOLD_TABLE: (&str, &str) = ("sys", "other");')),
             ("a record's held copies are keyed by their storage key and located by their own source columns (SHARD-v2 R33, R75)",
              "Some(Value::Binary(key)) => Some((key.clone(), hold_source_cells(cells)?)),",
              ("Some(Value::Binary(_)) => None,",)),
@@ -19091,6 +19095,7 @@ class ShellTests(unittest.TestCase):
             ("if !erase_only { return None; }", "let _ = erase_only;"),
             # Held copies derived without a hold.
             ("if submit.all_ops().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some())) {", "if true {"),
+            ("tables.insert(held.table.table_ref());", ""),
             # Every put in an erase-only record is derived, whatever its table.
             ("!matches!(effect, Effect::Put { table, .. } if derived.contains(table))", "!matches!(effect, Effect::Put { .. })"),
             # The defect: no put is ever derived, so the backstop refuses the erase's change entries and held copies.
@@ -19654,6 +19659,9 @@ class ShellTests(unittest.TestCase):
             (": the source row's cell is the placer's cell of the source table and key the copy's source columns name (R57 §6)",
              "return Ok(crate::typed::placer::declared_cell(self.view.head, &source, &key));",
              ("return Ok(RowCell::Home);",)),
+            (": the source row's cell is the placer's cell of the source table and key the copy's source columns name (R57 §6)",
+             "if rtdb_typed::model::is_legal_hold_table(table)",
+             ("if true",)),
             (": every other put registers at its table's own row cell (K3)",
              "row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), id, Some(cells))\n    }",
              ("Ok(RowCell::Home)\n    }",)),
