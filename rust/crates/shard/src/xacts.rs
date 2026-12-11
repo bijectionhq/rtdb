@@ -464,6 +464,23 @@ impl XactLedger {
         }
     }
 
+    /// Decides **undone by cut** every undecided transaction above `cut` that names `shard` (SHARD-v2 R60 L2, L3): its version is
+    /// undone by the `Restored` that follows, so no copy is owed for it and no participant writes a `Void` over a `Commit`. It leaves
+    /// the open set, which releases its holds, its X9 floor and A20's wait, and its end reads `Void` to a coordinator that asks.
+    pub(super) fn undo_by_cut(&mut self, shard: ShardId, cut: Version) {
+        let undone: Vec<Version> = self.open.range(Version(cut.0.saturating_add(1))..)
+            .filter(|(_, open)| open.end.is_none() && (open.coordinator == shard || open.participants.contains(&shard)))
+            .map(|(v, _)| *v).collect();
+        for v in undone {
+            self.open.remove(&v);
+            self.waiting.retain(|owed| owed.v != v);
+            self.finished.insert(v, XactEnd::Void);
+        }
+        while self.finished.len() > REMEMBERED {
+            self.finished.pop_first();
+        }
+    }
+
     /// The first transaction `coordinator` coordinates that the ledger has not decided: a fence reads its `Xact`s back
     /// first.
     pub(super) fn undecided_of(&self, coordinator: ShardId) -> Option<Version> {
@@ -714,6 +731,26 @@ mod tests {
         assert!(!ledger.may_end(ShardId(0), Version(20)));
         ledger.landed(ShardId(0), &Record::Shard(ShardRecord::Copy { v: 10, kind: CopyKind::Refuse }));
         assert!(ledger.may_end(ShardId(0), Version(20)));
+    }
+
+    /// SHARD-v2 R60 L2, L3: a succession decides every undecided transaction above its cut that names the lost shard undone by cut,
+    /// owing no copy (no `Void` over a `Commit`), releasing A20's wait and the X9 floor, and leaves the rest as they were.
+    #[test]
+    fn a_succession_undoes_by_cut_the_lost_shard_s_transactions_above_the_cut() {
+        let mut ledger = XactLedger::default();
+        open(&mut ledger, 10, 1, &[0, 1]);
+        open(&mut ledger, 20, 1, &[1, 2]);
+        open(&mut ledger, 30, 2, &[0, 2]);
+        open(&mut ledger, 40, 2, &[1, 2]);
+        ledger.undo_by_cut(ShardId(1), Version(15));
+        assert_eq!(ledger.end(Version(10)), None, "a transaction at or below the cut stays for the successor to re-send");
+        assert_eq!(ledger.end(Version(20)), Some(XactEnd::Void), "the lost coordinator's transaction above the cut is undone");
+        assert_eq!(ledger.end(Version(40)), Some(XactEnd::Void), "one naming the lost shard as a participant is undone too");
+        assert_eq!(ledger.end(Version(30)), None, "one that names no lost shard is not the cut's");
+        assert!(ledger.take_waiting().iter().all(|owed| owed.v != Version(20) && owed.v != Version(40)), "no copy is owed for an undone one");
+        assert!(ledger.undecided_below(Version(31)), "the transaction that names no lost shard still holds A20");
+        assert!(!ledger.undecided_below(Version(10)) && ledger.undecided_below(Version(11)));
+        assert_eq!(ledger.open_floor(ShardId(1)), Some(Version(10)), "the X9 floor above the cut is released");
     }
 
     /// X7: the installed end decides. A fence voids the fenced epoch's undecided transactions and leaves a decided one

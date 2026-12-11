@@ -65,6 +65,7 @@ mod adoption;
 mod cursor_holds;
 mod failover;
 mod flush_mail;
+mod loss;
 mod mark;
 mod own;
 mod read_leases;
@@ -180,6 +181,8 @@ struct HomeState {
     /// The write pause of a restore or a declared loss at N > 1 (SHARD-v2 R60 §2 L1, §4 A1): no grant, and no owner's own client
     /// batch above its held cut, until the `Restored` record commits. `None` outside one, and always at N = 1, where no home runs.
     restoring: Option<restoring::Restoring>,
+    /// The owners declared lost whose `Restored` has not committed (SHARD-v2 R60 L1, L2), by shard.
+    declared: BTreeMap<ShardId, loss::Declared>,
 }
 
 /// A restore or placement record refused because a participant it involves has an open cross-shard transaction: it
@@ -265,6 +268,18 @@ impl HomeState {
             }
             stage_2_record = true;
         }
+        // SHARD-v2 R60 L1, L2: a declared loss enters the pause; a succession moves the shard to its successor and decides its
+        // transactions above the cut undone.
+        if let Record::Shard(loss @ (ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. })) = record {
+            if matches!(loss, ShardRecord::ShardSuccession { .. }) {
+                match self.meta.fold_shard_record(loss, version.0) {
+                    Ok(meta) => self.meta = meta,
+                    Err(error) => tracing::error!(%error, "Home's log holds a succession its placement map refuses"),
+                }
+            }
+            self.fold_loss(loss);
+            stage_2_record = true;
+        }
         if let Ok(Some(cap)) = restored_cap(sections) {
             self.previous = Some(self.previous.map_or(cap, |previous| previous.max(cap)));
         }
@@ -347,9 +362,11 @@ impl PendingGlobal {
 
     /// Appends the record at its version and ships it to every shard with their next grant.
     pub async fn commit(mut self) -> Result<Bound> {
+        // SHARD-v2 R60 R1: a loss record gates grants but never waits on A20, since it decides what A20 waits for.
+        let a20 = self.waits_on_a20();
         let record = self.record.take().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A global record commits once"))?;
         let sections = std::mem::take(&mut self.sections);
-        if self.gate {
+        if a20 {
             self.home.decided_below(self.version).await?;
         }
         let epoch = self.home.home_epoch();
@@ -460,6 +477,10 @@ impl HomeResume {
                 Record::Shard(scope @ ShardRecord::ScopedGrant { .. }) => {
                     meta = meta.fold_shard_record(scope, version.0)?;
                 }
+                // SHARD-v2 R60 L2: a succession moves the lost shard's stream to its successor under its new epoch.
+                Record::Shard(succession @ ShardRecord::ShardSuccession { .. }) => {
+                    meta = meta.fold_shard_record(succession, version.0)?;
+                }
                 _ => {}
             }
         }
@@ -560,9 +581,13 @@ pub(super) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -
     if matches!(record, Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) {
         return true;
     }
-    // A `ScopedGrant` is home's own: no shard folds the entries home owes (SHARD-v2 §5.1 K7).
-    if matches!(record, Record::Shard(ShardRecord::ScopedGrant { .. })) {
+    // A `ScopedGrant` is home's own: no shard folds the entries home owes (SHARD-v2 §5.1 K7). So is a declared loss (SHARD-v2 R60
+    // L1), whose pause is home's; its succession moves a shard's stream and epoch, which every placement map folds.
+    if matches!(record, Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::ShardLossDeclared { .. })) {
         return false;
+    }
+    if matches!(record, Record::Shard(ShardRecord::ShardSuccession { .. })) {
+        return true;
     }
     let entry = probe(record, sections);
     rtdb_tx::log_entry::gates_shard_grants(&entry).unwrap_or(true) || rtdb_tx::log_entry::folds_on_shards(&entry).unwrap_or(true)
@@ -608,6 +633,8 @@ pub(super) fn reach_of(placement: &ShardPlacement, record: &Record, sections: &r
             Some(Reach::Shards(std::iter::once(*shard).chain(givers).filter(|shard| *shard != ShardId::HOME).collect()))
         }
         Record::Shard(ShardRecord::Stream { shard, .. } | ShardRecord::Prepare { shard, .. }) => Some(Reach::Shards(BTreeSet::from([*shard]))),
+        // SHARD-v2 R60 L1, L2: a declared loss and its succession gate every shard's grants, and wait on no A20.
+        Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. }) => Some(Reach::Visible),
         Record::Shard(_) => None,
         _ => rtdb_tx::log_entry::gates_shard_grants(&probe(record, sections)).unwrap_or(true).then_some(Reach::Visible),
     }
@@ -713,6 +740,7 @@ impl Home {
                 scoped_marked: Version(0),
                 erased_through,
                 restoring: None,
+                declared: BTreeMap::new(),
             }),
             globals_committed: watch::channel(0).0,
             idle: Notify::new(),

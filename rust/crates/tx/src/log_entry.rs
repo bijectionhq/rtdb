@@ -293,6 +293,9 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => false,
         // The scoped erase's control record (SHARD-v2 §5.1): home's write-ahead grant, no row.
         Record::Shard(ShardRecord::ScopedGrant { .. }) => false,
+        // A declared loss and its succession (SHARD-v2 R60 L1, L2) name who writes a stream from which cut: no row. What they
+        // undo is undone by the `Restored` that follows them, which masks as a restore does.
+        Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. }) => false,
         // The cross-shard protocol (SHARD-v2 §4): a refused or voided decision folds no row; an `Xact` or a copy of it
         // masks as a share it folds does.
         Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
@@ -515,6 +518,7 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => true,
         Record::Shard(ShardRecord::ScopedGrant { .. }) => true,
+        Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. }) => true,
         Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
             let mut beyond = false;
             for share in carried_shares(record) {

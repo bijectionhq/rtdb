@@ -1,4 +1,4 @@
-//! The wire messages of the record kinds SHARD-v1 and SHARD-v2 reserve, at tags 47 to 50, 52, 56 to 61 of the envelope's oneof.
+//! The wire messages of the record kinds SHARD-v1 and SHARD-v2 reserve, at tags 47 to 50, 52, 56 to 63 of the envelope's oneof.
 
 use prost::{Message, Oneof};
 use rtdb_value::{error::Result, reservation::Requirement};
@@ -329,6 +329,12 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
                 ReservationEvent::Lapsed => WireReservation::Lapsed(Empty {}),
             }),
         }),
+        ShardRecord::ShardLossDeclared { shard, lost, successor, c0 } => Kind::ShardLossDeclared(ShardLossDeclared {
+            shard: shard.0, lost: lost.as_bytes().to_vec(), successor: successor.as_bytes().to_vec(), c0: *c0,
+        }),
+        ShardRecord::ShardSuccession { shard, database, epoch, cut } => Kind::ShardSuccession(ShardSuccession {
+            shard: shard.0, database: database.as_bytes().to_vec(), epoch: *epoch, cut: *cut,
+        }),
         ShardRecord::Prepare { shard, database } => Kind::Prepare(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Stream { shard, database } => Kind::Stream(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant } => Kind::Mark(Mark {
@@ -338,6 +344,51 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
             }).collect(),
         }),
     }
+}
+
+/// SHARD-v2 R60 L1: home's record of `shard`'s declared loss: the lost database, its successor and the bound `c0`.
+#[derive(Message)]
+pub(super) struct ShardLossDeclared {
+    #[prost(uint32, tag = "1")]
+    shard: u32,
+    #[prost(bytes = "vec", tag = "2")]
+    lost: Vec<u8>,
+    #[prost(bytes = "vec", tag = "3")]
+    successor: Vec<u8>,
+    #[prost(uint64, tag = "4")]
+    c0: u64,
+}
+
+/// SHARD-v2 R60 L2: home's record of `shard`'s succession: its successor database, its epoch and the cut.
+#[derive(Message)]
+pub(super) struct ShardSuccession {
+    #[prost(uint32, tag = "1")]
+    shard: u32,
+    #[prost(bytes = "vec", tag = "2")]
+    database: Vec<u8>,
+    #[prost(uint64, tag = "3")]
+    epoch: u64,
+    #[prost(uint64, tag = "4")]
+    cut: u64,
+}
+
+/// Refuses a declaration of home itself, and one whose successor is the lost database.
+pub(super) fn loss_declared(declared: ShardLossDeclared) -> Result<ShardRecord> {
+    let (lost, successor) = (uuid(&declared.lost)?, uuid(&declared.successor)?);
+    if declared.shard == ShardId::HOME.0 || lost == successor {
+        return Err(invalid("A declared loss names a shard other than home and a successor other than the lost database"));
+    }
+    Ok(ShardRecord::ShardLossDeclared { shard: ShardId(declared.shard), lost, successor, c0: declared.c0 })
+}
+
+/// Refuses a succession of home itself, and one under epoch 0.
+pub(super) fn succession(succession: ShardSuccession) -> Result<ShardRecord> {
+    if succession.shard == ShardId::HOME.0 || succession.epoch == 0 {
+        return Err(invalid("A succession names a shard other than home under a successor epoch"));
+    }
+    Ok(ShardRecord::ShardSuccession {
+        shard: ShardId(succession.shard), database: uuid(&succession.database)?, epoch: succession.epoch, cut: succession.cut,
+    })
 }
 
 fn wire_scoped(scoped: &ScopedErase) -> WireScoped {

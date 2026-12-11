@@ -151,6 +151,8 @@ fn shard_records() -> Vec<shard::ShardRecord> {
         ]) },
         ShardRecord::Mark { w: 41, lease_v: 100, lease_t: 150, lease_r: 12, last_grant: LastGrant::Full(vec![MarkGrant { shard: ShardId(0), version: 9, owed: None }]) },
         ShardRecord::Adoption { place: 11, shard: ShardId(2) },
+        ShardRecord::ShardLossDeclared { shard: ShardId(2), lost: Uuid::from_u128(12), successor: Uuid::from_u128(13), c0: 40 },
+        ShardRecord::ShardSuccession { shard: ShardId(2), database: Uuid::from_u128(13), epoch: 6, cut: 38 },
         ShardRecord::Reservation { sequence: 7, event: ReservationEvent::Reserved {
             principal: [3; 32], requirement: rtdb_value::reservation::Requirement::clauses(&[[[4; 32]]], |set| set).unwrap(), lapse: 900, footprint: vec![1, 2, 3],
         } },
@@ -323,7 +325,7 @@ fn a_records_scope_is_derived_from_its_kind() {
         let scope = match &record {
             ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
             | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }
-            | ShardRecord::ScopedGrant { .. } => Global,
+            | ShardRecord::ScopedGrant { .. } | ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. } => Global,
             ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => Stream,
         };
         assert_eq!(Record::Shard(record.clone()).scope(), scope, "{record:?}");

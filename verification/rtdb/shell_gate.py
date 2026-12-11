@@ -4117,6 +4117,40 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_a_declared_loss_pauses_and_its_succession_undoes_by_cut(self):
+        # SHARD-v2 R60 L1, L2, L3, R1: the records of a declared loss of an owner while home survives.
+        shell = "shard-loss"
+        a20 = "a gating global waits on A20 unless it is a loss record, which decides what A20 waits for (SHARD-v2 R60 R1)"
+        exempt = "only the loss records are exempt from A20 (SHARD-v2 R60 R1)"
+        undone = "undone by cut takes every undecided transaction above the cut that names the lost shard out of the open set, owing no copy (SHARD-v2 R60 L3)"
+        for law, original, replacements in (
+            (a20, "        if a20 {\n            self.home.decided_below", ("        if false {\n            self.home.decided_below",)),
+            ("a declared loss and its succession gate every shard's grants (SHARD-v2 R60 L1, L2)",
+             "ShardRecord::ShardSuccession { .. }) => Some(Reach::Visible),", ("ShardRecord::ShardSuccession { .. }) => None,",)),
+            (exempt, "self.gate && !self.record.as_ref().is_some_and(exempt_from_a20)", ("!self.record.as_ref().is_some_and(exempt_from_a20)", "false")),
+            (exempt, "Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. }))\n}",
+             ("Record::Shard(_))\n}",)),
+            ("a declared loss pauses writes at the lowest bound declared (SHARD-v2 R60 L1, L7)", "entry.c0 = entry.c0.min(c0);", ("entry.c0 = c0;",)),
+            ("a declared loss pauses writes at the lowest bound declared (SHARD-v2 R60 L1, L7)",
+             "pause.held_above.min(c0)", ("pause.held_above.max(c0)",)),
+            ("a succession undoes by cut and discharges every grant to the lost shard's old epoch (SHARD-v2 R60 L2, V5')",
+             "                self.outstanding.remove(shard);\n", ("",)),
+            ("a succession undoes by cut and discharges every grant to the lost shard's old epoch (SHARD-v2 R60 L2, V5')",
+             "                self.xacts.undo_by_cut(*shard, cut);\n", ("",)),
+            ("a committed Xact naming a declared owner is refused (SHARD-v2 R60 L1)",
+             "self.declared.contains_key(&share.shard)", ("false",)),
+            ("a succession continues only in the declared successor at a cut at or below the bound (SHARD-v2 R60 L2)",
+             "if cut > declared.c0 || database != declared.successor {", ("if cut > declared.c0 {", "if database != declared.successor {")),
+            ("an owner's batch is checked against the declared owners before its append (SHARD-v2 R60 L1)",
+             "                state.check_not_naming_declared(&frame.record)?;\n", ("",)),
+            (undone, "open.coordinator == shard || open.participants.contains(&shard)", ("open.coordinator == shard",)),
+            (undone, "self.open.range(Version(cut.0.saturating_add(1))..)", ("self.open.range(..)",)),
+            (undone, "            self.waiting.retain(|owed| owed.v != v);\n", ("",)),
+            ("a succession raises the lost shard's epoch, fences it and moves its stream to the successor (SHARD-v2 R60 L2)",
+             "        self.fences.insert(shard.0, at);\n        Ok(())\n    }\n\n    /// Folds a `Mark`", ("        Ok(())\n    }\n\n    /// Folds a `Mark`",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
     def test_an_idle_shard_records_home_s_restore(self):
         shell = "shard-restore"
         replica = "a replica restore records home's mark with the same eviction and kept name, and keeps the fork caps and pins"
@@ -4767,7 +4801,7 @@ class ShellTests(unittest.TestCase):
              "ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) {\n        return true;",
              "ShardRecord::Stream { .. })) {\n        return true;"),
             ("every shard writer folds Prepare, Stream and Mark at their versions",
-             "Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) => {\n                self.pipeline",
+             "Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }\n                | ShardRecord::ShardSuccession { .. })) => {\n                self.pipeline",
              "Record::Shard(stage_2 @ ShardRecord::Stream { .. }) => {\n                self.pipeline"),
             ("home's writer of shards folds every frame's witness after a split, as its replay of home's log does",
              "        self.pipeline.fold_control(|meta| Ok(meta.witnessed(lo)))\n",
@@ -10792,7 +10826,7 @@ class ShellTests(unittest.TestCase):
             ("a restore of shards begins its Restored behind an open slot that holds home",
              "home.begin_global_after_slot(sections).await?;", "home.begin_global_sections(sections)?;"),
             ("a gating global's append waits until every Xact below its version is decided",
-             "if self.gate {\n            self.home.decided_below(self.version).await?;\n        }\n", ""),
+             "if a20 {\n            self.home.decided_below(self.version).await?;\n        }\n", ""),
             ("a global record waits on the ledger until no Xact below its version is undecided",
              "if !self.lock().xacts.undecided_below(version) {", "if true {"),
         ):

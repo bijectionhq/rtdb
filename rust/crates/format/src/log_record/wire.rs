@@ -10,7 +10,7 @@ pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
     // Tags 1, 4, 5, 7, 8, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 42, 53, 54, 55 retired into owner sections or removed; 43 to 46 (Slot, Settle, Apply, Void) retired by SHARD-v2 section 4; 51 (VersionLease) retired by SHARD-v2 section 3.
-    #[prost(oneof = "Kind", tags = "47, 48, 49, 50, 52, 56, 57, 58, 59, 60")]
+    #[prost(oneof = "Kind", tags = "47, 48, 49, 50, 52, 56, 57, 58, 59, 60, 62, 63")]
     kind: Option<Kind>,
 }
 
@@ -42,6 +42,12 @@ enum Kind {
     ScopedGrant(shard::ScopedGrant),
     // Tag 61 is reserved: it named `ScopeSwitch`, the switch-over stage SHARD-v2 §5.1 deleted when every placed database became
     // scoped from its first `Place` (R56). A frame that carries it is refused as an unknown record.
+    // SHARD-v2 R60 L1, L2: home's records of a declared loss of an owner and its succession. Additive: a reader that predates
+    // them refuses the frame, and only a database of shards that lost an owner writes one.
+    #[prost(message, tag = "62")]
+    ShardLossDeclared(shard::ShardLossDeclared),
+    #[prost(message, tag = "63")]
+    ShardSuccession(shard::ShardSuccession),
 }
 
 impl Record {
@@ -74,6 +80,8 @@ impl TryFrom<Record> for super::Record {
                 Kind::Xact(xact) => Self::Shard(shard::xact(xact)?),
                 Kind::XactCopy(copy) => Self::Shard(shard::copy(copy)?),
                 Kind::ScopedGrant(grant) => Self::Shard(shard::scoped_grant(grant)?),
+                Kind::ShardLossDeclared(declared) => Self::Shard(shard::loss_declared(declared)?),
+                Kind::ShardSuccession(succession) => Self::Shard(shard::succession(succession)?),
             },
         )
     }

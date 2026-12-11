@@ -568,6 +568,28 @@ impl ShardPlacement {
         Ok(())
     }
 
+    /// Folds the `ShardSuccession` at version `at` (SHARD-v2 R60 L2): above it `shard`'s stream lives in `database`, the successor
+    /// born from the lost database's durable checkpoint, under `epoch`, which fences every older epoch as a failover's `Place`
+    /// does, and the lost database is retired. It moves no range. A repeat of the same succession, which a superseding record
+    /// that lowers the cut is (L7), changes nothing; any other must raise the shard's epoch.
+    pub(crate) fn succeed(&mut self, shard: ShardId, database: [u8; 16], epoch: u64, at: u64) -> Result<()> {
+        let current = self.epochs.get(&shard.0).copied();
+        if shard == ShardId::HOME || current.is_none() {
+            return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A succession names a placed shard other than home"));
+        }
+        let same = current == Some(epoch) && self.streams.get(&shard.0).is_some_and(|stream| stream.database == database);
+        if same {
+            return Ok(());
+        }
+        if current.is_some_and(|current| epoch <= current) {
+            return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A succession raises the lost shard's epoch"));
+        }
+        self.stream(shard, database, at)?;
+        self.epochs.insert(shard.0, epoch);
+        self.fences.insert(shard.0, at);
+        Ok(())
+    }
+
     /// Folds a `Mark` (SHARD-v2 §3). Its lease never shrinks, so an older one folded late changes nothing; a lease of
     /// version 0 is no lease (a Mark written before any lease). A full vector replaces the one the map holds, a delta
     /// sets the shards it lists, and the map's `w` never falls. A shard's last grant is the last version granted to it
@@ -1079,6 +1101,10 @@ impl ShardPlacement {
             }
             ShardRecord::Adoption { place, shard } => next.adoption(*shard, *place, at)?,
             ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => {}
+            // SHARD-v2 R60 L1: a declared loss changes no placement; home holds the pause it begins, and a resumed home derives it
+            // again from the lost database's ended head.
+            ShardRecord::ShardLossDeclared { .. } => {}
+            ShardRecord::ShardSuccession { shard, database, epoch, cut: _ } => next.succeed(*shard, database.into_bytes(), *epoch, at)?,
             ShardRecord::Reservation { sequence, event } => next.reservation(*sequence, event)?,
             ShardRecord::ScopedGrant { v, coordinator, participants, scope, marked } => {
                 let entry = ScopedGrantEntry {

@@ -1,0 +1,49 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/home.rs"
+      ],
+      "require": {
+        "a gating global waits on A20 unless it is a loss record, which decides what A20 waits for (SHARD-v2 R60 R1)": "let\\s+a20\\s+=\\s+self\\.waits_on_a20\\(\\);[\\s\\S]*?if\\s+a20\\s+\\{\\s+self\\.home\\.decided_below\\(self\\.version\\)\\.await\\?;\\s+\\}",
+        "a declared loss and its succession gate every shard's grants (SHARD-v2 R60 L1, L2)": "Record::Shard\\(ShardRecord::ShardLossDeclared\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+ShardRecord::ShardSuccession\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+Some\\(Reach::Visible\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home/loss.rs"
+      ],
+      "require": {
+        "a declared loss pauses writes at the lowest bound declared (SHARD-v2 R60 L1, L7)": "entry\\.c0\\s+=\\s+entry\\.c0\\.min\\(c0\\);\\s+let\\s+held_above\\s+=\\s+self\\.restoring\\.map_or\\(c0,\\s+\\|pause\\|\\s+pause\\.held_above\\.min\\(c0\\)\\);\\s+self\\.restoring\\s+=\\s+Some\\(super::restoring::Restoring\\s+\\{\\s+held_above\\s+\\}\\);",
+        "a succession undoes by cut and discharges every grant to the lost shard's old epoch (SHARD-v2 R60 L2, V5')": "self\\.xacts\\.undo_by_cut\\(\\*shard,\\s+cut\\);\\s+(?://[^\\n]*\\n\\s+)*self\\.outstanding\\.remove\\(shard\\);",
+        "a committed Xact naming a declared owner is refused (SHARD-v2 R60 L1)": "let\\s+Record::Shard\\(ShardRecord::Xact\\s+\\{\\s+outcome:\\s+XactOutcome::Commit,\\s+writes,\\s+\\.\\.\\s+\\}\\)\\s+=\\s+record\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};\\s+match\\s+writes\\.iter\\(\\)\\.find\\(\\|share\\|\\s+self\\.declared\\.contains_key\\(&share\\.shard\\)\\)",
+        "a succession continues only in the declared successor at a cut at or below the bound (SHARD-v2 R60 L2)": "if\\s+cut\\s+>\\s+declared\\.c0\\s+\\|\\|\\s+database\\s+!=\\s+declared\\.successor\\s+\\{",
+        "only the loss records are exempt from A20 (SHARD-v2 R60 R1)": "matches!\\(record,\\s+Record::Shard\\(ShardRecord::ShardLossDeclared\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+ShardRecord::ShardSuccession\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)[\\s\\S]*?pub\\(super\\)\\s+fn\\s+waits_on_a20\\(&self\\)\\s+->\\s+bool\\s+\\{\\s+self\\.gate\\s+&&\\s+!self\\.record\\.as_ref\\(\\)\\.is_some_and\\(exempt_from_a20\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home/own.rs"
+      ],
+      "require": {
+        "an owner's batch is checked against the declared owners before its append (SHARD-v2 R60 L1)": "if\\s+!on_behalf\\s+\\{\\s+for\\s+frame\\s+in\\s+&batch\\.frames\\s+\\{\\s+state\\.check_not_naming_declared\\(&frame\\.record\\)\\?;\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/xacts.rs"
+      ],
+      "require": {
+        "undone by cut takes every undecided transaction above the cut that names the lost shard out of the open set, owing no copy (SHARD-v2 R60 L3)": "self\\.open\\.range\\(Version\\(cut\\.0\\.saturating_add\\(1\\)\\)\\.\\.\\)\\s+\\.filter\\(\\|\\(_,\\s+open\\)\\|\\s+open\\.end\\.is_none\\(\\)\\s+&&\\s+\\(open\\.coordinator\\s+==\\s+shard\\s+\\|\\|\\s+open\\.participants\\.contains\\(&shard\\)\\)\\)[\\s\\S]*?self\\.open\\.remove\\(&v\\);\\s+self\\.waiting\\.retain\\(\\|owed\\|\\s+owed\\.v\\s+!=\\s+v\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "a succession raises the lost shard's epoch, fences it and moves its stream to the successor (SHARD-v2 R60 L2)": "if\\s+current\\.is_some_and\\(\\|current\\|\\s+epoch\\s+<=\\s+current\\)\\s+\\{[\\s\\S]*?\\}\\s+self\\.stream\\(shard,\\s+database,\\s+at\\)\\?;\\s+self\\.epochs\\.insert\\(shard\\.0,\\s+epoch\\);\\s+self\\.fences\\.insert\\(shard\\.0,\\s+at\\);"
+      }
+    }
+  ]
+}

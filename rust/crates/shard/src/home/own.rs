@@ -405,6 +405,11 @@ impl Home {
         state.check_admission_held(batch, on_behalf)?;
         if !on_behalf {
             for frame in &batch.frames {
+                state.check_not_naming_declared(&frame.record)?;
+            }
+        }
+        if !on_behalf {
+            for frame in &batch.frames {
                 state.xacts.admit(batch.shard, batch.epoch, frame.version, &frame.record)?;
             }
         }

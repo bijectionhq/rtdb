@@ -1712,3 +1712,29 @@ async fn the_cut_of_a_restore_to_a_time_is_the_lowest_last_version_of_the_later_
     assert_eq!(crate::sharded::line_batch_at(&heads, &buffers, two.head().cut().system_time).await.unwrap(), None,
         "no head later than the time: nothing is undone");
 }
+
+/// SHARD-v2 R60 L1, L2 (unrun; guessed fixture: shard 1 placed in home's process with no own stream yet): the loss records pause
+/// writes, never wait on A20, and the succession moves the lost shard to its successor under a new epoch.
+#[tokio::test]
+async fn a_declared_loss_pauses_writes_and_its_succession_moves_the_shard_to_its_successor() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let (lost, successor) = (uuid::Uuid::from_u128(0x10), uuid::Uuid::from_u128(0x11));
+    let c0 = database.home.stream_head(ShardId::HOME).unwrap_or(Version(0));
+
+    database.home.declare_owner_lost(ShardId(1), lost, successor, c0).await.expect("a declaration waits on no A20");
+    assert_eq!(database.home.restoring_cut(), Some(c0), "a declared loss pauses writes above its bound");
+    assert_eq!(own_port(&database, ShardId(1)).await.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.map(drop).unwrap_err().code,
+        crate::errors::RESTORING, "no grant during the pause");
+    assert_eq!(database.home.succeed_owner(ShardId(1), uuid::Uuid::from_u128(0x12), 2, c0).await.unwrap_err().code,
+        crate::errors::TOPOLOGY_INVALID, "the succession continues in the declared successor");
+
+    database.home.succeed_owner(ShardId(1), successor, 2, c0).await.expect("a succession waits on no A20");
+    let placement = database.home.placement();
+    assert_eq!(placement.epoch(ShardId(1)), Some(2), "the successor writes under a new epoch, fencing the lost one");
+    assert_eq!(placement.stream_of(ShardId(1)).map(|stream| stream.database()), Some(successor));
+    assert_eq!(database.home.declared_losses()[0].4, Some(c0));
+
+    database.home.end_losses();
+    assert_eq!(database.home.restoring_cut(), None);
+}

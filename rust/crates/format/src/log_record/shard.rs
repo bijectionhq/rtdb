@@ -245,6 +245,15 @@ pub enum ShardRecord {
     /// has its entry written, so the fold forgets them and the record bounds the map it folds into. Idempotent, keyed by `v`;
     /// it gates no grant.
     ScopedGrant { v: u64, coordinator: ShardId, participants: Vec<ShardId>, scope: ScopedErase, marked: u64 },
+    /// SHARD-v2 R60 L1: home's record that `shard`, whose stream lived in `lost`, is declared lost and succeeded by `successor`,
+    /// a database born from `lost`'s durable checkpoint. `c0` bounds the cut from above: every acknowledgement above it is held
+    /// until the cut is fixed. A further declaration appends another record, and the lowest `c0` holds (L7). It gates grants and
+    /// never waits on A20, since it decides what A20 waits for. Idempotent, keyed by `shard`.
+    ShardLossDeclared { shard: ShardId, lost: Uuid, successor: Uuid, c0: u64 },
+    /// SHARD-v2 R60 L2: home's record that `shard`'s stream continues in `database` under `epoch` from the cut `cut`. At its own
+    /// version every `Xact` above `cut` that names `shard` is decided undone by cut, every grant to `shard` below it is discharged,
+    /// and the X9 floor above `cut` is released. It gates grants and never waits on A20. A superseding record lowers `cut` (L7).
+    ShardSuccession { shard: ShardId, database: Uuid, epoch: u64, cut: u64 },
 }
 
 impl ShardRecord {
@@ -260,6 +269,8 @@ impl ShardRecord {
             Self::Adoption { .. } => "Adoption",
             Self::Reservation { .. } => "Reservation",
             Self::ScopedGrant { .. } => "ScopedGrant",
+            Self::ShardLossDeclared { .. } => "ShardLossDeclared",
+            Self::ShardSuccession { .. } => "ShardSuccession",
         }
     }
 
@@ -268,7 +279,7 @@ impl ShardRecord {
     pub fn scope(&self) -> RecordScope {
         match self {
             Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } | Self::Adoption { .. } | Self::Reservation { .. }
-            | Self::ScopedGrant { .. } => RecordScope::Global,
+            | Self::ScopedGrant { .. } | Self::ShardLossDeclared { .. } | Self::ShardSuccession { .. } => RecordScope::Global,
             Self::Xact { .. } | Self::Copy { .. } | Self::Adopted { .. } => RecordScope::Stream,
         }
     }

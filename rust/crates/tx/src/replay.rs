@@ -1267,6 +1267,13 @@ impl Committed {
                     self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;
                 }
             }
+            // A declared loss of an owner and its succession (SHARD-v2 R60 L1, L2): home's records of who writes the lost
+            // owner's stream from which cut. Only home's log of a database of shards holds one.
+            Record::Shard(record @ (ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. })) => {
+                if !self.rooted(frame_version) {
+                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;
+                }
+            }
             // The adopted frames are copied into the record (SHARD-v1 §9 step 2). A database of one stream never writes
             // one.
             Record::Shard(ShardRecord::Adopted { place, from, root, tail }) => {
@@ -1318,7 +1325,7 @@ fn stage_2(record: &ShardRecord) -> bool {
 /// Whether `record` is the scoped erase's control record (SHARD-v2 §5.1), which only home's log of a database of shards
 /// holds.
 fn scope_control(record: &ShardRecord) -> bool {
-    matches!(record, ShardRecord::ScopedGrant { .. })
+    matches!(record, ShardRecord::ScopedGrant { .. } | ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. })
 }
 
 /// What an adopted giver frame at `held` folds, and at which version: a transaction at its own, a cross-shard share at
