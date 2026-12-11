@@ -5,7 +5,15 @@
         "rust/crates/typed/src/model.rs"
       ],
       "require": {
-        "held-copy routing uses the canonical sys.held identity (SHARD-v2 R33, R75)": "pub const LEGAL_HOLD_TABLE: \\(&str, &str\\) = \\(\"sys\", \"held\"\\);\\s*pub fn is_legal_hold_table\\(table: &rtdb_value::id::TableRef\\) -> bool \\{\\s*\\(table\\.schema\\.as_str\\(\\), table\\.table\\.as_str\\(\\)\\) == LEGAL_HOLD_TABLE\\s*\\}[\\s\\S]*?pub fn legal_hold_definition\\(\\) -> TableDef \\{[\\s\\S]*?table: TableName \\{ schema: LEGAL_HOLD_TABLE\\.0\\.to_owned\\(\\), name: LEGAL_HOLD_TABLE\\.1\\.to_owned\\(\\) \\},"
+        "the typed held table uses the canonical sys.held identity (SHARD-v2 R33, R75)": "pub fn is_legal_hold\\(&self\\) -> bool \\{\\s*rtdb_value::id::matches_legal_hold_table\\(&self\\.schema, &self\\.name\\)\\s*\\}[\\s\\S]*?pub fn legal_hold_definition\\(\\) -> TableDef \\{[\\s\\S]*?table: TableName \\{ schema: rtdb_value::id::LEGAL_HOLD_TABLE\\.0\\.to_owned\\(\\), name: rtdb_value::id::LEGAL_HOLD_TABLE\\.1\\.to_owned\\(\\) \\},"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/id.rs"
+      ],
+      "require": {
+        "held-copy routing uses the canonical sys.held identity (SHARD-v2 R33, R75)": "pub const LEGAL_HOLD_TABLE: \\(&str, &str\\) = \\(\"sys\", \"held\"\\);\\s*pub fn matches_legal_hold_table\\(schema: &str, table: &str\\) -> bool \\{\\s*\\(schema, table\\) == LEGAL_HOLD_TABLE\\s*\\}\\s*impl TableRef \\{\\s*pub fn is_legal_hold\\(&self\\) -> bool \\{\\s*matches_legal_hold_table\\(&self\\.schema, &self\\.table\\)\\s*\\}"
       }
     },
     {
@@ -35,7 +43,7 @@
       ],
       "require": {
         "only a held copy or one of its index entries names a hold place: a copy and a posting by their own columns, any other entry through the copy its record writes beside it (SHARD-v2 R33, R57 \u00a71, R75)": "if !is_legal_hold_storage\\(table\\) \\{\\s*return None;\\s*\\}\\s*hold_source_cells\\(cells\\)\\.or_else\\(\\|\\| match cells\\.get\\(rtdb_typed::seek::ROW_CELL\\) \\{\\s*Some\\(Value::Binary\\(row\\)\\) if \\*table != legal_hold_definition\\(\\)\\.table\\.table_ref\\(\\) => self\\.copies\\.get\\(row\\)\\.cloned\\(\\),",
-        "the held tables are sys.held and its own index tables alone (SHARD-v2 R33, R75)": "pub fn is_legal_hold_storage\\(table: &TableRef\\) -> bool \\{\\s*let \\(schema, name\\) = rtdb_typed::model::LEGAL_HOLD_TABLE;\\s*table\\.schema == schema && \\(table\\.table == name \\|\\| table\\.table\\.split_once\\('\\$'\\)\\.is_some_and\\(\\|\\(base, _\\)\\| base == name\\)\\)\\s*\\}",
+        "the held tables are sys.held and its own index tables alone (SHARD-v2 R33, R75)": "pub fn is_legal_hold_storage\\(table: &TableRef\\) -> bool \\{\\s*let base = table\\.table\\.split_once\\('\\$'\\)\\.map_or\\(table\\.table\\.as_str\\(\\), \\|\\(base, _\\)\\| base\\);\\s*rtdb_value::id::matches_legal_hold_table\\(&table\\.schema, base\\)\\s*\\}",
         "a record's held copies are keyed by their storage key and located by their own source columns (SHARD-v2 R33, R75)": "Effect::Put \\{ table, cells, \\.\\. \\} if \\*table == held => match cells\\.get\\(\\\"_id\\\"\\) \\{\\s*Some\\(Value::Binary\\(key\\)\\) => Some\\(\\(key\\.clone\\(\\), hold_source_cells\\(cells\\)\\?\\)\\),",
         "the owners of a record's holds are located through its copies, so a copy and its entries are ordered by one owner (SHARD-v2 R33, R75)": "let held = HeldSources::of\\(effects\\);\\s*effects\\.iter\\(\\)\\.filter_map\\(\\|effect\\| held\\.source\\(effect\\)\\)",
         "a hold whose source place another shard than the deciding one owns at the grant is refused as a global mixed with placed writes (SHARD-v2 R33, \u00a75)": "if\\s*hold_owners\\(effects,\\s*placement,\\s*grant,\\s*places\\)\\?\\.iter\\(\\)\\.any\\(\\|owner\\|\\s*\\*owner\\s*!=\\s*deciding\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(\\s*crate::errors::GLOBAL_MIXED,",

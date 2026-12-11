@@ -316,6 +316,8 @@ rule EraseByUnit {
     -- The held row's stored attachments are its hold unit and the source version's exact generations that this decision leaves open.
     -- R97 derives each attachment's anchor from that exact stored unit id.
     -- The held copy's source cell still determines the owner of the attachment marker.
+    -- Typed names and storage references identify the held copy by the same exact sys.held identity.
+    -- Routing recognizes an index by its base table, while copy registration and the first split recognize the exact held table.
     -- The image alone and the copy's digest-only postings add no anchor registrations.
     -- A scoped reader of sys.held must have the copy's hold ID in its admitted read labels.
     -- The image is a versioned encoding of the exact typed source row and is validated before admission.

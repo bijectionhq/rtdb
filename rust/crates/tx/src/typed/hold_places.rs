@@ -149,6 +149,28 @@ mod tests {
     fn hold_source(effect: &Effect) -> Option<(TableRef, Vec<u8>)> { HeldSources::of(std::slice::from_ref(effect)).source(effect) }
 
     #[test]
+    fn held_copy_and_index_routing_use_the_exact_shared_table_identity() {
+        let held = legal_hold_definition().table;
+        assert_eq!(held.table_ref(), TableRef::new("sys", "held"));
+        assert!(held.is_legal_hold());
+        assert!(held.table_ref().is_legal_hold());
+        assert!(is_legal_hold_storage(&held.table_ref()));
+
+        for index in rtdb_typed::seek::Index::ALL {
+            let backing_table = index.of(&held);
+            assert!(is_legal_hold_storage(&backing_table));
+            assert!(!backing_table.is_legal_hold());
+        }
+
+        let Effect::Put { valid, cells, .. } = copy_of(b"far") else { unreachable!() };
+        for table in [TableRef::new("app", "held"), TableRef::new("app", "held$units"), TableRef::new("sys", "held_other$units")] {
+            assert!(!table.is_legal_hold());
+            assert!(!is_legal_hold_storage(&table));
+            assert_eq!(hold_source(&Effect::Put { table, valid, cells: cells.clone() }), None);
+        }
+    }
+
+    #[test]
     fn a_held_copy_lies_at_its_source_row_of_its_source_table_and_no_other_row_does() {
         let held = copy_of(b"alpha");
         assert_eq!(hold_source(&held), Some((items(), rtdb_value::place::row_key(b"alpha", b"r1"))));

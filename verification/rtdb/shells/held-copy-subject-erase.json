@@ -63,7 +63,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: the source row's cell is the placer's cell of the source table and key the copy's source columns name (R57 §6)": "if rtdb_typed::model::is_legal_hold_table\\(table\\)\\s*&&\\s*let Some\\(\\(source, key\\)\\) = crate::typed::hold_places::hold_source_cells\\(cells\\)\\s*\\{\\s*return Ok\\(crate::typed::placer::declared_cell\\(self\\.view\\.head, &source, &key\\)\\);",
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: the source row's cell is the placer's cell of the source table and key the copy's source columns name (R57 §6)": "if table\\.is_legal_hold\\(\\)\\s*&&\\s*let Some\\(\\(source, key\\)\\) = crate::typed::hold_places::hold_source_cells\\(cells\\)\\s*\\{\\s*return Ok\\(crate::typed::placer::declared_cell\\(self\\.view\\.head, &source, &key\\)\\);",
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held copy's units register at its source row's cell, every other put at its own row's cell (K3, R57 §6)": "let cell = self\\.registered_cell\\(table, &row\\.id, &cells\\)\\?;\\s*self\\.register_units\\(cell, &units\\)\\?;",
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: every other put registers at its table's own row cell (K3)": "row_cell\\(self\\.view\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\), table, &self\\.placement\\(table\\), id, Some\\(cells\\)\\)\\s*\\}"
       }
@@ -83,7 +83,7 @@
         "rust/crates/shard/src/multi/writer/first_split.rs"
       ],
       "require": {
-        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: the first split locates a held file's copies by the placer of the head it scans (K3, R57 §6)": "let at_source = \\|source: &TableRef, key: &\\[u8\\]\\| rtdb_tx::typed::placer::declared_cell\\(head, source, key\\);\\s*let locate = if rtdb_typed::model::is_legal_hold_table\\(table\\) \\{\\s*Locate::HeldSource\\(&at_source\\)",
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: the first split locates a held file's copies by the placer of the head it scans (K3, R57 §6)": "let at_source = \\|source: &TableRef, key: &\\[u8\\]\\| rtdb_tx::typed::placer::declared_cell\\(head, source, key\\);\\s*let locate = if table\\.is_legal_hold\\(\\) \\{\\s*Locate::HeldSource\\(&at_source\\)",
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held file with no evidence of its holds' units is refused before it is read (no backfill)": "descriptor\\.require_held_unit_evidence\\(table\\)\\?;[\\s\\S]*?let\\s+read\\s*=\\s*rtdb_maintenance::unit_backfill::scan_file\\("
       }
     },
