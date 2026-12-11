@@ -326,7 +326,7 @@ impl ReadCall {
     /// [`ReadCall::checked_read`].
     async fn read(&self, request: DecodedRead) -> Outcome<AdapterRead> {
         use rtdb_database::feeds::AdapterReadEvidence;
-        use rtdb_typed::{filter::ValidSelect, recorded_answer::RecordedAnswer};
+        use rtdb_typed::filter::ValidSelect;
 
         let database = self.database_id();
         let at = request.at;
@@ -341,7 +341,6 @@ impl ReadCall {
         self.admit_every_place(queries.iter().any(|query| !query.query.is_describe() && query.query.predicate.every_place()))?;
         let tokens = self.attachment().read_tokens();
         let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
-        let answer_queries: Vec<_> = queries.iter().map(|query| RecordedAnswer::can_record(query).then(|| query.clone())).collect();
         let selections: Vec<_> = queries.iter().map(|query| {
             (query.staged.is_empty() && !query.predicate.every_place())
                 .then(|| (WitnessSelection::from(&query.predicate), query.predicate.exact_destinations().next().is_some()))
@@ -398,8 +397,8 @@ impl ReadCall {
             let mut witnesses = Vec::new();
             if read.local_sections || speculative.is_none() {
                 let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
-                for ((selection, query), answer) in selections.into_iter().zip(&answer_queries).zip(&read.answers) {
-                    let recordable = query.is_some();
+                for (number, (selection, answer)) in selections.into_iter().zip(&read.answers).enumerate() {
+                    let recordable = read.recorded_answers.get(number).is_some_and(Option::is_some);
                     let uses_text = matches!(&answer.answer, rtdb_typed::query::Answer::Ranked(_) | rtdb_typed::query::Answer::Fused { .. });
                     let indexed_members = answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
                         .is_some_and(|footprint| footprint.memberships().next().is_some());
@@ -432,16 +431,11 @@ impl ReadCall {
             }
             let mut page = typed_read_page(cut, &read, evidence, &witnesses, &tokens).await?;
             if speculative.is_none() {
-                for ((query, answer), wire) in answer_queries.into_iter().zip(&read.answers).zip(&mut page.answers) {
-                    if let Some(query) = query {
-                        let recorded = RecordedAnswer::capture(read.cut, read.incarnation, &scope, read.erasure_fingerprint, &query, answer)
-                            .map_err(|error| refusal_of(&error))?;
-                        if let Some(recorded) = recorded {
-                            if recorded.requires_local_signed_replay() && !read.local_sections { continue; }
-                            let observation = read.hold_answer(&tokens, &recorded).await.map_err(|error| refusal_of(&error))?;
-                            wire.recorded_answer = observation.sealed.into();
-                            wire.answer_recipe = observation.recipe.into();
-                        }
+                for (recorded, wire) in read.recorded_answers.iter().zip(&mut page.answers) {
+                    if let Some(recorded) = recorded {
+                        let observation = read.hold_answer(&tokens, recorded).await.map_err(|error| refusal_of(&error))?;
+                        wire.recorded_answer = observation.sealed.into();
+                        wire.answer_recipe = observation.recipe.into();
                     }
                 }
                 for ((answer, wire), witness) in read.answers.iter().zip(&page.answers).zip(&witnesses) {
@@ -815,7 +809,7 @@ impl ChangeFeedPort for FeedPort {
         let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
         let now = Timestamp(self.opened.wall.now().as_micros());
         let (witness, filter) = attachment.read_tokens().open_held_answer_witness(
-            sealed, recipe, head.incarnation(), head.erasure_fingerprint(), &admission.scope, charge,
+            sealed, recipe, &head, &admission.scope, charge,
         ).await.map_err(|error| {
             if error.code == rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED {
                 crate::protocol::verbs::change_feed_bytes_refusal()
@@ -1043,7 +1037,7 @@ impl WriteCall {
             database: receipt.basis.database_id(), principal, scope: scope.read_fingerprint(), incarnation,
             position: receipt.basis.position(), attempt, guard: *guard,
         };
-        let sealed = attachment.read_tokens().seal_reservation_conflict(evidence, failed, &scope).await.ok()?;
+        let sealed = attachment.read_tokens().seal_reservation_conflict(evidence, failed, &scope, |erasure| head.check_answer_erasure(erasure)).await.ok()?;
         Some((sealed, incarnation))
     }
 
@@ -1524,7 +1518,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn unsharded_held_membership_interest_wakes_on_a_registry_commit() {
+        async fn unsharded_held_membership_interest_wakes_and_checks_scoped_erasure() {
             membership_interests_wake_on_a_registry_commit(false).await;
         }
 
@@ -1625,7 +1619,7 @@ mod tests {
             };
             let writer = Arc::new(PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)));
             let read = reading(&writer, epoch).await;
-            let mut replies = read.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
+            let mut replies = Arc::clone(&read).checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
             let page = replies.next().await.unwrap().unwrap();
             let seal = |number: usize| {
                 let Some(proto::read_footprint::Dependency::Derived(sealed)) =
@@ -1694,7 +1688,7 @@ mod tests {
             let put = |id: u8, place: &[u8]| typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
-                    id: vec![id], place: place.to_vec(), units: Default::default(),
+                    id: vec![id], place: place.to_vec(), units: [vec![id]].into(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("category".into(), typed::Term::Value(Value::Utf8("chosen".into())))].into(),
                 },
@@ -1715,6 +1709,33 @@ mod tests {
             assert_eq!(second.groups[0].events.len(), 1);
             assert_eq!(second.groups[0].events[0].interest, 11);
             assert_eq!(second.groups[0].events[0].id.as_ref(), &[1]);
+            if !placed_database {
+                send(5, vec![put(3, b"outside")], Vec::new()).await.unwrap();
+                let mut replies = read.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
+                let current = replies.next().await.unwrap().unwrap();
+                let handle = &current.answers[1].recorded_answer;
+                let recipe = &current.answers[1].answer_recipe;
+                let guard = || typed::Guard::Answer { sealed: handle.to_vec(), recipe: recipe.to_vec() };
+                let erase = |unit| typed::Mutation::Erase(typed::EraseUnits {
+                    units: [vec![unit]].into(), permit: [7; 32], hold: None,
+                });
+                let (outside, _) = send(6, vec![erase(3)], Vec::new()).await.unwrap();
+                assert!(matches!(outside.adapter, Some(typed::Evidence::Applied { .. })));
+                let (admitted, _) = send(7, Vec::new(), vec![guard()]).await.unwrap();
+                assert!(matches!(admitted.adapter, Some(typed::Evidence::Validated { .. })));
+                let mut memory = cell.memory.try_reserve(0).unwrap();
+                port.admit_held_witness(
+                    &proto::InterestAuthority::default(), handle, Some(recipe), true, Arc::get_mut(&mut memory).unwrap(),
+                ).await.unwrap();
+
+                let (inside, _) = send(8, vec![erase(1)], Vec::new()).await.unwrap();
+                assert!(matches!(inside.adapter, Some(typed::Evidence::Applied { .. })));
+                let (lapsed, _) = send(9, Vec::new(), vec![guard()]).await.unwrap();
+                assert!(matches!(lapsed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness))));
+                assert!(matches!(port.admit_held_witness(
+                    &proto::InterestAuthority::default(), handle, Some(recipe), true, Arc::get_mut(&mut memory).unwrap(),
+                ).await, Err(Reason::InvalidReadWitness(_))));
+            }
             rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(cell.store()), DATABASE).purge().await.unwrap();
             assert!(matches!(port.admit_held_witness(
                 &proto::InterestAuthority::default(), &held_answer, Some(recipe), true, Arc::get_mut(&mut exhausted).unwrap(),

@@ -1,10 +1,10 @@
 use crate::summary_witness::SummaryWitness;
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 
 use bincode::Options;
 use rtdb_value::{
-    coord::TimedCut, error::{IncorrectKind, Kind, Result}, hash::Digest, labels::{ReaderScope, RowAccess},
-    timestamp::Timestamp,
+    coord::TimedCut, error::{IncorrectKind, Kind, Result}, hash::Digest, id::TableRef, labels::{ReaderScope, RowAccess},
+    timestamp::Timestamp, unit_digest::UnitDigest,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -21,10 +21,10 @@ use crate::filter::{ValidSelect, WitnessSelection};
 use crate::{
     filter::Keyset,
     index_projection::{Image, index_targets, section_key},
-    model::{Defined, F64, IndexKind, OnExpire, Row, TableDef},
+    model::{Defined, F64, IndexKind, OnExpire, Row, TableDef, TableName},
     query::{AggregateFragment, Answer, Group, Nearness, Query, RankedPage, SectionPosition, Shape, SpatialProbe, effective_limit},
-    read::{SECTION_PAGE_WORK, TypedAnswer, admitted_staged_rows, ordered_position, ordered_row_plan, row_answer_with_staged, rows_with_staged},
-    seek::OrderedPage,
+    read::{Admission, KeyIndex, ReadSections, SECTION_PAGE_WORK, SectionSource, TypedAnswer, admitted_staged_rows, ordered_position, ordered_row_plan, row_answer_with_staged, rows_with_staged},
+    seek::{self, OrderedPage},
 };
 
 /// Authenticated recipe and digest of a complete logical answer.
@@ -34,7 +34,7 @@ pub struct RecordedAnswer {
     query: Query,
     digest: Digest,
     spans_places: bool,
-    erasures: Digest,
+    erasure: AnswerErasure,
     aggregate_page: bool,
     signed_vector: bool,
 }
@@ -46,7 +46,46 @@ struct HeldAnswer {
     recipe: Digest,
     digest: Digest,
     spans_places: bool,
-    erasures: Digest,
+    erasure: AnswerErasure,
+}
+
+/// Payload-free subjects of the admitted data and registry inputs of an observation.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnswerErasure {
+    units: BTreeSet<UnitDigest>,
+    versions: BTreeMap<TableRef, BTreeSet<VersionId>>,
+}
+
+impl AnswerErasure {
+    pub fn intersects(
+        &self, closed: impl Fn(&UnitDigest) -> bool, hidden: impl Fn(&TableRef, &VersionId) -> bool,
+    ) -> bool {
+        self.units.iter().any(closed)
+            || self.versions.iter().any(|(table, versions)| versions.iter().any(|version| hidden(table, version)))
+    }
+
+    pub fn check(
+        &self, closed: impl Fn(&UnitDigest) -> bool, hidden: impl Fn(&TableRef, &VersionId) -> bool,
+    ) -> Result<()> {
+        if self.intersects(closed, hidden) { return Err(AnswerReadToken::invalid()); }
+        Ok(())
+    }
+
+    fn add_units(&mut self, row: &Row, budget: &mut impl Admission) -> Result<()> {
+        for unit in &row.units {
+            if self.units.insert(UnitDigest::of(unit)) {
+                budget.charge(std::mem::size_of::<UnitDigest>() as u64)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn add_version(&mut self, table: &TableRef, version: VersionId, row: &Row, budget: &mut impl Admission) -> Result<()> {
+        if self.versions.entry(table.clone()).or_default().insert(version) {
+            budget.charge(std::mem::size_of::<VersionId>() as u64)?;
+        }
+        self.add_units(row, budget)
+    }
 }
 
 /// The handle and the caller's replay input. Only the handle is in the token envelope.
@@ -62,9 +101,9 @@ impl AnswerObservation {
     }
 }
 
-const HELD_ENCODING: &[u8] = b"rtdb.held-answer\x01";
-const AGGREGATE_PAGE_ENCODING: &[u8] = b"rtdb.held-answer.aggregate\x01";
-const SIGNED_VECTOR_ENCODING: &[u8] = b"rtdb.held-answer.vector\x01";
+const HELD_ENCODING: &[u8] = b"rtdb.held-answer\x02";
+const AGGREGATE_PAGE_ENCODING: &[u8] = b"rtdb.held-answer.aggregate\x02";
+const SIGNED_VECTOR_ENCODING: &[u8] = b"rtdb.held-answer.vector\x02";
 const RECIPE_ENCODING: &[u8] = b"rtdb.answer-recipe\x01";
 
 pub fn recipe_digest(recipe: &[u8]) -> Digest {
@@ -123,8 +162,17 @@ impl RecordedAnswer {
         }) && dependencies.next().is_none()
     }
 
-    pub fn capture(
-        cut: TimedCut, incarnation: u64, scope: &ReaderScope, erasures: Digest, query: &Query, answer: &TypedAnswer,
+    pub async fn record<S: SectionSource>(
+        source: &S, budget: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, cut: TimedCut,
+        incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer,
+    ) -> Result<Option<Self>> {
+        let Some(mut recorded) = Self::capture(cut, incarnation, scope, query, answer)? else { return Ok(None); };
+        recorded.erasure = recorded.capture_erasure(source, budget, definitions, scope).await?;
+        Ok(Some(recorded))
+    }
+
+    pub(crate) fn capture(
+        cut: TimedCut, incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer,
     ) -> Result<Option<Self>> {
         if !Self::can_record(query) { return Ok(None); }
         let footprint = answer.read_footprint().and_then(|footprint| footprint.derived.clone())
@@ -149,18 +197,67 @@ impl RecordedAnswer {
         let witness = WitnessEvidence::new(cut, incarnation, scope, selection, footprint.into_answer_ranges(), cut.system_time);
         let spans_places = query.predicate.spans_places();
         let query = Query { predicate, ..query.clone() };
-        Ok(Some(Self { witness, query, digest, spans_places, erasures, aggregate_page, signed_vector }))
+        Ok(Some(Self { witness, query, digest, spans_places, erasure: AnswerErasure::default(), aggregate_page, signed_vector }))
     }
 
     pub fn witness(&self) -> &WitnessEvidence<WitnessSelection, SummaryWitness> { &self.witness }
 
     pub fn query(&self) -> &Query { &self.query }
 
-    pub fn erasure_fingerprint(&self) -> Digest { self.erasures }
+    pub fn erasure(&self) -> &AnswerErasure { &self.erasure }
 
-    pub(crate) fn with_erasure_fingerprint(mut self, erasures: Digest) -> Self {
-        self.erasures = erasures;
-        self
+    async fn capture_erasure<S: SectionSource>(
+        &self, source: &S, budget: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, scope: &ReaderScope,
+    ) -> Result<AnswerErasure> {
+        let cut = self.witness.cut();
+        let predicate = &self.query.predicate;
+        let mut erasure = AnswerErasure::default();
+        let table = predicate.table.table_ref();
+        let visibility = source.visibility_column(&table);
+        let access = scope.for_table(visibility.is_some());
+        if access != RowAccess::Hidden {
+            let places = match self.witness.footprint().membership_destinations() {
+                Some(places) => places,
+                None => {
+                    let mut places = predicate.places.clone();
+                    if !predicate.families.is_empty() {
+                        let ranges = predicate.families.iter().map(|family| seek::family_entries(family)).collect();
+                        let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, budget).await?;
+                        places.extend(keys.iter().filter_map(|key| rtdb_value::index_key::split_ordered_place(key)
+                            .map(|(place, _)| place)).filter(|place| predicate.admits_place(place)));
+                    }
+                    places
+                }
+            };
+            let ranges = places.iter().map(|place| seek::place_rows(place)).collect();
+            let rows = source.rows(&definitions[&predicate.table], ranges, None, budget).await?;
+            for (version, (row, _)) in rows.into_iter().flatten().filter(|(_, (row, _))| predicate.valid.admits(&row.valid)) {
+                erasure.add_version(&table, version, &row, budget)?;
+            }
+            for row in admitted_staged_rows(&self.query, cut.system_time, access, visibility).filter(|row| predicate.matches(row)) {
+                erasure.add_units(row, budget)?;
+            }
+        }
+        for membership in self.witness.footprint().memberships() {
+            let table = &membership.section.table;
+            if scope.for_table(source.visibility_column(table).is_some()) == RowAccess::Hidden { continue; }
+            let typed = TableName::new(&table.schema, &table.table).ok_or_else(AnswerReadToken::invalid)?;
+            let defined = definitions.get(&typed).ok_or_else(AnswerReadToken::invalid)?;
+            let sections = source.sections(&membership.section, &membership.range, &[], budget).await?;
+            let read = sections.read();
+            let mut keys = BTreeSet::new();
+            for key in membership.registry_keys_at(&read, cut.system_time) {
+                budget.charge((key.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
+                keys.insert(key);
+            }
+            let rows = source.rows(defined, keys.iter().map(|key| seek::row_point(key)).collect(), None, budget).await?;
+            for (version, (row, _)) in rows.into_iter().flatten() {
+                if membership.valid.is_none_or(|window| row.valid.from < window.to && row.valid.to.is_none_or(|end| end > window.from)) {
+                    erasure.add_version(table, version, &row, budget)?;
+                }
+            }
+        }
+        Ok(erasure)
     }
 
     pub fn is_aggregate_page(&self) -> bool { self.aggregate_page }
@@ -357,7 +454,7 @@ impl RecordedAnswer {
                 self.query.predicate.filter.as_ref(), &self.query.shape, &self.query.staged, &self.query.section_after,
             )).map_err(|_| AnswerReadToken::invalid())?;
         let held = HeldAnswer {
-            witness: self.witness.clone(), recipe: recipe_digest(&recipe), digest: self.digest, spans_places: self.spans_places, erasures: self.erasures,
+            witness: self.witness.clone(), recipe: recipe_digest(&recipe), digest: self.digest, spans_places: self.spans_places, erasure: self.erasure.clone(),
         };
         let mut bytes = if self.aggregate_page { AGGREGATE_PAGE_ENCODING }
             else if self.signed_vector { SIGNED_VECTOR_ENCODING }
@@ -394,15 +491,16 @@ impl RecordedAnswer {
         }
         if signed_vector && !matches!(query.shape, Shape::Vector { .. }) { return Err(AnswerReadToken::invalid()); }
         Ok(Self {
-            query, witness: held.witness, digest: held.digest, spans_places: held.spans_places, erasures: held.erasures, aggregate_page, signed_vector,
+            query, witness: held.witness, digest: held.digest, spans_places: held.spans_places, erasure: held.erasure, aggregate_page, signed_vector,
         })
     }
 
     /// An authenticated recipe can register the dependency of a committed answer for live matching.
     pub fn into_live_witness(
-        self, erasures: Digest,
+        self, check_erasure: impl FnOnce(&AnswerErasure) -> Result<()>,
     ) -> Result<(WitnessEvidence<WitnessSelection, SummaryWitness>, Option<crate::filter::Filter>)> {
-        if self.erasures != erasures || !self.query.staged.is_empty() {
+        check_erasure(&self.erasure)?;
+        if !self.query.staged.is_empty() {
             return Err(AnswerReadToken::invalid());
         }
         Ok((self.witness, self.query.predicate.filter))
@@ -410,16 +508,19 @@ impl RecordedAnswer {
 
     /// An indexed PlaceSet can register its committed ranges directly from its handle.
     pub fn open_held_membership_witness(
-        position: u64, body: &[u8], erasures: Digest,
+        position: u64, body: &[u8], check_erasure: impl FnOnce(&AnswerErasure) -> Result<()>,
     ) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
         let (held, _, _) = decode_held(body)?;
-        if held.witness.cut().basis.position() != position || held.erasures != erasures
+        if held.witness.cut().basis.position() != position
             || held.witness.footprint().memberships().next().is_none()
         {
             return Err(AnswerReadToken::invalid());
         }
+        check_erasure(&held.erasure)?;
         Ok(held.witness)
     }
+
+    pub fn held_erasure(body: &[u8]) -> Result<AnswerErasure> { Ok(decode_held(body)?.0.erasure) }
 }
 
 fn decode_held(body: &[u8]) -> Result<(HeldAnswer, bool, bool)> {

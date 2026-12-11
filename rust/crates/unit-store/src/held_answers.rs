@@ -63,14 +63,18 @@ impl HeldAnswers {
     }
 
     pub async fn retire_before(&self, floor: u64) -> Result<()> {
-        self.retire(|position| position < floor).await
+        self.retire(|position| position < floor, None::<fn(&[u8]) -> Result<bool>>).await
     }
 
     pub async fn purge(&self) -> Result<()> {
-        self.retire(|_| true).await
+        self.retire(|_| true, None::<fn(&[u8]) -> Result<bool>>).await
     }
 
-    async fn retire(&self, retired: impl Fn(u64) -> bool) -> Result<()> {
+    pub async fn purge_matching(&self, matches: impl Fn(&[u8]) -> Result<bool>) -> Result<()> {
+        self.retire(|_| true, Some(matches)).await
+    }
+
+    async fn retire(&self, retired: impl Fn(u64) -> bool, matches: Option<impl Fn(&[u8]) -> Result<bool>>) -> Result<()> {
         let directory = self.directory()?;
         let mut after = None;
         loop {
@@ -81,7 +85,21 @@ impl HeldAnswers {
                 let position = key.strip_prefix(&directory)
                     .and_then(|suffix| suffix.as_str().split_once('/').and_then(|(position, _)| u64::from_str_radix(position, 16).ok()))
                     .ok_or_else(AnswerReadToken::invalid)?;
-                if retired(position) { delete_missing_ok(&self.store, &key).await?; }
+                if retired(position) {
+                    let remove = match &matches {
+                        None => true,
+                        Some(matches) => {
+                            let size = usize::try_from(object.size).ok().filter(|size| *size <= MAX_HELD_ANSWER_BYTES)
+                                .ok_or_else(AnswerReadToken::invalid)?;
+                            match self.store.read_object(&key, ObjectRead::FreshExact(size)).await {
+                                Ok(body) => matches(&body)?,
+                                Err(Error::MissingObject(_)) => false,
+                                Err(error) => return Err(error.into()),
+                            }
+                        }
+                    };
+                    if remove { delete_missing_ok(&self.store, &key).await?; }
+                }
                 after = Some(key);
             }
         }

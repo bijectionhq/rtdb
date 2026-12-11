@@ -153,7 +153,9 @@ impl AdapterWitnessHead {
 
     pub fn incarnation(&self) -> u64 { self.head.incarnation_at(self.cut.basis.position()) }
 
-    pub fn erasure_fingerprint(&self) -> [u8; 32] { self.head.erasure_fingerprint() }
+    pub fn check_answer_erasure(&self, erasure: &rtdb_typed::recorded_answer::AnswerErasure) -> Result<()> {
+        self.head.fold().check_answer_erasure(erasure)
+    }
 
     /// The deciding predecessor must be visible and in this incarnation before it can authorize a reservation.
     pub fn reservation_incarnation(&self, basis: Basis) -> Option<u64> {
@@ -587,7 +589,7 @@ impl PlacedDatabase {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, None).await?;
                     let register = head.census_register().clone();
-                    let rows = crate::feeds::read_typed_at(&head, &storage, &queries, cut, register, scope, None, work).await;
+                    let rows = crate::feeds::read_typed_at(&head, &storage, &queries, cut, register, scope, None, false, work).await;
                     if rows.is_err() && work.enabled()
                         && let Err(error) = self.handle.require_current_family(&InflightBasis::of(head.as_ref())).await
                     {
@@ -658,7 +660,7 @@ impl PlacedDatabase {
                         self.handle.shard_reads().await?
                     } else { None };
                     let rows = read_typed_at(
-                        &head, &storage, &queries, cut, register, scope, shard_reads.as_ref().map(|reads| (reads, admission)), work,
+                        &head, &storage, &queries, cut, register, scope, shard_reads.as_ref().map(|reads| (reads, admission)), true, work,
                     ).await;
                     if rows.is_err() && work.enabled()
                         && let Err(error) = self.handle.require_current_family(&InflightBasis::of(head.as_ref())).await

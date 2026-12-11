@@ -17600,8 +17600,8 @@ class ShellTests(unittest.TestCase):
              "self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, Some(release),",
              ("self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, None,",)),
             ("a speculative read admits its position and family closure and passes the generation to delivery",
-             "read_typed_at(&head, &storage, &queries, cut, register, scope, None, work)",
-             ("read_typed_at(&head, &storage, &queries, cut, register, &ReaderScope::Unrestricted, None, work)",)),
+             "read_typed_at(&head, &storage, &queries, cut, register, scope, None, false, work)",
+             ("read_typed_at(&head, &storage, &queries, cut, register, &ReaderScope::Unrestricted, None, false, work)",)),
             ("speculative release re-admits the same position and compares the masks the answer held",
              "admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref())",
              ("admit_speculative_read(self.generation, 0, self.epoch, self.pool.as_deref())",)),
@@ -17641,9 +17641,9 @@ class ShellTests(unittest.TestCase):
         )
         for law, original, mutants in (
             ("an answer handle from before the admitted erase mask is invalid",
-             "if answer.erasure_fingerprint() != view.head.erasure_fingerprint() {", ("if false {",)),
+             "if view.head.check_answer_erasure(answer.erasure()).is_err() {", ("if false {",)),
             ("the family purge retires held ranges before recording settlement",
-             "rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.storage.store()), database).purge().await?;", ("",)),
+             ".purge_matching(|body| {", ("",)),
             ("the answer token is bounded by the fixed handle and has a distinct replay purpose",
              "const MAX_BYTES: usize = AnswerHandle::WIDTH;", ("const MAX_BYTES: usize = 16 * 1024;",)),
             ("the database publishes the held ranges and seals only their authenticated address",
@@ -17659,9 +17659,26 @@ class ShellTests(unittest.TestCase):
             ("an absent held address lapses as an invalid read witness",
              "Err(Error::MissingObject(_)) => return Err(AnswerReadToken::invalid()),", ("Err(Error::MissingObject(_)) => return Ok(bytes::Bytes::new()),",)),
             ("history collection preserves only held addresses in retained cuts",
-             "self.retire(|position| position < floor).await", ("self.retire(|position| position > floor).await",)),
+             "self.retire(|position| position < floor, None::<fn(&[u8]) -> Result<bool>>).await", ("self.retire(|position| position > floor, None::<fn(&[u8]) -> Result<bool>>).await",)),
         ):
             self.check_rejected_replacements("answer-guard", law, original, mutants)
+
+    def test_held_answer_erase_premise_uses_admitted_dependencies(self):
+        for law, original, replacement in (
+            ("hosted answers gather erase dependencies while the answering cut and scope are held",
+             "RecordedAnswer::record(&source, &mut admission, &definitions, cut, incarnation, scope, query, answer).await?;", "None;"),
+            ("hosted erasure checks the held subjects against both current unit closures and version masks",
+             "|unit| masks.closes(&unit.0) || self.meta.shard_placement().is_unit_erased(&unit.0)", "|_| false"),
+            ("hosted erasure checks the held subjects against both current unit closures and version masks",
+             "|table, version| crate::index::hidden(masks, table, version)", "|_, _| false"),
+            ("the same held erasure premise applies to staged-free recipe registration",
+             "check_erasure(&self.erasure)?;", ""),
+            ("the held address authenticates the captured erasure dependencies",
+             "erasure: self.erasure.clone(),", "erasure: AnswerErasure::default(),"),
+            ("the family purge retires held ranges before recording settlement",
+             "|unit| entry.units.contains(&unit.0)", "|_| true"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
     def test_answer_ranges_omit_live_summary_values(self):
         for law, original in (
@@ -17674,11 +17691,11 @@ class ShellTests(unittest.TestCase):
     def test_embedded_held_answers_follow_the_answer_units(self):
         for law, original, replacement in (
             ("embedded held answers refuse a closure intersecting the admitted digests",
-             "if !held.units.is_disjoint(erased) {", "if false {"),
+             "held.erasure.check(|unit| erased.contains(unit), |_, _| false)?;", ""),
             ("embedded held custody binds its address to its own unit dependencies",
-             "answer.with_erasure_fingerprint(erasure_fingerprint(&units))", "answer"),
+             "let erasure = answer.erasure().clone();", "let erasure = AnswerErasure::default();"),
             ("embedded purge retires exactly the intersecting held answers",
-             ".retain(|_, held| held.units.is_disjoint(units));", ".clear();"),
+             ".retain(|_, held| !held.erasure.intersects(|unit| units.contains(unit), |_, _| false));", ".clear();"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
@@ -17692,9 +17709,9 @@ class ShellTests(unittest.TestCase):
              "tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), recipe).await?", "recipe"),
             ("the recipe-backed wire arm carries both tokens to the same charged interest admission",
              "&authority, &answer.handle, Some(&answer.answer_recipe), positioned, reservation,", "&authority, &answer.handle, None, positioned, reservation,"),
-            ("the held interest dependency matches the presented cut and admitted erase fingerprint and carries indexed membership",
-             "|| held.erasures != erasures", ""),
-            ("the held interest dependency matches the presented cut and admitted erase fingerprint and carries indexed membership",
+            ("the held interest dependency matches the presented cut and scoped erase premise and carries indexed membership",
+             "check_erasure(&held.erasure)?;", ""),
+            ("the held interest dependency matches the presented cut and scoped erase premise and carries indexed membership",
              "|| held.witness.footprint().memberships().next().is_none()", ""),
             ("a held answer enters the same positioned Changes witness index under its own authority",
              "port.admit_held_witness(&authority, sealed, None, positioned, reservation).await?", "port.admit_witness(&authority, sealed).await?"),
@@ -17780,13 +17797,13 @@ class ShellTests(unittest.TestCase):
         shell = "answer-guard"
         for law, original, replacement in (
             ("placed and local answers both seal the combined observation at the captured cut",
-             "if speculative.is_none() {\n                for ((query, answer), wire)",
-             "if read.local_sections && speculative.is_none() {\n            for ((query, answer), wire)"),
+             "if speculative.is_none() {\n                for (recorded, wire)",
+             "if read.local_sections && speculative.is_none() {\n            for (recorded, wire)"),
             ("placed and local answers both seal the combined observation at the captured cut",
-             "if speculative.is_none() {\n                for ((query, answer), wire)",
-             "if true {\n            for ((query, answer), wire)"),
+             "if speculative.is_none() {\n                for (recorded, wire)",
+             "if true {\n            for (recorded, wire)"),
             ("placed and local answers both seal the combined observation at the captured cut",
-             "read.hold_answer(&tokens, &recorded)", "tokens.seal_answer(&recorded)"),
+             "read.hold_answer(&tokens, recorded)", "tokens.seal_answer(&recorded)"),
             ("spatial replay scores admitted rows after applying the staged overlay",
              "probe.row_score(row)", "Some(F64(0.0))"),
             ("spatial observations compare logical positions and scores",

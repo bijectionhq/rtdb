@@ -8,7 +8,7 @@ use {
 };
 use rtdb_index::witness::WitnessEvidence;
 use rtdb_tx::transact::AnswerHolds as _;
-use rtdb_typed::{query::SectionCursor, recorded_answer::{AnswerObservation, RecordedAnswer}};
+use rtdb_typed::{query::SectionCursor, recorded_answer::{AnswerErasure, AnswerObservation, RecordedAnswer}};
 use rtdb_typed::{reservation::{AfterConflict, DecidingConflict, Footprint, MAX_FOOTPRINT_BYTES}, submit::Guard};
 use rtdb_unit_store::{crypt::tokens::{self, TokenIssuer}, held_answers::HeldAnswers, unit_store::UnitStore};
 use rtdb_value::{coord::{Cut as Basis, PageToken}, error::Result, labels::{LabelScope, ReaderScope}, timestamp::Timestamp};
@@ -77,22 +77,23 @@ impl ReadTokens {
     }
 
     pub async fn open_held_answer_witness(
-        &self, token: &[u8], recipe: Option<&[u8]>, incarnation: u64, erasures: [u8; 32], scope: &ReaderScope,
+        &self, token: &[u8], recipe: Option<&[u8]>, head: &crate::serving::AdapterWitnessHead, scope: &ReaderScope,
         charge: &mut rtdb_budget::memory::MemoryReservation,
     ) -> Result<(WitnessEvidence<WitnessSelection, SummaryWitness>, Option<Filter>)> {
         let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), token).await?;
         let handle = AnswerHandle::from_bytes(&address)?;
         let body = self.answers.redeem(handle).await?;
         charge.grow_to(charge.bytes().saturating_add(body.len().saturating_mul(4)))?;
+        let check_erasure = |erasure: &AnswerErasure| head.check_answer_erasure(erasure);
         let (witness, filter) = match recipe {
             Some(recipe) => {
                 let recipe = tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), recipe).await?;
                 let body_handle = AnswerHandle::from_body(handle.position, &body);
-                RecordedAnswer::open_held(body_handle, &body, &recipe)?.into_live_witness(erasures)?
+                RecordedAnswer::open_held(body_handle, &body, &recipe)?.into_live_witness(check_erasure)?
             }
-            None => (RecordedAnswer::open_held_membership_witness(handle.position, &body, erasures)?, None),
+            None => (RecordedAnswer::open_held_membership_witness(handle.position, &body, check_erasure)?, None),
         };
-        witness.check_context(*self.database_id.as_bytes(), incarnation, scope)?;
+        witness.check_context(*self.database_id.as_bytes(), head.incarnation(), scope)?;
         Ok((witness, filter))
     }
 
@@ -114,7 +115,10 @@ impl ReadTokens {
     }
 
     /// Seals the footprint of a failed guard under the same reader authority that submitted it.
-    pub async fn seal_reservation_conflict(&self, evidence: DecidingConflict, guard: &Guard, scope: &ReaderScope) -> Result<Vec<u8>> {
+    pub async fn seal_reservation_conflict(
+        &self, evidence: DecidingConflict, guard: &Guard, scope: &ReaderScope,
+        check_erasure: impl FnOnce(&AnswerErasure) -> Result<()>,
+    ) -> Result<Vec<u8>> {
         if evidence.database != *self.database_id.as_bytes() || evidence.scope != scope.read_fingerprint() {
             return Err(ReservationConflictToken::invalid());
         }
@@ -131,6 +135,7 @@ impl ReadTokens {
                 let answer = rtdb_tx::transact::open_adapter_answer(self.database_id, self.keys.as_ref(), &self.answers, sealed, recipe).await?;
                 let witness = answer.witness();
                 witness.check_context(evidence.database, evidence.incarnation, scope)?;
+                check_erasure(answer.erasure())?;
                 Footprint::Signed { predicate: answer.query().predicate.clone(), dependency: witness.footprint().clone() }
             }
         };
@@ -243,7 +248,7 @@ mod tests {
         let predicate = Predicate { table: TableName::new("app", "events").unwrap(), places: [b"one".to_vec()].into(),
             families: Default::default(), valid: ValidSelect::All, filter: None };
         let guard = Guard::Absent { predicate: predicate.clone() };
-        let sealed = tokens.seal_reservation_conflict(evidence.clone(), &guard, &scope).await.unwrap();
+        let sealed = tokens.seal_reservation_conflict(evidence.clone(), &guard, &scope, |_| Ok(())).await.unwrap();
         let payload = super::tokens::open_read_token::<ReservationConflictToken>(id, &Key, &sealed).await.unwrap();
         let footprints = Footprint::decode_all(&payload[DecidingConflict::HEADER_BYTES..]).unwrap();
         assert_eq!(footprints.len(), 1);
@@ -252,7 +257,7 @@ mod tests {
         assert!(payload.starts_with(&expected));
         assert!(super::tokens::open_read_token::<ReservationConflictToken>(Uuid::nil(), &Key, &sealed).await.is_err());
         assert!(super::tokens::open_read_token::<AnswerReadToken>(id, &Key, &sealed).await.is_err());
-        assert!(tokens.seal_reservation_conflict(evidence, &guard, &ReaderScope::PublicOnly).await.is_err());
+        assert!(tokens.seal_reservation_conflict(evidence, &guard, &ReaderScope::PublicOnly, |_| Ok(())).await.is_err());
     }
 
     #[tokio::test]
@@ -266,7 +271,7 @@ mod tests {
         let predicate = Predicate { table: TableName::new("app", "events").unwrap(), places: [b"one".to_vec()].into(),
             families: Default::default(), valid: ValidSelect::All, filter: None };
         let guard = Guard::Absent { predicate: predicate.clone() };
-        let sealed = tokens.seal_reservation_conflict(evidence, &guard, &scope).await.unwrap();
+        let sealed = tokens.seal_reservation_conflict(evidence, &guard, &scope, |_| Ok(())).await.unwrap();
         let opened = tokens.open_reservation_conflict(&sealed, [2; 32], &scope, 3, 4..=5).await.unwrap();
         assert_eq!(opened.deciding(), Some(ConflictId { predecessor: 4, attempt: [5; 32] }));
         assert_eq!(opened.footprint().unwrap()[0].predicate(), &predicate);

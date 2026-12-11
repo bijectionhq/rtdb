@@ -35,7 +35,7 @@ use crate::{
         ChangeError, Evidence, ExpiryEntry, Guard, Head, HeldDeadline, Mutation, Predecessor, Refusal, RetainedReceipt,
         Submit, TableChanges, UnitVersion, Write, SWEEP_PAGE_SIZE,
     },
-    recorded_answer::{AnswerObservation, RecordedAnswer},
+    recorded_answer::{AnswerErasure, AnswerObservation, RecordedAnswer},
 };
 
 use rtdb_index::{
@@ -107,7 +107,7 @@ pub struct MemoryDatabase {
 
 struct HeldAnswer {
     body: Vec<u8>,
-    units: BTreeSet<UnitDigest>,
+    erasure: AnswerErasure,
 }
 
 #[derive(Clone, Default)]
@@ -294,8 +294,9 @@ impl MemoryDatabase {
         let definitions = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
         let mut source = source::MemorySections { database: self.id, cut, scope, state, mask };
         let erasures = erasure_fingerprint(&erased);
+        let mut budget = source::Budget::new(budget);
         let result = read::answer(
-            &mut source, &mut source::Budget::new(budget), &definitions, queries, cut, scope,
+            &mut source, &mut budget, &definitions, queries, cut, scope,
             erasures, self.state.incarnation, clock, &read::ReadWork::default(),
         ).await?;
         let witnesses = result.answers.iter().zip(queries).map(|(answer, query)| {
@@ -304,18 +305,21 @@ impl MemoryDatabase {
             let Some(payload) = evidence.encode()? else { return Ok(None) };
             TokenSealer::new(self.id).seal::<DerivedReadToken>(0, &self.key, &payload).map(|sealed| Some(sealed.into_bytes()))
         }).collect::<Result<_>>()?;
-        let recorded_answers = result.answers.iter().zip(queries).map(|(answer, query)| {
-            let Some(answer) = RecordedAnswer::capture(cut, self.state.incarnation, scope, erasures, query, answer)? else { return Ok(None); };
-            if answer.requires_local_signed_replay() && !answer.is_aggregate_page() { return Ok(None); }
-            let units = state.answer_units(&answer, scope, &source.mask);
-            let answer = answer.with_erasure_fingerprint(erasure_fingerprint(&units));
+        let mut recorded_answers = Vec::with_capacity(queries.len());
+        for (answer, query) in result.answers.iter().zip(queries) {
+            let recorded = RecordedAnswer::record(&source, &mut budget, &definitions, cut, self.state.incarnation, scope, query, answer).await?;
+            let Some(answer) = recorded.filter(|answer| !answer.requires_local_signed_replay() || answer.is_aggregate_page()) else {
+                recorded_answers.push(None);
+                continue;
+            };
             let (handle, body, recipe) = answer.hold()?;
             let sealer = TokenSealer::new(self.id);
             let sealed = sealer.seal::<AnswerReadToken>(0, &self.key, &handle.to_bytes())?.into_bytes();
             let recipe = sealer.seal::<AnswerRecipeToken>(0, &self.key, &recipe)?.into_bytes();
-            self.answers.lock().expect("memory answer holds").insert(handle, HeldAnswer { body, units });
-            Ok(Some(AnswerObservation { sealed, recipe }))
-        }).collect::<Result<_>>()?;
+            let erasure = answer.erasure().clone();
+            self.answers.lock().expect("memory answer holds").insert(handle, HeldAnswer { body, erasure });
+            recorded_answers.push(Some(AnswerObservation { sealed, recipe }));
+        }
         Ok(MemoryRead { cut, result, witnesses, recorded_answers })
     }
 
@@ -600,9 +604,7 @@ impl MemoryDatabase {
         self.retained(handle.position).map_err(|_| AnswerReadToken::invalid())?;
         let answers = self.answers.lock().expect("memory answer holds");
         let held = answers.get(&handle).ok_or_else(AnswerReadToken::invalid)?;
-        if !held.units.is_disjoint(erased) {
-            return Err(AnswerReadToken::invalid());
-        }
+        held.erasure.check(|unit| erased.contains(unit), |_, _| false)?;
         RecordedAnswer::open_held(handle, &held.body, &recipe)
     }
 
@@ -843,60 +845,6 @@ impl Table {
 }
 
 impl State {
-    fn answer_units(&self, answer: &RecordedAnswer, scope: &ReaderScope, masked: &BTreeSet<VersionId>) -> BTreeSet<UnitDigest> {
-        let query = answer.query();
-        let witness = answer.witness();
-        let cut = witness.cut();
-        let destinations = witness.footprint().membership_destinations();
-        let mut units = BTreeSet::new();
-        let mut capture = |table: &Table, history: &[Event], valid: &dyn Fn(&Row) -> bool| {
-            let visibility = table.visibility.as_ref().map(|label| label.column.as_str());
-            let access = scope.for_table(visibility.is_some());
-            for (row, _) in table.visible(history, |event| masked.contains(&event.version)) {
-                if valid(&row) && row.live_at(cut.system_time.0)
-                    && access.admits(visibility.and_then(|column| row.visibility_label(column)))
-                {
-                    units.extend(row.units.iter().map(|unit| UnitDigest::of(unit)));
-                }
-            }
-        };
-        if let Some(table) = self.tables.get(&query.predicate.table) {
-            for (key, history) in &table.rows {
-                let selected = rtdb_value::place::split_key(key).is_some_and(|(place, _)| {
-                    destinations.as_ref().map_or_else(|| query.predicate.admits_place(place), |places| places.contains(place))
-                });
-                if selected { capture(table, history, &|row| query.predicate.valid.admits(&row.valid)); }
-            }
-        }
-        if witness.footprint().memberships().next().is_some() {
-            let mask = rtdb_index::section::EraseMask::new(masked.iter().copied());
-            for membership in witness.footprint().memberships() {
-                let table = &membership.section.table;
-                let Some(table) = TableName::new(&table.schema, &table.table).and_then(|name| self.tables.get(&name)) else { continue; };
-                let Some(section) = self.sections.get(&membership.section) else { continue; };
-                let read = rtdb_index::section::IndexRead::new(std::slice::from_ref(section), cut.basis.position(), &mask);
-                for key in membership.registry_keys_at(&read, cut.system_time) {
-                    if let Some(history) = table.rows.get(&key) {
-                        let valid = |row: &Row| membership.valid.is_none_or(|window| {
-                            row.valid.from < window.to && row.valid.to.is_none_or(|to| to > window.from)
-                        });
-                        capture(table, history, &valid);
-                    }
-                }
-            }
-        }
-        if let Some(table) = self.tables.get(&query.predicate.table) {
-            let visibility = table.visibility.as_ref().map(|label| label.column.as_str());
-            let access = scope.for_table(visibility.is_some());
-            for row in read::admitted_staged_rows(query, cut.system_time, access, visibility)
-                .filter(|row| query.predicate.matches(row))
-            {
-                units.extend(row.units.iter().map(|unit| UnitDigest::of(unit)));
-            }
-        }
-        units
-    }
-
     fn inherit(&mut self, filter: &ForkFilter) {
         for (name, table) in &mut self.tables {
             let table_ref = name.table_ref();
@@ -1680,8 +1628,7 @@ mod tests {
         assert_eq!(handle.len(), AnswerHandle::WIDTH);
         assert!(db.answers.lock().unwrap()[&AnswerHandle::from_bytes(&handle).unwrap()].body.len() > 16 * 1024);
         let live = db.open_recorded_answer(&broad.sealed, &broad.recipe, &BTreeSet::new()).unwrap();
-        let erasures = live.erasure_fingerprint();
-        assert_eq!(live.into_live_witness(erasures).unwrap().0.selection().places.len(), 2048);
+        assert_eq!(live.into_live_witness(|_| Ok(())).unwrap().0.selection().places.len(), 2048);
 
         let submit = |db: &mut MemoryDatabase, retry, observation: AnswerObservation| {
             let request = Submit {
@@ -1969,7 +1916,7 @@ mod tests {
         let Mutation::Define(def) = definition() else { unreachable!() };
         let answer = read::TypedAnswer { def, visibility_column: None, answer: Answer::Count(0), section_footprint: None };
         let db = MemoryDatabase::create([1; 16], [9; 32]);
-        assert!(RecordedAnswer::capture(db.cut(), 0, &ReaderScope::Unrestricted, [0; 32], &query, &answer).unwrap().is_none());
+        assert!(RecordedAnswer::capture(db.cut(), 0, &ReaderScope::Unrestricted, &query, &answer).unwrap().is_none());
     }
 
     #[test]

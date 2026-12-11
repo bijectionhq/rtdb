@@ -2924,7 +2924,6 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
         filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector},
         model::{IndexDef, IndexKind, TableName, Value},
         query::{Answer, Projection, Shape},
-        recorded_answer::RecordedAnswer,
         submit::{Evidence, Instant, Mutation, Refusal, SubmitSeal},
     };
     use rtdb_value::labels::ReaderScope;
@@ -2999,8 +2998,8 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     let cancel = CancellationToken::new();
     let (page, _) = driver.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Count(1));
-    let observation = RecordedAnswer::capture(page.cut, page.incarnation, &scope, page.erasure_fingerprint, &query, &page.answers[0]).unwrap().unwrap();
-    let sealed = driver.read_tokens().seal_answer(&observation).await.unwrap();
+    let observation = page.recorded_answers[0].as_ref().unwrap();
+    let sealed = driver.read_tokens().seal_answer(observation).await.unwrap();
     let submit = |request| driver.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel);
     let check = |retry, guard| {
         let mut request = typed_submit(driver.database_id(), retry, Vec::new());
@@ -3014,8 +3013,8 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     let (page, _) = driver.adapter_read(vec![ranked.clone()], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
     let Answer::Ranked(initial) = &page.answers[0].answer else { panic!("expected a ranked page"); };
     assert_eq!(initial.rows[0].0.0.place, a);
-    let recorded = RecordedAnswer::capture(page.cut, page.incarnation, &scope, page.erasure_fingerprint, &ranked, &page.answers[0]).unwrap().unwrap();
-    let ranked_seal = driver.read_tokens().seal_answer(&recorded).await.unwrap();
+    let recorded = page.recorded_answers[0].as_ref().unwrap();
+    let ranked_seal = driver.read_tokens().seal_answer(recorded).await.unwrap();
     let (equal, _) = submit(check(6, ranked_seal.clone().guard())).await.unwrap();
     assert!(matches!(equal.adapter, Some(Evidence::Validated { .. })));
 
@@ -3043,7 +3042,7 @@ async fn check_text_answer_guard_ranked_continuation(uses_valid_time: bool) {
     use rtdb_database::feeds::AdapterReadEvidence;
     use rtdb_typed::{
         filter::ValidSelect,
-        model::{IndexDef, IndexKind}, query::{Answer, Projection, Shape}, recorded_answer::RecordedAnswer,
+        model::{IndexDef, IndexKind}, query::{Answer, Projection, Shape},
         submit::{Evidence, Instant, Mutation, Refusal, SubmitSeal},
     };
     use rtdb_value::labels::ReaderScope;
@@ -3087,8 +3086,8 @@ async fn check_text_answer_guard_ranked_continuation(uses_valid_time: bool) {
     let (page, _) = driver.adapter_read(vec![query.clone()], Some(page.cut.basis.position()), AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
     let Answer::Ranked(second) = &page.answers[0].answer else { panic!("expected a ranked text continuation") };
     assert_eq!((second.rows[0].0).0.id.as_slice(), b"b");
-    let observed = RecordedAnswer::capture(page.cut, page.incarnation, &scope, page.erasure_fingerprint, &query, &page.answers[0]).unwrap().unwrap();
-    let sealed = driver.read_tokens().seal_answer(&observed).await.unwrap();
+    let observed = page.recorded_answers[0].as_ref().unwrap();
+    let sealed = driver.read_tokens().seal_answer(observed).await.unwrap();
     let submit = |request| driver.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel);
     let check = |retry| {
         let mut request = typed_submit(driver.database_id(), retry, Vec::new());
@@ -3109,7 +3108,7 @@ async fn vector_and_fused_guards_replay_scored_pages_and_serving_evidence() {
     use rtdb_database::feeds::AdapterReadEvidence;
     use rtdb_typed::{
         model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, Value},
-        query::{Answer, Nearness, Projection, Shape, TextProbe, VectorProbe}, recorded_answer::RecordedAnswer,
+        query::{Answer, Nearness, Projection, Shape, TextProbe, VectorProbe},
         submit::{Evidence, Mutation, Refusal, SubmitSeal, Term},
     };
     use rtdb_value::labels::ReaderScope;
@@ -3161,8 +3160,8 @@ async fn vector_and_fused_guards_replay_scored_pages_and_serving_evidence() {
             _ => unreachable!(),
         }
         let (page, _) = driver.adapter_read(vec![query.clone()], Some(page.cut.basis.position()), AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
-        let answer = RecordedAnswer::capture(page.cut, page.incarnation, &scope, page.erasure_fingerprint, &query, &page.answers[0]).unwrap().unwrap();
-        observations.push(driver.read_tokens().seal_answer(&answer).await.unwrap().guard());
+        let answer = page.recorded_answers[0].as_ref().unwrap();
+        observations.push(driver.read_tokens().seal_answer(answer).await.unwrap().guard());
     }
     let submit = |request| driver.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel);
     let check = |retry, guard: &rtdb_typed::submit::Guard| {

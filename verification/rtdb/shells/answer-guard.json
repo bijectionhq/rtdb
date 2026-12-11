@@ -54,13 +54,13 @@
     {
       "paths": ["rust/crates/adapter-server/src/data/adapter.rs"],
       "require": {
-        "placed and local answers both seal the combined observation at the captured cut": "(?s)let mut page = typed_read_page\\(cut, &read, evidence, &witnesses, &tokens\\)\\.await\\?;\\s*if speculative\\.is_none\\(\\) \\{\\s*for \\(\\(query, answer\\), wire\\) in answer_queries\\.into_iter\\(\\)\\.zip\\(&read\\.answers\\)\\.zip\\(&mut page\\.answers\\).*?RecordedAnswer::capture\\(read\\.cut, read\\.incarnation, &scope, read\\.erasure_fingerprint, &query, answer\\).*?let observation = read\\.hold_answer\\(&tokens, &recorded\\)\\.await.*?wire\\.recorded_answer = observation\\.sealed\\.into\\(\\);\\s*wire\\.answer_recipe = observation\\.recipe\\.into\\(\\);"
+        "placed and local answers both seal the combined observation at the captured cut": "(?s)let mut page = typed_read_page\\(cut, &read, evidence, &witnesses, &tokens\\)\\.await\\?;\\s*if speculative\\.is_none\\(\\) \\{\\s*for \\(recorded, wire\\) in read\\.recorded_answers\\.iter\\(\\)\\.zip\\(&mut page\\.answers\\).*?let observation = read\\.hold_answer\\(&tokens, recorded\\)\\.await.*?wire\\.recorded_answer = observation\\.sealed\\.into\\(\\);\\s*wire\\.answer_recipe = observation\\.recipe\\.into\\(\\);"
       }
     },
     {
       "paths": ["rust/crates/typed/src/recorded_answer.rs"],
       "require": {
-        "answer guards retain candidate ranges without the live summary values": "(?s)pub fn capture.*?let selection = WitnessSelection::from\\(&query\\.predicate\\);.*?WitnessEvidence::new\\(cut, incarnation, scope, selection, footprint\\.into_answer_ranges\\(\\), cut\\.system_time\\);",
+        "answer guards retain candidate ranges without the live summary values": "(?s)pub\\(crate\\) fn capture.*?let selection = WitnessSelection::from\\(&query\\.predicate\\);.*?WitnessEvidence::new\\(cut, incarnation, scope, selection, footprint\\.into_answer_ranges\\(\\), cut\\.system_time\\);",
 
         "answer guards seal and open only replayable selections": "(?s)pub fn can_record.*?!query\\.predicate\\.every_place\\(\\).*?Shape::Rows \\{ \\.\\. \\} => query\\.section_after\\.as_ref\\(\\)\\.is_none_or\\(\\|cursor\\| \\{\\s*query\\.staged\\.is_empty\\(\\) && matches!\\(cursor\\.position, SectionPosition::Rows \\{ \\.\\. \\}\\).*?=> query\\.section_after\\.is_none\\(\\).*?Self::can_record\\(query\\) && selectors\\.all\\(\\|\\(family, membership\\)\\| \\{\\s*dependencies\\.next\\(\\)\\.is_some_and\\(\\|dependency\\| dependency\\.section\\.table == membership\\.registry\\.table\\.table_ref\\(\\)\\s*&& dependency\\.place == membership\\.registry\\.place\\s*&& family == dependency\\.family\\.as_slice\\(\\)\\s*&& membership\\.selector\\.key_range\\(&membership\\.registry\\.place\\)\\.as_ref\\(\\)\\.is_ok_and\\(\\|range\\| range == &dependency\\.range\\).*?membership_valid\\(membership\\.registry, captured\\)\\.section_window\\(\\) == window\\)\\)\\s*\\}\\) && dependencies\\.next\\(\\)\\.is_none\\(\\).*?if !Self::admits_dependency\\(query, &footprint, cut\\.system_time\\) \\{ return Ok\\(None\\); \\}.*?pub fn open_held.*?if AnswerHandle::from_body\\(handle\\.position, body\\) != handle \\|\\| recipe\\.len\\(\\) > AnswerRecipeToken::MAX_BYTES.*?if held\\.witness\\.cut\\(\\)\\.basis\\.position\\(\\) != handle\\.position \\|\\| held\\.recipe != recipe_digest\\(recipe\\).*?let indexed = held\\.witness\\.footprint\\(\\)\\.memberships\\(\\)\\.next\\(\\)\\.is_some\\(\\);\\s*if !Self::can_record_selection\\(&query, indexed\\) \\|\\| query\\.predicate\\.has_membership\\(\\)\\s*\\|\\| \\(aggregate_page && !Self::admits_aggregate_page\\(&query, indexed\\)\\)\\s*\\{\\s*return Err\\(AnswerReadToken::invalid\\(\\)\\);\\s*\\}"
       }
@@ -87,7 +87,7 @@
       "paths": ["rust/crates/unit-store/src/held_answers.rs"],
       "require": {
         "an absent held address lapses as an invalid read witness": "Err\\(Error::MissingObject\\(_\\)\\) => return Err\\(AnswerReadToken::invalid\\(\\)\\)",
-        "history collection preserves only held addresses in retained cuts": "self\\.retire\\(\\|position\\| position < floor\\)\\.await"
+        "history collection preserves only held addresses in retained cuts": "self\\.retire\\(\\|position\\| position < floor, None::<fn\\(&\\[u8\\]\\) -> Result<bool>>\\)\\.await"
       }
     },
     {
@@ -100,14 +100,14 @@
     {
       "paths": ["rust/crates/database/src/read_tokens.rs"],
       "require": {
-        "a held membership interest authenticates and charges the redeemed dependency before decoding under its scope": "(?s)pub async fn open_held_answer_witness.*?open_read_token::<AnswerReadToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;\\s*let handle = AnswerHandle::from_bytes\\(&address\\)\\?;\\s*let body = self\\.answers\\.redeem\\(handle\\)\\.await\\?;\\s*charge\\.grow_to\\(charge\\.bytes\\(\\)\\.saturating_add\\(body\\.len\\(\\)\\.saturating_mul\\(4\\)\\)\\)\\?;\\s*let \\(witness, filter\\) = match recipe \\{.*?None => \\(RecordedAnswer::open_held_membership_witness\\(handle\\.position, &body, erasures\\)\\?, None\\),\\s*\\};\\s*witness\\.check_context\\(\\*self\\.database_id\\.as_bytes\\(\\), incarnation, scope\\)\\?;",
-        "a recipe-backed interest authenticates the recipe and opens the retained answer": "(?s)Some\\(recipe\\) => \\{\\s*let recipe = tokens::open_read_token::<AnswerRecipeToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), recipe\\)\\.await\\?;.*?RecordedAnswer::open_held\\(body_handle, &body, &recipe\\)\\?\\.into_live_witness\\(erasures\\)\\?"
+        "a held membership interest authenticates and charges the redeemed dependency before decoding under its scope": "(?s)pub async fn open_held_answer_witness.*?open_read_token::<AnswerReadToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;\\s*let handle = AnswerHandle::from_bytes\\(&address\\)\\?;\\s*let body = self\\.answers\\.redeem\\(handle\\)\\.await\\?;\\s*charge\\.grow_to\\(charge\\.bytes\\(\\)\\.saturating_add\\(body\\.len\\(\\)\\.saturating_mul\\(4\\)\\)\\)\\?;\\s*let check_erasure = \\|erasure: &AnswerErasure\\| head\\.check_answer_erasure\\(erasure\\);\\s*let \\(witness, filter\\) = match recipe \\{.*?None => \\(RecordedAnswer::open_held_membership_witness\\(handle\\.position, &body, check_erasure\\)\\?, None\\),\\s*\\};\\s*witness\\.check_context\\(\\*self\\.database_id\\.as_bytes\\(\\), head\\.incarnation\\(\\), scope\\)\\?;",
+        "a recipe-backed interest authenticates the recipe and opens the retained answer": "(?s)Some\\(recipe\\) => \\{\\s*let recipe = tokens::open_read_token::<AnswerRecipeToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), recipe\\)\\.await\\?;.*?RecordedAnswer::open_held\\(body_handle, &body, &recipe\\)\\?\\.into_live_witness\\(check_erasure\\)\\?"
       }
     },
     {
       "paths": ["rust/crates/typed/src/recorded_answer.rs"],
       "require": {
-        "the held interest dependency matches the presented cut and admitted erase fingerprint and carries indexed membership": "(?s)pub fn open_held_membership_witness.*?let \\(held, _, _\\) = decode_held\\(body\\)\\?;\\s*if held\\.witness\\.cut\\(\\)\\.basis\\.position\\(\\) != position \\|\\| held\\.erasures != erasures\\s*\\|\\| held\\.witness\\.footprint\\(\\)\\.memberships\\(\\)\\.next\\(\\)\\.is_none\\(\\).*?Ok\\(held\\.witness\\)"
+        "the held interest dependency matches the presented cut and scoped erase premise and carries indexed membership": "(?s)pub fn open_held_membership_witness.*?let \\(held, _, _\\) = decode_held\\(body\\)\\?;\\s*if held\\.witness\\.cut\\(\\)\\.basis\\.position\\(\\) != position\\s*\\|\\| held\\.witness\\.footprint\\(\\)\\.memberships\\(\\)\\.next\\(\\)\\.is_none\\(\\).*?check_erasure\\(&held\\.erasure\\)\\?;\\s*Ok\\(held\\.witness\\)"
       }
     },
     {
@@ -120,13 +120,13 @@
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
-        "an answer handle from before the admitted erase mask is invalid": "if answer\\.erasure_fingerprint\\(\\) != view\\.head\\.erasure_fingerprint\\(\\) \\{\\s*return Ok\\(WitnessCheck::Invalid\\);"
+        "an answer handle from before the admitted erase mask is invalid": "if view\\.head\\.check_answer_erasure\\(answer\\.erasure\\(\\)\\)\\.is_err\\(\\) \\{\\s*return Ok\\(WitnessCheck::Invalid\\);"
       }
     },
     {
       "paths": ["rust/crates/erasure/src/passes/erasure.rs"],
       "require": {
-        "the family purge retires held ranges before recording settlement": "(?s)for database in answer_databases \\{\\s*rtdb_unit_store::held_answers::HeldAnswers::new\\(Arc::clone\\(self\\.storage\\.store\\(\\)\\), database\\)\\.purge\\(\\)\\.await\\?;\\s*\\}.*?EraseProgress::Settled"
+        "the family purge retires held ranges before recording settlement": "(?s)for database in answer_databases \\{.*?HeldAnswers::new\\(Arc::clone\\(self\\.storage\\.store\\(\\)\\), database\\)\\s*\\.purge_matching\\(\\|body\\| \\{\\s*[^\\n]*\\n\\s*if !RecordedAnswer::is_held_body\\(body\\) \\{ return Ok\\(true\\); \\}\\s*let erasure = RecordedAnswer::held_erasure\\(body\\)\\?;\\s*Ok\\(erasure\\.intersects\\(\\s*\\|unit\\| entry\\.units\\.contains\\(&unit\\.0\\),\\s*\\|table, version\\| subjects\\.slot\\(.*?\\}\\)\\.await\\?;.*?EraseProgress::Settled"
       }
     },
     {
@@ -221,14 +221,39 @@
     {
       "paths": ["rust/crates/typed/src/memory.rs"],
       "require": {
-        "embedded held answers refuse a closure intersecting the admitted digests": "(?s)fn open_recorded_answer.*?let held = answers\\.get\\(&handle\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;\\s*if !held\\.units\\.is_disjoint\\(erased\\) \\{\\s*return Err\\(AnswerReadToken::invalid\\(\\)\\);\\s*\\}\\s*RecordedAnswer::open_held",
-        "embedded held custody binds its address to its own unit dependencies": "(?s)let units = state\\.answer_units\\(&answer, scope, &source\\.mask\\);\\s*let answer = answer\\.with_erasure_fingerprint\\(erasure_fingerprint\\(&units\\)\\);\\s*let \\(handle, body, recipe\\) = answer\\.hold\\(\\)\\?;.*?insert\\(handle, HeldAnswer \\{ body, units \\}\\)"
+        "embedded held answers refuse a closure intersecting the admitted digests": "(?s)fn open_recorded_answer.*?let held = answers\\.get\\(&handle\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;\\s*held\\.erasure\\.check\\(\\|unit\\| erased\\.contains\\(unit\\), \\|_, _\\| false\\)\\?;\\s*RecordedAnswer::open_held",
+        "embedded held custody binds its address to its own unit dependencies": "(?s)let recorded = RecordedAnswer::record\\(&source, &mut budget, &definitions, cut, self\\.state\\.incarnation, scope, query, answer\\)\\.await\\?;.*?let \\(handle, body, recipe\\) = answer\\.hold\\(\\)\\?;.*?let erasure = answer\\.erasure\\(\\)\\.clone\\(\\);\\s*self\\.answers.*?insert\\(handle, HeldAnswer \\{ body, erasure \\}\\)"
       }
     },
     {
       "paths": ["rust/crates/typed/src/memory/purge.rs"],
       "require": {
-        "embedded purge retires exactly the intersecting held answers": "self\\.answers\\.get_mut\\(\\)\\.expect\\(\"memory answer holds\"\\)\\.retain\\(\\|_, held\\| held\\.units\\.is_disjoint\\(units\\)\\);"
+        "embedded purge retires exactly the intersecting held answers": "self\\.answers\\.get_mut\\(\\)\\.expect\\(\"memory answer holds\"\\)\\.retain\\(\\|_, held\\| !held\\.erasure\\.intersects\\(\\|unit\\| units\\.contains\\(unit\\), \\|_, _\\| false\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "hosted answers gather erase dependencies while the answering cut and scope are held": "(?s)let result = read::answer\\(\\s*&mut source, &mut admission, &definitions, queries, cut, scope,.*?RecordedAnswer::record\\(&source, &mut admission, &definitions, cut, incarnation, scope, query, answer\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head.rs"
+      ],
+      "require": {
+        "hosted erasure checks the held subjects against both current unit closures and version masks": "(?s)fn check_answer_erasure.*?let masks = self\\.snapshot\\(\\)\\.lineage_erasures\\(\\);\\s*erasure\\.check\\(\\s*\\|unit\\| masks\\.closes\\(&unit\\.0\\) \\|\\| self\\.meta\\.shard_placement\\(\\)\\.is_unit_erased\\(&unit\\.0\\),\\s*\\|table, version\\| crate::index::hidden\\(masks, table, version\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/recorded_answer.rs"
+      ],
+      "require": {
+        "the same held erasure premise applies to staged-free recipe registration": "(?s)pub fn into_live_witness.*?check_erasure\\(&self\\.erasure\\)\\?;\\s*if !self\\.query\\.staged\\.is_empty\\(\\)",
+        "the held address authenticates the captured erasure dependencies": "(?s)recorded\\.erasure = recorded\\.capture_erasure\\(source, budget, definitions, scope\\)\\.await\\?;.*?let held = HeldAnswer \\{[^}]*erasure: self\\.erasure\\.clone\\(\\),\\s*\\};.*?AnswerHandle::from_body\\("
       }
     }
   ]

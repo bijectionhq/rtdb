@@ -711,7 +711,19 @@ impl Collector {
                         .chain(owners.retired.iter().copied())
                         .collect();
                     for database in answer_databases {
-                        rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.storage.store()), database).purge().await?;
+                        use rtdb_typed::recorded_answer::RecordedAnswer;
+                        rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.storage.store()), database)
+                            .purge_matching(|body| {
+                                // Placed custody still retires the whole manifest and its extents.
+                                if !RecordedAnswer::is_held_body(body) { return Ok(true); }
+                                let erasure = RecordedAnswer::held_erasure(body)?;
+                                Ok(erasure.intersects(
+                                    |unit| entry.units.contains(&unit.0),
+                                    |table, version| subjects.slot(
+                                        table, rtdb_value::id::Iid(version.iid), Timestamp(version.system_from), version.ordinal,
+                                    ).is_some(),
+                                ))
+                            }).await?;
                     }
                     // The purge receipt dates each settled surface from this record.
                     let at_micros = self.time.bounded().await.ok().map(|now| now.upper().0);

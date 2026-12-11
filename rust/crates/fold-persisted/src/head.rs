@@ -692,6 +692,15 @@ impl crate::snapshot::ReadBasis for HeadState {
 }
 
 impl HeadState {
+    /// Checks the erase premise of the particular observation under this admitted head.
+    pub fn check_answer_erasure(&self, erasure: &rtdb_typed::recorded_answer::AnswerErasure) -> Result<()> {
+        let masks = self.snapshot().lineage_erasures();
+        erasure.check(
+            |unit| masks.closes(&unit.0) || self.meta.shard_placement().is_unit_erased(&unit.0),
+            |table, version| crate::index::hidden(masks, table, version),
+        )
+    }
+
     pub fn erasure_fingerprint(&self) -> [u8; 32] {
         use rtdb_fold_core::erasure::{EraseBasis, EraseHead};
         use sha2::{Digest, Sha256};

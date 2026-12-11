@@ -20,6 +20,7 @@ use rtdb_typed::{
     model::{Defined, SectionCoverage, TableName, held_table},
     query::{Query, Shape},
     read::{self, AdapterOrigin, AdapterRow, KeyIndex, LocalRankedSections, OwnerSectionSource, RankedSectionViews, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
+    recorded_answer::RecordedAnswer,
     seek::Index,
 };
 use rtdb_value::{
@@ -45,13 +46,13 @@ use crate::feeds::{AdapterChanges, AdapterChangesRequest};
 /// `work` is read off the same view as the answers, in request order when asked for.
 #[derive(Debug)]
 pub struct AdapterRows {
-    pub erasure_fingerprint: [u8; 32],
     pub cut: Cut,
     pub incarnation: u64,
     /// One owner can supply complete ordered commit evidence for this cut.
     pub local_sections: bool,
     pub register: rtdb_format::census::CensusRegister,
     pub answers: Vec<TypedAnswer>,
+    pub recorded_answers: Vec<Option<RecordedAnswer>>,
     pub frame_digest: Option<[u8; 32]>,
     pub exact_seal: Option<rtdb_log::writer_seal::WriterSeal>,
     /// The certificate of a cut across owners (SHARD-v2 R58): home's Mark at or above the cut and each touched owner's seal. Best
@@ -80,7 +81,7 @@ pub async fn read_typed(head: &CapturedHead, storage: &DatabaseFiles, queries: &
         Some(position) => head.census_register_at(position).clone(),
         None => head.census_register().clone(),
     };
-    read_typed_at(head, storage, queries, cut, register, scope, None, &work.into()).await
+    read_typed_at(head, storage, queries, cut, register, scope, None, true, &work.into()).await
 }
 
 fn whole() -> Result<TypedRange> {
@@ -105,7 +106,7 @@ async fn seek_ranges(
 pub(crate) async fn read_typed_at(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], mut cut: Cut,
     register: rtdb_format::census::CensusRegister, scope: &ReaderScope,
-    shard_read: Option<(&ShardReads, &ReadAdmission)>, work: &read::ReadWork,
+    shard_read: Option<(&ShardReads, &ReadAdmission)>, record_answers: bool, work: &read::ReadWork,
 ) -> Result<AdapterRows> {
     let placed_database = !head.shard_placement().is_absent();
     let indexed = queries.iter().any(|query| query.predicate.has_membership());
@@ -139,8 +140,7 @@ pub(crate) async fn read_typed_at(
     opened.insert(registry.clone());
     let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
     let definitions = registered(&captured, &mut admission).await?;
-    let erasure_fingerprint = head.erasure_fingerprint();
-    let mut erasures = erasure_fingerprint;
+    let mut erasures = head.erasure_fingerprint();
     let mut source = DurableSections {
         head, storage, cut, scope, range: captured, units: None,
         derivation: TypedDerivation { cut_time: cut.system_time, definitions: definitions.clone() },
@@ -163,6 +163,16 @@ pub(crate) async fn read_typed_at(
         &mut source, &mut admission, &definitions, queries, cut, scope,
         erasures, head.incarnation_at(head.cut().basis.position()), clock, work,
     ).await?;
+    let incarnation = head.incarnation_at(cut.basis.position());
+    let local_sections = head.shard_placement().is_absent();
+    let mut recorded_answers = Vec::new();
+    if record_answers {
+        recorded_answers.reserve(queries.len());
+        for (query, answer) in queries.iter().zip(&result.answers) {
+            let recorded = RecordedAnswer::record(&source, &mut admission, &definitions, cut, incarnation, scope, query, answer).await?;
+            recorded_answers.push(recorded.filter(|answer| local_sections || !answer.requires_local_signed_replay()));
+        }
+    }
     let certificate = match (&source.placed, source.shard_read) {
         (Some(placed), Some((reads, _))) => reads.certificate(&placed.pin).await.ok().flatten(),
         _ => None,
@@ -171,9 +181,8 @@ pub(crate) async fn read_typed_at(
         crate::read_tokens::AnswerOwners::at(placed.heads.iter().map(|(shard, head)| (*shard, head.fold())))
     });
     Ok(AdapterRows {
-        erasure_fingerprint,
-        cut, incarnation: head.incarnation_at(cut.basis.position()), local_sections: head.shard_placement().is_absent(),
-        register, answers: result.answers, frame_digest: None, exact_seal: None, certificate, work: result.work,
+        cut, incarnation, local_sections,
+        register, answers: result.answers, recorded_answers, frame_digest: None, exact_seal: None, certificate, work: result.work,
         memory: Arc::new(admission), _ranked_pins: source.ranked_pins,
         _placed_pin: source.placed.map(|placed| placed.pin),
         answer_owners,

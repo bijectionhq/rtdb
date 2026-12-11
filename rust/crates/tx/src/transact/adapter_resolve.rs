@@ -685,7 +685,7 @@ fn answer_changed(
     owner_kept: Option<&dyn super::OwnerKept>,
     replay: Option<(&super::answer_replay::AnswerReplays, &(Vec<u8>, rtdb_value::hash::Digest))>,
 ) -> Result<WitnessCheck> {
-    if answer.erasure_fingerprint() != view.head.erasure_fingerprint() {
+    if view.head.check_answer_erasure(answer.erasure()).is_err() {
         return Ok(WitnessCheck::Invalid);
     }
     let check = match judged {

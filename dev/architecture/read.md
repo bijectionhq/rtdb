@@ -140,7 +140,9 @@ The unchanged judge folds the admitted owner parts into one version line at the 
 An expiry matches the same keys and statistics as a signed withdrawal.
 Scope unsupported by the single-owner judge uses the place-wide dependency, including staged pages, whole-table selections and text interval reads of valid-time tables.
 `Answer.recorded_answer` seals a fixed-width content address under the database's answer-handle purpose.
-The held record carries the scope and cut, signed candidate ranges, clocks, an erasure fingerprint, the answer digest and a digest of the recipe.
+The held record carries the scope and cut, signed candidate ranges, clocks, admitted unit digests and opaque version identities, the answer digest and a digest of the recipe.
+The read captures those identities at its pinned cut from the selected data places and registry ranges under their own R18 and R52 visibility.
+Guards, failed-guard conflict sealing and Changes registration check the same dependency premise against the current mask.
 The client echoes `Answer.answer_recipe` in `Guard.answer_recipe` with the handle.
 The recipe carries the residual, shape, cursor and staged operands under its own token purpose.
 Place selectors and registry intervals are represented once in held evidence.
@@ -150,7 +152,9 @@ Only reads that open an owner pin need placed custody, so a read served by home'
 Each extent is stored in its owner's database and the manifest binds the erase certificate of the heads that answered the read.
 Both ordinary guards and failed-guard conflict evidence open the same authenticated handle through database custody.
 A missing extent, a retired cut or a superseded erase certificate is refused as `InvalidReadWitness`.
-The single-log floor and restore retire expired records, and the R53 family purge retires held records before recording settlement.
+The single-log floor and restore retire expired records.
+The R53 family purge retires single-log holds whose unit digests or version identities intersect that erase before recording settlement.
+Placed custody still retires all its manifest records and extents on that purge.
 Live subscription summary inputs may contain grouped values and are kept on the live witness path.
 The adapter advertises the handle as `typed.held-answer`.
 The node's shared read memory funds typed row seeks, section views, definitions and change pages, for both live and sealed reads.
