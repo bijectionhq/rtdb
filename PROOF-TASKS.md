@@ -3713,3 +3713,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.1 M5b and §2.10.9 (SL′), `spec/shard.allium` `OwnerCopySettlement`, `verification/rtdb/shells/owner-copy-reseal.json`.
 - mutation-controls: Recover from the log's new next address, retry an already-landed copy, retry after the address changed, or admit the later batch while the copy is unknown.
 - shell classifications: MOVED — the successful participant copy settlement binds to same-seat read-back and preserves the existing ordered loss reconciliation. The R79 CR9 port binding covers both append branches after segment registration, and the seat binding still requires fresh registration before retry. LOST — none.
+
+### R87 step 6c, R40 reservation-book equivalence model
+
+- status: todo
+- files: verification/tla/ReservationBookR40.tla, verification/cases/tla-ReservationBookR40.json
+- obligation: At first Prepare convert live sequence turns in FIFO order and lapse the turns without a version. After answering a new ticket, each available footprint owner has its turn through a Place; a restarting owner must restore its book before it judges. An overlapping rival receives the same verdict as with the central book and is answered only after every footprint owner durably records the turn.
+- maps-to: R87 §2.6 M10 and §11, SHARD-v2 R40.
+- mutation-controls: reverse conversion, admit a Reserve after the carry, answer before all owners acknowledge, admit a decision before recovery, and answer a deferred rival with only one durable footprint copy.
+- runtime handoff: Bind the model to the owner's copied footprint and intake fence once A20-P lands. Bind the durable-decision action to the X2 guard receipt and the atomic R91 redemption row once key owners can participate.

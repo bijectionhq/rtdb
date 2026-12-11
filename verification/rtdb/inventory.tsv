@@ -632,6 +632,20 @@ verification/tla/EscrowMergeCompletionR59.tla	-	tla	keep	r-w2-replication	R59 es
 verification/tla/EscrowMergeCompletionR59AtPlace.cfg	-	tla	keep	r-w2-replication	R59 escrow merge adoption and completion	design	active
 verification/tla/EscrowMergeCompletionR59FoldEarly.cfg	-	tla	keep	r-w2-replication	R59 escrow merge adoption and completion	design	active
 verification/tla/EscrowMergeCompletionR59GiverSpends.cfg	-	tla	keep	r-w2-replication	R59 escrow merge adoption and completion	design	active
+verification/tla/EscrowParentPlacementR59.cfg	-	tla	keep	r87-books	R59 placed escrow parents and IID cutover	design	active
+verification/tla/EscrowParentPlacementR59.tla	-	tla	keep	r87-books	R59 placed escrow parents and IID cutover	design	active
+verification/tla/EscrowParentPlacementR59AcceptLegacy.cfg	-	tla	keep	r87-books	R59 placed escrow parents and IID cutover	design	active
+verification/tla/EscrowParentPlacementR59HomePin.cfg	-	tla	keep	r87-books	R59 placed escrow parents and IID cutover	design	active
+verification/tla/TypedPlaceHint.cfg	-	tla	keep	r87-books	R91 base-row cell and advisory owner	design	active
+verification/tla/TypedPlaceHint.tla	-	tla	keep	r87-books	R91 base-row cell and advisory owner	design	active
+verification/tla/TypedPlaceHintTrustHint.cfg	-	tla	keep	r87-books	R91 base-row cell and advisory owner	design	active
+verification/tla/ReservationBookR40.cfg	-	tla	keep	r87-books	R40 per-owner book conversion, handoff and recovery	design	active
+verification/tla/ReservationBookR40.tla	-	tla	keep	r87-books	R40 per-owner book conversion, handoff and recovery	design	active
+verification/tla/ReservationBookR40EarlyTicket.cfg	-	tla	keep	r87-books	R40 per-owner book conversion, handoff and recovery	design	active
+verification/tla/ReservationBookR40LateIntake.cfg	-	tla	keep	r87-books	R40 per-owner book conversion, handoff and recovery	design	active
+verification/tla/ReservationBookR40PartialDurability.cfg	-	tla	keep	r87-books	R40 per-owner book conversion, handoff and recovery	design	active
+verification/tla/ReservationBookR40ReverseConversion.cfg	-	tla	keep	r87-books	R40 per-owner book conversion, handoff and recovery	design	active
+verification/tla/ReservationBookR40SkipRecovery.cfg	-	tla	keep	r87-books	R40 per-owner book conversion, handoff and recovery	design	active
 verification/tla/EscrowSplitR59.cfg	-	tla	keep	r-w2-replication	R59 escrow split conservation	design	active
 verification/tla/EscrowSplitR59.tla	-	tla	keep	r-w2-replication	R59 escrow split conservation	design	active
 verification/tla/EscrowSplitR59AfterPlace.cfg	-	tla	keep	r-w2-replication	R59 escrow split conservation	design	active

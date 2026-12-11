@@ -1,0 +1,37 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/ReservationBookR40.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-reservation-book-r40",
+      "config": "verification/tla/ReservationBookR40.cfg"
+    },
+    {
+      "name": "tlc-reservation-book-r40-reverse-conversion",
+      "config": "verification/tla/ReservationBookR40ReverseConversion.cfg",
+      "violation": "ConversionPreservesOrder"
+    },
+    {
+      "name": "tlc-reservation-book-r40-late-intake",
+      "config": "verification/tla/ReservationBookR40LateIntake.cfg",
+      "violation": "AnsweredTurnAvailable"
+    },
+    {
+      "name": "tlc-reservation-book-r40-early-ticket",
+      "config": "verification/tla/ReservationBookR40EarlyTicket.cfg",
+      "violation": "AnsweredTurnAvailable"
+    },
+    {
+      "name": "tlc-reservation-book-r40-skip-recovery",
+      "config": "verification/tla/ReservationBookR40SkipRecovery.cfg",
+      "violation": "LocalMatchesCentral"
+    },
+    {
+      "name": "tlc-reservation-book-r40-partial-durability",
+      "config": "verification/tla/ReservationBookR40PartialDurability.cfg",
+      "violation": "ConflictDurableEverywhere"
+    }
+  ]
+}
