@@ -5,11 +5,11 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bincode::Options;
 use prost::Message;
 use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LedgerBoundary, LedgerTarget};
-use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{ErasePartition, OwnerPartial, PlaceEpochs, PublishedCorrection, SourceDeltas, legacy}};
-use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, schema::{Ancestor, Schema, SchemaId}, timestamp::Timestamp};
+use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{ErasePartition, OwnerPartial, PlaceEpochs, PublishedCorrection, SourceDeltas}};
+use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, schema::{Schema, SchemaId}, timestamp::Timestamp};
 
 use super::{DbHead, HistoryCorrection};
-use crate::{proto, schemas::{AXIS_TEXT_EPOCHS_ID, CORPUS_TEXT_EPOCHS_ID, NONEXPIRING_TEXT_EPOCHS_ID, SAMPLED_TEXT_EPOCHS_ID, TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME, UNPARTITIONED_TEXT_EPOCHS_ID}, sections::{TextEraseCorrections, TextEraseSources}};
+use crate::{proto, schemas::{TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME}, sections::{TextEraseCorrections, TextEraseSources}};
 
 /// Where a partial an owner holds of a place came from (SHARD-v2 R57 §3.1): the giver's shard and the version of the `Place`
 /// that moved it to this owner. Never the shard alone, so a round trip of the same shards never overwrites one absorption
@@ -908,28 +908,6 @@ impl DbHead {
 impl Schema for TextEpochs {
     const NAME: &'static str = TEXT_EPOCHS_SNAPSHOT_NAME;
     const ID: SchemaId = TEXT_EPOCHS_SNAPSHOT_ID;
-    const ANCESTORS: &'static [Ancestor<Self>] = &[
-        Ancestor {
-            id: UNPARTITIONED_TEXT_EPOCHS_ID,
-            decode_and_upgrade: Self::decode_unpartitioned,
-        },
-        Ancestor {
-            id: NONEXPIRING_TEXT_EPOCHS_ID,
-            decode_and_upgrade: Self::decode_nonexpiring,
-        },
-        Ancestor {
-            id: CORPUS_TEXT_EPOCHS_ID,
-            decode_and_upgrade: Self::decode_corpus,
-        },
-        Ancestor {
-            id: AXIS_TEXT_EPOCHS_ID,
-            decode_and_upgrade: Self::decode_axes,
-        },
-        Ancestor {
-            id: SAMPLED_TEXT_EPOCHS_ID,
-            decode_and_upgrade: Self::decode_sample_clocks,
-        },
-    ];
 
     fn encode(&self) -> Result<Vec<u8>> {
         let places: BTreeMap<_, _> = self.images.iter().collect();
@@ -991,61 +969,6 @@ impl TextEpochs {
         Ok(Self::from_images(places))
     }
 
-    fn decode_unpartitioned(bytes: &[u8]) -> Result<Self> {
-        let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
-        if !snapshot.partitions.is_empty() || !snapshot.partitions_with_expiry.is_empty() || !snapshot.partitions_with_axes.is_empty()
-            || !snapshot.partitions_with_sample_clocks.is_empty() || !snapshot.partitions_with_source_histories.is_empty()
-        { return Err(invalid()); }
-        let places: BTreeMap<(SectionKey, Vec<u8>), legacy::Corpus> = codec()
-            .with_limit(snapshot.places.len() as u64).deserialize(&snapshot.places).map_err(|_| invalid())?;
-        Ok(Self::from_images(places.into_iter().map(|(key, era)| {
-            Ok((key, Arc::new(PlaceEpochs::from_unlabelled(Arc::new(era.upgrade()?)))))
-        }).collect::<Result<Vec<_>>>()?))
-    }
-
-    fn decode_nonexpiring(bytes: &[u8]) -> Result<Self> {
-        let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
-        if !snapshot.places.is_empty() || !snapshot.partitions_with_expiry.is_empty() || !snapshot.partitions_with_axes.is_empty()
-            || !snapshot.partitions_with_sample_clocks.is_empty() || !snapshot.partitions_with_source_histories.is_empty()
-        { return Err(invalid()); }
-        let places: BTreeMap<(SectionKey, Vec<u8>), legacy::Labels> = codec()
-            .with_limit(snapshot.partitions.len() as u64).deserialize(&snapshot.partitions).map_err(|_| invalid())?;
-        Ok(Self::from_images(places.into_iter().map(|(key, images)| Ok((key, Arc::new(images.upgrade()?))))
-            .collect::<Result<Vec<_>>>()?))
-    }
-
-    fn decode_corpus(bytes: &[u8]) -> Result<Self> {
-        let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
-        if !snapshot.places.is_empty() || !snapshot.partitions.is_empty() || !snapshot.partitions_with_axes.is_empty()
-            || !snapshot.partitions_with_sample_clocks.is_empty() || !snapshot.partitions_with_source_histories.is_empty()
-        { return Err(invalid()); }
-        let places: BTreeMap<(SectionKey, Vec<u8>), legacy::Place> = codec().with_limit(snapshot.partitions_with_expiry.len() as u64)
-            .deserialize(&snapshot.partitions_with_expiry).map_err(|_| invalid())?;
-        Ok(Self::from_images(places.into_iter().map(|(key, place)| Ok((key, Arc::new(place.upgrade()?))))
-            .collect::<Result<Vec<_>>>()?))
-    }
-
-    fn decode_axes(bytes: &[u8]) -> Result<Self> {
-        let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
-        if !snapshot.places.is_empty() || !snapshot.partitions.is_empty() || !snapshot.partitions_with_expiry.is_empty()
-            || !snapshot.partitions_with_sample_clocks.is_empty() || !snapshot.partitions_with_source_histories.is_empty()
-        { return Err(invalid()); }
-        let bytes = snapshot.partitions_with_axes;
-        let places: BTreeMap<(SectionKey, Vec<u8>), legacy::AxesPlace> = codec()
-            .with_limit(bytes.len() as u64).deserialize(&bytes).map_err(|_| invalid())?;
-        Ok(Self::from_images(places.into_iter().map(|(key, place)| (key, Arc::new(place.upgrade())))))
-    }
-
-    fn decode_sample_clocks(bytes: &[u8]) -> Result<Self> {
-        let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
-        if !snapshot.places.is_empty() || !snapshot.partitions.is_empty() || !snapshot.partitions_with_expiry.is_empty()
-            || !snapshot.partitions_with_axes.is_empty() || !snapshot.partitions_with_source_histories.is_empty()
-        { return Err(invalid()); }
-        let bytes = snapshot.partitions_with_sample_clocks;
-        let places: BTreeMap<(SectionKey, Vec<u8>), legacy::SampledPlace> = codec()
-            .with_limit(bytes.len() as u64).deserialize(&bytes).map_err(|_| invalid())?;
-        Ok(Self::from_images(places.into_iter().map(|(key, place)| (key, Arc::new(place.upgrade())))))
-    }
 }
 
 fn codec() -> impl Options {

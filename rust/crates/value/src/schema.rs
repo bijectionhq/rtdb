@@ -7,22 +7,12 @@ use crate::error::{Anomaly, Result};
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct SchemaId(pub [u8; 32]);
 
-pub struct Ancestor<T> {
-    pub id: SchemaId,
-    pub decode_and_upgrade: fn(&[u8]) -> Result<T>,
-}
-
 pub trait Schema: Sized + 'static {
     const NAME: &'static str;
     const ID: SchemaId;
-    const ANCESTORS: &'static [Ancestor<Self>] = &[];
 
     fn encode(&self) -> Result<Vec<u8>>;
     fn try_decode(bytes: &[u8]) -> Result<Self>;
-
-    fn reads(id: SchemaId) -> bool {
-        id == Self::ID || Self::ANCESTORS.iter().any(|ancestor| ancestor.id == id)
-    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -66,10 +56,7 @@ impl Framed {
         if self.schema == T::ID {
             return T::try_decode(&self.bytes);
         }
-        match T::ANCESTORS.iter().find(|ancestor| ancestor.id == self.schema) {
-            Some(ancestor) => (ancestor.decode_and_upgrade)(&self.bytes),
-            None => Err(behind_schema(&self.family, self.schema)),
-        }
+        Err(behind_schema(&self.family, self.schema))
     }
 }
 
@@ -110,5 +97,11 @@ mod tests {
         assert_eq!(framed.schema().0, [0x4d; 32]);
         assert_eq!(framed.bytes(), b"\x78\x56\x34\x12");
         assert_eq!(framed.decode::<Counter>().unwrap(), Counter(0x1234_5678));
+    }
+
+    #[test]
+    fn matching_payload_with_a_different_schema_identity_is_refused() {
+        let frame = Framed::from_parts(Counter::NAME.into(), SchemaId([1; 32]), 3_u32.to_le_bytes().to_vec());
+        assert_eq!(frame.decode::<Counter>().unwrap_err().code, crate::errors::BEHIND_SCHEMA);
     }
 }

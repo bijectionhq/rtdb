@@ -9,11 +9,11 @@ use rtdb_value::{
     coord::{Cut, TimedCut},
     error::{Anomaly, Result},
     id::TableRef,
-    schema::{Ancestor, Schema, SchemaId},
+    schema::{Schema, SchemaId},
     timestamp::Timestamp,
 };
 
-use crate::{proto, schemas::{NUMERIC_TEXT_ERASE_CORRECTIONS_ID, TEXT_ERASE_CORRECTIONS_ID, TEXT_ERASE_CORRECTIONS_NAME}};
+use crate::{proto, schemas::{TEXT_ERASE_CORRECTIONS_ID, TEXT_ERASE_CORRECTIONS_NAME}};
 
 pub type TextErasePartitions = BTreeMap<(SectionKey, Vec<u8>), BTreeMap<TextLabel, ErasePartition>>;
 pub type TextEraseSources = BTreeMap<(SectionKey, Vec<u8>), SourceErase>;
@@ -108,12 +108,6 @@ impl TextEraseCorrections {
         (self.places, self.sources)
     }
 
-    fn decode_numeric(bytes: &[u8]) -> Result<Self> {
-        let frame = proto::TextEraseCorrections::decode(bytes).map_err(|_| invalid())?;
-        if !frame.source_transitions.is_empty() { return Err(invalid()); }
-        Self::decode_frame(frame)
-    }
-
     fn decode_frame(frame: proto::TextEraseCorrections) -> Result<Self> {
         let database = frame.database.and_then(|id| id.try_into().ok()).ok_or_else(invalid)?;
         let basis = Cut::new(database, frame.version.ok_or_else(invalid)?);
@@ -133,9 +127,6 @@ impl TextEraseCorrections {
 impl Schema for TextEraseCorrections {
     const NAME: &'static str = TEXT_ERASE_CORRECTIONS_NAME;
     const ID: SchemaId = TEXT_ERASE_CORRECTIONS_ID;
-    const ANCESTORS: &'static [Ancestor<Self>] = &[
-        Ancestor { id: NUMERIC_TEXT_ERASE_CORRECTIONS_ID, decode_and_upgrade: Self::decode_numeric },
-    ];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::TextEraseCorrections {

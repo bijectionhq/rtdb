@@ -6,10 +6,10 @@ use rtdb_value::{
     coord::Version,
     error::{Anomaly, Result},
     id::TableRef,
-    schema::{Ancestor, Schema, SchemaId},
+    schema::{Schema, SchemaId},
 };
 
-use crate::{proto, schemas::{POSITIONED_ROW_ADDRESSES_ID, ROUTING_ROW_ADDRESSES_ID, ROW_ADDRESSES_ID, ROW_ADDRESSES_NAME}};
+use crate::{proto, schemas::{ROW_ADDRESSES_ID, ROW_ADDRESSES_NAME}};
 
 /// One row event's address: which table, where it lies, who owned it at the commit's cut, and whether the table governs visibility.
 /// It holds no cell value, no image, no row key and no label, so nothing erasable survives in it (SHARD-v2 R61: positions are
@@ -129,16 +129,6 @@ impl RowAddresses {
         (!rows.is_empty()).then_some(Self { events: Events::Routed(Routed { rows, writer_receipts }), ..*self })
     }
 
-    fn decode_routing(bytes: &[u8]) -> Result<Self> {
-        let frame = proto::RowAddresses::decode(bytes).map_err(|_| invalid())?;
-        if !frame.writer_receipts.is_empty() || !frame.slots.is_empty() {
-            return Err(invalid());
-        }
-        let database = frame.database.and_then(|id| id.try_into().ok()).ok_or_else(invalid)?;
-        let version = Version(frame.version.ok_or_else(invalid)?);
-        Self::new(database, version, Self::decode_rows(frame.rows)?)
-    }
-
     fn decode_rows(rows: Vec<proto::RowAddress>) -> Result<Vec<RowAddress>> {
         rows.into_iter().map(|row| Ok(RowAddress {
             table: TableRef::new(row.table_schema.ok_or_else(invalid)?, row.table_name.ok_or_else(invalid)?),
@@ -174,11 +164,11 @@ impl RowAddresses {
         })
     }
 
-    pub(crate) fn from_proto(frame: proto::RowAddresses, admits_slots: bool) -> Result<Self> {
+    pub(crate) fn from_proto(frame: proto::RowAddresses) -> Result<Self> {
         let database = frame.database.and_then(|id| id.try_into().ok()).ok_or_else(invalid)?;
         let version = Version(frame.version.ok_or_else(invalid)?);
         if !frame.slots.is_empty() {
-            if !admits_slots || !frame.rows.is_empty() || !frame.writer_receipts.is_empty() {
+            if !frame.rows.is_empty() || !frame.writer_receipts.is_empty() {
                 return Err(invalid());
             }
             let slots = frame.slots.into_iter().map(|slot| Ok(RowSlot {
@@ -196,19 +186,13 @@ impl RowAddresses {
 impl Schema for RowAddresses {
     const NAME: &'static str = ROW_ADDRESSES_NAME;
     const ID: SchemaId = ROW_ADDRESSES_ID;
-    const ANCESTORS: &'static [Ancestor<Self>] = &[
-        Ancestor { id: POSITIONED_ROW_ADDRESSES_ID, decode_and_upgrade: |bytes| {
-            Self::from_proto(proto::RowAddresses::decode(bytes).map_err(|_| invalid())?, false)
-        } },
-        Ancestor { id: ROUTING_ROW_ADDRESSES_ID, decode_and_upgrade: Self::decode_routing },
-    ];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(self.to_proto()?.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        Self::from_proto(proto::RowAddresses::decode(bytes).map_err(|_| invalid())?, true)
+        Self::from_proto(proto::RowAddresses::decode(bytes).map_err(|_| invalid())?)
     }
 }
 
@@ -284,27 +268,11 @@ mod tests {
         assert!(frame.rows.is_empty() && frame.writer_receipts.is_empty());
         assert_eq!(RowAddresses::try_decode(&frame.encode_to_vec()).unwrap(), local);
         assert!(Framed::from_parts(
-            RowAddresses::NAME.to_owned(), POSITIONED_ROW_ADDRESSES_ID, frame.encode_to_vec(),
+            RowAddresses::NAME.to_owned(), SchemaId([0x55; 32]), frame.encode_to_vec(),
         ).decode::<RowAddresses>().is_err());
         let routed = RowAddresses::from_writer([4; 16], Version(9), vec![(address(Cell::At(1), true), [2; 32])]).unwrap();
         let mixed = proto::RowAddresses { slots: frame.slots, ..routed.to_proto().unwrap() };
         assert!(RowAddresses::try_decode(&mixed.encode_to_vec()).is_err());
     }
 
-    #[test]
-    fn a_routing_only_address_decodes_under_its_signed_schema_without_inventing_receipts() {
-        use rtdb_value::schema::Framed;
-
-        let addresses = RowAddresses::from_writer([4; 16], Version(9), vec![(address(Cell::Home, true), [1; 32])]).unwrap();
-        let mut frame = proto::RowAddresses::decode(addresses.encode().unwrap().as_slice()).unwrap();
-        let old = |frame: &proto::RowAddresses| Framed::from_parts(
-            RowAddresses::NAME.to_owned(), ROUTING_ROW_ADDRESSES_ID, frame.encode_to_vec(),
-        ).decode::<RowAddresses>();
-        assert!(old(&frame).is_err());
-        frame.writer_receipts.clear();
-        let read = old(&frame).unwrap();
-        assert_eq!(read.rows(), addresses.rows());
-        assert!(read.positioned_rows().is_none());
-        assert!(read.encode().is_err());
-    }
 }

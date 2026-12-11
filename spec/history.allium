@@ -1,4 +1,6 @@
 -- allium: 3
+-- Each persisted family admits one schema identity and has one current decoder.
+-- Frame reading, restoration and candidate admission refuse a different schema identity.
 -- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
 -- restore chains, derived-salt openings, signed births, and intra-database shard stream coordinates.
 -- The shard records that fold into the head (global metadata, placement) are specified in shard.allium.

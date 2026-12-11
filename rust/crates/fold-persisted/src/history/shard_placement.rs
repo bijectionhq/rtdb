@@ -13,12 +13,12 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use prost::Message;
 use rtdb_format::log_record::shard::{LastGrant, MarkIssued, PlaceRange, ReservationEvent, ShardId, ShardRecord};
-use rtdb_value::schema::{Ancestor, Framed, Schema, SchemaId};
+use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_history::{Register, Section};
 use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::Place, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::{proto, schemas::{BEFORE_REQUIREMENT_SHARD_PLACEMENT_SNAPSHOT_ID, PRE_MARK_FOLD_SHARD_PLACEMENT_SNAPSHOT_ID, PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID, PRE_ISSUED_SHARD_PLACEMENT_SNAPSHOT_ID, PRE_MERGED_SHARD_PLACEMENT_SNAPSHOT_ID, PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME, UNFENCED_SHARD_PLACEMENT_SNAPSHOT_ID, UNNAMED_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID}};
+use crate::{proto, schemas::{SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME}};
 use super::unit_scope::{AnchorChange, CarriedScopes, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes};
 
 mod mark_fold;
@@ -1388,23 +1388,6 @@ impl Register<crate::history::IndexHead> for ShardPlacement {
 impl Schema for ShardPlacement {
     const NAME: &'static str = SHARD_PLACEMENT_SNAPSHOT_NAME;
     const ID: SchemaId = SHARD_PLACEMENT_SNAPSHOT_ID;
-    /// The snapshot that kept its ranges as four-byte prefixes (SHARD-v2 R57 §2), read as the cells they mean. A node that
-    /// predates cells reads none of the current schema: it refuses a snapshot it cannot read rather than read it as unplaced.
-    const ANCESTORS: &'static [Ancestor<Self>] = &[
-        // The snapshot before the Mark fold (R79 §3.1) reads as one that folded no trail, tenure or segment.
-        Ancestor { id: PRE_MARK_FOLD_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode },
-        // The snapshot before the merged givers (SHARD-v2 R60 P1 §4 P2′) reads as one where no merge retired a database it records.
-        Ancestor { id: PRE_MERGED_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode },
-        // The snapshot before the issued bounds (SHARD-v2 R60 §1 F1) reads as one where no shard was issued anything.
-        Ancestor { id: PRE_ISSUED_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode },
-        Ancestor { id: BEFORE_REQUIREMENT_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode },
-        Ancestor { id: PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::decode_prefixes },
-        Ancestor { id: PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode },
-        // A receipt that names no principal is never replayed to anyone, only refused (SHARD-v2 R40).
-        Ancestor { id: UNNAMED_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode },
-        // The schema before the reservation book's restore fence (SHARD-v2 R60 §3): it holds none.
-        Ancestor { id: UNFENCED_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode },
-    ];
 
     fn encode(&self) -> Result<Vec<u8>> {
         let stream = |(&shard, stream): (&u32, &OwnStream)| proto::OwnStreamEntry {
@@ -1482,31 +1465,6 @@ impl Schema for ShardPlacement {
 }
 
 impl ShardPlacement {
-    /// The snapshot of the schema before cells: its ranges are four-byte prefixes `[start, end)`, read as the cells
-    /// `[start << 32, end << 32)` (SHARD-v2 R57 §2).
-    fn decode_prefixes(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() > MAX_PLACEMENT_SNAPSHOT_BYTES {
-            return Err(invalid_snapshot("The placement snapshot is over its byte budget"));
-        }
-        let mut snapshot = proto::ShardPlacementSnapshot::decode(bytes).map_err(|error| invalid_snapshot(error.to_string()))?;
-        if !snapshot.cells.is_empty() {
-            return Err(invalid_snapshot("A prefix placement snapshot holds no cell range"));
-        }
-        let field = |name: &str| invalid_snapshot(format!("The placement snapshot requires {name}"));
-        let mut cells = Vec::new();
-        for range in std::mem::take(&mut snapshot.ranges) {
-            let (start, end) = (range.start.ok_or_else(|| field("a range start"))?, range.end.ok_or_else(|| field("a range end"))?);
-            if end > 1 << 32 {
-                return Err(invalid_snapshot("Placement ranges must be nonempty, disjoint and in prefix order"));
-            }
-            cells.push(proto::PlacedCellEntry {
-                start: Some(u64::from(start) << 32), end: (end < 1 << 32).then(|| end << 32), shard: range.shard,
-            });
-        }
-        snapshot.cells = cells;
-        Self::from_snapshot(snapshot)
-    }
-
     fn from_snapshot(snapshot: proto::ShardPlacementSnapshot) -> Result<Self> {
         let field = |name: &str| invalid_snapshot(format!("The placement snapshot requires {name}"));
         let not_home = |shard: u32| if shard == ShardId::HOME.0 { Err(invalid_snapshot("Home's placement is implicit")) } else { Ok(shard) };
@@ -2310,29 +2268,6 @@ mod tests {
     }
 
     #[test]
-    fn a_snapshot_of_the_schema_before_cells_reads_its_prefix_ranges_as_the_cells_they_mean() {
-        let legacy = proto::ShardPlacementSnapshot {
-            version: Some(7),
-            ranges: vec![
-                proto::PlacedRangeEntry { start: Some(0x40), end: Some(0x80), shard: Some(1) },
-                proto::PlacedRangeEntry { start: Some(0xc0), end: Some(1 << 32), shard: Some(2) },
-            ],
-            epochs: vec![proto::ShardEpochEntry { shard: Some(1), epoch: Some(3) }, proto::ShardEpochEntry { shard: Some(2), epoch: Some(1) }],
-            ..Default::default()
-        }.encode_to_vec();
-        let upgraded = ShardPlacement::decode_prefixes(&legacy).unwrap();
-        assert_eq!(upgraded.version(), 7);
-        assert_eq!(upgraded.ranges_of(ShardId(1)), vec![prefixes(0x40, Some(0x80))]);
-        assert_eq!(upgraded.ranges_of(ShardId(2)), vec![prefixes(0xc0, None)]);
-        assert_eq!(upgraded.owner(cell(0x40, 0)), Owner { shard: ShardId(1), epoch: Some(3) });
-        assert_eq!(upgraded.owner(cell(0x80, 0)).shard, ShardId::HOME);
-        assert_eq!(upgraded.owner(cell(u32::MAX, u32::MAX)).shard, ShardId(2));
-        assert!(ShardPlacement::reads(PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID) && ShardPlacement::reads(SHARD_PLACEMENT_SNAPSHOT_ID), "both schemas are read");
-        let again = ShardPlacement::try_decode(&upgraded.encode().unwrap()).unwrap();
-        assert_eq!(again, upgraded, "the upgrade writes the schema of cells and reads back the same map");
-    }
-
-    #[test]
     fn the_owner_of_a_moved_place_changes_at_the_place_version_and_not_before() {
         let mut placement = ShardPlacement::default();
         placement.place(&[prefixes(0x4000_0000, Some(0x8000_0000))], ShardId(1), 1, 10).unwrap();
@@ -2688,7 +2623,6 @@ mod tests {
             Err(Refusal::Restored { database: [1; 16], fence }));
         let decoded = ShardPlacement::try_decode(&restored.encode().unwrap()).unwrap();
         assert_eq!(decoded, restored, "the fence survives a restart from a root");
-        assert!(ShardPlacement::reads(UNFENCED_SHARD_PLACEMENT_SNAPSHOT_ID), "a root written before the fence is read");
         let again = restored.restore_reservations(50, 45, None);
         assert_eq!(again.reservation_fence().map(|fence| (fence.through, fence.marker)), Some((9, 50)), "a later restore keeps the highest fence");
     }
@@ -2738,7 +2672,6 @@ mod tests {
         } };
         let held = ShardPlacement::default().fold_record(&reserve(3), 12).unwrap();
         let reopened = ShardPlacement::try_decode(&held.encode().unwrap()).unwrap();
-        assert!(ShardPlacement::reads(PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID));
         assert_eq!(held.reservations().count(), 1);
         assert!(held.fold_record(&reserve(4), 13).is_err());
         assert_eq!(held.reservation_charges(Timestamp(850), 0).collect::<Vec<_>>(), reopened.reservation_charges(Timestamp(850), 0).collect::<Vec<_>>());
@@ -2794,7 +2727,6 @@ mod tests {
         assert_eq!(placement.database_at(ShardId(1), 30), None, "no database holds the shard above its merge");
         let decoded = ShardPlacement::try_decode(&placement.encode().unwrap()).unwrap();
         assert_eq!(decoded, placement, "the merged giver survives a restart from a root");
-        assert!(ShardPlacement::reads(PRE_MERGED_SHARD_PLACEMENT_SNAPSHOT_ID), "a root written before the merged givers is read");
         assert!(unmerged.merged_streams().next().is_none(), "a Place that gives home nothing merges nothing");
 
         let forged = proto::ShardPlacementSnapshot {

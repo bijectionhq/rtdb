@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet, btree_map::Entry as MapEntry};
+use std::collections::{BTreeMap, btree_map::Entry as MapEntry};
 
 use prost::Message;
 use rtdb_value::schema::{Framed, Schema, SchemaId, behind_schema};
@@ -16,7 +16,6 @@ pub struct SchemaInventory {
 #[derive(Clone, Debug)]
 struct FamilySchemas {
     write: SchemaId,
-    ancestors: HashSet<SchemaId>,
     /// Read like any family, but admitted only where a path that first writes it says so ([`SchemaInventory::add_lazy`]).
     lazy: bool,
 }
@@ -37,16 +36,12 @@ impl SchemaInventory {
         let MapEntry::Vacant(slot) = self.families.entry(S::NAME) else {
             return Err(Anomaly::from_code(crate::errors::DUPLICATE_CLAIM, format!("Two schemas claim {}", S::NAME)));
         };
-        let ancestors = S::ANCESTORS.iter().map(|ancestor| ancestor.id).collect::<HashSet<_>>();
-        if ancestors.len() != S::ANCESTORS.len() || ancestors.contains(&S::ID) {
-            return Err(invalid(format!("Duplicate schema identity in the lineage of {}", S::NAME)));
-        }
-        slot.insert(FamilySchemas { write: S::ID, ancestors, lazy });
+        slot.insert(FamilySchemas { write: S::ID, lazy });
         Ok(())
     }
 
     pub fn reads(&self, family: &str, id: SchemaId) -> bool {
-        self.families.get(family).is_some_and(|schemas| schemas.write == id || schemas.ancestors.contains(&id))
+        self.families.get(family).is_some_and(|schemas| schemas.write == id)
     }
 
     /// The write schemas an open admits: every family but the lazy ones.
@@ -60,13 +55,7 @@ impl SchemaInventory {
     }
 
     pub fn advertised(&self) -> AdvertisedSchemas {
-        let families = self.families.iter().map(|(&family, schemas)| {
-            let mut ids = Vec::with_capacity(1 + schemas.ancestors.len());
-            ids.push(schemas.write.0);
-            ids.extend(schemas.ancestors.iter().map(|id| id.0));
-            ids.sort_unstable();
-            (family.to_owned(), ids)
-        }).collect();
+        let families = self.families.iter().map(|(&family, schemas)| (family.to_owned(), schemas.write.0)).collect();
         AdvertisedSchemas(families)
     }
 
@@ -82,13 +71,13 @@ impl SchemaInventory {
 
 /// Wire-serializable advertisement of every schema id a pool member reads, per family (Pass B §3.3).
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct AdvertisedSchemas(BTreeMap<String, Vec<[u8; 32]>>);
+pub struct AdvertisedSchemas(BTreeMap<String, [u8; 32]>);
 
 impl AdvertisedSchemas {
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
 
     pub fn reads(&self, family: &str, id: SchemaId) -> bool {
-        self.0.get(family).is_some_and(|ids| ids.contains(&id.0))
+        self.0.get(family) == Some(&id.0)
     }
 
     pub fn reads_admitted(&self, admitted: &AdmittedSchemas) -> bool {
@@ -219,6 +208,7 @@ impl AdmittedSchemas {
     pub fn section(&self) -> Result<Section> { Ok(Framed::encode(&self.0)?.into_untyped()) }
 
     pub fn apply(&self, admission: SchemaAdmitted, inventory: &SchemaInventory) -> Result<Self> {
+        inventory.require_reads(&self.0)?;
         inventory.require_reads(&admission)?;
         let mut admitted = self.clone();
         admitted.0.0.extend(admission.0);
@@ -250,7 +240,6 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::schema::Ancestor;
     use crate::{Entry, RegisterSet};
 
     struct Current;
@@ -259,9 +248,6 @@ mod tests {
     impl Schema for Current {
         const NAME: &'static str = Earlier::NAME;
         const ID: SchemaId = SchemaId([2; 32]);
-        const ANCESTORS: &'static [Ancestor<Self>] = &[
-            Ancestor { id: Earlier::ID, decode_and_upgrade: |bytes| Earlier::try_decode(bytes).map(|_| Current) },
-        ];
 
         fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
         fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
@@ -283,11 +269,12 @@ mod tests {
         new.add::<Current>().unwrap();
         let empty = AdmittedSchemas::default();
         let first = empty.admissions(&old).unwrap().unwrap();
-        let previous = empty.apply(first, &new).unwrap();
-        let next = previous.admissions(&new).unwrap().unwrap();
+        let previous = empty.apply(first, &old).unwrap();
+        assert_eq!(previous.admissions(&new).unwrap_err().code.name, "rtdb.history/behind-schema");
+        let next = empty.admissions(&new).unwrap().unwrap();
         let frame = Framed::encode(&next).unwrap().into_untyped();
-        assert_eq!(previous.fold(&frame, &old).unwrap_err().code.name, "rtdb.history/behind-schema");
-        let advanced = previous.fold(&frame, &new).unwrap();
+        assert_eq!(empty.fold(&frame, &old).unwrap_err().code.name, "rtdb.history/behind-schema");
+        let advanced = empty.fold(&frame, &new).unwrap();
         assert_eq!(advanced.schemas().collect::<Vec<_>>(), vec![(Current::NAME, Current::ID)]);
         assert!(advanced.admissions(&new).unwrap().is_none());
         assert_eq!(advanced.admissions(&old).unwrap_err().code.name, "rtdb.history/behind-schema");
@@ -310,16 +297,16 @@ mod tests {
     }
 
     #[test]
-    fn an_unexpired_member_blocks_admission_only_while_it_reads_the_admitted_head() {
+    fn a_candidate_cannot_replace_the_admitted_schema_with_an_unreadable_identity() {
         let mut old = SchemaInventory::default();
         old.add::<Earlier>().unwrap();
         let mut new = SchemaInventory::default();
         new.add::<Current>().unwrap();
         let empty = AdmittedSchemas::default();
-        let earlier = empty.apply(empty.admissions(&old).unwrap().unwrap(), &new).unwrap();
+        let earlier = empty.apply(empty.admissions(&old).unwrap().unwrap(), &old).unwrap();
         assert!(!earlier.eligible(&new, [&old, &new]));
-        assert!(earlier.eligible(&new, [&new]));
-        let advanced = earlier.apply(earlier.admissions(&new).unwrap().unwrap(), &new).unwrap();
+        assert!(!earlier.eligible(&new, [&new]));
+        let advanced = empty.apply(empty.admissions(&new).unwrap().unwrap(), &new).unwrap();
         assert!(advanced.eligible(&new, [&old, &new]));
         assert!(!advanced.eligible(&old, [&old]));
     }

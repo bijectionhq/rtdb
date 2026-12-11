@@ -33,9 +33,6 @@ pub struct TableDefinitions {
 impl Schema for TableDefinitions {
     const NAME: &'static str = TABLE_DEFINITIONS_NAME;
     const ID: SchemaId = TABLE_DEFINITIONS_ID;
-    const ANCESTORS: &'static [rtdb_value::schema::Ancestor<Self>] = &[rtdb_value::schema::Ancestor {
-        id: crate::schemas::UNSETTLED_TABLE_DEFINITIONS_ID, decode_and_upgrade: Self::try_decode,
-    }];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::TableDefinitions {
@@ -115,9 +112,6 @@ impl ScopedHoldEdit {
 impl Schema for ScopedHoldEdit {
     const NAME: &'static str = SCOPED_HOLD_EDIT_NAME;
     const ID: SchemaId = SCOPED_HOLD_EDIT_ID;
-    const ANCESTORS: &'static [rtdb_value::schema::Ancestor<Self>] = &[rtdb_value::schema::Ancestor {
-        id: crate::schemas::UNSETTLED_SCOPED_HOLD_EDIT_ID, decode_and_upgrade: Self::try_decode,
-    }];
 
     fn encode(&self) -> Result<Vec<u8>> {
         let command = match &self.change {

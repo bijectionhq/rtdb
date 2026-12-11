@@ -657,10 +657,7 @@ impl TransactState {
 
             if updates.cut() != (Cut { basis: receipt.basis, system_time: receipt.system_time })
                 || !self.head.meta.admitted_schemas().schemas()
-                    .any(|(family, id)| family == TextWriteUpdates::NAME && (
-                        id == TextWriteUpdates::ID
-                        || (updates.sql_projections().is_empty() && TextWriteUpdates::ANCESTORS.iter().any(|ancestor| ancestor.id == id))
-                    ))
+                    .any(|(family, id)| family == TextWriteUpdates::NAME && id == TextWriteUpdates::ID)
             {
                 return Err(invalid_record());
             }
@@ -674,10 +671,7 @@ impl TransactState {
             if !has_erase
                 || evidence.cut() != (Cut { basis: receipt.basis, system_time: receipt.system_time })
                 || !self.head.meta.admitted_schemas().schemas()
-                    .any(|(family, id)| family == TextEraseCorrections::NAME && (
-                        id == TextEraseCorrections::ID
-                        || (!evidence.has_sources() && TextEraseCorrections::ANCESTORS.iter().any(|ancestor| ancestor.id == id))
-                    ))
+                    .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID)
                 || evidence.tables().any(|table| !tables.contains(table))
             {
                 return Err(invalid_record());
