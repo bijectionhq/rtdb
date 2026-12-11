@@ -3,6 +3,13 @@ package rtdb.gateway.v1;
 
 import "google/protobuf/timestamp.proto";
 
+// Every RPC on the cell ingress carries exactly one PoolTarget in the
+// x-rtdb-pool-target-bin gRPC metadata entry.
+// The target stays fixed for the lifetime of that RPC, including its stream.
+message PoolTarget {
+  string pool = 1;
+}
+
 // Frame sent from an RTDB node to an mTLS-authenticated gateway listener over the reserved pgwire tag.
 message NodeFrame {
   oneof frame {

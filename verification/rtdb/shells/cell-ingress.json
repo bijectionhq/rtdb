@@ -1,0 +1,11 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/identity/src/ingress.rs"],
+      "require": {
+        "pool authority requires a signed client certificate of this cell": "self\\.verifier\\.verify_client\\(leaf, intermediates, UnixTime::since_unix_epoch\\(since_epoch\\)\\)[\\s\\S]*?if cell != Some\\(self\\.cell\\.as_str\\(\\)\\) \\|\\| pools\\.is_empty\\(\\) \\{\\s*return Err",
+        "a request is authorized only for a live certificate's granted pool": "if now >= self\\.not_after \\|\\| !self\\.pools\\.contains\\(target\\) \\{\\s*return Err\\(invalid\\([^;]*;\\s*\\}\\s*Ok\\(self\\.key\\)"
+      }
+    }
+  ]
+}

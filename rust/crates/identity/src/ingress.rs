@@ -1,0 +1,125 @@
+//! Certificate authority for the client keys allowed to use the cell's routed ingress.
+
+use std::{collections::BTreeSet, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
+
+use rtdb_crypto::{KeyDigest, PublicKey};
+use rtdb_tls::validation::PeerChainVerifier;
+use rtdb_value::{error::Result, names::{CellName, PoolName}};
+use rustls::{pki_types::{CertificateDer, UnixTime, pem::PemObject}, server::danger::ClientCertVerifier};
+use x509_parser::extensions::GeneralName;
+
+use crate::{certificate::{parse_certificate, valid_until}, subject::{invalid, logkeeper::KEEPERS_POOL}};
+
+const CELL_SAN: &str = "urn:rtdb:client-cell:";
+const POOL_SAN: &str = "urn:rtdb:client-pool:";
+
+/// A client certificate issuer trusted by one cell's ingress.
+pub struct ClientPoolTrust {
+    cell: CellName,
+    verifier: Arc<PeerChainVerifier>,
+}
+
+impl ClientPoolTrust {
+    pub fn from_pem(cell: CellName, pem: &[u8]) -> Result<Self> {
+        let roots = CertificateDer::pem_slice_iter(pem)
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|_| invalid("Invalid ingress client trust anchor PEM"))?;
+        Self::new(cell, &roots)
+    }
+
+    pub fn new(cell: CellName, roots: &[CertificateDer<'_>]) -> Result<Self> {
+        let verifier = PeerChainVerifier::new(roots).map_err(|_| invalid("Invalid ingress client trust anchors"))?;
+        Ok(Self { cell, verifier: Arc::new(verifier) })
+    }
+
+    pub fn tls_verifier(&self) -> Arc<dyn ClientCertVerifier> {
+        self.verifier.client_verifier(Arc::new(|_| Ok(())), true)
+    }
+
+    /// Call with the peer chain from the completed client-authenticated TLS handshake.
+    pub fn client(&self, chain: &[CertificateDer<'_>], now: SystemTime) -> Result<IngressClient> {
+        let (leaf, intermediates) = chain.split_first().ok_or_else(|| invalid("The client certificate is missing"))?;
+        let since_epoch = now.duration_since(UNIX_EPOCH).map_err(|_| invalid("The clock precedes 1970"))?;
+        self.verifier.verify_client(leaf, intermediates, UnixTime::since_unix_epoch(since_epoch))
+            .map_err(|_| invalid("The client certificate does not chain to an ingress client issuer"))?;
+        let cert = parse_certificate(leaf)?;
+        let names = cert.subject_alternative_name().map_err(|_| invalid("Malformed subject alternative names"))?
+            .ok_or_else(|| invalid("The client certificate names no cell or pools"))?;
+        let mut cell = None;
+        let mut pools = BTreeSet::new();
+        for name in &names.value.general_names {
+            let GeneralName::URI(uri) = name else { continue };
+            if let Some(name) = uri.strip_prefix(CELL_SAN) {
+                if cell.replace(name).is_some() {
+                    return Err(invalid("The client certificate repeats its cell"));
+                }
+            } else if let Some(name) = uri.strip_prefix(POOL_SAN) {
+                let pool = PoolName::try_from(name.to_owned())?;
+                if pool.as_str() == KEEPERS_POOL || !pools.insert(pool) {
+                    return Err(invalid("The client certificate repeats a pool or names a reserved pool"));
+                }
+            }
+        }
+        if cell != Some(self.cell.as_str()) || pools.is_empty() {
+            return Err(invalid("The client certificate must grant pools of this cell"));
+        }
+        let not_after = chain.iter().try_fold(valid_until(leaf)?, |prior, cert| {
+            valid_until(cert).map(|bound| prior.min(bound))
+        })?;
+        let key = PublicKey::from_spki(cert.public_key().raw)?.digest();
+        Ok(IngressClient { key, pools, not_after })
+    }
+}
+
+/// The immutable route authority obtained from the TLS peer certificate.
+pub struct IngressClient {
+    key: KeyDigest,
+    pools: BTreeSet<PoolName>,
+    not_after: SystemTime,
+}
+
+impl IngressClient {
+    pub fn not_after(&self) -> SystemTime { self.not_after }
+
+    /// Authorizes one request and returns the key the selected node binds the request's capability to.
+    pub fn authorize(&self, target: &PoolName, now: SystemTime) -> Result<KeyDigest> {
+        if now >= self.not_after || !self.pools.contains(target) {
+            return Err(invalid("The client certificate does not authorize the requested pool"));
+        }
+        Ok(self.key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair};
+    use std::time::Duration;
+
+    #[test]
+    fn ingress_certificate_authenticates_multiple_explicit_pools_and_refuses_others() {
+        let ca_key = KeyPair::generate().unwrap();
+        let mut ca_params = CertificateParams::default();
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca = ca_params.self_signed(&ca_key).unwrap();
+        let issuer = Issuer::new(ca_params, ca_key);
+        let key = KeyPair::generate().unwrap();
+        let mut params = CertificateParams::default();
+        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+        params.subject_alt_names = ["urn:rtdb:client-cell:cell-a", "urn:rtdb:client-pool:one", "urn:rtdb:client-pool:two"]
+            .into_iter().map(|uri| rcgen::SanType::URI(uri.try_into().unwrap())).collect();
+        let leaf = params.signed_by(&key, &issuer).unwrap();
+        let cell = |name: &str| CellName::try_from(name.to_owned()).unwrap();
+        let pool = |name: &str| PoolName::try_from(name.to_owned()).unwrap();
+        let now = UNIX_EPOCH + Duration::from_secs(2_000_000_000);
+        let trust = ClientPoolTrust::new(cell("cell-a"), std::slice::from_ref(ca.der())).unwrap();
+        let client = trust.client(std::slice::from_ref(leaf.der()), now).unwrap();
+        assert_eq!(client.authorize(&pool("one"), now).unwrap(), client.authorize(&pool("two"), now).unwrap());
+        assert!(client.authorize(&pool("three"), now).is_err());
+        assert!(client.authorize(&pool("two"), client.not_after()).is_err());
+        let other_cell = ClientPoolTrust::new(cell("cell-b"), std::slice::from_ref(ca.der())).unwrap();
+        assert!(other_cell.client(std::slice::from_ref(leaf.der()), now).is_err());
+        let self_signed = params.self_signed(&key).unwrap();
+        assert!(trust.client(std::slice::from_ref(self_signed.der()), now).is_err());
+    }
+}

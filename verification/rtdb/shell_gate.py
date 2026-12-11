@@ -23300,6 +23300,13 @@ class ShellTests(unittest.TestCase):
             ("Ok(Arc::new(self.lease(BTreeSet::new(), at).await?))",),
         )
 
+    def test_cell_ingress_pool_authority_is_bound_to_the_certificate(self):
+        self.check_rejected_replacements(
+            "cell-ingress", "a request is authorized only for a live certificate's granted pool",
+            "if now >= self.not_after || !self.pools.contains(target) {",
+            ("if now >= self.not_after {", "if !self.pools.contains(target) {"),
+        )
+
     def test_shell_exclusions_keep_only_the_bound_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

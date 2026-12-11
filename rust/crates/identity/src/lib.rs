@@ -21,6 +21,7 @@ mod certificate;
 pub mod accounts;
 pub mod contract;
 pub mod faulty;
+pub mod ingress;
 pub mod issuance;
 mod key;
 pub mod local;

@@ -6,6 +6,8 @@ use tonic::{Code, Status, metadata::MetadataValue};
 
 use crate::{error::v1::Error, error_codec};
 
+pub mod pool;
+
 pub fn grpc_code(kind: &Kind) -> Code {
     match kind {
         Kind::Incorrect(_) => Code::InvalidArgument,

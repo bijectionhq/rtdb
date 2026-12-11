@@ -420,6 +420,17 @@ entity PoolFeedShardHorizon {
 -- The pool front refuses a ClientHello naming another pool before sending TLS handshake bytes.
 -- The front and the ingress bound concurrent connections, and a slow ClientHello does not block later accepts.
 
+rule IngressClientCertificateNamesPools {
+    -- The cell ingress validates the client certificate chain against its configured client issuer anchors.
+    -- The certificate names the cell and an explicit set of data pools in URI subject alternative names.
+    -- A protected request's capability at the target pool remains bound to the same TLS client key.
+    when: CellIngressRequestAuthorized(certificate_live, correct_cell, target_in_certificate)
+    requires: certificate_live and correct_cell and target_in_certificate
+
+    ensures:
+        target_in_certificate
+}
+
 -- A zone's peer-cache roster carries the live member's advertised address on the same transport as the other node listeners.
 
 -- The peer listener offers adapter relay and shard carriage through distinct ALPN protocols, each with a separate opening frame.

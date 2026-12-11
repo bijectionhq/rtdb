@@ -58,7 +58,7 @@ impl Certificate {
     }
 }
 
-fn parse_certificate<'a>(der: &'a CertificateDer<'_>) -> Result<X509Certificate<'a>> {
+pub(crate) fn parse_certificate<'a>(der: &'a CertificateDer<'_>) -> Result<X509Certificate<'a>> {
     let (rest, certificate) =
         parse_x509_certificate(der.as_ref()).map_err(|_| invalid("Unparseable certificate"))?;
     if !rest.is_empty() {
