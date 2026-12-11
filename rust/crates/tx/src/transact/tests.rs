@@ -1502,7 +1502,7 @@ fn fence_premises_round_trip_and_bind_the_retry_and_the_publication_part() {
     assert_ne!(retry(&fences), retry(&other));
 
     let head = rtdb_fold_persisted::history::DbHead::genesis([6; 16]);
-    let gate = FenceGate::for_predecessor(&head, None, false);
+    let gate = FenceGate::for_predecessor(&head, None);
     assert_eq!(gate.require_incarnation(fences.expected_incarnation), Err(rtdb_typed::submit::Refusal::IncarnationChanged));
     assert_eq!(gate.require_incarnation(Some(head.fence_incarnation())), Ok(()));
 }

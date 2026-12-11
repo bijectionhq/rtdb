@@ -63,6 +63,7 @@ pub(super) struct WriterState {
     /// Under a decided suspension, the head through which this writer read its rolled segments: none ending above it
     /// drops ([`WriterCore::drop_limit`](super::WriterCore)).
     pub(super) segments_read: u64,
+    pub(super) fence_open: super::fences::FenceOpen,
 }
 
 impl WriterState {
@@ -82,6 +83,7 @@ impl WriterState {
             grant: super::SeatGrant::default(),
             equivocation: None,
             segments_read: 0,
+            fence_open: Default::default(),
         }
     }
 
@@ -94,6 +96,7 @@ impl WriterState {
     }
 
     pub(super) fn unseat(&mut self) {
+        self.fence_open = Default::default();
         self.seat_opened = None;
         self.parking = false;
         self.parked = false;
@@ -447,7 +450,10 @@ impl SeatLifecycle<'_> {
         // (SHARD-v2 R59): no write is admitted before the inherited fold.
         match self.database.placed_shards() {
             Some(shards) => self.database.start_shards_with(shards).await?,
-            None => self.fold_inherited_blocks().await?,
+            None => {
+                self.fold_inherited_blocks().await?;
+                self.database.start_fence_open();
+            }
         }
         let state = self.database.state();
         let version = state.stream.version(state.head)?;

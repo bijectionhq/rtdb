@@ -47,7 +47,7 @@ fn expiring_put(place: &[u8], id: &[u8], expires: i64) -> adapter::Mutation {
 #[tokio::test]
 async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_no_cell_store() {
     use std::{collections::BTreeSet, num::NonZeroU64, sync::Mutex};
-    use rtdb_typed::fence::{FenceIssuer, FenceKey, FenceLineage, FenceNamespace, FenceValue, FenceWrite, LineageStamp};
+    use rtdb_typed::fence::{FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceNamespace, FenceRefusal, FenceValue, FenceWrite, LineageStamp};
     use rtdb_value::{coord::DatabaseId, error::Result};
 
     struct FencePort {
@@ -95,6 +95,21 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     let receipt = submit(&mut writer, epoch, next).await;
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { fences, .. }) if fences[0].value == FenceValue::at(42).unwrap()));
     assert_eq!(*port.calls.lock().unwrap(), ["enroll", "read"]);
+
+    writer.options.fence_registers = Some(port.clone());
+    let confirm = submission(&cell, &writer, 3, vec![], vec![
+        adapter::Mutation::Fence(FenceWrite::Confirm { lineage, issued_under: issuer }),
+    ]);
+    assert!(matches!(submit(&mut writer, epoch, confirm).await.adapter, Some(Evidence::Applied { .. })));
+    let fence = FenceId { namespace: FenceNamespace::of_principal(PRINCIPAL), key };
+    let claim = FenceClaim { fence, value: NonZeroU64::new(42).unwrap() };
+    let read = submission(&cell, &writer, 4, vec![], vec![raise(43, None)]);
+    let write = GuardedWrite::adapter(PRINCIPAL, read)
+        .with_fence_premises(rtdb_tx::transact::FencePremises { claims: vec![claim], expected_incarnation: None }).unwrap();
+    writer.seat.fence_open = Default::default();
+    let receipt = writer.apply_transaction(&write).await.unwrap();
+    assert_eq!(receipt.adapter, Some(Evidence::Unrecorded(Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }))));
+    assert_eq!(*port.calls.lock().unwrap(), ["enroll", "read", "read"]);
 }
 
 #[tokio::test]

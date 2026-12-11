@@ -2,6 +2,9 @@
 -- The ordered home pre-enrolls a previously unseen ledger in the cell directory before it reads the current lineage for an issuer-carrying fence operation.
 -- The first stamp in a ledger requires a CAS-confirmed namespace marker in that ledger's current head before the stamp append.
 -- A fence raise whose ledger is already enrolled and carries no issuer uses only the ordered database predecessor.
+-- Writer open starts fence enrollment without holding ordinary grants.
+-- The open accepts no fence claim until its cell read and the matching directory enrollment have landed.
+-- A fence claim refused for pending open enrollment leaves no retry receipt.
 -- Writer subsystem: admission, resolution, in-memory staging (abstract IID-order invariant),
 -- flush cut by bytes and max_age, generic guard admission at the order point, Fenced reaction,
 -- and derivation-work capacity under BoundedResources.

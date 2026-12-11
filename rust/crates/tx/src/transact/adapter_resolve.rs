@@ -1281,14 +1281,12 @@ pub(super) struct AdapterResolve<'a> {
 pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
     let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention, typed_places, single_shard, answer_replays, committed_fence_head } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
-    let placed = view.meta().shard_placement().has_placed_owners()
-        || single_shard.is_some_and(|shard| shard != rtdb_format::log_record::shard::ShardId::HOME);
-    let fence_gate = super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate, placed);
+    let fence_gate = super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate);
     if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
     }
-    if let Some(claim) = adapter.fences.claims.first().filter(|_| !fence_gate.enrolled) {
-        let refusal = Refusal::Fence(rtdb_typed::fence::FenceRefusal::FencesUnenrolled { fence: claim.fence });
+    if let Some(fence) = fence_gate.unready(view.meta(), &adapter.fences.claims) {
+        let refusal = Refusal::Fence(rtdb_typed::fence::FenceRefusal::FencesUnenrolled { fence });
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
     }
     // A publication settles its staged parts: at its one owner by `publication_settlement`, or, across the owners of a database

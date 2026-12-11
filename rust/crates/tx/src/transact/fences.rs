@@ -33,21 +33,24 @@ impl FencePremises {
 pub struct FenceGate {
     pub incarnation: FenceIncarnation,
     pub enrolled: bool,
+    pub pending: Option<FenceId>,
 }
 
 impl FenceGate {
-    pub(super) fn for_predecessor(head: &DbHead, owner_gate: Option<Self>, placed: bool) -> Self {
-        if placed {
-            owner_gate.unwrap_or_else(|| Self {
-                incarnation: head.fence_incarnation(),
-                enrolled: false,
-            })
-        } else {
-            Self {
-                incarnation: head.fence_incarnation(),
-                enrolled: true,
-            }
+    pub(super) fn for_predecessor(head: &DbHead, owner_gate: Option<Self>) -> Self {
+        let incarnation = head.fence_incarnation();
+        owner_gate.filter(|gate| gate.incarnation == incarnation)
+            .unwrap_or(Self { incarnation, enrolled: false, pending: None })
+    }
+
+    pub(super) fn unready(self, head: &DbHead, claims: &[FenceClaim]) -> Option<FenceId> {
+        if !self.enrolled {
+            return self.pending.or_else(|| claims.first().map(|claim| claim.fence));
         }
+        claims.iter().map(|claim| claim.fence).find(|fence| {
+            !head.fence_floors().enrollment(fence.namespace, fence.key.lineage.ledger)
+                .is_some_and(|tag| tag.lineage == fence.key.lineage)
+        })
     }
 
     pub(super) fn require_incarnation(

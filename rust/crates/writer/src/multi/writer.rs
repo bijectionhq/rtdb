@@ -2894,6 +2894,13 @@ impl Writes<'_> {
         } else {
             write
         };
+        let write = if write.fence_premises().is_some_and(|premises| !premises.claims.is_empty()) {
+            let head = self.database.write_state.writer.as_ref().map(|writer| writer.pipeline.meta())
+                .unwrap_or_else(|| self.database.durable_transactions().head().meta.as_ref());
+            self.database.with_local_fence_gate(write, head)?
+        } else {
+            write
+        };
         let kernel = Request::Write(Box::new(write));
         let write_features = if scope.is_some() { SCOPED_FEATURES } else { features };
         let answer_replays = rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory);
@@ -3004,11 +3011,12 @@ impl Writes<'_> {
                 let now = witnessed.lower();
                 if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
                 let stream = self.database.state().stream;
+                let head = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?.pipeline.meta();
+                let kernel = Request::Write(Box::new(self.database.with_local_fence_gate(request.clone(), head)?));
                 let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
                 let commit_ts = commit_ts.max(writer.pipeline.meta().census_fold().moment_time());
                 let commit_ts = commit_ts.max(witnessed.upper());
                 let grant = writer.grant_witnessed(stream, &witnessed)?;
-                let kernel = Request::Write(Box::new(request.clone()));
                 let (head, keys) = writer.pipeline.read_keys_for(&kernel, None)?;
                 let reads = first_reads(&writer.pipeline, &head, &buffers, keys, prefetched, &mut admission).await?;
                 let answer_replays = rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory);

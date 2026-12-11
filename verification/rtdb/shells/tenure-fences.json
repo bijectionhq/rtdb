@@ -35,7 +35,7 @@
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
         "the expected incarnation precedes the submit judge (R84 F2)": "if let Err\\(refusal\\) = fence_gate\\.require_incarnation\\(adapter\\.fences\\.expected_incarnation\\) \\{\\s*return Ok\\(Decision::Answer\\(answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(refusal\\)\\)\\)\\);\\s*\\}[\\s\\S]*?SubmitJudge::judge_at_with_fences",
-        "claims wait for the ordered enrollment of the current open (R84 F5)": "if let Some\\(claim\\) = adapter\\.fences\\.claims\\.first\\(\\)\\.filter\\(\\|_\\| !fence_gate\\.enrolled\\) \\{\\s*let refusal = Refusal::Fence\\(rtdb_typed::fence::FenceRefusal::FencesUnenrolled \\{ fence: claim\\.fence \\}\\);\\s*return Ok\\(Decision::Answer\\(answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(refusal\\)\\)\\)\\);"
+        "claims wait for the ordered enrollment of the current open (R84 F5)": "if let Some\\(fence\\) = fence_gate\\.unready\\(view\\.meta\\(\\), &adapter\\.fences\\.claims\\) \\{\\s*let refusal = Refusal::Fence\\(rtdb_typed::fence::FenceRefusal::FencesUnenrolled \\{ fence \\}\\);\\s*return Ok\\(Decision::Answer\\(answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(refusal\\)\\)\\)\\);"
       }
     },
     {

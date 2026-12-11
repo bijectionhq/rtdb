@@ -19090,8 +19090,8 @@ class ShellTests(unittest.TestCase):
              "fence_gate.require_incarnation(adapter.fences.expected_incarnation)",
              "fence_gate.require_incarnation(None)"),
             ("claims wait for the ordered enrollment of the current open (R84 F5)",
-             "adapter.fences.claims.first().filter(|_| !fence_gate.enrolled)",
-             "adapter.fences.claims.first().filter(|_| false)"),
+             "fence_gate.unready(view.meta(), &adapter.fences.claims)",
+             "None"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
