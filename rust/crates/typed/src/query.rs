@@ -85,6 +85,8 @@ pub enum Shape {
     CompleteCount,
     /// Reopen a Count observation to expose the metadata of its selected occurrences.
     CountContributors(crate::count_contributors::Request),
+    /// A complete signed group fold over every admitted prefix at one committed cut.
+    CompleteGroups { group_by: Vec<String>, measures: Vec<Measure> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -248,7 +250,10 @@ impl Query {
             Shape::CompleteCount if self.staged.is_empty() && self.section_after.is_none() => Ok(()),
             Shape::CompleteCount => Err("A complete count requires a committed view and starts at the beginning".into()),
             Shape::CountContributors(_) => Err("A count contributor read requires an authenticated observation".into()),
-            Shape::Aggregate { group_by, measures } => {
+            Shape::CompleteGroups { .. } if !self.staged.is_empty() || self.section_after.is_some() || self.predicate.every_place() => {
+                Err("Complete groups require a committed view of selected places starting at the beginning".into())
+            }
+            Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => {
                 for column in group_by {
                     if def.column(column).is_none_or(|column| !column.ty.ordered()) {
                         return Err(format!("Table {} cannot group by {column}", def.table));

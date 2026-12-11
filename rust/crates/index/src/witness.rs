@@ -437,6 +437,24 @@ impl<A: Clone> DerivedFootprint<A> {
 
     pub fn total_time(&self) -> Option<TotalTime> { self.total_time }
 
+    pub fn live_summary(&self) -> Option<(&SectionKey, &A)> {
+        self.projections.iter().find_map(|projection| match projection.sections.as_ref() {
+            Sections::Summary(section, summary) => Some((section, summary)),
+            _ => None,
+        })
+    }
+
+    /// Restore the value matcher on the exact ranges already authenticated by the held answer.
+    pub fn restore_live_summary(&mut self, section: SectionKey, summary: A) -> Result<()> {
+        let mut selected = self.projections.iter_mut().filter(|projection| {
+            matches!(projection.sections.as_ref(), Sections::OrderedRanges(key) if key == &section)
+        });
+        let projection = selected.next().ok_or_else(DerivedReadToken::invalid)?;
+        if selected.next().is_some() { return Err(DerivedReadToken::invalid()); }
+        projection.sections = Arc::new(Sections::Summary(section, summary));
+        Ok(())
+    }
+
     pub fn summary_section(&self) -> Option<&SectionKey> {
         self.summary_projection().map(|(section, _)| section)
     }

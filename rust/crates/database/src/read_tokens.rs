@@ -100,6 +100,9 @@ impl ReadTokens {
             Some(recipe) => Some(tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), recipe).await?),
             None => None,
         };
+        if let Some(recipe) = &recipe {
+            charge.grow_to(charge.bytes().saturating_add(recipe.len().saturating_mul(4)))?;
+        }
         let (witness, filter) = RecordedAnswer::open_live_witness(
             handle.position, &body, recipe.as_ref().map(|recipe| recipe.as_slice()), check_erasure,
         )?;

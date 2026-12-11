@@ -1606,6 +1606,8 @@ message Query {
     // whose ordinary Count has multiple section pages.
     Empty complete_count = 26;
     CountContributors count_contributors = 27;
+    // Folds all covered committed group prefixes once at one cut and returns a live value witness.
+    Aggregate complete_groups = 28;
   }
   Staged staged = 8;
   SectionCursor section_after = 22;

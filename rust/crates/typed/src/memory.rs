@@ -3252,6 +3252,44 @@ mod tests {
     }
 
     #[test]
+    fn complete_groups_redeem_a_value_witness_beyond_the_inline_cap() {
+        use crate::query::Measure;
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.columns.push(ColumnDef { name: "ordinal".into(), ty: ColumnType::Int64, nullable: true, backfill: None });
+        def.indexes = vec![IndexDef { name: "by_ordinal".into(), kind: IndexKind::Ordered { columns: vec!["ordinal".into()] } }];
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let indexed = |number: usize, subject: &[u8], place: &[u8]| {
+            let Mutation::Put { table, mut row } = put(1, "selected", subject) else { unreachable!() };
+            row.id = u32::try_from(number).unwrap().to_be_bytes().to_vec();
+            row.place = place.to_vec();
+            row.columns.insert("ordinal".into(), Term::Value(Value::Int64(number as i64)));
+            Mutation::Put { table, row }
+        };
+        let limit = read::SECTION_PAGE_WORK;
+        for (batch, start) in (0..=limit).step_by(64).enumerate() {
+            let rows = (start..(start + 64).min(limit + 1)).map(|number| indexed(number, b"unit", b"one"));
+            apply(&mut db, u8::try_from(batch + 2).unwrap(), rows.collect());
+        }
+        let query = Query { shape: Shape::CompleteGroups { group_by: vec!["ordinal".into()], measures: vec![Measure::Count] }, ..text() };
+        let scope = ReaderScope::Unrestricted;
+        let read = complete(db.read(&[query], None, &scope, 1 << 26, Timestamp(90), None)).unwrap();
+        let Answer::Groups(groups) = &read.result.answers[0].answer else { panic!("expected complete groups") };
+        assert_eq!(groups.len(), limit + 1);
+        assert_eq!(groups.last().unwrap().key, [Value::Int64(limit as i64)]);
+        assert!(read.witnesses[0].is_none());
+        let held = read.recorded_answers[0].as_ref().unwrap();
+        assert!(db.register_held_witness(&held.sealed, None, &scope, true).is_err());
+        let registration = db.register_held_witness(&held.sealed, Some(&held.recipe), &scope, true).unwrap();
+        assert!(registration.0.evidence.footprint().summary_section().is_some());
+        apply(&mut db, 91, vec![indexed(limit, b"unit", b"outside")]);
+        assert_eq!(db.witness_changes(&registration, &scope, Timestamp(91)).unwrap(), None);
+        apply(&mut db, 92, vec![indexed(limit, b"replacement", b"one")]);
+        assert_eq!(db.witness_changes(&registration, &scope, Timestamp(92)).unwrap(), Some(db.cut().basis.version()));
+    }
+
+    #[test]
     fn aggregate_answer_guards_replay_signed_prefix_pages_and_their_continuations() {
         use crate::query::{Measure, MeasureFragment};
 
@@ -4706,7 +4744,10 @@ mod tests {
         let read = complete(db.read(&queries, None, &scope, 1 << 20, Timestamp(2), None)).unwrap();
         let [count, total, groups] = read.witnesses.as_slice() else { panic!("three witnesses") };
         let register = |db: &MemoryDatabase, sealed: &Option<Vec<u8>>| db.register_witness(sealed.as_ref().unwrap(), &scope).unwrap();
-        let registrations = [count, total, groups].map(|sealed| register(&db, sealed));
+        let [count, total, groups] = [count, total, groups].map(|sealed| register(&db, sealed));
+        let held = read.recorded_answers[1].as_ref().unwrap();
+        let held_total = db.register_held_witness(&held.sealed, Some(&held.recipe), &scope, true).unwrap();
+        let registrations = [count, total, groups, held_total];
 
         let Mutation::Put { table, mut row } = put_n(4, 8, b"one") else { unreachable!() };
         row.place = b"outside".to_vec();

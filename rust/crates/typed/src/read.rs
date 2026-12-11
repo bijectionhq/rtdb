@@ -603,7 +603,7 @@ async fn answer_at<S: SectionSource>(
                 if access != RowAccess::All { return None; }
                 OrderedQuery::Rows(ordered_row_plan(def, query, order, after.as_ref())?)
             }
-            Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } => {
+            Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } => {
                 let labels = match access {
                     RowAccess::All => None,
                     RowAccess::Hidden => return None,
@@ -616,6 +616,9 @@ async fn answer_at<S: SectionSource>(
         Some((number, plan))
     }).collect();
     for (number, query) in queries.iter().enumerate() {
+        if matches!(query.shape, Shape::CompleteGroups { .. }) && !ordered_queries.contains_key(&number) {
+            return Err(invalid_predicate("No admitted ordered index covers the complete groups"));
+        }
         if query.section_after.is_some() && !ordered_queries.contains_key(&number) {
             return Err(invalid_predicate("No ordered plan serves this section cursor"));
         }
@@ -1025,7 +1028,8 @@ async fn aggregate_answer<S: SectionSource>(
         Some(range) => Some(captured.sections(&key, &range, &[], budget).await?),
         None => None,
     };
-    aggregate_page(&defined.def, query, plan, key, ranges, (at.cut, context), held.as_ref().map(ReadSections::read), work)
+    aggregate_page(&defined.def, query, plan, key, ranges, (at.cut, context), held.as_ref().map(ReadSections::read),
+        work, |bytes| budget.charge(bytes))
 }
 
 fn enclosing_range(ranges: &[KeyRange]) -> Option<KeyRange> {
@@ -1061,15 +1065,17 @@ fn aggregate_ranges(
 fn aggregate_page(
     def: &TableDef, query: &Query, plan: &index::AggregateIndex<'_>, key: SectionKey, mut ranges: Vec<KeyRange>,
     (cut, context): (Cut, [u8; 32]), read: Option<IndexRead<'_>>, mut work: Option<&mut QueryWork>,
+    mut charge: impl FnMut(u64) -> Result<()>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     let mut groups = match &query.shape {
-        Shape::Aggregate { group_by, measures } => Some(AggregateFold::new(def, group_by, measures)),
+        Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } =>
+            Some(AggregateFold::new(def, group_by, measures)),
         Shape::Count | Shape::CompleteCount => None,
         _ => unreachable!(),
     };
     let mut count = 0u64;
     let mut contributors = rtdb_index::section::ContributorDigest::default();
-    let complete = matches!(query.shape, Shape::CompleteCount);
+    let complete = matches!(query.shape, Shape::CompleteCount | Shape::CompleteGroups { .. });
     let mut resume = None;
     let mut group_inputs = GroupInputs::new();
     if let Some(read) = read {
@@ -1112,8 +1118,17 @@ fn aggregate_page(
                         count = count.checked_add(added).ok_or_else(invalid_count)?;
                         if let Some(work) = &mut work { work.examined(added, true); }
                         if rows > 0 && let Some(groups) = &mut groups {
+                            if let Some(input) = group_inputs.get_mut(&prefix.fields) {
+                                *input += rows;
+                            } else {
+                                let fields = prefix.fields.iter().map(|(name, value)| {
+                                    std::mem::size_of::<(String, TypedValue)>() + name.len() + value.charged_bytes()
+                                }).sum::<usize>();
+                                let bytes = std::mem::size_of::<(BTreeMap<String, TypedValue>, i64)>() + fields;
+                                charge(bytes.saturating_mul(2) as u64)?;
+                                group_inputs.insert(prefix.fields.clone(), rows);
+                            }
                             groups.push_repeated(&prefix.fields, rows);
-                            *group_inputs.entry(prefix.fields).or_default() += rows;
                         }
                     }
                     if end.is_empty() || (!remaining.1.is_empty() && end >= remaining.1) { break; }
@@ -1144,7 +1159,7 @@ fn aggregate_page(
         (Answer::SectionAggregate { fragment, resume }, DerivedFootprint::ranges(key, ranges))
     } else {
         let (answer, summary) = match (&query.shape, groups) {
-            (Shape::Aggregate { group_by, measures }, Some(groups)) => {
+            (Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures }, Some(groups)) => {
                 aggregate_contributor_digest = Some(contributors.bytes());
                 (Answer::Groups(groups.finish()), SummaryWitness::Groups {
                     covered: covered(), keys: group_by.clone(), measures: measures.clone(), inputs: group_inputs, contributors,
@@ -1197,7 +1212,8 @@ impl<'a> AggregateReplay<'a> {
 
     pub fn answer(self, cut: Cut, read: Option<IndexRead<'_>>) -> Result<Answer<AdapterRow>> {
         // The original cursor was authenticated on capture. Only its position enters the logical comparison.
-        aggregate_page(self.def, self.query, &self.plan, self.key, self.ranges, (cut, [0; 32]), read, None).map(|(answer, _)| answer)
+        aggregate_page(self.def, self.query, &self.plan, self.key, self.ranges, (cut, [0; 32]), read, None, |_| Ok(()))
+            .map(|(answer, _)| answer)
     }
 }
 
@@ -2115,7 +2131,7 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
             Answer::Rows { rows, resume }
         }
         Shape::Count | Shape::CompleteCount => Answer::Count(selected.count() as u64),
-        Shape::Aggregate { group_by, measures } => {
+        Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => {
             let mut groups = AggregateFold::new(def, group_by, measures);
             if query.has_float_sum(def) {
                 let mut selected = selected.collect::<Vec<_>>();

@@ -370,6 +370,8 @@ impl ReadCall {
         };
         let counts: Vec<bool> = queries.iter()
             .map(|query| matches!(query.shape, rtdb_typed::query::Shape::Count | rtdb_typed::query::Shape::CompleteCount)).collect();
+        let complete_groups: Vec<_> = queries.iter()
+            .map(|query| matches!(query.shape, rtdb_typed::query::Shape::CompleteGroups { .. })).collect();
         let selections: Vec<_> = queries.iter().map(|query| {
             (query.staged.is_empty() && !query.predicate.every_place())
                 .then(|| (WitnessSelection::from(&query.predicate), query.predicate.exact_destinations().next().is_some()))
@@ -431,14 +433,17 @@ impl ReadCall {
                     let uses_text = matches!(&answer.answer, rtdb_typed::query::Answer::Ranked(_) | rtdb_typed::query::Answer::Fused { .. });
                     let indexed_members = answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
                         .is_some_and(|footprint| footprint.memberships().next().is_some());
-                    // A Count of named places across owners is certified like an indexed one (ix-placeset): every owner's part is
-                    // judged under one pinned cut (`adapter_live_witness`), so its contributor digest is as authenticated as a local one.
-                    let placed_count = !read.local_sections && speculative.is_none()
-                        && counts[number]
+                    // A summary of named places uses the same pinned witness judgment across owners as an indexed selection.
+                    let aggregate = answer.read_footprint().is_some_and(|footprint| footprint.aggregate_contributor_digest.is_some());
+                    let placed_summary = !read.local_sections && speculative.is_none()
+                        && (counts[number] || aggregate)
                         && selection.as_ref().is_some_and(|(selection, _)| !selection.places.is_empty() && selection.families.is_empty());
+                    if complete_groups[number] && !(read.local_sections || indexed_members || selection.as_ref().is_some_and(|(_, exact)| *exact) || placed_summary) {
+                        return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                    }
                     let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
                         (Some((selection, exact_destinations)), Some(footprint))
-                            if (read.local_sections || ((indexed_members || exact_destinations || placed_count) && speculative.is_none()))
+                            if (read.local_sections || ((indexed_members || exact_destinations || placed_summary) && speculative.is_none()))
                                 && (!uses_text || !answer.def.valid_time || matches!(selection.valid, ValidSelect::At(_))) =>
                         {
                             let evidence = WitnessEvidence::new(read.cut, read.incarnation, &scope, selection, footprint, now);
@@ -447,8 +452,8 @@ impl ReadCall {
                         _ => None,
                     };
                     // A footprint above the inline token's cap is held, never dropped: the placed answer's held handle retains it
-                    // across the owners, and a Count that can be neither sealed nor held is refused.
-                    if (indexed_members || placed_count) && witness.is_none() && !recordable {
+                    // across the owners, and a requested summary witness requires one of those two forms.
+                    if (indexed_members || placed_summary || complete_groups[number]) && witness.is_none() && !recordable {
                         return Err(Reason::InvalidReadWitness(proto::Empty {}));
                     }
                     witnesses.push(witness);

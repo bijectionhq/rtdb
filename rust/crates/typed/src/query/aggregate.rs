@@ -32,7 +32,7 @@ impl<'a> AggregateMerger<'a> {
     pub fn new(shape: &'a Shape) -> Result<Self> {
         Ok(Self(match shape {
             Shape::Count | Shape::CompleteCount => State::Count(0),
-            Shape::Aggregate { group_by, measures } => State::Groups {
+            Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => State::Groups {
                 key_width: group_by.len(),
                 measures,
                 groups: BTreeMap::new(),

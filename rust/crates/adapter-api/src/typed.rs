@@ -739,15 +739,20 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
             handle: request.handle.to_vec(), answer_recipe: request.answer_recipe.to_vec(),
             columns: request.columns.iter().cloned().collect(), offset: request.offset,
         }),
-        Wire::Aggregate(aggregate) => Shape::Aggregate {
-            group_by: aggregate.group_by.clone(),
-            measures: aggregate.measures.iter().map(|measure| Ok(match measure.measure.as_ref().ok_or_else(|| invalid("missing measure"))? {
+        Wire::Aggregate(aggregate) | Wire::CompleteGroups(aggregate) => {
+            let group_by = aggregate.group_by.clone();
+            let measures = aggregate.measures.iter().map(|measure| Ok(match measure.measure.as_ref().ok_or_else(|| invalid("missing measure"))? {
                 WireMeasure::Count(_) => Measure::Count,
                 WireMeasure::Sum(column) => Measure::Sum(column.clone()),
                 WireMeasure::Min(column) => Measure::Min(column.clone()),
                 WireMeasure::Max(column) => Measure::Max(column.clone()),
-            })).collect::<Result<_, Status>>()?,
-        },
+            })).collect::<Result<_, Status>>()?;
+            if matches!(query.shape, Some(Wire::CompleteGroups(_))) {
+                Shape::CompleteGroups { group_by, measures }
+            } else {
+                Shape::Aggregate { group_by, measures }
+            }
+        }
         Wire::Total(total) => Shape::Total {
             index: total.index.clone(),
             group: total.group.iter().map(|item| value(Some(item))).collect::<Result<_, _>>()?,
@@ -922,7 +927,7 @@ pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>
             Some(Shape::Vector(vector)) => vector.after.as_ref(),
             Some(Shape::Spatial(spatial)) => spatial.after.as_ref(),
             Some(Shape::Fuse(fuse)) => fuse.after.as_ref(),
-            Some(Shape::Rows(_) | Shape::UnitRows(_) | Shape::PrimaryRows(_) | Shape::Count(_) | Shape::CompleteCount(_) | Shape::CountContributors(_) | Shape::Aggregate(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
+            Some(Shape::Rows(_) | Shape::UnitRows(_) | Shape::PrimaryRows(_) | Shape::Count(_) | Shape::CompleteCount(_) | Shape::CountContributors(_) | Shape::Aggregate(_) | Shape::CompleteGroups(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
         };
         let cut = match (ranked, &query.section_after) {
             (Some(after), None) => ranked_cursor(after)?.cut,

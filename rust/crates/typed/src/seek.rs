@@ -416,7 +416,7 @@ pub fn aggregate_index<'a>(
 ) -> Option<AggregateIndex<'a>> {
     let (keys, measures) = match &query.shape {
         Shape::Count | Shape::CompleteCount => (&[][..], &[][..]),
-        Shape::Aggregate { group_by, measures } => (group_by.as_slice(), measures.as_slice()),
+        Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => (group_by.as_slice(), measures.as_slice()),
         _ => return None,
     };
     let filter = query.predicate.row_filter();

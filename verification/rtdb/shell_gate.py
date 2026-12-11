@@ -1808,6 +1808,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
+    def test_complete_groups_restore_the_value_matcher_from_the_authenticated_recipe(self):
+        groups = "complete groups must use a covered ordered plan and fold all prefixes before issuing value evidence"
+        held = "held aggregate state stays in the authenticated recipe and is restored only after the erasure check"
+        restore = "held live restoration replaces the matcher on the original authenticated section ranges"
+        for law, original, mutants in (
+            (groups, "&& !ordered_queries.contains_key(&number) {\n            return Err(invalid_predicate(\"No admitted ordered index covers the complete groups\"));",
+             ("&& false {",)),
+            (groups, "if !complete && examined == SECTION_PAGE_WORK {", ("if examined == SECTION_PAGE_WORK {",)),
+            (held, "serialize_into(&mut recipe, &(operands, summary))", ("serialize_into(&mut recipe, &operands)",)),
+            (held, "check_erasure(&self.erasure)?;", ("",)),
+            (held, "|| held.recipe != recipe_digest(recipe)", ("",)),
+            (held, "if kind == HeldKind::LiveAggregate || held.witness.cut().basis.position() != position",
+             ("if held.witness.cut().basis.position() != position",)),
+            (restore, "Sections::OrderedRanges(key) if key == &section)", ("Sections::OrderedRanges(_))",)),
+            (restore, "projection.sections = Arc::new(Sections::Summary(section, summary));", ("let _ = summary;",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
     def test_count_contributors_bind_the_admitted_signed_occurrence(self):
         identity = "count contributors bind their places and immutable originating versions with both signs"
         capture = "the complete signed count captures and seals the digest of its admitted summary"
@@ -2058,9 +2076,9 @@ class ShellTests(unittest.TestCase):
         )
         for law, original, mutants in (
             ("a placed answer seals only eligible committed place-set evidence (R43, R66)",
-             "(read.local_sections || ((indexed_members || exact_destinations || placed_count) && speculative.is_none()))",
-             ("true", "(read.local_sections || indexed_members || exact_destinations || placed_count)", "read.local_sections",
-              "(read.local_sections || ((indexed_members || placed_count) && speculative.is_none()))",
+             "(read.local_sections || ((indexed_members || exact_destinations || placed_summary) && speculative.is_none()))",
+             ("true", "(read.local_sections || indexed_members || exact_destinations || placed_summary)", "read.local_sections",
+              "(read.local_sections || ((indexed_members || placed_summary) && speculative.is_none()))",
               "(read.local_sections || ((indexed_members || exact_destinations) && speculative.is_none()))")),
             ("a placed membership witness uses the certified line and the shared pin before judging its owners (R43)",
              "placed.reads.pin_cut_for_witness(&placed.source, witness, &locate, &mut registry, observed.cut.basis.version()).await?",
@@ -20347,6 +20365,8 @@ class ShellTests(unittest.TestCase):
              "let body = self.answers.redeem(handle).await?;", "let body = address;"),
             ("a recipe-backed interest authenticates the recipe and opens the retained answer",
              "Some(tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), recipe).await?)", "Some(recipe)"),
+            ("a recipe-backed interest authenticates the recipe and opens the retained answer",
+             "charge.grow_to(charge.bytes().saturating_add(recipe.len().saturating_mul(4)))?;", ""),
             ("both custody routes bind the live evidence to the authenticated recipe or the indexed membership",
              "Self::open_held(body_handle, body, recipe)?.into_live_witness(check_erasure)", "Ok((decode_held(body)?.0.witness, None))"),
             ("embedded registration authenticates both tokens and admits the scoped held cut through the shared live opener",
@@ -20490,16 +20510,16 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("placed-typed-reads", law, original, (replacement,))
 
-    def test_a_placed_count_is_certified_across_owners_and_held_past_the_inline_cap(self):
+    def test_a_placed_summary_is_certified_across_owners_and_held_past_the_inline_cap(self):
         law = "a placed Count of named places is certified across its owners and, past the inline cap, is held or refused (ix-placeset)"
         for original, replacement in (
-            ("let placed_count = !read.local_sections && speculative.is_none()", "let placed_count = false && speculative.is_none()"),
-            ("let placed_count = !read.local_sections && speculative.is_none()", "let placed_count = speculative.is_none()"),
+            ("let placed_summary = !read.local_sections && speculative.is_none()", "let placed_summary = false && speculative.is_none()"),
+            ("let placed_summary = !read.local_sections && speculative.is_none()", "let placed_summary = speculative.is_none()"),
             ("&& selection.as_ref().is_some_and(|(selection, _)| !selection.places.is_empty() && selection.families.is_empty());",
              "&& selection.as_ref().is_some_and(|(selection, _)| selection.families.is_empty());"),
-            ("(indexed_members || exact_destinations || placed_count) && speculative.is_none()",
+            ("(indexed_members || exact_destinations || placed_summary) && speculative.is_none()",
              "(indexed_members || exact_destinations) && speculative.is_none()"),
-            ("if (indexed_members || placed_count) && witness.is_none() && !recordable {",
+            ("if (indexed_members || placed_summary || complete_groups[number]) && witness.is_none() && !recordable {",
              "if indexed_members && witness.is_none() && !recordable {"),
         ):
             self.check_rejected_replacements("placed-typed-reads", law, original, (replacement,))

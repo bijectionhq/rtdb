@@ -138,14 +138,14 @@
       "paths": ["rust/crates/database/src/read_tokens.rs"],
       "require": {
         "a held membership interest authenticates and charges the redeemed dependency before decoding under its scope": "(?s)pub async fn open_held_answer_witness.*?open_read_token::<AnswerReadToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;\\s*let handle = AnswerHandle::from_bytes\\(&address\\)\\?;\\s*let body = self\\.answers\\.redeem\\(handle\\)\\.await\\?;\\s*charge\\.grow_to\\(charge\\.bytes\\(\\)\\.saturating_add\\(body\\.len\\(\\)\\.saturating_mul\\(4\\)\\)\\)\\?;\\s*let check_erasure = \\|erasure: &AnswerErasure\\| head\\.check_answer_erasure\\(erasure\\);.*?RecordedAnswer::open_live_witness\\(\\s*handle\\.position, &body, recipe\\.as_ref\\(\\)\\.map\\(\\|recipe\\| recipe\\.as_slice\\(\\)\\), check_erasure,\\s*\\)\\?;\\s*witness\\.check_context\\(\\*self\\.database_id\\.as_bytes\\(\\), head\\.incarnation\\(\\), scope\\)\\?;",
-        "a recipe-backed interest authenticates the recipe and opens the retained answer": "(?s)let recipe = match recipe \\{\\s*Some\\(recipe\\) => Some\\(tokens::open_read_token::<AnswerRecipeToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), recipe\\)\\.await\\?\\),\\s*None => None,\\s*\\};\\s*let \\(witness, filter\\) = RecordedAnswer::open_live_witness\\("
+        "a recipe-backed interest authenticates the recipe and opens the retained answer": "(?s)let recipe = match recipe \\{\\s*Some\\(recipe\\) => Some\\(tokens::open_read_token::<AnswerRecipeToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), recipe\\)\\.await\\?\\),\\s*None => None,\\s*\\};\\s*if let Some\\(recipe\\) = &recipe \\{\\s*charge\\.grow_to\\(charge\\.bytes\\(\\)\\.saturating_add\\(recipe\\.len\\(\\)\\.saturating_mul\\(4\\)\\)\\)\\?;\\s*\\}\\s*let \\(witness, filter\\) = RecordedAnswer::open_live_witness\\("
       }
     },
     {
       "paths": ["rust/crates/typed/src/recorded_answer.rs"],
       "require": {
         "both custody routes bind the live evidence to the authenticated recipe or the indexed membership": "(?s)pub fn open_live_witness.*?match recipe \\{\\s*Some\\(recipe\\) => \\{\\s*let body_handle = AnswerHandle::from_body\\(position, body\\);\\s*Self::open_held\\(body_handle, body, recipe\\)\\?\\.into_live_witness\\(check_erasure\\)\\s*\\}\\s*None => Ok\\(\\(Self::open_held_membership_witness\\(position, body, check_erasure\\)\\?, None\\)\\),",
-        "the held interest dependency matches the presented cut and scoped erase premise and carries indexed membership": "(?s)pub fn open_held_membership_witness.*?let \\(held, _, _\\) = decode_held\\(body\\)\\?;\\s*if held\\.witness\\.cut\\(\\)\\.basis\\.position\\(\\) != position\\s*\\|\\| held\\.witness\\.footprint\\(\\)\\.memberships\\(\\)\\.next\\(\\)\\.is_none\\(\\).*?check_erasure\\(&held\\.erasure\\)\\?;\\s*Ok\\(held\\.witness\\)"
+        "the held interest dependency matches the presented cut and scoped erase premise and carries indexed membership": "(?s)pub fn open_held_membership_witness.*?let \\(held, kind\\) = decode_held\\(body\\)\\?;\\s*if kind == HeldKind::LiveAggregate \\|\\| held\\.witness\\.cut\\(\\)\\.basis\\.position\\(\\) != position\\s*\\|\\| held\\.witness\\.footprint\\(\\)\\.memberships\\(\\)\\.next\\(\\)\\.is_none\\(\\).*?check_erasure\\(&held\\.erasure\\)\\?;\\s*Ok\\(held\\.witness\\)"
       }
     },
     {

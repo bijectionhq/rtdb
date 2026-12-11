@@ -167,6 +167,10 @@ entity TypedRead {
     -- Ordered rows continue after the last examined candidate in the global order.
     -- Aggregates continue at the first unread prefix.
     -- Count and group fragments compose across the complete sequence, retaining exact signed 128-bit integer sums until final conversion.
+    -- CompleteGroups requires an admitted ordered plan for a committed selection and folds every covered prefix before returning its one value witness.
+    -- When the value witness exceeds the inline budget, the caller redeems its sealed recipe and retained answer handle together.
+    -- Held aggregate custody stores the original ranges and digest of that recipe; the sealed client recipe carries the live value inputs.
+    -- Opening the held aggregate for Changes checks the cut, scope and erasure dependencies before restoring the matcher on the exact held ranges.
     -- A covered count or grouped aggregate reads only its ordered index sections.
     -- For a label-scoped read, the ordered prefix must pin the stored visibility column to admitted nonempty labels before scanning.
     -- A virtual backfill is not a stored visibility label.

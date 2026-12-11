@@ -297,6 +297,7 @@ fn codec_round_trips_every_typed_query_shape() {
         },
         Shape::Count,
         Shape::CompleteCount,
+        Shape::CompleteGroups { group_by: vec!["body".into()], measures: vec![Measure::Count] },
         Shape::CountContributors(rtdb_typed::count_contributors::Request {
             handle: vec![1], answer_recipe: vec![2], columns: BTreeSet::from(["name".into()]), offset: 128,
         }),

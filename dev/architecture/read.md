@@ -372,6 +372,12 @@ It projects the valid boundaries through the frame's clock offset and cancels fu
 Every boundary at an instant joins the writes at that instant before the comparison.
 The feed keeps the interest registered when a clock boundary leaves the value and contributor digest equal.
 The summary arithmetic uses its exact captured ranges, while partial aggregate pages keep their page frontier dependency.
+`Query.complete_groups` under `typed.complete-group-witness` requires an admitted covering ordered projection and a committed selection.
+It folds all covered prefixes in one budgeted read and returns one `Answer.groups` with value evidence for the entire result.
+Explicit placed selections combine the admitted owner sections before capture and combine the owner deltas before judgment.
+A complete aggregate can be watched through the derived seal or through `Interest.held_answer_with_recipe`.
+Under `typed.held-aggregate-witness`, the authenticated client recipe carries the live value inputs, and the server-held dependency keeps the exact ranges and recipe digest.
+The shared held live opener checks erasure custody before restoring the summary matcher on those ranges.
 `WitnessInvalidated` names the observation cut and consumes the interest, allowing the client to read again and register a replacement under the same id.
 The invalidation carries no row data.
 A witness whose footprint spans places on several shards is judged under one `PinnedCut` (`ShardReads::live_witness`, SHARD-v2 ix-guard).

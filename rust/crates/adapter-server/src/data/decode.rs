@@ -314,7 +314,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
         if at == ReadAt::Speculative {
             require(!request.require_cut_evidence && requested_seal == proto::SealKind::Covering
                 && request.queries.iter().all(|query| query.staged.is_none() && query.section_after.is_none()
-                    && !matches!(query.shape, Some(proto::query::Shape::CompleteCount(_)))),
+                    && !matches!(query.shape, Some(proto::query::Shape::CompleteCount(_) | proto::query::Shape::CompleteGroups(_)))),
                 "a speculative read carries no cut evidence, staged edits or retained section cursor")?;
         }
         require(at.exact().is_some() || requested_seal == proto::SealKind::Covering || request.require_cut_evidence,

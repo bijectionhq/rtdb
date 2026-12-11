@@ -447,6 +447,40 @@ async fn a_complete_count_over_two_owners_redeems_each_contributor_once_across_a
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn held_complete_group_values_match_over_both_owners() {
+    use rtdb_typed::query::Measure;
+    use rtdb_tx::transact::LiveWitness;
+
+    let (writer, cell, clock, epoch) = seeded().await;
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
+    let scope = ReaderScope::Unrestricted;
+    let groups = query(Shape::CompleteGroups { group_by: Vec::new(), measures: vec![Measure::Count] });
+    let (read, _) = driver.adapter_read(vec![groups], None, NoEvidence, &scope, &CancellationToken::new(), false).await.unwrap();
+    let Answer::Groups(groups) = &read.answers[0].answer else { panic!("expected complete groups") };
+    assert_eq!(groups[0].measures, [Value::Int64(i64::from(ROWS))]);
+    let tokens = driver.read_tokens();
+    let held = read.hold_answer(&tokens, read.recorded_answers[0].as_ref().unwrap()).await.unwrap();
+    let head = driver.adapter_witness_head().await.unwrap();
+    let mut charge = cell.memory.reserve(0).unwrap();
+    let (witness, _) = tokens.open_held_answer_witness(&held.sealed, Some(&held.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap()).await.unwrap();
+    assert!(matches!(driver.adapter_live_witness(&head, &witness, &scope, Timestamp(clock.load(Ordering::SeqCst))).await.unwrap(),
+        LiveWitness::Stable { .. }));
+    drop(head);
+
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    clock.fetch_add(1, Ordering::SeqCst);
+    let mut replacement = put(0);
+    let Mutation::Put { row, .. } = &mut replacement else { unreachable!() };
+    row.units.insert(b"changed-contributor".to_vec());
+    writer.adapter_submit(epoch, [4; 32], adapter::Submit {
+        database_id, retry_key: vec![170; 16], guards: vec![], ops: vec![replacement], alternative: None, within: None,
+    }, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let head = driver.adapter_witness_head().await.unwrap();
+    assert!(matches!(driver.adapter_live_witness(&head, &witness, &scope, Timestamp(clock.load(Ordering::SeqCst))).await.unwrap(),
+        LiveWitness::Invalidated));
+}
+
 /// ix-placeset: owner movement after the hold does not change what the held count redeems: the cut it was held at is read
 /// through the history the receiver adopted, each contributor still once (GUESSED: that a merge of shard 1 keeps the held cut
 /// retained and its record redeemable, as the typed feed's held cursor does).

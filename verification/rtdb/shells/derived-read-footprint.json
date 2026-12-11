@@ -2,6 +2,30 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/typed/src/read.rs"
+      ],
+      "require": {
+        "complete groups must use a covered ordered plan and fold all prefixes before issuing value evidence": "(?s)if matches!\\(query\\.shape, Shape::CompleteGroups \\{ \\.\\. \\}\\) && !ordered_queries\\.contains_key\\(&number\\).*?return Err\\(invalid_predicate.*?let complete = matches!\\(query\\.shape, Shape::CompleteCount \\| Shape::CompleteGroups \\{ \\.\\. \\}\\);.*?if !complete && examined == SECTION_PAGE_WORK \\{.*?aggregate_contributor_digest = Some\\(contributors\\.bytes\\(\\)\\);.*?Answer::Groups\\(groups\\.finish\\(\\)\\), SummaryWitness::Groups"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/recorded_answer.rs"
+      ],
+      "require": {
+        "held aggregate state stays in the authenticated recipe and is restored only after the erasure check": "(?s)serialize_into\\(&mut recipe, &\\(operands, summary\\)\\).*?let held = HeldAnswer \\{\\s*witness: self\\.witness\\.clone\\(\\), recipe: recipe_digest\\(&recipe\\).*?if held\\.witness\\.cut\\(\\)\\.basis\\.position\\(\\) != handle\\.position \\|\\| held\\.recipe != recipe_digest\\(recipe\\).*?check_erasure\\(&self\\.erasure\\)\\?;.*?self\\.witness\\.footprint_mut\\(\\)\\.restore_live_summary\\(section, summary\\)\\?;.*?if kind == HeldKind::LiveAggregate \\|\\| held\\.witness\\.cut\\(\\)\\.basis\\.position\\(\\) != position"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index/src/witness.rs"
+      ],
+      "require": {
+        "held live restoration replaces the matcher on the original authenticated section ranges": "(?s)pub fn restore_live_summary.*?Sections::OrderedRanges\\(key\\) if key == &section.*?if selected\\.next\\(\\)\\.is_some\\(\\) \\{ return Err\\(DerivedReadToken::invalid\\(\\)\\); \\}.*?projection\\.sections = Arc::new\\(Sections::Summary\\(section, summary\\)\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/summary_witness.rs"
       ],
       "require": {
@@ -51,7 +75,7 @@
     {
       "paths": ["rust/crates/typed/src/read.rs"],
       "require": {
-        "a complete count crosses every ordinary section frontier in its signed fold": "(?s)let complete = matches!\\(query\\.shape, Shape::CompleteCount\\);.*?if !complete && examined == SECTION_PAGE_WORK \\{\\s*resume = Some\\(SectionCursor",
+        "a complete count crosses every ordinary section frontier in its signed fold": "(?s)let complete = matches!\\(query\\.shape, Shape::CompleteCount \\| Shape::CompleteGroups \\{ \\.\\. \\}\\);.*?if !complete && examined == SECTION_PAGE_WORK \\{\\s*resume = Some\\(SectionCursor",
         "the complete signed count captures and seals the digest of its admitted summary": "(?s)let \\(rows, selected\\) = read\\.count\\(range, window\\);\\s*contributors = contributors\\.combine\\(selected\\);.*?\\(Shape::Count \\| Shape::CompleteCount, None\\) => \\{\\s*count_contributor_digest = Some\\(contributors\\.bytes\\(\\)\\);\\s*\\(Answer::Count\\(count\\), SummaryWitness::Count \\{\\s*covered: \\(!plan\\.predicate_in_ranges\\)\\.then\\(covered\\), count, contributors,"
       }
     },
@@ -136,7 +160,7 @@
       ],
       "require": {
         "live registration redeems the seal under its own authority before admitting its read": "(?s)async fn admit_witness\\([^}]+let admission = self\\.admit_authority\\(authority\\)\\.await\\?;.*?\\.read_tokens\\(\\)\\.open_witness\\(\\s*sealed, head\\.incarnation\\(\\), &admission\\.scope,\\s*\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*admission\\.authority\\.admit_every_place\\(\\s*witness\\.selection\\(\\)\\.places\\.is_empty\\(\\) && witness\\.selection\\(\\)\\.families\\.is_empty\\(\\),\\s*\\)\\?;\\s*attachment\\.adapter_live_witness\\(&head, &witness, &admission\\.scope, now\\)",
-        "a placed answer seals only eligible committed place-set evidence (R43, R66)": "(?s)let indexed_members = answer\\.read_footprint\\(\\)\\.and_then\\(\\|footprint\\| footprint\\.derived\\.as_ref\\(\\)\\)\\s*\\.is_some_and\\(\\|footprint\\| footprint\\.memberships\\(\\)\\.next\\(\\)\\.is_some\\(\\)\\);.*?if \\(read\\.local_sections \\|\\| \\(\\(indexed_members \\|\\| exact_destinations \\|\\| placed_count\\) && speculative\\.is_none\\(\\)\\)\\).*?WitnessEvidence::new\\(read\\.cut, read\\.incarnation, &scope, selection, footprint, now\\).*?tokens\\.seal_witness\\(&evidence\\)"
+        "a placed answer seals only eligible committed place-set evidence (R43, R66)": "(?s)let indexed_members = answer\\.read_footprint\\(\\)\\.and_then\\(\\|footprint\\| footprint\\.derived\\.as_ref\\(\\)\\)\\s*\\.is_some_and\\(\\|footprint\\| footprint\\.memberships\\(\\)\\.next\\(\\)\\.is_some\\(\\)\\);.*?if \\(read\\.local_sections \\|\\| \\(\\(indexed_members \\|\\| exact_destinations \\|\\| placed_summary\\) && speculative\\.is_none\\(\\)\\)\\).*?WitnessEvidence::new\\(read\\.cut, read\\.incarnation, &scope, selection, footprint, now\\).*?tokens\\.seal_witness\\(&evidence\\)"
       }
     },
     {

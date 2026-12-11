@@ -321,20 +321,24 @@ pub fn query_to_wire(
             handle: Bytes::copy_from_slice(&request.handle), answer_recipe: Bytes::copy_from_slice(&request.answer_recipe),
             columns: request.columns.iter().cloned().collect(), offset: request.offset,
         }),
-        Shape::Aggregate { group_by, measures } => q::Shape::Aggregate(q::Aggregate {
-            group_by: group_by.clone(),
-            measures: measures
-                .iter()
-                .map(|measure| proto::Measure {
+        Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => {
+            let aggregate = q::Aggregate {
+                group_by: group_by.clone(),
+                measures: measures.iter().map(|measure| proto::Measure {
                     measure: Some(match measure {
                         Measure::Count => WireMeasure::Count(proto::Empty {}),
                         Measure::Sum(column) => WireMeasure::Sum(column.clone()),
                         Measure::Min(column) => WireMeasure::Min(column.clone()),
                         Measure::Max(column) => WireMeasure::Max(column.clone()),
                     }),
-                })
-                .collect(),
-        }),
+                }).collect(),
+            };
+            if matches!(query.shape, Shape::CompleteGroups { .. }) {
+                q::Shape::CompleteGroups(aggregate)
+            } else {
+                q::Shape::Aggregate(aggregate)
+            }
+        }
         Shape::Total { index, group, frame } => q::Shape::Total(q::Total {
             index: index.clone(),
             group: group.iter().map(value_to_wire).collect(),
