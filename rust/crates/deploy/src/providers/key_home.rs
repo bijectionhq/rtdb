@@ -128,6 +128,32 @@ impl KeyBucket for S3KeyHomeBucket {
             }
         })
     }
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Vec<String>>> {
+        Box::pin(async move {
+            if !prefix.ends_with('/') {
+                return Err(keyhome::Error::Invalid(format!("key prefix {prefix:?}")));
+            }
+            let mut keys = Vec::new();
+            let mut continuation = None;
+            loop {
+                let page = self.client.list_objects_v2().bucket(&self.bucket).prefix(prefix)
+                    .set_continuation_token(continuation.clone()).send().await
+                    .map_err(|error| keyhome::Error::Unavailable(error.to_string()))?;
+                for object in page.contents() {
+                    let path = object.key().filter(|path| path.starts_with(prefix))
+                        .ok_or_else(|| keyhome::Error::Unavailable(format!("{} returned an invalid object while listing {prefix}", self.name)))?;
+                    keys.push(path.to_owned());
+                }
+                if page.is_truncated() != Some(true) {
+                    return Ok(keys);
+                }
+                let next = page.next_continuation_token()
+                    .filter(|next| !next.is_empty() && Some(*next) != continuation.as_deref())
+                    .ok_or_else(|| keyhome::Error::Unavailable(format!("{} returned no advancing continuation for {prefix}", self.name)))?;
+                continuation = Some(next.to_owned());
+            }
+        })
+    }
 }
 
 /// The key-home bucket `bucket`, once S3 reports it has never had a versioning configuration: a deleted
