@@ -13133,6 +13133,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("staged-publication", law, original, (replacement,))
 
+    def test_publication_replay_binds_the_manifest_and_fence_premises(self):
+        condition = (
+            "|| ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty())\n"
+            "            && crate::adapter::submission_fingerprint(submit, manifest, adapter.publication_intent)\n"
+            "                .map(|digest| crate::adapter::bind_fence_fingerprint(digest, &adapter.fences))\n"
+            "                .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))"
+        )
+        self.check_rejected_replacements(
+            "staged-publication", "publication replay checks the receipt fingerprint against the manifest in its request",
+            condition, (
+                "",
+                condition.replace("manifest.is_some() || ", ""),
+                condition.replace("submit, manifest,", "submit, None,"),
+                condition.replace(".map(|digest| crate::adapter::bind_fence_fingerprint(digest, &adapter.fences))", ""),
+            ),
+        )
+
     def test_staged_publication_folds_a_bound_manifest_and_judges_all_parts(self):
         shell = "staged-publication"
         for law, original, replacement in (
@@ -13161,8 +13178,6 @@ class ShellTests(unittest.TestCase):
             ("ordinary submits and publication receipts use distinct keys",
              "Some(_) => crate::publication::receipt_key(principal, key),",
              "Some(_) => rtdb_typed::submit::receipt_key(principal, key),"),
-            ("publication replay checks the receipt fingerprint against the manifest in its request",
-             "|| ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some())\n            && crate::adapter::submission_fingerprint(submit, manifest, adapter.publication_intent)\n                .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))", ""),
             ("an exact Publish retry answers before opening released staging pages",
              "state.retry_publication(reads, &key, intent)", "state.retry_publication(reads, &key, [0; 32])"),
             ("the retained Publish intent must match before the original receipt is returned",
