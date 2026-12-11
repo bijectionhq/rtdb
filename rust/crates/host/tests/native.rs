@@ -852,6 +852,9 @@ async fn caller_or_node_cancellation_drops_inflight_identity_refresh_before_quer
                     audience: None,
                     client_id: "rtdb".into(),
                     client_secret: rtdb_auth::Secret::new("secret"),
+                    grants: [("subject".into(), [("xtdb".into(), rtdb_auth::PolicyGrant::scoped(
+                        rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read), Default::default(),
+                    ))].into())].into(),
                     rules: vec![rtdb_auth::MethodRule::any(rtdb_auth::Method::Password)],
                 }),
                 Arc::clone(&memory),

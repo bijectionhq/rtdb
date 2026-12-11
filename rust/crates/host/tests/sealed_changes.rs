@@ -66,7 +66,7 @@ async fn reader(grants: &[&str]) -> Arc<Principal> {
             rules: vec![MethodRule::any(Method::Password)],
             grants: [(
                 "reader".into(),
-                grants.iter().map(|name| (name.to_string(), RightSet::only(Right::Read))).collect(),
+                grants.iter().map(|name| (name.to_string(), rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read)))).collect(),
             )]
             .into(),
         },

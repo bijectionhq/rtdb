@@ -127,7 +127,9 @@ async fn concurrent_argon2_logins_leave_the_query_budget_alone() {
 async fn configured_users_keep_trusted_embedded_and_unsupported_oauth_contracts() {
     let auth = open(AuthConfig::UserList { users: BTreeMap::from([("alice".into(), PasswordHash::bcrypt("secret").unwrap())]), rules: vec![MethodRule::any(Method::Password)], grants: Default::default() }).await;
     assert_eq!(auth.known_users(), vec!["alice"]);
-    assert_eq!(auth.verify_password("alice", "secret").await.unwrap().user_id(), Some("alice"));
+    let alice = auth.verify_password("alice", "secret").await.unwrap();
+    assert_eq!(alice.user_id(), Some("alice"));
+    assert_eq!(alice.rights_on("xtdb"), rtdb_trust::rights::RightSet::NONE);
     let wrong = auth.verify_password("alice", "wrong").await.err().unwrap();
     let absent = auth.verify_password("unknown", "wrong").await.err().unwrap();
     assert_eq!(wrong.category(), absent.category());

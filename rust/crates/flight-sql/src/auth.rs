@@ -77,6 +77,7 @@ mod tests {
             audience: None,
             client_id: "rtdb".into(),
             client_secret: Secret::new("configured"),
+            grants: Default::default(),
             rules: vec![MethodRule::any(Method::ClientCredentials)],
         }), memory.clone(), rtdb_effects::system::wall(), Some(Arc::new(Issuer))).await.unwrap();
         let mut request = Request::new(());
@@ -198,6 +199,7 @@ mod tests {
             audience: None,
             client_id: "rtdb".into(),
             client_secret: Secret::new("configured"),
+            grants: Default::default(),
             rules: vec![
                 MethodRule { method: Method::ClientCredentials, user: Some("svc".into()), remote_address: None },
                 MethodRule { method: Method::DeviceAuth, user: Some("dev".into()), remote_address: None },
@@ -287,6 +289,7 @@ mod tests {
                     audience: None,
                     client_id: "rtdb".into(),
                     client_secret: Secret::new("configured"),
+                    grants: Default::default(),
                     rules,
                 }), Arc::clone(&memory), rtdb_effects::system::wall(), Some(Arc::new(Issuer))).await.unwrap();
                 Authentication::new(authenticator, keyring())

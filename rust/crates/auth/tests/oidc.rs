@@ -79,6 +79,10 @@ async fn setup_with_audience(
             audience,
             client_id: "configured-client".into(),
             client_secret: Secret::new("configured-secret"),
+            grants: [("granted".into(), [("tenant".into(), rtdb_auth::PolicyGrant::scoped(
+                rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read).with(rtdb_trust::rights::Right::ReadProtected),
+                rtdb_value::labels::LabelScope { read: [b"private".to_vec()].into(), write: Default::default() },
+            ))].into())].into(),
             rules: vec![MethodRule::any(Method::Password)],
         }),
         memory,
@@ -236,7 +240,28 @@ async fn a_provisioning_grant_claim_confers_nothing_and_the_login_is_configured_
         assert_eq!(principal.user_id(), Some("provisioner"));
         assert!(principal.configured_account().is_some());
         assert!(principal.capability().is_none());
+        assert_eq!(principal.rights_on("tenant"), rtdb_trust::rights::RightSet::NONE);
     }
+}
+
+#[tokio::test]
+async fn oidc_uses_only_the_configured_subjects_database_and_label_grant() {
+    use rtdb_trust::rights::{Right, RightSet};
+    use rtdb_value::labels::{LabelScope, ReaderScope};
+
+    let (auth, _, _) = setup(
+        vec![
+            (200, json!({"access_token":"access", "expires_in":60})),
+            (200, json!({"sub":"granted"})),
+        ],
+        false,
+    ).await;
+    let principal = auth.verify_password("different-login-name", "secret").await.unwrap();
+    assert_eq!(principal.rights_on("other"), RightSet::NONE);
+    assert_eq!(principal.rights_on("tenant"), RightSet::only(Right::Read).with(Right::ReadProtected));
+    assert_eq!(principal.reader_scope("tenant"), ReaderScope::Scoped {
+        labels: LabelScope { read: [b"private".to_vec()].into(), write: Default::default() },
+    });
 }
 
 #[tokio::test]
@@ -320,6 +345,7 @@ async fn discovered_plaintext_or_metadata_token_endpoints_never_receive_secrets(
                 audience: None,
                 client_id: "configured-client".into(),
                 client_secret: Secret::new("never sent"),
+                grants: Default::default(),
                 rules: vec![MethodRule::any(Method::Password)],
             }),
             script.memory.clone(),
@@ -362,6 +388,7 @@ async fn discovery_over_memory_network_verifies_the_pinned_issuer() {
         audience: None,
         client_id: "client".into(),
         client_secret: Secret::new("secret"),
+        grants: Default::default(),
         rules: vec![MethodRule::any(Method::Password)],
     };
     let memory = MemoryBudget::new(8 << 20);

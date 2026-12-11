@@ -327,7 +327,7 @@ pub enum AuthConfig {
     OpenIdConnect(OidcConfig),
 }
 
-pub type Grants = BTreeMap<String, BTreeMap<String, RightSet>>;
+pub type Grants = BTreeMap<String, BTreeMap<String, PolicyGrant>>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PolicyGrant {
@@ -374,14 +374,10 @@ impl AccessPolicy {
         Self { default, overrides }
     }
 
-    pub fn from_config(overrides: Option<BTreeMap<String, RightSet>>) -> Self {
-        match overrides {
-            Some(mut overrides) => {
-                let default = overrides.remove("*").unwrap_or_default();
-                Self::new(default, overrides)
-            }
-            None => Self::new(RightSet::only(Right::Read).with(Right::Write), BTreeMap::new()),
-        }
+    fn for_account(grants: Option<&BTreeMap<String, PolicyGrant>>) -> Self {
+        let mut overrides = grants.cloned().unwrap_or_default();
+        let default = overrides.remove("*").unwrap_or_else(|| PolicyGrant::scoped(RightSet::NONE, LabelScope::default()));
+        Self::with_labels(default, overrides)
     }
 
     pub fn grant_on(&self, database: &str) -> &PolicyGrant {
@@ -482,7 +478,7 @@ impl Authenticator {
     }
 
     pub fn is_superuser(&self, user: &str) -> bool {
-        user == "xtdb" && !matches!(self.authentication, Authentication::OpenIdConnect(_))
+        user == "xtdb" && matches!(self.authentication, Authentication::SingleRootUser { .. })
     }
 
     pub fn trust_outcome(&self, user: Option<&str>, remote_address: Option<&str>) -> Result<MethodOutcome> {
@@ -548,11 +544,17 @@ impl Authenticator {
     }
 
     pub fn configured(&self, account: AccountIdentity) -> Result<Arc<Principal>> {
-        let grants = match (&self.authentication, &account) {
-            (Authentication::UserList { grants, .. }, AccountIdentity::Local(user)) => grants.get(user.as_str()).cloned(),
-            _ => None,
+        let policy = match (&self.authentication, &account) {
+            (Authentication::SingleRootUser { .. }, AccountIdentity::Local(user)) if self.is_superuser(user.as_str()) => {
+                AccessPolicy::new(RightSet::only(Right::Read).with(Right::Write), BTreeMap::new())
+            }
+            (Authentication::UserList { grants, .. }, AccountIdentity::Local(user)) => {
+                AccessPolicy::for_account(grants.get(user.as_str()))
+            }
+            (Authentication::OpenIdConnect(provider), account) => provider.configured_policy(account),
+            _ => AccessPolicy::for_account(None),
         };
-        Principal::configured(account, AccessPolicy::from_config(grants), &self.memory)
+        Principal::configured(account, policy, &self.memory)
     }
 
     pub fn admit_capability_chain(
@@ -1290,13 +1292,13 @@ mod tests {
     #[test]
     fn writer_owner_reads_and_handoffs_without_byte_write_access() {
         let grants = BTreeMap::from([
-            ("*".to_owned(), RightSet::only(Right::Read).with(Right::HandoffWriter)),
-            ("catalog".to_owned(), RightSet::NONE),
-            ("read-only".to_owned(), RightSet::only(Right::Read)),
+            ("*".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::HandoffWriter))),
+            ("catalog".to_owned(), PolicyGrant::rights(RightSet::NONE)),
+            ("read-only".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read))),
         ]);
         let principal = Principal::configured(
             AccountIdentity::Local(UserName::new("writer-owner").unwrap()),
-            AccessPolicy::from_config(Some(grants)),
+            AccessPolicy::for_account(Some(&grants)),
             &MemoryBudget::new(1 << 20),
         )
         .unwrap();
@@ -1313,10 +1315,10 @@ mod tests {
         let token = Some(ReaderScopeToken([9; 32]));
         let principal = Principal::configured(
             AccountIdentity::Local(UserName::new("writer").unwrap()),
-            AccessPolicy::from_config(Some(BTreeMap::from([
-                ("trusted".into(), RightSet::DATABASE_ALL.with(Right::AssertReaderScope)),
-                ("other".into(), RightSet::DATABASE_ALL),
-                ("assert-only".into(), RightSet::only(Right::AssertReaderScope)),
+            AccessPolicy::for_account(Some(&BTreeMap::from([
+                ("trusted".into(), PolicyGrant::rights(RightSet::DATABASE_ALL.with(Right::AssertReaderScope))),
+                ("other".into(), PolicyGrant::rights(RightSet::DATABASE_ALL)),
+                ("assert-only".into(), PolicyGrant::rights(RightSet::only(Right::AssertReaderScope))),
             ]))),
             &MemoryBudget::new(1 << 20),
         ).unwrap();
@@ -1387,13 +1389,13 @@ mod tests {
     #[test]
     fn exact_database_denial_takes_precedence_over_static_default() {
         let grants = [
-            ("*".to_owned(), RightSet::only(Right::Read).with(Right::Write)),
-            ("closed".to_owned(), RightSet::NONE),
+            ("*".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write))),
+            ("closed".to_owned(), PolicyGrant::rights(RightSet::NONE)),
         ]
         .into();
         let caller = Principal::configured(
             AccountIdentity::Local(UserName::new("reader").unwrap()),
-            AccessPolicy::from_config(Some(grants)),
+            AccessPolicy::for_account(Some(&grants)),
             &MemoryBudget::new(1 << 20),
         )
         .unwrap();

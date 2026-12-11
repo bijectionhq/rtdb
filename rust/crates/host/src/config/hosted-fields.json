@@ -3,11 +3,12 @@
     "!SingleRootUser": {"password": true},
     "!UserList": {
       "users": {"*": {"$tags": {"!Argon2id": true, "!BCrypt": true}}},
-      "grants": {"*": {"*": true}},
+      "grants": {"*": {"*": {"access": true, "labels": {"all": true, "read": [true], "write": [true]}}}},
       "rules": [{"method": true, "user": true, "remoteAddress": true}]
     },
     "!OpenIdConnect": {
       "issuerUrl": true, "issuerCaCertificate": true, "endpointHosts": true, "audience": true, "clientId": true, "clientSecret": true,
+      "grants": {"*": {"*": {"access": true, "labels": {"all": true, "read": [true], "write": [true]}}}},
       "rules": [{"method": true, "user": true, "remoteAddress": true}]
     }
   }},

@@ -161,12 +161,15 @@ fn startup_environment_resolves_inside_provider_properties_and_numeric_fields() 
 
 #[test]
 fn a_user_list_grants_databases_per_user() {
-    let config = decode("authn: !UserList\n  users:\n    alice: !Argon2id encoded\n  grants:\n    alice:\n      '*': READ_WRITE\n      control: DENY\n      blog: READ").unwrap();
+    let config = decode("authn: !UserList\n  users:\n    alice: !Argon2id encoded\n  grants:\n    alice:\n      '*': {access: READ_WRITE, labels: {all: true}}\n      control: {access: DENY, labels: {}}\n      blog: {access: READ, labels: {read: [editor]}}").unwrap();
     let AuthConfig::UserList { grants, .. } = config.auth else { panic!() };
-    assert_eq!(grants["alice"]["*"], RightSet::only(Right::Read).with(Right::Write));
-    assert_eq!(grants["alice"]["control"], RightSet::NONE);
-    assert_eq!(grants["alice"]["blog"], RightSet::only(Right::Read));
-    assert!(decode("authn: !UserList\n  users: {}\n  grants:\n    alice:\n      shop: ADMIN").is_err());
+    assert_eq!(grants["alice"]["*"], rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected)));
+    assert_eq!(grants["alice"]["control"], rtdb_auth::PolicyGrant::scoped(RightSet::NONE, Default::default()));
+    assert_eq!(grants["alice"]["blog"], rtdb_auth::PolicyGrant::scoped(
+        RightSet::only(Right::Read).with(Right::ReadProtected),
+        rtdb_value::labels::LabelScope { read: [b"editor".to_vec()].into(), write: Default::default() },
+    ));
+    assert!(decode("authn: !UserList\n  users: {}\n  grants:\n    alice:\n      shop: {access: READ}").is_err());
 }
 
 #[cfg(feature = "multi")]

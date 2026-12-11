@@ -2114,18 +2114,21 @@ async fn start_as(server: &ServerHandle, user: &str) -> std::result::Result<Clie
 #[tokio::test]
 async fn a_user_limited_by_grants_uses_only_the_databases_it_is_granted() {
     use std::collections::BTreeMap;
-    use rtdb_auth::{Method, MethodRule};
+    use rtdb_auth::{Method, MethodRule, PolicyGrant};
     let grants = BTreeMap::from([
-        ("reader".to_owned(), BTreeMap::from([("xtdb".to_owned(), RightSet::only(Right::Read))])),
+        ("xtdb".to_owned(), BTreeMap::from([("xtdb".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write)))])),
+        ("reader".to_owned(), BTreeMap::from([("xtdb".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read)))])),
         ("outsider".to_owned(), BTreeMap::from([
-            ("*".to_owned(), RightSet::only(Right::Read).with(Right::Write)),
-            ("xtdb".to_owned(), RightSet::NONE),
+            ("*".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write))),
+            ("xtdb".to_owned(), PolicyGrant::scoped(RightSet::NONE, Default::default())),
         ])),
-        ("ordinary".to_owned(), BTreeMap::from([("*".to_owned(), RightSet::only(Right::Read))])),
+        ("ordinary".to_owned(), BTreeMap::from([("*".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read)))])),
     ]);
     let running = Running::start_with(ServerConfig::default(), AuthConfig::UserList { users: BTreeMap::new(), rules: vec![MethodRule::any(Method::Trust)], grants }).await;
     let mut writer = start_as(&running.server, "xtdb").await.unwrap();
-    assert!(!tags(&writer.query("INSERT INTO docs (_id) VALUES (1)").await).contains(&b'E'), "a user the grants do not name uses every database");
+    assert!(!tags(&writer.query("INSERT INTO docs (_id) VALUES (1)").await).contains(&b'E'));
+    let ungranted = start_as(&running.server, "ungranted").await.err().unwrap();
+    assert!(ungranted.contains("database-not-granted"), "{ungranted}");
     let mut reader = start_as(&running.server, "reader").await.unwrap();
     assert_eq!(rows(&reader.query("SELECT _id FROM docs").await).len(), 1, "a read grant reads");
     let refused = reader.query("INSERT INTO docs (_id) VALUES (2)").await;

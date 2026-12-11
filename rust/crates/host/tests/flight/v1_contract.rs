@@ -2158,6 +2158,9 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
             audience: None,
             client_id: "rtdb".into(),
             client_secret: Secret::new("secret"),
+            grants: [("alice".into(), [("xtdb".into(), rtdb_auth::PolicyGrant::scoped(
+                rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read), Default::default(),
+            ))].into())].into(),
             rules: vec![MethodRule::any(Method::Password)],
         }),
         Arc::clone(&memory),

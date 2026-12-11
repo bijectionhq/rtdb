@@ -291,7 +291,10 @@ mod tests {
     fn principal() -> Arc<rtdb_auth::Principal> {
         rtdb_auth::Principal::configured(
             rtdb_auth::AccountIdentity::Local(rtdb_auth::UserName::new("xtdb").unwrap()),
-            rtdb_auth::AccessPolicy::from_config(None),
+            rtdb_auth::AccessPolicy::new(
+                rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read).with(rtdb_trust::rights::Right::Write),
+                Default::default(),
+            ),
             &MemoryBudget::new(1 << 20),
         )
         .unwrap()

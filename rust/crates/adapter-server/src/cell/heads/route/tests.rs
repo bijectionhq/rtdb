@@ -207,7 +207,7 @@ pub(super) async fn reader(grants: &[&str]) -> Arc<Principal> {
     let auth = Authenticator::open(AuthConfig::UserList {
         users: [("reader".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
         rules: vec![MethodRule::any(Method::Password)],
-        grants: [("reader".into(), grants.iter().map(|name| (name.to_string(), RightSet::only(Right::Read))).collect())].into(),
+        grants: [("reader".into(), grants.iter().map(|name| (name.to_string(), rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read)))).collect())].into(),
     }, MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None).await.unwrap();
     auth.authenticate_trusted("reader").unwrap()
 }

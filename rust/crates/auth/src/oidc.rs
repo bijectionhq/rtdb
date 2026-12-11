@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::{
-    AccessPolicy, AccountIdentity, Authority, MethodRule,
+    AccessPolicy, AccountIdentity, Authority, Grants, MethodRule,
     OidcSub, Principal, Secret,
 };
 
@@ -27,6 +27,8 @@ pub struct OidcConfig {
     pub client_id: String,
     pub client_secret: Secret,
     pub rules: Vec<MethodRule>,
+    /// Grants indexed by the exact UserInfo subject of this configured issuer.
+    pub grants: Grants,
 }
 
 impl OidcConfig {
@@ -79,6 +81,7 @@ pub(crate) struct Provider {
     client_id: String,
     client_secret: Secret,
     pub rules: Vec<MethodRule>,
+    grants: Grants,
     wall: Arc<dyn WallClock>,
     http: Arc<dyn HttpExchange>,
     security: TransportSecurity,
@@ -216,6 +219,7 @@ impl Provider {
             client_id: config.client_id,
             client_secret: config.client_secret,
             rules: config.rules,
+            grants: config.grants,
             wall,
             http,
             security,
@@ -287,10 +291,19 @@ impl Provider {
 
     /// The configured principal of an authenticated OIDC account.
     fn admit(&self, account: AccountIdentity, credentials: Credentials) -> Result<Arc<Principal>> {
+        let policy = self.configured_policy(&account);
         Principal::admit(
-            Authority::Configured { account, policy: AccessPolicy::from_config(None), refresh: Some(credentials) },
+            Authority::Configured { account, policy, refresh: Some(credentials) },
             &self.memory,
         )
+    }
+
+    pub(crate) fn configured_policy(&self, account: &AccountIdentity) -> AccessPolicy {
+        let grants = match account {
+            AccountIdentity::Oidc { issuer, sub } if *issuer == self.issuer => self.grants.get(sub.as_str()),
+            _ => None,
+        };
+        AccessPolicy::for_account(grants)
     }
 
     async fn principal(self: &Arc<Self>, token: Token, grant: RefreshGrant) -> Result<Arc<Principal>> {

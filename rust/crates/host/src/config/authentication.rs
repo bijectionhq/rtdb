@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
-use rtdb_auth::{AddressBlock, AuthConfig, Method, MethodRule, OidcConfig, PasswordHash, Secret};
+use rtdb_auth::{AddressBlock, AuthConfig, Grants, Method, MethodRule, OidcConfig, PasswordHash, PolicyGrant, Secret};
 use super::yaml::{Yaml, YamlFields, scalar_string};
 use rtdb_trust::rights::{Right, RightSet};
 use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::labels::LabelScope;
 use super::invalid;
 
 pub(super) fn default_auth(environment: &impl Fn(&str) -> Option<String>) -> AuthConfig {
@@ -35,23 +36,7 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
                 };
                 users.insert(name, hash);
             }
-            let mut grants = rtdb_auth::Grants::new();
-            if let Some(value) = fields.take("grants") {
-                for (user, databases) in YamlFields::new(value, "grants")?.into_entries() {
-                    let mut granted = BTreeMap::new();
-                    for (database, access) in YamlFields::new(databases, "grant")?.into_entries() {
-                        let access = match scalar_string(&access, "access")?.as_str() {
-                            "DENY" => RightSet::NONE,
-                            "READ" => RightSet::only(Right::Read),
-                            "READ_AND_HANDOFF_WRITER" => RightSet::only(Right::Read).with(Right::HandoffWriter),
-                            "READ_WRITE" => RightSet::only(Right::Read).with(Right::Write),
-                            _ => return Err(invalid("A grant's access is DENY, READ, READ_AND_HANDOFF_WRITER or READ_WRITE")),
-                        };
-                        granted.insert(database, access);
-                    }
-                    grants.insert(user, granted);
-                }
-            }
+            let grants = decode_grants(fields.take("grants"))?;
             AuthConfig::UserList { users, rules: rules(fields.sequence("rules")?, Method::Password)?, grants }
         }
         "!OpenIdConnect" => {
@@ -81,6 +66,7 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
                 client_id: fields.required_string("clientId")?,
                 client_secret: Secret::new(fields.required_string("clientSecret")?),
                 rules: rules(fields.sequence("rules")?, Method::Trust)?,
+                grants: decode_grants(fields.take("grants"))?,
             };
             AuthConfig::OpenIdConnect(config)
         }
@@ -88,6 +74,46 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
     };
     fields.finish()?;
     Ok(config)
+}
+
+fn decode_grants(value: Option<Yaml>) -> Result<Grants> {
+    let Some(value) = value else { return Ok(Grants::new()); };
+    YamlFields::new(value, "grants")?.into_entries().into_iter().map(|(subject, databases)| {
+        let databases = YamlFields::new(databases, "granted databases")?.into_entries().into_iter()
+            .map(|(database, grant)| Ok((database, decode_grant(grant)?)))
+            .collect::<Result<_>>()?;
+        Ok((subject, databases))
+    }).collect()
+}
+
+fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
+    let mut grant = YamlFields::new(value, "database grant")?;
+    let rights = match grant.required_string("access")?.as_str() {
+        "DENY" => RightSet::NONE,
+        "READ" => RightSet::only(Right::Read),
+        "READ_AND_HANDOFF_WRITER" => RightSet::only(Right::Read).with(Right::HandoffWriter),
+        "READ_WRITE" => RightSet::only(Right::Read).with(Right::Write),
+        _ => return Err(invalid("A grant's access is DENY, READ, READ_AND_HANDOFF_WRITER or READ_WRITE")),
+    };
+    let mut labels = YamlFields::new(grant.require("labels")?, "grant labels")?;
+    grant.finish()?;
+    let read_protected = |requested: bool| {
+        if requested && rights.contains(Right::Read) { rights.with(Right::ReadProtected) } else { rights }
+    };
+    let policy = if labels.boolean("all")? == Some(true) {
+        PolicyGrant::rights(read_protected(true))
+    } else {
+        let mut decode_labels = |key| -> Result<_> {
+            labels.sequence(key)?.unwrap_or_default().into_iter().map(|value| match value {
+                Yaml::String(label) if !label.is_empty() => Ok(label.into_bytes()),
+                _ => Err(invalid("A grant label must be a nonempty string")),
+            }).collect()
+        };
+        let scope = LabelScope { read: decode_labels("read")?, write: decode_labels("write")? };
+        PolicyGrant::scoped(read_protected(!scope.read.is_empty()), scope)
+    };
+    labels.finish()?;
+    Ok(policy)
 }
 
 fn rules(values: Option<Vec<Yaml>>, default: Method) -> Result<Vec<MethodRule>> {
