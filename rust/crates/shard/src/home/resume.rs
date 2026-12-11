@@ -134,7 +134,7 @@ impl HomeResume {
 
     /// Raises `last_time` and `last_commit_ts` to the timestamps `record` / `sections` took, where it is a
     /// transaction, share, or restore cap.
-    fn observe(&mut self, record: &Record, sections: &rtdb_history::Entry) -> Result<()> {
+    pub(super) fn observe(&mut self, record: &Record, sections: &rtdb_history::Entry) -> Result<()> {
         // Stage 2: a merged shard's frames lie in its own log, copied into the `Adopted` that took them back (SHARD-v1
         // §8 step 2), so the time they took is read from the copies: home resumes above a merged shard's last frame.
         if let Record::Shard(ShardRecord::Adopted { tail: AdoptedTail::Copied(copied), .. }) = record {
