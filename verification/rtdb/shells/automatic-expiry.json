@@ -6,6 +6,15 @@
         "the expiry page seeks only the owner time index through the witnessed deadline (R69)": "if let Some\\(next\\) = through\\.checked_add\\(1\\) \\{\\s*end = vec!\\[AUTOMATIC_BY_TIME\\];\\s*end\\.extend_from_slice\\(&ordered_instant\\(next\\)\\);\\s*\\}\\s*let mut deadlines = Vec::new\\(\\);\\s*cow_tree::visit\\(&self\\.pages, &root, vec!\\[AUTOMATIC_BY_TIME\\]\\.\\.end,",
         "the expiry page stops at its nominated row limit (R69)": "deadlines\\.push\\(deadline\\);\\s*Ok\\(deadlines\\.len\\(\\) < limit\\.get\\(\\)\\)"
       }
+    },
+    {
+      "paths": ["rust/crates/writer/src/multi/expiry/owner.rs"],
+      "require": {
+        "the single owner nominates exclusively from its fired deadline page (R69)": "let deadlines = \\{\\s*let index = self\\.automatic_expiry_index\\(&seat\\)\\?;\\s*let \\(\\_, roots\\) = open_roots\\(&seat\\)\\.await\\?;\\s*index\\.fired_automatic_expiries\\(roots, through, PAGE\\)\\.await\\?\\s*\\};"
+      },
+      "forbid": {
+        "the serving expiry pass never walks an index by place, table, or head version (R69)": "async fn sweep_row_expiry_page(?:(?!\\n    (?:pub|async fn|fn)\\b)[\\s\\S])*?\\b(?:expiry_step|expiry_keys|expiry_indexes|seek_ranges|seed_automatic_expiry)\\s*\\("
+      }
     }
   ]
 }

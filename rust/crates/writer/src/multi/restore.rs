@@ -499,13 +499,14 @@ impl Forks<'_> {
         let folded = rtdb_fold_persisted::persisted::folded_row_deadlines(
             head, &self.database.buffers, &self.database.options.memory, restored_cut,
         ).await?;
-        if pre_roots == RowDeadlineRoots::default() && folded.is_empty() {
-            return Ok(None);
-        }
         let pool = Pool::new(log.db.pool.as_str());
         let index = RowDeadlineIndex::new(objects, &self.database.options.memory, &pool, Db(log.database()));
+        if pre_roots == RowDeadlineRoots::default() && folded.is_empty() && !super::expiry::has_expiry_indexes(head, restored_cut) {
+            return Ok(None);
+        }
         let witnessed_upper = rtdb_log::KeeperTime::new(log).witness(rtdb_log::time::fresh_nonce()).await?.upper();
         let (next, _) = index.stage_rewind(pre_roots, folded, restored_cut, restore_at, witnessed_upper).await?;
+        let next = self.database.seed_automatic_expiry(head, &index, next, restored_cut, restore_at).await?;
         Ok(Some(next))
     }
 
@@ -534,26 +535,30 @@ impl Forks<'_> {
                 RowDeadlineHead::Open(roots) => roots,
                 _ => return Ok(()),
             };
-            if pre_roots == RowDeadlineRoots::default() && folded.is_empty() {
+            if pre_roots == RowDeadlineRoots::default() && folded.is_empty() && !super::expiry::has_expiry_indexes(head, restored_cut) {
+                self.database.observe_automatic_expiry(None);
                 return Ok(());
             }
             let (next, reconciled) = index.stage_rewind(
                 pre_roots, folded.clone(), restored_cut, restore_at, witnessed_upper,
             ).await?;
+            let next = self.database.seed_automatic_expiry(head, &index, next, restored_cut, restore_at).await?;
             if next == pre_roots {
-                settled = Some(reconciled);
+                settled = Some((next, reconciled));
                 break;
             }
             match log.compare_row_deadline_roots(observed, next).await {
                 Ok(_) => {
-                    settled = Some(reconciled);
+                    settled = Some((next, reconciled));
                     break;
                 }
                 Err(logkeeper_contract::WriteError::Definite(Refusal::HeadMoved { current })) => observed = *current,
                 Err(error) => return Err(write_anomaly(error)),
             }
         }
-        let reconciled = settled.ok_or_else(|| log_anomaly(Refusal::Busy))?;
+        let (roots, reconciled) = settled.ok_or_else(|| log_anomaly(Refusal::Busy))?;
+        let next = index.next_automatic_expiry(roots).await?;
+        self.database.observe_automatic_expiry(next);
         if let Some(reporter) = &self.database.options.due_reporter {
             let armed: Vec<crate::due::RowDeadlineDue> = armed_timers(&reconciled).iter().map(crate::due::RowDeadlineDue::from).collect();
             let fired: Vec<crate::due::RowDeadlineDue> = pending_timers(&reconciled).iter().map(crate::due::RowDeadlineDue::from).collect();

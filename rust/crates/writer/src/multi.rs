@@ -306,7 +306,7 @@ pub struct WriterCore {
     write_state: writer::WriteState,
     catalogs: Catalogs,
     flush_cut: FlushCut,
-    row_expiry: expiry::Schedule,
+    row_expiry: expiry::OwnerExpiry,
     /// Fails the next acknowledged entry's apply.
     #[cfg(test)]
     apply_fault: Option<Anomaly>,
@@ -406,7 +406,7 @@ impl WriterCore {
             write_state: writer::WriteState::new(unpublished),
             catalogs,
             flush_cut,
-            row_expiry: expiry::Schedule::default(),
+            row_expiry: expiry::OwnerExpiry::default(),
             #[cfg(test)]
             apply_fault: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),

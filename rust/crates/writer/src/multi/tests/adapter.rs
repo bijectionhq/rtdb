@@ -147,11 +147,9 @@ async fn row_expiry_sweep_pages_and_arms_the_earliest_remaining_place() {
     assert!(matches!(submit(&mut writer, epoch, extension).await.adapter, Some(Evidence::Applied { .. })));
     let before = writer.head().cut();
 
-    for _ in 0..6 {
-        if writer.row_expiry_due() == Some(2_000) { break; }
-        assert!(!writer.sweep_row_expiry_page().await.unwrap());
-    }
     assert_eq!(writer.row_expiry_due(), Some(2_000));
+    assert!(!writer.sweep_row_expiry_page().await.unwrap());
+    assert_eq!(writer.head().cut(), before);
 
     cell.at(2_000);
     let mut remaining = Vec::new();
@@ -396,14 +394,80 @@ async fn row_expiry_sweep_advances_past_a_page_that_keeps_its_row() {
     assert!(matches!(submit(&mut writer, epoch, second).await.adapter, Some(Evidence::Applied { .. })));
 
     cell.at(2_000);
-    assert!(!writer.sweep_row_expiry_page().await.unwrap());
-    assert!(!writer.sweep_row_expiry_page().await.unwrap());
     assert!(writer.sweep_row_expiry_page().await.unwrap());
     assert!(!writer.sweep_row_expiry_page().await.unwrap());
     assert_eq!(writer.row_expiry_due(), Some(3_000));
     let rows = stored_rows(&writer).await;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].0, rtdb_value::place::row_key(b"a", b"partly-live"));
+}
+
+#[tokio::test]
+async fn row_expiry_sweep_does_not_repeat_a_validated_deadline_after_restart() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.valid_time = true;
+    definition.expires = true;
+    let slice = |from, to, expires| {
+        let adapter::Mutation::Put { table, mut row } = expiring_put(ADAPTER_PLACE, b"both", expires) else { unreachable!() };
+        row.valid_from = Some(adapter::Instant::At(from));
+        row.valid_to = Some(adapter::Instant::At(to));
+        adapter::Mutation::Put { table, row }
+    };
+    let first = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition), slice(0, 100, 2_000)]);
+    submit(&mut writer, epoch, first).await;
+    let second = submission(&cell, &writer, 2, vec![], vec![slice(100, 200, 3_000)]);
+    submit(&mut writer, epoch, second).await;
+
+    cell.at(2_000);
+    let cut = writer.head().cut();
+    assert!(!writer.sweep_row_expiry_page().await.unwrap());
+    assert_eq!(writer.head().cut(), cut);
+    assert_eq!(writer.row_expiry_due(), Some(3_000));
+    writer.flush_writer().park().await.unwrap();
+
+    let mut reopened = cell.writer(DATABASE, 2).await;
+    assert_eq!(reopened.row_expiry_due(), Some(3_000));
+    assert!(!reopened.sweep_row_expiry_page().await.unwrap());
+    cell.at(3_000);
+    assert!(reopened.sweep_row_expiry_page().await.unwrap());
+    assert_eq!(reopened.row_expiry_due(), None);
+}
+
+#[tokio::test]
+async fn row_expiry_sweep_seeds_a_fork_at_its_capped_prefix() {
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots::put_birth_root};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.expires = true;
+    let first = submission(&cell, &parent, 1, vec![], vec![
+        adapter::Mutation::Define(definition), expiring_put(ADAPTER_PLACE, b"inherited", 4_000),
+    ]);
+    let cap = submit(&mut parent, epoch, first).await.basis.position();
+    cell.at(1_500);
+    let later = submission(&cell, &parent, 2, vec![], vec![expiring_put(b"another", b"after-cut", 2_000)]);
+    submit(&mut parent, epoch, later).await;
+    let origin = parent.forks().fork_root(CHILD, ForkFrom::Position(cap)).await.unwrap();
+    let birth = parent.forks().shared_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+    put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap();
+    cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
+
+    let mut child = cell.writer(CHILD, 1).await;
+    assert_eq!(child.row_expiry_due(), Some(4_000));
+    cell.at(2_000);
+    assert!(!child.sweep_row_expiry_page().await.unwrap());
+    cell.at(4_000);
+    assert!(child.sweep_row_expiry_page().await.unwrap());
+    assert_eq!(child.row_expiry_due(), None);
 }
 
 #[tokio::test]

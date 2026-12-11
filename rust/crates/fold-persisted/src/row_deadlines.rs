@@ -21,6 +21,7 @@ const EXPIRY_DEADLINE_FORMAT: u32 = 6;
 // Each key space in the slot tree is disjoint. The fired tree continues to contain only application deadlines.
 const AUTOMATIC_BY_TIME: u8 = 2;
 const AUTOMATIC_BY_ROW: u8 = 3;
+const AUTOMATIC_COVERAGE: u8 = 4;
 
 /// One automatic expiry of a typed row. Multiple valid-time slices can share a deadline.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
@@ -619,6 +620,22 @@ impl<'a> RowDeadlineIndex<'a> {
             Ok(deadlines.len() < limit.get())
         }).await?;
         Ok(deadlines)
+    }
+
+    /// The restore marker under which the automatic index was last seeded.
+    /// An absent marker means the owner still needs its initial projection.
+    pub async fn automatic_expiry_coverage(&self, roots: RowDeadlineRoots) -> Result<Option<u64>> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
+        let rows = cow_tree::scan(&self.pages, &root, prefix_keys(vec![AUTOMATIC_COVERAGE]), self.memory).await?;
+        rows.first().map(|row| decode_envelope(EXPIRY_DEADLINE_FORMAT, &row.value)).transpose()
+    }
+
+    /// Marks a staged automatic index complete at this restore marker.
+    pub async fn cover_automatic_expiry(&self, roots: RowDeadlineRoots, restore: u64) -> Result<RowDeadlineRoots> {
+        let base = self.pages.root(roots.slots).await?;
+        let value = encode_envelope(EXPIRY_DEADLINE_FORMAT, &restore)?;
+        let slots = self.apply(roots.slots, base.as_ref(), BTreeMap::from([(vec![AUTOMATIC_COVERAGE], Some(value))])).await?;
+        Ok(RowDeadlineRoots { slots, ..roots })
     }
 
     /// Visits the exact fired root's slots of the rows in `rows`, in fired-key order (table, row key, then firing),

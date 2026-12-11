@@ -112,13 +112,12 @@ use "./history.allium" as history
 use "./log.allium" as log
 use "./read.allium" as read
 
--- Row expiry inspection and continuation are writer-owned while serving.
--- A pass scans each place's expiry index through a fixed keeper-time cutoff and nominates at most 64 entries per turn.
+-- The single owner nominates at most 64 automatic expiries per turn from the committed R48 deadline order through witnessed time.
 -- Each nominated page is judged at its own ordered commit time (transaction SweepExpiredRows).
--- Every examined index key advances the cursor, including keys still carried by a version of a kept row.
--- If another write moves the head during the pass, the writer inspects again after finishing the pass.
--- Otherwise the writer's next due time is the earliest future expiry found across all places, and none when no future entry exists.
--- A successor writer reconstructs the schedule from its admitted head.
+-- Its append retires the nominations, or an exact head comparison retires a page that validated without an append.
+-- An acknowledged arming can advance the timer, and an unrelated head change leaves it alone.
+-- A successor writer takes the next deadline from the committed index.
+-- First admission of an unindexed history and a fork or restore seed the index at the admitted history cap.
 -- Embedded ordering can reserve one attempt on the guard footprint after a caller guard conflict.
 -- The single-log writer orders a hosted conflict's redemption in its own reservation journal.
 -- The live turn and its first grant survive replay and checkpointing independently of placement.

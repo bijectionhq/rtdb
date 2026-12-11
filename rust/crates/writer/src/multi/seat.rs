@@ -450,7 +450,9 @@ impl SeatLifecycle<'_> {
             None => self.fold_inherited_blocks().await?,
         }
         let state = self.database.state();
-        state.stream.version(state.head)
+        let version = state.stream.version(state.head)?;
+        self.database.open_automatic_expiry().await?;
+        Ok(version)
     }
 
     /// Folds into home's every escrow block the rows of an unplaced database list for an owner it does not have (SHARD-v2 R59): a

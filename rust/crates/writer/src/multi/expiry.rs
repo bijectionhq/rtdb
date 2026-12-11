@@ -1,5 +1,7 @@
-//! The expiry inspection and one ordered sweep page per turn: the single-shard writer's, and each shard's over the places it
-//! owns at its cut (SHARD-v2 R11, [`crate::multi::shard::expiry`]), which share the page planner below.
+//! Expiry nomination for the unsharded writer and the page planner still consumed by the shard runtime.
+
+mod owner;
+pub(super) use owner::OwnerExpiry;
 
 use std::{sync::Arc, time::Duration};
 
@@ -12,15 +14,14 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::place::row_key;
 use rtdb_unit_store::cache::BufferPool;
 use {
-    rtdb_typed::{submit::{Evidence, ExpiryEntry, Refusal, Submit, SWEEP_PAGE_SIZE, SWEEP_PRINCIPAL, WindowSide}, seek as index},
-    rtdb_tx::request::RequestKind,
+    rtdb_typed::{submit::{ExpiryEntry, SWEEP_PAGE_SIZE}, seek as index},
 };
 use rtdb_value::{
     error::{Anomaly, Result},
     id::{EntityId, TableRef, TypedRange},
 };
 
-use super::{Role, WriterCore};
+use super::WriterCore;
 
 /// Reads the wall in microseconds, to arm a timer and bound what a pass nominates; no decision reads it (SHARD-v2 §6). A
 /// shard holds this reading and never the wall clock itself.
@@ -119,95 +120,8 @@ pub fn expiry_indexes(head: &HeadState) -> impl Iterator<Item = &TableRef> {
         ))
 }
 
-impl WriterCore {
-    /// The serving timer, or the invitation that a park hands to the cell.
-    pub(super) fn row_expiry_due(&self) -> Option<i64> {
-        if self.options.shards.get() != 1 || self.is_sharded() {
-            return None;
-        }
-        let head = self.head();
-        let cut = head.cut();
-        expiry_indexes(&head).next()?;
-        self.row_expiry.due(cut.basis.position(), 0, cut.system_time.0)
-    }
-
-    pub(super) fn row_expiry_delay(&self) -> Option<Duration> {
-        if !matches!(self.role(), Role::Writer(_)) || self.require_admitted(RequestKind::Write).is_err() {
-            return None;
-        }
-        let at = self.row_expiry_due()?;
-        Some(self.row_expiry.delay(at, self.options.wall.now().as_micros()))
-    }
-
-    pub(super) fn defer_row_expiry(&mut self) {
-        self.row_expiry.retry_at = Some(self.options.wall.now().as_micros().saturating_add(CLOCK_RETRY_MICROS));
-    }
-
-    pub(super) async fn sweep_row_expiry_page(&mut self) -> Result<bool> {
-        self.require_admitted(RequestKind::Write)?;
-        let Role::Writer(epoch) = self.role() else { return Err(rtdb_log::no_writer()); };
-        let head = self.head();
-        let cut = head.cut();
-        let basis = cut.basis.position();
-        let mut scan = match &self.row_expiry.work {
-            Work::Scan(scan) => scan.clone(),
-            Work::Inspect | Work::Armed { .. } => Scan {
-                cursor: None,
-                through: self.commit_time().await?.0.max(cut.system_time.0),
-                next_expiry: None,
-                basis,
-                revisit: false,
-            },
-        };
-        // A write behind the cursor may have made another row eligible. Finish this pass, then rescan.
-        scan.revisit |= scan.basis != basis;
-        scan.basis = basis;
-        let step = expiry_step(&head, &self.buffers, &self.options.memory, &scan, &|_, _| true).await?;
-        let mut wrote = false;
-        match step {
-            Step::Page { after, entries } => {
-                if !entries.is_empty() {
-                    let database = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(self.database_id())).bytes();
-                    let submit = Submit::sweep(database, basis, entries);
-                    let receipt = self.writes().adapter_submit(epoch.0, SWEEP_PRINCIPAL, submit, rtdb_value::labels::DecisionVisibility::unrestricted()).await?;
-                    match receipt.adapter {
-                        Some(Evidence::Applied { .. }) => wrote = true,
-                        Some(Evidence::Validated { .. }) => {}
-                        Some(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early))) => {
-                            self.defer_row_expiry();
-                            return Ok(false);
-                        }
-                        other => return Err(sweep_error(format!("Expiry sweep at {basis} answered {other:?}"))),
-                    }
-                    let applied = self.head().cut().basis.position();
-                    scan.revisit |= applied != receipt.basis.position();
-                    scan.revisit |= !wrote && applied != basis;
-                    scan.basis = applied;
-                }
-                scan.cursor = Some(after);
-            }
-            Step::Place { after, next_expiry } => {
-                scan.next_expiry = Some(scan.next_expiry.map_or(next_expiry, |old| old.min(next_expiry)));
-                scan.cursor = Some(after);
-            }
-            Step::Skip(after) => scan.cursor = Some(after),
-            Step::End => {
-                self.row_expiry.work = if scan.revisit {
-                    Work::Inspect
-                } else {
-                    Work::Armed { basis, placement: 0, next_expiry: scan.next_expiry }
-                };
-                self.row_expiry.retry_at = None;
-                if scan.next_expiry.is_some_and(|at| at <= self.options.wall.now().as_micros()) {
-                    self.defer_row_expiry();
-                }
-                return Ok(false);
-            }
-        }
-        self.row_expiry.work = Work::Scan(scan);
-        self.row_expiry.retry_at = None;
-        Ok(wrote)
-    }
+pub(super) fn has_expiry_indexes(head: &HeadState, cut: rtdb_value::coord::TimedCut) -> bool {
+    head.meta.tables(cut.basis).any(|(table, _)| index::expiry_table(table).is_some())
 }
 
 /// The next step of the pass `scan` at `head`: a bounded page of due entries at the next occupied place `owns` holds, the
@@ -232,7 +146,7 @@ pub async fn expiry_step(
         &resident
     };
     // Find the next occupied place with one key. At that place the due range is strictly bounded by the cutoff.
-    let mut first = expiry_keys(head, buffers, memory, table, &cursor.from, &[], 1).await?;
+    let mut first = expiry_keys(head, buffers, memory, table, head.cut(), &cursor.from, &[], 1).await?;
     let Some((first, live)) = first.pop() else {
         return Ok(match expiry_indexes(head).find(|next| *next > table) {
             Some(next) => Step::Skip(Cursor { index: next.clone(), from: Vec::new() }),
@@ -258,7 +172,7 @@ pub async fn expiry_step(
     }
 
     let (start, end) = index::expiring_at(&place, None, scan.through.checked_add(1));
-    let keys = expiry_keys(head, buffers, memory, table, first.as_slice().max(start.as_slice()), &end, SWEEP_PAGE_SIZE).await?;
+    let keys = expiry_keys(head, buffers, memory, table, head.cut(), first.as_slice().max(start.as_slice()), &end, SWEEP_PAGE_SIZE).await?;
     let last = keys.last().ok_or_else(|| sweep_error("A repeated seek at the same cut lost its first expiry key"))?;
     let after = cursor.after(last.0.clone());
     let entries = keys.into_iter().filter(|(_, live)| *live).map(|(key, _)| {
@@ -271,14 +185,14 @@ pub async fn expiry_step(
 
 async fn expiry_keys(
     head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>, table: &TableRef,
-    from: &[u8], to: &[u8], wanted: usize,
+    cut: rtdb_value::coord::TimedCut, from: &[u8], to: &[u8], wanted: usize,
 ) -> Result<Vec<(Vec<u8>, bool)>> {
     let end = (!to.is_empty()).then(|| EntityId::Binary(to.to_vec()));
     let range = TypedRange::between(&EntityId::Binary(from.to_vec()), end.as_ref())?;
     let seek = KeySeek { range: &range, reverse: false, wanted: Some(wanted) };
     let mut admission = Admission::read(memory)?;
     // Count every resolved key, including retired ones, so tombstones cannot make a page unbounded.
-    let found = seek_ranges(head, buffers, table, head.cut(), &[seek], &|_: &[StoredEvent]| true, &mut admission).await?;
+    let found = seek_ranges(head, buffers, table, cut, &[seek], &|_: &[StoredEvent]| true, &mut admission).await?;
     found.entries.into_iter().flatten().map(|(id, events)| match id {
         EntityId::Binary(key) => Ok((key, events.iter().any(|e| matches!(e.operation, StoredOperation::Put(_))))),
         _ => Err(sweep_error("A typed expiry index contains a non-binary key")),

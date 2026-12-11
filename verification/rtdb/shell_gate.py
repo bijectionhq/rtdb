@@ -2135,6 +2135,16 @@ class ShellTests(unittest.TestCase):
             "automatic-expiry", "the expiry page stops at its nominated row limit (R69)",
             "Ok(deadlines.len() < limit.get())", ("Ok(true)",),
         )
+        self.check_rejected_replacements(
+            "automatic-expiry", "the single owner nominates exclusively from its fired deadline page (R69)",
+            "index.fired_automatic_expiries(roots, through, PAGE).await?",
+            ("enumerate_places(roots).await?",),
+        )
+        self.check_forbidden_replacements(
+            "automatic-expiry", "the serving expiry pass never walks an index by place, table, or head version (R69)",
+            "let deadlines = {",
+            ("let _ = expiry_indexes(&self.head()).count();\n        let deadlines = {",),
+        )
 
     def test_pool_adoption_cannot_drop_the_active_slot_or_fired_index(self):
         self.check_rejected_replacements(

@@ -1349,6 +1349,8 @@ pub(super) struct Append {
     pub(super) entry: Entry<Record>,
     /// Rows removed by this control decision's head transition.
     head_removals: rtdb_fold_persisted::row_deadlines::RowRemovals,
+    /// An earlier automatic deadline armed by the exact acknowledged record.
+    armed_expiry_micros: Option<i64>,
     pub(super) admit_before: Option<Timestamp>,
     /// The unpublished bytes this batch reserved at admission, released once it applies.
     pub(super) _admission: Option<Admission>,
@@ -1357,6 +1359,7 @@ pub(super) struct Append {
 pub(super) struct Authority {
     db_log: SegmentLog,
     row_deadline_store: Option<RegisterStore>,
+    restore: u64,
     census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
@@ -1494,7 +1497,7 @@ impl Authority {
                 }
             }
         }
-        let row_deadlines = row_deadlines::DeadlineBatch::from_writes(&writes, self.row_deadline_store.as_ref())
+        let row_deadlines = row_deadlines::DeadlineBatch::from_writes(&mut writes, self.row_deadline_store.as_ref(), self.restore)
             .map_err(AttemptError::BeforeAppend)?;
         let cut = acknowledged::Cut { log_number: self.db_log.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
         self.next = next(expected).map_err(AttemptError::Local)?;
@@ -3217,6 +3220,7 @@ impl Writes<'_> {
         let through = Lsn(cut.through);
         let before = writes.first().ok_or_else(|| order_error("The acknowledged group is empty"))?.at.0 - 1;
         let reload = writes.iter().any(|write| reload_writer_fold(&write.entry.sections));
+        let armed_expiry = writes.iter().filter_map(|write| write.armed_expiry_micros).min();
         if self.database.seat.health.prefix().is_none() {
             self.database.catch_up(through).await?;
         }
@@ -3251,6 +3255,9 @@ impl Writes<'_> {
         }
         self.database.install_committed(state);
         self.database.require_authority(writer_epoch)?;
+        if let Some(deadline) = armed_expiry {
+            self.database.row_expiry.arm(deadline);
+        }
         let segment_base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.predecessor_end().0;
         if before <= segment_base {
             self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
@@ -3370,6 +3377,10 @@ impl Writes<'_> {
         };
         self.database.catch_up(head).await?;
         self.database.require_authority(writer_epoch)?;
+        if let Some(seat) = self.database.db_log.seat() {
+            row_deadlines::settle(&seat.log).await?;
+        }
+        self.database.open_automatic_expiry().await?;
         self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         self.database.write_view().keep_full_evidence_packs(writer_epoch, head).await?;
         let state = self.database.seat.health.prefix().ok_or_else(no_writer)?;
@@ -3558,6 +3569,7 @@ impl WriteView<'_> {
         Ok(Authority {
             db_log: self.database.db_log.clone(),
             row_deadline_store: self.database.options.row_deadline_store.clone(),
+            restore: self.database.head().meta.restores().last().map_or(0, |mark| mark.at),
             census_fence_reader: self.database.options.census_fence_reader.clone(),
             memory: Arc::clone(&self.database.options.memory),
             due_reporter: self.database.options.due_reporter.clone(),
@@ -3764,6 +3776,7 @@ impl Writes<'_> {
             admit_before: None,
             _admission: None,
             head_removals: Default::default(),
+            armed_expiry_micros: None,
             entry: Entry {
                 epoch: writer_epoch.epoch,
                 record,
@@ -3889,6 +3902,7 @@ pub(super) fn plan(decision: Decision, writer_epoch: AppendAuthority, stream: Fr
             admit_before: None,
             _admission: None,
             head_removals: Default::default(),
+            armed_expiry_micros: None,
             entry: Entry {
                 epoch: writer_epoch.epoch,
                 record: Record::Beacon,

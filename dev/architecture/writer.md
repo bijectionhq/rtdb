@@ -110,13 +110,15 @@ The snapshot and its generation exist only with the hot writer, and parking rele
 
 ## Expired typed rows
 
-The single-shard writer owns the next expiry and the continuation of an expiry-index pass.
-The writer takes a keeper-time cutoff for the pass and uses bounded key seeks to find due candidates at each place and the first future expiry there.
-It submits at most one page between groups as an ordinary typed system batch, with the assigned-time recheck in [transaction.md](transaction.md).
-The cursor advances past every examined key, including entries still carried by a kept row and retired keys that await compaction.
-If another write changes the head during the pass, the writer finishes the pass and inspects again so a change behind the cursor is picked up.
-Otherwise the writer arms at the earliest future expiry found across the places.
-The cell takes the pending deadline from the settled park, and a newly seated writer reconstructs its schedule from the index.
+The single owner uses the committed R48 deadline order to nominate one page through the keepers' witnessed lower bound (R69).
+Each page is an ordered typed system batch with the assigned-time and visibility rechecks in [transaction.md](transaction.md).
+An applied page retires its exact nominations under the append reservation.
+A page that validates without an append retires those nominations by comparing the current seat's head.
+New arms can advance the writer's timer, and unrelated head changes leave it alone.
+A retired deadline can leave an earlier wake, at which the timer takes its new value from the index.
+A settled park can pass the timer to the cell, and a newly seated writer reads the first deadline directly from the committed index.
+First admission of an unindexed history and a fork or restore seed the index once from the folded expiry entries at the admitted cut.
+Independent SHARD owners still use the existing placed planner until they carry the R48 automatic expiry index through their handoffs.
 
 ## Fencing and staging
 

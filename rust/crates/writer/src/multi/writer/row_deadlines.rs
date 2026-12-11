@@ -35,13 +35,13 @@ pub struct DeadlineEdits {
 impl DeadlineEdits {
     /// Every transaction's removals count, however it was decided: a typed or SQL delete, erase or drop, the expired-row
     /// sweep, or an erase resolution ([`rtdb_tx::transact::db_writer::row_removals`]).
-    fn from_append(write: &Append) -> Result<Option<Self>> {
+    fn from_append(write: &Append, restore: u64) -> Result<Option<Self>> {
         let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&write.entry.sections)? else {
             return Ok((!write.head_removals.is_empty())
                 .then(|| Self { removals: write.head_removals.clone(), transition: DeadlineTransition::LineageMask, ..Self::transaction(RowRemovals::default(), Vec::new()) }));
         };
         let application = Self::of_transaction(&tx)?;
-        let automatic = AutomaticExpiryEdits::of_transaction(&tx)?;
+        let automatic = AutomaticExpiryEdits::of_transaction(&tx, restore)?;
         if automatic.is_empty() { return Ok(application); }
         Ok(Some(Self {
             automatic,
@@ -181,18 +181,20 @@ impl ReactionDecision {
 struct AutomaticExpiryEdits {
     removals: RowRemovals,
     entries: BTreeMap<ExpiryDeadline, bool>,
+    restore: u64,
 }
 
 impl AutomaticExpiryEdits {
     fn is_empty(&self) -> bool { self.removals.is_empty() && self.entries.is_empty() }
 
-    fn of_transaction(tx: &rtdb_tx::transact::ResolvedTransact) -> Result<Self> {
+    fn of_transaction(tx: &rtdb_tx::transact::ResolvedTransact, restore: u64) -> Result<Self> {
         use rtdb_tx::transact::Effect;
         use rtdb_typed::seek::{expiry_table, split_expires_key};
 
         let mut edits = Self {
             removals: RowRemovals { rows: Default::default(), tables: tx.row_removals().tables },
             entries: BTreeMap::new(),
+            restore,
         };
         for effect in tx.effects() {
             let (index, key, armed) = match effect {
@@ -241,13 +243,17 @@ impl DeadlineBatch {
         edits.iter().any(Option::is_some).then_some(Self(edits))
     }
 
-    pub(super) fn from_writes(writes: &[Append], objects: Option<&RegisterStore>) -> Result<Option<Self>> {
-        let edits = writes.iter().map(DeadlineEdits::from_append).collect::<Result<Vec<_>>>()?;
+    pub(super) fn from_writes(writes: &mut [Append], objects: Option<&RegisterStore>, restore: u64) -> Result<Option<Self>> {
+        let edits = writes.iter().map(|write| DeadlineEdits::from_append(write, restore)).collect::<Result<Vec<_>>>()?;
         if objects.is_none() {
             if edits.iter().flatten().any(|edits| !edits.edits.is_empty() || !edits.automatic.entries.is_empty() || edits.reactions.is_some()) {
                 return Err(timer_unavailable());
             }
             return Ok(None);
+        }
+        for (write, edits) in writes.iter_mut().zip(&edits) {
+            write.armed_expiry_micros = edits.iter().flat_map(|edits| &edits.automatic.entries)
+                .filter_map(|(deadline, armed)| armed.then_some(deadline.at_micros)).min();
         }
         Ok(edits.iter().any(Option::is_some).then_some(Self(edits)))
     }
@@ -510,7 +516,11 @@ impl DeadlineEdits {
             table: fired.row.table, row_key: fired.row.row_key, role: fired.role,
             at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
         }).chain(cancelled.iter().map(RowDeadlineDue::from)));
-        index.stage_automatic_expiry(next, &self.automatic.removals, self.automatic.entries.clone()).await
+        let next = index.stage_automatic_expiry(next, &self.automatic.removals, self.automatic.entries.clone()).await?;
+        if self.automatic.entries.values().any(|armed| *armed) && index.automatic_expiry_coverage(next).await?.is_none() {
+            return index.cover_automatic_expiry(next, self.automatic.restore).await;
+        }
+        Ok(next)
     }
 }
 
