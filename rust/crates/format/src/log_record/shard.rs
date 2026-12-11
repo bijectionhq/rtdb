@@ -334,12 +334,12 @@ mod tests {
 
     #[test]
     fn a_range_inside_a_place_partitions_below_the_place_s_sixteen_levels() {
-        let half = PlaceRange::Cells { start: [0, 0, 0, 7, 0, 0, 0, 0], end: Some([0, 0, 0, 7, 0x80, 0, 0, 0]) };
+        let quarter = PlaceRange::Cells { start: [0, 0, 0, 7, 0, 0, 0, 0], end: Some([0, 0, 0, 7, 0x40, 0, 0, 0]) };
         let place = PlaceRange::Prefixes { start: [0, 0, 0, 7], end: Some([0, 0, 0, 8]) };
-        assert_eq!(half.part().len(), 16 + 1);
-        assert_eq!(&half.part()[..16], &place.part()[..], "the slice's partition lies under its place's");
-        assert_eq!(half.part()[16], 0);
-        assert_eq!(places_part(&[half.clone(), place.clone()]), place.part());
+        assert_eq!(quarter.part().len(), 16 + 1);
+        assert_eq!(&quarter.part()[..16], &place.part()[..], "the slice's partition lies under its place's");
+        assert_eq!(quarter.part()[16], 0);
+        assert_eq!(places_part(&[quarter, place.clone()]), place.part());
         let sliver = PlaceRange::Cells { start: [0, 0, 0, 7, 0, 0, 0, 5], end: Some([0, 0, 0, 7, 0, 0, 0, 6]) };
         assert_eq!(sliver.part().len(), 32, "one cell is its whole eight-byte path");
         assert!(PlaceRange::Cells { start: [0, 0, 0, 7, 0, 0, 0, 5], end: Some([0, 0, 0, 7, 0, 0, 0, 5]) }.part().is_empty(), "an empty range");

@@ -879,9 +879,7 @@ mod tests {
         let addresses = RowAddresses::from_writer([7; 16], rtdb_value::coord::Version(3), vec![
             (address(rtdb_value::cell::Cell::At(1)), [1; 32]), (address(rtdb_value::cell::Cell::At(2)), [2; 32]),
         ]).unwrap();
-        share.appended = Some(crate::transact::MetadataSections {
-            row_addresses: Some(addresses.clone()), routed: true, ..Default::default()
-        });
+        share.appended = Some(crate::transact::MetadataSections::routed(None, None, Some(addresses.clone())));
         let payload = TransactionRecord::Tx(share).encode().unwrap().to_vec();
         let copy = ShardRecord::Copy { v: 3, kind: CopyKind::Xact { share: payload.clone() } };
         let carried = crate::log_entry::carried_shares(&copy);

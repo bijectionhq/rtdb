@@ -95,7 +95,7 @@ mod tests {
 
     #[test]
     fn total_witness_preserves_the_positional_encoding() {
-        let sums = vec![[0xff; 32]];
+        let sums = vec![[0xff_u8; 32]];
         let overflow = Overflow::Clamp;
         let sealed_body = witness_encoding().serialize(&(2u32, &sums, overflow)).unwrap();
         let summary: SummaryWitness = witness_encoding().deserialize(&sealed_body).unwrap();

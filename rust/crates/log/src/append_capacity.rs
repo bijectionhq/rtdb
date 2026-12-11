@@ -232,13 +232,13 @@ mod tests {
     fn append_capacity_smooths_round_times_and_expires_samples_by_completion_second() {
         let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
         let clock = effects.effects().monotonic().clone();
-        let capacity = AppendCapacity::new(NonZeroUsize::MIN, clock.clone());
         let occupancy = Arc::new(PipelineOccupancy::default());
         effects.block_on(async move {
+            let capacity = AppendCapacity::new(NonZeroUsize::MIN, clock);
             capacity.acknowledge(&capacity.claim(&occupancy).unwrap(), 1, NonZeroUsize::new(9));
             assert_eq!(capacity.estimate(), None);
             let round = capacity.claim(&occupancy).unwrap();
-            clock.sleep(Duration::from_millis(100)).await;
+            tokio::time::advance(Duration::from_millis(100)).await;
             capacity.acknowledge(&round, 1, NonZeroUsize::new(2));
             drop(round);
             assert_eq!(capacity.estimate().unwrap(), Estimate {
@@ -247,9 +247,9 @@ mod tests {
                 grouping: Some(Grouping { submits_per_batch_milli: 2_000, valid_for: Duration::from_millis(59_900) }),
             });
 
-            clock.sleep(Duration::from_millis(900)).await;
+            tokio::time::advance(Duration::from_millis(900)).await;
             let round = capacity.claim(&occupancy).unwrap();
-            clock.sleep(Duration::from_millis(300)).await;
+            tokio::time::advance(Duration::from_millis(300)).await;
             capacity.acknowledge(&round, 2, NonZeroUsize::new(5));
             drop(round);
             let estimate = capacity.estimate().unwrap();
@@ -257,21 +257,21 @@ mod tests {
             assert_eq!(capacity.demand().heaviest, [(1, 2), (2, 1)]);
             assert_eq!(estimate.grouping.unwrap().submits_per_batch_milli, 3_500);
 
-            clock.sleep(Duration::from_millis(58_700)).await;
+            tokio::time::advance(Duration::from_millis(58_700)).await;
             assert_eq!(capacity.estimate(), Some(Estimate {
                 appends_per_second: 3,
                 valid_for: Duration::from_secs(1),
                 grouping: Some(Grouping { submits_per_batch_milli: 5_000, valid_for: Duration::from_secs(1) }),
             }));
             let round = capacity.claim(&occupancy).unwrap();
-            clock.sleep(Duration::from_secs(1)).await;
+            tokio::time::advance(Duration::from_secs(1)).await;
             capacity.acknowledge(&round, 2, None);
             assert_eq!(capacity.estimate(), Some(Estimate {
                 appends_per_second: 1,
                 valid_for: Duration::from_secs(60),
                 grouping: None,
             }));
-            clock.sleep(Duration::from_secs(60)).await;
+            tokio::time::advance(Duration::from_secs(60)).await;
             assert_eq!(capacity.estimate(), None);
             assert_eq!(capacity.demand().total, 0);
         });

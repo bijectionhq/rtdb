@@ -592,7 +592,7 @@ mod tests {
         let error = crate::ipc::OwnedStream::read_buffer(second, &memory).err().unwrap();
         assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
 
-        let detached_memory = MemoryBudget::new(512 << 10);
+        let detached_memory = MemoryBudget::new(1 << 20);
         let detached = decode_fragment_frames(bytes.clone(), &detached_memory, false, |_| {}).unwrap();
         let refused = MemoryBudget::new(large.len() - 1);
         let error = decode_fragment_frames(bytes.clone(), &refused, false, |_| {}).err().unwrap();

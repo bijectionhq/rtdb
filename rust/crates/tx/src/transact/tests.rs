@@ -1276,11 +1276,13 @@ fn retaining_places_carries_the_decisions_original_writer_receipts_to_each_owner
     let whole = RowAddresses::from_writer([1; 16], rtdb_value::coord::Version(3), vec![
         (address(Cell::At(1)), [1; 32]), (address(Cell::At(2)), [2; 32]), (address(Cell::At(1)), [3; 32]),
     ])?;
+    let mut appended = MetadataSections::default();
+    appended.row_addresses = Some(whole);
     let tx = ResolvedTransact {
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: Vec::new(), receipt_namespace: None,
         admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false,
         foreign_deadlines: Default::default(), kept_owner: None,
-        appended: Some(MetadataSections { row_addresses: Some(whole), ..Default::default() }),
+        appended: Some(appended),
     };
     let share = tx.retaining_places(&head, &Cells(Cell::At(1)))?;
     let kept: Vec<_> = share.row_addresses().expect("an owner of two of the events keeps their addresses").positioned_rows().unwrap()

@@ -233,8 +233,8 @@ mod tests {
         .unwrap();
         let effects = det.effects();
         det.block_on(async {
-            let keepers = MemoryKeepers::new(3, 3, 1_000);
             let cell = CellId::new("cell").unwrap();
+            let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
             let pool = PoolId::new("pool").unwrap();
             let tier = crate::keeper::LogTier::new(
                 keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()),

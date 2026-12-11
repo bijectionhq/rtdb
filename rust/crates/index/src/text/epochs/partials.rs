@@ -321,7 +321,7 @@ mod tests {
     #[test]
     fn at_n_1_the_anchor_s_publication_from_its_own_partial_equals_its_own_fold() {
         let set = whole(None, 200, &[]);
-        let changes: SourceDeltas = (0..50).map(|id| (row(id, 2), document(None, -1, &[]))).collect();
+        let changes: SourceDeltas = (0..50).map(|id| (row(id, 1), document(None, -1, &[]))).collect();
         let folded = set.apply_sources(cut(2), changes.clone(), Version(0)).unwrap();
         let own = OwnerPartial::of_whole(&set).unwrap().apply(Version(2), &changes).unwrap();
         let summed = set.history().publish_sum(cut(2), Version(0), sum_partials([&own]).unwrap()).unwrap();

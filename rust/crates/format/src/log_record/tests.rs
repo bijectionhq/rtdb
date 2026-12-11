@@ -214,7 +214,7 @@ fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
     records.push(ShardRecord::Copy { v: 9, kind: CopyKind::Refuse });
     records.push(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, tail: AdoptedTail::Copied(vec![vec![1], vec![]]) });
     records.extend(scoped_records());
-    let fields = [52u32, 56, 56, 47, 47, 48, 49, 50, 57, 57, 58, 59, 59, 59, 59, 52, 56, 48, 52, 60, 60, 61, 61];
+    let fields = [52u32, 56, 56, 47, 47, 48, 49, 50, 57, 57, 58, 59, 59, 59, 59, 52, 56, 48, 52, 60, 60];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let record = Record::Shard(record);
@@ -236,7 +236,7 @@ fn a_cell_range_place_round_trips_at_the_place_tag_and_a_malformed_one_is_refuse
     ]);
     let encoded = Record::Shard(record.clone()).encode().unwrap();
     let mut key = Vec::new();
-    prost::encoding::encode_key(52, prost::encoding::WireType::LengthDelimited, &mut key);
+    prost::encoding::encode_key(47, prost::encoding::WireType::LengthDelimited, &mut key);
     assert_eq!(&encoded[RECORD_HEADER.len()..][..key.len()], &key[..]);
     assert_eq!(Record::decode(&encoded).unwrap(), Record::Shard(record));
     let refused = |record: ShardRecord| Record::decode(&Record::Shard(record).encode().unwrap()).unwrap_err().code.name;

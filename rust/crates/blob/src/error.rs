@@ -223,7 +223,8 @@ mod tests {
         assert_eq!(anomaly.category(), rtdb_value::error::AnomalyCategory::Forbidden);
         assert_eq!(anomaly.code.name, "rtdb.storage/permission-denied");
         assert_eq!(anomaly.context["key"], "meta/trie.arrow");
-        assert_eq!(anomaly.context["multipart-abort"]["code"], "rtdb.storage/remote");
+        assert_eq!(anomaly.context["multipart-abort"]["code"], "rtdb.error/unavailable");
+        assert_eq!(anomaly.context["multipart-abort"]["context"]["key"], "meta/trie.arrow");
         assert!(anomaly.message.as_deref().is_some_and(|message| message.contains("upload denied")));
         assert!(anomaly.message.as_deref().is_some_and(|message| message.contains("abort unavailable")));
     }

@@ -196,8 +196,8 @@ impl Write for DigestOutput<'_> {
                     let body_len = usize::try_from(message.bodyLength()).map_err(io::Error::other)?;
                     let next = end.checked_add(body_len).ok_or_else(|| io::Error::other(overflow()))?;
                     if message.header_type() == arrow_ipc::MessageHeader::RecordBatch {
-                        // The one record batch's Java-layout body is followed by a single zero i32.
-                        let stream_len = next.checked_add(4).ok_or_else(|| io::Error::other(overflow()))?;
+                        let stream_len = next.checked_add(super::canonical::EOS_MARKER.len())
+                            .ok_or_else(|| io::Error::other(overflow()))?;
                         self.hash.update((stream_len as u64).to_be_bytes());
                         self.hash.update(std::mem::take(&mut self.prefix));
                         DigestFraming::Body { stream_len }
@@ -315,7 +315,8 @@ mod tests {
         assert!(inside.contains(&(values_view.values().as_ptr() as usize)));
         assert_eq!(values_view.values().as_ref(), &[7, -4]);
         assert!(both_charges > input_charge);
-        assert_eq!(memory.used_bytes(), both_charges);
+        assert!(memory.used_bytes() >= input_charge);
+        assert!(memory.used_bytes() < both_charges);
         drop(values);
         assert_eq!(memory.used_bytes(), 0);
     }

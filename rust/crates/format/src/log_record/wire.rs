@@ -10,7 +10,7 @@ pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
     // Tags 1, 4, 5, 7, 8, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 42, 53, 54, 55 retired into owner sections or removed; 43 to 46 (Slot, Settle, Apply, Void) retired by SHARD-v2 section 4; 51 (VersionLease) retired by SHARD-v2 section 3.
-    #[prost(oneof = "Kind", tags = "47, 48, 49, 50, 52, 56, 57, 58, 59, 60, 61")]
+    #[prost(oneof = "Kind", tags = "47, 48, 49, 50, 52, 56, 57, 58, 59, 60")]
     kind: Option<Kind>,
 }
 

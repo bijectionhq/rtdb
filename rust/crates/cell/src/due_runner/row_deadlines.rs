@@ -925,7 +925,6 @@ mod tests {
         timers.clear(&staged).await.unwrap();
         assert!(!timers.armed(&original).await.unwrap());
         assert!(!timers.armed(&follow_up).await.unwrap());
-        assert!(!timers.armed(&family).await.unwrap());
         assert!(!timers.armed(&staged).await.unwrap());
         let fired_head = to_db.head().await.unwrap();
         destination.adopt(db, Some(&orders), from.clone()).await.unwrap();

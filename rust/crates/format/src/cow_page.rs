@@ -533,9 +533,9 @@ mod tests {
     }
 
     #[test]
-    fn allocated_reference_rejects_an_address_outside_the_default_producer_space() {
+    fn allocated_reference_rejects_a_malformed_database_id() {
         let mut bytes = ALLOCATED_ROOT_MAGIC.to_vec();
-        bytes.extend_from_slice(&[0; ALLOCATION_BYTES]);
+        bytes.extend_from_slice(&[1; ALLOCATION_BYTES]);
         bytes.extend_from_slice(&[1; 32]);
         bytes.extend_from_slice(&64u64.to_be_bytes());
         bytes.push(0);

@@ -1473,7 +1473,7 @@ mod tests {
         let visible = Some([1; 32]);
         let hidden = Some([2; 32]);
         let corpus = |documents, deadline, count| PartitionDelta {
-            corpus: CorpusDelta { documents, length: documents * 3, frequencies: BTreeMap::new() },
+            corpus: CorpusDelta { documents, length: documents, frequencies: BTreeMap::new() },
             expiries: BTreeMap::from([(deadline, count)]),
         };
         let base = PlaceEpochs::from_partitions(Version(10), Some("label"), BTreeMap::from([
@@ -1492,7 +1492,7 @@ mod tests {
         assert_eq!(visible_sweep.earliest_expiry(&pinned.epochs, Version(12)), None);
         assert_eq!(visible_sweep.select(Version(12), 31, Some([visible]), &[], 1).unwrap().unwrap().statistics.documents, 10);
         let another = visible_sweep.apply(Version(13), 31, BTreeMap::from([(visible, delta(CorpusDelta {
-            documents: -1, length: -3, frequencies: BTreeMap::new(),
+            documents: -1, length: -1, frequencies: BTreeMap::new(),
         }))]), Version(0)).unwrap();
         assert_eq!(another.first_change(&pinned.epochs, Version(10), Version(13)), Some(Version(13)));
         assert_eq!(another.select(Version(13), 31, Some([visible]), &[], 1).unwrap().unwrap().statistics.documents, 8);

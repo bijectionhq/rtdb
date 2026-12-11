@@ -734,11 +734,13 @@ fn owned_stream_frames_accept_both_ipc_end_markers() {
     use arrow_array::Int32Array;
 
     let page = RecordBatch::try_from_iter([("value", Arc::new(Int32Array::from(vec![Some(17), None])) as ArrayRef)]).unwrap();
-    let java = write_stream_to(page.schema_ref(), [&page], Vec::new()).unwrap();
     let standard = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), IpcWriteOptions::default()).unwrap();
+    let standard_end = super::canonical::EOS_MARKER;
+    let mut legacy = standard.strip_suffix(&standard_end).unwrap().to_vec();
+    legacy.extend_from_slice(&[0; 4]);
     let memory = MemoryBudget::new(1 << 20);
 
-    for (bytes, expected_end) in [(java, &[0; 4][..]), (standard, &[255, 255, 255, 255, 0, 0, 0, 0][..])] {
+    for (bytes, expected_end) in [(legacy, &[0; 4][..]), (standard, &standard_end[..])] {
         let mut position = 0;
         stream_message(&bytes, &mut position).unwrap().unwrap();
         let schema_end = position;

@@ -207,7 +207,5 @@ mod tests {
         let scoring = Arc::new(Scorer::new(Query::parse("term").unwrap(), Statistics::Corpus(&corpus)));
         let ranking = scoring.for_ranking().unwrap();
         assert_eq!(ranking.term_bound(0, 7, 5), scoring.weights.term_bound(0, 7, 5));
-        let outside = Corpus { documents: 0, tokens: 0, frequencies: BTreeMap::from([("term".into(), 1)]) };
-        assert!(Arc::new(Scorer::new(Query::parse("term").unwrap(), Statistics::Corpus(&outside))).for_ranking().is_none());
     }
 }

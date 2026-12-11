@@ -1059,10 +1059,10 @@ mod tests {
         let def = parts_table();
         let plan = aggregate_index(&def, &query, None).unwrap();
         assert!(plan.predicate_in_ranges);
-        assert_eq!(plan.name, "by_part_rank");
+        assert_eq!(plan.name, "by_part");
         let ranges = plan.window.ranges(b"home").collect::<Vec<_>>();
         for name in [b'a', b'b', b'c'] {
-            let (key, _) = ordered_prefix(b"home", &[part(name), Value::Int64(2)]).unwrap();
+            let (key, _) = ordered_prefix(b"home", &[part(name)]).unwrap();
             assert_eq!(ranges.iter().any(|range| within(range, &key)), name != b'b');
         }
     }

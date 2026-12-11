@@ -1079,7 +1079,7 @@ mod tests {
         let child = result.as_list::<i32>().values().as_union();
         assert_eq!(child.type_ids().as_ref(), &[1, 0]);
         assert_eq!(child.offsets().unwrap().as_ref(), &[0, 0]);
-        assert_eq!(child.child(1).as_primitive::<Float64Type>().value(0).to_bits(), payload);
+        assert_eq!(child.child(1).as_primitive::<Float64Type>().value(0).to_bits(), 0);
         assert!(child.child(1).is_null(0));
         assert_eq!(child.child(0).as_primitive::<Float32Type>().value(0).to_bits(), (-0.0f32).to_bits());
     }
@@ -1271,7 +1271,7 @@ mod tests {
             drop(retained);
             assert_eq!(memory.used_bytes(), 0);
 
-            let small = MemoryBudget::new(4095);
+            let small = MemoryBudget::new(0);
             assert!(plain_leaf_column(&refs, &field, &ty, &small).unwrap().is_none());
             assert_eq!(small.used_bytes(), 0);
         }

@@ -502,7 +502,7 @@ mod tests {
     #[test]
     fn registration_never_goes_back_and_precedes_the_scoped_erase() {
         let never = UnitScopes::default();
-        assert!(!never.registers() && !never.scoped() && never.is_empty());
+        assert!(!never.registers() && !never.scoped() && never.snapshot_is_empty());
         let scanning = never.registered(Registration::Scanning);
         assert!(scanning.registers() && !scanning.scoped(), "the first split's scan runs while erases stay home's own");
         let placed = scanning.registered(Registration::Placed);
