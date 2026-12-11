@@ -18521,6 +18521,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_a_split_groups_clearance_is_read_at_every_owner_at_one_predecessor(self):
+        shell = "bound-judge"
+        for law, original, mutants in (
+            ("a bound group's clearance rows, as every seek of a placed table, are read at every owner, so a split group's clearance is judged on all of its committed rows (SHARD-v2 R64)",
+             "ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. } if placed(table) => every.iter().copied().collect(),",
+             ("ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. } if placed(table) => vec![own],",
+              "ReadKey::Range { table, .. } | ReadKey::Count { table, .. } if placed(table) => every.iter().copied().collect(),")),
+            ("a single shard's decision reads every other owner's clearance rows through its peers at the one predecessor of its grant (SHARD-v2 R64)",
+             "let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory, BTreeSet::from([self.shard]));",
+             ("let peers = None;",
+              "let peers = cross::peer_context(None, &self.port, self.shard, grant.version, grant.time.ok(), memory, BTreeSet::from([self.shard]));")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_unique_conditions_are_decided_from_signed_holders_and_the_selected_overlay(self):
         shell = "bound-judge"
         for law, original, replacement in (

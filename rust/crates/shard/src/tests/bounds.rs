@@ -7,7 +7,7 @@ use rtdb_typed::{
     model::{IndexDef, IndexKind, TableDef, TotalBound},
     submit::{self as adapter, Branch, CapacityDisclosure, Evidence},
 };
-use rtdb_typed::model::{ColumnType, Value};
+use rtdb_typed::model::{ColumnDef, ColumnType, Value};
 use rtdb_value::labels::ReaderScopeToken;
 
 use super::{executor::{Registry, cross_frames}, expiring::{applied, judged, typed, typed_under}, placed::{anchored, definition, name_in, placed, put, written_at}, *};
@@ -227,62 +227,250 @@ async fn the_first_crossing_merges_both_owners_effects_by_submitted_ordinal_and_
 /// Another scope the grouped fixtures clear for their second group. Fixture guess: any 32 bytes name a scope.
 const OTHER: ReaderScopeToken = ReaderScopeToken([8; 32]);
 
-/// The placed table whose bound is per group (SHARD-v2 R64, `Bound.cleared_reader_scope_column = 5`): the `owner` column holds each group's
-/// concatenated 32-byte tokens, and a group holds at most `max` rows.
+/// The placed table whose bound is per `owner` group and whose clearance is the group's own (SHARD-v2 R64, non-key clearance,
+/// `Bound.cleared_reader_scope_column = 5`): the bound's key is the `owner` value alone, and the declared Binary column `scopes`, outside
+/// both grouping keys, holds each committed row's concatenated 32-byte tokens. A group is cleared for a token only when it has a live
+/// committed row and every one of them lists the token; a pending write never clears itself. A group holds at most `max` rows.
 fn grouped(max: u64) -> TableDef {
     let mut def = bounded(max);
-    def.columns[0].ty = ColumnType::Binary;
+    def.columns.push(ColumnDef { name: "scopes".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None });
     let IndexKind::Total { bound, .. } = &mut def.indexes[0].kind else { unreachable!("bounded declares a total") };
     *bound = Some(TotalBound {
-        cleared_reader_scope_column: Some("owner".to_owned()), ..TotalBound::new(String::new(), max, vec!["owner".to_owned()])
+        cleared_reader_scope_column: Some("scopes".to_owned()), ..TotalBound::new(String::new(), max, vec!["owner".to_owned()])
     });
     def
 }
 
-/// A put of the row `id` at `place` into the group named by `tokens`.
-fn put_group(place: &[u8], id: &[u8], tokens: &ReaderScopeToken) -> adapter::Mutation {
+/// A put of the row `id` at `place` into the group `owner`, its clearance column listing `tokens` (`None`: no clearance value).
+fn put_group(place: &[u8], id: &[u8], owner: &str, tokens: Option<&[ReaderScopeToken]>) -> adapter::Mutation {
+    let mut columns: std::collections::BTreeMap<String, adapter::Term> =
+        [("owner".to_owned(), adapter::Term::Value(Value::Utf8(owner.to_owned())))].into();
+    if let Some(tokens) = tokens {
+        columns.insert("scopes".to_owned(), adapter::Term::Value(Value::Binary(tokens.iter().flat_map(|token| token.0).collect())));
+    }
     adapter::Mutation::Put {
         table: placed(),
-        row: adapter::PutRow {
-            id: id.to_vec(), place: place.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
-            columns: [("owner".to_owned(), adapter::Term::Value(Value::Binary(tokens.0.to_vec())))].into(),
-        },
+        row: adapter::PutRow { id: id.to_vec(), place: place.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None, columns },
     }
 }
 
-/// SHARD-v2 R64: a group's clearance is its own, kept with the request to every owner it reaches. Two groups, each at its bound of 1 row at
-/// shard 2, clear opposite tokens; one request spends both across the split, home's side and shard 2's. Under the first group's token the
-/// spend of the first group is refused and disclosed, naming that group, and the spend of the second is owed as debt; under the other
-/// token the groups swap; a token neither group lists is refused nowhere. Written unrun; fixtures are guesses.
+/// `ops`, anchored at their owner and admitted under `token`.
+fn under(writer: &ShardWriter, retry: u8, token: Option<ReaderScopeToken>, ops: Vec<adapter::Mutation>) -> ShardRequest {
+    anchored(writer, typed_under(writer, retry, token, Vec::new(), ops))
+}
+
+/// Decides the request `build` makes against `writer` and answers its evidence.
+async fn decide(writer: &mut ShardWriter, build: impl FnOnce(&ShardWriter) -> ShardRequest) -> Evidence {
+    let request = build(writer);
+    judged(writer, request).await
+}
+
+/// SHARD-v2 R64 (non-key clearance): a group's clearance is its own, read from its committed rows at every owner. Two groups at their bound
+/// of 2 each have a committed row on both sides of the split, group `a` clearing `CLEARED` and group `b` clearing `OTHER`; one request spends
+/// both across the split. Under `CLEARED` the overflow of `a` is refused and disclosed, naming `a`'s key, and that of `b` is owed as debt;
+/// under `OTHER` the groups swap; a token neither group lists is refused nowhere, and the spend's own `scopes` value clears nothing. Written
+/// unrun; fixtures are guesses.
 #[tokio::test]
 async fn a_groups_clearance_is_its_own_on_both_sides_of_a_split() {
-    let (_database, _home, mut two) = defined_as(grouped(1)).await;
+    let (_database, _home, mut two) = defined_as(grouped(2)).await;
     let keys = two.head().snapshot().lineage_keys().clone();
     let (far, near) = (name_in(&keys, 0x80), name_in(&keys, 0xC0));
-    let under = |writer: &ShardWriter, retry: u8, token: Option<ReaderScopeToken>, ops| anchored(writer, typed_under(writer, retry, token, Vec::new(), ops));
 
-    let fill = under(&two, 2, Some(CLEARED), vec![put_group(&far, b"a1", &CLEARED), put_group(&far, b"a2", &OTHER)]);
-    assert!(applied(&judged(&mut two, fill).await), "each group fits its bound of 1");
+    let fill = under(&two, 2, None, vec![
+        put_group(&far, b"a1", "a", Some(&[CLEARED])), put_group(&near, b"a2", "a", Some(&[CLEARED])),
+        put_group(&far, b"b1", "b", Some(&[OTHER])), put_group(&near, b"b2", "b", Some(&[OTHER])),
+    ]);
+    assert!(applied(&judged(&mut two, fill).await), "each group fills its bound of 2, a row of it at each owner");
 
-    let overflow = |writer: &ShardWriter| under(writer, 3, Some(CLEARED), vec![put_group(&near, b"n2", &OTHER), put_group(&far, b"f1", &CLEARED)]);
+    let overflow = |writer: &ShardWriter| under(writer, 3, Some(CLEARED), vec![
+        put_group(&near, b"n3", "b", Some(&[CLEARED])), put_group(&far, b"f3", "a", None),
+    ]);
     let request = overflow(&two);
     let first = judged(&mut two, request).await;
-    let (_, disclosure) = denial(&first).expect("the token clears the first group: its overflow at shard 2 is refused and disclosed");
-    assert_eq!(disclosure.scope, vec![Value::Binary(CLEARED.0.to_vec())], "the refusal names the group the token clears, never the one it does not");
+    let (_, disclosure) = denial(&first).expect("both owners' rows of group a list the token: its overflow is refused and disclosed");
+    assert_eq!(disclosure.scope, vec![Value::Utf8("a".to_owned())], "the refusal names the group the token clears, never the one it does not");
 
-    let request = under(&two, 4, Some(CLEARED), vec![put_group(&near, b"n2", &OTHER), put_group(&far, b"f2", &OTHER)]);
+    let request = under(&two, 4, Some(CLEARED), vec![put_group(&near, b"n4", "b", Some(&[CLEARED])), put_group(&far, b"f4", "b", Some(&[CLEARED]))]);
     let owed = judged(&mut two, request).await;
-    assert!(applied(&owed), "the same token does not clear the second group, on either side of the split: its overflow is owed as debt");
+    assert!(applied(&owed), "the token does not clear group b, whatever the spend's own clearance value says: its overflow is owed as debt");
 
-    let request = under(&two, 5, Some(OTHER), vec![put_group(&near, b"n3", &CLEARED), put_group(&far, b"f3", &OTHER)]);
+    let request = under(&two, 5, Some(OTHER), vec![put_group(&near, b"n5", "a", None), put_group(&far, b"f5", "b", None)]);
     let second = judged(&mut two, request).await;
-    let (_, disclosure) = denial(&second).expect("the other token clears the second group");
-    assert_eq!(disclosure.scope, vec![Value::Binary(OTHER.0.to_vec())]);
+    let (_, disclosure) = denial(&second).expect("the other token clears group b");
+    assert_eq!(disclosure.scope, vec![Value::Utf8("b".to_owned())]);
 
-    let request = under(&two, 6, Some(ReaderScopeToken([9; 32])), vec![put_group(&near, b"n4", &CLEARED), put_group(&far, b"f4", &OTHER)]);
+    let request = under(&two, 6, Some(ReaderScopeToken([9; 32])), vec![put_group(&near, b"n6", "a", None), put_group(&far, b"f6", "b", None)]);
     let none = judged(&mut two, request).await;
     assert!(applied(&none) && denial(&none).is_none(), "a token no group lists is the least clearance at every owner");
 
     let retry = overflow(&two);
     assert_eq!(judged(&mut two, retry).await, first, "a retry under the admitted token reads the recorded refusal of the group it was decided for");
+}
+
+/// SHARD-v2 R64 (non-key clearance): the clearance of a group split across owners is judged on every owner's committed rows of it at the one
+/// ordered predecessor. Group `c` has a row listing `CLEARED` at shard 2 and one listing only `OTHER` at home; shard 2's own rows alone would
+/// clear it for `CLEARED`, but home's row is evidence that it is not, so the overflow at shard 2 is owed as debt under either token. Group
+/// `d`, whose rows at both owners list both tokens, is refused under either. Written unrun; fixtures are guesses.
+#[tokio::test]
+async fn a_split_groups_clearance_needs_every_owners_rows_at_one_cut() {
+    let (_database, _home, mut two) = defined_as(grouped(2)).await;
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let (far, near) = (name_in(&keys, 0x80), name_in(&keys, 0xC0));
+    let fill = under(&two, 2, None, vec![
+        put_group(&far, b"c1", "c", Some(&[CLEARED])), put_group(&near, b"c2", "c", Some(&[OTHER])),
+        put_group(&far, b"d1", "d", Some(&[CLEARED, OTHER])), put_group(&near, b"d2", "d", Some(&[OTHER, CLEARED])),
+    ]);
+    assert!(applied(&judged(&mut two, fill).await));
+
+    for (retry, token) in [(3u8, CLEARED), (4, OTHER)] {
+        let spend = under(&two, retry, Some(token), vec![put_group(&far, &[b'c', retry], "c", Some(&[token]))]);
+        let owed = judged(&mut two, spend).await;
+        assert!(applied(&owed) && denial(&owed).is_none(),
+            "one owner's row of group c does not list the token: the group is not cleared, so its overflow at shard 2 is debt");
+    }
+    for (retry, token) in [(5u8, CLEARED), (6, OTHER)] {
+        let spend = under(&two, retry, Some(token), vec![put_group(&far, &[b'd', retry], "d", None)]);
+        let refused = judged(&mut two, spend).await;
+        let (_, disclosure) = denial(&refused).expect("every owner's row of group d lists the token: the overflow is refused");
+        assert_eq!(disclosure.scope, vec![Value::Utf8("d".to_owned())]);
+    }
+}
+
+/// SHARD-v2 R59 (zero maximum): a bound of 0 is legal. Across the split, a cleared spend of one row at each owner crosses at the first
+/// submitted mutation with zero headroom and is refused as the recorded receipt, which a retry under the same admitted token reads again;
+/// the same debit uncleared commits, owed as debt. Written unrun; fixtures are guesses.
+#[tokio::test]
+async fn a_zero_maximum_refuses_a_cleared_split_spend_at_zero_headroom_and_owes_the_uncleared_one() {
+    let (_database, _home, mut two) = defined(0).await;
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let (far, near) = (name_in(&keys, 0x80), name_in(&keys, 0xC0));
+    let request = |writer: &ShardWriter, retry: u8, token| under(writer, retry, token, vec![put(&far, b"z1"), put(&near, b"z2")]);
+
+    let refused = decide(&mut two, |two| request(two, 2, Some(CLEARED))).await;
+    let (branch, disclosure) = denial(&refused).expect("the cleared caller is shown the refusal of the zero bound");
+    assert_eq!(branch, Branch::Primary);
+    assert_eq!(disclosure.first_crossing, Some(adapter::BoundCrossing { mutation_index: 0, headroom: 0 }),
+        "the very first submitted mutation crosses a bound of 0, at zero headroom");
+    assert_eq!(disclosure.contributors.mutations, [0u32, 1].into(), "both owners' puts contribute");
+    assert!(disclosure.full, "a bound of 0 has no room for any spend");
+    assert_eq!(decide(&mut two, |two| request(two, 2, Some(CLEARED))).await, refused, "a retry under the admitted token reads the same receipt");
+    assert!(!written_at(&two, &far, b"z1").await, "the refused spend landed nowhere");
+
+    let owed = decide(&mut two, |two| request(two, 3, None)).await;
+    assert!(applied(&owed) && denial(&owed).is_none(), "the same debit uncleared commits as debt, never refused on fit");
+}
+
+/// SHARD-v2 R65: the prefix rule across owners. Of a bound of 4, a row at home and one at shard 2 leave a room of 2. Puts at shard 2, home
+/// and shard 2 again cross at the third submitted mutation, so the later refund at home, which would bring the net back to 2, does not
+/// save the batch: the receipt names the crossing and a retry reads it. The same mutations with the refund submitted first never cross,
+/// so they commit: the order is the submitted one, whichever owner each lies at. Written unrun; fixtures are guesses.
+#[tokio::test]
+async fn a_prefix_crossing_is_refused_even_when_a_later_refund_at_another_owner_brings_the_net_below_headroom() {
+    let (_database, mut home, mut two) = defined(4).await;
+    let far = full(&mut home, &mut two).await;
+    let near = name_in(two.head().snapshot().lineage_keys(), 0xC0);
+    let refund = || adapter::Mutation::Delete { table: placed(), place: near.clone(), id: b"h1".to_vec() };
+
+    let late = || vec![put(&far, b"a"), put(&near, b"b"), put(&far, b"c"), refund()];
+    let refused = decide(&mut two, |two| under(two, 4, Some(CLEARED), late())).await;
+    let (_, disclosure) = denial(&refused).expect("the third submitted mutation crosses before the refund");
+    assert_eq!(disclosure.first_crossing, Some(adapter::BoundCrossing { mutation_index: 2, headroom: 2 }));
+    assert_eq!(decide(&mut two, |two| under(two, 4, Some(CLEARED), late())).await, refused, "the receipt keeps the crossing across a retry");
+    assert!(written_at(&home, &near, b"h1").await, "the refund of the refused batch landed nowhere");
+
+    let early = vec![refund(), put(&far, b"a"), put(&near, b"b"), put(&far, b"c")];
+    let committed = decide(&mut two, |two| under(two, 5, Some(CLEARED), early)).await;
+    assert!(applied(&committed), "with the refund first, every prefix fits the room of 2: the cross-owner refund funds the spends");
+    home.catch_up().await.unwrap();
+    assert!(!written_at(&home, &near, b"h1").await && written_at(&two, &far, b"c").await);
+}
+
+/// The placed table with two bounds over its row count, both cleared for `CLEARED`: `rows`, at most `rows` in all, and `per_owner`, at most
+/// `per_owner` rows in each `owner` group.
+fn two_bounds(rows: u64, per_owner: u64) -> TableDef {
+    let mut def = bounded(rows);
+    def.indexes.push(IndexDef {
+        name: "per_owner".to_owned(),
+        kind: IndexKind::Total {
+            group_by: vec!["owner".to_owned()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(),
+            on_expire: Default::default(),
+            bound: Some(TotalBound { cleared_reader_scopes: [CLEARED].into(), ..TotalBound::new(String::new(), per_owner, vec!["owner".to_owned()]) }),
+        },
+    });
+    def
+}
+
+fn group(index: &str, scope: Vec<Value>) -> adapter::BoundGroup { adapter::BoundGroup { table: placed(), index: index.to_owned(), scope } }
+
+/// `ops` under a fit condition on `targets`, choosing `on_false` when any target denies them, admitted under `CLEARED`.
+fn fitted(writer: &ShardWriter, retry: u8, ops: Vec<adapter::Mutation>, targets: Vec<adapter::BoundGroup>, on_false: Vec<adapter::Mutation>) -> ShardRequest {
+    let mut targets = targets.into_iter();
+    let condition = adapter::FitCondition { bound: targets.next().expect("a fit names a target"), additional_bounds: targets.collect() };
+    let ShardRequest::Plain(plain) = typed(writer, retry, Vec::new(), ops) else { unreachable!("typed builds a plain request") };
+    let (principal, submit) = plain.adapter_submit().map(|(principal, submit)| (*principal, submit.clone())).expect("a typed submission");
+    let submit = adapter::Submit { alternative: Some(adapter::Alternative { condition: adapter::Condition::FitsBound(condition), on_false }), ..submit };
+    let visibility = rtdb_value::labels::DecisionVisibility::unrestricted().with_reader_scope_token(Some(CLEARED));
+    anchored(writer, ShardRequest::Plain(GuardedWrite::adapter_admitted(principal, submit, visibility)))
+}
+
+/// The selected arm and the failed fit targets an applied answer recorded.
+fn fit_outcome(evidence: &Evidence) -> Option<(Branch, Vec<adapter::BoundGroup>)> {
+    match evidence { Evidence::Applied { branch, fit_denials, .. } => Some((*branch, fit_denials.clone())), _ => None }
+}
+
+/// SHARD-v2 R59 (multi-bound fit): a fit condition over several bounds judges every target at the one ordered cut across the owners. A
+/// primary arm with a put at each owner fits `rows` and the group `b` but not the group `a`, which is full at shard 2: the denial arm is
+/// chosen and the receipt records exactly the failed target. An effect-free denial lands its receipt alone; one with an effect settles that
+/// effect alone, never the primary's; a retry of either reads the shared denial receipt with its failed targets. Written unrun; fixtures are
+/// guesses.
+#[tokio::test]
+async fn a_multi_bound_fit_denial_records_its_failed_targets_and_replays_across_owners() {
+    let (_database, mut home, mut two) = defined_as(two_bounds(8, 1)).await;
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let (far, near) = (name_in(&keys, 0x80), name_in(&keys, 0xC0));
+    let fill = under(&two, 2, Some(CLEARED), vec![put_group(&far, b"a1", "a", None)]);
+    assert!(applied(&judged(&mut two, fill).await), "group a is at its bound of 1");
+
+    let failed = || group("per_owner", vec![Value::Utf8("a".to_owned())]);
+    let targets = || vec![group("rows", Vec::new()), group("per_owner", vec![Value::Utf8("b".to_owned())]), failed()];
+    let primary = || vec![put_group(&near, b"b1", "b", None), put_group(&far, b"a2", "a", None)];
+
+    let request = |writer: &ShardWriter| fitted(writer, 3, primary(), targets(), Vec::new());
+    let silent = decide(&mut two, request).await;
+    assert_eq!(fit_outcome(&silent), Some((Branch::Alternative, vec![failed()])),
+        "the effect-free denial records only the target that failed, in request order");
+    assert_eq!(decide(&mut two, request).await, silent, "a retry reads the shared denial receipt");
+
+    let request = |writer: &ShardWriter| fitted(writer, 4, primary(), targets(), vec![put_group(&near, b"c1", "c", None)]);
+    let chosen = decide(&mut two, request).await;
+    assert_eq!(fit_outcome(&chosen), Some((Branch::Alternative, vec![failed()])));
+    assert_eq!(decide(&mut two, request).await, chosen, "the retry reads the same denial and its failed targets");
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    assert!(written_at(&home, &near, b"c1").await, "the chosen arm's effect settled");
+    assert!(!written_at(&home, &near, b"b1").await && !written_at(&two, &far, b"a2").await, "no primary effect settled at either owner");
+
+    let fits = decide(&mut two, |two| fitted(two, 5, vec![put_group(&near, b"b2", "b", None)], targets()[..2].to_vec(), Vec::new())).await;
+    assert_eq!(fit_outcome(&fits), Some((Branch::Primary, Vec::new())), "every target fits: the primary arm, no failed target");
+}
+
+/// SHARD-v2 R65 (multi-bound denial): a refused batch crossing two cleared bounds at once, its puts at both owners, names the earliest
+/// crossing, and the one refusal-only receipt replays it. Of `rows` 3 and `per_owner` 1 with group `a` full: the first put (group `a`, at
+/// shard 2) crosses `per_owner` and the third crosses `rows`, so the receipt names `per_owner` at mutation 0. Written unrun; fixtures are
+/// guesses.
+#[tokio::test]
+async fn a_batch_crossing_two_bounds_across_owners_names_the_earliest_crossing_and_replays_it() {
+    let (_database, _home, mut two) = defined_as(two_bounds(3, 1)).await;
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let (far, near) = (name_in(&keys, 0x80), name_in(&keys, 0xC0));
+    assert!(applied(&decide(&mut two, |two| under(two, 2, Some(CLEARED), vec![put_group(&far, b"a1", "a", None)])).await));
+
+    let ops = || vec![put_group(&far, b"a2", "a", None), put_group(&near, b"b1", "b", None), put_group(&near, b"c1", "c", None)];
+    let refused = decide(&mut two, |two| under(two, 3, Some(CLEARED), ops())).await;
+    let (_, disclosure) = denial(&refused).expect("both bounds are cleared: the batch is refused and disclosed");
+    assert_eq!((disclosure.index.as_str(), disclosure.scope.clone()), ("per_owner", vec![Value::Utf8("a".to_owned())]),
+        "the earliest crossing wins across the bounds");
+    assert_eq!(disclosure.first_crossing, Some(adapter::BoundCrossing { mutation_index: 0, headroom: 0 }));
+    assert_eq!(decide(&mut two, |two| under(two, 3, Some(CLEARED), ops())).await, refused, "the shared refusal-only receipt replays");
+    assert!(!written_at(&two, &far, b"a2").await);
 }
