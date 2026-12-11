@@ -189,7 +189,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/home/resume.rs"
       ],
       "require": {
         "a reseated home takes its open transactions from the Marks of its log, from the newest full one": "\\.skip\\(newest_full\\.unwrap_or\\(0\\)\\)"

@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/sharded/custody.rs"
       ],
       "require": {
         "what a shard certifies as collected never passes a live cursor hold": "collected_before\\.min\\(Lsn\\(cursor\\.0\\)\\)"
