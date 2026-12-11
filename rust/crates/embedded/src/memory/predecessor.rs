@@ -1,0 +1,331 @@
+//! Reads the retained state at the transaction predecessor.
+
+use super::*;
+
+pub(super) struct PredecessorView<'a> {
+    db: &'a MemoryDatabase,
+    reflected: &'a CarryBook,
+    clearance: &'a ClearanceIndex,
+    family: &'a purge::Family,
+    erased: &'a BTreeSet<UnitDigest>,
+    scope: &'a ReaderScope,
+    changes: Vec<(Predicate, Version, TableChanges)>,
+    indexed_guards: BTreeMap<(Predicate, Option<Version>), Result<IndexedGuardSelection, IndexedGuardError>>,
+    units: Vec<UnitVersion>,
+}
+
+impl<'a> PredecessorView<'a> {
+    fn indexed_guard(
+        db: &MemoryDatabase, predicate: &Predicate, since: Option<Version>, erased: &BTreeSet<UnitDigest>, scope: &ReaderScope,
+    ) -> Result<IndexedGuardSelection, IndexedGuardError> {
+        let at = since.map_or(db.head, |version| version.0);
+        if at < db.retention.floor {
+            return Err(IndexedGuardError::History(ChangeError::Retired { floor: Version(db.retention.floor) }));
+        }
+        let state = db.retained(at).map_err(|_| IndexedGuardError::History(ChangeError::Unavailable))?;
+        let cut = db.timed_cut(at, state);
+        let mut registry_rows = BTreeMap::new();
+        let basis = IndexedGuardBasis::capture(predicate, cut, db.state.incarnation, scope, |family, operand| {
+            let registry = operand.registry;
+            let table = state.tables.get(&registry.table).ok_or_else(|| read::unknown_table(&registry.table))?;
+            let dependency = read::membership_dependency(&table.def.def, operand, family, table.generation, cut.system_time)?;
+            let access = scope.for_table(table.visibility.is_some());
+            let label = table.visibility.as_ref().map(|visibility| visibility.column.as_str());
+            if access == RowAccess::Hidden { return Ok((BTreeSet::new(), dependency)); }
+            let rows = registry_rows.entry((registry.table.clone(), registry.place.clone())).or_insert_with(|| {
+                let (lo, hi) = rtdb_typed::seek::place_rows(&registry.place);
+                table.rows.range(lo..hi).flat_map(|(_, events)| table.visible(events, |event| event.erased(erased)))
+                    .map(|(row, _)| row).collect::<Vec<_>>()
+            });
+            let members = read::replay_members(&table.def.def, table.generation, &dependency, rows.iter(), access, label)?;
+            Ok((members, dependency))
+        }).map_err(|_| IndexedGuardError::InvalidPredicate)?;
+        let registry_changed = if since.is_some() {
+            db.match_witness(&basis.registry, Use::Unchanged, scope, cut.system_time, false)
+                .map_err(|_| IndexedGuardError::History(ChangeError::Unavailable))?
+        } else { None };
+        Ok(IndexedGuardSelection { data: basis.data, registry_changed })
+    }
+
+    fn compare_ranked_answer(
+        &self, answer: &RecordedAnswer, defined: &Defined, places: BTreeSet<Vec<u8>>, time: Timestamp, access: RowAccess<'_>,
+    ) -> Result<bool, Refusal> {
+        use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
+
+        let cut = TimedCut { system_time: time, ..self.db.cut() };
+        let state = self.db.state.as_ref();
+        let source = source::MemorySections::new(self.db.id, cut, self.scope, state, self.reflected, self.erased);
+        let ranked = read::ServingRanked(&source);
+        let mut budget = source::Budget::new(usize::MAX);
+        let mut replay = pin!(read::replay_ranked(&ranked, cut, defined, answer.query(), &places, &mut budget, access));
+        match replay.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(Ok(current)) => answer.agrees_signed_answer(&current).map_err(|_| Refusal::InvalidReadWitness),
+            Poll::Ready(Err(_)) => Err(Refusal::InvalidReadWitness),
+            Poll::Pending => Err(Refusal::EvidenceUnavailable),
+        }
+    }
+
+    pub(super) fn new(
+        db: &'a MemoryDatabase, reflected: &'a CarryBook, clearance: &'a ClearanceIndex, submit: &Submit,
+        erased: &'a BTreeSet<UnitDigest>, family: &'a purge::Family, scope: &'a ReaderScope,
+    ) -> Self {
+        let requested = submit.erased_units();
+        let mut units = Vec::new();
+        if !requested.is_empty() {
+            for (table, data) in &db.state.tables {
+                let keys: BTreeSet<_> = requested.iter().flat_map(|unit| {
+                    let (lo, hi) = rtdb_typed::seek::unit_entries(unit);
+                    data.unit_keys.range(lo..).take_while(move |entry| hi.is_empty() || entry.as_slice() < hi.as_slice())
+                        .filter_map(|entry| rtdb_typed::seek::unit_row(entry))
+                }).collect();
+                for events in keys.iter().filter_map(|key| data.rows.get(key)) {
+                    units.extend(events.iter().filter(|event| !event.erased(erased)).filter_map(|event| {
+                        let row = event.stored_row(&data.def)?;
+                        (!row.units.is_disjoint(&requested)).then(|| UnitVersion { table: table.clone(), version: version_at(event.version), row, origin: event.at })
+                    }));
+                }
+            }
+        }
+        let mut indexed_guards = BTreeMap::new();
+        for (predicate, since) in submit.all_guards().filter_map(Guard::indexed_basis) {
+            if db.state.tables.get(&predicate.table).is_none_or(|table| predicate.check_read(&table.def.def).is_err()) { continue; }
+            indexed_guards.entry((predicate.clone(), since)).or_insert_with(|| Self::indexed_guard(db, predicate, since, erased, scope));
+        }
+        let changes = submit.all_guards().filter_map(|guard| {
+            let Guard::Unchanged { predicate, since } = guard else { return None };
+            let predicate = if predicate.has_membership() {
+                indexed_guards.get(&(predicate.clone(), Some(Version(*since))))?.as_ref().ok()?.data.as_ref()?
+            } else { predicate };
+            let mut changes = TableChanges::default();
+            for (_, entry) in db.history.range((std::ops::Bound::Excluded(*since), std::ops::Bound::Unbounded)) {
+                if let Some(change) = entry.changes.get(&predicate.table) {
+                    changes.images.extend(change.images.iter().filter(|(_, row)| predicate.admits_place(&row.place)).cloned());
+                    changes.wholesale = changes.wholesale.or(change.wholesale);
+                }
+            }
+            if let Ok(state) = db.retained(*since) && let Some(table) = state.tables.get(&predicate.table) {
+                let time = state.time.unwrap_or(Timestamp::MIN).0;
+                changes.expiring.extend(table.selected_events(predicate).into_iter().flat_map(|events| table.visible(events, |event| event.erased(erased)))
+                    .filter(|(row, _)| predicate.admits_place(&row.place) && row.expires.is_some() && row.live_at(time)).map(|(row, _)| row));
+            }
+            Some((predicate.clone(), Version(*since), changes))
+        }).collect();
+        Self { db, reflected, clearance, family, erased, scope, changes, indexed_guards, units }
+    }
+}
+
+impl ErasedUnits for PredecessorView<'_> {
+    fn is_erased(&self, unit: &[u8]) -> Result<bool> { Ok(self.erased.contains(&UnitDigest::of(unit))) }
+}
+
+impl Predecessor for PredecessorView<'_> {
+    fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor {
+        self.db.state.generation_floors.get(protection)
+            .including_purge(self.family.purged_generation(DatabaseId(self.db.id), protection))
+    }
+    fn head(&self) -> Head { self.db.head_at(self.db.head, self.db.state.time) }
+    fn label_column(&self, table: &TableName) -> Option<&str> {
+        self.db.state.tables.get(table)?.visibility.as_ref().map(|visibility| visibility.column.as_str())
+    }
+    fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal> {
+        Ok(self.db.receipts.get(&(*principal, key.to_vec())).cloned())
+    }
+    fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { Ok(self.db.state.tables.get(table).map(|t| &t.def)) }
+    fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
+        let time = self.db.state.time.unwrap_or(Timestamp::MIN).0;
+        Ok(self.versions(table, key)?.iter().find(|row| row.valid.contains(time)).cloned())
+    }
+    fn versions(&self, table: &TableName, key: &[u8]) -> Result<Cow<'_, [Row]>, Refusal> {
+        let Some(data) = self.db.state.tables.get(table) else { return Ok(Cow::Borrowed(&[])); };
+        let Some(events) = data.rows.get(key) else { return Ok(Cow::Borrowed(&[])); };
+        Ok(Cow::Owned(data.visible(events, |event| event.erased(self.erased)).into_iter().map(|(row, _)| row).collect()))
+    }
+    fn expiry_version(&self, table: &TableName, key: &[u8], time: i64) -> Result<VersionId, Refusal> {
+        let data = self.db.state.tables.get(table).ok_or(Refusal::EvidenceUnavailable)?;
+        let events = data.rows.get(key).ok_or(Refusal::EvidenceUnavailable)?;
+        data.visible(events, |event| event.erased(self.erased)).into_iter()
+            .find_map(|(row, event)| row.valid.contains(time).then_some(event.version))
+            .ok_or(Refusal::EvidenceUnavailable)
+    }
+    fn unique_holders(&self, request: &rtdb_typed::submit::UniqueRead) -> Result<u64, Refusal> {
+        use rtdb_index::section::{EraseMask, IndexRead, ScanDirection, ValidSlice};
+
+        let data = self.db.state.tables.get(&request.table).ok_or(Refusal::EvidenceUnavailable)?;
+        let key = SectionKey { table: request.table.table_ref(), identity: request.projection, generation: data.generation };
+        let Some(section) = self.db.state.sections.get(&key) else { return Ok(0); };
+        let masked_rows = (!self.erased.is_empty()).then_some(&data.rows);
+        let mask = EraseMask::new(masked_rows.into_iter().flat_map(|rows| rows.values()).flatten()
+            .filter(|event| event.erased(self.erased)).map(|event| event.version));
+        let read = IndexRead::new(std::slice::from_ref(section), self.db.head, &mask);
+        let range = rtdb_value::index_key::prefix_range(request.prefix.clone());
+        let time = request.time.0;
+        let temporal = request.sliced.then(|| (ValidSlice { from: time, to: time.saturating_add(1) }, time));
+        Ok(rtdb_index::derive::ordered_keys(&read, &range, ScanDirection::Forward, temporal).count() as u64)
+    }
+    fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal> {
+        let Some(data) = self.db.state.tables.get(table) else { return Ok(Vec::new()); };
+        Ok(data.selected_events(predicate).into_iter().flat_map(|events| data.visible(events, |event| event.erased(self.erased)))
+            .filter(|(row, _)| predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid))
+            .map(|(row, _)| Cow::Owned(row)).collect())
+    }
+    fn bound_group_clears(
+        &self, group: &rtdb_typed::bound::BoundKey, token: rtdb_value::labels::ReaderScopeToken, at: Timestamp,
+    ) -> Result<bool, Refusal> {
+        let data = self.db.state.tables.get(&group.table).ok_or(Refusal::EvidenceUnavailable)?;
+        let identity = rtdb_typed::index_projection::clearance_identity(&data.def.def, &group.index)
+            .ok_or(Refusal::EvidenceUnavailable)?;
+        let key = SectionKey { table: group.table.table_ref(), identity, generation: data.generation };
+        Ok(self.clearance.section(&key).is_some_and(|entry| entry.support(&group.scope, token, at).clears()))
+    }
+    fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&IndexedGuardSelection, IndexedGuardError> {
+        self.indexed_guards.get(&(predicate.clone(), since)).ok_or(IndexedGuardError::History(ChangeError::Unavailable))?
+            .as_ref().map_err(|error| *error)
+    }
+    fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> {
+        if self.db.retained(after.0).is_err() { return Err(ChangeError::Retired { floor: Version(self.db.retention.floor) }); }
+        self.changes.iter().find(|(held, since, _)| held == predicate && *since == after).map(|(_, _, changes)| changes).ok_or(ChangeError::Unavailable)
+    }
+    fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
+        let witness = self.db.open_witness(sealed).map_err(|_| Refusal::InvalidReadWitness)?;
+        witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| Refusal::InvalidReadWitness)?;
+        if let Some(premise) = witness.footprint().place_census_premise() {
+            return self.judge_place_census(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);
+        }
+        if let Some(premise) = witness.footprint().place_census_range_premise() {
+            return self.judge_place_census_range(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);
+        }
+        self.db.match_witness(&witness, Use::Unchanged, self.scope, time, false).map_err(|_| Refusal::InvalidReadWitness)
+    }
+    fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
+        let invalid = |_| Refusal::InvalidReadWitness;
+        let answer = self.db.open_recorded_answer(sealed, recipe, self.erased).map_err(invalid)?;
+        let witness = answer.witness();
+        witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(invalid)?;
+        let query = answer.query();
+        let at = witness.cut();
+        let name = &query.predicate.table;
+        let before = self.db.retained(at.basis.position()).map_err(invalid)?;
+        let table = self.db.state.tables.get(name);
+        let conflict = || Some(Version(self.db.head));
+        let Some(table) = table else { return Ok(conflict()); };
+        let label = table.visibility.as_ref().map(|visibility| visibility.column.as_str());
+        let access = self.scope.for_table(label.is_some());
+        let is_total = matches!(query.shape, Shape::Total { .. });
+        let ordered = answer.reads_ordered_candidates(&table.def.def, access);
+        let corpus = matches!(query.shape, Shape::Text { .. } | Shape::Fuse { .. });
+        let membership_erased = !self.erased.is_empty() && witness.footprint().memberships().any(|membership| {
+            let table = &membership.section.table;
+            TableName::new(&table.schema, &table.table).and_then(|name| before.tables.get(&name))
+                .is_some_and(|registry| registry.rows.values().flatten().any(|event| {
+                    event.erased(self.erased) && event.row.as_ref().is_some_and(|row| row.place == membership.place)
+                }))
+        });
+        let possible = answer.staged_expired_at(time, access, label)
+            || self.db.match_witness(witness, Use::Unchanged, self.scope, answer.clock_at_ordering(time), answer.is_aggregate_page()).map_err(invalid)?.is_some()
+            || membership_erased
+            || (!self.erased.is_empty() || !is_total && table.def.def.expires) && before.tables.get(name).is_some_and(|table| {
+                table.rows.values().flatten().any(|event| event.row.as_ref().is_some_and(|row| {
+                    if is_total {
+                        event.erased(self.erased) && query.predicate.admits_place(&row.place)
+                    } else {
+                        (if ordered || corpus {
+                            query.predicate.admits_place(&row.place) && query.predicate.valid.admits(&row.valid)
+                        } else {
+                            query.predicate.matches(row)
+                        }) && row.live_at(at.system_time.0)
+                            && (event.erased(self.erased) || !row.live_at(time.0))
+                    }
+                }))
+            });
+        if !possible { return Ok(None); }
+        if query.check(&table.def.def).is_err() { return Ok(conflict()); }
+        if answer.is_aggregate_page() {
+            use rtdb_index::section::{EraseMask, IndexRead};
+
+            let Some(replay) = read::AggregateReplay::new(
+                &table.def.def, query, table.generation, &query.predicate.places, access, label, |_| Ok(()),
+            ).map_err(invalid)? else { return Ok(conflict()); };
+            let sections = self.db.state.sections.get(replay.section()).map(std::slice::from_ref).unwrap_or_default();
+            let mask = EraseMask::new(table.rows.values().flatten().filter(|event| event.erased(self.erased)).map(|event| event.version));
+            let mut cut = self.db.cut();
+            cut.system_time = time;
+            let signed = replay.answer(cut, Some(IndexRead::new(sections, self.db.head, &mask))).map_err(invalid)?;
+            return Ok(if answer.agrees_signed_answer(&signed).map_err(invalid)? { None } else { conflict() });
+        }
+        let mut memberships = witness.footprint().memberships().peekable();
+        let members = if memberships.peek().is_some() {
+            let mut members = query.predicate.places.clone();
+            for membership in memberships {
+                let table = &membership.section.table;
+                let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(conflict()); };
+                let Some(registry) = self.db.state.tables.get(&name) else { return Ok(conflict()); };
+                let label = registry.visibility.as_ref().map(|visibility| visibility.column.as_str());
+                let rows = self.rows.iter().filter(|((table, _), _)| table == &name).flat_map(|(_, rows)| rows);
+                let Ok(places) = read::replay_members(&registry.def.def, registry.generation, membership, rows, self.scope.for_table(label.is_some()), label)
+                    else { return Ok(conflict()); };
+                members.extend(places);
+            }
+            Some(members)
+        } else {
+            None
+        };
+        if answer.requires_local_signed_replay() {
+            let places = members.unwrap_or_else(|| rtdb_typed::seek::PlaceSeeks::of(&query.predicate).with_members(
+                table.rows.keys().filter_map(|key| rtdb_value::place::split_key(key).map(|(place, _)| place.to_vec())),
+            ));
+            return self.compare_ranked_answer(&answer, &table.def, places, time, access)
+                .map(|agrees| if agrees { None } else { conflict() });
+        }
+        let rows = self.rows.iter().filter(|((table, _), _)| table == name)
+            .flat_map(|(_, rows)| rows)
+            .filter(|row| members.as_ref().is_none_or(|members| members.contains(&row.place)));
+        let agrees = if is_total {
+            answer.agrees_total(&table.def, table.generation, rows, time, access, label, |section, until| {
+                let through = self.db.cut().system_time;
+                let carries = self.reflected.kept_counts.iter().filter_map(|((key, place, at), count)| {
+                    (key == section && query.predicate.admits_place(place) && members.as_ref().is_none_or(|members| members.contains(place))
+                        && *at <= through
+                        && rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place))
+                        .then_some((*at, *count))
+                });
+                Ok(rtdb_index::total::kept_total(carries, until)?.count)
+            }, |section, group, until, width| {
+                let places = if let Some(members) = &members {
+                    members.clone()
+                } else {
+                    rtdb_typed::seek::PlaceSeeks::of(&query.predicate).with_members(table.rows.keys()
+                        .filter_map(|key| rtdb_value::place::split_key(key).map(|(place, _)| place.to_vec())))
+                };
+                places.into_iter().filter(|place| rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place)).try_fold(
+                    rtdb_index::section::WideSummary::zero(width), |total, place| {
+                        let (prefix, _) = rtdb_typed::seek::ordered_prefix(&place, group).ok_or_else(AnswerReadToken::invalid)?;
+                        let through = self.db.cut().system_time;
+                        let (carry, _) = self.reflected.grouped_carries_at(section, &prefix, through, until, width)?;
+                        total.add_expiry(&carry)
+                    },
+                )
+            })
+        } else {
+            answer.agrees(&table.def.def, rows, time, access, label)
+        }.map_err(invalid)?;
+        Ok(if agrees { None } else { conflict() })
+    }
+    fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.units) }
+    fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> Vec<FamilyHoldVersion> {
+        self.family.hold_versions(DatabaseId(self.db.id), &self.db.state, units)
+    }
+    fn has_open_ancestor(&self) -> bool { self.family.has_open_ancestor(DatabaseId(self.db.id)) }
+    fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> Result<SectionCoverage, Refusal> {
+        let table = self.db.state.tables.get(table).ok_or(Refusal::EvidenceUnavailable)?;
+        Ok(table.coverage(identity, self.db.cut().system_time.0))
+    }
+    fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<HeldDeadline>, Refusal> {
+        let table = table.table_ref();
+        Ok(self.db.state.deadlines.iter().filter(|(row, _)| row.table == table && key.is_none_or(|key| row.row_key == key)).flat_map(|(row, slots)| {
+            slots.armed().chain(slots.pending().map(|(role, fired)| (role, fired.armed)))
+                .map(|(role, armed)| HeldDeadline { row_key: row.row_key.clone(), role: role.to_owned(), armed })
+        }).collect())
+    }
+    /// A memory database is one owner: every row spends `Home`'s block.
+    fn bound_owner(&self, _: &TableName, _: &[u8]) -> u64 { 0 }
+}
