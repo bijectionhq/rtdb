@@ -122,10 +122,13 @@ impl SealedFrame {
 }
 
 /// Finds an authenticated home version in a physical range of retained frames.
-pub async fn find_home_frame(
+pub async fn find_home_frame<F>(
     database: DatabaseId, version: Version, first: Lsn, last: Lsn,
-    read: impl AsyncFn(Lsn) -> Result<Option<SealedFrame>>,
-) -> Result<Option<SealedFrame>> {
+    read: impl Fn(Lsn) -> F + Send,
+) -> Result<Option<SealedFrame>>
+where
+    F: Future<Output = Result<Option<SealedFrame>>> + Send,
+{
     if first == Lsn(0) { return Err(malformed()); }
     let mut low = first.0;
     let mut high = last.0;
@@ -508,12 +511,12 @@ mod tests {
         assert!(batch.clone().take(Lsn(4)).is_err(), "above the batch");
         let database = super::DatabaseId(batch.witness.genesis.db.db.0.to_be_bytes());
         let version = super::Version(22);
-        let located = super::find_home_frame(database, version, Lsn(1), Lsn(3), async |at| {
-            batch.clone().take(at).map(Some)
+        let located = super::find_home_frame(database, version, Lsn(1), Lsn(3), |at| {
+            std::future::ready(batch.clone().take(at).map(Some))
         }).await.unwrap().unwrap();
         assert_eq!(located.position().unwrap(), Lsn(2));
-        assert!(super::find_home_frame(database, version, Lsn(1), Lsn(1), async |at| {
-            batch.clone().take(at).map(Some)
+        assert!(super::find_home_frame(database, version, Lsn(1), Lsn(1), |at| {
+            std::future::ready(batch.clone().take(at).map(Some))
         }).await.unwrap().is_none());
 
         let mut other = batch.take(Lsn(2)).unwrap();

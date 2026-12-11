@@ -1809,7 +1809,7 @@ mod tests {
 
         apply(&mut db, 2, vec![charge(1, 0, old, None)]);
         assert!(matches!(debit(&mut db, 3, old), Evidence::Refused(cause) if cause.bound_denial().is_some()));
-        apply(&mut db, 4, vec![charge(1, 0, new, Some(8))]);
+        apply(&mut db, 4, vec![charge(1, 0, new, Some(crate::submit::Instant::At(8)))]);
         assert!(matches!(debit(&mut db, 5, new), Evidence::Refused(cause) if cause.bound_denial().is_some()));
         assert!(matches!(debit(&mut db, 6, old), Evidence::Applied { .. }));
         assert!(matches!(debit(&mut db, 8, old), Evidence::Refused(cause) if cause.bound_denial().is_some()));

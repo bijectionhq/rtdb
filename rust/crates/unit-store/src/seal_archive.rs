@@ -260,8 +260,8 @@ impl<'a> Archive<'a> {
         for pack in manifest.packs.into_iter().rev().filter(|pack| Lsn(pack.range.first) <= through) {
             let range = pack.range;
             let key = self.key(range)?;
-            if let Some(frame) = find_home_frame(self.database.into(), version, Lsn(range.first), Lsn(range.last).min(through), async |at| {
-                self.cut_in(range, &key, at).await
+            if let Some(frame) = find_home_frame(self.database.into(), version, Lsn(range.first), Lsn(range.last).min(through), |at| {
+                self.cut_in(range, &key, at)
             }).await? {
                 return Ok(Some(frame));
             }

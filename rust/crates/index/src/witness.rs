@@ -873,7 +873,7 @@ mod tests {
 
     #[test]
     fn a_total_witness_compares_net_value_and_contributors() {
-        let sum = arrow_buffer::i256::from_i128(10);
+        let sum = 10_i128;
         let mut key = ordered_place(b"place");
         key.extend_from_slice(&ordered_place(b"row"));
         let asserted = SignedEntry {

@@ -108,8 +108,8 @@ pub(crate) async fn exact_floor_frame(
         if let Some(seal) = log.segments.latest_seal(&segment).await.map_err(log_error)? {
             through = seal.last;
         }
-        if let Some(frame) = find_home_frame(log.database().into(), version, Lsn(1), through, async |at| {
-            live_floor_frame(log, head, at).await
+        if let Some(frame) = find_home_frame(log.database().into(), version, Lsn(1), through, |at| {
+            live_floor_frame(log, head, at)
         }).await? {
             return Ok(frame);
         }
