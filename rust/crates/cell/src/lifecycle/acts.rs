@@ -248,6 +248,11 @@ pub trait HeadAuthority: Send + Sync {
     /// Merges the shard `shard` of `db` back into home on the writer this node holds, answering the version of the `Place`
     /// that gave its places back; asked again after it ran, it answers the same.
     async fn merge_shard(&self, db: Db, shard: u32) -> Result<u64>;
+    /// Declares the owner `shard` of `db` lost while home survives on the writer this node holds (SHARD-v2 R60 §2, S4), its stream
+    /// continuing in `successor`, answering the writer's epoch and what the restore in place did.
+    async fn declare_owner_lost(
+        &self, db: Db, shard: u32, successor: Db, evidence: &crate::decide::LossEvidence,
+    ) -> Result<(u64, rtdb_shard::RestoredShards)>;
     /// Records `bind` as the writer's own `BindSource` on the writer this node holds of `db`, answering the
     /// position of the record that bound it. A [`WriterSeat::Serving`] writer starts supervising the source; a
     /// [`WriterSeat::Transient`] one only records it, and the park's report carries its watch.
@@ -783,6 +788,13 @@ mod tests {
         async fn merge_shard(&self, _db: Db, shard: u32) -> Result<u64> {
             self.events.lock().push(format!("merge:{shard}"));
             Ok(12)
+        }
+
+        async fn declare_owner_lost(
+            &self, _db: Db, shard: u32, _successor: Db, _evidence: &crate::decide::LossEvidence,
+        ) -> Result<(u64, rtdb_shard::RestoredShards)> {
+            self.events.lock().push(format!("owner-lost:{shard}"));
+            Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This test's writer runs one shard"))
         }
 
         async fn bind_source(&self, _db: Db, bind: BindSource, seat: WriterSeat) -> Result<u64> {

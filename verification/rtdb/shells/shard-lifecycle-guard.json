@@ -65,6 +65,14 @@
       "require": {
         "a birth root is Empty without any placement field or a Fork root, and the loss successor of any other birth is refused": "Empty\\s+\\{\\s+window:\\s+Duration,\\s+lost:\\s+Option<Uuid>,\\s+census:\\s+CensusRegister\\s+\\},\\s+Root\\(RootRef\\),\\s+Fork\\(ForkRoot\\),[\\s\\S]*?_\\s+=>\\s+return\\s+Err\\(malformed\\(\"a\\s+birth\\s+root\\s+object\\s+is\\s+not\\s+on\\s+its\\s+birth\\s+basis\"\\)\\),"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "require": {
+        "an owner's declared loss is lifted from the guard: it takes the shard runtime's in-place procedure, never the one-log loss successor (SHARD-v2 R60 S4)": "pub\\s+async\\s+fn\\s+declare_owner_lost\\([\\s\\S]*?let\\s+restored\\s+=\\s+serving\\.writer\\(\\)\\.declare_owners_lost\\(vec!\\[loss\\]\\)\\.await\\?;"
+      }
     }
   ]
 }

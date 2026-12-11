@@ -45,7 +45,19 @@ pub enum Request {
     /// Declare `name`'s awake database lost (two of its segment's three keepers gone). Operator only: `keepers` names
     /// at least two lost members of the segment (keeper ids in hex), `terminated` their instances, `statement` how the
     /// termination was established, and `confirmed` says they are terminated, not merely unreachable.
-    DeclareLoss { name: String, keepers: Vec<String>, terminated: Vec<String>, statement: String, confirmed: bool },
+    ///
+    /// With `shard`, the owner `shard` of `name`'s database of more than one shard is declared lost while home survives (SHARD-v2
+    /// R60 S4): the keepers named are the lost shard database's, the whole database restores in place to the loss's cut, and the
+    /// answer is `Restored`, whose receipt names the cut, the undone interval and the cause.
+    DeclareLoss {
+        name: String,
+        keepers: Vec<String>,
+        terminated: Vec<String>,
+        statement: String,
+        confirmed: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shard: Option<u32>,
+    },
     /// Point `name`'s route at `pool`, which must bind it: repairs a route a crashed create or move left. Answers `Routed`.
     Route { name: String, pool: Pool },
     /// Keep `name`'s superseded versions for `window_secs` of system time: more than 0 and at most the pool's
@@ -159,7 +171,9 @@ mod tests {
         let request: Request = serde_json::from_str(r#"{"operation":"restore","name":"orders","as_of_micros":5,"keep_undone":"orders-undone"}"#).unwrap();
         assert_eq!(request, Request::Restore { name: "orders".into(), as_of_micros: 5, keep_undone: Some("orders-undone".into()) });
         let request: Request = serde_json::from_str(r#"{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true}"#).unwrap();
-        assert!(matches!(request, Request::DeclareLoss { confirmed: true, .. }));
+        assert!(matches!(request, Request::DeclareLoss { confirmed: true, shard: None, .. }));
+        let request: Request = serde_json::from_str(r#"{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true,"shard":2}"#).unwrap();
+        assert!(matches!(request, Request::DeclareLoss { shard: Some(2), .. }), "SHARD-v2 R60 S4: an owner of a database of shards");
         assert!(serde_json::from_str::<Request>(r#"{"operation":"create","name":"x"}"#).is_err(), "a create names its pool");
         let request: Request = serde_json::from_str(r#"{"operation":"set_history_window","name":"orders","window_secs":86400}"#).unwrap();
         assert_eq!(request, Request::SetHistoryWindow { name: "orders".into(), window_secs: 86_400 });

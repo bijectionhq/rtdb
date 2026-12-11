@@ -1325,6 +1325,25 @@ impl Seats {
         Ok((handoff.place.0, handoff.epoch))
     }
 
+    /// Declares the owner `shard` of `db` lost while home survives, on the writer this node holds (SHARD-v2 R60 §2, S4): the shard
+    /// runtime seals the lost shard database's head `End{Lost{successor}}`, births `successor`, and restores the whole database in
+    /// place to the loss's cut. Answers the writer's epoch, which an in-place restore keeps, and what the restore did.
+    pub async fn declare_owner_lost(
+        &self, db: Db, shard: u32, successor: Db, evidence: &LossEvidence,
+    ) -> Result<(u64, rtdb_shard::RestoredShards)> {
+        use rtdb_shard::WriterShards as _;
+        // The desk checked the operator's evidence before it dispatched the act (`LifecycleDesk::admit`).
+        let serving = self.writer_for(db)?;
+        let loss = rtdb_shard::OwnerLoss {
+            shard: rtdb_format::log_record::shard::ShardId(shard),
+            successor: successor.0,
+            evidence: decide::log_evidence(evidence),
+        };
+        let restored = serving.writer().declare_owners_lost(vec![loss]).await?;
+        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        Ok((observed.writer_epoch, restored))
+    }
+
     /// Merges the shard `shard` of `db` back into home on the writer this node holds.
     pub async fn merge_shard(&self, db: Db, shard: u32) -> Result<u64> {
         let place = self.writer_for(db)?.writer().merge_shard(rtdb_format::log_record::shard::ShardId(shard)).await?;

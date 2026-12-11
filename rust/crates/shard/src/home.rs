@@ -195,6 +195,8 @@ struct HomeState {
     /// no gating global that would wait on an undecided `Xact` naming one, and withdraws one already armed. Cleared by the
     /// owner's failover or its succession.
     unreachable: BTreeSet<ShardId>,
+    /// The owners' client versions whose acknowledgement the pause holds at admission until its cut is fixed (SHARD-v2 R60 L1).
+    held: BTreeSet<(ShardId, Version)>,
 }
 
 /// A restore or placement record refused because a participant it involves has an open cross-shard transaction: it
@@ -775,6 +777,7 @@ impl Home {
                 restoring: None,
                 declared: BTreeMap::new(),
                 unreachable: BTreeSet::new(),
+                held: BTreeSet::new(),
             }),
             globals_committed: watch::channel(0).0,
             idle: Notify::new(),
@@ -1017,7 +1020,7 @@ impl Home {
     /// the first time the database runs a shard, before any Mark can be written, and never again: home's metadata holds
     /// the admission from its landing on, and from a resume's frames. A database of one stream never places, so never
     /// admits it.
-    async fn admit_shard_schemas(self: &Arc<Self>) -> Result<()> {
+    pub(crate) async fn admit_shard_schemas(self: &Arc<Self>) -> Result<()> {
         let admission = {
             let state = self.lock();
             state.meta.admitted_schemas().lazy_admissions(&rtdb_fold_persisted::catalog::roots::host_inventory())?

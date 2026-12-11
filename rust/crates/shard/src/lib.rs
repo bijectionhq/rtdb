@@ -150,7 +150,7 @@ pub use plane::{ShardPlane, WriterShards, seated_factory, shard_databases};
 pub use runtime::{RuntimeCore, ShardRuntime};
 pub use lane::REROUTES;
 pub(crate) use lane::Reply as ShardReply;
-pub use sharded::{PlacementPolicy, ProposedSplit, Sharded, ShardedCore};
+pub use sharded::{OwnerLoss, PlacementPolicy, ProposedSplit, RestoredShards, Sharded, ShardedCore};
 pub use staging::{part_custodian, part_owners};
 pub use park::parks_as_one;
 pub use topology::{

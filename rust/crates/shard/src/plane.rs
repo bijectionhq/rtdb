@@ -60,6 +60,8 @@ pub(crate) enum Request {
     Merge(ShardId),
     /// Runs the scoped-erase job a due names on its owner's writer (SHARD-v2 §5.1 R56).
     ScopeJob { due: rtdb_writer::due::ScopeJobDue, jobs: super::ScopeJobs },
+    /// Declares owners lost while home survives and restores the database in place to their cut (SHARD-v2 R60 §2, S4).
+    DeclareOwnersLost(Vec<super::OwnerLoss>),
 }
 
 /// The answer to a [`Request`].
@@ -72,6 +74,7 @@ pub(crate) enum Answer {
     ScopeJob(super::JobsReport),
     /// The job was posted to the scope mail of its owner's seat on another node (SHARD-v2 §5.1 R56): home, which the seat answers.
     ScopeMailed(Arc<super::Home>),
+    OwnersLost(super::RestoredShards),
 }
 
 fn no_runtime() -> Anomaly {
@@ -314,6 +317,7 @@ impl Plane for ShardPlane {
             }
             Request::Split { giver, receiver, places, node } => Answer::Split(core.split_shard(giver, receiver, places, node).await?),
             Request::Merge(shard) => Answer::Merged(core.merge_shard_back(shard).await?),
+            Request::DeclareOwnersLost(losses) => Answer::OwnersLost(core.declare_owners_lost(losses).await?),
             Request::ScopeJob { due, jobs } => {
                 match core.sharded_or_refuse()?.run_scope_job(&due, &jobs).await? {
                     super::sharded::ScopeRun::Ran(report) => Answer::ScopeJob(report),
@@ -353,6 +357,11 @@ pub trait WriterShards {
 
     /// Merges `shard` back into home, answering the version of the `Place` that gave its places back: idempotent.
     async fn merge_shard(&self, shard: ShardId) -> Result<Version>;
+
+    /// Declares `losses`, owners whose databases' keepers are gone, lost while home survives (SHARD-v2 R60 §2, S4): the whole
+    /// database restores in place to their cut and each lost owner continues in its successor. Answers the restore's receipt
+    /// fields. A database of one shard has no owner to lose: refused. A repeat finishes a procedure a failure left standing.
+    async fn declare_owners_lost(&self, losses: Vec<super::OwnerLoss>) -> Result<super::RestoredShards>;
 
     /// Runs `due`, a scoped-erase job its owner owes (SHARD-v2 §5.1 R56), over `jobs`, on the owner's writer: what the due runner
     /// asks when the due fires. A database of one shard owes none and answers an empty report.
@@ -405,6 +414,16 @@ impl WriterShards for WriterHandle {
     async fn merge_shard(&self, shard: ShardId) -> Result<Version> {
         match ask(self, Request::Merge(shard)).await? {
             Answer::Merged(version) => Ok(version),
+            _ => Err(no_runtime()),
+        }
+    }
+
+    async fn declare_owners_lost(&self, losses: Vec<super::OwnerLoss>) -> Result<super::RestoredShards> {
+        if !self.plane_running() {
+            return Err(no_runtime());
+        }
+        match ask(self, Request::DeclareOwnersLost(losses)).await? {
+            Answer::OwnersLost(restored) => Ok(restored),
             _ => Err(no_runtime()),
         }
     }

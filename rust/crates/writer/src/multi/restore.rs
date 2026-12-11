@@ -43,6 +43,43 @@ pub struct Restored {
 }
 
 impl Forks<'_> {
+    /// Publishes the authenticated restore marker of the `Restored` frame this database's log holds at `at`, as the restore of
+    /// one log publishes the marker its append returned: the sealed restore opening recorded under the database's receipt seals,
+    /// then the head's last restore, which a named head read takes its incarnation generation's low word from (round 54).
+    /// A database of more than one shard appends its `Restored` through home's log, whose append keeps no opening, so its
+    /// restore (SHARD-v2 R60 §4, L6) reads the opening back from the frame it appended and publishes it here.
+    pub async fn publish_restore_marker(&mut self, at: Lsn) -> Result<()> {
+        let writer_epoch = self.database.authority()?;
+        let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let segment = seat.log.segment_holding(at).await.map_err(log_anomaly)?.ok_or_else(invalid_restore)?;
+        let page = seat.log.segments.read(&segment, at, 1).await.map_err(log_anomaly)?;
+        let record = match page.records.into_iter().next() {
+            Some((found, record)) if found == at => record,
+            _ => return Err(invalid_restore()),
+        };
+        let plain = seat.log.segments.plain_batch(&segment, at).await.map_err(log_anomaly)?;
+        let opening = self.database.db_log.open_restore_opening(at, &record, &segment, &plain).await
+            .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
+        let batch = seat.log.frame_batch(&segment, at).await?;
+        let seal = batch.witness.seal.ok_or_else(invalid_restore)?;
+        let index = at.0.checked_sub(seal.previous_last.0 + 1).ok_or_else(invalid_restore)? as usize;
+        let frame = batch.frames.get(index).cloned().ok_or_else(invalid_restore)?;
+        let last_restore = rtdb_log::sealed_frame::SealedRestore { sealed: batch.witness, frame, opening };
+        last_restore.verify(&seat.log.db)?;
+        let encoded = last_restore.encode()?;
+        let seat_log = seat.log.clone();
+        let publication = self.database.flush_read().publications_under(writer_epoch).publication();
+        receipt_seals::record_restore_opening(
+            publication.store.as_ref(), &self.database.options.domain, self.database.options.database,
+            last_restore.marker_position(), encoded.into(),
+        ).await?;
+        publication.keys.publish().await?;
+        if let Some(registers) = &seat_log.scoped_heads {
+            registers.publish_last_restore(&seat_log.db, &last_restore).await.map_err(log_anomaly)?;
+        }
+        Ok(())
+    }
+
     /// Restores this database in place to system time `time` in its restorable range. A database of more than one shard restores
     /// through its shard runtime ([`super::plane::Plane::restore`], SHARD-v2 R60 §4); what follows is the one log's restore.
     ///

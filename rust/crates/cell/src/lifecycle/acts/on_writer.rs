@@ -64,6 +64,35 @@ impl LifecycleActs {
         Ok(LifecycleOutcome::ShardMerged { database: db, shard, place })
     }
 
+    /// An admitted declared loss of the owner `shard` of `db` while home survives (SHARD-v2 R60 §2, S4), on home's writer: the
+    /// lost shard database's head is sealed `End{Lost{successor}}`, and the whole database restores in place to the loss's cut. Its
+    /// outcome is a restore's, whose receipt names the cut, the undone interval with the owners that had a write in it, and every
+    /// cause (S7). The writer keeps its epoch, so the scopes before and after are the same. Repeated by the desk's due-driven retry,
+    /// it finishes a procedure a failure left standing.
+    pub async fn declare_owner_lost(&self, db: Db, shard: u32, successor: Db, evidence: crate::decide::LossEvidence) -> Result<LifecycleOutcome> {
+        let (writer_epoch, restored) = self.on_writer(db, |_| self.heads.declare_owner_lost(db, shard, successor, &evidence)).await?;
+        let scope = crate::records::ServingScope {
+            r#ref: crate::records::ScopeRef { database_id: db, writer_epoch },
+            pool: self.pool.clone(),
+            cell: self.cell.clone(),
+        };
+        let receipt = crate::records::RestoreReceipt {
+            predecessor: scope.clone(),
+            successor: scope,
+            restored: None,
+            cut: restored.cut.map(|(cut, time)| crate::records::LossCut { version: cut.0, time_micros: Some(time.0) }),
+            undone: restored.undone.map(|(after, through, owners)| crate::records::UndoneInterval { after: after.0, through: through.0, owners }),
+            cause: restored.causes,
+        };
+        Ok(LifecycleOutcome::Restored {
+            database: db,
+            writer_epoch,
+            kept: None,
+            marker_position: restored.marker.map_or(restored.restored.at, |marker| marker.0),
+            receipt: Some(Box::new(receipt)),
+        })
+    }
+
     /// Binds `db`'s external source: the writer's own `BindSource`, answering the position that bound it.
     pub async fn bind_source(&self, db: Db, bind: BindSource) -> Result<LifecycleOutcome> {
         let bound_at = self.on_writer(db, |seat| self.heads.bind_source(db, bind, seat)).await?;

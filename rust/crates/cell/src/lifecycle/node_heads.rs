@@ -174,6 +174,12 @@ impl HeadAuthority for NodeHeads {
         self.seats.merge_shard(db, shard).await
     }
 
+    async fn declare_owner_lost(
+        &self, db: Db, shard: u32, successor: Db, evidence: &crate::decide::LossEvidence,
+    ) -> Result<(u64, rtdb_shard::RestoredShards)> {
+        self.seats.declare_owner_lost(db, shard, successor, evidence).await
+    }
+
     async fn bind_source(&self, db: Db, bind: BindSource, seat: WriterSeat) -> Result<u64> {
         self.seats.bind_source(db, bind, seat).await
     }

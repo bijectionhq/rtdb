@@ -397,12 +397,13 @@ impl Home {
     /// the shard, which no writer may submit itself. A refusal is definite: the port releases the batch's versions
     /// ([`Home::refused_own`]). While home is *Restoring* (SHARD-v2 R60), a client's frame above the held cut is refused
     /// [`RESTORING`](crate::errors::RESTORING).
-    pub(crate) fn admit_own(&self, batch: &FrameBatch, on_behalf: bool) -> Result<()> {
+    pub(crate) async fn admit_own(&self, batch: &FrameBatch, on_behalf: bool) -> Result<()> {
+        // SHARD-v2 R60 L1, A1: the acknowledgement hold of a restore or a declared loss holds a client's batch above the cut before
+        // its append until the cut is fixed, then answers it: admitted at or below the cut, otherwise refused, which is the
+        // definite not-applied answer its client gets.
+        self.await_acknowledgement_hold(batch, on_behalf).await?;
         let state = self.lock();
         Self::admit_batch(&state, &state.meta, batch)?;
-        // SHARD-v2 R60 L1, A1: the acknowledgement hold of a restore or a declared loss refuses a client's batch above the cut
-        // before its append, which is the definite not-applied answer its client gets.
-        state.check_admission_held(batch, on_behalf)?;
         if !on_behalf {
             for frame in &batch.frames {
                 state.check_not_naming_declared(&frame.record)?;

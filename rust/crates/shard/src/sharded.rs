@@ -52,7 +52,10 @@ pub(crate) mod owner_jobs;
 mod publication;
 pub(crate) use publication::GuardKeys;
 mod restore;
+mod loss;
 
+pub use loss::OwnerLoss;
+pub use restore::RestoredShards;
 #[cfg(test)]
 pub(crate) use restore::line_batch_at;
 
@@ -1570,6 +1573,10 @@ pub trait ShardedCore: Send + Sync {
     /// Restores the database of shards in place to `time` (SHARD-v2 R60 §4, [`Sharded::restore_to_time`]): what
     /// [`rtdb_writer::Forks::restore_to`] answers at N = 1.
     async fn restore_shards(&mut self, time: rtdb_value::timestamp::Timestamp, keep_undone: Option<String>) -> Result<rtdb_writer::Restored>;
+    /// Declares `losses`, owners whose databases' keepers are gone, lost while home survives, and restores the database of shards
+    /// in place to their cut (SHARD-v2 R60 §2 L1–L6, [`Sharded::lose_owners`]); then publishes the restore marker. Answers the
+    /// receipt's cut, undone interval and causes (S7).
+    async fn declare_owners_lost(&mut self, losses: Vec<OwnerLoss>) -> Result<RestoredShards>;
     /// Makes the split the placement policy proposes, if any ([`Sharded::apply_placement_policy`]).
     async fn apply_placement_policy(&mut self) -> Result<Option<Handoff>>;
     /// Parks a database of more than one shard (SHARD-v1 §8 "Park"): every shard merges into home and home publishes
@@ -1579,6 +1586,29 @@ pub trait ShardedCore: Send + Sync {
 }
 
 #[async_trait::async_trait]
+/// What a restore of the database of shards reads off its writer before it takes the runtime (SHARD-v2 R60 §4).
+async fn restore_context(core: &mut WriterCore) -> Result<restore::RestoreContext> {
+    let epoch = core.authority()?;
+    Ok(restore::RestoreContext {
+        database: core.options().database,
+        buffers: core.buffers(),
+        memory: Arc::clone(&core.options().memory),
+        publication: core.flush_read().publications_under(epoch).publication(),
+        names: core.catalogs().lineage_keys.object_names().clone(),
+        store: Arc::clone(core.unit_store()),
+        commit_time: core.commit_time().await?,
+    })
+}
+
+/// Publishes the restore marker of home's `Restored` frame, as the restore of one log publishes its own (round 54): the low word of
+/// the database's named incarnation generation advances through it. A restore that undid nothing appended no frame and publishes none.
+async fn publish_marker(core: &mut WriterCore, restored: &RestoredShards) -> Result<()> {
+    match restored.marker {
+        Some(at) => core.forks().publish_restore_marker(at).await,
+        None => Ok(()),
+    }
+}
+
 impl ShardedCore for WriterCore {
     fn sharded(&self) -> Option<&Sharded> { self.plane_state().and_then(|state| state.downcast_ref::<Sharded>()) }
 
@@ -2138,17 +2168,17 @@ impl ShardedCore for WriterCore {
     }
 
     async fn restore_shards(&mut self, time: rtdb_value::timestamp::Timestamp, keep_undone: Option<String>) -> Result<rtdb_writer::Restored> {
-        let epoch = self.authority()?;
-        let context = restore::RestoreContext {
-            database: self.options().database,
-            buffers: self.buffers(),
-            memory: Arc::clone(&self.options().memory),
-            publication: self.flush_read().publications_under(epoch).publication(),
-            names: self.catalogs().lineage_keys.object_names().clone(),
-            store: Arc::clone(self.unit_store()),
-            commit_time: self.commit_time().await?,
-        };
-        self.sharded_or_refuse()?.restore_to_time(context, time, keep_undone).await
+        let context = restore_context(self).await?;
+        let restored = self.sharded_or_refuse()?.restore_to_time(context, time, keep_undone).await?;
+        publish_marker(self, &restored).await?;
+        Ok(restored.restored)
+    }
+
+    async fn declare_owners_lost(&mut self, losses: Vec<OwnerLoss>) -> Result<RestoredShards> {
+        let context = restore_context(self).await?;
+        let restored = self.sharded_or_refuse()?.lose_owners(context, losses, None).await?;
+        publish_marker(self, &restored).await?;
+        Ok(restored)
     }
 
     async fn apply_placement_policy(&mut self) -> Result<Option<Handoff>> {

@@ -21,17 +21,25 @@
 //!    longer names, every owner's held answers before the record are retired (R42), and home publishes the root of roots that names
 //!    the caps.
 //!
+//! 6. **The marker.** The writer publishes the restore marker of home's `Restored` frame, the authenticated sealed restore opening
+//!    a named head read takes its incarnation generation's low word from, as N = 1's restore does (round 54).
+//!
+//! The cut and its time, the undone interval with the owners that had a write in it, and every cause the procedure joined are on
+//! the receipt (S7): the sibling `RestoreCause` section of the `Restored` entry carries the causes and the owners.
+//!
 //! At N = 1 none of this runs: the writer's own [`rtdb_writer::Forks::restore_to`] restores, byte for byte as before.
 
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::{head::HeadState, sections::{CensusSnapshot, PersistedCensus}};
 use rtdb_format::log_record::shard::ShardId;
+use rtdb_history::lineage::{Cause, RestoreCause};
 use rtdb_unit_store::{reclaim_ledger::CollectionRecords, unit_store::UnitStore};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::Framed, timestamp::Timestamp};
 
 use super::{Sharded, invalid};
 use crate::failover_driver::DETECTION_INTERVAL;
+use rtdb_fold_persisted::catalog::ShardRoot;
 
 /// What a restore of a database of shards reads off the database's writer before it takes the runtime.
 pub(crate) struct RestoreContext {
@@ -43,6 +51,26 @@ pub(crate) struct RestoreContext {
     pub store: Arc<UnitStore>,
     /// The writer's commit time: the census moments of the restored head start at or above it.
     pub commit_time: Timestamp,
+}
+
+/// What a restore in place of a database of shards did (SHARD-v2 R60 §4, L6, S7): what [`rtdb_writer::Forks::restore_to`] answers at
+/// N = 1, the position of home's `Restored` frame, whose restore marker the writer publishes as N = 1's restore does (round 54), and
+/// the receipt's cut, undone interval and causes. A restore that undid nothing carries no marker and none of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RestoredShards {
+    pub restored: rtdb_writer::Restored,
+    pub marker: Option<logkeeper_contract::Lsn>,
+    /// The cut `C` and the time it reads at.
+    pub cut: Option<(Version, Timestamp)>,
+    /// The undone interval `(C, vr]`, `vr` the `Restored` record's own version, and the owners with a write in it.
+    pub undone: Option<(Version, Version, Vec<u32>)>,
+    /// Every cause of the procedure, in the order it joined.
+    pub causes: Vec<Cause>,
+}
+
+impl RestoredShards {
+    /// A restore that undid nothing: nothing is later than the cut asked.
+    fn unchanged(restored: rtdb_writer::Restored) -> Self { Self { restored, marker: None, cut: None, undone: None, causes: Vec::new() } }
 }
 
 /// The cut of a restore to `time` on the version line (R60 §1 "Restore to T", RC6): the lowest, over `heads` whose own head is later
@@ -62,10 +90,45 @@ pub(crate) async fn line_batch_at(
     Ok(cut)
 }
 
+/// The time of the line at `cut`: the greatest time any of `heads` records at or below it (`Timestamp::MIN` where none records one).
+pub(crate) async fn line_time(
+    heads: &[(ShardId, HeadState)], buffers: &Arc<rtdb_unit_store::cache::BufferPool>, cut: Version,
+) -> Result<Timestamp> {
+    let mut time = Timestamp::MIN;
+    for (_, head) in heads {
+        if let Some(at) = rtdb_fold_persisted::persisted::recorded_time(head, buffers, cut.0).await? {
+            time = time.max(at);
+        }
+    }
+    Ok(time)
+}
+
+/// `cut` snapped below the ties of the line (R60 RC6, `C := batch_at(t(C+1) − 1µs)`), over the durable batch times of `heads`: where
+/// a head holds a batch above `cut` at or before the line's time at `cut`, the cut goes to the last version of the line strictly
+/// before that time, so the time cap never keeps a frame above it (V11). Under strict times it is `cut`.
+pub(crate) async fn snap_ties(
+    heads: &[(ShardId, HeadState)], buffers: &Arc<rtdb_unit_store::cache::BufferPool>, cut: Version,
+) -> Result<Version> {
+    let time = line_time(heads, buffers, cut).await?;
+    if time == Timestamp::MIN {
+        return Ok(cut);
+    }
+    let mut tied = false;
+    for (_, head) in heads {
+        if head.cut().basis.position() > cut.0 && rtdb_fold_persisted::persisted::batch_at(head, buffers, time).await? > cut.0 {
+            tied = true;
+        }
+    }
+    if !tied {
+        return Ok(cut);
+    }
+    Ok(line_batch_at(heads, buffers, Timestamp(time.0 - 1)).await?.map_or(cut, |below| below.min(cut)))
+}
+
 /// `position` moved below every earlier restore whose undone interval holds it, as a cut at N = 1 is ([`DbHead::restores`]).
 ///
 /// [`DbHead::restores`]: rtdb_fold_persisted::history::DbHead::restores
-fn surviving(meta: &rtdb_fold_persisted::history::DbHead, position: Version) -> Version {
+pub(crate) fn surviving(meta: &rtdb_fold_persisted::history::DbHead, position: Version) -> Version {
     Version(meta.restores().iter().rev().fold(position.0, |position, restore| {
         if restore.position < position && position <= restore.at { restore.position } else { position }
     }))
@@ -93,14 +156,18 @@ impl Sharded {
 
     /// Restores this database of shards in place to `time` (R60 §1, §4), answering what [`rtdb_writer::Forks::restore_to`] answers at
     /// N = 1. `keep_undone` keeps the undone head in a fork, which is a fork of a database of shards: refused until that path lands.
+    /// A restore asked while a declared loss of an owner is in progress joins its procedure (L7): one cut, every cause named.
     pub(crate) async fn restore_to_time(
         &mut self, context: RestoreContext, time: Timestamp, keep_undone: Option<String>,
-    ) -> Result<rtdb_writer::Restored> {
+    ) -> Result<RestoredShards> {
         if keep_undone.is_some() {
             return Err(Anomaly::from_code(rtdb_writer::errors::RESTORE_UNSUPPORTED_SHARDED,
                 "A restore of a database of more than one shard that keeps its undone head is not supported yet"));
         }
         self.rest().await?;
+        if !self.home.declared_losses().is_empty() {
+            return self.lose_owners(context, Vec::new(), Some(time)).await;
+        }
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         let floor = home_head.catalog().fold().read_floor();
         if time < floor {
@@ -118,9 +185,28 @@ impl Sharded {
 
     async fn restore_paused(
         &mut self, context: &RestoreContext, time: Timestamp, owners: &BTreeSet<ShardId>,
-    ) -> Result<rtdb_writer::Restored> {
+    ) -> Result<RestoredShards> {
         self.home.await_owners_settled(owners, DETECTION_INTERVAL).await?;
         // 2. Every owner's rows into files, and the root of roots listing each owner's root.
+        let (home_root, heads) = self.flush_owners(owners).await?;
+        // 3. The cut, over every owner's head: home's, those of the writers here, and each other owner's published root.
+        let Some(cut) = line_batch_at(&heads, &context.buffers, time).await? else {
+            // Nothing is later than the time: the restore changes nothing, keeps nothing and reports the time.
+            return Ok(RestoredShards::unchanged(rtdb_writer::Restored { cap: time, at: home_root.through.0, root: home_root.root.digest, kept: None }));
+        };
+        let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let cut = surviving(&home_head.meta, cut);
+        home_head.meta.check_retained_version(cut)?;
+        // Every acknowledgement held at admission is answered from here (L1).
+        self.home.fix_cut(cut);
+        self.commit_restore(context, cut, time, &home_root, &heads, vec![Cause::Restore { to_micros: time.0 }], &[]).await
+    }
+
+    /// Every owner of `owners` with rows above its root flushes them (R60 §4 A2): a writer here through its own flush, an owner seated
+    /// elsewhere through home's `FlushThrough` mail and its `PublishShardRoot`; home then publishes the root of roots listing every
+    /// owner's root. Answers home's root and every owner's head: home's, those of the writers here, and each other owner's published
+    /// root's.
+    pub(crate) async fn flush_owners(&mut self, owners: &BTreeSet<ShardId>) -> Result<(ShardRoot, Vec<(ShardId, HeadState)>)> {
         let remote: Vec<ShardId> = owners.iter().copied().filter(|shard| !self.writers.contains_key(shard)).collect();
         let mut flushing = Vec::new();
         for shard in &remote {
@@ -147,29 +233,34 @@ impl Sharded {
                     .with_context("shard", shard.0.into()));
             }
         }
-        // 3. The cut, over every owner's head: home's, those of the writers here, and each other owner's published root.
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         let mut heads: Vec<(ShardId, HeadState)> = self.writers.iter().map(|(shard, writer)| (*shard, writer.head().clone())).collect();
         for root in self.roots().into_iter().filter(|root| remote.contains(&root.shard)) {
             heads.push((root.shard, home_head.shard_root_head(&root).await?));
         }
-        let Some(cut) = line_batch_at(&heads, &context.buffers, time).await? else {
-            // Nothing is later than the time: the restore changes nothing, keeps nothing and reports the time.
-            return Ok(rtdb_writer::Restored { cap: time, at: home_root.through.0, root: home_root.root.digest, kept: None });
-        };
-        let cut = surviving(&home_head.meta, cut);
-        home_head.meta.check_retained_version(cut)?;
-        self.home.enter_restoring(cut);
+        Ok((home_root, heads))
+    }
+
+    /// Appends home's `Restored{cap, position: cut}` with every owner's census at the cut and the sibling [`RestoreCause`] naming
+    /// `causes` and the owners with a write above the cut (R60 §4, L6, S7), and applies it across every writer here; then every
+    /// owner's held answers before it retire (R42) and the root of roots names the caps. `lost` are the owners whose stream lay above
+    /// the cut in the database a declared loss took, which no head here shows.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn commit_restore(
+        &mut self, context: &RestoreContext, cut: Version, cap: Timestamp, home_root: &ShardRoot, heads: &[(ShardId, HeadState)],
+        causes: Vec<Cause>, lost: &[ShardId],
+    ) -> Result<RestoredShards> {
+        let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         // 4. The record, with every owner's census at the cut.
         let previous_marker = home_head.meta.last_restore_marker();
         let restore: rtdb_fold_persisted::history::RestoreRecord = rtdb_fold_persisted::history::Restore {
-            position: cut.0, cap: time, at: 0, through: home_root.through.0, root: home_root.root.digest,
+            position: cut.0, cap, at: 0, through: home_root.through.0, root: home_root.root.digest,
             kept: None, scope_change: None, previous_marker,
         };
         let moments = heads.iter().fold(context.commit_time, |at, (_, head)| at.max(head.meta.census_fold().moment_time()));
         let mut census = Vec::with_capacity(heads.len());
         let mut keys = Vec::new();
-        for (shard, head) in &heads {
+        for (shard, head) in heads {
             let own: rtdb_fold_persisted::history::RestoreRecord =
                 rtdb_fold_persisted::history::Restore { position: cut.0.min(head.cut().basis.position()), ..restore.clone() };
             let fold = head.census_at_restore(&own, moments, &context.buffers, &context.memory).await?;
@@ -181,12 +272,20 @@ impl Sharded {
         }
         context.publication.keys.publish().await?;
         let section = rtdb_history::lineage::Restored {
-            cap: time.0, position: cut, at: rtdb_value::coord::Lsn(home_root.through.0), root: home_root.root.digest, kept: None,
+            cap: cap.0, position: cut, at: rtdb_value::coord::Lsn(home_root.through.0), root: home_root.root.digest, kept: None,
             scope_change: None, previous_marker: previous_marker.map(Version),
         };
+        // S7: why the restore happened, and the owners with a write above the cut, beside the `Restored` it explains.
+        let mut undone_owners: Vec<u32> = heads.iter().filter(|(_, head)| head.cut().basis.position() > cut.0).map(|(shard, _)| shard.0)
+            .chain(lost.iter().map(|shard| shard.0)).collect();
+        undone_owners.sort_unstable();
+        undone_owners.dedup();
+        let cause = RestoreCause { causes: causes.clone(), undone_owners: undone_owners.clone() };
+        self.home.admit_shard_schemas().await?;
         let sections = rtdb_history::Entry::new(vec![
             Framed::encode(&section)?.into_untyped(),
             Framed::encode(&CensusSnapshot { entries: census })?.into_untyped(),
+            Framed::encode(&cause)?.into_untyped(),
             Framed::encode(&rtdb_source_state::SourceSection::Rewind)?.into_untyped(),
         ])?;
         let mut writers: Vec<_> = std::mem::take(&mut self.writers).into_values().collect();
@@ -205,6 +304,12 @@ impl Sharded {
         if let Err(error) = self.flush_all().await {
             tracing::warn!(code = %error.code.name, "The publish after a restore of shards did not finish; the next flush publishes the caps");
         }
-        Ok(rtdb_writer::Restored { cap: time, at: home_root.through.0, root: home_root.root.digest, kept: None })
+        Ok(RestoredShards {
+            restored: rtdb_writer::Restored { cap, at: home_root.through.0, root: home_root.root.digest, kept: None },
+            marker: Some(bound.lsn),
+            cut: Some((cut, cap)),
+            undone: Some((cut, bound.through, undone_owners)),
+            causes,
+        })
     }
 }

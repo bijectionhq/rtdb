@@ -36,6 +36,19 @@ impl VersionTimes {
 
     /// The time of the line at `cut`: that of the last timed grant at or below it, `None` where the ledger holds none there.
     pub(super) fn at(&self, cut: Version) -> Option<Timestamp> { self.times.range(..=cut).next_back().map(|(_, time)| *time) }
+
+    /// `cut` snapped down below every timed grant that shares the time of the line at it with a grant above it (R60 RC6): the
+    /// last version whose line time lies below that time. A cut whose time no grant above it shares is answered as it is, as is
+    /// one the ledger holds no grant at or below.
+    pub(super) fn snapped(&self, cut: Version) -> Version {
+        let Some(at) = self.at(cut) else { return cut };
+        let tied = self.times.range(Version(cut.0.saturating_add(1))..).next().is_some_and(|(_, time)| *time <= at);
+        if !tied {
+            return cut;
+        }
+        let first = self.times.range(..=cut).rev().take_while(|(_, time)| **time == at).last().map_or(cut, |(version, _)| *version);
+        Version(first.0.saturating_sub(1))
+    }
 }
 
 #[cfg(test)]
@@ -52,6 +65,19 @@ mod tests {
         assert_eq!(times.at(Version(10)), Some(Timestamp(100)));
         assert_eq!(times.at(Version(11)), Some(Timestamp(100)), "a version nothing timed was granted at reads the line's last time");
         assert_eq!(times.at(Version(99)), Some(Timestamp(120)));
+    }
+
+    #[test]
+    fn a_cut_tied_by_the_time_of_a_grant_above_it_snaps_below_the_tie() {
+        let mut times = VersionTimes::default();
+        times.grant(Version(10), Timestamp(100));
+        times.grant(Version(12), Timestamp(120));
+        times.grant(Version(13), Timestamp(120));
+        times.grant(Version(15), Timestamp(150));
+        assert_eq!(times.snapped(Version(12)), Version(11), "RC6: 13 shares 12's time, so the cut keeps neither");
+        assert_eq!(times.snapped(Version(13)), Version(13), "no grant above 13 shares its time");
+        assert_eq!(times.snapped(Version(11)), Version(11), "11 reads at 10's time, which nothing above shares");
+        assert_eq!(times.snapped(Version(5)), Version(5), "a cut the ledger holds nothing at is answered as it is");
     }
 
     #[test]

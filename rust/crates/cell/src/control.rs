@@ -735,7 +735,7 @@ impl ControlPlane {
                     other => Err(unexpected_outcome(&other)),
                 }
             }
-            Request::DeclareLoss { name, keepers, terminated, statement, confirmed } => {
+            Request::DeclareLoss { name, keepers, terminated, statement, confirmed, shard } => {
                 let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;
                 let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
@@ -749,6 +749,16 @@ impl ControlPlane {
                     .collect::<Result<Vec<_>>>()?;
                 let evidence = LossEvidence { keepers, terminated, statement, confirmed };
                 let (now, key) = self.fresh_receipt_key();
+                // SHARD-v2 R60 S4: an owner of a database of shards, lost while home survives, restores the database in place.
+                if let Some(shard) = shard {
+                    let request = LifecycleRequest::DeclareOwnerLost {
+                        name: db_name, pool, db, shard, successor: Db(Uuid::new_v4()), evidence,
+                    };
+                    return match self.desk.admit(&caller, &key, now, request).await? {
+                        LifecycleOutcome::Restored { receipt: Some(receipt), kept, .. } => Ok(Reply::Restored { name, receipt: *receipt, kept }),
+                        other => Err(unexpected_outcome(&other)),
+                    };
+                }
                 match self
                     .desk
                     .admit(

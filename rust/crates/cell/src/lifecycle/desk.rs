@@ -285,6 +285,18 @@ pub enum LifecycleRequest {
         db: Db,
         shard: u32,
     },
+    /// The operator's declared loss of an owner of a database of more than one shard while home survives (SHARD-v2 R60 S4): the
+    /// shard database that holds `shard`'s stream lost its keepers, and `successor` is the shard database it continues in. The
+    /// whole database restores in place to the loss's cut; its receipt is a restore's.
+    DeclareOwnerLost {
+        name: DatabaseName,
+        pool: Pool,
+        db: Db,
+        shard: u32,
+        successor: Db,
+        /// The operator's evidence that the lost keepers' instances are terminated.
+        evidence: LossEvidence,
+    },
 }
 
 impl LifecycleRequest {
@@ -303,7 +315,8 @@ impl LifecycleRequest {
             | Self::BindSource { name, .. }
             | Self::UnbindSource { name, .. }
             | Self::SplitShard { name, .. }
-            | Self::MergeShard { name, .. } => LifecycleTarget::Name(name),
+            | Self::MergeShard { name, .. }
+            | Self::DeclareOwnerLost { name, .. } => LifecycleTarget::Name(name),
             Self::PrepareFork { parent, .. } => LifecycleTarget::Name(parent),
             Self::Fork { child, .. } | Self::DiscardFork { child, .. } => LifecycleTarget::Name(child),
             Self::Attach { name, child, .. } => match name {
@@ -336,7 +349,8 @@ impl LifecycleRequest {
             | Self::BindSource { pool, .. }
             | Self::UnbindSource { pool, .. }
             | Self::SplitShard { pool, .. }
-            | Self::MergeShard { pool, .. } => pool,
+            | Self::MergeShard { pool, .. }
+            | Self::DeclareOwnerLost { pool, .. } => pool,
             Self::MovePool { from_pool, .. } => from_pool,
         }
     }
@@ -355,7 +369,8 @@ impl LifecycleRequest {
             Self::EditHistoryWindow { .. } => LifecycleVerb::EditHistoryWindow,
             Self::ClearQuarantine { .. } => LifecycleVerb::ClearQuarantine,
             Self::SealTerminal { .. } => LifecycleVerb::SealTerminal,
-            Self::DeclareLost { .. } => LifecycleVerb::DeclareLost,
+            // An owner's loss is the operator's declared loss of the same database (SHARD-v2 R60 S4): one verb, a shard target.
+            Self::DeclareLost { .. } | Self::DeclareOwnerLost { .. } => LifecycleVerb::DeclareLost,
             Self::EditCensusRegister { .. } => LifecycleVerb::EditCensusRegister,
             Self::BindSource { .. } => LifecycleVerb::BindSource,
             Self::UnbindSource { .. } => LifecycleVerb::UnbindSource,
@@ -369,7 +384,7 @@ impl LifecycleRequest {
     pub fn rebuilds(&self) -> Option<Db> {
         match self {
             Self::Fork { parent_db, .. } | Self::PrepareFork { parent_db, .. } => Some(*parent_db),
-            Self::Restore { db, .. } | Self::DeclareLost { db, .. } => Some(*db),
+            Self::Restore { db, .. } | Self::DeclareLost { db, .. } | Self::DeclareOwnerLost { db, .. } => Some(*db),
             _ => None,
         }
     }
@@ -418,6 +433,7 @@ impl LifecycleRequest {
             Self::MergeShard { .. } => 19,
             Self::PrepareFork { .. } => 16,
             Self::Attach { .. } => 17,
+            Self::DeclareOwnerLost { .. } => 21,
             // 20 is retired: it named the operator's switch-over to the scoped erase, which SHARD-v2 §5.1 deleted (R56), and
             // no request reuses it.
         };
@@ -539,6 +555,23 @@ impl LifecycleRequest {
                 h.update(db.0.as_bytes());
                 h.update(shard.to_be_bytes());
             }
+            Self::DeclareOwnerLost { db, shard, successor, evidence, .. } => {
+                h.update(db.0.as_bytes());
+                h.update(shard.to_be_bytes());
+                h.update(successor.0.as_bytes());
+                h.update((evidence.keepers.len() as u64).to_be_bytes());
+                for keeper in &evidence.keepers {
+                    h.update(keeper.to_be_bytes());
+                }
+                h.update((evidence.terminated.len() as u64).to_be_bytes());
+                for instance in &evidence.terminated {
+                    h.update((instance.len() as u64).to_be_bytes());
+                    h.update(instance.as_bytes());
+                }
+                h.update((evidence.statement.len() as u64).to_be_bytes());
+                h.update(evidence.statement.as_bytes());
+                h.update([u8::from(evidence.confirmed)]);
+            }
             Self::PrepareFork { parent_db, child, cut, evidence, filter, feed_key, history_window, expires_at, .. } => {
                 h.update(parent_db.0.as_bytes());
                 h.update(child.0.as_bytes());
@@ -630,6 +663,8 @@ pub enum LifecycleAct {
     SplitShard { name: DatabaseName, db: Db, split: ShardSplit },
     /// Merges the shard `shard` back into home.
     MergeShard { name: DatabaseName, db: Db, shard: u32 },
+    /// An owner declared lost while home survives (SHARD-v2 R60 S4), on home's writer: the whole database restores in place.
+    DeclareOwnerLost { name: DatabaseName, db: Db, shard: u32, successor: Db, evidence: LossEvidence },
 }
 
 impl LifecycleAct {
@@ -651,7 +686,8 @@ impl LifecycleAct {
             | Self::MovePool { db, .. } | Self::Adopt { db, .. } | Self::MarkMoved { db, .. }
             | Self::EditHistoryWindow { db, .. } | Self::ClearQuarantine { db, .. } | Self::SealTerminal { db, .. }
             | Self::DeclareLost { db, .. } | Self::EditCensusRegister { db, .. } | Self::BindSource { db, .. }
-            | Self::UnbindSource { db, .. } | Self::SplitShard { db, .. } | Self::MergeShard { db, .. } => Some(*db),
+            | Self::UnbindSource { db, .. } | Self::SplitShard { db, .. } | Self::MergeShard { db, .. }
+            | Self::DeclareOwnerLost { db, .. } => Some(*db),
             Self::PrepareFork { child, .. } | Self::DiscardFork { child, .. } => Some(*child),
             Self::RetirePool { .. } => None,
         }
@@ -1034,6 +1070,14 @@ impl LifecycleDesk {
                     return Err(Anomaly::from_code(crate::errors::SHARD_TOPOLOGY, "Home never merges into another shard"));
                 }
                 LifecycleAct::MergeShard { name: name.clone(), db: *db, shard: *shard }
+            }
+            LifecycleRequest::DeclareOwnerLost { name, db, shard, successor, evidence, .. } => {
+                check_loss_evidence(evidence)?;
+                if *shard == 0 {
+                    return Err(Anomaly::from_code(crate::errors::SHARD_TOPOLOGY,
+                        "Home's loss is declared on its database; an owner's loss names a shard other than home"));
+                }
+                LifecycleAct::DeclareOwnerLost { name: name.clone(), db: *db, shard: *shard, successor: *successor, evidence: evidence.clone() }
             }
         };
 
@@ -2190,6 +2234,9 @@ mod tests {
                     Ok(LifecycleOutcome::ShardSplit { database: db, receiver: split.receiver, place: 7, epoch: 1 })
                 }
                 LifecycleAct::MergeShard { db, shard, .. } => Ok(LifecycleOutcome::ShardMerged { database: db, shard, place: 12 }),
+                LifecycleAct::DeclareOwnerLost { db, .. } => Ok(LifecycleOutcome::Restored {
+                    database: db, writer_epoch: 3, kept: None, marker_position: 41, receipt: None,
+                }),
                 other => panic!("unexpected act {other:?}"),
             }
         }
@@ -2310,6 +2357,37 @@ mod tests {
             statement: "terminated by the operator".into(),
             confirmed: true,
         }
+    }
+
+    /// SHARD-v2 R60 S4: the desk's declared loss takes a shard target. An owner's loss reaches home's writer as its act under the
+    /// one `DeclareLost` verb; home's own shard, and incomplete evidence, are refused before any node is asked.
+    #[tokio::test]
+    async fn an_owner_s_declared_loss_reaches_home_s_writer_and_home_s_own_shard_is_refused() {
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
+        let dispatcher = Arc::new(ShardDispatcher(parking_lot::Mutex::new(Vec::new())));
+        let desk = LifecycleDesk::new(Cell::new("c1"), records, policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+        let caller = CallerScope::Control { principal: "operator".into() };
+        let db = Db(Uuid::from_u128(90));
+        let name = DatabaseName::parse("orders").unwrap();
+        let owner = |shard: u32, evidence: LossEvidence| LifecycleRequest::DeclareOwnerLost {
+            name: name.clone(), pool: Pool::new("p1"), db, shard, successor: Db(Uuid::from_u128(91)), evidence,
+        };
+        assert_eq!(owner(1, complete_evidence()).verb(), LifecycleVerb::DeclareLost);
+        assert_eq!(owner(1, complete_evidence()).rebuilds(), Some(db), "an owner's loss restores the database in place");
+        assert_ne!(owner(1, complete_evidence()).fingerprint().unwrap(), owner(2, complete_evidence()).fingerprint().unwrap());
+
+        let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "owner-lost-1".into() };
+        let lost = desk.admit(&caller, &key, 1_000, owner(1, complete_evidence())).await.unwrap();
+        assert!(matches!(lost, LifecycleOutcome::Restored { database, .. } if database == db));
+        assert!(matches!(&dispatcher.0.lock()[0], LifecycleAct::DeclareOwnerLost { shard: 1, .. }));
+
+        let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "owner-lost-2".into() };
+        assert_eq!(desk.admit(&caller, &key, 1_001, owner(0, complete_evidence())).await.unwrap_err().code, crate::errors::SHARD_TOPOLOGY);
+        let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "owner-lost-3".into() };
+        let unconfirmed = LossEvidence { confirmed: false, ..complete_evidence() };
+        assert_eq!(desk.admit(&caller, &key, 1_002, owner(1, unconfirmed)).await.unwrap_err().code, crate::errors::LOSS_UNCONFIRMED);
+        assert_eq!(dispatcher.0.lock().len(), 1, "a refused request reaches no node");
     }
 
     #[test]

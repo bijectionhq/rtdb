@@ -4137,13 +4137,13 @@ class ShellTests(unittest.TestCase):
             ("while home is Restoring no cross-shard transaction is granted (SHARD-v2 R60 A1, L1)",
              "                state.check_not_restoring()?;\n                // SHARD-v2 §7 step 4: as in", ("                // SHARD-v2 §7 step 4: as in",)),
             ("an owner's batch is checked against the acknowledgement hold before its append (SHARD-v2 R60 L1, A1)",
-             "        state.check_admission_held(batch, on_behalf)?;\n", ("",)),
-            (held, "        if on_behalf {\n            return Ok(());\n        }\n        let client", ("        let client",)),
+             "        self.await_acknowledgement_hold(batch, on_behalf).await?;\n", ("",)),
+            (held, "        if on_behalf {\n            return Ok(Vec::new());\n        }\n        let client", ("        let client",)),
             (held, "!matches!(record, Record::Shard(_));", ("true;",)),
             (held, "frame.version > pause.held_above && client", ("frame.version >= pause.held_above && client", "client")),
             ("a further pause only lowers the held cut (SHARD-v2 R60 L7)",
              "pause.held_above.min(held_above)", ("pause.held_above.max(held_above)", "held_above")),
-            (settled, ".is_some_and(|versions| !versions.is_empty()))", (".is_some_and(|versions| versions.len() > 1))",)),
+            (settled, "!self.held.contains(&(*shard, *version))", ("self.held.contains(&(*shard, *version))",)),
             (settled, "                    None => Ok(()),\n                    Some(shard) => {", ("                    Some(_) => Ok(()),\n                    None => {",)),
             (settled, "                        self.mark_unreachable(shard);\n", ("",)),
             ("a restore of shards pauses, and leaves the pause whatever it answered (SHARD-v2 R60 A1)",
@@ -4205,6 +4205,56 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_an_owner_lost_while_home_survives_restores_the_whole_database_in_place(self):
+        # SHARD-v2 R60 §2 L1–L6, S4, S7, round 54: the procedure of a declared loss of owners.
+        shell = "shard-owner-loss"
+        cut = "the cut is the lowest bound declared, joined by a restore's time, snapped below the ties and the earlier undone intervals, at or above the floor, and fixed before any succession (SHARD-v2 R60 L2, L7, RC5, RC6)"
+        for law, original, replacements in (
+            ("c_s is the line's head where the issued bound is at or below the durable frontier, else that frontier (SHARD-v2 R60 §1, F1)",
+             "Some(issued) if issued <= frontier => Ok(None),", ("Some(issued) if issued >= frontier => Ok(None),",)),
+            ("every lost head is sealed and every successor born before home declares the loss (SHARD-v2 R60 L1)",
+             "            self.own.declare_lost(*lost, loss.successor, loss.evidence.clone()).await?;\n", ("",)),
+            ("c0 is the lowest bound, snapped below the ties home's ledger holds (SHARD-v2 R60 L1, RC6)",
+             "self.home.snap_ties(c0)", ("c0",)),
+            ("c0 is the lowest bound, snapped below the ties home's ledger holds (SHARD-v2 R60 L1, RC6)",
+             "filter_map(|(_, _, bound)| *bound).min()", ("filter_map(|(_, _, bound)| *bound).max()",)),
+            ("every survivor gives its keyed answer before the survivors flush and the cut is chosen (SHARD-v2 R60 L1, M1)",
+             "        self.home.await_owners_settled(&survivors, DETECTION_INTERVAL).await?;\n", ("",)),
+            (cut, "            cut = cut.min(at);\n", ("            cut = at;\n",)),
+            (cut, "snap_ties(&heads, &context.buffers, cut).await?", ("cut",)),
+            (cut, "        self.home.fix_cut(cut);\n", ("",)),
+            (cut, "        home_head.meta.check_retained_version(cut)?;\n        // L1", ("        // L1",)),
+            ("a lost owner's writer here is dropped: nothing above its durable root survives (SHARD-v2 R60 L3, L4)",
+             "            self.writers.remove(shard);\n", ("",)),
+            ("a successor's inherited root is re-purged before it is taken over and serves (SHARD-v2 R60 L4, RE5(b))",
+             "        self.reclaim.repurge_inherited(&time, &inherited).await?;\n", ("        let _ = self.reclaim.repurge_inherited(&time, &inherited).await;\n",)),
+            ("the restore names every lost owner and ends the losses only once it committed (SHARD-v2 R60 L6, S7)",
+             "        let restored = self.commit_restore(context, cut, cap, &home_root, &heads, causes, &above).await?;\n        self.home.end_losses();",
+             ("        self.home.end_losses();\n        let restored = self.commit_restore(context, cut, cap, &home_root, &heads, causes, &above).await?;",)),
+            ("a held acknowledgement is answered once the cut is fixed: not applied, naming the cut, above it (SHARD-v2 R60 L1)",
+             "Some(cut) if held.iter().any(|version| *version > cut) => Err(restoring(cut)),", ("Some(cut) if held.iter().any(|version| *version > cut) => Ok(Vec::new()),",)),
+            ("a held version is the owner's keyed answer to the pause (SHARD-v2 R60 M1)",
+             "                            state.held.extend(holding.iter().copied());\n", ("",)),
+            ("every restore of shards writes its causes and the owners it undid beside its Restored (SHARD-v2 R60 S7)",
+             "            Framed::encode(&cause)?.into_untyped(),\n", ("",)),
+            ("a restore of shards and an owner's loss publish the restore marker of home's Restored, as one log's restore does (round 54)",
+             "        let restored = self.sharded_or_refuse()?.lose_owners(context, losses, None).await?;\n        publish_marker(self, &restored).await?;",
+             ("        let restored = self.sharded_or_refuse()?.lose_owners(context, losses, None).await?;",)),
+            ("a restore of shards and an owner's loss publish the restore marker of home's Restored, as one log's restore does (round 54)",
+             "        let restored = self.sharded_or_refuse()?.restore_to_time(context, time, keep_undone).await?;\n        publish_marker(self, &restored).await?;",
+             ("        let restored = self.sharded_or_refuse()?.restore_to_time(context, time, keep_undone).await?;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
+    def test_an_owner_s_declared_loss_is_lifted_from_the_sharded_guard(self):
+        # SHARD-v2 R60 S4: the owner-loss path, and only it, runs; home's loss and the cold paths stay refused.
+        self.check_rejected_replacements(
+            "shard-lifecycle-guard",
+            "an owner's declared loss is lifted from the guard: it takes the shard runtime's in-place procedure, never the one-log loss successor (SHARD-v2 R60 S4)",
+            "        let restored = serving.writer().declare_owners_lost(vec![loss]).await?;",
+            ("        let restored = serving.writer().fork_lost(vec![loss]).await?;",),
+        )
+
     def test_a_declared_loss_pauses_and_its_succession_undoes_by_cut(self):
         # SHARD-v2 R60 L1, L2, L3, R1: the records of a declared loss of an owner while home survives.
         shell = "shard-loss"
@@ -4220,7 +4270,7 @@ class ShellTests(unittest.TestCase):
              ("Record::Shard(_))\n}",)),
             ("a declared loss pauses writes at the lowest bound declared (SHARD-v2 R60 L1, L7)", "entry.c0 = entry.c0.min(c0);", ("entry.c0 = c0;",)),
             ("a declared loss pauses writes at the lowest bound declared (SHARD-v2 R60 L1, L7)",
-             "pause.held_above.min(c0)", ("pause.held_above.max(c0)",)),
+             "Restoring::lowered(self.restoring, c0)", ("Restoring { held_above: c0, cut: None }",)),
             ("a succession undoes by cut and discharges every grant to the lost shard's old epoch (SHARD-v2 R60 L2, V5')",
              "                self.outstanding.remove(shard);\n", ("",)),
             ("a succession undoes by cut and discharges every grant to the lost shard's old epoch (SHARD-v2 R60 L2, V5')",

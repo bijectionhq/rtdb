@@ -34,7 +34,7 @@ pub enum Cause {
 #[serde(deny_unknown_fields)]
 pub struct RestoreCause {
     pub causes: Vec<Cause>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub undone_owners: Vec<u32>,
 }
 

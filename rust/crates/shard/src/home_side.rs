@@ -378,7 +378,7 @@ impl HomeSide for LocalHome {
         Ok(Owing { owes: self.0.owes(shard), lost_floor: self.0.lost_floor(shard) })
     }
     async fn mail(&self, shard: ShardId) -> Result<Vec<FrameBatch>> { Ok(self.0.take_mail(shard)) }
-    async fn admit(&self, batch: &FrameBatch, on_behalf: bool) -> Result<()> { self.0.admit_own(batch, on_behalf) }
+    async fn admit(&self, batch: &FrameBatch, on_behalf: bool) -> Result<()> { self.0.admit_own(batch, on_behalf).await }
     async fn landed(&self, shard: ShardId, frames: Vec<CommittedFrame>, released: Vec<Version>) -> Result<()> {
         self.0.landed_own(shard, &frames, &released);
         Ok(())

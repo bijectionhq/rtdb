@@ -92,6 +92,8 @@ pub const RESTORE_UNFLUSHED: Code = Code::new("rtdb/restore-unflushed", Kind::Bu
 /// Xacts, so it refuses, finally, until R60 wires the real path.
 pub const RESTORE_UNSUPPORTED_SHARDED: Code =
     Code::new("rtdb.shard/restore-unsupported-sharded", Kind::Unsupported(UnsupportedKind::Unsupported));
+/// A loss successor's inherited root that this storage domain cannot re-purge (SHARD-v2 R60 RE5(b)): it serves nothing.
+pub const REPURGE_UNAVAILABLE: Code = Code::new("rtdb/repurge-unavailable", Kind::Busy(BusyKind::Busy));
 pub const RESTORE_UNROOTED: Code = Code::new("rtdb/restore-unrooted", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const RETAINED_ROOT: Code = Code::new("rtdb/retained-root", Kind::Busy(BusyKind::Busy));
 pub const ROOT_COVERS_UNFLUSHED: Code = Code::new("rtdb/root-covers-unflushed", Kind::Fault(FaultKind::Internal));

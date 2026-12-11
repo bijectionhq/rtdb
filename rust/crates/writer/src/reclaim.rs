@@ -26,6 +26,30 @@ pub enum DisposalProgress {
     Pending,
 }
 
+/// A root a successor inherited, which the erase job re-purges before the successor serves anything (SHARD-v2 R60 RE5(b)):
+/// the writer's side of `rtdb_erasure::InheritedRoot`, field for field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InheritedRoot {
+    /// The database whose root it is: the lost shard's own database for an owner's successor `s′`.
+    pub predecessor: Uuid,
+    /// The database that serves the root's files.
+    pub successor: Uuid,
+    /// The inherited catalog root the successor installs.
+    pub root: rtdb_value::object::ObjectRef,
+    /// The database whose lineage keys name and key the root's objects: home's, for a shard's catalog.
+    pub keys: Uuid,
+    /// Every database whose erase reaches the root, nearest first.
+    pub chain: Vec<Uuid>,
+    /// Whether the successor is an owner of a placed database (RE5(a)).
+    pub placed: bool,
+}
+
+/// The code of a re-purge a domain does not run: the successor serves nothing until one runs (R60 RE5(b)).
+pub fn repurge_unavailable() -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(crate::errors::REPURGE_UNAVAILABLE,
+        "This storage domain runs no re-purge of an inherited root; a loss successor serves nothing until one runs")
+}
+
 /// The collection and erase passes a writer asks for: after it raises its restorable floor, and once an erase it
 /// admitted needs its pass.
 #[async_trait::async_trait]
@@ -53,6 +77,10 @@ pub trait WriterReclaim: Send + Sync {
     /// database takes: each segment dropped through the drop-intent journal, cleanup finished and the receipt published.
     /// Every step resumes after a crash, so the call is repeated until it answers [`DisposalProgress::Gone`].
     async fn dispose_ended(&self, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded) -> Result<DisposalProgress>;
+
+    /// Re-purges `inherited`, judged on `time`, before its successor serves anything (SHARD-v2 R60 RE5(b)): K11 re-run over the
+    /// inherited files for every closed unit the root may predate. Idempotent; while it fails the successor serves nothing.
+    async fn repurge_inherited(&self, time: &rtdb_log::KeeperTime, inherited: &InheritedRoot) -> Result<()>;
 }
 
 /// The domain's collection and erase passes, as a [`crate::DatabaseOpener`]'s databases ask for them through
@@ -93,5 +121,14 @@ pub trait DomainReclaim: rtdb_maintenance::jobs::SuccessorSource {
     ) -> Result<DisposalProgress> {
         let _ = (opener, pool, ended);
         Ok(DisposalProgress::Pending)
+    }
+
+    /// [`WriterReclaim::repurge_inherited`] over `opener`. A domain that runs no erase job re-purges nothing, and refuses
+    /// [`repurge_unavailable`], so no successor serves an inherited root it could not re-purge.
+    async fn repurge_inherited(
+        &self, opener: &crate::DatabaseOpener, time: &rtdb_log::KeeperTime, inherited: &InheritedRoot,
+    ) -> Result<()> {
+        let _ = (opener, time, inherited);
+        Err(repurge_unavailable())
     }
 }

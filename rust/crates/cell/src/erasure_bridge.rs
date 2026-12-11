@@ -172,6 +172,21 @@ impl DomainReclaim for DomainCollection {
         self.reach.run_erasures(&self.erasure(opener), time, issuer).await
     }
 
+    /// SHARD-v2 R60 RE5(b): the erase job's re-purge of a root a loss successor inherited, before the successor serves.
+    async fn repurge_inherited(
+        &self, opener: &DatabaseOpener, time: &KeeperTime, inherited: &rtdb_writer::reclaim::InheritedRoot,
+    ) -> Result<()> {
+        let inherited = rtdb_erasure::repurge::InheritedRoot {
+            predecessor: inherited.predecessor,
+            successor: inherited.successor,
+            root: inherited.root.clone(),
+            keys: inherited.keys,
+            chain: inherited.chain.clone(),
+            placed: inherited.placed,
+        };
+        rtdb_erasure::Collector::over(&self.erasure(opener), time.clone()).repurge_inherited(&inherited).await.map(drop)
+    }
+
     fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_fold_persisted::catalog::ErasureBehind> {
         self.reach.behind().of(database)
     }

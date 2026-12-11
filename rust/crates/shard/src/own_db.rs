@@ -228,6 +228,45 @@ impl ShardDatabases for LogShardDatabases {
 
     async fn database_log(&self, database: Uuid) -> Result<Option<DatabaseLog>> { self.log_of(database).await.map(Some) }
 
+    async fn declare_lost(&self, lost: Uuid, successor: Uuid, evidence: logkeeper_contract::LossEvidence) -> Result<()> {
+        let log = self.log_of(lost).await?;
+        let current = log.head().await.map_err(log_anomaly)?;
+        match &current.value {
+            Head::End { cause: EndCause::Lost { successor: Some(named) }, .. } if rtdb_log::log_address::successor(named).1 == successor => {
+                return Ok(());
+            }
+            Head::End { .. } => return Err(ended()),
+            Head::Cold(..) => return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
+                "A shard database no writer holds lost nothing; only a seated owner's database is declared lost")),
+            Head::Hot { .. } => {}
+        }
+        // The successor first, as an N = 1 loss's: the `End` names a database that exists. Born empty like every owner database,
+        // since its shard opens from the root home lists, which is the durable state the loss continues (R60 L4).
+        let successor_log = self.log_of(successor).await?;
+        let cold = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW)?;
+        put_birth_root(self.store.as_ref(), successor, &cold).await?;
+        match successor_log.create(cold.root.clone()).await {
+            Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}
+            Err(error) => return Err(write_anomaly(error)),
+        }
+        let durable = rtdb_fold_persisted::placed_roots::durable_point(self.store.as_ref(), lost).await?
+            .and_then(|(point, _)| point.checkpoint().cloned());
+        let next = Next::End(logkeeper_contract::Ending::Lost {
+            evidence,
+            durable,
+            successor: Some(rtdb_log::log_address::successor_ref(successor_log.db.pool.clone(), successor)),
+        });
+        match log.seal(current.version, next).await {
+            Ok(_) => {
+                self.seats.lock().unwrap_or_else(|error| error.into_inner()).remove(&lost);
+                Ok(())
+            }
+            Err(WriteError::Definite(Refusal::HeadMoved { current })) if matches!(&current.value,
+                Head::End { cause: EndCause::Lost { successor: Some(named) }, .. } if rtdb_log::log_address::successor(named).1 == successor) => Ok(()),
+            Err(error) => Err(write_anomaly(error)),
+        }
+    }
+
     fn held(&self, database: Uuid) -> Option<rtdb_unit_store::held_answers::HeldAnswers> {
         Some(rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(&self.store), database))
     }

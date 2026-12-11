@@ -464,6 +464,10 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
     ) -> Result<crate::reclaim::DisposalProgress> {
         self.reclaim.dispose_ended(self, pool, ended).await
     }
+
+    async fn repurge_inherited(&self, time: &rtdb_log::KeeperTime, inherited: &crate::reclaim::InheritedRoot) -> Result<()> {
+        self.reclaim.repurge_inherited(self, time, inherited).await
+    }
 }
 
 fn attach_root_objects(roots: &rtdb_fold_persisted::placed_roots::ParentRoots, store: Arc<UnitStore>) {

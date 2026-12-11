@@ -97,3 +97,71 @@ async fn restore_of_a_database_of_one_shard_is_unchanged() {
     let restored = writer.restore_to(defined, None).await.unwrap();
     assert_eq!(restored.cap, defined);
 }
+
+
+/// The last restore marker `DATABASE`'s head publishes, by its marker position: the low word of the named incarnation generation a
+/// head read reports (round 54). `None` before any restore.
+async fn last_marker(cell: &PlacedCell) -> Option<u64> {
+    let log = cell.logs().observer(DATABASE);
+    let observed = log.observe_head().await.unwrap();
+    observed.last_restore(&log.db).unwrap().map(|restore| restore.marker_position())
+}
+
+/// SHARD-v2 R60 §4, round 54 (UNRUN; fixture guessed: a second definition at a later time is a batch the restore undoes): a restore
+/// of a database of shards that undoes a batch publishes the restore marker of home's `Restored`, as N = 1's does, so the named
+/// incarnation generation's low word advances.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restore_of_a_database_of_shards_publishes_its_marker_and_advances_the_incarnation() {
+    let clock = Arc::new(AtomicI64::new(100));
+    let (cell, writer, defined) = flushed(&clock).await;
+    writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]).await.unwrap();
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    clock.store(300, Ordering::SeqCst);
+    let later = adapter::Mutation::Define(TableDef {
+        table: TableName::new("app", "later").unwrap(),
+        columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+        indexes: Vec::new(), valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
+    });
+    writer.adapter_submit(
+        epoch, [5; 32], adapter::Submit { database_id, retry_key: vec![2; 16], guards: vec![], ops: vec![later], alternative: None, within: None },
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    ).await.unwrap();
+    let before = last_marker(&cell).await;
+
+    let restored = writer.restore_to(defined, None).await.expect("a restore of a database of shards runs through its runtime");
+    assert_eq!(restored.cap, defined);
+    let after = last_marker(&cell).await.expect("the restore of shards publishes its marker");
+    assert!(before.is_none_or(|before| after > before), "the incarnation's low word advances");
+}
+
+/// SHARD-v2 R60 §2 L1–L6, S4, S7, round 54 (UNRUN; fixture guessed: replacing the keepers leaves the shard database's segment
+/// without a quorum, which a declared loss requires, while home's writer reseats; the evidence names the replaced keepers): an owner
+/// declared lost while home survives restores the whole database in place to the loss's cut, its successor continues the shard
+/// under a new epoch, the receipt names the cut, the undone interval and the cause, and the incarnation generation advances.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_declared_owner_loss_restores_the_database_in_place_and_advances_the_incarnation() {
+    let clock = Arc::new(AtomicI64::new(100));
+    let (cell, writer, _defined) = flushed(&clock).await;
+    writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]).await.unwrap();
+    writer.flush().await.unwrap();
+    let before = last_marker(&cell).await;
+    cell.logs().replace_keepers(200);
+    let successor = Uuid::from_u128(0x5348_4152_4452_3632);
+    let evidence = logkeeper_contract::LossEvidence {
+        keepers: vec![logkeeper_contract::KeeperId(1), logkeeper_contract::KeeperId(2)],
+        statement: bytes::Bytes::from_static(b"terminated by the operator"),
+    };
+
+    let restored = writer.declare_owners_lost(vec![rtdb_shard::OwnerLoss { shard: ShardId(1), successor, evidence }]).await
+        .expect("an owner's loss restores the database of shards in place");
+    let (cut, _) = restored.cut.expect("the receipt names the cut");
+    let (after_cut, through, _) = restored.undone.clone().expect("the receipt names the undone interval");
+    assert_eq!(after_cut, cut);
+    assert!(through > cut, "the Restored record lies above the cut");
+    assert!(matches!(restored.causes.as_slice(), [rtdb_history::lineage::Cause::OwnerLost { shard: 1, successor: named, .. }] if *named == successor));
+    let after = last_marker(&cell).await.expect("the loss's restore publishes its marker");
+    assert!(before.is_none_or(|before| after > before), "the incarnation's low word advances");
+}

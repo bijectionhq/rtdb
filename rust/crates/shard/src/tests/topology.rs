@@ -1781,16 +1781,26 @@ async fn while_home_restores_no_grant_is_given_and_a_client_batch_above_the_cut_
 
     let batch = FrameBatch { terms: Default::default(), shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH,
         frames: vec![ShardFrame::record(v, Record::Beacon)], released: Vec::new() };
-    assert_eq!(database.home.admit_own(&batch, false).unwrap_err().code, crate::errors::RESTORING,
-        "a client's frame above the held cut is refused before its append (L1)");
-    assert!(database.home.admit_own(&batch, true).is_ok(), "a copy owed on the shard's behalf is decided by the cut, never held");
+    assert!(database.home.admit_own(&batch, true).await.is_ok(), "a copy owed on the shard's behalf is decided by the cut, never held");
 
     let owners = std::collections::BTreeSet::from([ShardId(1)]);
     let unsettled = database.home.await_owners_settled(&owners, std::time::Duration::from_millis(50)).await.unwrap_err();
     assert_eq!(unsettled.code, crate::errors::OWNER_UNREACHABLE, "an owner holding a granted version is not settled (M1, M2)");
+
+    // L1: a client's frame above the held cut waits at admission, and the version it holds is the owner's keyed answer (M1).
+    let home = std::sync::Arc::clone(&database.home);
+    let held_batch = batch.clone();
+    let held = tokio::spawn(async move { home.admit_own(&held_batch, false).await });
+    database.home.await_owners_settled(&owners, std::time::Duration::from_secs(5)).await.expect("a held version settles the owner");
+    assert!(!held.is_finished(), "the acknowledgement is held until the cut is fixed");
+    // Once C is fixed the held acknowledgement is answered: above C, a definite not-applied naming C.
+    database.home.fix_cut(Version(v.0 - 2));
+    let refused = held.await.unwrap().unwrap_err();
+    assert_eq!(refused.code, crate::errors::RESTORING);
+    assert_eq!(refused.context.get("cut").and_then(|cut| cut.as_u64()), Some(v.0 - 2), "the answer names the fixed cut");
+    assert_eq!(database.home.fixed_cut(), Some(Version(v.0 - 2)));
     let release = FrameBatch { terms: Default::default(), shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, frames: Vec::new(), released: vec![v] };
     port.submit(release).await.unwrap();
-    database.home.await_owners_settled(&owners, std::time::Duration::from_secs(5)).await.expect("the released version settles the owner");
 
     database.home.leave_restoring();
     assert!(port.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.is_ok(), "grants resume once the pause is left");

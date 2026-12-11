@@ -83,6 +83,16 @@ pub trait ShardDatabases: Send + Sync {
         Ok(None)
     }
 
+    /// Declares `lost`, an owner's database whose keepers are gone, lost to `successor` (SHARD-v2 R60 L1 steps 2 and 3): `successor`
+    /// is born as every owner database is, `Cold` on the empty root with no writer (its shard opens from the root home's root of
+    /// roots lists, never from a root object of its own), then `lost`'s head is sealed `End{Lost{successor}}` under `evidence` at
+    /// its newest durable point, without a quorum fence. Idempotent: a head already sealed lost to `successor` answers it, and a
+    /// successor already born is the birth that stands. A head sealed onward by a quorum lost nothing and is refused.
+    async fn declare_lost(&self, lost: Uuid, successor: Uuid, evidence: logkeeper_contract::LossEvidence) -> Result<()> {
+        let _ = (lost, successor, evidence);
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "These shard databases declare no loss"))
+    }
+
     /// The held answers `database` keeps (SHARD-v2 R42, R66): the payload-free dependency parts of the reads it answered at a
     /// cut, which lapse with the authoritative floor and are purged with an erase. `None` where the database keeps none.
     fn held(&self, database: Uuid) -> Option<rtdb_unit_store::held_answers::HeldAnswers> {
@@ -885,6 +895,17 @@ impl ShardDatabases for MemoryShardDatabases {
     }
 
     async fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> { MemoryShardDatabases::reader(self, database) }
+
+    /// The successor is born, then the lost database ends as a sealed loss does: its seat is fenced and nothing appends again.
+    async fn declare_lost(&self, lost: Uuid, successor: Uuid, _evidence: logkeeper_contract::LossEvidence) -> Result<()> {
+        let ended = self.database(lost)?;
+        if self.database(successor).is_err() {
+            self.create(successor).await?;
+        }
+        *ended.disposed.lock().unwrap_or_else(|error| error.into_inner()) = true;
+        *ended.seat.lock().unwrap_or_else(|error| error.into_inner()) += 1;
+        Ok(())
+    }
 
     async fn storage(&self, database: Uuid) -> Result<OwnStorage> {
         let database = self.database(database)?;

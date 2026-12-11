@@ -441,7 +441,7 @@ pub fn lost(evidence: &LossEvidence, continued: Option<Continued>) -> Next {
     }
 }
 
-fn log_evidence(evidence: &LossEvidence) -> logkeeper_contract::LossEvidence {
+pub(crate) fn log_evidence(evidence: &LossEvidence) -> logkeeper_contract::LossEvidence {
     logkeeper_contract::LossEvidence {
         keepers: evidence.keepers.iter().copied().map(logkeeper_contract::KeeperId).collect(),
         statement: Bytes::from(evidence.statement.clone()),

@@ -30,8 +30,19 @@ use crate::port::FrameBatch;
 /// The pause home is in, if any.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Restoring {
-    /// The highest version whose acknowledgement is not held: an owner's own batch above it is refused at admission.
+    /// The highest version whose acknowledgement is not held: an owner's own client batch above it waits at admission.
     pub(super) held_above: Version,
+    /// The cut `C` once the procedure fixed it (R60 L1, L2): every held acknowledgement is then answered, committed at or below
+    /// it, otherwise a definite not-applied [`RESTORING`](crate::errors::RESTORING) naming it. `None` until then.
+    pub(super) cut: Option<Version>,
+}
+
+impl Restoring {
+    /// The pause holding every acknowledgement above `held_above`, lowered from `previous` where one was entered already (L7:
+    /// a further restore or declaration joins the procedure, and the hold and the cut only lower).
+    pub(super) fn lowered(previous: Option<Self>, held_above: Version) -> Self {
+        Self { held_above: previous.map_or(held_above, |pause| pause.held_above.min(held_above)), cut: previous.and_then(|pause| pause.cut) }
+    }
 }
 
 /// The refusal of a grant, or of an admission above the held cut, while home is *Restoring*.
@@ -49,24 +60,30 @@ impl HomeState {
         }
     }
 
-    /// Refuses `batch`, an owner's own batch, where a frame of it lies above the held cut and is a client's (R60 L1, A1): a
-    /// batch home owes on its behalf, and a shard record, are decided by the cut and admitted.
-    pub(super) fn check_admission_held(&self, batch: &FrameBatch, on_behalf: bool) -> Result<()> {
-        let Some(pause) = self.restoring else { return Ok(()) };
+    /// The versions of `batch`, an owner's own batch, whose acknowledgement the pause holds (R60 L1, A1): its client's frames above
+    /// the held cut. A batch home owes on its behalf, and a shard record, are decided by the cut and admitted. Once the cut is
+    /// fixed a held batch is answered instead: refused, a definite not-applied naming the cut, where a frame lies above it.
+    pub(super) fn check_admission_held(&self, batch: &FrameBatch, on_behalf: bool) -> Result<Vec<Version>> {
+        let Some(pause) = self.restoring else { return Ok(Vec::new()) };
         if on_behalf {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let client = |record: &Record| !matches!(record, Record::Shard(_));
-        if batch.frames.iter().any(|frame| frame.version > pause.held_above && client(&frame.record)) {
-            return Err(restoring(pause.held_above));
+        let held: Vec<Version> = batch.frames.iter()
+            .filter(|frame| frame.version > pause.held_above && client(&frame.record)).map(|frame| frame.version).collect();
+        match pause.cut {
+            Some(cut) if held.iter().any(|version| *version > cut) => Err(restoring(cut)),
+            Some(_) => Ok(Vec::new()),
+            None => Ok(held),
         }
-        Ok(())
     }
 
-    /// The owners in `owners` still holding a version granted and neither landed nor released.
+    /// The owners in `owners` still holding a version granted and neither landed, released nor held (M1): a held version is one
+    /// whose acknowledgement the owner gives only once the cut is fixed, so it is that owner's keyed answer.
     fn unsettled(&self, owners: &BTreeSet<ShardId>) -> Vec<ShardId> {
         owners.iter().copied()
-            .filter(|shard| self.outstanding.get(shard).is_some_and(|versions| !versions.is_empty()))
+            .filter(|shard| self.outstanding.get(shard)
+                .is_some_and(|versions| versions.iter().any(|version| !self.held.contains(&(*shard, *version)))))
             .collect()
     }
 }
@@ -76,8 +93,60 @@ impl Home {
     /// further restore or declaration joins the procedure, and lowering the cut only undoes more).
     pub fn enter_restoring(&self, held_above: Version) {
         let mut state = self.lock();
-        let held_above = state.restoring.map_or(held_above, |pause| pause.held_above.min(held_above));
-        state.restoring = Some(Restoring { held_above });
+        state.restoring = Some(Restoring::lowered(state.restoring, held_above));
+    }
+
+    /// Fixes the cut `C` of the pause (R60 L1, L2, RC6): every acknowledgement held at admission is answered from here on,
+    /// committed at or below `C`, otherwise a definite not-applied naming `C`. A cut fixed again only lowers (L7).
+    pub fn fix_cut(&self, cut: Version) {
+        let mut state = self.lock();
+        if let Some(pause) = state.restoring.as_mut() {
+            pause.held_above = pause.held_above.min(cut);
+            pause.cut = Some(pause.cut.map_or(cut, |fixed| fixed.min(cut)));
+        }
+        drop(state);
+        self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+    }
+
+    /// Holds `batch`, an owner's own batch, while a frame of it is a client's above the held cut and the cut is not yet fixed
+    /// (R60 L1, A1): its acknowledgement waits, and the versions it holds count as that owner's keyed answer to the pause (M1).
+    /// Once the cut is fixed the batch is answered: admitted at or below it, refused [`RESTORING`](crate::errors::RESTORING)
+    /// naming it above. A pause the procedure gave up on before any record admits it.
+    pub(super) async fn await_acknowledgement_hold(&self, batch: &FrameBatch, on_behalf: bool) -> Result<()> {
+        let mut changed = self.globals_committed.subscribe();
+        let mut holding: Vec<(ShardId, Version)> = Vec::new();
+        let answer = loop {
+            let decided = {
+                let mut state = self.lock();
+                match state.check_admission_held(batch, on_behalf) {
+                    Err(refused) => Some(Err(refused)),
+                    Ok(held) if held.is_empty() => Some(Ok(())),
+                    Ok(held) => {
+                        if holding.is_empty() {
+                            holding = held.iter().map(|version| (batch.shard, *version)).collect();
+                            state.held.extend(holding.iter().copied());
+                            drop(state);
+                            self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+                        }
+                        None
+                    }
+                }
+            };
+            if let Some(answer) = decided {
+                break answer;
+            }
+            if changed.changed().await.is_err() {
+                break Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER,
+                    "Home stopped while an owner's batch waited for the restore's cut"));
+            }
+        };
+        if !holding.is_empty() {
+            let mut state = self.lock();
+            for key in &holding {
+                state.held.remove(key);
+            }
+        }
+        answer
     }
 
     /// Leaves *Restoring* once the `Restored` record committed, or once the procedure that entered it gave up before any record:
@@ -89,6 +158,14 @@ impl Home {
 
     /// The held cut of the pause home is in, `None` outside one.
     pub fn restoring_cut(&self) -> Option<Version> { self.lock().restoring.map(|pause| pause.held_above) }
+
+    /// The cut `C` the pause fixed, `None` before it is fixed or outside a pause (R60 L1).
+    pub fn fixed_cut(&self) -> Option<Version> { self.lock().restoring.and_then(|pause| pause.cut) }
+
+    /// `cut` snapped down below every grant that shares the time of the line at it (R60 RC6, `C := batch_at(t(C+1) − 1µs)`), as far
+    /// as home's ledger of timed grants holds the line there: a cut it holds nothing at is answered as it is, and the procedure
+    /// snaps it again over the owners' durable batch times once they are flushed.
+    pub fn snap_ties(&self, cut: Version) -> Version { self.lock().times.snapped(cut) }
 
     /// Waits until every owner of `owners` holds no version granted and unsettled (R60 M1): each one's keyed acknowledgement that
     /// it can give no further acknowledgement of a version the pause holds. Grants are refused meanwhile, so each owner's set only

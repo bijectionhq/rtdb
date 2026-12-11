@@ -46,8 +46,7 @@ impl HomeState {
                 let c0 = Version(*c0);
                 let entry = self.declared.entry(*shard).or_insert(Declared { lost: *lost, successor: *successor, c0, cut: None });
                 entry.c0 = entry.c0.min(c0);
-                let held_above = self.restoring.map_or(c0, |pause| pause.held_above.min(c0));
-                self.restoring = Some(super::restoring::Restoring { held_above });
+                self.restoring = Some(super::restoring::Restoring::lowered(self.restoring, c0));
             }
             ShardRecord::ShardSuccession { shard, cut, .. } => {
                 let cut = Version(*cut);
