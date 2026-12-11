@@ -352,9 +352,10 @@ mod tests {
 
     /// The node's wake path: waking the database makes its writer open the front, as the writer's wake does.
     struct WakesIntoFront {
-        front: Arc<ShardFront>,
+        front: std::sync::Weak<ShardFront>,
         parked: Mutex<Option<HomeEndpoint>>,
         wakes: std::sync::atomic::AtomicUsize,
+        use_token: Arc<()>,
     }
 
     #[async_trait::async_trait]
@@ -362,9 +363,9 @@ mod tests {
         async fn hold(&self, db_id: DatabaseId) -> Result<Box<dyn Send>> {
             if let Some(endpoint) = self.parked.lock().unwrap().take() {
                 self.wakes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                self.front.open(db_id, Arc::new(endpoint));
+                ShardServing::open(&*self.front.upgrade().unwrap(), db_id.uuid(), Arc::new(endpoint));
             }
-            Ok(Box::new(()))
+            Ok(Box::new(Arc::clone(&self.use_token)))
         }
     }
 
@@ -373,11 +374,31 @@ mod tests {
         let front = Arc::new(ShardFront::new());
         let (endpoint, database) = endpoint().await;
         let db_id = DatabaseId::from_uuid(database);
-        let wake = Arc::new(WakesIntoFront { front: Arc::clone(&front), parked: Mutex::new(Some(endpoint)), wakes: Default::default() });
+        let wake = Arc::new(WakesIntoFront {
+            front: Arc::downgrade(&front),
+            parked: Mutex::new(Some(endpoint)),
+            wakes: Default::default(),
+            use_token: Arc::new(()),
+        });
         front.attach_wake(wake.clone());
-        assert!(!front.serves(db_id), "a parked database serves nothing");
-        front.endpoint_or_wake(db_id).await.expect("the wake opened the front");
-        front.endpoint_or_wake(db_id).await.expect("a second dial finds it open");
-        assert_eq!(wake.wakes.load(std::sync::atomic::Ordering::SeqCst), 1, "only the first dial wakes");
+        let peer = Certified {
+            node: rtdb_value::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap(),
+            scope: rtdb_identity::PoolAddress::new("cell-a", "pool-a").unwrap(),
+            role: PoolRole::Follower,
+            not_after: std::time::SystemTime::UNIX_EPOCH,
+            key: [0; 32],
+        };
+        assert!(!front.serves(db_id));
+        let first = front.admit(&peer, db_id, None).await.unwrap();
+        let second = front.admit(&peer, db_id, None).await.unwrap();
+        assert_eq!(wake.wakes.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(Arc::strong_count(&wake.use_token), 3);
+        drop(first);
+        drop(second);
+        assert_eq!(Arc::strong_count(&wake.use_token), 1);
+        ShardServing::close(&*front, database);
+        let Err(error) = front.admit(&peer, db_id, None).await else { panic!("no writer opened the home") };
+        assert_eq!(error.code.name, SHARD_FRONT_NO_HOME.name);
+        assert_eq!(Arc::strong_count(&wake.use_token), 1);
     }
 }

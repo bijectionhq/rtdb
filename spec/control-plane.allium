@@ -422,7 +422,9 @@ entity PoolFeedShardHorizon {
 -- A verified pool member opens a remote shard stream only where home seats that node on the claimed shard.
 -- A parked home wakes through the writer's existing front lifecycle and can answer with a typed retry.
 -- A hosted wake holds its writer through admission and hands that use to the requesting operation.
--- After the last admitted use ends, the writer is due to park without an idle grace period.
+-- A shard peer connection holds the home writer through admission and until the connection ends.
+-- After the last admitted use ends, a writer with no running source is due to park without an idle grace period.
+-- A writer supervising a running source keeps the configured source quiet policy.
 -- A serving seat's next visit is driven by progress, a required segment roll, or a retry of outstanding work.
 
 -- The cell plane is served by the gRPC service rtdb.cell.v1.Cell on the pool's one listener, routed by path.
@@ -608,6 +610,7 @@ rule SuspendDatabase {
 
 entity SuspendedSubmitWake {
     -- The first typed submit of a Submit session whose Serving wake a suspended database refused.
+    -- Serving ingress also returns the typed suspended refusal while an erase holds the transient seat.
     -- The wake and the writer's admission classify it by one function of its lowered branches, so they never diverge.
     has_operation: Boolean
     every_operation_of_either_branch_erases: Boolean

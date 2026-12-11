@@ -2552,6 +2552,9 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
 // Suspended erasure through pool ingress.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both_record() {
+    use rtdb_cell::agent::{mover::AdapterOrigin, residency::WakeKind};
+    use rtdb_value::{coord::DatabaseId, error::{ConflictKind, Kind}};
+
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
     let db = node.create("orders").await.unwrap();
@@ -2563,7 +2566,20 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
     assert!(matches!(head(&node, db).await, Head::Cold(..)), "the suspension parked the database");
     let parked = node.head_version(db).await.unwrap().1;
 
+    let db_id = DatabaseId::from(db.0);
+    let (_, hold) = node.agent().residency().wake(db_id, WakeKind::Erasure).await.unwrap();
+    let hold = hold.expect("the first erase holds the transient seat");
+    for (origin, wake) in [
+        (AdapterOrigin::Client { proof: rtdb_crypto::ConnectionProof::Anonymous, remote: None }, Some(WakeKind::Demand)),
+        (AdapterOrigin::Relay, None),
+    ] {
+        let Err(refusal) = node.agent().mover().adapter_writer(db_id, origin, wake).await else {
+            panic!("serving ingress must refuse a seat held for erasure");
+        };
+        assert!(refusal.is(&Kind::Conflict(ConflictKind::Suspended)));
+    }
     node.erase_through_ingress(db, &[1]).await.expect("the first erase-only submit records");
+    drop(hold);
     let first = node.head_version(db).await.unwrap().1;
     assert!(first > parked, "the first erase advanced the head");
     node.erase_through_ingress(db, &[2]).await.expect("the second erase-only submit records behind it");

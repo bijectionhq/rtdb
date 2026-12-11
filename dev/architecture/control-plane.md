@@ -304,12 +304,19 @@ The operation checks the running writer's epoch again when entering its queue.
 Under a missing hint, home reads its committed placement and can return `Moved { placement }` before dispatch.
 Ingress follows one definite placement redirect.
 
+The hosted wake takes a hold on the serving seat before admission returns and transfers it to the operation.
+The shard front acquires the hold through the node's demand wake when home is parked and admits the peer only after the writer opens the endpoint.
+An admitted shard connection retains the hold until it ends.
+The final release makes a writer with no running source eligible to park immediately.
+A writer supervising an external source still observes the source quiet policy.
+
 ## Suspension, row deadlines, pool feed, and shards
 
 ArmedDeadlines and FiredDeadlines decode the pool, table selection, purpose and paging inputs before dispatch.
 The authorized route applies the existing continuation digest to the decoded selection.
 
 Suspended databases hold no idle seat; an erasure-only seat is transient, the parked head advances only by ordered erase (mandatory `expected_head` CAS), admitted floor raise, or same-domain pool move preserving `SuspensionId`, and `Resume` requires `expected_head` CAS.
+Serving ingress propagates the typed suspended refusal while an erase holds the transient seat.
 The adapter decodes `Suspend`, `ReadSuspension` and `Resume` into typed scope and cut values at the verb boundary.
 The hosted lifecycle desk receives those values and the adapter checks receipts against the caller's original scope and cut.
 Drop receives the admitted scope and records its writer epoch with the original caller label.

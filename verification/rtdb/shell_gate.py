@@ -6736,8 +6736,14 @@ class ShellTests(unittest.TestCase):
             ("a node serving home to remote shards builds the one shard peer front", "ShardFront::new()", "ShardFront::new(Vec::new())"),
             ("a node whose shards run in process builds no shard peer front", "ShardHome::Local => None,", "ShardHome::Local => Some(Arc::new(crate::shard_front::ShardFront::new())),"),
             ("a node admits a shard peer only to a home its writer opened, waking a parked one first",
-             "let endpoint = self.endpoint_or_wake(db_id).await?;",
-             "let endpoint = self.endpoint(db_id).unwrap();"),
+             "let (endpoint, hold) = self.endpoint_or_wake(db_id).await?;",
+             "let (endpoint, hold) = (self.endpoint(db_id).unwrap(), Box::new(()));"),
+            ("a node admits a shard peer only to a home its writer opened, waking a parked one first",
+             "let hold = wake.hold(db_id).await?;", "let hold = Box::new(());"),
+            ("a node admits a shard peer only to a home its writer opened, waking a parked one first",
+             "let endpoint = self.endpoint(db_id).ok_or_else(no_home)?;", "let endpoint = build_endpoint(db_id);"),
+            ("a node admits a shard peer only to a home its writer opened, waking a parked one first",
+             "_hold: hold }))", "_hold: Box::new(()) }))"),
             ("a follower certificate is a follower and may not name a shard",
              "(PoolRole::Follower, Some(_)) => Err(", "(PoolRole::Follower, Some(_)) => Ok(CallerRole::Follower), (_, _) if false => Err("),
             ("a member is a shard's writer only where the placement seats this node",
@@ -9795,8 +9801,10 @@ class ShellTests(unittest.TestCase):
             ("ShardFront::open has a caller: the writer's ShardServing hook",
              "ShardFront::open(self, DatabaseId::from_uuid(database), endpoint);", "let _ = (database, endpoint);"),
             ("a parked home is woken through the node's wake path on the first dial",
-             "agent.residency().wake(db_id, rtdb_cell::agent::residency::WakeKind::Demand).await?",
-             "rtdb_cell::peer::Verdict::Gone"),
+             "residency.wake(db_id, rtdb_cell::agent::residency::WakeKind::Demand).await?",
+             "(rtdb_cell::peer::Verdict::Gone, None)"),
+            ("a parked home is woken through the node's wake path on the first dial",
+             "hold.ok_or_else(no_home)?\n        };", "return Err(no_home());\n        };"),
             ("the opener's writers open and close the node's shard front",
              "serving: Some(Arc::clone(front) as Arc<dyn rtdb_shard::ShardServing>)", "serving: None"),
             ("the front's wake path is the node's agent",
@@ -18784,7 +18792,8 @@ class ShellTests(unittest.TestCase):
         law = "ingress answers a held erase-only seat's suspended refusal, never NotHere"
         for original, replacement in (
             ("if let Some(target) = local()? { return Ok(target); }", "if let Some(target) = local().ok().flatten() { return Ok(target); }"),
-            ("Verdict::Accept { .. } => local()?.ok_or_else(unavailable),", "Verdict::Accept { .. } => local().ok().flatten().ok_or_else(unavailable),"),
+            ("self.residency.wake(db_id, wake).await?", "self.residency.wake(db_id, wake).await.map_err(|_| unavailable())?"),
+            ("hold: hold.ok_or_else(unavailable)?,", "hold: self.residency.use_holding_for(db_id, WakeKind::Demand).ok().flatten().ok_or_else(unavailable)?,"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 

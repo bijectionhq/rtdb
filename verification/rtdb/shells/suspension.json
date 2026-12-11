@@ -300,7 +300,7 @@
         "rust/crates/cell/src/agent/mover.rs"
       ],
       "require": {
-        "ingress answers a held erase-only seat's suspended refusal, never NotHere": "let unavailable = \\|\\| match wake \\{\\s*Some\\(_\\) => not_held\\(\\),\\s*None => rtdb_writer::adapter_submit::not_seat\\(\\),\\s*\\};\\s*let local = \\|\\| Ok::<_, Anomaly>\\(self\\.residency\\.use_holding_for\\(db_id, wake\\.unwrap_or\\(WakeKind::Demand\\)\\)\\?\\.map(?s:.*?)if let Some\\(target\\) = local\\(\\)\\? \\{ return Ok\\(target\\); \\}[\\s\\S]*?Verdict::Accept \\{ \\.\\. \\} => local\\(\\)\\?\\.ok_or_else\\(unavailable\\),"
+        "ingress answers a held erase-only seat's suspended refusal, never NotHere": "let unavailable = \\|\\| match wake \\{\\s*Some\\(_\\) => not_held\\(\\),\\s*None => rtdb_writer::adapter_submit::not_seat\\(\\),\\s*\\};\\s*let local = \\|\\| Ok::<_, Anomaly>\\(self\\.residency\\.use_holding_for\\(db_id, wake\\.unwrap_or\\(WakeKind::Demand\\)\\)\\?\\.map(?s:.*?)if let Some\\(target\\) = local\\(\\)\\? \\{ return Ok\\(target\\); \\}(?:(?!\\n    \\})[\\s\\S])*?else if let Some\\(wake\\) = wake \\{\\s*self\\.residency\\.wake\\(db_id, wake\\)\\.await\\?\\s*\\} else \\{\\s*return Err\\(unavailable\\(\\)\\);\\s*\\};\\s*match verdict \\{\\s*Verdict::Accept \\{ \\.\\. \\} => Ok\\(AdapterWriter::Local \\{\\s*catalog: peer::catalog_name\\(db_id\\),\\s*hold: hold\\.ok_or_else\\(unavailable\\)\\?,\\s*\\}\\),"
       }
     },
     {
