@@ -345,11 +345,24 @@ fn sealed_restore_entry(
 }
 
 fn exact_floor_evidence(signer: &Signer, seg: &SegmentGenesis, floor_pos: u64) -> proto::RestorableFloor {
+    use rtdb_log::{frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening},
+        sealed_frame::SealedFrames, writer_seal::WriterSeal};
     let database_id = Bytes::copy_from_slice(&seg.db.db.0.to_be_bytes());
-    let batch = seal(signer, seg, floor_pos - 1, floor_pos, chain_base(seg.id()), [9; 32], floor_pos);
+    let opening = FrameOpening {
+        header: FrameHeader::Continuing(ContinuingHeader {
+            time: ContinuingTime::Untimed, coordinates: Default::default(), digest: [3; 32], restore_digest: None,
+        }),
+        record_leaf: [5; 32],
+    };
+    let at = Lsn(floor_pos);
+    let root = logkeeper_contract::plain_root(at, [opening.commitment().unwrap()].into_iter()).unwrap();
+    let batch = BatchSeal::sign_batch(signer, seg.id(), at, Lsn(floor_pos - 1), chain_base(seg.id()), [9; 32], root, at);
+    let witness = WriterSeal { genesis: seg.clone(), seal: Some(batch) };
+    let frame = SealedFrames::open(witness, vec![opening]).unwrap().take(at).unwrap();
     proto::RestorableFloor {
         cut: Some(proto::Cut { database_id, position: floor_pos, time_micros: Some(floor_pos as i64) }),
         evidence: Some(proto::restorable_floor::Evidence::Exact(seal_evidence(seg, Some(&batch), proto::SealKind::Exact))),
+        exact_frame: Some(frame_evidence(&frame.frame).unwrap()),
     }
 }
 

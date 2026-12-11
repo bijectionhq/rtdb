@@ -5119,6 +5119,8 @@ class ShellTests(unittest.TestCase):
              "sealed.position().is_ok_and(|at| at == Lsn(version.0))"),
             ("restore caps and predecessor versions are ordered against the marker version",
              "self.cap_position < self.marker_version", "self.cap_position.0 < self.marker_position.0"),
+            ("an Exact floor resolves a version to a signed home frame",
+             "let found = frame.version()?;", "let found = Version(frame.position()?.0);"),
         ):
             self.check_rejected_replacements("restore-scales", law, original, (replacement,))
 

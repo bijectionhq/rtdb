@@ -5,7 +5,6 @@ use rtdb_adapter_api::status::invalid_request_status;
 use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
-use rtdb_log::writer_seal::VerifiedSeal;
 use tonic::Status;
 
 use crate::protocol::{
@@ -406,14 +405,13 @@ pub(crate) fn restorable_floor(
     use proto::restorable_floor::Evidence;
     match &floor.evidence {
         Some(Evidence::Exact(exact)) if start.position > 0 && exact.kind == proto::SealKind::Exact as i32 => {
-            let (genesis, batch) = decode(exact, None).map_err(|_| invalid())?;
-            let batch = batch.as_ref().and_then(|batch| VerifiedSeal::verify(&genesis, batch).ok()).ok_or_else(invalid)?;
-            if genesis.db.db.0.to_be_bytes().as_slice() != cut.database_id.as_ref()
-                || !batch.holds(logkeeper_contract::Lsn(start.position))
-                || (start.position > cut.position && awake != Some(&genesis))
-            { return Err(invalid()); }
+            let frame = floor.exact_frame.as_ref().ok_or_else(invalid)?;
+            let at = seal_evidence::exact_floor_frame(&cut.database_id, start.position, exact, frame).map_err(|_| invalid())?;
+            let (genesis, _) = decode(exact, None).map_err(|_| invalid())?;
+            if at.0 > cut.position && awake != Some(&genesis) { return Err(invalid()); }
         }
         Some(Evidence::Genesis(genesis)) if start.position == 0 && start.time_micros.is_none() && genesis.position == 0 => {
+            if floor.exact_frame.is_some() { return Err(invalid()); }
             match <[u8; 16]>::try_from(genesis.segment_id.as_ref()) {
                 Ok(id) if genesis.chain_base.as_ref() == logkeeper_contract::chain_base(
                     logkeeper_contract::SegmentId(u128::from_be_bytes(id))).as_slice() => {}
@@ -422,6 +420,7 @@ pub(crate) fn restorable_floor(
             }
         }
         Some(Evidence::ForkBirth(proof)) => {
+            if floor.exact_frame.is_some() { return Err(invalid()); }
             if !fork_birth_proves(start, proof) || start.position > cut.position {
                 return Err(invalid());
             }

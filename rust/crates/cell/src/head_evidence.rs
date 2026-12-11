@@ -3,13 +3,14 @@
 use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Predecessor, Refusal, RootBasis, SegmentId};
 use rtdb_log::{DatabaseLog, PoolLog, log_error, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db};
+use rtdb_value::coord::Version;
 use crate::registers::Registers;
 use rtdb_database::attached::TenantAccess;
 use crate::records::{LossStage, NamedRecord, ParkedSeal};
 use crate::records::NameRecord;
 use {
     rtdb_value::error::{Anomaly, Result},
-    rtdb_log::{fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal},
+    rtdb_log::{fence_backed::FenceBacked, frame_header::FrameStream, sealed_frame::{SealedBirth, SealedFrame}, writer_seal::WriterSeal},
 };
 
 use crate::seal_history::SealHistory;
@@ -21,7 +22,7 @@ pub enum ParkedEvidence {
 }
 
 pub enum FloorEvidence {
-    Exact { floor: RestorableFloor, witness: WriterSeal },
+    Exact { floor: RestorableFloor, frame: SealedFrame },
     Genesis(Option<SegmentId>),
     Fork(SealedBirth),
 }
@@ -35,21 +36,9 @@ pub(crate) async fn restorable_floor(
 ) -> Result<FloorEvidence> {
     let floor = RestorableFloor::from_head(&head.head).map_err(log_error)?;
     let value = &head.head.value;
-    let at = Lsn(floor.position);
     if floor.position > 0 {
-        if matches!(value, Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) if at > *through) {
-            return Err(log_error(Refusal::Corrupted));
-        }
-        let live = if matches!(value, Head::Hot { .. }) {
-            log.seal_holding_from(head, at).await.map_err(log_error)?
-                .map(|(genesis, seal)| WriterSeal { genesis, seal: Some(seal) })
-        } else { None };
-        let witness = match (live, history) {
-            (Some(witness), _) => witness,
-            (None, Some(history)) => history.kept_cut(log, floor.position).await?.ok_or_else(floor_unavailable)?,
-            (None, None) => return Err(floor_unavailable()),
-        };
-        return Ok(FloorEvidence::Exact { floor, witness });
+        let frame = exact_floor_frame(log, head, history, Version(floor.position)).await?;
+        return Ok(FloorEvidence::Exact { floor, frame });
     }
     if let Some(birth) = head.fork_birth(&log.db).map_err(log_error)? {
         return Ok(FloorEvidence::Fork(birth));
@@ -89,10 +78,10 @@ pub(crate) async fn restorable_floor(
         }
     }
     if let Some(history) = history
-        && let Some(witness) = history.kept_cut(log, 1).await?
-        && matches!(witness.genesis.predecessor, Predecessor::Empty)
+        && let Some(frame) = history.kept_frame(log, Lsn(1)).await?
+        && matches!(frame.witness.genesis.predecessor, Predecessor::Empty)
     {
-        return Ok(FloorEvidence::Genesis(Some(witness.genesis.id())));
+        return Ok(FloorEvidence::Genesis(Some(frame.witness.genesis.id())));
     }
     if let Some(checkpoint) = value.checkpoint()
         && checkpoint.genesis().db.same_database(&log.db) && checkpoint.genesis().base == Lsn(1)
@@ -106,6 +95,88 @@ pub(crate) async fn restorable_floor(
         return Ok(FloorEvidence::Genesis(Some(segment.id)));
     }
     Err(floor_unavailable())
+}
+
+/// Resolves a floor version by searching physical positions. Only signed home versions order the search.
+pub(crate) async fn exact_floor_frame(
+    log: &DatabaseLog, head: &HeadObservation, history: Option<&SealHistory>, version: Version,
+) -> Result<SealedFrame> {
+    let value = &head.head.value;
+    let mut through = value.recorded();
+    if let Head::Hot { genesis, .. } = value {
+        let segment = logkeeper_contract::SegmentRef::new(genesis.clone());
+        if let Some(seal) = log.segments.latest_seal(&segment).await.map_err(log_error)? {
+            through = seal.last;
+        }
+        if let Some(frame) = find_floor_frame(log, version, Lsn(1), through, async |at| {
+            live_floor_frame(log, head, at).await
+        }).await? {
+            return Ok(frame);
+        }
+    }
+    if let Some(history) = history {
+        for (first, last) in history.kept_frame_ranges(log).await?.into_iter().rev() {
+            if let Some(frame) = find_floor_frame(log, version, first, last.min(through), async |at| {
+                history.kept_frame(log, at).await
+            }).await? {
+                return Ok(frame);
+            }
+        }
+    }
+    Err(floor_unavailable())
+}
+
+async fn find_floor_frame(
+    log: &DatabaseLog, version: Version, first: Lsn, last: Lsn,
+    read: impl AsyncFn(Lsn) -> Result<Option<SealedFrame>>,
+) -> Result<Option<SealedFrame>> {
+    let mut low = first.0;
+    let mut high = last.0;
+    'search: while low <= high {
+        let middle = low + (high - low) / 2;
+        let mut at = Lsn(middle);
+        loop {
+            let Some(frame) = read(at).await? else {
+                low = at.0.checked_add(1).ok_or_else(floor_unavailable)?;
+                continue 'search;
+            };
+            if frame.position()? != at || !frame.witness.genesis.db.same_database(&log.db) {
+                return Err(log_error(Refusal::Corrupted));
+            }
+            let found = frame.version()?;
+            let coordinates = frame.frame.opening.header.coordinates();
+            if coordinates.stream == FrameStream::Home {
+                if found == version && coordinates.ordinal == 0 {
+                    return Ok(Some(frame));
+                }
+                if found < version {
+                    low = at.0.checked_add(1).ok_or_else(floor_unavailable)?;
+                } else {
+                    high = middle - 1;
+                }
+                continue 'search;
+            }
+            if at.0 == high {
+                high = middle - 1;
+                continue 'search;
+            }
+            at.0 += 1;
+        }
+    }
+    Ok(None)
+}
+
+async fn live_floor_frame(
+    log: &DatabaseLog, head: &HeadObservation, at: Lsn,
+) -> Result<Option<SealedFrame>> {
+    if let Some(segment) = log.segment_holding_from(&head.head.value, at).await.map_err(log_error)? {
+        match log.frame_batch(&segment, at).await {
+            Ok(batch) => return batch.take(at).map(Some),
+            Err(error) if matches!(error.category(), rtdb_value::error::AnomalyCategory::NotFound | rtdb_value::error::AnomalyCategory::Unavailable) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(None)
 }
 
 pub async fn observe(pool: &PoolLog, db: Db) -> Result<HeadObservation> {

@@ -2944,6 +2944,7 @@
    "rtdb.cell.v1.ReservationLimits.tier_lease_micros=5",
    "rtdb.cell.v1.RestorableFloor.cut=1",
    "rtdb.cell.v1.RestorableFloor.exact=2",
+   "rtdb.cell.v1.RestorableFloor.exact_frame=6",
    "rtdb.cell.v1.RestorableFloor.fork_birth=4",
    "rtdb.cell.v1.RestorableFloor.genesis=3",
    "rtdb.cell.v1.RestoreCause.owner_lost=2",

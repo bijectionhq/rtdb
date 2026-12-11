@@ -531,18 +531,12 @@ pub fn verify_restorable_floor(
     let start = floor.cut.as_ref()
         .filter(|cut| cut.database_id.as_ref() == database_id)
         .ok_or(SealRefused::Malformed)?;
-    match floor.evidence.as_ref().ok_or(SealRefused::Malformed)? {
-        Evidence::Exact(exact) if start.position > 0 && exact.kind == proto::SealKind::Exact as i32 => {
-            let (genesis, batch) = decode(exact, None)?;
-            let batch = batch.ok_or(SealRefused::Malformed)?;
-            if genesis.db.db.0.to_be_bytes().as_slice() != database_id
-                || !batch.holds(Lsn(start.position))
-            {
-                return Err(SealRefused::Discontinuous);
-            }
+    match (floor.evidence.as_ref().ok_or(SealRefused::Malformed)?, floor.exact_frame.as_ref()) {
+        (Evidence::Exact(exact), Some(frame)) if start.position > 0 => {
+            exact_floor_frame(database_id, start.position, exact, frame)?;
             Ok(start.position)
         }
-        Evidence::Genesis(genesis) if start.position == 0 && start.time_micros.is_none() && genesis.position == 0 => {
+        (Evidence::Genesis(genesis), None) if start.position == 0 && start.time_micros.is_none() && genesis.position == 0 => {
             match <[u8; 16]>::try_from(genesis.segment_id.as_ref()) {
                 Ok(id) if genesis.chain_base.as_ref() == logkeeper_contract::chain_base(
                     logkeeper_contract::SegmentId(u128::from_be_bytes(id))).as_slice() => Ok(0),
@@ -550,7 +544,7 @@ pub fn verify_restorable_floor(
                 _ => Err(SealRefused::Malformed),
             }
         }
-        Evidence::ForkBirth(proof) => {
+        (Evidence::ForkBirth(proof), None) => {
             let birth = verify_fork_birth(proof)?;
             let (position, time_micros) = birth.point()
                 .map_or((0, None), |point| (point.cut.basis.version.0, point.time_micros()));
@@ -564,4 +558,15 @@ pub fn verify_restorable_floor(
         }
         _ => Err(SealRefused::Malformed),
     }
+}
+
+pub(crate) fn exact_floor_frame(
+    database: &[u8], version: u64, sealed: &proto::SealEvidence, frame: &proto::FrameEvidence,
+) -> Result<Lsn, SealRefused> {
+    let (at, header) = exact_version_frame(database, rtdb_value::coord::Version(version), sealed, frame)?;
+    let coordinates = header.coordinates();
+    if coordinates.stream != rtdb_log::frame_header::FrameStream::Home || coordinates.ordinal != 0 {
+        return Err(SealRefused::Discontinuous);
+    }
+    Ok(at)
 }

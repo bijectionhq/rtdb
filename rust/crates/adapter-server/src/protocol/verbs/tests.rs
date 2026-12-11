@@ -2426,6 +2426,7 @@ fn parked(byte: u8) -> proto::HeadEvidence {
         restorable_floor: Some(proto::RestorableFloor {
             cut: Some(proto::Cut { database_id, position: 0, time_micros: None }),
             evidence: Some(proto::restorable_floor::Evidence::Genesis(proto::GenesisStart::default())),
+            exact_frame: None,
         }),
         birth: None,
         last_restore: None,
@@ -2467,6 +2468,7 @@ fn heads_refuses_a_missing_or_mismatched_fork_floor() {
     evidence.restorable_floor = Some(proto::RestorableFloor {
         cut: Some(proto::Cut { database_id: evidence.database_id.clone(), position: 7, time_micros: Some(70) }),
         evidence: Some(Evidence::ForkBirth(crate::protocol::seal_evidence::tests::birth_evidence([1; 16], [2; 16], 7, Some(70), None))),
+        exact_frame: None,
     });
     assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence)).is_ok());
     let mut changed = evidence.clone();

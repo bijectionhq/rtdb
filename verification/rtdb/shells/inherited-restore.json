@@ -5,7 +5,7 @@
         "rust/crates/cell/src/head_evidence.rs"
       ],
       "require": {
-        "a committed owned floor precedes the inherited evidence": "let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&head\\.head\\)\\.map_err\\(log_error\\)\\?;\\s+let\\s+value\\s+=\\s+\\&head\\.head\\.value;\\s+let\\s+at\\s+=\\s+Lsn\\(floor\\.position\\);\\s+if\\s+floor\\.position\\s+>\\s+0\\s+\\{[\\s\\S]*?return\\s+Ok\\(FloorEvidence::Exact\\s+\\{\\s+floor,\\s+witness\\s+\\}\\);\\s+\\}\\s+if\\s+let\\s+Some\\(birth\\)\\s+=\\s+head\\.fork_birth\\(\\&log\\.db\\)\\.map_err\\(log_error\\)\\?\\s+\\{\\s+return\\s+Ok\\(FloorEvidence::Fork\\(birth\\)\\);\\s+\\}[\\s\\S]*?if\\s+matches!\\(value,\\s+Head::Cold\\(logkeeper_contract::ColdImage\\s+\\{\\s+basis:\\s+RootBasis::Fork\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+RootBasis::Lost\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\)\\s+\\{\\s+return\\s+Err\\(floor_unavailable\\(\\)\\);\\s+\\}",
+        "a committed owned floor precedes the inherited evidence": "let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&head\\.head\\)\\.map_err\\(log_error\\)\\?;\\s+let\\s+value\\s+=\\s+\\&head\\.head\\.value;\\s+if\\s+floor\\.position\\s+>\\s+0\\s+\\{\\s+let\\s+frame\\s+=\\s+exact_floor_frame\\(log,\\s+head,\\s+history,\\s+Version\\(floor\\.position\\)\\)\\.await\\?;\\s+return\\s+Ok\\(FloorEvidence::Exact\\s+\\{\\s+floor,\\s+frame\\s+\\}\\);\\s+\\}\\s+if\\s+let\\s+Some\\(birth\\)\\s+=\\s+head\\.fork_birth\\(\\&log\\.db\\)\\.map_err\\(log_error\\)\\?\\s+\\{\\s+return\\s+Ok\\(FloorEvidence::Fork\\(birth\\)\\);\\s+\\}[\\s\\S]*?if\\s+matches!\\(value,\\s+Head::Cold\\(logkeeper_contract::ColdImage\\s+\\{\\s+basis:\\s+RootBasis::Fork\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+RootBasis::Lost\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\)\\s+\\{\\s+return\\s+Err\\(floor_unavailable\\(\\)\\);\\s+\\}",
         "scoped Heads reads the signed fork or loss birth from the same observation": "if\\s+let\\s+Some\\(birth\\)\\s+=\\s+head\\.fork_birth\\(\\&log\\.db\\)\\.map_err\\(log_error\\)\\?\\s+\\{\\s+return\\s+Ok\\(FloorEvidence::Fork\\(birth\\)\\);\\s+\\}\\s+if\\s+log\\.scoped_heads\\.is_none\\(\\)\\s+\\&\\&\\s+let\\s+Some\\(history\\)\\s+=\\s+history\\s+\\&\\&\\s+let\\s+Some\\(birth\\)\\s+=\\s+history\\.kept_birth\\(log\\)\\.await\\?"
       }
     },
@@ -15,7 +15,7 @@
       ],
       "require": {
         "every successful head reports its floor": "let\\s+floor\\s+=\\s+floor_evidence\\(\\&database_id,\\s+floor\\)\\.map_err\\(\\|_\\|\\s+Reason::Unavailable\\(proto::Empty\\s+\\{\\}\\)\\)\\?;\\s+let\\s+birth\\s+=\\s+head\\.birth\\.as_ref\\(\\)\\.map\\(birth_evidence\\)\\.transpose\\(\\)\\.map_err\\(\\|_\\|\\s+Reason::Unavailable\\(proto::Empty\\s+\\{\\}\\)\\)\\?;[\\s\\S]*?Ok\\(proto::HeadEvidence\\s+\\{\\s+database_id,\\s+version:\\s+head\\.version,\\s+head:\\s+Some\\(kind\\),\\s+scope:\\s+Some\\(scope\\),\\s+cut:\\s+Some\\(cut\\),\\s+frame_digest:\\s+head\\.frame_digest\\.map\\(\\|digest\\|\\s+Bytes::copy_from_slice\\(\\&digest\\)\\),\\s+incarnation_generation:\\s+None,\\s+restorable_floor:\\s+Some\\(floor\\),\\s+birth,\\s+last_restore,\\s+\\}\\)",
-        "the reported inherited cut comes from its own evidence": "FloorEvidence::Fork\\(birth\\)\\s+=>\\s+\\{\\s+let\\s+\\(position,\\s+time_micros\\)\\s+=\\s+birth\\.forked\\(\\)\\s*\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?\\s*\\.point\\(\\)\\s*\\.map_or\\(\\(0,\\s+None\\),\\s+\\|cut\\|\\s+\\(cut\\.cut\\.basis\\.version\\.0,\\s+cut\\.time_micros\\(\\)\\)\\);\\s+\\(position,\\s+time_micros,\\s+Evidence::ForkBirth\\(fork_birth\\(\\&birth\\)\\?\\)\\)\\s+\\}\\s+\\};"
+        "the reported inherited cut comes from its own evidence": "FloorEvidence::Fork\\(birth\\)\\s+=>\\s+\\{\\s+let\\s+\\(position,\\s+time_micros\\)\\s+=\\s+birth\\.forked\\(\\)\\s*\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?\\s*\\.point\\(\\)\\s*\\.map_or\\(\\(0,\\s+None\\),\\s+\\|cut\\|\\s+\\(cut\\.cut\\.basis\\.version\\.0,\\s+cut\\.time_micros\\(\\)\\)\\);\\s+\\(position,\\s+time_micros,\\s+Evidence::ForkBirth\\(fork_birth\\(\\&birth\\)\\?\\),\\s+None\\)\\s+\\}\\s+\\};"
       }
     },
     {
@@ -23,7 +23,7 @@
         "rust/crates/adapter-server/src/protocol/verbs/directory.rs"
       ],
       "require": {
-        "head validation requires a floor and checks the inherited proof": "let\\s+floor\\s+=\\s+evidence\\.restorable_floor\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?;[\\s\\S]*?Some\\(Evidence::ForkBirth\\(proof\\)\\)\\s+=>\\s+\\{\\s+if\\s+!fork_birth_proves\\(start,\\s+proof\\)\\s+\\|\\|\\s+start\\.position\\s+>\\s+cut\\.position\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+\\}"
+        "head validation requires a floor and checks the inherited proof": "let\\s+floor\\s+=\\s+evidence\\.restorable_floor\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?;[\\s\\S]*?Some\\(Evidence::ForkBirth\\(proof\\)\\)\\s+=>\\s+\\{\\s+if\\s+floor\\.exact_frame\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+if\\s+!fork_birth_proves\\(start,\\s+proof\\)\\s+\\|\\|\\s+start\\.position\\s+>\\s+cut\\.position\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+\\}"
       }
     },
     {

@@ -4,7 +4,7 @@ use bytes::Bytes;
 use rtdb_cell::head_evidence::{ConfirmedHead, ConfirmedKind, FloorEvidence, NameGone, ParkedEvidence};
 
 use crate::protocol::{Outcome, gone, proto::{self, head_evidence::Head as Kind, refusal::{Gone, GoneCause, Moved, Reason, Rescope}}};
-use crate::protocol::seal_evidence::{birth_evidence, fence_backed, fork_birth, last_restore_evidence, seal_evidence};
+use crate::protocol::seal_evidence::{birth_evidence, fence_backed, fork_birth, frame_evidence, last_restore_evidence, seal_evidence};
 
 pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead) -> Outcome<proto::HeadEvidence> {
     let cut = proto::Cut { database_id: database_id.clone(), position: head.position, time_micros: head.time_micros };
@@ -46,9 +46,11 @@ pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead
 
 pub(crate) fn floor_evidence(database_id: &Bytes, floor: FloorEvidence) -> rtdb_value::error::Result<proto::RestorableFloor> {
     use proto::restorable_floor::Evidence;
-    let (position, time_micros, evidence) = match floor {
-        FloorEvidence::Exact { floor, witness } => (
-            floor.position, floor.time_micros, Evidence::Exact(seal_evidence(&witness.genesis, witness.seal.as_ref(), proto::SealKind::Exact)),
+    let (position, time_micros, evidence, exact_frame) = match floor {
+        FloorEvidence::Exact { floor, frame } => (
+            floor.position, floor.time_micros,
+            Evidence::Exact(seal_evidence(&frame.witness.genesis, frame.witness.seal.as_ref(), proto::SealKind::Exact)),
+            Some(frame_evidence(&frame.frame)?),
         ),
         FloorEvidence::Genesis(segment) => {
             let genesis = segment.map_or_else(proto::GenesisStart::default, |id| proto::GenesisStart {
@@ -56,17 +58,17 @@ pub(crate) fn floor_evidence(database_id: &Bytes, floor: FloorEvidence) -> rtdb_
                 chain_base: Bytes::copy_from_slice(&logkeeper_contract::chain_base(id)),
                 position: 0,
             });
-            (0, None, Evidence::Genesis(genesis))
+            (0, None, Evidence::Genesis(genesis), None)
         }
         FloorEvidence::Fork(birth) => {
             let (position, time_micros) = birth.forked()
                 .ok_or_else(rtdb_log::seal_pack::malformed)?
                 .point()
                 .map_or((0, None), |cut| (cut.cut.basis.version.0, cut.time_micros()));
-            (position, time_micros, Evidence::ForkBirth(fork_birth(&birth)?))
+            (position, time_micros, Evidence::ForkBirth(fork_birth(&birth)?), None)
         }
     };
-    Ok(proto::RestorableFloor { cut: Some(proto::Cut { database_id: database_id.clone(), position, time_micros }), evidence: Some(evidence) })
+    Ok(proto::RestorableFloor { cut: Some(proto::Cut { database_id: database_id.clone(), position, time_micros }), evidence: Some(evidence), exact_frame })
 }
 
 pub fn basis_bytes(basis: &logkeeper_contract::RootBasis) -> Bytes {

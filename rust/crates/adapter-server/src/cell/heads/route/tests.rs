@@ -143,12 +143,17 @@ fn evidence_record(bytes: &[u8]) -> Record {
 }
 
 fn evidence_record_with_birth(bytes: &[u8], birth: Option<rtdb_history::lineage::Birth>) -> Record {
+    evidence_record_at(bytes, birth, Default::default())
+}
+
+fn evidence_record_at(
+    bytes: &[u8], birth: Option<rtdb_history::lineage::Birth>, coordinates: rtdb_log::frame_header::FrameCoordinates,
+) -> Record {
     use rtdb_log::frame_header::{ContinuingHeader, FrameHeader, ContinuingTime, FrameOpening, hiding_digest, record_leaf};
     let time = <[u8; 8]>::try_from(bytes).ok().map_or(ContinuingTime::Untimed, |bytes| {
         ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(i64::from_be_bytes(bytes)))
     });
     let salt = [6; 32];
-    let coordinates = Default::default();
     let digest = hiding_digest(&salt, bytes);
     let header = match birth {
         Some(birth) => FrameHeader::Genesis { birth, coordinates, digest },
@@ -2755,7 +2760,7 @@ async fn retained_floor_answers_the_live_floor_and_pending_collection() {
 async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lowered_by_a_promotable_fork() {
     use proto::incarnation::Opened;
     use rtdb_cell::seal_history::SealHistory;
-    use rtdb_log::{frame_header::RestoredControlFields, restorable_floor::RestorableFloor};
+    use rtdb_log::{frame_header::{FrameCoordinates, RestoredControlFields}, restorable_floor::RestorableFloor};
 
     let fixture = Fixture::new();
     let db = fixture.create("orders", 43).await;
@@ -2769,7 +2774,8 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();
     for at in 1_u64..=3 {
-        writer.append(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).await.unwrap();
+        let frame = evidence_record_at(&(at + 1).to_be_bytes(), None, FrameCoordinates::aligned(1));
+        writer.append(Lsn(at), vec![frame]).await.unwrap();
     }
     let first_fields = RestoredControlFields {
         marker_position: Lsn(4),
@@ -2782,7 +2788,8 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     let (first_record, first_frame, first_opening) = restored_evidence_record(first_fields, [0xd1; 32], b"first");
     writer.append(Lsn(4), vec![first_record]).await.unwrap();
     for at in 5_u64..=6 {
-        writer.append(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).await.unwrap();
+        let frame = evidence_record_at(&(at + 1).to_be_bytes(), None, FrameCoordinates::aligned(1));
+        writer.append(Lsn(at), vec![frame]).await.unwrap();
     }
     let second_fields = RestoredControlFields {
         marker_position: Lsn(7),
@@ -2862,6 +2869,13 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     let chain = route.restore_chain(chain_request).await.unwrap();
     crate::protocol::verbs::directory::restore_chain_reply(chain_request, &chain).unwrap();
     assert_eq!(chain_markers(&chain), vec![(7, 8)]);
+    let Some(proto::restore_chain_page::End::Floor(floor)) = chain.end else { panic!("the older restore is below the floor") };
+    let Some(proto::restorable_floor::Evidence::Exact(sealed)) = &floor.evidence else { panic!("expected an Exact floor") };
+    let floor_address = crate::protocol::seal_evidence::exact_floor_frame(&id, 6, sealed, floor.exact_frame.as_ref().unwrap()).unwrap();
+    assert_eq!(floor_address, Lsn(5));
+    let mut against_wrong_version = floor.clone();
+    against_wrong_version.cut.as_mut().unwrap().position = 5;
+    assert!(crate::protocol::seal_evidence::verify_restorable_floor(&id, &against_wrong_version).is_err());
     assert!(floors.targets.is_empty());
 
     // A promotable fork born at 5 lowers every floor above its birth cut to it.

@@ -5,7 +5,7 @@ use logkeeper_contract::{BatchSeal, Digest32, Lsn, Refusal, SegmentGenesis, Segm
 use rtdb_unit_store::seal_archive::Archive;
 use rtdb_log::{DatabaseLog, log_error, segment_continuity::SegmentContinuation};
 use rtdb_value::coord::Version;
-use {rtdb_value::error::Anomaly, rtdb_log::{sealed_frame::{SealedBirth, SealedFrames, SealedRestore}, writer_seal::{VerifiedSeal, WriterSeal}}};
+use {rtdb_value::error::Anomaly, rtdb_log::{sealed_frame::{SealedBirth, SealedFrame, SealedFrames, SealedRestore}, writer_seal::{VerifiedSeal, WriterSeal}}};
 
 pub struct SealHistory {
     store: Arc<UnitStore>,
@@ -51,9 +51,15 @@ impl SealHistory {
     /// The unit store the history and the lineage manifests are read from.
     pub(crate) fn store(&self) -> &UnitStore { &self.store }
 
-    pub(crate) async fn kept_cut(&self, log: &DatabaseLog, position: u64) -> rtdb_value::error::Result<Option<WriterSeal>> {
+    pub(crate) async fn kept_frame(&self, log: &DatabaseLog, at: Lsn) -> rtdb_value::error::Result<Option<SealedFrame>> {
         let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
-        Ok(archive.cut(position).await?.map(|cut| cut.witness).filter(|witness| witness.genesis.db.same_database(&log.db)))
+        Ok(archive.cut(at.0).await?.filter(|frame| frame.witness.genesis.db.same_database(&log.db)))
+    }
+
+    pub(crate) async fn kept_frame_ranges(&self, log: &DatabaseLog) -> rtdb_value::error::Result<Vec<(Lsn, Lsn)>> {
+        let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
+        let (_, ranges) = archive.certified_ranges().await?;
+        Ok(ranges.into_iter().map(|(first, last)| (Lsn(first), Lsn(last))).collect())
     }
 
     pub(crate) async fn kept_birth(&self, log: &DatabaseLog) -> rtdb_value::error::Result<Option<SealedBirth>> {

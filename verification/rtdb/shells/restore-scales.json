@@ -1,21 +1,35 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/unit-store/src/receipt_seals.rs"],
+      "paths": [
+        "rust/crates/unit-store/src/receipt_seals.rs"
+      ],
       "require": {
         "a restore version resolves through the retained index and authenticates the resulting LSN": "let Some\\(pointer\\) = read\\(store, &restore_version_key\\(domain, database, version\\)\\?\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s+let at = Lsn\\(u64::from_be_bytes\\(pointer\\.as_ref\\(\\)\\.try_into\\(\\)\\.map_err\\(\\|_\\| rtdb_log::seal_pack::malformed\\(\\)\\)\\?\\)\\);\\s+let bytes = read\\(store, &restore_opening_key\\(domain, database, at\\)\\?\\)\\.await\\?\\s+\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?;\\s+let restore = SealedRestore::decode\\(&bytes\\)\\?;\\s+restore\\.verify\\(db\\)\\?;\\s+if restore\\.marker_version\\(\\) != version \\|\\| restore\\.marker_position\\(\\) != at \\{"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/restore_proof.rs"],
+      "paths": [
+        "rust/crates/tx/src/restore_proof.rs"
+      ],
       "require": {
         "an Exact restore cut uses the authenticated version of its signed frame": "&& sealed\\.digest\\(\\) == exact\\.seal\\.frame_digest\\s+&& sealed\\.version\\(\\)\\.is_ok_and\\(\\|bound\\| bound == version\\)"
       }
     },
     {
-      "paths": ["rust/crates/log/src/frame_header.rs"],
+      "paths": [
+        "rust/crates/log/src/frame_header.rs"
+      ],
       "require": {
         "restore caps and predecessor versions are ordered against the marker version": "self\\.cap_position < self\\.marker_version\\s+&& \\(self\\.cap_position > Version\\(0\\) \\|\\| \\(self\\.cap_time_micros\\.is_none\\(\\) && self\\.restore_time_micros\\.is_none\\(\\)\\)\\)\\s+&& self\\.previous_marker\\.is_none_or\\(\\|prev\\| prev > Version\\(0\\) && prev < self\\.marker_version\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_evidence.rs"
+      ],
+      "require": {
+        "an Exact floor resolves a version to a signed home frame": "let frame = exact_floor_frame\\(log, head, history, Version\\(floor\\.position\\)\\)\\.await\\?;\\s+return Ok\\(FloorEvidence::Exact \\{ floor, frame \\}\\);[\\s\\S]*?let found = frame\\.version\\(\\)\\?;\\s+let coordinates = frame\\.frame\\.opening\\.header\\.coordinates\\(\\);\\s+if coordinates\\.stream == FrameStream::Home \\{\\s+if found == version && coordinates\\.ordinal == 0"
       }
     }
   ]

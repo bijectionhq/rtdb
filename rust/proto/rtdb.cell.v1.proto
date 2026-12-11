@@ -725,6 +725,8 @@ message RestorableFloor {
     // The child's Exact birth batch authenticates the parent cut or declared-loss start point in its frame header.
     ForkBirthEvidence fork_birth = 4;
   }
+  // Required with Exact evidence. The signed frame binds cut.position (a version) to its physical LSN.
+  rtdb.data.v1.FrameEvidence exact_frame = 6;
 }
 
 // Hot: one segment, one writer.
