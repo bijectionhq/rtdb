@@ -163,14 +163,33 @@ pub trait OwnerKept: Send + Sync {
 }
 
 /// The refusal of the ordering owner's reservation `refusal` (SHARD-v2 R40, K1), as a typed error: a lapsed turn ends
-/// `Expired` with no effect, and a full book is `CapacityExceeded`.
+/// `Expired` with no effect, and a full book reports the exhausted reservation stock.
 pub fn reservation_refused(refusal: rtdb_typed::reservation::Refusal) -> Anomaly {
     use rtdb_typed::reservation::Refusal;
     match refusal {
         Refusal::Disabled => Anomaly::from_code(crate::errors::RESERVATION_DISABLED, "The ordering owner takes no reservation"),
         Refusal::EmptyFootprint | Refusal::InvalidFootprint =>
             Anomaly::from_code(crate::errors::RESERVATION_FOOTPRINT, "The reservation's footprint cannot be held"),
-        Refusal::CapacityExceeded => Anomaly::capacity_exceeded(),
+        Refusal::StockExhausted(exhaustion) => {
+            use rtdb_value::error::{ConflictKind, Kind, ReservationLimit, ReservationStock};
+
+            let stock = match exhaustion.stock {
+                ReservationStock::Count => "count",
+                ReservationStock::LeaseTime => "lease time",
+            };
+            let limit = match exhaustion.limit {
+                ReservationLimit::HolderLabel => "holder label",
+                ReservationLimit::Tier => "database tier",
+            };
+            Anomaly::from_code(
+                Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion)).code(),
+                format!("Reservation {stock} exceeds the {limit} limit"),
+            )
+        }
+        Refusal::SequenceExhausted => Anomaly::from_code(
+            rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal).code(),
+            "The reservation sequence is exhausted",
+        ),
         Refusal::InvalidTicket => Anomaly::from_code(crate::errors::RESERVATION_INVALID, "The ordering owner holds no live turn for the ticket"),
         Refusal::Expired => Anomaly::from_code(crate::errors::RESERVATION_EXPIRED, "The reserved turn lapsed before its decision"),
     }

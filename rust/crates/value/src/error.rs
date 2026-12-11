@@ -61,6 +61,26 @@ pub const PIN_CONFLICT: &str = "rtdb/pin-conflict";
 /// building one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+pub enum ReservationStock {
+    Count,
+    LeaseTime,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReservationLimit {
+    HolderLabel,
+    Tier,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReservationStockExhaustion {
+    pub stock: ReservationStock,
+    pub limit: ReservationLimit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum AnomalyCategory {
     Incorrect,
     Unsupported,
@@ -246,6 +266,8 @@ pub enum ConflictKind {
     Duplicate,
     /// An ordered capacity condition has no room for this batch.
     CapacityExceeded,
+    /// A reservation exceeded the holder-label or database tier stock.
+    ReservationStockExhausted(ReservationStockExhaustion),
     GenerationEnded,
     /// A route register entry still names the pool requested for retirement.
     PoolNotEmpty,
@@ -482,6 +504,7 @@ impl Kind {
                 | ConflictKind::RowAbsent
                 | ConflictKind::Duplicate
                 | ConflictKind::CapacityExceeded
+                | ConflictKind::ReservationStockExhausted(_)
                 | ConflictKind::GenerationEnded
                 | ConflictKind::PoolNotEmpty
                 | ConflictKind::PoolClosed
@@ -636,6 +659,7 @@ impl Kind {
             Self::Conflict(ConflictKind::GenerationEnded) => "rtdb.error/conflict-generation-ended",
             Self::Conflict(ConflictKind::Duplicate) => "rtdb.error/conflict-duplicate",
             Self::Conflict(ConflictKind::CapacityExceeded) => "rtdb.error/conflict-capacity-exceeded",
+            Self::Conflict(ConflictKind::ReservationStockExhausted(_)) => "rtdb.error/conflict-reservation-stock-exhausted",
             Self::Conflict(ConflictKind::PublicationMoved) => "rtdb.error/conflict-publication-moved",
             Self::Conflict(ConflictKind::PoolNotEmpty) => "rtdb.error/conflict-pool-not-empty",
             Self::Conflict(ConflictKind::PoolClosed) => "rtdb.error/conflict-pool-closed",

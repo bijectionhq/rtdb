@@ -83,6 +83,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             ConflictKind::GenerationEnded => SqlState("40001"),
             ConflictKind::Duplicate => SqlState("23505"),
             ConflictKind::CapacityExceeded => SqlState("23514"),
+            ConflictKind::ReservationStockExhausted(_) => SqlState("53400"),
             ConflictKind::PreparedQueryOutOfDate => SqlState("0A000"),
             ConflictKind::Conflict
             | ConflictKind::Suspended
@@ -236,6 +237,9 @@ mod tests {
         assert_eq!(sqlstate(&Kind::Conflict(ConflictKind::SerializationFailure)), SqlState("40001"));
         assert_eq!(sqlstate(&Kind::Conflict(ConflictKind::AssertFailed)), SqlState("P0004"));
         assert_eq!(sqlstate(&Kind::Conflict(ConflictKind::CapacityExceeded)), SqlState("23514"));
+        use rtdb_value::error::{ReservationLimit, ReservationStock, ReservationStockExhaustion};
+        let exhaustion = ReservationStockExhaustion { stock: ReservationStock::Count, limit: ReservationLimit::HolderLabel };
+        assert_eq!(sqlstate(&Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion))), SqlState("53400"));
         assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration))), SqlState("53400"));
         assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program))), SqlState("54000"));
         assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::NumericValueOutOfRange)), SqlState("22003"));

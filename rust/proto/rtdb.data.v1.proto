@@ -2864,6 +2864,20 @@ message Refusal {
       uint64 headroom = 2;
     }
   }
+  message ReservationStockExhausted {
+    enum Stock {
+      STOCK_UNSPECIFIED = 0;
+      STOCK_COUNT = 1;
+      STOCK_LEASE_TIME = 2;
+    }
+    enum Limit {
+      LIMIT_UNSPECIFIED = 0;
+      LIMIT_HOLDER_LABEL = 1;
+      LIMIT_TIER = 2;
+    }
+    Stock stock = 1;
+    Limit limit = 2;
+  }
   message UnknownTable { Table table = 1; }
   message IncompatibleDefinition {
     uint32 mutation_index = 1;
@@ -3298,6 +3312,8 @@ message Refusal {
     Empty erasure_behind = 92;
     // Staging or its payload key custody holds settlement. Retry EraseStatus for the same erase.
     Empty erase_staging_held = 93;
+    // DEFINITE (NOT_APPLIED): the reservation could not spend its count or lease stock.
+    ReservationStockExhausted reservation_stock_exhausted = 95;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

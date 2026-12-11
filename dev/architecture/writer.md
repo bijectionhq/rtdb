@@ -22,7 +22,9 @@ Standalone openers can set a fixed policy with `DatabaseOpener::with_reservation
 The policy caps the attempt lease and gives each holder-label stock and the ordering authority's tier stock absolute limits for live count and total admitted lease duration.
 The holder key combines the authenticated principal with the opaque class token the application supplies.
 The original lease duration occupies stock until settlement, lapse or an incarnation change, including after a checkpoint or take-over.
-An over-limit offer returns `CapacityExceeded` before issuing a turn or consuming the conflict.
+An over-limit offer returns `ReservationStockExhausted` before issuing a turn or consuming the conflict.
+The refusal identifies count or lease time and the holder-label or tier limit.
+Hosted gRPC reports resource exhaustion and pgwire assigns SQLSTATE `53400`.
 A repeated redemption returns its original grant without another charge.
 The single-log authority appends a conflict redemption before returning a grant.
 Its checkpoint holds the live turns and original grant identities without turning the log into a multiplexed stream.

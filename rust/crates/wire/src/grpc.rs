@@ -25,6 +25,7 @@ pub fn grpc_code(kind: &Kind) -> Code {
             | ForbiddenKind::ConstraintAboveWriter,
         ) => Code::PermissionDenied,
         Kind::Conflict(ConflictKind::Duplicate | ConflictKind::CapacityExceeded | ConflictKind::GenerationEnded) => Code::FailedPrecondition,
+        Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => Code::ResourceExhausted,
         Kind::Conflict(_) => Code::Aborted,
         Kind::Busy(BusyKind::EraseStagingHeld) => Code::FailedPrecondition,
         Kind::Busy(_) => Code::ResourceExhausted,

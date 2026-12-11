@@ -167,6 +167,7 @@ enum ErrorKind {
   ERROR_KIND_CONFLICT_UNIT_ERASED_SINCE_DECISION = 137;
   ERROR_KIND_BUSY_ERASURE_BEHIND = 138;
   ERROR_KIND_BUSY_ERASE_STAGING_HELD = 139;
+  ERROR_KIND_CONFLICT_RESERVATION_STOCK_EXHAUSTED = 140;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is
@@ -211,6 +212,21 @@ message RouteRefusal {
   }
 }
 
+message ReservationStockExhausted {
+  enum Stock {
+    STOCK_UNSPECIFIED = 0;
+    STOCK_COUNT = 1;
+    STOCK_LEASE_TIME = 2;
+  }
+  enum Limit {
+    LIMIT_UNSPECIFIED = 0;
+    LIMIT_HOLDER_LABEL = 1;
+    LIMIT_TIER = 2;
+  }
+  Stock stock = 1;
+  Limit limit = 2;
+}
+
 message ErrorDiagnostics {
   // Present only when a producer diagnosed a delay; used only as a backoff floor on Later.
   optional google.protobuf.Duration retry_after = 1;
@@ -243,4 +259,6 @@ message Error {
   optional uint64 current_root_version = 12;
   // Present for a pool signer and identifies the pool named by the rejected chain.
   optional string root_pool = 13;
+  // Present exactly for ERROR_KIND_CONFLICT_RESERVATION_STOCK_EXHAUSTED.
+  ReservationStockExhausted reservation_stock_exhausted = 14;
 }

@@ -170,8 +170,8 @@
     {
       "paths": ["rust/crates/typed/src/reservation.rs"],
       "require": {
-        "every live lease and the new lease spend absolute tier stock and only matching holders spend holder stock": "(?s)let mut holder = StockLeft::from\\(self\\.holder\\);\\s*let mut tier = StockLeft::from\\(self\\.tier\\);\\s*holder\\.take\\(proposed\\.lease_micros\\)\\?;\\s*tier\\.take\\(proposed\\.lease_micros\\)\\?;\\s*for held in live \\{\\s*tier\\.take\\(held\\.lease_micros\\)\\?;\\s*if held\\.principal == proposed\\.principal && held\\.class == proposed\\.class \\{\\s*holder\\.take\\(held\\.lease_micros\\)\\?;",
-        "each stock independently refuses excess count or lease time": "self\\.count = self\\.count\\.checked_sub\\(1\\)\\.ok_or\\(Refusal::CapacityExceeded\\)\\?;\\s*self\\.lease_micros = self\\.lease_micros\\.checked_sub\\(lease_micros\\)\\.ok_or\\(Refusal::CapacityExceeded\\)\\?;"
+        "every live lease and the new lease spend absolute tier stock and only matching holders spend holder stock": "(?s)let mut holder = StockLeft::from\\(self\\.holder\\);\\s*let mut tier = StockLeft::from\\(self\\.tier\\);\\s*holder\\.take\\(proposed\\.lease_micros, ReservationLimit::HolderLabel\\)\\?;\\s*tier\\.take\\(proposed\\.lease_micros, ReservationLimit::Tier\\)\\?;\\s*for held in live \\{\\s*tier\\.take\\(held\\.lease_micros, ReservationLimit::Tier\\)\\?;\\s*if held\\.principal == proposed\\.principal && held\\.class == proposed\\.class \\{\\s*holder\\.take\\(held\\.lease_micros, ReservationLimit::HolderLabel\\)\\?;",
+        "each stock independently refuses excess count or lease time": "self\\.count = self\\.count\\.checked_sub\\(1\\)\\.ok_or\\(Refusal::StockExhausted\\(\\s*ReservationStockExhaustion \\{ stock: ReservationStock::Count, limit \\},\\s*\\)\\)\\?;\\s*self\\.lease_micros = self\\.lease_micros\\.checked_sub\\(lease_micros\\)\\.ok_or\\(Refusal::StockExhausted\\(\\s*ReservationStockExhaustion \\{ stock: ReservationStock::LeaseTime, limit \\},\\s*\\)\\)\\?;"
       }
     },
     {

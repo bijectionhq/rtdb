@@ -138,7 +138,8 @@ use "./read.allium" as read
 -- The hosted single-log writer reads the control-owned limits for its database when it admits a fresh grant.
 -- An absent or disabled policy refuses new grants while outstanding turns keep their admitted leases.
 -- The charge holds until the attempt settles or the lease lapses.
--- Either count or duration above either limit refuses CapacityExceeded without issuing a turn or consuming the conflict.
+-- Either count or duration above either limit refuses ReservationStockExhausted without issuing a turn or consuming the conflict.
+-- The refusal identifies the exhausted stock and whether the holder-label or the database tier limit applies.
 -- A replay of the same redemption returns the original grant without taking another charge.
 
 value RetryKey {

@@ -2,7 +2,7 @@
 
 use rtdb_value::error::{
     Anomaly, AnomalyCategory, BusyKind, ConflictKind, ForbiddenKind, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
-    InterruptedKind, Overload, RouteRefusal, UnavailableKind,
+    InterruptedKind, Overload, ReservationLimit, ReservationStock, RouteRefusal, UnavailableKind,
 };
 
 use crate::protocol::proto::{
@@ -10,7 +10,8 @@ use crate::protocol::proto::{
     refusal::{
         CapacityExceeded, Duplicate, Erased, Expired, Fenced, Gone, GoneCause, GrantRootRotationStale, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
         OverloadDimension, Overloaded, Reason, RowAbsent, Suspended, Undone, UnknownTable, Unsupported,
-        Unauthorized, VectorUncalibrated, VectorWork, WriterEpochStale,
+        Unauthorized, VectorUncalibrated, VectorWork, WriterEpochStale, ReservationStockExhausted,
+        reservation_stock_exhausted::{Limit as WireReservationLimit, Stock as WireReservationStock},
     },
 };
 
@@ -99,6 +100,16 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         // An ordered capacity condition of the SQL path names no bound and carries no fit/full bit beyond the refusal itself.
         Kind::Conflict(ConflictKind::Duplicate) => Reason::Duplicate(Duplicate::default()),
         Kind::Conflict(ConflictKind::CapacityExceeded) => Reason::CapacityExceeded(CapacityExceeded::default()),
+        Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion)) => Reason::ReservationStockExhausted(ReservationStockExhausted {
+            stock: match exhaustion.stock {
+                ReservationStock::Count => WireReservationStock::Count,
+                ReservationStock::LeaseTime => WireReservationStock::LeaseTime,
+            }.into(),
+            limit: match exhaustion.limit {
+                ReservationLimit::HolderLabel => WireReservationLimit::HolderLabel,
+                ReservationLimit::Tier => WireReservationLimit::Tier,
+            }.into(),
+        }),
         Kind::Conflict(ConflictKind::PublicationMoved) => Reason::PublicationMoved(Empty {}),
         Kind::Busy(BusyKind::StagingExhausted) => Reason::StagingExhausted(Empty {}),
         Kind::Busy(BusyKind::ErasureBehind) => Reason::ErasureBehind(Empty {}),
@@ -400,6 +411,19 @@ mod tests {
             anomaly_refusal(&Anomaly::from_code(PIPELINE_FULL, "")),
             None
         );
+    }
+
+    #[test]
+    fn reservation_stock_refusal_is_distinct_from_an_ordered_bound() {
+        use rtdb_value::error::ReservationStockExhaustion;
+
+        let kind = Kind::Conflict(ConflictKind::ReservationStockExhausted(ReservationStockExhaustion {
+            stock: ReservationStock::LeaseTime, limit: ReservationLimit::Tier,
+        }));
+        let error = Anomaly::from_code(kind.code(), "Reservation stock exhausted");
+        assert_eq!(anomaly_refusal(&error), Some(Reason::ReservationStockExhausted(ReservationStockExhausted {
+            stock: WireReservationStock::LeaseTime.into(), limit: WireReservationLimit::Tier.into(),
+        })));
     }
 
     #[test]

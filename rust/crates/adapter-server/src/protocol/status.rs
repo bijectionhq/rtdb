@@ -129,6 +129,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::RowAbsent(_)
         | Reason::Duplicate(_)
         | Reason::CapacityExceeded(_)
+        | Reason::ReservationStockExhausted(_)
         | Reason::ConstraintAboveWriter(_)
         | Reason::PoolNotEmpty(_)
         | Reason::PoolClosed(_)
@@ -154,7 +155,8 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::LimitExceeded(_)
         | Reason::VectorWork(_) => Code::InvalidArgument,
         Reason::Unsupported(_) => Code::Unimplemented,
-        Reason::Overloaded(_) | Reason::StagingExhausted(_) | Reason::ErasureBehind(_) => Code::ResourceExhausted,
+        Reason::Overloaded(_) | Reason::StagingExhausted(_) | Reason::ErasureBehind(_)
+        | Reason::ReservationStockExhausted(_) => Code::ResourceExhausted,
         Reason::UnitErasedSinceDecision(_) => Code::Aborted,
         Reason::Gone(_)
         | Reason::Moved(_)

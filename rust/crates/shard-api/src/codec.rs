@@ -9,7 +9,7 @@ use rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace};
 use rtdb_value::schema::Schema;
 use rtdb_history::Entry;
 use rtdb_tx::{system_time::{TimeReq, TimeRefusal}, time_window::{TimeWindow, WindowFit}};
-use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, ReservationLimit, ReservationStock, ReservationStockExhaustion, Result}, timestamp::Timestamp};
 use rtdb_wire::shard::v1 as pb;
 use rtdb_shard::{
     reservation::{AfterConflict, Check, ClassToken, Footprint, Grant, Refusal, Rival, Ticket, Turn},
@@ -435,7 +435,13 @@ fn refusal_number(refusal: Refusal) -> u32 {
         Refusal::Disabled => 1,
         Refusal::EmptyFootprint => 2,
         Refusal::InvalidFootprint => 3,
-        Refusal::CapacityExceeded => 4,
+        Refusal::StockExhausted(exhausted) => match (exhausted.stock, exhausted.limit) {
+            (ReservationStock::Count, ReservationLimit::Tier) => 4,
+            (ReservationStock::Count, ReservationLimit::HolderLabel) => 7,
+            (ReservationStock::LeaseTime, ReservationLimit::Tier) => 8,
+            (ReservationStock::LeaseTime, ReservationLimit::HolderLabel) => 9,
+        },
+        Refusal::SequenceExhausted => 10,
         Refusal::InvalidTicket => 5,
         Refusal::Expired => 6,
     }
@@ -446,7 +452,11 @@ fn refusal_from(number: u32) -> Result<Refusal> {
         1 => Refusal::Disabled,
         2 => Refusal::EmptyFootprint,
         3 => Refusal::InvalidFootprint,
-        4 => Refusal::CapacityExceeded,
+        4 => Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count, limit: ReservationLimit::Tier }),
+        7 => Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count, limit: ReservationLimit::HolderLabel }),
+        8 => Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::LeaseTime, limit: ReservationLimit::Tier }),
+        9 => Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::LeaseTime, limit: ReservationLimit::HolderLabel }),
+        10 => Refusal::SequenceExhausted,
         5 => Refusal::InvalidTicket,
         6 => Refusal::Expired,
         _ => return Err(malformed("reservation refusal")),

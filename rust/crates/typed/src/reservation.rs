@@ -9,7 +9,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::{NonZeroU32, NonZeroU64}};
 use bincode::Options;
 use rtdb_index::{footprint::{Effect, Use}, section::IndexDelta, witness::DerivedFootprint};
 use serde::{Deserialize, Serialize};
-use rtdb_value::{hash::Digest, timestamp::Timestamp};
+use rtdb_value::{error::{ReservationLimit, ReservationStock, ReservationStockExhaustion}, hash::Digest, timestamp::Timestamp};
 
 use crate::{filter::Predicate, model::TableName, submit::TableChanges, summary_witness::SummaryWitness};
 
@@ -58,12 +58,12 @@ impl ChargingLimits {
     pub fn require_stock(self, proposed: LiveCharge, live: impl IntoIterator<Item = LiveCharge>) -> Result<(), Refusal> {
         let mut holder = StockLeft::from(self.holder);
         let mut tier = StockLeft::from(self.tier);
-        holder.take(proposed.lease_micros)?;
-        tier.take(proposed.lease_micros)?;
+        holder.take(proposed.lease_micros, ReservationLimit::HolderLabel)?;
+        tier.take(proposed.lease_micros, ReservationLimit::Tier)?;
         for held in live {
-            tier.take(held.lease_micros)?;
+            tier.take(held.lease_micros, ReservationLimit::Tier)?;
             if held.principal == proposed.principal && held.class == proposed.class {
-                holder.take(held.lease_micros)?;
+                holder.take(held.lease_micros, ReservationLimit::HolderLabel)?;
             }
         }
         Ok(())
@@ -82,9 +82,13 @@ impl From<StockLimit> for StockLeft {
 }
 
 impl StockLeft {
-    fn take(&mut self, lease_micros: u64) -> Result<(), Refusal> {
-        self.count = self.count.checked_sub(1).ok_or(Refusal::CapacityExceeded)?;
-        self.lease_micros = self.lease_micros.checked_sub(lease_micros).ok_or(Refusal::CapacityExceeded)?;
+    fn take(&mut self, lease_micros: u64, limit: ReservationLimit) -> Result<(), Refusal> {
+        self.count = self.count.checked_sub(1).ok_or(Refusal::StockExhausted(
+            ReservationStockExhaustion { stock: ReservationStock::Count, limit },
+        ))?;
+        self.lease_micros = self.lease_micros.checked_sub(lease_micros).ok_or(Refusal::StockExhausted(
+            ReservationStockExhaustion { stock: ReservationStock::LeaseTime, limit },
+        ))?;
         Ok(())
     }
 }
@@ -293,7 +297,8 @@ pub enum Refusal {
     Disabled,
     EmptyFootprint,
     InvalidFootprint,
-    CapacityExceeded,
+    StockExhausted(ReservationStockExhaustion),
+    SequenceExhausted,
     InvalidTicket,
     Expired,
 }
@@ -380,8 +385,12 @@ impl Book {
         let lapse = deadline.min(Timestamp(now.0.saturating_add(lease)));
         if lapse <= now { return Err(Refusal::Expired); }
         self.expire(now);
-        if self.entries.len() >= limits.outstanding.get() as usize { return Err(Refusal::CapacityExceeded); }
-        let sequence = self.sequence.checked_add(1).ok_or(Refusal::CapacityExceeded)?;
+        if self.entries.len() >= limits.outstanding.get() as usize {
+            return Err(Refusal::StockExhausted(ReservationStockExhaustion {
+                stock: ReservationStock::Count, limit: ReservationLimit::Tier,
+            }));
+        }
+        let sequence = self.sequence.checked_add(1).ok_or(Refusal::SequenceExhausted)?;
         self.sequence = sequence;
         self.entries.insert(sequence, Reservation { principal: conflict.principal, class, footprint, lapse });
         Ok(Grant { ticket: Ticket { database, sequence, lapse }, lapse, count: 1, lease_micros: lapse.0.abs_diff(now.0) })
@@ -488,12 +497,12 @@ mod tests {
         let charge = |principal, class, lease_micros| LiveCharge { principal: [principal; 32], class: ClassToken([class; 32]), lease_micros };
         let proposed = charge(1, 2, 30);
         assert_eq!(policy.require_stock(proposed, [charge(1, 2, 30)]), Ok(()));
-        assert_eq!(policy.require_stock(proposed, [charge(1, 2, 1); 2]), Err(Refusal::CapacityExceeded));
-        assert_eq!(policy.require_stock(proposed, [charge(1, 2, 31)]), Err(Refusal::CapacityExceeded));
+        assert_eq!(policy.require_stock(proposed, [charge(1, 2, 1); 2]), Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count, limit: ReservationLimit::HolderLabel })));
+        assert_eq!(policy.require_stock(proposed, [charge(1, 2, 31)]), Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::LeaseTime, limit: ReservationLimit::HolderLabel })));
         assert_eq!(policy.require_stock(proposed, [charge(1, 3, 60), charge(7, 2, 60)]), Ok(()));
-        assert_eq!(policy.require_stock(proposed, [charge(1, 3, 61), charge(7, 2, 60)]), Err(Refusal::CapacityExceeded));
+        assert_eq!(policy.require_stock(proposed, [charge(1, 3, 61), charge(7, 2, 60)]), Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::LeaseTime, limit: ReservationLimit::Tier })));
         assert_eq!(policy.require_stock(proposed, [charge(1, 3, 1); 3]), Ok(()));
-        assert_eq!(policy.require_stock(proposed, [charge(1, 3, 1); 4]), Err(Refusal::CapacityExceeded));
+        assert_eq!(policy.require_stock(proposed, [charge(1, 3, 1); 4]), Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count, limit: ReservationLimit::Tier })));
     }
 
     /// SHARD-v2 R40: a footprint a durable record carries decodes to the footprint it encoded, and bytes that are not exactly one

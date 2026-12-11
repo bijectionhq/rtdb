@@ -1192,7 +1192,9 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
         incarnation, position: basis.position().saturating_sub(1), attempt: [6; 32], guard: 0,
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
     let full = writer.redeem_local_conflict(epoch, earlier, class, deadline).await.unwrap_err();
-    assert_eq!(full.code, rtdb_value::error::Anomaly::capacity_exceeded().code);
+    assert_eq!(full.kind, Kind::Conflict(ConflictKind::ReservationStockExhausted(rtdb_value::error::ReservationStockExhaustion {
+        stock: rtdb_value::error::ReservationStock::Count, limit: rtdb_value::error::ReservationLimit::HolderLabel,
+    })));
     assert_eq!(writer.head().cut(), before);
     let competing = GuardedWrite::adapter(
         [7; 32], submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"second")]),
@@ -1305,7 +1307,9 @@ async fn the_open_writer_uses_current_control_limits_for_first_grants() {
     *policy.0.lock().unwrap() = Some(ChargingLimits { tier, ..enabled });
     let before = writer.head().cut();
     let full = writer.redeem_local_conflict(epoch, next.clone(), ClassToken([6; 32]), deadline).await.unwrap_err();
-    assert_eq!(full.code, rtdb_value::error::Anomaly::capacity_exceeded().code);
+    assert_eq!(full.kind, Kind::Conflict(ConflictKind::ReservationStockExhausted(rtdb_value::error::ReservationStockExhaustion {
+        stock: rtdb_value::error::ReservationStock::LeaseTime, limit: rtdb_value::error::ReservationLimit::Tier,
+    })));
     assert_eq!(writer.head().cut(), before);
 
     *policy.0.lock().unwrap() = None;

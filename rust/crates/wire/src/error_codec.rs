@@ -6,12 +6,13 @@ use prost::Message;
 use rtdb_value::error::{
     Anomaly, BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind,
     InterruptedKind, Kind, LimitKind as NativeLimit, NotFoundKind, OutcomeEffect as NativeEffect,
-    Overload, RouteRefusal as NativeRoute, UnavailableKind, UnsupportedKind,
+    Overload, ReservationLimit, ReservationStock, ReservationStockExhaustion, RouteRefusal as NativeRoute, UnavailableKind, UnsupportedKind,
 };
 
 use crate::error::v1::{
     Error, ErrorDiagnostics, ErrorKind, LimitKind as WireLimit, OutcomeEffect as WireEffect,
-    OverloadDimension as WireOverload,
+    OverloadDimension as WireOverload, ReservationStockExhausted,
+    reservation_stock_exhausted::{Limit as WireReservationLimit, Stock as WireReservationStock},
     Moved as WireMoved, RouteRefusal as WireRoute, route_refusal::Refusal as WireRouteOneof,
 };
 
@@ -126,6 +127,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Conflict(ConflictKind::GenerationEnded) => ErrorKind::ConflictGenerationEnded,
         Kind::Conflict(ConflictKind::Duplicate) => ErrorKind::ConflictDuplicate,
         Kind::Conflict(ConflictKind::CapacityExceeded) => ErrorKind::ConflictCapacityExceeded,
+        Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => ErrorKind::ConflictReservationStockExhausted,
         Kind::Conflict(ConflictKind::PublicationMoved) => ErrorKind::ConflictPublicationMoved,
         Kind::Busy(BusyKind::StagingExhausted) => ErrorKind::BusyStagingExhausted,
         Kind::Busy(BusyKind::ErasureBehind) => ErrorKind::BusyErasureBehind,
@@ -268,6 +270,32 @@ fn native_duration(delay: &prost_types::Duration) -> Option<Duration> {
     Some(Duration::new(delay.seconds as u64, delay.nanos as u32))
 }
 
+fn wire_reservation_stock(exhaustion: ReservationStockExhaustion) -> ReservationStockExhausted {
+    let stock = match exhaustion.stock {
+        ReservationStock::Count => WireReservationStock::Count,
+        ReservationStock::LeaseTime => WireReservationStock::LeaseTime,
+    };
+    let limit = match exhaustion.limit {
+        ReservationLimit::HolderLabel => WireReservationLimit::HolderLabel,
+        ReservationLimit::Tier => WireReservationLimit::Tier,
+    };
+    ReservationStockExhausted { stock: stock.into(), limit: limit.into() }
+}
+
+fn native_reservation_stock(wire: &ReservationStockExhausted) -> Option<ReservationStockExhaustion> {
+    let stock = match WireReservationStock::try_from(wire.stock).ok()? {
+        WireReservationStock::Count => ReservationStock::Count,
+        WireReservationStock::LeaseTime => ReservationStock::LeaseTime,
+        WireReservationStock::Unspecified => return None,
+    };
+    let limit = match WireReservationLimit::try_from(wire.limit).ok()? {
+        WireReservationLimit::HolderLabel => ReservationLimit::HolderLabel,
+        WireReservationLimit::Tier => ReservationLimit::Tier,
+        WireReservationLimit::Unspecified => return None,
+    };
+    Some(ReservationStockExhaustion { stock, limit })
+}
+
 /// Canonical single encoder from Foundation `Anomaly` to `rtdb.error.v1.Error`.
 pub fn encode_anomaly(native: &Anomaly) -> Error {
     let kind = &native.kind;
@@ -294,6 +322,10 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
         root_version: root.map(|root| root.version),
         current_root_version: root.and_then(|root| root.current_version),
         root_pool: root.and_then(|root| root.pool).map(str::to_owned),
+        reservation_stock_exhausted: match kind {
+            Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion)) => Some(wire_reservation_stock(*exhaustion)),
+            _ => None,
+        },
     }
 }
 
@@ -427,6 +459,9 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::ConflictGenerationEnded => Kind::Conflict(ConflictKind::GenerationEnded),
         ErrorKind::ConflictDuplicate => Kind::Conflict(ConflictKind::Duplicate),
         ErrorKind::ConflictCapacityExceeded => Kind::Conflict(ConflictKind::CapacityExceeded),
+        ErrorKind::ConflictReservationStockExhausted => wire.reservation_stock_exhausted.as_ref()
+            .and_then(native_reservation_stock)
+            .map_or(Kind::Fault(FaultKind::Internal), |exhaustion| Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion))),
         ErrorKind::ConflictPublicationMoved => Kind::Conflict(ConflictKind::PublicationMoved),
         ErrorKind::BusyStagingExhausted => Kind::Busy(BusyKind::StagingExhausted),
         ErrorKind::BusyErasureBehind => Kind::Busy(BusyKind::ErasureBehind),
@@ -715,6 +750,19 @@ mod tests {
             let decoded = decode_error_bytes(&encode_error_bytes(&Anomaly::from_code(Code::new("rtdb.test/leaf", kind.clone()), "leaf"))).unwrap();
             assert_eq!(decoded.kind, kind);
             assert_eq!(decoded.limit(), kind.limit());
+        }
+    }
+
+    #[test]
+    fn reservation_stock_preserves_both_dimensions_and_requires_them() {
+        for stock in [ReservationStock::Count, ReservationStock::LeaseTime] {
+            for limit in [ReservationLimit::HolderLabel, ReservationLimit::Tier] {
+                let kind = Kind::Conflict(ConflictKind::ReservationStockExhausted(ReservationStockExhaustion { stock, limit }));
+                let wire = encode_anomaly(&Anomaly::from_code(kind.code(), "Reservation stock exhausted"));
+                assert_eq!(wire.kind, i32::from(ErrorKind::ConflictReservationStockExhausted));
+                assert_eq!(decode_anomaly(&wire).kind, kind);
+                assert_eq!(decode_anomaly(&Error { reservation_stock_exhausted: None, ..wire }).kind, Kind::Fault(FaultKind::Internal));
+            }
         }
     }
 
