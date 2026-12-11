@@ -14,6 +14,8 @@ The persisted catalog leaf records a separate immutable source version line for 
 All catalogs of one placed database use its home catalog as the version line of files they publish.
 A fork starts a new version line for its own publications and preserves the line of each referenced file.
 Readmission changes the current admission producer and preserves the source version line when it keeps the original bytes.
+`catalog/pages/compose.rs` owns the bounded catalog's merge fence, merge composition and birth composition.
+Merge composition installs the merged tables and records the completed merge in the same catalog image.
 
 ## Segment unit filters
 

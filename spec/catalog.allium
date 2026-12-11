@@ -6,6 +6,8 @@
 -- A newly introduced set of files from a fork or a shard merge invalidates inherited pruning evidence.
 -- Catalog admission requires each live file's trie key and retains its parsed data-through version.
 -- A composed birth includes every contributing file's data-through in its cap floor.
+-- Home contributes cells absent from the other owners' shares and every cell of a table placed at Home.
+-- The child owns all places and inherits no shard roots.
 -- A fork or restore read judges an inherited file by its admitted data-through version.
 -- Every new data segment carries a filter of the erased-unit digests attached to its written put versions.
 -- Flush and compaction build that filter from their final output pages, including retained historical versions.

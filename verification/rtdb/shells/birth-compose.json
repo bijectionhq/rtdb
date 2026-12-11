@@ -13,7 +13,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages.rs"
+        "rust/crates/fold-persisted/src/catalog/pages/compose.rs"
       ],
       "require": {
         "a birth's cap reaches every listing's composed files, home's image's included (SHARD-v2 R60 P1 §4)": "for\\s+\\(listing,\\s*share\\)\\s+in\\s+&listings\\s*\\{\\s*cap_floor\\s*=\\s*cap_floor\\.max\\(contributed_through\\(listing,\\s*share\\)\\);",

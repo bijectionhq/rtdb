@@ -839,9 +839,6 @@ async fn a_merge_composes_once_at_its_adopted_and_its_masks_and_merges_survive_a
         "each file reads back the cells it is read at");
 }
 
-/// SHARD-v2 R60 P1 §4 (unrun; fixtures guessed: an owner split off home is home's image re-identified, flushing beside
-/// the file it lists by reference): a birth reads each file at the union of its listings' masks within their shares,
-/// keeps every file inherited, lists no shard root and caps at the highest data-through, home's image's included.
 #[tokio::test]
 async fn a_birth_composes_home_and_each_owner_at_their_shares_and_lists_no_shard_root() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
@@ -850,7 +847,15 @@ async fn a_birth_composes_home_and_each_owner_at_their_shares_and_lists_no_shard
     let empty = BoundedCatalog::empty(database_id(), placed_registry(), store.clone(), names.clone(), Arc::clone(&cache));
     let home = empty.step(Version(2), &flush(0, 1, 101)).unwrap();
     let owner_id = shard_catalog_id(database_id(), ShardId(1));
-    let owner = home.with_catalog_id(owner_id).step(Version(3), &flush(1, 2, 100)).unwrap();
+    let owner_base = home.with_catalog_id(owner_id);
+    let places = vec![PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: None }];
+    let owner = owner_base.step(Version(3), &flush(1, 2, 100)).unwrap()
+        .with_places(Some(places.clone())).unwrap();
+    let root = written(&owner, &owner_base, &store).await;
+    let home = home.with_shard_roots(vec![ShardRoot {
+        shard: ShardId(1), places, root, frontier: Version(3), through: Lsn(3),
+    }]).unwrap();
+    assert_eq!(home.shard_roots().len(), 1);
     let child = SpaceId([4; 32]);
     let born = home.compose_birth(child, Version(5), &[(&owner, upper_cells())]).await.unwrap();
     let catalog = &born.catalog;

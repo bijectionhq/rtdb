@@ -16,7 +16,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages.rs"
+        "rust/crates/fold-persisted/src/catalog/pages/compose.rs"
       ],
       "require": {
         "the catalog routes its pending merges into every table's decide and fold, none for a table placed at Home (SHARD-v2 R60 P1 R1)": "if\\s+self\\.schema\\.placement\\(table\\)\\.is_home\\(\\)\\s*\\{\\s*MergeFence::NONE\\s*\\}\\s*else\\s*\\{\\s*MergeFence::of\\(&self\\.root\\.merges\\.pending\\)\\s*\\}",
