@@ -401,6 +401,8 @@ rule RecordInPlaceRestore {
     -- A chain whose oldest entry names a loss successor's first version F′ ends at that successor's signed SucceedsLoss birth, whose frame places its own line at F′ above its log position; no Restored record holds F′, and the incarnation it opened is the birth.
     -- A restore requested by time selects the last surviving version at or before that time.
     -- At the inherited floor's time a later surviving version wins over the inherited cut.
+    -- A scoped cold restore marker is the first frame after the root it restores in the home log.
+    -- Replay checks adjacency in log positions and records the marker and surviving cut in database versions.
     -- Forks and restores retain versions through their selected cut, ordered by system time then version.
     -- The lineage birth records each shared prefix by version, including at a declared-loss succession.
     -- The fork's folded ancestry ends at its selected cut even when it references a later checkpoint.

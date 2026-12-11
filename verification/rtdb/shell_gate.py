@@ -18131,6 +18131,8 @@ class ShellTests(unittest.TestCase):
              "if point.cut.basis.version.0 > basis {", "if false {"),
             ("the birth proof verifies the childs opening at its singleton batch", "if seal.last != genesis.base || seal.previous_last",
              "if seal.last < genesis.base || seal.previous_last"),
+            ("scoped cold restore replay compares the restored root and marker in physical log positions",
+             "|| next(Lsn(at.0)).ok() != Some(lsn)", "|| at.0.checked_add(1) != Some(frame_version.0)"),
             ("restore replay checks cut proof and lineage before applying the fold",
              "|| !matches_basis || !crate::restore_proof::authenticates_restore(proof, scope.database, position, scope.cut_time_micros)", ""),
             ("the saved proof and exact marker are checked before exposure",

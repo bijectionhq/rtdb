@@ -1168,7 +1168,6 @@ impl Committed {
                         if let Some(scope) = &scope_change {
                             use rtdb_history::lineage::restore::RestoreCutProof;
 
-                            let marker = frame_version.0;
                             let proof = scope.proof.as_ref().ok_or_else(|| invalid("A restore frame has no receipt for its surviving cut"))?;
                             let meta = &self.transactions.head().meta;
                             let matches_basis = match proof {
@@ -1179,7 +1178,7 @@ impl Committed {
                                 _ => true,
                             };
                             if scope.database != self.transactions.head().cut().basis.database_id()
-                                || scope.successor_epoch != entry.epoch.0 || at.0.checked_add(1) != Some(marker)
+                                || scope.successor_epoch != entry.epoch.0 || next(Lsn(at.0)).ok() != Some(lsn)
                                 || scope.cut_time_micros.map_or(
                                     cap != i64::MIN && !matches!(proof, RestoreCutProof::ForkBirth(_)),
                                     |time| time != cap,
@@ -1651,6 +1650,42 @@ mod scan_tests {
 #[cfg(test)]
 mod stream_index_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn scoped_restore_replay_checks_root_adjacency_on_the_offset_log() {
+        use rtdb_history::lineage::{Restored, restore::{RestoreCutProof, RestoreScopeChange}};
+        use rtdb_value::coord::{Cut, TimedCut};
+
+        let database = Uuid::from_u128(42);
+        let catalogs = crate::follower::tests::test_catalogs();
+        let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
+        let meta = head.meta.advance(TimedCut {
+            basis: Cut::new(*database.as_bytes(), 47), system_time: Timestamp(100),
+        }).unwrap();
+        let head = head.with_meta(Arc::new(meta));
+        let marker_lsn = Lsn(8);
+        let marker_version = Version(48);
+        let coordinates = FrameCoordinates::aligned_at(marker_lsn, marker_version).unwrap();
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), marker_lsn, None).await.unwrap();
+        state.prepared_census = Some((marker_version, state.transactions.head().meta.census_fold().clone()));
+        let marker = |root_lsn| Entry {
+            epoch: WriterEpoch(2), witnessed: Vec::new(), fork: None, coordinates, record: Record::Beacon,
+            sections: rtdb_history::Entry::single(&Restored {
+                cap: i64::MIN, position: Version(0), at: root_lsn, root: [0; 32], kept: None, previous_marker: None,
+                scope_change: Some(RestoreScopeChange {
+                    database: *database.as_bytes(), retry_digest: [0; 32], predecessor_epoch: 1, successor_epoch: 2,
+                    pool: "pool".into(), cell: "cell".into(), cut_time_micros: None, proof: Some(RestoreCutProof::Genesis), kept_database: None,
+                }),
+            }).unwrap(),
+        };
+
+        let refused = state.apply(marker_lsn, marker(rtdb_value::coord::Lsn(47)), 0).await.err().unwrap();
+        assert_eq!(refused.code, crate::errors::MULTI_REPLAY);
+        assert_eq!(state.head, Lsn(7));
+        state.apply(marker_lsn, marker(rtdb_value::coord::Lsn(7)), 0).await.unwrap();
+        assert_eq!(state.head, marker_lsn);
+        assert_eq!(state.transactions.head().meta.last_restore_marker(), Some(marker_version));
+    }
 
     #[test]
     fn a_frame_of_another_stream_lies_in_no_home_log() {
