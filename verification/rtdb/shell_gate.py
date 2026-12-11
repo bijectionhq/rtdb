@@ -9386,8 +9386,8 @@ class ShellTests(unittest.TestCase):
             ("hosted submit decodes the caller ticket and opaque standing once",
              "Ticket::new(database, ticket.sequence, lapse)", ("Ticket::new(database, ticket.sequence + 1, lapse)",)),
             ("the database adapter passes the turn to the writer",
-             "self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, work, speculation).await?",
-             ("self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), work, speculation).await?",
+             "self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences).await?",
+             ("self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, Default::default(), work, speculation, fences).await?",
               "self.writes.adapter_submit(epoch, principal, submit, seal, grant, visibility).await?")),
             ("every owner's decision that carries a turn is ordered by home's one reservation sequence (SHARD-v2 R40)",
              "Ok(TurnOrder { turn: check.turn, defer: check.defer(changes, delta) })",
@@ -20039,8 +20039,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "suspension", "the hosted writer orders the same transaction that the suspended wake can classify",
-            "})?.bind(writer.db_log);",
-            ("})?.bind(rtdb_value::coord::LogId::from_bytes([0; 32]));",),
+            "let submit = transaction.bind(writer.db_log);",
+            ("let submit = transaction.bind(rtdb_value::coord::LogId::from_bytes([0; 32]));",),
         )
 
     def test_submit_reader_scope_is_admitted_bound_and_replayed(self):
@@ -20081,8 +20081,8 @@ class ShellTests(unittest.TestCase):
              "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
              "self.visibility.get(table).map(String::as_str)"),
             ("a typed submit places the admitted principal scope on the writer decision",
-             "self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, &self.cancellation",
-             "ReaderScope::Unrestricted.for_decision(), turn, work, speculation, &self.cancellation"),
+             "self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, fences, &self.cancellation",
+             "ReaderScope::Unrestricted.for_decision(), turn, work, speculation, fences, &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 

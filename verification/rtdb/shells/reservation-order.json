@@ -227,7 +227,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "the hosted submit orders under exactly its decoded ticket and opaque standing": "(?s)async fn submit_bound.*?let turn = order\\.turn\\?;\\s*let epoch = self\\.writer_epoch\\.unwrap_or\\(writer\\.epoch\\.0\\);\\s*let grant = submit_grant\\(&self\\.principal\\);.*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, seal, grant,\\s*self\\.principal\\.decision_visibility\\(self\\.database\\.name\\(\\), order\\.reader_scope_token\\), turn, work, speculation, &self\\.cancellation,"
+        "the hosted submit orders under exactly its decoded ticket and opaque standing": "(?s)async fn submit_bound.*?let turn = order\\.turn\\?;\\s*let epoch = self\\.writer_epoch\\.unwrap_or\\(writer\\.epoch\\.0\\);\\s*let grant = submit_grant\\(&self\\.principal\\);.*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, seal, grant,\\s*self\\.principal\\.decision_visibility\\(self\\.database\\.name\\(\\), order\\.reader_scope_token\\), turn, work, speculation, fences, &self\\.cancellation,"
       }
     },
     {
@@ -235,7 +235,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the database adapter passes the turn to the writer": "self\\.writes\\.adapter_submit_ordered\\(epoch, principal, submit, seal, grant, visibility, turn, work, speculation\\)\\.await\\?"
+        "the database adapter passes the turn to the writer": "self\\.writes\\.adapter_submit_with_fences\\(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences\\)\\.await\\?"
       }
     },
     {
