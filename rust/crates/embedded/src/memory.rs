@@ -1264,6 +1264,24 @@ mod tests {
     }
 
     #[test]
+    fn r97_a_short_unit_leaves_the_embedded_retry_key_available() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        let before = db.head;
+        let mut request = Submit {
+            database_id: LogId::of(DatabaseId(db.id)).bytes(),
+            retry_key: vec![2; 16], guards: vec![], alternative: None, within: None,
+            ops: vec![put(1, "body", &[0; 7])],
+        };
+        let visibility = DecisionVisibility::unrestricted();
+        assert_eq!(db.submit(&request, [4; 32], &visibility, Timestamp(2)), Err(Refusal::UnitIdTooShort));
+        assert_eq!(db.head, before);
+
+        request.ops = vec![put(1, "body", &[0; 8])];
+        assert!(matches!(db.submit(&request, [4; 32], &visibility, Timestamp(2)), Ok(Evidence::Applied { .. })));
+    }
+
+    #[test]
     fn embedded_bound_clearance_follows_the_committed_total_entry_after_replacement_and_expiry() {
         use rtdb_typed::model::TotalBound;
         use rtdb_value::labels::ReaderScopeToken;
@@ -1289,7 +1307,7 @@ mod tests {
         let old = ReaderScopeToken([1; 32]);
         let new = ReaderScopeToken([2; 32]);
         let charge = |id, amount, token: ReaderScopeToken, expires| {
-            let Mutation::Put { table, mut row } = put(id, "escrow", b"u") else { unreachable!() };
+            let Mutation::Put { table, mut row } = put(id, "escrow", b"fixture/u") else { unreachable!() };
             row.expires = expires;
             row.columns.insert("amount".into(), Term::Value(Value::Int64(amount)));
             row.columns.insert("scopes".into(), Term::Value(Value::Binary(token.0.to_vec())));
@@ -1344,7 +1362,7 @@ mod tests {
         };
         let scope = DecisionVisibility::unrestricted();
         assert!(matches!(db.submit(&request(2), [4; 32], &scope, Timestamp(2)), Ok(Evidence::Validated { .. })));
-        apply(&mut db, 3, vec![census_put(&99u32.to_be_bytes(), 1, b"subject")]);
+        apply(&mut db, 3, vec![census_put(&99u32.to_be_bytes(), 1, b"unit/subject")]);
         assert_eq!(db.submit(&request(4), [4; 32], &scope, Timestamp(4)), Err(Refusal::AssertFailed { guard: 0 }));
     }
 
@@ -1400,7 +1418,7 @@ mod tests {
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![census_put(b"b", 1, b"x"), census_put(b"z", 2, b"y")]);
+        apply(&mut db, 2, vec![census_put(b"b", 1, b"fixture/x"), census_put(b"z", 2, b"fixture/y")]);
         let after = db.cut().basis.version();
         let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after, until: Timestamp(100) };
         db.pin_feed(hold, b"reader", Timestamp(3)).unwrap();
@@ -1411,7 +1429,7 @@ mod tests {
         let first = page(&db, Start::Head, 1).unwrap();
         assert_eq!(first.places, [b"b".to_vec()]);
         let Next::HeldRange { continuation: Some(cursor), witness: prefix } = first.next else { panic!("expected a continuation") };
-        apply(&mut db, 4, vec![census_put(b"b", 3, b"extra"), census_put(b"c", 1, b"transient")]);
+        apply(&mut db, 4, vec![census_put(b"b", 3, b"unit/extra"), census_put(b"c", 1, b"transient")]);
         apply(&mut db, 5, vec![Mutation::Delete { table: table(), place: b"c".to_vec(), id: vec![1] }]);
         assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().basis.version(), after);
         assert!(matches!(census_guard(&mut db, 6, prefix.clone()), Ok(Evidence::Validated { .. })));
@@ -1420,7 +1438,7 @@ mod tests {
         assert!(last.cut.basis.version() > first.cut.basis.version());
         assert_eq!(last.places, [b"c".to_vec(), b"z".to_vec()]);
         let Next::HeldRange { continuation: None, witness: tail } = last.next else { panic!("expected the final range") };
-        apply(&mut db, 7, vec![census_put(b"a", 1, b"prefix")]);
+        apply(&mut db, 7, vec![census_put(b"a", 1, b"unit/prefix")]);
         assert_eq!(census_guard(&mut db, 8, prefix), Err(Refusal::AssertFailed { guard: 0 }));
         assert!(matches!(census_guard(&mut db, 9, tail.clone()), Ok(Evidence::Validated { .. })));
 
@@ -1441,7 +1459,7 @@ mod tests {
             outstanding: std::num::NonZeroU32::new(1).unwrap(), attempt_lease_micros: std::num::NonZeroU64::new(100).unwrap(),
         });
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![census_put(b"b", 1, b"base"), census_put(b"z", 2, b"tail")]);
+        apply(&mut db, 2, vec![census_put(b"b", 1, b"unit/base"), census_put(b"z", 2, b"unit/tail")]);
         let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: db.cut().basis.version(), until: Timestamp(100) };
         db.pin_feed(hold, b"reader", Timestamp(3)).unwrap();
         let page = |db: &MemoryDatabase, limit: usize| complete(db.place_census(Request {
@@ -1464,7 +1482,7 @@ mod tests {
 
         apply(&mut db, 6, vec![Mutation::Delete { table: table(), place: b"b".to_vec(), id: vec![1] }]);
         apply(&mut db, 7, vec![census_put(b"b", 4, b"different row at a retained place")]);
-        apply(&mut db, 8, vec![census_put(b"a", 5, b"occupied since the original page"), census_put(b"d", 6, b"unread")]);
+        apply(&mut db, 8, vec![census_put(b"a", 5, b"occupied since the original page"), census_put(b"d", 6, b"unit/unread")]);
         let fresh = page(&db, 2);
         assert_eq!(fresh.places, [b"a".to_vec(), b"b".to_vec()]);
         let Next::HeldRange { witness, continuation: Some(_) } = fresh.next else { panic!("expected a refreshed prefix") };
@@ -1495,20 +1513,20 @@ mod tests {
         assert!(empty.places.is_empty());
         assert!(matches!(empty.next, Next::Witness(_)));
 
-        apply(&mut db, 2, vec![census_put(b"a", 1, b"x"), census_put(b"b", 2, b"y")]);
+        apply(&mut db, 2, vec![census_put(b"a", 1, b"fixture/x"), census_put(b"b", 2, b"fixture/y")]);
         apply(&mut db, 3, vec![Mutation::Delete { table: table(), place: b"a".to_vec(), id: vec![1] }]);
         let first = census_page(&db, Start::Head, 1).unwrap();
         assert_eq!(first.places, vec![b"a".to_vec()]);
         let Next::Continuation(cursor) = first.next else { panic!("expected a continuation") };
 
-        apply(&mut db, 4, vec![census_put(b"b", 3, b"y")]);
+        apply(&mut db, 4, vec![census_put(b"b", 3, b"fixture/y")]);
         let second = census_page(&db, Start::Resume(cursor.clone()), 1).unwrap();
         assert_eq!(second.cut, first.cut);
         assert_eq!(second.places, vec![b"b".to_vec()]);
         let Next::Witness(sealed) = second.next else { panic!("expected a witness") };
         assert!(matches!(census_guard(&mut db, 5, sealed.clone()), Ok(Evidence::Validated { .. })));
 
-        apply(&mut db, 6, vec![census_put(b"c", 1, b"z")]);
+        apply(&mut db, 6, vec![census_put(b"c", 1, b"fixture/z")]);
         let repeated = census_page(&db, Start::Resume(cursor), 2).unwrap();
         assert_eq!(repeated.cut, first.cut);
         assert_eq!(repeated.places, vec![b"b".to_vec()]);
@@ -1525,16 +1543,16 @@ mod tests {
 
         let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut parent, 1, vec![definition()]);
-        apply(&mut parent, 2, vec![census_put(b"a", 1, b"subject"), census_put(b"b", 2, b"other")]);
+        apply(&mut parent, 2, vec![census_put(b"a", 1, b"unit/subject"), census_put(b"b", 2, b"unit/other")]);
         apply(&mut parent, 3, vec![Mutation::Delete { table: table(), place: b"a".to_vec(), id: vec![1] }]);
         let cap = parent.cut().basis.position();
-        apply(&mut parent, 4, vec![census_put(b"parent-later", 3, b"other")]);
+        apply(&mut parent, 4, vec![census_put(b"parent-later", 3, b"unit/other")]);
 
         let filter = ForkFilter::new(vec![ForkFilterEntry::new(
             table().table_ref(), Selector::Places([b"a".to_vec()].into()), None,
         ).unwrap()]).unwrap();
         let mut child = parent.fork([2; 16], cap, [8; 32], Some(&filter)).unwrap();
-        apply(&mut child, 5, vec![census_put(b"c", 4, b"other")]);
+        apply(&mut child, 5, vec![census_put(b"c", 4, b"unit/other")]);
         assert_eq!(census_page(&child, Start::At(cap), 8).unwrap().places, vec![b"a".to_vec()]);
         assert_eq!(census_page(&child, Start::Head, 8).unwrap().places, vec![b"a".to_vec(), b"c".to_vec()]);
 
@@ -1544,7 +1562,7 @@ mod tests {
         let rtdb_typed::place_census::Next::Witness(sealed) = last.next else { panic!("expected a witness") };
 
         apply(&mut parent, 6, vec![Mutation::Erase(EraseUnits {
-            units: [b"subject".to_vec()].into(), permit: [1; 32], hold: None,
+            units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None,
         })]);
         assert!(census_page(&child, Start::Resume(cursor), 1).is_err());
         assert_eq!(census_guard(&mut child, 7, sealed), Err(Refusal::InvalidReadWitness));
@@ -1558,7 +1576,7 @@ mod tests {
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![census_put(b"a", 1, b"x"), census_put(b"b", 2, b"y")]);
+        apply(&mut db, 2, vec![census_put(b"a", 1, b"fixture/x"), census_put(b"b", 2, b"fixture/y")]);
         let Next::Continuation(cursor) = census_page(&db, Start::Head, 1).unwrap().next else {
             panic!("expected a continuation")
         };
@@ -1584,25 +1602,25 @@ mod tests {
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![put(1, "first", b"subject"), put(2, "other", b"other")]);
+        apply(&mut db, 2, vec![put(1, "first", b"unit/subject"), put(2, "other", b"unit/other")]);
         let basis = db.cut().basis.position();
-        apply(&mut db, 3, vec![put(1, "replacement", b"other"), put(3, "new", b"subject")]);
+        apply(&mut db, 3, vec![put(1, "replacement", b"unit/other"), put(3, "new", b"unit/subject")]);
 
         let mut query = Query { shape: Shape::Count, ..text() };
         query.predicate.places.clear();
-        query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"subject".to_vec()) });
+        query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/subject".to_vec()) });
         let read = |at| complete(db.read(std::slice::from_ref(&query), at, &ReaderScope::Unrestricted, 1024, Timestamp(3), None))
             .unwrap().result.answers.remove(0).answer;
         assert_eq!(read(Some(basis)), Answer::Count(1));
         assert_eq!(read(None), Answer::Count(1));
 
         let state = db.retained(basis).unwrap();
-        let erased = BTreeSet::from([UnitDigest::of(b"subject")]);
+        let erased = BTreeSet::from([UnitDigest::of(b"unit/subject")]);
         let source = source::MemorySections::new(db.id, db.timed_cut(basis, state), &ReaderScope::Unrestricted, state, &state.carries, &erased);
         let mut budget = source::Budget::new(1024);
-        let range = rtdb_typed::seek::unit_entries(b"subject");
+        let range = rtdb_typed::seek::unit_entries(b"unit/subject");
         let keys = complete(read::SectionSource::keys(&source, read::KeyIndex::Units, &table(), vec![range], None, &mut budget)).unwrap();
-        assert_eq!(keys, vec![rtdb_typed::seek::units_key(b"subject", &rtdb_value::place::row_key(b"one", &[1]))]);
+        assert_eq!(keys, vec![rtdb_typed::seek::units_key(b"unit/subject", &rtdb_value::place::row_key(b"one", &[1]))]);
         let rows = complete(read::SectionSource::rows(
             &source, &state.tables[&table()].def,
             vec![rtdb_typed::seek::row_point(&rtdb_value::place::row_key(b"one", &[1]))], None, &mut budget,
@@ -1616,9 +1634,9 @@ mod tests {
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![put(1, "kept", b"subject"), put(2, &"unrelated".repeat(1024), b"other")]);
+        apply(&mut db, 2, vec![put(1, "kept", b"unit/subject"), put(2, &"unrelated".repeat(1024), b"unit/other")]);
         let mut named = Query { shape: Shape::Count, ..text() };
-        named.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"subject".to_vec()) });
+        named.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/subject".to_vec()) });
         let mut broad = named.clone();
         broad.predicate.places.clear();
         broad.predicate.filter = None;
@@ -1650,7 +1668,7 @@ mod tests {
             GenerationUnit { protection, generation: 12 }.to_unit()
         }).collect::<Vec<_>>();
         let put_generation = |generation: GenerationUnit| {
-            let Mutation::Put { table, mut row } = put(1, "protected", b"subject") else { unreachable!() };
+            let Mutation::Put { table, mut row } = put(1, "protected", b"unit/subject") else { unreachable!() };
             row.units = (0..rtdb_typed::model::MAX_ROW_UNITS).map(|id| vec![id as u8]).collect();
             row.units.extend(other_protections.iter().cloned());
             row.units.insert(generation.to_unit());
@@ -1742,13 +1760,13 @@ mod tests {
 
         let mut issuer = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut issuer, 1, vec![definition()]);
-        apply(&mut issuer, 2, vec![put(1, "inherited", b"subject")]);
+        apply(&mut issuer, 2, vec![put(1, "inherited", b"unit/subject")]);
         let mut left = issuer.fork([2; 16], issuer.head, [8; 32], None).unwrap();
         let mut right = issuer.fork([3; 16], issuer.head, [7; 32], None).unwrap();
-        apply(&mut left, 3, vec![put(2, "left", b"subject")]);
-        apply(&mut right, 3, vec![put(2, "right", b"subject")]);
+        apply(&mut left, 3, vec![put(2, "left", b"unit/subject")]);
+        apply(&mut right, 3, vec![put(2, "right", b"unit/subject")]);
         let left_birth = left.fork([4; 16], left.head, [6; 32], None).unwrap();
-        apply(&mut left, 4, vec![put(3, "dropped", b"subject")]);
+        apply(&mut left, 4, vec![put(3, "dropped", b"unit/subject")]);
         let before_drop = left.head;
         let images = [&issuer, &left, &right].into_iter().zip([issuer.head, before_drop, right.head])
             .flat_map(|(db, at)| db.history[&at].state.tables[&table()].rows.values().flatten())
@@ -1759,7 +1777,7 @@ mod tests {
         apply(&mut left, 5, vec![Mutation::DropTable { table: table(), permit: [1; 32] }]);
 
         apply(&mut issuer, 6, vec![Mutation::Erase(EraseUnits {
-            units: [b"subject".to_vec()].into(),
+            units: [b"unit/subject".to_vec()].into(),
             permit: [2; 32],
             hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
         })]);
@@ -1801,7 +1819,7 @@ mod tests {
         let Mutation::Define(def) = definition() else { unreachable!() };
         apply(&mut child, 1, vec![
             Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } },
-            put(1, "fork", b"subject"),
+            put(1, "fork", b"unit/subject"),
         ]);
         let request = Submit {
             database_id: LogId::of(DatabaseId(issuer.id)).bytes(),
@@ -1810,7 +1828,7 @@ mod tests {
             alternative: None,
             within: None,
             ops: vec![Mutation::Erase(EraseUnits {
-                units: [b"subject".to_vec()].into(),
+                units: [b"unit/subject".to_vec()].into(),
                 permit: [1; 32],
                 hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
             })],
@@ -1885,7 +1903,7 @@ mod tests {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
         let old = GenerationUnit { protection: [6; 32], generation: 2 };
-        let Mutation::Put { table, mut row } = put(1, "protected", b"subject") else { unreachable!() };
+        let Mutation::Put { table, mut row } = put(1, "protected", b"unit/subject") else { unreachable!() };
         row.units.insert(old.to_unit());
         apply(&mut db, 2, vec![Mutation::Put { table, row }]);
         let original = db.head;
@@ -1893,7 +1911,7 @@ mod tests {
         let mut child = db.fork([2; 16], original, [8; 32], None).unwrap();
         assert_eq!(child.state.generation_floors.get(&old.protection), GenerationFloor::AtLeast(7));
         apply(&mut db, 4, vec![Mutation::Erase(EraseUnits {
-            units: [b"subject".to_vec()].into(), permit: [1; 32],
+            units: [b"unit/subject".to_vec()].into(), permit: [1; 32],
             hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
         })]);
         assert_eq!(held_count(&db), Answer::Count(1));
@@ -1924,9 +1942,9 @@ mod tests {
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![put(1, "protected", b"subject")]);
+        apply(&mut db, 2, vec![put(1, "protected", b"unit/subject")]);
         apply(&mut db, 3, vec![Mutation::Erase(EraseUnits {
-            units: [b"subject".to_vec()].into(), permit: [1; 32],
+            units: [b"unit/subject".to_vec()].into(), permit: [1; 32],
             hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
         })]);
         assert_eq!(held_count(&db), Answer::Count(1));
@@ -1961,9 +1979,9 @@ mod tests {
         let scope = |label: &[u8]| ReaderScope::scoped(LabelScope { read: [label.to_vec()].into(), ..Default::default() });
 
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![version(1, "first", b"subject"), version(2, "previously held", b"previous")]);
+        apply(&mut db, 2, vec![version(1, "first", b"unit/subject"), version(2, "previously held", b"previous")]);
         apply(&mut db, 3, vec![erase(b"previous".to_vec(), hold(b"other-hold"))]);
-        apply(&mut db, 4, vec![version(1, "second", b"subject")]);
+        apply(&mut db, 4, vec![version(1, "second", b"unit/subject")]);
         let source = &db.state.tables[&table()];
         let images = source.rows[&rtdb_value::place::row_key(b"one", &[1])].iter()
             .filter_map(|event| event.stored_row(&source.def))
@@ -2020,9 +2038,9 @@ mod tests {
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![put(1, "first", b"subject"), put(3, "third", b"subject"), put(4, "other", b"other")]);
+        apply(&mut db, 2, vec![put(1, "first", b"unit/subject"), put(3, "third", b"unit/subject"), put(4, "other", b"unit/other")]);
         let mut query = Query { shape: Shape::UnitRows { project: Projection::All, limit: 1, after: None }, ..text() };
-        query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"subject".to_vec()) });
+        query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/subject".to_vec()) });
         let read = |db: &MemoryDatabase, query: &Query| {
             let mut read = complete(db.read(std::slice::from_ref(query), None, &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
             let Answer::Rows { rows, resume } = read.result.answers.remove(0).answer else { panic!("unit rows") };
@@ -2031,7 +2049,7 @@ mod tests {
         let (first_cut, ids, resume) = read(&db, &query);
         assert_eq!(ids, vec![vec![1]]);
         assert!(resume.is_some());
-        apply(&mut db, 3, vec![put(0, "before the cursor", b"subject"), put(2, "second", b"subject")]);
+        apply(&mut db, 3, vec![put(0, "before the cursor", b"unit/subject"), put(2, "second", b"unit/subject")]);
         let Shape::UnitRows { after, .. } = &mut query.shape else { unreachable!() };
         *after = resume;
         let (next_cut, ids, resume) = read(&db, &query);
@@ -2050,7 +2068,7 @@ mod tests {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
         let with_place = |id, place: &[u8]| {
-            let mut mutation = put(id, "row", b"subject");
+            let mut mutation = put(id, "row", b"unit/subject");
             let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
             row.place = place.to_vec();
             mutation
@@ -2081,7 +2099,7 @@ mod tests {
         use rtdb_typed::filter::{Column, OrderKey};
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![put(1, "z", b"subject"), put(2, "a", b"subject")]);
+        apply(&mut db, 2, vec![put(1, "z", b"unit/subject"), put(2, "a", b"unit/subject")]);
         let query = Query {
             shape: Shape::Rows {
                 project: Projection::All, order: vec![OrderKey { column: Column::Field("body".into()), descending: false }],
@@ -2114,16 +2132,16 @@ mod tests {
         };
         let writer = DecisionVisibility::unrestricted();
         assert_eq!(
-            submit(&mut db, 2, vec![condition.clone(), put(1, "fox", b"u1"), put(2, "fox", b"u2")], &writer),
+            submit(&mut db, 2, vec![condition.clone(), put(1, "fox", b"fixture/u1"), put(2, "fox", b"fixture/u2")], &writer),
             Err(Refusal::Duplicate { table: table(), index: "by_body".into() }),
         );
         assert_eq!(db.cut().basis.position(), 1);
 
-        apply(&mut db, 3, vec![put(1, "fox", b"u1")]);
+        apply(&mut db, 3, vec![put(1, "fox", b"fixture/u1")]);
         assert_eq!(submit(&mut db, 4, vec![condition.clone()], &ReaderScope::PublicOnly.for_decision()), Err(Refusal::ConstraintAboveWriter));
         let remove = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1] };
-        assert!(matches!(submit(&mut db, 5, vec![condition.clone(), put(2, "fox", b"u2"), remove], &writer), Ok(Evidence::Applied { .. })));
-        assert!(matches!(submit(&mut db, 6, vec![condition, put(3, "fox", b"u3")], &writer), Err(Refusal::Duplicate { .. })));
+        assert!(matches!(submit(&mut db, 5, vec![condition.clone(), put(2, "fox", b"fixture/u2"), remove], &writer), Ok(Evidence::Applied { .. })));
+        assert!(matches!(submit(&mut db, 6, vec![condition, put(3, "fox", b"fixture/u3")], &writer), Err(Refusal::Duplicate { .. })));
     }
 
     #[test]
@@ -2144,7 +2162,7 @@ mod tests {
             ops: vec![put(id, "fox", b"registration")],
             alternative: Some(Alternative {
                 condition: Condition::RequireUnique(unique.clone()),
-                on_false: vec![put(9, "registered", b"receipt")],
+                on_false: vec![put(9, "registered", b"unit/receipt")],
             }),
             within: None,
         };
@@ -2173,7 +2191,7 @@ mod tests {
         let Mutation::Define(mut def) = definition() else { unreachable!() };
         def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
         apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
-        apply(&mut db, 2, vec![put(1, "fox", b"u1")]);
+        apply(&mut db, 2, vec![put(1, "fox", b"fixture/u1")]);
         let tuple = |place: &[u8], body: &str| UniqueCondition {
             table: table(), index: "by_body".into(), place: place.to_vec(), values: vec![Value::Utf8(body.into())],
         };
@@ -2182,22 +2200,22 @@ mod tests {
             database_id: LogId::of(DatabaseId([1; 16])).bytes(), retry_key: vec![retry; 16], guards: vec![], ops,
             alternative: Some(Alternative {
                 condition: Condition::RequireUniqueAll(UniqueGroup::new(tuples).unwrap()),
-                on_false: vec![put(9, "registered", b"receipt")],
+                on_false: vec![put(9, "registered", b"unit/receipt")],
             }),
             within: None,
         };
         let writer = DecisionVisibility::unrestricted();
-        let request_denied = request(3, vec![tuple(b"one", "fox"), tuple(b"other", "fox")], vec![put(2, "fox", b"u2")]);
+        let request_denied = request(3, vec![tuple(b"one", "fox"), tuple(b"other", "fox")], vec![put(2, "fox", b"fixture/u2")]);
         let scope = ReaderScope::scoped(LabelScope { read: [b"one".to_vec()].into(), write: [b"one".to_vec()].into() });
         assert_eq!(db.submit(&request_denied, [4; 32], &scope.for_decision(), Timestamp(3)),
             Err(Refusal::ConstraintAboveWriter.at(SubmitSite::Condition)));
         assert_eq!(db.cut().basis.position(), 2);
 
         let tuples = vec![tuple(b"one", "owl"), tuple(b"one", "fox")];
-        let duplicate = request(4, tuples.clone(), vec![put(2, "fox", b"u2")]);
+        let duplicate = request(4, tuples.clone(), vec![put(2, "fox", b"fixture/u2")]);
         let recorded = db.submit(&duplicate, [4; 32], &writer, Timestamp(4)).unwrap();
         assert!(matches!(recorded, Evidence::Applied { branch: Branch::Alternative, .. }));
-        let replacement = request(5, tuples, vec![put(2, "fox", b"u2"), remove]);
+        let replacement = request(5, tuples, vec![put(2, "fox", b"fixture/u2"), remove]);
         assert!(matches!(db.submit(&replacement, [4; 32], &writer, Timestamp(5)),
             Ok(Evidence::Applied { branch: Branch::Primary, .. })));
         assert_eq!(db.submit(&duplicate, [4; 32], &writer, Timestamp(6)), Ok(recorded));
@@ -2209,12 +2227,12 @@ mod tests {
         let Mutation::Define(target) = definition() else { unreachable!() };
         let mut current = target.clone();
         current.indexes.clear();
-        apply(&mut db, 1, vec![Mutation::Define(current.clone()), put(1, "fox", b"subject")]);
+        apply(&mut db, 1, vec![Mutation::Define(current.clone()), put(1, "fox", b"unit/subject")]);
         let stage = Mutation::PrepareIndex {
             def: target.clone(), lease: rtdb_typed::model::StageLease { owner: b"builder".to_vec(), expires_at_micros: 4 },
         };
         assert!(matches!(apply(&mut db, 2, vec![stage]), Evidence::Applied { .. }));
-        apply(&mut db, 4, vec![put(2, "fox", b"subject")]);
+        apply(&mut db, 4, vec![put(2, "fox", b"unit/subject")]);
 
         let describe: Query = read::Read::Describe { table: table() }.into();
         let at = |cut| {
@@ -2254,7 +2272,7 @@ mod tests {
     fn report_work_changes_no_answers_cuts_cursors_witnesses_or_admission() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![put(1, "fox", b"one"), put(2, "fox", b"two")]);
+        apply(&mut db, 2, vec![put(1, "fox", b"unit/one"), put(2, "fox", b"unit/two")]);
         let mut query = text();
         let Shape::Text { limit, .. } = &mut query.shape else { unreachable!() };
         *limit = 1;
@@ -2320,16 +2338,16 @@ mod tests {
                 ]),
             },
         };
-        let Mutation::Put { table: data_table, mut row } = put(1, "fox", b"data") else { unreachable!() };
+        let Mutation::Put { table: data_table, mut row } = put(1, "fox", b"unit/data") else { unreachable!() };
         row.place = b"tenant\0data".to_vec();
         apply(&mut root, 2, vec![
             Mutation::Put { table: data_table, row },
-            grant(b"tenant\0data", b"clear", b"one", 1, 0),
-            grant(b"tenant\0empty", b"clear", b"two", 2, 0),
-            grant(b"tenant\0hidden", b"private", b"three", 3, 0),
-            grant(b"tenant\0erased", b"clear", b"erase", 4, 0),
+            grant(b"tenant\0data", b"clear", b"unit/one", 1, 0),
+            grant(b"tenant\0empty", b"clear", b"unit/two", 2, 0),
+            grant(b"tenant\0hidden", b"private", b"unit/three", 3, 0),
+            grant(b"tenant\0erased", b"clear", b"unit/erase", 4, 0),
         ]);
-        apply(&mut root, 3, vec![grant(b"tenant\0empty", b"clear", b"two", 5, 10)]);
+        apply(&mut root, 3, vec![grant(b"tenant\0empty", b"clear", b"unit/two", 5, 10)]);
         let query = Query {
             predicate: Predicate {
                 table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"tenant".to_vec()]),
@@ -2357,7 +2375,7 @@ mod tests {
         assert_eq!(read(&scope).work[0].member_roots, 3);
 
         apply(&mut root, 4, vec![Mutation::Erase(EraseUnits {
-            units: BTreeSet::from([b"erase".to_vec()]), permit: [9; 32], hold: None,
+            units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32], hold: None,
         })]);
         let masked = read(&scope);
         assert_eq!(masked.answers[0].answer, Answer::Count(1));
@@ -2370,7 +2388,7 @@ mod tests {
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![put(1, "fox", b"one")]);
+        apply(&mut db, 2, vec![put(1, "fox", b"unit/one")]);
         let reads = AtomicU64::new(0);
         let start = Instant::now();
         let clock = || start + Duration::from_nanos(reads.fetch_add(1, Ordering::Relaxed));
@@ -2392,7 +2410,7 @@ mod tests {
     fn a_version_and_ordinal_index_orders_the_requests_of_two_commits() {
         use rtdb_typed::{filter::{Column, OrderKey}, model::WRITTEN_COLUMN};
         let request = |id: u8, ordinal: i64| {
-            let Mutation::Put { table, mut row } = put(id, "request", b"subject") else { unreachable!() };
+            let Mutation::Put { table, mut row } = put(id, "request", b"unit/subject") else { unreachable!() };
             row.columns.insert("ordinal".into(), Term::Value(Value::Int64(ordinal)));
             Mutation::Put { table, row }
         };
@@ -2458,7 +2476,7 @@ mod tests {
             sealed: broad.sealed.clone(), recipe: unrelated.recipe,
         }), Err(Refusal::InvalidReadWitness));
 
-        apply(&mut db, 4, vec![put(1, "unrelated", b"subject")]);
+        apply(&mut db, 4, vec![put(1, "unrelated", b"unit/subject")]);
         db.reclaim(db.cut().basis.version()).unwrap();
         assert_eq!(submit(&mut db, 5, broad), Err(Refusal::InvalidReadWitness));
     }
@@ -2520,7 +2538,7 @@ mod tests {
         let Mutation::Define(mut def) = definition() else { unreachable!() };
         def.indexes[0].kind = IndexKind::Ordered { columns: vec!["body".into()] };
         apply(&mut db, 1, vec![Mutation::Define(def)]);
-        apply(&mut db, 2, vec![put(1, "before", b"subject")]);
+        apply(&mut db, 2, vec![put(1, "before", b"unit/subject")]);
         let query = Query { shape: Shape::Count, ..text() };
         let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
         let sealed = read.recorded_answers.into_iter().next().flatten().unwrap();
@@ -2531,9 +2549,9 @@ mod tests {
             };
             db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
         };
-        apply(&mut db, 3, vec![put(1, "after", b"subject")]);
+        apply(&mut db, 3, vec![put(1, "after", b"unit/subject")]);
         assert!(matches!(check(&mut db, 4, sealed.clone()), Ok(Evidence::Validated { .. })));
-        apply(&mut db, 5, vec![put(2, "another", b"subject")]);
+        apply(&mut db, 5, vec![put(2, "another", b"unit/subject")]);
         assert_eq!(check(&mut db, 6, sealed.clone()), Err(Refusal::AssertFailed { guard: 0 }));
         let mut invalid = sealed;
         *invalid.sealed.last_mut().unwrap() ^= 1;
@@ -2553,7 +2571,7 @@ mod tests {
         }];
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let point = |id, lon| {
-            let Mutation::Put { table, mut row } = put(id, "point", b"subject") else { unreachable!() };
+            let Mutation::Put { table, mut row } = put(id, "point", b"unit/subject") else { unreachable!() };
             row.columns.insert("point".into(), Term::Value(Value::Point { lon: F64(lon), lat: F64(0.0) }));
             Mutation::Put { table, row }
         };
@@ -2598,7 +2616,7 @@ mod tests {
         let Mutation::Define(mut def) = definition() else { unreachable!() };
         def.valid_time = true;
         let note = |place: &[u8], from, to, body| {
-            let Mutation::Put { table, mut row } = put(1, body, b"subject") else { unreachable!() };
+            let Mutation::Put { table, mut row } = put(1, body, b"unit/subject") else { unreachable!() };
             row.place = place.to_vec();
             row.valid_from = Some(Instant::At(from));
             row.valid_to = Some(Instant::At(to));
@@ -2671,7 +2689,7 @@ mod tests {
         };
         apply(&mut db, 1, vec![definition]);
         let vector = |id, x, y| {
-            let Mutation::Put { table, mut row } = put(id, "point", b"subject") else { unreachable!() };
+            let Mutation::Put { table, mut row } = put(id, "point", b"unit/subject") else { unreachable!() };
             row.columns.insert("vector".into(), Term::Value(Value::Vector(vec![F32(x), F32(y)])));
             Mutation::Put { table, row }
         };
@@ -2725,7 +2743,7 @@ mod tests {
         def.indexes = vec![IndexDef { name: "by_ordinal".into(), kind: IndexKind::Ordered { columns: vec!["ordinal".into()] } }];
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let indexed = |number: usize, body| {
-            let Mutation::Put { table, mut row } = put(1, body, b"subject") else { unreachable!() };
+            let Mutation::Put { table, mut row } = put(1, body, b"unit/subject") else { unreachable!() };
             row.id = u32::try_from(number).unwrap().to_be_bytes().to_vec();
             row.columns.insert("ordinal".into(), Term::Value(Value::Int64(i64::try_from(number).unwrap())));
             Mutation::Put { table, row }
@@ -2816,10 +2834,10 @@ mod tests {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(def) = definition() else { unreachable!() };
         apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
-        apply(&mut db, 2, vec![put(1, "release", b"subject"), put(2, "replaced", b"superseded"), census_put(b"other", 3, b"secret")]);
+        apply(&mut db, 2, vec![put(1, "release", b"unit/subject"), put(2, "replaced", b"superseded"), census_put(b"other", 3, b"unit/secret")]);
         let staged = Staged::new(vec![Row {
             id: vec![2], place: b"one".to_vec(), valid: ValidTime::ALWAYS, expires: None,
-            units: BTreeSet::from([b"draft".to_vec()]),
+            units: BTreeSet::from([b"unit/draft".to_vec()]),
             columns: BTreeMap::from([("body".into(), Value::Utf8("staged release".into()))]),
         }], Vec::new()).unwrap();
         let mut query = Query { shape: Shape::Count, staged, ..text() };
@@ -2840,10 +2858,10 @@ mod tests {
         assert_eq!(page.next_offset, None);
         let [retained, staged] = page.contributors.as_slice() else { panic!("two contributors") };
         assert_eq!(retained.label.as_deref(), Some(b"one".as_slice()));
-        assert_eq!(retained.units, BTreeSet::from([b"subject".to_vec()]));
+        assert_eq!(retained.units, BTreeSet::from([b"unit/subject".to_vec()]));
         assert_eq!(retained.columns["body"], Value::Utf8("release".into()));
         assert_eq!(retained.occurrence.as_ref().unwrap().position, at);
-        assert_eq!(staged.units, BTreeSet::from([b"draft".to_vec()]));
+        assert_eq!(staged.units, BTreeSet::from([b"unit/draft".to_vec()]));
         assert!(staged.occurrence.is_none());
         assert!(read(&db, query.clone(), at, &ReaderScope::Unrestricted).is_err());
         assert!(read(&db, query.clone(), at - 1, &scope).is_err());
@@ -2855,9 +2873,9 @@ mod tests {
         let erase = |unit: &[u8]| Mutation::Erase(EraseUnits {
             units: [unit.to_vec()].into(), permit: [1; 32], hold: None,
         });
-        apply(&mut db, 3, vec![erase(b"secret")]);
+        apply(&mut db, 3, vec![erase(b"unit/secret")]);
         assert!(read(&db, query.clone(), at, &scope).is_ok());
-        apply(&mut db, 4, vec![erase(b"subject")]);
+        apply(&mut db, 4, vec![erase(b"unit/subject")]);
         assert!(read(&db, query.clone(), at, &scope).is_err());
         db.reclaim(db.cut().basis.version()).unwrap();
         assert!(read(&db, query, at, &scope).is_err());
@@ -2884,7 +2902,7 @@ mod tests {
         let limit = read::SECTION_PAGE_WORK;
         for (batch, start) in (0..=limit).step_by(64).enumerate() {
             apply(&mut db, u8::try_from(batch + 2).unwrap(), (start..(start + 64).min(limit + 1))
-                .map(|number| indexed(number, b"unit")).collect());
+                .map(|number| indexed(number, b"unit/unit")).collect());
         }
         let mut query = Query { shape: Shape::Count, ..text() };
         query.predicate.filter = Some(Filter::Compare {
@@ -2944,7 +2962,7 @@ mod tests {
         };
         let limit = read::SECTION_PAGE_WORK;
         for (batch, start) in (0..=limit).step_by(64).enumerate() {
-            let rows = (start..(start + 64).min(limit + 1)).map(|number| indexed(number, b"unit", b"one"));
+            let rows = (start..(start + 64).min(limit + 1)).map(|number| indexed(number, b"unit/unit", b"one"));
             apply(&mut db, u8::try_from(batch + 2).unwrap(), rows.collect());
         }
         let query = Query { shape: Shape::CompleteGroups { group_by: vec!["ordinal".into()], measures: vec![Measure::Count] }, ..text() };
@@ -2958,7 +2976,7 @@ mod tests {
         assert!(db.register_held_witness(&held.sealed, None, &scope, true).is_err());
         let registration = db.register_held_witness(&held.sealed, Some(&held.recipe), &scope, true).unwrap();
         assert!(registration.0.evidence.footprint().summary_section().is_some());
-        apply(&mut db, 91, vec![indexed(limit, b"unit", b"outside")]);
+        apply(&mut db, 91, vec![indexed(limit, b"unit/unit", b"outside")]);
         assert_eq!(db.witness_changes(&registration, &scope, Timestamp(91)).unwrap(), None);
         apply(&mut db, 92, vec![indexed(limit, b"replacement", b"one")]);
         assert_eq!(db.witness_changes(&registration, &scope, Timestamp(92)).unwrap(), Some(db.cut().basis.version()));
@@ -2975,7 +2993,7 @@ mod tests {
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let id = |number: usize| (number as u32).to_be_bytes().to_vec();
         let indexed = |number: usize, body| {
-            let Mutation::Put { table, mut row } = put(1, body, b"subject") else { unreachable!() };
+            let Mutation::Put { table, mut row } = put(1, body, b"unit/subject") else { unreachable!() };
             row.id = id(number);
             row.columns.insert("ordinal".into(), Term::Value(Value::Int64(number as i64)));
             Mutation::Put { table, row }
@@ -3027,9 +3045,9 @@ mod tests {
         let Mutation::Define(mut def) = definition() else { unreachable!() };
         def.expires = true;
         apply(&mut db, 1, vec![Mutation::Define(def)]);
-        apply(&mut db, 2, vec![put(1, "base", b"base"), put(2, "hidden", b"base")]);
+        apply(&mut db, 2, vec![put(1, "base", b"unit/base"), put(2, "hidden", b"unit/base")]);
         let staged = Staged::new(vec![Row {
-            id: vec![1], place: b"one".to_vec(), units: BTreeSet::from([b"draft".to_vec()]),
+            id: vec![1], place: b"one".to_vec(), units: BTreeSet::from([b"unit/draft".to_vec()]),
             valid: ValidTime::ALWAYS, expires: Some(6),
             columns: BTreeMap::from([("body".into(), Value::Utf8("draft".into()))]),
         }], vec![(b"one".to_vec(), vec![2])]).unwrap();
@@ -3051,7 +3069,7 @@ mod tests {
             };
             db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
         };
-        apply(&mut db, 3, vec![put(1, "replacement", b"base"), put(2, "still hidden", b"base")]);
+        apply(&mut db, 3, vec![put(1, "replacement", b"unit/base"), put(2, "still hidden", b"unit/base")]);
         assert!(matches!(check(&mut db, 4, sealed), Ok(Evidence::Validated { .. })));
         let sealed = read(&db, 4).recorded_answers.into_iter().next().flatten().unwrap();
         assert_eq!(check(&mut db, 6, sealed), Err(Refusal::AssertFailed { guard: 0 }));
@@ -3063,7 +3081,7 @@ mod tests {
             outstanding: std::num::NonZeroU32::new(2).unwrap(), attempt_lease_micros: std::num::NonZeroU64::new(10).unwrap(),
         });
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![put(1, "initial", b"subject")]);
+        apply(&mut db, 2, vec![put(1, "initial", b"unit/subject")]);
         let database_id = LogId::of(DatabaseId(db.id)).bytes();
         let predicate = text().predicate;
         let visibility = DecisionVisibility::unrestricted();
@@ -3088,7 +3106,7 @@ mod tests {
         assert_eq!((second.lapse, second.lease_micros), (Timestamp(14), 10));
         let write = |key| Submit {
             database_id, retry_key: vec![key; 16], guards: Vec::new(),
-            ops: vec![put(1, "changed", b"subject")], alternative: None, within: None,
+            ops: vec![put(1, "changed", b"unit/subject")], alternative: None, within: None,
         };
         let early_yield = reservation::Order { attempt: Some(&second.ticket), standing: Standing::new(early.sets(), |set| set.tokens()).unwrap() };
         let later_yield = reservation::Order { attempt: Some(&first.ticket), standing: Standing::new(late.sets(), |set| set.tokens()).unwrap() };
@@ -3123,7 +3141,7 @@ mod tests {
         let Mutation::Define(mut def) = definition() else { unreachable!() };
         def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
         apply(&mut db, 1, vec![Mutation::Define(def)]);
-        apply(&mut db, 2, vec![put(1, "kept", b"subject")]);
+        apply(&mut db, 2, vec![put(1, "kept", b"unit/subject")]);
         let mut query = Query { shape: Shape::Count, ..text() };
         query.predicate.filter = Some(Filter::Compare {
             column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("kept".into()),
@@ -3131,7 +3149,7 @@ mod tests {
         let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
         assert_eq!(read.result.answers[0].answer, Answer::Count(1));
         let sealed = read.recorded_answers.into_iter().next().flatten().unwrap();
-        apply(&mut db, 3, vec![put(2, "kept", b"subject")]);
+        apply(&mut db, 3, vec![put(2, "kept", b"unit/subject")]);
         let database_id = LogId::of(DatabaseId(db.id)).bytes();
         let request = Submit {
             database_id, retry_key: vec![4; 16], guards: vec![sealed.guard()], ops: Vec::new(), alternative: None, within: None,
@@ -3144,7 +3162,7 @@ mod tests {
         db.reserve_after_conflict(previous, class.clone(), Timestamp(4), Timestamp(9)).unwrap();
         let order = reservation::Order { attempt: None, standing: Standing::new(class.sets(), |set| set.tokens()).unwrap() };
         let write = |id, body| Submit {
-            database_id, retry_key: vec![id; 16], guards: Vec::new(), ops: vec![put(id, body, b"subject")],
+            database_id, retry_key: vec![id; 16], guards: Vec::new(), ops: vec![put(id, body, b"unit/subject")],
             alternative: None, within: None,
         };
         assert!(matches!(db.submit_ordered(&write(5, "other"), [6; 32], &visibility, Timestamp(5), &order), SubmitOrder::Settled(_)));
@@ -3159,7 +3177,7 @@ mod tests {
         let Mutation::Define(mut def) = definition() else { unreachable!() };
         def.valid_time = true;
         apply(&mut db, 1, vec![Mutation::Define(def)]);
-        let Mutation::Put { table: written, mut row } = put(1, "fox", b"subject") else { unreachable!() };
+        let Mutation::Put { table: written, mut row } = put(1, "fox", b"unit/subject") else { unreachable!() };
         row.valid_from = Some(Instant::At(1));
         row.valid_to = Some(Instant::At(15));
         apply(&mut db, 2, vec![Mutation::Put { table: written, row }]);
@@ -3193,7 +3211,7 @@ mod tests {
                 def.indexes.clear();
             }
             apply(&mut db, 1, vec![Mutation::Define(def)]);
-            apply(&mut db, 2, vec![put(1, "original", b"subject")]);
+            apply(&mut db, 2, vec![put(1, "original", b"unit/subject")]);
             let query = Query {
                 shape: Shape::Aggregate { group_by: vec!["body".into()], measures: vec![Measure::Count] },
                 ..text()
@@ -3297,8 +3315,8 @@ mod tests {
             edit,
         });
         let Evidence::Applied { row_deadlines, .. } = apply(&mut db, 2, vec![
-            put(2, "fox", b"two"), edit(2, Edit::Set { at_micros: 4 }),
-            put(1, "fox", b"one"), edit(1, Edit::Set { at_micros: 4 }),
+            put(2, "fox", b"unit/two"), edit(2, Edit::Set { at_micros: 4 }),
+            put(1, "fox", b"unit/one"), edit(1, Edit::Set { at_micros: 4 }),
         ]) else { panic!("armed") };
         let event = row_deadlines[1].armed.unwrap().event_id;
         let birth = db.cut();
@@ -3360,7 +3378,7 @@ mod tests {
         };
         let visibility = DecisionVisibility::unrestricted();
         let enroll = request(2, vec![
-            put(1, "one", b"u"), put(2, "two", b"u"), Mutation::Reaction(ReactionMutation::Enroll(interest)),
+            put(1, "one", b"fixture/u"), put(2, "two", b"fixture/u"), Mutation::Reaction(ReactionMutation::Enroll(interest)),
         ]);
         let restricted = db.submit(&enroll, [4; 32], &ReaderScope::PublicOnly.for_decision(), Timestamp(2));
         assert!(matches!(restricted, Err(Refusal::Reaction(error)) if error.is(&Kind::Forbidden(ForbiddenKind::PermissionDenied))));
@@ -3375,7 +3393,7 @@ mod tests {
         let event = fired[0].slot.armed.event_id;
 
         let advance = |event, through| Mutation::Reaction(ReactionMutation::Advance { interest: id, place: b"one".to_vec(), event, through });
-        let handler = request(3, vec![advance(event, first), put(3, "handler write", b"u")]);
+        let handler = request(3, vec![advance(event, first), put(3, "handler write", b"fixture/u")]);
         let foreign = db.submit(&handler, [5; 32], &visibility, Timestamp(3));
         assert!(matches!(foreign, Err(Refusal::Reaction(error)) if error.is(&Kind::Forbidden(ForbiddenKind::PermissionDenied))));
         assert!(matches!(db.submit(&handler, [4; 32], &visibility, Timestamp(3)).unwrap(), Evidence::Applied { .. }));
@@ -3386,13 +3404,13 @@ mod tests {
         assert_ne!(fired[0].slot.armed.event_id, event);
 
         let before = db.cut();
-        let stale = request(4, vec![advance(event, before.basis.version()), put(4, "unapplied", b"u")]);
+        let stale = request(4, vec![advance(event, before.basis.version()), put(4, "unapplied", b"fixture/u")]);
         let refused = db.submit(&stale, [4; 32], &visibility, Timestamp(4));
         assert!(matches!(refused, Err(Refusal::Reaction(error)) if error.is(&Kind::Conflict(ConflictKind::Conflict))));
         assert_eq!(db.cut(), before);
         assert_eq!(db.fired_deadlines(rows, None, 0).unwrap(), fired);
 
-        apply(&mut db, 5, vec![put(5, "withdrawal write", b"u"), Mutation::Reaction(ReactionMutation::Withdraw(id))]);
+        apply(&mut db, 5, vec![put(5, "withdrawal write", b"fixture/u"), Mutation::Reaction(ReactionMutation::Withdraw(id))]);
         db.fire_due_deadlines(Timestamp(5)).unwrap();
         assert!(db.fired_deadlines(rows, None, 0).unwrap().is_empty());
         db.restore(before.basis.position(), Timestamp(6)).unwrap();
@@ -3413,10 +3431,10 @@ mod tests {
         let mut control = MemoryDatabase::create([3; 16], [7; 32]);
         apply(&mut parent, 1, vec![definition()]);
         apply(&mut control, 1, vec![definition()]);
-        apply(&mut parent, 2, vec![put(1, "fox", b"one"), put(2, "fox fox fox", b"two")]);
-        apply(&mut control, 2, vec![put(1, "fox", b"one")]);
+        apply(&mut parent, 2, vec![put(1, "fox", b"unit/one"), put(2, "fox fox fox", b"unit/two")]);
+        apply(&mut control, 2, vec![put(1, "fox", b"unit/one")]);
         let cap = parent.cut().basis.position();
-        apply(&mut parent, 3, vec![put(1, "later", b"one")]);
+        apply(&mut parent, 3, vec![put(1, "later", b"unit/one")]);
         let filter = ForkFilter::new(vec![ForkFilterEntry::new(
             table().table_ref(), Selector::Places([b"one".to_vec()].into()),
             Some(ForkIdRange::new(vec![1], Some(vec![2])).unwrap()),
@@ -3439,7 +3457,7 @@ mod tests {
         let submit = Submit {
             database_id: LogId::of(DatabaseId(child.id)).bytes(), retry_key: vec![4; 16],
             guards: vec![Guard::Absent { predicate }],
-            alternative: None, within: None, ops: vec![put(3, "new", b"three")],
+            alternative: None, within: None, ops: vec![put(3, "new", b"unit/three")],
         };
         assert!(matches!(child.submit(&submit, [4; 32], &ctx, Timestamp(4)).unwrap(), Evidence::Applied { .. }));
     }
@@ -3451,7 +3469,7 @@ mod tests {
         def.expires = true;
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let expiring = |id, expires| {
-            let Mutation::Put { table, mut row } = put(id, "fox", b"one") else { unreachable!() };
+            let Mutation::Put { table, mut row } = put(id, "fox", b"unit/one") else { unreachable!() };
             row.expires = Some(rtdb_typed::submit::Instant::At(expires));
             Mutation::Put { table, row }
         };
@@ -3489,7 +3507,7 @@ mod tests {
         assert_eq!(head.cut.through, Version(1));
         assert_eq!(head.time, Some(Timestamp(1)));
 
-        apply(&mut db, 2, vec![put(1, "newer", b"one")]);
+        apply(&mut db, 2, vec![put(1, "newer", b"unit/one")]);
         let latest = db.cut();
         db.reclaim(Version(latest.basis.position())).unwrap();
         let replayed = db.submit(&request, principal, &scope, Timestamp(3)).unwrap();
@@ -3503,8 +3521,8 @@ mod tests {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
         let start = db.cut().basis.position();
-        apply(&mut db, 2, vec![put(2, "other", b"private"), put(1, "original", b"private")]);
-        apply(&mut db, 3, vec![put(1, "updated", b"private")]);
+        apply(&mut db, 2, vec![put(2, "other", b"unit/private"), put(1, "original", b"unit/private")]);
+        apply(&mut db, 3, vec![put(1, "updated", b"unit/private")]);
         let before_delete = db.cut().basis.position();
         apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1] }]);
         let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
@@ -3547,8 +3565,8 @@ mod tests {
     fn latest_family_rows_collapse_only_the_covered_cursor_interval() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![put(1, "initial", b"a"), put(2, "independent", b"b")]);
-        apply(&mut db, 3, vec![put(1, "replacement", b"a")]);
+        apply(&mut db, 2, vec![put(1, "initial", b"fixture/a"), put(2, "independent", b"fixture/b")]);
+        apply(&mut db, 3, vec![put(1, "replacement", b"fixture/a")]);
         apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1] }]);
         let rows = PlaceFamilyRows::new(table(), b"one".to_vec()).unwrap();
         let scope = ReaderScope::Unrestricted;
@@ -3577,7 +3595,7 @@ mod tests {
     fn archive_range_completeness_resumes_at_whole_commits_in_memory() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![put(1, "first", b"unit"), put(2, "second", b"unit")]);
+        apply(&mut db, 2, vec![put(1, "first", b"unit/unit"), put(2, "second", b"unit/unit")]);
         let selection = Selection { table: table(), places: [b"one".to_vec(), b"idle".to_vec()].into(),
             families: BTreeSet::new(), filter: None, ids_only: false };
         let scope = ReaderScope::Unrestricted;
@@ -3599,7 +3617,7 @@ mod tests {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
         let Evidence::Applied { head, .. } =
-            apply(&mut db, 2, vec![put(1, "first", b"erase"), put(2, "second", b"keep"), put(3, "third", b"keep")])
+            apply(&mut db, 2, vec![put(1, "first", b"unit/erase"), put(2, "second", b"unit/keep"), put(3, "third", b"unit/keep")])
             else { panic!("applied submit") };
         let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
         let scope = ReaderScope::Unrestricted;
@@ -3622,7 +3640,7 @@ mod tests {
         assert!(db.changes(start, Some(2), too_small, &selection, &scope).is_err());
 
         apply(&mut db, 3, vec![Mutation::Erase(EraseUnits {
-            units: BTreeSet::from([b"erase".to_vec()]), permit: [9; 32], hold: None,
+            units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32], hold: None,
         })]);
         let Changes::Page { groups, .. } = db.changes(start, Some(2), one, &selection, &scope).unwrap()
             else { panic!("redacted first event") };
@@ -3657,7 +3675,7 @@ mod tests {
         assert!(db.register_held_witness(&answer.sealed, Some(&answer.recipe), &ReaderScope::PublicOnly, true)
             .err().unwrap().is(&AnswerReadToken::invalid().kind));
 
-        apply(&mut db, 2, vec![put(1, "match", b"one"), put(2, "excluded", b"two"), put(3, "match", b"three")]);
+        apply(&mut db, 2, vec![put(1, "match", b"unit/one"), put(2, "excluded", b"unit/two"), put(3, "match", b"unit/three")]);
         let watch = db.register_held_witness(&answer.sealed, Some(&answer.recipe), &scope, true).unwrap();
         let one = ChangeLimits { events: 1, ..ChangeLimits::default() };
         let page = |cursor| db.positioned_witness_changes(&watch, cursor, one, &scope, Timestamp(2)).unwrap();
@@ -3684,9 +3702,9 @@ mod tests {
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![put(1, "first fox", b"one")]);
+        apply(&mut db, 2, vec![put(1, "first fox", b"unit/one")]);
         let held = db.cut();
-        apply(&mut db, 3, vec![put(1, "second fox", b"one")]);
+        apply(&mut db, 3, vec![put(1, "second fox", b"unit/one")]);
 
         let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: Version(held.basis.position()), until: Timestamp(10) };
         let recorded = db.pin_feed(hold, b"reader", Timestamp(4)).unwrap();
@@ -3695,7 +3713,7 @@ mod tests {
         assert_eq!(db.pin_feed(hold, b"reader", Timestamp(6)).unwrap(), recorded);
         assert_eq!(db.cut().system_time, Timestamp(5));
 
-        apply(&mut db, 20, vec![put(2, "third fox", b"two")]);
+        apply(&mut db, 20, vec![put(2, "third fox", b"unit/two")]);
         db.witness_time(Timestamp(14));
         assert_eq!(db.reclaim(Version(db.cut().basis.position())).unwrap(), held);
         assert_eq!(hits(&db, Some(held.basis.position())).len(), 1);
@@ -3713,7 +3731,7 @@ mod tests {
     fn memory_cursor_pin_warns_while_retained_and_advances_only_on_acknowledgement() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![put(1, "first", b"one"), put(2, "second", b"two")]);
+        apply(&mut db, 2, vec![put(1, "first", b"unit/one"), put(2, "second", b"unit/two")]);
         let after = ChangeCursor::Commit(Version(1));
         let mut pin = db.enroll_cursor(after, 7, b"reader", Timestamp(3)).unwrap();
         let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
@@ -3749,7 +3767,7 @@ mod tests {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
         let after = db.cut();
-        apply(&mut db, 2, vec![put(1, "fox", b"one")]);
+        apply(&mut db, 2, vec![put(1, "fox", b"unit/one")]);
         let birth = db.cut();
         let child = db.fork([2; 16], birth.basis.position(), [8; 32], None).unwrap();
         db.pin_feed(FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: Version(after.basis.position()), until: Timestamp(4) },
@@ -3768,7 +3786,7 @@ mod tests {
     fn memory_fork_can_erase_after_its_last_open_ancestor_ends() {
         let mut root = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut root, 1, vec![definition()]);
-        apply(&mut root, 2, vec![put(1, "fox", b"subject")]);
+        apply(&mut root, 2, vec![put(1, "fox", b"unit/subject")]);
         let at = root.cut().basis.position();
         let mut parent = root.fork([2; 16], at, [8; 32], None).unwrap();
         let mut promoted = parent.fork([3; 16], at, [7; 32], None).unwrap();
@@ -3777,7 +3795,7 @@ mod tests {
         parent.seal().unwrap();
 
         let erase = Mutation::Erase(EraseUnits {
-            units: BTreeSet::from([b"subject".to_vec()]), permit: [9; 32], hold: None,
+            units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32], hold: None,
         });
         let request = Submit {
             database_id: LogId::of(DatabaseId(promoted.id)).bytes(), retry_key: vec![3; 16],
@@ -3809,15 +3827,15 @@ mod tests {
         let scope = ReaderScope::Unrestricted;
         let mut root = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut root, 1, vec![definition()]);
-        apply(&mut root, 2, vec![put(1, "fox", b"subject")]);
+        apply(&mut root, 2, vec![put(1, "fox", b"unit/subject")]);
         let mut fork = root.fork([2; 16], root.cut().basis.position(), [8; 32], None).unwrap();
         let birth = fork.cut().basis.position();
-        apply(&mut fork, 3, vec![put(2, "owl", b"other")]);
+        apply(&mut fork, 3, vec![put(2, "owl", b"unit/other")]);
         let read = complete(fork.read(&[text()], None, &scope, 1 << 20, Timestamp(3), None)).unwrap();
         let witness = fork.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
 
         apply(&mut root, 4, vec![Mutation::Erase(EraseUnits {
-            units: BTreeSet::from([b"subject".to_vec()]), permit: [9; 32], hold: None,
+            units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32], hold: None,
         })]);
         let before = fork.cut();
         assert_eq!(fork.witness_changes(&witness, &scope, Timestamp(4)).unwrap(), None);
@@ -3848,12 +3866,12 @@ mod tests {
         let mut root = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut root, 1, vec![definition()]);
         let start = root.cut().basis.position();
-        apply(&mut root, 2, vec![put(1, "secret fox", b"subject")]);
+        apply(&mut root, 2, vec![put(1, "secret fox", b"unit/subject")]);
         let original = root.cut().basis.position();
         let mut fork = root.fork([2; 16], original, [8; 32], None).unwrap();
-        apply(&mut root, 3, vec![put(1, "new fox", b"other")]);
+        apply(&mut root, 3, vec![put(1, "new fox", b"unit/other")]);
         let Evidence::Applied { erasures, .. } = apply(&mut root, 4, vec![Mutation::Erase(EraseUnits {
-            units: BTreeSet::from([b"subject".to_vec()]), permit: [9; 32], hold: None,
+            units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32], hold: None,
         })]) else { panic!("applied erase") };
 
         let id = &erasures[0];
@@ -3884,17 +3902,17 @@ mod tests {
     fn memory_erase_removes_ranked_hits_and_corpus_statistics_at_its_cut() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![put(1, "fox", b"kept"), put(2, "fox fox fox", b"removed"), put(3, "owl", b"kept")]);
+        apply(&mut db, 2, vec![put(1, "fox", b"unit/kept"), put(2, "fox fox fox", b"unit/removed"), put(3, "owl", b"unit/kept")]);
         let before = hits(&db, None);
         let Evidence::Applied { erasures, .. } = apply(&mut db, 3, vec![Mutation::Erase(EraseUnits {
-            units: BTreeSet::from([b"removed".to_vec()]), permit: [9; 32], hold: None,
+            units: BTreeSet::from([b"unit/removed".to_vec()]), permit: [9; 32], hold: None,
         })]) else { panic!("applied erase") };
         let rtdb_typed::purge::ErasureState::Purged { erased, .. } = db.erase_status(&erasures[0]).unwrap()
             else { panic!("purged erase") };
         let at = erased.basis.position();
         let mut comparison = MemoryDatabase::create([2; 16], [9; 32]);
         apply(&mut comparison, 1, vec![definition()]);
-        apply(&mut comparison, 2, vec![put(1, "fox", b"kept"), put(3, "owl", b"kept")]);
+        apply(&mut comparison, 2, vec![put(1, "fox", b"unit/kept"), put(3, "owl", b"unit/kept")]);
         assert_eq!(before.len(), 2);
         let after = hits(&db, Some(at));
         assert_eq!(after.iter().map(|(id, _)| id.as_slice()).collect::<Vec<_>>(), vec![&[1][..]]);
@@ -3917,7 +3935,7 @@ mod tests {
                 on_expire: Default::default(), bound: None,
             } }];
             apply(&mut db, 1, vec![Mutation::Define(def)]);
-            let Mutation::Put { table, mut row } = put(1, "fox", b"subject") else { unreachable!() };
+            let Mutation::Put { table, mut row } = put(1, "fox", b"unit/subject") else { unreachable!() };
             if moving {
                 row.valid_from = Some(rtdb_typed::submit::Instant::At(2));
                 row.valid_to = Some(rtdb_typed::submit::Instant::At(8));
@@ -3959,7 +3977,7 @@ mod tests {
         } }];
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let slice = |id, from, to| {
-            let Mutation::Put { table, mut row } = put(id, "fox", b"subject") else { unreachable!() };
+            let Mutation::Put { table, mut row } = put(id, "fox", b"unit/subject") else { unreachable!() };
             row.valid_from = Some(rtdb_typed::submit::Instant::At(from));
             row.valid_to = Some(rtdb_typed::submit::Instant::At(to));
             Mutation::Put { table, row }
@@ -4018,12 +4036,12 @@ mod tests {
         apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(catalog)]);
         let member = |number| format!("tenant\0{number:03}").into_bytes();
         let data_row = |number| {
-            let Mutation::Put { table, mut row } = put(number, "fox", b"public") else { unreachable!() };
+            let Mutation::Put { table, mut row } = put(number, "fox", b"unit/public") else { unreachable!() };
             row.place = member(number);
             Mutation::Put { table, row }
         };
         let grant = |number, group: &str| Mutation::Put { table: grants.clone(), row: PutRow {
-            id: format!("grant-{number}").into_bytes(), place: b"grant-index".to_vec(), units: BTreeSet::from([b"grants".to_vec()]),
+            id: format!("grant-{number}").into_bytes(), place: b"grant-index".to_vec(), units: BTreeSet::from([b"unit/grants".to_vec()]),
             expires: None, valid_from: None, valid_to: None,
             columns: BTreeMap::from([
                 ("group".into(), Term::Value(Value::Utf8(group.into()))),
@@ -4109,7 +4127,7 @@ mod tests {
             ]),
         } };
         let member = |id: u8, place: &[u8]| {
-            let Mutation::Put { table, mut row } = put(id, "note", b"data") else { unreachable!() };
+            let Mutation::Put { table, mut row } = put(id, "note", b"unit/data") else { unreachable!() };
             row.place = place.to_vec();
             Mutation::Put { table, row }
         };
@@ -4196,7 +4214,7 @@ mod tests {
             ]),
         } };
         let member = |id, place: &[u8]| {
-            let Mutation::Put { table, mut row } = put(id, "note", b"data") else { unreachable!() };
+            let Mutation::Put { table, mut row } = put(id, "note", b"unit/data") else { unreachable!() };
             row.place = place.to_vec();
             Mutation::Put { table, row }
         };
@@ -4360,7 +4378,7 @@ mod tests {
             valid_time: false, expires: false, place_by: None,
         })]);
         let grant = |place: &[u8], group: &str| Mutation::Put { table: grants.clone(), row: PutRow {
-            id: [b"grant-".as_slice(), place].concat(), place: b"grant-index".to_vec(), units: BTreeSet::from([b"grants".to_vec()]),
+            id: [b"grant-".as_slice(), place].concat(), place: b"grant-index".to_vec(), units: BTreeSet::from([b"unit/grants".to_vec()]),
             expires: None, valid_from: None, valid_to: None,
             columns: BTreeMap::from([
                 ("group".into(), Term::Value(Value::Utf8(group.into()))),
@@ -4369,7 +4387,7 @@ mod tests {
         } };
         let member = b"tenant\0one";
         let empty = b"tenant\0empty";
-        let Mutation::Put { table: event_table, mut row } = put(1, "event", b"subject") else { unreachable!() };
+        let Mutation::Put { table: event_table, mut row } = put(1, "event", b"unit/subject") else { unreachable!() };
         row.place = member.to_vec();
         row.expires = Some(rtdb_typed::submit::Instant::At(3));
         apply(&mut db, 2, vec![Mutation::Put { table: event_table, row }, grant(member, "cleared")]);
@@ -4486,7 +4504,7 @@ mod tests {
         def.indexes.push(IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["body".into(), "n".into()] } });
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let row = |id, body, n, expires: Option<i64>| {
-            let Mutation::Put { table, mut row } = put(id, body, b"unit") else { unreachable!() };
+            let Mutation::Put { table, mut row } = put(id, body, b"unit/unit") else { unreachable!() };
             row.columns.insert("n".into(), Term::Value(n));
             row.expires = expires.map(Instant::At);
             Mutation::Put { table, row }
@@ -4527,7 +4545,7 @@ mod tests {
         def.indexes.push(IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["body".into(), "n".into()] } });
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let expiring = |id, n, expires| {
-            let Mutation::Put { table, mut row } = put(id, "fox", b"one") else { unreachable!() };
+            let Mutation::Put { table, mut row } = put(id, "fox", b"unit/one") else { unreachable!() };
             row.columns.insert("n".into(), Term::Value(Value::Int64(n)));
             row.expires = Some(Instant::At(expires));
             Mutation::Put { table, row }
@@ -4561,7 +4579,7 @@ mod tests {
         } }];
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let event = |id, amount, expires| {
-            let Mutation::Put { table, mut row } = put(id, "group", b"subject") else { unreachable!() };
+            let Mutation::Put { table, mut row } = put(id, "group", b"unit/subject") else { unreachable!() };
             row.expires = Some(rtdb_typed::submit::Instant::At(expires));
             row.columns.insert("amount".into(), Term::Value(Value::Int64(amount)));
             Mutation::Put { table, row }
@@ -4601,9 +4619,9 @@ mod tests {
             group_by: Vec::new(), sums: Vec::new(), keeps_erased: true, overflow: Default::default(), on_expire: OnExpire::Fold, bound: None,
         } }];
         apply(&mut db, 1, vec![Mutation::Define(def)]);
-        let Mutation::Put { table, mut row } = put(1, "event", b"subject") else { unreachable!() };
+        let Mutation::Put { table, mut row } = put(1, "event", b"unit/subject") else { unreachable!() };
         row.expires = Some(rtdb_typed::submit::Instant::At(10));
-        let Mutation::Put { row: mut sibling, .. } = put(2, "another event", b"subject") else { unreachable!() };
+        let Mutation::Put { row: mut sibling, .. } = put(2, "another event", b"unit/subject") else { unreachable!() };
         sibling.expires = row.expires;
         apply(&mut db, 2, vec![Mutation::Put { table: table.clone(), row }, Mutation::Put { table, row: sibling }]);
         let basis = db.cut().basis.position();
@@ -4644,7 +4662,7 @@ mod tests {
         let rows = Query { shape: Shape::Count, ..text() };
         let read = complete(db.read(&[rows], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(11), None)).unwrap();
         assert_eq!(read.result.answers[0].answer, Answer::Count(0));
-        let Mutation::Put { table, mut row } = put(3, "new event", b"subject") else { unreachable!() };
+        let Mutation::Put { table, mut row } = put(3, "new event", b"unit/subject") else { unreachable!() };
         row.expires = Some(rtdb_typed::submit::Instant::At(20));
         apply(&mut db, 12, vec![Mutation::Put { table, row }]);
         assert_eq!(db.witness_changes(&witness, &scope, Timestamp(12)).unwrap(), Some(db.cut().basis.version()));
@@ -4673,13 +4691,13 @@ mod tests {
             row.columns.insert("amount".into(), Term::Value(Value::Int64(amount)));
             Mutation::Put { table, row }
         };
-        apply(&mut member, 2, vec![row(1, "x", -7, 5, b"unit"), row(2, "x", 20, 9, b"unit")]);
+        apply(&mut member, 2, vec![row(1, "x", -7, 5, b"unit/unit"), row(2, "x", 20, 9, b"unit/unit")]);
         let older = member.head;
-        apply(&mut member, 6, vec![row(2, "x", 11, 9, b"unit")]);
-        apply(&mut member, 10, vec![row(3, "x", 100, 50, b"unit"), row(4, "other", 30, 50, b"open")]);
+        apply(&mut member, 6, vec![row(2, "x", 11, 9, b"unit/unit")]);
+        apply(&mut member, 10, vec![row(3, "x", 100, 50, b"unit/unit"), row(4, "other", 30, 50, b"unit/open")]);
         let captured = member.head;
         apply(&mut root, 8, vec![Mutation::Erase(EraseUnits {
-            units: [b"unit".to_vec()].into(), permit: [8; 32], hold: None,
+            units: [b"unit/unit".to_vec()].into(), permit: [8; 32], hold: None,
         })]);
 
         let queries = ["live", "expiry", "both"].map(|index| Query {
@@ -4710,7 +4728,7 @@ mod tests {
         member.purge(Timestamp(14)).unwrap();
         assert_eq!(totals(&member, None), expected);
         assert_eq!(totals(&member, Some(captured)), expected);
-        assert!(member.state.events().filter(|event| event.row.is_some()).all(|event| !event.erased(&[UnitDigest::of(b"unit")].into())));
+        assert!(member.state.events().filter(|event| event.row.is_some()).all(|event| !event.erased(&[UnitDigest::of(b"unit/unit")].into())));
         let descendant = member.fork([4; 16], member.head, [6; 32], None).unwrap();
         assert_eq!(totals(&descendant, None), expected);
         member.purge(Timestamp(15)).unwrap();
@@ -4730,7 +4748,7 @@ mod tests {
         } }];
         apply(&mut root, 1, vec![Mutation::DefineWithCoverage { def, visibility: None, uncovered_fields: ["body".into()].into() }]);
         let mut member = root.fork([2; 16], root.head, [8; 32], None).unwrap();
-        let Mutation::Put { table, mut row } = put(1, "x", b"subject") else { unreachable!() };
+        let Mutation::Put { table, mut row } = put(1, "x", b"unit/subject") else { unreachable!() };
         row.expires = Some(Instant::At(6));
         apply(&mut member, 2, vec![Mutation::Put { table, row }]);
         let basis = member.head;
@@ -4738,7 +4756,7 @@ mod tests {
         let sweep = Submit::sweep(LogId::of(DatabaseId(member.id)).bytes(), basis, expired);
         member.submit(&sweep, SWEEP_PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(12)).unwrap();
         apply(&mut root, 8, vec![Mutation::Erase(EraseUnits {
-            units: [b"subject".to_vec()].into(), permit: [8; 32], hold: None,
+            units: [b"unit/subject".to_vec()].into(), permit: [8; 32], hold: None,
         })]);
         let query = Query {
             shape: Shape::Total { index: "events".into(), group: vec![Value::Utf8("x".into())], frame: None },
@@ -4769,9 +4787,9 @@ mod tests {
             row.columns.insert("amount".into(), Term::Value(Value::Int64(amount)));
             Mutation::Put { table, row }
         };
-        apply(&mut db, 2, vec![row(1, "a", -10, b"secret"), row(2, "b", 50, b"other")]);
-        apply(&mut db, 3, vec![row(1, "a", -3, b"secret")]);
-        let erase = Mutation::Erase(EraseUnits { units: [b"secret".to_vec()].into(), permit: [8; 32], hold: None });
+        apply(&mut db, 2, vec![row(1, "a", -10, b"unit/secret"), row(2, "b", 50, b"unit/other")]);
+        apply(&mut db, 3, vec![row(1, "a", -3, b"unit/secret")]);
+        let erase = Mutation::Erase(EraseUnits { units: [b"unit/secret".to_vec()].into(), permit: [8; 32], hold: None });
         assert!(matches!(apply(&mut db, 4, vec![erase.clone()]), Evidence::Applied { .. }));
         apply(&mut db, 5, vec![erase]);
         let queries = ["a", "b"].map(|group| Query {
@@ -4781,7 +4799,7 @@ mod tests {
         let read = complete(db.read(&queries, None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(5), None)).unwrap();
         assert_eq!(read.result.answers[0].answer, Answer::Total { count: 1, sums: vec![-3] });
         assert_eq!(read.result.answers[1].answer, Answer::Total { count: 1, sums: vec![50] });
-        assert!(!db.state.events().any(|event| event.erased(&[UnitDigest::of(b"secret")].into())));
+        assert!(!db.state.events().any(|event| event.erased(&[UnitDigest::of(b"unit/secret")].into())));
     }
 
     #[test]
@@ -4808,7 +4826,7 @@ mod tests {
         assert!(matches!(submit(&mut db, 2, vec![declaration(&["body", "amount"])]), Ok(Evidence::Applied { .. })));
         assert!(matches!(submit(&mut db, 3, vec![declaration(&["body"])]), Err(Refusal::IncompatibleDefinition { .. })));
         let row = |id, group, amount| {
-            let Mutation::Put { table, mut row } = put(id, group, b"subject") else { unreachable!() };
+            let Mutation::Put { table, mut row } = put(id, group, b"unit/subject") else { unreachable!() };
             row.expires = Some(Instant::At(10));
             row.columns.insert("amount".into(), Term::Value(Value::Int64(amount)));
             Mutation::Put { table, row }
@@ -4848,7 +4866,7 @@ mod tests {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let scope = ReaderScope::Unrestricted;
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![put(1, "fox", b"one")]);
+        apply(&mut db, 2, vec![put(1, "fox", b"unit/one")]);
         let read = complete(db.read(&[text()], None, &scope, 1 << 20, Timestamp(2), None)).unwrap();
         let sealed = read.witnesses[0].as_ref().unwrap();
         let later = Timestamp(60 * 60 * 1_000_000);
@@ -4857,7 +4875,7 @@ mod tests {
         let held = db.register_witness(sealed, &scope).unwrap();
         assert_eq!(db.witness_changes(&held, &scope, later).unwrap(), None);
 
-        apply(&mut db, 3, vec![put(2, "owl", b"two")]);
+        apply(&mut db, 3, vec![put(2, "owl", b"unit/two")]);
         db.reclaim(db.cut().basis.version()).unwrap();
         assert_eq!(db.register_witness(sealed, &scope).err().unwrap().kind, DerivedReadToken::invalid().kind);
         assert_eq!(db.witness_changes(&held, &scope, later).unwrap_err().kind, DerivedReadToken::invalid().kind);
@@ -4868,20 +4886,20 @@ mod tests {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let scope = ReaderScope::Unrestricted;
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, std::iter::once(put(1, "fox", b"one"))
-            .chain((2..=101).map(|id| put(id, "owl", b"one"))).collect());
+        apply(&mut db, 2, std::iter::once(put(1, "fox", b"unit/one"))
+            .chain((2..=101).map(|id| put(id, "owl", b"unit/one"))).collect());
         let read = complete(db.read(&[text()], None, &scope, 1 << 20, Timestamp(2), None)).unwrap();
         let sealed = read.witnesses[0].as_ref().unwrap();
         let registration = db.register_witness(sealed, &scope).unwrap();
         let before = hits(&db, None);
 
-        apply(&mut db, 3, vec![put(102, "owl", b"one")]);
+        apply(&mut db, 3, vec![put(102, "owl", b"unit/one")]);
         let after = hits(&db, None);
         assert_eq!(before[0].0, after[0].0);
         assert_ne!(before[0].1, after[0].1);
         assert_eq!(db.witness_changes(&registration, &scope, Timestamp(3)).unwrap(), None);
 
-        apply(&mut db, 4, vec![put(103, "fox", b"one")]);
+        apply(&mut db, 4, vec![put(103, "fox", b"unit/one")]);
         assert_eq!(db.witness_changes(&registration, &scope, Timestamp(4)).unwrap(), Some(Version(db.cut().basis.position())));
     }
 }

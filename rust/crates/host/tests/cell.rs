@@ -2510,7 +2510,7 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
     let put = |id: u8| Mutation::Put {
         table: table.clone(),
         row: PutRow {
-            id: vec![id], place: b"home".to_vec(), units: [b"private".to_vec()].into(),
+            id: vec![id], place: b"home".to_vec(), units: [b"unit/private".to_vec()].into(),
             valid_from: None, valid_to: None, expires: None,
             columns: [("value".to_owned(), Term::Value(Value::Binary(vec![id])))].into(),
         },
@@ -2544,7 +2544,7 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
     assert!(matches!(head(&node, suspended).await, Head::Cold(..)));
 
     let erased = submit(writer.handle(), 2, vec![Mutation::Erase(EraseUnits {
-        units: [b"private".to_vec()].into(), permit: [8; 32], hold: None,
+        units: [b"unit/private".to_vec()].into(), permit: [8; 32], hold: None,
     })]).await;
     // SHARD-v2 R53: nothing wakes either member. The issuer's erase job claims the family window, rewrites every member's
     // files from durable roots and settles the receipt; no member resolves the erase (guessed fixture: unrun).

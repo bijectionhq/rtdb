@@ -2534,7 +2534,7 @@ async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
     }
     let mut row = note_write(b"erased", Some("sensitive"));
     let Mutation::Put { row: erased, .. } = &mut row else { unreachable!() };
-    let units = BTreeSet::from([b"unit".to_vec()]);
+    let units = BTreeSet::from([b"unit/unit".to_vec()]);
     erased.units.clone_from(&units);
     let before = submit_typed!(&writer, epoch, 1, vec![definition, row]).basis;
     let erase = submit_typed!(&writer, epoch, 2, vec![Mutation::Erase(EraseUnits {
@@ -2579,7 +2579,7 @@ async fn typed_read_work_uses_the_family_erase_mask_at_a_retained_cut() {
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let mut sensitive = note_write(b"erased", Some("sensitive"));
     let Mutation::Put { row, .. } = &mut sensitive else { unreachable!() };
-    let units = BTreeSet::from([b"unit".to_vec()]);
+    let units = BTreeSet::from([b"unit/unit".to_vec()]);
     row.units.clone_from(&units);
     let at = submit_typed!(&writer, epoch, 1, vec![notes_definition(), sensitive, note_write(b"surviving", Some("live"))]).basis.position();
     let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
@@ -3364,12 +3364,12 @@ async fn a_grouped_live_erase_keeps_the_signed_amount_after_takeover() {
     };
     assert!(matches!(submit_typed!(&writer, epoch, 1, vec![declare]).adapter, Some(Evidence::Applied { .. })));
     let Mutation::Put { table, mut row } = note_write(b"erased", Some("group")) else { unreachable!() };
-    row.units.insert(b"subject".to_vec());
+    row.units.insert(b"unit/subject".to_vec());
     row.columns.insert("amount".into(), Term::Value(Value::Int64(-17)));
     clock.store(110, Ordering::SeqCst);
     assert!(matches!(submit_typed!(&writer, epoch, 2, vec![Mutation::Put { table, row }]).adapter, Some(Evidence::Applied { .. })));
     clock.store(120, Ordering::SeqCst);
-    let erase = Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [9; 32], hold: None });
+    let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [9; 32], hold: None });
     assert!(matches!(submit_typed!(&writer, epoch, 3, vec![erase]).adapter, Some(Evidence::Applied { .. })));
     writer.flush().await.unwrap();
     drop(writer);
@@ -3417,7 +3417,7 @@ async fn a_grouped_expiry_replacement_preserves_its_old_total_after_flush_and_ta
     assert!(matches!(submit_typed!(&writer, epoch, 1, vec![declare]).adapter, Some(Evidence::Applied { .. })));
     let event = |group, amount, expires| {
         let Mutation::Put { table, mut row } = note_write(b"event", Some(group)) else { unreachable!() };
-        row.units.insert(b"subject".to_vec());
+        row.units.insert(b"unit/subject".to_vec());
         row.columns.insert("amount".into(), Term::Value(Value::Int64(amount)));
         row.expires = Some(Instant::At(expires));
         Mutation::Put { table, row }
@@ -3473,7 +3473,7 @@ async fn a_family_resolution_folds_only_the_expired_child_event() {
 
     let child = cell.writer(child_id, 1).await;
     let child_epoch = child.adapter_writer().await.unwrap().epoch;
-    let units = BTreeSet::from([b"subject".to_vec()]);
+    let units = BTreeSet::from([b"unit/subject".to_vec()]);
     let event = |id, expires, units: &BTreeSet<Vec<u8>>| {
         let Mutation::Put { table, mut row } = note_write(id, Some("private")) else { unreachable!() };
         row.units.clone_from(units);
@@ -3533,14 +3533,14 @@ async fn adapter_changes_order_an_exact_family_erase_at_the_child_resolution() {
     let child = cell.writer(child_id, 1).await;
     let child_epoch = child.adapter_writer().await.unwrap().epoch;
     let Mutation::Put { table, mut row } = note_write(b"erased", Some("private")) else { unreachable!() };
-    row.units.insert(b"subject".to_vec());
+    row.units.insert(b"unit/subject".to_vec());
     clock.fetch_add(10, Ordering::SeqCst);
     let written = submit_typed!(&child, child_epoch, 1, vec![Mutation::Put { table, row }]);
     assert!(matches!(written.adapter, Some(Evidence::Applied { .. })));
 
     clock.fetch_add(10, Ordering::SeqCst);
     let erased = submit_typed!(parent.handle(), parent_epoch, 2, vec![Mutation::Erase(EraseUnits {
-        units: BTreeSet::from([b"subject".to_vec()]), permit: [9; 32], hold: None,
+        units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32], hold: None,
     })]);
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
     cell.past_lease();
@@ -3755,7 +3755,7 @@ async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_
     let table = notes().table_ref();
     let start = submit_typed!(&writer, epoch, 9, vec![notes_definition()]).basis.position();
     let Mutation::Put { table: named, mut row } = note_write(b"one", Some("private")) else { unreachable!() };
-    row.units.insert(b"erase".to_vec());
+    row.units.insert(b"unit/erase".to_vec());
     clock.store(110, Ordering::SeqCst);
     let private = submit_typed!(&writer, epoch, 1, vec![Mutation::Put { table: named, row }]).basis.position();
     clock.store(120, Ordering::SeqCst);
@@ -3764,7 +3764,7 @@ async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_
         note_write(b"masked-head", Some("older")),
     ]).basis.position();
     let Mutation::Put { table: named, mut row } = note_write(b"masked-head", Some("private")) else { unreachable!() };
-    row.units.insert(b"erase".to_vec());
+    row.units.insert(b"unit/erase".to_vec());
     clock.store(125, Ordering::SeqCst);
     let masked = submit_typed!(&writer, epoch, 5, vec![Mutation::Put { table: named, row }]).basis.position();
     let seat = Seat::new(writer);
@@ -3780,7 +3780,7 @@ async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_
 
     clock.store(130, Ordering::SeqCst);
     let erased = submit_typed!(seat.handle(), epoch, 3, vec![Mutation::Erase(EraseUnits {
-        units: BTreeSet::from([b"erase".to_vec()]), permit: [9; 32], hold: None,
+        units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32], hold: None,
     })]).basis.position();
     clock.store(140, Ordering::SeqCst);
     submit_typed!(seat.handle(), epoch, 4, vec![note_write(b"one", Some("later"))]);

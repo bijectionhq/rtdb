@@ -339,7 +339,7 @@ fn added(view: &View, add: BoundedAdd) -> Row {
 
 #[test]
 fn counter_creation_carries_its_units_and_respects_unit_closure() {
-    let subject = b"subject".to_vec();
+    let subject = b"unit/subject".to_vec();
     let add = BoundedAdd { units_on_create: [subject.clone()].into(), ..counter(1, None) };
     assert_eq!(added(&defined(), add.clone()).units, BTreeSet::from([subject.clone()]));
     let live = counter_row(2, None);
@@ -358,7 +358,7 @@ fn counter_creation_carries_its_units_and_respects_unit_closure() {
 
 #[test]
 fn a_counter_group_keeps_every_delta_on_the_same_row() {
-    let add = BoundedAdd { units_on_create: [b"subject".to_vec()].into(), ..counter(2, None) };
+    let add = BoundedAdd { units_on_create: [b"unit/subject".to_vec()].into(), ..counter(2, None) };
     let second = BoundedAdd { column: "other".into(), delta: 3, ..add.clone() };
     let mut view = defined();
     view.definitions.get_mut(&table()).unwrap().def.columns.push(ColumnDef {
@@ -377,17 +377,17 @@ fn a_counter_group_keeps_every_delta_on_the_same_row() {
     assert_eq!(row.units, add.units_on_create);
     assert_eq!(row.columns["balance"], Value::Int64(2));
     assert_eq!(row.columns["other"], Value::Int64(3));
-    let wrong = BoundedAdd { units_on_create: [b"another".to_vec()].into(), ..second };
+    let wrong = BoundedAdd { units_on_create: [b"unit/another".to_vec()].into(), ..second };
     assert_eq!(decide(&view, &guarded(vec![add, wrong])).unwrap_err(),
         Refusal::InvalidMutation { mutation: 1 }.at(rtdb_typed::submit::SubmitSite::Condition));
 }
 
 #[test]
 fn conditional_add_receipts_keep_the_group_and_selected_arm_separate() {
-    let subject = b"subject".to_vec();
+    let subject = b"unit/subject".to_vec();
     let mint = BoundedAdd { units_on_create: [subject.clone()].into(), ..counter(1, Some(160)) };
     let other = BoundedAdd {
-        id: b"other".to_vec(), units_on_create: [b"another".to_vec()].into(), ..counter(0, Some(210))
+        id: b"other".to_vec(), units_on_create: [b"unit/another".to_vec()].into(), ..counter(0, Some(210))
     };
     let fallback = BoundedAdd { id: b"fallback".to_vec(), ..counter(3, None) };
     let request = Submit {
@@ -404,7 +404,7 @@ fn conditional_add_receipts_keep_the_group_and_selected_arm_separate() {
     let Write::Put { row: created, .. } = &writes[0] else { panic!("the first condition add mints a row") };
     assert_eq!((created.units.clone(), created.expires), (BTreeSet::from([subject]), Some(160)));
     let Write::Put { row: created, .. } = &writes[1] else { panic!("the zero delta also mints its row") };
-    assert_eq!((created.units.clone(), created.expires), (BTreeSet::from([b"another".to_vec()]), Some(210)));
+    assert_eq!((created.units.clone(), created.expires), (BTreeSet::from([b"unit/another".to_vec()]), Some(210)));
     let digest = rtdb_typed::submit::batch_digest(&frame);
     let receipt = evidence.retained_receipt(evidence.head(), digest).unwrap();
     let RetainedReceipt::Comparable { recorded: Recorded::Applied { branch, condition_adds, adds, .. }, .. } =
@@ -543,21 +543,21 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
     let mut view = defined();
     let current = row(b"b", "bob", &[]);
     view.rows.insert((table(), current.key()), vec![current.clone()]);
-    let erased_a = row(b"a", "ada", &[b"subject"]);
+    let erased_a = row(b"a", "ada", &[b"unit/subject"]);
     view.rows.insert((table(), erased_a.key()), vec![erased_a.clone()]);
     let version = |row: Row, at: i64| UnitVersion {
         table: table(), version: VersionAt { system_from: Timestamp(at), version: 0, ordinal: 0 }, row, origin: 2,
     };
-    view.unit_versions = vec![version(erased_a, 50), version(row(b"b", "old", &[b"subject"]), 40)];
+    view.unit_versions = vec![version(erased_a, 50), version(row(b"b", "old", &[b"unit/subject"]), 40)];
     let erase = Mutation::Erase(EraseUnits {
-        units: [b"subject".to_vec()].into(), permit: [1; 32], hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Place(b"home".to_vec()) }),
+        units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Place(b"home".to_vec()) }),
     });
     let BatchOutcome::Writes { writes, erasures, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
     assert_eq!(erasures, vec![rtdb_typed::submit::erasure_id(Version(6), 0)]);
     let held = writes.iter().filter(|write| matches!(write, Write::Put { table, .. } if *table == legal_hold_definition().table)).count();
     assert_eq!(held, 2, "each erased version is held");
     let erased = |id: &[u8], at: i64, ends_visible| Write::Erase {
-        table: table(), key: row_key(b"home", id), permit: [1; 32], units: [b"subject".to_vec()].into(),
+        table: table(), key: row_key(b"home", id), permit: [1; 32], units: [b"unit/subject".to_vec()].into(),
         versions: vec![VersionAt { system_from: Timestamp(at), version: 0, ordinal: 0 }], ends_visible,
     };
     assert!(writes.contains(&erased(b"a", 50, true)), "the visible version carrying the unit is erased, and the row reads absent");
@@ -577,7 +577,7 @@ fn an_add_cannot_create_a_held_copy_attached_to_a_subject() {
     let add = BoundedAdd {
         table,
         column: "origin".to_owned(),
-        units_on_create: [b"subject".to_vec()].into(),
+        units_on_create: [b"unit/subject".to_vec()].into(),
         ..counter(1, None)
     };
     let invalid = Refusal::InvalidMutation { mutation: 0 };
@@ -596,7 +596,7 @@ fn an_add_cannot_create_a_held_copy_attached_to_a_subject() {
 fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
     let mut view = defined();
     for place in [b"alpha".as_slice(), b"beta".as_slice()] {
-        let mut source = row(b"a", "ada", &[b"subject"]);
+        let mut source = row(b"a", "ada", &[b"unit/subject"]);
         source.place = place.to_vec();
         view.rows.insert((table(), source.key()), vec![source.clone()]);
         view.unit_versions.push(UnitVersion {
@@ -604,7 +604,7 @@ fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
         });
     }
     let erase = Mutation::Erase(EraseUnits {
-        units: [b"subject".to_vec()].into(),
+        units: [b"unit/subject".to_vec()].into(),
         permit: [1; 32],
         hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source }),
     });
@@ -652,7 +652,7 @@ fn a_put_carrying_more_than_sixty_four_units_refuses_and_sixty_four_write() {
 
 #[test]
 fn an_erase_at_a_fork_refuses_and_at_the_family_root_erases() {
-    let erase = Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [1; 32], hold: None });
+    let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None });
     let forked = View { forked: true, ..defined() };
     assert_eq!(decide(&forked, &submit(vec![erase.clone()])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
     assert!(matches!(decide(&defined(), &submit(vec![erase])), Ok(Resolution::Append(_))));
@@ -705,12 +705,12 @@ fn an_indexed_table_writes_only_rows_and_an_evolving_definition_drops_an_index_a
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![put(b"a", "ada")])) else { panic!("writes") };
     assert_eq!(writes, vec![Write::Put { table: table(), row: row(b"a", "ada", &[]) }], "an index entry is derived where the write is staged");
 
-    let erased = row(b"b", "old", &[b"subject"]);
+    let erased = row(b"b", "old", &[b"unit/subject"]);
     view.rows.insert((table(), erased.key()), vec![erased.clone()]);
     view.unit_versions = vec![UnitVersion {
         table: table(), version: VersionAt { system_from: Timestamp(50), version: 0, ordinal: 0 }, row: erased, origin: 2,
     }];
-    let erase = Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [1; 32], hold: None });
+    let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None });
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
     assert!(writes.iter().all(|write| matches!(write, Write::Erase { .. })), "an erase masks the entries of the versions it erases");
 
@@ -980,27 +980,27 @@ fn erase_of(unit: &[u8]) -> Mutation {
 
 #[test]
 fn a_put_carrying_a_unit_an_earlier_erase_closed_is_refused_naming_its_mutation_and_unit() {
-    let view = View { erased: [b"subject".to_vec()].into(), ..defined() };
+    let view = View { erased: [b"unit/subject".to_vec()].into(), ..defined() };
     assert_eq!(
-        decide(&view, &submit(vec![put(b"a", "ada"), put_in(b"b", &[b"kept", b"subject"])])).unwrap_err(),
-        Refusal::Erased { mutation: 1, unit: b"subject".to_vec() },
+        decide(&view, &submit(vec![put(b"a", "ada"), put_in(b"b", &[b"unit/kept", b"unit/subject"])])).unwrap_err(),
+        Refusal::Erased { mutation: 1, unit: b"unit/subject".to_vec() },
     );
 }
 
 #[test]
 fn a_put_carrying_only_units_no_erase_closed_writes() {
-    let view = View { erased: [b"subject".to_vec()].into(), ..defined() };
-    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![put_in(b"a", &[b"kept"])])) else { panic!("writes") };
-    assert_eq!(writes, vec![Write::Put { table: table(), row: row(b"a", "ada", &[b"kept"]) }]);
+    let view = View { erased: [b"unit/subject".to_vec()].into(), ..defined() };
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![put_in(b"a", &[b"unit/kept"])])) else { panic!("writes") };
+    assert_eq!(writes, vec![Write::Put { table: table(), row: row(b"a", "ada", &[b"unit/kept"]) }]);
 }
 
 #[test]
 fn a_batch_never_puts_a_unit_its_own_erase_closes_in_either_order() {
-    for ops in [vec![erase_of(b"subject"), put_in(b"a", &[b"subject"])], vec![put_in(b"a", &[b"subject"]), erase_of(b"subject")]] {
+    for ops in [vec![erase_of(b"unit/subject"), put_in(b"a", &[b"unit/subject"])], vec![put_in(b"a", &[b"unit/subject"]), erase_of(b"unit/subject")]] {
         let put_at = ops.iter().position(|op| matches!(op, Mutation::Put { .. })).unwrap();
-        assert_eq!(decide(&defined(), &submit(ops)).unwrap_err(), Refusal::Erased { mutation: put_at, unit: b"subject".to_vec() });
+        assert_eq!(decide(&defined(), &submit(ops)).unwrap_err(), Refusal::Erased { mutation: put_at, unit: b"unit/subject".to_vec() });
     }
-    assert!(matches!(decide(&defined(), &submit(vec![erase_of(b"subject"), put_in(b"a", &[b"kept"])])), Ok(Resolution::Append(_))),
+    assert!(matches!(decide(&defined(), &submit(vec![erase_of(b"unit/subject"), put_in(b"a", &[b"unit/kept"])])), Ok(Resolution::Append(_))),
         "a unit the batch does not erase is unaffected");
 }
 
@@ -1279,7 +1279,7 @@ fn held(id: &[u8], role: &str, event: u128) -> (TableName, rtdb_typed::submit::H
 fn holding_deadlines(ids: &[&[u8]]) -> View {
     let mut view = defined();
     for (n, id) in ids.iter().enumerate() {
-        let current = row(id, "ada", &[b"subject"]);
+        let current = row(id, "ada", &[b"unit/subject"]);
         view.rows.insert((table(), current.key()), vec![current]);
         view.deadlines.push(held(id, "expiry", n as u128 + 1));
         view.deadlines.push(held(id, "owner", n as u128 + 10));
@@ -1376,7 +1376,7 @@ fn a_program_generation_is_an_ordinary_row_scoped_unchanged_guard() {
 #[test]
 fn a_publication_closes_units_over_all_of_its_parts() {
     use crate::publication::{self, Part};
-    let subject = b"subject".to_vec();
+    let subject = b"unit/subject".to_vec();
     let write = Part::new(Vec::new(), vec![put_in(b"a", &[&subject])], None).unwrap();
     let erase = Part::new(Vec::new(), vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([subject.clone()]), permit: [1; 32], hold: None,
@@ -1448,13 +1448,13 @@ fn a_typed_delete_cancels_every_deadline_on_its_row_and_its_receipt_lists_them()
 fn an_erase_by_unit_cancels_the_deadlines_of_a_row_whose_visible_version_it_erases_only() {
     let mut view = holding_deadlines(&[b"a", b"b"]);
     let version = |id: &[u8], at: i64| UnitVersion {
-        table: table(), version: VersionAt { system_from: Timestamp(at), version: 0, ordinal: 0 }, row: row(id, "old", &[b"subject"]), origin: 2,
+        table: table(), version: VersionAt { system_from: Timestamp(at), version: 0, ordinal: 0 }, row: row(id, "old", &[b"unit/subject"]), origin: 2,
     };
     view.unit_versions = vec![version(b"a", 50)];
     let current = row(b"b", "bob", &[]);
     view.rows.insert((table(), current.key()), vec![current]);
     view.unit_versions.push(version(b"b", 40));
-    let erase = Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [1; 32], hold: None });
+    let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None });
     assert_eq!(cancelled(outcome(&view, &submit(vec![erase]))), vec![
         (0, row_key(b"home", b"a"), "expiry".to_owned(), 1),
         (0, row_key(b"home", b"a"), "owner".to_owned(), 10),

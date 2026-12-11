@@ -3939,7 +3939,7 @@ mod transact_kind_tests {
     pub(super) fn table() -> TableName { TableName { schema: "public".into(), name: "notes".into() } }
 
     pub(super) fn erase() -> adapter::Mutation {
-        adapter::Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None })
+        adapter::Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None })
     }
 
     fn delete() -> adapter::Mutation {
@@ -4331,10 +4331,10 @@ mod waiting_tests {
         let store = cell.units();
         let read = StagingPageReader::new(&store);
         let before = writer.head().cut();
-        let abandoned = writer.stage_publication_part(admission, &publication(2), key.clone(), None, protected(b"other"), 4096).await.unwrap();
+        let abandoned = writer.stage_publication_part(admission, &publication(2), key.clone(), None, protected(b"unit/other"), 4096).await.unwrap();
         let first = writer.head().meta.staging_root().protected_payloads(&read).await.unwrap();
         assert_eq!(first.len(), 1);
-        let erased = writer.stage_publication_part(admission, &publication(3), key.clone(), None, protected(b"subject"), 4096).await.unwrap();
+        let erased = writer.stage_publication_part(admission, &publication(3), key.clone(), None, protected(b"unit/subject"), 4096).await.unwrap();
         assert_ne!(abandoned.manifest, erased.manifest);
         assert_eq!(writer.head().cut(), before);
         let both = writer.head().meta.staging_root().protected_payloads(&read).await.unwrap();
@@ -4363,8 +4363,8 @@ mod waiting_tests {
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
         assert!(matches!(store.read_object(&erased_object, rtdb_store::ObjectRead::Fresh).await, Err(Error::KeyPunctured { .. })));
         assert!(CollectionRecords::new(&store).staged_payload_page(DATABASE, None).await.unwrap().0.is_empty());
-        let refusal = writer.stage_publication_part(admission, &publication(3), key, None, protected(b"subject"), 4096).await.unwrap_err();
-        assert_eq!(refusal.erased_unit(), Some(b"subject".as_slice()));
+        let refusal = writer.stage_publication_part(admission, &publication(3), key, None, protected(b"unit/subject"), 4096).await.unwrap_err();
+        assert_eq!(refusal.erased_unit(), Some(b"unit/subject".as_slice()));
     }
 
     /// SHARD-v2 R37, R57 §7: in a database of shards a part lives at the owner of its cells, a handoff installs it at the
@@ -4390,9 +4390,9 @@ mod waiting_tests {
         })], None).unwrap();
         let store = cell.units();
         let read = StagingPageReader::new(&store);
-        let moved = writer.stage_publication_part(admission, &publication(2), key.clone(), None, protected(b"moved"), 4096).await.unwrap();
+        let moved = writer.stage_publication_part(admission, &publication(2), key.clone(), None, protected(b"unit/moved"), 4096).await.unwrap();
         let receiver = writer.head().meta.staging_root().clone();
-        writer.stage_publication_part(admission, &publication(3), key, None, protected(b"kept"), 4096).await.unwrap();
+        writer.stage_publication_part(admission, &publication(3), key, None, protected(b"unit/kept"), 4096).await.unwrap();
         let both = writer.head().meta.staging_root().clone();
         let first = receiver.protected_payloads(&read).await.unwrap();
         let moved_object = ObjectKey::new(first.first().unwrap().to_string()).unwrap();
@@ -4436,7 +4436,7 @@ mod waiting_tests {
         let reader = StagingPageReader::new(&store);
         let stage = |id| PublicationId { database: bind.db_log, principal: [1; 32], key: vec![id; 16] };
         let part = || Part::new(Vec::new(), vec![adapter::Mutation::Add(BoundedAdd {
-            units_on_create: [b"unit".to_vec()].into(), ..add()
+            units_on_create: [b"unit/counter".to_vec()].into(), ..add()
         })], None).unwrap();
         let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
 
@@ -4476,7 +4476,7 @@ mod waiting_tests {
         let admission = PublicationAdmission { writer: binding, grant: None };
         let id = PublicationId { database: binding.db_log, principal: [1; 32], key: vec![2; 16] };
         let part_key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
-        let subject = b"subject".to_vec();
+        let subject = b"unit/subject".to_vec();
         let part = Part::new(Vec::new(), vec![adapter::Mutation::Add(BoundedAdd {
             units_on_create: [subject.clone()].into(), ..add()
         })], None).unwrap();

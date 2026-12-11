@@ -894,7 +894,7 @@ mod tests {
         let make_put = |table: &TableName, id: &[u8], data, valid_from, valid_to| tx::Mutation::Put {
             table: table.clone(),
             row: tx::PutRow {
-                id: id.to_vec(), place: b"home".to_vec(), units: [b"unit".to_vec(), generation.to_unit(), second.to_unit()].into(),
+                id: id.to_vec(), place: b"home".to_vec(), units: [b"unit/unit".to_vec(), generation.to_unit(), second.to_unit()].into(),
                 valid_from, valid_to,
                 expires: Some(tx::Instant::CommitTime { plus_micros: 5 }),
                 columns: [
@@ -911,7 +911,7 @@ mod tests {
         let bounded = tx::BoundedAdd {
             table: table.clone(), place: b"home".to_vec(), id: b"counter".to_vec(), column: "counter".into(),
             delta: 2, min: 0, max: 10, overflow: rtdb_index::total::Overflow::Refuse, expires: Some(100),
-            units_on_create: [b"unit".to_vec()].into(),
+            units_on_create: [b"unit/unit".to_vec()].into(),
         };
         let add_condition = tx::Condition::Adds(tx::BoundedAddGroup::new(vec![bounded.clone()]).unwrap());
         let guard_condition = tx::Condition::Guards(tx::AssertionGroup::new(vec![guard.clone()]).unwrap());

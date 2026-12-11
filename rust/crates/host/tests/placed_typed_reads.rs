@@ -53,7 +53,7 @@ fn put(index: u8) -> Mutation {
         table: placed(),
         row: PutRow {
             id: format!("n-{index:02}").into_bytes(), place: format!("place-{index}").into_bytes(),
-            units: if index % 8 == 0 { BTreeSet::from([b"indexed".to_vec()]) } else { BTreeSet::new() },
+            units: if index % 8 == 0 { BTreeSet::from([b"unit/indexed".to_vec()]) } else { BTreeSet::new() },
             valid_from: None, valid_to: None, expires: None,
             columns: [("text".to_owned(), text(format!("v-{index:02}"))), ("tag".to_owned(), text("fox".to_owned()))].into(),
         },
@@ -122,7 +122,7 @@ async fn a_total_over_two_owners_counts_the_rows_of_both() {
 async fn unit_pages_merge_matching_keys_across_owners() {
     let (driver, _cell) = two_owners().await;
     let mut query = query(Shape::UnitRows { project: Projection::All, limit: 2, after: None });
-    query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"indexed".to_vec()) });
+    query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/indexed".to_vec()) });
     let mut found = Vec::new();
     for stop in [false, false, true] {
         let (mut read, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
@@ -510,7 +510,7 @@ async fn a_selective_erase_of_a_contributor_s_unit_invalidates_the_held_count() 
 
     let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
     clock.fetch_add(10, Ordering::SeqCst);
-    let erase = Mutation::Erase(adapter::EraseUnits { units: [b"indexed".to_vec()].into(), permit: [5; 32], hold: None });
+    let erase = Mutation::Erase(adapter::EraseUnits { units: [b"unit/indexed".to_vec()].into(), permit: [5; 32], hold: None });
     writer.adapter_submit(
         epoch, [4; 32],
         adapter::Submit { database_id, retry_key: vec![200; 16], guards: vec![], ops: vec![erase], alternative: None, within: None },

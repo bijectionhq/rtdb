@@ -964,8 +964,6 @@ pub enum Refusal {
     KeyConflict,
     KeyExpired,
     InvalidKey,
-    #[serde(skip)]
-    UnitIdTooShort,
     /// The selected arm's operation `mutation` puts a row whose units include `unit`, which an erase at or before the
     /// batch's position closed, its own erases included ([`crate::erased_units`]).
     Erased { mutation: usize, unit: Vec<u8> },
@@ -1007,6 +1005,8 @@ pub enum Refusal {
     Fence(crate::fence::FenceRefusal),
     #[serde(skip)]
     IncarnationChanged,
+    #[serde(skip)]
+    UnitIdTooShort,
 }
 
 impl Refusal {

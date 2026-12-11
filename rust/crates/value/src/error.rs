@@ -148,7 +148,6 @@ pub enum IncorrectKind {
     /// A typed read's or guard's predicate does not check against its table's definition.
     InvalidPredicate,
     InvalidReservationDescriptor,
-    UnitIdTooShort,
     /// A derived read witness is malformed, foreign to the read scope or expired.
     InvalidReadWitness,
     /// A kept summary reads application fields an erasable unit covers.
@@ -161,6 +160,8 @@ pub enum IncorrectKind {
     NotDisposed,
     /// A database's log has not ended in a drop, so it is not disposed.
     NotEnded,
+    /// An erasure unit id must contain the eight bytes of its anchor cell.
+    UnitIdTooShort,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
