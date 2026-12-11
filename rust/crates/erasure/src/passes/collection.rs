@@ -579,7 +579,7 @@ impl<'a> BranchProbes<'a> {
             storage.object_names(root.0).await?, Arc::clone(&self.cache)))
     }
 
-    async fn catalog_matches(&self, (owner, through, digest): CatalogRoot, historical: bool, matches: impl Fn(&ObjectKey) -> bool + Send) -> Result<bool> {
+    async fn catalog_matches(&self, (owner, through, digest): CatalogRoot, historical: bool, matches: impl Fn(&ObjectKey) -> bool + Send + Sync) -> Result<bool> {
         let mut found = false;
         visit_catalog_objects(self.storage, &[db_root(owner, through, digest)], historical, &self.cache, |key| {
             found = matches(&key);
