@@ -539,6 +539,7 @@ mod tests {
         let table = TableName::new("app", "items").unwrap();
         let answer = TypedAnswer {
             visibility_column: None,
+            uncovered_fields: BTreeSet::new(),
             def: TableDef {
                 table: table.clone(),
                 columns: Vec::new(),

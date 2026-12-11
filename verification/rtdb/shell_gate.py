@@ -2045,12 +2045,12 @@ class ShellTests(unittest.TestCase):
     def test_erased_totals_cannot_keep_covered_keys_measures_or_identity(self):
         self.check_rejected_replacements(
             "kept-total-erasure", "definition admission checks the kept projection before staging or declaring it",
-            "crate::index_projection::admit_kept_totals(def).map_err(|_| Refusal::ErasedAggregateField)?;",
-            ("", "crate::index_projection::admit_kept_totals(def).ok();"),
+            "crate::index_projection::admit_kept_totals(def, &uncovered_fields).map_err(|_| Refusal::ErasedAggregateField)?;",
+            ("", "crate::index_projection::admit_kept_totals(def, &uncovered_fields).ok();"),
         )
         self.check_rejected_replacements(
-            "kept-total-erasure", "typed kept-total admission checks whole-row erasable coverage",
-            "KeptTotal::admit(&projection, ErasedColumns::WholeRow)?;",
+            "kept-total-erasure", "typed expiry admission permits only declared uncovered inputs and preserves live erase coverage",
+            "        KeptTotal::admit(&projection, coverage)?;",
             ("", "KeptTotal::admit(&projection, ErasedColumns::Columns(&Default::default()))?;"),
         )
         self.check_rejected_replacements(
@@ -12626,9 +12626,9 @@ class ShellTests(unittest.TestCase):
             ("a submission is anchored at the least place it writes that is not Home, so its owner coordinates it (SHARD-v2 §4)",
              "self.places.iter().copied().find(|place| !place.is_home())", ("self.places.iter().copied().next()", "self.places.iter().copied().last()")),
             ("a definition, a drop and an erase by unit are the global records (V6') of a typed submission (SHARD-v2 §5)",
-             "Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)));",
-             ("Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. }));",
-              "Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::Erase(_)));",
+             "Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)));",
+             ("Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. }));",
+              "Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. } | Mutation::Erase(_)));",
               "Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)));")),
             ("a submission reaches beyond a shard by any read of an owner it does not name while another shard holds a range (SHARD-v2 §4)",
              "|| (self.open && placement.shards()", ("|| (false && placement.shards()",)),
@@ -12736,7 +12736,7 @@ class ShellTests(unittest.TestCase):
              'let partials: Vec<_> = reads.into_iter().map(|read| {',
              ('let partials: Vec<_> = reads.into_iter().take(1).map(|read| {',)),
             ("a total's overflow policy is applied once, to the combination of the owners' partials (SHARD-v2 typed reads, R35)",
-             'let total = rtdb_index::total::combine(&partials, sums.len());',
+             'let total = rtdb_index::total::combine(&partials, sums.len()).add(&grouped);',
              ('let total = partials[0].clone();',)),
             ("a total's overflow policy is applied once, to the combination of the owners' partials (SHARD-v2 typed reads, R35)",
              'let summed = rtdb_index::total::finish(total, *overflow)?;',
@@ -17947,10 +17947,10 @@ class ShellTests(unittest.TestCase):
              "table: table.clone(), generation, projection: *projection, place: place.clone(), row: iid.0,",
              "table: table.clone(), generation, projection: *projection, place: Vec::new(), row: iid.0,"),
             ("a record publishes the folded event once under its original logical place",
-             "meta = meta.settle_kept_event(&event, floor)?;",
-             "meta = meta.keep_total_count(&event.table, &event.place, event.projection, 1, floor)?;"),
+             "None => meta.settle_kept_event(&identity, floor)?,",
+             "None => meta.keep_total_count(&identity.table, &identity.place, identity.projection, 1, floor)?,"),
             ("an expiry fold authenticates the exact predecessor event before authoring an effect",
-             "if super::adapter_resolve::expired_event(self.view, &table.table_ref(), &event.key, cut.system_time)?.as_ref() != Some(event)",
+             "if !super::adapter_resolve::verify_expiry_transfers(self.view, table, *projection, events, cut.system_time)?",
              "if false"),
             ("expiry evidence contains the predecessor version ordinal and its elapsed deadline",
              "iid: event.iid.0, system_from: event.system_from.0, ordinal: event.header().ordinal(),",
@@ -17967,7 +17967,7 @@ class ShellTests(unittest.TestCase):
              "cells::expiry(stored)?.filter(|expiry| *expiry <= at.0)",
              "cells::expiry(stored)?"),
             ("a family resolution transfers only its current expired event into the same lowered effects",
-             "expiry_fold_projections(&definitions[&table], at.0)", "expiry_fold_projections(&definitions[&table], i64::MIN)"),
+             "expiry_fold_projections(defined, at.0)", "expiry_fold_projections(&definitions[&table], i64::MIN)"),
             ("the family resolution applies the carry at the assigned erase cut",
              "resolution_ops(view, &resolution.erase.units, cut.system_time)?",
              "resolution_ops(view, &resolution.erase.units, now)?"),
@@ -18171,6 +18171,23 @@ class ShellTests(unittest.TestCase):
              "ordered_keys(&sections.read(), &range, ScanDirection::Forward, None)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_grouped_expiry_transfers_are_derived_from_the_authorized_predecessor(self):
+        for law, original, replacement in (
+            ("uncovered fields are fixed at the birth of their table generation",
+             "if uncovered_fields != &current.uncovered_fields => return Err(incompatible()),", "if false => return Err(incompatible()),"),
+            ("uncovered fields are fixed at the birth of their table generation",
+             "(_, Some(current)) => current.uncovered_fields.clone(),", "(_, Some(_)) => BTreeSet::new(),"),
+            ("the replayed definition row carries the coverage named by the ordered write",
+             "&cells::decode_definition(ground)?.uncovered_fields != uncovered_fields", "false"),
+            ("an expiry transfer authenticates its group as well as its source version and deadline",
+             "event.group = expiry_group(&defined, projection, at, ended, &event)?;", "event.group = claim.group.clone();"),
+            ("an expiry prefix merges admitted grouped residue before narrowing its sums",
+             "grouped = grouped.add_expiry(&carry)?;", "let _ = carry;"),
+            ("live matching cancels an expiry retraction only at its authenticated transfer cut",
+             "meta.kept_event_admitted_at(&identity) == Some(Timestamp(entry.time))", "meta.kept_event_admitted_at(&identity).is_some()"),
+        ):
+            self.check_rejected_replacements("expiry-folded-total", law, original, (replacement,))
 
     def test_grouped_expiry_carries_preserve_admission_scope_and_wide_summaries(self):
         shell = "expiry-folded-total"

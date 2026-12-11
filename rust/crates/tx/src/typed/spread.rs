@@ -91,7 +91,7 @@ impl Reach {
 /// declares). A submission that names no placed table, and defines none, reaches no place: [`Reach::is_home`].
 pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     let defined: std::collections::BTreeMap<TableName, PlacementClass> = submit.all_ops().filter_map(|op| match op {
-        Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => def.place_by.as_ref()
+        Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => def.place_by.as_ref()
             .map(|_| (def.table.clone(), PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() })),
         _ => None,
     }).collect();
@@ -104,7 +104,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     }
     let keys = snapshot.lineage_keys();
     let gating = submit.all_ops().any(|op| matches!(op,
-        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)));
+        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)));
     let mut reach = Reach { placed: true, places: BTreeSet::new(), cells: BTreeSet::new(), reads: BTreeSet::new(), open: erases || witnessed, gating };
     let place_of = |places: &mut BTreeSet<Place>, table: &TableName, place: &[u8]| {
         places.insert(place_in(keys, &class(table), place));
@@ -140,7 +140,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     for op in submit.all_ops() {
         match op {
             // A definition and a drop write the registry row, which lies at `Home`; a drop empties every place of its table.
-            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => {
+            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => {
                 written.insert(def.table.clone());
                 reach.places.insert(Place::Home);
                 reach.cells.insert(Cell::Home);

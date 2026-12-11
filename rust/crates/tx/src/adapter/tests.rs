@@ -757,7 +757,7 @@ fn stage_applies_with_its_batch_and_projects_added_columns_from_the_committed_sc
     let mut expected = staged_owner(&["count"]);
     expected.added_columns = vec![target.column("count").unwrap().clone()];
     assert_eq!(writes, vec![
-        Write::Define { def: def(), lineage: Lineage::Evolves { added: BTreeMap::new(), adds: BTreeSet::new(), staged: vec![expected] }, visibility: None },
+        Write::Define { def: def(), lineage: Lineage::Evolves { added: BTreeMap::new(), adds: BTreeSet::new(), staged: vec![expected] }, visibility: None, uncovered_fields: Default::default() },
         Write::Put { table: table(), row: row(b"a", "ada", &[]) },
     ]);
 }
@@ -821,7 +821,7 @@ fn an_identical_define_clears_omitted_stages() {
 
 #[test]
 fn a_define_naming_a_staged_index_waits_for_its_backfill_then_commits_and_clears_the_stage() {
-    let staged = Defined { def: def(), added: BTreeMap::new(), staged: vec![staged_owner(&["owner"])] };
+    let staged = Defined { def: def(), added: BTreeMap::new(), staged: vec![staged_owner(&["owner"])], uncovered_fields: Default::default() };
     let mut added = def();
     added.indexes = vec![by_owner(&["owner"])];
     let building = View {
@@ -831,7 +831,7 @@ fn a_define_naming_a_staged_index_waits_for_its_backfill_then_commits_and_clears
     let covered = View { definitions: [(table(), staged)].into(), ..View::default() };
     let BatchOutcome::Writes { writes, .. } = outcome(&covered, &submit(vec![Mutation::Define(added.clone()), put(b"a", "ada")])) else { panic!("writes") };
     assert_eq!(writes, vec![
-        Write::Define { def: added, lineage: Lineage::Evolves { added: BTreeMap::new(), adds: BTreeSet::new(), staged: Vec::new() }, visibility: None },
+        Write::Define { def: added, lineage: Lineage::Evolves { added: BTreeMap::new(), adds: BTreeSet::new(), staged: Vec::new() }, visibility: None, uncovered_fields: Default::default() },
         Write::Put { table: table(), row: row(b"a", "ada", &[]) },
     ]);
 }
@@ -840,7 +840,7 @@ fn a_define_naming_a_staged_index_waits_for_its_backfill_then_commits_and_clears
 fn a_staged_index_is_maintained_beside_the_declared_ones_once_per_projection() {
     let mut indexed = def();
     indexed.indexes = vec![by_owner(&["owner"])];
-    let defined = Defined { def: indexed, added: BTreeMap::new(), staged: vec![staged_owner(&["owner"]), staged_owner(&["owner", "balance"])] };
+    let defined = Defined { def: indexed, added: BTreeMap::new(), staged: vec![staged_owner(&["owner"]), staged_owner(&["owner", "balance"])], uncovered_fields: Default::default() };
     let maintained: Vec<[u8; 32]> = rtdb_typed::index_projection::maintained_keys(&defined, 3, 120).map(|(.., key)| key.identity).collect();
     assert_eq!(maintained, vec![identity(&by_owner(&["owner"])), identity(&by_owner(&["owner", "balance"]))]);
     let expired: Vec<_> = rtdb_typed::index_projection::maintained_keys(&defined, 3, 200).map(|(.., key)| key.identity).collect();
@@ -855,18 +855,19 @@ fn with_count(backfill: Option<Value>) -> TableDef {
 
 #[test]
 fn an_evolving_definition_adds_its_columns_at_the_batchs_position_and_keeps_earlier_ones() {
-    let view = View { definitions: [(table(), Defined { def: def(), added: [("balance".to_owned(), 2)].into(), staged: Vec::new() })].into(), ..View::default() };
+    let view = View { definitions: [(table(), Defined { def: def(), added: [("balance".to_owned(), 2)].into(), staged: Vec::new(), uncovered_fields: Default::default() })].into(), ..View::default() };
     let next = with_count(Some(Value::Int64(0)));
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Mutation::Define(next.clone())])) else { panic!("writes") };
     assert_eq!(writes, vec![Write::Define {
         def: next, lineage: Lineage::Evolves { added: [("balance".to_owned(), 2)].into(), adds: ["count".to_owned()].into(), staged: Vec::new() },
         visibility: None,
+        uncovered_fields: Default::default(),
     }]);
 }
 
 #[test]
 fn a_redefine_changing_a_backfill_is_refused_and_one_omitting_it_keeps_it() {
-    let view = View { definitions: [(table(), Defined { def: with_count(Some(Value::Int64(0))), added: [("count".to_owned(), 2)].into(), staged: Vec::new() })].into(), ..View::default() };
+    let view = View { definitions: [(table(), Defined { def: with_count(Some(Value::Int64(0))), added: [("count".to_owned(), 2)].into(), staged: Vec::new(), uncovered_fields: Default::default() })].into(), ..View::default() };
     assert_eq!(decide(&view, &submit(vec![Mutation::Define(with_count(Some(Value::Int64(1))))])).unwrap_err(),
         Refusal::IncompatibleDefinition { mutation: 0, table: table() });
     assert!(matches!(decide(&view, &submit(vec![Mutation::Define(with_count(None))])), Ok(Resolution::Validated { .. })));
@@ -916,7 +917,7 @@ fn a_batch_s_definitions_take_effect_at_its_start_so_a_put_then_define_of_one_ta
     let BatchOutcome::Writes { writes, .. } = outcome(&defined(), &submit(ops)) else { panic!("writes") };
     assert_eq!(writes, vec![
         Write::Put { table: table(), row: row(b"a", "ada", &[]) },
-        Write::Define { def: other, lineage: Lineage::Fresh, visibility: None },
+        Write::Define { def: other, lineage: Lineage::Fresh, visibility: None, uncovered_fields: Default::default() },
     ]);
 }
 

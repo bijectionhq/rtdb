@@ -77,6 +77,12 @@ impl<'a> OrderedRanges<'a> {
         self.head.meta.kept_erased_total(key, place, self.cut.system_time, valid_until)
     }
 
+    pub fn grouped_expiry(
+        &self, key: &SectionKey, prefix: &[u8], valid_until: Timestamp, width: usize,
+    ) -> Result<rtdb_index::section::WideSummary> {
+        self.head.meta.grouped_expiry_at(key, prefix, self.cut.system_time, valid_until, width)
+    }
+
     pub fn kept_erased_places<'b>(&'b self, key: &'b SectionKey) -> impl Iterator<Item = &'b [u8]> {
         self.head.meta.kept_erased_places(key, self.cut.system_time)
     }

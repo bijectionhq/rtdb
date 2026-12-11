@@ -248,7 +248,7 @@ impl Part {
     ) -> Result<(), PartError> {
         let ops: Vec<_> = ops.into_iter().collect();
         if scope != PartCell::HOME && ops.iter().any(|op| matches!(op,
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. }
+            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. }
             | Mutation::DropTable { .. } | Mutation::Erase(_))) {
             return Err(PartError::CellMismatch);
         }
@@ -286,7 +286,7 @@ impl PublicationPlacements {
     pub fn new(submit: &Submit) -> Self {
         let placements = |branch| submit.selected_ops(branch).into_iter().flatten().filter_map(|op| {
             match op {
-                Mutation::Define(definition) | Mutation::DefineGoverned { def: definition, .. } if definition.place_by.is_some() => {
+                Mutation::Define(definition) | Mutation::DefineGoverned { def: definition, .. } | Mutation::DefineWithCoverage { def: definition, .. } if definition.place_by.is_some() => {
                     Some((definition.table.table_ref(), PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() }))
                 }
                 _ => None,

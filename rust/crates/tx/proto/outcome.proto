@@ -746,6 +746,7 @@ message TypedTableDef {
   reserved 7;
   reserved "place_by_column";
   optional bool placed_by_key_place = 8;
+  repeated string uncovered_fields = 9;
 }
 
 message TypedColumn {
@@ -1413,11 +1414,16 @@ message Lineage {
 }
 
 message FoldedExpiry {
+  message Group {
+    optional bytes ordered_group = 1;
+    repeated bytes sums_i128 = 2;
+  }
   message Event {
     optional bytes key = 1;
     optional bytes iid = 2;
     optional VersionAt version = 3;
     optional sint64 deadline_micros = 4;
+    Group group = 5;
   }
   optional TypedTable table = 1;
   optional bytes place = 2;

@@ -35,7 +35,7 @@ impl GroupedExpiryCarries {
         let sum = carry.summary();
         let added = WideSummary { rows: sum.rows, length: 0, sums: sum.sums.iter().copied().map(i256::from_i128).collect() };
         let summary = match self.0.get(&key) {
-            Some(held) => combine(held, &added)?,
+            Some(held) => held.add_expiry(&added)?,
             None => added,
         };
         self.0.insert(key, summary);
@@ -58,7 +58,7 @@ impl GroupedExpiryCarries {
             let mut keys = vec![first_key.clone()];
             let Ok(summary) = admissions.try_fold(first.clone(), |total, (key, next)| {
                 keys.push(key.clone());
-                combine(&total, next)
+                total.add_expiry(next)
             })
             else { continue; };
             if keys.len() < 2 { continue; }
@@ -74,15 +74,6 @@ impl GroupedExpiryCarries {
         }
         Ok(())
     }
-}
-
-fn combine(left: &WideSummary, right: &WideSummary) -> Result<WideSummary> {
-    if left.sums.len() != right.sums.len() {
-        return Err(invalid("A grouped expiry carry changes its section's measure width"));
-    }
-    let rows = left.rows.checked_add(right.rows).ok_or_else(|| invalid("Grouped expiry count overflow"))?;
-    // Both sides are sums of signed 128-bit coefficients from at most rows input events.
-    Ok(WideSummary { rows, length: 0, sums: left.sums.iter().zip(&right.sums).map(|(a, b)| *a + *b).collect() })
 }
 
 fn invalid(message: &'static str) -> Anomaly {
@@ -172,7 +163,16 @@ impl DbHead {
         self.index.grouped_expiry_carries.0.range(start..)
             .take_while(|((held, group, _), _)| held == section && group.starts_with(prefix))
             .filter(|((_, _, at), _)| *at <= through)
-            .try_fold(WideSummary::zero(measure_count), |total, (_, next)| combine(&total, next))
+            .try_fold(WideSummary::zero(measure_count), |total, (_, next)| total.add_expiry(next))
+    }
+
+    pub fn grouped_expiry_at(
+        &self, section: &SectionKey, prefix: &[u8], through: Timestamp, valid_until: Timestamp, measure_count: usize,
+    ) -> Result<WideSummary> {
+        match valid_until.0.checked_sub(1) {
+            Some(time) => self.grouped_expiry_summary(section, prefix, through.min(Timestamp(time)), measure_count),
+            None => Ok(WideSummary::zero(measure_count)),
+        }
     }
 }
 

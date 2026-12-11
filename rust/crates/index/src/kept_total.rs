@@ -14,6 +14,7 @@ use super::{projection::{Kind as ProjectionKind, Ordered, Projection, RowImage, 
 pub enum ErasedColumns<'a> {
     WholeRow,
     Columns(&'a BTreeSet<String>),
+    Except(&'a BTreeSet<String>),
 }
 
 impl ErasedColumns<'_> {
@@ -21,6 +22,7 @@ impl ErasedColumns<'_> {
         match self {
             Self::WholeRow => true,
             Self::Columns(columns) => columns.contains(column),
+            Self::Except(columns) => !columns.contains(column),
         }
     }
 }
@@ -78,6 +80,33 @@ impl KeptContribution {
     pub fn expiry_folded(&self) -> bool { self.expiry_folded }
     pub fn group(&self) -> &[u8] { &self.group }
     pub fn summary(&self) -> &Summary { &self.summary }
+}
+
+/// One expiry transfer's ordered group and exact coefficients.
+/// The author binds it to its original event and projection before sealing the decision.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ExpiryGroup {
+    key: Vec<u8>,
+    sums: Vec<i128>,
+}
+
+impl ExpiryGroup {
+    pub fn new(key: Vec<u8>, sums: Vec<i128>) -> Option<Self> {
+        let (_, mut group) = rtdb_value::index_key::split_ordered_place(&key)?;
+        if group.is_empty() && sums.is_empty() { return None; }
+        while !group.is_empty() { group = rtdb_value::index_key::skip_ordered_field(group)?; }
+        Some(Self { key, sums })
+    }
+
+    pub fn key(&self) -> &[u8] { &self.key }
+    pub fn sums(&self) -> &[i128] { &self.sums }
+
+    pub fn contribution(&self, projection: [u8; 32]) -> KeptContribution {
+        KeptContribution {
+            projection, expiry_folded: true, group: self.key.clone(),
+            summary: Summary { rows: 1, length: 0, sums: self.sums.clone() },
+        }
+    }
 }
 
 /// Receipt evidence identifies the kept total without disclosing any group

@@ -515,7 +515,7 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
 
     fn record(&mut self, write: &Write) -> Result<(), Refusal> {
         match write {
-            Write::Define { def, lineage, visibility } => {
+            Write::Define { def, lineage, visibility, .. } => {
                 let table = def.table.clone();
                 if let Some(visibility) = visibility {
                     self.visibility.insert(table.clone(), visibility.column.clone());
@@ -605,13 +605,13 @@ fn stage(
         }
     }
     let lineage = Lineage::Evolves { added: committed.added.clone(), adds: BTreeSet::new(), staged };
-    Ok(Write::Define { def: committed.def.clone(), lineage, visibility: None })
+    Ok(Write::Define { def: committed.def.clone(), lineage, visibility: None, uncovered_fields: committed.uncovered_fields.clone() })
 }
 
 /// Whether `op` defines, drops or writes a table the escrowed bounds are held in ([`crate::bound`]).
 fn writes_bounds(op: &Mutation) -> bool {
     let table = match op {
-        Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::Stage { def, .. } => &def.table,
+        Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::Stage { def, .. } => &def.table,
         Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
         Mutation::Add(add) => &add.table,
         Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) => return false,
@@ -626,7 +626,7 @@ fn unique_schema_ops(submit: &Submit) -> Result<(), Refusal> {
         let Some(ops) = submit.selected_ops(branch) else { continue };
         for (mutation, op) in ops.iter().enumerate() {
             let table = match op {
-                Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => &def.table,
+                Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => &def.table,
                 Mutation::Stage { table, .. } => table,
                 _ => continue,
             };
@@ -763,9 +763,10 @@ fn materialize<'v, V: Predecessor>(
         let origin = bounds::Origin::Mutation(ordinal);
         let mut source = bounds::Source::Replace(origin);
         match op {
-            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::Stage { def, .. } => {
+            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::Stage { def, .. } => {
                 let visibility = match op {
                     Mutation::DefineGoverned { visibility, .. } => Some(visibility.clone()),
+                    Mutation::DefineWithCoverage { visibility, .. } => visibility.clone(),
                     _ => None,
                 };
                 let invalid = || Refusal::InvalidMutation { mutation };
@@ -780,11 +781,18 @@ fn materialize<'v, V: Predecessor>(
                     return Err(invalid());
                 }
                 if def.table == held_table().table { return Err(invalid()); }
-                crate::index_projection::admit_kept_totals(def).map_err(|_| Refusal::ErasedAggregateField)?;
-                def.validate().map_err(|_| invalid())?;
-
                 // The only earlier schema operation on this table can be a drop.
                 let committed = if overlay.fresh.contains(&def.table) { None } else { view.definition(&def.table)? };
+                let uncovered_fields = match (op, committed) {
+                    (Mutation::DefineWithCoverage { uncovered_fields, .. }, Some(current))
+                        if uncovered_fields != &current.uncovered_fields => return Err(incompatible()),
+                    (Mutation::DefineWithCoverage { uncovered_fields, .. }, _) => uncovered_fields.clone(),
+                    (_, Some(current)) => current.uncovered_fields.clone(),
+                    (_, None) => BTreeSet::new(),
+                };
+                if uncovered_fields.iter().any(|field| def.column(field).is_none()) { return Err(invalid()); }
+                crate::index_projection::admit_kept_totals(def, &uncovered_fields).map_err(|_| Refusal::ErasedAggregateField)?;
+                def.validate().map_err(|_| invalid())?;
                 match (op, committed) {
                     (Mutation::Stage { table, lease, .. }, committed) => {
                         if *table != def.table || !lease.valid_at(identity.time.0) { return Err(invalid()); }
@@ -813,10 +821,10 @@ fn materialize<'v, V: Predecessor>(
                             // The put and the column addition would have the same written position.
                             if !adds.is_empty() && overlay.put.contains(&def.table) { return Err(incompatible()); }
                             let lineage = Lineage::Evolves { added: committed.added.clone(), adds, staged: Vec::new() };
-                            emitted.push(Write::Define { def: next, lineage, visibility });
+                            emitted.push(Write::Define { def: next, lineage, visibility, uncovered_fields });
                         }
                     }
-                    (_, None) => emitted.push(Write::Define { def: def.clone(), lineage: Lineage::Fresh, visibility }),
+                    (_, None) => emitted.push(Write::Define { def: def.clone(), lineage: Lineage::Fresh, visibility, uncovered_fields }),
                 }
             }
             Mutation::DropTable { table, .. } => {
@@ -1057,9 +1065,13 @@ fn folded_expiry<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V
             version: view.view.expiry_version(table, &key, view.time)?,
             deadline: row.expires.ok_or(Refusal::EvidenceUnavailable)?,
             key,
+            group: None,
         };
+        let image = crate::index_projection::Image { row: row.clone(), version: event.version };
         for projection in targets {
-            folds.entry((table.clone(), row.place.clone(), projection)).or_default().insert(event.clone());
+            let group = crate::index_projection::expiry_group(defined, projection, view.time, &image)
+                .map_err(|_| Refusal::ErasedAggregateField)?;
+            folds.entry((table.clone(), row.place.clone(), projection)).or_default().insert(ExpiredEvent { group, ..event.clone() });
         }
     }
     Ok(folds.into_iter().map(|((table, place, projection), events)| Write::FoldExpired { table, place, projection, events }).collect())

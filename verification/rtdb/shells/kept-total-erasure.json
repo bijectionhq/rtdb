@@ -21,7 +21,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "definition admission checks the kept projection before staging or declaring it": "(?s)Mutation::Define\\(def\\) \\| Mutation::DefineGoverned \\{ def, \\.\\. \\} \\| Mutation::Stage \\{ def, \\.\\. \\} => \\{.*?crate::index_projection::admit_kept_totals\\(def\\)\\.map_err\\(\\|_\\| Refusal::ErasedAggregateField\\)\\?;\\s*def\\.validate\\(\\).*?match \\(op, committed\\) \\{\\s*\\(Mutation::Stage \\{ table, lease, \\.\\. \\}, committed\\) => \\{.*?emitted\\.push\\(stage\\(committed, &target, lease, identity\\.time\\.0, mutation\\)\\?\\);\\s*\\}.*?emitted\\.push\\(Write::Define \\{ def: next, lineage, visibility \\}\\);.*?\\(_, None\\) => emitted\\.push\\(Write::Define \\{ def: def\\.clone\\(\\), lineage: Lineage::Fresh, visibility \\}\\)"
+        "definition admission checks the kept projection before staging or declaring it": "(?s)Mutation::Define\\(def\\) \\| Mutation::DefineGoverned \\{ def, \\.\\. \\} \\| Mutation::DefineWithCoverage \\{ def, \\.\\. \\} \\| Mutation::Stage \\{ def, \\.\\. \\} => \\{.*?crate::index_projection::admit_kept_totals\\(def, &uncovered_fields\\)\\.map_err\\(\\|_\\| Refusal::ErasedAggregateField\\)\\?;\\s*def\\.validate\\(\\).*?match \\(op, committed\\) \\{\\s*\\(Mutation::Stage \\{ table, lease, \\.\\. \\}, committed\\) => \\{.*?emitted\\.push\\(stage\\(committed, &target, lease, identity\\.time\\.0, mutation\\)\\?\\);\\s*\\}.*?emitted\\.push\\(Write::Define \\{ def: next, lineage, visibility, uncovered_fields \\}\\);.*?\\(_, None\\) => emitted\\.push\\(Write::Define \\{ def: def\\.clone\\(\\), lineage: Lineage::Fresh, visibility, uncovered_fields \\}\\)"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/typed/src/index_projection.rs"
       ],
       "require": {
-        "typed kept-total admission checks whole-row erasable coverage": "(?s)pub fn admit_kept_totals\\(def: &TableDef\\) -> rtdb_value::error::Result<\\(\\)> \\{.*?if matches!\\(projection\\.kind, Kind::Ordered\\(Ordered::KeptTotal \\{ \\.\\. \\} \\| Ordered::ExpiryFoldedTotal \\{ \\.\\. \\}\\)\\) \\{\\s*KeptTotal::admit\\(&projection, ErasedColumns::WholeRow\\)\\?;"
+        "typed expiry admission permits only declared uncovered inputs and preserves live erase coverage": "(?s)pub fn admit_kept_totals\\(def: &TableDef, uncovered: &BTreeSet<String>\\) -> Result<\\(\\)> \\{.*?Ordered::ExpiryFoldedTotal \\{ keeps_erased: false, \\.\\. \\}\\) => ErasedColumns::Except\\(uncovered\\),\\s*Kind::Ordered\\(Ordered::KeptTotal \\{ \\.\\. \\} \\| Ordered::ExpiryFoldedTotal \\{ keeps_erased: true, \\.\\. \\}\\) =>\\s*ErasedColumns::WholeRow,\\s*_ => continue,\\s*\\};\\s*KeptTotal::admit\\(&projection, coverage\\)\\?;"
       }
     },
     {

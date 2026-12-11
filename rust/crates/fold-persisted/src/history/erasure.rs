@@ -179,8 +179,12 @@ impl DbHead {
 
     /// Whether this head's settle-once ledger holds `event` at its place.
     pub fn kept_event_settled(&self, event: &rtdb_index::kept_total::KeptEvent) -> bool {
+        self.kept_event_admitted_at(event).is_some()
+    }
+
+    pub fn kept_event_admitted_at(&self, event: &rtdb_index::kept_total::KeptEvent) -> Option<Timestamp> {
         let section = SectionKey { table: event.table.clone(), identity: event.projection, generation: event.generation };
-        self.index.erasure.settled_events.contains_key(&(section, event.place.clone(), event.id()))
+        self.index.erasure.settled_events.get(&(section, event.place.clone(), event.id())).copied()
     }
 
     /// The settle-once ledger entries at the logical places `keep` holds: what a handoff of those places carries with their

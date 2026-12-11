@@ -637,6 +637,11 @@ impl TableDef {
                     if *on_expire == OnExpire::Fold && (!self.expires || self.valid_time) {
                         return Err(format!("A folding total of {} requires event expiry without valid-time slices", self.table));
                     }
+                    if *on_expire == OnExpire::Fold && (!group_by.is_empty() || !sums.is_empty())
+                        && (self.place_by.is_some() || bound.is_some())
+                    {
+                        return Err(format!("A grouped expiry total of {} requires a Home table and has no capacity bound", self.table));
+                    }
                     bound.as_ref().is_none_or(|bound| bound.fits(group_by, sums, |name| self.column(name).map(|column| column.ty.clone())))
                         && group_by.iter().collect::<BTreeSet<_>>().len() == group_by.len()
                         && group_by.iter().all(|column| fits(column, &ColumnType::ordered))
@@ -674,6 +679,9 @@ pub struct Defined {
     pub def: TableDef,
     pub added: BTreeMap<String, u64>,
     pub staged: Vec<StagedIndex>,
+    /// Application fields outside unit coverage for expiry summaries, fixed when the table is born.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub uncovered_fields: BTreeSet<String>,
 }
 
 impl Defined {
@@ -682,7 +690,9 @@ impl Defined {
     }
 
     /// A table defined anew, every column with it.
-    pub fn fresh(def: TableDef) -> Self { Self { def, added: BTreeMap::new(), staged: Vec::new() } }
+    pub fn fresh(def: TableDef) -> Self {
+        Self { def, added: BTreeMap::new(), staged: Vec::new(), uncovered_fields: BTreeSet::new() }
+    }
 
     /// Whether a version written at log position `written` predates `column`; a version without its written position
     /// predates every column an evolving define added, as it predates the table's generation.
@@ -913,7 +923,7 @@ mod tests {
 
     #[test]
     fn only_versions_written_before_a_columns_define_predate_it() {
-        let defined = Defined { def: backfilled(Some(Value::Int64(0))), added: BTreeMap::from([("count".to_owned(), 5)]), staged: Vec::new() };
+        let defined = Defined { def: backfilled(Some(Value::Int64(0))), added: BTreeMap::from([("count".to_owned(), 5)]), staged: Vec::new(), uncovered_fields: Default::default() };
         assert!(defined.predates("count", Some(4)));
         assert!(!defined.predates("count", Some(5)));
         assert!(!defined.predates("count", Some(6)));

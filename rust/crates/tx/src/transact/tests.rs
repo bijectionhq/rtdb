@@ -732,6 +732,7 @@ fn an_expiry_fold_is_kept_by_the_owner_that_swept_and_not_replayed_by_a_receiver
         key: rtdb_value::place::row_key(b"alpha", b"event"),
         version: rtdb_index::projection::VersionId { iid: [9; 16], system_from: 3, ordinal: 7 },
         deadline: 8,
+        group: None,
     };
     let fold = Effect::FoldExpired { table: rtdb_typed::model::TableName::try_from("app.items".to_owned()).unwrap(),
         place: b"alpha".to_vec(), projection: [1; 32], events: [event].into() };

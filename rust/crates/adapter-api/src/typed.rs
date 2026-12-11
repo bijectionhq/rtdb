@@ -114,9 +114,9 @@ pub fn table_to_wire(table: &TableName) -> proto::Table {
 
 pub fn stage(wire: &proto::Stage) -> Result<Mutation, Status> {
     let table = table(wire.table.as_ref())?;
-    let DecodedDefinition { def, visibility } = definition(wire.def.as_ref().ok_or_else(|| invalid("missing stage definition"))?)?;
-    if def.table != table || visibility.is_some() {
-        return Err(invalid("a stage projects its named table with its existing visibility"));
+    let DecodedDefinition { def, visibility, uncovered_fields } = definition(wire.def.as_ref().ok_or_else(|| invalid("missing stage definition"))?)?;
+    if def.table != table || visibility.is_some() || !uncovered_fields.is_empty() {
+        return Err(invalid("a stage projects its named table with its existing visibility and coverage"));
     }
     if wire.owner.len() > StageLease::MAX_OWNER_BYTES {
         return Err(invalid("a stage owner holds at most 64 bytes"));
@@ -156,7 +156,7 @@ pub fn describe_to_wire(table: &TableName) -> proto::Query {
 }
 
 pub fn described(wire: &proto::Described) -> Result<Described, Status> {
-    let def = definition(wire.def.as_ref().ok_or_else(|| invalid("missing described definition"))?)?.def;
+    let DecodedDefinition { def, uncovered_fields, .. } = definition(wire.def.as_ref().ok_or_else(|| invalid("missing described definition"))?)?;
     let staged = wire.staged.iter().map(|stage| {
         let identity = stage.identity.as_ref().try_into().map_err(|_| invalid("a staged index identity must hold 32 bytes"))?;
         if stage.owner.len() > StageLease::MAX_OWNER_BYTES {
@@ -168,12 +168,12 @@ pub fn described(wire: &proto::Described) -> Result<Described, Status> {
             coverage, stall_code: stage.stall_code.clone(),
         })
     }).collect::<Result<_, Status>>()?;
-    Ok(Described { def, added: wire.added.iter().map(|(name, position)| (name.clone(), *position)).collect(), staged })
+    Ok(Described { def, uncovered_fields, added: wire.added.iter().map(|(name, position)| (name.clone(), *position)).collect(), staged })
 }
 
 pub fn described_to_wire(answer: &Described) -> proto::Described {
     proto::Described {
-        def: Some(definition_to_wire(&answer.def, None)),
+        def: Some(definition_with_coverage_to_wire(&answer.def, None, &answer.uncovered_fields)),
         added: answer.added.iter().map(|(name, position)| (name.clone(), *position)).collect(),
         staged: answer.staged.iter().map(|stage| proto::described::Stage {
             name: stage.name.clone(),
@@ -277,6 +277,7 @@ pub fn column_type(ty: Option<&proto::ColumnType>) -> Result<ColumnType, Status>
 pub struct DecodedDefinition {
     pub def: TableDef,
     pub visibility: Option<Visibility>,
+    pub uncovered_fields: std::collections::BTreeSet<String>,
 }
 
 pub fn reader_scope_token(bytes: &[u8]) -> Result<ReaderScopeToken, Status> {
@@ -286,6 +287,8 @@ pub fn reader_scope_token(bytes: &[u8]) -> Result<ReaderScopeToken, Status> {
 pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
     use proto::index_def::Kind;
     let visibility = def.visibility.as_ref().map(|vis| Visibility { column: vis.column.clone() });
+    let uncovered_fields: std::collections::BTreeSet<_> = def.uncovered_fields.iter().cloned().collect();
+    if uncovered_fields.len() != def.uncovered_fields.len() { return Err(invalid("duplicate uncovered field")); }
     let def = TableDef {
         table: table(def.table.as_ref())?,
         columns: def.columns.iter().map(|column| {
@@ -358,10 +361,14 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
         place_by: def.place_by.as_ref().map(|_| PlaceBy::place()),
     };
     def.validate().map_err(|_| invalid("an invalid typed table definition"))?;
-    Ok(DecodedDefinition { def, visibility })
+    Ok(DecodedDefinition { def, visibility, uncovered_fields })
 }
 
 pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::TableDef {
+    definition_with_coverage_to_wire(def, visibility, &std::collections::BTreeSet::new())
+}
+
+pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>, uncovered_fields: &std::collections::BTreeSet<String>) -> proto::TableDef {
     use proto::index_def::{Kind, Ordered, Total};
     proto::TableDef {
         table: Some(table_to_wire(&def.table)),
@@ -428,6 +435,7 @@ pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::Ta
         expires: def.expires,
         visibility: visibility.map(|column| proto::table_def::Visibility { column: column.to_owned() }),
         place_by: def.place_by.as_ref().map(|_| proto::table_def::PlaceBy {}),
+        uncovered_fields: uncovered_fields.iter().cloned().collect(),
     }
 }
 
@@ -945,6 +953,7 @@ mod tests {
 
         let answer = Described {
             def, added: BTreeMap::from([("added".into(), 5)]),
+            uncovered_fields: ["added".into()].into(),
             staged: vec![DescribedStage {
                 name: "by_added".into(), identity: [2; 32], owner: b"owner".to_vec(), expires_at_micros: 300,
                 coverage: SectionCoverage { held: 7, missing: 2, owners: 3 },
@@ -989,7 +998,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let DecodedDefinition { def, visibility } = definition(&wire).unwrap();
+        let DecodedDefinition { def, visibility, .. } = definition(&wire).unwrap();
         assert_eq!(visibility, None);
         assert!(matches!(&def.indexes[0].kind, IndexKind::Vector { model: Some(model), .. } if model == "embed/v2"));
         assert_eq!(def.indexes[1].fields().collect::<Vec<_>>(), ["p", "region"]);

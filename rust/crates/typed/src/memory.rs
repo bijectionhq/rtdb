@@ -119,6 +119,7 @@ struct State {
     deadlines: BTreeMap<RowAddress, Slots>,
     expiries: BTreeSet<(i64, TableName, Vec<u8>)>,
     kept_counts: BTreeMap<(rtdb_index::section::SectionKey, Vec<u8>, Timestamp), u64>,
+    grouped_expiry: BTreeMap<(rtdb_index::section::SectionKey, Vec<u8>, Timestamp), rtdb_index::section::WideSummary>,
 }
 
 #[derive(Clone)]
@@ -132,6 +133,7 @@ struct Table {
 struct Entry {
     state: Arc<State>,
     delta: IndexDelta,
+    expiry_transfers: BTreeSet<(SectionKey, VersionId)>,
     changes: BTreeMap<TableName, TableChanges>,
     feed: Vec<StoredChange>,
 }
@@ -144,6 +146,7 @@ struct StoredChange {
 #[derive(Default)]
 struct Effects {
     delta: IndexDelta,
+    expiry_transfers: BTreeSet<(SectionKey, VersionId)>,
     changes: BTreeMap<TableName, TableChanges>,
     feed: Vec<StoredChange>,
     closed: BTreeSet<UnitDigest>,
@@ -186,7 +189,9 @@ impl MemoryDatabase {
         id: [u8; 16], key: [u8; 32], birth: u64, state: Arc<State>,
         erasures: Arc<Mutex<purge::Family>>, member: Arc<()>,
     ) -> Self {
-        let history = BTreeMap::from([(birth, Entry { state: Arc::clone(&state), delta: IndexDelta::new(), changes: BTreeMap::new(), feed: Vec::new() })]);
+        let history = BTreeMap::from([(birth, Entry {
+            state: Arc::clone(&state), delta: IndexDelta::new(), expiry_transfers: BTreeSet::new(), changes: BTreeMap::new(), feed: Vec::new(),
+        })]);
         Self {
             id, key, head: birth, retention: retention::Retention::at(birth), state, history, erasures,
             receipts: BTreeMap::new(), reservations: reservation::Book::default(), reservation_limits: None,
@@ -262,7 +267,7 @@ impl MemoryDatabase {
         self.restores.push((cap, marker));
         self.answers.get_mut().expect("memory answer holds").clear();
         self.reservations.clear();
-        self.publish(marker, state, IndexDelta::new(), changes, Vec::new());
+        self.publish(marker, state, Effects { changes, ..Effects::default() });
         Ok(self.cut())
     }
 
@@ -464,12 +469,13 @@ impl MemoryDatabase {
                 }
             }
             self.masked_armings.extend(self.state.erased_armings(&effects.closed));
-            family.record(self.timed_cut(position, &state), erasures, effects.closed, effects.held, effects.kept_totals);
+            family.record(self.timed_cut(position, &state), erasures, std::mem::take(&mut effects.closed), effects.held,
+                std::mem::take(&mut effects.kept_totals));
             true
         } else {
             false
         };
-        self.publish(position, state, effects.delta, effects.changes, effects.feed);
+        self.publish(position, state, effects);
         if erasing { self.settle_issued(&mut family, Version(position), time); }
         Ok(OrderedDecision::Settled(evidence))
     }
@@ -484,19 +490,18 @@ impl MemoryDatabase {
     fn publish_control(&mut self, position: u64, time: Timestamp) {
         let mut state = self.state.as_ref().clone();
         state.time = Some(time);
-        self.publish(position, state, IndexDelta::new(), BTreeMap::new(), Vec::new());
+        self.publish(position, state, Effects::default());
     }
 
-    fn publish(
-        &mut self, position: u64, state: State, delta: IndexDelta, changes: BTreeMap<TableName, TableChanges>, mut feed: Vec<StoredChange>,
-    ) {
+    fn publish(&mut self, position: u64, state: State, effects: Effects) {
+        let Effects { delta, expiry_transfers, changes, mut feed, .. } = effects;
         feed.sort_by(|left, right| {
             let (left, right) = (&left.change, &right.change);
             (&left.table, &left.place, &left.id).cmp(&(&right.table, &right.place, &right.id))
         });
         self.head = position;
         self.state = Arc::new(state);
-        self.history.insert(position, Entry { state: Arc::clone(&self.state), delta, changes, feed });
+        self.history.insert(position, Entry { state: Arc::clone(&self.state), delta, expiry_transfers, changes, feed });
     }
 
     /// Selected images after the exclusive cursor, bounded even inside one commit.
@@ -673,7 +678,14 @@ impl MemoryDatabase {
             };
             let matched = if let Some(clock) = &mut clock {
                 let mut writes = entry.delta.clone();
-                for (section, entries) in &mut writes { entries.retain(|entry| admitted(section, entry)); }
+                for (section, entries) in &mut writes {
+                    use rtdb_index::section::Sign;
+                    entries.retain(|entry| admitted(section, entry));
+                    let transfers: Vec<_> = entries.iter().filter(|write| write.sign == Sign::Minus
+                        && entry.expiry_transfers.contains(&(section.clone(), write.version)))
+                        .cloned().map(|mut write| { write.sign = Sign::Plus; write }).collect();
+                    entries.extend(transfers);
+                }
                 let writes = witness.footprint().with_kept_counts(&writes, selection.valid.section_window(), |section, place, time| {
                     if !rtdb_index::total::admits_carry(access, label.is_some_and(|label| label.column == crate::model::PLACE), place) { return None; }
                     entry.state.kept_counts.get(&(section.clone(), place.to_vec(), time)).copied()
@@ -845,6 +857,20 @@ impl Table {
 }
 
 impl State {
+    fn grouped_expiry_at(
+        &self, key: &SectionKey, prefix: &[u8], through: Timestamp, valid_until: Timestamp, width: usize,
+    ) -> Result<rtdb_index::section::WideSummary> {
+        let start = (key.clone(), prefix.to_vec(), Timestamp::MIN);
+        let mut total = rtdb_index::section::WideSummary::zero(width);
+        for (_, summary) in self.grouped_expiry.range(start..)
+            .take_while(|((held, group, _), _)| held == key && group.starts_with(prefix))
+            .filter(|((_, _, at), _)| *at <= through && *at < valid_until)
+        {
+            total = total.add_expiry(summary)?;
+        }
+        Ok(total)
+    }
+
     fn inherit(&mut self, filter: &ForkFilter) {
         for (name, table) in &mut self.tables {
             let table_ref = name.table_ref();
@@ -861,6 +887,11 @@ impl State {
         self.kept_counts.retain(|(section, place, _), _| filter.entries().iter().any(|entry| {
             entry.table == section.table && entry.ids.is_none() && entry.selector.admits(place)
         }));
+        self.grouped_expiry.retain(|(section, group, _), _| {
+            rtdb_value::index_key::split_ordered_place(group).is_some_and(|(place, _)| filter.entries().iter().any(|entry| {
+                entry.table == section.table && entry.ids.is_none() && entry.selector.admits(&place)
+            }))
+        });
     }
 
     fn events(&self) -> impl Iterator<Item = &Event> {
@@ -871,7 +902,7 @@ impl State {
         &mut self, database: [u8; 16], request: &Submit, batch: &PreparedBatch, head: Head, erased: &BTreeSet<UnitDigest>,
         effects: &mut Effects,
     ) -> Result<Evidence, Refusal> {
-        let Effects { delta, changes, feed, closed, held, kept_totals } = effects;
+        let Effects { delta, expiry_transfers, changes, feed, closed, held, kept_totals } = effects;
         let at = batch.position().0;
         let time = batch.time().0;
         let (writes, evidence) = match batch.outcome() {
@@ -903,12 +934,12 @@ impl State {
         };
         for (ordinal, write) in writes.iter().enumerate() {
             match write {
-                Write::Define { def, lineage, visibility } => {
+                Write::Define { def, lineage, visibility, uncovered_fields } => {
                     let table = self.tables.entry(def.table.clone()).or_insert_with(|| Table {
                         def: Defined::fresh(def.clone()), visibility: None, generation: at, rows: BTreeMap::new(),
                     });
                     let previous = maintained_keys(&table.def, table.generation, time).map(|(_, _, _, key)| key).collect::<BTreeSet<_>>();
-                    table.def = lineage.defined(def.clone(), at);
+                    table.def = lineage.defined(def.clone(), at, uncovered_fields.clone());
                     if let Some(visibility) = visibility { table.visibility = Some(visibility.clone()); }
                     let missing = index_targets(&table.def, table.generation, time).filter(|target| !previous.contains(&target.key)).collect::<Vec<_>>();
                     if !missing.is_empty() {
@@ -980,11 +1011,21 @@ impl State {
                     }
                 }
                 Write::FoldExpired { table, place, projection, events } => {
-                    use rtdb_index::section::SectionKey;
+                    use rtdb_index::section::{SectionKey, Summary};
                     let generation = self.tables.get(table).ok_or_else(|| Refusal::UnknownTable { table: table.clone() })?.generation;
                     let key = SectionKey { table: table.table_ref(), identity: *projection, generation };
-                    let held = self.kept_counts.entry((key, place.clone(), Timestamp(time))).or_default();
-                    *held = held.checked_add(events.len() as u64).ok_or(Refusal::EvidenceUnavailable)?;
+                    for event in events {
+                        if let Some(group) = &event.group {
+                            let added = Summary { rows: 1, length: 0, sums: group.sums().to_vec() }.widen();
+                            let held = self.grouped_expiry.entry((key.clone(), group.key().to_vec(), Timestamp(time)))
+                                .or_insert_with(|| rtdb_index::section::WideSummary::zero(group.sums().len()));
+                            *held = held.add_expiry(&added).map_err(|_| Refusal::EvidenceUnavailable)?;
+                            expiry_transfers.insert((key.clone(), event.version));
+                        } else {
+                            let held = self.kept_counts.entry((key.clone(), place.clone(), Timestamp(time))).or_default();
+                            *held = held.checked_add(1).ok_or(Refusal::EvidenceUnavailable)?;
+                        }
+                    }
                 }
             }
         }
@@ -1211,6 +1252,21 @@ impl Predecessor for PredecessorView<'_> {
                         .then_some((*at, *count))
                 });
                 Ok(rtdb_index::total::kept_total(carries, until)?.count)
+            }, |section, group, until, width| {
+                let places = if let Some(members) = &members {
+                    members.clone()
+                } else {
+                    crate::seek::PlaceSeeks::of(&query.predicate).with_members(table.rows.keys()
+                        .filter_map(|key| rtdb_value::place::split_key(key).map(|(place, _)| place.to_vec())))
+                };
+                places.into_iter().filter(|place| rtdb_index::total::admits_carry(access, label == Some(crate::model::PLACE), place)).try_fold(
+                    rtdb_index::section::WideSummary::zero(width), |total, place| {
+                        let (prefix, _) = crate::seek::ordered_prefix(&place, group).ok_or_else(AnswerReadToken::invalid)?;
+                        let through = self.db.cut().system_time;
+                        let carry = self.db.state.grouped_expiry_at(section, &prefix, through, until, width)?;
+                        total.add_expiry(&carry)
+                    },
+                )
             })
         } else {
             answer.agrees(&table.def.def, rows, time, access, label)
@@ -1914,7 +1970,7 @@ mod tests {
             residual: None,
         });
         let Mutation::Define(def) = definition() else { unreachable!() };
-        let answer = read::TypedAnswer { def, visibility_column: None, answer: Answer::Count(0), section_footprint: None };
+        let answer = read::TypedAnswer { def, visibility_column: None, uncovered_fields: BTreeSet::new(), answer: Answer::Count(0), section_footprint: None };
         let db = MemoryDatabase::create([1; 16], [9; 32]);
         assert!(RecordedAnswer::capture(db.cut(), 0, &ReaderScope::Unrestricted, &query, &answer).unwrap().is_none());
     }
@@ -3315,6 +3371,65 @@ mod tests {
         row.expires = Some(crate::submit::Instant::At(20));
         apply(&mut db, 12, vec![Mutation::Put { table, row }]);
         assert_eq!(db.witness_changes(&witness, &scope, Timestamp(12)).unwrap(), Some(db.cut().basis.version()));
+    }
+
+    #[test]
+    fn grouped_expiry_uses_birth_coverage_and_keeps_each_group_through_sweep() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.expires = true;
+        def.columns.push(ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
+        def.indexes = vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
+            group_by: vec!["body".into()], sums: vec!["amount".into()], keeps_erased: false, overflow: Default::default(),
+            on_expire: crate::model::OnExpire::Fold, bound: None,
+        } }];
+        let submit = |db: &mut MemoryDatabase, time: u8, ops| {
+            let request = Submit {
+                database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+                guards: Vec::new(), alternative: None, within: None, ops,
+            };
+            db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+        };
+        let declaration = |fields: &[&str]| Mutation::DefineWithCoverage {
+            def: def.clone(), visibility: None, uncovered_fields: fields.iter().map(|name| (*name).to_owned()).collect(),
+        };
+        assert_eq!(submit(&mut db, 1, vec![declaration(&["body"])]), Err(Refusal::ErasedAggregateField));
+        assert!(matches!(submit(&mut db, 2, vec![declaration(&["body", "amount"])]), Ok(Evidence::Applied { .. })));
+        assert!(matches!(submit(&mut db, 3, vec![declaration(&["body"])]), Err(Refusal::IncompatibleDefinition { .. })));
+        let row = |id, group, amount| {
+            let Mutation::Put { table, mut row } = put(id, group, b"subject") else { unreachable!() };
+            row.expires = Some(Instant::At(10));
+            row.columns.insert("amount".into(), Term::Value(Value::Int64(amount)));
+            Mutation::Put { table, row }
+        };
+        apply(&mut db, 4, vec![row(1, "one", 21), row(2, "one", -3), row(3, "two", 7)]);
+        let scope = ReaderScope::Unrestricted;
+        let queries = ["one", "two"].map(|group| Query {
+            shape: Shape::Total { index: "events".into(), group: vec![Value::Utf8(group.into())], frame: None },
+            ..text()
+        });
+        let expected = [Answer::Total { count: 2, sums: vec![18] }, Answer::Total { count: 1, sums: vec![7] }];
+        let basis = db.cut().basis.position();
+        let read = |db: &MemoryDatabase, at| complete(db.read(&queries, at, &scope, 1 << 20, Timestamp(10), None)).unwrap();
+        let before = read(&db, Some(basis));
+        let witness = db.register_witness(before.witnesses[0].as_ref().unwrap(), &scope).unwrap();
+        let guard = before.recorded_answers.into_iter().next().unwrap().unwrap().guard();
+        assert_eq!(before.result.answers.into_iter().map(|answer| answer.answer).collect::<Vec<_>>(), expected);
+        let expired = db.expired_keys(basis, Timestamp(10), None).unwrap();
+        assert_eq!(expired.len(), 3);
+        let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), basis, expired);
+        let visibility = DecisionVisibility::unrestricted();
+        db.submit(&sweep, SWEEP_PRINCIPAL, &visibility, Timestamp(10)).unwrap();
+        db.submit(&sweep, SWEEP_PRINCIPAL, &visibility, Timestamp(11)).unwrap();
+        for at in [Some(basis), None] {
+            assert_eq!(read(&db, at).result.answers.into_iter().map(|answer| answer.answer).collect::<Vec<_>>(), expected);
+        }
+        assert_eq!(db.witness_changes(&witness, &scope, Timestamp(11)).unwrap(), None);
+        let check = Submit {
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![12; 16],
+            guards: vec![guard], ops: Vec::new(), alternative: None, within: None,
+        };
+        assert!(matches!(db.submit(&check, [4; 32], &visibility, Timestamp(12)), Ok(Evidence::Validated { .. })));
     }
 
     #[test]

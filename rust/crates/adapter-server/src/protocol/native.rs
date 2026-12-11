@@ -614,7 +614,10 @@ fn lower_mutations(
         .iter()
         .map(|mutation| match &mutation.op {
             Some(Op::Define(wire)) => {
-                let typed_wire::DecodedDefinition { def, visibility } = typed_wire::definition(wire)?;
+                let typed_wire::DecodedDefinition { def, visibility, uncovered_fields } = typed_wire::definition(wire)?;
+                if !uncovered_fields.is_empty() {
+                    return Ok(tx::Mutation::DefineWithCoverage { def, visibility, uncovered_fields });
+                }
                 Ok(match visibility {
                     Some(visibility) => tx::Mutation::DefineGoverned { def, visibility },
                     None => tx::Mutation::Define(def),

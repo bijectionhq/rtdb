@@ -516,6 +516,22 @@ impl SectionSource for DurableSections<'_> {
         Box::new(self.range.kept_erased_places(key)) as Box<dyn Iterator<Item = &'a [u8]> + 'a>
     }
 
+    fn grouped_expiry(
+        &self, key: &SectionKey, prefix: &[u8], valid_until: Timestamp, width: usize,
+    ) -> Result<rtdb_index::section::WideSummary> {
+        let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&key.table)) else {
+            return self.range.grouped_expiry(key, prefix, valid_until, width);
+        };
+        let (place, _) = split_ordered_place(prefix).ok_or_else(missing_rank_owner)?;
+        let mut total = rtdb_index::section::WideSummary::zero(width);
+        for owner in self.owners_of(&key.table, &place)? {
+            let head = placed.heads.get(&owner).ok_or_else(missing_rank_owner)?;
+            let summary = head.fold().meta.grouped_expiry_at(key, prefix, self.cut.system_time, valid_until, width)?;
+            total = total.add_expiry(&summary)?;
+        }
+        Ok(total)
+    }
+
     fn generation(&self, table: &TableRef) -> u64 { self.range.generation(table) }
 
     async fn stage_progress(&self, key: &SectionKey) -> Result<StageProgress> {

@@ -64,7 +64,7 @@ pub struct Summary<S = i128> {
 pub type WideSummary = Summary<i256>;
 
 impl Summary {
-    fn widen(&self) -> WideSummary {
+    pub fn widen(&self) -> WideSummary {
         WideSummary { rows: self.rows, length: self.length, sums: self.sums.iter().copied().map(i256::from_i128).collect() }
     }
 }
@@ -81,6 +81,14 @@ impl Summary<i256> {
             length: self.length + other.length,
             sums: (0..width).map(|index| at(&self.sums, index) + at(&other.sums, index)).collect(),
         }
+    }
+
+    pub fn add_expiry(&self, other: &Self) -> rtdb_value::error::Result<Self> {
+        let invalid = || rtdb_value::error::Anomaly::from_code(crate::errors::CORRUPT_SECTION,
+            "An expiry summary changes measure width or exceeds the admitted row count");
+        if self.sums.len() != other.sums.len() { return Err(invalid()); }
+        let rows = self.rows.checked_add(other.rows).ok_or_else(invalid)?;
+        Ok(Self { rows, length: 0, sums: self.sums.iter().zip(&other.sums).map(|(left, right)| *left + *right).collect() })
     }
 
     pub fn negate(&self) -> Self {

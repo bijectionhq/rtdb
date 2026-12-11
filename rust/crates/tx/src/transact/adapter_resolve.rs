@@ -765,6 +765,7 @@ fn answer_changed(
     if matches!(query.shape, rtdb_typed::query::Shape::Total { .. }) {
         let through = view.cut.system_time;
         let generation = view.meta().table(&table.table_ref()).map_or(0, |definition| definition.generation);
+        let admits_carry = |place: &[u8]| rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), place);
         let agrees = answer.agrees_total(defined, generation, rows.iter(), time, access, label, |section, valid_until| {
             let admitted = |place: &[u8]| query.predicate.admits_place(place) && members.as_ref().is_none_or(|members| members.contains(place))
                 && rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), place);
@@ -782,6 +783,20 @@ fn answer_changed(
                 let kept = view.meta().kept_erased_total(section, place, through, valid_until)?;
                 rtdb_index::total::add_kept(count, kept.count)
             })
+        }, |section, group, valid_until, width| {
+            let places = if let Some(places) = &members {
+                places.clone()
+            } else {
+                let selection = PlaceSeeks::of(&query.predicate);
+                selection.with_members(family_members(view, table, &selection)?)
+            };
+            places.into_iter().filter(|place| admits_carry(place)).try_fold(
+                rtdb_index::section::WideSummary::zero(width), |total, place| {
+                    let (prefix, _) = index::ordered_prefix(&place, group).ok_or_else(invalid_record)?;
+                    let carry = view.meta().grouped_expiry_at(section, &prefix, through, valid_until, width)?;
+                    total.add_expiry(&carry)
+                },
+            )
         })?;
         return Ok(conflict(!agrees));
     }
@@ -918,9 +933,44 @@ fn witness_part_at(
     let mut commits = if place_selection {
         BTreeMap::new()
     } else {
-        let histories = histories.into_iter().flat_map(|(_, events)| unmasked(view, &table, events)).collect();
+        let histories: Vec<_> = histories.into_iter().flat_map(|(_, events)| unmasked(view, &table, events)).collect();
+        let folded_group = (use_as == Use::Live).then(|| witness.footprint().summary_section()).flatten().filter(|section| {
+            matches!(sections.get(*section), Some(rtdb_index::projection::Kind::Ordered(rtdb_index::projection::Ordered::ExpiryFoldedTotal { .. })))
+                && !rtdb_index::projection::Projection::is_expiry_folded_count(&section.identity)
+        });
+        let deadlines = if folded_group.is_some() {
+            histories.iter().filter_map(|event| match &event.operation {
+                StoredOperation::Put(stored) => Some(cells::expiry(stored).map(|deadline| deadline.map(|deadline|
+                    (rtdb_fold_persisted::index::derive::version_of(event), deadline)))),
+                _ => None,
+            }).collect::<Result<Vec<_>>>()?.into_iter().flatten().collect()
+        } else {
+            BTreeMap::new()
+        };
         let valid = (!aggregate_page).then_some(predicate.valid);
-        crate::typed::derive::witness_commits(defined, generation, histories, at, valid, access, label, witness.footprint())?
+        let mut commits = crate::typed::derive::witness_commits(defined, generation, histories, at, valid, access, label, witness.footprint())?;
+        if let Some(section) = folded_group {
+            for entries in commits.values_mut().filter_map(|writes| writes.get_mut(section)) {
+                let transfers = entries.iter().filter_map(|entry| {
+                    if entry.sign != rtdb_index::section::Sign::Minus { return None; }
+                    let deadline = *deadlines.get(&entry.version)?;
+                    let (place, _) = split_ordered_place(&entry.key)?;
+                    if !owned(&place) || !rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), &place) { return None; }
+                    let identity = rtdb_index::kept_total::KeptEvent {
+                        database: view.cut.basis.database_id(), ended_at: entry.at, owner: 0,
+                        table: section.table.clone(), generation, projection: section.identity, place,
+                        row: entry.version.iid, version: (entry.version.system_from, entry.version.ordinal), deadline: Some(deadline),
+                    };
+                    (meta.kept_event_admitted_at(&identity) == Some(Timestamp(entry.time))).then(|| {
+                        let mut carry = entry.clone();
+                        carry.sign = rtdb_index::section::Sign::Plus;
+                        carry
+                    })
+                }).collect::<Vec<_>>();
+                entries.extend(transfers);
+            }
+        }
+        commits
     };
     if matches!(use_as, Use::Live) {
         for writes in commits.values_mut() {
@@ -1378,7 +1428,7 @@ fn expired_put(key: &[u8], event: &StoredEvent, at: Timestamp) -> Result<Option<
     let version = rtdb_index::projection::VersionId {
         iid: event.iid.0, system_from: event.system_from.0, ordinal: event.header().ordinal(),
     };
-    Ok(Some(ExpiredEvent { key: key.to_vec(), version, deadline }))
+    Ok(Some(ExpiredEvent { key: key.to_vec(), version, deadline, group: None }))
 }
 
 /// Authenticates a fold against the current unmasked predecessor, including the original expiry deadline.
@@ -1389,6 +1439,33 @@ pub(super) fn expired_event(view: &View<'_>, table: &TableRef, key: &[u8], at: T
         Some(ended) => expired_put(key, ended, at),
         None => Ok(None),
     }
+}
+
+pub(super) fn verify_expiry_transfers(
+    view: &View<'_>, table: &TableName, projection: [u8; 32], claims: &BTreeSet<ExpiredEvent>, at: Timestamp,
+) -> Result<bool> {
+    let table_ref = table.table_ref();
+    let Some(defined) = definitions(view)?.remove(table) else { return Ok(false); };
+    for claim in claims {
+        let key = &claim.key;
+        let iid = view.reads.entity_iid(&table_ref, &entity_id(key))?;
+        let events = unmasked(view, &table_ref, view.reads.point(&table_ref, iid)?);
+        let Some(ended) = events.iter().find(|event| matches!(event.operation, StoredOperation::Erase) || event.valid_time.contains(at))
+            else { return Ok(false); };
+        let Some(mut event) = expired_put(key, ended, at)? else { return Ok(false); };
+        event.group = expiry_group(&defined, projection, at, ended, &event)?;
+        if &event != claim { return Ok(false); }
+    }
+    Ok(true)
+}
+
+fn expiry_group(defined: &Defined, projection: [u8; 32], at: Timestamp, ended: &StoredEvent, event: &ExpiredEvent)
+    -> Result<Option<rtdb_index::kept_total::ExpiryGroup>>
+{
+    let StoredOperation::Put(stored) = &ended.operation else { return Err(invalid_record()); };
+    let row = cells::row(defined, &event.key, ended.valid_time, stored)?;
+    let image = rtdb_typed::index_projection::Image { row, version: event.version };
+    rtdb_typed::index_projection::expiry_group(defined, projection, at.0, &image)
 }
 
 /// Every read of `reads`, each requested before any miss refuses the round, so that one round asks for every read the
@@ -1707,11 +1784,14 @@ pub(super) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>, at: Ti
             .find(|event| matches!(event.operation, StoredOperation::Erase) || event.valid_time.contains(at))
             .filter(|event| versions.contains(&VersionAt { system_from: event.system_from, ordinal: event.header().ordinal() }))
             .filter(|event| matches!(&event.operation, StoredOperation::Put(_)));
-        let expired = if definitions[&table].def.expires && let Some(ended) = ended {
-            expired_put(&key, ended, at)?
-        } else {
-            None
-        };
+        let mut expired = Vec::new();
+        let defined = &definitions[&table];
+        if defined.def.expires && let Some(ended) = ended && let Some(event) = expired_put(&key, ended, at)? {
+            for projection in rtdb_typed::index_projection::expiry_fold_projections(defined, at.0) {
+                let group = expiry_group(defined, projection, at, ended, &event)?;
+                expired.push((projection, ExpiredEvent { group, ..event.clone() }));
+            }
+        }
         Ok((table, key, versions, carried, ended.is_some(), expired))
     }))?;
     let mut ops = Vec::with_capacity(rows.len() * 2);
@@ -1724,11 +1804,9 @@ pub(super) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>, at: Ti
             ends_visible,
         });
         let logical_place = rtdb_value::place::split_key(&key).map(|(place, _)| place);
-        if let Some(event) = expired {
+        for (projection, event) in expired {
             let place = logical_place.ok_or_else(invalid_record)?;
-            for projection in rtdb_typed::index_projection::expiry_fold_projections(&definitions[&table], at.0) {
-                folded.entry((table.clone(), place.to_vec(), projection)).or_default().insert(event.clone());
-            }
+            folded.entry((table.clone(), place.to_vec(), projection)).or_default().insert(event);
         }
         let place = logical_place.filter(|_| view.head.snapshot().placement(&table.table_ref()).placed_by_key_place());
         for unit in carried {
@@ -1992,7 +2070,7 @@ pub(super) fn lower(
     };
     for write in writes {
         match write {
-            adapter::Write::Define { def, lineage, visibility } => {
+            adapter::Write::Define { def, lineage, visibility, uncovered_fields } => {
                 let table = def.table.table_ref();
                 // A table is placed by what it declares and never changes it: a define of a table the head places that
                 // does not repeat the declaration is refused `rtdb.place/immutable`, as the catalog keeps the class the
@@ -2016,7 +2094,7 @@ pub(super) fn lower(
                     ops.push(LoweredOp::TypedStorage { table: kind.of(&def.table), columns: index_schema(places_entries) });
                 }
                 let id = cells::definition_id(&def.table);
-                let stored = cells::encode_definition(&lineage.defined(def.clone(), position))?;
+                let stored = cells::encode_definition(&lineage.defined(def.clone(), position, uncovered_fields.clone()))?;
                 ops.push(LoweredOp::Row(put(registry.clone(), &id, StructFields::from([(cells::DEFINITION_CELL.to_owned(), stored)]), None)));
             }
             adapter::Write::Drop(table) => {
@@ -2260,6 +2338,15 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                 return Err(invalid_record());
             }
             for write in writes {
+                if let adapter::Write::Define { def, uncovered_fields, .. } = write {
+                    let id = cells::definition_id(&def.table);
+                    let ground = tx.effects.iter().find_map(|effect| match effect {
+                        Effect::Put { table, cells, .. } if *table == crate::typed::cells::definitions()
+                            && matches!(cells.get("_id"), Some(Value::Binary(key)) if *key == id) => Some(cells),
+                        _ => None,
+                    }).ok_or_else(invalid_record)?;
+                    if &cells::decode_definition(ground)?.uncovered_fields != uncovered_fields { return Err(invalid_record()); }
+                }
                 if let adapter::Write::Define { def, visibility: Some(expected), .. } = write {
                     let table = def.table.table_ref();
                     let actual = tx.metadata.defines().iter().rev().find(|(defined, _)| *defined == table)
@@ -2626,7 +2713,7 @@ mod tests {
     fn a_placed_define_declares_its_placement_for_the_table_and_each_index_table_ahead_of_their_storage() {
         let class = rtdb_value::id::PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.into() };
         let ops = lower(
-            &[adapter::Write::Define { def: placed_def(), lineage: adapter::Lineage::Fresh, visibility: None }],
+            &[adapter::Write::Define { def: placed_def(), lineage: adapter::Lineage::Fresh, visibility: None, uncovered_fields: Default::default() }],
             &BTreeSet::new(), 3, Timestamp(20), &|_| false,
         ).unwrap();
         let declared: Vec<_> = ops.iter().take(5).map(|op| match op {
@@ -2648,7 +2735,7 @@ mod tests {
     fn a_table_without_place_by_declares_no_placement_and_lowers_as_before() {
         let def = TableDef { place_by: None, ..placed_def() };
         let ops = lower(
-            &[adapter::Write::Define { def, lineage: adapter::Lineage::Fresh, visibility: None }], &BTreeSet::new(), 3, Timestamp(20), &|_| false,
+            &[adapter::Write::Define { def, lineage: adapter::Lineage::Fresh, visibility: None, uncovered_fields: Default::default() }], &BTreeSet::new(), 3, Timestamp(20), &|_| false,
         ).unwrap();
         assert!(!ops.iter().any(|op| matches!(op, LoweredOp::Catalog(CatalogEffect::Declare { change: Declaration::Place(_), .. }))));
         assert!(ops.iter().all(|op| !matches!(op, LoweredOp::TypedStorage { columns, .. } if columns.len() > 1)),
@@ -2659,7 +2746,7 @@ mod tests {
     fn a_define_that_drops_the_placement_the_head_holds_declares_home_so_the_catalog_refuses_it() {
         let unplaced = TableDef { place_by: None, ..placed_def() };
         let ops = lower(
-            &[adapter::Write::Define { def: unplaced, lineage: adapter::Lineage::Fresh, visibility: None }],
+            &[adapter::Write::Define { def: unplaced, lineage: adapter::Lineage::Fresh, visibility: None, uncovered_fields: Default::default() }],
             &BTreeSet::new(), 3, Timestamp(20), &|table| *table == placed_table().table_ref(),
         ).unwrap();
         assert!(ops.iter().any(|op| matches!(op, LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Place(class) })
@@ -2707,7 +2794,7 @@ mod tests {
     fn a_table_defined_in_the_same_batch_is_placed_from_its_define_on() {
         let key = typed::Row { id: b"a".to_vec(), place: b"tenant".to_vec(), units: BTreeSet::new(), valid: typed::ValidTime::ALWAYS, expires: None, columns: BTreeMap::new() };
         let writes = [
-            adapter::Write::Define { def: placed_def(), lineage: adapter::Lineage::Fresh, visibility: None },
+            adapter::Write::Define { def: placed_def(), lineage: adapter::Lineage::Fresh, visibility: None, uncovered_fields: Default::default() },
             adapter::Write::Delete { table: placed_table(), key: key.key(), valid: adapter::DeleteValidTime::FromCommit },
         ];
         let ops = lower(&writes, &BTreeSet::new(), 3, Timestamp(20), &|_| false).unwrap();
@@ -2861,14 +2948,14 @@ mod tests {
         let def = TableDef { table: table(), columns: vec![column("a"), column("b")], indexes: Vec::new(), valid_time: false, expires: false, place_by: None };
         let lineage = adapter::Lineage::Evolves { added: BTreeMap::from([("a".to_owned(), 2)]), adds: BTreeSet::from(["b".to_owned()]), staged: Vec::new() };
         let registry = cells::definitions();
-        let stored = lower(&[adapter::Write::Define { def: def.clone(), lineage, visibility: None }], &BTreeSet::new(), 4, Timestamp(20), &|_| false).unwrap().into_iter().find_map(|op| match op {
+        let stored = lower(&[adapter::Write::Define { def: def.clone(), lineage, visibility: None, uncovered_fields: Default::default() }], &BTreeSet::new(), 4, Timestamp(20), &|_| false).unwrap().into_iter().find_map(|op| match op {
             LoweredOp::Row(RowEffect::Put { table, rows, .. }) if table == registry => Some(rows[0].cells.iter().map(|(name, cell)| match cell {
                 Cell::Value(value) => (name.clone(), value.clone()),
                 _ => panic!("a definition is a plain value"),
             }).collect::<StructFields<Value>>()),
             _ => None,
         }).unwrap();
-        assert_eq!(cells::decode_definition(&stored).unwrap(), Defined { def, added: BTreeMap::from([("a".to_owned(), 2), ("b".to_owned(), 4)]), staged: Vec::new() });
+        assert_eq!(cells::decode_definition(&stored).unwrap(), Defined { def, added: BTreeMap::from([("a".to_owned(), 2), ("b".to_owned(), 4)]), staged: Vec::new(), uncovered_fields: Default::default() });
     }
 
     #[test]
@@ -2879,7 +2966,7 @@ mod tests {
             place_by: None,
         };
         let writes = [adapter::Write::Define {
-            def, lineage: adapter::Lineage::Fresh, visibility: Some(visibility.clone()),
+            def, lineage: adapter::Lineage::Fresh, visibility: Some(visibility.clone()), uncovered_fields: Default::default(),
         }];
         let lowered = lower(&writes, &BTreeSet::new(), 3, Timestamp(20), &|_| false).unwrap();
         assert!(matches!(&lowered[1], LoweredOp::Catalog(CatalogEffect::Declare {
@@ -2898,7 +2985,7 @@ mod tests {
             place_by: None,
         };
         let fixed: BTreeSet<TableRef> = Index::ALL.iter().map(|kind| kind.of(&table())).chain([table().table_ref()]).collect();
-        let fresh = lower(&[adapter::Write::Define { def, lineage: adapter::Lineage::Fresh, visibility: None }], &BTreeSet::new(), 3, Timestamp(20), &|_| false).unwrap();
+        let fresh = lower(&[adapter::Write::Define { def, lineage: adapter::Lineage::Fresh, visibility: None, uncovered_fields: Default::default() }], &BTreeSet::new(), 3, Timestamp(20), &|_| false).unwrap();
         for op in &fresh {
             if let LoweredOp::TypedStorage { table, .. } = op {
                 assert!(fixed.contains(table), "{table} is declared beside the typed table");

@@ -68,8 +68,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let id: [u8; 32] = Sha256::digest(canonical.encode_to_vec()).into();
         writeln!(schemas, "pub const {symbol}_NAME: &str = {name:?};")?;
         writeln!(schemas, "pub const {symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
-        let previous = before_unique_group(&canonical);
-        if previous != canonical {
+        let scalar_expiry = before_grouped_expiry(&canonical);
+        if scalar_expiry != canonical {
+            let id: [u8; 32] = Sha256::digest(scalar_expiry.encode_to_vec()).into();
+            writeln!(schemas, "pub const SCALAR_EXPIRY_{symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+        }
+        let previous = before_unique_group(&scalar_expiry);
+        if previous != scalar_expiry {
             let id: [u8; 32] = Sha256::digest(previous.encode_to_vec()).into();
             writeln!(schemas, "pub const SINGLE_UNIQUE_{symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
         }
@@ -200,6 +205,22 @@ fn before_unique_group(canonical: &FileDescriptorSet) -> FileDescriptorSet {
         file.message_type.retain(|message| message.name() != "UniqueGroup");
         if let Some(alternative) = file.message_type.iter_mut().find(|message| message.name() == "Alternative") {
             alternative.field.retain(|field| field.name() != "require_unique_all");
+        }
+    }
+    previous
+}
+
+fn before_grouped_expiry(canonical: &FileDescriptorSet) -> FileDescriptorSet {
+    let mut previous = canonical.clone();
+    if let Some(file) = previous.file.iter_mut().find(|file| file.name() == "outcome.proto") {
+        if let Some(table) = file.message_type.iter_mut().find(|message| message.name() == "TypedTableDef") {
+            table.field.retain(|field| field.name() != "uncovered_fields");
+        }
+        if let Some(fold) = file.message_type.iter_mut().find(|message| message.name() == "FoldedExpiry") {
+            fold.nested_type.retain(|message| message.name() != "Group");
+            if let Some(event) = fold.nested_type.iter_mut().find(|message| message.name() == "Event") {
+                event.field.retain(|field| field.name() != "group");
+            }
         }
     }
     previous

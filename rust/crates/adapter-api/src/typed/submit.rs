@@ -107,6 +107,9 @@ fn mutations_to_wire<'a>(
         let op = match mutation {
             Mutation::Define(def) => Op::Define(definition_to_wire(def, None)),
             Mutation::DefineGoverned { def, visibility } => Op::Define(definition_to_wire(def, Some(&visibility.column))),
+            Mutation::DefineWithCoverage { def, visibility, uncovered_fields } => Op::Define(
+                super::definition_with_coverage_to_wire(def, visibility.as_ref().map(|v| v.column.as_str()), uncovered_fields),
+            ),
             Mutation::Stage { table, def, lease } => return Ok(stage_to_wire(table, def, lease)),
             Mutation::DropTable { table, permit } => Op::DropTable(proto::DropTable {
                 table: Some(table_to_wire(table)),

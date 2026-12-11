@@ -156,7 +156,13 @@ It nets that read's transaction-local events with the retained sections and appl
   The ordered definition judge admits it only when its group, partition, filter and measure fields lie outside erasable unit coverage.
   It refuses covered fields, including Decimal measures, as `ErasedAggregateField` before staging or declaring the projection.
   Whole-row unit coverage permits an ungrouped count per logical place.
-  Typed tables have whole-row unit coverage. The grouped register accepts only summaries already admitted under explicit coverage.
+  A fresh typed definition can declare which application fields are outside unit coverage for grouped expiry via `TableDef.uncovered_fields`.
+  The ordered judge fixes that set for the table generation and preserves it across stages and evolving definitions.
+  Expiry-only grouped totals over these fields are admitted on Home tables without an escrowed bound.
+  Live `keeps_erased` totals retain whole-row coverage.
+  The writer authenticates the exact ended row version, elapsed deadline and admitted group transfer before sealing its effect.
+  The reader combines the retained prefix and signed row partials at the captured cut before applying overflow.
+  The live matcher nets a grouped transfer only with the retraction of its settled source at that same cut.
   A carry contains its admitted group key and additive summary, with no row id or payload.
   An exact typed erase that removes a current, unexpired contribution carries the admitted projection identities in its signed record.
   Apply folds one count per admitted projection and logical place at the same cut as the erase.

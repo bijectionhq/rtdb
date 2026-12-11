@@ -71,7 +71,7 @@ impl Adapter {
                     }
                     for op in &batch.ops {
                         match op {
-                            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => {
+                            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => {
                                 self.definitions.insert(def.table.clone(), Defined::fresh(def.clone()));
                             }
                             Mutation::DropTable { table, .. } => {

@@ -14,9 +14,9 @@ use rtdb_value::{
 };
 
 use crate::{changes::{ChangeAction, RowChange}, purge::{ErasureState, PurgeFacts}, submit::{TableChanges, erasure_of}};
-use rtdb_index::{section::IndexDelta, kept_total::KeptTotalIdentity};
+use rtdb_index::kept_total::KeptTotalIdentity;
 
-use super::{MemoryDatabase, Result, StoredChange, row_erased};
+use super::{Effects, MemoryDatabase, Result, StoredChange, row_erased};
 
 #[derive(Default)]
 pub(super) struct Family {
@@ -157,7 +157,7 @@ impl MemoryDatabase {
         }
         let mut state = self.state.as_ref().clone();
         state.time = Some(observed);
-        self.publish(position, state, IndexDelta::new(), changes, feed);
+        self.publish(position, state, Effects { changes, feed, ..Effects::default() });
         Ok(())
     }
 
@@ -221,6 +221,7 @@ impl MemoryDatabase {
                 work.snapshots += 1;
             }
             for entries in entry.delta.values_mut() { entries.retain(|signed| !versions.contains(&signed.version)); }
+            entry.expiry_transfers.retain(|(_, version)| !versions.contains(version));
             for changes in entry.changes.values_mut() { changes.images.retain(|(_, row)| !row_erased(row, units)); }
             for feed in &mut entry.feed {
                 StoredChange::mask(&mut feed.change, units);

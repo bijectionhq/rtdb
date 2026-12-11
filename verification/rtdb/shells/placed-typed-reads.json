@@ -23,7 +23,7 @@
       ],
       "require": {
         "a total reads each owner's sections apart and takes each one's wide partial (SHARD-v2 typed reads, R35)": "let\\s+partials:\\s+Vec<_>\\s+=\\s+reads\\.into_iter\\(\\)\\.map\\(\\|read\\|\\s+\\{[^}]*rtdb_index::total::partial\\(",
-        "a total's overflow policy is applied once, to the combination of the owners' partials (SHARD-v2 typed reads, R35)": "let\\s+total\\s+=\\s+rtdb_index::total::combine\\(\\&partials,\\s+sums\\.len\\(\\)\\);\\s+let\\s+summary\\s+=\\s+SummaryWitness::total\\(&total,\\s+\\*overflow\\);\\s+if let Some\\(work\\) = work && let Ok\\(count\\) = u64::try_from\\(total\\.rows\\) \\{\\s*work\\.examined\\(count, true\\);\\s*\\}\\s+let\\s+summed\\s+=\\s+rtdb_index::total::finish\\(total,\\s+\\*overflow\\)\\?;"
+        "a total's overflow policy is applied once, to the combination of the owners' partials (SHARD-v2 typed reads, R35)": "let\\s+total\\s+=\\s+rtdb_index::total::combine\\(\\&partials,\\s+sums\\.len\\(\\)\\)\\.add\\(&grouped\\);\\s+let\\s+summary\\s+=\\s+SummaryWitness::total\\(&total,\\s+\\*overflow\\);\\s+if let Some\\(work\\) = work && let Ok\\(count\\) = u64::try_from\\(total\\.rows\\) \\{\\s*work\\.examined\\(count, true\\);\\s*\\}\\s+let\\s+summed\\s+=\\s+rtdb_index::total::finish\\(total,\\s+\\*overflow\\)\\?;"
       },
       "forbid": {
         "a total never finishes an owner's partial itself: only the combination meets the overflow policy (SHARD-v2 typed reads, R35)": "rtdb_index::total::answer\\(|partials\\.iter\\(\\)\\.map\\(\\|[a-z_]+\\| rtdb_index::total::finish"

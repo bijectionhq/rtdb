@@ -1,10 +1,10 @@
 //! Typed declarations and rows as inputs to the shared index model.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::{
     derive::{IndexTarget, ProjectableImage, signed},
-    kept_total::{ErasedColumns, KeptTotal},
+    kept_total::{ErasedColumns, ExpiryGroup, KeptTotal},
     projection::{Kind, Ordered, Projection, RowImage, SumColumn, VersionId},
     router::CommittedRouter,
     section::{SectionKey, Sign, SignedEntry},
@@ -68,13 +68,17 @@ fn project(def: &TableDef, index: &IndexDef, added: &[ColumnDef], sliced: bool) 
 
 pub fn ordered_slices(def: &TableDef) -> bool { def.valid_time || def.expires }
 
-/// Typed units cover every application column. Admission uses the same
-/// projection shape that the erase path uses to construct a carry.
-pub fn admit_kept_totals(def: &TableDef) -> rtdb_value::error::Result<()> {
+/// A live erase keeps only a count. An expiry fold can also carry fields
+/// explicitly outside the table generation's unit coverage.
+pub fn admit_kept_totals(def: &TableDef, uncovered: &BTreeSet<String>) -> Result<()> {
     for (_, projection, _) in section_keys(def, 0) {
-        if matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. } | Ordered::ExpiryFoldedTotal { .. })) {
-            KeptTotal::admit(&projection, ErasedColumns::WholeRow)?;
-        }
+        let coverage = match projection.kind {
+            Kind::Ordered(Ordered::ExpiryFoldedTotal { keeps_erased: false, .. }) => ErasedColumns::Except(uncovered),
+            Kind::Ordered(Ordered::KeptTotal { .. } | Ordered::ExpiryFoldedTotal { keeps_erased: true, .. }) =>
+                ErasedColumns::WholeRow,
+            _ => continue,
+        };
+        KeptTotal::admit(&projection, coverage)?;
     }
     Ok(())
 }
@@ -115,6 +119,19 @@ pub fn expiry_fold_projections(defined: &Defined, now_micros: i64) -> impl Itera
     maintained_keys(defined, 0, now_micros).filter_map(|(_, projection, _, section)| {
         matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. })).then_some(section.identity)
     })
+}
+
+/// Derive a payload-free group from the named definition and the actual ended event.
+pub fn expiry_group(defined: &Defined, identity: [u8; 32], now: i64, image: &Image) -> Result<Option<ExpiryGroup>> {
+    let invalid = || rtdb_value::error::Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION,
+        "An expired event does not match an admitted total projection");
+    let (_, projection, added, _) = maintained_keys(defined, 0, now).find(|(.., key)| key.identity == identity).ok_or_else(invalid)?;
+    let Kind::Ordered(Ordered::ExpiryFoldedTotal { keeps_erased, .. }) = &projection.kind else { return Err(invalid()); };
+    let coverage = if *keeps_erased { ErasedColumns::WholeRow } else { ErasedColumns::Except(&defined.uncovered_fields) };
+    let checked = KeptTotal::admit(&projection, coverage)?;
+    if Projection::is_expiry_folded_count(&identity) { return Ok(None); }
+    let carry = checked.contribution(&image.project(added)).ok_or_else(invalid)?;
+    ExpiryGroup::new(carry.group().to_vec(), carry.summary().sums.clone()).ok_or_else(invalid).map(Some)
 }
 
 /// The section key `def`'s index `name` is read under at `generation`, where the typed store maintains it.

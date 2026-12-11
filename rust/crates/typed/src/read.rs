@@ -66,6 +66,7 @@ impl From<Read> for Query {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Described {
     pub def: TableDef,
+    pub uncovered_fields: BTreeSet<String>,
     pub added: BTreeMap<String, u64>,
     pub staged: Vec<DescribedStage>,
 }
@@ -102,6 +103,7 @@ pub type AdapterRow = (Row, AdapterOrigin);
 pub struct TypedAnswer {
     pub def: TableDef,
     pub visibility_column: Option<String>,
+    pub uncovered_fields: BTreeSet<String>,
     pub answer: Answer<AdapterRow>,
     /// The signed ranges used by an ordered page or an index-served aggregate.
     pub section_footprint: Option<ReadFootprint>,
@@ -169,6 +171,9 @@ pub trait SectionSource: OwnerSectionSource {
 
     fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<rtdb_index::total::KeptTotal>;
     fn kept_erased_places<'a>(&'a self, key: &'a SectionKey) -> impl Iterator<Item = &'a [u8]>;
+    fn grouped_expiry(
+        &self, key: &SectionKey, prefix: &[u8], valid_until: Timestamp, width: usize,
+    ) -> Result<rtdb_index::section::WideSummary>;
 
     fn prepare_units(&mut self, tables: &BTreeSet<TableRef>) -> impl Future<Output = Result<()>> + Send;
     fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, budget: &mut Self::Budget)
@@ -407,7 +412,7 @@ async fn describe<S: SectionSource>(captured: &S, defined: &Defined, time: Times
             expires_at_micros: stage.expires_at_micros, coverage, stall_code,
         });
     }
-    Ok(Described { def: defined.def.clone(), added: defined.added.clone(), staged })
+    Ok(Described { def: defined.def.clone(), uncovered_fields: defined.uncovered_fields.clone(), added: defined.added.clone(), staged })
 }
 
 /// Answers typed reads at the section source's pinned cut.
@@ -746,7 +751,8 @@ async fn answer_at<S: SectionSource>(
         };
         if let Some(telemetry) = work.get_mut(number) { telemetry.returned(&answer); }
         let visibility_column = captured.visibility_column(&def.table.table_ref()).map(str::to_owned);
-        let mut answer = TypedAnswer { def: def.clone(), visibility_column, answer, section_footprint };
+        let uncovered_fields = definitions[&query.predicate.table].uncovered_fields.clone();
+        let mut answer = TypedAnswer { def: def.clone(), visibility_column, uncovered_fields, answer, section_footprint };
         if let Some((places, dependencies)) = membership {
             let expiry = rows.get(&query.predicate.table).into_iter().flatten()
                 .filter(|(row, _)| places.contains(&row.place) && query.predicate.valid.admits(&row.valid))
@@ -1701,7 +1707,8 @@ async fn total_answer<S: SectionSource>(
     let mut recheck_at = None;
     let admits_carry = |place: &[u8]| rtdb_index::total::admits_carry(access, label_column == Some(crate::model::PLACE), place);
     let folds_expiry = *on_expire == crate::model::OnExpire::Fold;
-    if *keeps_erased || folds_expiry {
+    let grouped_expiry = folds_expiry && (!group_by.is_empty() || !sums.is_empty());
+    if *keeps_erased || folds_expiry && !grouped_expiry {
         for place in captured.kept_erased_places(&key).filter(|place| predicate.admits_place(place) && admits_carry(place)) {
             if predicate.has_membership() && !members.contains(place) { continue; }
             if !places.contains(place) {
@@ -1719,9 +1726,14 @@ async fn total_answer<S: SectionSource>(
         }
     }
     let mut ranges = Vec::new();
+    let mut grouped = rtdb_index::section::WideSummary::zero(sums.len());
     if grouped_label.is_none_or(|label| access.admits(label)) {
         for place in places.into_iter().filter(|place| !folds_expiry || admits_carry(place)) {
             let range = index::ordered_prefix(&place, group).ok_or_else(|| invalid_predicate("A total group value is not orderable"))?;
+            if grouped_expiry {
+                let carry = captured.grouped_expiry(&key, &range.0, Timestamp(window.to), sums.len())?;
+                grouped = grouped.add_expiry(&carry)?;
+            }
             budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
             ranges.push(range);
         }
@@ -1758,7 +1770,7 @@ async fn total_answer<S: SectionSource>(
         if let Some(work) = &mut work { work.section(partial.rows > 0); }
         partial
     }).collect();
-    let total = rtdb_index::total::combine(&partials, sums.len());
+    let total = rtdb_index::total::combine(&partials, sums.len()).add(&grouped);
     let summary = SummaryWitness::total(&total, *overflow);
     if let Some(work) = work && let Ok(count) = u64::try_from(total.rows) {
         work.examined(count, true);

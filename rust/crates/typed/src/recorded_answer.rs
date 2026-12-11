@@ -402,10 +402,11 @@ impl RecordedAnswer {
     pub fn agrees_total<'a>(
         &self, defined: &Defined, generation: u64, rows: impl Iterator<Item = &'a Row>, time: Timestamp,
         access: RowAccess<'_>, visibility: Option<&str>, carries: impl FnOnce(&SectionKey, Timestamp) -> Result<u64>,
+        grouped_expiry: impl FnOnce(&SectionKey, &[crate::model::Value], Timestamp, usize) -> Result<WideSummary>,
     ) -> Result<bool> {
         let Shape::Total { index, group, frame } = &self.query.shape else { return Err(AnswerReadToken::invalid()); };
         let def = &defined.def;
-        let Some(IndexKind::Total { sums, keeps_erased, overflow, on_expire, .. }) = def.index(index).map(|index| &index.kind)
+        let Some(IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire, .. }) = def.index(index).map(|index| &index.kind)
             else { return Ok(false); };
         let Some(key) = section_key(def, index, generation) else { return Ok(false); };
         let Some(target) = index_targets(defined, generation, time.0).find(|target| target.key == key) else { return Ok(false); };
@@ -435,7 +436,9 @@ impl RecordedAnswer {
                 summary = summary.add(&entry.signed_summary());
             }
         }
-        let kept = if *keeps_erased || folds { carries(&key, Timestamp(window.to))? } else { 0 };
+        let grouped = folds && (!group_by.is_empty() || !sums.is_empty());
+        if grouped { summary = summary.add(&grouped_expiry(&key, group, Timestamp(window.to), sums.len())?); }
+        let kept = if *keeps_erased || folds && !grouped { carries(&key, Timestamp(window.to))? } else { 0 };
         let answer = total::finish(summary, *overflow).and_then(|total| {
             let count = total::add_kept(total.count, kept)?;
             Ok(Answer::<(Row, ())>::Total { count, sums: total.sums })

@@ -283,6 +283,8 @@ pub enum Mutation {
     MoveBounds(SystemOrigin),
     /// Require at most one live row for the indexed tuple after the selected arm's writes.
     RequireUnique(UniqueCondition),
+    /// Authorizes expiry summaries over the named uncovered fields at table creation.
+    DefineWithCoverage { def: TableDef, visibility: Option<rtdb_value::labels::Visibility>, uncovered_fields: BTreeSet<String> },
 }
 
 /// An exact ordered-index tuple at one logical place, judged at commit.
@@ -524,7 +526,7 @@ pub fn row_addresses<'a>(
             }
             Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
             Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)
+            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)
             | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) => {}
         }
     }
@@ -621,7 +623,7 @@ impl Submit {
         tables.extend(self.fit_condition().into_iter().flat_map(FitCondition::groups).map(|group| group.table.clone()));
         for op in self.all_ops() {
             match op {
-                Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => { tables.insert(def.table.clone()); }
+                Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => { tables.insert(def.table.clone()); }
                 Mutation::Stage { table, .. } | Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. }
                 | Mutation::Retract { table, .. } => { tables.insert(table.clone()); }
                 Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
@@ -637,7 +639,7 @@ impl Submit {
     /// Every definition target in either branch.
     pub fn definitions(&self) -> impl Iterator<Item = &TableDef> {
         self.all_ops().filter_map(|op| match op {
-            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => Some(def),
+            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => Some(def),
             _ => None,
         })
     }
@@ -667,7 +669,7 @@ impl Submit {
             Mutation::Delete { table, place, id } | Mutation::Retract { table, place, id, .. } =>
                 Some((table.clone(), Some(row_key(place, id)))),
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
+            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. } | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
             .collect()
@@ -1151,15 +1153,18 @@ impl Lineage {
     pub fn evolves(&self) -> bool { matches!(self, Self::Evolves { .. }) }
 
     /// The defined table this lineage records for `def` at log position `position`.
-    pub fn defined(&self, def: TableDef, position: u64) -> Defined {
-        match self {
+    pub fn defined(&self, def: TableDef, position: u64, uncovered_fields: BTreeSet<String>) -> Defined {
+        let mut defined = match self {
             Self::Fresh => Defined::fresh(def),
             Self::Evolves { added, adds, staged } => Defined {
                 def,
                 added: added.iter().map(|(name, at)| (name.clone(), *at)).chain(adds.iter().map(|name| (name.clone(), position))).collect(),
                 staged: staged.clone(),
+                uncovered_fields: BTreeSet::new(),
             },
-        }
+        };
+        defined.uncovered_fields = uncovered_fields;
+        defined
     }
 }
 
@@ -1169,13 +1174,14 @@ pub struct ExpiredEvent {
     pub key: Vec<u8>,
     pub version: rtdb_index::projection::VersionId,
     pub deadline: i64,
+    pub group: Option<rtdb_index::kept_total::ExpiryGroup>,
 }
 
 /// One typed write a decided batch makes.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Write {
     /// Records the definition, with the table's [`Lineage`].
-    Define { def: TableDef, lineage: Lineage, visibility: Option<rtdb_value::labels::Visibility> },
+    Define { def: TableDef, lineage: Lineage, visibility: Option<rtdb_value::labels::Visibility>, uncovered_fields: BTreeSet<String> },
     Drop(TableName),
     /// A whole row version, commit terms filled.
     Put { table: TableName, row: Row },

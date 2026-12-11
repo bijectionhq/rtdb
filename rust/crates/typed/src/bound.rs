@@ -186,7 +186,7 @@ pub fn require_fit_clearance<V: Predecessor>(
         for op in &submit.ops {
             match op {
                 Mutation::DropTable { table, .. } if *table == group.table => return Err(invalid()),
-                Mutation::Define(next) | Mutation::DefineGoverned { def: next, .. } if next.table == group.table => {
+                Mutation::Define(next) | Mutation::DefineGoverned { def: next, .. } | Mutation::DefineWithCoverage { def: next, .. } if next.table == group.table => {
                     if !bounded(next).any(|(name, next_bound)| name == group.index && next_bound == bound) {
                         return Err(invalid());
                     }
@@ -208,7 +208,7 @@ impl BoundGroup {
 /// the resolver reads whole before judging it.
 pub fn defined_tables(submit: &crate::submit::Submit) -> BTreeSet<TableName> {
     submit.all_ops().filter_map(|op| match op {
-        Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => Some(def.table.clone()),
+        Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => Some(def.table.clone()),
         Mutation::DropTable { table, .. } => Some(table.clone()),
         _ => None,
     }).collect()

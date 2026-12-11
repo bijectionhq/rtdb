@@ -41,7 +41,7 @@
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
         "only an observation flagged by its matcher requests a signed comparison": "(?s)if first\\.is_none\\(\\) && expiry\\.is_none_or\\(\\|expiry\\| answer\\.clock_at_ordering\\(time\\) < expiry\\) && !answer\\.staged_expired_at\\(time, access, label\\) \\{\\s*return Ok\\(WitnessCheck::Checked \\{ first: None, expiry: None \\}\\);.*?if answer\\.requires_local_signed_replay\\(\\) \\{.*?let agrees = replays\\.request\\(key,.*?return Ok\\(conflict\\(!agrees\\)\\);",
-        "an aggregate page matches prefix changes independently of valid time": "let valid = \\(!aggregate_page\\)\\.then_some\\(predicate\\.valid\\);\\s*crate::typed::derive::witness_commits\\(defined, generation, histories, at, valid,",
+        "an aggregate page matches prefix changes independently of valid time": "let valid = \\(!aggregate_page\\)\\.then_some\\(predicate\\.valid\\);\\s*let mut commits = crate::typed::derive::witness_commits\\(defined, generation, histories, at, valid,",
         "signed comparison uses the current members from every sealed registry dependency": "(?s)let mut memberships = answer\\.witness\\(\\)\\.footprint\\(\\)\\.memberships\\(\\)\\.peekable\\(\\);.*?for membership in memberships.*?replay_members\\(\\s*&registry\\.def, generation, membership, registry_rows\\.iter\\(\\), scope\\.for_table\\(label\\.is_some\\(\\)\\), label,\\s*\\).*?members\\.extend\\(places\\);.*?if answer\\.requires_local_signed_replay\\(\\).*?let places = match members \\{\\s*Some\\(places\\) => places,.*?let agrees = replays\\.request\\(key,.*?places,"
       }
     },

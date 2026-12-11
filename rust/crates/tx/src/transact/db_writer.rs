@@ -729,10 +729,10 @@ fn stage_over(
                 let table = table.table_ref();
                 let generation = meta.table(&table).ok_or_else(super::invalid_record)?.generation;
                 let class = base.snapshot().placement(&table);
-                if !rtdb_index::projection::Projection::is_expiry_folded_count(projection) {
-                    return Err(kept_event_forged("An expiry fold names a projection that does not retain expired events"));
-                }
                 for event in events {
+                    if rtdb_index::projection::Projection::is_expiry_folded_count(projection) == event.group.is_some() {
+                        return Err(kept_event_forged("An expiry fold does not carry its projection's contribution"));
+                    }
                     let iid = crate::typed::placer::row_iid(base.snapshot().lineage_keys(), &class, &table, &event.key)?;
                     if iid.0 != event.version.iid || event.deadline > cut.system_time.0
                         || event.version.system_from >= cut.system_time.0
@@ -742,12 +742,15 @@ fn stage_over(
                     }
                     let owner = before.shard_placement().owner(kept_event_cell(base, &table, iid)).shard;
                     if owner == kept_owner {
-                        let event = rtdb_index::kept_total::KeptEvent {
+                        let identity = rtdb_index::kept_total::KeptEvent {
                             database: cut.basis.database_id(), ended_at: cut.basis.position(), owner: owner.0,
                             table: table.clone(), generation, projection: *projection, place: place.clone(), row: iid.0,
                             version: (event.version.system_from, event.version.ordinal), deadline: Some(event.deadline),
                         };
-                        meta = meta.settle_kept_event(&event, floor)?;
+                        meta = match &event.group {
+                            Some(group) => meta.settle_expiry_contribution(&identity, &group.contribution(*projection), cut.system_time, floor)?,
+                            None => meta.settle_kept_event(&identity, floor)?,
+                        };
                     }
                 }
             }

@@ -291,6 +291,7 @@ pub(crate) fn table_def(def: &TableDef, visibility: Option<&Visibility>) -> prot
         expires: Some(def.expires),
         visibility_column: visibility.map(|visibility| visibility.column.clone()),
         placed_by_key_place: def.place_by.as_ref().map(|_| true),
+        uncovered_fields: Vec::new(),
     }
 }
 
@@ -304,6 +305,13 @@ pub(crate) fn table_def_of(def: Option<proto::TypedTableDef>) -> Result<TableDef
         expires: required(def.expires, "a definition's expiry flag")?,
         place_by: def.placed_by_key_place.unwrap_or(false).then(rtdb_typed::model::PlaceBy::place),
     })
+}
+
+fn uncovered_fields(fields: Vec<String>) -> Result<BTreeSet<String>> {
+    let count = fields.len();
+    let fields = fields.into_iter().collect::<BTreeSet<_>>();
+    if fields.len() != count { return Err(invalid("A definition repeats an uncovered field")); }
+    Ok(fields)
 }
 
 fn column(column: &Column) -> proto::TypedColumn {
@@ -782,6 +790,10 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
     let kind = match mutation {
         Mutation::Define(def) => Kind::Define(table_def(def, None)),
         Mutation::DefineGoverned { def, visibility } => Kind::Define(table_def(def, Some(visibility))),
+        Mutation::DefineWithCoverage { def, visibility, uncovered_fields } => Kind::Define(proto::TypedTableDef {
+            uncovered_fields: uncovered_fields.iter().cloned().collect(),
+            ..table_def(def, visibility.as_ref())
+        }),
         Mutation::Stage { table: name, def, lease } => Kind::Stage(proto::mutation::Stage {
             table: Some(table(name)), def: Some(table_def(def, None)),
             lease: Some(stage_lease(&lease.owner, lease.expires_at_micros)),
@@ -827,17 +839,20 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
     Ok(match required(mutation.kind, "a mutation's kind")? {
         Kind::Define(mut def) => {
             let visibility = def.visibility_column.take().map(|column| Visibility { column });
+            let uncovered_fields = uncovered_fields(std::mem::take(&mut def.uncovered_fields))?;
             let def = table_def_of(Some(def))?;
-            match visibility {
+            if !uncovered_fields.is_empty() {
+                Mutation::DefineWithCoverage { def, visibility, uncovered_fields }
+            } else { match visibility {
                 Some(visibility) => Mutation::DefineGoverned { def, visibility },
                 None => Mutation::Define(def),
-            }
+            } }
         }
         Kind::Stage(stage) => {
             let table = table_name_of(stage.table)?;
             let definition = required(stage.def, "a stage's target definition")?;
-            if definition.visibility_column.is_some() {
-                return Err(invalid("A stage retains the table's visibility"));
+            if definition.visibility_column.is_some() || !definition.uncovered_fields.is_empty() {
+                return Err(invalid("A stage retains the table's visibility and coverage"));
             }
             let def = table_def_of(Some(definition))?;
             if def.table != table {
@@ -1301,6 +1316,10 @@ pub(crate) fn folded_expiry(name: &TableName, place: &[u8], projection: &[u8; 32
             key: Some(event.key.clone()), iid: Some(event.version.iid.to_vec()),
             version: Some(version_at(&VersionAt { system_from: Timestamp(event.version.system_from), ordinal: event.version.ordinal })),
             deadline_micros: Some(event.deadline),
+            group: event.group.as_ref().map(|group| proto::folded_expiry::Group {
+                ordered_group: Some(group.key().to_vec()),
+                sums_i128: group.sums().iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
+            }),
         }).collect(),
     }
 }
@@ -1325,7 +1344,18 @@ pub(crate) fn folded_expiry_of(fold: proto::FoldedExpiry) -> Result<(TableName, 
             system_from: source.system_from.0,
             ordinal: source.ordinal,
         };
-        events.insert(ExpiredEvent { key, version, deadline: required(event.deadline_micros, "an expired event's deadline")? });
+        let group = event.group.map(|group| {
+            let ordered_group = required(group.ordered_group, "an expiry carry's ordered group")?;
+            if !rtdb_value::index_key::split_ordered_place(&ordered_group).is_some_and(|(name, _)| name == place)
+                || group.sums_i128.len() > rtdb_typed::model::MAX_COLUMNS
+            {
+                return Err(invalid("An expiry carry must match its event's place and have a bounded measure width"));
+            }
+            let sums = group.sums_i128.into_iter().map(|sum| array(sum, "an expiry carry coefficient").map(i128::from_be_bytes))
+                .collect::<Result<Vec<_>>>()?;
+            rtdb_index::kept_total::ExpiryGroup::new(ordered_group, sums).ok_or_else(|| invalid("An expiry carry needs an ordered group or sum"))
+        }).transpose()?;
+        events.insert(ExpiredEvent { key, version, deadline: required(event.deadline_micros, "an expired event's deadline")?, group });
     }
     Ok((table_name_of(fold.table)?, place, array(required(fold.projection, "an expiry fold's projection")?, "projection")?, events))
 }
@@ -1334,8 +1364,11 @@ pub(crate) fn folded_expiry_of(fold: proto::FoldedExpiry) -> Result<(TableName, 
 pub(crate) fn write(write: &Write) -> proto::Write {
     use proto::write::{Define, Delete, EndExpiries, Erase, Kind, Put};
     let kind = match write {
-        Write::Define { def, lineage: stands, visibility } => Kind::Define(Define {
-            def: Some(table_def(def, visibility.as_ref())), lineage: Some(lineage(stands)),
+        Write::Define { def, lineage: stands, visibility, uncovered_fields } => Kind::Define(Define {
+            def: Some(proto::TypedTableDef {
+                uncovered_fields: uncovered_fields.iter().cloned().collect(),
+                ..table_def(def, visibility.as_ref())
+            }), lineage: Some(lineage(stands)),
         }),
         Write::Drop(dropped) => Kind::Drop(table(dropped)),
         Write::Put { table: written, row: version } => Kind::Put(Put { table: Some(table(written)), row: Some(row(version)) }),
@@ -1368,7 +1401,8 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
         Kind::Define(define) => {
             let mut def = required(define.def, "a typed table definition")?;
             let visibility = def.visibility_column.take().map(|column| Visibility { column });
-            Write::Define { def: table_def_of(Some(def))?, lineage: lineage_of(define.lineage)?, visibility }
+            let uncovered_fields = uncovered_fields(std::mem::take(&mut def.uncovered_fields))?;
+            Write::Define { def: table_def_of(Some(def))?, lineage: lineage_of(define.lineage)?, visibility, uncovered_fields }
         }
         Kind::Drop(dropped) => Write::Drop(table_name_of(Some(dropped))?),
         Kind::Put(put) => Write::Put { table: table_name_of(put.table)?, row: row_of(put.row)? },
@@ -1639,11 +1673,37 @@ mod tests {
     }
 
     #[test]
+    fn grouped_expiry_wire_keeps_only_the_ordered_key_and_exact_coefficients() {
+        use rtdb_index::{kept_total::ExpiryGroup, projection::VersionId};
+        use rtdb_value::index_key::{FieldValue, ordered_field, ordered_place};
+
+        let place = b"one";
+        let mut key = ordered_place(place);
+        assert!(ordered_field(&FieldValue::Int64(8), &mut key));
+        let event = ExpiredEvent {
+            key: rtdb_value::place::row_key(place, b"event"),
+            version: VersionId { iid: [1; 16], system_from: 7, ordinal: 3 },
+            deadline: 9,
+            group: ExpiryGroup::new(key, vec![i128::MIN, 17]),
+        };
+        let events = BTreeSet::from([event]);
+        let folded = folded_expiry(&notes(), place, &[11; 32], &events);
+        assert_eq!(folded_expiry_of(folded.clone()).unwrap().3, events);
+        let mut mismatched = folded.clone();
+        mismatched.events[0].group.as_mut().unwrap().ordered_group = Some(ordered_place(b"two"));
+        let mut short = folded;
+        short.events[0].group.as_mut().unwrap().sums_i128[0].pop();
+        assert!(folded_expiry_of(mismatched).is_err());
+        assert!(folded_expiry_of(short).is_err());
+    }
+
+    #[test]
     fn folded_expiry_round_trips_exact_ordered_row_versions() {
         let event = |name, ordinal| ExpiredEvent {
             key: rtdb_value::place::row_key(b"one", name),
             version: rtdb_index::projection::VersionId { iid: [2; 16], system_from: 7, ordinal },
             deadline: 9,
+            group: None,
         };
         let events = BTreeSet::from([event(b"a", 4), event(b"b", 5)]);
         let folded = Write::FoldExpired { table: notes(), place: b"one".to_vec(), projection: [11; 32], events: events.clone() };

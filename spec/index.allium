@@ -248,6 +248,11 @@ rule ReadTotal {
 -- Definition admission refuses ErasedAggregateField before staging a kept total that reads any field covered by a unit.
 -- Group and partition fields are inputs to the retained key and must also lie outside erasable unit coverage.
 -- Whole-row unit coverage therefore permits only an ungrouped count per logical place.
+-- Define can name the existing application fields that lie outside unit coverage for grouped expiry.
+-- Only a fresh table generation may establish this declaration.
+-- Evolving definitions and stages use the committed declaration, and a redefine with a different declaration refuses.
+-- Grouped expiry currently uses a Home table and an expiry-folded total with no capacity bound.
+-- Live keeps_erased totals use whole-row coverage.
 -- The admitted carry has no row identifier, source version, filter payload or unit.
 -- An exact unit erase moves the current unexpired count to the signed erasure summary of the projection and logical place at the erase cut.
 -- The carry contributes for valid selectors intersecting its interval from the erase time onward.
@@ -256,8 +261,12 @@ rule ReadTotal {
 -- For an expiry-folded count, every retained cut admits all carries strictly below the surviving history floor.
 -- The head and its checkpoint combine those older counts per projection and place, preserving individual carry entries at or above the floor.
 -- An admitted grouped expiry residue is keyed by projection, ordered place and group, and settlement time.
+-- At ordering, an ending operation derives the residue from the exact selected predecessor event under the committed coverage.
+-- The signed removal and the authenticated carry take effect at one cut.
 -- Its row count and exact wide signed coefficients combine only within the same group, strictly below the retained floor.
 -- Reads of a prefix at a retained cut admit only residues settled through that cut.
+-- Signed reads combine a prefix's residue with the signed row partials before applying overflow.
+-- Live summary matching nets the transfer only at the commit that admitted the matching predecessor event.
 -- A fork inherits only the grouped residues settled through its selected parent cut.
 -- A kept total with valid-time selectors preserves their admission boundaries.
 

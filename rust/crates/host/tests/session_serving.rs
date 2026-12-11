@@ -3273,6 +3273,63 @@ async fn signed_ranked_answer_guards_replay_valid_slices_and_unindexed_family_me
 }
 
 #[tokio::test]
+async fn a_grouped_expiry_replacement_preserves_its_old_total_after_flush_and_takeover() {
+    use rtdb_database::feeds::AdapterReadEvidence;
+    use rtdb_typed::{
+        model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, Value},
+        query::{Answer, Shape},
+        submit::{Evidence, Instant, Mutation, Term},
+    };
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
+    def.expires = true;
+    def.columns.push(ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
+    def.indexes = vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
+        group_by: vec!["text".into()], sums: vec!["amount".into()], keeps_erased: false, overflow: Default::default(),
+        on_expire: OnExpire::Fold, bound: None,
+    } }];
+    let declare = Mutation::DefineWithCoverage {
+        def, visibility: None, uncovered_fields: ["text".to_owned(), "amount".to_owned()].into(),
+    };
+    assert!(matches!(submit_typed!(&writer, epoch, 1, vec![declare]).adapter, Some(Evidence::Applied { .. })));
+    let event = |group, amount, expires| {
+        let Mutation::Put { table, mut row } = note_write(b"event", Some(group)) else { unreachable!() };
+        row.units.insert(b"subject".to_vec());
+        row.columns.insert("amount".into(), Term::Value(Value::Int64(amount)));
+        row.expires = Some(Instant::At(expires));
+        Mutation::Put { table, row }
+    };
+    clock.store(110, Ordering::SeqCst);
+    let before = submit_typed!(&writer, epoch, 2, vec![event("old", -9, 120)]).basis.position();
+    clock.store(130, Ordering::SeqCst);
+    let replaced = submit_typed!(&writer, epoch, 3, vec![event("new", 23, 1_000)]);
+    assert!(matches!(replaced.adapter, Some(Evidence::Applied { .. })));
+    writer.flush().await.unwrap();
+    drop(writer);
+    cell.past_lease();
+    let writer = cell.writer(id, 2).await;
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    let scope = ReaderScope::Unrestricted;
+    let cancel = CancellationToken::new();
+    let query = |group: &str| notes_query(Shape::Total { index: "events".into(), group: vec![Value::Utf8(group.into())], frame: None });
+    let (page, _) = driver.adapter_read(vec![query("old"), query("new")], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
+    assert_eq!(page.answers[0].answer, Answer::Total { count: 1, sums: vec![-9] });
+    assert_eq!(page.answers[1].answer, Answer::Total { count: 1, sums: vec![23] });
+    let (old, _) = driver.adapter_read(vec![query("old")], Some(before), AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
+    assert_eq!(old.answers[0].answer, page.answers[0].answer);
+}
+
+#[tokio::test]
 async fn a_family_resolution_folds_only_the_expired_child_event() {
     use rtdb_typed::{model::{IndexDef, IndexKind, OnExpire}, query::{Answer, Shape}, submit::{EraseUnits, Evidence, Instant, Mutation}};
     use rtdb_value::labels::ReaderScope;

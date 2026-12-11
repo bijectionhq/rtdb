@@ -276,7 +276,7 @@ mod tests {
     fn backfilled() -> Defined {
         let mut def = def();
         def.columns.push(ColumnDef { name: "count".into(), ty: ColumnType::Int64, nullable: true, backfill: Some(Value::Int64(7)) });
-        Defined { def, added: BTreeMap::from([("count".to_owned(), 5)]), staged: Vec::new() }
+        Defined { def, added: BTreeMap::from([("count".to_owned(), 5)]), staged: Vec::new(), uncovered_fields: Default::default() }
     }
 
     fn written_at(position: u64, columns: BTreeMap<String, Value>) -> StructFields<Stored> {

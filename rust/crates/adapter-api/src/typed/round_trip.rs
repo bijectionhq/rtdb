@@ -342,6 +342,18 @@ fn codec_round_trips_every_typed_query_shape() {
 }
 
 #[test]
+fn a_definition_round_trips_its_uncovered_fields() {
+    let def = schema();
+    let uncovered_fields = def.columns.iter().map(|column| column.name.clone()).collect();
+    let wire = protobuf(definition_with_coverage_to_wire(&def, Some("label"), &uncovered_fields));
+    let decoded = definition(&wire).unwrap();
+    assert_eq!(decoded.uncovered_fields, uncovered_fields);
+    let mut repeated = wire;
+    repeated.uncovered_fields.push(repeated.uncovered_fields[0].clone());
+    assert!(definition(&repeated).is_err());
+}
+
+#[test]
 fn codec_round_trips_governed_definition_and_all_guards() {
     let def = schema();
     let wire = protobuf(definition_to_wire(&def, Some("label")));
@@ -351,7 +363,8 @@ fn codec_round_trips_governed_definition_and_all_guards() {
             def,
             visibility: Some(Visibility {
                 column: "label".into()
-            })
+            }),
+            uncovered_fields: Default::default(),
         }
     );
 

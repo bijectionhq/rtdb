@@ -99,6 +99,12 @@ impl SectionSource for MemorySections<'_> {
         self.state.kept_counts.keys().filter_map(move |(section, place, _)| (section == key).then_some(place.as_slice()))
     }
 
+    fn grouped_expiry(
+        &self, key: &SectionKey, prefix: &[u8], valid_until: Timestamp, width: usize,
+    ) -> Result<rtdb_index::section::WideSummary> {
+        self.state.grouped_expiry_at(key, prefix, self.cut.system_time, valid_until, width)
+    }
+
     async fn prepare_units(&mut self, _: &BTreeSet<TableRef>) -> Result<()> { Ok(()) }
 
     async fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, budget: &mut Budget) -> Result<Vec<Vec<u8>>> {
