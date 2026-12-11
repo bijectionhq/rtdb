@@ -29,7 +29,8 @@ Whole-system and deterministic simulation tests run via `cargo test` in the host
 The acceptance catalog lists SQL/XTQL, driver, bitemporal history, recovery and ingest cases.
 Run an individual client driver against a reachable RTDB fixture with `rtdb-acceptance --run --case CASE_ID`.
 Use `rtdb-acceptance --list --tier client-drivers` to see driver cases.
-The workflow starts the Rust PostgreSQL fixture and runs the JavaScript wire contract against the bound listener.
+The workflow starts the Rust PostgreSQL fixture separately for each JavaScript, Python, .NET, Elixir, and Rust PostgreSQL driver case it selects.
+For cases that exercise multiple independent histories, the fixture pre-creates isolated databases and the driver selects a fresh one for each test.
 
 Static vocabulary, crate-graph, and verification shell checks run with the command below; they are advisory and do not gate landing:
 

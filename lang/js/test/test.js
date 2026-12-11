@@ -1,7 +1,7 @@
 import assert from 'assert';
 import postgres from 'postgres';
 import tjs from 'transit-js';
-import * as uuid from 'uuid';
+import { freshDatabase } from './database.js';
 
 let sql;
 
@@ -9,7 +9,8 @@ beforeEach (async () => {
   sql = postgres({
     host: process.env.PG_HOST || "localhost",
     port: process.env.PG_PORT || 5439,
-    database: uuid.v4().toString(),
+    database: freshDatabase(),
+    username: process.env.PG_USER || 'rtdb',
     types: {
       bool: {to: 16},
       int: {

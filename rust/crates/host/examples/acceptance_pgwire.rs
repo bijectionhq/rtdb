@@ -8,8 +8,13 @@ mod support;
 
 #[tokio::main]
 async fn main() {
-    let ready = std::env::args_os().nth(1).expect("a path for the ready port");
-    let running = support::Running::start(rtdb_pgwire::ServerConfig::default(), None).await;
+    let mut args = std::env::args_os().skip(1);
+    let ready = args.next().expect("a path for the ready port");
+    let isolated = args.next().map(|value| value.to_str().unwrap().parse::<u32>().expect("an isolated database count")).unwrap_or(0);
+    let running = support::Running::start_with_databases(
+        rtdb_pgwire::ServerConfig::default(), rtdb_auth::AuthConfig::SingleRootUser { password: None },
+        None, |_| {}, isolated,
+    ).await;
     let port = running.server.address().as_tcp().expect("a TCP listener").port();
     std::fs::write(ready, port.to_string()).expect("write fixture readiness");
     tokio::signal::ctrl_c().await.expect("wait for fixture shutdown");

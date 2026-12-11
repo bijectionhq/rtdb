@@ -15,7 +15,7 @@ public class NpgsqlTest : IAsyncLifetime
         {
             Host = Environment.GetEnvironmentVariable("PG_HOST") ?? "localhost",
             Port = int.Parse(Environment.GetEnvironmentVariable("PG_PORT") ?? "5439"),
-            Database = Guid.NewGuid().ToString(),
+            Database = FixtureDatabase.FreshName(),
             Username = Environment.GetEnvironmentVariable("PG_USER") ?? "rtdb",
             MaxPoolSize = 1,
         };

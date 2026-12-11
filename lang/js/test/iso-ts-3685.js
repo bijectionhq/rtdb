@@ -8,6 +8,8 @@ beforeEach(async () => {
   sql = postgres({
     host: process.env.PG_HOST || "localhost",
     port: process.env.PG_PORT || 5439,
+    database: process.env.PG_DATABASE || 'rtdb',
+    username: process.env.PG_USER || 'rtdb',
     fetch_types: false, // currently required https://github.com/xtdb/xtdb/issues/3607
     types: {
       bool: {to: 16},

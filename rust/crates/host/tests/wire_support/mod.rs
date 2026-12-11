@@ -40,6 +40,7 @@ pub struct Running {
     server_task: JoinHandle<Result<()>>,
     pub(super) multi: Arc<Attachment>,
     seat: Seat,
+    extra_seats: Vec<Seat>,
     clock: TickClock,
     _cell: PlacedCell,
 }
@@ -54,8 +55,15 @@ impl Running {
     }
     /// A server whose startups admit capability chains under `roots`.
     pub async fn start_with_roots(
-        mut config: ServerConfig, authentication: AuthConfig, roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
+        config: ServerConfig, authentication: AuthConfig, roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
         configure: impl FnOnce(&mut NodeServices),
+    ) -> Self {
+        Self::start_with_databases(config, authentication, roots, configure, 0).await
+    }
+
+    pub async fn start_with_databases(
+        mut config: ServerConfig, authentication: AuthConfig, roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
+        configure: impl FnOnce(&mut NodeServices), isolated_databases: u32,
     ) -> Self {
         let clock = TickClock(Arc::new(AtomicI64::new(1_000_000)));
         let cell = PlacedCell::new({
@@ -70,11 +78,25 @@ impl Running {
         let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), Arc::clone(&node_clock), None).await.unwrap();
         let mut services = NodeServices { clock: node_clock, ..crate::fixtures::node::local_services(Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())), auth.clone(), Arc::new(Metrics)) };
         configure(&mut services);
-        let (node, driver) = crate::fixtures::node::open(NodeOptions::default(), services).await.unwrap();
+        let mut options = NodeOptions::default();
+        options.execution_memory_bytes = options.execution_memory_bytes.max((isolated_databases as usize + 1) * (64 << 20));
+        let (node, driver) = crate::fixtures::node::open(options, services).await.unwrap();
         let node_task = tokio::spawn(driver.run());
         let permit = node.try_reserve_placed_open().unwrap().expect("a fresh placed node has an open slot");
         let placement = PlacementAt { database: DATABASE, version: 1, segment: 0 };
         node.attach_multi("rtdb".to_owned(), Arc::clone(&multi), placement, permit).await.unwrap();
+        let mut extra_seats = Vec::new();
+        for index in 1..=isolated_databases {
+            let database = Uuid::from_u128(DATABASE.as_u128() + u128::from(index));
+            cell.create(database).await;
+            let seat = Seat::new(cell.writer(database, 1).await);
+            let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
+                .with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default()))));
+            let permit = node.try_reserve_placed_open().unwrap().expect("an open slot for the fixture database");
+            let placement = PlacementAt { database, version: 1, segment: 0 };
+            node.attach_multi(format!("rtdb_case_{index}"), serving, placement, permit).await.unwrap();
+            extra_seats.push(seat);
+        }
         let keyring = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x57; 32]));
         let sessions = rtdb_session::host::SessionHost::new(node.clone(), Arc::new(keyring));
         use rtdb_net::{Network, TcpNetwork, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
@@ -103,7 +125,7 @@ impl Running {
                 result = listening => result,
             }
         });
-        Self { node, node_task, server, server_task, multi, seat, clock, _cell: cell }
+        Self { node, node_task, server, server_task, multi, seat, extra_seats, clock, _cell: cell }
     }
 
     /// Moves the clock past the cell's flush age and cuts a flush of everything written so far.
@@ -116,6 +138,7 @@ impl Running {
     pub async fn stop(self) {
         self.server.shutdown(); tokio::time::timeout(Duration::from_secs(10), self.server_task).await.unwrap().unwrap().unwrap();
         assert!(self.server.status().stopped); assert_eq!(self.server.status().active_connections, 0);
+        for seat in self.extra_seats { seat.shutdown().await.unwrap(); }
         self.seat.shutdown().await.unwrap();
         self.node.shutdown(); tokio::time::timeout(Duration::from_secs(10), self.node_task).await.unwrap().unwrap().unwrap();
     }

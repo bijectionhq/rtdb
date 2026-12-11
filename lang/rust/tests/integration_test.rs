@@ -2,19 +2,26 @@ use anyhow::Result;
 use chrono::{DateTime, Utc};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{PgPool, Row};
-use std::env;
+use std::{env, sync::atomic::{AtomicUsize, Ordering}};
 use uuid::Uuid;
 
 async fn create_pool() -> Result<PgPool> {
+    static NEXT_DATABASE: AtomicUsize = AtomicUsize::new(1);
     let host = env::var("PG_HOST").unwrap_or_else(|_| "localhost".to_string());
     let port = env::var("PG_PORT")
         .unwrap_or_else(|_| "5439".to_string())
         .parse::<u16>()?;
-    let database = Uuid::new_v4().to_string();
+    let database = if env::var("RTDB_ACCEPTANCE_ISOLATION").as_deref() == Ok("1") {
+        format!("rtdb_case_{}", NEXT_DATABASE.fetch_add(1, Ordering::Relaxed))
+    } else {
+        Uuid::new_v4().to_string()
+    };
+    let username = env::var("PG_USER").unwrap_or_else(|_| "rtdb".into());
 
     let options = PgConnectOptions::new()
         .host(&host)
         .port(port)
+        .username(&username)
         .database(&database);
 
     let pool = PgPoolOptions::new()

@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import * as uuid from "uuid";
+import { freshDatabase } from './database.js';
 import transit from "transit-js";
 import assert from "assert";
 
@@ -22,7 +22,8 @@ describe("code examples", function () {
   const commonPostgresOptions = () => ({
     host: process.env.PG_HOST || "localhost",
     port: process.env.PG_PORT || 5439,
-    database: uuid.v4().toString(),
+    database: freshDatabase(),
+    username: process.env.PG_USER || 'rtdb',
   });
 
   it("example 1", async () => {
