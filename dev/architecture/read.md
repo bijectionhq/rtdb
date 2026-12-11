@@ -170,6 +170,7 @@ On a placed database the request uses the SHARD membership pin with the frame po
 Each registry selector is resolved at the line time of that frame.
 The registry and nominated data owners stay held through answer projection, including each registry for an empty selection.
 Live redemption holds the combined owner cut across the placement trail from observation to judgment.
+`PlacedWitnessCut::pin_membership_union` keeps the registry pin and every selector's discovery pin until it acquires and validates the combined pin at the certified cut.
 The adapter advertises the union as `typed.place-set-union` and advertises `typed.place-set-exact-destination` and `typed.place-set-interval-set` for the additional selector arms.
 Each owner's signed entries and hydrated rows are admitted by cell before their runs are merged.
 A committed placed answer can seal its membership dependency for a live interest.
