@@ -23599,7 +23599,8 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)",
             "history.record(addresses);", ("history.commits.insert(version, Arc::new(addresses));",))
         self.check_rejected_replacements(shell, "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)",
-            "for (key, hash) in row.coordinates() {", ("for (key, hash) in [(KeySelector::RowId, row.row_hash)] {",))
+            "for (key, hash) in row.coordinates() {\n                keys.entry(key)",
+            ("for (key, hash) in [(KeySelector::RowId, row.row_hash)] {\n                keys.entry(key)",))
         self.check_rejected_replacements(shell, "a keyed owner seeks only the requested key selector's namespace (R74)",
             ".and_then(|keys| keys.get(key))", (".and_then(|keys| keys.get(&KeySelector::RowId))",))
         self.check_rejected_replacements(shell, "an owner share keeps only the keyed routes of its retained receipts (R74)",

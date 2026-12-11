@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/history/address_history.rs"
       ],
       "require": {
-        "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)": "(?s)for \\(table, row\\) in addresses\\.keyed_rows\\(\\).*?for \\(key, hash\\) in row\\.coordinates\\(\\).*?keys\\.entry\\(key\\)\\.or_default\\(\\)\\.entry\\(row\\.place_digest\\)\\.or_default\\(\\)\\s*\\.insert\\(hash, \\(version, row\\.writer_receipt\\)\\);.*?for \\(key, hash\\) in row\\.coordinates\\(\\).*?key[s]\\.get_mut\\(&key\\).*?postings\\.remove\\(hash, \\(version, row\\.writer_receipt\\)\\);.*?history\\.record\\(addresses\\);",
+        "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)": "(?s)for \\(table, row\\) in addresses\\.keyed_rows\\(\\).*?for \\(key, hash\\) in row\\.coordinates\\(\\) \\{\\s*keys\\.entry\\(key\\)\\.or_default\\(\\)\\.entry\\(row\\.place_digest\\)\\.or_default\\(\\)\\s*\\.insert\\(hash, \\(version, row\\.writer_receipt\\)\\);.*?for \\(key, hash\\) in row\\.coordinates\\(\\).*?keys\\.get_mut\\(&key\\).*?postings\\.remove\\(hash, \\(version, row\\.writer_receipt\\)\\);.*?history\\.record\\(addresses\\);",
         "a keyed owner seeks only the requested key selector's namespace (R74)": "self\\.keyed\\.get\\(table\\)\\.and_then\\(\\|keys\\| keys\\.get\\(key\\)\\)\\.and_then\\(\\|places\\| places\\.get\\(&place\\)\\)"
       }
     },
