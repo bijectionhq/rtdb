@@ -1929,8 +1929,8 @@ mod tests {
         let reached = read::reachable_pages(root, store.clone(), names.clone(), PageCache::new(MemoryBudget::new(0)))
             .try_collect::<std::collections::BTreeSet<_>>().await.unwrap();
         assert_eq!(reached, pages, "collection reaches every page of the composed root, its mask pages among them");
-        let files: std::collections::BTreeSet<u64> = BoundedCatalog::reachable_files(root, store.clone(), names, &PageCache::new(MemoryBudget::new(0)))
-            .await.unwrap().iter().map(|file| ObjectRef::try_from(file.as_ref()).unwrap().name.seq).collect();
+        let files: std::collections::BTreeSet<u64> = BoundedCatalog::reachable_files(root, store.clone(), names, PageCache::new(MemoryBudget::new(0)))
+            .try_collect::<Vec<_>>().await.unwrap().iter().map(|file| ObjectRef::try_from(file.as_ref()).unwrap().name.seq).collect();
         assert_eq!(files, std::collections::BTreeSet::from([100, 101]), "a masked file is reached whole, whatever cells it is read at");
     }
 
@@ -2067,7 +2067,10 @@ mod tests {
     /// their pages, so collection's reach of home's root keeps a file a shard image lists after home's own image dropped it.
     #[tokio::test]
     async fn the_root_of_roots_reaches_the_files_of_each_shard_root_it_lists() {
-        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        use futures::TryStreamExt as _;
+
+        let media = rtdb_unit_store::memory::MemoryUnits::new();
+        let store = Arc::clone(media.writer());
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
         let names = rtdb_keys::memory::object_name_key();
         let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
@@ -2080,12 +2083,18 @@ mod tests {
         let home = home_empty.step(Version(2), &flush(0, 1, 101)).unwrap().with_shard_roots(vec![entry]).unwrap();
         let home_root = written(&home, &home_empty, &store).await;
 
-        let files = BoundedCatalog::reachable_files(home_root, store.clone(), names.clone(), &cache).await.unwrap();
+        let files = BoundedCatalog::reachable_files(home_root, store.clone(), names.clone(), Arc::clone(&cache)).try_collect::<Vec<_>>().await.unwrap();
         assert_eq!(files.len(), 2, "home's file and the listed shard's: {files:?}");
         assert!(files.contains(&Arc::new(l0(101))), "home's own file");
         assert!(files.contains(&Arc::new(l0(100))), "the file of the shard root home's root of roots lists");
-        assert_eq!(BoundedCatalog::reachable_files(shard_root, store, names, &cache).await.unwrap(), vec![Arc::new(l0(100))],
+        assert_eq!(BoundedCatalog::reachable_files(shard_root, store.clone(), names.clone(), cache).try_collect::<Vec<_>>().await.unwrap(), vec![Arc::new(l0(100))],
             "a shard root lists no other root and reaches its own files alone");
+
+        media.retire(&root_key(&shard_root, &names).unwrap()).await.unwrap();
+        let files = BoundedCatalog::reachable_files(home_root, store, names, PageCache::new(MemoryBudget::new(0)));
+        futures::pin_mut!(files);
+        assert_eq!(files.try_next().await.unwrap(), Some(Arc::new(l0(101))));
+        assert!(files.try_next().await.is_err());
     }
 
     /// The published key of `output(seq)`, the data object of `l0(seq)`.
@@ -2539,7 +2548,7 @@ mod tests {
         assert_eq!(current.difference(&indexing).cloned().collect::<Vec<_>>(), vec![sketch.clone()]);
 
         media.retire(&sketch).await.unwrap();
-        let files = BoundedCatalog::reachable_files(root, store, names, &cache).await.unwrap();
+        let files = BoundedCatalog::reachable_files(root, store, names, cache).try_collect::<Vec<_>>().await.unwrap();
         assert_eq!(files, vec![Arc::new(l0(100))]);
     }
 

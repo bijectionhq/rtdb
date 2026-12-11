@@ -35,7 +35,7 @@ use std::{
 use bytes::Bytes;
 use logkeeper_contract::{Head, Versioned};
 use futures::StreamExt;
-use rtdb_fold_persisted::catalog::{BoundedCatalog, Successors, reachable_index_pages, reachable_pages};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, Successors, reachable_index_pages, reachable_pages};
 use rtdb_blob::key::ObjectKey;
 use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::keyrings::KeyringRegions;
@@ -339,23 +339,43 @@ async fn reach_catalogs_in(
     historical: bool,
 ) -> Result<()> {
     let cache = crate::storage::page_cache(storage.options().cache_bytes, &storage.options().memory);
+    visit_catalog_objects(storage, roots, historical, &cache, |key| {
+        reachable.insert(key);
+        true
+    }).await
+}
+
+/// Visits authenticated object names. A visitor that found positive reach evidence can end the walk early.
+async fn visit_catalog_objects(
+    storage: &ErasureStorage,
+    roots: &[DbRoot],
+    historical: bool,
+    cache: &Arc<PageCache>,
+    mut visit: impl FnMut(ObjectKey) -> bool + Send,
+) -> Result<()> {
     for DbRoot { db, root } in roots {
         let names = storage.object_names(*db).await?;
-        let pages = reachable_pages(*root, storage.store().clone(), names.clone(), Arc::clone(&cache));
+        let pages = reachable_pages(*root, storage.store().clone(), names.clone(), Arc::clone(cache));
         futures::pin_mut!(pages);
         while let Some(key) = pages.next().await {
-            reachable.insert(key?);
+            if !visit(key?) { return Ok(()); }
         }
         if !historical {
-            let staging = BoundedCatalog::reachable_staging_objects(*root, storage.store().clone(), names.clone(), &cache).await?;
-            reachable.extend(staging);
-        }
-        let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, &cache).await?;
-        for descriptor in files {
-            for name in descriptor.object_names() {
-                reachable.insert(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?);
+            let staging = BoundedCatalog::reachable_staging_objects(*root, storage.store().clone(), names.clone(), cache).await?;
+            for key in staging {
+                if !visit(key) { return Ok(()); }
             }
-            reachable.extend(super::erasure::successor_objects(storage.store().as_ref(), storage.units(), &descriptor, historical).await?);
+        }
+        let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache));
+        futures::pin_mut!(files);
+        while let Some(descriptor) = files.next().await {
+            let descriptor = descriptor?;
+            for name in descriptor.object_names() {
+                if !visit(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?) { return Ok(()); }
+            }
+            for key in super::erasure::successor_objects(storage.store().as_ref(), storage.units(), &descriptor, historical).await? {
+                if !visit(key) { return Ok(()); }
+            }
         }
     }
     Ok(())
@@ -366,9 +386,8 @@ fn db_root(db: Uuid, through: u64, digest: [u8; 32]) -> DbRoot { DbRoot { db, ro
 /// Passive state of one collection pass: the evidence it projects for the `rtdb-reclaim` kernel, which decides every
 /// removal ([`rtdb_reclaim::decide_object_removal`]) and every reach ([`rtdb_reclaim::reach`]). The kernel answers
 /// [`MissingEvidence`] for anything not yet projected; the pass reads exactly that from storage and asks again, so
-/// missing evidence is read or aborts the pass, and never decides. Catalog snapshots, which a root's digest fixes,
-/// are kept for the pass; each member's roots and birth references and the coverage are read again before each
-/// decision.
+/// missing evidence is read or aborts the pass, and never decides. Each judgment retains only memberships for its
+/// candidate object. Catalog pages share the pass's bounded page cache.
 struct Reachability<'a> {
     reclamation: &'a Reclamation<'a>,
     disposed: bool,
@@ -408,9 +427,9 @@ impl<'a> Reachability<'a> {
         self.project_member(db, self.disposed, roots).await
     }
 
-    /// Forgets the catalog snapshots the pass has read.
-    fn forget_snapshots(&mut self) {
+    fn clear_memberships(&mut self) {
         self.evidence.root_objects.clear();
+        self.evidence.birth_index_pages.clear();
         self.evidence.birth_historical_objects.clear();
     }
 
@@ -437,7 +456,7 @@ impl<'a> Reachability<'a> {
     }
 
     /// Reads the one piece of evidence the kernel found missing.
-    async fn supply(&mut self, missing: MissingEvidence) -> Result<()> {
+    async fn supply(&mut self, missing: MissingEvidence, key: &ObjectKey) -> Result<()> {
         let storage = self.reclamation.storage;
         let store = storage.store().as_ref();
         match missing {
@@ -446,38 +465,36 @@ impl<'a> Reachability<'a> {
                 let roots = current_roots(store, member, disposed).await?;
                 self.project_member(member, disposed, roots).await?;
             }
-            MissingEvidence::RootObjects(root @ (owner, through, digest)) => {
-                let mut reached = BTreeSet::new();
-                self.reclamation.reach(&[db_root(owner, through, digest)], &mut reached).await?;
-                self.evidence.root_objects.insert(root, reached);
+            MissingEvidence::RootObjects(root) => {
+                let reached = self.probes.catalog_matches(root, false, |object| object == key).await?;
+                self.evidence.root_objects.insert(root, reached.then(|| key.clone()).into_iter().collect());
             }
             MissingEvidence::BirthIndexPages(root) => {
-                let pages = self.probes.pages(root).await?.clone();
-                self.evidence.birth_index_pages.insert(root, pages);
+                let pages = self.probes.pages(root).await?;
+                futures::pin_mut!(pages);
+                let mut reached = false;
+                while let Some(page) = pages.next().await {
+                    if page? == *key { reached = true; break; }
+                }
+                self.evidence.birth_index_pages.insert(root, reached.then(|| key.clone()).into_iter().collect());
             }
-            MissingEvidence::BirthHistoricalObjects(root @ (owner, through, digest)) => {
-                let mut historical = BTreeSet::new();
-                reach_catalogs_in(storage, &[db_root(owner, through, digest)], &mut historical, true).await?;
-                self.evidence.birth_historical_objects.insert(root, historical);
+            MissingEvidence::BirthHistoricalObjects(root) => {
+                let reached = self.probes.catalog_matches(root, true, |object| object == key).await?;
+                self.evidence.birth_historical_objects.insert(root, reached.then(|| key.clone()).into_iter().collect());
             }
         }
         Ok(())
-    }
-
-    /// Reuses catalog projections only within the current judgement.
-    async fn root_objects(&mut self, root: CatalogRoot) -> Result<&BTreeSet<ObjectKey>> {
-        if !self.evidence.root_objects.contains_key(&root) {
-            self.supply(MissingEvidence::RootObjects(root)).await?;
-        }
-        Ok(&self.evidence.root_objects[&root])
     }
 
     /// The objects governed by the member's roots and durable retirement records.
     async fn governed_objects(&mut self, owner: Uuid) -> Result<BTreeSet<ObjectKey>> {
         let collection = CollectionRecords::new(self.reclamation.storage.store().as_ref());
         let mut governed = BTreeSet::new();
-        for root in self.roots.clone() {
-            governed.extend(self.root_objects(root).await?.iter().cloned());
+        for &(owner, through, digest) in &self.roots {
+            visit_catalog_objects(self.reclamation.storage, &[db_root(owner, through, digest)], false, &self.probes.cache, |object| {
+                governed.insert(object);
+                true
+            }).await?;
         }
         for (_, record) in collection.retirements(owner).await? {
             governed.extend(record.retired_keys());
@@ -493,22 +510,24 @@ impl<'a> Reachability<'a> {
         &mut self, db: Uuid, key: &ObjectKey, retirement_at: Option<u64>, claims: &Claims, ended: bool,
         readers: ReachReaders,
     ) -> Result<RemovalDecision> {
+        self.clear_memberships();
         loop {
             match rtdb_reclaim::decide_object_removal(
                 db, key, self.coverage, retirement_at, &self.root_set, &self.evidence, claims, ended, readers,
             ) {
                 Ok(decision) => return Ok(decision),
-                Err(missing) => self.supply(missing).await?,
+                Err(missing) => self.supply(missing, key).await?,
             }
         }
     }
 
     /// The first member of `db`'s sharing lineage that reaches or protects `key`, by the kernel's reach.
     async fn reader(&mut self, db: Uuid, key: &ObjectKey, readers: ReachReaders) -> Result<Option<Uuid>> {
+        self.clear_memberships();
         loop {
             match rtdb_reclaim::reach(&self.evidence, db, key, readers) {
                 Ok(reader) => return Ok(reader),
-                Err(missing) => self.supply(missing).await?,
+                Err(missing) => self.supply(missing, key).await?,
             }
         }
     }
@@ -518,8 +537,8 @@ impl<'a> Reachability<'a> {
     /// again first, so a root registered since the last decision counts.
     async fn own_roots_reach(&mut self, db: Uuid, key: &ObjectKey) -> Result<bool> {
         self.refresh(db).await?;
-        for root in self.roots.clone() {
-            if self.root_objects(root).await?.contains(key) {
+        for &root in &self.roots {
+            if self.probes.catalog_matches(root, false, |object| object == key).await? {
                 return Ok(true);
             }
         }
@@ -528,38 +547,44 @@ impl<'a> Reachability<'a> {
 
     /// Whether the kernel finds every object in `kept` covered by the leaf's incoming `birth` catalog.
     async fn covered_by_birth(&mut self, birth: CatalogRoot, kept: &[ObjectKey]) -> Result<bool> {
-        loop {
-            match rtdb_reclaim::kept_covered_by_birth(&self.evidence, birth, kept) {
-                Ok(covered) => return Ok(covered),
-                Err(missing) => self.supply(missing).await?,
+        for key in kept {
+            self.clear_memberships();
+            loop {
+                match rtdb_reclaim::kept_covered_by_birth(&self.evidence, birth, std::slice::from_ref(key)) {
+                    Ok(true) => break,
+                    Ok(false) => return Ok(false),
+                    Err(missing) => self.supply(missing, key).await?,
+                }
             }
         }
+        Ok(true)
     }
 }
 
-/// Passive cache of the snapshot at each reverse reference reached during a pass.
+/// Passive visitor over the catalog snapshots of reverse references.
 pub(crate) struct BranchProbes<'a> {
     storage: &'a ErasureStorage,
-    pages: BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
-    objects: BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
+    cache: Arc<PageCache>,
 }
 
 impl<'a> BranchProbes<'a> {
     pub(crate) fn new(storage: &'a ErasureStorage) -> Self {
-        Self { storage, pages: BTreeMap::new(), objects: BTreeMap::new() }
+        Self { storage, cache: crate::storage::page_cache(storage.options().cache_bytes, &storage.options().memory) }
     }
 
-    async fn pages(&mut self, root: CatalogRoot) -> Result<&BTreeSet<ObjectKey>> {
-        if let std::collections::btree_map::Entry::Vacant(entry) = self.pages.entry(root) {
-            let storage = self.storage;
-            let cache = crate::storage::page_cache(storage.options().cache_bytes, &storage.options().memory);
-            let pages = reachable_index_pages(root_ref(root.0, root.1, root.2), storage.store().clone(), storage.object_names(root.0).await?, cache);
-            futures::pin_mut!(pages);
-            let mut reached = BTreeSet::new();
-            while let Some(page) = pages.next().await { reached.insert(page?); }
-            entry.insert(reached);
-        }
-        Ok(&self.pages[&root])
+    async fn pages(&self, root: CatalogRoot) -> Result<impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static> {
+        let storage = self.storage;
+        Ok(reachable_index_pages(root_ref(root.0, root.1, root.2), storage.store().clone(),
+            storage.object_names(root.0).await?, Arc::clone(&self.cache)))
+    }
+
+    async fn catalog_matches(&self, (owner, through, digest): CatalogRoot, historical: bool, matches: impl Fn(&ObjectKey) -> bool + Send) -> Result<bool> {
+        let mut found = false;
+        visit_catalog_objects(self.storage, &[db_root(owner, through, digest)], historical, &self.cache, |key| {
+            found = matches(&key);
+            !found
+        }).await?;
+        Ok(found)
     }
 }
 
@@ -577,12 +602,7 @@ impl BirthEdges for BranchProbes<'_> {
     }
 
     async fn shares(&mut self, root: CatalogRoot, wanted: &BTreeSet<ObjectKey>) -> Result<bool> {
-        if let std::collections::btree_map::Entry::Vacant(entry) = self.objects.entry(root) {
-            let mut objects = BTreeSet::new();
-            reach_catalogs_in(self.storage, &[db_root(root.0, root.1, root.2)], &mut objects, true).await?;
-            entry.insert(objects);
-        }
-        Ok(!self.objects[&root].is_disjoint(wanted))
+        self.catalog_matches(root, true, |object| wanted.contains(object)).await
     }
 }
 
@@ -1117,7 +1137,6 @@ impl Reclamation<'_> {
         let keys: Vec<ObjectKey> = candidates.iter().map(|(key, _)| (*key).clone()).collect();
         let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&keys).await?.into_iter().collect();
         let (mut deleted, mut rings) = (Vec::new(), BTreeSet::new());
-        family.forget_snapshots();
         // An archive upload past its floor has expired: no claim or log tail keeps it, only reach does.
         let expired_claims = Claims::default();
         for (key, claims_of_key) in candidates {
@@ -1314,18 +1333,16 @@ impl Reclamation<'_> {
         let collection = CollectionRecords::new(store);
         let governed = family.governed_objects(owner).await?;
         'reference: for (reference, tag) in references {
-            family.forget_snapshots();
             for reader in reference.readers() {
                 let roots = current_roots(store, reader, collection.is_disposed(reader).await?).await?;
                 for root in roots {
-                    if !family.root_objects(root).await?.is_disjoint(&governed) {
+                    if family.probes.catalog_matches(root, false, |object| governed.contains(object)).await? {
                         continue 'reference;
                     }
                 }
             }
             lineage::retire_reference(store, owner, reference.referrer, &tag).await?;
         }
-        family.forget_snapshots();
         family.refresh(owner).await
     }
 
@@ -1746,9 +1763,11 @@ impl Reclamation<'_> {
                     accounted.extend(final_record.retired_keys());
                 }
                 roots.extend(current_roots(store, db, collection.is_disposed(db).await?).await?);
-                let mut probes = BranchProbes::new(self.storage);
+                let probes = BranchProbes::new(self.storage);
                 for (_, root) in probes.outgoing(db).await? {
-                    accounted.extend(probes.pages(root).await?.iter().cloned());
+                    let pages = probes.pages(root).await?;
+                    futures::pin_mut!(pages);
+                    while let Some(page) = pages.next().await { accounted.insert(page?); }
                 }
                 Ok(())
             }.await;

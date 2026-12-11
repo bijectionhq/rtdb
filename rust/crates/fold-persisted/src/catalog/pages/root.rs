@@ -15,10 +15,10 @@ use {
 use serde::Serialize;
 
 use super::{
-    BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, MetaPage, PAGE_FORMAT, PAGE_FORMAT_MASKED, PageCache,
+    BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, LeafPage, MetaPage, PAGE_FORMAT, PAGE_FORMAT_MASKED, PageCache,
     PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage, encode_table, known_format,
-    masks::{MaskedTail, MergeImage},
-    TOP_PAGE_SEQ, TopMeta, TopPage, WireRef,
+    masks::{MaskPage, MaskedTail, MergeImage},
+    TOP_PAGE_SEQ, TopMeta, TopPage, WireRef, decode_table,
     census_pages::CensusPages, corrupt, decode, decode_schema, decode_top, encode, encode_schema, encode_top, root_name, sha256,
     shards::{ShardRoot, TopTail, WirePlace, WireShardRoot}, tables::{TableBody, TopTables},
 };
@@ -403,26 +403,50 @@ impl BoundedCatalog {
     /// root of roots, every listed shard image's, as `reachable_pages` walks their pages (SHARD-v1 §8, SHARD-v2 §2). A shard
     /// split off another lists the giver's files by reference under the giver's names, so a file one image of the root of roots
     /// dropped is still reached while another image lists it, and collection never takes it from under that image. A file two
-    /// images list is named once per image.
-    pub async fn reachable_files(
-        root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: &PageCache,
-    ) -> Result<Vec<Arc<publication::File>>> {
+    /// images list is named once per image. The walk opens one leaf's descriptors at a time.
+    pub fn reachable_files(
+        root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>,
+    ) -> impl futures::Stream<Item = Result<Arc<publication::File>>> + Send {
         let store = PageStore { objects: store, names };
-        let mut roots = vec![root];
-        let mut files = Vec::new();
-        while let Some(root) = roots.pop() {
-            let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
-            roots.extend(image.root.shards.iter().map(|listed| listed.root));
-            for table in image.tables.keys() {
-                let Some(slot) = image.tables.get(table) else { continue };
-                let body = match cache.table(&store.cache_key(slot.page)) {
-                    Some(body) => body,
-                    None => store.load_table(table, slot, cache).await?,
-                };
-                files.extend(body.cat.live_files().map(|file| Arc::clone(file.descriptor())));
+        let walk = CatalogFileWalk { roots: vec![root], tables: Vec::new(), leaf_walk: None, files: Vec::new() };
+        futures::stream::try_unfold(walk, move |mut walk| {
+            let (store, cache) = (store.clone(), Arc::clone(&cache));
+            async move {
+                loop {
+                    if let Some(file) = walk.files.pop() { return Ok(Some((file, walk))); }
+                    if let Some(table) = &mut walk.leaf_walk {
+                        if let Some((prefix, page)) = table.leaves.next() {
+                            let leaf: LeafPage = decode(&store.fetch(page.into_ref()).await?)?;
+                            let mut leaf = leaf.into_leaf(&table.table)?;
+                            if let Some(mask) = table.masks.remove(&prefix) {
+                                let mask: MaskPage = decode(&store.fetch(mask.into_ref()).await?)?;
+                                mask.restore(&mut leaf)?;
+                            }
+                            walk.files.extend(leaf.live.values().rev().map(|file| Arc::clone(file.descriptor())));
+                            continue;
+                        }
+                        walk.leaf_walk = None;
+                    }
+                    if let Some((table, page)) = walk.tables.pop() {
+                        let page = decode_table(&store.fetch(page).await?)?;
+                        if !page.leaves.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+                            return Err(corrupt("A table page's leaf prefixes are not in canonical order"));
+                        }
+                        walk.leaf_walk = Some(TableFileWalk {
+                            table, leaves: page.leaves.into_iter(), masks: page.masks.into_iter().collect(),
+                        });
+                        continue;
+                    }
+                    let Some(root) = walk.roots.pop() else { return Ok(None); };
+                    let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
+                    walk.roots.extend(image.root.shards.iter().map(|listed| listed.root));
+                    walk.tables.extend(image.tables.keys().filter_map(|table| {
+                        image.tables.get(table).map(|slot| (table.clone(), slot.page))
+                    }));
+                    walk.tables.reverse();
+                }
             }
-        }
-        Ok(files)
+        })
     }
 
     /// The local staging graph protected by this checkpoint while it is a current root: its own head's and, for a root of
@@ -655,4 +679,17 @@ impl BoundedCatalog {
         let digest = sha256(&bytes);
         Ok((bytes, digest))
     }
+}
+
+struct CatalogFileWalk {
+    roots: Vec<ObjectRef>,
+    tables: Vec<(TableRef, PageRef)>,
+    leaf_walk: Option<TableFileWalk>,
+    files: Vec<Arc<publication::File>>,
+}
+
+struct TableFileWalk {
+    table: TableRef,
+    leaves: std::vec::IntoIter<(Vec<u8>, WireRef)>,
+    masks: BTreeMap<Vec<u8>, WireRef>,
 }
