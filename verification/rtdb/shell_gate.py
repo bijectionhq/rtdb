@@ -1496,6 +1496,15 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("held-image-erasure", law, original, (mutant,))
 
+    def test_embedded_retained_hold_capture_seeks_only_selected_unit_postings(self):
+        law = "embedded retained hold capture seeks only the selected unit posting prefixes"
+        for original, mutant in (
+            ("for event in table.unit_events(&digests)", "for event in table.rows.values().flatten()"),
+            ("self.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))",
+             "self.unit_keys.range(unit.0.to_vec()..).take_while(move |_| true)"),
+        ):
+            self.check_rejected_replacements("held-image-erasure", law, original, (mutant,))
+
     def test_a_purge_receipt_authenticates_the_mask_audited_over_retained_roots(self):
         for law, original, mutants in (
             ("a hosted receipt binds the audited mask from the committed ledger to its settled surfaces",
@@ -20564,7 +20573,8 @@ class ShellTests(unittest.TestCase):
             ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
              "event.version.system_from < time.0 && event.valid.contains(time.0)", "event.valid.contains(time.0)"),
             ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
-             "key.starts_with(&unit.0)", "true"),
+             "table.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))",
+             "table.unit_keys.range(unit.0.to_vec()..).take_while(move |_| true)"),
             ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
              "event.erased(units) && !event.erased(previous)", "event.erased(units)"),
             ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
