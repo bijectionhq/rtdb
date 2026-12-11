@@ -62,7 +62,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "a decided write applies only after its index reads are prefetched": "self\\.prefetch_index_reads\\(buffers,\\s*&record\\)\\.await\\?;\\s*self\\.apply\\(position,\\s*record\\)"
+        "a decided write applies only after its index reads are prefetched": "self\\.prefetch_index_reads\\(buffers,\\s*&record\\)\\.await\\?;\\s*self\\.apply_staged\\(position,\\s*record\\)"
       }
     },
     {

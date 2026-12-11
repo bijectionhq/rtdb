@@ -445,8 +445,16 @@ impl TransactState {
     pub async fn apply_prefetched(
         &mut self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, position: u64, record: TransactionRecord,
     ) -> Result<Option<Receipt>> {
+        self.apply_prefetched_staged(buffers, position, record).await.map(|applied| applied.receipt)
+    }
+
+    /// [`Self::apply_prefetched`], answering the write it staged with the receipt: an owner that folds a share it did not
+    /// append under its own reservation takes the write's automatic-expiry delta from it (SHARD-v2 R69).
+    pub async fn apply_prefetched_staged(
+        &mut self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, position: u64, record: TransactionRecord,
+    ) -> Result<Applied> {
         self.prefetch_index_reads(buffers, &record).await?;
-        self.apply(position, record)
+        self.apply_staged(position, record)
     }
 
     /// Hands over the reads ([`Self::index_reads`]) the record applied next derives its index entries from, read at

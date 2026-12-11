@@ -179,8 +179,8 @@ async fn drive(
     // them at once, so its fresh reads and the coordinators reading it see its stream's head.
     let mut pushed = routes.home().pushed();
     loop {
-        // This shard's own next expiry, armed over the places it owns (SHARD-v2 R11): a timer, never a decision input.
-        let expiry = writer.expiry_delay();
+        // This owner's next automatic expiry, armed from its own index's minimum (SHARD-v2 R11, R69): a timer, never a decision input.
+        let expiry = writer.row_expiry_delay();
         let first = tokio::select! {
             biased;
             () = stop.cancelled() => break,
@@ -205,11 +205,11 @@ async fn drive(
                 continue;
             }
             () = async { tokio::time::sleep(expiry.expect("an armed expiry")).await }, if expiry.is_some() => {
-                match writer.sweep_expiry_page().await {
+                match writer.sweep_row_expiry_page().await {
                     Ok(_) => {}
                     Err(error) => {
                         tracing::warn!(code = %error.code, shard = writer.shard().0, "The shard's row expiry sweep will retry");
-                        writer.defer_expiry();
+                        writer.defer_row_expiry();
                     }
                 }
                 if trim.must_flush() {

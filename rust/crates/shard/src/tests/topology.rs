@@ -599,6 +599,41 @@ async fn a_split_carries_the_deadline_slots_of_the_moved_places_to_the_receiver_
     assert!(slots_of(giver_log.as_ref()).await.contains_key(&slot_row(b"kept").row_key), "the giver keeps the slots of the places it keeps");
 }
 
+fn expiry(name: &[u8], at_micros: i64) -> rtdb_fold_persisted::row_deadlines::ExpiryDeadline {
+    rtdb_fold_persisted::row_deadlines::ExpiryDeadline { row: slot_row(name), at_micros }
+}
+
+/// Every automatic expiry `log`'s database's index holds.
+async fn expiries_of(log: &dyn HomeLog) -> crate::HandedExpiries { log.moved_expiries(&everywhere()).await.unwrap() }
+
+#[tokio::test]
+async fn a_split_carries_the_moved_cells_automatic_expiries_to_the_receiver_and_the_giver_releases_them_once() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
+    let giver_log = own_log_of(&database, ShardId(1)).await;
+    giver_log.stage_automatic_expiries(vec![rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits::adopting([
+        expiry(b"moved", 10), expiry(b"moved", 40), expiry(b"kept", 20),
+    ])]).await.unwrap();
+
+    let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
+    let two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(slot_places);
+    let receiver_log = own_log_of(&database, ShardId(2)).await;
+    assert!(expiries_of(receiver_log.as_ref()).await.is_empty(), "the receiver holds no expiry before the handoff");
+
+    two.carry_slots(giver_log.as_ref(), &handoff.places).await.unwrap();
+    let moved = crate::HandedExpiries::from([expiry(b"moved", 10), expiry(b"moved", 40)]);
+    assert_eq!(expiries_of(receiver_log.as_ref()).await, moved, "the moved cells' automatic expiries travel with their slots, by cell (R69, R57)");
+    assert_eq!(receiver_log.next_automatic_expiry().await.unwrap(), Some(10), "the receiver arms from its own index's minimum");
+    assert_eq!(expiries_of(giver_log.as_ref()).await, crate::HandedExpiries::from([expiry(b"kept", 20)]),
+        "the giver released what it handed over, and keeps the expiries of the cells it keeps");
+
+    // Repeated after the giver's release, as a handoff that crashed before its `Adopted` is: the receiver keeps what it adopted.
+    two.carry_slots(giver_log.as_ref(), &handoff.places).await.unwrap();
+    assert_eq!(expiries_of(receiver_log.as_ref()).await, moved, "a repeated handoff adopts nothing new and loses nothing");
+    assert_eq!(expiries_of(giver_log.as_ref()).await, crate::HandedExpiries::from([expiry(b"kept", 20)]));
+}
+
 /// A giver whose slots a fire changes under the handoff: it answers `script` in turn, then the last answer for ever
 /// (SHARD-v2 R63). Fixture: the scripted slot values are guesses, `armed_slots(at, event)`.
 struct FiringGiver {
@@ -1745,7 +1780,7 @@ async fn while_home_restores_no_grant_is_given_and_a_client_batch_above_the_cut_
         "no grant while home restores (A1)");
 
     let batch = FrameBatch { terms: Default::default(), shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH,
-        frames: vec![ShardFrame { version: v, record: Record::Beacon, sections: rtdb_history::Entry::default() }], released: Vec::new() };
+        frames: vec![ShardFrame::record(v, Record::Beacon)], released: Vec::new() };
     assert_eq!(database.home.admit_own(&batch, false).unwrap_err().code, crate::errors::RESTORING,
         "a client's frame above the held cut is refused before its append (L1)");
     assert!(database.home.admit_own(&batch, true).is_ok(), "a copy owed on the shard's behalf is decided by the cut, never held");

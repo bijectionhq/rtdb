@@ -881,9 +881,10 @@ fn stage_over(
         RecordTextWrites::Carried(Some(updates)) => TextPublication::Replay(updates),
         RecordTextWrites::Author | RecordTextWrites::AuthorOwner(_) | RecordTextWrites::Carried(None) => TextPublication::Derived,
     };
+    // Every owner derives the automatic-expiry delta of the rows it stages, one shard or many (SHARD-v2 R69): its own append
+    // stages it under that append's reservation, and a share it folds rather than appends publishes it before any later decision.
     let mut automatic_expiries = BTreeMap::new();
-    let local_expiries = before.shard_placement().is_absent().then_some(&mut automatic_expiries);
-    let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication, local_expiries)?;
+    let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication, Some(&mut automatic_expiries))?;
     sections.text_writes = match text_writes {
         RecordTextWrites::Carried(updates) => updates.cloned(),
         RecordTextWrites::Author if !authored.is_empty() || !sql.is_empty() => Some(TextWriteUpdates::new(cut, authored, sql)?),

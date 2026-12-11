@@ -123,7 +123,7 @@ New arms can advance the writer's timer, and unrelated head changes leave it alo
 A retired deadline can leave an earlier wake, at which the timer takes its new value from the index.
 A settled park can pass the timer to the cell, and a newly seated writer reads the first deadline directly from the committed index.
 First admission of an unindexed history and a fork or restore seed the index once from the folded expiry entries at the admitted cut.
-Independent SHARD owners still use the existing placed planner until they carry the R48 automatic expiry index through their handoffs.
+At N > 1 each SHARD owner keeps the same R48 index of its own rows, staged with its own appends and carried by cell through its handoffs (SHARD-v2 R69, `dev/architecture/shard.md`); no placed planner remains.
 
 ## Fencing and staging
 

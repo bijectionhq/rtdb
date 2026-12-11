@@ -1072,6 +1072,8 @@ impl ShardWriter {
         // The upper bound is enforced again on the keeper witness of the append (SHARD-v2 §6): a late `Xact` lands
         // nothing, and the `Refuse` that follows is not bound.
         let terms = AppendTerms { admit_before: if committing { work.before() } else { None } };
+        // The earliest automatic expiry the writes below `v` arm (SHARD-v2 R69); the `Xact`'s own share publishes its own as it folds.
+        let armed = frames.iter().filter_map(|frame| frame.expiries.earliest_armed()).min();
         // The writes below `v` and the `Xact` are one append: nothing of this stream lies above `v` before the `Xact` (X4).
         let mut frames = frames;
         frames.push(ShardFrame::record(xact_at, record));
@@ -1099,6 +1101,7 @@ impl ShardWriter {
                         self.settle_live();
                     }
                 }
+                self.arm_appended(armed);
             }
             Ok(None) => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home appended no Xact")),
             Err(error) if is_definite(&error) => {
@@ -1188,7 +1191,10 @@ impl ShardWriter {
     async fn fold_own_xact(&mut self, at: Version, lsn: logkeeper_contract::Lsn, record: &Record) {
         self.pipeline.withdraw();
         let folded = match stream_record(at, record, &rtdb_history::Entry::default(), self.head(), self.shard) {
-            Ok(Some((v, share))) => self.pipeline.durable_mut().apply_prefetched(&self.buffers, v.0, share).await.map(drop),
+            // The coordinator's own share is folded after its append, never staged under it: its automatic-expiry delta is
+            // published as it folds, as a participant's copy is (SHARD-v2 R69).
+            Ok(Some((v, share))) => self.pipeline.durable_mut().apply_prefetched_staged(&self.buffers, v.0, share).await
+                .map(|applied| self.note_folded(&applied)),
             Ok(None) => Ok(()),
             Err(error) => Err(error),
         };
@@ -1196,6 +1202,10 @@ impl ShardWriter {
             Ok(()) => {
                 self.note_frame(at, lsn);
                 self.settle_live();
+                // A publication that fails is kept, and goes first before this owner's next decision.
+                if let Err(error) = self.publish_folded_expiries().await {
+                    tracing::warn!(code = %error.code, shard = self.shard.0, "A coordinator did not publish its own Xact share's automatic expiries yet");
+                }
             }
             Err(error) => {
                 tracing::warn!(code = %error.code, shard = self.shard.0, "A coordinator did not fold its own Xact");

@@ -394,7 +394,7 @@ impl PendingGlobal {
         let epoch = self.home.home_epoch();
         let batch = FrameBatch { terms: Default::default(),
             shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch,
-            frames: vec![super::port::ShardFrame { version: self.version, record, sections }], released: Vec::new(),
+            frames: vec![super::port::ShardFrame::record(self.version, record).with_sections(sections)], released: Vec::new(),
         };
         self.home.submit(batch).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A global record's submission appends it"))
@@ -1727,7 +1727,7 @@ impl Home {
                 }
                 let index = accepted.len();
                 for frame in &batch.frames {
-                    frames.push((frame.version, index, frame.record.clone(), frame.sections.clone()));
+                    frames.push((frame.version, index, frame.record.clone(), frame.sections.clone(), frame.expiries.clone()));
                 }
                 accepted.push((batch, reply));
                 behalf.push(on_behalf);
@@ -1745,10 +1745,13 @@ impl Home {
         }
         frames.sort_by_key(|(version, ..)| *version);
         let first = self.log.next();
-        let logged = frames.iter().enumerate().map(|(offset, (version, index, record, sections))| {
+        let logged = frames.iter().enumerate().map(|(offset, (version, index, record, sections, expiries))| {
             let at = Lsn(first.0 + offset as u64);
             let (batch, _) = &accepted[*index];
-            coordinates(batch, *version, at).map(|coordinates| LoggedFrame { coordinates, record: record.clone(), sections: sections.clone() })
+            // Home's own decisions carry their automatic-expiry delta to the append that holds them (SHARD-v2 R69).
+            coordinates(batch, *version, at).map(|coordinates| LoggedFrame {
+                coordinates, record: record.clone(), sections: sections.clone(), expiries: expiries.clone(),
+            })
         }).collect::<Result<Vec<_>>>();
         let appended = match logged {
             Ok(logged) => self.log.append(logged).await,
@@ -1765,7 +1768,7 @@ impl Home {
                     // Each stream's head before the group: where home reads a lost ending back from.
                     let before: BTreeMap<ShardId, Version> = accepted.iter()
                         .map(|(batch, _)| (batch.shard, state.streams.get(&batch.shard).copied().unwrap_or(Version(0)))).collect();
-                    for (version, index, record, _) in &frames {
+                    for (version, index, record, _, _) in &frames {
                         let shard = accepted[*index].0.shard;
                         if behalf[*index] {
                             state.xacts.refused(shard, record, before.get(&shard).copied());
@@ -1814,7 +1817,7 @@ impl Home {
         {
             let mut state = self.lock();
             let armed_before = state.armed.len();
-            for (offset, (version, index, record, sections)) in frames.into_iter().enumerate() {
+            for (offset, (version, index, record, sections, _)) in frames.into_iter().enumerate() {
                 let lsn = Lsn(first.0 + offset as u64);
                 let shard = accepted[index].0.shard;
                 state.appended = state.appended.max(version);
@@ -2264,6 +2267,24 @@ impl ShardPort for Home {
     async fn adopt_slots(&self, moved: &super::MovedPlaces, slots: super::DeadlineSlots) -> Result<()> {
         self.log.adopt_slots(moved, slots).await
     }
+
+    /// Adds the moved rows' automatic expiries to home's own database's index (SHARD-v2 R69): a merge into home.
+    async fn adopt_expiries(&self, moved: &super::MovedPlaces, expiries: super::HandedExpiries) -> Result<()> {
+        self.log.adopt_expiries(moved, expiries).await
+    }
+
+    async fn stage_automatic_expiries(&self, edits: Vec<rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits>) -> Result<()> {
+        self.log.stage_automatic_expiries(edits).await
+    }
+
+    async fn fired_automatic_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Result<Vec<rtdb_fold_persisted::row_deadlines::ExpiryDeadline>> {
+        self.log.fired_automatic_expiries(through, limit).await
+    }
+
+    async fn next_automatic_expiry(&self) -> Result<Option<i64>> { self.log.next_automatic_expiry().await }
+
+    /// A fresh keeper round of home's own log (SHARD-v2 R69, §6).
+    async fn keeper_lower(&self) -> Result<Timestamp> { Ok(self.log.commit_window(Timestamp::MAX).await?.0) }
 
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
         self.grant_for(ask, false).await?

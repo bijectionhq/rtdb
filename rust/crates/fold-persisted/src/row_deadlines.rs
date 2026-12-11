@@ -651,6 +651,22 @@ impl<'a> RowDeadlineIndex<'a> {
         Ok(deadlines)
     }
 
+    /// The automatic expiries of the rows `moved` names at `roots`, read from the row order: what a handoff of their cells
+    /// carries from the giver's index to the receiver's (SHARD-v2 R69, R57 §1), as the rows' slots travel ([`Self::moved_slots`]).
+    pub async fn moved_automatic_expiries(
+        &self, roots: RowDeadlineRoots, moved: &(dyn Fn(&RowAddress) -> bool + Sync),
+    ) -> Result<BTreeSet<ExpiryDeadline>> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(BTreeSet::new()); };
+        let mut deadlines = BTreeSet::new();
+        cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_ROW]..vec![AUTOMATIC_BY_ROW + 1], &|_| true, self.memory, |row| {
+            let deadline: ExpiryDeadline = decode_envelope(EXPIRY_DEADLINE_FORMAT, &row.value)?;
+            if deadline.row_key() != row.key { return Err(invalid("The expiry address differs from its row key")); }
+            if moved(&deadline.row) { deadlines.insert(deadline); }
+            Ok(true)
+        }).await?;
+        Ok(deadlines)
+    }
+
     /// The restore marker under which the automatic index was last seeded.
     /// An absent marker means the owner still needs its initial projection.
     pub async fn automatic_expiry_coverage(&self, roots: RowDeadlineRoots) -> Result<Option<u64>> {
@@ -813,6 +829,36 @@ mod tests {
         removals.tables.insert(removed.row.table);
         let roots = index.stage_automatic_expiry(roots, &removals, BTreeMap::new()).await.unwrap();
         assert_eq!(index.fired_automatic_expiries(roots, 40, page).await.unwrap(), vec![other]);
+    }
+
+    #[tokio::test]
+    async fn a_handoff_reads_the_moved_rows_automatic_expiries_by_row_and_adopting_them_twice_changes_nothing() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 20);
+        let pool = Pool::new("pool");
+        let giver = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(1)));
+        let receiver = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(2)));
+        let moved_early = ExpiryDeadline { row: row(b"m"), at_micros: 5 };
+        let moved_late = ExpiryDeadline { row: row(b"m"), at_micros: 50 };
+        let kept = ExpiryDeadline { row: row(b"k"), at_micros: 1 };
+        let roots = giver.stage_automatic_expiry(RowDeadlineRoots::default(), &RowRemovals::default(), BTreeMap::from([
+            (moved_early.clone(), true), (moved_late.clone(), true), (kept.clone(), true),
+        ])).await.unwrap();
+        let moved = |address: &RowAddress| address.row_key == b"m";
+        let carried = giver.moved_automatic_expiries(roots, &moved).await.unwrap();
+        assert_eq!(carried, BTreeSet::from([moved_early.clone(), moved_late.clone()]));
+
+        let adopted = receiver.stage_automatic_expiry(RowDeadlineRoots::default(), &RowRemovals::default(),
+            carried.iter().cloned().map(|deadline| (deadline, true)).collect()).await.unwrap();
+        let again = receiver.stage_automatic_expiry(adopted, &RowRemovals::default(),
+            carried.iter().cloned().map(|deadline| (deadline, true)).collect()).await.unwrap();
+        assert_eq!(again, adopted, "a repeated handoff adopts nothing new");
+        assert_eq!(receiver.next_automatic_expiry(adopted).await.unwrap(), Some(5));
+
+        let released = giver.stage_automatic_expiry(roots, &RowRemovals::default(),
+            carried.into_iter().map(|deadline| (deadline, false)).collect()).await.unwrap();
+        assert!(giver.moved_automatic_expiries(released, &moved).await.unwrap().is_empty());
+        assert_eq!(giver.fired_automatic_expiries(released, i64::MAX, NonZeroUsize::new(10).unwrap()).await.unwrap(), vec![kept]);
     }
 
     fn fired_key(table: &TableRef, row_key: &[u8], fired_at_micros: i64) -> FiredKey {

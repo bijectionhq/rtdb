@@ -13,6 +13,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::Place, coord::Version, timestamp:
 use super::{ShardWriter, holds_transaction};
 use super::super::home_log::HomeLog;
 use super::super::slots::MovedPlaces;
+use rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits;
 use super::super::port::{Ask, Bound, CommittedFrame, FrameBatch, GlobalRecord, GrantAsk, ShardFrame};
 
 /// The code of the refusal of a tail holding a transaction at or below the adopting shard's head. The shard's live
@@ -147,8 +148,8 @@ impl ShardWriter {
             self.note_frame(frame.version, frame.lsn);
             if let Record::Shard(ShardRecord::Adopted { place, from, root, tail }) = &frame.record {
                 self.note_adopted(Version(*place));
-                // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).
-                self.invalidate_expiry();
+                // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).
+                self.reopen_row_expiry();
                 if let AdoptedTail::Copied(copied) = tail {
                     for bytes in copied {
                         let (held, record, sections) = rtdb_tx::log_entry::decode_copied(bytes)?;
@@ -169,7 +170,10 @@ impl ShardWriter {
                 self.fold_own_controls(frame.version, &frame.sections)?;
                 continue;
             };
-            self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
+            // A copy whose delta a crash kept from the index is derived again here; a delta staged already changes nothing
+            // staged again, in version order (SHARD-v2 R69).
+            let applied = self.pipeline.durable_mut().apply_prefetched_staged(&self.buffers, at.0, record).await?;
+            self.note_folded(&applied);
         }
         for global in globals {
             self.apply_global(&global).await?;
@@ -177,7 +181,7 @@ impl ShardWriter {
         self.globals_through = self.globals_through.max(globals_through);
         self.pipeline.withdraw();
         self.settle_live();
-        Ok(())
+        self.publish_folded_expiries().await
     }
 
     /// Folds one frame of a copied adopted tail, the giver's `record` at `held`, restricted to the places this shard owns
@@ -235,8 +239,8 @@ impl ShardWriter {
         if let Some(bound) = &bound {
             self.note_frame(bound.through, bound.lsn);
             self.note_adopted(place);
-            // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).
-            self.invalidate_expiry();
+            // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).
+            self.reopen_row_expiry();
         }
         Ok(bound)
     }
@@ -253,13 +257,21 @@ impl ShardWriter {
     /// precedes the snapshot the receiver holds, or changes the giver's slots after it, and the snapshot is taken again;
     /// a fire after the last read finds the place moved and retries at its receiver (`ShardReads::deadline_owner`). A giver
     /// that kept changing through [`SNAPSHOT_ATTEMPTS`] snapshots is refused retryably.
+    ///
+    /// The moved rows' automatic expiries travel in the same snapshot, by the cell each row lies at (SHARD-v2 R69, R57 §1):
+    /// the receiver adds them to its own index, and once the snapshot holds, the giver releases them, since its sweep reads
+    /// its index by time and owns none of them from the `Place` on. The receiver's adoption only adds, so a handoff repeated
+    /// after the giver's release keeps what the first adopted.
     pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, places: &[PlaceRange]) -> Result<()> {
         self.require_placed()?;
         let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));
         for _ in 0..SNAPSHOT_ATTEMPTS {
             let slots = giver.moved_slots(&moved).await?;
+            let expiries = giver.moved_expiries(&moved).await?;
             self.port.adopt_slots(&moved, slots.clone()).await?;
-            if giver.moved_slots(&moved).await? == slots {
+            self.port.adopt_expiries(&moved, expiries.clone()).await?;
+            if giver.moved_slots(&moved).await? == slots && giver.moved_expiries(&moved).await? == expiries {
+                giver.stage_automatic_expiries(vec![AutomaticExpiryEdits::retiring(expiries)]).await?;
                 return Ok(());
             }
         }

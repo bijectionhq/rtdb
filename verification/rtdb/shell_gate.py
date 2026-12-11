@@ -1776,7 +1776,7 @@ class ShellTests(unittest.TestCase):
 
         self.check_rejected_replacements(
             "text-statistics-epoch", "transaction staging and replay fold statistics and signed sections together",
-            "let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication, local_expiries)?;",
+            "let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication, Some(&mut automatic_expiries))?;",
             ("let index = IndexDelta::new();",),
         )
         self.check_rejected_replacements(
@@ -5591,8 +5591,8 @@ class ShellTests(unittest.TestCase):
             (window, "let window_now = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };",
              "let window_now = if request.window.not_before.is_some() { grant.commit_ts } else { floor };"),
             ("an appended decision lies at exactly its granted version",
-             "if position != grant.version.0 {\n                        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, \"A decision appends at the version it was granted\"));\n                    }\n                    frames.push",
-             "frames.push"),
+             "if position != grant.version.0 {\n                        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, \"A decision appends at the version it was granted\"));\n                    }\n                    // The automatic-expiry delta",
+             "// The automatic-expiry delta"),
             ("a write not yet in its window releases its version and writes no frame",
              "Ok(Decision::NotYet { retry_after }) => {\n                    released.push(grant.version);",
              "Ok(Decision::NotYet { retry_after }) => {"),
@@ -5730,7 +5730,7 @@ class ShellTests(unittest.TestCase):
             ("a request is answered by the receipt at its own version and key, else by the reason it has none",
              "receipt.basis.position() == version.0 && receipt.key == ready.transact.key", "receipt.key == ready.transact.key"),
             (held, "self.hold_epoch(reopened.epoch);", ""),
-            (held, "receipts.extend(self.pipeline.recover_decoded(at.0, record)?);", "self.pipeline.recover_decoded(at.0, record)?;"),
+            (held, "receipts.extend(applied.receipt);", "drop(applied.receipt);"),
             (control, "Ok(_) if self.last_frame.is_some_and(|(last, _)| last >= grant.version) =>", "Ok(_) if true =>"),
             (control, "self.uncertain = true;", ""),
         ):
@@ -7357,13 +7357,13 @@ class ShellTests(unittest.TestCase):
             ("self.transactions.apply(at.0, TransactionRecord::Tx(retained))?;",))
         self.check_rejected_replacements(
             shell, "a decided write applies only after its index reads are prefetched",
-            "self.prefetch_index_reads(buffers, &record).await?;\n        self.apply(position, record)",
-            ("self.apply(position, record)",
-             "let applied = self.apply(position, record);\n        self.prefetch_index_reads(buffers, &record).await?;\n        applied"))
+            "self.prefetch_index_reads(buffers, &record).await?;\n        self.apply_staged(position, record)",
+            ("self.apply_staged(position, record)",
+             "let applied = self.apply_staged(position, record);\n        self.prefetch_index_reads(buffers, &record).await?;\n        applied"))
         self.check_forbidden_replacements(
             shell, "no shard writer folds a decided write without its index reads",
-            "self.pipeline.durable_mut().apply_prefetched(&self.buffers, v.0, share).await.map(drop)",
-            ("self.pipeline.durable_mut().apply(v.0, share).map(drop)",))
+            "self.pipeline.durable_mut().apply_prefetched_staged(&self.buffers, v.0, share).await",
+            ("self.pipeline.durable_mut().apply(v.0, share)",))
 
     def test_a_place_range_boundary_is_always_a_whole_cell(self):
         shell = "cell-aligned"
@@ -12383,11 +12383,12 @@ class ShellTests(unittest.TestCase):
             ("ships", "ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) {\n        return true;", "ShardRecord::Mark { .. })) {\n        return true;"),
             ("replay_stage2", "matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })", "matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })"),
             ("wire_tag", "#[prost(message, tag = \"58\")]\n    Adoption(shard::Adoption),", "#[prost(message, tag = \"57\")]\n    Adoption(shard::Adoption),"),
-            ("snap", "if giver.moved_slots(&moved).await? == slots {", "if true {"),
+            ("snap", "if giver.moved_slots(&moved).await? == slots && giver.moved_expiries(&moved).await? == expiries {", "if true {"),
+            ("snap", "if giver.moved_slots(&moved).await? == slots && giver.moved_expiries(&moved).await? == expiries {", "if giver.moved_slots(&moved).await? == slots {"),
             ("snap", "self.port.adopt_slots(&moved, slots.clone()).await?;", "self.port.adopt_slots(&moved, Default::default()).await?;"),
             ("note_writer", "        self.progress.note_adopted(place);\n", ""),
             ("note_writer", "        self.adopted.insert(place.0);\n", ""),
-            ("note_replay", "                self.note_adopted(Version(*place));\n                // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).\n                self.invalidate_expiry();\n                if let AdoptedTail", "                self.adopted.insert(*place);\n                // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).\n                self.invalidate_expiry();\n                if let AdoptedTail"),
+            ("note_replay", "                self.note_adopted(Version(*place));\n                // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).\n                self.reopen_row_expiry();\n                if let AdoptedTail", "                self.adopted.insert(*place);\n                // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).\n                self.reopen_row_expiry();\n                if let AdoptedTail"),
             ("remote", "progress.note_rooted(read.adoption.rooted);", ""),
             ("remote", "progress.note_adopted(Version(*place));", ""),
             ("seated", "        // Every `Place` below the root's frontier was adopted before the root was written (SHARD-v2 R63).\n        writer.note_rooted(root.frontier);\n", ""),
@@ -12404,12 +12405,12 @@ class ShellTests(unittest.TestCase):
         joined = "every frame joins the one ordered append in arrival order, whatever it edits: a frame that edits row deadlines is no group of its own (SHARD-v2 R16)"
         for law, original, replacement in (
             ("the relocated shard runtime can settle deadline edits through the writer port",
-             "pub fn of_frame(record: &rtdb_format::log_record::Record", "pub(crate) fn of_frame(record: &rtdb_format::log_record::Record"),
+             "pub fn of_frame(\n        record: &rtdb_format::log_record::Record", "pub(crate) fn of_frame(\n        record: &rtdb_format::log_record::Record"),
             ("the relocated shard runtime can settle deadline edits through the writer port",
              "    pub async fn append(\n        &self, edits: &DeadlineBatch", "    pub(crate) async fn append(\n        &self, edits: &DeadlineBatch"),
             (settles, "DeadlineBatch::from_frames(edited)", "None::<DeadlineBatch>"),
             (settles, "writer.append(&batch, &records, AppendKind::Other)", "writer.append(&batch, &records[..1], AppendKind::Other)"),
-            (settles, "DeadlineEdits::of_frame(&frame.record, &frame.sections)?", "None"),
+            (settles, "DeadlineEdits::of_frame(&frame.record, &frame.sections, &frame.expiries)?", "None"),
             (joined, "            at = next(at)?;\n        }\n        if at == first",
              "            at = next(at)?;\n            if edited.last().is_some_and(Option::is_some) { break; }\n        }\n        if at == first"),
             ("a reservation an earlier seat left on the head is decided before a new one is made (SHARD-v2 R12)",
@@ -13389,33 +13390,81 @@ class ShellTests(unittest.TestCase):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
 
-    def test_a_shard_sweeps_only_the_places_it_owns_and_arms_its_own_next_expiry(self):
+    def test_an_owner_stages_transfers_and_arms_its_own_automatic_expiry_and_sweeps_only_its_rows(self):
         shell = "shard-sweep"
+        adapter = ("an adapter submission is home's alone unless it is an expiry sweep or a typed submission anchored at its owner's place "
+                   "(SHARD-v2 R11)")
         for law, original, replacement in (
-            ("a shard's pass skips a place another shard owns at its cut, whole (SHARD-v2 R11)",
-             "if !owns(&typed.table_ref(), &place) {", "if false {"),
-            ("a shard's arming ends with the head and with the placement map it was found at, so a split or a merge inspects again (SHARD-v2 R11)",
-             "if basis == checked && placement == seen => next_expiry,", "if basis == checked => next_expiry,"),
-            ("a shard sweeps a typed place when its placement map at the cut names it an owner of a cell of it (SHARD-v2 R11, R57)",
-             "owners.contains(&shard)", "owners.contains(&ShardId::HOME)"),
-            ("a shard sweeps a typed place when its placement map at the cut names it an owner of a cell of it (SHARD-v2 R11, R57)",
-             "owned.owner_shards_at(locator.place(table, name), basis)", "owned.owner_shards_at(Place::Home, basis)"),
+            ("an owner nominates only rows whose cell it owns at its cut (SHARD-v2 R11, R57, R69)",
+             "fired.into_iter().filter(|deadline| self.owns_row(&head, deadline)).collect()", "fired.into_iter().collect()"),
+            ("an owner judges a nominated row by the owner of its row's cell at its placement (SHARD-v2 R57 §1, R69)",
+             "placement.owner(cell).shard == self.shard", "placement.owner(Cell::Home).shard == self.shard"),
+            ("an owner judges a nominated row by the owner of its row's cell at its placement (SHARD-v2 R57 §1, R69)",
+             "placement.owner(cell).shard == self.shard", "true"),
+            ("an owner nominates one time page of its own index through the keepers' witnessed lower bound (SHARD-v2 R69, §6)",
+             "let through = self.port.keeper_lower().await?.0;", "let through = clock();"),
+            ("an owner nominates one time page of its own index through the keepers' witnessed lower bound (SHARD-v2 R69, §6)",
+             "self.port.fired_automatic_expiries(through, PAGE)", "self.port.fired_automatic_expiries(i64::MAX, PAGE)"),
             ("a page is decided as an ordinary write at the grant the shard takes, never at a clock (SHARD-v2 R11, §6)",
              "self.run(&[ShardRequest::Plain(write)]).await.remove(0)?", "Default::default()"),
             ("a page is anchored at the place of its entries, so the shard that owns it runs it (SHARD-v2 R11)",
              "write.anchor = anchor;", ""),
-            ("a shard arms the earliest future expiry among its own places, found by a complete pass at the head and placement it holds (SHARD-v2 R11)",
-             "Work::Armed { basis, placement, next_expiry: scan.next_expiry }", "Work::Armed { basis, placement: 0, next_expiry: scan.next_expiry }"),
-            ("an adapter submission is home's alone unless it is an expiry sweep or a typed submission anchored at its owner's place (SHARD-v2 R11)",
-             "submit.sweep_entries().is_none() && request.anchor.is_home())", "true)"),
-            ("an adapter submission is home's alone unless it is an expiry sweep or a typed submission anchored at its owner's place (SHARD-v2 R11)",
-             "submit.sweep_entries().is_none() && request.anchor.is_home())", "submit.sweep_entries().is_none())"),
-            ("an adapter submission is home's alone unless it is an expiry sweep or a typed submission anchored at its owner's place (SHARD-v2 R11)",
-             "submit.sweep_entries().is_none() && request.anchor.is_home())", "request.anchor.is_home())"),
-            ("each shard's lane runs its own sweep when its own next expiry is due (SHARD-v2 R11)",
-             "match writer.sweep_expiry_page().await {", "match Ok::<bool, Anomaly>(false) {"),
+            ("a page that only validates retires exactly its nominations (SHARD-v2 R69)",
+             "self.port.stage_automatic_expiries(vec![AutomaticExpiryEdits::retiring(owned)]).await?;", ""),
+            ("an owner arms its timer at its own index's minimum after each page (SHARD-v2 R69)",
+             "self.row_expiry.observed(next);", "self.row_expiry.observed(None);"),
+            ("an owner's timer only lowers when an append or a publication arms an earlier deadline (SHARD-v2 R69)",
+             "next.is_none_or(|known| deadline < known)", "next.is_none_or(|known| deadline > known)"),
+            ("an owner's decision carries the delta its staging derived at the decision's own version (SHARD-v2 R69)",
+             "*staged == position", "*staged >= position"),
+            ("what an owner folds is published by one head CAS, and a failed publication is kept ahead of later edits (SHARD-v2 R69)",
+             "let later = std::mem::replace(&mut self.folded_expiries, edits);\n            self.folded_expiries.extend(later);", "let _ = edits;"),
+            (adapter, "submit.sweep_entries().is_none() && request.anchor.is_home())", "true)"),
+            (adapter, "submit.sweep_entries().is_none() && request.anchor.is_home())", "submit.sweep_entries().is_none())"),
+            (adapter, "submit.sweep_entries().is_none() && request.anchor.is_home())", "request.anchor.is_home())"),
+            ("a decided frame carries its owner's staged automatic-expiry delta to the owner's own append (SHARD-v2 R69)",
+             "frames.push(ShardFrame::sections(grant.version, entry).with_expiries(expiries));",
+             "frames.push(ShardFrame::sections(grant.version, entry));"),
+            ("an owner publishes what it folded before it decides above it (SHARD-v2 R69)",
+             "self.fold_witnessed()?;\n        // What this owner folded is in its automatic-expiry index before it decides above it (SHARD-v2 R69).\n        self.publish_folded_expiries().await?;",
+             "self.fold_witnessed()?;"),
+            ("a copy an owner folds from a grant notes its staged delta and publishes it before the grant's decisions (SHARD-v2 R69)",
+             "        // Before anything is decided at the grant, above what it folded (SHARD-v2 R69).\n        self.publish_folded_expiries().await",
+             "        Ok(())"),
+            ("a global record's drop ends the dropped tables' automatic expiries on every owner other than home (SHARD-v2 R69)",
+             "self.note_dropped(tx.row_removals().tables);", ""),
+            ("an owner's timer arms at the earliest deadline its durable append armed (SHARD-v2 R69)",
+             "self.settle_live();\n                    self.arm_appended(armed);", "self.settle_live();"),
+            ("a coordinator's own Xact share, folded after its append, publishes its delta as a copy does (SHARD-v2 R69)",
+             ".map(|applied| self.note_folded(&applied))", ".map(drop)"),
+            ("an owner's append stages its frame's automatic-expiry delta under that append's reservation (SHARD-v2 R69)",
+             "DeadlineEdits::of_frame(&frame.record, &frame.sections, &frame.expiries)?.map(|edits| edits.by_shard(shard))",
+             "DeadlineEdits::of_frame(&frame.record, &frame.sections, &Default::default())?.map(|edits| edits.by_shard(shard))"),
+            ("an own-log append carries each frame's automatic-expiry delta to its log (SHARD-v2 R69)",
+             "expiries: frame.expiries.clone(),", "expiries: Default::default(),"),
+            ("a handoff carries the moved cells' automatic expiries in its slot snapshot, and the giver releases them once the receiver holds them (SHARD-v2 R69, R57 §1)",
+             "giver.stage_automatic_expiries(vec![AutomaticExpiryEdits::retiring(expiries)]).await?;", ""),
+            ("a handoff carries the moved cells' automatic expiries in its slot snapshot, and the giver releases them once the receiver holds them (SHARD-v2 R69, R57 §1)",
+             "self.port.adopt_expiries(&moved, expiries.clone()).await?;", ""),
+            ("a receiver's adoption of moved expiries only adds, so a handoff repeated after the giver's release loses nothing (SHARD-v2 R69)",
+             "Self::staged(deadlines.into_iter().map(|deadline| (deadline, true)).collect(), 0)",
+             "Self::staged(deadlines.into_iter().map(|deadline| (deadline, false)).collect(), 0)"),
+            ("a shard frame's edits take the owner's staged delta with the frame's own removals and sweep (SHARD-v2 R69)",
+             "AutomaticExpiryEdits::of_transaction(&tx, staged.entries.clone(), staged.restore)?",
+             "AutomaticExpiryEdits::of_transaction(&tx, BTreeMap::new(), staged.restore)?"),
+            ("each owner's lane runs its own sweep when its own next expiry is due (SHARD-v2 R11, R69)",
+             "match writer.sweep_row_expiry_page().await {", "match Ok::<bool, Anomaly>(false) {"),
+            ("every owner derives the automatic-expiry delta of the rows it stages, one shard or many (SHARD-v2 R69)",
+             "publication, Some(&mut automatic_expiries))?;",
+             "publication, before.shard_placement().is_absent().then_some(&mut automatic_expiries))?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+        deleted = "no owner walks a head's expiry index to serve: the shard page planner and its scanner are deleted (SHARD-v2 R69)"
+        self.check_forbidden_replacements(shell, deleted, "match writer.sweep_row_expiry_page().await {",
+                                          ("match writer.sweep_expiry_page().await {",))
+        self.check_forbidden_replacements(shell, deleted, "pub const CLOCK_RETRY_MICROS",
+                                          ("pub struct Schedule;\npub const CLOCK_RETRY_MICROS",
+                                           "pub fn expiry_step() {}\npub const CLOCK_RETRY_MICROS"))
 
     def test_a_shard_decides_a_typed_write_at_its_granted_time_and_refuses_an_expired_one_everywhere(self):
         shell = "shard-expiry"

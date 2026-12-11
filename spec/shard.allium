@@ -297,6 +297,21 @@ entity OwnerReads {
     tiles_cell_space: Boolean
 }
 
+-- SHARD-v2 R69: every owner keeps its automatic row expiries in the R48 deadline order of its own database, as the single owner does.
+-- An owner's own append stages the delta its staging derived for the frame under that append's exact keeper reservation.
+-- The delta travels in process beside the frame and never on rtdb.shard.v1.
+-- A share the owner folds rather than appends publishes its delta by one head CAS before the owner decides above it.
+-- Such a share is a participant's copy, a coordinator's own Xact share, or a frame a reopen or a replay folds.
+-- A global table drop ends that table's automatic expiries on every owner.
+-- A handoff carries the moved rows' expiries by cell with their slots, the receiver adds them, and the giver releases them once the receiver holds them.
+-- A handoff repeated after the giver's release keeps what the receiver adopted.
+-- An owner arms its timer at its own index's minimum and lowers it at an earlier deadline its append or a publication arms.
+-- An owner nominates one page through the keepers' witnessed lower bound, only at rows whose cell it owns at its cut.
+-- The page is decided as a typed sweep at the owner's grant, and a page that only validates retires its exact nominations.
+-- No owner walks a head's expiry index to serve.
+-- At N > 1 fork and restore stay refused (R60): home's index holds every automatic deadline from N = 1 and a receiver's cells arrive by handoff.
+-- Implemented in the shard writer's row_expiry, the shard ports and logs, and writer::row_deadlines; the shell is shard-sweep.
+
 -- SHARD-v2 R59: the database's quota U is one escrowed bound whose maximum is the absolute limit, never a static share per owner.
 -- It is a runtime bound held in the escrow's rows (sys.bounds, sys.bound_blocks), the one mechanism every bound uses: no home holds a parent of it in memory, and no owner calls one.
 -- An unplaced database's one owner holds the whole of U and moves nothing (N = 1 unchanged).

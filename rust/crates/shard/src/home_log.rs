@@ -15,9 +15,11 @@ use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp}
 use sha2::{Digest, Sha256};
 
 use super::port::CommittedFrame;
-use super::slots::{DeadlineSlots, MovedPlaces};
+use super::slots::{DeadlineSlots, HandedExpiries, MovedPlaces};
 use super::{StreamTail, stream_shard};
-use rtdb_writer::writer::row_deadlines::{DeadlineBatch, DeadlineEdits, DeadlineWriter, MemoryDeadlines, attempt_anomaly, settle as settle_deadlines};
+use rtdb_writer::writer::row_deadlines::{AutomaticExpiryEdits, DeadlineBatch, DeadlineEdits, DeadlineWriter, MemoryDeadlines, attempt_anomaly, settle as settle_deadlines};
+use rtdb_fold_persisted::row_deadlines::ExpiryDeadline;
+use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_log::append_capacity::AppendKind;
 use rtdb_writer::due::RowDeadlineDue;
 
@@ -50,15 +52,17 @@ pub struct LoggedFrame {
     pub coordinates: FrameCoordinates,
     pub record: Record,
     pub sections: rtdb_history::Entry,
+    /// The automatic-expiry delta its owner's staging derived (SHARD-v2 R69), staged under this frame's append: never encoded.
+    pub expiries: AutomaticExpiryEdits,
 }
 
 impl LoggedFrame {
     pub fn record(coordinates: FrameCoordinates, record: Record) -> Self {
-        Self { coordinates, record, sections: rtdb_history::Entry::default() }
+        Self { coordinates, record, sections: rtdb_history::Entry::default(), expiries: AutomaticExpiryEdits::default() }
     }
 
     pub fn sections(coordinates: FrameCoordinates, sections: rtdb_history::Entry) -> Self {
-        Self { coordinates, record: Record::Beacon, sections }
+        Self { coordinates, record: Record::Beacon, sections, expiries: AutomaticExpiryEdits::default() }
     }
 
     /// The version of the frame at `at`.
@@ -169,6 +173,38 @@ pub trait HomeLog: Send + Sync {
         Err(Anomaly::from_code(rtdb_writer::errors::ROW_DEADLINE_TIMER, "This log's database settles no row deadlines, so it cannot hold the slots a handoff moves to it"))
     }
 
+    /// The automatic expiries of the rows `moved` holds in this log's database's index now (SHARD-v2 R69): what a handoff of
+    /// their cells carries to the receiver beside their slots. A log that settles no deadlines holds none.
+    async fn moved_expiries(&self, moved: &MovedPlaces) -> Result<HandedExpiries> {
+        let _ = moved;
+        Ok(HandedExpiries::new())
+    }
+
+    /// Adds `expiries`, the giver's automatic expiries of the rows `moved` holds, to this log's database's index (SHARD-v2
+    /// R69): idempotent and additive.
+    async fn adopt_expiries(&self, moved: &MovedPlaces, expiries: HandedExpiries) -> Result<()> {
+        let _ = moved;
+        self.stage_automatic_expiries(vec![AutomaticExpiryEdits::adopting(expiries)]).await
+    }
+
+    /// Publishes `edits`, in order, to this log's database's automatic-expiry index by one head CAS over the roots its
+    /// appends settled (SHARD-v2 R69). A log that settles no deadlines holds no index, as its appends settle none of their
+    /// frames' edits, and takes none.
+    async fn stage_automatic_expiries(&self, edits: Vec<AutomaticExpiryEdits>) -> Result<()> {
+        let _ = edits;
+        Ok(())
+    }
+
+    /// The first `limit` automatic expiries due at or before `through`, in time order (SHARD-v2 R69, R48). None from a log
+    /// that settles no deadlines.
+    async fn fired_automatic_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Result<Vec<ExpiryDeadline>> {
+        let _ = (through, limit);
+        Ok(Vec::new())
+    }
+
+    /// The earliest automatic expiry this log's database's index holds, due or not (SHARD-v2 R69).
+    async fn next_automatic_expiry(&self) -> Result<Option<i64>> { Ok(None) }
+
     /// `chain` linked over the evidence of every frame at `from..=through`, in log order: the chain a `RootPublish`
     /// covering `through` carries, as today's flush links it (`chain_link` over each frame's evidence). A log that
     /// reads no frame evidence back refuses.
@@ -212,6 +248,21 @@ impl SegmentHomeLog {
     fn set_next(&self, at: Lsn) {
         *self.next.lock().unwrap_or_else(|error| error.into_inner()) = at;
     }
+
+    /// The deadline index of this log's database and the roots its head holds now, or `None` where the log settles no
+    /// deadlines (SHARD-v2 R12, R69).
+    async fn open_index(&self) -> Result<Option<(RowDeadlineIndex<'_>, RowDeadlineRoots)>> {
+        let Some(sink) = &self.deadlines else { return Ok(None) };
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let observed = seat.log.head().await.map_err(rtdb_log::log_error)?;
+        let roots = match seat.log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)? {
+            RowDeadlineHead::Open(roots) => roots,
+            RowDeadlineHead::Moving(_) | RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Err(rtdb_log::no_writer()),
+        };
+        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.as_str());
+        let index = RowDeadlineIndex::new(&sink.objects, &sink.memory, &pool, rtdb_store::register::Db(self.db_log.database));
+        Ok(Some((index, roots)))
+    }
 }
 
 #[async_trait::async_trait]
@@ -252,16 +303,63 @@ impl HomeLog for SegmentHomeLog {
     }
 
     async fn moved_slots(&self, moved: &MovedPlaces) -> Result<DeadlineSlots> {
-        let Some(sink) = &self.deadlines else { return Ok(DeadlineSlots::new()) };
+        let Some((index, roots)) = self.open_index().await? else { return Ok(DeadlineSlots::new()) };
+        index.moved_slots(roots, &|row| moved.holds(row)).await
+    }
+
+    async fn moved_expiries(&self, moved: &MovedPlaces) -> Result<HandedExpiries> {
+        let Some((index, roots)) = self.open_index().await? else { return Ok(HandedExpiries::new()) };
+        index.moved_automatic_expiries(roots, &|row| moved.holds(row)).await
+    }
+
+    async fn fired_automatic_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Result<Vec<ExpiryDeadline>> {
+        let Some((index, roots)) = self.open_index().await? else { return Ok(Vec::new()) };
+        index.fired_automatic_expiries(roots, through, limit).await
+    }
+
+    async fn next_automatic_expiry(&self) -> Result<Option<i64>> {
+        let Some((index, roots)) = self.open_index().await? else { return Ok(None) };
+        index.next_automatic_expiry(roots).await
+    }
+
+    /// Stages `edits` over the roots the head holds and publishes them in one head CAS, after any reservation an earlier
+    /// append left is decided, as the single owner retires a validated page (SHARD-v2 R69): published again unchanged, they
+    /// change nothing.
+    async fn stage_automatic_expiries(&self, edits: Vec<AutomaticExpiryEdits>) -> Result<()> {
+        if edits.iter().all(AutomaticExpiryEdits::is_empty) {
+            return Ok(());
+        }
+        // Its appends settle none of their frames' edits either.
+        let Some(sink) = &self.deadlines else { return Ok(()) };
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        let observed = seat.log.head().await.map_err(rtdb_log::log_error)?;
-        let roots = match seat.log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)? {
-            RowDeadlineHead::Open(roots) => roots,
-            RowDeadlineHead::Moving(_) | RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Err(rtdb_log::no_writer()),
-        };
         let pool = rtdb_store::register::Pool::new(seat.log.db.pool.as_str());
         let index = RowDeadlineIndex::new(&sink.objects, &sink.memory, &pool, rtdb_store::register::Db(self.db_log.database));
-        index.moved_slots(roots, &|row| moved.holds(row)).await
+        rtdb_writer::writer::row_deadlines::settle(&seat.log).await?;
+        for _ in 0..8 {
+            let observed = seat.log.head().await.map_err(rtdb_log::log_error)?;
+            let roots = match RowDeadlineHead::from_head(&observed) {
+                Ok(RowDeadlineHead::Open(roots)) => roots,
+                Ok(_) => return Err(rtdb_log::no_writer()),
+                Err(Refusal::Busy) => {
+                    rtdb_writer::writer::row_deadlines::settle(&seat.log).await?;
+                    continue;
+                }
+                Err(error) => return Err(rtdb_log::log_error(error)),
+            };
+            let mut staged = roots;
+            for edit in &edits {
+                staged = edit.stage(&index, staged).await?;
+            }
+            if staged == roots {
+                return Ok(());
+            }
+            match seat.log.compare_row_deadline_roots(observed, staged).await {
+                Ok(_) => return Ok(()),
+                Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Busy)) => {}
+                Err(error) => return Err(rtdb_log::write_error(error)),
+            }
+        }
+        Err(rtdb_log::log_error(Refusal::Busy))
     }
 
     /// Publishes the receiver's roots with the moved places' slots made `slots`, in one head CAS over the roots its
@@ -361,8 +459,9 @@ impl HomeLog for SegmentHomeLog {
         for frame in frames {
             // The deadlines a frame arms name the shard of its stream as their hint (SHARD-v2 R4).
             let shard = stream_shard(frame.coordinates.stream);
+            // The owner's staged automatic-expiry delta settles under this append's reservation, with the frame (SHARD-v2 R69).
             edited.push(match &self.deadlines {
-                Some(_) => DeadlineEdits::of_frame(&frame.record, &frame.sections)?.map(|edits| edits.by_shard(shard)),
+                Some(_) => DeadlineEdits::of_frame(&frame.record, &frame.sections, &frame.expiries)?.map(|edits| edits.by_shard(shard)),
                 None => None,
             });
             let mut entry = Entry {
@@ -508,6 +607,11 @@ impl MemoryHomeLog {
     /// The row deadlines armed on this log's database now (R12).
     pub fn row_deadlines(&self) -> Vec<RowDeadlineDue> { self.deadlines.armed() }
 
+    /// The automatic expiries this log's database's index holds now, in time order (R69).
+    pub fn automatic_expiries(&self) -> Vec<ExpiryDeadline> {
+        self.deadlines.fired_expiries(i64::MAX, std::num::NonZeroUsize::MAX)
+    }
+
     /// The deadlines the removals of the appended frames ended, in append order (R12).
     pub fn cancelled_deadlines(&self) -> Vec<RowDeadlineDue> {
         self.cancelled.lock().unwrap_or_else(|error| error.into_inner()).clone()
@@ -568,6 +672,21 @@ impl HomeLog for MemoryHomeLog {
         Ok(())
     }
 
+    async fn moved_expiries(&self, moved: &MovedPlaces) -> Result<HandedExpiries> {
+        Ok(self.deadlines.moved_expiries(&|row| moved.holds(row)))
+    }
+
+    async fn stage_automatic_expiries(&self, edits: Vec<AutomaticExpiryEdits>) -> Result<()> {
+        self.deadlines.stage_automatic(&edits);
+        Ok(())
+    }
+
+    async fn fired_automatic_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Result<Vec<ExpiryDeadline>> {
+        Ok(self.deadlines.fired_expiries(through, limit))
+    }
+
+    async fn next_automatic_expiry(&self) -> Result<Option<i64>> { Ok(self.deadlines.next_expiry()) }
+
     /// Links each frame's stand-in evidence, a digest of its position, coordinates and record, since a memory log holds
     /// no encoded frame.
     async fn chain(&self, chain: [u8; 32], from: Lsn, through: Lsn) -> Result<[u8; 32]> {
@@ -605,9 +724,10 @@ impl HomeLog for MemoryHomeLog {
         }
         state.seal = digest.finalize().into();
         state.next = at;
-        // The frames' row-deadline edits settle in the append that holds them, in frame order (R12).
+        // The frames' row-deadline edits, the owner's automatic-expiry delta among them, settle in the append that holds
+        // them, in frame order (R12, R69).
         for (_, frame) in &appended {
-            if let Ok(Some(edits)) = DeadlineEdits::of_frame(&frame.record, &frame.sections) {
+            if let Ok(Some(edits)) = DeadlineEdits::of_frame(&frame.record, &frame.sections, &frame.expiries) {
                 let ended = self.deadlines.settle(&edits);
                 self.cancelled.lock().unwrap_or_else(|error| error.into_inner()).extend(ended);
             }

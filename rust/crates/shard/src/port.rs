@@ -9,6 +9,8 @@ use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::{system_time::TimeReq, time_window::{TimeWindow, WindowFit}, transact::{Frame, GrantedTime}};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnsupportedKind}, coord::Version, timestamp::Timestamp};
+use rtdb_fold_persisted::row_deadlines::ExpiryDeadline;
+use rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits;
 
 /// The code of the definite refusal home gives a grant or a frame whose `(shard, epoch)` or home epoch is no longer
 /// current (V9), or a frame whose version is not above the last one appended for its own stream (V1). Nothing it names
@@ -223,16 +225,26 @@ pub struct ShardFrame {
     pub version: Version,
     pub record: Record,
     pub sections: rtdb_history::Entry,
+    /// The automatic-expiry delta the deciding owner's staging derived for the frame (SHARD-v2 R69), which its own append
+    /// stages under that append's reservation. In process only: `rtdb.shard.v1` never carries it, so a frame decoded from
+    /// the wire (a copy home mails a participant) holds none, and the participant publishes its share's delta as it folds it.
+    pub expiries: AutomaticExpiryEdits,
 }
 
 impl ShardFrame {
     pub fn record(version: Version, record: Record) -> Self {
-        Self { version, record, sections: rtdb_history::Entry::default() }
+        Self { version, record, sections: rtdb_history::Entry::default(), expiries: AutomaticExpiryEdits::default() }
     }
 
     pub fn sections(version: Version, sections: rtdb_history::Entry) -> Self {
-        Self { version, record: Record::Beacon, sections }
+        Self { version, record: Record::Beacon, sections, expiries: AutomaticExpiryEdits::default() }
     }
+
+    /// This frame, carrying `sections`.
+    pub fn with_sections(self, sections: rtdb_history::Entry) -> Self { Self { sections, ..self } }
+
+    /// This frame, carrying the automatic-expiry delta its owner's staging derived (SHARD-v2 R69).
+    pub fn with_expiries(self, expiries: AutomaticExpiryEdits) -> Self { Self { expiries, ..self } }
 }
 
 /// A shard's frames for one submission, in version order, and the versions it was granted and leaves unwritten: holes,
@@ -424,6 +436,41 @@ pub trait ShardPort: Send + Sync {
         let _ = (moved, slots);
         Ok(())
     }
+
+    /// Adds `expiries`, the automatic expiries of the rows `moved` holds in the giver's index, to the index of the database
+    /// this port appends to (SHARD-v2 R69, R57 §1), beside the slots [`Self::adopt_slots`] carries: the receiver's sweep
+    /// nominates them from here. Idempotent, and additive: the giver releases what it handed over once the receiver holds it,
+    /// so a handoff repeated after that release still keeps what the first adopted. A port that appends to no database of
+    /// its own holds no index, and takes none.
+    async fn adopt_expiries(&self, moved: &super::MovedPlaces, expiries: super::HandedExpiries) -> Result<()> {
+        let _ = (moved, expiries);
+        Ok(())
+    }
+
+    /// Publishes `edits`, in order, to the automatic-expiry index of the database this port appends to, by one head CAS
+    /// (SHARD-v2 R69): the delta of a share the owner folds rather than appends (a participant's copy, a coordinator's own
+    /// `Xact` share, a frame its replay folds), a global record's dropped tables, or a validated page's nominations retired.
+    /// A port that appends to no database of its own holds no index, and takes none.
+    async fn stage_automatic_expiries(&self, edits: Vec<AutomaticExpiryEdits>) -> Result<()> {
+        let _ = edits;
+        Ok(())
+    }
+
+    /// The first `limit` automatic expiries due at or before `through`, in time order, from the index of the database this
+    /// port appends to: the owner's next sweep page (SHARD-v2 R69, R48). None from a port that holds no index.
+    async fn fired_automatic_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Result<Vec<ExpiryDeadline>> {
+        let _ = (through, limit);
+        Ok(Vec::new())
+    }
+
+    /// The earliest automatic expiry the index of the database this port appends to holds, due or not: the minimum the owner
+    /// arms its sweep at (SHARD-v2 R69). None from a port that holds no index.
+    async fn next_automatic_expiry(&self) -> Result<Option<i64>> { Ok(None) }
+
+    /// The keepers' witnessed lower bound on now, taken from a fresh keeper round of the log this port appends to: the bound
+    /// an owner's sweep nominates through, as the single owner's does (SHARD-v2 R69, §6). A port without a keeper round
+    /// answers its newest witnessed lower bound.
+    async fn keeper_lower(&self) -> Result<Timestamp> { Ok(self.witnessed_lower()) }
 
     /// Registers a follower or a feed with home, or renews its registration `held` (SHARD-v2 §3): the expiring
     /// registration home's backstop Mark waits on. A reader that sees only logs on a node other than home's calls this

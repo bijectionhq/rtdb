@@ -348,6 +348,25 @@ impl ShardPort for Link {
 
 
     fn witnessed_lower(&self) -> Timestamp { self.inner.witnessed_lower() }
+
+    /// Forwarded, so the slots a handoff carries reach the database the port appends to (SHARD-v2 R12).
+    async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots) -> Result<()> { self.inner.adopt_slots(moved, slots).await }
+
+    async fn adopt_expiries(&self, moved: &crate::MovedPlaces, expiries: crate::HandedExpiries) -> Result<()> {
+        self.inner.adopt_expiries(moved, expiries).await
+    }
+
+    async fn stage_automatic_expiries(&self, edits: Vec<rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits>) -> Result<()> {
+        self.inner.stage_automatic_expiries(edits).await
+    }
+
+    async fn fired_automatic_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Result<Vec<rtdb_fold_persisted::row_deadlines::ExpiryDeadline>> {
+        self.inner.fired_automatic_expiries(through, limit).await
+    }
+
+    async fn next_automatic_expiry(&self) -> Result<Option<i64>> { self.inner.next_automatic_expiry().await }
+
+    async fn keeper_lower(&self) -> Result<rtdb_value::timestamp::Timestamp> { self.inner.keeper_lower().await }
 }
 
 /// How often each fault is drawn, as weights against the ordinary actions.

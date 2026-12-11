@@ -59,15 +59,15 @@ mod cross;
 #[cfg(test)]
 pub(in crate) use cross::{owners_owed, require_every_owner, require_peers_for, split_keys};
 mod entry;
-mod expiry;
 mod fence;
 mod first_split;
 mod fold_set;
 #[cfg(test)]
 pub(in crate) use fold_set::AppendFolds;
-pub use expiry::{row_cell, row_cell_by};
+pub use row_expiry::{row_cell, row_cell_by};
 mod resolve;
 mod routers;
+mod row_expiry;
 mod scope_jobs;
 mod scoped;
 mod system;
@@ -161,9 +161,12 @@ pub struct ShardWriter {
     family: Arc<FamilyClosure>,
     /// The lineage erasures the pipeline decides under now.
     erasures: Arc<LineageErasures>,
-    /// This shard's expiry sweep over the places it owns at its cut (SHARD-v2 R11); inspecting until a pass arms it.
-    expiry: rtdb_writer::expiry::Schedule,
-    /// The clock the sweep arms its timer on and bounds its nominations by; `None` runs no sweep. No decision reads it.
+    /// This owner's automatic-expiry timer, armed from its own index's minimum (SHARD-v2 R69); read again at a new writer.
+    row_expiry: row_expiry::OwnedExpiry,
+    /// The automatic-expiry edits of what this owner folded rather than staged under its own append (a share, a replayed
+    /// frame, a global drop), published before it decides above them (SHARD-v2 R69).
+    folded_expiries: Vec<rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits>,
+    /// The clock the sweep arms its timer on; `None` runs no sweep. No decision reads it.
     arming: Option<rtdb_writer::expiry::ArmingClock>,
     /// Locates a typed row's place name under its table: the one placer, [`declared_place`](rtdb_tx::typed::placer::declared_place),
     /// which a test replaces to put a place on another owner without hashing one.
@@ -234,7 +237,7 @@ impl ShardWriter {
             uncertain: false,
             peers: None,
             family, erasures,
-            expiry: Default::default(), arming: None, typed_places: rtdb_tx::typed::placer::declared_place, calibration_due: true,
+            row_expiry: Default::default(), folded_expiries: Vec::new(), arming: None, typed_places: rtdb_tx::typed::placer::declared_place, calibration_due: true,
             system_nonce: *uuid::Uuid::new_v4().as_bytes(), system_sequence: 0, staging: None, attaching: BTreeMap::new(),
             cascaded: BTreeSet::new(),
             scope_dues: None,
@@ -339,15 +342,17 @@ impl ShardWriter {
             self.note_frame(frame.version, frame.lsn);
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
                 self.note_adopted(Version(*place));
-                // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).
-                self.invalidate_expiry();
+                // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).
+                self.reopen_row_expiry();
             }
             let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else {
                 self.fold_own_controls(frame.version, &frame.sections)?;
                 continue;
             };
             self.note_router_copy(&record);
-            self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
+            // Folded, not staged under this owner's own append: its automatic-expiry delta is published below (SHARD-v2 R69).
+            let applied = self.pipeline.durable_mut().apply_prefetched_staged(&self.buffers, at.0, record).await?;
+            self.note_folded(&applied);
         }
         let mut applied_globals = false;
         for global in globals {
@@ -356,6 +361,7 @@ impl ShardWriter {
         }
         self.pipeline.withdraw();
         self.settle_live();
+        self.publish_folded_expiries().await?;
         // SHARD-v2 A13: the next `forwarded` call names `globals_through`, which home takes as this shard's
         // acknowledgement that it folded every global through it (a history floor raise is answered only once every
         // shard did). The call is idempotent: home keeps the highest `globals_through` it was told.
@@ -565,6 +571,8 @@ impl ShardWriter {
     async fn attempt(&mut self, requests: &[Ready<'_>]) -> Result<Vec<Result<Receipt>>> {
         self.settle().await?;
         self.fold_witnessed()?;
+        // What this owner folded is in its automatic-expiry index before it decides above it (SHARD-v2 R69).
+        self.publish_folded_expiries().await?;
         // The family mask this attempt's decisions read: the fold set the append checks against (SHARD-v2 §5.1 K9).
         let decided_under = Arc::clone(&self.erasures);
         let mut planned: Vec<Option<Planned>> = requests.iter().map(|_| None).collect();
@@ -620,6 +628,8 @@ impl ShardWriter {
                 }
             };
             if !frames.is_empty() || !released.is_empty() {
+                // The earliest automatic expiry the frames arm, which the timer arms at once their append is durable (R69).
+                let armed = frames.iter().filter_map(|frame| frame.expiries.earliest_armed()).min();
                 // Where this writer's stream stood before the submission: a reopen reads what landed above it.
                 let before = self.stream_applied();
                 let batch = FrameBatch {
@@ -643,6 +653,7 @@ impl ShardWriter {
                     self.note_frame(bound.through, bound.lsn);
                     receipts = self.pipeline.acknowledge(bound.through.0)?;
                     self.settle_live();
+                    self.arm_appended(armed);
                 }
             }
         }
@@ -851,7 +862,7 @@ impl ShardWriter {
         self.check_grant(&grant)?;
         let batch = FrameBatch { terms: Default::default(),
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
-            frames: vec![ShardFrame { version: grant.version, record, sections }], released: Vec::new(),
+            frames: vec![ShardFrame::record(grant.version, record).with_sections(sections)], released: Vec::new(),
         };
         let before = self.stream_applied();
         match self.port.submit(batch).await {
@@ -899,7 +910,9 @@ impl ShardWriter {
             self.note_frame(frame.version, frame.lsn);
             if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
                 self.note_router_copy(&record);
-                self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
+                // A copy home appended on this owner's behalf carries no delta: it is published as it folds (SHARD-v2 R69).
+                let applied = self.pipeline.durable_mut().apply_prefetched_staged(&self.buffers, at.0, record).await?;
+                self.note_folded(&applied);
             } else {
                 self.fold_own_controls(frame.version, &frame.sections)?;
             }
@@ -910,7 +923,8 @@ impl ShardWriter {
         if folded {
             self.settle_live();
         }
-        Ok(())
+        // Before anything is decided at the grant, above what it folded (SHARD-v2 R69).
+        self.publish_folded_expiries().await
     }
 
     /// The last version of this writer's own stream it has applied or noted, which home's stream head for this shard
@@ -939,11 +953,15 @@ impl ShardWriter {
             self.note_frame(frame.version, frame.lsn);
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
                 self.note_adopted(Version(*place));
-                // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).
-                self.invalidate_expiry();
+                // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).
+                self.reopen_row_expiry();
             }
             if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
-                receipts.extend(self.pipeline.recover_decoded(at.0, record)?);
+                // A coordinator's own `Xact` share among them was never staged under its append: its delta is published by
+                // the catch-up below, and staging a landed frame's delta again changes nothing (SHARD-v2 R69).
+                let applied = self.pipeline.recover_staged(at.0, record)?;
+                self.note_folded(&applied);
+                receipts.extend(applied.receipt);
             } else {
                 self.fold_own_controls(frame.version, &frame.sections)?;
             }
@@ -1070,7 +1088,9 @@ impl ShardWriter {
                     if position != grant.version.0 {
                         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision appends at the version it was granted"));
                     }
-                    frames.push(ShardFrame::sections(grant.version, entry));
+                    // The automatic-expiry delta this decision staged travels to the owner's own append (SHARD-v2 R69).
+                    let expiries = self.staged_expiries(position)?;
+                    frames.push(ShardFrame::sections(grant.version, entry).with_expiries(expiries));
                     released.extend(grant.terminal);
                     Planned::Frame { version: grant.version, _admission: admission }
                 }
@@ -1308,6 +1328,10 @@ impl ShardWriter {
             self.close_units(&closed, global.version)?;
             // A definition that ends an escrowed bound deletes the bound's blocks lying here, at the record's version (SHARD-v2 R59).
             self.fold_bound_blocks(&tx, global.version).await?;
+            // A dropped table's automatic expiries end on every owner (SHARD-v2 R69); home's append of the record ended its own.
+            if self.shard != ShardId::HOME {
+                self.note_dropped(tx.row_removals().tables);
+            }
         }
         self.globals_through = global.version;
         Ok(())

@@ -7,6 +7,10 @@
 //!
 //! The giver keeps what it held: it owns no moved place, and nothing reads a slot of a place its database does not own
 //! (the owner of a place is resolved at the placement head, never from which database holds a slot).
+//!
+//! A row's automatic expiries travel the same way, by the cell its base row lies at (SHARD-v2 R69, R57 §1), with one
+//! difference: an owner's sweep reads its own index by time, so the giver releases what it handed over once the receiver
+//! holds it, and the receiver's adoption only adds, so a handoff repeated after the release keeps what the first adopted.
 
 use std::collections::BTreeMap;
 
@@ -20,6 +24,9 @@ use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::{Place, 
 
 /// The slots of some rows, as a head holds them.
 pub type DeadlineSlots = BTreeMap<RowAddress, Slots>;
+
+/// The automatic expiries of some rows, as an owner's index holds them (SHARD-v2 R69): what a handoff carries beside their slots.
+pub type HandedExpiries = std::collections::BTreeSet<rtdb_fold_persisted::row_deadlines::ExpiryDeadline>;
 
 /// The places one handoff moves, and how a typed row's place name is located at one under its table: which rows' slots the
 /// handoff carries.

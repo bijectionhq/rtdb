@@ -121,6 +121,25 @@ impl ShardPort for UnpublishedGate {
 
     fn witnessed_lower(&self) -> rtdb_value::timestamp::Timestamp { self.port.witnessed_lower() }
 
+    /// Forwarded, so the slots a handoff carries reach the database the port appends to (SHARD-v2 R12).
+    async fn adopt_slots(&self, moved: &super::MovedPlaces, slots: super::DeadlineSlots) -> Result<()> { self.port.adopt_slots(moved, slots).await }
+
+    async fn adopt_expiries(&self, moved: &super::MovedPlaces, expiries: super::HandedExpiries) -> Result<()> {
+        self.port.adopt_expiries(moved, expiries).await
+    }
+
+    async fn stage_automatic_expiries(&self, edits: Vec<rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits>) -> Result<()> {
+        self.port.stage_automatic_expiries(edits).await
+    }
+
+    async fn fired_automatic_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Result<Vec<rtdb_fold_persisted::row_deadlines::ExpiryDeadline>> {
+        self.port.fired_automatic_expiries(through, limit).await
+    }
+
+    async fn next_automatic_expiry(&self) -> Result<Option<i64>> { self.port.next_automatic_expiry().await }
+
+    async fn keeper_lower(&self) -> Result<rtdb_value::timestamp::Timestamp> { self.port.keeper_lower().await }
+
     async fn mark(&self, through: Version) -> Result<Version> { self.port.mark(through).await }
 
     async fn register(&self, held: Option<u64>) -> Result<Registration> { self.port.register(held).await }

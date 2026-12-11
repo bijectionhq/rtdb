@@ -55,8 +55,8 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "transaction staging and replay fold statistics and signed sections together": "let index = crate::typed::derive::derive_write\\(&write, cut\\.basis\\.position\\(\\), histories, base, &mut meta, text_erase, publication, local_expiries\\)\\?;",
-        "the ordered writer carries typed source transitions and replay consumes that evidence": "(?s)let publication = match text_writes \\{.*?TextPublication::Author \\{ writes: &mut authored, sql: &mut sql, erases: &mut retiring \\}.*?RecordTextWrites::Carried\\(Some\\(updates\\)\\) => TextPublication::Replay\\(updates\\),.*?let index = crate::typed::derive::derive_write\\([^;]+, publication, local_expiries\\)\\?;\\s*sections\\.text_writes = match text_writes \\{\\s*RecordTextWrites::Carried\\(updates\\) => updates\\.cloned\\(\\),\\s*RecordTextWrites::Author if !authored\\.is_empty\\(\\) \\|\\| !sql\\.is_empty\\(\\) => Some\\(TextWriteUpdates::new\\(cut, authored, sql\\)\\?\\),"
+        "transaction staging and replay fold statistics and signed sections together": "let index = crate::typed::derive::derive_write\\(&write, cut\\.basis\\.position\\(\\), histories, base, &mut meta, text_erase, publication, Some\\(&mut automatic_expiries\\)\\)\\?;",
+        "the ordered writer carries typed source transitions and replay consumes that evidence": "(?s)let publication = match text_writes \\{.*?TextPublication::Author \\{ writes: &mut authored, sql: &mut sql, erases: &mut retiring \\}.*?RecordTextWrites::Carried\\(Some\\(updates\\)\\) => TextPublication::Replay\\(updates\\),.*?let index = crate::typed::derive::derive_write\\([^;]+, publication, Some\\(&mut automatic_expiries\\)\\)\\?;\\s*sections\\.text_writes = match text_writes \\{\\s*RecordTextWrites::Carried\\(updates\\) => updates\\.cloned\\(\\),\\s*RecordTextWrites::Author if !authored\\.is_empty\\(\\) \\|\\| !sql\\.is_empty\\(\\) => Some\\(TextWriteUpdates::new\\(cut, authored, sql\\)\\?\\),"
       }
     },
     {

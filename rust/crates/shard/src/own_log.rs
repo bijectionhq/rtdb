@@ -340,8 +340,9 @@ impl OwnLogPort {
         let first = log.next();
         let logged = batch.frames.iter().enumerate().map(|(offset, frame)| {
             let at = Lsn(first.0 + offset as u64);
+            // The owner's own decisions carry their automatic-expiry delta to this append (SHARD-v2 R69); mail from home carries none.
             coordinates(batch, frame.version, at).map(|coordinates| LoggedFrame {
-                coordinates, record: frame.record.clone(), sections: frame.sections.clone(),
+                coordinates, record: frame.record.clone(), sections: frame.sections.clone(), expiries: frame.expiries.clone(),
             })
         }).collect::<Result<Vec<_>>>()?;
         let appended = log.append(logged).await?;
@@ -378,6 +379,26 @@ impl ShardPort for OwnLogPort {
     /// Carries the moved places' deadline slots into this shard's own database (SHARD-v2 R12).
     async fn adopt_slots(&self, moved: &super::MovedPlaces, slots: super::DeadlineSlots) -> Result<()> {
         self.log().adopt_slots(moved, slots).await
+    }
+
+    /// Adds the moved rows' automatic expiries to this shard's own database's index (SHARD-v2 R69).
+    async fn adopt_expiries(&self, moved: &super::MovedPlaces, expiries: super::HandedExpiries) -> Result<()> {
+        self.log().adopt_expiries(moved, expiries).await
+    }
+
+    async fn stage_automatic_expiries(&self, edits: Vec<rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits>) -> Result<()> {
+        self.log().stage_automatic_expiries(edits).await
+    }
+
+    async fn fired_automatic_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Result<Vec<rtdb_fold_persisted::row_deadlines::ExpiryDeadline>> {
+        self.log().fired_automatic_expiries(through, limit).await
+    }
+
+    async fn next_automatic_expiry(&self) -> Result<Option<i64>> { self.log().next_automatic_expiry().await }
+
+    /// A fresh keeper round of this shard's own log (SHARD-v2 R69, §6).
+    async fn keeper_lower(&self) -> Result<Timestamp> {
+        Ok(self.log().commit_window(Timestamp::MAX).await?.0)
     }
 
     /// One call to home per ask: the reports not yet sent, the hold acknowledgement and the grant travel together, and
@@ -908,6 +929,27 @@ impl HomeLog for MemorySeat {
 
     async fn moved_slots(&self, moved: &super::MovedPlaces) -> Result<super::DeadlineSlots> {
         self.database.log.moved_slots(moved).await
+    }
+
+    async fn moved_expiries(&self, moved: &super::MovedPlaces) -> Result<super::HandedExpiries> {
+        self.database.log.moved_expiries(moved).await
+    }
+
+    async fn fired_automatic_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Result<Vec<rtdb_fold_persisted::row_deadlines::ExpiryDeadline>> {
+        self.database.log.fired_automatic_expiries(through, limit).await
+    }
+
+    async fn next_automatic_expiry(&self) -> Result<Option<i64>> { self.database.log.next_automatic_expiry().await }
+
+    /// Publishes through this seat, or refuses `rtdb/writer-fenced`, as an append does.
+    async fn stage_automatic_expiries(&self, edits: Vec<rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits>) -> Result<()> {
+        if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
+            return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
+        }
+        if *self.database.seat.lock().unwrap_or_else(|error| error.into_inner()) != self.seat {
+            return Err(segment_log_error(SegmentLogError::Fenced));
+        }
+        self.database.log.stage_automatic_expiries(edits).await
     }
 
     async fn version_ceiling(&self) -> Result<Option<Version>> { self.database.log.version_ceiling().await }

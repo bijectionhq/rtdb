@@ -91,7 +91,14 @@ impl DeadlineEdits {
     /// The edits a shard's frame decides (SHARD-v2 R12): its own transaction, or the share of a cross-shard transaction
     /// it carries (a participant's `Copy`, the coordinator's `Xact`), which holds the rows the shard owns alone. A frame
     /// that carries no transaction edits nothing.
-    pub fn of_frame(record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry) -> Result<Option<Self>> {
+    ///
+    /// `staged` is the automatic-expiry delta the owner's own staging derived for the frame (SHARD-v2 R69), which travels
+    /// beside it in process: it settles under this frame's append, with the frame's dropped tables and swept rows. A frame
+    /// the owner did not decide (a copy home mailed it) carries none, and the owner publishes its share's delta when it folds
+    /// the share ([`AutomaticExpiryEdits::staged`]).
+    pub fn of_frame(
+        record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry, staged: &AutomaticExpiryEdits,
+    ) -> Result<Option<Self>> {
         let tx = match TransactionRecord::from_entry(sections)? {
             Some(TransactionRecord::Tx(tx)) => tx,
             None => match record {
@@ -105,7 +112,13 @@ impl DeadlineEdits {
                 _ => return Ok(None),
             },
         };
-        Self::of_transaction(&tx)
+        let application = Self::of_transaction(&tx)?;
+        let automatic = AutomaticExpiryEdits::of_transaction(&tx, staged.entries.clone(), staged.restore)?;
+        if automatic.is_empty() { return Ok(application); }
+        Ok(Some(Self {
+            automatic,
+            ..application.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new()))
+        }))
     }
 
     fn of_transaction(tx: &rtdb_tx::transact::ResolvedTransact) -> Result<Option<Self>> {
@@ -182,15 +195,64 @@ struct ReactionRewind {
     cap: Timestamp,
 }
 
-#[derive(Default)]
-struct AutomaticExpiryEdits {
+/// One owner's edits of its automatic-expiry index (SHARD-v2 R48, R69): the tables whose deadlines all end, then the deadlines
+/// armed (`true`) or retired (`false`), and the restore marker an index first armed by them is covered at.
+///
+/// An owner's own append stages its frame's edits under that append's reservation ([`DeadlineEdits::of_frame`]); the delta its
+/// staging derived travels to that append in process, never on the wire. Edits an owner makes outside an append of its own
+/// (a share it folds, a validated page it retires, the cells a handoff moves to or from it) are published by a head CAS.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AutomaticExpiryEdits {
     removals: RowRemovals,
     entries: BTreeMap<ExpiryDeadline, bool>,
     restore: u64,
 }
 
 impl AutomaticExpiryEdits {
-    fn is_empty(&self) -> bool { self.removals.is_empty() && self.entries.is_empty() }
+    /// The delta an owner's staging derived for one write (`StagedWrite::automatic_expiries`), at the restore marker of the
+    /// head it staged over.
+    pub fn staged(entries: BTreeMap<ExpiryDeadline, bool>, restore: u64) -> Self {
+        Self { removals: RowRemovals::default(), entries, restore }
+    }
+
+    /// Retires exactly `deadlines`: a validated page's nominations, or the giver's release of the rows a handoff moved.
+    pub fn retiring(deadlines: impl IntoIterator<Item = ExpiryDeadline>) -> Self {
+        Self::staged(deadlines.into_iter().map(|deadline| (deadline, false)).collect(), 0)
+    }
+
+    /// Arms exactly `deadlines`, keeping every other: the receiver's adoption of the rows a handoff moved to it.
+    pub fn adopting(deadlines: impl IntoIterator<Item = ExpiryDeadline>) -> Self {
+        Self::staged(deadlines.into_iter().map(|deadline| (deadline, true)).collect(), 0)
+    }
+
+    /// Ends every automatic expiry of `tables`, which a global record dropped.
+    pub fn dropping(tables: std::collections::BTreeSet<rtdb_value::id::TableRef>) -> Self {
+        Self { removals: RowRemovals { rows: Default::default(), tables }, ..Self::default() }
+    }
+
+    pub fn is_empty(&self) -> bool { self.removals.is_empty() && self.entries.is_empty() }
+
+    /// The earliest deadline these edits arm: where the owner's sweep timer arms once they are durable.
+    pub fn earliest_armed(&self) -> Option<i64> {
+        self.entries.iter().filter_map(|(deadline, armed)| armed.then_some(deadline.at_micros)).min()
+    }
+
+    /// Stages these edits over `roots`, the removals first, covering an index they first arm.
+    pub async fn stage(&self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots) -> Result<RowDeadlineRoots> {
+        let next = index.stage_automatic_expiry(roots, &self.removals, self.entries.clone()).await?;
+        if self.entries.values().any(|armed| *armed) && index.automatic_expiry_coverage(next).await?.is_none() {
+            return index.cover_automatic_expiry(next, self.restore).await;
+        }
+        Ok(next)
+    }
+
+    /// These edits applied to `held`, as [`Self::stage`] applies them to an index.
+    fn apply_to(&self, held: &mut std::collections::BTreeSet<ExpiryDeadline>) {
+        held.retain(|deadline| !self.removals.removes(&deadline.row));
+        for (deadline, armed) in &self.entries {
+            if *armed { held.insert(deadline.clone()); } else { held.remove(deadline); }
+        }
+    }
 
     fn of_transaction(
         tx: &rtdb_tx::transact::ResolvedTransact, entries: BTreeMap<ExpiryDeadline, bool>, restore: u64,
@@ -641,11 +703,7 @@ impl DeadlineEdits {
         } else {
             next
         };
-        let next = index.stage_automatic_expiry(next, &self.automatic.removals, self.automatic.entries.clone()).await?;
-        if self.automatic.entries.values().any(|armed| *armed) && index.automatic_expiry_coverage(next).await?.is_none() {
-            return index.cover_automatic_expiry(next, self.automatic.restore).await;
-        }
-        Ok(next)
+        self.automatic.stage(index, next).await
     }
 }
 
@@ -740,6 +798,8 @@ pub fn attempt_anomaly(error: AttemptError) -> Anomaly {
 #[derive(Default)]
 pub struct MemoryDeadlines {
     slots: std::sync::Mutex<BTreeMap<(rtdb_value::id::TableRef, Vec<u8>, String), rtdb_history::row_deadline::Armed>>,
+    /// The owner's automatic expiries (SHARD-v2 R69), as its index's time and row orders hold them.
+    expiries: std::sync::Mutex<std::collections::BTreeSet<ExpiryDeadline>>,
 }
 
 impl MemoryDeadlines {
@@ -765,7 +825,35 @@ impl MemoryDeadlines {
                 None => { slots.remove(&key); }
             }
         }
+        edits.automatic.apply_to(&mut self.expiries.lock().unwrap_or_else(|error| error.into_inner()));
         ended
+    }
+
+    /// Publishes `edits` in order, as a head CAS publishes them over an index (SHARD-v2 R69).
+    pub fn stage_automatic(&self, edits: &[AutomaticExpiryEdits]) {
+        let mut held = self.expiries.lock().unwrap_or_else(|error| error.into_inner());
+        for edit in edits {
+            edit.apply_to(&mut held);
+        }
+    }
+
+    /// The automatic expiries of the rows `holds` names, as a handoff of those cells carries them (SHARD-v2 R69).
+    pub fn moved_expiries(&self, holds: &dyn Fn(&RowAddress) -> bool) -> std::collections::BTreeSet<ExpiryDeadline> {
+        self.expiries.lock().unwrap_or_else(|error| error.into_inner()).iter().filter(|deadline| holds(&deadline.row)).cloned().collect()
+    }
+
+    /// The first `limit` automatic expiries due at or before `through`, in time order, as the owner's time index pages them.
+    pub fn fired_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Vec<ExpiryDeadline> {
+        let mut due: Vec<ExpiryDeadline> = self.expiries.lock().unwrap_or_else(|error| error.into_inner())
+            .iter().filter(|deadline| deadline.at_micros <= through).cloned().collect();
+        due.sort_by(|left, right| (left.at_micros, &left.row).cmp(&(right.at_micros, &right.row)));
+        due.truncate(limit.get());
+        due
+    }
+
+    /// The earliest automatic expiry held, due or not.
+    pub fn next_expiry(&self) -> Option<i64> {
+        self.expiries.lock().unwrap_or_else(|error| error.into_inner()).iter().map(|deadline| deadline.at_micros).min()
     }
 
     /// The slots of the rows `holds` names, as a handoff of those places carries them (SHARD-v2 R12).
@@ -817,6 +905,28 @@ mod tests {
         assert_eq!(edits().target, DueTarget::Unsharded);
         assert_eq!(edits().by_shard(ShardId(2)).target, DueTarget::Shard(ShardId(2)));
         assert_eq!(edits().by_shard(ShardId::HOME).target, DueTarget::Shard(ShardId::HOME));
+    }
+
+    #[test]
+    fn an_owner_s_staged_delta_settles_with_its_frame_and_a_published_edit_changes_only_the_deadlines_it_names() {
+        let deadlines = MemoryDeadlines::default();
+        let row = |key: &[u8]| RowAddress { table: TableRef::new("app", "jobs"), row_key: key.to_vec() };
+        let early = ExpiryDeadline { row: row(b"a"), at_micros: 5 };
+        let late = ExpiryDeadline { row: row(b"b"), at_micros: 9 };
+        let staged = AutomaticExpiryEdits::staged(BTreeMap::from([(early.clone(), true), (late.clone(), true)]), 0);
+        assert_eq!(staged.earliest_armed(), Some(5));
+        deadlines.settle(&DeadlineEdits { automatic: staged, ..edits() });
+        assert_eq!(deadlines.next_expiry(), Some(5));
+        assert_eq!(deadlines.fired_expiries(5, std::num::NonZeroUsize::MIN), vec![early.clone()]);
+        assert!(deadlines.fired_expiries(4, std::num::NonZeroUsize::MIN).is_empty());
+
+        deadlines.stage_automatic(&[AutomaticExpiryEdits::retiring([early.clone()])]);
+        assert_eq!(deadlines.fired_expiries(i64::MAX, std::num::NonZeroUsize::new(4).unwrap()), vec![late.clone()]);
+        assert_eq!(deadlines.moved_expiries(&|address: &RowAddress| address.row_key == b"b"), BTreeSet::from([late.clone()]));
+        deadlines.stage_automatic(&[AutomaticExpiryEdits::adopting([early.clone()]), AutomaticExpiryEdits::adopting([early.clone()])]);
+        assert_eq!(deadlines.next_expiry(), Some(5), "an adoption repeated adds nothing more");
+        deadlines.stage_automatic(&[AutomaticExpiryEdits::dropping(BTreeSet::from([late.row.table.clone()]))]);
+        assert_eq!(deadlines.next_expiry(), None);
     }
 
     #[tokio::test]

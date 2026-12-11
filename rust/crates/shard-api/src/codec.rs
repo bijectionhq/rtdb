@@ -305,8 +305,10 @@ fn frame(frame: &ShardFrame) -> Result<pb::Frame> {
     Ok(pb::Frame { version: frame.version.0, record: record_bytes(&frame.record)?, sections: sections_bytes(&frame.sections)? })
 }
 
+/// A frame from the wire carries no automatic-expiry delta: only the deciding owner's own append stages one, in process
+/// (SHARD-v2 R69), and a participant publishes its copy's delta as it folds the copy.
 fn frame_from(wire: &pb::Frame) -> Result<ShardFrame> {
-    Ok(ShardFrame { version: Version(wire.version), record: Record::decode(&wire.record)?, sections: sections_from(&wire.sections)? })
+    Ok(ShardFrame::record(Version(wire.version), Record::decode(&wire.record)?).with_sections(sections_from(&wire.sections)?))
 }
 
 pub fn batch(batch: &FrameBatch) -> Result<pb::FrameBatch> {
