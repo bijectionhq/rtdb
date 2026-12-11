@@ -13,7 +13,7 @@
         "rust/crates/shard/src/multi/home/control.rs"
       ],
       "require": {
-        "on-demand admission checks its target against the durable Mark under the append lock (R79 §3.6)": "if\\s+cover\\.is_some_and\\(\\|target\\|\\s+self\\.marks\\.durable_w\\(\\)\\s+>=\\s+target\\)[\\s\\S]*?state\\.compose_control\\(\\&prefix,\\s+\\&request\\.entry,\\s+top\\)\\?"
+        "on-demand admission checks its target against the durable Mark under the append lock (R79 §3.6)": "MarkPurpose::Cover\\(target\\) if self\\.marks\\.durable_w\\(\\) >= \\*target => return Ok\\(None\\),[\\s\\S]*?let mut state = self\\.lock\\(\\);\\s*let top = state\\.sequencer\\.last\\(\\);[\\s\\S]*?state\\.compose_control\\(\\&prefix,\\s+\\&request\\.entry,\\s+top\\)\\?"
       }
     },
     {

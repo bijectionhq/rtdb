@@ -1,0 +1,48 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/mark.rs"
+      ],
+      "require": {
+        "HC3 prime raises the sequencer floor to the maximum of the line and witnessed lower bound": "let time = self\\.times\\.at\\(w\\)\\.into_iter\\(\\)\\.chain\\(self\\.previous\\)\\s*\\.chain\\(\\(witnessed != Timestamp::MIN\\)\\.then_some\\(witnessed\\)\\)\\.max\\(\\);\\s*self\\.previous = time;\\s*let time_floor = time\\.map\\(\\|time\\| time\\.0\\);",
+        "the park Mark lists the full grant vector": "let full = force_full \\|\\| self\\.since_full\\.is_none_or",
+        "park checks both unsettled grants and owed copies": "fn park_grants_settled[\\s\\S]*?self\\.outstanding\\.values\\(\\)\\.all\\(BTreeSet::is_empty\\)\\s*&& !self\\.xacts\\.undecided_through\\(top\\)\\s*&& self\\.xacts\\.owed_entries\\(&BTreeSet::new\\(\\), true\\)\\.is_empty\\(\\)\\s*&& Home::complete_in\\(self, ShardId::HOME, top\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "a successor uses the durable Mark floor as a grant predecessor": "let last_time = last_time\\.into_iter\\(\\)[\\s\\S]*?\\.chain\\(meta\\.shard_placement\\(\\)\\.mark_time_floor\\(\\)\\.map\\(Timestamp\\)\\)\\s*\\.max\\(\\);[\\s\\S]*?previous: last_time,",
+        "an in-flight park Mark closes grant admission": "state\\.park_mark\\.admit_grant\\(\\)\\?;\\s*let after = Predecessor"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/control.rs"
+      ],
+      "require": {
+        "the control slot checks settlement before composing the park Mark": "MarkPurpose::Park if !self\\.park_grants_settled\\(top\\) => \\{\\s*return Err",
+        "a durable park Mark is the last entry in the Control stream": "state\\.park_mark = ParkMark::Sealed;\\s*for waiting in state\\.controls\\.drain\\(\\.\\.\\) \\{\\s*drop\\(waiting\\.reply\\.send\\(Err\\(parking\\(\\)\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "park writes the covering Control Mark only after successful merge and only after Prepare": "parks_as_one\\(&self\\.home, home_writer\\)\\?;\\s*if !self\\.home\\.placement\\(\\)\\.is_absent\\(\\) \\{\\s*self\\.home\\.write_park_mark\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/speculation.rs"
+      ],
+      "require": {
+        "the aligned writer resumes at or above the durable Mark floor": "let mark_floor = self\\.durable\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.mark_time_floor\\(\\)\\.map\\(Timestamp\\);\\s*let previous = \\(predecessor\\.basis\\.position\\(\\) > 0\\)\\.then_some\\(predecessor\\.system_time\\)\\.max\\(mark_floor\\)"
+      }
+    }
+  ]
+}

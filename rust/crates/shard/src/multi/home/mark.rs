@@ -30,11 +30,11 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Weak, atomic::Ordering}, time::{Duration, Instant}};
 
 use rtdb_format::log_record::shard::{LastGrant, MarkGrant, MarkIssued, ShardId, ShardRecord};
-use rtdb_value::{error::{Anomaly, Result}, coord::Version};
+use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 use crate::Registration;
 use super::super::xacts::XactLedger;
-use super::{Bound, DbHead, Home, HomeState, control::Control};
+use super::{Bound, DbHead, Home, HomeState, control::{Control, MarkPurpose}};
 
 /// K: every K-th Mark is full, and the first is.
 pub const MARK_FULL_EVERY: u32 = 16;
@@ -95,8 +95,8 @@ impl MarkLedger {
 
     /// The Mark's `last_grant`, for a Mark written at `w` over the vector `vector` and the transactions `xacts` holds
     /// open: full when it is the first, the K-th, or follows a lost one, else the delta of what changed.
-    fn compose(&mut self, w: Version, vector: BTreeMap<ShardId, Version>, xacts: &XactLedger) -> LastGrant {
-        let full = self.since_full.is_none_or(|since| since + 1 >= MARK_FULL_EVERY);
+    fn compose(&mut self, w: Version, vector: BTreeMap<ShardId, Version>, xacts: &XactLedger, force_full: bool) -> LastGrant {
+        let full = force_full || self.since_full.is_none_or(|since| since + 1 >= MARK_FULL_EVERY);
         let entries = xacts.owed_entries(&self.listed_xacts, full);
         let listing: BTreeSet<Version> = entries.iter().map(|(v, _)| *v).collect();
         let lists_home = entries.iter().any(|(_, grant)| grant.shard == ShardId::HOME);
@@ -271,7 +271,17 @@ impl Home {
     }
 
     pub(super) async fn write_mark(self: &Arc<Self>) -> Result<Bound> {
-        let landed = self.append_control(Control::Mark { cover: None }).await?
+        self.write_unconditional_mark(MarkPurpose::Refresh).await
+    }
+
+    /// Writes a full covering Mark after the placed runtime has stopped its owner lanes and merged them into Home.
+    pub(crate) async fn write_park_mark(self: &Arc<Self>) -> Result<Bound> {
+        self.request_mark(MarkPurpose::Park).await?
+            .ok_or_else(|| stopped("Home's park Mark had no frame"))
+    }
+
+    async fn write_unconditional_mark(self: &Arc<Self>, purpose: MarkPurpose) -> Result<Bound> {
+        let landed = self.request_mark(purpose).await?
             .ok_or_else(|| stopped("Home's unconditional Mark had no frame"))?;
         self.retain_placement_mark().await?;
         Ok(landed)
@@ -280,9 +290,17 @@ impl Home {
     /// Waits until a Mark covering `through` is durable, clamped to the last granted version.
     pub async fn mark_through(self: &Arc<Self>, through: Version) -> Result<Version> {
         let target = through.min(self.lock().sequencer.last());
-        self.append_control(Control::Mark { cover: Some(target) }).await?;
+        if self.marked_through() < target {
+            self.request_mark(MarkPurpose::Cover(target)).await?;
+        }
         self.retain_placement_mark().await?;
         Ok(self.lock().marks.durable_w())
+    }
+
+    async fn request_mark(self: &Arc<Self>, purpose: MarkPurpose) -> Result<Option<Bound>> {
+        // Witness before joining the control queue, so a clock round cannot hold up an independent Lease.
+        let (witnessed, _) = self.log.commit_window(Timestamp::MAX).await?;
+        self.append_control(Control::Mark { purpose, witnessed }).await
     }
 
     /// Registers a follower or a feed with home (SHARD-v2 §3): while any registration is live and some grant is
@@ -370,13 +388,24 @@ impl Home {
 }
 
 impl HomeState {
-    pub(super) fn compose_mark(&mut self, prefix: &DbHead, w: Version) -> Result<ShardRecord> {
+    pub(super) fn park_grants_settled(&self, top: Version) -> bool {
+        self.outstanding.values().all(BTreeSet::is_empty)
+            && !self.xacts.undecided_through(top)
+            && self.xacts.owed_entries(&BTreeSet::new(), true).is_empty()
+            && Home::complete_in(self, ShardId::HOME, top)
+    }
+
+    pub(super) fn compose_mark(&mut self, prefix: &DbHead, w: Version, witnessed: Timestamp, force_full: bool) -> Result<ShardRecord> {
         let epoch = self.sequencer.home_epoch().0;
         let tenure_from = self.control_tenure_from(prefix);
         let vector = last_grants(self);
-        let last_grant = self.marks.compose(w, vector, &self.xacts);
+        let last_grant = self.marks.compose(w, vector, &self.xacts, force_full);
         let fold = prefix.shard_placement().compose_control_mark_fold(w.0, &last_grant, epoch, tenure_from)?;
-        let time_floor = self.times.at(w).map(|time| time.0);
+        // The Control slot holds the sequencer lock from capturing w through reserving this time floor.
+        let time = self.times.at(w).into_iter().chain(self.previous)
+            .chain((witnessed != Timestamp::MIN).then_some(witnessed)).max();
+        self.previous = time;
+        let time_floor = time.map(|time| time.0);
         let issued = if last_grant.is_full() {
             prefix.shard_placement().issued_bounds().map(|(shard, version)| MarkIssued { shard, version }).collect()
         } else {

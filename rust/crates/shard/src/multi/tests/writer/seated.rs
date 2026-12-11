@@ -914,6 +914,8 @@ async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_s
     // A park merges shard 1 into home, hands the log back to today's writer and parks at one shard.
     writer.flush_writer().park().await.unwrap();
     assert!(writer.sharded().is_none());
+    let parked_mark = writer.head().meta.shard_placement().mark_w().unwrap();
+    assert!(parked_mark >= placed.basis.position().max(homed.basis.position()));
     assert!(matches!(writer.role(), rtdb_writer::Role::Writer(_)), "today's writer took the log back");
     assert_eq!(super::visible_docs(&writer).await, 2, "home holds both shards' rows after the merge");
     assert_eq!(writer.head().meta.census_aggregate().ungrouped(), totals);

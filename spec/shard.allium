@@ -153,8 +153,12 @@ entity ControlSlot {
     allocated_version: Boolean
     advances_home: Boolean
     line_time_at_mark_top: Integer?
+    witnessed_mark_time: Integer?
     sealed_mark_time: Integer?
-
+    subsequent_grant_time: Integer?
+    is_park_mark: Boolean
+    grants_settled: Boolean
+    full_grant_vector: Boolean
     invariant ControlDoesNotAdvanceHome {
         not allocated_version and not advances_home
     }
@@ -164,8 +168,14 @@ entity ControlSlot {
         ready_lease implies not lease_delayed_by_mark
     }
 
-    invariant MarkSealsItsLineTime {
-        mark_composed implies sealed_mark_time == line_time_at_mark_top
+    invariant MarkSealsItsWitnessedFloor {
+        (mark_composed and line_time_at_mark_top != null) implies sealed_mark_time >= line_time_at_mark_top
+        (mark_composed and witnessed_mark_time != null) implies sealed_mark_time >= witnessed_mark_time
+        (sealed_mark_time != null and subsequent_grant_time != null) implies subsequent_grant_time >= sealed_mark_time
+    }
+
+    invariant ParkMarkCoversSettledGrants {
+        (mark_composed and is_park_mark) implies grants_settled and full_grant_vector
     }
 }
 
@@ -803,17 +813,23 @@ entity OwnerCensusAppend {
     }
 }
 
--- R87 §2.3 R96: the Mark records the line time at w when Home holds a timed grant at or below it.
+-- R87 §2.13-C HC3′: under the sequencer lock, the Mark captures w and records the maximum of the line time and keeper-witnessed lower bound.
+-- Home raises its grant floor in the same step, and a successor begins at or above the floor retained by the newest durable Mark.
+-- A placed park composes a full Control Mark after all grants and owed copies settle, before handing the log back to the aligned writer.
+-- The aligned writer also reads the durable Mark floor when it next assigns a time.
 -- The placement snapshot keeps the optional time floor in the Mark fold payload at the same w as its folded last-grant vector.
 -- The current payload carries the same scan coverage and a floor-presence bit for every Mark, including a Mark with no floor.
--- A Mark lacking a known line time supplies no time evidence.
+-- A Mark lacking both a line time and a witnessed lower bound supplies no time evidence.
 -- MOVED (mark-fold-replay, shard-records): the fold and record admission binding includes the extra field and still verifies the same R79 digest.
 entity DurableMarkTime {
     recorded_time: Integer?
     latest_timed_grant_at_or_below_w: Integer?
+    witnessed_lower_bound: Integer?
 
     invariant MarkCarriesItsLineTime {
-        recorded_time == latest_timed_grant_at_or_below_w
+        (latest_timed_grant_at_or_below_w != null) implies recorded_time >= latest_timed_grant_at_or_below_w
+        (witnessed_lower_bound != null) implies recorded_time >= witnessed_lower_bound
+        recorded_time == latest_timed_grant_at_or_below_w or recorded_time == witnessed_lower_bound
     }
 }
 

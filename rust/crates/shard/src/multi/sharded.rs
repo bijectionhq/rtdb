@@ -1252,6 +1252,9 @@ impl Sharded {
         }
         let home_writer = self.writers.get(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         parks_as_one(&self.home, home_writer)?;
+        if !self.home.placement().is_absent() {
+            self.home.write_park_mark().await?;
+        }
         Ok(merged)
     }
 

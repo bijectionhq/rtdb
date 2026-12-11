@@ -326,8 +326,10 @@ impl SpeculativeHead {
         use rtdb_tx::{system_time::TimeRefusal, time::{SystemTime, assign}};
 
         let predecessor = self.predecessor();
-        let previous = (predecessor.basis.position() > 0)
-            .then(|| SystemTime::from_persisted(predecessor.system_time))
+        // A placed database can hand the log back to the aligned writer when it parks.
+        let mark_floor = self.durable.head().meta.shard_placement().mark_time_floor().map(Timestamp);
+        let previous = (predecessor.basis.position() > 0).then_some(predecessor.system_time).max(mark_floor)
+            .map(SystemTime::from_persisted)
             .transpose()
             .map_err(|_| TimeRefusal::Exhausted)?;
         assign(previous, witnessed).map(SystemTime::into_persisted).map_err(|_| TimeRefusal::Exhausted)

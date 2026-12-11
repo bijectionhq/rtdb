@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/home/mark.rs"
       ],
       "require": {
-        "a Mark carries the timed grant at its own cut (R87 §2.3 R96)": "let\\s+time_floor\\s+=\\s+self\\.times\\.at\\(w\\)\\.map\\(\\|time\\|\\s+time\\.0\\);[\\s\\S]*?fold,\\s+time_floor,\\s+tenure_from,"
+        "a Mark carries the timed grant at its own cut (R87 §2.3 R96)": "let time = self\\.times\\.at\\(w\\)\\.into_iter\\(\\)\\.chain\\(self\\.previous\\)\\s*\\.chain\\(\\(witnessed != Timestamp::MIN\\)\\.then_some\\(witnessed\\)\\)\\.max\\(\\);\\s*self\\.previous = time;\\s*let time_floor = time\\.map\\(\\|time\\| time\\.0\\);[\\s\\S]*?fold,\\s+time_floor,\\s+tenure_from,"
       }
     },
     {

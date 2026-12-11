@@ -96,7 +96,7 @@
         "rust/crates/shard/src/multi/home/mark.rs"
       ],
       "require": {
-        "the first Mark is full and so is every K-th": "let\\s+full\\s*=\\s*self\\.since_full\\.is_none_or\\(\\|since\\|\\s*since\\s*\\+\\s*1\\s*>=\\s*MARK_FULL_EVERY\\);"
+        "the first Mark is full and so is every K-th": "let\\s+full\\s*=\\s*force_full\\s*\\|\\|\\s*self\\.since_full\\.is_none_or\\(\\|since\\|\\s*since\\s*\\+\\s*1\\s*>=\\s*MARK_FULL_EVERY\\);"
       }
     },
     {
@@ -160,7 +160,7 @@
         "rust/crates/shard/src/multi/home/mark.rs"
       ],
       "require": {
-        "on demand a reader's ask waits for a durable Mark at or above its version, clamped to what was granted": "let\\s+target\\s+=\\s+through\\.min\\(self\\.lock\\(\\)\\.sequencer\\.last\\(\\)\\);[\\s\\S]*?self\\.append_control\\(Control::Mark\\s+\\{\\s+cover:\\s+Some\\(target\\)\\s+\\}\\)\\.await\\?;[\\s\\S]*?Ok\\(self\\.lock\\(\\)\\.marks\\.durable_w\\(\\)\\)"
+        "on demand a reader's ask waits for a durable Mark at or above its version, clamped to what was granted": "let\\s+target\\s*=\\s*through\\.min\\(self\\.lock\\(\\)\\.sequencer\\.last\\(\\)\\);\\s*if self\\.marked_through\\(\\) < target \\{\\s*self\\.request_mark\\(MarkPurpose::Cover\\(target\\)\\)\\.await\\?;\\s*\\}[\\s\\S]*?Ok\\(self\\.lock\\(\\)\\.marks\\.durable_w\\(\\)\\)"
       }
     },
     {

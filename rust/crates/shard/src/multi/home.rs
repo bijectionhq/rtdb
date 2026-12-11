@@ -172,6 +172,7 @@ struct HomeState {
     deferred: Vec<Queued>,
     appending: bool,
     controls: VecDeque<control::Requested>,
+    park_mark: control::ParkMark,
     control_tail: Option<(Version, u32)>,
     tenure_start: u64,
     /// The cross-shard transactions in flight (SHARD-v2 §4).
@@ -578,10 +579,12 @@ impl Home {
         // until its stream holds a frame above it. It writes a lease of its own before granting any such shard.
         let lease = meta.shard_placement().lease();
         let last = lease.map_or(last, |lease| last.max(Version(lease.through_version)));
-        let last_time = match lease {
-            Some(lease) => Some(last_time.map_or(Timestamp(lease.through_micros), |time| time.max(Timestamp(lease.through_micros)))),
-            None => last_time,
-        };
+        // HC3′: replay checks a committed Mark header against the floor its record carries.
+        // A checkpoint retains that same floor when the Control frame has been trimmed.
+        let last_time = last_time.into_iter()
+            .chain(lease.map(|lease| Timestamp(lease.through_micros)))
+            .chain(meta.shard_placement().mark_time_floor().map(Timestamp))
+            .max();
         let commit_ts = meta.census_fold().moment_time().max(last_commit_ts);
         let meta_mark_w = meta.shard_placement().mark_w().unwrap_or(0);
         // SHARD-v2 §7: a resumed home registers no grant until every shard that writes its own log has registered its
@@ -643,6 +646,7 @@ impl Home {
                 deferred: Vec::new(),
                 appending: false,
                 controls: VecDeque::new(),
+                park_mark: control::ParkMark::Open,
                 control_tail,
                 tenure_start: last.0.saturating_add(1),
                 xacts,
@@ -1482,6 +1486,7 @@ impl Home {
     fn take(&self, state: &mut HomeState, seat: Seat, gate: GlobalGate, asks: &[GrantRequest], timed: bool, named: &[ShardId])
         -> Result<Vec<rtdb_writer::sequencer::Grant>>
     {
+        state.park_mark.admit_grant()?;
         let after = Predecessor { next_lsn: self.log.next(), time: state.previous };
         let grants = state.sequencer.grant_to(seat, self.stream, after, gate, asks)?;
         // One round of the sequencer: it shortens the gap after the last gate window, whose waiting global wakes on it.

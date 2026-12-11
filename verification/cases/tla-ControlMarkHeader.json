@@ -22,6 +22,11 @@
       "name": "tlc-control-mark-reject-regression",
       "config": "verification/tla/ControlMarkHeaderRejectPhysicalRegression.cfg",
       "violation": "ControlInterleaveIsAccepted"
+    },
+    {
+      "name": "tlc-control-mark-forget-successor-floor",
+      "config": "verification/tla/ControlMarkHeaderForgetSuccessorFloor.cfg",
+      "violation": "LaterGrantsCoverMarkTime"
     }
   ]
 }

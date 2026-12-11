@@ -50,7 +50,7 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "a home over a lease resumes above its version and time": "let\\s+lease\\s*=\\s*meta\\.shard_placement\\(\\)\\.lease\\(\\);\\s*let\\s+last\\s*=\\s*lease\\.map_or\\(last,\\s*\\|lease\\|\\s*last\\.max\\(Version\\(lease\\.through_version\\)\\)\\);\\s*let\\s+last_time\\s*=\\s*match\\s+lease\\s*\\{\\s*Some\\(lease\\)\\s*=>\\s*Some\\(last_time\\.map_or\\(Timestamp\\(lease\\.through_micros\\),\\s*\\|time\\|\\s*time\\.max\\(Timestamp\\(lease\\.through_micros\\)\\)\\)\\),",
+        "a home over a lease resumes above its version and time": "let\\s+lease\\s*=\\s*meta\\.shard_placement\\(\\)\\.lease\\(\\);\\s*let\\s+last\\s*=\\s*lease\\.map_or\\(last,\\s*\\|lease\\|\\s*last\\.max\\(Version\\(lease\\.through_version\\)\\)\\);\\s*(?://[^\\n]*\\n\\s*)*let\\s+last_time\\s*=\\s*last_time\\.into_iter\\(\\)\\s*\\.chain\\(lease\\.map\\(\\|lease\\| Timestamp\\(lease\\.through_micros\\)\\)\\)\\s*\\.chain\\(meta\\.shard_placement\\(\\)\\.mark_time_floor\\(\\)\\.map\\(Timestamp\\)\\)\\s*\\.max\\(\\);",
         "a version of the old lease above the stream's head is not complete": "fn\\s+below_lost_lease\\(state:\\s*&HomeState,\\s*shard:\\s*ShardId,\\s*v:\\s*Version\\)\\s*->\\s*bool\\s*\\{\\s*state\\.own\\.unknown_through\\.get\\(&shard\\)\\.is_some_and\\(\\|floor\\|\\s*v\\s*<=\\s*\\*floor\\)\\s*&&\\s*!state\\.streams\\.get\\(&shard\\)\\.is_some_and\\(\\|head\\|\\s*\\*head\\s*>=\\s*v\\)\\s*\\}"
       }
     },

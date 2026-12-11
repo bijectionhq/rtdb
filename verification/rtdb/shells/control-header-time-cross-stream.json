@@ -6,7 +6,7 @@
       ],
       "require": {
         "HC3 composes the Mark at the version stamped under the Control lock": "let mut state = self\\.lock\\(\\);\\s*let top = state\\.sequencer\\.last\\(\\);[\\s\\S]*?frame_coordinates\\(FrameStream::Control, top, ordinal, at\\)\\?;\\s*let Some\\(record\\) = state\\.compose_control\\(&prefix, &request\\.entry, top\\)\\?",
-        "HC3 takes the composed Mark record from the stamped top": "Control::Mark \\{ cover \\} => \\{[\\s\\S]*?self\\.compose_mark\\(prefix, top\\)\\?"
+        "HC3 takes the composed Mark record from the stamped top": "Control::Mark \\{ purpose, witnessed \\} => \\{[\\s\\S]*?self\\.compose_mark\\(prefix, top, \\*witnessed, matches!\\(purpose, MarkPurpose::Park\\)\\)\\?"
       }
     },
     {

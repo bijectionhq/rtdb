@@ -3791,3 +3791,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: Placed-only encoding PO-1, NOTE-final §9, `spec/shard.allium`, the existing N=1 frame golden.
 - mutation-controls: Add a field to the existing Anchor effect descriptor, add a fixed owner section to transaction metadata, or move a placed-only family to the open inventory.
 - shell classifications: MOVED — `tenancy-descriptors-frozen` is shared as `placed-only-descriptors-frozen`, including its three existing mutants. LOST — none.
+
+## R87 §2.13-C.1 HC3′ and the park covering Mark
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{home.rs,home/control.rs,home/mark.rs,sharded.rs}`, `rust/crates/writer/src/speculation.rs`, `verification/tla/ControlMarkHeader.tla`
+- obligation: A Mark seals the greatest available line time and keeper-witnessed lower bound while holding the grant lock for the same top. Later grants and the successor, including the aligned writer after merge-back, respect that bound. The full park Mark follows settlement of every grant and copy and ends Control appends before parking publishes its root.
+- maps-to: R87 C.1 HC3′, C.8 r2-m4 and r2-m7, SHARD-v2 V11, `owner-page-mark`, `control-header-time-cross-stream`, `spec/shard.allium` `ControlSlot` and `DurableMarkTime`.
+- mutation-controls: Ignore the witnessed clock, skip raising or recovering the grant floor, mark before settlement, use a delta at park, leave grant admission open during park, or park without a Mark.
+- shell classifications: MOVED — HC3, Mark admission and first-opening retention remain bound at the stamped top; Home resume and aligned assignment preserve their existing lease and predecessor premises alongside the new floor. LOST — none.

@@ -18239,7 +18239,7 @@ class ShellTests(unittest.TestCase):
             ('home binds the epoch-free principal before asking for a Mark (R79 §3.6)',
              'let _turn = home.principal_marks.enter(principal)?;', ('',)),
             ('on-demand admission checks its target against the durable Mark under the append lock (R79 §3.6)',
-             'if cover.is_some_and(|target| self.marks.durable_w() >= target)', ('if false {', 'if cover.is_some_and(|target| self.marks.durable_w() > target)')),
+             'MarkPurpose::Cover(target) if self.marks.durable_w() >= *target', ('MarkPurpose::Cover(target) if false', 'MarkPurpose::Cover(target) if self.marks.durable_w() > *target')),
             ('a remote Mark preserves its admitted principal digest (R79 §3.6)',
              'endpoint.mark(Version(q.through), principal)', ('endpoint.mark(Version(q.through), None)',)),
             ('a certified replica reads home’s head basis under a head certificate (R79 §3.5)',
@@ -18341,7 +18341,7 @@ class ShellTests(unittest.TestCase):
     def test_mark_time_floor_uses_the_line_and_survives_replay(self):
         for law, original, replacement in (
             ("a Mark carries the timed grant at its own cut (R87 §2.3 R96)",
-             "let time_floor = self.times.at(w).map(|time| time.0);", "let time_floor = Some(lease_t);"),
+             "let time_floor = time.map(|time| time.0);", "let time_floor = Some(lease_t);"),
             ("the optional time floor has an additive wire tag and round-trips (R87 §2.3 R96)",
              "fold, time_floor: mark.time_floor,", "fold, time_floor: None,"),
             ("the checkpoint keeps the floor only for its own Mark (R87 §2.3 R96)",
@@ -24746,8 +24746,8 @@ class ShellTests(unittest.TestCase):
              "state.compose_control(&prefix, &request.entry, top)?",
              ("state.compose_control(&prefix, &request.entry, Version(0))?",)),
             ("HC3 takes the composed Mark record from the stamped top",
-             "self.compose_mark(prefix, top)?",
-             ("self.compose_mark(prefix, Version(0))?",)),
+             "self.compose_mark(prefix, top, *witnessed, matches!(purpose, MarkPurpose::Park))?",
+             ("self.compose_mark(prefix, Version(0), *witnessed, matches!(purpose, MarkPurpose::Park))?",)),
             ("HC3 encodes only the optional line time of the Control Mark",
              "return ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(*time));",
              ("return ContinuingTime::Untimed;", "return ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(0));")),
@@ -24765,6 +24765,31 @@ class ShellTests(unittest.TestCase):
               "    let start = first_batch.previous_last;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_owner_page_mark_mutants(self):
+        for law, original, mutants in (
+            ("HC3 prime raises the sequencer floor to the maximum of the line and witnessed lower bound",
+             "self.previous = time;", ("let _ = time;",)),
+            ("HC3 prime raises the sequencer floor to the maximum of the line and witnessed lower bound",
+             ".then_some(witnessed)).max();", (".then_some(witnessed)).min();",)),
+            ("a successor uses the durable Mark floor as a grant predecessor",
+             ".chain(meta.shard_placement().mark_time_floor().map(Timestamp))", ("",)),
+            ("the aligned writer resumes at or above the durable Mark floor",
+             ".then_some(predecessor.system_time).max(mark_floor)", (".then_some(predecessor.system_time)",)),
+            ("the park Mark lists the full grant vector",
+             "force_full || self.since_full.is_none_or", ("self.since_full.is_none_or",)),
+            ("the control slot checks settlement before composing the park Mark",
+             "MarkPurpose::Park if !self.park_grants_settled(top)", ("MarkPurpose::Park if false",)),
+            ("park writes the covering Control Mark only after successful merge and only after Prepare",
+             "self.home.write_park_mark().await?;", ("",)),
+            ("an in-flight park Mark closes grant admission",
+             "state.park_mark.admit_grant()?;", ("",)),
+            ("a durable park Mark is the last entry in the Control stream",
+             "state.park_mark = ParkMark::Sealed;", ("state.park_mark = ParkMark::Open;",)),
+            ("park checks both unsettled grants and owed copies",
+             "self.outstanding.values().all(BTreeSet::is_empty)", ("true",)),
+        ):
+            self.check_rejected_replacements("owner-page-mark", law, original, mutants)
 
     def test_r87_coordinator_trim_reads_every_durable_participant(self):
         shell = "coordinator-trim-x9"

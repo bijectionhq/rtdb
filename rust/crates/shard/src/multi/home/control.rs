@@ -7,13 +7,45 @@ use rtdb_format::log_record::shard::{ScopedErase, ShardRecord};
 use rtdb_history::mark_fold::SegmentEntry;
 
 use super::{Bound, DbHead, FrameStream, Home, HomeState, LoggedFrame, Record, ShardId, Version, own::Lease, oneshot};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 pub(super) enum Control {
     Lease(Lease),
     ScopedGrant { version: Version, coordinator: ShardId, participants: Vec<ShardId>, scope: ScopedErase },
     OwnerSegment { entry: SegmentEntry, seat: Option<String> },
-    Mark { cover: Option<Version> },
+    Mark { purpose: MarkPurpose, witnessed: Timestamp },
+}
+
+pub(super) enum MarkPurpose {
+    Refresh,
+    Cover(Version),
+    Park,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ParkMark {
+    Open,
+    Sealing,
+    Sealed,
+}
+
+impl ParkMark {
+    pub(super) fn admit_grant(self) -> Result<()> {
+        match self {
+            Self::Open => Ok(()),
+            Self::Sealing | Self::Sealed => Err(parking()),
+        }
+    }
+}
+
+fn parking() -> Anomaly {
+    Anomaly::from_code(rtdb_writer::errors::PARKING, "Home is sealing its park")
+}
+
+impl Control {
+    fn covers_park(&self) -> bool {
+        matches!(self, Self::Mark { purpose: MarkPurpose::Park, .. })
+    }
 }
 
 pub(super) struct Requested {
@@ -108,11 +140,16 @@ impl HomeState {
                     shard, epoch: entry.epoch, segment: entry.segment, genesis_digest: entry.genesis_digest, base_lsn: entry.base_lsn,
                 }
             }
-            Control::Mark { cover } => {
-                if cover.is_some_and(|target| self.marks.durable_w() >= target) {
-                    return Ok(None);
+            Control::Mark { purpose, witnessed } => {
+                match purpose {
+                    MarkPurpose::Cover(target) if self.marks.durable_w() >= *target => return Ok(None),
+                    MarkPurpose::Park if !self.park_grants_settled(top) => {
+                        return Err(Anomaly::from_code(rtdb_writer::errors::PARK_UNSETTLED,
+                            "Home still has unsettled grants or copies at park"));
+                    }
+                    MarkPurpose::Refresh | MarkPurpose::Cover(_) | MarkPurpose::Park => {}
                 }
-                self.compose_mark(prefix, top)?
+                self.compose_mark(prefix, top, *witnessed, matches!(purpose, MarkPurpose::Park))?
             }
         };
         Ok(Some(record))
@@ -138,6 +175,9 @@ impl Home {
         let (reply, answer) = oneshot::channel();
         let lead = {
             let mut state = self.lock();
+            if state.park_mark == ParkMark::Sealed {
+                return Err(parking());
+            }
             state.controls.push_back(Requested { entry, reply });
             state.control_ready() && !std::mem::replace(&mut state.appending, true)
         };
@@ -178,6 +218,9 @@ impl Home {
                     })();
                     match composed {
                         Ok(Some((at, coordinates, record, folded))) => {
+                            if request.entry.covers_park() {
+                                state.park_mark = ParkMark::Sealing;
+                            }
                             tail = Some((top, coordinates.ordinal));
                             prefix = folded.clone();
                             frames.push(Composed { request, at, version: top, ordinal: coordinates.ordinal,
@@ -215,6 +258,7 @@ impl Home {
                     }
                     (Err(_), Ok(Some(_))) => {
                         if matches!(frame.request.entry, Control::Mark { .. }) { state.marks.failed(); }
+                        if frame.request.entry.covers_park() { state.park_mark = ParkMark::Open; }
                         state.controls.push_back(frame.request);
                         continue;
                     }
@@ -224,6 +268,16 @@ impl Home {
                     state.record_control(&frame);
                 } else if matches!(frame.request.entry, Control::Mark { .. }) {
                     state.marks.failed();
+                }
+                if frame.request.entry.covers_park() {
+                    if bound.is_ok() {
+                        state.park_mark = ParkMark::Sealed;
+                        for waiting in state.controls.drain(..) {
+                            drop(waiting.reply.send(Err(parking())));
+                        }
+                    } else {
+                        state.park_mark = ParkMark::Open;
+                    }
                 }
                 drop(frame.request.reply.send(bound));
             }
@@ -239,8 +293,61 @@ impl Home {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicI64, Ordering};
     use rtdb_history::frame_header::FrameCoordinates;
-    use rtdb_value::{coord::WriterEpoch, timestamp::Timestamp};
+    use rtdb_value::coord::WriterEpoch;
+
+    #[tokio::test]
+    async fn a_quiet_mark_raises_the_current_and_resumed_grant_floor() {
+        let clock = Arc::new(AtomicI64::new(10));
+        let lower = Arc::clone(&clock);
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(1))
+            .with_lower(Arc::new(move || Timestamp(lower.load(Ordering::SeqCst)))));
+        let coordinates = FrameCoordinates::default();
+        let home = Home::new(log.clone(), coordinates, WriterEpoch(7), Version(0), DbHead::genesis([1; 16]));
+        let (prepare, _) = home.begin_prepare(ShardId(1), uuid::Uuid::from_u128(1)).unwrap();
+        let prepared = prepare.commit().await.unwrap();
+        clock.store(500, Ordering::SeqCst);
+        let mark = home.write_mark().await.unwrap();
+        assert_eq!(mark.through, prepared.through);
+        assert_eq!(home.placement().mark_time_floor(), Some(500));
+
+        let (resumed, meta) = super::super::HomeResume::of_frames(&log.frames(), DbHead::genesis([1; 16])).unwrap();
+        let successor = Home::resuming(log, coordinates, WriterEpoch(8), meta, resumed).unwrap();
+        clock.store(20, Ordering::SeqCst);
+        for home in [home, successor] {
+            let mut state = home.lock();
+            let epoch = state.sequencer.home_epoch();
+            let seat = super::super::Seat { shard: ShardId::HOME, epoch: epoch.0 };
+            let ask = super::super::GrantRequest::observed(Timestamp(20), false);
+            let grant = home.take(&mut state, seat, super::super::GlobalGate::Owner, &[ask], true, &[]).unwrap()[0];
+            assert!(grant.version > mark.through);
+            assert!(grant.time.unwrap() >= Timestamp(500));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_park_mark_waits_for_released_grants_and_covers_the_top_in_full() {
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(1)));
+        let home = Home::new(log.clone(), FrameCoordinates::default(), WriterEpoch(7), Version(0), DbHead::genesis([1; 16]));
+        let (prepare, _) = home.begin_prepare(ShardId(1), uuid::Uuid::from_u128(1)).unwrap();
+        prepare.commit().await.unwrap();
+        home.write_mark().await.unwrap();
+        let issued = {
+            let mut state = home.lock();
+            let seat = super::super::Seat { shard: ShardId::HOME, epoch: 7 };
+            let ask = super::super::GrantRequest::observed(Timestamp(50), false);
+            home.take(&mut state, seat, super::super::GlobalGate::Owner, &[ask], true, &[]).unwrap()[0].version
+        };
+        assert_eq!(home.write_park_mark().await.unwrap_err().code, rtdb_writer::errors::PARK_UNSETTLED);
+        home.release(ShardId::HOME, &[issued]);
+        home.write_mark().await.unwrap();
+        let marked = home.write_park_mark().await.unwrap();
+        assert_eq!(marked.through, issued);
+        assert!(matches!(log.frames().last().unwrap().1.record,
+            Record::Shard(ShardRecord::Mark { ref last_grant, w, .. }) if last_grant.is_full() && w == issued.0));
+        assert_eq!(home.write_mark().await.unwrap_err().code, rtdb_writer::errors::PARKING);
+    }
 
     #[tokio::test]
     async fn a_refused_registration_leaves_the_lease_and_mark_in_the_control_round() {
@@ -254,7 +361,7 @@ mod tests {
                 entry: SegmentEntry { shard: 1, epoch: 1, base_lsn: 1, segment: [0; 16], genesis_digest: [0; 32] },
                 seat: None,
             },
-            Control::Mark { cover: None },
+            Control::Mark { purpose: MarkPurpose::Refresh, witnessed: Timestamp::MIN },
         ];
         let mut replies = Vec::new();
         {
