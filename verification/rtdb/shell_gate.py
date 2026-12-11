@@ -20604,6 +20604,8 @@ class ShellTests(unittest.TestCase):
         shell = "reclaim-kernel-step"
         for law, original, replacement in (
             ("reach walks its lineage only through kernel_step::reach_step",
+             "let mut ids = BTreeMap::from([(start, 0)]);", "let mut ids = BTreeMap::new();"),
+            ("reach walks its lineage only through kernel_step::reach_step",
              "while let Some(id) = kernel_step::reach_step(&mut frontier, &mut visited, &successors) {",
              "while let Some(id) = frontier.pop() {"),
             ("reach walks its lineage only through kernel_step::reach_step",
