@@ -464,6 +464,30 @@ impl<'a> Reachability<'a> {
         Ok(())
     }
 
+    /// Reuses catalog projections only within the current judgement.
+    async fn root_objects(&mut self, root: CatalogRoot) -> Result<&BTreeSet<ObjectKey>> {
+        if !self.evidence.root_objects.contains_key(&root) {
+            self.supply(MissingEvidence::RootObjects(root)).await?;
+        }
+        Ok(&self.evidence.root_objects[&root])
+    }
+
+    /// The objects governed by the member's roots and durable retirement records.
+    async fn governed_objects(&mut self, owner: Uuid) -> Result<BTreeSet<ObjectKey>> {
+        let collection = CollectionRecords::new(self.reclamation.storage.store().as_ref());
+        let mut governed = BTreeSet::new();
+        for root in self.roots.clone() {
+            governed.extend(self.root_objects(root).await?.iter().cloned());
+        }
+        for (_, record) in collection.retirements(owner).await? {
+            governed.extend(record.retired_keys());
+        }
+        if let Some(record) = collection.final_retirement(owner).await? {
+            governed.extend(record.retired_keys());
+        }
+        Ok(governed)
+    }
+
     /// The kernel's removal decision for `key` of `db` over this pass's evidence and coverage.
     async fn decide(
         &mut self, db: Uuid, key: &ObjectKey, retirement_at: Option<u64>, claims: &Claims, ended: bool,
@@ -495,10 +519,7 @@ impl<'a> Reachability<'a> {
     async fn own_roots_reach(&mut self, db: Uuid, key: &ObjectKey) -> Result<bool> {
         self.refresh(db).await?;
         for root in self.roots.clone() {
-            if !self.evidence.root_objects.contains_key(&root) {
-                self.supply(MissingEvidence::RootObjects(root)).await?;
-            }
-            if self.evidence.root_objects.get(&root).is_some_and(|reached| reached.contains(key)) {
+            if self.root_objects(root).await?.contains(key) {
                 return Ok(true);
             }
         }
@@ -1231,8 +1252,8 @@ impl Reclamation<'_> {
         }
         collection.delete_root_register(db_id).await?;
         // A reference between databases that reaches nothing this database governs no longer holds it (SHARD-v2 R60 P1 §6).
-        self.retire_references(db_id).await?;
         let mut family = Reachability::of(self, db_id).await?;
+        self.retire_references(&mut family, db_id).await?;
         let mut collected = self.settle_records(&mut family, db_id, collection.retirements(db_id).await?, false).await?;
         if let Some(final_record) = collection.final_retirement(db_id).await? {
             let final_collected = self.settle_final_retirement(&mut family, db_id, &final_record, false).await?;
@@ -1278,47 +1299,34 @@ impl Reclamation<'_> {
         Ok((collected, progress))
     }
 
-    /// Everything `owner`'s collection governs (SHARD-v2 R60 P1 §6): what its own current roots reach, every object its pending
-    /// retirement records retire, and every object its final retirement retires. Nothing is judged by object space: a file's
-    /// space is the random allocation of the job that wrote it, never its database.
+    #[cfg(test)]
     pub(crate) async fn governed_objects(&self, owner: Uuid) -> Result<BTreeSet<ObjectKey>> {
-        let store = self.storage.store().as_ref();
-        let collection = CollectionRecords::new(store);
-        let roots = current_roots(store, owner, collection.is_disposed(owner).await?).await?;
-        let mut governed = BTreeSet::new();
-        self.reach(&roots.iter().map(|(db, through, digest)| db_root(*db, *through, *digest)).collect::<Vec<_>>(), &mut governed).await?;
-        for (_, record) in collection.retirements(owner).await? {
-            governed.extend(record.retired_keys());
-        }
-        if let Some(final_record) = collection.final_retirement(owner).await? {
-            governed.extend(final_record.retired_keys());
-        }
-        Ok(governed)
+        Reachability::of(self, owner).await?.governed_objects(owner).await
     }
 
-    /// Retires each reference to `owner` that no longer holds anything (SHARD-v2 R60 P1 §6): one whose referrer's current roots,
-    /// and those of the root of roots that lists the referrer, reach none of [`Self::governed_objects`] of `owner`. It is deleted
-    /// under the tag it was read with, so a reference a split, merge or birth wrote again since this judgement stands. A pass
-    /// over a database no reference names reads nothing more, which is every database at N = 1.
-    async fn retire_references(&self, owner: Uuid) -> Result<()> {
+    /// Retires a tagged reference only when all of its readers' current roots are disjoint from the member's governed objects.
+    async fn retire_references(&self, family: &mut Reachability<'_>, owner: Uuid) -> Result<()> {
         let store = self.storage.store().as_ref();
         let references = lineage::incoming_references(store, owner).await?;
         if references.is_empty() {
             return Ok(());
         }
         let collection = CollectionRecords::new(store);
-        let governed = self.governed_objects(owner).await?;
-        for (reference, tag) in references {
-            let mut reached = BTreeSet::new();
+        let governed = family.governed_objects(owner).await?;
+        'reference: for (reference, tag) in references {
+            family.forget_snapshots();
             for reader in reference.readers() {
                 let roots = current_roots(store, reader, collection.is_disposed(reader).await?).await?;
-                self.reach(&roots.iter().map(|(db, through, digest)| db_root(*db, *through, *digest)).collect::<Vec<_>>(), &mut reached).await?;
+                for root in roots {
+                    if !family.root_objects(root).await?.is_disjoint(&governed) {
+                        continue 'reference;
+                    }
+                }
             }
-            if reached.is_disjoint(&governed) {
-                lineage::retire_reference(store, owner, reference.referrer, &tag).await?;
-            }
+            lineage::retire_reference(store, owner, reference.referrer, &tag).await?;
         }
-        Ok(())
+        family.forget_snapshots();
+        family.refresh(owner).await
     }
 
     async fn certified_leaf_birth_release(

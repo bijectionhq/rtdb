@@ -86,6 +86,7 @@ pub fn reach(
     // The walk runs over integer ids, each an index into `members`; kernel_step::reach_step pops the frontier,
     // marks the member visited and pushes the previous member's unvisited sharing neighbours.
     let mut members = vec![start];
+    let mut ids = BTreeMap::from([(start, 0)]);
     let mut frontier = vec![0_u64];
     let mut visited = Vec::new();
     let mut successors = Vec::new();
@@ -113,7 +114,7 @@ pub fn reach(
             if protect_pages && evidence.birth_protects_page(incoming.root, key)? {
                 return Ok(Some(member));
             }
-            let parent = member_id(&mut members, incoming.database);
+            let parent = member_id(&mut members, &mut ids, incoming.database);
             if !kernel_step::is_visited(&visited, parent) && evidence.birth_shares(incoming.root, key)? {
                 successors.push(parent);
             }
@@ -123,7 +124,7 @@ pub fn reach(
                 if protect_pages && evidence.birth_protects_page(child.root, key)? {
                     return Ok(Some(child.database));
                 }
-                let id = member_id(&mut members, child.database);
+                let id = member_id(&mut members, &mut ids, child.database);
                 if !kernel_step::is_visited(&visited, id) && evidence.birth_shares(child.root, key)? {
                     successors.push(id);
                 }
@@ -136,7 +137,7 @@ pub fn reach(
         if let Some(references) = evidence.incoming_refs.get(&member) {
             for reference in references.iter().filter(|reference| reference.via != Some(member)) {
                 for reader in reference.readers() {
-                    let id = member_id(&mut members, reader);
+                    let id = member_id(&mut members, &mut ids, reader);
                     if !kernel_step::is_visited(&visited, id) && !successors.contains(&id) {
                         successors.push(id);
                     }
@@ -148,15 +149,12 @@ pub fn reach(
 }
 
 /// The walk's integer id of `database`, interning it on first sight.
-fn member_id(members: &mut Vec<Uuid>, database: Uuid) -> u64 {
-    let index = match members.iter().position(|member| *member == database) {
-        Some(index) => index,
-        None => {
-            members.push(database);
-            members.len() - 1
-        }
-    };
-    u64::try_from(index).unwrap_or(u64::MAX)
+fn member_id(members: &mut Vec<Uuid>, ids: &mut BTreeMap<Uuid, u64>, database: Uuid) -> u64 {
+    *ids.entry(database).or_insert_with(|| {
+        let id = u64::try_from(members.len()).expect("lineage member index fits in a reach id");
+        members.push(database);
+        id
+    })
 }
 
 /// Prerequisites for a disposed leaf to release its incoming birth reference when its retirement records
