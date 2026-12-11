@@ -498,6 +498,7 @@ impl ListedRoot {
 /// ([`ShardDatabases::trim`], `drop_journalled_segment`), so the settled extents tile the log and the collection evidence the
 /// shard's history floor receipt waits for advances, as it does for a shard home runs.
 pub(crate) struct SeatedTrim {
+    view: Arc<dyn HomeView>,
     pub(crate) databases: Arc<dyn ShardDatabases>,
     pub(crate) database: Uuid,
     /// The version of the shard's `Stream`: a root at or below it covers none of the shard's own log.
@@ -507,8 +508,8 @@ pub(crate) struct SeatedTrim {
 }
 
 impl SeatedTrim {
-    pub(crate) fn new(databases: Arc<dyn ShardDatabases>, database: Uuid, since: u64) -> Self {
-        Self { databases, database, since, trimmed: std::sync::Mutex::new(None) }
+    pub(crate) fn new(databases: Arc<dyn ShardDatabases>, view: Arc<dyn HomeView>, database: Uuid, since: u64) -> Self {
+        Self { view, databases, database, since, trimmed: std::sync::Mutex::new(None) }
     }
 
     /// Trims below the root `listed` holds for `writer`'s epoch.
@@ -519,19 +520,22 @@ impl SeatedTrim {
     ///   other epoch trims nothing. After a transfer the new seat's takeover fences the database's old segments as well.
     /// - The floors are home's trim's ([`trim_due`](crate::multi::sharded::trim_due)): a reader pinned on the shard, the shard's `Stream`
     ///   and the last trim, and the X9 bound: while the shard coordinates a transaction whose participants' copies are not
-    ///   all durable, home answers its version ([`HomeSide::xact_floor`]) and no root reaching that transaction's `Xact`
-    ///   trims. A home that does not answer is no answer: nothing is trimmed. The history floor and the compaction horizon
+    ///   all durable, the coordinator holds the root's trim until the participant streams or published roots cover the transaction.
+    ///   Unavailable evidence prevents trimming. The history floor and the compaction horizon
     ///   the root records already stand below the pins (`reader_lease_floor`).
     ///
     /// A trim that fails drops nothing and fails nothing: the next flush tries again.
     pub(crate) async fn after(&self, listed: &ListedRoot, writer: &ShardWriter, home: &dyn HomeSide) {
         let Some(root) = listed.at(writer.epoch()) else { return };
         let last = *self.trimmed.lock().unwrap_or_else(|error| error.into_inner());
-        let open = match home.xact_floor(writer.shard()).await {
+        if !trim_due(&root, Version(self.since), last, writer.reader().pinned(), None) {
+            return;
+        }
+        let open = match self.trim_evidence(home, writer.shard(), root.frontier).await {
             Ok(open) => open,
             Err(error) => {
                 tracing::warn!(code = %error.code, shard = writer.shard().0,
-                    "Home did not answer the shard's open transactions; its own log is not trimmed and the next flush tries again");
+                    "The shard could not read trim evidence; the next flush tries again");
                 return;
             }
         };
@@ -558,6 +562,16 @@ impl SeatedTrim {
             Err(error) => tracing::warn!(code = %error.code, shard = writer.shard().0,
                 "A seated shard's own log was not trimmed below its root; the next flush tries again"),
         }
+    }
+
+    async fn trim_evidence(&self, home: &dyn HomeSide, shard: ShardId, through: Version) -> Result<Option<Version>> {
+        if home.handoff_trim_blocked(shard).await? {
+            return Ok(Some(Version(0)));
+        }
+        let log = self.databases.reader(self.database).await?;
+        let decisions = own_tail(log.as_ref(), shard, Version(self.since), through).await?;
+        let (head, tail) = self.view.view().await?;
+        crate::multi::trim::local_xact_floor(shard, &decisions, self.databases.as_ref(), &head, tail.as_ref()).await
     }
 }
 
@@ -757,7 +771,7 @@ impl SeatedFactory {
 ///
 /// Refused `stale` where placement no longer names `seat`'s epoch: the next pass reads the new placement.
 pub async fn start_seated(
-    factory: &SeatedFactory, home: Arc<dyn HomeSide>, databases: Arc<dyn ShardDatabases>, view: &dyn HomeView, shard: ShardId, seat: Assigned,
+    factory: &SeatedFactory, home: Arc<dyn HomeSide>, databases: Arc<dyn ShardDatabases>, view: Arc<dyn HomeView>, shard: ShardId, seat: Assigned,
     scope: Option<Arc<dyn SeatScopeJobs>>,
 ) -> Result<RunningShard> {
     let (home_head, home_tail) = view.view().await?;
@@ -842,7 +856,7 @@ pub async fn start_seated(
     }
     let scope = scope.map(|jobs| SeatScope { issuer: factory.database, jobs });
     Ok(RunningShard::spawn_flushing(writer, home, seat.database, Some(Flushing {
-        flush, gate, since, trim: SeatedTrim::new(Arc::clone(&readers), seat.database, since),
+        flush, gate, since, trim: SeatedTrim::new(Arc::clone(&readers), view, seat.database, since),
     }), scope))
 }
 

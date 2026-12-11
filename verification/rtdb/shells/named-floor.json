@@ -6,7 +6,7 @@
       ],
       "require": {
         "no owner trims below an admitted named floor: a trim waits while its root's frontier lies above the lowest cursor a named hold the owner keeps (R76)": "pub\\(crate\\)\\s+fn\\s+clears_named_floor\\(root:\\s*&ShardRoot,\\s*named:\\s*Option<Version>\\)\\s*->\\s*bool\\s*\\{\\s*named\\.is_none_or\\(\\|floor\\|\\s*root\\.frontier\\s*<=\\s*floor\\)\\s*\\}",
-        "home's trim of the owners it runs takes each owner's own named floor (R76)": "\\.then\\(\\|\\|\\s*\\(\\*shard,\\s*port\\.database\\(\\),\\s*root\\.clone\\(\\)\\)\\)\\s*(?://[^\\n]*\\s*)*\\.filter\\(\\|_\\|\\s*clears_named_floor\\(root,\\s*self\\.named_floor\\(\\*shard\\)\\)\\)"
+        "home's trim of the owners it runs takes each owner's own named floor (R76)": "&& clears_named_floor\\(root, self\\.named_floor\\(\\*shard\\)\\)"
       }
     },
     {

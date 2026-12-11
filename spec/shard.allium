@@ -750,3 +750,19 @@ entity GrantVectorCompleteness {
             contiguous and asked_through <= top and last_grant <= durable_through
     }
 }
+
+-- R87 §2.4 X9: each coordinator finds the oldest retained Xact whose copy any participant still owes.
+-- The coordinator reads each named participant once per trim and accepts only its durable stream or published root through the decision.
+-- A completed merge's recorded handoff above the transaction covers the departed participant.
+-- A read failure preserves the coordinator's log.
+-- F1 still reads Home's published roots and holds every affected trim until the receiver's root covers its adoption.
+-- MOVED (own-wake, seated-trim, handed-trim): participants decide the X9 evidence by their durable heads and Home answers only F1.
+entity CoordinatorTrim {
+    dropped_decision: Boolean
+    participants_covered: Boolean
+    handoff_safe: Boolean
+
+    invariant X9 {
+        dropped_decision implies participants_covered and handoff_safe
+    }
+}

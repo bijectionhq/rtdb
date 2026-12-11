@@ -21,3 +21,5 @@ pub(crate) mod xacts;
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+mod trim;

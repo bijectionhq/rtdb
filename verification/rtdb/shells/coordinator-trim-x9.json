@@ -1,0 +1,18 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/trim.rs"],
+      "require": {
+        "the coordinator batches one durable observation per named participant (R87 X9)": "let participants: BTreeSet<_> = decisions\\.values\\(\\)\\.flatten\\(\\)\\.copied\\(\\)\\.collect\\(\\);[\\s\\S]*?try_join_all\\(participants\\.into_iter\\(\\)\\.map",
+        "every participant must have durable evidence through the decision version (R87 X9)": "participants\\.iter\\(\\)\\.any\\(\\|shard\\| heads\\.get\\(shard\\)\\.is_none_or\\(\\|head\\| head < \\*version\\)\\)",
+        "a retained decision names every copy share even when it refused (R87 X9)": "Record::Shard\\(ShardRecord::Xact \\{ v, coordinator: owner, writes, \\.\\. \\}\\) if \\*owner == coordinator => Some\\("
+      }
+    },
+    {
+      "paths": ["rust/crates/shard-api/src/service.rs"],
+      "forbid": {
+        "the old XactFloor wire declaration has no live dispatcher (R87 hard cutover)": "paths::XACT_FLOOR|fn xact_floor\\("
+      }
+    }
+  ]
+}

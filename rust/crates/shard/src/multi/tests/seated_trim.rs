@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use rtdb_fold_persisted::catalog::{ShardRoot, root_name, shard_catalog_id};
-use rtdb_format::log_record::shard::XactOutcome;
+use rtdb_format::log_record::shard::{Share, XactOutcome};
 use rtdb_value::object::ObjectRef;
 use uuid::Uuid;
 
@@ -36,7 +36,11 @@ async fn seated() -> Seated {
     let writer = loopback.database.writer_on(SHARD, 1, Arc::clone(&ports[&SHARD]) as Arc<dyn ShardPort>).await;
     let database = loopback.database_of(1);
     let since = loopback.database.home.placement().stream_of(SHARD).map_or(0, |stream| stream.since);
-    let trim = SeatedTrim::new(loopback.shards(), database, since);
+    let view = Arc::new(crate::multi::sharded::AtRestHome {
+        head: writer.head().clone(),
+        tail: Arc::new(crate::ReadTail(Arc::clone(&loopback.database.log) as Arc<dyn HomeLog>)),
+    });
+    let trim = SeatedTrim::new(loopback.shards(), view, database, since);
     let home = loopback.side(&loopback.database.home);
     let port = Arc::clone(&ports[&SHARD]);
     Seated { loopback, writer, trim, database, since, home, port }
@@ -180,7 +184,8 @@ async fn coordinate(seated: &Seated) -> ShardGrant {
 async fn decide(seated: &Seated, grant: ShardGrant) -> ShardRoot {
     seated.loopback.database.home.xact_ready(grant.version).await.unwrap();
     let record = Record::Shard(ShardRecord::Xact {
-        v: grant.version.0, transaction: [8; 32], coordinator: SHARD, outcome: XactOutcome::Refuse, writes: Vec::new(),
+        v: grant.version.0, transaction: [8; 32], coordinator: SHARD, outcome: XactOutcome::Refuse,
+        writes: [ShardId::HOME, SHARD].into_iter().map(|shard| Share { shard, payload: vec![] }).collect(),
         scoped: None,
     });
     let bound = seated.port.submit(FrameBatch {
@@ -225,18 +230,18 @@ async fn a_coordinator_keeps_its_xact_until_every_participant_s_copy_is_durable_
     seated.write(0, 3).await;
     let grant = coordinate(&seated).await;
     let v = grant.version;
-    assert_eq!(seated.loopback.database.home.xact_floor(SHARD), Some(v), "the granted transaction is open at its coordinator");
+    assert_eq!(seated.loopback.database.home.oldest_pending_copy(SHARD), Some(v), "the granted transaction is open at its coordinator");
     let root = decide(&seated, grant).await;
     let listed = ListedRoot::default();
     listed.record(seated.writer.epoch(), &root);
 
     // While the participant's copy is not durable, the trim keeps the Xact (guarded: home's copy may land at once).
-    if seated.loopback.database.home.xact_floor(SHARD).is_some() {
+    if seated.loopback.database.home.oldest_pending_copy(SHARD).is_some() {
         seated.trim.after(&listed, &seated.writer, &*seated.home).await;
         assert!(holds_xact(&seated, v), "a participant's copy is not durable: the trim drops no segment holding Xact(v)");
     }
     tokio::time::timeout(Duration::from_secs(5), async {
-        while seated.loopback.database.home.xact_floor(SHARD).is_some() {
+        while seated.loopback.database.home.oldest_pending_copy(SHARD).is_some() {
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
     }).await.expect("home's copy lands once the transaction is decided");
@@ -253,7 +258,7 @@ async fn a_participant_crashing_after_the_coordinator_s_trim_attempt_still_finds
     let root = decide(&seated, grant).await;
     let listed = ListedRoot::default();
     listed.record(seated.writer.epoch(), &root);
-    let open = seated.loopback.database.home.xact_floor(SHARD).is_some();
+    let open = seated.loopback.database.home.oldest_pending_copy(SHARD).is_some();
     seated.trim.after(&listed, &seated.writer, &*seated.home).await;
     if open {
         assert!(holds_xact(&seated, grant.version), "the trim attempt kept the Xact while a copy was owed");

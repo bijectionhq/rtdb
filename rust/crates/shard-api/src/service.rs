@@ -198,10 +198,10 @@ async fn ack_holds(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ShardRe
     Ok(pb::AckHoldsReply { acked: endpoint.ack_holds(ShardId(q.shard)).await?, error: None })
 }
 
-async fn xact_floor(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ShardRequest) -> Result<pb::XactFloorReply> {
+async fn handoff_trim(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ShardRequest) -> Result<pb::HandoffTrimReply> {
     role.owns(q.shard)?;
-    let floor = endpoint.xact_floor(ShardId(q.shard)).await?;
-    Ok(pb::XactFloorReply { open: floor.is_some(), floor: floor.map_or(0, |v| v.0), error: None })
+    let blocked = endpoint.handoff_trim_blocked(ShardId(q.shard)).await?;
+    Ok(pb::HandoffTrimReply { blocked, error: None })
 }
 
 async fn take_read_lease(endpoint: Arc<HomeEndpoint>, q: pb::TakeReadLeaseRequest) -> Result<pb::ReadLeaseReply> {
@@ -494,7 +494,7 @@ impl Service<http::Request<Body>> for ShardService {
             paths::PUSHED_AFTER => call!(pushed_after),
             paths::REGISTERED => call!(registered, role),
             paths::PUBLISH_SHARD_ROOT => call!(publish_shard_root, role),
-            paths::XACT_FLOOR => call!(xact_floor, role),
+            paths::HANDOFF_TRIM => call!(handoff_trim, role),
             paths::TAKE_READ_LEASE => call!(take_read_lease),
             paths::RENEW_READ_LEASE => call!(renew_read_lease),
             paths::RELEASE_READ_LEASE => call!(release_read_lease),

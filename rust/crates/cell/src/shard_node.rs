@@ -398,7 +398,7 @@ impl SeatedHost for NodeSeatedHost {
         let view = FollowedHome { handle: self.followers.followed(database).await?, tail };
         // Every seat on this node runs the scoped-erase jobs home posts it (SHARD-v2 §5.1 R56, R4).
         let scope = Some(Arc::new(SeatGrounds { opener: opener.clone() }) as Arc<dyn rtdb_shard::SeatScopeJobs>);
-        start_seated(&factory, self.dial.home_of(database, shard), databases as Arc<dyn ShardDatabases>, &view, shard, seat, scope).await
+        start_seated(&factory, self.dial.home_of(database, shard), databases as Arc<dyn ShardDatabases>, Arc::new(view), shard, seat, scope).await
     }
 
     async fn settle(&self, database: Uuid, _shard: ShardId, running: &RunningShard) -> Result<()> {

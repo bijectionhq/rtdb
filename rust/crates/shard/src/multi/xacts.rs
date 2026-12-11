@@ -176,6 +176,7 @@ impl XactLedger {
     /// successor's start, once a silent shard's seat is reassigned. The decision is home's (X7: the installed end of a dead
     /// coordinator, read at its fence, [`XactLedger::installed`]); the copy is owed to the successor, which home grants
     /// nothing until it landed ([`XactLedger::holds`], X6 before it serves); and the landing closes the transaction.
+    #[cfg(test)]
     pub(crate) fn open_floor(&self, coordinator: ShardId) -> Option<Version> {
         self.open.iter().find(|(_, open)| open.coordinator == coordinator).map(|(v, _)| *v)
     }

@@ -78,9 +78,9 @@ pub(crate) fn starts_on(node: Option<&str>, seat: Option<&str>) -> bool {
 }
 
 /// Home as the merge of a shard on another node reads it: its writer's head at rest and the log it appends.
-struct AtRestHome {
-    head: rtdb_fold_persisted::head::HeadState,
-    tail: Arc<dyn StreamTail>,
+pub(super) struct AtRestHome {
+    pub(super) head: rtdb_fold_persisted::head::HeadState,
+    pub(super) tail: Arc<dyn StreamTail>,
 }
 
 #[async_trait::async_trait]
@@ -267,9 +267,6 @@ impl Sharded {
         pending.commit().await?;
         Ok(version)
     }
-
-    /// Whether `shard` coordinates a transaction whose participants' copies are not all durable (X9).
-    pub fn holds_open_xact(&self, shard: ShardId) -> bool { self.home.xact_floor(shard).is_some() }
 
     /// Whether a pinned reader holds `shard`'s retention ([`crate::ShardProgress::pin`]), or a live read lease does
     /// ([`Home::read_floor`]: a cut whose reader runs on another node or follows the shard): its trim waits while one does.
@@ -1268,22 +1265,54 @@ impl Sharded {
     /// nothing. A trim that fails drops nothing and fails nothing: the next root of roots tries again, as today's flush
     /// retries a drop.
     async fn trim_own(&mut self) {
+        if self.home.handoff_trim_blocked() {
+            return;
+        }
+        let Some(home_head) = self.home_head() else { return };
         let databases = Arc::clone(&self.own);
         let placement = self.home.placement();
-        let due: Vec<(ShardId, uuid::Uuid, ShardRoot)> = self.own_ports.iter().filter_map(|(shard, port)| {
+        let due: Vec<_> = self.own_ports.iter().filter_map(|(shard, port)| {
             let (root, stream) = (self.roots.get(shard)?, placement.stream_of(*shard)?);
-            trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), self.home.trim_floor(*shard))
-                .then(|| (*shard, port.database(), root.clone()))
-                // An admitted named history hold is the owner's own durable floor (R76): no trim drops a frame it keeps.
-                .filter(|_| clears_named_floor(root, self.named_floor(*shard)))
+            let since = Version(stream.since);
+            let last = self.trimmed.get(shard).copied();
+            let pinned = self.pinned(*shard);
+            (trim_due(root, since, last, pinned, None) && clears_named_floor(root, self.named_floor(*shard)))
+                .then(|| (*shard, Arc::clone(port), root.clone(), since, last, pinned))
         }).collect();
-        for (shard, database, root) in due {
+        for (shard, port, root, since, last, pinned) in due {
+            let database = port.database();
+            let evidence = async {
+                let decisions = own_tail(port.log().as_ref(), shard, since, root.frontier).await?;
+                crate::multi::trim::local_xact_floor(shard, &decisions, databases.as_ref(), &home_head, self.log.as_ref()).await
+            }.await;
+            let open = match evidence {
+                Ok(open) => open,
+                Err(error) => {
+                    tracing::warn!(code = %error.code, shard = shard.0, "The coordinator could not read trim evidence");
+                    continue;
+                }
+            };
+            if !trim_due(&root, since, last, pinned, open) {
+                continue;
+            }
             match databases.trim(database, &root).await {
                 Ok(()) => { self.trimmed.insert(shard, root.through); }
                 Err(error) => tracing::warn!(code = %error.code, database = %database, shard = shard.0,
                     "A shard's own log was not trimmed below its root; the next root of roots tries again"),
             }
         }
+    }
+
+    async fn check_home_xact_trim(&self) -> Result<()> {
+        let home = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let decisions = self.log.tail(ShardId::HOME, Version(0), Version(u64::MAX)).await?;
+        let open = crate::multi::trim::local_xact_floor(
+            ShardId::HOME, &decisions, self.own.as_ref(), &home, self.log.as_ref(),
+        ).await?;
+        if open.is_some() {
+            return Err(Anomaly::from_code(crate::errors::SHARD_ROOT_UNLISTED, "A participant still needs its coordinator's Xact"));
+        }
+        Ok(())
     }
 
     /// The lowest durable root among the owners whose listed root does not cover `requested` (SHARD-v2 R60 RC5): a history floor
@@ -2213,7 +2242,10 @@ impl ShardedCore for WriterCore {
         }
         // X9 (SHARD-v2 §4): home's log holds the `Xact` of every transaction home coordinates, kept until every
         // participant's copy is durable. The drop is by the newest checkpoint, so it waits for the last such transaction.
-        if self.sharded().is_some_and(|sharded| sharded.holds_open_xact(ShardId::HOME)) {
+        if let Some(sharded) = self.sharded()
+            && let Err(error) = sharded.check_home_xact_trim().await
+        {
+            tracing::debug!(code = %error.code, "The home coordinator cannot trim its retained decisions yet");
             return;
         }
         let result = match self.authority() {
@@ -2482,7 +2514,7 @@ impl ShardedCore for WriterCore {
 /// (`since`) names a position of home's log and covers none of its own; a root no newer than the last trim trims nothing.
 ///
 /// The X9 bound (SHARD-v2 §4): the shard coordinates `Xact(v)`, at `v + 1` of its own stream, for each `v` at or above
-/// `open`, the oldest transaction whose participants' copies are not all durable ([`Home::xact_floor`]). A participant
+/// `open`, the oldest transaction whose participants' copies are not all durable ([`crate::multi::trim::local_xact_floor`]). A participant
 /// that crashes before its copy lands, and a successor reading the coordinator's stream through its installed end (X6),
 /// find the decision there, so no trim drops a segment holding it: a root whose `frontier` reaches `open + 1` waits until
 /// the transaction closes, and the next root of roots tries again.

@@ -15,13 +15,13 @@ async fn a_giver_trims_nothing_until_the_receiver_s_checkpoint_covers_its_adopte
     let database = Database::new();
     let home = Arc::clone(&database.home);
     let place = home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap().through;
-    assert_eq!(home.trim_floor(ShardId(1)), home.xact_floor(ShardId(1)), "nothing is adopted yet that a trim could lose");
+    assert!(!home.handoff_trim_blocked(), "nothing is adopted yet that a trim could lose");
     home.record_adoption(ShardId(2), place).await.unwrap();
-    assert_eq!(home.trim_floor(ShardId(1)), Some(Version(0)), "the receiver's adoption lives only in its own log");
+    assert!(home.handoff_trim_blocked(), "the receiver's adoption lives only in its own log");
 
     let receiver = database.writer(ShardId(2), 1).await;
     home.roots_listed(&[listed_root(receiver.head(), ShardId(2), place)]);
-    assert_eq!(home.trim_floor(ShardId(1)), Some(Version(0)), "a root at the Place does not hold the Adopted above it");
+    assert!(home.handoff_trim_blocked(), "a root at the Place does not hold the Adopted above it");
     home.roots_listed(&[listed_root(receiver.head(), ShardId(2), Version(place.0 + 1))]);
-    assert_eq!(home.trim_floor(ShardId(1)), home.xact_floor(ShardId(1)), "the receiver's checkpoint covers its Adopted");
+    assert!(!home.handoff_trim_blocked(), "the receiver's checkpoint covers its Adopted");
 }

@@ -1,0 +1,99 @@
+//! X9 evidence is read by the coordinator from the retained decision frames and
+//! the participants' durable streams. F1 uses Home's published root inventory.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rtdb_fold_persisted::head::HeadState;
+use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}};
+
+use crate::{CommittedFrame, ShardDatabases, StreamTail, own_tail};
+
+/// The greatest evidence a participant's own durable stream and published root
+/// provide. The same own-log read backs participant reads and this check, which
+/// needs its version without folding any row values.
+async fn participant_frontier(
+    databases: &dyn ShardDatabases, home: &HeadState, home_tail: &dyn StreamTail, shard: ShardId,
+) -> Result<Version> {
+    if shard == ShardId::HOME {
+        let checkpoint = Version(home.cut().basis.position());
+        let frames = home_tail.tail(shard, checkpoint, Version(u64::MAX)).await?;
+        return Ok(frames.last().map_or(checkpoint, |frame| frame.version));
+    }
+
+    let placement = home.meta.shard_placement();
+    let merged = placement.merged_streams().map(|(_, stream)| stream)
+        .filter(|stream| stream.shard() == shard && stream.ended().is_some())
+        .map(|stream| Version(stream.place().saturating_sub(1))).max();
+    let Some(stream) = placement.stream_of(shard) else {
+        return merged.ok_or_else(|| Anomaly::from_code(
+            crate::errors::SHARD_EXACT_ROOT_MISSING, "Home's followed head gives the Xact participant no durable stream",
+        ));
+    };
+    let checkpoint = home.catalog().shard_roots().iter().find(|root| root.shard == shard)
+        .map_or(Version(stream.since), |root| root.frontier);
+    let checkpoint = checkpoint.max(merged.unwrap_or(Version(0)));
+    let log = databases.reader(stream.database()).await?;
+    let frames = own_tail(log.as_ref(), shard, checkpoint, Version(u64::MAX)).await?;
+    Ok(frames.last().map_or(checkpoint, |frame| frame.version))
+}
+
+pub(crate) async fn local_xact_floor(
+    coordinator: ShardId, frames: &[CommittedFrame], databases: &dyn ShardDatabases,
+    home: &HeadState, home_tail: &dyn StreamTail,
+) -> Result<Option<Version>> {
+    let decisions = coordinator_decisions(coordinator, frames);
+    let participants: BTreeSet<_> = decisions.values().flatten().copied().collect();
+    let heads: BTreeMap<_, _> = futures::future::try_join_all(participants.into_iter().map(|shard| async move {
+        participant_frontier(databases, home, home_tail, shard).await.map(|head| (shard, head))
+    })).await?.into_iter().collect();
+    Ok(oldest_uncovered(&decisions, &heads))
+}
+
+fn coordinator_decisions(coordinator: ShardId, frames: &[CommittedFrame]) -> BTreeMap<Version, BTreeSet<ShardId>> {
+    frames.iter().filter_map(|frame| match &frame.record {
+        Record::Shard(ShardRecord::Xact { v, coordinator: owner, writes, .. }) if *owner == coordinator => Some((
+            Version(*v), writes.iter().map(|share| share.shard).filter(|shard| *shard != coordinator).collect(),
+        )),
+        _ => None,
+    }).collect()
+}
+
+fn oldest_uncovered(
+    decisions: &BTreeMap<Version, BTreeSet<ShardId>>, heads: &BTreeMap<ShardId, Version>,
+) -> Option<Version> {
+    decisions.iter().find(|(version, participants)| {
+        participants.iter().any(|shard| heads.get(shard).is_none_or(|head| head < *version))
+    }).map(|(version, _)| *version)
+}
+
+#[cfg(test)]
+mod tests {
+    use logkeeper_contract::Lsn;
+    use rtdb_format::log_record::shard::{Share, XactOutcome};
+
+    use super::*;
+
+    #[test]
+    fn local_xact_floor_counts_empty_refuse_shares_and_all_participant_heads() {
+        let coordinator = ShardId(1);
+        let (first, second) = (ShardId(2), ShardId(3));
+        let refusal = |v, participants: &[ShardId]| CommittedFrame {
+            version: Version(v + 1), lsn: Lsn(v + 1), sections: Default::default(),
+            record: Record::Shard(ShardRecord::Xact {
+                v, transaction: [0; 32], coordinator, outcome: XactOutcome::Refuse,
+                writes: participants.iter().map(|&shard| Share { shard, payload: vec![] }).collect(), scoped: None,
+            }),
+        };
+        let frames = [refusal(10, &[coordinator, first, second]), refusal(20, &[coordinator, first])];
+        let obligations = coordinator_decisions(coordinator, &frames);
+        let mut heads = BTreeMap::from([(first, Version(19)), (second, Version(9))]);
+        assert_eq!(oldest_uncovered(&obligations, &heads), Some(Version(10)));
+        heads.insert(second, Version(10));
+        assert_eq!(oldest_uncovered(&obligations, &heads), Some(Version(20)));
+        heads.insert(first, Version(20));
+        assert_eq!(oldest_uncovered(&obligations, &heads), None);
+        heads.remove(&second);
+        assert_eq!(oldest_uncovered(&obligations, &heads), Some(Version(10)));
+    }
+}

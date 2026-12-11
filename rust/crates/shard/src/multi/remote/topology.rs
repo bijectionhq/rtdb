@@ -490,7 +490,7 @@ pub async fn complete_registration(
 
 /// Fails over every shard an open cross-shard transaction has waited on for a whole `detection` interval (SHARD-v2 §4 X9,
 /// §7): a participant whose hold or copy does not land, or a coordinator whose `Xact` does not. This is what keeps the X9
-/// trim floor ([`Home::xact_floor`]) from stalling for good when a participant's node is gone: the failover seats a
+/// trim floor (SHARD-v2 §4 X9) from stalling for good when a participant's node is gone: the failover seats a
 /// successor ([`fail_over_remote`]), whose first grant waits on what home owes it, so it applies X6 (reads the
 /// coordinator's stream through its installed end, which home's fence reads, and writes its copy, or a `Void` copy)
 /// before it serves, and the floor advances. The bound: one detection interval plus one failover, once the seat is lost.

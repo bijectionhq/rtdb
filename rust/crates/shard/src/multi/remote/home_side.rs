@@ -10,7 +10,7 @@
 //! |---|---|---|
 //! | `grant`, `grant_xact` | grants per batch, X1 hold | keyed by [`CallKey`]; [`HomeEndpoint`] answers a repeated key from its memo |
 //! | `ack_holds` | X1 hold-ack | a hold acknowledged twice is acknowledged once |
-//! | `xact_floor` | the trim bound: X9, the oldest transaction a coordinator's participants have not all copied, and R60 F1, a receiver whose checkpoint does not cover its `Adopted` | a read |
+//! | `handoff_trim_blocked` | R60 F1, a receiver whose checkpoint does not cover its `Adopted` | a read |
 //! | `owed`, `mail`, `landed`, `refused`, `remail`, `lost_mail` | X3/X4/X6 decision delivery: the copies home owes | a mail batch is pending at the endpoint until a report settles it; a repeated report finds it settled |
 //! | `admit`, `release`, `lost`, `landed` (own frames), `reopened`, `resolve_lost` | frame admission, V1, V9 | keyed by version; home's handlers are idempotent |
 //! | `xact_ready`, `xact_end` | X2 durable-prefix answer, X7 end | level-triggered reads of home's ledger |
@@ -221,10 +221,8 @@ pub trait HomeSide: Send + Sync {
     async fn home_epoch(&self) -> Result<WriterEpoch>;
     /// Acknowledges every hold home sent `shard` (X1); whether any was new.
     async fn ack_holds(&self, shard: ShardId) -> Result<bool>;
-    /// The floor of `shard`'s own-log trim ([`Home::trim_floor`]): the version of the oldest transaction `shard` coordinates whose
-    /// participants' copies are not all durable (X9), and version 0 while a receiver's durable checkpoint does not cover the
-    /// `Adopted` of a `Place` it received (SHARD-v2 R60 §1 F1). `None` where nothing holds the trim.
-    async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>>;
+    /// R60 F1 only: whether any receiver's published root still needs the giver's tail.
+    async fn handoff_trim_blocked(&self, shard: ShardId) -> Result<bool>;
     /// The lowest version a live read lease holds on `shard` ([`Home::read_floor`]): a pinned cut whose reader cannot pin the shard
     /// in memory keeps the shard's own log from being trimmed while its lease lives. `None` where none is held. A home that does
     /// not answer is no answer: the seat trims nothing.
@@ -364,7 +362,7 @@ impl HomeSide for LocalHome {
     }
     async fn home_epoch(&self) -> Result<WriterEpoch> { Ok(self.0.home_epoch()) }
     async fn ack_holds(&self, shard: ShardId) -> Result<bool> { Ok(self.0.ack_holds(shard)) }
-    async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>> { Ok(self.0.trim_floor(shard)) }
+    async fn handoff_trim_blocked(&self, _shard: ShardId) -> Result<bool> { Ok(self.0.handoff_trim_blocked()) }
     async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>> { Ok(self.0.read_floor(shard)) }
     async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
         ShardPort::take_read_lease(&*self.0, shards, at).await
@@ -588,7 +586,7 @@ impl HomeSide for HomeEndpoint {
     }
     async fn home_epoch(&self) -> Result<WriterEpoch> { self.local.home_epoch().await }
     async fn ack_holds(&self, shard: ShardId) -> Result<bool> { self.local.ack_holds(shard).await }
-    async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>> { self.local.xact_floor(shard).await }
+    async fn handoff_trim_blocked(&self, shard: ShardId) -> Result<bool> { self.local.handoff_trim_blocked(shard).await }
     async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>> { self.local.read_floor(shard).await }
     async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
         self.local.take_read_lease(shards, at).await
@@ -764,7 +762,7 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     }
     async fn home_epoch(&self) -> Result<WriterEpoch> { resending(self.attempts, || self.inner.home_epoch()).await }
     async fn ack_holds(&self, shard: ShardId) -> Result<bool> { resending(self.attempts, || self.inner.ack_holds(shard)).await }
-    async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>> { resending(self.attempts, || self.inner.xact_floor(shard)).await }
+    async fn handoff_trim_blocked(&self, shard: ShardId) -> Result<bool> { resending(self.attempts, || self.inner.handoff_trim_blocked(shard)).await }
     async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>> { resending(self.attempts, || self.inner.read_floor(shard)).await }
     async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
         resending(self.attempts, || self.inner.take_read_lease(shards.clone(), at)).await
@@ -990,7 +988,7 @@ impl HomeSide for LossyHome {
     }
     async fn home_epoch(&self) -> Result<WriterEpoch> { lossy!(self, "home_epoch", self.inner.home_epoch()) }
     async fn ack_holds(&self, shard: ShardId) -> Result<bool> { lossy!(self, "ack_holds", self.inner.ack_holds(shard)) }
-    async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>> { lossy!(self, "xact_floor", self.inner.xact_floor(shard)) }
+    async fn handoff_trim_blocked(&self, shard: ShardId) -> Result<bool> { lossy!(self, "handoff_trim_blocked", self.inner.handoff_trim_blocked(shard)) }
     async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>> { lossy!(self, "read_floor", self.inner.read_floor(shard)) }
     async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
         lossy!(self, "take_read_lease", self.inner.take_read_lease(shards, at))

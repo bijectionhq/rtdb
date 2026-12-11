@@ -64,7 +64,7 @@ fn root_of(bound: &Bound, since: u64) -> ShardRoot {
 /// shard first (X6), so the copy lands before the shard serves anything.
 async fn serve_until_closed(loopback: &Loopback, port: &OwnLogPort, shard: ShardId, epoch: u64, coordinator: ShardId) {
     tokio::time::timeout(Duration::from_secs(5), async {
-        while loopback.database.home.xact_floor(coordinator).is_some() {
+        while loopback.database.home.oldest_pending_copy(coordinator).is_some() {
             let _ = port.grant(ask(shard, epoch, HOME_EPOCH)).await;
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
@@ -81,20 +81,20 @@ async fn a_dead_participant_is_failed_over_and_its_successor_writes_the_copy_so_
     let home = &loopback.database.home;
     let grant = coordinate(&ports[&COORDINATOR]).await;
     let bound = refuse(&ports[&COORDINATOR], grant).await;
-    assert_eq!(home.xact_floor(COORDINATOR), Some(grant.version), "the participant's copy is not durable: the floor holds");
+    assert_eq!(home.oldest_pending_copy(COORDINATOR), Some(grant.version), "the participant's copy is not durable: the floor holds");
     assert_eq!(home.await_stalled(DETECTION).await, vec![PARTICIPANT], "the silent participant is the one stalled shard");
 
     let failed = fail_over_stalled(home, &*loopback.shards(), DETECTION, &nodes, &seats(&loopback, &[PARTICIPANT]), None).await.unwrap();
     assert_eq!((failed.len(), failed[0].shard, failed[0].epoch), (1, PARTICIPANT, 2));
     let successor = loopback.node_of(2, loopback.side(home)).await;
     serve_until_closed(&loopback, &successor, PARTICIPANT, 2, COORDINATOR).await;
-    assert_eq!(home.xact_floor(COORDINATOR), None, "the successor's copy is durable: the floor advanced");
+    assert_eq!(home.oldest_pending_copy(COORDINATOR), None, "the successor's copy is durable: the floor advanced");
     assert!(home.await_stalled(DETECTION).await.is_empty(), "nothing is stalled once the transaction closed");
 
     // C's trim proceeds below the root that covers the Xact: nothing holds the segment any more.
     let root = root_of(&bound, 0);
     let since = home.placement().stream_of(COORDINATOR).map_or(0, |stream| stream.since);
-    assert!(crate::multi::sharded::trim_due(&root, Version(since), None, false, home.xact_floor(COORDINATOR)),
+    assert!(crate::multi::sharded::trim_due(&root, Version(since), None, false, home.oldest_pending_copy(COORDINATOR)),
         "the floor no longer holds the Xact: the trim is due");
 }
 
@@ -118,7 +118,7 @@ async fn a_dead_coordinator_is_failed_over_and_its_transaction_closes_with_void_
         serve_until_closed(&loopback, &successor, COORDINATOR, 2, COORDINATOR),
         serve_until_closed(&loopback, &ports[&PARTICIPANT], PARTICIPANT, 1, COORDINATOR),
     );
-    assert_eq!(home.xact_floor(COORDINATOR), None, "every participant's Void copy is durable: the floor advanced");
+    assert_eq!(home.oldest_pending_copy(COORDINATOR), None, "every participant's Void copy is durable: the floor advanced");
 }
 
 /// R1's `collected_before` advances after the failover: once the copy lands and the coordinator trims below its root, the
@@ -135,12 +135,12 @@ async fn collected_before_advances_after_a_participant_is_failed_over() {
     let database = loopback.database_of(1);
     let since = home.placement().stream_of(COORDINATOR).map_or(0, |stream| stream.since);
     let due = |floor| crate::multi::sharded::trim_due(&root, Version(since), None, false, floor);
-    assert!(!due(home.xact_floor(COORDINATOR)), "stalled: no trim below the open floor, so collected_before cannot move");
+    assert!(!due(home.oldest_pending_copy(COORDINATOR)), "stalled: no trim below the open floor, so collected_before cannot move");
 
     fail_over_stalled(home, &*loopback.shards(), DETECTION, &nodes, &seats(&loopback, &[PARTICIPANT]), None).await.unwrap();
     let successor = loopback.node_of(2, loopback.side(home)).await;
     serve_until_closed(&loopback, &successor, PARTICIPANT, 2, COORDINATOR).await;
-    assert!(due(home.xact_floor(COORDINATOR)), "the floor advanced: the trim is due");
+    assert!(due(home.oldest_pending_copy(COORDINATOR)), "the floor advanced: the trim is due");
     loopback.databases.trim(database, &root).await.unwrap();
     loopback.databases.collect_below(database, root.through.0 + 1);
     let storage: OwnStorage = loopback.shards().storage(database).await.unwrap();
@@ -173,7 +173,7 @@ async fn the_timer_fails_over_a_silent_participant_and_the_floor_advances() {
     let home = &loopback.database.home;
     let grant = coordinate(&ports[&COORDINATOR]).await;
     refuse(&ports[&COORDINATOR], grant).await;
-    assert_eq!(home.xact_floor(COORDINATOR), Some(grant.version), "the participant's copy is not durable: the floor holds");
+    assert_eq!(home.oldest_pending_copy(COORDINATOR), Some(grant.version), "the participant's copy is not durable: the floor holds");
 
     let _timer = driver(&loopback, home, &[PARTICIPANT]).spawn();
     let reseated = tokio::time::timeout(Duration::from_secs(5), async {
@@ -184,5 +184,5 @@ async fn the_timer_fails_over_a_silent_participant_and_the_floor_advances() {
     assert!(reseated.is_ok(), "the timer failed the silent participant over within the interval");
     let successor = loopback.node_of(2, loopback.side(home)).await;
     serve_until_closed(&loopback, &successor, PARTICIPANT, 2, COORDINATOR).await;
-    assert_eq!(home.xact_floor(COORDINATOR), None, "the successor's copy is durable: the floor advanced");
+    assert_eq!(home.oldest_pending_copy(COORDINATOR), None, "the successor's copy is durable: the floor advanced");
 }

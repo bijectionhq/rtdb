@@ -7055,7 +7055,8 @@ class ShellTests(unittest.TestCase):
             ('an inconclusive vector asks Home for completeness (R87 T5)',
              'self.home().completeness(shard, through).await\n    }\n\n    async fn mark', ('Ok(false)\n    }\n\n    async fn mark',)),
             ('a memo replay supplies gossip after cloning the memoed grant (R87 T5)',
-             'granted.vector = self.home.grant_vector(epoch, seen);', ('granted.vector = None;',)),
+             'let mut reply = cell.get_or_try_init(|| self.local.grant(key, ask)).await?.clone();\n        if let Some(granted) = &mut reply {\n            granted.vector = self.home.grant_vector(epoch, seen);',
+             ('let mut reply = cell.get_or_try_init(|| self.local.grant(key, ask)).await?.clone();\n        if let Some(granted) = &mut reply {\n            granted.vector = None;',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -10490,7 +10491,7 @@ class ShellTests(unittest.TestCase):
             ("report_owed_shard_routers has a caller: a seated node reports the witnesses it owes on every pass",
              "crate::due_runner::node_executor::report_owed_shard_routers(&opener, writer, own, Db(database)).await", "Ok(())"),
             ("a seated node starts its shard's writer through the one start",
-             "start_seated(&factory, self.dial.home_of(database, shard), databases as Arc<dyn ShardDatabases>, &view, shard, seat, scope).await",
+             "start_seated(&factory, self.dial.home_of(database, shard), databases as Arc<dyn ShardDatabases>, Arc::new(view), shard, seat, scope).await",
              "Err(rtdb_writer::shard::Assigned::none())"),
             ("one pass reads placement and then reconciles what runs to it",
              "self.shards.reconcile(database, &placement).await", "Ok(Default::default())"),
@@ -10626,8 +10627,8 @@ class ShellTests(unittest.TestCase):
              "if !trim_due(&root, Version(self.since), None, writer.reader().pinned() || leased, open) {",
              "if !trim_due(&root, Version(self.since), last, writer.reader().pinned() || leased, None) {"))
         self.check_rejected_replacements(
-            shell, "a seated trim takes the X9 bound from home, and trims nothing when home does not answer (SHARD-v2 §4 X9)",
-            "let open = match home.xact_floor(writer.shard()).await {",
+            shell, "a seated trim computes X9 and preserves its log when durable evidence cannot be read (R87 X9)",
+            "let open = match self.trim_evidence(home, writer.shard(), root.frontier).await {",
             ("let open = match Ok::<_, Anomaly>(None) {",))
         self.check_rejected_replacements(
             shell, "a seated trim drops through the database's trim, which drops every segment through the drop-intent journal (SHARD-v2 R1)",
@@ -10646,8 +10647,8 @@ class ShellTests(unittest.TestCase):
              "named.is_none_or(|floor| root.frontier <= floor)",
              ("named.is_none_or(|floor| root.through.0 <= floor.0)", "named.is_none_or(|_| true)", "named.is_some_and(|floor| root.frontier <= floor)")),
             ("home's trim of the owners it runs takes each owner's own named floor (R76)",
-             ".filter(|_| clears_named_floor(root, self.named_floor(*shard)))",
-             (".filter(|_| clears_named_floor(root, None))", ".filter(|_| true)")),
+             "&& clears_named_floor(root, self.named_floor(*shard))",
+             ("&& clears_named_floor(root, None)", "&& true")),
             ("a seated owner's trim takes its own named floor, read from its own head, never from home's leases (R76)",
              "if !clears_named_floor(&root, writer.named_floor()) {",
              ("if !clears_named_floor(&root, None) {", "if false {")),
@@ -11263,18 +11264,18 @@ class ShellTests(unittest.TestCase):
             ("an own log is trimmed only after the root of roots listing its root is published", published,
              "        self.trim_own().await;\n        let root = self.flush.publish_roots(home_writer, roots.clone()).await?;\n"
              "        self.home.roots_listed(&roots);\n        self.gate_of(ShardId::HOME).rooted_at(root.through);\n"),
-            (listed, "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), self.home.trim_floor(*shard))",
-             "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), false, self.home.trim_floor(*shard))"),
-            (listed, "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), self.home.trim_floor(*shard))",
-             "trim_due(root, Version(stream.since), None, self.pinned(*shard), self.home.trim_floor(*shard))"),
-            (listed, "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), self.home.trim_floor(*shard))",
-             "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), None)"),
+            (listed, "let since = Version(stream.since);\n            let last = self.trimmed.get(shard).copied();\n            let pinned = self.pinned(*shard);",
+             "let since = Version(stream.since);\n            let last = self.trimmed.get(shard).copied();\n            let pinned = false;"),
+            (listed, "let since = Version(stream.since);\n            let last = self.trimmed.get(shard).copied();\n            let pinned = self.pinned(*shard);",
+             "let since = Version(stream.since);\n            let last = None;\n            let pinned = self.pinned(*shard);"),
+            (listed, "let since = Version(stream.since);\n            let last = self.trimmed.get(shard).copied();\n            let pinned = self.pinned(*shard);",
+             "let since = Version(0);\n            let last = self.trimmed.get(shard).copied();\n            let pinned = self.pinned(*shard);"),
             ("every shard trim, home's and a seated node's, keeps a segment holding an Xact its shard coordinates until every participant's copy is durable (SHARD-v2 §4 X9)",
              "        && open.is_none_or(|v| root.frontier <= v)\n}", "}"),
             ("every shard trim, home's and a seated node's, keeps a segment holding an Xact its shard coordinates until every participant's copy is durable (SHARD-v2 §4 X9)",
              "open.is_none_or(|v| root.frontier <= v)", "open.is_none_or(|v| root.frontier <= Version(u64::MAX))"),
             ("home's own log is not trimmed while home coordinates a transaction a participant has not copied (SHARD-v2 §4 X9)",
-             "sharded.holds_open_xact(ShardId::HOME)) {\n            return;\n        }", "false) {\n            return;\n        }"),
+             "&& let Err(error) = sharded.check_home_xact_trim().await", "&& let Err(error) = Ok::<(), Anomaly>(())"),
             ("the one trim floor (a pin, the Stream, once per root) is shared by home's trim and a seated node's (SHARD-v2 R1)",
              "!pinned && root.frontier > since && root.through.0 > 0", "!pinned && root.through.0 > 0"),
             ("the one trim floor (a pin, the Stream, once per root) is shared by home's trim and a seated node's (SHARD-v2 R1)",
@@ -23948,19 +23949,35 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_coordinator_trim_reads_every_durable_participant(self):
+        shell = "coordinator-trim-x9"
+        for law, original, mutants in (
+            ("the coordinator batches one durable observation per named participant (R87 X9)",
+             "try_join_all(participants.into_iter().map", ("try_join_all(participants.into_iter().take(1).map",)),
+            ("every participant must have durable evidence through the decision version (R87 X9)",
+             "heads.get(shard).is_none_or(|head| head < *version)", ("heads.get(shard).is_some_and(|head| head < *version)",)),
+            ("a retained decision names every copy share even when it refused (R87 X9)",
+             "Record::Shard(ShardRecord::Xact { v, coordinator: owner, writes, .. }) if *owner == coordinator => Some(",
+             ("Record::Shard(ShardRecord::Xact { v, coordinator: owner, writes, outcome: XactOutcome::Commit, .. }) if *owner == coordinator => Some(",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(shell, "the old XactFloor wire declaration has no live dispatcher (R87 hard cutover)",
+            "paths::HANDOFF_TRIM => call!(handoff_trim, role),",
+            ("paths::HANDOFF_TRIM => call!(handoff_trim, role), paths::XACT_FLOOR => call!(xact_floor, role),",))
+
     def test_a_giver_trims_its_handed_tail_only_once_the_receiver_s_checkpoint_covers_its_adopted(self):
         # SHARD-v2 R60 §1 F1 (review R6): a giver's own-log trim waits until every placed receiver's durable checkpoint covers
         # the Adopted of the Place it received, home's trim and a seated node's alike.
         shell = "handed-trim"
         for law, original, mutants in (
             ("no own log is trimmed while a placed receiver's durable checkpoint does not cover the Adopted of a Place it received (SHARD-v2 R60 §1 F1, R6)",
-             'if state.handed_uncovered() {\n            return Some(Version(0));\n        }', ('if false {\n            return Some(Version(0));\n        }',)),
+             'if home.handoff_trim_blocked(shard).await? {\n            return Ok(Some(Version(0)));\n        }', ('if false {\n            return Ok(Some(Version(0)));\n        }',)),
             ("a receiver's checkpoint covers its Adopted only with a listed root above the Place (SHARD-v2 R60 §1 F1, R63)",
              'listed.is_none_or(|frontier| frontier.0 <= place)', ('listed.is_none()',)),
-            ("a seated node's trim reads home's whole trim floor, the giver's bound with X9's (SHARD-v2 R60 §1 F1)",
-             'Ok(self.0.trim_floor(shard))', ('Ok(self.0.xact_floor(shard))',)),
-            ("home's trim of the own logs it runs reads the whole trim floor, the giver's bound with X9's (SHARD-v2 R60 §1 F1)",
-             'self.pinned(*shard), self.home.trim_floor(*shard))', ('self.pinned(*shard), self.home.xact_floor(*shard))',)),
+            ("a seated trim asks Home only for the published receiver's handoff evidence (R87 X9 and R60 F1)",
+             'Ok(self.0.handoff_trim_blocked())', ('Ok(false)',)),
+            ("Home checks the published receiver's handoff evidence before trimming a colocated owner (R87 X9 and R60 F1)",
+             'if self.home.handoff_trim_blocked() {', ('if false {',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

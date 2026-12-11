@@ -166,6 +166,16 @@ async fn a_follower_certifies_a_cut_over_the_wire_and_gets_the_cut_home_certifie
 }
 
 #[tokio::test]
+async fn handoff_trim_reads_only_the_calling_seat_s_handoff_evidence() {
+    let endpoint = endpoint();
+    let seat = client(&endpoint, CallerRole::Shard(ShardId(1)));
+    assert!(!seat.handoff_trim_blocked(ShardId(1)).await.unwrap());
+    assert_eq!(seat.handoff_trim_blocked(ShardId(2)).await.unwrap_err().kind, errors::FORBIDDEN.kind);
+    let follower = client(&endpoint, CallerRole::Follower);
+    assert_eq!(follower.handoff_trim_blocked(ShardId(1)).await.unwrap_err().kind, errors::FORBIDDEN.kind);
+}
+
+#[tokio::test]
 async fn a_refusal_of_home_keeps_its_kind_over_the_wire() {
     let endpoint = endpoint();
     let writer = client(&endpoint, CallerRole::Shard(ShardId(1)));

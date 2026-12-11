@@ -3,7 +3,7 @@
 //! A [`PinnedCut`](crate::PinnedCut) over a shard its reader holds in this process pins it in the shard's own
 //! [`ReadPins`](crate::ReadPins). An owner that is a follower, or that runs on another node, has no writer here: its
 //! seated node trims its own log and its flush compacts, and neither reads a pin held on a node elsewhere. Home is the one
-//! place every seat already asks before it trims (X9, [`Home::xact_floor`]) and the one that orders a history floor raise
+//! place every seat already asks before it trims (X9, [`Home::handoff_trim_blocked`]) and the one that orders a history floor raise
 //! (A21), so a remote cut's retention is a lease held there:
 //!
 //! - **Keyed and renewable.** [`ReadLeases::take`] answers an id, and [`ReadLeases::renew`] with that id extends it by

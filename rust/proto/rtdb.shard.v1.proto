@@ -296,6 +296,11 @@ message AckHoldsReply {
 
 // open: the shard coordinates a transaction whose participants' copies are not all durable (SHARD-v2 X9); floor is the
 // version of the oldest such transaction, whose Xact sits at floor + 1 of the shard's own stream.
+message HandoffTrimReply {
+  bool blocked = 1;
+  rtdb.error.v1.Error error = 15;
+}
+
 message XactFloorReply {
   bool open = 1;
   uint64 floor = 2;
@@ -805,6 +810,7 @@ service ShardPort {
   rpc Registered(ShardRequest) returns (Done);
   rpc PublishShardRoot(PublishShardRootRequest) returns (PublishShardRootReply);
   rpc XactFloor(ShardRequest) returns (XactFloorReply);
+  rpc HandoffTrim(ShardRequest) returns (HandoffTrimReply);
   rpc TakeReadLease(TakeReadLeaseRequest) returns (ReadLeaseReply);
   rpc RenewReadLease(ReadLeaseIdRequest) returns (ReadLeaseReply);
   rpc ReleaseReadLease(ReadLeaseIdRequest) returns (Done);

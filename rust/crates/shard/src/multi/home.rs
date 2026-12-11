@@ -1297,10 +1297,8 @@ impl Home {
         Ok((appended, Some(sealed)))
     }
 
-    /// The version of the oldest transaction `shard` coordinates whose participants' copies are not all durable
-    /// (SHARD-v2 §4 X9, [`XactLedger::open_floor`]): the shard's trim keeps the `Xact` at `v + 1` of its own stream while it
-    /// is open. `None` where it coordinates none.
-    pub fn xact_floor(&self, shard: ShardId) -> Option<Version> { self.lock().xacts.open_floor(shard) }
+    #[cfg(test)]
+    pub(crate) fn oldest_pending_copy(&self, shard: ShardId) -> Option<Version> { self.lock().xacts.open_floor(shard) }
 
     /// The cut of the one version line this home certifies under its current tenure (SHARD-v2 R49): the newest version it has granted,
     /// read **first**, then covered by a durable Mark. Every decision acknowledged before the call was granted a version at or below

@@ -4,8 +4,8 @@
 //! A receiver adopts a `Place` from the giver's tail, then writes `Adopted` in its own log. Until a root of the receiver's own,
 //! listed in home's durable root of roots, lies above the `Place`, the receiver's state at the `Place` lives only in its own log:
 //! a receiver lost then has its successor adopt again from the giver's retained tail (L8). So no own log is trimmed while some
-//! placed receiver of an adopted `Place` has no listed root above it ([`Home::trim_floor`]); the bound joins X9's in the one trim
-//! floor every own-log trim reads, home's and a seated node's.
+//! placed receiver of an adopted `Place` has no listed root above it ([`Home::handoff_trim_blocked`]).
+//! Coordinators separately judge X9 from durable participant evidence.
 //!
 //! **Conservative where home cannot tell.** The placement map keeps each receiver's adoptions durably, but not who gave each
 //! `Place` once its trail is behind a checkpoint, so the bound holds back every own log's trim, not only the giver's. It lasts
@@ -32,15 +32,6 @@ impl HomeState {
 }
 
 impl Home {
-    /// The floor of `shard`'s own-log trim: no root whose frontier lies above it is trimmed below. The oldest transaction `shard`
-    /// coordinates whose participants' copies are not all durable (X9, [`Home::xact_floor`]), and, while a receiver's durable
-    /// checkpoint does not cover the `Adopted` of a `Place` it received, version 0: nothing is trimmed (SHARD-v2 R60 §1 F1,
-    /// [`HomeState::handed_uncovered`]). `None` where nothing holds the trim.
-    pub fn trim_floor(&self, shard: ShardId) -> Option<Version> {
-        let state = self.lock();
-        if state.handed_uncovered() {
-            return Some(Version(0));
-        }
-        state.xacts.open_floor(shard)
-    }
+    /// R60 F1 evidence from Home's published root of roots.
+    pub fn handoff_trim_blocked(&self) -> bool { self.lock().handed_uncovered() }
 }

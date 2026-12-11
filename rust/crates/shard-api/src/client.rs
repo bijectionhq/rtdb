@@ -208,9 +208,9 @@ impl HomeSide for GrpcHome {
         Ok(reply.acked)
     }
 
-    async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>> {
-        let reply: pb::XactFloorReply = self.call(paths::XACT_FLOOR, pb::ShardRequest { shard: shard.0 }).await?;
-        Ok(reply.open.then_some(Version(reply.floor)))
+    async fn handoff_trim_blocked(&self, shard: ShardId) -> Result<bool> {
+        let reply: pb::HandoffTrimReply = self.call(paths::HANDOFF_TRIM, pb::ShardRequest { shard: shard.0 }).await?;
+        Ok(reply.blocked)
     }
 
     async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>> {

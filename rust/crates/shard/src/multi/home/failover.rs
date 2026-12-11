@@ -175,7 +175,7 @@ impl Home {
     /// The bound on the X9 floor (SHARD-v2 §4 X9, §7): waits `detection` and answers the shards some open cross-shard
     /// transaction has waited on throughout it, an unacknowledged hold, an `Xact` not durable or a copy not landed. The
     /// caller fails each over (`fail_over_stalled`); the successor
-    /// applies X6 before it serves, the copy lands, and [`Home::xact_floor`] advances. So a transaction closes within
+    /// applies X6 before it serves, the copy lands, and the coordinator no longer needs to keep the decision. So a transaction closes within
     /// one detection interval plus the failover (the head CAS, the fence, the successor's start) of its participant's
     /// seat being lost. Nothing here decides an outcome: the installed end does (X7).
     pub async fn await_stalled(&self, detection: Duration) -> Vec<ShardId> {

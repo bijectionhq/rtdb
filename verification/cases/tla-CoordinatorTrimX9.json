@@ -1,0 +1,17 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/CoordinatorTrimX9.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-coordinator-trim-x9",
+      "config": "verification/tla/CoordinatorTrimX9.cfg"
+    },
+    {
+      "name": "tlc-coordinator-trim-x9-ignore-participant",
+      "config": "verification/tla/CoordinatorTrimX9IgnoreParticipant.cfg",
+      "violation": "X9"
+    }
+  ]
+}
