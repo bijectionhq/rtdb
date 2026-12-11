@@ -38,6 +38,8 @@
 -- Every stored log frame is bounded by the size of its ciphertext plus FRAME_OVERHEAD_MAX, including genesis with its signed birth.
 -- Continuing frames have a smaller overhead bound because their headers carry no birth.
 -- HC3 seals a Control Mark's line time in its continuing header.
+-- Head publication opens the predecessor records and their commitments through the cut certified by the quorum fence.
+-- Ordinary readers continue to use the published head.
 -- A sealed Control Mark contributes no batch time when recovering the recorded cut.
 -- Seal packs open frames in physical order without comparing the times of Home and Control.
 

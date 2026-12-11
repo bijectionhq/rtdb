@@ -1,8 +1,8 @@
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use bytes::Bytes;
-use logkeeper::{Condition, Log, RegisterError, Objects, Tag, head_key};
-use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, EndCause, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, Predecessor, ReadResult, Scope, Sealed, SegmentGenesis, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned, WriteResult};
+use logkeeper::{Condition, FencedPrefix, Log, RegisterError, Objects, Tag, head_key};
+use logkeeper_contract::{BatchSeal, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, Predecessor, ReadResult, RootBasis, Scope, Sealed, SegmentGenesis, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned, WriteResult};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_history::frame_header::FrameStream;
 use crate::{sealed_frame::{SealedBirth, SealedFrame, SealedRestore}, writer_seal::WriterSeal};
@@ -342,19 +342,8 @@ pub struct ScopedHeadRegisters {
     scopes: Arc<Mutex<ActiveScopes>>,
 }
 
-/// The scoped register reads cut evidence and asks the receiving client to take over a live log.
-trait TakeOver: SegmentReads {
-    fn take_over<'a>(&'a self, source: &'a DbRef, expected: HeadVersion) -> BoxFuture<'a, WriteResult<Sealed>>;
-}
-
-impl TakeOver for Log {
-    fn take_over<'a>(&'a self, source: &'a DbRef, expected: HeadVersion) -> BoxFuture<'a, WriteResult<Sealed>> {
-        Box::pin(Log::take_over(self, source, expected))
-    }
-}
-
 struct BoundLog {
-    client: Weak<dyn TakeOver>,
+    client: Weak<Log>,
     scope: Scope,
     root_time: Option<RootTime>,
 }
@@ -388,8 +377,7 @@ impl ScopedHeadRegisters {
     }
 
     pub fn bind_log(&self, log: &Arc<Log>, scope: Scope, root_time: Option<RootTime>) {
-        let client: Arc<dyn TakeOver> = log.clone();
-        let _ = self.source.set(BoundLog { client: Arc::downgrade(&client), scope, root_time });
+        let _ = self.source.set(BoundLog { client: Arc::downgrade(log), scope, root_time });
     }
 
     pub(crate) async fn take_over(&self, source: &DbRef, target: &DbRef, expected: HeadVersion) -> WriteResult<Sealed> {
@@ -992,16 +980,24 @@ impl ScopedHeadRegisters {
         match (&next.head, before) {
             (Head::Hot { genesis, .. }, Some((current, _, cut, _))) => {
                 let log = log.upgrade().ok_or_else(malformed)?;
-                // The successor genesis certifies the predecessor's fenced end before the CAS publishes it.
-                let segment = log.predecessor(&SegmentRef::new(genesis.clone())).await.map_err(unreadable)?;
-                let segment = segment.ok_or_else(malformed)?;
-                if current.head.segment().is_none_or(|old| old.id != segment.id) { return Err(malformed()); }
-                recovered_cut(log.as_ref(), &segment, at, *cut).await
+                let segment = current.head.segment().ok_or_else(malformed)?;
+                let Predecessor::Segment { id, end, chain, fence, .. } = &genesis.predecessor
+                    else { return Err(malformed()); };
+                if *id != segment.id || *end != at { return Err(malformed()); }
+                let prefix = log.fenced_prefix(&segment, at, *chain, fence).map_err(unreadable)?;
+                recovered_cut(&prefix, &segment, at, *cut).await
             }
-            (Head::End { cause: EndCause::Split { .. } | EndCause::Moved { last: Some(_), .. }, root: None, .. }, Some((current, _, cut, _))) => {
+            (Head::End { cause: EndCause::Split { .. } | EndCause::Moved { last: Some(_), .. },
+                root: None, basis: RootBasis::Checkpoint(checkpoint), chain, .. }, Some((current, _, cut, _))) => {
                 let log = log.upgrade().ok_or_else(malformed)?;
                 let segment = current.head.segment().ok_or_else(malformed)?;
-                recovered_cut(log.as_ref(), &segment, at, *cut).await
+                let CheckpointEvidence::Sealed { genesis, fence_certificate } = &checkpoint.evidence
+                    else { return Err(malformed()); };
+                if *genesis != segment.genesis.header() || checkpoint.through != at || checkpoint.chain != *chain {
+                    return Err(malformed());
+                }
+                let prefix = log.fenced_prefix(&segment, at, *chain, fence_certificate).map_err(unreadable)?;
+                recovered_cut(&prefix, &segment, at, *cut).await
             }
             (Head::Cold(logkeeper_contract::ColdImage { root, .. }), _) => {
                 let time_micros = root_time(root).map_err(|error| RegisterError::Failed(error.to_string()))?;
@@ -1016,24 +1012,24 @@ fn unreadable(error: Refusal) -> RegisterError {
     RegisterError::Failed(format!("Cannot record the fenced head cut: {error:?}"))
 }
 
-async fn recovered_cut(log: &dyn SegmentReads, segment: &SegmentRef, at: Lsn, previous: RecordedCut) -> Result<RecordedCut, RegisterError> {
+async fn recovered_cut(prefix: &FencedPrefix<'_>, segment: &SegmentRef, at: Lsn, previous: RecordedCut) -> Result<RecordedCut, RegisterError> {
     const PAGE: u64 = 32;
     let frame = |bytes: &[u8]| frame_evidence(bytes).map_err(|error| RegisterError::Failed(error.to_string()));
     let mut cut = RecordedCut { time_micros: previous.time_micros, ..RecordedCut::default() };
     let mut through = at;
     while through >= segment.genesis.base {
         let from = segment.genesis.base.0.max(through.0.saturating_sub(PAGE - 1));
-        let page = log.read(segment, Lsn(from), (through.0 - from + 1) as usize).await.map_err(unreadable)?;
+        let page = prefix.read(Lsn(from), (through.0 - from + 1) as usize).await.map_err(unreadable)?;
         let mut records: Vec<_> = page.records.into_iter().take_while(|(lsn, _)| *lsn <= through).collect();
         if records.last().is_none_or(|(lsn, _)| *lsn != through) || records.len() as u64 != through.0 - from + 1 {
             // Some batches exceed a read's byte limit. Read the required suffix directly in that case.
-            records = log.read(segment, through, 1).await.map_err(unreadable)?.records;
+            records = prefix.read(through, 1).await.map_err(unreadable)?.records;
             if records.first().is_none_or(|(lsn, _)| *lsn != through) { return Err(malformed()); }
             records.truncate(1);
         }
         let first = records.first().ok_or_else(malformed)?.0;
         for (lsn, record) in records.into_iter().rev() {
-            let batch = log.plain_batch(segment, lsn).await.map_err(unreadable)?;
+            let batch = prefix.plain_batch(lsn).await.map_err(unreadable)?;
             crate::segment_log::commitment::verify_opening(segment, lsn, &record, &batch)
                 .map_err(|error| RegisterError::Failed(error.to_string()))?;
             let (digest, time) = frame(&record.bytes)?;
@@ -1049,9 +1045,9 @@ async fn recovered_cut(log: &dyn SegmentReads, segment: &SegmentRef, at: Lsn, pr
                 }
                 FrameTime::Terminal(original) => {
                     let time = if original >= segment.genesis.base {
-                        let page = log.read(segment, original, 1).await.map_err(unreadable)?;
+                        let page = prefix.read(original, 1).await.map_err(unreadable)?;
                         let (_, record) = page.records.first().filter(|(lsn, _)| *lsn == original).ok_or_else(malformed)?;
-                        let batch = log.plain_batch(segment, original).await.map_err(unreadable)?;
+                        let batch = prefix.plain_batch(original).await.map_err(unreadable)?;
                         crate::segment_log::commitment::verify_opening(segment, original, record, &batch)
                             .map_err(|error| RegisterError::Failed(error.to_string()))?;
                         let (_, FrameTime::Pending(time)) = frame(&record.bytes)? else { return Err(malformed()); };

@@ -2736,13 +2736,14 @@ dependencies = [
 [[package]]
 name = "keyhome"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=af293494af0a90f32005d4f2ff4e00077b9acc19#af293494af0a90f32005d4f2ff4e00077b9acc19"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=bbd90aedc401b42453996bc4d44ab58a2566a87d#bbd90aedc401b42453996bc4d44ab58a2566a87d"
 dependencies = [
  "aws-sdk-kms",
  "bytes",
  "futures",
  "libc",
  "logkeeper-contract",
+ "logkeeper-proto",
  "parking_lot",
  "ring",
  "tokio",
@@ -2863,7 +2864,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=af293494af0a90f32005d4f2ff4e00077b9acc19#af293494af0a90f32005d4f2ff4e00077b9acc19"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=bbd90aedc401b42453996bc4d44ab58a2566a87d#bbd90aedc401b42453996bc4d44ab58a2566a87d"
 dependencies = [
  "bytes",
  "futures",
@@ -2882,7 +2883,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-contract"
 version = "0.7.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=af293494af0a90f32005d4f2ff4e00077b9acc19#af293494af0a90f32005d4f2ff4e00077b9acc19"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=bbd90aedc401b42453996bc4d44ab58a2566a87d#bbd90aedc401b42453996bc4d44ab58a2566a87d"
 dependencies = [
  "bytes",
  "ed25519-dalek",
@@ -2896,7 +2897,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-keeper"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=af293494af0a90f32005d4f2ff4e00077b9acc19#af293494af0a90f32005d4f2ff4e00077b9acc19"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=bbd90aedc401b42453996bc4d44ab58a2566a87d#bbd90aedc401b42453996bc4d44ab58a2566a87d"
 dependencies = [
  "crc32fast",
  "getrandom 0.4.3",
@@ -2911,12 +2912,12 @@ dependencies = [
 [[package]]
 name = "logkeeper-law"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=af293494af0a90f32005d4f2ff4e00077b9acc19#af293494af0a90f32005d4f2ff4e00077b9acc19"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=bbd90aedc401b42453996bc4d44ab58a2566a87d#bbd90aedc401b42453996bc4d44ab58a2566a87d"
 
 [[package]]
 name = "logkeeper-net"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=af293494af0a90f32005d4f2ff4e00077b9acc19#af293494af0a90f32005d4f2ff4e00077b9acc19"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=bbd90aedc401b42453996bc4d44ab58a2566a87d#bbd90aedc401b42453996bc4d44ab58a2566a87d"
 dependencies = [
  "aws-config",
  "aws-sdk-s3",
@@ -2938,7 +2939,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-proto"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=af293494af0a90f32005d4f2ff4e00077b9acc19#af293494af0a90f32005d4f2ff4e00077b9acc19"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=bbd90aedc401b42453996bc4d44ab58a2566a87d#bbd90aedc401b42453996bc4d44ab58a2566a87d"
 dependencies = [
  "bytes",
  "logkeeper-contract",
@@ -2949,7 +2950,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-testkit"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=af293494af0a90f32005d4f2ff4e00077b9acc19#af293494af0a90f32005d4f2ff4e00077b9acc19"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=bbd90aedc401b42453996bc4d44ab58a2566a87d#bbd90aedc401b42453996bc4d44ab58a2566a87d"
 dependencies = [
  "bytes",
  "logkeeper",
@@ -4250,6 +4251,7 @@ dependencies = [
  "logkeeper",
  "logkeeper-contract",
  "logkeeper-net",
+ "logkeeper-proto",
  "rtdb-azure",
  "rtdb-blob",
  "rtdb-budget",
@@ -4333,6 +4335,7 @@ dependencies = [
  "futures",
  "keyhome",
  "logkeeper-contract",
+ "logkeeper-proto",
  "logkeeper-testkit",
  "rtdb-blob",
  "rtdb-budget",
@@ -4827,6 +4830,7 @@ dependencies = [
  "bytes",
  "futures",
  "keyhome",
+ "logkeeper-proto",
  "parking_lot",
  "rtdb-blob",
  "rtdb-columnar",
@@ -5681,6 +5685,7 @@ dependencies = [
  "keyhome",
  "libc",
  "logkeeper-contract",
+ "logkeeper-proto",
  "memmap2",
  "parking_lot",
  "rtdb-blob",
@@ -5773,6 +5778,7 @@ dependencies = [
  "keyhome",
  "logkeeper",
  "logkeeper-contract",
+ "logkeeper-proto",
  "logkeeper-testkit",
  "rtdb-blob",
  "rtdb-budget",

@@ -115,6 +115,56 @@ fn a_tier_on_keepers_reuses_the_nodes_logkeeper_client() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
+    use crate::{scoped_head::RecordedCut, segment_log::commitment::StoredFrame};
+    use logkeeper_contract::{Birth, Ending, Lsn, Record};
+    use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
+    use rtdb_value::timestamp::Timestamp;
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = PoolId::new("pool").unwrap();
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let registers = Arc::new(MemoryRegisters::new());
+    let keys = Arc::new(MemorySegmentKeys::new());
+    let open = |node: u8, pool: &PoolId| LogTier::new(
+        keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()), registers.clone(),
+        Placement::Static(keepers.members()), cell.clone(), logkeeper_testkit::test_domain(), pool.clone(),
+        1000, LogConfig::new(Q), keepers.identities(), keys.clone(), Arc::new(NoRoots),
+    ).unwrap().with_root_time(|_| Ok(None));
+    let tier = open(1, &pool);
+    let log = tier.log().unwrap();
+    let db = DbRef { cell: cell.clone(), pool, db: DbId(51) };
+    let created = log.birth(&db, Birth::empty(db.db, Bytes::new())).await.unwrap();
+    let Sealed::Hot { head, writer } = log.seal(&db, created.version, Next::Hot { checkpoint: None }).await.unwrap()
+        else { panic!("expected a writer at birth"); };
+    let append = async |writer: &dyn logkeeper_contract::Writer, position, time| {
+        let header = FrameHeader::Continuing(ContinuingHeader {
+            time: ContinuingTime::Committed(Timestamp(time)), coordinates: FrameCoordinates::aligned(0),
+            digest: [3; 32], placed: false, commitment: None,
+        });
+        let cut = RecordedCut::parked(Some(time), header.digest());
+        let opening = FrameOpening { header, record_leaf: [7; 32] };
+        let commitment = opening.commitment().unwrap();
+        let stored = StoredFrame { opening, ciphertext: b"record" }.encode().unwrap();
+        writer.send(Lsn(position), vec![Record::plain(stored, commitment)]).unwrap().await.unwrap();
+        cut
+    };
+    let cut = append(writer.as_ref(), 1, 29).await;
+    let Sealed::Hot { head, writer } = log.seal(&db, head.version, Next::Hot { checkpoint: None }).await.unwrap()
+        else { panic!("expected a successor after the roll"); };
+    assert_eq!(tier.scoped_heads().read(&db, None).await.unwrap().cut, cut);
+    assert_eq!(head.value.recorded(), Lsn(1));
+
+    let cut = append(writer.as_ref(), 2, 31).await;
+    log.fence(&head.value.segment().unwrap()).await.unwrap();
+    let to = PoolId::new("destination").unwrap();
+    let destination = open(2, &to);
+    let ended = destination.log().unwrap().seal(&db, head.version, Next::End(Ending::Moved { to: (to, db.db), checkpoint: None })).await.unwrap().into_head();
+    assert_eq!(ended.value.recorded(), Lsn(2));
+    assert_eq!(tier.scoped_heads().read(&db, None).await.unwrap().cut, cut);
+}
+
+#[tokio::test(start_paused = true)]
 async fn live_takeover_resumes_a_recorded_move_and_carries_its_admission_evidence() {
     use crate::{CellLimits, PoolLog, head_annex::HeadAnnex, scoped_head::RecordedCut};
     use logkeeper_contract::{Birth, EndCause, Ending, FeedKey, Head, Lsn, Record};

@@ -82,13 +82,13 @@ rtdb-native-api = { path = "rust/crates/native-api" }
 rtdb-flight-sql = { path = "rust/crates/flight-sql" }
 rtdb-tls = { path = "rust/crates/tls" }
 rtdb-trust = { path = "rust/crates/trust" }
-logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "75af1cc617bd62aa1db5a556bdf91f6a037ffc93" }
-logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "75af1cc617bd62aa1db5a556bdf91f6a037ffc93" }
-logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "75af1cc617bd62aa1db5a556bdf91f6a037ffc93", default-features = false }
-logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "75af1cc617bd62aa1db5a556bdf91f6a037ffc93" }
-logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "75af1cc617bd62aa1db5a556bdf91f6a037ffc93" }
-logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "75af1cc617bd62aa1db5a556bdf91f6a037ffc93" }
-keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "75af1cc617bd62aa1db5a556bdf91f6a037ffc93" }
+logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "bbd90aedc401b42453996bc4d44ab58a2566a87d" }
+logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "bbd90aedc401b42453996bc4d44ab58a2566a87d" }
+logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "bbd90aedc401b42453996bc4d44ab58a2566a87d", default-features = false }
+logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "bbd90aedc401b42453996bc4d44ab58a2566a87d" }
+logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "bbd90aedc401b42453996bc4d44ab58a2566a87d" }
+logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "bbd90aedc401b42453996bc4d44ab58a2566a87d" }
+keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "bbd90aedc401b42453996bc4d44ab58a2566a87d" }
 rtdb-cell = { path = "rust/crates/cell" }
 rtdb-database = { path = "rust/crates/database" }
 rtdb-embedded = { path = "rust/crates/embedded" }
