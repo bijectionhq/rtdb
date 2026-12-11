@@ -13112,6 +13112,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_group_clearance_uses_only_the_rows_declared_column(self):
+        self.check_rejected_replacements(
+            "bound-judge",
+            "group clearance comes only from the row's declared column, never from the requester or the bound key (R64)",
+            "let value = row.filter(|_| !self.scope.contains(column)).and_then(|row| row.columns.get(column));",
+            (
+                "let requested = Value::Binary(token.0.to_vec());\n        let value = Some(&requested);",
+                "let requested = Value::Binary(token.0.to_vec());\n"
+                "        let value = row.filter(|_| !self.scope.contains(column))"
+                ".and_then(|row| row.columns.get(column)).or(Some(&requested));",
+                "let value = row.filter(|_| !self.scope.contains(column))"
+                ".and_then(|row| self.scope.first().and_then(|name| row.columns.get(name)));",
+                "let value = row.filter(|_| !self.scope.contains(column)).and_then(|row| row.columns.get(column)"
+                ".or_else(|| self.scope.first().and_then(|name| row.columns.get(name))));",
+            ),
+        )
+
     def test_a_system_xact_is_the_runtime_s_touches_only_the_escrow_tables_and_runs_the_client_s_path(self):
         shell = "system-xact"
         for law, original, mutants in (

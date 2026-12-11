@@ -69,6 +69,14 @@
     },
     {
       "paths": [
+        "rust/crates/typed/src/model.rs"
+      ],
+      "require": {
+        "group clearance comes only from the row's declared column, never from the requester or the bound key (R64)": "^    pub\\(crate\\) fn clears\\(&self, row: Option<&Row>, token: Option<ReaderScopeToken>\\) -> bool \\{\\s*let Some\\(token\\) = token else \\{ return false \\};\\s*let Some\\(column\\) = &self\\.cleared_reader_scope_column else \\{\\s*return self\\.cleared_reader_scopes\\.contains\\(&token\\);\\s*\\};\\s*let value = row\\.filter\\(\\|_\\| !self\\.scope\\.contains\\(column\\)\\)\\.and_then\\(\\|row\\| row\\.columns\\.get\\(column\\)\\);\\s*let Some\\(Value::Binary\\(tokens\\)\\) = value else \\{ return false \\};\\s*let mut chunks = tokens\\.chunks_exact\\(token\\.0\\.len\\(\\)\\);\\s*chunks\\.remainder\\(\\)\\.is_empty\\(\\) && chunks\\.any\\(\\|entry\\| entry == token\\.0\\.as_slice\\(\\)\\)\\s*^    \\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {

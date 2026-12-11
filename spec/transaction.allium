@@ -220,6 +220,7 @@ rule CommitTransaction {
 -- Each declared total bound may name opaque reader-scope tokens cleared for every group, or designate a declared Binary column outside both the total and bound keys (R64).
 -- The designated column holds the concatenated 32-byte tokens cleared for that group.
 -- The judge takes clearance from live committed rows of the exact group at the assigned instant.
+-- The bound key selects the group and the admitted submit token is the value checked for membership.
 -- Group clearance requires at least one such row and token membership on every such row.
 -- Missing, null, empty or malformed values grant no clearance.
 -- Prospective rows confer no clearance on the submission that writes them.

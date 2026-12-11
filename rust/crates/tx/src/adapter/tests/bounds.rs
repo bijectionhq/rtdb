@@ -190,6 +190,27 @@ fn the_same_token_refuses_one_bound_group_and_owes_debt_in_another() {
 }
 
 #[test]
+fn a_bound_key_and_proposed_row_cannot_supply_group_clearance() {
+    let mut def = group_clearance_definition();
+    def.columns.iter_mut().find(|column| column.name == "label").unwrap().ty = ColumnType::Binary;
+    def.validate().unwrap();
+
+    let token_bytes = Value::Binary(CLEARED.0.to_vec());
+    let mut committed = seat(b"clearance", 0);
+    committed.columns.insert("label".into(), token_bytes.clone());
+    let mut held = view(2, "amount", &[committed]);
+    held.definitions.insert(seats(), Defined::fresh(def));
+
+    let mut debit = put_seat(b"debit", 3);
+    let Mutation::Put { row, .. } = &mut debit else { unreachable!() };
+    row.columns.insert("label".into(), Term::Value(token_bytes.clone()));
+    row.columns.insert("scopes".into(), Term::Value(token_bytes));
+
+    let (parent, _) = moved(&writes(&held, vec![debit]));
+    assert_eq!(parent.unwrap().debt, 1);
+}
+
+#[test]
 fn at_one_owner_a_first_spend_borrows_from_the_parent_at_home_and_the_next_is_a_local_add() {
     let empty = view(10, "", &[]);
     let (parent, blocks) = moved(&writes(&empty, vec![put_seat(b"a", 1)]));

@@ -41,6 +41,7 @@ A typed table is an ordinary table keyed by `_id`; its definition is a row of `s
 A declared total bound can clear opaque 32-byte tokens for every group with `cleared_reader_scopes`, or for each group with `cleared_reader_scope_column`.
 The designated Binary column is outside both the total grouping key and the bound scope key.
 Its value holds a sequence of concatenated 32-byte tokens.
+The bound key locates the group, and the admitted submit token is the candidate for membership in the designated column.
 Membership uses equality and must hold in every live committed row of the exact group at the assigned instant.
 Empty groups and missing, null, empty or malformed values confer least clearance.
 A token update first influences subsequent decisions and leaves the escrow identity intact.
