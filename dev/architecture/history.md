@@ -16,6 +16,7 @@ Its `coord::Cut` carries a database ID and the history version of a read or rece
 `rtdb-value` owns the generic `Schema` and `SchemaId` framing, and `rtdb-history` owns `SchemaAdmitted`.
 Each family advertises and admits its current signed descriptor.
 Opening a frame or admitting a database that names a superseded descriptor refuses with `rtdb.history/behind-schema` before decoding its payload.
+A persisted name can be removed through schema evolution only when the owning family's identity changes, the previous identity leaves the inventory, and admission and frame decoding still enforce the typed refusal. [Persisted-name check](../../tools/crate-graph/persisted.py)
 Open admits the current `rtdb.fold.TxBatch` descriptor for every database.
 Every transaction entry frames its batch under that descriptor after its metadata sections.
 `rtdb-format` owns trie encodings, copy-on-write page decoding and plaintext log record encoding.

@@ -4,391 +4,335 @@
    "crate": "rtdb-fold-persisted",
    "type": "CarriesFolded",
    "schema_id": "proto:7067cae6ed0f510afbc007693b136f296d8ee439b9c4b9992084fc4881ff8d6a",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.CarriesFolded"
   },
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
    "schema_id": "proto:a73c530c39f9cfb314442f13cecb88d15e6aac35506522035ef44488a5528061",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.CatalogHeadSnapshot"
   },
   "rtdb.fold.CatalogPublish": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogPublish",
    "schema_id": "proto:82afecdec0812bc375447d078afe9c4f9e56cf0ace2d15c7aae121de55316989",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.CatalogPublish"
   },
   "rtdb.fold.CensusFoldSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CensusHostRegister",
    "schema_id": "proto:9453c65dfa117483463115cbaf47bbe187053694bf3beee0cdba321e6daaf14e",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.CensusFoldSnapshot"
   },
   "rtdb.fold.CensusRegisterEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "CensusRegisterEdit",
    "schema_id": "proto:9453c65dfa117483463115cbaf47bbe187053694bf3beee0cdba321e6daaf14e",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.CensusRegisterEdit"
   },
   "rtdb.fold.CensusSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CensusSnapshot",
    "schema_id": "proto:9453c65dfa117483463115cbaf47bbe187053694bf3beee0cdba321e6daaf14e",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.CensusSnapshot"
   },
   "rtdb.fold.DefinitionsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
    "schema_id": "proto:a73c530c39f9cfb314442f13cecb88d15e6aac35506522035ef44488a5528061",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.DefinitionsSnapshot"
   },
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
    "schema_id": "proto:a73c530c39f9cfb314442f13cecb88d15e6aac35506522035ef44488a5528061",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.ErasureSnapshot"
   },
   "rtdb.fold.FenceEdits": {
    "crate": "rtdb-fold-persisted",
    "type": "FenceEdits",
    "schema_id": "proto:a9b02ee67e822c67e4653b6902f66679f1b422fec0e759d2a57b6a259fb1bc56",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.FenceEdits"
   },
   "rtdb.fold.FenceFloors": {
    "crate": "rtdb-fold-persisted",
    "type": "FenceFloors",
    "schema_id": "proto:25589c4d638367abc1102890484b73d69ca2b66a615c3c67a2d312309452b878",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.FenceFloors"
   },
   "rtdb.fold.FencesEnrolled": {
    "crate": "rtdb-fold-persisted",
    "type": "FencesEnrolled",
    "schema_id": "proto:0aadfb9180d69ef7ad6c27540768ea65cd0de175fbc669b6ba397554f51476e8",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.FencesEnrolled"
   },
   "rtdb.fold.FlushCut": {
    "crate": "rtdb-fold-persisted",
    "type": "FlushCut",
    "schema_id": "proto:82afecdec0812bc375447d078afe9c4f9e56cf0ace2d15c7aae121de55316989",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.FlushCut"
   },
   "rtdb.fold.GenerationFloors": {
    "crate": "rtdb-fold-persisted",
    "type": "GenerationFloorSection",
    "schema_id": "proto:45a6301c79edc69c18fa087c1f2597e83f76fff117b92c2400fab629f1c0a0da",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.GenerationFloors"
   },
   "rtdb.fold.GlobalGenerations": {
    "crate": "rtdb-fold-persisted",
    "type": "GlobalGenerations",
    "schema_id": "proto:91785a11c9a65c986725d33ad3006e3c8477043edb1b4920c9fae8213963efd4",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.GlobalGenerations"
   },
   "rtdb.fold.GroupedExpiryCarries": {
    "crate": "rtdb-fold-persisted",
    "type": "GroupedExpiryCarries",
    "schema_id": "proto:60873ee4113e380b5b94dcf534cfa03961751f54d54d624b897095798a669d22",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.GroupedExpiryCarries"
   },
   "rtdb.fold.HeadCutSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
    "schema_id": "proto:a73c530c39f9cfb314442f13cecb88d15e6aac35506522035ef44488a5528061",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.HeadCutSnapshot"
   },
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
    "schema_id": "proto:a73c530c39f9cfb314442f13cecb88d15e6aac35506522035ef44488a5528061",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.HeadWitnessSnapshot"
   },
   "rtdb.fold.HistoryFloorRaised": {
    "crate": "rtdb-fold-persisted",
    "type": "HistoryFloorRaised",
    "schema_id": "proto:46756f4b129effc40cb4038b418fdd20d1808ae9a0ebd000e2bb1cc1fd50536d",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.HistoryFloorRaised"
   },
   "rtdb.fold.HistoryPin": {
    "crate": "rtdb-fold-persisted",
    "type": "HistoryPin",
    "schema_id": "proto:46756f4b129effc40cb4038b418fdd20d1808ae9a0ebd000e2bb1cc1fd50536d",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.HistoryPin"
   },
   "rtdb.fold.HistoryPinReleased": {
    "crate": "rtdb-fold-persisted",
    "type": "HistoryPinReleased",
    "schema_id": "proto:46756f4b129effc40cb4038b418fdd20d1808ae9a0ebd000e2bb1cc1fd50536d",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.HistoryPinReleased"
   },
   "rtdb.fold.HistoryWindow": {
    "crate": "rtdb-fold-persisted",
    "type": "HistoryWindow",
    "schema_id": "proto:46756f4b129effc40cb4038b418fdd20d1808ae9a0ebd000e2bb1cc1fd50536d",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.HistoryWindow"
   },
   "rtdb.fold.LineageMask": {
    "crate": "rtdb-fold-persisted",
    "type": "LineageMask",
    "schema_id": "proto:1bf9fff9e6233b76dff649048f26de388b5715fcf586b2285b88ca87a18c5244",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.LineageMask"
   },
   "rtdb.fold.LineageSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
    "schema_id": "proto:a73c530c39f9cfb314442f13cecb88d15e6aac35506522035ef44488a5528061",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.LineageSnapshot"
   },
   "rtdb.fold.LiveRowsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "LiveRows",
    "schema_id": "proto:9453c65dfa117483463115cbaf47bbe187053694bf3beee0cdba321e6daaf14e",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.LiveRowsSnapshot"
   },
   "rtdb.fold.Punctured": {
    "crate": "rtdb-fold-persisted",
    "type": "Punctured",
    "schema_id": "proto:1bf9fff9e6233b76dff649048f26de388b5715fcf586b2285b88ca87a18c5244",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.Punctured"
   },
   "rtdb.fold.PurgeFrontiers": {
    "crate": "rtdb-fold-persisted",
    "type": "PurgeFrontiers",
    "schema_id": "proto:aec8f43e95b541d98c9228ad63f72e3ffa61e3162d140cd99cff929f5c98aec8",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.PurgeFrontiers"
   },
   "rtdb.fold.PurgeLogged": {
    "crate": "rtdb-fold-persisted",
    "type": "PurgeLogged",
    "schema_id": "proto:aec8f43e95b541d98c9228ad63f72e3ffa61e3162d140cd99cff929f5c98aec8",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.PurgeLogged"
   },
   "rtdb.fold.Removed": {
    "crate": "rtdb-fold-persisted",
    "type": "Removed",
    "schema_id": "proto:82afecdec0812bc375447d078afe9c4f9e56cf0ace2d15c7aae121de55316989",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.Removed"
   },
   "rtdb.fold.RetentionSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
    "schema_id": "proto:a73c530c39f9cfb314442f13cecb88d15e6aac35506522035ef44488a5528061",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.RetentionSnapshot"
   },
   "rtdb.fold.RootPublish": {
    "crate": "rtdb-fold-persisted",
    "type": "RootPublish",
    "schema_id": "proto:82afecdec0812bc375447d078afe9c4f9e56cf0ace2d15c7aae121de55316989",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.RootPublish"
   },
   "rtdb.fold.RowAddressHistory": {
    "crate": "rtdb-fold-persisted",
    "type": "RowAddressHistory",
    "schema_id": "proto:39cc4c643ee6fb7994cb6a507cb33b63b3755396fce509ce796aacc7dccf6625",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.RowAddressHistory"
   },
   "rtdb.fold.RowAddresses": {
    "crate": "rtdb-fold-persisted",
    "type": "RowAddresses",
    "schema_id": "proto:1802dfdc1deff39eb6a0ef78eeba575f29572b1eecc9e70df8de915d94e76f27",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.RowAddresses"
   },
   "rtdb.fold.ScopedHoldEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "ScopedHoldEdit",
    "schema_id": "proto:52b4566a400a9d6da0c7519825e970abd159654d9679269c6c215c7431919020",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.ScopedHoldEdit"
   },
   "rtdb.fold.SetGlobals": {
    "crate": "rtdb-fold-persisted",
    "type": "SetGlobals",
    "schema_id": "proto:91785a11c9a65c986725d33ad3006e3c8477043edb1b4920c9fae8213963efd4",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.SetGlobals"
   },
   "rtdb.fold.ShardPlacementSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "ShardPlacement",
    "schema_id": "proto:4c94bb6d232e1dfb0e5ad3024f49c18ad7f0e9a06842b271749d17b41ee520b9",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.ShardPlacementSnapshot"
   },
   "rtdb.fold.SketchesDropped": {
    "crate": "rtdb-fold-persisted",
    "type": "SketchesDropped",
    "schema_id": "proto:82afecdec0812bc375447d078afe9c4f9e56cf0ace2d15c7aae121de55316989",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.SketchesDropped"
   },
   "rtdb.fold.StagingRoot": {
    "crate": "rtdb-fold-persisted",
    "type": "StagingRoot",
    "schema_id": "proto:a13a3f2250d4d43b7240dba9664b44a2f1334874beb73989f591b3349ae3802c",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.StagingRoot"
   },
   "rtdb.fold.StagingRootEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "StagingRootEdit",
    "schema_id": "proto:a13a3f2250d4d43b7240dba9664b44a2f1334874beb73989f591b3349ae3802c",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.StagingRootEdit"
   },
   "rtdb.fold.TableDefinitions": {
    "crate": "rtdb-fold-persisted",
    "type": "TableDefinitions",
    "schema_id": "proto:52b4566a400a9d6da0c7519825e970abd159654d9679269c6c215c7431919020",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.TableDefinitions"
   },
   "rtdb.fold.TextEpochsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "TextEpochs",
    "schema_id": "proto:f1875aa742a75099b3dd0228e369de3c6a7c529bcda6adff56796c727ef92f04",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.TextEpochsSnapshot"
   },
   "rtdb.fold.TextEraseCorrections": {
    "crate": "rtdb-fold-persisted",
    "type": "TextEraseCorrections",
    "schema_id": "proto:d959bbfbdedeffac5645facb79a36da50cf62f30fa7dd94f42aebe12c1d11a5f",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.TextEraseCorrections"
   },
   "rtdb.fold.TextSamplePublished": {
    "crate": "rtdb-fold-persisted",
    "type": "TextSamplePublished",
    "schema_id": "proto:1e2daa41bc509cc3b818134a372e0193ffc9190f10089dece1dfe6b9ae5fc15a",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.TextSamplePublished"
   },
   "rtdb.fold.TextWriteUpdates": {
    "crate": "rtdb-fold-persisted",
    "type": "TextWriteUpdates",
    "schema_id": "proto:1734899486f34e59a4e37255e3ea51b800ddf43c6c74bbf02dc13b1430c17b5b",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.TextWriteUpdates"
   },
   "rtdb.fold.TxBatch": {
    "crate": "rtdb-fold-persisted",
    "type": "TxBatch",
    "schema_id": "proto:c5a7dc87813e308ed5e8123149869073bf7845c8ec5daa3bf1e5b7530eb228e2",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.TxBatch"
   },
   "rtdb.fold.VersionedCarries": {
    "crate": "rtdb-fold-persisted",
    "type": "VersionedCarries",
    "schema_id": "proto:fb2b1baa9dfdcec1d9ee24b9244c1654e1ccf9fe5c43bde8c23e5b8b6e55ab45",
-   "ancestors": [],
    "proto_scope": "rtdb.fold.VersionedCarries"
   },
   "rtdb.format.ShardOperation": {
    "crate": "rtdb-format",
    "type": "ShardRecord",
-   "schema_id": "expr:SchemaId(*b\"RTDBshardoperationsectionv1\\0\")",
-   "ancestors": []
+   "schema_id": "bytes:52544442207368617264206f7065726174696f6e2073656374696f6e20763100"
   },
   "rtdb.history.Birth": {
    "crate": "rtdb-history",
    "type": "Birth",
    "schema_id": "proto:079db55f86f8d6cbcf02776dae9e43f45d4ef8fa5b63cf73df684e6d74ed4207",
-   "ancestors": [],
    "proto_scope": "rtdb.history.Birth"
   },
   "rtdb.history.Entry": {
    "crate": "rtdb-history",
    "type": "Entry",
    "schema_id": "proto:5d3fba607bf2558e51c0cc1dbfdafdacdfc56a4adb2da0447ece6296ec26fff4",
-   "ancestors": [],
    "proto_scope": "rtdb.history.Entry"
   },
   "rtdb.history.ForkCatalog": {
    "crate": "rtdb-history",
    "type": "ForkCatalog",
    "schema_id": "proto:6a17fec1b4d6c1d1ddef8885675b59e96a0cd8fc2384a7f7284d1bda3a750930",
-   "ancestors": [],
    "proto_scope": "rtdb.history.ForkCatalog"
   },
   "rtdb.history.ForkFilterOpening": {
    "crate": "rtdb-history",
    "type": "ForkFilterOpening",
    "schema_id": "proto:6a17fec1b4d6c1d1ddef8885675b59e96a0cd8fc2384a7f7284d1bda3a750930",
-   "ancestors": [],
    "proto_scope": "rtdb.history.ForkFilterOpening"
   },
   "rtdb.history.ForkMaterialized": {
    "crate": "rtdb-history",
    "type": "ForkMaterialized",
    "schema_id": "proto:6901823f3be2b26c922dafead7ccb4290150e8a0d9f7f9b113eb981a8f0b3697",
-   "ancestors": [],
    "proto_scope": "rtdb.history.ForkMaterialized"
   },
   "rtdb.history.ForkPinned": {
    "crate": "rtdb-history",
    "type": "ForkPinned",
    "schema_id": "proto:6901823f3be2b26c922dafead7ccb4290150e8a0d9f7f9b113eb981a8f0b3697",
-   "ancestors": [],
    "proto_scope": "rtdb.history.ForkPinned"
   },
   "rtdb.history.ForkReleased": {
    "crate": "rtdb-history",
    "type": "ForkReleased",
    "schema_id": "proto:6901823f3be2b26c922dafead7ccb4290150e8a0d9f7f9b113eb981a8f0b3697",
-   "ancestors": [],
    "proto_scope": "rtdb.history.ForkReleased"
   },
   "rtdb.history.RestoreCause": {
    "crate": "rtdb-history",
    "type": "RestoreCause",
    "schema_id": "proto:8ebe5cad2e702c5ecfaab1bdd01d3b937b84a247627ec69e886096fb522b8f2a",
-   "ancestors": [],
    "proto_scope": "rtdb.history.RestoreCause"
   },
   "rtdb.history.Restored": {
    "crate": "rtdb-history",
    "type": "Restored",
    "schema_id": "proto:6901823f3be2b26c922dafead7ccb4290150e8a0d9f7f9b113eb981a8f0b3697",
-   "ancestors": [],
    "proto_scope": "rtdb.history.Restored"
   },
   "rtdb.history.SchemaAdmitted": {
    "crate": "rtdb-history",
    "type": "SchemaAdmitted",
    "schema_id": "proto:d81b2dbf204053068fa5c1a2db54bdc671d6335e94b03010dbaef5dc7f96f0ee",
-   "ancestors": [],
    "proto_scope": "rtdb.history.SchemaAdmitted"
   }
  },

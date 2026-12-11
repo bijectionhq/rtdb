@@ -1,8 +1,5 @@
 mod metrics;
 
-pub const OP_V1_ID: SchemaId = SchemaId([1; 32]);
-pub const OP_V2_ID: SchemaId = SchemaId([2; 32]);
-
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Op {
@@ -15,8 +12,7 @@ pub enum Op {
 
 impl Schema for Op {
     const NAME: &'static str = "alpha.v1.Op";
-    const ID: SchemaId = OP_V1_ID;
-    const ANCESTORS: &'static [Ancestor<Self>] = &[];
+    const ID: SchemaId = SchemaId(*b"11111111111111111111111111111111");
 
     fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
     fn try_decode(_bytes: &[u8]) -> Result<Self> { Ok(Op::PutDocs) }

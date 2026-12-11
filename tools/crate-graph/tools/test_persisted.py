@@ -5,6 +5,9 @@ from pathlib import Path
 
 here = Path(__file__).resolve().parent
 script = here.parent / 'persisted.py'
+repo = here.parents[2]
+old_id = 'SchemaId(*b"11111111111111111111111111111111")'
+new_id = 'SchemaId(*b"22222222222222222222222222222222")'
 
 want_names = {
     'error.code': ['rtdb.alpha/refused'],
@@ -27,9 +30,8 @@ want_names = {
 
 want_schemas = {
     'alpha.v1.Op': {
-        'ancestors': [],
         'crate': 'alpha',
-        'schema_id': 'expr:OP_V1_ID',
+        'schema_id': 'bytes:' + '31' * 32,
         'type': 'Op',
     },
 }
@@ -40,6 +42,13 @@ with tempfile.TemporaryDirectory(prefix='persisted-fixture-') as d:
     lib = root / 'crates/alpha/src/lib.rs'
     metrics = root / 'crates/alpha/src/metrics.rs'
     proto = root / 'proto/alpha.v1.proto'
+    admission_path = Path('rust/crates/history/src/admission.rs')
+    framing_path = Path('rust/crates/value/src/schema.rs')
+    for path in (admission_path, framing_path):
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(repo / path, root / path)
+    admission = root / admission_path
+    framing = root / framing_path
     meta = Path(d) / 'meta.json'
     meta.write_text(json.dumps({'workspace_root': str(root), 'workspace_members': ['alpha'], 'packages': [
         {'id': 'alpha', 'name': 'alpha', 'manifest_path': str(root / 'crates/alpha/Cargo.toml'), 'dependencies': [],
@@ -54,11 +63,15 @@ with tempfile.TemporaryDirectory(prefix='persisted-fixture-') as d:
     orig_lib = lib.read_text()
     orig_metrics = metrics.read_text()
     orig_proto = proto.read_text()
+    orig_admission = admission.read_text()
+    orig_framing = framing.read_text()
 
     def reset():
         lib.write_text(orig_lib)
         metrics.write_text(orig_metrics)
         proto.write_text(orig_proto)
+        admission.write_text(orig_admission)
+        framing.write_text(orig_framing)
 
     checks = []
     rc, _ = run('--write')
@@ -91,23 +104,47 @@ with tempfile.TemporaryDirectory(prefix='persisted-fixture-') as d:
     checks.append(('removed proto field with both number and name reserved passes', rc == 0, out))
     reset()
 
-    # Mutant 2: renamed serde variant tag without schema evolution / ANCESTORS.
-    lib.write_text(orig_lib.replace('"erase"', '"erase_v2"'))
+    renamed_lib = orig_lib.replace('"erase"', '"erase_v2"')
+    lib.write_text(renamed_lib)
     rc, out = run('--check')
-    checks.append(('mutant: renamed serde variant tag fails without schema evolution',
+    checks.append(('mutant: renamed serde variant tag fails with the same SchemaId',
                    rc == 1 and 'serde.variant Op::erase' in out, out))
-    lib.write_text(orig_lib.replace('"erase"', '"erase_v2"').replace('const ID: SchemaId = OP_V1_ID;', 'const ID: SchemaId = OP_V2_ID;'))
+
+    evolved_lib = renamed_lib.replace(old_id, new_id)
+    lib.write_text(evolved_lib)
     rc, out = run('--check')
-    checks.append(('mutant: changed SchemaId without old ID in ANCESTORS fails',
+    checks.append(('renamed serde variant tag passes when the loader refuses the previous SchemaId',
+                   rc == 0 and '1 schema-evolved' in out, out))
+
+    admission.write_text(orig_admission.replace('schemas.write == id', f'schemas.write == id || id == {old_id}'))
+    rc, out = run('--check')
+    checks.append(('mutant: changed SchemaId fails when schema admission still accepts the old ID',
                    rc == 1 and 'serde.variant Op::erase' in out, out))
+    admission.write_text(orig_admission)
+
+    framing.write_text(orig_framing.replace('if self.schema != T::ID {',
+                                           f'if self.schema != T::ID && self.schema != {old_id} {{'))
+    rc, out = run('--check')
+    checks.append(('mutant: changed SchemaId fails when frame decoding still accepts the old ID',
+                   rc == 1 and 'serde.variant Op::erase' in out, out))
+    framing.write_text(orig_framing)
+
     lib.write_text(
-        orig_lib.replace('"erase"', '"erase_v2"')
-                .replace('const ID: SchemaId = OP_V1_ID;', 'const ID: SchemaId = OP_V2_ID;')
-                .replace('const ANCESTORS: &\'static [Ancestor<Self>] = &[];',
-                         'const ANCESTORS: &\'static [Ancestor<Self>] = &[Ancestor { id: OP_V1_ID, decode_and_upgrade: decode_v1 }];')
+        evolved_lib + f'''
+struct PreviousOp;
+
+impl Schema for PreviousOp {{
+    const NAME: &'static str = "alpha.v1.PreviousOp";
+    const ID: SchemaId = {old_id};
+
+    fn encode(&self) -> Result<Vec<u8>> {{ Ok(Vec::new()) }}
+    fn try_decode(_bytes: &[u8]) -> Result<Self> {{ Ok(Self) }}
+}}
+'''
     )
     rc, out = run('--check')
-    checks.append(('renamed serde variant tag with new SchemaId and old ID in ANCESTORS passes', rc == 0, out))
+    checks.append(('mutant: changed SchemaId fails when another current schema still claims the old ID',
+                   rc == 1 and 'serde.variant Op::erase' in out, out))
     reset()
 
     # Mutant 3: removed key prefix.

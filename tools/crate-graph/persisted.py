@@ -16,7 +16,8 @@ Extracted from production source (test code, test targets and the test crates ar
 Names are keyed by the name itself (with its owning type for serde and prost), never by file, so moving code does
 not change the snapshot. Under the per-family schema model (Pass B §3.3, X5), `--check` fails when a snapshot name
 disappears or changes unless:
-  (a) its owning `Schema` family's `SchemaId` changed and the previous `SchemaId` is retained in `ANCESTORS`, or
+  (a) its owning `Schema` family's `SchemaId` changed, no current family admits the previous ID, and the
+      admission and frame-reading code refuses superseded IDs as `BehindSchema`, or
   (b) for `proto.field` / `proto.value`, BOTH the old number AND the old name are added to `reserved`, or
   (c) for metric names, error codes, or intentional non-schema retirements, the commit records the change in the
       snapshot via `--write --reason "<why>"` and states the reason in the commit.
@@ -330,14 +331,14 @@ def proto_reserved(reserved, kind, entry):
     return any(lo <= num <= hi for lo, hi in bucket['numbers']) and field_name in bucket['names']
 
 
-# per-family Schema / SchemaId / ANCESTORS extraction ----------------------------------------------------------------
+# per-family Schema / SchemaId extraction ----------------------------------------------------------------------------
 
 BUILD_FAMILY_RE = re.compile(r'\(\s*"([A-Z0-9_]+)"\s*,\s*"([^"]+\.proto)"\s*,\s*"([A-Za-z_]\w*)"\s*\)')
 IMPL_SCHEMA_RE = re.compile(rf'\bimpl\s+(?:[A-Za-z0-9_:]+::)?Schema\s+for\s+({IDENT})\s*\{{')
 CONST_NAME_RE = re.compile(r'\bconst\s+NAME\s*:\s*&\s*\'static\s+str\s*=\s*([^;]+);')
-CONST_ID_RE = re.compile(r'\bconst\s+ID\s*:\s*(?:[A-Za-z0-9_:]+::)?SchemaId\s*=\s*([^;]+);')
-CONST_ANCESTORS_RE = re.compile(r'\bconst\s+ANCESTORS\s*:[^=]+=\s*&\[([\s\S]*?)\];')
-ANCESTOR_ID_RE = re.compile(r'\bid\s*:\s*([^,}]+)')
+CONST_ID_RE = re.compile(r'\bconst\s+ID\s*:\s*(?:[A-Za-z0-9_:]+::)?SchemaId\s*=\s*((?:"(?:[^"\\]|\\.)*"|[^";])+);')
+BYTE_ESCAPE = r'''\\(?:[nrt0"'\\]|x[0-9a-fA-F]{2})'''
+BYTE_STRING_ID_RE = re.compile(r'SchemaId\s*\(\s*\*\s*b"((?:[\x20-\x21\x23-\x5b\x5d-\x7e]|' + BYTE_ESCAPE + r')*)"\s*\)')
 
 
 def proto_fingerprint(proto_dir, rel_path, seen=None):
@@ -390,11 +391,18 @@ def build_schema_symbols(crate_dir):
 
 
 def resolve_schema_id(expr, build_ids):
-    norm = re.sub(r'\s+', '', expr.strip())
-    tail = norm.split('::')[-1]
-    if tail in build_ids:
-        return build_ids[tail]
-    return None, f'expr:{norm}'
+    expr = expr.strip()
+    symbol = re.fullmatch(rf'(?:{IDENT}\s*::\s*)*({IDENT})', expr)
+    if symbol and symbol.group(1) in build_ids:
+        return build_ids[symbol.group(1)]
+    literal = BYTE_STRING_ID_RE.fullmatch(expr)
+    if literal:
+        escapes = {'n': '\n', 'r': '\r', 't': '\t', '0': '\0'}
+        value = re.sub(BYTE_ESCAPE, lambda m: chr(int(m[0][2:], 16)) if m[0][1] == 'x'
+                       else escapes.get(m[0][1], m[0][1]), literal[1]).encode('latin-1')
+        if len(value) == 32:
+            return None, f'bytes:{value.hex()}'
+    return None, f'expr:{expr}'
 
 
 def extract_schemas(crates):
@@ -421,17 +429,10 @@ def extract_schemas(crates):
                     sym = re.sub(r'\s+', '', name_expr).split('::')[-1]
                     family_name = build_names.get(sym, f'{c.name}::{ty}')
                 proto_scope, schema_id = resolve_schema_id(id_m.group(1), build_ids)
-                ancestors = []
-                anc_m = CONST_ANCESTORS_RE.search(body)
-                if anc_m:
-                    for anc_expr in ANCESTOR_ID_RE.findall(anc_m.group(1)):
-                        _, anc_id = resolve_schema_id(anc_expr, build_ids)
-                        ancestors.append(anc_id)
                 entry = {
                     'crate': c.name,
                     'type': ty,
                     'schema_id': schema_id,
-                    'ancestors': sorted(set(ancestors)),
                 }
                 if proto_scope is not None:
                     entry['proto_scope'] = proto_scope
@@ -439,8 +440,85 @@ def extract_schemas(crates):
     return dict(sorted(schemas.items()))
 
 
-def schema_evolved(old_schemas, cur_schemas, kind, entry):
-    """Rule (a): accepted iff an owning `Schema` family's `SchemaId` changed and the old `SchemaId` is in `ANCESTORS`."""
+def rust_body(source, declaration):
+    """Return a whitespace-normalized body for a uniquely matched Rust declaration."""
+    header = ''.join(declaration.split()) + '{'
+    if source.count(header) != 1:
+        return ''
+    start = source.index(header) + len(header) - 1
+    return source[start + 1:cg.match_close(source, start)]
+
+
+def current_id_only(root):
+    """Recognize the admission and frame-reading paths that refuse a superseded identity."""
+    def read(rel):
+        path = os.path.join(root, 'rust', 'crates', rel)
+        if not os.path.isfile(path):
+            return ''
+        with open(path, encoding='utf-8') as f:
+            return ''.join(cg.blank(f.read()).split())
+
+    admission = read('history/src/admission.rs')
+    framing = read('value/src/schema.rs')
+    inventory = rust_body(admission, 'impl SchemaInventory')
+    admitted = rust_body(admission, 'impl AdmittedSchemas')
+    snapshots = rust_body(admission, 'impl Register<SchemaInventory> for AdmittedSchemas')
+    frames = rust_body(framing, 'impl Framed')
+    refusal = rust_body(framing, 'pub fn behind_schema(family: &str, schema: SchemaId) -> Anomaly')
+    if not refusal.startswith('Anomaly::from_code(crate::errors::BEHIND_SCHEMA,'):
+        return False
+    # Only the recognized current-ID-only path can confer the schema exception.
+    checks = (
+        (inventory, 'pub fn add<S: Schema>(&mut self) -> Result<()>', 'self.insert::<S>(false)'),
+        (inventory, 'pub fn add_lazy<S: Schema>(&mut self) -> Result<()>', 'self.insert::<S>(true)'),
+        (inventory, 'fn insert<S: Schema>(&mut self, lazy: bool) -> Result<()>', '''
+            let MapEntry::Vacant(slot) = self.families.entry(S::NAME) else {
+                return Err(Anomaly::from_code(crate::errors::DUPLICATE_CLAIM, format!("", S::NAME)));
+            };
+            slot.insert(FamilySchemas { write: S::ID, lazy });
+            Ok(())
+        '''),
+        (inventory, 'pub fn reads(&self, family: &str, id: SchemaId) -> bool',
+         'self.families.get(family).is_some_and(|schemas| schemas.write == id)'),
+        (inventory, 'pub fn require_reads(&self, admission: &SchemaAdmitted) -> Result<()>', '''
+            for (family, schema) in admission.schemas() {
+                if !self.reads(family, schema) {
+                    return Err(behind_schema(family, schema));
+                }
+            }
+            Ok(())
+        '''),
+        (admitted, 'pub fn apply(&self, admission: SchemaAdmitted, inventory: &SchemaInventory) -> Result<Self>', '''
+            inventory.require_reads(&self.0)?;
+            inventory.require_reads(&admission)?;
+            let mut admitted = self.clone();
+            admitted.0.0.extend(admission.0);
+            Ok(admitted)
+        '''),
+        (snapshots, 'fn fold(&self, section: &Section, inventory: &SchemaInventory) -> Result<Self>',
+         'self.apply(section.decode()?, inventory)'),
+        (snapshots, 'fn restore(snapshot: &Section, inventory: &SchemaInventory) -> Result<Self>', '''
+            let admitted = snapshot.decode()?;
+            inventory.require_reads(&admitted)?;
+            Ok(Self(admitted))
+        '''),
+        (frames, 'pub fn decode<T: Schema>(&self) -> Result<T>', '''
+            if self.family != T::NAME {
+                return Err(Anomaly::from_code(crate::errors::WRONG_FAMILY, format!("", T::NAME, self.family,)));
+            }
+            if self.schema != T::ID {
+                return Err(behind_schema(&self.family, self.schema));
+            }
+            T::try_decode(&self.bytes)
+        '''),
+    )
+    return all(rust_body(source, declaration) == ''.join(body.split()) for source, declaration, body in checks)
+
+
+def schema_evolved(old_schemas, cur_schemas, retired_ids, kind, entry):
+    """Rule (a) requires a replacement identity and a verified refusal of the previous identity."""
+    if not retired_ids:
+        return False
     candidates = []
     if kind.startswith('serde.') or kind == 'prost.tag':
         ty = re.split(r'::|[.=#]', entry, maxsplit=1)[0]
@@ -459,8 +537,7 @@ def schema_evolved(old_schemas, cur_schemas, kind, entry):
         return False
     for old_meta, cur_meta in candidates:
         old_id = old_meta.get('schema_id')
-        cur_id = cur_meta.get('schema_id')
-        if old_id and cur_id and cur_id != old_id and old_id in cur_meta.get('ancestors', ()):
+        if old_id in retired_ids and cur_meta.get('schema_id') != old_id:
             return True
     return False
 
@@ -483,10 +560,15 @@ def extract(root, crates):
     return {k: sorted(v) for k, v in sorted(names.items())}, schemas, reserved
 
 
-def classify_gone(gone, old_schemas, cur_schemas, reserved):
+def classify_gone(gone, old_schemas, cur_schemas, reserved, root):
+    current_ids = {meta['schema_id'] for meta in cur_schemas.values()}
+    retired_ids = set()
+    if gone and all(i.startswith(('proto:', 'bytes:')) for i in current_ids) and current_id_only(root):
+        previous_ids = {meta.get('schema_id', '') for meta in old_schemas.values()}
+        retired_ids = {i for i in previous_ids - current_ids if i.startswith(('proto:', 'bytes:'))}
     accepted_schema, accepted_reserved, rejected = [], [], []
     for k, x in gone:
-        if schema_evolved(old_schemas, cur_schemas, k, x):
+        if schema_evolved(old_schemas, cur_schemas, retired_ids, k, x):
             accepted_schema.append((k, x))
         elif proto_reserved(reserved, k, x):
             accepted_reserved.append((k, x))
@@ -509,7 +591,8 @@ def main(argv=None, loaded=None):
     if loaded is None:
         _, root, crates = cg.load(a.meta or cg.workspace_meta(REPO))
         loaded = (root, crates)
-    names, schemas, reserved = extract(*loaded)
+    root, crates = loaded
+    names, schemas, reserved = extract(root, crates)
 
     def write(renames):
         snapshot = dict(schemas=schemas, names=names, renames=renames)
@@ -529,7 +612,7 @@ def main(argv=None, loaded=None):
             old = json.load(open(a.snapshot, encoding='utf-8'))
             renames = list(old.get('renames', []))
             gone = sorted((k, x) for k, v in old['names'].items() for x in sorted(set(v) - set(names.get(k, ()))))
-            _, _, unaccepted = classify_gone(gone, old.get('schemas', {}), schemas, reserved)
+            _, _, unaccepted = classify_gone(gone, old.get('schemas', {}), schemas, reserved, root)
             if unaccepted:
                 reason = (a.reason or '').strip()
                 if not reason:
@@ -550,13 +633,13 @@ def main(argv=None, loaded=None):
     if new: print('persisted: record the new names with tools/crate-graph/persisted.py --write')
     if not gone:
         return 0
-    accepted_schema, accepted_reserved, rejected = classify_gone(gone, old.get('schemas', {}), schemas, reserved)
+    accepted_schema, accepted_reserved, rejected = classify_gone(gone, old.get('schemas', {}), schemas, reserved, root)
     if rejected:
         print(f'persisted: {len(rejected)} persisted names changed or disappeared without schema evolution, '
               f'proto reservation, or recorded rename:')
         for k, x in rejected:
             print(f'  {k} {x}')
-        print('To evolve a persisted name: (a) change its owning Schema family ID and keep the old ID in ANCESTORS, '
+        print('To evolve a persisted name: (a) change its owning Schema family ID and refuse the old ID as BehindSchema, '
               '(b) for proto fields/values add BOTH the old number and name to `reserved`, or '
               '(c) for metrics/error codes record the rename with tools/crate-graph/persisted.py --write --reason "<why>".')
         return 1
