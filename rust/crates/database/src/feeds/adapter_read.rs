@@ -19,7 +19,7 @@ use rtdb_fold_persisted::persisted::RowWindowAllowance;
 use rtdb_index::{projection::VersionId, ranked_sections::RankedSectionsAtPlace, router::CommittedRouter, section::{ScanDirection, SectionKey}};
 use rtdb_typed::{
     filter::Predicate,
-    interest::{IndexedSelection, WitnessInterest},
+    interest::{IndexedSelection, RegistrySnapshot, WitnessInterest},
     model::{Defined, SectionCoverage, TableName, held_table},
     query::Query,
     read::{self, AdapterOrigin, AdapterRow, KeyIndex, LocalRankedSections, OwnerSectionSource, RankedSectionViews, RowRange, RowWindow, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
@@ -266,6 +266,19 @@ pub(crate) async fn capture_indexed_interest(
     let witness = selection.capture(&source, &definitions, cut, head.incarnation_at(cut.basis.position()),
         scope, now, positioned, &mut admission).await?;
     Ok((witness, source.placed.map(|placed| placed.pin)))
+}
+
+pub(super) async fn capture_indexed_registry(
+    head: &CapturedHead, storage: &DatabaseFiles, cut: Cut, scope: &ReaderScope,
+    selections: &BTreeMap<u64, IndexedSelection>, admission: &mut ReadBudget,
+) -> Result<RegistrySnapshot> {
+    let names = selection_tables(selections.values().map(IndexedSelection::predicate));
+    let (source, definitions, _) = open_typed_sections(head, storage, cut, scope, None, &names, true, admission).await?;
+    let mut registry = BTreeMap::new();
+    for (&id, selection) in selections {
+        registry.insert(id, selection.registry_at(&source, &definitions, cut, scope, admission).await?);
+    }
+    Ok(RegistrySnapshot::new(cut, registry))
 }
 
 /// The places a read of `placed` tables names (SHARD-v2 R58): the explicit places of every query of a placed table, so the read

@@ -225,7 +225,7 @@ impl BoundHeads {
 
     pub(crate) async fn sealed_changes(
         &self, request: DecodedSealedChanges,
-    ) -> Reply<(crate::protocol::RowChangeResponse, crate::protocol::interests::InterestIndex)> {
+    ) -> Reply<(crate::protocol::SealedChangeResponse, crate::protocol::interests::InterestIndex)> {
         self.sealed_changes_read(request).await
     }
 

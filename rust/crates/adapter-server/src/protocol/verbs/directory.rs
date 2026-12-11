@@ -60,6 +60,42 @@ pub(crate) fn sealed_change_page(
     change_groups(page, interests, through, false)
 }
 
+pub(crate) fn indexed_sealed_change_page<'a>(
+    indexed: &'a proto::IndexedSealedChangesPage, request: crate::data::decode::SealedChangeRange, interests: &InterestIndex,
+) -> Result<&'a proto::SealedChangesRegistryPin, Status> {
+    let invalid = || internal("invalid indexed changes frontier");
+    let page = indexed.page.as_ref().ok_or_else(invalid)?;
+    let pin = indexed.registry_frontier.as_ref().ok_or_else(invalid)?;
+    let cut = pin.cut.as_ref().ok_or_else(invalid)?;
+    if !request.indexed || pin.digest.len() != 32 || page.through.as_ref() != Some(cut)
+        || cut.position > request.after.saturating_add(rtdb_typed::interest::INDEXED_CHANGE_WINDOW)
+    {
+        return Err(invalid());
+    }
+    sealed_change_page(page, request, interests)?;
+    Ok(pin)
+}
+
+pub(crate) fn sealed_registry_changed(
+    terminal: &proto::SealedChangesRegistryChanged, request: crate::data::decode::SealedChangeRange, interests: &InterestIndex,
+) -> Result<(), Status> {
+    let invalid = || internal("invalid sealed registry change");
+    let prefix = terminal.prefix.as_ref().ok_or_else(invalid)?;
+    let previous = indexed_sealed_change_page(prefix, request, interests)?;
+    let previous_cut = previous.cut.as_ref().ok_or_else(invalid)?;
+    let pin = terminal.registry_pin.as_ref().ok_or_else(invalid)?;
+    let cut = pin.cut.as_ref().ok_or_else(invalid)?;
+    if cut.database_id != previous_cut.database_id || previous_cut.position.checked_add(1) != Some(cut.position)
+        || cut.time_micros.is_none() || pin.digest.len() != 32 || pin.digest == previous.digest
+        || cut.position > request.after.saturating_add(rtdb_typed::interest::INDEXED_CHANGE_WINDOW)
+        || request.through.is_some_and(|target| cut.position > target)
+    {
+        return Err(invalid());
+    }
+    sealed(terminal.sealed.as_ref(), cut.position)?;
+    seal_kind(terminal.sealed.as_ref(), proto::SealKind::Exact)
+}
+
 /// The most databases one heads read names.
 pub(crate) const MAX_HEADS: usize = 1024;
 

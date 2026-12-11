@@ -1856,7 +1856,7 @@ async fn hold_and_unhold_refuse_a_rebound_database_before_dispatch() {
 #[test]
 fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     let open = DecodedChangesOpen::try_from(&feed_open(4)).unwrap();
-    let interests = SealedInterests::decode(&[proto::Interest { id: 7, target: Some(proto::interest::Target::Selection(proto::Selection { ids_only: true, ..items_selection() })) }]).unwrap().admit(ReaderScope::Unrestricted);
+    let interests = SealedInterests::decode(&[proto::Interest { id: 7, target: Some(proto::interest::Target::Selection(proto::Selection { ids_only: true, ..items_selection() })) }]).unwrap().admit(ReaderScope::Unrestricted).0;
     let mut page = proto::RowChangePage {
         after: 4,
         through: Some(cut(7)),
@@ -3270,6 +3270,7 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
 
 #[test]
 fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal() {
+    use crate::protocol::SealedChangeResponse;
     let table = proto::Table { schema: "public".into(), name: "bytes".into() };
     let request = proto::SealedChangesRequest {
         database_id: to_wire(BOUND),
@@ -3279,7 +3280,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         interests: vec![proto::Interest { id: 9, target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table.clone()), ..Default::default() })) }],
         ..Default::default()
     };
-    let interests = || SealedInterests::decode(&request.interests).unwrap().admit(ReaderScope::Unrestricted);
+    let interests = || SealedInterests::decode(&request.interests).unwrap().admit(ReaderScope::Unrestricted).0;
     let range = DecodedSealedChanges::try_from(request.clone()).unwrap().range;
     let bad_bounds = proto::SealedChangesRequest { after: 4, ..request.clone() };
     assert!(DecodedSealedChanges::try_from(bad_bounds).is_err());
@@ -3310,11 +3311,11 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
 
     for invalid in [None, Some(seal(3, proto::SealKind::Covering)), Some(seal(4, proto::SealKind::Exact))] {
         let answer = Ok(RowChangeResponse::Page(page(invalid)));
-        assert_eq!(sealed_changes_reply(range, answer.map(|response| (response, interests()))).unwrap_err().code(), tonic::Code::Internal);
+        assert_eq!(sealed_changes_reply(range, answer.map(|response| (SealedChangeResponse::Rows(response), interests()))).unwrap_err().code(), tonic::Code::Internal);
     }
 
     let answer = Ok(RowChangeResponse::Page(page(Some(seal(3, proto::SealKind::Exact)))));
-    let reply = sealed_changes_reply(range, answer.map(|response| (response, interests()))).unwrap();
+    let reply = sealed_changes_reply(range, answer.map(|response| (SealedChangeResponse::Rows(response), interests()))).unwrap();
     assert_eq!(reply.database_id, request.database_id);
     let Some(proto::sealed_changes_reply::Outcome::Page(returned)) = reply.outcome else {
         panic!("expected sealed changes page");
@@ -3338,9 +3339,9 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         guard_index: None,
     });
     let restored = Ok(RowChangeResponse::Restored { cap: 1, at: 2, cap_time_micros: None });
-    assert!(sealed_changes_reply(range, restored.map(|response| (response, interests()))).is_ok(), "a cursor in [cap, at) gets the marker");
+    assert!(sealed_changes_reply(range, restored.map(|response| (SealedChangeResponse::Rows(response), interests()))).is_ok(), "a cursor in [cap, at) gets the marker");
     let outside = Ok(RowChangeResponse::Restored { cap: 2, at: 3, cap_time_micros: None });
-    assert_eq!(sealed_changes_reply(range, outside.map(|response| (response, interests()))).unwrap_err().code(), tonic::Code::Internal);
+    assert_eq!(sealed_changes_reply(range, outside.map(|response| (SealedChangeResponse::Rows(response), interests()))).unwrap_err().code(), tonic::Code::Internal);
     let reply = sealed_changes_reply(range, Err(expired.clone())).unwrap();
     assert_eq!(reply.outcome, Some(proto::sealed_changes_reply::Outcome::Refusal(proto::Refusal::new(expired, RefusalEffect::NotApplied))));
 }

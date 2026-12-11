@@ -145,7 +145,7 @@ async fn sealed_changes(
     match verbs::sealed_changes(heads, request).await.unwrap().outcome.unwrap() {
         Outcome::Page(page) => Ok(page),
         Outcome::Refusal(refusal) => Err(refusal.reason.unwrap()),
-        Outcome::Restored(restored) => panic!("expected a sealed changes page or refusal, got {restored:?}"),
+        other => panic!("expected a sealed changes page or refusal, got {other:?}"),
     }
 }
 
@@ -221,6 +221,7 @@ fn sealed_request(db: Db, after: u64, through: Option<u64>, limit_groups: u32) -
             })),
         }],
         writer_epoch: None,
+        expected_registry_digest: None,
     }
 }
 
@@ -1130,4 +1131,126 @@ async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_hist
         adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     let (after, _) = driver.place_census(request(), &ReaderScope::Unrestricted, &cancellation).await.unwrap();
     assert_eq!(after.places, [b"own".to_vec()]);
+}
+
+#[tokio::test]
+async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_its_pin() {
+    use rtdb_typed::{
+        filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion},
+        interest::Selection,
+        model::{IndexDef, IndexKind},
+    };
+    use proto::sealed_changes_reply::Outcome;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let registers = Registers::in_memory();
+    let logs = Arc::new(CellLogs(cell.logs().clone()));
+    let route = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, Cell::new("cell")));
+    route.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
+    let db = Db(Uuid::from_u128(61));
+    let successor = Db(Uuid::from_u128(62));
+    register_database(&registers, "orders", db).await;
+    cell.create(db.0).await;
+    let writer = cell.writer(db.0, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let write = async |retry: u8, ops: Vec<adapter::Mutation>| {
+        clock.store(100 + i64::from(retry), Ordering::SeqCst);
+        let write = adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None };
+        writer.adapter_submit(epoch, [4; 32], write, adapter::SubmitSeal::ReceiptOnly, None,
+            DecisionVisibility::unrestricted()).await.unwrap().0.basis.position()
+    };
+    let registry = TableName::new("app", "grants").unwrap();
+    let grant = |member: &[u8]| {
+        let adapter::Mutation::Put { mut row, .. } = put(b"grant", member, b"registry-unit") else { unreachable!() };
+        row.place = b"registry".to_vec();
+        adapter::Mutation::Put { table: registry.clone(), row }
+    };
+    let data = |id: &[u8], place: &[u8]| {
+        let adapter::Mutation::Put { table, mut row } = put(id, b"image", b"data-unit") else { unreachable!() };
+        row.place = place.to_vec();
+        adapter::Mutation::Put { table, row }
+    };
+    let old = b"team\0old";
+    let new = b"team\0new";
+    let direct = b"direct\0compound";
+    write(1, vec![define(), adapter::Mutation::Define(TableDef {
+        table: registry.clone(),
+        columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+        indexes: vec![IndexDef { name: "members".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } }],
+        valid_time: false, expires: false, place_by: None,
+    })]).await;
+    let opening = write(2, vec![grant(old)]).await;
+    let first = write(3, vec![data(b"first", old)]).await;
+    let second = write(4, vec![data(b"second", direct)]).await;
+    let changed = write(5, vec![grant(new), data(b"boundary", old)]).await;
+    let tail = write(6, vec![data(b"old-tail", old), data(b"new-tail", new)]).await;
+    let reverted = write(7, vec![grant(old)]).await;
+    writer.park().await.unwrap();
+    cell.logs().set_time(500_000_000);
+    let terminal = seal_with_hold(&logs, &registers, "orders", db, successor, None, Some(Timestamp(1_000_000_000))).await;
+    assert!(reverted <= terminal);
+    let heads = route.bind(reader(&["orders"]).await, None);
+
+    let membership = IndexedMembership {
+        registry: MembershipRegistry { table: registry, index: "members".into(), place: b"registry".to_vec(),
+            valid: None, member_column: "value".into() },
+        selector: MembershipSelector::Range { lower: None, upper: None },
+    };
+    let selection = Selection {
+        table: table(), places: Default::default(), families: Default::default(), ids_only: true,
+        filter: Some(Filter::PlaceSetUnion {
+            union: PlaceSetUnion::new([
+                PlaceSetSelector::Indexed { family: b"team".to_vec(), membership: membership.clone() },
+                PlaceSetSelector::ExactDestination(direct.to_vec()),
+            ]).unwrap(), residual: None,
+        }),
+    };
+    let mut request = sealed_request(db, opening, Some(reverted), 1);
+    request.interests[0].target = Some(proto::interest::Target::Selection(rtdb_adapter_api::typed::selection_to_wire(&selection)));
+    let reply = |request| verbs::sealed_changes(&heads, request);
+    let Outcome::IndexedPage(page) = reply(request.clone()).await.unwrap().outcome.unwrap() else { panic!("expected a bounded prefix") };
+    let page_cut = page.page.as_ref().unwrap().through.as_ref().unwrap();
+    assert_eq!(page_cut.position, first);
+    let frontier = page.registry_frontier.unwrap();
+    assert_eq!(frontier.cut.as_ref(), Some(page_cut));
+    assert_eq!(frontier.digest.len(), 32);
+
+    request.after = first;
+    request.expected_registry_digest = Some(frontier.digest.clone());
+    let Outcome::RegistryChanged(change) = reply(request.clone()).await.unwrap().outcome.unwrap() else { panic!("expected a registry terminal") };
+    let prefix = change.prefix.unwrap().page.unwrap();
+    assert_exact_seal(&prefix, second);
+    let ids = |page: &proto::RowChangePage| page.groups.iter().flat_map(|group| &group.events)
+        .map(|event| event.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(&prefix), [Bytes::from_static(b"second")]);
+    let pin = change.registry_pin.unwrap();
+    assert_eq!(pin.cut.as_ref().unwrap().position, changed);
+    assert_ne!(pin.digest, frontier.digest);
+    assert_eq!(change.sealed.unwrap().kind(), proto::SealKind::Exact);
+
+    request.after = changed;
+    let Outcome::Refusal(refusal) = reply(request.clone()).await.unwrap().outcome.unwrap() else { panic!("the old pin cannot reopen") };
+    assert!(matches!(refusal.reason, Some(Reason::InvalidReadWitness(_))));
+    request.expected_registry_digest = Some(pin.digest);
+    request.through = Some(tail);
+    let Outcome::IndexedPage(page) = reply(request).await.unwrap().outcome.unwrap() else { panic!("expected a replacement page") };
+    let page = page.page.unwrap();
+    assert_exact_seal(&page, tail);
+    assert_eq!(ids(&page), [Bytes::from_static(b"new-tail")]);
+
+    let mut request = sealed_request(db, opening, Some(reverted), 1);
+    let empty = Selection {
+        families: [b"absent-family".to_vec()].into(), filter: Some(Filter::PlaceSet { membership, residual: None }), ..selection
+    };
+    request.interests[0].target = Some(proto::interest::Target::Selection(rtdb_adapter_api::typed::selection_to_wire(&empty)));
+    let Outcome::IndexedPage(page) = reply(request).await.unwrap().outcome.unwrap() else { panic!("expected empty covered page") };
+    let rows = page.page.unwrap();
+    assert_exact_seal(&rows, reverted);
+    assert!(rows.groups.is_empty());
+    assert_eq!(page.registry_frontier.unwrap().cut, rows.through);
 }

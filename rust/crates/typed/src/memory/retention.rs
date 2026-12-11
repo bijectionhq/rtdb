@@ -1,18 +1,52 @@
 //! Database-local retained-cut holds and collection.
 
-use std::{collections::BTreeMap, sync::{Arc, Mutex, Weak}};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, Weak}};
 
 use rtdb_history::history_pin::{CursorPinWindow, DEFAULT_PIN_LIMIT, FeedHoldRequest, HeldPin, check_window, feed_pin_name, feed_renewal, fold_pin};
+use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut, Version},
-    error::{Anomaly, IncorrectKind, Kind, NotFoundKind},
+    error::{Anomaly, IncorrectKind, Kind, NotFoundKind, Overload},
+    hash::Digest,
     timestamp::Timestamp,
+    unit_digest::UnitDigest,
 };
 
-use crate::{changes::{ChangeCursor, ChangeLimits, CursorPinLapsing, PinnedChanges}, interest::Selection};
+use crate::{
+    changes::{ChangeCursor, ChangeLimits, Changes, CursorPinLapsing, FeedWindow, PinnedChanges, feed_window},
+    filter::ValidSelect,
+    interest::{IndexedSelection, RegistryHistory, RegistryPin, RegistrySnapshot, Selection, indexed_change_window},
+};
 use rtdb_value::labels::ReaderScope;
 
 use super::{MemoryDatabase, Result};
+
+#[derive(Debug)]
+pub enum IndexedSealedChanges {
+    Page { changes: Changes, registry_frontier: RegistryPin },
+    RegistryChanged { prefix: Changes, registry_frontier: RegistryPin, registry_pin: RegistryPin },
+    Restored { cap: Version, at: Version, cap_time: Option<Timestamp> },
+}
+
+struct EmbeddedRegistryHistory<'a> {
+    database: &'a MemoryDatabase,
+    scope: &'a ReaderScope,
+    interest: (u64, &'a IndexedSelection),
+    erased: &'a BTreeSet<UnitDigest>,
+    budget: super::source::Budget,
+}
+
+impl RegistryHistory for EmbeddedRegistryHistory<'_> {
+    async fn capture(&mut self, position: u64) -> Result<RegistrySnapshot> {
+        let state = self.database.retained(position)?;
+        let cut = self.database.timed_cut(position, state);
+        let definitions = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
+        let source = super::source::MemorySections::new(self.database.id, cut, self.scope, state, &state.carries, self.erased);
+        let (id, selection) = self.interest;
+        let observed = selection.registry_at(&source, &definitions, cut, self.scope, &mut self.budget).await?;
+        Ok(RegistrySnapshot::new(cut, BTreeMap::from([(id, observed)])))
+    }
+}
 
 /// One embedded cursor enrollment under its authenticated principal and caller-chosen id.
 pub struct CursorPin {
@@ -71,6 +105,62 @@ impl Retention {
 }
 
 impl MemoryDatabase {
+    /// Read a complete page of an indexed window over a terminally sealed memory database.
+    pub async fn sealed_indexed_changes(
+        &self, after: u64, through: Option<u64>, limits: ChangeLimits, interest: (u64, &IndexedSelection),
+        scope: &ReaderScope, budget: usize, expected: Option<Digest>,
+    ) -> Result<IndexedSealedChanges> {
+        self.require_live()?;
+        let id = DatabaseId(self.id);
+        let erased = {
+            let family = self.erasures.lock().expect("memory erase ledger");
+            if family.open(id) {
+                return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "The memory database is not sealed"));
+            }
+            family.closed_units(id)
+        };
+        let through = through.unwrap_or(self.head);
+        if after > through || through > self.head {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid sealed change page bound"));
+        }
+        if after < self.retention.floor {
+            self.retained(after)?;
+        }
+        let through = match feed_window(after, through, self.restores.iter().rev(), |&&(cap, at)| (cap, at)) {
+            FeedWindow::Restored(&(cap, at)) => {
+                let cap_time = self.history.get(&cap).and_then(|entry| entry.state.time);
+                return Ok(IndexedSealedChanges::Restored { cap: Version(cap), at: Version(at), cap_time });
+            }
+            FeedWindow::Through(through) => through,
+        };
+        let mut history = EmbeddedRegistryHistory { database: self, scope, interest, erased: &erased, budget: super::source::Budget::new(budget) };
+        let window = indexed_change_window(after, through, expected, &mut history).await?;
+        let page = self.change_page(ChangeCursor::Commit(Version(after)), Some(window.through.basis.position()),
+            limits, window.opening.rows(interest.0), ValidSelect::All, scope)?;
+        let Changes::Page { mut through, cursor, mut groups } = page else {
+            return Err(DerivedReadToken::invalid());
+        };
+        if cursor.ordinal().is_some() {
+            let partial = through.basis.version();
+            groups.retain(|group| group.at < partial);
+            let complete = partial.0 - 1;
+            if complete <= after {
+                return Err(Anomaly::overloaded(Overload::ChangeFeedBytes, "A sealed change commit exceeds the page limit"));
+            }
+            through = self.timed_cut(complete, self.retained(complete)?);
+        }
+        let family = self.erasures.lock().expect("memory erase ledger");
+        if family.closed_units(id) != erased {
+            return Err(DerivedReadToken::invalid());
+        }
+        let (registry_frontier, changed) = window.frontier(through).ok_or_else(DerivedReadToken::invalid)?;
+        let changes = Changes::Page { through, cursor: ChangeCursor::Commit(through.basis.version()), groups };
+        Ok(match changed {
+            Some(registry_pin) => IndexedSealedChanges::RegistryChanged { prefix: changes, registry_frontier, registry_pin },
+            None => IndexedSealedChanges::Page { changes, registry_frontier },
+        })
+    }
+
     /// Folds the caller's keeper-time lower bound. Commit timestamps cannot expire holds.
     pub fn witness_time(&mut self, witnessed_lo: Timestamp) {
         self.retention.witnessed_lo = self.retention.witnessed_lo.max(Some(witnessed_lo));

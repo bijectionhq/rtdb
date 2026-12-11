@@ -39,6 +39,12 @@ pub use ports::{
     EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
     SubmitResult, Subscription, SuspensionRead, WriterBinding,
 };
+
+pub(crate) enum SealedChangeResponse {
+    Rows(RowChangeResponse),
+    Indexed(proto::IndexedSealedChangesPage),
+    RegistryChanged(proto::SealedChangesRegistryChanged),
+}
 pub use verb::Verb;
 pub use native::{
     DataSubmitError, complete_submit, lower_data_submit, lower_submit_branches, receipt_submit,

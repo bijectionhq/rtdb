@@ -13,7 +13,7 @@ use std::{
     sync::Arc,
 };
 
-use rtdb_typed::interest::{PlaceFamilyRows, Selection, WitnessInterest};
+use rtdb_typed::interest::{IndexedSelection, PlaceFamilyRows, Selection, WitnessInterest};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_effects::WallTime;
 use rtdb_typed::model::TableName;
@@ -127,7 +127,10 @@ fn place_keys(place: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
 pub struct DuplicateInterest(pub InterestId);
 
 /// The bounded selections in a sealed read, before the request acquires its scope.
-pub(crate) struct SealedInterests(Vec<(InterestId, Selection)>);
+pub(crate) struct SealedInterests {
+    rows: Vec<(InterestId, Selection)>,
+    indexed: BTreeMap<InterestId, IndexedSelection>,
+}
 
 impl SealedInterests {
     pub(crate) fn decode(interests: &[proto::Interest]) -> Result<Self, Status> {
@@ -138,25 +141,28 @@ impl SealedInterests {
             "a paged change read names 1 to 64 interests",
         )?;
         let mut ids = BTreeSet::new();
-        let mut wire = Vec::with_capacity(interests.len());
+        let mut rows = Vec::with_capacity(interests.len());
+        let mut indexed = BTreeMap::new();
         for entry in interests {
             let selection = interest(entry)?;
             require(ids.insert(entry.id), "interest ids are distinct")?;
-            wire.push((entry.id, selection));
+            match typed_wire::change_selection(selection)? {
+                typed_wire::ChangeSelection::Rows(selection) => rows.push((entry.id, selection)),
+                typed_wire::ChangeSelection::Indexed(selection) => { indexed.insert(entry.id, selection); }
+            }
         }
-        let selections = wire.into_iter().map(|(id, selection)| {
-            Ok((id, typed_wire::selection(selection)?))
-        }).collect::<Result<_, Status>>()?;
-        Ok(Self(selections))
+        Ok(Self { rows, indexed })
     }
 
-    pub(crate) fn admit(self, scope: ReaderScope) -> InterestIndex {
+    pub(crate) fn is_indexed(&self) -> bool { !self.indexed.is_empty() }
+
+    pub(crate) fn admit(self, scope: ReaderScope) -> (InterestIndex, BTreeMap<InterestId, IndexedSelection>) {
         let mut index = InterestIndex::default();
-        for (id, selection) in self.0 {
+        for (id, selection) in self.rows {
             index.register(id, selection, Admission::request(scope.clone()), None)
                 .expect("decoded sealed interest ids are distinct");
         }
-        index
+        (index, self.indexed)
     }
 }
 
@@ -520,7 +526,7 @@ mod tests {
             id,
             target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(proto::Table { schema: "public".into(), name: "items".into() }), ..Default::default() })),
         };
-        assert_eq!(SealedInterests::decode(&[interest(1), interest(2)]).unwrap().admit(ReaderScope::Unrestricted).len(), 2);
+        assert_eq!(SealedInterests::decode(&[interest(1), interest(2)]).unwrap().admit(ReaderScope::Unrestricted).0.len(), 2);
         assert!(SealedInterests::decode(&[interest(1), interest(1)]).is_err());
         assert!(SealedInterests::decode(&[proto::Interest { id: 3, target: None }]).is_err());
     }

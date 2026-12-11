@@ -1254,16 +1254,28 @@ pub async fn sealed_changes(
 /// A sealed-changes answer as its reply, checked against the request: a page under an Exact seal of its cut, the marker
 /// of the restore the cursor sits in, or a refusal.
 fn sealed_changes_reply(
-    request: SealedChangeRange, answer: Outcome<(RowChangeResponse, InterestIndex)>,
+    request: SealedChangeRange, answer: Outcome<(super::SealedChangeResponse, InterestIndex)>,
 ) -> Result<proto::SealedChangesReply, Status> {
+    use super::SealedChangeResponse;
     use proto::sealed_changes_reply::Outcome;
     let database_id = to_wire(request.database);
     let outcome = match answer {
-        Ok((RowChangeResponse::Page(page), interests)) => {
+        Ok((SealedChangeResponse::Rows(RowChangeResponse::Page(page)), interests)) => {
+            if request.indexed {
+                return Err(internal_status("missing indexed registry frontier", RefusalEffect::NotApplied));
+            }
             directory::sealed_change_page(&page, request, &interests)?;
             Outcome::Page(page)
         }
-        Ok((RowChangeResponse::Restored { cap, at, cap_time_micros }, _)) => {
+        Ok((SealedChangeResponse::Indexed(page), interests)) => {
+            directory::indexed_sealed_change_page(&page, request, &interests)?;
+            Outcome::IndexedPage(page)
+        }
+        Ok((SealedChangeResponse::RegistryChanged(terminal), interests)) => {
+            directory::sealed_registry_changed(&terminal, request, &interests)?;
+            Outcome::RegistryChanged(terminal)
+        }
+        Ok((SealedChangeResponse::Rows(RowChangeResponse::Restored { cap, at, cap_time_micros }), _)) => {
             if cap > request.after || request.after >= at {
                 return Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied));
             }

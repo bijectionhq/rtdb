@@ -18791,14 +18791,34 @@ class ShellTests(unittest.TestCase):
              "if self.sealed_read_scope(id).await? != (pool, scope) {",
              "if false {"),
             ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
-             "page.sealed = Some(sealed_exactly(exact, &cut)?);",
-             "let _ = (exact, &cut);"),
+             "page.sealed = Some(exact_at(&sealed, &cut).await?);",
+             "let _ = &cut;"),
             ("sealed change page validation requires an Exact seal with inline genesis for positive cuts",
              "seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;",
              "seal_kind(page.sealed.as_ref(), proto::SealKind::Covering)?;"),
             ("production node attaches sealed changes reader from the configured writer storage",
              "pool.clone(), databases.opener().clone(),",
              "pool.clone(), opener.clone(),"),
+        ):
+            self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
+
+    def test_indexed_sealed_changes_enforce_the_registry_frontier(self):
+        for law, original, replacement in (
+            ("the first changed registry cut stops before advancing the affirmative frontier",
+             "changed = Some(snapshot.pin);\n                break;",
+             "changed = Some(snapshot.pin);\n                through_cut = snapshot.pin.cut;\n                break;"),
+            ("indexed rows are projected only through the affirmed registry prefix",
+             "through: Some(window.through.basis.position()),",
+             "through: Some(target),"),
+            ("a registry terminal immediately follows its affirmed prefix and requires a distinct new pin and Exact seal",
+             "previous_cut.position.checked_add(1) != Some(cut.position)",
+             "previous_cut.position > cut.position"),
+            ("embedded indexed sealed changes share the window and project only its affirmative prefix",
+             "Some(window.through.basis.position()),",
+             "Some(through),"),
+            ("hosted registry windows use the retained floor and restore bound before opening the registry",
+             "false, Some(through), min_floor, None).await?",
+             "false, Some(through), 0, None).await?"),
         ):
             self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
 

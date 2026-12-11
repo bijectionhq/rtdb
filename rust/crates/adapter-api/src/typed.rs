@@ -1107,11 +1107,11 @@ pub enum ChangeSelection {
     Indexed(rtdb_typed::interest::IndexedSelection),
 }
 
-/// A selection usable in SealedChanges, whose reply carries row events only.
+/// Decode a selection for consumers that project literal row destinations.
 pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
     match change_selection(selection)? {
         ChangeSelection::Rows(selection) => Ok(selection),
-        ChangeSelection::Indexed(_) => Err(invalid("an indexed place set requires a live change interest")),
+        ChangeSelection::Indexed(_) => Err(invalid("an indexed place set requires a registry observation")),
     }
 }
 

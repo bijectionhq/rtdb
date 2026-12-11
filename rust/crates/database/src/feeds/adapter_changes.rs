@@ -22,7 +22,7 @@ use rtdb_shard::{
     SectionSource as ShardSections, admits_reader, merge_change_pages, scan_historical_change_owner,
 };
 use rtdb_value::coord::Version;
-use rtdb_typed::{changes::{CHANGE_WINDOW, prior_images}, model::ValidTime};
+use rtdb_typed::{changes::{CHANGE_WINDOW, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::FeedHistory;
 use crate::ordered_reads::{RangeErasures, SeenRangeErase};
@@ -148,6 +148,42 @@ pub async fn read_adapter_changes_from_floor(
         seen, through, touches, markers, times, memory: Arc::new(budget), placements: Vec::new(),
         through_event: frontier.map(|position| position.key),
     })
+}
+
+/// Indexed SealedChanges uses the same floor and restore bounds as the row page.
+/// A stopped window carries the ordinary history response before any registry seeks.
+pub async fn read_sealed_registry_window(
+    head: &CapturedHead, storage: &DatabaseFiles, after: u64, through: u64, min_floor: u64,
+    selections: &BTreeMap<u64, IndexedSelection>, scope: &ReaderScope, expected: Option<[u8; 32]>,
+) -> Result<std::result::Result<(IndexedChangeWindow, ReadBudget), AdapterChanges>> {
+    if !head.shard_placement().is_absent() {
+        return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,
+            "Indexed sealed changes need the historical registry and row owners at the same Home cut"));
+    }
+    let through = match change_window(head, storage, after, false, Some(through), min_floor, None).await? {
+        ChangeWindow::Stopped(stopped) => return Ok(Err(stopped)),
+        ChangeWindow::Open { through, .. } => through,
+    };
+    let mut history = SealedRegistryHistory { head, storage, scope, selections, budget: storage.read_budget()? };
+    let window = indexed_change_window(after, through, expected, &mut history).await?;
+    Ok(Ok((window, history.budget)))
+}
+
+struct SealedRegistryHistory<'a> {
+    head: &'a CapturedHead,
+    storage: &'a DatabaseFiles,
+    scope: &'a ReaderScope,
+    selections: &'a BTreeMap<u64, IndexedSelection>,
+    budget: ReadBudget,
+}
+
+impl RegistryHistory for SealedRegistryHistory<'_> {
+    async fn capture(&mut self, position: u64) -> Result<RegistrySnapshot> {
+        let current = self.head.cut();
+        let system_time = batch_time_at(self.head, self.storage, current, position).await?;
+        let cut = rtdb_value::coord::TimedCut { basis: Basis::new(current.basis.database_id(), position), system_time };
+        super::adapter_read::capture_indexed_registry(self.head, self.storage, cut, self.scope, self.selections, &mut self.budget).await
+    }
 }
 
 /// One stream of a feed across shards: a shard and the head it published once it was complete.

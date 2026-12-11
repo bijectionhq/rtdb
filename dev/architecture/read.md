@@ -518,6 +518,17 @@ The flag is outside query identity, cut admission, delivery evidence and memory 
 Physical seek and cache telemetry remains internal to RTDB.
 Live Changes reads each interest under the scope of its own admitted chain, including after renewal.
 SealedRead and SealedChanges use the sealed database request's scope and re-confirm it with the hold before delivering.
+Indexed SealedChanges runs a registry window through `rtdb_typed::interest::indexed_change_window`, shared by the durable reader and `MemoryDatabase::sealed_indexed_changes`.
+At each complete cut it opens the scoped, erasure-masked membership ranges with the same resolver as indexed reads and live interest registration.
+It compares the ordered admitted member stream of every selector and deduplicates the captured row destinations for projection.
+The probe covers at most 64 further complete positions under the request's read admission.
+An explicit valid window stays fixed and the default valid instant follows the exact cut's system time.
+An indexed page affirms its registry frontier at the last complete cut covered by the row page, even if no rows were selected.
+The first changed registry observation closes the old window before any rows from that commit are projected.
+The terminal frame carries the covered prefix, the new registry pin and that position's Exact seal.
+The client reopens from that position under the new registry, and can supply its digest to check that the new admission still matches the pin.
+The capability is `typed.indexed-sealed-changes`.
+Sealed histories with a placement trail need Home's complete historical frontier, the scoped registry cells, and the held data-cell owners across the same row window.
 A follower reads under the original caller's scope at its own admitted cut.
 Filtering preserves the existing wire shapes and cut evidence.
 

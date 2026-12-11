@@ -31,7 +31,8 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying": "if\\s+request\\.after\\s+>\\s+terminal\\s+\\{\\s+return\\s+Err\\(unsealable\\(database,\\s+request\\.after\\)\\);\\s+\\}\\s+if\\s+let\\s+Some\\(requested\\)\\s+=\\s+request\\.through\\.filter\\(\\|&through\\|\\s+through\\s+>\\s+terminal\\)\\s+\\{\\s+return\\s+Err\\(unsealable\\(database,\\s+requested\\)\\);\\s+\\}[\\s\\S]*?let\\s+source\\s*=\\s*SealedChanges\\s*\\{\\s*sealed:\\s*&sealed\\s*\\};\\s*let\\s+response\\s*=\\s*match\\s+project_typed_changes\\(&source,[\\s\\S]*?if\\s+cut\\.position\\s+>\\s+0\\s+\\{\\s+let\\s+exact\\s+=\\s+sealed\\.exact_seal\\(cut\\.position\\)\\.await[\\s\\S]*?page\\.sealed\\s+=\\s+Some\\(sealed_exactly\\(exact,\\s+&cut\\)\\?\\);\\s+\\}[\\s\\S]*?self\\.heads\\.access\\.confirm_sealed_hold\\(reader,\\s+&pool,\\s+id\\)\\.await\\.map_err\\(sealed_error\\)\\?;\\s+if\\s+self\\.sealed_read_scope\\(id\\)\\.await\\?\\s+!=\\s+\\(pool,\\s+scope\\)\\s+\\{\\s+return\\s+Err\\(Reason::Unavailable\\(Empty\\s*\\{\\}\\)\\);\\s+\\}\\s+Ok\\(\\(response,\\s*interests\\)\\)[\\s\\S]*?impl\\s+TypedChangeSource\\s+for\\s+SealedChanges<'_>\\s*\\{[\\s\\S]*?async\\s+fn\\s+touches\\(&self,\\s*request:\\s*AdapterChangesRequest\\)[^{]*\\{\\s*read_adapter_changes_from_floor\\(self\\.sealed\\.head\\(\\),\\s*&self\\.sealed\\.files\\(\\),\\s*&request,\\s*self\\.sealed\\.pinned_floor\\(\\)\\.position\\)"
+        "sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying": "if\\s+request\\.after\\s+>\\s+terminal\\s+\\{\\s+return\\s+Err\\(unsealable\\(database,\\s+request\\.after\\)\\);\\s+\\}\\s+if\\s+let\\s+Some\\(requested\\)\\s+=\\s+request\\.through\\.filter\\(\\|&through\\|\\s+through\\s+>\\s+terminal\\)\\s+\\{\\s+return\\s+Err\\(unsealable\\(database,\\s+requested\\)\\);\\s+\\}[\\s\\S]*?let\\s+source\\s*=\\s*SealedChanges\\s*\\{\\s*sealed:\\s*&sealed\\s*\\};[\\s\\S]*?project_typed_changes\\(&source,[\\s\\S]*?if\\s+cut\\.position\\s+>\\s+0\\s+\\{\\s+page\\.sealed\\s*=\\s*Some\\(exact_at\\(&sealed,\\s*&cut\\)\\.await\\?\\);\\s+\\}[\\s\\S]*?sealed\\.check_family_closure\\(\\)\\.await\\.map_err\\(\\|error\\|\\s*refusal\\(&error\\)\\)\\?;\\s+self\\.heads\\.access\\.confirm_sealed_hold\\(reader,\\s+&pool,\\s+id\\)\\.await\\.map_err\\(sealed_error\\)\\?;\\s+if\\s+self\\.sealed_read_scope\\(id\\)\\.await\\?\\s+!=\\s+\\(pool,\\s+scope\\)\\s+\\{\\s+return\\s+Err\\(Reason::Unavailable\\(Empty\\s*\\{\\}\\)\\);\\s+\\}\\s+Ok\\(\\(response,\\s*interests\\)\\)[\\s\\S]*?async fn exact_at\\([^\\n]*\\n\\s*let exact = sealed\\.exact_seal\\(cut\\.position\\)\\.await[\\s\\S]*?sealed_exactly\\(exact, cut\\)[\\s\\S]*?impl\\s+TypedChangeSource\\s+for\\s+SealedChanges<'_>\\s*\\{[\\s\\S]*?async\\s+fn\\s+touches\\(&self,\\s*request:\\s*AdapterChangesRequest\\)[^{]*\\{\\s*read_adapter_changes_from_floor\\(self\\.sealed\\.head\\(\\),\\s*&self\\.sealed\\.files\\(\\),\\s*&request,\\s*self\\.sealed\\.pinned_floor\\(\\)\\.position\\)",
+        "indexed rows are projected only through the affirmed registry prefix": "if let Some\\(rows\\) = window\\.opening\\.rows\\(id\\)\\s*\\{[\\s\\S]*?through: Some\\(window\\.through\\.basis\\.position\\(\\)\\),\\s*limit_groups: request\\.limit_groups,[\\s\\S]*?project_typed_changes\\(&source, database, read\\)\\.await\\?[\\s\\S]*?window\\.frontier\\(through\\)\\.ok_or\\(Reason::IncompleteHistory\\(Empty \\{\\}\\)\\)\\?[\\s\\S]*?let seal = exact_at\\(&sealed, &wire_cut\\(changed\\.cut\\)\\)\\.await\\?;"
       }
     },
     {
@@ -39,7 +40,8 @@
         "rust/crates/adapter-server/src/protocol/verbs/directory.rs"
       ],
       "require": {
-        "sealed change page validation requires an Exact seal with inline genesis for positive cuts": "if\\s+through\\s+>\\s+0\\s+\\{\\s+sealed\\(page\\.sealed\\.as_ref\\(\\),\\s+through\\)\\?;\\s+seal_kind\\(page\\.sealed\\.as_ref\\(\\),\\s+proto::SealKind::Exact\\)\\?;\\s+\\}\\s+else\\s+if\\s+page\\.sealed\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}"
+        "sealed change page validation requires an Exact seal with inline genesis for positive cuts": "if\\s+through\\s+>\\s+0\\s+\\{\\s+sealed\\(page\\.sealed\\.as_ref\\(\\),\\s+through\\)\\?;\\s+seal_kind\\(page\\.sealed\\.as_ref\\(\\),\\s+proto::SealKind::Exact\\)\\?;\\s+\\}\\s+else\\s+if\\s+page\\.sealed\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}",
+        "a registry terminal immediately follows its affirmed prefix and requires a distinct new pin and Exact seal": "previous_cut\\.position\\.checked_add\\(1\\) != Some\\(cut\\.position\\)[\\s\\S]*?pin\\.digest == previous\\.digest[\\s\\S]*?sealed\\(terminal\\.sealed\\.as_ref\\(\\), cut\\.position\\)\\?;\\s*seal_kind\\(terminal\\.sealed\\.as_ref\\(\\), proto::SealKind::Exact\\)"
       }
     },
     {
@@ -48,6 +50,30 @@
       ],
       "require": {
         "production node attaches sealed changes reader from the configured writer storage": "let\\s+databases\\s+=\\s+rtdb_cell::databases::writer_databases\\([\\s\\S]*?\\);\\s+settings\\.heads\\.attach_sealed_changes_reader\\(rtdb_cell::head_access::SealedChangesReader::new\\(\\s*pool\\.clone\\(\\),\\s+databases\\.opener\\(\\)\\.clone\\(\\),?\\s*\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/interest.rs"
+      ],
+      "require": {
+        "the first changed registry cut stops before advancing the affirmative frontier": "for position in \\(after \\+ 1\\)\\.\\.=through\\.min\\(after\\.saturating_add\\(INDEXED_CHANGE_WINDOW\\)\\) \\{[\\s\\S]*?if snapshot\\.pin\\.digest != opening\\.pin\\.digest \\{\\s*changed = Some\\(snapshot\\.pin\\);\\s*break;\\s*\\}\\s*through_cut = snapshot\\.pin\\.cut;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/memory/retention.rs"
+      ],
+      "require": {
+        "embedded indexed sealed changes share the window and project only its affirmative prefix": "let window = indexed_change_window\\(after, through, expected, &mut history\\)\\.await\\?;\\s*let page = self\\.change_page\\(ChangeCursor::Commit\\(Version\\(after\\)\\), Some\\(window\\.through\\.basis\\.position\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "hosted registry windows use the retained floor and restore bound before opening the registry": "let through = match change_window\\(head, storage, after, false, Some\\(through\\), min_floor, None\\)\\.await\\? \\{\\s*ChangeWindow::Stopped\\(stopped\\) => return Ok\\(Err\\(stopped\\)\\),[\\s\\S]*?indexed_change_window\\(after, through, expected, &mut history\\)\\.await"
       }
     }
   ]

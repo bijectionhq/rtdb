@@ -2391,6 +2391,10 @@ message SealedChangesRequest {
   // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
   // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
   optional uint64 writer_epoch = 9;
+  // For indexed interests, the 32-byte digest from the registry pin at after.
+  // If supplied, it must match the newly admitted registry at that cut under the same indexed interests and scope.
+  // Omit to open a new window.
+  optional bytes expected_registry_digest = 11;
 }
 
 message SealedChangesReply {
@@ -2399,7 +2403,32 @@ message SealedChangesReply {
     RowChangePage page = 1;
     Refusal refusal = 2;
     ChangesRestored restored = 3;
+    IndexedSealedChangesPage indexed_page = 4;
+    SealedChangesRegistryChanged registry_changed = 5;
   }
+}
+
+// With typed.indexed-sealed-changes, a selection can use PlaceSet or PlaceSetUnion.
+// A window checks at most 64 further complete cuts. An indexed page affirms registry coverage through page.through,
+// even when no events matched. The ordinary Exact seal applies to this cut.
+message IndexedSealedChangesPage {
+  RowChangePage page = 1;
+  SealedChangesRegistryPin registry_frontier = 2;
+}
+
+message SealedChangesRegistryPin {
+  Cut cut = 1;
+  // Opaque 32-byte digest of the scoped selector state. This is the service's observation at cut.
+  bytes digest = 2;
+}
+
+// The first complete cut where an indexed selector's admitted membership differs ends the window.
+// The prefix holds only commits strictly before registry_pin.cut. Reopen from registry_pin.cut with the new registry.
+// No row event of the changing commit is delivered by the old window.
+message SealedChangesRegistryChanged {
+  IndexedSealedChangesPage prefix = 1;
+  SealedChangesRegistryPin registry_pin = 2;
+  SealEvidence sealed = 3;
 }
 
 // SealedRead. Unary, served on a node of the database's pool without a

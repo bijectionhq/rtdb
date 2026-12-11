@@ -396,7 +396,7 @@ async fn index_entries<S: SectionSource>(
 
 async fn indexed_members<S: SectionSource>(
     captured: &S, defined: &Defined, membership: MembershipOperand<'_>, family: &[u8], scope: &ReaderScope,
-    cut: Cut, budget: &mut S::Budget,
+    cut: Cut, budget: &mut S::Budget, mut observation: Option<&mut Sha256>,
 ) -> Result<(BTreeSet<Vec<u8>>, MembershipRange)> {
     let table = defined.def.table.table_ref();
     let dependency = membership_dependency(&defined.def, membership, family, captured.generation(&table), cut.system_time)?;
@@ -418,6 +418,10 @@ async fn indexed_members<S: SectionSource>(
     let visible = read.with_admitted_versions(admitted.as_ref());
     for place in dependency.members_at(&visible, cut.system_time) {
         budget.charge((place.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
+        if let Some(observation) = &mut observation {
+            observation.update((place.len() as u64).to_le_bytes());
+            observation.update(&place);
+        }
         places.insert(place);
     }
     Ok((places, dependency))
@@ -426,7 +430,7 @@ async fn indexed_members<S: SectionSource>(
 /// Resolve one admitted place set, retaining every registry interval and deduplicating the destinations.
 pub(crate) async fn resolve_place_set<S: SectionSource>(
     source: &S, definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, cut: Cut, scope: &ReaderScope,
-    budget: &mut S::Budget,
+    budget: &mut S::Budget, mut registry: Option<&mut Sha256>,
 ) -> Result<(BTreeSet<Vec<u8>>, Vec<MembershipRange>)> {
     let mut members = BTreeSet::new();
     for place in predicate.exact_destinations() {
@@ -436,9 +440,15 @@ pub(crate) async fn resolve_place_set<S: SectionSource>(
     let mut dependencies = Vec::new();
     for (family, membership) in predicate.memberships() {
         let defined = definitions.get(&membership.registry.table).ok_or_else(|| unknown_table(&membership.registry.table))?;
-        let (places, dependency) = indexed_members(source, defined, membership, family, scope, cut, budget).await?;
+        let mut observed = registry.is_some().then(Sha256::new);
+        let (places, dependency) = indexed_members(source, defined, membership, family, scope, cut, budget, observed.as_mut()).await?;
         budget.charge((dependency.place.len() + dependency.family.len() + dependency.range.0.len()
             + dependency.range.1.len() + std::mem::size_of::<MembershipRange>()) as u64)?;
+        if let (Some(registry), Some(observed)) = (&mut registry, observed) {
+            registry.update(dependency.section.generation.to_le_bytes());
+            registry.update(dependency.section.identity);
+            registry.update(observed.finalize());
+        }
         members.extend(places);
         dependencies.push(dependency);
     }
@@ -571,7 +581,7 @@ async fn answer_at<S: SectionSource>(
     let mut indexed = Vec::with_capacity(queries.len());
     for (number, query) in queries.iter().enumerate() {
         let selection = if query.predicate.has_membership() {
-            let (members, dependencies) = resolve_place_set(captured, definitions, &query.predicate, cut, scope, admission).await?;
+            let (members, dependencies) = resolve_place_set(captured, definitions, &query.predicate, cut, scope, admission, None).await?;
             if let Some(report) = work.get_mut(number)
                 && scope.for_table(captured.visibility_column(&query.predicate.table.table_ref()).is_some()) != RowAccess::Hidden
             {

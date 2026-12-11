@@ -385,11 +385,13 @@ pub(crate) struct SealedChangeRange {
     pub(crate) after: u64,
     pub(crate) through: Option<u64>,
     pub(crate) limit_groups: u32,
+    pub(crate) indexed: bool,
 }
 
 pub(crate) struct DecodedSealedChanges {
     pub(crate) range: SealedChangeRange,
     pub(crate) interests: SealedInterests,
+    pub(crate) expected_registry_digest: Option<[u8; 32]>,
 }
 
 impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
@@ -401,8 +403,16 @@ impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
         require(request.through.is_none_or(|through| request.after <= through),
             "adapter sealed changes cursor is above the requested cut")?;
         let interests = SealedInterests::decode(&request.interests)?;
-        let range = SealedChangeRange { database, after: request.after, through: request.through, limit_groups: request.limit_groups };
-        Ok(Self { range, interests })
+        require(request.expected_registry_digest.as_ref().is_none_or(|digest| interests.is_indexed() && digest.len() == 32),
+            "a registry digest names an indexed selection and is 32 bytes")?;
+        let expected_registry_digest = request.expected_registry_digest.map(|digest| {
+            let mut array = [0; 32];
+            array.copy_from_slice(digest.as_ref());
+            array
+        });
+        let range = SealedChangeRange { database, after: request.after, through: request.through,
+            limit_groups: request.limit_groups, indexed: interests.is_indexed() };
+        Ok(Self { range, interests, expected_registry_digest })
     }
 }
 

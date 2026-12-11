@@ -57,7 +57,7 @@ mod purge;
 mod retention;
 mod source;
 
-pub use retention::CursorPin;
+pub use retention::{CursorPin, IndexedSealedChanges};
 
 type Result<T, E = Anomaly> = std::result::Result<T, E>;
 
@@ -4583,6 +4583,26 @@ mod tests {
             &raw, ChangeCursor::Commit(Version(4)), ChangeLimits::default(), &scope, Timestamp(8),
         ).unwrap() else { panic!("expected row changes") };
         assert!(groups.iter().flat_map(|group| &group.events).any(|event| matches!(&event.change.action, ChangeAction::Touched)));
+
+        db.seal().unwrap();
+        let selection = direct();
+        let sealed = |after, digest| complete(db.sealed_indexed_changes(
+            after, None, ChangeLimits::default(), (7, &selection), &scope, 1 << 20, digest,
+        ));
+        let IndexedSealedChanges::RegistryChanged { prefix, registry_frontier, registry_pin } = sealed(2, None).unwrap()
+            else { panic!("the first admitted registry change ends the sealed window") };
+        let Changes::Page { through, groups, .. } = prefix else { unreachable!() };
+        assert!(groups.is_empty());
+        assert_eq!(registry_frontier.cut, through);
+        assert_eq!(through.basis.version(), Version(3));
+        assert_eq!(registry_pin.cut.basis.version(), Version(4));
+        assert_ne!(registry_frontier.digest, registry_pin.digest);
+        assert!(sealed(4, Some(registry_frontier.digest)).unwrap_err().is(&Kind::Incorrect(IncorrectKind::InvalidReadWitness)));
+        let IndexedSealedChanges::Page { changes: Changes::Page { through, groups, .. }, registry_frontier } =
+            sealed(4, Some(registry_pin.digest)).unwrap() else { panic!("the replacement window opens at the registry pin") };
+        assert_eq!(through, db.cut());
+        assert_eq!(registry_frontier.cut, through);
+        assert_eq!(groups.len(), 1);
     }
 
     #[test]

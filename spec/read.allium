@@ -709,6 +709,27 @@ entity TypedChangeFeed {
     }
 }
 
+entity IndexedSealedChangesWindow {
+    -- SealedChanges admits indexed PlaceSet and PlaceSetUnion selections at its retained complete cursor under the request's scope.
+    -- The hosted and embedded windows compare the same ordered, scoped, erasure-masked membership projections at every complete cut, for at most 64 further positions per window.
+    -- Each selector contributes its admitted ordered member stream before destinations are deduplicated across the union.
+    -- Explicit valid-time selections stay fixed, and an omitted valid instant uses the system time of each exact cut.
+    -- A page affirms registry coverage through its last complete cut, including on an empty page or a page shortened by the group limit.
+    -- At the first position where any indexed selector's registry state differs, the old window ends and may deliver only events strictly before that position.
+    -- A terminal frame carries the covered prefix, the changing position's Exact seal, and the registry pin at the changing position.
+    -- Resume exclusively from the changing position under its new registry state.
+    -- A continuation can supply the pin digest at its opening cursor, and a mismatch under the newly admitted scope and masks refuses InvalidReadWitness.
+    -- The retained floor, restoration, terminal hold and delivery-time authority checks also apply to indexed windows.
+
+    invariant NoRowsUnderSupersededMembership {
+        rows_delivered_at_or_after_first_registry_change == 0
+    }
+
+    invariant FrontierCoversEveryDeliveredCommit {
+        delivered_commits_beyond_registry_frontier == 0
+    }
+}
+
 entity ReadIndexBatch {
     -- Requests join an open batch before its one fresh Logkeeper probe is sent.
     -- A request arriving after the current probe was sent joins the next batch.
