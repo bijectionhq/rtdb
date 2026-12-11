@@ -259,6 +259,16 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
         Refusal::InvalidKey => Kind::InvalidKey(proto::Empty {}),
         Refusal::ReservationDeferred { until } => return Err(super::reservation_deferred(until)),
         Refusal::EvidenceUnavailable => Kind::EvidenceUnavailable(proto::Empty {}),
+        Refusal::GenerationBelowFloor { mutation, protection, generation, floor } => {
+            use rtdb_typed::generation_floor::GenerationFloor;
+            Kind::GenerationBelowFloor(proto::adapter_refusal::GenerationBelowFloor {
+                mutation: Some(mutation as u64), protection: Some(protection.to_vec()), generation: Some(generation),
+                minimum: match floor {
+                    GenerationFloor::AtLeast(minimum) => Some(minimum),
+                    GenerationFloor::Exhausted => None,
+                },
+            })
+        }
         Refusal::Erased { mutation, ref unit } => Kind::Erased(proto::adapter_refusal::Erased { mutation: Some(mutation as u64), unit: Some(unit.clone()) }),
         Refusal::Duplicate { table: ref name, ref index } => Kind::Duplicate(proto::adapter_refusal::Duplicate {
             table: Some(table(name)), index: Some(index.clone()),
@@ -370,6 +380,12 @@ pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refus
             };
             Refusal::CapacityExceeded(Box::new(Capacity { disclosure }))
         }
+        Kind::GenerationBelowFloor(denied) => Refusal::GenerationBelowFloor {
+            mutation: index(required(denied.mutation, "a generation refusal's mutation index")?, "refused mutation")?,
+            protection: array(required(denied.protection, "a generation refusal's protection")?, "wrapping protection")?,
+            generation: required(denied.generation, "the refused generation")?,
+            floor: denied.minimum.map_or(rtdb_typed::generation_floor::GenerationFloor::Exhausted, rtdb_typed::generation_floor::GenerationFloor::AtLeast),
+        },
         Kind::Erased(erased) => Refusal::Erased {
             mutation: index(required(erased.mutation, "an erased unit's mutation")?, "refused mutation")?,
             unit: required(erased.unit, "an erased unit")?,
@@ -762,6 +778,10 @@ mod tests {
             applied, conditional_denial,
             Evidence::Refused(Refusal::BasisRetired { guard: 1, floor: LogVersion(4) }),
             Evidence::Refused(Refusal::Erased { mutation: 2, unit: b"subject".to_vec() }),
+            Evidence::Refused(Refusal::GenerationBelowFloor {
+                mutation: 2, protection: [8; 32], generation: u64::MAX,
+                floor: rtdb_typed::generation_floor::GenerationFloor::Exhausted,
+            }),
             Evidence::Refused(Refusal::Expired { mutation: 2 }),
             Evidence::Refused(Refusal::RowAbsent { mutation: 3 }),
             Evidence::Refused(Refusal::IndexBuilding {

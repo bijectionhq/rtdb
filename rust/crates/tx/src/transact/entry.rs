@@ -12,12 +12,13 @@
 
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
-    history::{Addresses, DbHead, ScopedHoldEdit, StagingRootEdit, TableDefinitions},
+    history::{Addresses, DbHead, GenerationFloorSection, ScopedHoldEdit, StagingRootEdit, TableDefinitions},
     scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
 use rtdb_history::{Entry, Section};
 use rtdb_source_state::register::SourceSection;
+use rtdb_typed::generation_floor::GenerationFloors;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 use super::{BranchTable, ResolvedTransact, TransactionRecord, invalid_record};
@@ -32,6 +33,7 @@ pub struct Metadata {
     hold: Option<HoldStep>,
     source: Option<SourceSection>,
     staging: Option<StagingRootEdit>,
+    generation_floors: Option<GenerationFloorSection>,
 }
 
 /// The scoped hold a transaction takes or releases: `floor` is the history floor when it was decided, which bounds
@@ -50,9 +52,23 @@ impl Metadata {
     /// Its source step, if it takes one.
     pub fn source(&self) -> Option<&SourceSection> { self.source.as_ref() }
 
-    pub fn is_empty(&self) -> bool { self.defines.is_empty() && self.hold.is_none() && self.source.is_none() && self.staging.is_none() }
+    pub fn is_empty(&self) -> bool { self.is_empty_except_generation_floors() && self.generation_floors.is_none() }
 
-    pub(super) fn defines_only(&self) -> bool { !self.defines.is_empty() && self.hold.is_none() && self.source.is_none() && self.staging.is_none() }
+    pub(crate) fn is_empty_except_generation_floors(&self) -> bool {
+        self.defines.is_empty() && self.hold.is_none() && self.source.is_none() && self.staging.is_none()
+    }
+
+    pub fn generation_floors(&self) -> Option<&GenerationFloors> {
+        self.generation_floors.as_ref().map(|section| &section.0)
+    }
+
+    pub(super) fn set_generation_floors(&mut self, floors: GenerationFloors) {
+        self.generation_floors = (!floors.is_empty()).then_some(GenerationFloorSection(floors));
+    }
+
+    pub(super) fn defines_only(&self) -> bool {
+        !self.defines.is_empty() && self.hold.is_none() && self.source.is_none() && self.staging.is_none() && self.generation_floors.is_none()
+    }
 
     pub(super) fn staging(&self) -> Option<&StagingRootEdit> { self.staging.as_ref() }
 
@@ -72,7 +88,7 @@ impl Metadata {
     /// Whether a shard other than home folds any of it as home's global record (SHARD-v1 V6): a definition, a released
     /// hold or a source step, none of which names a row.
     pub fn folds_globally(&self) -> bool {
-        !self.defines.is_empty() || self.source.is_some()
+        !self.defines.is_empty() || self.source.is_some() || self.generation_floors.is_some()
             || self.hold.as_ref().is_some_and(|hold| matches!(hold.command, ScopedHoldCommand::Release { .. }))
     }
 
@@ -97,6 +113,9 @@ impl Metadata {
         if let Some(HoldStep { command, observed_at, floor }) = &self.hold {
             head = head.hold(command.clone(), *observed_at, *floor, Some(addresses))?;
         }
+        if let Some(raised) = self.generation_floors() {
+            head = head.with_generation_floors(raised);
+        }
         match &self.source {
             Some(step) => head.source_step(step),
             None => Ok(head),
@@ -113,6 +132,9 @@ impl Metadata {
                 .try_fold(stamped.clone(), |head, (table, definition)| head.define(table.clone(), definition.clone(), Timestamp::MIN))?;
             if let Some(HoldStep { command: command @ ScopedHoldCommand::Release { .. }, observed_at, floor }) = &self.hold {
                 head = head.hold(command.clone(), *observed_at, *floor, None)?;
+            }
+            if let Some(raised) = self.generation_floors() {
+                head = head.with_generation_floors(raised);
             }
             match &self.source {
                 Some(step) => head.source_step(step),
@@ -131,6 +153,7 @@ impl Metadata {
                 .transpose()?,
             source: self.source.clone(),
             staging: self.staging.clone(),
+            generation_floors: self.generation_floors.clone(),
             text_erase: None,
             text_writes: None,
             row_addresses: None,
@@ -154,6 +177,7 @@ impl Metadata {
             hold: self.hold.as_ref().map(HoldStep::message),
             source: self.source.as_ref().map(owner_section).transpose()?,
             publication_staging_edit: self.staging.as_ref().map(owner_section).transpose()?,
+            generation_floors: self.generation_floors.as_ref().map(owner_section).transpose()?,
         }))
     }
 
@@ -175,6 +199,7 @@ impl Metadata {
             hold: message.hold.map(HoldStep::of_message).transpose()?,
             source: message.source.map(owner_section_of).transpose()?,
             staging: message.publication_staging_edit.map(owner_section_of).transpose()?,
+            generation_floors: message.generation_floors.map(owner_section_of).transpose()?,
         };
         if metadata.is_empty() {
             return Err(family::invalid("A record's metadata message changes nothing"));
@@ -248,6 +273,7 @@ pub struct MetadataSections {
     hold: Option<ScopedHoldEdit>,
     source: Option<SourceSection>,
     staging: Option<StagingRootEdit>,
+    generation_floors: Option<GenerationFloorSection>,
     pub(super) text_erase: Option<TextEraseCorrections>,
     pub(super) text_writes: Option<TextWriteUpdates>,
     /// The payload-free addresses of the row events it wrote (SHARD-v2 R61), authored only by a database of shards.
@@ -284,6 +310,7 @@ impl MetadataSections {
             hold: self.hold.as_ref().map(|edit| HoldStep { command: edit.command(), observed_at: edit.observed_at, floor: edit.floor }),
             source: self.source.clone(),
             staging: self.staging.clone(),
+            generation_floors: self.generation_floors.clone(),
         })
     }
 
@@ -293,6 +320,7 @@ impl MetadataSections {
         if let Some(hold) = &self.hold { sections.push(Framed::encode(hold)?.into_untyped()); }
         if let Some(source) = &self.source { sections.push(Framed::encode(source)?.into_untyped()); }
         if let Some(staging) = &self.staging { sections.push(Framed::encode(staging)?.into_untyped()); }
+        if let Some(raised) = &self.generation_floors { sections.push(Framed::encode(raised)?.into_untyped()); }
         if let Some(erase) = &self.text_erase { sections.push(Framed::encode(erase)?.into_untyped()); }
         if let Some(writes) = &self.text_writes { sections.push(Framed::encode(writes)?.into_untyped()); }
         if let Some(addresses) = &self.row_addresses { sections.push(Framed::encode(addresses)?.into_untyped()); }
@@ -305,6 +333,7 @@ impl MetadataSections {
             hold: entry.decode_section()?,
             source: entry.decode_section()?,
             staging: entry.decode_section()?,
+            generation_floors: entry.decode_section()?,
             text_erase: entry.decode_section()?,
             text_writes: entry.decode_section()?,
             row_addresses: entry.decode_section()?,

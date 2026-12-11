@@ -63,7 +63,10 @@ pub(crate) fn mutations(mutations: &[proto::Mutation], budget: &mut AppendBudget
             Some(Op::Add(add)) => bounded_add(add)?,
             Some(Op::Erase(erase)) => {
                 permit(&erase.permit_digest)?;
-                require(!erase.units.is_empty(), "an erase names at least one unit")?;
+                require(!erase.units.is_empty() || !erase.generation_units.is_empty(), "an erase names at least one unit")?;
+            }
+            Some(Op::RaiseGenerationFloor(raise)) => {
+                require(raise.protection.len() == 32 && raise.minimum_generation.is_some(), "invalid generation floor raise")?;
             }
             Some(Op::Floor(floor)) => {
                 table(floor.table.as_ref())?;

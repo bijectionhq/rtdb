@@ -203,6 +203,9 @@ fn mutations_to_wire<'a>(
                     proto::Hold { id: Bytes::copy_from_slice(&hold.id), place, source_place }
                 }),
             }),
+            Mutation::RaiseGenerationFloor { protection, minimum } => Op::RaiseGenerationFloor(proto::RaiseGenerationFloor {
+                protection: Bytes::copy_from_slice(protection), minimum_generation: Some(*minimum),
+            }),
             Mutation::RowDeadline(deadline) => Op::RowDeadline(deadline_to_wire(deadline)),
             Mutation::Reaction(edit) => Op::Reaction(reaction_to_wire(edit)?),
             Mutation::Retract { table, place, id, from, to } => {

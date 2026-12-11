@@ -423,6 +423,12 @@ enum SubmitSite {
 
 // Why an adapter submission was refused.
 message AdapterRefusal {
+  message GenerationBelowFloor {
+    optional uint64 mutation = 1;
+    optional bytes protection = 2;
+    optional uint64 generation = 3;
+    optional uint64 minimum = 4;
+  }
   message GuardVersion {
     optional uint64 guard = 1;
     optional uint64 version = 2;
@@ -493,6 +499,7 @@ message AdapterRefusal {
     // Empty it was: an empty message decodes as the bound named by nothing, which no record holds.
     CapacityExceeded capacity_exceeded = 25;
     Duplicate duplicate = 26;
+    GenerationBelowFloor generation_below_floor = 27;
   }
   optional SubmitSite site = 23;
 }
@@ -578,6 +585,7 @@ message TransactionMetadata {
   optional HoldStep hold = 2;
   optional OwnerSection source = 3;
   optional OwnerSection publication_staging_edit = 4;
+  optional OwnerSection generation_floors = 5;
 }
 
 // A resolved transaction: its canonical request's fingerprint, receipt, metadata and effects, the ordered admission
@@ -1023,6 +1031,10 @@ message ReactionEdit {
 }
 
 message Mutation {
+  message RaiseGenerationFloor {
+    optional bytes protection = 1;
+    optional uint64 minimum = 2;
+  }
   message Stage {
     optional TypedTable table = 1;
     optional TypedTableDef def = 2;
@@ -1100,6 +1112,7 @@ message Mutation {
     MoveBounds move_bounds = 11;
     UniqueCondition require_unique = 12;
     ReactionEdit reaction = 13;
+    RaiseGenerationFloor raise_generation_floor = 14;
   }
 }
 

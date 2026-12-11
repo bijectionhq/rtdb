@@ -48,6 +48,7 @@ impl Schema for TxBatch {
         Ancestor { id: WITH_ESCROWED_BOUND, decode_and_upgrade: Self::try_decode },
         Ancestor { id: WITH_EMBEDDED_PART_DESCRIPTOR, decode_and_upgrade: Self::try_decode },
         Ancestor { id: BEFORE_CELL_KEYED_PARTS, decode_and_upgrade: Self::try_decode },
+        Ancestor { id: crate::schemas::BEFORE_GENERATION_FLOOR_TX_BATCH_ID, decode_and_upgrade: Self::try_decode },
         Ancestor { id: crate::schemas::BEFORE_STANDING_TX_BATCH_ID, decode_and_upgrade: Self::try_decode },
         Ancestor { id: crate::schemas::BEFORE_REACTION_TX_BATCH_ID, decode_and_upgrade: Self::try_decode },
         Ancestor { id: crate::schemas::EXPIRY_ONLY_TX_BATCH_ID, decode_and_upgrade: Self::try_decode },

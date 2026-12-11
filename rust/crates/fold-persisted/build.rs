@@ -72,8 +72,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let id: [u8; 32] = Sha256::digest(canonical.encode_to_vec()).into();
         writeln!(schemas, "pub const {symbol}_NAME: &str = {name:?};")?;
         writeln!(schemas, "pub const {symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
-        let before_standing = before_staged_standing(&canonical);
-        if before_standing != canonical {
+        let before_floor = before_generation_floor(&canonical);
+        if before_floor != canonical {
+            let id: [u8; 32] = Sha256::digest(before_floor.encode_to_vec()).into();
+            writeln!(schemas, "pub const BEFORE_GENERATION_FLOOR_{symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+        }
+        let before_standing = before_staged_standing(&before_floor);
+        if before_standing != before_floor {
             let id: [u8; 32] = Sha256::digest(before_standing.encode_to_vec()).into();
             writeln!(schemas, "pub const BEFORE_STANDING_{symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
         }
@@ -255,6 +260,30 @@ fn before_unique_group(canonical: &FileDescriptorSet) -> FileDescriptorSet {
         file.message_type.retain(|message| message.name() != "UniqueGroup");
         if let Some(alternative) = file.message_type.iter_mut().find(|message| message.name() == "Alternative") {
             alternative.field.retain(|field| field.name() != "require_unique_all");
+        }
+    }
+    previous
+}
+
+fn before_generation_floor(canonical: &FileDescriptorSet) -> FileDescriptorSet {
+    let mut previous = canonical.clone();
+    if let Some(outcome) = previous.file.iter_mut().find(|file| file.name() == "outcome.proto") {
+        for message in &mut outcome.message_type {
+            match message.name() {
+                "Mutation" => {
+                    message.field.retain(|field| field.name() != "raise_generation_floor");
+                    message.nested_type.retain(|nested| nested.name() != "RaiseGenerationFloor");
+                }
+                "AdapterRefusal" => {
+                    message.field.retain(|field| field.name() != "generation_below_floor");
+                    message.nested_type.retain(|nested| nested.name() != "GenerationBelowFloor");
+                }
+                "TransactionMetadata" => {
+                    message.field.retain(|field| field.name() != "generation_floors");
+                    message.oneof_decl.retain(|decl| decl.name() != "_generation_floors");
+                }
+                _ => {}
+            }
         }
     }
     previous

@@ -5390,8 +5390,8 @@ class ShellTests(unittest.TestCase):
              "    for unit in submit.put_units() {\n        keys.insert(",
              "    for unit in Vec::<Vec<u8>>::new() {\n        keys.insert("),
             ("the typed judge refuses a put carrying a unit its batch or an earlier erase closed, initial writes included",
-             "    for (mutation, write) in initial.into_iter().enumerate() {\n        unerased(view, &closing, &write, mutation).map_err(|cause| {\n            if condition.is_empty() { cause } else { cause.at(SubmitSite::Condition) }\n        })?;\n",
-             "    for (mutation, write) in initial.into_iter().enumerate() {\n"),
+             "        unerased(view, &closing, &write, mutation).map_err(|cause| {\n            if condition.is_empty() { cause } else { cause.at(SubmitSite::Condition) }\n        })?;\n",
+             ""),
             ("the typed judge refuses a put carrying a unit its batch or an earlier erase closed, every emitted write included",
              "            unerased(view, &closing, &write, mutation)?;\n            cancellations.removes(view, ordinal, &write)?;\n            bound_changes.record(judged.time, &write, Some(source));\n            append(&mut overlay, &mut writes, write)?;",
              "            cancellations.removes(view, ordinal, &write)?;\n            bound_changes.record(judged.time, &write, Some(source));\n            append(&mut overlay, &mut writes, write)?;"),
@@ -17953,7 +17953,7 @@ class ShellTests(unittest.TestCase):
              "Effect::Put { .. } | Effect::Delete { .. } => true,",
              "Effect::Put { .. } => false, Effect::Delete { .. } => true,"),
             ("a transaction's metadata commits beyond erasure",
-             "if !tx.metadata().is_empty() {\n        return true;", "if false {\n        return true;"),
+             "if !tx.metadata().is_empty_except_generation_floors() {\n        return true;", "if false {\n        return true;"),
             ("erase tallies may pass but puts are commits",
              "Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. }\n        | Effect::CountGroup { .. } => false,",
              "Effect::EraseIid { .. } | Effect::EraseVersions { .. }\n        | Effect::CountGroup { .. } => false,\n        Effect::FamilyErase { .. } => true,"),
@@ -20556,6 +20556,26 @@ class ShellTests(unittest.TestCase):
 
     def test_generation_floor_mutants(self):
         shell = "generation-floor"
+        self.check_rejected_replacements(
+            shell, "a write below its current generation floor never commits",
+            "if !floor.admits(unit.generation) {",
+            ("if false {", "if floor.admits(unit.generation) {"),
+        )
+        self.check_rejected_replacements(
+            shell, "the selected arm checks new wrapping units before staging a put",
+            "view.generation_floors().require(&raised, &row.units, mutation)?;\n            }\n            unerased(view, &closing, &write, mutation)?;",
+            ("Ok(())?;\n            }\n            unerased(view, &closing, &write, mutation)?;",),
+        )
+        self.check_rejected_replacements(
+            shell, "a generation floor change is visible to other owners before their grants",
+            "if entry.sections.section(<rtdb_fold_persisted::history::GenerationFloorSection as Schema>::NAME).is_some() {",
+            ("if false {",),
+        )
+        self.check_rejected_replacements(
+            shell, "an exact generation purge raises only that protection to its successor",
+            "self.raise(unit.protection, GenerationFloor::after(unit.generation));",
+            ("self.raise(unit.protection, GenerationFloor::AtLeast(unit.generation));",),
+        )
         self.check_rejected_replacements(
             shell, "an owner's generation floor never decreases",
             "let raised = current.max(minimum);",

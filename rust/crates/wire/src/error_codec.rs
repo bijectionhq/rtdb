@@ -126,6 +126,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Conflict(ConflictKind::Expired) => ErrorKind::ConflictExpired,
         Kind::Conflict(ConflictKind::RowAbsent) => ErrorKind::ConflictRowAbsent,
         Kind::Conflict(ConflictKind::GenerationEnded) => ErrorKind::ConflictGenerationEnded,
+        Kind::Conflict(ConflictKind::GenerationBelowFloor) => ErrorKind::ConflictGenerationBelowFloor,
         Kind::Conflict(ConflictKind::Duplicate) => ErrorKind::ConflictDuplicate,
         Kind::Conflict(ConflictKind::CapacityExceeded) => ErrorKind::ConflictCapacityExceeded,
         Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => ErrorKind::ConflictReservationStockExhausted,
@@ -459,6 +460,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::ConflictUnitErasedSinceDecision => Kind::Conflict(ConflictKind::UnitErasedSinceDecision),
         ErrorKind::ConflictRowAbsent => Kind::Conflict(ConflictKind::RowAbsent),
         ErrorKind::ConflictGenerationEnded => Kind::Conflict(ConflictKind::GenerationEnded),
+        ErrorKind::ConflictGenerationBelowFloor => Kind::Conflict(ConflictKind::GenerationBelowFloor),
         ErrorKind::ConflictDuplicate => Kind::Conflict(ConflictKind::Duplicate),
         ErrorKind::ConflictCapacityExceeded => Kind::Conflict(ConflictKind::CapacityExceeded),
         ErrorKind::ConflictReservationStockExhausted => wire.reservation_stock_exhausted.as_ref()
@@ -658,6 +660,14 @@ mod tests {
         assert_eq!(decode_anomaly(&wire).moved_to(), Some(("pool-b", 7)));
         let bare = Error { route: None, ..wire };
         assert_eq!(decode_anomaly(&bare).kind, Kind::Fault(FaultKind::Internal));
+    }
+
+    #[test]
+    fn a_generation_floor_conflict_keeps_its_error_kind() {
+        let kind = Kind::Conflict(ConflictKind::GenerationBelowFloor);
+        let wire = encode_code(kind.code(), "The wrapping generation is below its floor");
+        assert_eq!(wire.kind, ErrorKind::ConflictGenerationBelowFloor as i32);
+        assert_eq!(decode_anomaly(&wire).kind, kind);
     }
 
     #[test]

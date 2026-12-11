@@ -57,7 +57,7 @@ impl super::DbHead {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{coord::{Cut, SpaceId, TimedCut, Version}, schema::Framed, timestamp::Timestamp};
+    use rtdb_value::{coord::{Cut, TimedCut, Version}, schema::Framed, timestamp::Timestamp};
 
     use super::*;
     use crate::{catalog::{publish::ForkEdge, roots::host_inventory}, history::{DbHead, restore::Restore}, meta::HeadLimits};
@@ -84,7 +84,7 @@ mod tests {
             kept: None, scope_change: None, previous_marker: None,
         })?;
         let fork = DbHead::fork_child(&checkpoint, parent, child, 2, Some(cut(1, 100)), ForkEdge {
-            predecessor: SpaceId(parent), through: Version(2), evidence: [4; 32],
+            predecessor: crate::catalog::database_id(uuid::Uuid::from_bytes(parent)), through: Version(2), evidence: [4; 32],
         }, HeadLimits::default())?;
         for current in [head, checkpoint, restored, fork] {
             assert_eq!(current.generation_floors().get(&protection), GenerationFloor::AtLeast(8));

@@ -33,6 +33,7 @@
     "typed.family-admission",
     "typed.generation-units",
     "typed.generation-units-multi",
+    "typed.generation-floor",
     "typed.held-answer",
     "typed.held-answer-interest",
     "typed.held-answer-interest-recipe",

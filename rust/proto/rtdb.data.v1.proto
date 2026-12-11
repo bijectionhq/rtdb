@@ -823,6 +823,13 @@ message ReactionEdit {
   }
 }
 
+// A writer raises the inclusive minimum for one wrapping protection.
+// A request below the current floor leaves the current floor in force.
+message RaiseGenerationFloor {
+  bytes protection = 1;
+  optional uint64 minimum_generation = 2;
+}
+
 message Mutation {
   oneof op {
     TableDef define = 1;
@@ -837,6 +844,7 @@ message Mutation {
     Stage stage = 10;
     UniqueCondition require_unique = 11;
     ReactionEdit reaction = 12;
+    RaiseGenerationFloor raise_generation_floor = 13;
   }
 }
 
@@ -3171,6 +3179,14 @@ message Refusal {
   // erased unit is never written again, so the same request is refused again.
   // mutation_index names the selected arm's put or add that carries it, when
   // the refusal is a typed submit's.
+  // DEFINITE (NOT_APPLIED): a wrapping generation falls below its current floor.
+  message GenerationBelowFloor {
+    optional uint32 mutation_index = 1;
+    bytes protection = 2;
+    optional uint64 generation = 3;
+    // Absent if the largest generation of this protection was closed.
+    optional uint64 minimum_generation = 4;
+  }
   message Erased {
     optional uint32 mutation_index = 1;
     bytes unit = 2;
@@ -3555,6 +3571,7 @@ message Refusal {
     ReservationStockExhausted reservation_stock_exhausted = 95;
     // The reservation requirement or standing is missing a form or has invalid set or token bounds.
     Empty invalid_reservation_descriptor = 96;
+    GenerationBelowFloor generation_below_floor = 97;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

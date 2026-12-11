@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL, SYSTEM_PRINCIPAL};
+use crate::generation_floor::GenerationFloors;
 use rtdb_index::total::Overflow;
 use crate::submit::{ExpiredEvent, SubmitWork, UniqueCondition, UniqueRead};
 use crate::{erase::{HELD_IMAGE, HOLD_ID, held_image, hold_unit, valid_held_attachments}, filter::Predicate, model::{expiry_live_at, held_table, ColumnType, Defined, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
@@ -619,7 +620,8 @@ fn writes_bounds(op: &Mutation) -> bool {
         Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::Stage { def, .. } => &def.table,
         Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
         Mutation::Add(add) => &add.table,
-        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) => return false,
+        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
+        | Mutation::RaiseGenerationFloor { .. } => return false,
     };
     crate::bound::is_bound_table(table)
 }
@@ -731,11 +733,17 @@ fn materialize<'v, V: Predecessor>(
         Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
         _ => None,
     }).flatten().collect();
+    let raised = GenerationFloors::of_arm(ops);
     let mut cancellations = Cancellations { commit_time: identity.time.0, ..Cancellations::default() };
     let mut writes = Vec::with_capacity(initial.len());
     let mut bound_changes = bounds::Changes::default();
     let mut condition_adds = Vec::with_capacity(condition.len());
     for (mutation, write) in initial.into_iter().enumerate() {
+        if let Write::Put { row, .. } = &write {
+            view.generation_floors().require(&raised, &row.units, mutation).map_err(|refusal| {
+                if condition.is_empty() { refusal } else { refusal.at(SubmitSite::Condition) }
+            })?;
+        }
         unerased(view, &closing, &write, mutation).map_err(|cause| {
             if condition.is_empty() { cause } else { cause.at(SubmitSite::Condition) }
         })?;
@@ -946,9 +954,18 @@ fn materialize<'v, V: Predecessor>(
             // A sweep is decided alone, never among a batch's operations ([`sweep_expired`]).
             // A sweep and a system `Xact` are each decided alone, never among a batch's operations.
             Mutation::RequireUnique(_) => {}
+            Mutation::RaiseGenerationFloor { .. } => {
+                if *judged.visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted {
+                    return Err(Refusal::InvalidMutation { mutation });
+                }
+            }
             Mutation::SweepExpired(_) | Mutation::MoveBounds(_) => return Err(Refusal::InvalidMutation { mutation }),
         }
         for write in emitted {
+            // A legal-hold capture retains an existing image. Its generation attachments select exact purges.
+            if let Write::Put { row, .. } = &write && !matches!(op, Mutation::Erase(_)) {
+                view.generation_floors().require(&raised, &row.units, mutation)?;
+            }
             unerased(view, &closing, &write, mutation)?;
             cancellations.removes(view, ordinal, &write)?;
             bound_changes.record(judged.time, &write, Some(source));

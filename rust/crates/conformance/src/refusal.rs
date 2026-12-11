@@ -31,6 +31,7 @@ pub enum RefusalKind {
     KeyExpired,
     InvalidKey,
     Erased,
+    GenerationBelowFloor,
     HistoryRegressed,
     EvidenceUnavailable,
     ReservationDeferred,
@@ -70,6 +71,7 @@ impl From<&Refusal> for RefusalKind {
             Refusal::KeyExpired => Self::KeyExpired,
             Refusal::InvalidKey => Self::InvalidKey,
             Refusal::Erased { .. } => Self::Erased,
+            Refusal::GenerationBelowFloor { .. } => Self::GenerationBelowFloor,
             Refusal::HistoryRegressed { .. } => Self::HistoryRegressed,
             Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) => Self::EvidenceUnavailable,
             Refusal::ReservationDeferred { .. } => Self::ReservationDeferred,
@@ -100,6 +102,10 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
             },
         ),
         (Kind::LeadsTooFar, Refusal::LeadsTooFar),
+        (Kind::GenerationBelowFloor, Refusal::GenerationBelowFloor {
+            mutation: 1, protection: [4; 32], generation: 3,
+            floor: rtdb_typed::generation_floor::GenerationFloor::AtLeast(4),
+        }),
         (Kind::ClockExhausted, Refusal::ClockExhausted),
         (
             Kind::BasisRetired,

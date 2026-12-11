@@ -123,6 +123,7 @@ struct HeldAnswer {
 
 #[derive(Clone, Default)]
 struct State {
+    generation_floors: crate::generation_floor::GenerationFloors,
     time: Option<Timestamp>,
     incarnation: u64,
     tables: BTreeMap<TableName, Table>,
@@ -267,6 +268,9 @@ impl MemoryDatabase {
         let mut family = self.erasures.lock().expect("memory erase ledger");
         let retained = &self.history[&at].state;
         let mut state = Arc::clone(retained);
+        if state.generation_floors != self.state.generation_floors {
+            Arc::make_mut(&mut state).generation_floors = self.state.generation_floors.clone();
+        }
         if let std::borrow::Cow::Owned(reflected) = family.reflect(DatabaseId(self.id), retained)? {
             Arc::make_mut(&mut state).carries = Arc::new(reflected);
         }
@@ -302,6 +306,7 @@ impl MemoryDatabase {
             return Err(Anomaly::gone("The memory database is sealed"));
         }
         let mut state = retained.clone();
+        state.generation_floors = self.state.generation_floors.clone();
         if let std::borrow::Cow::Owned(reflected) = family.reflect(id, retained)? {
             state.carries = Arc::new(reflected);
         }
@@ -556,6 +561,10 @@ impl MemoryDatabase {
         let evidence = state.apply(self.id, request, &prepared, head, &erased, &mut effects)?;
         if let Some(until) = self.reservations.next_turn(turn, standing, &effects.changes, &effects.delta) {
             return Ok(OrderedDecision::Deferred { until });
+        }
+        if let Evidence::Applied { branch, .. } = &evidence {
+            let ops = request.selected_ops(*branch).expect("a judged branch was submitted");
+            state.generation_floors.join(&crate::generation_floor::GenerationFloors::of_arm(ops));
         }
         if (reaction_edits || !state.reactions.is_empty())
             && let BatchOutcome::Writes { branch, writes, .. } = prepared.outcome()
@@ -1392,6 +1401,7 @@ impl ErasedUnits for PredecessorView<'_> {
 }
 
 impl Predecessor for PredecessorView<'_> {
+    fn generation_floors(&self) -> &crate::generation_floor::GenerationFloors { &self.db.state.generation_floors }
     fn head(&self) -> Head { self.db.head_at(self.db.head, self.db.state.time) }
     fn label_column(&self, table: &TableName) -> Option<&str> {
         self.db.state.tables.get(table)?.visibility.as_ref().map(|visibility| visibility.column.as_str())
@@ -1974,6 +1984,39 @@ mod tests {
         let answer = complete(child.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None))
             .unwrap().result.answers.remove(0).answer;
         assert_eq!(answer, Answer::Count(1));
+    }
+
+    #[test]
+    fn generation_floor_joins_selected_raises_and_spares_held_images() {
+        use crate::{generation_floor::GenerationFloor, submit::{Hold, HoldAt}};
+        use rtdb_value::unit_digest::GenerationUnit;
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        let old = GenerationUnit { protection: [6; 32], generation: 2 };
+        let Mutation::Put { table, mut row } = put(1, "protected", b"subject") else { unreachable!() };
+        row.units.insert(old.to_unit());
+        apply(&mut db, 2, vec![Mutation::Put { table, row }]);
+        let original = db.head;
+        apply(&mut db, 3, vec![Mutation::RaiseGenerationFloor { protection: old.protection, minimum: 7 }]);
+        let mut child = db.fork([2; 16], original, [8; 32], None).unwrap();
+        assert_eq!(child.state.generation_floors.get(&old.protection), GenerationFloor::AtLeast(7));
+        apply(&mut db, 4, vec![Mutation::Erase(EraseUnits {
+            units: [b"subject".to_vec()].into(), permit: [1; 32],
+            hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+        })]);
+        assert_eq!(held_count(&db), Answer::Count(1));
+        apply(&mut db, 5, vec![Mutation::Erase(EraseUnits { units: [old.to_unit()].into(), permit: [2; 32], hold: None })]);
+        assert_eq!(held_count(&db), Answer::Count(0));
+        db.restore(original, Timestamp(6)).unwrap();
+        assert_eq!(db.state.generation_floors.get(&old.protection), GenerationFloor::AtLeast(7));
+        let below = GenerationUnit { generation: 6, ..old };
+        let request = Submit {
+            database_id: LogId::of(DatabaseId(child.id)).bytes(), retry_key: vec![7; 16], guards: vec![],
+            ops: vec![put(2, "stale", &below.to_unit())], alternative: None, within: None,
+        };
+        assert_eq!(child.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(7)),
+            Err(Refusal::GenerationBelowFloor { mutation: 0, protection: old.protection, generation: 6, floor: GenerationFloor::AtLeast(7) }));
     }
 
     #[test]

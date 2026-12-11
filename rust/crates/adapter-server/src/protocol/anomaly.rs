@@ -96,6 +96,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::Expired) => Reason::Expired(Expired { mutation_index: None }),
         Kind::Conflict(ConflictKind::RowAbsent) => Reason::RowAbsent(RowAbsent { mutation_index: None }),
         Kind::Conflict(ConflictKind::GenerationEnded) => Reason::GenerationEnded(Empty {}),
+        Kind::Conflict(ConflictKind::GenerationBelowFloor) => Reason::GenerationBelowFloor(Default::default()),
         Kind::Interrupted(InterruptedKind::Withdrawn) => Reason::Withdrawn(Empty {}),
         // An ordered capacity condition of the SQL path names no bound and carries no fit/full bit beyond the refusal itself.
         Kind::Conflict(ConflictKind::Duplicate) => Reason::Duplicate(Duplicate::default()),

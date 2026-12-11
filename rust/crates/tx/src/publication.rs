@@ -145,7 +145,7 @@ impl Part {
         guards: Vec<Guard>, primary: Vec<Mutation>, condition: Option<Condition>, on_false: Vec<Mutation>,
     ) -> Result<Self, PartError> {
         let mutations = primary.iter().chain(&on_false);
-        if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::MoveBounds(_))) {
+        if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RaiseGenerationFloor { .. })) {
             return Err(PartError::WriterControl);
         }
         Ok(Self { guards, primary, condition, on_false, reader_scope_token: None, standing: Default::default(), stage_lease: None })

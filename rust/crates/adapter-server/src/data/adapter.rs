@@ -991,6 +991,8 @@ impl WriteCall {
         })?.bind(writer.db_log);
         if basis_generation.is_some() && submit.erases() {
             self.bound_scope().await?;
+        } else if basis_generation.is_some() && submit.explicitly_raises_generation_floor() {
+            self.bound_scope().await?;
         }
         let turn = order.turn?;
         let epoch = self.writer_epoch.unwrap_or(writer.epoch.0);

@@ -207,6 +207,7 @@ fn head(view: &View<'_>) -> Head {
 /// guard's places, the versions its erases reach, whether an erase closed each unit a row it puts or reads carries,
 /// and its receipt.
 struct ViewPredecessor {
+    generation_floors: rtdb_typed::generation_floor::GenerationFloors,
     head: Head,
     key: Vec<u8>,
     publication_manifest: Option<[u8; 32]>,
@@ -257,6 +258,7 @@ impl ViewPredecessor {
             None => None,
         };
         let mut predecessor = Self {
+            generation_floors: view.meta().generation_floors().clone(),
             head, key, publication_manifest: request.publication_manifest, receipt,
             definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             unique_counts: BTreeMap::new(), sought: BTreeMap::new(), bound_clearance: BTreeMap::new(),
@@ -526,6 +528,8 @@ impl super::TransactState {
 }
 
 impl Predecessor for ViewPredecessor {
+    fn generation_floors(&self) -> &rtdb_typed::generation_floor::GenerationFloors { &self.generation_floors }
+
     fn head(&self) -> Head {
         self.head
     }
@@ -2019,6 +2023,10 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         ));
     }
     let visibility = &adapter.visibility;
+    if submit.explicitly_raises_generation_floor() && *visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted {
+        let kind = rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
+        return Err(Anomaly::from_code(kind.code(), "Raising a generation floor requires unrestricted database authority"));
+    }
     let assign = |previous| match time {
         Some(Ok(granted)) => Ok(granted),
         Some(Err(refusal)) => Err(refusal.into()),
@@ -2106,6 +2114,8 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
                 &decided.effects, view.meta().shard_placement(), Version(position),
                 &crate::typed::placer::Locator::new(view.head, typed_places), rtdb_format::log_record::shard::ShardId::HOME,
             )?;
+            let selected = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
+            decided.metadata.set_generation_floors(rtdb_typed::generation_floor::GenerationFloors::of_arm(selected));
             // A single shard's write that borrows from a bound's parent or reclaims another owner's block moves a row another
             // shard holds (SHARD-v2 R59): it stages nothing here, and its writer re-plans it as an `Xact` with those shards. A
             // definition is a global record every shard folds at its version, each deleting the blocks of the bounds it ends that lie
@@ -2323,7 +2333,7 @@ fn index_schema(placed: bool) -> StructFields<LogicalType> {
 /// A record without a frame carries no adapter receipt.
 pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
     let Some(frame_bytes) = &tx.adapter_frame else {
-        return if tx.receipt.adapter.is_some() || tx.metadata.staging().is_some() { Err(invalid_record()) } else { Ok(()) };
+        return if tx.receipt.adapter.is_some() || tx.metadata.staging().is_some() || tx.metadata.generation_floors().is_some() { Err(invalid_record()) } else { Ok(()) };
     };
     let request = tx.request.as_ref().ok_or_else(invalid_record)?.decode().map_err(|_| invalid_record())?;
     let (principal, submit) = request.adapter_submit().ok_or_else(invalid_record)?;
@@ -2392,6 +2402,14 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                 adapter::Branch::Primary => submit.ops.as_slice(),
                 adapter::Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_record)?.on_false,
             };
+            if tx.metadata.generation_floors().is_some()
+                || ops.iter().any(|op| matches!(op, adapter::Mutation::RaiseGenerationFloor { .. }))
+            {
+                let expected = rtdb_typed::generation_floor::GenerationFloors::of_arm(ops);
+                if tx.metadata.generation_floors() != (!expected.is_empty()).then_some(&expected) {
+                    return Err(invalid_record());
+                }
+            }
             let mut ended_rows = BTreeSet::new();
             let mut erased_versions = BTreeSet::new();
             if writes.iter().any(|write| matches!(write, adapter::Write::FoldExpired { .. })) {

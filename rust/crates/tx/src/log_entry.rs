@@ -487,7 +487,14 @@ pub(crate) fn effects_commit_beyond_erasure(request: Option<&crate::transact::Gu
 /// step), or an effect that does ([`effects_commit_beyond_erasure`]); its canonical request is decoded only when an
 /// effect would otherwise commit, and one that does not decode derives nothing, so the record commits.
 fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
-    if !tx.metadata().is_empty() {
+    if !tx.metadata().is_empty_except_generation_floors() {
+        return true;
+    }
+    if tx.metadata().generation_floors().is_some()
+        && tx.canonical_request().and_then(|request| request.decode().ok()).is_none_or(|request| {
+            request.adapter_submit().is_none_or(|(_, submit)| submit.explicitly_raises_generation_floor())
+        })
+    {
         return true;
     }
     if !tx.effects().iter().any(effect_commits_beyond_erasure) {
@@ -547,6 +554,9 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
         return Ok(true);
     }
     if entry.sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME).is_some() {
+        return Ok(true);
+    }
+    if entry.sections.section(<rtdb_fold_persisted::history::GenerationFloorSection as Schema>::NAME).is_some() {
         return Ok(true);
     }
     if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry.sections)?

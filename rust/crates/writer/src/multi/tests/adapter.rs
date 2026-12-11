@@ -3076,6 +3076,41 @@ fn put_carrying(key: u8, id: i64, units: &[&[u8]]) -> GuardedWrite {
     transact
 }
 
+#[tokio::test]
+async fn generation_floor_is_judged_after_prefetch_and_raised_by_generation_purge() {
+    use rtdb_typed::generation_floor::GenerationFloor;
+    use rtdb_value::unit_digest::GenerationUnit;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let generation = |protection, generation| GenerationUnit { protection: [protection; 32], generation }.to_unit();
+    let adapter::Mutation::Put { table, mut row } = put_unit(b"wrapped", b"sealed", &generation(9, 8)) else { unreachable!() };
+    row.units.insert(generation(7, 3));
+    let stale = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Put { table: table.clone(), row: row.clone() }]));
+    let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
+        writer.options.database, writer.tokens.as_ref(), std::iter::empty(), None,
+    ).await;
+    let prefetched = writer.writes().prefetch_at_snapshot(&stale, &claims).await.unwrap();
+    let purge = submission(&cell, &writer, 2, vec![], vec![erase_unit(&generation(7, 4))]);
+    assert!(matches!(submit(&mut writer, epoch, purge).await.adapter, Some(Evidence::Applied { .. })));
+
+    let crate::multi::writer::Planned::Answer(refused) = writer.writes().decide_one(&stale, None, None, &claims, Some(prefetched), None).await.unwrap()
+        else { panic!("a generation below the floor was staged") };
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::GenerationBelowFloor {
+        mutation: 0, protection: [7; 32], generation: 3, floor: GenerationFloor::AtLeast(5),
+    })));
+    assert!(adapter_rows(&writer).await.is_empty());
+
+    let raise = submission(&cell, &writer, 3, vec![], vec![adapter::Mutation::RaiseGenerationFloor { protection: [7; 32], minimum: 2 }]);
+    assert!(matches!(submit(&mut writer, epoch, raise).await.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(writer.head().meta.generation_floors().get(&[7; 32]), GenerationFloor::AtLeast(5));
+    row.units = [generation(7, 5), generation(9, 8)].into();
+    let successor = submission(&cell, &writer, 4, vec![], vec![adapter::Mutation::Put { table, row }]);
+    assert!(matches!(submit(&mut writer, epoch, successor).await.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(adapter_rows(&writer).await.len(), 1);
+}
+
 fn refused_erased(receipt: &Receipt) -> Option<Vec<u8>> {
     match &receipt.adapter {
         Some(Evidence::Unrecorded(Refusal::Erased { mutation: 0, unit })) => Some(unit.clone()),

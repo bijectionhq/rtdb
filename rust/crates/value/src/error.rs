@@ -256,6 +256,8 @@ pub enum ConflictKind {
     /// The write lands a row whose units include `unit`, which an erase at or before the write's position closed: an
     /// erased unit is never written again.
     Erased { unit: Vec<u8> },
+    /// A wrapping generation falls below the floor at commit.
+    GenerationBelowFloor,
     /// An erase invalidated the write's decision before append. Plan again under the new mask.
     UnitErasedSinceDecision,
     /// The write lands a row already expired at its commit time; commit time only rises, so it is refused again.
@@ -500,6 +502,7 @@ impl Kind {
                 | ConflictKind::LossRefuted
                 | ConflictKind::StandingState
                 | ConflictKind::Erased { .. }
+                | ConflictKind::GenerationBelowFloor
                 | ConflictKind::UnitErasedSinceDecision
                 | ConflictKind::Expired
                 | ConflictKind::RowAbsent
@@ -655,6 +658,7 @@ impl Kind {
             Self::Conflict(ConflictKind::LossRefuted) => "rtdb.error/conflict-loss-refuted",
             Self::Conflict(ConflictKind::StandingState) => "rtdb.error/conflict-standing-state",
             Self::Conflict(ConflictKind::Erased { .. }) => "rtdb.error/conflict-erased",
+            Self::Conflict(ConflictKind::GenerationBelowFloor) => "rtdb.error/conflict-generation-below-floor",
             Self::Conflict(ConflictKind::UnitErasedSinceDecision) => "rtdb.error/conflict-unit-erased-since-decision",
             Self::Conflict(ConflictKind::Expired) => "rtdb.error/conflict-expired",
             Self::Conflict(ConflictKind::RowAbsent) => "rtdb.error/conflict-row-absent",

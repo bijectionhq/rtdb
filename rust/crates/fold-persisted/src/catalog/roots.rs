@@ -115,11 +115,11 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::history::TableDefinitions>().expect("unique schema family");
     inventory.add::<crate::history::ScopedHoldEdit>().expect("unique schema family");
     inventory.add::<crate::history::StagingRootEdit>().expect("unique schema family");
+    inventory.add::<crate::history::GenerationFloorSection>().expect("unique schema family");
     inventory.add::<crate::history::TextSamplePublished>().expect("unique schema family");
     // R60 RE5(a): logged only by the owners of a placed database, so admitted with the placement map's, never by an open.
     inventory.add_lazy::<crate::history::PurgeLogged>().expect("unique schema family");
     inventory.add_lazy::<crate::history::PurgeFrontiers>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::GenerationFloorSection>().expect("unique schema family");
     // SHARD-v2 R60 P1 K2: written only by an owner that carried a kept count, so admitted with the placement map's.
     inventory.add_lazy::<crate::history::VersionedCarries>().expect("unique schema family");
     inventory.add::<crate::history::StagingRoot>().expect("unique schema family");

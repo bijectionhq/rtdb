@@ -192,6 +192,12 @@ fn cause(reason: Reason) -> Result<Refusal> {
         },
         Reason::KeyConflict(_) => Refusal::KeyConflict,
         Reason::KeyExpired(_) => Refusal::KeyExpired,
+        Reason::GenerationBelowFloor(reason) => Refusal::GenerationBelowFloor {
+            mutation: ordinal(reason.mutation_index)?,
+            protection: reason.protection.as_ref().try_into().map_err(|_| "invalid wrapping protection")?,
+            generation: reason.generation.ok_or("missing refused generation")?,
+            floor: reason.minimum_generation.map_or(rtdb_typed::generation_floor::GenerationFloor::Exhausted, rtdb_typed::generation_floor::GenerationFloor::AtLeast),
+        },
         Reason::Erased(reason) => Refusal::Erased {
             mutation: ordinal(reason.mutation_index)?,
             unit: reason.unit.to_vec(),

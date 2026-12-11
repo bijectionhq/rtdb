@@ -5,6 +5,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_value::unit_digest::GenerationUnit;
 use serde::{Deserialize, Serialize};
 
+use crate::submit::{Mutation, Refusal};
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub enum GenerationFloor {
     AtLeast(u64),
@@ -54,6 +56,36 @@ impl GenerationFloors {
                 self.raise(protection, minimum);
             }
         }
+    }
+
+    /// The raises of the selected mutation arm, shared by judgement and the ordered fold.
+    pub fn of_arm(ops: &[Mutation]) -> Self {
+        let mut raised = Self::default();
+        for op in ops {
+            match op {
+                Mutation::RaiseGenerationFloor { protection, minimum } => raised.raise(*protection, GenerationFloor::AtLeast(*minimum)),
+                Mutation::Erase(erase) => {
+                    for unit in erase.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit)) {
+                        raised.close(unit);
+                    }
+                }
+                _ => {}
+            }
+        }
+        raised
+    }
+
+    /// Admit each new wrapping unit at the ordered predecessor, including the selected arm's raises.
+    pub fn require(
+        &self, raised: &Self, units: &std::collections::BTreeSet<Vec<u8>>, mutation: usize,
+    ) -> Result<(), Refusal> {
+        for unit in units.iter().filter_map(|unit| GenerationUnit::from_unit(unit)) {
+            let floor = self.get(&unit.protection).max(raised.get(&unit.protection));
+            if !floor.admits(unit.generation) {
+                return Err(Refusal::GenerationBelowFloor { mutation, protection: unit.protection, generation: unit.generation, floor });
+            }
+        }
+        Ok(())
     }
 
     pub fn entries(&self) -> &BTreeMap<[u8; 32], GenerationFloor> { &self.0 }

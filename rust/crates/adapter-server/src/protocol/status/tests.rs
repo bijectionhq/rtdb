@@ -198,6 +198,9 @@ fn all_reasons() -> Vec<Reason> {
         Reason::IndexBuilding(refusal::IndexBuilding { mutation_index: 0, coverage: None }),
         Reason::LedgerClass(Empty {}),
         Reason::Erased(refusal::Erased { mutation_index: Some(0), unit: b"subject".to_vec().into() }),
+        Reason::GenerationBelowFloor(refusal::GenerationBelowFloor {
+            mutation_index: Some(0), protection: Bytes::from_static(&[9; 32]), generation: Some(7), minimum_generation: Some(8),
+        }),
         Reason::Expired(refusal::Expired { mutation_index: Some(0) }),
         Reason::RowAbsent(refusal::RowAbsent { mutation_index: Some(0) }),
         Reason::Duplicate(refusal::Duplicate::default()),

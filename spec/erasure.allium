@@ -125,6 +125,24 @@ entity WrappingGenerationFloor {
 -- A fork inherits the floor at its birth root even when it selects an older row cut.
 -- Restore and compaction preserve the current floor of each wrapping protection.
 
+entity WrappingGenerationWrite {
+    generation: Integer
+    floor_at_commit: Integer
+    landed: Boolean
+    refused_below_floor: Boolean
+
+    invariant BelowFloorNeverCommits {
+        generation < floor_at_commit implies (not landed and refused_below_floor)
+    }
+}
+
+-- The owner judges every wrapping unit of a put or add against the floor at commit, including raises of the selected arm.
+-- An exact generation purge raises the floor of its protection to at least the successor of the purged generation, in the same decision.
+-- An explicit raise uses the requested inclusive minimum and requires unrestricted database authority.
+-- Refusing a write also refuses its floor raises, and a retry of an already committed write returns its original receipt.
+-- A capture made by an erase retains the original held image and does not create a new wrapping generation.
+-- The floor controls admission and does not select versions for masking or purge.
+
 entity ClosedUnitWrite {
     -- A write decided after an erase by unit, one of whose rows carries a unit.
     -- An erase by unit closes each of its units at its own decision: no write ordered after it lands a row carrying one.

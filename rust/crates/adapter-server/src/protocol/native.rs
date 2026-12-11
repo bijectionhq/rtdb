@@ -223,6 +223,16 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::KeyConflict => Reason::KeyConflict(Empty {}),
         tx::Refusal::KeyExpired => Reason::KeyExpired(Empty {}),
         tx::Refusal::Erased { mutation, ref unit } => Reason::Erased(refusal::Erased { mutation_index: index(mutation), unit: Bytes::copy_from_slice(unit) }),
+        tx::Refusal::GenerationBelowFloor { mutation, protection, generation, floor } => {
+            use rtdb_typed::generation_floor::GenerationFloor;
+            Reason::GenerationBelowFloor(refusal::GenerationBelowFloor {
+                mutation_index: index(mutation), protection: Bytes::copy_from_slice(&protection), generation: Some(generation),
+                minimum_generation: match floor {
+                    GenerationFloor::AtLeast(minimum) => Some(minimum),
+                    GenerationFloor::Exhausted => None,
+                },
+            })
+        }
         tx::Refusal::Duplicate { ref table, ref index } => Reason::Duplicate(refusal::Duplicate {
             table: Some(typed_wire::table_to_wire(table)), index: index.clone(),
         }),
@@ -679,6 +689,10 @@ fn lower_mutations(
                 permit: permit(&erase.permit_digest)?,
                 hold: erase.hold.as_ref().map(lower_hold).transpose()?,
             })),
+            Some(Op::RaiseGenerationFloor(raise)) => Ok(tx::Mutation::RaiseGenerationFloor {
+                protection: raise.protection.as_ref().try_into().map_err(|_| invalid_request_status("invalid wrapping protection"))?,
+                minimum: raise.minimum_generation.ok_or_else(|| invalid_request_status("missing generation floor"))?,
+            }),
             Some(Op::RowDeadline(edit)) => Ok(tx::Mutation::RowDeadline(lower_row_deadline(edit)?)),
             Some(Op::Reaction(edit)) => Ok(tx::Mutation::Reaction(typed_wire::reaction_from_wire(edit)?)),
             Some(Op::Floor(_)) => Err(DataSubmitError::RequiresOrderedControl),
@@ -691,6 +705,22 @@ fn lower_mutations(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_generation_floor_raise_and_exact_purge_round_trip() {
+        use rtdb_value::unit_digest::GenerationUnit;
+
+        let database = DatabaseId([7; 16]);
+        let old = GenerationUnit { protection: [5; 32], generation: 6 };
+        let ops = vec![
+            tx::Mutation::RaiseGenerationFloor { protection: old.protection, minimum: 8 },
+            tx::Mutation::Erase(tx::EraseUnits { units: [old.to_unit()].into(), permit: [9; 32], hold: None }),
+        ];
+        let submit = tx::Submit { database_id: LogId::of(database).bytes(), retry_key: vec![3; 16], guards: vec![],
+            ops: ops.clone(), alternative: None, within: None };
+        let wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), proto::SealKind::Covering, None, None).unwrap();
+        assert_eq!(lower_submit_branches(&wire).unwrap().0, ops);
+    }
 
     #[test]
     fn public_reaction_edits_round_trip_through_submit_admission() {

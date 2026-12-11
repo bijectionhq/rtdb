@@ -119,7 +119,8 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     let placed_tables: BTreeSet<TableName> = submit.tables().into_iter().filter(|table| !class(table).is_home()).collect();
     let erases = submit.erases() && snapshot.has_placed_tables();
     let witnessed = submit.all_guards().any(|guard| matches!(guard, Guard::Witnessed { .. } | Guard::Answer { .. })) && snapshot.has_placed_tables();
-    if placed_tables.is_empty() && !erases && !witnessed {
+    let raises_floor = submit.explicitly_raises_generation_floor();
+    if placed_tables.is_empty() && !erases && !witnessed && !raises_floor {
         return Reach::default();
     }
     let keys = snapshot.lineage_keys();
@@ -128,7 +129,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     let erasing = submit.all_ops().any(|op| matches!(op, Mutation::Erase(_)));
     let mut reach = Reach {
         placed: true, places: BTreeSet::new(), cells: BTreeSet::new(), reads: BTreeSet::new(), open: erases || witnessed,
-        guards_open: witnessed, gating, erasing,
+        guards_open: witnessed, gating: gating || raises_floor, erasing,
     };
     let place_of = |places: &mut BTreeSet<Place>, table: &TableName, place: &[u8]| {
         places.insert(place_in(keys, &class(table), place));
@@ -177,7 +178,8 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
             }
             Mutation::RequireUnique(condition) => place_of(&mut reach.reads, &condition.table, &condition.place),
             Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Add(_) | Mutation::Erase(_)
-            | Mutation::RowDeadline(_) | Mutation::Reaction(_) | Mutation::SweepExpired(_) | Mutation::Retract { .. } | Mutation::MoveBounds(_) => {}
+            | Mutation::RowDeadline(_) | Mutation::Reaction(_) | Mutation::SweepExpired(_) | Mutation::Retract { .. } | Mutation::MoveBounds(_)
+            | Mutation::RaiseGenerationFloor { .. } => {}
         }
     }
     for add in submit.all_adds() { written.insert(add.table.clone()); }

@@ -277,6 +277,8 @@ pub enum Mutation {
     Delete { table: TableName, place: Vec<u8>, id: Vec<u8> },
     Add(BoundedAdd),
     Erase(EraseUnits),
+    /// Raise the minimum wrapping generation admitted for this protection.
+    RaiseGenerationFloor { protection: [u8; 32], minimum: u64 },
     RowDeadline(RowDeadlineEdit),
     Reaction(reaction::ReactionMutation),
     /// A page of the writer's expiry sweep (transaction.allium `SweepExpiredRows`).
@@ -531,7 +533,7 @@ pub fn row_addresses<'a>(
             Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
             Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)
-            | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) => {}
+            | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) | Mutation::RaiseGenerationFloor { .. } => {}
         }
     }
     rows
@@ -643,7 +645,7 @@ impl Submit {
                 Mutation::Reaction(reaction::ReactionMutation::Withdraw(_) | reaction::ReactionMutation::Advance { .. }) => {}
                 Mutation::RequireUnique(condition) => { tables.insert(condition.table.clone()); }
                 Mutation::MoveBounds(_) => tables.extend([crate::bound::bounds_table().table, crate::bound::bound_blocks_table().table]),
-                Mutation::Add(_) | Mutation::Erase(_) => {}
+                Mutation::Add(_) | Mutation::Erase(_) | Mutation::RaiseGenerationFloor { .. } => {}
             }
         }
         tables
@@ -659,6 +661,11 @@ impl Submit {
 
     /// Whether either branch erases by unit, which reads every typed table's versions of the erased units.
     pub fn erases(&self) -> bool { self.all_ops().any(|op| matches!(op, Mutation::Erase(_))) }
+
+    /// Whether a branch explicitly raises a wrapping protection's floor.
+    pub fn explicitly_raises_generation_floor(&self) -> bool {
+        self.all_ops().any(|op| matches!(op, Mutation::RaiseGenerationFloor { .. }))
+    }
 
     /// The units either branch erases.
     pub fn erased_units(&self) -> BTreeSet<Vec<u8>> {
@@ -683,7 +690,8 @@ impl Submit {
                 Some((table.clone(), Some(row_key(place, id)))),
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. } | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
-            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) => None,
+            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
+            | Mutation::RaiseGenerationFloor { .. } => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
             .collect()
     }
@@ -827,6 +835,8 @@ pub enum Refusal {
     /// The selected arm's operation `mutation` puts a row whose units include `unit`, which an erase at or before the
     /// batch's position closed, its own erases included ([`crate::erased_units`]).
     Erased { mutation: usize, unit: Vec<u8> },
+    /// A new wrapping generation is below this protection's inclusive floor at commit.
+    GenerationBelowFloor { mutation: usize, protection: [u8; 32], generation: u64, floor: crate::generation_floor::GenerationFloor },
     #[serde(skip)]
     HistoryRegressed { head: Head },
     EvidenceUnavailable,
@@ -1055,6 +1065,7 @@ pub enum ChangeError {
 /// commit's time, which applies [`Row::live_at`](crate::model::Row::live_at) to every one.
 pub trait Predecessor: crate::erase::ErasedUnits {
     fn head(&self) -> Head;
+    fn generation_floors(&self) -> &crate::generation_floor::GenerationFloors;
     fn label_column(&self, table: &TableName) -> Option<&str>;
     fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal>;
     /// The table's definition at the head; `None` for a table never defined or dropped.

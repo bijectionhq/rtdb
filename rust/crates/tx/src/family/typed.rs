@@ -862,6 +862,9 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
             from: from.map(instant), to: to.map(instant),
         }),
         Mutation::Add(add) => Kind::Add(bounded_add(add)),
+        Mutation::RaiseGenerationFloor { protection, minimum } => Kind::RaiseGenerationFloor(proto::mutation::RaiseGenerationFloor {
+            protection: Some(protection.to_vec()), minimum: Some(*minimum),
+        }),
         Mutation::Erase(erase) => Kind::Erase(proto::EraseUnits {
             units: set(&erase.units),
             permit: Some(erase.permit.to_vec()),
@@ -930,6 +933,10 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             to: retract.to.map(instant_of).transpose()?,
         },
         Kind::Add(add) => Mutation::Add(bounded_add_of(add)?),
+        Kind::RaiseGenerationFloor(raise) => Mutation::RaiseGenerationFloor {
+            protection: array(required(raise.protection, "a generation floor's protection")?, "wrapping protection")?,
+            minimum: required(raise.minimum, "a minimum wrapping generation")?,
+        },
         Kind::Erase(erase) => Mutation::Erase(EraseUnits {
             units: set_of(erase.units, "an erase's units")?,
             permit: array(required(erase.permit, "an erase's permit")?, "erase permit")?,
