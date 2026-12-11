@@ -579,3 +579,6 @@ entity AnchorAtCut {
 -- R84 §3.1 and §6 extend the SHARD-v2 §5 visible-class globals.
 -- Home decides write-free tenure fence edits, and each owner folds them at home's version before it decides at any later grant.
 -- A fence claim is a premise of the deciding owner's transaction and adds no participant.
+-- R84 RC7: ShardSuccession max-joins the surviving home's fence register and the recovered owner's head register.
+-- A composed D′ birth max-joins surviving root registers, including roots whose row ownership lies outside C.
+-- In both paths the new incarnation starts unconfirmed, while the D′ birth also owes enrollment.

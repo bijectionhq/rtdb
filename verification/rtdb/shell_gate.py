@@ -19009,6 +19009,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("shard-tenure-fences", law, original, (mutant,))
 
+    def test_shard_succession_and_dprime_keep_head_fence_floors(self):
+        for law, original, mutant in (
+            ("a rooted or re-adopted succession takes the head join after replay (R84 RC7)",
+             "let fences = succession_fences(&successor.meta, &home_head.meta)?;",
+             "let fences = successor.meta.as_ref().clone();"),
+            ("succession joins both fence heads and clears confirmations (R84 RC7, F2)",
+             "let mut floors = home.fence_floors().clone();", "let mut floors = owner.fence_floors().clone();"),
+            ("succession joins both fence heads and clears confirmations (R84 RC7, F2)",
+             "floors.reset_confirmations();", ""),
+            ("a composed birth joins its listings' fence heads (R84 RC7)",
+             "meta.with_inherited_fence_floors(frontiers.iter().map(|listing| listing.fence_floors()))?;",
+             "meta.with_inherited_fence_floors([])?;"),
+            ("D′ collects surviving head registers outside the row cut (R84 RC7)",
+             "surviving_fences.push(head.meta.fence_floors().clone());", ""),
+            ("D′ joins the surviving head registers independently of the row cut (R84 RC7)",
+             ".chain(other_roots)", ""),
+        ):
+            occurrences = 2 if original.startswith("let fences =") else 1
+            self.check_rejected_replacements("shard-tenure-fences", law, original, (mutant,), occurrences=occurrences)
+
     def test_tenure_fences_keep_floors_and_reset_admission_at_birth(self):
         law = "a new incarnation joins source floors and resets confirmations and enrollment (R84 F1, F2, F5)"
         for line in ('floors\n                .join(listing)\n                .map_err(|_| invalid("Fence floor listings disagree on namespace authority"))?;',

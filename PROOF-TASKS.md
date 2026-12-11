@@ -3409,3 +3409,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Home alone orders tenure fence mutations, and every live or replayed owner folds them at the original home version before deciding at a later grant.
 - maps-to: SHARD-v2 §5 and A13, R84 F1 and F3.
 - mutation-controls: Permit a fence edit in an Xact, omit the global fold during live delivery or replay, or stamp the owner-local version.
+
+## R84 fence floors at ShardSuccession and D′
+
+- status: todo
+- files: rust/crates/shard/src/multi/sharded/loss.rs, rust/crates/shard/src/multi/fork.rs, rust/crates/shard/src/multi/loss/home_loss/successor.rs
+- obligation: Preserve every durable tenure fence floor across succession by joining the owner's recovered head and surviving home, and at D′ by joining every surviving root independently of its row share at C.
+- maps-to: SHARD-v2 RC7, R84 F1 and F2.
+- mutation-controls: Use only one head at succession, skip roots that hold no cells at C, or retain predecessor confirmations.

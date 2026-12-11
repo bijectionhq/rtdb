@@ -242,6 +242,8 @@ pub fn birth_head_at(
     // the composition reads can carry a lower admission floor into the child (or into D′, the successor of a lost home) than
     // the one a raise or an exact purge it folded set; the fork's own inheritance from home's image is one term of the join.
     let meta = frontiers.iter().fold(meta, |meta, listing| meta.with_generation_floors(listing.generation_floors()));
+    // R84 F1 and F2: these source images hold the head registers independently of the birth's row cut.
+    let meta = meta.with_inherited_fence_floors(frontiers.iter().map(|listing| listing.fence_floors()))?;
     let catalog = composed.catalog.with_published(home.meta.head().system_time, home.meta.readable_window(), None);
     let tx_id = i64::try_from(at.0).map(TxId)
         .map_err(|_| Anomaly::from_code(crate::errors::FORK_UNFLUSHED, "The fork position exceeds the transaction id range"))?;

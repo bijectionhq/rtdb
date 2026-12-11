@@ -37,7 +37,7 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState};
+use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState, history::DbHead};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::lineage::Cause;
 use rtdb_tx::transact::TransactState;
@@ -372,6 +372,9 @@ impl Sharded {
         }
         let globals = crate::multi::topology::global_records(self.log.as_ref(), handoff.place, globals_through).await?;
         writer.replay_stream(&[], globals, globals_through).await?;
+        let successor = writer.head().clone();
+        let fences = succession_fences(&successor.meta, &home_head.meta)?;
+        writer.rebase(successor.with_meta(Arc::new(fences)))?;
         self.home.raise_time(writer.head().cut().system_time);
         self.home.raise_commit_ts(writer.head().meta.census_fold().moment_time());
         self.home.resumed_own(shard, writer.stream_through());
@@ -417,6 +420,9 @@ impl Sharded {
         // position of the lost database's log, never the successor's, so no frame of the successor's own log is noted from it.
         writer.note_rooted(root.frontier);
         writer.replay_stream(&[], globals, globals_through).await?;
+        let successor = writer.head().clone();
+        let fences = succession_fences(&successor.meta, &home_head.meta)?;
+        writer.rebase(successor.with_meta(Arc::new(fences)))?;
         self.home.raise_time(writer.head().cut().system_time);
         self.home.raise_commit_ts(writer.head().meta.census_fold().moment_time());
         self.home.resumed_own(shard, writer.stream_through());
@@ -428,5 +434,48 @@ impl Sharded {
         self.writers.insert(shard, writer);
         self.own_ports.insert(shard, port);
         Ok(())
+    }
+}
+
+/// RC7: the surviving home supplies the logical database's enrollment map and the cut-independent register.
+/// The owner's durable head can contribute higher floor evidence, including evidence from above the row cut.
+fn succession_fences(owner: &DbHead, home: &DbHead) -> Result<DbHead> {
+    let mut floors = home.fence_floors().clone();
+    floors.join(owner.fence_floors()).map_err(|_| Anomaly::from_code(
+        rtdb_fold_persisted::errors::FOLD_INVALID_SNAPSHOT, "Home and the succeeding shard disagree on fence authority",
+    ))?;
+    floors.reset_confirmations();
+    Ok(owner.with_fence_floors(floors))
+}
+
+#[cfg(test)]
+mod tenure_fences {
+    use std::num::NonZeroU64;
+
+    use rtdb_typed::fence::{FenceId, FenceKey, FenceLineage, FenceNamespace, FenceRegister, FenceValue};
+    use rtdb_value::coord::DatabaseId;
+
+    use super::*;
+
+    #[test]
+    fn tenure_fence_succession_joins_the_durable_heads_and_clears_confirmations() {
+        let home = DbHead::genesis([1; 16]);
+        let namespace = FenceNamespace([5; 32]);
+        let lineage = FenceLineage::first(DatabaseId([4; 16]));
+        let fence = FenceId { namespace, key: FenceKey { lineage, slot: 1 } };
+        let other = FenceId { key: FenceKey { lineage, slot: 2 }, ..fence };
+        let mut home_floors = FenceRegister::default();
+        home_floors.raise(fence, FenceValue::At(NonZeroU64::new(8).unwrap()), Version(90));
+        home_floors.confirm(namespace, lineage, home.fence_incarnation(), Version(91));
+        let mut owner_floors = FenceRegister::default();
+        owner_floors.raise(fence, FenceValue::At(NonZeroU64::new(7).unwrap()), Version(71));
+        owner_floors.raise(other, FenceValue::Sealed, Version(85));
+        let owner = home.with_fence_floors(owner_floors);
+        let home = home.with_fence_floors(home_floors);
+
+        let successor = succession_fences(&owner, &home).unwrap();
+        assert_eq!(successor.fence_floors().get(fence), home.fence_floors().get(fence));
+        assert_eq!(successor.fence_floors().get(other), owner.fence_floors().get(other));
+        assert_eq!(successor.fence_floors().confirmations().count(), 0);
     }
 }

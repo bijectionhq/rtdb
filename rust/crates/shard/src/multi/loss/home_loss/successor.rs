@@ -36,10 +36,11 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
 
 use logkeeper_contract::Lsn;
-use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState, history::ShardPlacement};
+use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState, history::{DbHead, ShardPlacement}};
 use rtdb_format::log_record::{Record, shard::{CopyKind, ShardId, ShardRecord, XactOutcome}};
 use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_tx::transact::TransactState;
+use rtdb_typed::fence::FenceRegister;
 use rtdb_value::{coord::{TimedCut, Version, WriterEpoch}, error::{Anomaly, Result}};
 use rtdb_writer::{WriterCore, plane::{ComposedSuccessor, LostHome}};
 use uuid::Uuid;
@@ -138,6 +139,7 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let mut roots: Vec<(Uuid, ShardRoot)> = Vec::new();
     let mut heads: Vec<(ShardId, HeadState)> = vec![(ShardId::HOME, home.clone())];
     let mut highest = lost.frontier.max(Version(lost.at));
+    let mut surviving_fences = Vec::new();
     for seat in &mut seats {
         let shard = seat.survivor.shard;
         // Its stream ends at its last frame or its base root, which holds every copy at or below its frontier (X5).
@@ -149,7 +151,11 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
         seat.frames.extend(copies);
         highest = highest.max(seat.frames.iter().map(|frame| frame.version).max().unwrap_or(Version(0)));
         if !bound.placed.contains_key(&shard) {
-            // A survivor holding no cell at `C` is fenced and lists nothing: every frame of it lies above `C`.
+            // No row listing at C. The survivor's head root can still hold fence evidence (R84 RC7).
+            if let Some(base) = &seat.base {
+                let head = home.shard_root_head(base).await?;
+                surviving_fences.push(head.meta.fence_floors().clone());
+            }
             continue;
         }
         let base = seat.base.clone().ok_or_else(|| unflushed(shard))?;
@@ -182,7 +188,8 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     };
     let limits = core.catalogs().fold_meta_limits;
     let mut head = successor_head(&home, &listings, &past.placement, &locator, point, lost.child, limits, cut).await?;
-    let meta = head.meta.as_ref().clone().succeeding_loss(*lost_database.as_bytes())
+    let meta = inherit_surviving_fences(&head.meta, &heads, &surviving_fences)?
+        .succeeding_loss(*lost_database.as_bytes())
         .with_succession(cut.0, time, first.0, lost.at, lost.root)?
         .with_carried_holds(&home.meta, cut.0);
     head.meta = Arc::new(meta);
@@ -194,6 +201,13 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     // Seam D: the cell composes D′'s deadline state at u = C from the same listings, home's checkpoint alone listing no survivor's.
     let sources = rtdb_writer::plane::SuccessorSources { cut: point.cut, roots };
     Ok(Some(ComposedSuccessor { composed, first, retired: plan.retired, predecessors, sources }))
+}
+
+/// RC7: a D′ birth inherits floors from the newest surviving root images, including roots excluded from its row composition.
+fn inherit_surviving_fences(
+    birth: &DbHead, heads: &[(ShardId, HeadState)], other_roots: &[FenceRegister],
+) -> Result<DbHead> {
+    birth.with_inherited_fence_floors(heads.iter().map(|(_, head)| head.meta.fence_floors()).chain(other_roots))
 }
 
 /// Refuses where the log of `log`'s database past `after`, its birth, holds a record a database of shards appends (SHARD-v2 R60
@@ -384,6 +398,39 @@ impl ShardPort for TransientPort {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tenure_fence_dprime_keeps_a_surviving_root_above_the_row_cut() {
+        use std::num::NonZeroU64;
+
+        use rtdb_typed::fence::{FenceId, FenceIssuer, FenceKey, FenceLineage, FenceNamespace, FenceValue, FenceWrite, LineageStamp};
+        use rtdb_value::coord::DatabaseId;
+
+        let birth = DbHead::genesis([2; 16]);
+        let namespace = FenceNamespace([5; 32]);
+        let lineage = FenceLineage::first(DatabaseId([4; 16]));
+        let fence = FenceId { namespace, key: FenceKey { lineage, slot: 1 } };
+        let row_cut = Version(30);
+        let mut capped = FenceRegister::default();
+        capped.raise(fence, FenceValue::At(NonZeroU64::MIN), row_cut);
+        capped.confirm(namespace, lineage, birth.fence_incarnation(), row_cut);
+        let birth = birth.with_fence_floors(capped);
+        let mut unlisted = FenceRegister::default();
+        let raised_at = Version(42);
+        let value = FenceValue::At(NonZeroU64::new(8).unwrap());
+        unlisted.raise(fence, value, raised_at);
+        let issuer = FenceIssuer { store_epoch: 2, generation: NonZeroU64::new(3).unwrap(), lineage };
+        let stamp = LineageStamp::new(issuer, Default::default(), lineage).unwrap();
+        unlisted.record_issuer(namespace, &FenceWrite::Stamp(stamp)).unwrap();
+
+        let birth = inherit_surviving_fences(&birth, &[], &[unlisted.clone()]).unwrap();
+        let floors = birth.fence_floors();
+        let point = floors.get(fence).unwrap();
+        assert_eq!((point.value, point.raised_at), (value, raised_at));
+        assert_eq!(floors.authority(namespace), unlisted.authority(namespace));
+        assert_eq!(floors.confirmations().count(), 0);
+    }
+
     use rtdb_format::log_record::shard::{PlaceRange, Share};
 
     const A: Uuid = Uuid::from_u128(0xa);

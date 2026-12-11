@@ -25,6 +25,32 @@
       "require": {
         "owner replay folds the global fence edits at home's version (R84 F3)": "fold_table_free_meta\\(state, global\\.version, &global\\.sections\\)\\?;[\\s\\S]*?state\\.fold_global\\(tx\\.metadata\\(\\), version\\.0, tx\\.receipt\\(\\)\\.system_time\\)\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/loss.rs"
+      ],
+      "require": {
+        "a rooted or re-adopted succession takes the head join after replay (R84 RC7)": "writer\\.replay_stream\\(&\\[\\], globals, globals_through\\)\\.await\\?;\\s*let successor = writer\\.head\\(\\)\\.clone\\(\\);\\s*let fences = succession_fences\\(&successor\\.meta, &home_head\\.meta\\)\\?;",
+        "succession joins both fence heads and clears confirmations (R84 RC7, F2)": "let mut floors = home\\.fence_floors\\(\\)\\.clone\\(\\);\\s*floors\\.join\\(owner\\.fence_floors\\(\\)\\)[\\s\\S]*?floors\\.reset_confirmations\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/fork.rs"
+      ],
+      "require": {
+        "a composed birth joins its listings' fence heads (R84 RC7)": "meta\\.with_inherited_fence_floors\\(frontiers\\.iter\\(\\)\\.map\\(\\|listing\\| listing\\.fence_floors\\(\\)\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/loss/home_loss/successor.rs"
+      ],
+      "require": {
+        "D′ collects surviving head registers outside the row cut (R84 RC7)": "if !bound\\.placed\\.contains_key\\(&shard\\) \\{[\\s\\S]*?let head = home\\.shard_root_head\\(base\\)\\.await\\?;\\s*surviving_fences\\.push\\(head\\.meta\\.fence_floors\\(\\)\\.clone\\(\\)\\);",
+        "D′ joins the surviving head registers independently of the row cut (R84 RC7)": "inherit_surviving_fences\\(&head\\.meta, &heads, &surviving_fences\\)\\?[\\s\\S]*?birth\\.with_inherited_fence_floors\\(heads\\.iter\\(\\)\\.map\\(\\|\\(_, head\\)\\| head\\.meta\\.fence_floors\\(\\)\\)\\.chain\\(other_roots\\)\\)"
+      }
     }
   ]
 }
