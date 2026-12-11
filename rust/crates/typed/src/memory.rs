@@ -134,6 +134,8 @@ struct Table {
     visibility: Option<Visibility>,
     generation: u64,
     rows: BTreeMap<Vec<u8>, Vec<Event>>,
+    // Candidate rows by unit digest, in the same key order as the durable member index.
+    unit_keys: BTreeSet<Vec<u8>>,
 }
 
 struct Entry {
@@ -180,11 +182,13 @@ impl MemoryDatabase {
         let mut state = State::default();
         state.tables.insert(name, Table {
             def: Defined::fresh(held), visibility: Some(Visibility { column: "_place".into() }),
-            generation: 0, rows: BTreeMap::new(),
+            generation: 0, rows: BTreeMap::new(), unit_keys: BTreeSet::new(),
         });
         // The escrowed bounds' rows (SHARD-v2 R59): the commit judge writes them, readable by no label.
         for def in [crate::bound::bounds_table(), crate::bound::bound_blocks_table()] {
-            state.tables.insert(def.table.clone(), Table { def: Defined::fresh(def), visibility: None, generation: 0, rows: BTreeMap::new() });
+            state.tables.insert(def.table.clone(), Table {
+                def: Defined::fresh(def), visibility: None, generation: 0, rows: BTreeMap::new(), unit_keys: BTreeSet::new(),
+            });
         }
         let mut family = purge::Family::default();
         let member = family.join(DatabaseId(id), None).expect("an empty family has no member");
@@ -301,9 +305,8 @@ impl MemoryDatabase {
         let state = self.retained(at)?;
         let cut = self.timed_cut(at, state);
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
-        let mask: BTreeSet<_> = state.events().filter(|event| event.erased(&erased)).map(|event| event.version).collect();
         let definitions = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
-        let mut source = source::MemorySections { database: self.id, cut, scope, state, mask };
+        let mut source = source::MemorySections::new(self.id, cut, scope, state, &erased);
         let erasures = erasure_fingerprint(&erased);
         let mut budget = source::Budget::new(budget);
         let result = read::answer(
@@ -917,6 +920,9 @@ impl Table {
         let targets = index_targets(&self.def, self.generation, stamp.1).collect::<Vec<_>>();
         let image = event.image(&self.def);
         derive_event(&mut held, span(event.valid), image, Some(stamp), &targets, delta);
+        if let Some(row) = &event.row {
+            self.unit_keys.extend(row.units.iter().map(|unit| crate::seek::units_key(unit, &key)));
+        }
         self.rows.entry(key).or_default().push(event);
     }
 }
@@ -953,6 +959,7 @@ impl State {
         for (name, table) in &mut self.tables {
             let table_ref = name.table_ref();
             table.rows.retain(|key, _| filter.contains(&table_ref, key));
+            table.unit_keys.retain(|entry| crate::seek::unit_row(entry).is_some_and(|key| filter.contains(&table_ref, &key)));
         }
         let versions: BTreeSet<_> = self.events().map(|event| event.version).collect();
         self.sections.retain(|_, section| {
@@ -1014,7 +1021,7 @@ impl State {
             match write {
                 Write::Define { def, lineage, visibility, uncovered_fields } => {
                     let table = self.tables.entry(def.table.clone()).or_insert_with(|| Table {
-                        def: Defined::fresh(def.clone()), visibility: None, generation: at, rows: BTreeMap::new(),
+                        def: Defined::fresh(def.clone()), visibility: None, generation: at, rows: BTreeMap::new(), unit_keys: BTreeSet::new(),
                     });
                     let previous = maintained_keys(&table.def, table.generation, time).map(|(_, _, _, key)| key).collect::<BTreeSet<_>>();
                     table.def = lineage.defined(def.clone(), at, uncovered_fields.clone());
@@ -1176,8 +1183,7 @@ impl<'a> PredecessorView<'a> {
 
         let cut = TimedCut { system_time: time, ..self.db.cut() };
         let state = self.db.state.as_ref();
-        let mask = state.events().filter(|event| event.erased(self.erased)).map(|event| event.version).collect();
-        let source = source::MemorySections { database: self.db.id, cut, scope: self.scope, state, mask };
+        let source = source::MemorySections::new(self.db.id, cut, self.scope, state, self.erased);
         let ranked = read::ServingRanked(&source);
         let mut budget = source::Budget::new(usize::MAX);
         let mut replay = pin!(read::replay_ranked(&ranked, cut, defined, answer.query(), &places, &mut budget, access));
@@ -1451,6 +1457,38 @@ mod tests {
             valid_time: false, expires: false,
             place_by: None,
         })
+    }
+
+    #[test]
+    fn a_unit_read_seeks_retained_members_and_masks_only_its_candidate_rows() {
+        use crate::filter::{Column, Filter};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "first", b"subject"), put(2, "other", b"other")]);
+        let basis = db.cut().basis.position();
+        apply(&mut db, 3, vec![put(1, "replacement", b"other"), put(3, "new", b"subject")]);
+
+        let mut query = Query { shape: Shape::Count, ..text() };
+        query.predicate.places.clear();
+        query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"subject".to_vec()) });
+        let read = |at| complete(db.read(std::slice::from_ref(&query), at, &ReaderScope::Unrestricted, 1024, Timestamp(3), None))
+            .unwrap().result.answers.remove(0).answer;
+        assert_eq!(read(Some(basis)), Answer::Count(1));
+        assert_eq!(read(None), Answer::Count(1));
+
+        let state = db.retained(basis).unwrap();
+        let erased = BTreeSet::from([UnitDigest::of(b"subject")]);
+        let source = source::MemorySections::new(db.id, db.timed_cut(basis, state), &ReaderScope::Unrestricted, state, &erased);
+        let mut budget = source::Budget::new(1024);
+        let range = crate::seek::unit_entries(b"subject");
+        let keys = complete(read::SectionSource::keys(&source, read::KeyIndex::Units, &table(), vec![range], &mut budget)).unwrap();
+        assert_eq!(keys, vec![crate::seek::units_key(b"subject", &rtdb_value::place::row_key(b"one", &[1]))]);
+        let rows = complete(read::SectionSource::rows(
+            &source, &state.tables[&table()].def,
+            vec![crate::seek::row_point(&rtdb_value::place::row_key(b"one", &[1]))], None, &mut budget,
+        )).unwrap();
+        assert!(rows.into_iter().flatten().next().is_none());
     }
 
     #[test]

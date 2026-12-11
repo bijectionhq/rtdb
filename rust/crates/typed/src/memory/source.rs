@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, sync::{Arc, OnceLock}};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{
@@ -8,19 +8,29 @@ use rtdb_value::{
     index_key::KeyRange,
     labels::ReaderScope,
     timestamp::Timestamp,
+    unit_digest::UnitDigest,
 };
 
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey}};
-use crate::{model::{Defined, TableName}, read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, ReadSections, SectionSource, VectorRouting}, seek::{places_key, units_key}};
+use crate::{model::{Defined, TableName}, read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, ReadSections, SectionSource, VectorRouting}, seek::places_key};
 
 use super::State;
 
 pub(super) struct MemorySections<'a> {
-    pub database: [u8; 16],
-    pub cut: TimedCut,
-    pub scope: &'a ReaderScope,
-    pub state: &'a State,
-    pub mask: BTreeSet<VersionId>,
+    database: [u8; 16],
+    cut: TimedCut,
+    scope: &'a ReaderScope,
+    state: &'a State,
+    erased: &'a BTreeSet<UnitDigest>,
+    section_mask: OnceLock<BTreeSet<VersionId>>,
+}
+
+impl<'a> MemorySections<'a> {
+    pub(super) fn new(
+        database: [u8; 16], cut: TimedCut, scope: &'a ReaderScope, state: &'a State, erased: &'a BTreeSet<UnitDigest>,
+    ) -> Self {
+        Self { database, cut, scope, state, erased, section_mask: OnceLock::new() }
+    }
 }
 
 pub struct Budget {
@@ -109,23 +119,25 @@ impl SectionSource for MemorySections<'_> {
 
     async fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, budget: &mut Budget) -> Result<Vec<Vec<u8>>> {
         let table = &self.state.tables[table];
-        let mut keys = BTreeSet::new();
-        for (key, history) in &table.rows {
-            match index {
-                KeyIndex::Places => {
-                    // The places index covers every announced place in the table generation.
-                    if let Some((place, _)) = rtdb_value::place::split_key(key) { keys.insert(places_key(place)); }
-                }
-                KeyIndex::Units => {
-                    for (row, _) in table.visible(history, |event| self.mask.contains(&event.version)) {
-                        keys.extend(row.units.iter().map(|unit| units_key(unit, key)));
+        let mut entries = BTreeSet::new();
+        match index {
+            KeyIndex::Places => {
+                for (place, _) in table.rows.keys().filter_map(|key| rtdb_value::place::split_key(key)) {
+                    let entry = places_key(place);
+                    if ranges.iter().any(|range| inside(range, &entry)) {
+                        entries.insert(entry);
                     }
                 }
             }
+            KeyIndex::Units => {
+                for range in &ranges {
+                    entries.extend(table.unit_keys.range(range.0.clone()..)
+                        .take_while(|key| inside(range, key)).cloned());
+                }
+            }
         }
-        let entries = keys.into_iter().filter(|key| ranges.iter().any(|range| inside(range, key))).collect::<Vec<_>>();
         for entry in &entries { budget.charge(entry.len() as u64)?; }
-        Ok(entries)
+        Ok(entries.into_iter().collect())
     }
 
     async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, budget: &mut Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
@@ -136,7 +148,7 @@ impl SectionSource for MemorySections<'_> {
         for range in ranges {
             let mut rows = Vec::new();
             for (_, history) in table.rows.range(range.0.clone()..).take_while(|(key, _)| inside(&range, key)) {
-                for (row, event) in table.visible(history, |event| self.mask.contains(&event.version)) {
+                for (row, event) in table.visible(history, |event| event.erased(self.erased)) {
                     if row.live_at(live_at.unwrap_or(self.cut.system_time).0) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
                         budget.charge(row.charged_bytes() as u64)?;
                         rows.push((event.version, (row, event.origin(self.database))));
@@ -151,7 +163,11 @@ impl SectionSource for MemorySections<'_> {
     async fn sections(&self, key: &SectionKey, range: &KeyRange, _: &[CommittedRouter], budget: &mut Budget) -> Result<HeldSections> {
         let sections: Vec<_> = self.state.sections.get(key).map(|section| section.within(range)).into_iter().collect();
         for section in &sections { budget.charge(section.read_bytes())?; }
-        let mask = EraseMask::for_sections(&sections, |version| self.mask.contains(version));
+        let mask = EraseMask::for_sections(&sections, |version| {
+            !self.erased.is_empty() && self.section_mask.get_or_init(|| {
+                self.state.events().filter(|event| event.erased(self.erased)).map(|event| event.version).collect()
+            }).contains(version)
+        });
         Ok(HeldSections { cut: self.cut.basis.position(), sections, mask })
     }
 

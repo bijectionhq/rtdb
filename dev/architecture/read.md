@@ -401,6 +401,8 @@ The session admits the durable cut and supplies row and section access.
 The typed engine owns query planning, scoring, and continuations.
 
 The embedded database supplies in-memory row histories and signed sections through the same typed section source.
+Each retained table generation maintains an ordered unit-digest to row-key index alongside its histories.
+A unit lookup seeks the digest range and resolves the erasure mask on the named rows at that cut.
 It searches vectors exactly because it has no learned router.
 
 The typed change feed uses the same predecessor-image fold and interest projection in hosted and embedded reads.

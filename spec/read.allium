@@ -275,6 +275,8 @@ entity TypedRead {
     -- Descending fused score orders the page, with the vector component's serving evidence attached and the cursor pinned to the same cut.
     -- A query whose filter's top-level conjunction requires _units to contain a unit is sought through the table's
     -- units index instead: that unit's entries, at every place at once, name the rows read by key at its places.
+    -- An embedded table maintains the same digest-to-key relation with its retained row histories.
+    -- It applies the erasure mask to those indexed candidates at the admitted cut.
     -- A total names a declared summarized ordered projection and one group tuple.
     -- The predicate selects places and valid time, and the total reads only those groups' signed index summaries.
     -- Its exact result is the count of live valid slices and one signed integer sum per declared column.
