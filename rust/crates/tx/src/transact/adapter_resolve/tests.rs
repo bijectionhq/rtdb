@@ -216,11 +216,15 @@ fn an_erase_by_unit_finds_no_version_below_an_erase_of_the_whole_entity() {
         valid_time: rtdb_value::time::Interval::ALL, operation, recency: None,
     };
     let put = || StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(b"a".to_vec()))]));
-    // Newest first: a put after the erase is new data; the put the erase erased must never be found again, even
-    // where the lineage's masks do not yet hide it.
-    let events = vec![event(30, put()), event(25, StoredOperation::Delete), event(20, StoredOperation::Erase), event(10, put())];
+    let events = vec![
+        event(40, put()),
+        event(35, StoredOperation::Delete),
+        event(30, put()),
+        event(20, StoredOperation::Erase),
+        event(10, put()),
+    ];
     let found: Vec<i64> = erasure::unerased_puts(events).map(|event| event.system_from.0).collect();
-    assert_eq!(found, [30]);
+    assert_eq!(found, [40, 30]);
 }
 
 fn row(id: &[u8], units: &[&[u8]], expires: Option<i64>) -> typed::Row {

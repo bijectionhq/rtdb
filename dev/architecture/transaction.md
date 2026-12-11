@@ -244,6 +244,7 @@ An ancestor's exact mask matches a source version only on the common prefix.
 The ordered writer authenticates each row iid, version and deadline against the predecessor and seals the exact event set in the transaction.
 Each owner's partial settles those events through the R44 per-event ledger, including when a place spans multiple owners.
 A family resolution tests the deadline of the current event it names at its assigned time, then records the carry with the version erase.
+The resolver seeks candidate versions by unit digest and rechecks the digest on each admitted row before lowering the version erase and any expiry carry.
 An inherited mask can carry the identity of a source version ended by either a whole-row mark or an exact-version erasure.
 The expiry settlement checks that the original ancestor erasure reached the source deadline and folds the contribution once in the cell owner's existing carry register.
 An embedded member seeks the mask's digests in its unit index and derives the transfer from the source version visible at the original ancestor erase time.

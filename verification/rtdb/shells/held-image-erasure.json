@@ -35,9 +35,7 @@
       }
     },
     {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
-      ],
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/erasure.rs"],
       "require": {
         "hosted erase decisions recheck the posting candidates by the same membership": "carrying_versions\\(view, definitions, &ranges, \\|row\\| !row\\.units\\.is_disjoint\\(units\\)\\)"
       }

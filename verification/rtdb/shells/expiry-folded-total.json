@@ -65,12 +65,17 @@
       }
     },
     {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/erasure.rs"],
+      "require": {
+        "a family resolution transfers only its current expired event into the same lowered effects": "(?s)let ended = events\\.iter\\(\\)\\s*\\.find\\(.*?\\.filter\\(\\|event\\| versions\\.contains\\(.*?if defined\\.def\\.expires && let Some\\(ended\\) = ended && let Some\\(event\\) = expired_put\\(&key, ended, at\\)\\? \\{\\s*for projection in rtdb_typed::index_projection::expiry_fold_projections\\(defined, at\\.0\\).*?let group = expiry_group\\(defined, projection, at, ended, &event\\)\\?;.*?for \\(projection, event\\) in expired.*?ops\\.extend\\(folded\\.into_iter\\(\\)\\.map\\(\\|\\(\\(table, place, projection\\), events\\)\\| LoweredOp::FoldExpired"
+      }
+    },
+    {
       "paths": [
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "a logged folded count exactly matches its submit frame": "written != effected \\|\\| folded != applied_folds",
-        "a family resolution transfers only its current expired event into the same lowered effects": "(?s)let ended = events\\.iter\\(\\)\\s*\\.find\\(.*?\\.filter\\(\\|event\\| versions\\.contains\\(.*?if defined\\.def\\.expires && let Some\\(ended\\) = ended && let Some\\(event\\) = expired_put\\(&key, ended, at\\)\\? \\{\\s*for projection in rtdb_typed::index_projection::expiry_fold_projections\\(defined, at\\.0\\).*?let group = expiry_group\\(defined, projection, at, ended, &event\\)\\?;.*?for \\(projection, event\\) in expired.*?ops\\.extend\\(folded\\.into_iter\\(\\)\\.map\\(\\|\\(\\(table, place, projection\\), events\\)\\| LoweredOp::FoldExpired"
+        "a logged folded count exactly matches its submit frame": "written != effected \\|\\| folded != applied_folds"
       }
     },
     {
@@ -94,7 +99,7 @@
         "rust/crates/tx/src/transact/decide/resolve.rs"
       ],
       "require": {
-        "the family resolution applies the carry at the assigned erase cut": "(?s)let ops = super::super::adapter_resolve::resolution_ops\\(view, &resolution\\.erase\\.units, cut\\.system_time\\)\\?;\\s*candidate\\.execute_adapter\\(&ops, &key\\.key\\)\\?;\\s*candidate\\.resolve_family\\(&resolution\\.erase, &key\\.key\\)\\?;"
+        "the family resolution applies the carry at the assigned erase cut": "(?s)let ops = super::super::adapter_resolve::erasure::resolution_ops\\(view, &resolution\\.erase\\.units, cut\\.system_time\\)\\?;\\s*candidate\\.execute_adapter\\(&ops, &key\\.key\\)\\?;\\s*candidate\\.resolve_family\\(&resolution\\.erase, &key\\.key\\)\\?;"
       }
     },
     {

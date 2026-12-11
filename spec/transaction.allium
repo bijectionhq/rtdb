@@ -232,6 +232,7 @@ rule CommitTransaction {
 -- Embedded reads and ordering use the reflected carries before member purge.
 -- Member purge materializes eligible transfers into retained snapshots before removing the source payloads.
 -- The member settles each event and projection once, including if its ordered expiry sweep already transferred it.
+-- An ordered family resolution verifies each candidate version carries a named unit digest and folds an eligible expiry carry at the assigned resolution time in the same record.
 -- A live event removed by that resolution carries a contribution only under a keeps-erased declaration.
 -- An ordered count-range or grouped-count capacity condition judges the selected batch overlay at the assigned time.
 -- The capacity refusal carries only the fit or full result and has retry disposition never.

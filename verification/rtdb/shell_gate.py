@@ -22908,6 +22908,9 @@ class ShellTests(unittest.TestCase):
             ("the family resolution applies the carry at the assigned erase cut",
              "resolution_ops(view, &resolution.erase.units, cut.system_time)?",
              "resolution_ops(view, &resolution.erase.units, now)?"),
+            ("the family resolution applies the carry at the assigned erase cut",
+             "candidate.execute_adapter(&ops, &key.key)?;",
+             "candidate.execute_adapter(&[], &key.key)?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
