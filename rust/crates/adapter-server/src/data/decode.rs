@@ -8,7 +8,7 @@ use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_history::history_pin::FeedHoldRequest;
 use rtdb_history::row_deadline::{FiredKey, MAX_ROW_DEADLINE_KEY_BYTES, RowAddress};
-use rtdb_index::read_token::READ_ENVELOPE_BYTES;
+use rtdb_index::read_token::{READ_ENVELOPE_BYTES, SectionCursorToken};
 use rtdb_typed::changes::ChangeLimits;
 use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, error::{Anomaly, Code, IncorrectKind, Kind, Result}, id::TableRef};
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
@@ -23,14 +23,14 @@ pub(crate) fn require_read_request_budget(bytes: usize) -> std::result::Result<(
         READ_ENVELOPE_BYTES as u64, "the request exceeds the typed read byte budget")
 }
 
-/// Checks the full protobuf payload before Prost discards unknown fields or coalesces repeated singular fields.
+/// A framed read checks its receive ceiling before decoding and charges the original size, including discarded bytes.
 pub(crate) struct ReadCodec<Reply, Request>(ProstCodec<Reply, Request>);
 
 impl<Reply, Request> Default for ReadCodec<Reply, Request> {
     fn default() -> Self { Self(ProstCodec::new()) }
 }
 
-impl<Reply: Message + Send + 'static, Request: Message + Default + Send + 'static> Codec for ReadCodec<Reply, Request> {
+impl<Reply: Message + Send + 'static, Request: ReadFrame + Send + 'static> Codec for ReadCodec<Reply, Request> {
     type Encode = Reply;
     type Decode = Request;
     type Encoder = ProstEncoder<Reply>;
@@ -43,7 +43,7 @@ impl<Reply: Message + Send + 'static, Request: Message + Default + Send + 'stati
 
 pub(crate) struct ReadDecoder<Request>(PhantomData<Request>);
 
-impl<Request: Message + Default> Decoder for ReadDecoder<Request> {
+impl<Request: ReadFrame> Decoder for ReadDecoder<Request> {
     type Item = Request;
     type Error = Status;
 
@@ -52,10 +52,75 @@ impl<Request: Message + Default> Decoder for ReadDecoder<Request> {
     }
 }
 
-fn decode_read_frame<M: Message + Default>(frame: impl Buf) -> std::result::Result<M, Status> {
-    require_read_request_budget(frame.remaining())?;
-    M::decode(frame).map_err(|error| Status::internal(error.to_string()))
+fn decode_read_frame<M: ReadFrame>(frame: impl Buf) -> std::result::Result<M, Status> {
+    let bytes = frame.remaining();
+    require_read_frame_budget(bytes, M::resume_budget())?;
+    let request = M::decode(frame).map_err(|error| Status::internal(error.to_string()))?;
+    request.check_bytes(bytes)?;
+    Ok(request)
 }
+
+fn require_read_frame_budget(bytes: usize, resume_budget: usize) -> std::result::Result<(), Status> {
+    let limit = READ_ENVELOPE_BYTES + resume_budget;
+    require_limit(bytes <= limit, proto::refusal::LimitKind::ReadRequestBytes,
+        limit as u64, "the encoded read and its continuations exceed the receive budget")
+}
+
+pub(crate) trait ReadFrame: Message + Default {
+    fn resume_budget() -> usize { 0 }
+
+    fn resume_bytes(&self) -> usize { 0 }
+
+    fn check_bytes(&self, bytes: usize) -> std::result::Result<(), Status> {
+        let resume_bytes = self.resume_bytes();
+        require_read_frame_budget(READ_ENVELOPE_BYTES + resume_bytes, Self::resume_budget())?;
+        require_read_request_budget(bytes.saturating_sub(resume_bytes))
+    }
+}
+
+// Account for Query.section_after = 22 and the change to the enclosing queries = 3 length delimiter.
+fn section_resume_wire_bytes(query: &proto::Query, cursor: &proto::SectionCursor) -> usize {
+    let field_bytes = prost::encoding::message::encoded_len(22, cursor);
+    let query_bytes = query.encoded_len();
+    field_bytes + prost::length_delimiter_len(query_bytes) - prost::length_delimiter_len(query_bytes - field_bytes)
+}
+
+fn section_resume_budget() -> usize {
+    // At least one maximum-sized token fits alongside a full-budget read. Multiple cursors share this allowance.
+    static MAX: LazyLock<usize> = LazyLock::new(|| {
+        let cut = proto::Cut {
+            database_id: Bytes::from_static(&[0; 16]), position: u64::MAX, time_micros: Some(i64::MIN),
+        };
+        let token_bytes = SectionCursorToken::MAX_SEALED_BYTES;
+        // SectionCursor.cut = 1 and token = 2.
+        let cursor_bytes = prost::encoding::message::encoded_len(1, &cut)
+            + prost::encoding::key_len(2) + prost::length_delimiter_len(token_bytes) + token_bytes;
+        prost::encoding::key_len(22) + prost::length_delimiter_len(cursor_bytes) + cursor_bytes
+            + prost::length_delimiter_len(READ_ENVELOPE_BYTES + cursor_bytes)
+    });
+    *MAX
+}
+
+fn section_resume_bytes(queries: &[proto::Query]) -> usize {
+    queries.iter().filter_map(|query| {
+        let cursor = query.section_after.as_ref()?;
+        let valid_size = (1..=SectionCursorToken::MAX_SEALED_BYTES).contains(&cursor.token.len())
+            && cursor.cut.as_ref().is_some_and(|cut| cut.database_id.len() == 16);
+        valid_size.then(|| section_resume_wire_bytes(query, cursor))
+    }).sum()
+}
+
+impl ReadFrame for proto::ReadRequest {
+    fn resume_budget() -> usize { section_resume_budget() }
+    fn resume_bytes(&self) -> usize { section_resume_bytes(&self.queries) }
+}
+
+impl ReadFrame for proto::SealedReadRequest {
+    fn resume_budget() -> usize { section_resume_budget() }
+    fn resume_bytes(&self) -> usize { section_resume_bytes(&self.queries) }
+}
+
+impl ReadFrame for proto::SealedChangesRequest {}
 
 const INVALID_DATA_REQUEST: Code = Code::new(
     "rtdb.data-api/invalid-request",
@@ -287,7 +352,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
     type Error = Status;
 
     fn try_from(request: &proto::ReadRequest) -> std::result::Result<Self, Status> {
-        require_read_request_budget(request.encoded_len())?;
+        request.check_bytes(request.encoded_len())?;
         let (at, database) = match typed_wire::typed_read_cursor_cut(request)? {
             Some(cut) => (ReadAt::Exact(cut.position()), Some(DatabaseId(cut.database_id()))),
             None => (ReadAt::from_wire(request.selector.as_ref()), request.database_id.as_deref().map(database).transpose()?),
@@ -422,7 +487,7 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
 
     fn try_from(request: proto::SealedReadRequest) -> std::result::Result<Self, Self::Error> {
         use SealedReadDecodeError::{InvalidPredicate, Malformed};
-        require_read_request_budget(request.encoded_len()).map_err(Malformed)?;
+        request.check_bytes(request.encoded_len()).map_err(Malformed)?;
         let database = database(&request.database_id).map_err(Malformed)?;
         require(!request.queries.is_empty(), "a sealed read names at least one query").map_err(Malformed)?;
         require_limit(request.queries.len() <= rtdb_typed::model::MAX_QUERIES,
@@ -817,7 +882,7 @@ mod tests {
     fn read_frames_count_bytes_that_protobuf_discards() {
         use crate::protocol::status::decode_status_refusal;
 
-        fn repeated_field<M: Message + Default>(request: M) {
+        fn repeated_field<M: ReadFrame>(request: M) {
             let encoded = request.encode_to_vec();
             let mut payload = encoded.clone();
             payload.extend_from_slice(&encoded);
@@ -831,6 +896,51 @@ mod tests {
 
         repeated_field(proto::ReadRequest { database: "x".repeat(READ_ENVELOPE_BYTES / 2), ..Default::default() });
         repeated_field(proto::SealedReadRequest { database_id: Bytes::from(vec![1; READ_ENVELOPE_BYTES / 2]), ..Default::default() });
+    }
+
+    #[test]
+    fn live_and_sealed_reads_admit_an_issued_section_cursor_above_the_query_budget() {
+        use rtdb_index::read_token::TokenSealer;
+        use rtdb_typed::query::{SectionCursor, SectionPosition};
+        use rtdb_value::coord::Cut;
+
+        let database = [2; 16];
+        let position = SectionCursor {
+            cut: Cut::new(database, 17), context: [3; 32],
+            position: SectionPosition::Aggregate { next: vec![0; READ_ENVELOPE_BYTES] },
+        };
+        let key = [4; 32];
+        let sealer = TokenSealer::new(database);
+        let token = sealer.seal::<SectionCursorToken>(0, &key, &position.encode().unwrap()).unwrap().into_bytes();
+        assert!(token.len() > READ_ENVELOPE_BYTES);
+        let query = proto::Query {
+            predicate: Some(proto::Predicate {
+                table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+                ..Default::default()
+            }),
+            shape: Some(proto::query::Shape::Count(proto::Empty {})),
+            section_after: Some(proto::SectionCursor {
+                cut: Some(proto::Cut { database_id: Bytes::copy_from_slice(&database), position: 17, time_micros: None }),
+                token: token.into(),
+            }),
+            ..Default::default()
+        };
+        let live = proto::ReadRequest { queries: vec![query.clone()], ..Default::default() };
+        let admitted = decode_read_frame::<proto::ReadRequest>(live.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(DecodedRead::try_from(&admitted).unwrap().at, ReadAt::Exact(17));
+        let returned = admitted.queries[0].section_after.as_ref().unwrap();
+        let payload = sealer.open::<SectionCursorToken>(0, &key, &returned.token).unwrap();
+        assert_eq!(SectionCursor::decode(&payload).unwrap(), position);
+
+        let sealed = proto::SealedReadRequest {
+            database_id: Bytes::copy_from_slice(&database), at: 17, queries: vec![query], ..Default::default()
+        };
+        let admitted = decode_read_frame::<proto::SealedReadRequest>(sealed.encode_to_vec().as_slice()).unwrap();
+        assert!(DecodedSealedRead::try_from(admitted).is_ok());
+
+        let mut oversized = live;
+        oversized.database = "x".repeat(READ_ENVELOPE_BYTES);
+        assert!(decode_read_frame::<proto::ReadRequest>(oversized.encode_to_vec().as_slice()).is_err());
     }
 
     #[test]

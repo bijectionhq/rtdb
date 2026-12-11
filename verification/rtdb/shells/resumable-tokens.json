@@ -24,6 +24,12 @@
       "require": {
         "a database watch emits only positions admitted by the same resume bound (R83)": "(?s)fn encode_for_session.*?if self\\.encoded_len\\(\\) > crate::protocol::verbs::watch_resume_bytes\\(\\) \\{\\s*return Err.*?Ok\\(self\\.encode_to_vec\\(\\)\\.into\\(\\)\\).*?last\\.resume_cursor = self\\.resume\\.encode_for_session\\(\\)\\?;"
       }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/data/decode.rs"],
+      "require": {
+        "section cursors fit alongside a full query budget and only their recognized bytes receive credit (R83)": "(?s)let limit = READ_ENVELOPE_BYTES \\+ resume_budget;.*?require_read_request_budget\\(bytes\\.saturating_sub\\(resume_bytes\\)\\).*?let token_bytes = SectionCursorToken::MAX_SEALED_BYTES;.*?let valid_size = \\(1\\.\\.=SectionCursorToken::MAX_SEALED_BYTES\\)\\.contains\\(&cursor\\.token\\.len\\(\\)\\).*?valid_size\\.then\\(\\|\\| section_resume_wire_bytes\\(query, cursor\\)\\)"
+      }
     }
   ]
 }

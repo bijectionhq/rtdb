@@ -85,6 +85,11 @@ impl AnswerHandle {
 /// An opaque work position for a typed section scan.
 pub struct SectionCursorToken;
 
+impl SectionCursorToken {
+    /// The largest section cursor the token sealer can put on the wire, including its envelope.
+    pub const MAX_SEALED_BYTES: usize = Self::MAX_BYTES + HEADER_BYTES + TAG_BYTES;
+}
+
 impl TokenPayload for SectionCursorToken {
     const PURPOSE: &'static str = "rtdb.read/section-cursor/v1";
     const MAX_BYTES: usize = 32 * 1024 * 1024;

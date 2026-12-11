@@ -19407,6 +19407,16 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements("resumable-tokens", emission, "last.resume_cursor = self.resume.encode_for_session()?;",
                                          ("last.resume_cursor = self.resume.encode_to_vec().into();",))
 
+    def test_typed_section_cursor_allowance_preserves_the_query_budget(self):
+        law = "section cursors fit alongside a full query budget and only their recognized bytes receive credit (R83)"
+        for original, mutants in (
+            ("let limit = READ_ENVELOPE_BYTES + resume_budget;", ("let limit = READ_ENVELOPE_BYTES;",)),
+            ("require_read_request_budget(bytes.saturating_sub(resume_bytes))", ("require_read_request_budget(0)",)),
+            ("let token_bytes = SectionCursorToken::MAX_SEALED_BYTES;", ("let token_bytes = READ_ENVELOPE_BYTES;",)),
+            ("valid_size.then(|| section_resume_wire_bytes(query, cursor))", ("Some(query.encoded_len())",)),
+        ):
+            self.check_rejected_replacements("resumable-tokens", law, original, mutants)
+
     def test_commit_relative_deadlines_depend_on_the_ordered_commit_time(self):
         for law, original, mutants in (
             ("a selected deadline edit receives its commit time only after the ordered time is assigned",
@@ -20035,7 +20045,7 @@ class ShellTests(unittest.TestCase):
             ("SealedChanges uses the same byte-budgeted wire codec as Read",
              "proto::SealedChangesReply, ReadCodec::default()", ("proto::SealedChangesReply, ProstCodec::default()",)),
             ("read ingress checks the whole request byte budget before charging memory",
-             "require_read_request_budget(body.encoded_len())?;", ("require_read_request_budget(body.queries.len())?;",)),
+             "body.check_bytes(body.encoded_len())?;", ("body.check_bytes(body.queries.len())?;",)),
             ("read byte overflow carries the typed limit and the maximum",
              "require_limit(bytes <= READ_ENVELOPE_BYTES, proto::refusal::LimitKind::ReadRequestBytes,",
              ("require_limit(true, proto::refusal::LimitKind::ReadRequestBytes,",
@@ -20045,10 +20055,12 @@ class ShellTests(unittest.TestCase):
             ("both read RPCs use the byte-budgeted wire codec",
              "proto::SealedReadReply, ReadCodec::default()", ("proto::SealedReadReply, ProstCodec::default()",)),
             ("a read frame checks its length before decoding protobuf",
-             "require_read_request_budget(frame.remaining())?;", ("", "require_read_request_budget(0)?;")),
+             "require_read_frame_budget(bytes, M::resume_budget())?;", ("", "require_read_frame_budget(0, M::resume_budget())?;")),
+            ("a read frame checks its length before decoding protobuf",
+             "request.check_bytes(bytes)?;", ("request.check_bytes(request.encoded_len())?;",)),
             ("sealed read admits bytes before query decoding",
-             "require_read_request_budget(request.encoded_len()).map_err(Malformed)?;",
-             ("", "require_read_request_budget(request.queries.len()).map_err(Malformed)?;")),
+             "request.check_bytes(request.encoded_len()).map_err(Malformed)?;",
+             ("", "request.check_bytes(request.queries.len()).map_err(Malformed)?;")),
             ("one four MiB read envelope also bounds the sealed recipe including its framing",
              "const MAX_BYTES: usize = READ_ENVELOPE_BYTES - HEADER_BYTES - TAG_BYTES;",
              ("const MAX_BYTES: usize = 8 * 1024 * 1024;", "const MAX_BYTES: usize = READ_ENVELOPE_BYTES;")),

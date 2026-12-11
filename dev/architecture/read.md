@@ -515,7 +515,8 @@ This contract is advertised as `typed.refusal-query-work`.
 The typed engine counts logical inputs after R18 visibility and the admitted R52 family erase mask.
 `member_roots` counts distinct destinations of the admitted indexed place set before data predicates or pagination, including those without matching data.
 
-`Read` and `SealedRead` admit at most 4 MiB of encoded protobuf per request across all queries and their explicit places and families.
+`Read` and `SealedRead` admit at most 4 MiB of encoded protobuf per request across all queries and their explicit places and families, with a separate allowance for sealed section cursors.
+The receive ceiling includes a maximum section cursor and its framing, and the query budget still charges wire bytes Prost discards.
 The byte count includes unknown or repeated fields that protobuf normalization would discard.
 Continuation routing derives the exact cut without adding fields to the request.
 The adapter reports `LimitExceeded(ReadRequestBytes)` with the byte limit before admitting an oversized query.

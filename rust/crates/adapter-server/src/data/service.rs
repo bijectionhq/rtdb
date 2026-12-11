@@ -57,7 +57,7 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget, publication_target};
-use super::decode::{DecodedChangesOpen, DecodedEraseStatus, DecodedHandoff, DecodedHold, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedUnhold, ReadCodec, require_read_request_budget};
+use super::decode::{DecodedChangesOpen, DecodedEraseStatus, DecodedHandoff, DecodedHold, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedUnhold, ReadCodec, ReadFrame, require_read_request_budget};
 use rtdb_adapter_api::typed::ReadAt;
 
 /// The largest request or reply message the service decodes or encodes.
@@ -614,8 +614,10 @@ impl DataService {
         let egress = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
         let admitted = Admitted::of(&request)?;
         let (request_metadata, _, mut body) = request.into_parts();
-        require_read_request_budget(body.encoded_len())?;
-        let charged = charge(admitted.memory(), read_request_bytes(&mut body), 32)?;
+        body.check_bytes(body.encoded_len())?;
+        let resume_bytes = body.resume_bytes();
+        let query_bytes = read_request_bytes(&mut body) - resume_bytes;
+        let charged = charge(admitted.memory(), 32 * query_bytes + 4 * resume_bytes, 1)?;
         let request = DecodedRead::try_from(&body)?;
         let read_index = peer_read_index(admitted.origin().relayed, &request_metadata, &request)?;
         let speculative = request.at == ReadAt::Speculative;
@@ -1214,6 +1216,8 @@ impl DataService {
         let admitted = Admitted::of(&request)?;
         read_right(&admitted)?;
         let body = request.into_inner();
+        let resume_bytes = body.resume_bytes();
+        let _cursor_charge = (resume_bytes > 0).then(|| charge(admitted.memory(), resume_bytes, 4)).transpose()?;
         let backend = self.heads(&admitted, None)?;
         Ok(Response::new(run(&admitted, verbs::sealed_read(&backend, body), RefusalEffect::NotApplied).await??))
     }
