@@ -21,15 +21,6 @@ GUARD = "BIJECTION_LOCAL_EXECUTION=owner-authorized"
 MIN_FREE = 30 * 1024**3
 KERNEL_CRATES = {"rtdb-fold", "rtdb-reclaim", "rtdb-temporal"}
 REQUIRED_FEATURES = {"rtdb-host": "hosted"}
-TARGETS = dict(zip(
-    ("W0", "W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8", "W9", "W11"),
-    ("t1", "t1", "t2", "t3", "t4", "t3", "t4", "t3", "t4", "t4", "t4"),
-))
-TARGETS.update({
-    f"EG-W{number}": target for number, target in enumerate(
-        ("t2", "t3", "t4", "t3", "t2", "t3", "t3", "t4", "t2", "t3", "t4", "t2"), 1,
-    )
-})
 READINESS_FEATURES = {
     "rtdb-cli": set(),
     "rtdb-host": {"hosted"},
@@ -325,7 +316,7 @@ class Gate:
     def __init__(self, workstream, step, env, revision_range):
         self.path = HERE / "evidence" / f"{workstream}-{step}.md"
         self.env = env
-        self.env.setdefault("CARGO_TARGET_DIR", str(Path.home() / f"code/kernel-wave/targets/rtdb-{TARGETS[workstream]}"))
+        self.env.setdefault("CARGO_TARGET_DIR", str(ROOT / "target"))
         self.env.update(CARGO_INCREMENTAL="0", CARGO_BUILD_JOBS="2")
         self.env.setdefault("LANE", ROOT.name)
         evidence_rel = (HERE / "evidence").relative_to(ROOT)

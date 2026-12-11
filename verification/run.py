@@ -1,10 +1,17 @@
-"""Run RTDB's local proof studies in disposable copies and retain evidence."""
+"""Run RTDB's local proof studies in disposable copies and retain evidence.
+
+The native worker-stack witness consumes a prebuilt manifest from the artifact
+owner. Its fields are revision, target (rtdb-host:statement), case, system and
+machine (Python platform names), executable (beside or below the manifest),
+and sha256. The executable runs in a disposable directory.
+"""
 
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import signal
@@ -21,6 +28,8 @@ PERIPHERAL_TOOLS = {"smt"}
 RETIRED_TOOLS = {"apalache", "mcrl2", "autohyper"}
 VERUS_TIMEOUT_SECONDS = 120
 VERUS_TIMEOUT_STATUS = 124
+WORKER_STACK_CASE = "a_thousand_unpushable_conjuncts_plan_and_run_on_a_worker_stack"
+WORKER_STACK_TARGET = "rtdb-host:statement"
 
 
 def replace_once(path, find, replacement):
@@ -570,15 +579,39 @@ def verify_registered(args, scratch, cases, *tools):
             runners[case["tool"]](args, scratch, case)
 
 
-def replay_bounded_worker_stack(args, source):
-    test = "a_thousand_unpushable_conjuncts_plan_and_run_on_a_worker_stack"
-    env = os.environ | {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
-        "CARGO_PROFILE_TEST_DEBUG": "0",
+def replay_bounded_worker_stack(args, scratch):
+    case = "rust-residence-worker-stack"
+    manifest_path = args.worker_stack_artifact.resolve(strict=True)
+    manifest = json.loads(manifest_path.read_text())
+    required_identity = {
+        "revision": args.revision,
+        "target": WORKER_STACK_TARGET,
+        "case": WORKER_STACK_CASE,
+        "system": platform.system(),
+        "machine": platform.machine(),
     }
-    result = run_case(["cargo", "test", "--locked", "-p", "rtdb-host", "--test", "statement", test, "--", "--exact"],
-                      source / "rust", args.evidence, "rust-residence-worker-stack", env)
-    if result.returncode or f"{test} ... ok" not in result.stdout:
+    if any(manifest.get(key) != value for key, value in required_identity.items()):
+        raise ValueError(f"{case}: artifact does not match the selected source, case, and host")
+    artifact = (manifest_path.parent / manifest["executable"]).resolve(strict=True)
+    if not artifact.is_relative_to(manifest_path.parent) or not artifact.is_file():
+        raise ValueError(f"{case}: executable must be a file in the artifact directory")
+    with tempfile.TemporaryDirectory(prefix=f"{case}-", dir=scratch) as disposable:
+        directory = Path(disposable)
+        executable = directory / "statement"
+        shutil.copyfile(artifact, executable)
+        with executable.open("rb") as handle:
+            digest = hashlib.file_digest(handle, "sha256").hexdigest()
+        if digest != manifest.get("sha256"):
+            raise ValueError(f"{case}: executable does not match the pinned digest")
+        executable.chmod(0o500)
+        (args.evidence / f"{case}.artifact.json").write_text(json.dumps({
+            **required_identity, "sha256": digest,
+        }, indent=2) + "\n")
+        result = run_case_with_timeout(
+            [str(executable), WORKER_STACK_CASE, "--exact"], directory, args.evidence, case, None, 300,
+        )
+    if (result.returncode or f"{WORKER_STACK_CASE} ... ok" not in result.stdout
+        or "1 passed; 0 failed" not in result.stdout):
         raise ValueError("the deep statement did not execute through cursor disposal on the worker stack")
 
 
@@ -1256,6 +1289,7 @@ def main():
     parser.add_argument("--java")
     parser.add_argument("--openjml")
     parser.add_argument("--native-replay", action="store_true")
+    parser.add_argument("--worker-stack-artifact", type=Path, help="pinned prebuilt statement test artifact manifest")
     parser.add_argument("--evidence", type=Path)
     listing = parser.add_mutually_exclusive_group()
     listing.add_argument("--list", action="store_true", help="list registered Lean, TLC and residence cases")
@@ -1270,6 +1304,11 @@ def main():
     if args.check_case_list:
         check_case_list(cases)
         return
+    if args.native_replay and args.worker_stack_artifact is None:
+        parser.error("--native-replay requires --worker-stack-artifact")
+    if args.worker_stack_artifact is not None and not args.native_replay:
+        parser.error("--worker-stack-artifact requires --native-replay")
+    args.revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     required = {"verus", "z3", "evidence"} | tools & {"lean", "tlc"}
     if "residence" in tools:
         required.add("tlc")
@@ -1297,7 +1336,7 @@ def main():
         with executable.open("rb") as handle:
             tools[name] = {"path": str(executable), "sha256": hashlib.file_digest(handle, "sha256").hexdigest()}
     (args.evidence / "run.json").write_text(json.dumps({
-        "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        "revision": args.revision,
         "native_replay": args.native_replay,
         "tools": tools,
     }, indent=2) + "\n")
@@ -1396,6 +1435,8 @@ def main():
     (args.evidence / "inputs.json").write_text(json.dumps(inputs, indent=2) + "\n")
     with tempfile.TemporaryDirectory(prefix="rtdb-proof-") as scratch:
         directory = Path(scratch)
+        if args.native_replay:
+            replay_bounded_worker_stack(args, directory)
         if any(case.get("project_trace") for case in cases if case["tool"] == "residence"):
             args.residence_projector = prepare_residence_projector(args, directory)
         verify_registered(args, directory, cases, "lean", "tlc", "residence")
@@ -1418,7 +1459,6 @@ def main():
             verify_native_transaction_catalog_hold(args, source)
             verify_compaction_publication_versions(args, source)
             verify_replay_prefix(args, source)
-            replay_bounded_worker_stack(args, source)
             verify_catalog_replay(args, source)
             verify_system_time_replay(args, source)
             verify_merge_replay(args, source)
