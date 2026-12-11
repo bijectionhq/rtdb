@@ -381,4 +381,14 @@ impl HomeSide for GrpcHome {
         let reply: pb::FlushWorkReply = self.call(paths::FLUSH_WORK, pb::FlushWorkRequest { shard: shard.0, epoch }).await?;
         Ok(reply.through.map(Version))
     }
+
+    async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> {
+        let reply: pb::FloorWorkReply = self.call(paths::FLOOR_WORK, pb::FloorWorkRequest { shard: shard.0, epoch }).await?;
+        codec::named_floors_from(&reply)
+    }
+
+    async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> {
+        let _: pb::Done = self.call(paths::FLOOR_DONE, pb::FloorDoneRequest { shard: shard.0, epoch, through: through.0 }).await?;
+        Ok(())
+    }
 }

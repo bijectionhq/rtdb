@@ -223,10 +223,18 @@ entity FeedHold {
     -- R45. Ordering counts one member per live key in the database's shared pin register under the keeper witness.
     -- A new ordinary or cursor pin needs a free slot, and a renewal or acknowledgement retains that key's slot.
     -- A full quota refuses CapacityExceeded without count or pin details.
+    -- R76. On a database of shards the hold is certified across every owner before it answers.
+    -- Before it is ordered, every owner the cursor touches is secured at after under the cursor cover (R62), which bounds after by the retained certified cut, takes its time from the version line, and refuses CutRetired where an owner retired it; an owner the cover cannot reach refuses the hold.
+    -- Once ordered, every owner the placement covers keeps the whole set of live named holds as a durable floor of its own: home's record is home's floor, and every other owner, co-located or seated on another node, appends what it lacks and releases what the set no longer names in its own stream (home's floor mail, which seats pull) before the hold answers; an owner that does not in time refuses it Busy (rtdb.shard/floor-untaken) and a repeat finishes it.
+    -- No owner trims its own log above the lowest cursor of a named hold it keeps, and its compaction horizon and collection read the same register, past any read lease's maximum.
+    -- A receiver keeps the set before its Adopted, so the floor follows the data across a move; a merge gives the places back to home, whose record is the floor.
+    -- An unhold frees the floor at every owner before it answers.
     database: DatabaseId
     after: LogPosition
     -- The pin is live and its database is not disposed.
     holds: Boolean
+    -- Every owner the placement covers keeps the hold as a durable floor of its own (R76).
+    every_owner_holds: Boolean
     readable_at_after: Boolean
     -- The hold is present on a fork child of its database, a split child among them.
     child_holds: Boolean
@@ -238,6 +246,11 @@ entity FeedHold {
 
     invariant AHeldCursorStaysReadable {
         holds implies readable_at_after
+    }
+
+    invariant AnAdmittedHoldIsEveryOwnersFloor {
+        -- R76: no owner trims, compacts or collects below an admitted named floor.
+        holds implies every_owner_holds
     }
 
     invariant AHoldNeverPassesToAForkChild {

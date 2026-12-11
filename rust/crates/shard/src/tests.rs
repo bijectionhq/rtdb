@@ -38,6 +38,7 @@ mod owner_erase;
 mod placed;
 mod quota;
 mod reads;
+mod named_floors;
 mod reservations;
 mod scope_jobs;
 mod rowlife;

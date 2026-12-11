@@ -39,7 +39,7 @@ use super::own_log::{OwnLogPort, ShardDatabases, own_tail};
 use super::port::CommittedFrame;
 use super::remote_peers::{DatabaseHeads, HomeView, ParticipantHead, ParticipantHeads};
 use super::remote_topology::{adopt_over, received_handoff};
-use super::sharded::{starts_on, trim_due};
+use super::sharded::{clears_named_floor, starts_on, trim_due};
 use super::topology::{StreamTail, global_records, invalid, split_receiver_base};
 use super::{Bound, ClaimOpener, FamilyClosure, JobsReport, ScopeJobs, ShardFlush, ShardPort, ShardRoot, ShardWriter, ShardWriterParts, TokenClaims, UnpublishedGate};
 use rtdb_writer::due::{OwedScope, ScopeJobDue};
@@ -191,6 +191,9 @@ async fn drive(
     let mut scope_due = scope.is_some();
     // The flush home owes the seat (SHARD-v2 R60 S3) is pulled likewise, where the seat flushes its own root.
     let mut flush_due = flushing.is_some();
+    // The named history holds home's floor mail hands every owner (R76), pulled on start, so a seat that took over keeps what its
+    // predecessor's stream holds and takes what it missed, and at every wake; a pull that failed is asked again after `HOME_RETRY`.
+    let mut floors_due = true;
     // What home owes the seat is pulled on start (an edit a predecessor appended and never acknowledged is redelivered) and at
     // every wake; one that failed is asked again after `HOME_RETRY`.
     let mut staging_due = true;
@@ -204,10 +207,14 @@ async fn drive(
         if let (true, Some(flushing)) = (flush_due, flushing.as_ref()) {
             flush_due = deliver_flush(&mut writer, home.as_ref(), flushing).await.is_err();
         }
+        if floors_due {
+            floors_due = deliver_floors(&mut writer, home.as_ref()).await.is_err();
+        }
         tokio::select! {
             biased;
             () = stop.cancelled() => break,
             () = tokio::time::sleep(HOME_RETRY), if staging_due || scope_due || flush_due => {}
+            () = tokio::time::sleep(HOME_RETRY), if floors_due => {}
             command = queue.recv() => match command {
                 Some(Command::Transact { requests, reply }) => {
                     let _ = reply.send(writer.transact(&requests).await);
@@ -228,6 +235,7 @@ async fn drive(
                     staging_due = true;
                     scope_due = scope.is_some();
                     flush_due = flushing.is_some();
+                    floors_due = true;
                     if let Err(error) = writer.catch_up().await {
                         tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard writer did not fold what home forwarded");
                     }
@@ -280,6 +288,23 @@ pub(super) async fn deliver_staging(writer: &mut ShardWriter, home: &dyn HomeSid
         }
         None => Ok(delivered),
     }
+}
+
+/// Keeps in `writer`'s own stream the named history holds home's floor mail hands every owner (R76) and acknowledges them.
+///
+/// The seat pulls the whole set with `FloorWork`, appends what its head lacks and the releases of what the set no longer names as one
+/// control entry of its stream ([`ShardWriter::take_named_floors`]), and only then answers the set's stamp with `FloorDone`, so the hold
+/// that posted it is admitted, or the release done, once this owner's floor is durable. Idempotent: a head that keeps the set appends
+/// nothing, so a repeat after a lost reply or a crash before the acknowledgement lands once. A failure acknowledges nothing and is
+/// asked again.
+pub(super) async fn deliver_floors(writer: &mut ShardWriter, home: &dyn HomeSide) -> Result<()> {
+    let (shard, epoch) = (writer.shard(), writer.epoch());
+    let floors = home.floor_work(shard, epoch).await?;
+    if let Err(error) = writer.take_named_floors(&floors).await {
+        tracing::warn!(code = %error.code, shard = shard.0, "A seated shard did not take the named history holds home owes it; it asks again");
+        return Err(error);
+    }
+    home.floor_done(shard, epoch, floors.through).await
 }
 
 /// What a seated owner's node runs the scoped-erase jobs home posts it over (SHARD-v2 §5.1 R56): the purge receipts of the issuer's
@@ -506,6 +531,11 @@ impl SeatedTrim {
             }
         };
         if !trim_due(&root, Version(self.since), last, writer.reader().pinned() || leased, open) {
+            return;
+        }
+        // An admitted named history hold is this owner's own durable floor (R76), read from its own head, not from home's leases: no
+        // trim drops a frame it keeps, however long ago it was taken.
+        if !clears_named_floor(&root, writer.named_floor()) {
             return;
         }
         match self.databases.trim(self.database, &root).await {

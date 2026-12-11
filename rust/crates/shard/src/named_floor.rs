@@ -1,0 +1,73 @@
+//! An owner's durable named floor (R76): the named history holds of the database, kept in each owner's own stream.
+//!
+//! Home's floor mail ([`crate::Home::post_named_floors`]) hands every owner the whole set of the database's live named holds. An owner
+//! other than home takes it as control entries of its own stream ([`crate::ShardWriter::take_named_floors`]): a `HistoryPin` for each
+//! hold its head does not keep as home recorded it, and a `HistoryPinReleased` for each it keeps that the set no longer names. Its head
+//! folds them as home's did, at the position home recorded, so the owner's own pin register is the floor:
+//!
+//! - **trim:** no own-log trim drops a frame above the lowest cursor an admitted named hold keeps ([`named_floor_of`],
+//!   [`crate::sharded::clears_named_floor`]), at a seated owner as at one home's process runs, whatever home answers or how long ago
+//!   the hold was taken;
+//! - **compaction and collection:** the owner's compaction horizon, its catalog's readable window and the pins its roots carry read
+//!   the same register (`oldest_pin`, `live_pins`), so no job and no collection of its own database passes the hold's time;
+//! - **the data's custody:** a receiver takes the set before its `Adopted` ([`crate::own_log::stage_adoption`]), so a moved place's
+//!   history is held where it now lies before the giver lets it go, and a merge gives it back to home, whose record is the floor.
+//!
+//! Home's own stream is not folded here: the writer's record is home's floor, folded by home's writer as it always was.
+
+use std::collections::BTreeSet;
+
+use rtdb_fold_persisted::{history::DbHead, sections::{HistoryPin, HistoryPinReleased}};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_history::history_pin::HeldPin;
+use rtdb_value::{coord::Version, error::Result, schema::Schema, timestamp::Timestamp};
+use rtdb_writer::plane::NamedFloors;
+
+/// Whether `section` is one an owner other than home folds as its named floor.
+pub(crate) fn is_floor_section(section: &rtdb_history::Section) -> bool {
+    let family = section.family();
+    family == <HistoryPin as Schema>::NAME || family == <HistoryPinReleased as Schema>::NAME
+}
+
+/// The control sections of `own`'s own stream its head folds at the frame's version, in the entry's order: its staging-root edits
+/// (SHARD-v2 R37) and, at an owner other than home, its named floor (R76).
+pub(crate) fn owner_control_sections(sections: &rtdb_history::Entry, own: ShardId) -> impl Iterator<Item = &rtdb_history::Section> {
+    sections.sections().iter().filter(move |section| {
+        crate::staging::is_staging_section(section) || (own != ShardId::HOME && is_floor_section(section))
+    })
+}
+
+/// The lowest cursor a live named hold of `meta`, an owner's head, keeps: the floor no trim of the owner's own log passes. A time pin
+/// names no cursor and keeps the whole log while it holds. `None` while the owner keeps no named hold.
+pub(crate) fn named_floor_of(meta: &DbHead) -> Option<Version> {
+    meta.pins().filter(|(_, pin)| pin.cursor_started.is_none()).map(|(_, pin)| Version(pin.after.unwrap_or(0))).min()
+}
+
+/// Whether the owner's `held` pin is `pin`, the hold home recorded: the same time, cursor and original position.
+fn same_hold(held: HeldPin, pin: &HistoryPin) -> bool {
+    held.time.0 == pin.time && held.after == pin.after.map(|after| after.0) && held.at == pin.original_at.map(|at| at.0)
+}
+
+/// The sections that make `meta`, an owner's head as of the keeper-witnessed lower bound `lo`, keep exactly `floors`: first the release
+/// of each named hold it keeps that the set does not name as it keeps it, then each hold of the set it does not keep, or keeps with an
+/// earlier expiry. Empty where it keeps the set already, which makes a delivery repeated after a lost reply land nothing. A hold the
+/// owner's own witness already ended is not taken: it would hold nothing.
+pub(crate) fn floor_sections(meta: &DbHead, floors: &NamedFloors, lo: Option<Timestamp>) -> Result<Vec<rtdb_history::Section>> {
+    let mut sections = Vec::new();
+    let mut released = BTreeSet::new();
+    for (name, held) in meta.pins().filter(|(_, pin)| pin.cursor_started.is_none()) {
+        if !floors.floors.iter().any(|pin| pin.name == *name && same_hold(held, pin)) {
+            sections.push(rtdb_value::schema::Framed::encode(&HistoryPinReleased { name: name.clone() })?.into_untyped());
+            released.insert(name.clone());
+        }
+    }
+    for pin in &floors.floors {
+        let kept = meta.pin(&pin.name).filter(|_| !released.contains(&pin.name))
+            .is_some_and(|held| same_hold(held, pin) && held.expires.0 >= pin.expires);
+        let live = HeldPin { time: Timestamp(pin.time), expires: Timestamp(pin.expires), at: None, after: None, cursor_started: None }.holds(lo);
+        if !kept && live {
+            sections.push(rtdb_value::schema::Framed::encode(pin)?.into_untyped());
+        }
+    }
+    Ok(sections)
+}

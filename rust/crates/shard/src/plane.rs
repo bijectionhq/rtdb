@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use rtdb_writer::{
     DatabaseOpener, Parked, WriterCore, WriterHandle,
-    plane::{CursorCover, CursorPinOrder, Plane, PlaneAnswer, PlaneRequest},
+    plane::{CursorCover, CursorPinOrder, NamedFloors, Plane, PlaneAnswer, PlaneRequest},
     reclaim::{ShardEvidence, WriterReclaim},
     turns::TurnAuthority,
     writer::{Origin, Reply, SealJob},
@@ -224,6 +224,13 @@ impl Plane for ShardPlane {
         let Some(sharded) = core.sharded() else { return Ok(CursorCover::local()) };
         let source = SectionSource::new(core.buffers(), Arc::clone(&core.options().memory));
         sharded.cover_cursor(&source, after).await
+    }
+
+    async fn named_floors(&self, core: &mut WriterCore, floors: NamedFloors) -> Result<()> {
+        if core.sharded().is_none() {
+            return Ok(());
+        }
+        core.sharded_or_refuse()?.spread_named_floors(floors).await
     }
 
     async fn turns(&self, core: &mut WriterCore) -> Result<Arc<dyn TurnAuthority>> {

@@ -21,6 +21,7 @@
 //! | `scope_work`, `scope_done` | R56 scope mail: the scoped-erase jobs a due fired at home for an owner seated here, pulled, run on the seat's writer and answered with what each did | a job is named by its due: posting twice is one post, a job run again after a lost reply or a crash finds its work done at the owner, an answer repeated replaces the report held |
 //! | `flush_work` | R60 S3 flush mail: the version a seat's durable root must cover for a restore, a fork, a declared loss or the age-bounded flush, pulled, and answered by `publish_shard_root` | one due per shard, the highest posted: a pull repeated after a lost reply is the same answer, and a flush repeated publishes a root at least as new |
 //! | `staging_work`, `staging_done` | R37 staging mail: the staging-root edits home built on its own ground for an owner seated here, pulled and acknowledged after the seat appended them to its own stream | an edit is named by its digest: posting twice is one post, a delivery repeated after a lost reply or a crash before the acknowledgement lands once, an acknowledgement of a settled edit finds nothing |
+//! | `floor_work`, `floor_done` | R76 floor mail: the whole set of the database's live named history holds, which an owner seated here keeps in its own stream and acknowledges by the set's stamp | the whole set is handed every time, never a delta: a delivery repeated after a lost reply or a crash lands nothing, and an older stamp acknowledged changes nothing |
 //! | `reserve`, `check_turn`, `finish_turn` | R40: home's durable reservation book: a turn reserved (once: a repeat would issue a second), the earlier live turns a decision yields to with their footprints, a settled attempt's turn ended | `reserve` is made once and a lost reply leaves the turn to lapse; `check_turn` lapses what passed and answers the same on a repeat; `finish_turn` is idempotent. The decision's rows never cross: its owner judges its candidate against the rivals ([`HomeSide::order_turn`]) |
 //! | `attach`, `registered`, `census_fence`, `home_epoch`, `pushed`, `pushed_after` | §7 beacon and registration of a home epoch, wake-ups | reads, set-inserts and monotone raises |
 //!
@@ -317,6 +318,13 @@ pub trait HomeSide: Send + Sync {
     /// [`HomeSide::publish_shard_root`], must cover; `None` where it owes none or home's root of roots lists a root that covers it.
     /// The publication is the answer. A seat that does not hold the shard's epoch is refused `stale`.
     async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>>;
+    /// The whole set of the database's live named history holds home owes `shard`'s seat under `epoch` (R76), stamped with the version
+    /// of home's line it holds through: the seat keeps it in its own stream and acknowledges the stamp. The whole set is handed every
+    /// time, never a delta, so a reply lost or a seat that crashed before it acknowledged takes it again, which lands nothing. A seat
+    /// that does not hold the shard's epoch is refused `stale`.
+    async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors>;
+    /// Acknowledges that `shard`'s own stream holds the set of [`HomeSide::floor_work`] stamped `through`. An older stamp changes nothing.
+    async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()>;
 }
 
 /// Home in the same process: every call is lossless and its key is ignored.
@@ -437,6 +445,8 @@ impl HomeSide for LocalHome {
         self.0.scope_done(shard, epoch, reports)
     }
     async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> { self.0.flush_work(shard, epoch) }
+    async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> { self.0.floor_work(shard, epoch) }
+    async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> { self.0.floor_done(shard, epoch, through) }
 }
 
 /// How many grant answers one shard's memo holds at most, beyond the keys in flight.
@@ -645,6 +655,8 @@ impl HomeSide for HomeEndpoint {
         self.local.scope_done(shard, epoch, reports).await
     }
     async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> { self.local.flush_work(shard, epoch).await }
+    async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> { self.local.floor_work(shard, epoch).await }
+    async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> { self.local.floor_done(shard, epoch, through).await }
 }
 
 /// Repeats a call whose reply was lost ([`is_peer_lost`]), `attempts` times at most, with the same arguments and so the
@@ -780,6 +792,12 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     }
     async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> {
         resending(self.attempts, || self.inner.flush_work(shard, epoch)).await
+    }
+    async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> {
+        resending(self.attempts, || self.inner.floor_work(shard, epoch)).await
+    }
+    async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> {
+        resending(self.attempts, || self.inner.floor_done(shard, epoch, through)).await
     }
 }
 
@@ -976,5 +994,11 @@ impl HomeSide for LossyHome {
     }
     async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> {
         lossy!(self, "flush_work", self.inner.flush_work(shard, epoch))
+    }
+    async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> {
+        lossy!(self, "floor_work", self.inner.floor_work(shard, epoch))
+    }
+    async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> {
+        lossy!(self, "floor_done", self.inner.floor_done(shard, epoch, through))
     }
 }

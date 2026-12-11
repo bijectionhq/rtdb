@@ -77,9 +77,10 @@ pub async fn fold_exact(
             state.apply_prefetched(buffers, frame.version.0, transaction).await?;
             continue;
         }
-        // A staging-root edit of the owner's own stream folds at its version, as its writer folded it (SHARD-v2 R37).
-        if crate::staging::staging_sections(&frame.sections).next().is_some() {
-            for section in crate::staging::staging_sections(&frame.sections) {
+        // A staging-root edit of the owner's own stream (SHARD-v2 R37), and an owner's named floor (R76), fold at their version, as
+        // its writer folded them.
+        if crate::named_floor::owner_control_sections(&frame.sections, own).next().is_some() {
+            for section in crate::named_floor::owner_control_sections(&frame.sections, own) {
                 state.fold_control(|meta| meta.fold_control(section, frame.version.0))?;
             }
             continue;

@@ -591,6 +591,7 @@ pub fn copied_within(frames: &[CommittedFrame], unpublished: u64) -> Result<rtdb
 /// with home's global records over the same versions read from `home_log`, and appends `Adopted` to its own log
 /// carrying them copied, at most `unpublished` bytes of them ([`copied_within`]): the receiver's log is not the
 /// giver's, so no reference into it would read. Idempotent, keyed by the `Place`'s version.
+/// The receiver keeps every named history hold of the database, home's set, before its `Adopted` (R76).
 pub async fn adopt_own(
     home: &Home, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, giver_head: &HeadState, handoff: &super::Handoff,
     receiver: &mut ShardWriter, frontier: Version, unpublished: u64, flush: Option<&dyn ShardFlush>,
@@ -601,7 +602,7 @@ pub async fn adopt_own(
     if receiver.adopted(handoff.place) {
         return Ok(None);
     }
-    adopt_tail(home.complete_through(handoff.giver, handoff.place), home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished, flush).await
+    adopt_tail(home.complete_through(handoff.giver, handoff.place), home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished, flush, &home.named_floors()).await
 }
 
 /// [`adopt_own`] once the giver's completeness through the `Place` is known: in process from home's ledger, or, for a
@@ -609,8 +610,9 @@ pub async fn adopt_own(
 pub(super) async fn adopt_tail(
     complete: bool, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, giver_head: &HeadState, handoff: &super::Handoff,
     receiver: &mut ShardWriter, frontier: Version, unpublished: u64, flush: Option<&dyn ShardFlush>,
+    floors: &rtdb_writer::plane::NamedFloors,
 ) -> Result<Option<Bound>> {
-    let (tail, carried) = stage_adoption(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished).await?;
+    let (tail, carried) = stage_adoption(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished, floors).await?;
     // The carries and the text statistics epochs the handoff folded in are published before the `Adopted` a replay would
     // otherwise find without them, whoever owns the receiver's flush (SHARD-v2 ix-guard, R28, ix-stats, R27).
     receiver.publish_carries(flush, carried).await?;
@@ -624,7 +626,7 @@ pub(super) async fn adopt_tail(
 /// replay finds is then one whose carries it finds too, since nothing a replay rebuilds holds the giver's head.
 pub(super) async fn stage_adoption(
     complete: bool, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, giver_head: &HeadState, handoff: &super::Handoff,
-    receiver: &mut ShardWriter, frontier: Version, unpublished: u64,
+    receiver: &mut ShardWriter, frontier: Version, unpublished: u64, floors: &rtdb_writer::plane::NamedFloors,
 ) -> Result<(rtdb_format::log_record::shard::AdoptedTail, bool)> {
     if !complete {
         return Err(Anomaly::from_code(crate::errors::GIVER_INCOMPLETE,
@@ -642,6 +644,9 @@ pub(super) async fn stage_adoption(
     };
     receiver.apply_tail(&unapplied, globals, handoff.place, &handoff.places).await?;
     receiver.zero_census_moments()?;
+    // The database's named history holds (R76): the receiver keeps each as a durable floor of its own before its `Adopted`, so the moved
+    // places' history a hold names is never held by no owner, however the giver is trimmed or retired after.
+    receiver.take_named_floors(floors).await?;
     // The moved places' deadline slots arrive with the places, before the `Adopted` that makes the receiver their owner
     // (SHARD-v2 R12, V8).
     receiver.carry_slots(giver_log, &handoff.places).await?;

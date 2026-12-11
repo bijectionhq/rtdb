@@ -1082,7 +1082,7 @@ async fn the_carries_are_published_before_the_receivers_adopted_so_a_crash_betwe
 
     let complete = database.home.complete_through(handoff.giver, handoff.place);
     let (_, carried) = crate::own_log::stage_adoption(
-        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY,
+        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, &rtdb_writer::plane::NamedFloors::none(),
     ).await.unwrap();
     assert!(carried, "the moved places hold carries");
     let flush = SnapshotFlush { place: handoff.place, seen: Mutex::new(Vec::new()), events: None };
@@ -1094,7 +1094,7 @@ async fn the_carries_are_published_before_the_receivers_adopted_so_a_crash_betwe
 
     // The repeat after the crash stages the same handoff again and changes no carry, then appends the Adopted.
     let (again, carried) = crate::own_log::stage_adoption(
-        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY,
+        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, &rtdb_writer::plane::NamedFloors::none(),
     ).await.unwrap();
     assert!(carried);
     assert_eq!(two.head().meta.moved_carries(|_, _| true), moved);
@@ -1102,6 +1102,35 @@ async fn the_carries_are_published_before_the_receivers_adopted_so_a_crash_betwe
     assert_eq!(two.head().meta.moved_carries(|_, _| true), moved);
     let unpublished = two.publish_carries(None, true).await.unwrap();
     assert!(unpublished, "a caller with no flush has nothing to publish");
+}
+
+/// R76: a receiver keeps every named history hold of the database as a durable floor of its own before its `Adopted`, so a moved
+/// place's history is held where it now lies before the giver can let it go, and a handoff run again after a crash lands it once.
+/// Unrun; the hold is `named_floors::feed`'s (GUESS: its cursor 1, recorded at 2, lies below the receiver's control frame).
+#[tokio::test]
+async fn a_receiver_keeps_the_named_holds_before_its_adopted_and_a_repeat_lands_them_once() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
+    let giver_log = own_log_of(&database, ShardId(1)).await;
+    let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
+    let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(slot_places);
+    let floors = super::named_floors::holding(9, vec![super::named_floors::feed(1, 2)]);
+
+    let complete = database.home.complete_through(handoff.giver, handoff.place);
+    crate::own_log::stage_adoption(
+        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, &floors,
+    ).await.unwrap();
+    assert_eq!(two.named_floor(), Some(Version(1)), "the receiver keeps the hold");
+    assert!(!two.adopted(handoff.place), "before its Adopted");
+
+    let taken = two.head().meta.pin("feed");
+    let (again, _) = crate::own_log::stage_adoption(
+        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, &floors,
+    ).await.unwrap();
+    assert_eq!(two.head().meta.pin("feed"), taken, "the repeat after a crash finds the hold kept, at the position it first landed");
+    two.append_adopted(handoff.place, handoff.giver, None, again).await.unwrap().unwrap();
+    assert_eq!(two.named_floor(), Some(Version(1)), "the adopted receiver keeps it");
 }
 
 /// SHARD-v2 ix-guard (R28): home publishes the carries a merge folded, flushing before it appends its `Adopted`, and the
@@ -1199,7 +1228,7 @@ async fn an_epoch_set_follows_its_place_across_a_split_and_survives_a_crash_befo
 
     let complete = database.home.complete_through(handoff.giver, handoff.place);
     let (_, carried) = crate::own_log::stage_adoption(
-        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY,
+        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, &rtdb_writer::plane::NamedFloors::none(),
     ).await.unwrap();
     assert!(carried, "a moved place's epoch set alone makes the handoff carry, so its flush runs");
     let flush = EpochFlush::new(handoff.place, false);
@@ -1210,7 +1239,7 @@ async fn an_epoch_set_follows_its_place_across_a_split_and_survives_a_crash_befo
 
     // The repeat stages the same handoff again, changes nothing, and appends the Adopted.
     let (again, carried) = crate::own_log::stage_adoption(
-        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY,
+        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, &rtdb_writer::plane::NamedFloors::none(),
     ).await.unwrap();
     assert!(carried);
     two.append_adopted(handoff.place, handoff.giver, None, again).await.unwrap().unwrap();

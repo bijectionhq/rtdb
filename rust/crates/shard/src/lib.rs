@@ -48,6 +48,7 @@ mod home_side;
 mod lane;
 mod evidence;
 mod marks;
+mod named_floor;
 mod errors;
 mod failover_driver;
 mod own_db;
@@ -90,7 +91,7 @@ mod writer_tests;
 
 use std::sync::Arc;
 
-pub use home::{ATTACH_TTL, Attached, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, READ_LEASE_MAX, READ_LEASE_TTL, SCOPE_MAIL_WAIT, SCOPE_REPORTS_HELD, SHARD_LEASE_DUE, STAGING_WAIT, ScopedOwed, Standing, StagingWork, TurnOrder};
+pub use home::{ATTACH_TTL, Attached, FLOOR_WAIT, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, READ_LEASE_MAX, READ_LEASE_TTL, SCOPE_MAIL_WAIT, SCOPE_REPORTS_HELD, SHARD_LEASE_DUE, STAGING_WAIT, ScopedOwed, Standing, StagingWork, TurnOrder};
 pub use own_log::{
     MemoryShardDatabases, OwnLogPort, OwnStorage, SHARD_TAIL_OVER_U, ShardDatabases, adopt_own, copied, copied_within, dispose_prepared, fail_over_own,
     merge_own_into_home, own_tail,

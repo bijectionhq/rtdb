@@ -339,7 +339,7 @@ impl ShardWriter {
                 self.invalidate_expiry();
             }
             let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else {
-                self.fold_own_staging(frame.version, &frame.sections)?;
+                self.fold_own_controls(frame.version, &frame.sections)?;
                 continue;
             };
             self.note_router_copy(&record);
@@ -681,14 +681,40 @@ impl ShardWriter {
         Ok(())
     }
 
-    /// Folds the staging-root edits a control frame of this shard's own stream at `version` carries (SHARD-v2 R37), as
-    /// [`Self::commit_staging_edit`] folded them when they landed: a replay, a catch-up and a reopen fold the same root.
-    pub(crate) fn fold_own_staging(&mut self, version: Version, sections: &rtdb_history::Entry) -> Result<()> {
-        for section in crate::staging::staging_sections(sections) {
+    /// Folds the control sections a frame of this shard's own stream at `version` carries, in their order: its staging-root edits
+    /// (SHARD-v2 R37), as [`Self::commit_staging_edit`] folded them when they landed, and at an owner other than home its named floor
+    /// (R76), as [`Self::take_named_floors`] did. A replay, a catch-up and a reopen fold the same root and the same floor.
+    pub(crate) fn fold_own_controls(&mut self, version: Version, sections: &rtdb_history::Entry) -> Result<()> {
+        for section in crate::named_floor::owner_control_sections(sections, self.shard) {
             self.pipeline.fold_control(|meta| meta.fold_control(section, version.0))?;
         }
         Ok(())
     }
+
+    /// Keeps `floors`, the whole set of the database's live named history holds home's floor mail hands every owner (R76), as this
+    /// owner's own durable floor: one control entry of its stream releases each named hold it keeps that the set does not name, and
+    /// takes each one it lacks, at the position home recorded it, folded at the version it landed at. Its trim, compaction and
+    /// collection read the floor from its head from then on, whatever home answers. Idempotent: a head that keeps the set already
+    /// appends nothing, so a delivery repeated after a lost reply lands once. Home keeps its own floor in its own record and takes none.
+    pub async fn take_named_floors(&mut self, floors: &rtdb_writer::plane::NamedFloors) -> Result<()> {
+        if self.shard == ShardId::HOME {
+            return Ok(());
+        }
+        let meta = &self.pipeline.durable().head().meta;
+        let sections = crate::named_floor::floor_sections(meta, floors, meta.witnessed_lo())?;
+        if sections.is_empty() {
+            return Ok(());
+        }
+        let version = self.append_control_frame(Record::Beacon, rtdb_history::Entry::new(sections.clone())?, false).await?;
+        for section in &sections {
+            self.pipeline.fold_control(|meta| meta.fold_control(section, version.0))?;
+        }
+        Ok(())
+    }
+
+    /// The lowest cursor a named history hold this owner keeps in its own stream holds (R76): no trim of its own log drops a frame
+    /// above it ([`crate::sharded::clears_named_floor`]). `None` while it keeps none.
+    pub fn named_floor(&self) -> Option<Version> { crate::named_floor::named_floor_of(&self.head().meta) }
 
     /// Appends `sections`, a Pass B control entry such as `Punctured`, as one frame of this writer's stream at a fresh
     /// grant, after catching up where an outcome is unknown.
@@ -842,7 +868,7 @@ impl ShardWriter {
                 self.note_router_copy(&record);
                 self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
             } else {
-                self.fold_own_staging(frame.version, &frame.sections)?;
+                self.fold_own_controls(frame.version, &frame.sections)?;
             }
         }
         for global in globals {
@@ -886,7 +912,7 @@ impl ShardWriter {
             if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
                 receipts.extend(self.pipeline.recover_decoded(at.0, record)?);
             } else {
-                self.fold_own_staging(frame.version, &frame.sections)?;
+                self.fold_own_controls(frame.version, &frame.sections)?;
             }
         }
         // The fence's `Place`, which names this writer's new epoch, and whatever else home forwards.

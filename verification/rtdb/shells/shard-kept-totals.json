@@ -91,7 +91,7 @@
       "require": {
         "a merge driven from home publishes the carries it folded from the followed head before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)": "let followed = heads\\.durable_head\\(giver\\)\\.await\\?\\.head;\\s*let carried = home_writer\\.carry_kept_totals\\(&followed, handoff\\.place, &handoff\\.places\\)\\?;\\s*let carried = home_writer\\.carry_staged_parts\\(&followed, handoff\\.place, &handoff\\.places\\)\\.await\\? \\|\\| carried;\\s*(?://[^\\n]*\\s*)*carries_durable = home_writer\\.publish_carries\\(flush, carried\\)\\.await\\?;\\s*let root = [^;]*;\\s*adopted = home_writer\\.append_adopted\\(",
         "a merge driven from home disposes of the giver only once the carries are durable (SHARD-v2 ix-guard, R28, V8)": "if !carries_durable \\{[^}]*\\}\\s*match databases\\.dispose\\(database\\)\\.await",
-        "a receiver on another node carries from the giver's head it is handed (SHARD-v2 ix-guard, R28, V8)": "adopt_tail\\(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished, flush\\)"
+        "a receiver on another node carries from the giver's head it is handed (SHARD-v2 ix-guard, R28, V8)": "adopt_tail\\(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished, flush, &floors\\)"
       }
     },
     {

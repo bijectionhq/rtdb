@@ -166,7 +166,7 @@ impl ShardWriter {
                 continue;
             }
             let Some((at, record)) = super::stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else {
-                self.fold_own_staging(frame.version, &frame.sections)?;
+                self.fold_own_controls(frame.version, &frame.sections)?;
                 continue;
             };
             self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;

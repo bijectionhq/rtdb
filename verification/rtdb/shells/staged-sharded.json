@@ -79,7 +79,7 @@
         "rust/crates/shard/src/writer/adoption.rs"
       ],
       "require": {
-        "a replay folds the staging edits of the shard's own stream (SHARD-v2 R37)": "else \\{\\s*self\\.fold_own_staging\\(frame\\.version, &frame\\.sections\\)\\?;\\s*continue;\\s*\\};"
+        "a replay folds the staging edits of the shard's own stream (SHARD-v2 R37)": "else \\{\\s*self\\.fold_own_controls\\(frame\\.version, &frame\\.sections\\)\\?;\\s*continue;\\s*\\};"
       }
     },
     {

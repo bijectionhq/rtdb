@@ -67,6 +67,7 @@ mod failover;
 mod flush_mail;
 mod loss;
 mod mark;
+mod named_floors;
 mod own;
 mod read_leases;
 mod reservations;
@@ -80,6 +81,7 @@ pub use scoped::ScopedOwed;
 pub(crate) use scoped::scoped_owners;
 
 pub use flush_mail::FLUSH_RECHECK;
+pub use named_floors::FLOOR_WAIT;
 pub use mark::{ATTACH_TTL, Attached, MARK_BACKSTOP, MARK_FULL_EVERY};
 pub use own::{LEASE_MICROS, LEASE_VERSIONS, SHARD_LEASE_DUE};
 pub use cursor_holds::Standing;
@@ -116,6 +118,8 @@ pub struct Home {
     scope_mail: scope_mail::ScopeMail,
     /// The flushes home owes the owners whose durable roots must cover a version (SHARD-v2 R60 S3, F2).
     flush_mail: flush_mail::FlushMail,
+    /// The named history holds every owner keeps as a durable floor of its own, and which owner took which set (R76).
+    named_floors: named_floors::FloorMail,
 }
 
 struct HomeState {
@@ -704,6 +708,8 @@ impl Home {
             None => BTreeMap::new(),
         };
         let cursors = cursor_holds::CursorHolds::resumed(meta.pins());
+        // R76: the named holds the head holds live, stamped at the newest version home resumes above, which every owner takes again.
+        let named_floors = named_floors::FloorMail::resumed(rtdb_writer::plane::NamedFloors::of(&meta, last));
         // R40, V9′: the book is rebuilt from the turns the log's records hold live (a ticket the old home issued is honoured), and its
         // sequence resumes above the newest durable bound and every turn, so no ticket names two reservations.
         let reservations = reservations::Reservations::resumed(meta.shard_placement());
@@ -751,6 +757,7 @@ impl Home {
             staging_mail: staging_mail::StagingMail::default(),
             scope_mail: scope_mail::ScopeMail::default(),
             flush_mail: flush_mail::FlushMail::default(),
+            named_floors,
         })
     }
 

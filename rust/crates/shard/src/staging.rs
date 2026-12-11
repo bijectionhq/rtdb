@@ -124,10 +124,8 @@ pub(crate) fn scoped_erase_units(request: &rtdb_tx::transact::GuardedWrite) -> V
     units.into_iter().collect()
 }
 
-/// The staging-root edits among `sections`, a control frame of a shard's own stream (SHARD-v2 R37).
-pub(crate) fn staging_sections(sections: &rtdb_history::Entry) -> impl Iterator<Item = &rtdb_history::Section> {
-    sections.sections().iter().filter(|section| section.family() == <StagingRootEdit as Schema>::NAME)
-}
+/// Whether `section` is a staging-root edit (SHARD-v2 R37).
+pub(crate) fn is_staging_section(section: &rtdb_history::Section) -> bool { section.family() == <StagingRootEdit as Schema>::NAME }
 
 #[cfg(test)]
 mod tests {

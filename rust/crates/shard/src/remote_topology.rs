@@ -359,7 +359,10 @@ pub async fn adopt_over(
         return Ok(None);
     }
     let complete = home.completeness(handoff.giver, handoff.place).await?;
-    adopt_tail(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished, flush).await
+    // The receiver keeps every named history hold of the database before its `Adopted` (R76), pulled from home's floor mail as its seat
+    // pulls it.
+    let floors = home.floor_work(receiver.shard(), receiver.epoch()).await?;
+    adopt_tail(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished, flush, &floors).await
 }
 
 /// The `Place` that gave `receiver` its places, as a seated node reads it from durable records when it starts the shard

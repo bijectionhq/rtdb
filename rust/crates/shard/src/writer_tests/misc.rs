@@ -79,3 +79,36 @@ async fn a_cursor_pin_on_a_sharded_database_is_held_by_home_and_re_enrolled_befo
     cell.at(renewed.window.expires.0 + 1_000_000);
     assert!(writer.forks().update_cursor_pin("feed".into(), Acknowledge { enrollment: renewed.enrollment, after: third }).await.is_err());
 }
+
+/// R76 (unrun; the fixture times are guesses): a named feed hold on a database of shards is admitted only once every owner other than
+/// home keeps it as a durable floor of its own, home's set holds it for the owners seated elsewhere to pull, and its release frees every
+/// owner before it answers.
+#[tokio::test]
+async fn a_named_hold_on_a_sharded_database_is_kept_by_every_owner_and_its_release_frees_them() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::coord::Version;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let mut positions = Vec::new();
+    for key in 1..=2u8 {
+        cell.at(i64::from(key) * 1_000_000);
+        positions.push(writer.apply_transaction(&put(key, i64::from(key), "held")).await.unwrap().basis.position());
+    }
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let owners = |writer: &WriterCore| {
+        let sharded = writer.sharded().unwrap();
+        sharded.shards().into_iter().filter(|shard| *shard != ShardId::HOME).map(|shard| sharded.named_floor(shard)).collect::<Vec<_>>()
+    };
+
+    let held = writer.forks().hold_feed("feed", positions[0], Timestamp(60_000_000_000)).await.expect("a sharded database admits a named hold");
+    assert!(held.basis.position() > positions[0]);
+    assert!(owners(&writer).iter().all(|floor| *floor == Some(Version(positions[0]))), "every owner keeps the hold as its own floor");
+    let set = writer.sharded().unwrap().home().named_floors();
+    assert!(set.floors.iter().any(|pin| pin.name == "feed" && pin.after == Some(Version(positions[0]))), "home's set holds it for the seats");
+
+    writer.forks().release_pin("feed").await.unwrap();
+    assert!(owners(&writer).iter().all(Option::is_none), "the release frees every owner before it answers");
+    assert!(writer.sharded().unwrap().home().named_floors().floors.is_empty());
+}

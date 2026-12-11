@@ -34,8 +34,17 @@ impl Sharded {
     pub(crate) fn owner_job_roots(&self, horizon: Timestamp, epoch: u64) -> Vec<JobRoot> {
         self.roots.iter()
             .filter(|(shard, _)| **shard != ShardId::HOME && (self.writers.contains_key(*shard) || self.lanes.contains_key(*shard)))
-            .map(|(_, root)| JobRoot::of_owner(root, horizon, epoch))
+            .map(|(shard, root)| JobRoot::of_owner(root, self.owner_horizon(*shard, horizon), epoch))
             .collect()
+    }
+
+    /// `horizon`, the database writer's compaction horizon, held at or below every pin `owner` keeps in its own head (R76): a named
+    /// history hold is the owner's own durable floor, so no job planned or published at its catalog passes the hold's time, whatever
+    /// home's horizon says. A shard whose head is not to be read is planned under `horizon` alone.
+    fn owner_horizon(&self, owner: ShardId, horizon: Timestamp) -> Timestamp {
+        let head = self.writers.get(&owner).map(|writer| writer.head().clone())
+            .or_else(|| self.lanes.get(&owner).and_then(|lane| lane.reader().head()));
+        head.and_then(|head| head.meta.oldest_pin()).map_or(horizon, |pin| horizon.min(pin))
     }
 
     /// Decides `record`, a job's output planned at the own root of `owner`, over that shard's catalog at rest, under `horizon`:
@@ -54,6 +63,7 @@ impl Sharded {
         let head = writer.head().make_event_resident(&event).await?;
         let at = Version(writer.applied_through().0.max(head.catalog().at().0).saturating_add(1));
         let last_restore = head.meta.restores().last().map(|restore| Version(restore.at));
+        let horizon = head.meta.oldest_pin().map_or(horizon, |pin| horizon.min(pin));
         let decision = PublicationView { catalog: head.catalog(), compaction_horizon: horizon, last_restore }.decide(at, record)?;
         if decision != Decision::Applied {
             return Ok((decision, None));

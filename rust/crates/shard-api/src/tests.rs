@@ -413,6 +413,44 @@ async fn only_a_shard_pulls_its_own_staging_edits_and_a_stale_epoch_is_refused()
     assert!(is_stale(&writer.staging_done(ShardId(1), 1, Vec::new()).await.unwrap_err()));
 }
 
+/// `rtdb.shard.v1.FloorWork` and `FloorDone` (additive, R76): the whole set of named holds travels as its stamp and one history
+/// entry per hold, round-tripping exactly, and an entry that carries no `HistoryPin` is refused, not skipped. (Unrun; a guessed
+/// fixture: a feed hold from cursor 7 recorded at 9.)
+#[test]
+fn the_named_floors_survive_the_wire() {
+    use rtdb_fold_persisted::sections::HistoryPin;
+    let floors = rtdb_writer::plane::NamedFloors {
+        through: rtdb_value::coord::Version(12),
+        floors: vec![HistoryPin {
+            name: "feed".into(), time: 70, expires: 1_000, after: Some(rtdb_value::coord::Version(7)),
+            original_at: Some(rtdb_value::coord::Version(9)), cursor_started: None,
+        }],
+    };
+    let wire = codec::named_floors(&floors).unwrap();
+    assert_eq!(codec::named_floors_from(&wire).unwrap(), floors);
+    assert_eq!(codec::named_floors_from(&codec::named_floors(&rtdb_writer::plane::NamedFloors::none()).unwrap()).unwrap().floors, Vec::new());
+    let mut foreign = wire;
+    foreign.floors = vec![codec::staging_edit(&rtdb_shard::StagingWork::of(&rtdb_fold_persisted::history::StagingRootEdit {
+        predecessor: rtdb_fold_persisted::history::StagingRoot::EMPTY, next: rtdb_fold_persisted::history::StagingRoot::EMPTY,
+    }).unwrap()).unwrap().sections];
+    assert_eq!(codec::named_floors_from(&foreign).unwrap_err().kind, errors::MALFORMED.kind);
+}
+
+/// Only the writer of a shard pulls and acknowledges the named floors home owes it, and home refuses a seat at an epoch its placement
+/// does not hold, `stale`, in-band and definite.
+#[tokio::test]
+async fn only_a_shard_pulls_its_own_named_floors_and_a_stale_epoch_is_refused() {
+    let endpoint = endpoint();
+    let follower = client(&endpoint, CallerRole::Follower);
+    assert_eq!(follower.floor_work(ShardId(1), 1).await.unwrap_err().kind, errors::FORBIDDEN.kind);
+    assert_eq!(follower.floor_done(ShardId(1), 1, rtdb_value::coord::Version(1)).await.unwrap_err().kind, errors::FORBIDDEN.kind);
+
+    let writer = client(&endpoint, CallerRole::Shard(ShardId(1)));
+    assert_eq!(writer.floor_work(ShardId(2), 1).await.unwrap_err().kind, errors::FORBIDDEN.kind, "a shard pulls no other's floors");
+    assert!(is_stale(&writer.floor_work(ShardId(1), 1).await.unwrap_err()), "home's placement seats no writer of shard 1 at epoch 1");
+    assert!(is_stale(&writer.floor_done(ShardId(1), 1, rtdb_value::coord::Version(1)).await.unwrap_err()));
+}
+
 /// `rtdb.shard.v1.ScopeWork` and `ScopeDone` (additive, SHARD-v2 §5.1 R56): a job travels as its due and a report as what its run
 /// did, each round-tripping exactly, and an unknown job or a report without its job is refused, not defaulted. (Unrun.)
 #[test]

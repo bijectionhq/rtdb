@@ -680,6 +680,32 @@ message FlushWorkReply {
   rtdb.error.v1.Error error = 15;
 }
 
+// R76, additive: the floor mail. Every named history hold of the database (a data Hold, a time pin) is kept by every owner as a
+// durable floor of its own, in its own stream, before the hold is admitted or its release done. Home holds the whole set of live
+// named holds, stamped with a version of its line that only moves up; a seat pulls the whole set (home never calls a seat), keeps
+// it in its own stream and acknowledges the stamp. The whole set is handed every time, never a delta, so a delivery repeated after
+// a lost reply lands nothing.
+message FloorWorkRequest {
+  uint32 shard = 1;
+  uint64 epoch = 2;
+}
+
+message FloorWorkReply {
+  // The version of home's line through which `floors` is the whole set.
+  uint64 through = 1;
+  // Each a history entry (rtdb_history) carrying one HistoryPin section, as home's writer recorded the hold, at its original
+  // position.
+  repeated bytes floors = 2;
+  rtdb.error.v1.Error error = 15;
+}
+
+// Acknowledges that the shard's own stream holds the set stamped `through`.
+message FloorDoneRequest {
+  uint32 shard = 1;
+  uint64 epoch = 2;
+  uint64 through = 3;
+}
+
 service ShardPort {
   rpc Grant(GrantRequest) returns (GrantReply);
   rpc GrantBatch(GrantBatchRequest) returns (GrantBatchReply);
@@ -731,4 +757,7 @@ service ShardPort {
   rpc ScopeDone(ScopeDoneRequest) returns (Done);
   // SHARD-v2 R60 S3: the flush mail, answered by PublishShardRoot. Additive.
   rpc FlushWork(FlushWorkRequest) returns (FlushWorkReply);
+  // R76: the floor mail. Additive.
+  rpc FloorWork(FloorWorkRequest) returns (FloorWorkReply);
+  rpc FloorDone(FloorDoneRequest) returns (Done);
 }

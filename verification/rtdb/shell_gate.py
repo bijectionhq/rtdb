@@ -7482,7 +7482,7 @@ class ShellTests(unittest.TestCase):
             ("a shard's staging edit installs only over the root it was built over (SHARD-v2 R37)",
              "if held != edit.predecessor {", ("if false {",)),
             ("a replay folds the staging edits of the shard's own stream (SHARD-v2 R37)",
-             "self.fold_own_staging(frame.version, &frame.sections)?;", ("",)),
+             "self.fold_own_controls(frame.version, &frame.sections)?;", ("",)),
             ("only a share of a publication across owners may settle no staging root (SHARD-v2 R37)",
              "let share_settles_none = manifest.is_some() && tx.kept_owner.is_some();", ("let share_settles_none = manifest.is_some();",)),
             ("an address two owners hold must be the same leaf on both (SHARD-v2 R37, R57 §7)",
@@ -8996,6 +8996,52 @@ class ShellTests(unittest.TestCase):
             shell, "a shard database's trim drops each covered segment through drop_journalled_segment, so the settled extents tile the log and the collection evidence advances (SHARD-v2 R1)",
             "rtdb_writer::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering).await\n        }).await.map_err",
             ("log.maintenance.drop_segment(&segment, covering).await.map_err(|error| DropCoveredError::Log(segment_log_error(log_error(error))))\n        }).await.map_err", "}).await.map_err"))
+
+    def test_no_owner_trims_below_an_admitted_named_floor(self):
+        """R76: a named history hold is every owner's own durable floor, taken before it is admitted and carried with the data."""
+        shell = "named-floor"
+        for law, original, mutants in (
+            ("no owner trims below an admitted named floor: a trim waits while its root's frontier lies above the lowest cursor a named hold the owner keeps (R76)",
+             "named.is_none_or(|floor| root.frontier <= floor)",
+             ("named.is_none_or(|floor| root.through.0 <= floor.0)", "named.is_none_or(|_| true)", "named.is_some_and(|floor| root.frontier <= floor)")),
+            ("home's trim of the owners it runs takes each owner's own named floor (R76)",
+             ".filter(|_| clears_named_floor(root, self.named_floor(*shard)))",
+             (".filter(|_| clears_named_floor(root, None))", ".filter(|_| true)")),
+            ("a seated owner's trim takes its own named floor, read from its own head, never from home's leases (R76)",
+             "if !clears_named_floor(&root, writer.named_floor()) {",
+             ("if !clears_named_floor(&root, None) {", "if false {")),
+            ("a seat acknowledges the floor mail's stamp only after its own stream keeps the set (R76)",
+             "home.floor_done(shard, epoch, floors.through).await",
+             ("home.floor_done(shard, epoch, Version(u64::MAX)).await", "Ok(())")),
+            ("an owner's named floor is the lowest cursor of a named hold its own head keeps, a time pin keeping the whole log (R76)",
+             "Version(pin.after.unwrap_or(0))).min()",
+             ("Version(pin.after.unwrap_or(u64::MAX))).min()", "Version(pin.after.unwrap_or(0))).max()")),
+            ("an owner other than home folds its named floor on replay, as its writer folded it (R76)",
+             "(own != ShardId::HOME && is_floor_section(section))",
+             ("(own != ShardId::HOME && false)", "(own == ShardId::HOME && is_floor_section(section))")),
+            ("an owner releases every named hold it keeps that the set does not name as it keeps it (R76)",
+             "if !floors.floors.iter().any(|pin| pin.name == *name && same_hold(held, pin)) {",
+             ("if !floors.floors.iter().any(|pin| pin.name == *name) {", "if false {")),
+            ("an owner keeps the set in its own stream, folded at the version the control entry landed at (R76)",
+             "let version = self.append_control_frame(Record::Beacon, rtdb_history::Entry::new(sections.clone())?, false).await?;",
+             ("let version = Version(self.applied_through().0);",)),
+            ("a hold is admitted only once every owner with a stream of its own acknowledged the set's stamp (R76)",
+             "book.taken.get(shard).is_none_or(|taken| *taken < through)",
+             ("book.taken.get(shard).is_some_and(|taken| *taken < through)", "false")),
+            ("the owners awaited are every shard with a stream of its own (R76)",
+             ".filter(|shard| *shard != ShardId::HOME).collect()",
+             (".filter(|_| false).collect()",)),
+            ("a receiver keeps every named hold before its Adopted, so the floor follows the data (R76)",
+             "receiver.take_named_floors(floors).await?;",
+             ("let _ = floors;",)),
+            ("a named hold covers every owner at its cursor first and answers only once every owner took it (R76)",
+             "self.spread_named_floors().await?;\n        drop(cover);",
+             ("drop(cover);",)),
+            ("a release frees every owner before it answers (R76)",
+             "self.spread_named_floors().await?;\n            self.database.flush_read()",
+             ("self.database.flush_read()",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_a_seated_shard_publishes_its_root_and_takes_its_givers_base_by_reference(self):
         shell = "seated-root"
@@ -12522,8 +12568,8 @@ class ShellTests(unittest.TestCase):
             ("a merge driven from home disposes of the giver only once the carries are durable (SHARD-v2 ix-guard, R28, V8)",
              "    if !carries_durable {\n", ("    if false {\n",)),
             ("a receiver on another node carries from the giver's head it is handed (SHARD-v2 ix-guard, R28, V8)",
-             "adopt_tail(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished, flush)",
-             ("adopt_tail(complete, home_log, giver_log, &HeadState::default(), handoff, receiver, frontier, unpublished, flush)",)),
+             "adopt_tail(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished, flush, &floors)",
+             ("adopt_tail(complete, home_log, giver_log, &HeadState::default(), handoff, receiver, frontier, unpublished, flush, &floors)",)),
             ("a split's giver hands its head, not its log tail, to the receiver's adoption (SHARD-v2 ix-guard, R28, V8)",
              "&giver_head, &handoff, &mut writer", ("&base, &handoff, &mut writer",)),
             ("a split's receiver root, listed in the root of roots, holds the carries before its Adopted is appended (SHARD-v2 ix-guard, R28, V8)",

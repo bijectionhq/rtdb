@@ -265,6 +265,18 @@ impl Sharded {
             || self.home.read_floor(shard).is_some()
     }
 
+    /// The lowest cursor a named history hold `shard` keeps in its own stream holds (R76, [`ShardWriter::named_floor`]): read from its
+    /// writer at rest or from the head its lane last published. A shard whose head is not to be read holds its whole log, as if every
+    /// version were held.
+    pub fn named_floor(&self, shard: ShardId) -> Option<Version> {
+        let head = self.writers.get(&shard).map(|writer| writer.head().clone())
+            .or_else(|| self.lanes.get(&shard).and_then(|lane| lane.reader().head()));
+        match head {
+            Some(head) => super::named_floor::named_floor_of(&head.meta),
+            None => Some(Version(0)),
+        }
+    }
+
     /// The lowest system time a pinned reader holds on `shard`, `None` while none does ([`super::ShardProgress::pinned_floor_time`]).
     pub fn pinned_floor_time(&self, shard: ShardId) -> Option<rtdb_value::timestamp::Timestamp> {
         self.writers.get(&shard).map(|writer| writer.reader())
@@ -289,6 +301,23 @@ impl Sharded {
             }
         }
         pins.into_iter().collect()
+    }
+
+    /// Has every owner of the database keep `floors`, the whole set of its live named history holds home's writer just recorded, as a
+    /// durable floor of its own (R76), and answers once each one did. Home posts the set and wakes the seats, which pull it, keep it in
+    /// their own streams and acknowledge it ([`super::seated`]); every writer home's process runs takes it here, at rest, on the
+    /// writer's task. Then the call waits, at most [`super::FLOOR_WAIT`], for every owner the placement covers to have acknowledged
+    /// the set's stamp, and refuses Busy [`FLOOR_UNTAKEN`](super::errors::FLOOR_UNTAKEN) naming one that did not: the set stays
+    /// posted, and a repeat of the verb finishes it.
+    pub(crate) async fn spread_named_floors(&mut self, floors: rtdb_writer::plane::NamedFloors) -> Result<()> {
+        let through = self.home.post_named_floors(floors);
+        let floors = self.home.named_floors();
+        self.rest().await?;
+        for (shard, writer) in self.writers.iter_mut().filter(|(shard, _)| **shard != ShardId::HOME) {
+            writer.take_named_floors(&floors).await?;
+            self.home.floors_taken(*shard, through);
+        }
+        self.home.await_floors(through, super::FLOOR_WAIT).await
     }
 
     /// Logs the global `sections`, a history floor raise, on home's stream as a visible-class record, which gates every
@@ -610,11 +639,14 @@ impl Sharded {
             None if giver == ShardId::HOME => Arc::clone(&self.log) as Arc<dyn HomeLog>,
             None => return Err(invalid("No database of its own holds the giver's stream")),
         };
+        // The receiver keeps every named history hold of the database before its `Adopted` (R76).
+        let floors = self.home.named_floors();
         // The giver's carries come from its head, root and tail alike (SHARD-v2 ix-guard, R28).
         let giver_head = self.writers.get(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?.head().clone();
         let complete = self.home.complete_through(handoff.giver, handoff.place);
         let (tail, carried) = stage_adoption(
             complete, self.log.as_ref(), giver_log.as_ref(), &giver_head, &handoff, &mut writer, frontier, self.limits.unpublished_bytes,
+            &floors,
         ).await?;
         self.writers.insert(receiver, writer);
         self.own_ports.insert(receiver, port);
@@ -1177,6 +1209,8 @@ impl Sharded {
             let (root, stream) = (self.roots.get(shard)?, placement.stream_of(*shard)?);
             trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), self.home.xact_floor(*shard))
                 .then(|| (*shard, port.database(), root.clone()))
+                // An admitted named history hold is the owner's own durable floor (R76): no trim drops a frame it keeps.
+                .filter(|_| clears_named_floor(root, self.named_floor(*shard)))
         }).collect();
         for (shard, database, root) in due {
             match databases.trim(database, &root).await {
@@ -2093,4 +2127,12 @@ impl ShardedCore for WriterCore {
 pub(super) fn trim_due(root: &ShardRoot, since: Version, trimmed: Option<Lsn>, pinned: bool, open: Option<Version>) -> bool {
     !pinned && root.frontier > since && root.through.0 > 0 && trimmed.is_none_or(|through| through < root.through)
         && open.is_none_or(|v| root.frontier <= v)
+}
+
+/// Whether a trim of an owner's own log below `root` leaves every frame an admitted named history hold the owner keeps reads (R76):
+/// `named` is the lowest cursor such a hold keeps ([`ShardWriter::named_floor`]), and the trim drops the frames through the root's
+/// `frontier`, so it waits while the frontier lies above it. A hold is the owner's own durable floor, read from its own head: it binds a
+/// seated owner as it binds one home's process runs, past any read lease's 600 s, until the owner takes its release.
+pub(super) fn clears_named_floor(root: &ShardRoot, named: Option<Version>) -> bool {
+    named.is_none_or(|floor| root.frontier <= floor)
 }

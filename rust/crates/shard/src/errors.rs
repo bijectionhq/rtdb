@@ -79,6 +79,9 @@ pub const SHARD_ROOT_UNCOVERED: Code = Code::new("rtdb.shard/root-uncovered", Ki
 /// The seat of an owner did not append and acknowledge a staging edit home posted it within the wait (SHARD-v2 R37): the edit stays
 /// posted, and the caller repeats the verb, which rebuilds its edit from the owner's durable head.
 pub const STAGING_UNDELIVERED: Code = Code::new("rtdb.shard/staging-undelivered", Kind::Busy(BusyKind::Busy));
+/// An owner of the database did not take the set of its named history holds into its own stream within the wait (R76): a hold is not
+/// admitted, or a release not done, until every owner keeps the set. The set stays posted, and a repeat of the verb finishes it.
+pub const FLOOR_UNTAKEN: Code = Code::new("rtdb.shard/floor-untaken", Kind::Busy(BusyKind::Busy));
 pub const SHARD_TAIL_BELOW_HEAD: Code = Code::new(super::SHARD_TAIL_BELOW_HEAD, Kind::Busy(BusyKind::Busy));
 pub const SHARD_TAIL_OVER_U: Code = Code::new(super::SHARD_TAIL_OVER_U, Kind::Busy(BusyKind::Busy));
 pub const SHARD_WRITER_TASK: Code = Code::new("rtdb/shard-writer-task", Kind::Fault(FaultKind::Internal));

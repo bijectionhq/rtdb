@@ -1,0 +1,66 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "no owner trims below an admitted named floor: a trim waits while its root's frontier lies above the lowest cursor a named hold the owner keeps (R76)": "pub\\(super\\)\\s+fn\\s+clears_named_floor\\(root:\\s*&ShardRoot,\\s*named:\\s*Option<Version>\\)\\s*->\\s*bool\\s*\\{\\s*named\\.is_none_or\\(\\|floor\\|\\s*root\\.frontier\\s*<=\\s*floor\\)\\s*\\}",
+        "home's trim of the owners it runs takes each owner's own named floor (R76)": "\\.then\\(\\|\\|\\s*\\(\\*shard,\\s*port\\.database\\(\\),\\s*root\\.clone\\(\\)\\)\\)\\s*(?://[^\\n]*\\s*)*\\.filter\\(\\|_\\|\\s*clears_named_floor\\(root,\\s*self\\.named_floor\\(\\*shard\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/seated.rs"
+      ],
+      "require": {
+        "a seated owner's trim takes its own named floor, read from its own head, never from home's leases (R76)": "if\\s*!clears_named_floor\\(&root,\\s*writer\\.named_floor\\(\\)\\)\\s*\\{\\s*return;\\s*\\}",
+        "a seat acknowledges the floor mail's stamp only after its own stream keeps the set (R76)": "if\\s+let\\s+Err\\(error\\)\\s*=\\s*writer\\.take_named_floors\\(&floors\\)\\.await\\s*\\{[^}]*\\breturn\\s+Err\\(error\\);\\s*\\}\\s*home\\.floor_done\\(shard,\\s*epoch,\\s*floors\\.through\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/named_floor.rs"
+      ],
+      "require": {
+        "an owner's named floor is the lowest cursor of a named hold its own head keeps, a time pin keeping the whole log (R76)": "meta\\.pins\\(\\)\\.filter\\(\\|\\(_,\\s*pin\\)\\|\\s*pin\\.cursor_started\\.is_none\\(\\)\\)\\.map\\(\\|\\(_,\\s*pin\\)\\|\\s*Version\\(pin\\.after\\.unwrap_or\\(0\\)\\)\\)\\.min\\(\\)",
+        "an owner other than home folds its named floor on replay, as its writer folded it (R76)": "crate::staging::is_staging_section\\(section\\)\\s*\\|\\|\\s*\\(own\\s*!=\\s*ShardId::HOME\\s*&&\\s*is_floor_section\\(section\\)\\)",
+        "an owner releases every named hold it keeps that the set does not name as it keeps it (R76)": "if\\s*!floors\\.floors\\.iter\\(\\)\\.any\\(\\|pin\\|\\s*pin\\.name\\s*==\\s*\\*name\\s*&&\\s*same_hold\\(held,\\s*pin\\)\\)\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "an owner keeps the set in its own stream, folded at the version the control entry landed at (R76)": "let\\s+version\\s*=\\s*self\\.append_control_frame\\(Record::Beacon,\\s*rtdb_history::Entry::new\\(sections\\.clone\\(\\)\\)\\?,\\s*false\\)\\.await\\?;\\s*for\\s+section\\s+in\\s+&sections\\s*\\{\\s*self\\.pipeline\\.fold_control\\(\\|meta\\|\\s*meta\\.fold_control\\(section,\\s*version\\.0\\)\\)\\?;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home/named_floors.rs"
+      ],
+      "require": {
+        "a hold is admitted only once every owner with a stream of its own acknowledged the set's stamp (R76)": "owners\\.iter\\(\\)\\.copied\\(\\)\\.find\\(\\|shard\\|\\s*book\\.taken\\.get\\(shard\\)\\.is_none_or\\(\\|taken\\|\\s*\\*taken\\s*<\\s*through\\)\\)",
+        "the owners awaited are every shard with a stream of its own (R76)": "self\\.placement\\(\\)\\.own_streams\\(\\)\\.map\\(\\|\\(shard,\\s*_\\)\\|\\s*shard\\)\\.filter\\(\\|shard\\|\\s*\\*shard\\s*!=\\s*ShardId::HOME\\)\\.collect\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/own_log.rs"
+      ],
+      "require": {
+        "a receiver keeps every named hold before its Adopted, so the floor follows the data (R76)": "receiver\\.zero_census_moments\\(\\)\\?;\\s*(?://[^\\n]*\\s*)*receiver\\.take_named_floors\\(floors\\)\\.await\\?;[\\s\\S]*?Ok\\(\\(tail,\\s*carried\\s*\\|\\|\\s*staged\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/backup.rs"
+      ],
+      "require": {
+        "a named hold covers every owner at its cursor first and answers only once every owner took it (R76)": "let\\s+cover\\s*=\\s*self\\.database\\.plane\\(\\)\\.cursor_cover\\(self\\.database,\\s*rtdb_value::coord::Version\\(after\\)\\)\\.await\\?;[\\s\\S]*?self\\.spread_named_floors\\(\\)\\.await\\?;\\s*drop\\(cover\\);",
+        "a release frees every owner before it answers (R76)": "self\\.spread_named_floors\\(\\)\\.await\\?;\\s*self\\.database\\.flush_read\\(\\)\\.advance_history_floor\\(writer_epoch\\)"
+      }
+    }
+  ]
+}
