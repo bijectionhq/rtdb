@@ -609,7 +609,7 @@ mod tests {
     /// names the sequences it ended. (Unrun.)
     #[test]
     fn a_restored_book_keeps_its_turns_in_order_and_names_the_sequences_a_lapse_ends() {
-        let turn = |lapse| Reservation { principal: [1; 32], requirement: Requirement([2; 32]), footprint: vec![footprint(b"a")], lapse: Timestamp(lapse) };
+        let turn = |lapse| Reservation { principal: [1; 32], requirement: Requirement::Public, footprint: vec![footprint(b"a")], lapse: Timestamp(lapse) };
         let mut book = Book::default();
         book.restore(5, turn(100));
         book.restore(3, turn(50));

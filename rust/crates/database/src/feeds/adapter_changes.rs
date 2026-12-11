@@ -423,10 +423,10 @@ fn admits_local_marker(head: &IndexHead, commit: &RowAddresses, request: &Adapte
 /// The touches of the request's ranges that `head` holds in `(after, through]`, ascending by position: one stream's
 /// share of a feed page, the window (`after_time`, `through_time` being the system time of the line at its ends) fixed by
 /// the caller.
-async fn collect_touches(
+async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, budget: &mut ReadBudget,
     after: u64, after_time: Timestamp, through: u64, through_time: Timestamp, frontier: Option<EventPosition>,
-    time_at: &impl AsyncFn(u64) -> Result<Timestamp>, order: &rtdb_fold_persisted::history::DbHead,
+    time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::history::DbHead,
 ) -> Result<Vec<AdapterTouch>> {
     let AdapterChangesRequest { table, ranges, scope, .. } = request;
     let includes = |position| (after < position || (request.after_event.is_some() && after == position)) && position <= through;
@@ -857,8 +857,8 @@ async fn expired_floor<Fut: Future<Output = Result<Timestamp>> + Send>(
 }
 
 /// Reads the receiving line's time for the positioned cut once per page.
-async fn erase_time(
-    times: &mut BTreeMap<u64, Timestamp>, time_at: &impl AsyncFn(u64) -> Result<Timestamp>, at: u64,
+async fn erase_time<Fut: Future<Output = Result<Timestamp>> + Send>(
+    times: &mut BTreeMap<u64, Timestamp>, time_at: &(impl Fn(u64) -> Fut + Sync), at: u64,
 ) -> Result<Timestamp> {
     match times.entry(at) {
         std::collections::btree_map::Entry::Occupied(held) => Ok(*held.get()),
