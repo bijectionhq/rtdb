@@ -113,9 +113,8 @@ pub fn table_to_wire(table: &TableName) -> proto::Table {
 }
 
 pub fn prepare_index(wire: &proto::PrepareIndex) -> Result<Mutation, Status> {
-    let table = table(wire.table.as_ref())?;
     let DecodedDefinition { def, visibility, uncovered_fields } = definition(wire.def.as_ref().ok_or_else(|| invalid("missing stage definition"))?)?;
-    if def.table != table || visibility.is_some() || !uncovered_fields.is_empty() {
+    if visibility.is_some() || !uncovered_fields.is_empty() {
         return Err(invalid("a stage projects its named table with its existing visibility and coverage"));
     }
     if wire.owner.len() > StageLease::MAX_OWNER_BYTES {
@@ -123,14 +122,13 @@ pub fn prepare_index(wire: &proto::PrepareIndex) -> Result<Mutation, Status> {
     }
     let expires_at_micros = wire.expires_at_micros.ok_or_else(|| invalid("missing stage lease expiry"))?;
     Ok(Mutation::PrepareIndex {
-        table, def, lease: StageLease { owner: wire.owner.to_vec(), expires_at_micros },
+        def, lease: StageLease { owner: wire.owner.to_vec(), expires_at_micros },
     })
 }
 
-pub fn prepare_index_to_wire(table: &TableName, def: &TableDef, lease: &StageLease) -> proto::Mutation {
+pub fn prepare_index_to_wire(def: &TableDef, lease: &StageLease) -> proto::Mutation {
     proto::Mutation {
         op: Some(proto::mutation::Op::PrepareIndex(proto::PrepareIndex {
-            table: Some(table_to_wire(table)),
             def: Some(definition_to_wire(def, None)),
             owner: Bytes::copy_from_slice(&lease.owner),
             expires_at_micros: Some(lease.expires_at_micros),
@@ -957,9 +955,9 @@ mod tests {
         let table = TableName::new("app", "notes").unwrap();
         let def = definition(&proto::TableDef { table: Some(table_to_wire(&table)), ..Default::default() }).unwrap().def;
         let lease = StageLease { owner: b"owner".to_vec(), expires_at_micros: 300 };
-        let request = prepare_index_to_wire(&table, &def, &lease);
+        let request = prepare_index_to_wire(&def, &lease);
         let Some(proto::mutation::Op::PrepareIndex(wire)) = request.op else { panic!("stage") };
-        assert_eq!(prepare_index(&wire).unwrap(), Mutation::PrepareIndex { table: table.clone(), def: def.clone(), lease });
+        assert_eq!(prepare_index(&wire).unwrap(), Mutation::PrepareIndex { def: def.clone(), lease });
 
         let query = describe_to_wire(&table);
         let decoded = self::query(&query).unwrap();

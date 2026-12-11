@@ -782,7 +782,7 @@ fn a_decimal_total_define_admits_only_supported_measures_and_refuses_covered_car
 }
 
 fn stage_op(def: TableDef, owner: &[u8], expires_at_micros: i64) -> Mutation {
-    Mutation::PrepareIndex { table: def.table.clone(), def, lease: StageLease { owner: owner.to_vec(), expires_at_micros } }
+    Mutation::PrepareIndex { def, lease: StageLease { owner: owner.to_vec(), expires_at_micros } }
 }
 
 #[test]
@@ -853,7 +853,7 @@ fn the_conflicting_alternative_stage_names_its_own_mutation_site() {
 #[test]
 fn stage_requires_a_future_lease_with_an_owner_at_most_sixty_four_bytes() {
     for lease in [StageLease { owner: vec![1; 65], expires_at_micros: 200 }, StageLease { owner: Vec::new(), expires_at_micros: 120 }] {
-        let stage = Mutation::PrepareIndex { table: table(), def: def(), lease };
+        let stage = Mutation::PrepareIndex { def: def(), lease };
         assert_eq!(decide(&defined(), &submit(vec![stage])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
     }
 }

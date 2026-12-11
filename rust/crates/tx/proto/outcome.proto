@@ -1053,7 +1053,8 @@ message Mutation {
     optional uint64 minimum = 2;
   }
   message PrepareIndex {
-    optional TypedTable table = 1;
+    reserved 1;
+    reserved "table";
     optional TypedTableDef def = 2;
     optional TypedStageLease lease = 3;
   }

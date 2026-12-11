@@ -673,8 +673,7 @@ fn unique_schema_ops(submit: &Submit) -> Result<(), Refusal> {
         let Some(ops) = submit.selected_ops(branch) else { continue };
         for (mutation, op) in ops.iter().enumerate() {
             let table = match op {
-                Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => &def.table,
-                Mutation::PrepareIndex { table, .. } => table,
+                Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => &def.table,
                 _ => continue,
             };
             if !tables.insert(table) {
@@ -853,9 +852,9 @@ fn materialize<'v, V: Predecessor>(
                 crate::index_projection::admit_kept_totals(def, &uncovered_fields).map_err(|_| Refusal::ErasedAggregateField)?;
                 def.validate().map_err(|_| invalid())?;
                 match (op, committed) {
-                    (Mutation::PrepareIndex { table, lease, .. }, committed) => {
-                        if *table != def.table || !lease.valid_at(identity.time.0) { return Err(invalid()); }
-                        let committed = committed.ok_or_else(|| Refusal::UnknownTable { table: table.clone() })?;
+                    (Mutation::PrepareIndex { lease, .. }, committed) => {
+                        if !lease.valid_at(identity.time.0) { return Err(invalid()); }
+                        let committed = committed.ok_or_else(|| Refusal::UnknownTable { table: def.table.clone() })?;
                         let target = def.evolution(&committed.def).map_err(|_| incompatible())?;
                         emitted.push(stage(committed, &target, lease, identity.time.0, mutation)?);
                     }

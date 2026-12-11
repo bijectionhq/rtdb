@@ -796,7 +796,8 @@ message DropTable {
 }
 
 message PrepareIndex {
-  Table table = 1;
+  reserved 1;
+  reserved "table";
   TableDef def = 2;
   bytes owner = 3;
   // Exclusive lease end in history-time microseconds. The owner is at most 64 bytes.

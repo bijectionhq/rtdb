@@ -862,8 +862,8 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
             uncovered_fields: uncovered_fields.iter().cloned().collect(),
             ..table_def(def, visibility.as_ref())
         }),
-        Mutation::PrepareIndex { table: name, def, lease } => Kind::PrepareIndex(proto::mutation::PrepareIndex {
-            table: Some(table(name)), def: Some(table_def(def, None)),
+        Mutation::PrepareIndex { def, lease } => Kind::PrepareIndex(proto::mutation::PrepareIndex {
+            def: Some(table_def(def, None)),
             lease: Some(stage_lease(&lease.owner, lease.expires_at_micros)),
         }),
         Mutation::DropTable { table: dropped, permit } => Kind::DropTable(DropTable {
@@ -921,16 +921,12 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             } }
         }
         Kind::PrepareIndex(stage) => {
-            let table = table_name_of(stage.table)?;
             let definition = required(stage.def, "a stage's target definition")?;
             if definition.visibility_column.is_some() || !definition.uncovered_fields.is_empty() {
                 return Err(invalid("A stage retains the table's visibility and coverage"));
             }
             let def = table_def_of(Some(definition))?;
-            if def.table != table {
-                return Err(invalid("A stage must project its named table"));
-            }
-            Mutation::PrepareIndex { table, def, lease: stage_lease_of(stage.lease)? }
+            Mutation::PrepareIndex { def, lease: stage_lease_of(stage.lease)? }
         }
         Kind::DropTable(drop) => Mutation::DropTable {
             table: table_name_of(drop.table)?, permit: array(required(drop.permit, "a drop's permit")?, "drop permit")?,
@@ -1799,7 +1795,7 @@ mod tests {
     fn a_stage_mutation_round_trips_its_target_and_lease() {
         let Mutation::DefineGoverned { def, .. } = submit_value().ops.remove(0) else { panic!("definition") };
         let sent = Mutation::PrepareIndex {
-            table: def.table.clone(), def,
+            def,
             lease: StageLease { owner: b"index-builder".to_vec(), expires_at_micros: 300 },
         };
         let bytes = mutation(&sent).encode_to_vec();

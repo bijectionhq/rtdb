@@ -1140,7 +1140,6 @@ fn total_index(on_expire: OnExpire) -> IndexDef {
 
 fn stage(def: &TableDef, owner: &[u8], expires_at: Timestamp) -> Mutation {
     Mutation::PrepareIndex {
-        table: def.table.clone(),
         def: def.clone(),
         lease: StageLease {
             owner: owner.to_vec(),

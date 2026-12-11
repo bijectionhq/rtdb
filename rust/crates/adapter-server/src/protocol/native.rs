@@ -897,7 +897,7 @@ mod tests {
                     make_put(&table, b"primary", Value::List(vec![]), None, Some(tx::Instant::At(30))),
                     make_put(&another, b"other", Value::Struct(BTreeMap::new()), Some(tx::Instant::At(i64::MIN)), None),
                     tx::Mutation::PrepareIndex {
-                        table: table.clone(), def: def.clone(),
+                        def: def.clone(),
                         lease: StageLease { owner: b"builder".to_vec(), expires_at_micros: 120 },
                     },
                     tx::Mutation::Add(bounded.clone()),

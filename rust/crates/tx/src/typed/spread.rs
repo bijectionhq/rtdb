@@ -166,12 +166,12 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     for op in submit.all_ops() {
         match op {
             // A definition and a drop write the registry row, which lies at `Home`; a drop empties every place of its table.
-            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => {
+            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => {
                 written.insert(def.table.clone());
                 reach.places.insert(Place::Home);
                 reach.cells.insert(Cell::Home);
             }
-            Mutation::PrepareIndex { table, .. } | Mutation::DropTable { table, .. } => {
+            Mutation::DropTable { table, .. } => {
                 written.insert(table.clone());
                 reach.places.insert(Place::Home);
                 reach.cells.insert(Cell::Home);

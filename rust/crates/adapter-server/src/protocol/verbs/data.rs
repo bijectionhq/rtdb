@@ -51,7 +51,6 @@ pub(crate) fn mutations(mutations: &[proto::Mutation], budget: &mut AppendBudget
         match &mutation.op {
             Some(Op::Define(def)) => table(def.table.as_ref())?,
             Some(Op::PrepareIndex(stage)) => {
-                table(stage.table.as_ref())?;
                 table(stage.def.as_ref().and_then(|def| def.table.as_ref()))?;
                 require(stage.expires_at_micros.is_some(), "missing stage lease expiry")?;
             }

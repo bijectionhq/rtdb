@@ -833,6 +833,7 @@ rule DefineTypedTable {
     -- A batch's definitions take effect at its start: its entry carries them ahead of its rows (history
     -- TransactionEntryLeadsWithItsMetadata), so a define and a put of another table keep their meaning in either order.
     -- Defining an undefined table starts a new generation.
+    -- PrepareIndex takes its table identity from the supplied definition.
     -- PrepareIndex is an applied mutation with an ordinary receipt.
     -- Define refuses IndexBuilding without writing when a needed stage is missing, expired or uncovered.
     -- A replay of an applied PrepareIndex answers its original receipt and does not renew the lease.

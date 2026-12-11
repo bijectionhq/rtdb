@@ -2207,7 +2207,7 @@ mod tests {
         current.indexes.clear();
         apply(&mut db, 1, vec![Mutation::Define(current.clone()), put(1, "fox", b"subject")]);
         let stage = Mutation::PrepareIndex {
-            table: table(), def: target.clone(), lease: rtdb_typed::model::StageLease { owner: b"builder".to_vec(), expires_at_micros: 4 },
+            def: target.clone(), lease: rtdb_typed::model::StageLease { owner: b"builder".to_vec(), expires_at_micros: 4 },
         };
         assert!(matches!(apply(&mut db, 2, vec![stage]), Evidence::Applied { .. }));
         apply(&mut db, 4, vec![put(2, "fox", b"subject")]);

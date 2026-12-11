@@ -169,7 +169,7 @@ fn mutations_to_wire<'a>(
             Mutation::DefineWithCoverage { def, visibility, uncovered_fields } => Op::Define(
                 super::definition_with_coverage_to_wire(def, visibility.as_ref().map(|v| v.column.as_str()), uncovered_fields),
             ),
-            Mutation::PrepareIndex { table, def, lease } => return Ok(prepare_index_to_wire(table, def, lease)),
+            Mutation::PrepareIndex { def, lease } => return Ok(prepare_index_to_wire(def, lease)),
             Mutation::DropTable { table, permit } => Op::DropTable(proto::DropTable {
                 table: Some(table_to_wire(table)),
                 permit_digest: Bytes::copy_from_slice(permit),
