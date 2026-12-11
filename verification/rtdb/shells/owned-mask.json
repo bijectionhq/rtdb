@@ -1,0 +1,86 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/publish.rs"
+      ],
+      "require": {
+        "composition step 1 narrows each file admitted before the Place to its cells less the moved ones (SHARD-v2 R60 P1 §3)": "\\.filter\\(\\|\\(name,\\s*_\\)\\|\\s*leaf\\.life\\.get\\(\\*name\\)\\.is_some_and\\(\\|life\\|\\s*life\\.admitted_in\\(own\\)\\s*<\\s*place\\)\\)[\\s\\S]*?\\(!reads\\.intersect\\(moved\\)\\.is_empty\\(\\)\\)\\.then\\(\\|\\|\\s*\\(\\*name,\\s*normalized\\(reads\\.minus\\(moved\\),\\s*&span\\)\\)\\)",
+        "composition step 2 reads a giver file at its owned cells within the moved ones, joining the mask of a file both list (SHARD-v2 R60 P1 §3)": "let\\s+contributed\\s*=\\s*owned_cells\\(given\\.owned_of\\(&name\\),\\s*&span\\)\\.intersect\\(moved\\);[\\s\\S]*?let\\s+joined\\s*=\\s*reads\\.union\\(&contributed\\);",
+        "every mask a composition changes takes the Adopted's version (SHARD-v2 R60 P1 §3)": "updated\\.masks\\.insert\\(name,\\s*OwnedCells\\s*\\{\\s*owned,\\s*mask_at:\\s*at\\s*\\}\\);",
+        "a publication over an input whose mask changed after its plan is refused, narrowing or widening (SHARD-v2 R60 P1 T2)": "if\\s+owned\\.is_some_and\\(\\|owned\\|\\s*owned\\.mask_at\\.0\\s*>\\s*base\\.0\\)\\s*\\{\\s*return\\s+Some\\(Decision::InputMaskChanged\\(\\*input\\)\\);",
+        "a pending merge fences every publication over an input admitted before its Place whose owned rows meet the moved cells (SHARD-v2 R60 P1 R1)": "\\.find\\(\\|\\(place,\\s*moved\\)\\|\\s*life\\.admitted_in\\(own\\)\\s*<\\s*\\*\\*place\\s*&&\\s*!reads\\.intersect\\(moved\\)\\.is_empty\\(\\)\\)\\s*\\{\\s*return\\s+Some\\(Decision::MergePending\\(\\*place\\)\\);",
+        "both file and derived publications are judged by the merge fence at decide (SHARD-v2 R60 P1 R1)": "if\\s+let\\s+Some\\(refusal\\)\\s*=\\s*self\\.merge_refusal\\(own,\\s*record\\.publication\\(\\)\\.base,\\s*&tries,\\s*fence\\)\\s*\\{\\s*return\\s+refusal;\\s*\\}[\\s\\S]*?if\\s+let\\s+Some\\(refusal\\)\\s*=\\s*self\\.merge_refusal\\(own,\\s*p\\.base,\\s*&p\\.inputs,\\s*fence\\)\\s*\\{\\s*return\\s+refusal;\\s*\\}",
+        "a publication's inputs lose their masks and its outputs carry none (SHARD-v2 R60 P1 §5)": "leaf\\.live\\.remove\\(input\\);\\s*leaf\\.masks\\.remove\\(input\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages.rs"
+      ],
+      "require": {
+        "the catalog routes its pending merges into every table's decide and fold, none for a table placed at Home (SHARD-v2 R60 P1 R1)": "if\\s+self\\.schema\\.placement\\(table\\)\\.is_home\\(\\)\\s*\\{\\s*MergeFence::NONE\\s*\\}\\s*else\\s*\\{\\s*MergeFence::of\\(&self\\.root\\.merges\\.pending\\)\\s*\\}",
+        "a merge composes once: a composed one is the identity and an unpending one is refused (SHARD-v2 R60 P1 §3)": "if\\s+self\\.merge_composed\\(place\\)\\s*\\{\\s*return\\s+Ok\\(self\\.clone\\(\\)\\);\\s*\\}\\s*let\\s+moved\\s*=\\s*self\\.root\\.merges\\.pending\\.get\\(&place\\)\\.cloned\\(\\)\\.ok_or\\(CatalogRefusal\\(Decision::MergeNotPending\\(place\\)\\)\\)\\?;",
+        "the composition moves the merge from pending to composed in the same fold (SHARD-v2 R60 P1 §3)": "next\\.root\\.merges\\.pending\\.remove\\(&place\\);\\s*next\\.root\\.merges\\.composed\\.insert\\(place,\\s*at\\);",
+        "a top page holding a mask or a merge is written in the masked format (SHARD-v2 R60 P1 §5)": "if\\s+let\\s+Some\\(masked\\)\\s*=\\s*&page\\.masked\\s*\\{[\\s\\S]*?bincode::serialize_into\\(&mut\\s+bytes,\\s*masked\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+      ],
+      "require": {
+        "the masked format is chosen exactly when the image holds a merge or a masked table, so N = 1 keeps its bytes (SHARD-v2 R60 P1 §8)": "let\\s+masked\\s*=\\s*MaskedTail::of\\(&self\\.root\\.merges,\\s*self\\.tables\\.masked\\(&self\\.schema\\)\\?\\);\\s*let\\s+top\\s*=\\s*TopPage\\s*\\{\\s*format:\\s*if\\s+masked\\.is_some\\(\\)\\s*\\{\\s*PAGE_FORMAT_MASKED\\s*\\}\\s*else\\s*\\{\\s*PAGE_FORMAT\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/trie_catalog.rs"
+      ],
+      "require": {
+        "every read of a masked file skips each event at a cell outside its mask, erases included (SHARD-v2 R60 P1 §5)": "self\\.fork_cap\\.is_some_and\\(\\|cap\\|\\s*cap\\.hides\\(header\\)\\)\\s*\\|\\|\\s*!self\\.owns\\(&header\\.iid\\)",
+        "a masked file's statistics never answer (SHARD-v2 R60 P1 §5)": "pub\\s+fn\\s+answers_from_metadata\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.owned\\.is_none\\(\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head.rs"
+      ],
+      "require": {
+        "every scanned trie carries its catalog mask (SHARD-v2 R60 P1 §5)": "\\.with_fork_cap\\(meta\\.lineage\\(\\)\\.inherited_cap\\(\\*capped_at\\)\\)\\s*\\.with_owned\\(owned\\.clone\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "home folds a Place that gives it another shard's cells as a pending merge of those cells (SHARD-v2 R60 P1 §3)": "ShardRecord::Place\\s*\\{\\s*places,\\s*shard:\\s*ShardId::HOME,\\s*\\.\\.\\s*\\}\\s*if\\s+own\\s*==\\s*ShardId::HOME\\s*=>[\\s\\S]*?given\\.minus\\(&rtdb_value::cell::CellMask::of\\(placement\\.cells_of_at\\(ShardId::HOME,\\s*placement\\.version\\(\\)\\)\\?\\)\\)[\\s\\S]*?\\.with_pending_merge\\(rtdb_value::coord::Version\\(version\\),\\s*moved\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/adoption.rs"
+      ],
+      "require": {
+        "a merge's Adopted composes before its readers are released (SHARD-v2 R60 P1 §3, M4)": "let\\s+composed\\s*=\\s*head\\.composed_with_census\\(place,\\s*at,\\s*&giver,\\s*census\\)\\.await\\?;\\s*self\\.rebase\\(composed\\)\\?;\\s*\\}\\s*self\\.census_before_merge\\.remove\\(&place\\.0\\);\\s*self\\.owed_compositions\\.remove\\(&place\\.0\\);\\s*self\\.progress\\.note_adopted\\(place\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "a read of the cells a merge gives home waits for the merge's composition (SHARD-v2 R60 P1 M4)": "&&\\s*\\(self\\.shard\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*change\\.places"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/own_log.rs"
+      ],
+      "require": {
+        "a merge composes from a listed root at or above the giver's last adopted Place, refused before its Place otherwise (SHARD-v2 R60 P1 M0)": "let\\s+last_place\\s*=\\s*home\\.placement\\(\\)\\.adopted_places\\(shard\\)\\.max\\(\\)\\.unwrap_or\\(0\\);\\s*match\\s+listed\\s*\\{\\s*Some\\(root\\)\\s+if\\s+root\\.frontier\\.0\\s*>=\\s*last_place\\s*=>\\s*Ok\\(root\\),\\s*_\\s*=>\\s*Err\\(Anomaly::from_code\\(crate::errors::MERGE_GIVER_UNROOTED,"
+      }
+    }
+  ]
+}

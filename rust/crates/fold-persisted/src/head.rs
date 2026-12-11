@@ -56,14 +56,6 @@ impl IndexRows {
     pub fn into_snapshot(self) -> Snapshot { self.snapshot }
 }
 
-/// What a merge's re-admission of a giver's files folds ([`HeadState::readmit_catalog`]): nothing, a refusal, or the
-/// catalog and snapshot it re-admits them into over the resident head `own`.
-enum Readmission {
-    Nothing,
-    Refused(crate::catalog::Decision),
-    Folded { own: HeadState, catalog: BoundedCatalog, snapshot: Snapshot },
-}
-
 #[derive(Debug)]
 pub enum CatalogApplyOutcome {
     Applied(HeadState),
@@ -498,23 +490,47 @@ impl HeadState {
         Ok(census)
     }
 
-    /// This head after a merge's catalog-only `Publish` at `at` (SHARD-v1 §8 step 3): every live file of each table of
-    /// `giver`, the head of the shard merging into this one, re-admitted as this catalog's own with `first` unchanged
-    /// ([`BoundedCatalog::readmit`]). A table of which the giver holds no live file is skipped, and so is one already
-    /// re-admitted, so a replayed merge changes nothing. The giver's unflushed tail comes over as its `Adopted` frames.
-    pub async fn readmitted(&self, at: Version, giver: &HeadState) -> Result<Self> {
+    /// This head after a merge's composition at its `Adopted` (SHARD-v2 R60 P1 §3), at `at`, the `Adopted`'s version, of the
+    /// merge whose `Place` at `place` this catalog holds pending, out of `giver`: the head of the giver's root the
+    /// `Adopted` names ([`HeadState::shard_root_head`]). The catalog composes every table of either ([`BoundedCatalog::compose_merge`])
+    /// and the census takes the giver's. A merge composed already, as a root's image may hold it, changes nothing, census
+    /// included, so the writer and every replay fold an `Adopted` alike and once. The giver's tail above its root comes over
+    /// as the `Adopted`'s frames.
+    pub async fn composed(&self, place: Version, at: Version, giver: &HeadState) -> Result<Self> {
+        if self.catalog().merge_composed(place) {
+            return Ok(self.clone());
+        }
         let mut census = self.meta.census_fold().clone();
         census.readmit(giver.meta.census_fold())?;
-        self.readmitted_with_census(at, giver, census).await
+        self.composed_with_census(place, at, giver, census).await
     }
 
-    pub async fn readmitted_with_census(&self, at: Version, giver: &HeadState, census: crate::census::CensusFold) -> Result<Self> {
-        let (own, catalog, snapshot) = match self.readmit_catalog(at, giver).await? {
-            Readmission::Nothing => return Ok(self.clone().with_census(census)),
-            Readmission::Refused(decision) => return Err(Anomaly::from_code(crate::errors::READMIT,
-                format!("The catalog refused to re-admit a merged shard's files: {decision:?}"))),
-            Readmission::Folded { own, catalog, snapshot } => (own, catalog, snapshot),
-        };
+    /// [`HeadState::composed`] with the merged census `census`: the writer's, which joins the giver's into the census it held
+    /// before the tail.
+    pub async fn composed_with_census(&self, place: Version, at: Version, giver: &HeadState, census: crate::census::CensusFold) -> Result<Self> {
+        if self.catalog().merge_composed(place) {
+            return Ok(self.clone());
+        }
+        let given_tables: Vec<TableRef> = giver.catalog().tables()
+            .filter(|table| giver.catalog().retirement(table).is_none()).cloned().collect();
+        let tables: Vec<TableRef> = self.catalog().tables().cloned().chain(given_tables.iter().cloned())
+            .collect::<BTreeSet<_>>().into_iter().collect();
+        let own = self.make_resident(&tables).await?;
+        let given = giver.make_resident(&given_tables).await?;
+        let mut catalog = own.with_staged_allocations()?;
+        let mut snapshot = own.snapshot().clone();
+        let missing: Vec<TableRef> = given_tables.iter()
+            .filter(|table| catalog.table_catalog().entry(table).is_none())
+            .cloned().collect();
+        if !missing.is_empty() {
+            let schema = Arc::new(snapshot.table_catalog().with_entries_for(missing)?);
+            snapshot = snapshot.with_table_catalog(Arc::clone(&schema));
+            catalog = catalog.with_allocations_of(&schema)?;
+        }
+        let catalog = catalog.compose_merge(at, place, given.catalog()).map_err(|CatalogRefusal(decision)| Anomaly::from_code(
+            crate::errors::MERGE_COMPOSE,
+            format!("The catalog cannot compose the merge whose Place is at version {}: {decision:?}", place.0),
+        ))?;
         let mut view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
         for table in catalog.tables() {
             if catalog.retirement(table).is_some() { continue; }
@@ -527,49 +543,11 @@ impl HeadState {
         Ok(Self::new(snapshot, Arc::new(catalog), Arc::new(meta)))
     }
 
-    /// The refusal a merge's re-admission of `giver` into this head would meet ([`HeadState::readmitted`]), judged dry: the
-    /// same catalog checks, table by table, with nothing folded or written. `None` when the re-admission would fold, or
-    /// would change nothing (every table empty or already re-admitted). A merge asks it before its first durable step (its
-    /// `Place`, then its `Adopted`), so a re-admission the catalog refuses, such as a receiver's flushed files beside the
-    /// files it inherited from home under home's names (`OutputNotFresh`, R60 P1), refuses the merge with nothing durable
-    /// instead of after its `Adopted`. A replay asks it of an `Adopted` it folds, so it names the refusal it cannot get past.
-    pub async fn readmit_refusal(&self, giver: &HeadState) -> Result<Option<crate::catalog::Decision>> {
-        Ok(match self.readmit_catalog(self.catalog().frontier(), giver).await? {
-            Readmission::Refused(decision) => Some(decision),
-            Readmission::Nothing | Readmission::Folded { .. } => None,
-        })
-    }
-
-    /// The catalog a merge's re-admission of `giver` folds at `at` over this head, every table `giver` holds flushed and
-    /// unretired re-admitted in turn ([`BoundedCatalog::readmit`]), or the first refusal other than `Empty` or
-    /// `AlreadyApplied`. The one fold [`HeadState::readmitted_with_census`] applies and [`HeadState::readmit_refusal`] judges.
-    async fn readmit_catalog(&self, at: Version, giver: &HeadState) -> Result<Readmission> {
-        let tables: Vec<TableRef> = giver.catalog().tables()
-            .filter(|table| giver.catalog().flushed(table).is_some() && giver.catalog().retirement(table).is_none())
-            .cloned().collect();
-        if tables.is_empty() {
-            return Ok(Readmission::Nothing);
-        }
-        let own = self.make_resident(&tables).await?;
-        let given = giver.make_resident(&tables).await?;
-        let mut catalog = own.with_staged_allocations()?;
-        let mut snapshot = own.snapshot().clone();
-        let missing: Vec<TableRef> = tables.iter()
-            .filter(|table| catalog.table_catalog().entry(table).is_none())
-            .cloned().collect();
-        if !missing.is_empty() {
-            let schema = Arc::new(snapshot.table_catalog().with_entries_for(missing)?);
-            snapshot = snapshot.with_table_catalog(Arc::clone(&schema));
-            catalog = catalog.with_allocations_of(&schema)?;
-        }
-        for table in &tables {
-            catalog = match catalog.readmit(at, table, given.catalog()) {
-                Ok(next) => next,
-                Err(CatalogRefusal(crate::catalog::Decision::Empty | crate::catalog::Decision::AlreadyApplied)) => continue,
-                Err(CatalogRefusal(decision)) => return Ok(Readmission::Refused(decision)),
-            };
-        }
-        Ok(Readmission::Folded { own, catalog, snapshot })
+    /// This head with the merge whose `Place` at `place` moves `moved` into it pending in its catalog (SHARD-v2 R60 P1 §3,
+    /// [`BoundedCatalog::with_pending_merge`]): what home folds beside the `Place` in its placement map.
+    pub fn with_pending_merge(&self, place: Version, moved: rtdb_value::cell::CellMask) -> Self {
+        if moved.is_empty() { return self.clone(); }
+        self.clone().with_catalog(Arc::new(self.catalog().with_pending_merge(place, moved)))
     }
 
     /// The tables whose leaves `step` needs resident to fold `event`.
@@ -773,8 +751,10 @@ fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Version) -> Result<O
 /// The files of `tries` as a scan reads them, each fork ancestor's under the cap `meta` records for it.
 fn scan_tries(tries: &TableTries, meta: &DbHead) -> Result<Vec<CatalogTrie>> {
     tries.descriptors().iter().zip(tries.firsts()).zip(tries.capped_at())
-        .map(|((descriptor, first), capped_at)| {
-            Ok(CatalogTrie::published(descriptor)?.with_first(*first).with_fork_cap(meta.lineage().inherited_cap(*capped_at)))
+        .zip(tries.owned())
+        .map(|(((descriptor, first), capped_at), owned)| {
+            Ok(CatalogTrie::published(descriptor)?.with_first(*first).with_fork_cap(meta.lineage().inherited_cap(*capped_at))
+                .with_owned(owned.clone()))
         })
         .collect()
 }
@@ -1160,7 +1140,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn readmitted_with_census_registers_staged_and_giver_tables_without_unregistered_refusal() {
+    async fn composition_registers_staged_and_giver_tables_without_unregistered_refusal() {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let memory = MemoryBudget::new(1 << 24);
         let mut receiver = empty(&store);
@@ -1180,19 +1160,26 @@ mod tests {
         let mut expected_census = crate::census::CensusFold::empty(rtdb_format::census::CensusRegister::ungrouped());
         expected_census.advance(Timestamp(35_000)).unwrap();
 
-        let after_taint = receiver.readmitted_with_census(Version(5), &giver_tainted, expected_census.clone()).await.unwrap();
+        let all = rtdb_value::cell::CellMask::all();
+        let unpending = receiver.composed_with_census(Version(4), Version(5), &giver_tainted, expected_census.clone()).await.err().expect("no merge is pending");
+        assert_eq!(unpending.code.name, crate::errors::MERGE_COMPOSE.name, "an Adopted composes only a merge whose Place folded");
+        let pending = receiver.with_pending_merge(Version(4), all.clone()).with_pending_merge(Version(6), all);
+        let after_taint = pending.composed_with_census(Version(4), Version(5), &giver_tainted, expected_census.clone()).await.unwrap();
         assert_eq!(after_taint.catalog().table_catalog().entry(&docs()).unwrap().oid, staged_oid);
         assert_eq!(after_taint.meta.census_fold().moment_time(), Timestamp(35_000));
+        assert!(after_taint.catalog().merge_composed(Version(4)));
+        let again = after_taint.composed(Version(4), Version(7), &giver_tainted).await.unwrap();
+        assert_eq!(again.catalog().top_digest().unwrap(), after_taint.catalog().top_digest().unwrap(), "a composed merge folds once");
 
         let (_, giver_flushed) = flushed_head(&store);
         let renamed = Arc::new(giver_flushed.catalog().with_catalog_id(SpaceId([4; 32])));
         let giver = giver_flushed.with_catalog(renamed);
-        let after_flush = receiver.readmitted_with_census(Version(6), &giver, expected_census).await.unwrap();
+        let after_flush = after_taint.composed_with_census(Version(6), Version(7), &giver, expected_census).await.unwrap();
         assert_eq!(after_flush.catalog().table_catalog().entry(&docs()).unwrap().oid, staged_oid);
         assert!(after_flush.catalog().table_catalog().entry(&other()).is_some());
         assert!(after_flush.snapshot().table_catalog().entry(&other()).is_some());
-        assert_eq!(after_flush.snapshot().trie_entries(&docs()).len(), 1);
-        assert_eq!(after_flush.snapshot().trie_entries(&other()).len(), 1);
+        assert!(after_flush.snapshot().trie_entries(&docs()).is_empty() && after_flush.snapshot().trie_entries(&other()).is_empty(),
+            "a table placed at Home has no cells to move: the giver's stale copy of it is never read");
         assert!(after_flush.with_staged_allocations().is_ok());
     }
 }

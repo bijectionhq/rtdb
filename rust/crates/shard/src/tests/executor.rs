@@ -497,7 +497,8 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
     assert_eq!(shard1.head().meta.census_aggregate().ungrouped().live_keys, 0);
 
     // Merge ShardId(1) back into Home: Home absorbs ShardId(1)'s wrapped-negative moment even with S = 0.
-    merge_own_into_home(&database.home, &port1, &*database.databases, shard1, &mut home, None, 16 << 20, None).await.unwrap();
+    let giver_root = super::listed_root(&home, shard1.shard());
+    merge_own_into_home(&database.home, &port1, &*database.databases, shard1, &mut home, giver_root, 16 << 20, None).await.unwrap();
 
     let after_merge = home.head().meta.census_aggregate().ungrouped_moments();
     assert_eq!(after_merge.totals.live_keys, 1);

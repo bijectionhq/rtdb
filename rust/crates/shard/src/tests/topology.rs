@@ -158,7 +158,8 @@ async fn a_merge_gives_a_shard_s_places_back_and_home_adopts_its_tail_before_it_
     let Err(refused) = retire(stray, &mut one) else { panic!("a shard writer retired the root of roots") };
     assert_eq!(refused.code, crate::errors::TOPOLOGY_INVALID, "only home's writer keeps the root of roots");
 
-    let merged = merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, None, u64::MAX, None).await.unwrap();
+    let giver_root = super::listed_root(&home, one.shard());
+    let merged = merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, giver_root, u64::MAX, None).await.unwrap();
     assert_eq!((merged.handoff.giver, merged.handoff.receiver), (ShardId(1), ShardId::HOME));
     assert_eq!(database.home.route(ONE).shard, ShardId::HOME);
     assert_eq!(home.applied_through(), Version(written), "home's state holds the merged shard's tail");
@@ -182,7 +183,8 @@ async fn a_merge_into_a_home_past_the_giver_s_tail_is_refused_and_a_tail_past_u_
     let port = own_port(&database, ShardId(1)).await;
     ok(one.transact(&[delete(b"a", ONE)]).await);
     ok(home.transact(&[delete(b"b", Place::Home)]).await);
-    let refused = merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, None, u64::MAX, None).await.err().unwrap();
+    let giver_root = super::listed_root(&home, one.shard());
+    let refused = merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, giver_root, u64::MAX, None).await.err().unwrap();
     assert_eq!(refused.code, crate::errors::SHARD_TAIL_BELOW_HEAD, "home's live index grows only at its head");
     assert!(database.databases.live(shard_database(ShardId(1))), "a refused merge disposes of nothing");
 
@@ -192,7 +194,8 @@ async fn a_merge_into_a_home_past_the_giver_s_tail_is_refused_and_a_tail_past_u_
     let mut one = database.writer(ShardId(1), 1).await;
     let port = own_port(&database, ShardId(1)).await;
     ok(one.transact(&[delete(b"a", ONE)]).await);
-    let refused = merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, None, 1, None).await.err().unwrap();
+    let giver_root = super::listed_root(&home, one.shard());
+    let refused = merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, giver_root, 1, None).await.err().unwrap();
     assert_eq!(refused.code, crate::errors::SHARD_TAIL_OVER_U, "the giver flushes first where its tail is past U");
     assert!(!home.adopted(refused_place(&database)), "nothing was adopted");
 }
@@ -480,7 +483,8 @@ async fn a_resumed_home_grants_above_a_merged_shard_s_last_time() {
     let port = own_port(&database, ShardId(1)).await;
     let written = ok(one.transact(&[delete(b"a", ONE), delete(b"b", ONE)]).await);
     let last = one.head().cut().system_time;
-    merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, None, u64::MAX, None).await.unwrap();
+    let giver_root = super::listed_root(&home, one.shard());
+    merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, giver_root, u64::MAX, None).await.unwrap();
     assert!(home.head().cut().system_time >= last, "home's cut time covers the adopted frames the merge folded");
 
     // Asleep: only home's log remains. Its `Adopted` carries the shard's frames copied.
@@ -496,32 +500,31 @@ async fn a_resumed_home_grants_above_a_merged_shard_s_last_time() {
     assert!(granted.grants[0].time.unwrap() > last, "and above its last frame's time");
 }
 
-/// A merge that crashed after home adopted the tail and before it re-admitted the giver's files finishes the re-admission
-/// when repeated, and only then disposes of the giver's database (SHARD-v2 §2).
+/// A merge that crashed between its `Place` and its `Adopted` rolls forward when repeated (SHARD-v2 R60 P1 §3): the repeat
+/// adopts the tail above the giver's listed root, composes at its `Adopted`, and only then disposes of the giver's database.
+/// GUESSED fixture (unrun): that the receiver's base root is listed in home's root of roots once the split adopted.
 #[tokio::test]
-async fn an_own_merge_crashed_between_the_adopt_and_the_readmission_readmits_when_repeated() {
+async fn an_own_merge_crashed_between_its_place_and_its_adopted_rolls_forward_when_repeated() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let mut one = database.writer(ShardId(1), 1).await;
     let port = own_port(&database, ShardId(1)).await;
     let written = ok(one.transact(&[delete(b"a", ONE)]).await);
+    let giver_root = super::listed_root(&home, ShardId(1)).expect("the receiver's root is listed");
 
     let handoff = give_back(&database.home, &mut one, &mut home).await.unwrap();
-    let frames = own_tail(port.log().as_ref(), ShardId(1), one.head().catalog().frontier(), handoff.place).await.unwrap();
-    let tail = copied_within(&frames, u64::MAX).unwrap();
-    home.note_census_before(handoff.place);
-    home.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await.unwrap();
-    home.append_adopted(handoff.place, ShardId(1), None, tail).await.unwrap().unwrap();
-    assert!(home.adopted(handoff.place) && !home.readmitted(handoff.place), "the crash point: adopted, not re-admitted");
+    assert!(!home.adopted(handoff.place) && !home.composed(handoff.place), "the crash point: the Place alone is durable");
+    assert!(home.head().catalog().pending_merges().contains_key(&handoff.place), "home's catalog holds the merge pending");
     assert!(database.databases.live(shard_database(ShardId(1))));
 
     let merged = crate::own_log::finish_merge_own(
-        &database.home, &port, database.databases.as_ref(), one, &mut home, None, u64::MAX, handoff.clone(), None).await.unwrap();
-    assert!(home.readmitted(handoff.place), "the repeat re-admits the giver's files");
-    assert!(merged.adopted.is_none(), "and adopts nothing again");
+        &database.home, &port, database.databases.as_ref(), one, &mut home, giver_root, u64::MAX, handoff.clone(), None).await.unwrap();
+    assert!(home.composed(handoff.place), "the repeat composes the giver's root at its Adopted");
+    assert!(home.head().catalog().pending_merges().is_empty());
+    assert!(merged.adopted.is_some(), "and appends the one Adopted");
     assert_eq!(home.applied_through(), Version(written), "every row is readable from home");
-    assert!(!database.databases.live(shard_database(ShardId(1))), "the giver's database is disposed of after the re-admission");
+    assert!(!database.databases.live(shard_database(ShardId(1))), "the giver's database is disposed of after the composition");
 }
 
 // A row's deadline slot is part of the state of the place the row lies at, so it moves with the place (SHARD-v2 R12,
@@ -697,7 +700,8 @@ async fn a_merge_brings_the_giver_s_slots_home_over_the_stale_copy_home_kept_and
     seeded(database.log.as_ref(), &[(b"moved", 10, 1), (b"ended", 11, 3), (b"home", 30, 4)]).await;
     seeded(port.log().as_ref(), &[(b"moved", 99, 5)]).await;
 
-    let merged = merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, None, u64::MAX, None).await.unwrap();
+    let giver_root = super::listed_root(&home, one.shard());
+    let merged = merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, giver_root, u64::MAX, None).await.unwrap();
     assert!(merged.adopted.is_some());
     assert_eq!(
         slots_of(database.log.as_ref()).await,
@@ -1221,7 +1225,8 @@ async fn a_merged_giver_is_not_disposed_of_before_home_publishes_the_carries() {
     let databases = JournalDatabases { inner: database.databases.as_ref(), events: Arc::clone(&events) };
     let flush = SnapshotFlush { place: Version(0), seen: Mutex::new(Vec::new()), events: Some(Arc::clone(&events)) };
 
-    let merged = merge_own_into_home(&database.home, &port, &databases, one, &mut home, None, u64::MAX, Some(&flush)).await.unwrap();
+    let giver_root = super::listed_root(&home, one.shard());
+    let merged = merge_own_into_home(&database.home, &port, &databases, one, &mut home, giver_root, u64::MAX, Some(&flush)).await.unwrap();
     assert!(merged.adopted.is_some());
     assert_eq!(*events.lock().unwrap(), vec!["flush 2".to_owned(), "dispose".to_owned()],
         "home publishes the two carries it folded first, and the giver's database is disposed of after");
@@ -1338,7 +1343,8 @@ async fn a_merged_giver_s_epoch_sets_are_published_by_home_before_the_giver_is_d
     let databases = JournalDatabases { inner: database.databases.as_ref(), events: Arc::clone(&events) };
     let flush = SnapshotFlush { place: Version(0), seen: Mutex::new(Vec::new()), events: Some(Arc::clone(&events)) };
 
-    merge_own_into_home(&database.home, &port, &databases, one, &mut home, None, u64::MAX, Some(&flush)).await.unwrap();
+    let giver_root = super::listed_root(&home, one.shard());
+    merge_own_into_home(&database.home, &port, &databases, one, &mut home, giver_root, u64::MAX, Some(&flush)).await.unwrap();
     assert_eq!(*events.lock().unwrap(), vec!["flush 0".to_owned(), "dispose".to_owned()],
         "home flushes for the epoch set though it folded no kept count, and the giver is disposed of after");
     assert_eq!(documents_at(&home.head().meta, b"moved").map(|(_, documents)| documents), Some(640));

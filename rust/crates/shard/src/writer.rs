@@ -74,6 +74,7 @@ mod system;
 mod turns;
 
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
+pub(crate) use adoption::MergeRoot;
 pub use cross::{PeerReads, SLOT_WINDOW_MAX, assemble_unique_claims};
 pub use first_split::{FileScan, FirstSplitFiles, FirstSplitScan, HomeFiles, REGISTRATION_BATCH, STAGED_PAGE};
 pub use scope_jobs::{FREEZE_CLEAR_AFTER, JobsReport, PurgeReceipts, ScopeDues, ScopeJobs};
@@ -132,9 +133,9 @@ pub struct ShardWriter {
     globals_through: Version,
     /// The versions of the `Place` records whose tails this shard has adopted: an `Adopted` is keyed by its `Place`.
     adopted: BTreeSet<u64>,
-    /// The versions of the `Place` records whose giver's files this shard's catalog holds re-admitted (SHARD-v2 §2): the merge's
-    /// re-admission is its own step, done once per `Place`, whether or not the call that adopted the tail is the one that finishes.
-    readmitted: BTreeSet<u64>,
+    /// The merges whose `Adopted` this writer appended and has not composed yet, by their `Place`'s version, with the
+    /// `Adopted`'s (SHARD-v2 R60 P1 §3): their readers wait until the composition folds.
+    owed_compositions: BTreeMap<u64, Version>,
     /// Whether this shard applied a `Restored` whose escrow fold it has not run yet (SHARD-v2 R60 §3, R59): a restored database is a
     /// new incarnation, so the owner folds its headroom back, and home the blocks of absent owners, once the record is applied,
     /// whether a writer here applied it at the restore or a seat on another node applied it with its next grant.
@@ -236,7 +237,7 @@ impl ShardWriter {
         Ok(Self {
             shard, epoch, home_epoch,
             pipeline,
-            unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), readmitted: BTreeSet::new(), restored_fold_due: false, unrooted_base: false, census_before_merge: BTreeMap::new(), progress, last_frame: None,
+            unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), owed_compositions: BTreeMap::new(), restored_fold_due: false, unrooted_base: false, census_before_merge: BTreeMap::new(), progress, last_frame: None,
             uncertain: false,
             peers: None,
             family, erasures,
@@ -1339,11 +1340,14 @@ impl ShardWriter {
                 // `Adopted` moves them (SHARD-v2 R57 §3.1): a read at a cut at or above this version waits for it. Only a handoff of
                 // cells inside a place can leave a place's partials with a giver that still owns other cells of it, so a handoff of
                 // whole places (every N = 1 handoff, and the earlier design's) leaves the read as it was.
+                // A merge into home waits the same way, whatever cells it moves (SHARD-v2 R60 P1 §3, M4): home's catalog holds the
+                // moved cells' rows only once the merge's `Adopted` composed them, so a read of them at or above the `Place` waits.
                 let version = global.version.0;
                 let receives = !self.adopted.contains(&version) && self.pipeline.durable().head().meta.shard_placement()
                     .changes(version.saturating_sub(1), version).iter()
                     .any(|change| change.to.shard == self.shard && change.from.iter().any(|from| *from != self.shard)
-                        && change.places.iter().filter_map(rtdb_fold_persisted::history::PlacedRange::cells).any(|range| !range.is_place_aligned()));
+                        && (self.shard == ShardId::HOME
+                            || change.places.iter().filter_map(rtdb_fold_persisted::history::PlacedRange::cells).any(|range| !range.is_place_aligned())));
                 if receives {
                     self.progress.handoff_pending(global.version);
                 }

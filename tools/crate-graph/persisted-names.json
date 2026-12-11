@@ -1619,8 +1619,8 @@
    "rtdb.shard/late",
    "rtdb.shard/lease-due",
    "rtdb.shard/mark-in-flight",
-   "rtdb.shard/merge-adopted-unreadmittable",
-   "rtdb.shard/merge-unsupported-after-flush",
+   "rtdb.shard/merge-compose",
+   "rtdb.shard/merge-giver-unrooted",
    "rtdb.shard/misrouted",
    "rtdb.shard/moved",
    "rtdb.shard/no-part",
@@ -1635,7 +1635,6 @@
    "rtdb.shard/reaction-restore-inexact",
    "rtdb.shard/read-empty",
    "rtdb.shard/reader-scope-not-admitted",
-   "rtdb.shard/readmit",
    "rtdb.shard/restore-unsupported-sharded",
    "rtdb.shard/restoring",
    "rtdb.shard/root-uncovered",
@@ -13430,6 +13429,14 @@
     "serde.variant MemberState::Open"
    ],
    "reason": "Cut the installation administration and cell account interfaces over to Bijection vocabulary. Protobuf field numbers and cell account register keys and bytes retain their layout."
+  },
+  {
+   "names": [
+    "error.code rtdb.shard/merge-adopted-unreadmittable",
+    "error.code rtdb.shard/merge-unsupported-after-flush",
+    "error.code rtdb.shard/readmit"
+   ],
+   "reason": "SHARD-v2 R60 P1 \u00a73: the masked composition replaces the flat re-admission and its merge guard; readmit, merge-unsupported-after-flush and merge-adopted-unreadmittable retire, merge-compose and merge-giver-unrooted (M0) are new"
   }
  ]
 }

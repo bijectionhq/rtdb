@@ -63,6 +63,13 @@ impl CompactionInput {
         &self.trie
     }
 
+    /// This input read at the cells its catalog masks it to (SHARD-v2 R60 P1 §5): its rows outside them are dropped as it
+    /// is read, as every read drops them, so the output carries no mask.
+    fn with_owned(mut self, owned: Option<rtdb_value::cell::CellMask>) -> Self {
+        self.trie = self.trie.with_owned(owned);
+        self
+    }
+
     /// What the descriptor the input is read through records of the data file's stored bytes: its digest and length.
     pub fn data_object(&self) -> ExpectedObject {
         ExpectedObject { sha256: self.data_digest, length: u64::try_from(self.trie.data_file_size).ok() }
@@ -297,7 +304,7 @@ pub fn plan_purge_jobs(
         })
         .map(|(((meta, descriptor), (admitted, capped_at)), tainted)| {
             let hit = hits.get(&meta.object.name).expect("filtered to a hit");
-            let input = CompactionInput::from_descriptor(meta, descriptor, (*admitted, *capped_at), fold)?;
+            let input = CompactionInput::from_descriptor(meta, descriptor, (*admitted, *capped_at), fold).map(|input| input.with_owned(tries.owned_of(&meta.object.name)))?;
             let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
@@ -327,7 +334,7 @@ fn plan_pruning_job(
         return Ok(None);
     }
     let mut inputs = tries.files().iter().zip(tries.descriptors()).zip(tries.admitted().iter().zip(tries.capped_at()))
-        .map(|((meta, descriptor), (&admitted, &capped_at))| CompactionInput::from_descriptor(meta, descriptor, (admitted, capped_at), fold))
+        .map(|((meta, descriptor), (&admitted, &capped_at))| CompactionInput::from_descriptor(meta, descriptor, (admitted, capped_at), fold).map(|input| input.with_owned(tries.owned_of(&meta.object.name))))
         .collect::<Result<Vec<_>>>()?;
     inputs.sort_by_key(|file| file.meta.object.name);
     let epoch = inputs.iter().map(|input| input.trie.key.epoch()).max().unwrap_or(0)
@@ -404,7 +411,7 @@ pub fn plan_fork_cap_jobs(
         })
         .take(FORK_CAP_REWRITES_PER_PLAN)
         .map(|(((meta, descriptor), (admitted, capped_at)), _)| {
-            let input = CompactionInput::from_descriptor(meta, descriptor, (*admitted, *capped_at), Some(fold))?;
+            let input = CompactionInput::from_descriptor(meta, descriptor, (*admitted, *capped_at), Some(fold)).map(|input| input.with_owned(tries.owned_of(&meta.object.name)))?;
             let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
@@ -423,7 +430,7 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
     let table = tries.table();
     let mut files = tries.files().iter().zip(tries.descriptors()).zip(tries.admitted().iter().zip(tries.capped_at())).zip(tries.tainted())
         .filter(|(_, tainted)| masked || !*tainted)
-        .map(|(((meta, descriptor), (admitted, capped_at)), _)| CompactionInput::from_descriptor(meta, descriptor, (*admitted, *capped_at), fold))
+        .map(|(((meta, descriptor), (admitted, capped_at)), _)| CompactionInput::from_descriptor(meta, descriptor, (*admitted, *capped_at), fold).map(|input| input.with_owned(tries.owned_of(&meta.object.name))))
         .collect::<Result<Vec<_>>>()?;
     files.sort_by_key(|file| file.meta.object.name);
     let mut jobs = Vec::new();

@@ -1,19 +1,25 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/fold-persisted/src/catalog/pages/root.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+      ],
       "require": {
         "a fork starts a separate version line and persists it in the root": "(?s)version_line: SpaceId\\(top\\.version_line\\),.*?pub fn reincarnate\\(.*?next\\.root\\.database_id = child;\\s*next\\.root\\.version_line = child;.*?version_line: self\\.root\\.version_line\\.0,"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/catalog/pages.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages.rs"
+      ],
       "require": {
-        "a publication takes the logical version line from the catalog separately from its admission producer": "\\.publish\\(at, self\\.root\\.database_id, self\\.root\\.version_line, record\\)\\?;"
+        "a publication takes the logical version line from the catalog separately from its admission producer": "\\.publish\\(at, self\\.root\\.database_id, self\\.root\\.version_line, record, self\\.merge_fence\\(table\\)\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/catalog/pages.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages.rs"
+      ],
       "require": {
         "catalog pages retain the original publication catalog through checkpoint and install": "(?s)struct WireLife \\{.*?source_catalog: Digest,.*?first: life\\.first\\.0, producer: life\\.producer\\.0, source_catalog: life\\.source_catalog\\.0,.*?producer: SpaceId\\(life\\.producer\\), source_catalog: SpaceId\\(life\\.source_catalog\\)"
       }
@@ -26,9 +32,8 @@
         "admitted_in reads the admission only for this catalog's own file and 0 for an inherited one": "pub\\s+fn\\s+admitted_in\\(\\&self,\\s+own:\\s+SpaceId\\)\\s+\\->\\s+Version\\s+\\{\\s+if\\s+self\\.producer\\s+==\\s+own\\s+\\{\\s+self\\.admitted\\s+\\}\\s+else\\s+\\{\\s+Version\\(0\\)\\s+\\}\\s+\\}",
         "a derived publication's erase check judges each extended trie by its admission in this catalog": "\\.find\\(\\|trie\\|\\s+self\\.life_of\\(trie\\)\\.is_some_and\\(\\|life\\|\\s+!erase_witness_covers_input\\(life\\.admitted_in\\(own\\)\\.0,\\s+erase\\.0,\\s+witness\\.map\\(\\|position\\|\\s+position\\.0\\)\\)\\)\\)",
         "a file publication's erase check judges each input by its admission in this catalog": "if\\s+let\\s+Some\\(erase\\)\\s+=\\s+self\\.last_erase\\s+\\{\\s*let\\s+witness\\s+=\\s+p\\.absorbs_erase\\.map\\(\\|position\\|\\s+position\\.0\\);[\\s\\S]*?self\\.life_of\\(name\\)\\.is_some_and\\(\\|life\\|\\s+!erase_witness_covers_input\\(life\\.admitted_in\\(own\\)\\.0,\\s+erase\\.0,\\s+witness\\)\\)",
-        "re-admission refuses a retired table, an empty giver, a replay and a known name": "pub\\s+fn\\s+readmit\\(\\&self,\\s+at:\\s+Version,\\s+own:\\s+SpaceId,\\s+giver:\\s+\\&TableCat,\\s+giver_id:\\s+SpaceId\\)[^{]*\\{\\s*if\\s+self\\.retired\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(CatalogRefusal\\(Decision::TableRetired\\)\\);\\s+\\}\\s*let\\s+given:\\s+Vec<\\(\\&LiveFile,\\s+\\&Life\\)>\\s+=\\s+giver\\.live_files\\(\\)\\s*\\.filter_map\\(\\|file\\|\\s+Some\\(\\(file,\\s+giver\\.life_of\\(\\&file\\.meta\\(\\)\\.object\\.name\\)\\?\\)\\)\\)\\.collect\\(\\);\\s*if\\s+given\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(CatalogRefusal\\(Decision::Empty\\)\\);\\s+\\}\\s*let\\s+readmitted\\s+=\\s+\\|file:\\s+\\&LiveFile\\|\\s+self\\.live_file\\(\\&file\\.meta\\(\\)\\.object\\.name\\)\\.is_some\\(\\)\\s*\\&\\&\\s+self\\.life_of\\(\\&file\\.meta\\(\\)\\.object\\.name\\)\\.is_some_and\\(\\|life\\|\\s+life\\.producer\\s+==\\s+own\\);\\s*if\\s+given\\.iter\\(\\)\\.all\\(\\|\\&\\(file,\\s+_\\)\\|\\s+readmitted\\(file\\)\\)\\s+\\{\\s+return\\s+Err\\(CatalogRefusal\\(Decision::AlreadyApplied\\)\\);\\s+\\}\\s*if\\s+let\\s+Some\\(\\(file,\\s+_\\)\\)\\s+=\\s+given\\.iter\\(\\)\\.find\\(\\|\\(file,\\s+_\\)\\|\\s+self\\.life_of\\(\\&file\\.meta\\(\\)\\.object\\.name\\)\\.is_some\\(\\)\\)\\s+\\{\\s*return\\s+Err\\(CatalogRefusal\\(Decision::OutputNotFresh\\(file\\.meta\\(\\)\\.object\\.name\\)\\)\\);",
-        "re-admission inserts each giver file live as this catalog's own, admitted at 0 where the giver's erase taints it and at the merge otherwise, first unchanged": "let\\s+erased\\s+=\\s+giver\\.last_erase\\s*\\.is_some_and\\(\\|erase\\|\\s+!erase_witness_covers_input\\(life\\.admitted_in\\(giver_id\\)\\.0,\\s+erase\\.0,\\s+None\\)\\);\\s*let\\s+leaf\\s+=\\s+Arc::make_mut\\(next\\.leaves\\.entry\\(file\\.meta\\(\\)\\.part\\.clone\\(\\)\\)\\.or_default\\(\\)\\);\\s*leaf\\.life\\.insert\\(name,\\s+Life\\s+\\{\\s*admitted:\\s+if\\s+erased\\s+\\{\\s+Version\\(0\\)\\s+\\}\\s+else\\s+\\{\\s+at\\s+\\},\\s+removed:\\s+None,\\s+first:\\s+life\\.first,\\s+producer:\\s+own,\\s*source_catalog:\\s+life\\.source_catalog,\\s*\\}\\);\\s*leaf\\.live\\.insert\\(name,\\s+file\\.clone\\(\\)\\);",
-        "the merged last erase is the later of the two": "next\\.last_erase\\s+=\\s+self\\.last_erase\\.max\\(giver\\.last_erase\\);"
+        "a composed giver file comes live as this catalog's own, admitted at 0 where the giver's erase taints it and at the Adopted otherwise, first unchanged, keeping its source version line (SHARD-v2 R60 P1, R70)": "let\\s+erased\\s*=\\s*given\\.last_erase\\s*\\.is_some_and\\(\\|erase\\|\\s*!erase_witness_covers_input\\(life\\.admitted_in\\(giver_id\\)\\.0,\\s*erase\\.0,\\s*None\\)\\);\\s*let\\s+leaf\\s*=\\s*Arc::make_mut\\(next\\.leaves\\.entry\\(file\\.meta\\(\\)\\.part\\.clone\\(\\)\\)\\.or_default\\(\\)\\);\\s*leaf\\.life\\.insert\\(name,\\s*Life\\s*\\{\\s*admitted:\\s*if\\s+erased\\s*\\{\\s*Version\\(0\\)\\s*\\}\\s*else\\s*\\{\\s*at\\s*\\},\\s*removed:\\s*None,\\s*first:\\s*life\\.first,\\s*producer:\\s*own,\\s*source_catalog:\\s*life\\.source_catalog,\\s*\\}\\);\\s*leaf\\.live\\.insert\\(name,\\s*file\\.clone\\(\\)\\);",
+        "the composed last erase is the later of the two (SHARD-v2 R60 P1)": "next\\.last_erase\\s*=\\s*self\\.last_erase\\.max\\(given\\.last_erase\\);"
       }
     },
     {
@@ -44,7 +49,7 @@
         "rust/crates/fold-persisted/src/catalog/pages.rs"
       ],
       "require": {
-        "the bounded catalog re-admits under its own and the giver root's database ids": "\\.readmit\\(at,\\s+self\\.root\\.database_id,\\s+\\&given,\\s+giver\\.root\\.database_id\\)\\?;"
+        "the bounded catalog composes under its own and the giver root's database ids (SHARD-v2 R60 P1)": "own\\.compose_merge\\(at,\\s*place,\\s*self\\.root\\.database_id,\\s*&moved,\\s*given\\.as_ref\\(\\)\\.map\\(\\|given\\|\\s*\\(given,\\s*giver\\.root\\.database_id\\)\\)\\)"
       }
     },
     {
@@ -52,7 +57,7 @@
         "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "a replayed merge skips a table already re-admitted": "catalog\\.readmit\\(at,\\s+table,\\s+given\\.catalog\\(\\)\\)\\s+\\{\\s*Ok\\(next\\)\\s+=>\\s+next,\\s*Err\\(CatalogRefusal\\(crate::catalog::Decision::Empty\\s+\\|\\s+crate::catalog::Decision::AlreadyApplied\\)\\)\\s+=>\\s+continue,"
+        "a merge composed already composes nothing again, census included (SHARD-v2 R60 P1)": "pub\\s+async\\s+fn\\s+composed\\(&self,\\s*place:\\s*Version,\\s*at:\\s*Version,\\s*giver:\\s*&HeadState\\)\\s*->\\s*Result<Self>\\s*\\{\\s*if\\s+self\\.catalog\\(\\)\\.merge_composed\\(place\\)\\s*\\{\\s*return\\s+Ok\\(self\\.clone\\(\\)\\);\\s*\\}"
       }
     },
     {
@@ -60,7 +65,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "replay re-admits only for a multiplexed log's Adopted naming a merged shard's root": "if\\s+self\\.sharded\\s*\\&\\&\\s+let\\s+Record::Shard\\(ShardRecord::Adopted\\s+\\{\\s+from,\\s+root:\\s+Some\\(digest\\),\\s+\\.\\.\\s+\\}\\)\\s+=\\s+\\&entry\\.record[\\s\\S]*?let\\s+readmitted\\s+=\\s+head\\.readmitted\\(version,\\s+\\&giver\\)\\.await\\?;"
+        "replay composes only for a multiplexed log's Adopted naming a merged shard's root (SHARD-v2 R60 P1)": "if\\s+self\\.sharded\\s*&&\\s*let\\s+Record::Shard\\(ShardRecord::Adopted\\s*\\{\\s*place,\\s*from,\\s*root:\\s*Some\\(digest\\),\\s*\\.\\.\\s*\\}\\)\\s*=\\s*&entry\\.record[\\s\\S]*?let\\s+composed\\s*=\\s*head\\.composed\\(Version\\(\\*place\\),\\s*version,\\s*&giver\\)\\.await\\?;"
       }
     }
   ]

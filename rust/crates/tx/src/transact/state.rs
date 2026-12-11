@@ -503,10 +503,21 @@ impl TransactState {
     /// Folds the SHARD-v1 `Place` record `place` at `version` into the placement map, then, at home or at a shard that
     /// still holds ranges, recounts the census over the shard's own ranges. The cut is unchanged.
     pub fn fold_place(&mut self, place: &rtdb_format::log_record::shard::ShardRecord, version: u64, own: rtdb_format::log_record::shard::ShardId) -> Result<()> {
-        use rtdb_format::log_record::shard::ShardId;
+        use rtdb_format::log_record::shard::{ShardId, ShardRecord};
 
+        // A `Place` that gives home cells another shard owned is a merge (SHARD-v2 R60 P1 §3): home's catalog holds it
+        // pending, with the cells it moves, from the `Place` until its `Adopted` composes it. Only home's catalog does.
+        let moved = match place {
+            ShardRecord::Place { places, shard: ShardId::HOME, .. } if own == ShardId::HOME => {
+                let placement = self.head.meta.shard_placement();
+                let given = rtdb_value::cell::CellMask::of(places.iter()
+                    .filter_map(|range| rtdb_fold_persisted::history::PlacedRange::from(range).cells()));
+                given.minus(&rtdb_value::cell::CellMask::of(placement.cells_of_at(ShardId::HOME, placement.version())?))
+            }
+            _ => rtdb_value::cell::CellMask::default(),
+        };
         let meta = Arc::new(self.head.meta.fold_shard_record(place, version)?);
-        let head = self.head.clone().with_meta(meta);
+        let head = self.head.clone().with_meta(meta).with_pending_merge(rtdb_value::coord::Version(version), moved);
         // The retiring giver still supplies its root to the merge.
         self.head = if own == ShardId::HOME || !head.meta.shard_placement().ranges_of(own).is_empty() {
             head.census_for_shard(own)?

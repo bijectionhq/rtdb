@@ -7,8 +7,8 @@
       "require": {
         "a receiver's deadline slots are carried only once the Place that names its shard is durable and folded (SHARD-v2 §2)": "async\\s+fn\\s+carry_slots\\(&self,\\s*giver:\\s*&dyn\\s+HomeLog,\\s*place:\\s*Version,\\s*places:\\s*&\\[PlaceRange\\]\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.require_placed\\(\\)\\?;",
         "a receiver's Adopted is appended only once the Place that names its shard is durable and folded (SHARD-v2 §2)": "if\\s+self\\.adopted\\(place\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*self\\.require_placed\\(\\)\\?;",
-        "a merge re-admits a giver's files only once the Place is durable and folded (SHARD-v2 §2)": "if\\s+self\\.readmitted\\(place\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}\\s*self\\.require_placed\\(\\)\\?;",
-        "the guard names a shard a Place gave places under its own epoch, home excepted (SHARD-v2 §2)": "fn\\s+require_placed\\(&self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+self\\.shard\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*\\(self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.epoch\\(self\\.shard\\)\\s*==\\s*Some\\(self\\.epoch\\)\\s*&&\\s*!self\\.places\\(\\)\\.is_empty\\(\\)\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);"
+        "the guard names a shard a Place gave places under its own epoch, home excepted (SHARD-v2 §2)": "fn\\s+require_placed\\(&self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+self\\.shard\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*\\(self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.epoch\\(self\\.shard\\)\\s*==\\s*Some\\(self\\.epoch\\)\\s*&&\\s*!self\\.places\\(\\)\\.is_empty\\(\\)\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);",
+        "a merge composes only a composition owed by its durable Adopted (SHARD-v2 §2, R60 P1)": "let\\s+Some\\(&at\\)\\s*=\\s*self\\.owed_compositions\\.get\\(&place\\.0\\)\\s*else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\)\\s*\\};"
       }
     },
     {

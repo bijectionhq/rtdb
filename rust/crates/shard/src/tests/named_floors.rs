@@ -199,7 +199,8 @@ async fn a_hold_survives_its_owners_retirement_into_home() {
     database.home.await_floors(stamp, Duration::from_millis(10)).await.unwrap();
     assert_eq!(one.named_floor(), Some(Version(1)));
 
-    merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home_writer, None, u64::MAX, None).await.unwrap();
+    let giver_root = super::listed_root(&home_writer, one.shard());
+    merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home_writer, giver_root, u64::MAX, None).await.unwrap();
     assert_eq!(database.home.named_floors().floors, vec![feed(1, 2)], "home's set keeps the hold the retired owner held");
     let again = database.home.post_named_floors(database.home.named_floors());
     database.home.await_floors(again, Duration::from_millis(10)).await.unwrap();

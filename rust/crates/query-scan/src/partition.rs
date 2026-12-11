@@ -12,6 +12,7 @@ use rtdb_format::metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEP
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
 use rtdb_fold_persisted::snapshot::{Snapshot, borrowed_event_unit_masked, unit_mask_columns};
 use rtdb_fold_persisted::meta::ForkCap;
+use rtdb_value::cell::{Cell, CellMask};
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, QualifiedTable, Scan, Schema, TemporalFilter};
 use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, PredicateSelection};
@@ -96,8 +97,24 @@ impl FileDescriptors {
     }
 }
 
-/// A file page carries its trie's fork cap, if the file is a fork ancestor's: the scan skips its events above it.
-pub enum PageSource { Live { table: Arc<LiveTable>, rows: Arc<LocatedRows> }, File { file: usize, page: usize, trie: Arc<TrieKey>, cap: Option<ForkCap> } }
+/// A file page carries its trie's fork cap, if the file is a fork ancestor's: the scan skips its events above it; and its
+/// trie's owned-cells mask, if the file is masked: the scan skips every event at a cell outside it (SHARD-v2 R60 P1 §5).
+pub enum PageSource {
+    Live { table: Arc<LiveTable>, rows: Arc<LocatedRows> },
+    File { file: usize, page: usize, trie: Arc<TrieKey>, cap: Option<ForkCap>, owned: Option<Arc<CellMask>> },
+}
+
+/// What a page's events are read under: its file's fork cap and owned-cells mask, none for a live page.
+#[derive(Clone, Default)]
+struct PageHide { cap: Option<ForkCap>, owned: Option<Arc<CellMask>> }
+
+impl PageHide {
+    /// Whether the page hides `header`: an assertion above a fork's cap, whose erases still apply, or any event at a cell
+    /// outside the file's mask, its erases included (SHARD-v2 R60 P1 §5).
+    fn hides(&self, header: &EventHeader) -> bool {
+        self.cap.is_some_and(|cap| cap.hides(header)) || self.owned.as_ref().is_some_and(|owned| !owned.holds(Cell::At(header.iid.cell())))
+    }
+}
 pub struct Page { pub lower: Iid, pub upper: Iid, pub priority: usize, pub source: PageSource, summary: PageSummary, content_matches: bool }
 
 #[derive(Default)]
@@ -557,7 +574,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                         let columns = &columns.statistics()?;
                         let (content_matches, temporal) = (self.leaf_matches(columns, &page_test)?, page_temporal(columns));
                         pages.push(Page { lower, upper, priority: live_segment_count + index, content_matches,
-                            source: PageSource::File { file, page: *data_page_index, trie: Arc::clone(&trie_key), cap: trie.fork_cap },
+                            source: PageSource::File { file, page: *data_page_index, trie: Arc::clone(&trie_key), cap: trie.fork_cap, owned: trie.owned.clone() },
                             summary: PageSummary { page_index: 0, temporal,
                                 recency: trie.fork_cap.is_none().then_some(visit.recency), iid_range: Some((lower, upper)), iid_filter: None } }, self.read.evaluator.memory())?
                     }
@@ -721,7 +738,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         if row == rows.len() { return Ok(()); }
         let anchor = rows.header(row)?;
         let capped = match self.pages.entries[index].source {
-            PageSource::File { cap, .. } => cap.is_some_and(|cap| cap.hides(&anchor)),
+            PageSource::File { cap, ref owned, .. } => PageHide { cap, owned: owned.clone() }.hides(&anchor),
             PageSource::Live { .. } => false,
         };
         if anchor.iid == iid && !capped && self.read.snapshot.admits_event_position(&anchor) && covers_history(anchor, self.read.bounds) {
@@ -829,9 +846,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let table = &self.read.scan.table.name.table;
         let erased = erasures.table(table);
         let unit_columns = unit_mask_columns(&erasures, table);
-        let caps: Vec<Option<ForkCap>> = selected.iter().map(|index| match self.pages.entries[*index].source {
-            PageSource::File { cap, .. } => cap,
-            PageSource::Live { .. } => None,
+        let caps: Vec<PageHide> = selected.iter().map(|index| match self.pages.entries[*index].source {
+            PageSource::File { cap, ref owned, .. } => PageHide { cap, owned: owned.clone() },
+            PageSource::Live { .. } => PageHide::default(),
         }).collect();
         // Resolved rows name their batch by its place here, so a row costs no handle on its batch.
         let mut batches: Vec<Arc<IndexBatch>> = Vec::new();
@@ -869,7 +886,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             }
             // A fork ancestor's assertion above the fork's cap is no state of the fork; its erases still apply.
             if !self.read.snapshot.admits_event_position(&head.header)
-                || caps[head.active].is_some_and(|cap| cap.hides(&head.header))
+                || caps[head.active].hides(&head.header)
             {
                 continue;
             }

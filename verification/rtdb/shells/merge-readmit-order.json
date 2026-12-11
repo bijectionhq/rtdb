@@ -5,7 +5,7 @@
         "rust/crates/shard/src/own_log.rs"
       ],
       "require": {
-        "the own merge re-admits the giver's files, durably in home's catalog, before it ends the giver or disposes of its database (SHARD-v2 \u00a72)": "readmit_merged\\(handoff\\.place,\\s+at,\\s+giver\\.head\\(\\)\\)\\.await\\?;\\s*let\\s+ended\\s+=\\s+retire\\(giver,\\s+home_writer\\)\\?;[\\s\\S]*?databases\\.dispose\\(port\\.database\\(\\)\\)\\.await\\?;"
+        "the own merge ends the giver and disposes of its database only once home's catalog composed the merge (SHARD-v2 R60 P1)": "if\\s*!home_writer\\.composed\\(handoff\\.place\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::TOPOLOGY_INVALID,[^;]*;\\s*\\}\\s*let\\s+ended\\s*=\\s*retire\\(giver,\\s*home_writer\\)\\?;[\\s\\S]*?databases\\.dispose\\(port\\.database\\(\\)\\)\\.await\\?;"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/shard/src/remote_topology.rs"
       ],
       "require": {
-        "the remote merge re-admits the giver's files unless home holds them, before it drops the giver's root, ends its stream or disposes of its database (SHARD-v2 \u00a72)": "if\\s+!home_writer\\.readmitted\\(handoff\\.place\\)\\s+\\{\\s*let\\s+giver_head[^;]*;[\\s\\S]*?readmit_merged\\(handoff\\.place,\\s+at,\\s+&giver_head\\)\\.await\\?;\\s*\\}\\s*drop_shard_root\\(home_writer,\\s+giver\\)\\?;[\\s\\S]*?databases\\.dispose\\(database\\)\\.await"
+        "the remote merge drops the giver's root, ends its stream and disposes of its database only once home's catalog composed the merge (SHARD-v2 R60 P1)": "if\\s*!home_writer\\.composed\\(handoff\\.place\\)\\s*\\{\\s*return\\s+Err\\(invalid\\([^;]*;\\s*\\}\\s*drop_shard_root\\(home_writer,\\s*giver\\)\\?;[\\s\\S]*?databases\\.dispose\\(database\\)\\.await"
       }
     }
   ]

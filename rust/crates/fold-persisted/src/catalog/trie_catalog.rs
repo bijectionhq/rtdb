@@ -10,6 +10,7 @@ use rtdb_store::ExpectedObject;
 use rtdb_blob::key::ObjectKey;
 use rtdb_value::object::ObjectName;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use rtdb_value::cell::{Cell, CellMask};
 
 mod naming;
 
@@ -36,6 +37,10 @@ pub struct CatalogTrie {
     /// For a fork ancestor's file, the fork's cap: its events above this cut belong to no state of the fork, and
     /// every read and merge skips them, its erases apart.
     pub fork_cap: Option<ForkCap>,
+    /// For a masked file, the cells its catalog reads it at (SHARD-v2 R60 P1 §5): its events at any other cell, erases
+    /// included, belong to another file's state, and every read, index lookup and compaction input skips them. `None` for
+    /// a file read whole, as every file of a database never placed is.
+    pub owned: Option<Arc<CellMask>>,
     /// The `iid` prefixes the file's published summary records, `None` when it records none.
     pub iids: Option<IidPrefixRange>,
 }
@@ -147,7 +152,7 @@ impl CatalogTrie {
     pub fn notification(key: TrieKey, data_file_size: i64, metadata: Option<trie_pb::TrieMetadata>) -> Result<Self> {
         if data_file_size < 0 { return Err(invalid("Trie file size is negative")); }
         Ok(Self { key, data_file_size, metadata, state: TrieState::Nascent, artefacts: Vec::new(),
-            metadata_file_size: None, run_index: None, objects: TrieObjects::Keyed, first: None, fork_cap: None, iids: None })
+            metadata_file_size: None, run_index: None, objects: TrieObjects::Keyed, first: None, fork_cap: None, owned: None, iids: None })
     }
 
     /// The scan view of a file the bounded catalog holds live, from the descriptor it was published with: its files are
@@ -177,7 +182,7 @@ impl CatalogTrie {
         let iids = descriptor.summary.as_ref().map(catalog_pb::publication::Summary::iid_prefixes).transpose()?.flatten();
         Ok(Self { key, data_file_size, metadata: descriptor.summary.as_ref().and_then(|summary| summary.metadata.clone()),
             state: TrieState::Live, artefacts: artefacts.filter_map(|file| file.metadata.clone()).collect(),
-            metadata_file_size, run_index, objects, first: None, fork_cap: None, iids })
+            metadata_file_size, run_index, objects, first: None, fork_cap: None, owned: None, iids })
     }
 
     /// This trie with the lowest position whose rows it holds.
@@ -219,11 +224,28 @@ impl CatalogTrie {
         self
     }
 
-    /// Whether a read of this trie skips `header`: an assertion above the fork's cap. An erase is never skipped, so
-    /// the parent's erases after the cap still reach the fork.
-    pub fn hides(&self, header: &rtdb_value::time::EventHeader) -> bool {
-        self.fork_cap.is_some_and(|cap| cap.hides(header))
+    /// This trie read at the cells `owned`, `None` for its whole span (SHARD-v2 R60 P1 §5).
+    pub fn with_owned(mut self, owned: Option<CellMask>) -> Self {
+        self.owned = owned.map(Arc::new);
+        self
     }
+
+    /// Whether a read of this trie skips `header`: an assertion above the fork's cap, whose erases still reach the fork,
+    /// or any event of a row at a cell outside the file's mask, its erases included, since that cell's rows are another
+    /// file's (SHARD-v2 R60 P1 §5).
+    pub fn hides(&self, header: &rtdb_value::time::EventHeader) -> bool {
+        self.fork_cap.is_some_and(|cap| cap.hides(header)) || !self.owns(&header.iid)
+    }
+
+    /// Whether the file's catalog reads the row `iid` from it: always for a file read whole.
+    pub fn owns(&self, iid: &rtdb_value::id::Iid) -> bool {
+        self.owned.as_ref().is_none_or(|owned| owned.holds(Cell::At(iid.cell())))
+    }
+
+    /// Whether the file's published statistics answer for its rows (SHARD-v2 R60 P1 §5): not for a masked file, whose
+    /// page, leaf, `FileMeta` and descriptor statistics (row counts, min and max, temporal summaries, sketches, text
+    /// statistics) count rows outside its mask. They may still prune, since a bound over more rows bounds fewer.
+    pub fn answers_from_metadata(&self) -> bool { self.owned.is_none() }
 
     /// Whether the file may hold rows of a position in the nonempty interval `(after, upper]`.
     pub fn covers(&self, after: Version, upper: Version) -> bool {
@@ -840,7 +862,7 @@ impl TryFrom<&catalog_pb::TrieDetails> for CatalogTrie {
         }
         Ok(Self {
             key, data_file_size, metadata: value.trie_metadata.clone(), state, artefacts: value.artefacts.clone(),
-            metadata_file_size, run_index, objects: TrieObjects::Keyed, first: None, fork_cap: None, iids: None,
+            metadata_file_size, run_index, objects: TrieObjects::Keyed, first: None, fork_cap: None, owned: None, iids: None,
         })
     }
 }

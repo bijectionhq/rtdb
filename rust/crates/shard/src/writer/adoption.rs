@@ -50,6 +50,13 @@ impl Owns for OwnedOrMoved<'_> {
     fn shard_local(&self, shard: ShardId) -> bool { self.owned.shard_local(shard) }
 }
 
+/// What a merge's `Adopted` composes into home (SHARD-v2 R60 P1 §3): the giver's root the record names, which home's root
+/// of roots lists, and the giver's head as the merge read it, whose census joins home's.
+pub(crate) struct MergeRoot<'a> {
+    pub(crate) root: &'a rtdb_fold_persisted::catalog::ShardRoot,
+    pub(crate) census: &'a HeadState,
+}
+
 /// How many snapshots of the giver's slots a handoff takes before it is refused retryably ([`ShardWriter::carry_slots`]).
 const SNAPSHOT_ATTEMPTS: usize = 4;
 
@@ -215,6 +222,22 @@ impl ShardWriter {
     pub(crate) async fn append_adopted(
         &mut self, place: Version, from: ShardId, root: Option<[u8; 32]>, tail: AdoptedTail,
     ) -> Result<Option<Bound>> {
+        self.append_adopted_composing(place, from, root, tail, None).await
+    }
+
+    /// Appends a merge's `Adopted{place, from, root, tail}` into home, naming the giver's root `merge` holds, and composes
+    /// the merge at the record's version before any reader of the moved cells at or above the `Place` is released (SHARD-v2
+    /// R60 P1 §3): home's head never serves them uncomposed. Once the record is durable it is never appended again; a
+    /// composition refused after it is owed, and the merge repeated composes it ([`ShardWriter::compose_owed`]).
+    pub(crate) async fn append_merge_adopted(
+        &mut self, place: Version, from: ShardId, merge: &MergeRoot<'_>, tail: AdoptedTail,
+    ) -> Result<Option<Bound>> {
+        self.append_adopted_composing(place, from, Some(merge.root.root.digest), tail, Some(merge)).await
+    }
+
+    async fn append_adopted_composing(
+        &mut self, place: Version, from: ShardId, root: Option<[u8; 32]>, tail: AdoptedTail, merge: Option<&MergeRoot<'_>>,
+    ) -> Result<Option<Bound>> {
         if self.adopted(place) {
             return Ok(None);
         }
@@ -239,7 +262,15 @@ impl ShardWriter {
         let bound = self.port.submit(batch).await?;
         if let Some(bound) = &bound {
             self.note_frame(bound.through, bound.lsn);
-            self.note_adopted(place);
+            match merge {
+                Some(merge) => {
+                    // Durable: never appended again. Its readers wait for the composition, owed until it folds.
+                    self.adopted.insert(place.0);
+                    self.owed_compositions.insert(place.0, bound.through);
+                    self.compose_owed(place, merge).await?;
+                }
+                None => self.note_adopted(place),
+            }
             // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).
             self.reopen_row_expiry();
         }
@@ -565,9 +596,9 @@ impl ShardWriter {
         self.rebase(head)
     }
 
-    /// Whether this shard's catalog holds the files of the giver merged by the `Place` at `place`, re-admitted by
-    /// [`ShardWriter::readmit_merged`].
-    pub fn readmitted(&self, place: Version) -> bool { self.readmitted.contains(&place.0) }
+    /// Whether this shard's catalog holds the merge whose `Place` is at `place` composed (SHARD-v2 R60 P1 §3): durable in the
+    /// catalog, so a writer rebuilt by a replay that folded the `Adopted` answers it as the one that appended it.
+    pub fn composed(&self, place: Version) -> bool { self.head().catalog().merge_composed(place) }
 
     /// Notes the census this shard holds before it applies the tail of the `Place` at `place`, the first time only: a merge
     /// that crashed between the tail and the re-admission is repeated over a census that already counts the tail.
@@ -576,29 +607,31 @@ impl ShardWriter {
         self.census_before_merge.entry(place.0).or_insert(census);
     }
 
-    /// Re-admits every live file of `giver`, the head of the shard merging into this one, as this catalog's own at `at`
-    /// (SHARD-v1 §8 step 3, SHARD-v2 §2): the merge's catalog-only `Publish`, once per `Place` (`place`'s version). It is a
-    /// step of its own, judged by what this catalog holds, so a merge that crashed after `Adopted` and before this step
-    /// does it when repeated; a file already re-admitted is skipped. The merged census is the one noted before the tail
-    /// ([`ShardWriter::note_census_before`]) and the giver's; with none noted, this writer was rebuilt by a replay that
-    /// re-admitted from the `Adopted` and already merged it, so its census stands.
-    pub(crate) async fn readmit_merged(&mut self, place: Version, at: Version, giver: &HeadState) -> Result<()> {
-        if self.readmitted(place) {
-            return Ok(());
+    /// Composes the merge whose `Adopted` of the `Place` at `place` this writer appended and has not composed yet (SHARD-v2
+    /// R60 P1 §3): the one fold a replay of the `Adopted` folds ([`HeadState::composed_with_census`]), at the `Adopted`'s
+    /// version, from the giver's root `merge` names, and only then are the readers of the moved cells at or above the
+    /// `Place` released. A merge composed already, or none owed, changes nothing, so a merge repeated after a refusal here
+    /// composes once. The merged census is the one noted before the tail ([`ShardWriter::note_census_before`]) and the
+    /// giver's; with none noted, this writer was rebuilt by a replay that composed from the `Adopted`, and its census stands.
+    pub(crate) async fn compose_owed(&mut self, place: Version, merge: &MergeRoot<'_>) -> Result<()> {
+        let Some(&at) = self.owed_compositions.get(&place.0) else { return Ok(()) };
+        if !self.composed(place) {
+            let head = self.pipeline.durable().head().clone();
+            let giver = head.shard_root_head(merge.root).await?;
+            let census = match self.census_before_merge.get(&place.0) {
+                Some(before) => {
+                    let mut merged = before.clone();
+                    merged.readmit(merge.census.meta.census_fold())?;
+                    merged
+                }
+                None => head.meta.census_fold().clone(),
+            };
+            let composed = head.composed_with_census(place, at, &giver, census).await?;
+            self.rebase(composed)?;
         }
-        self.require_placed()?;
-        let census = match self.census_before_merge.get(&place.0) {
-            Some(before) => {
-                let mut merged = before.clone();
-                merged.readmit(giver.meta.census_fold())?;
-                merged
-            }
-            None => self.pipeline.durable().head().meta.census_fold().clone(),
-        };
-        let head = self.pipeline.durable().head().readmitted_with_census(at, giver, census).await?;
-        self.rebase(head)?;
         self.census_before_merge.remove(&place.0);
-        self.readmitted.insert(place.0);
+        self.owed_compositions.remove(&place.0);
+        self.progress.note_adopted(place);
         Ok(())
     }
 

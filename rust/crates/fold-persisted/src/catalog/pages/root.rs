@@ -15,8 +15,9 @@ use {
 use serde::Serialize;
 
 use super::{
-    BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, MetaPage, PAGE_FORMAT, PageCache,
-    PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage,
+    BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, MetaPage, PAGE_FORMAT, PAGE_FORMAT_MASKED, PageCache,
+    PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage, encode_table, known_format,
+    masks::{MaskedTail, MergeImage},
     TOP_PAGE_SEQ, TopMeta, TopPage, WireRef,
     census_pages::CensusPages, corrupt, decode, decode_schema, decode_top, encode, encode_schema, encode_top, root_name, sha256,
     shards::{ShardRoot, TopTail, WirePlace, WireShardRoot}, tables::{TableBody, TopTables},
@@ -97,6 +98,8 @@ pub(super) struct RootImage {
     /// On home's root, the root of roots: every other shard's newest root, in shard order. A database of one shard
     /// lists none.
     pub(super) shards: Vec<ShardRoot>,
+    /// On home's root, the merges pending and composed (SHARD-v2 R60 P1 §3); none on a database that never merged.
+    pub(super) merges: MergeImage,
 }
 
 impl RootImage {
@@ -104,7 +107,7 @@ impl RootImage {
         Self {
             database_id, version_line: database_id, at: Version(0), next_page: 0, fold: FoldImage::default(),
             head: HeadImage::default(), anchors: AnchorImage::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
-            places: None, shards: Vec::new(),
+            places: None, shards: Vec::new(), merges: MergeImage::default(),
         }
     }
 
@@ -274,7 +277,7 @@ impl InstalledImage {
         let bytes = store.fetch(root).await?;
         let mut weight = bytes.len();
         let mut top: TopPage = decode_top(&bytes)?;
-        if top.format != PAGE_FORMAT || top.database_id != root.name.space.bytes() {
+        if !known_format(top.format) || top.database_id != root.name.space.bytes() {
             return Err(corrupt("The catalog root belongs to another database id or page format"));
         }
         let (shards, places) = (top.shard_roots()?, top.places()?);
@@ -328,6 +331,14 @@ impl InstalledImage {
             .with_recorded_placements(page.placements)?;
         let mut tables = TopTables::from_wire(top.tables, &by_oid)?;
         tables.restore_pruning_frontiers(top.pruning_frontiers, &by_oid)?;
+        let merges = match top.masked.take() {
+            Some(masked) => {
+                let (merges, masked) = masked.into_parts()?;
+                tables.restore_masked(masked, &by_oid)?;
+                merges
+            }
+            None => MergeImage::default(),
+        };
         let mut sketches = BTreeMap::new();
         for sketch in top.sketches {
             let table = by_oid.get(&sketch.oid).filter(|table| schema.metadata(table).is_some())
@@ -364,7 +375,7 @@ impl InstalledImage {
         let census = CensusPages::read(store, top.census.map(WireRef::into_ref), &mut weight).await?;
         let image = RootImage {
             database_id: SpaceId(root.name.space.bytes()), version_line: SpaceId(top.version_line), at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
-            head, anchors, census, schema_page, stats_page, places, shards,
+            head, anchors, census, schema_page, stats_page, places, shards, merges,
         };
         Ok((Self { root: image, schema: Arc::new(schema), tables, sketches }, weight))
     }
@@ -447,6 +458,8 @@ impl BoundedCatalog {
         let mut next = self.clone();
         next.tables.clear_pruning_frontiers();
         next.root.anchors = AnchorImage::default();
+        // A child folds no merge of its parent's: the masks its files carry are theirs and come with them (SHARD-v2 R60 P1).
+        next.root.merges = MergeImage::default();
         next.root.database_id = child;
         next.root.version_line = child;
         next.root.next_page = 0;
@@ -461,15 +474,17 @@ impl BoundedCatalog {
         for table in self.tables() {
             let Some(body) = self.load_resident(table).await? else { continue };
             let slot = next.tables.get_mut(table).expect("a loaded table belongs to this catalog");
-            if slot.page.name.space == own && body.leaves.values().all(|page| page.name.space == own) {
+            if slot.page.name.space == own && body.leaves.values().chain(body.masks.values()).all(|page| page.name.space == own) {
                 continue;
             }
-            let leaves = body.leaves.iter().map(|(prefix, page)| {
+            let mut localized = |pages: &imbl::OrdMap<Vec<u8>, PageRef>| pages.iter().map(|(prefix, page)| {
                 let page = if page.name.space == own { *page } else { root.rename(page.digest) };
                 (prefix.clone(), page)
-            }).collect();
-            slot.page = root.name_page(&TablePage::of(&leaves));
-            slot.body = Some(Arc::new(TableBody { cat: body.cat.clone(), leaves }));
+            }).collect::<imbl::OrdMap<_, _>>();
+            let leaves = localized(&body.leaves);
+            let masks = localized(&body.masks);
+            slot.page = root.name_bytes(&encode_table(&TablePage::of(&leaves, &masks)));
+            slot.body = Some(Arc::new(TableBody { cat: body.cat.clone(), leaves, masks }));
         }
         if let Some(page) = root.schema_page.page.filter(|page| page.name.space != own) {
             root.schema_page.page = Some(root.rename(page.digest));
@@ -601,8 +616,9 @@ impl BoundedCatalog {
     pub fn top_digest(&self) -> Result<Digest> { self.top_page().map(|(_, digest)| digest) }
 
     fn top_page(&self) -> Result<(Bytes, Digest)> {
+        let masked = MaskedTail::of(&self.root.merges, self.tables.masked(&self.schema)?);
         let top = TopPage {
-            format: PAGE_FORMAT, database_id: self.root.database_id.0, version_line: self.root.version_line.0,
+            format: if masked.is_some() { PAGE_FORMAT_MASKED } else { PAGE_FORMAT }, database_id: self.root.database_id.0, version_line: self.root.version_line.0,
             at: self.root.at.0, next_page: self.root.next_page,
             fold: self.root.fold.clone(),
             head: if self.root.head.pages.is_empty() { TopMeta::Inline(self.root.head.bytes.as_ref().clone()) }
@@ -615,6 +631,7 @@ impl BoundedCatalog {
             tail: self.root.tail(),
             pruning_frontiers: self.tables.pruning_frontiers(&self.schema),
             anchors: self.root.anchors.page.map(WireRef::of),
+            masked,
         };
         let bytes = encode_top(&top)?;
         let digest = sha256(&bytes);

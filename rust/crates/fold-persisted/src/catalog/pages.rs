@@ -55,13 +55,15 @@ use sha2::{Digest as _, Sha256};
 
 use crate::catalog::Decision;
 
-use super::publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, TableCat, TableRetirement};
+use super::publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableRetirement};
+use rtdb_value::cell::CellMask;
 use rtdb_fold_core::publish_step::{accepts_erase_position, covers_cut};
 use crate::catalog::{AnchorTable, SketchDrop, SketchGeneration, TableCatalog};
 
 pub mod read;
 mod root;
 mod census_pages;
+mod masks;
 mod shards;
 mod sketch_images;
 mod tables;
@@ -72,11 +74,18 @@ use read::{PageCache, PageStore};
 use root::RootImage;
 use shards::{TopTail, WirePlace, WireShardRoot};
 use sketch_images::{SketchImages, SketchPage, TopSketch};
+use masks::{MaskPage, MaskedTail};
 use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
 const PAGE_FORMAT: u32 = 27;
+/// The format of a top page that holds an owned-cells mask or a merge (SHARD-v2 R60 P1 §5): every part follows its
+/// positional fields, whatever it records, then the [`MaskedTail`]. A binary that predates it refuses the root.
+const PAGE_FORMAT_MASKED: u32 = 28;
+
+/// Whether a top page of `format` is one this binary reads.
+fn known_format(format: u32) -> bool { matches!(format, PAGE_FORMAT | PAGE_FORMAT_MASKED) }
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
@@ -141,9 +150,11 @@ pub struct CatalogChanges {
     pub added_objects: BTreeSet<ObjectName>,
 }
 
-/// A table's page and its leaf pages.
+/// A table's page, its leaf pages and its mask pages.
 fn table_pages(slot: Option<&TableSlot>, body: Option<&TableBody>) -> HashSet<PageRef> {
-    slot.map(|slot| slot.page).into_iter().chain(body.into_iter().flat_map(|body| body.leaves.values().copied())).collect()
+    slot.map(|slot| slot.page).into_iter()
+        .chain(body.into_iter().flat_map(|body| body.leaves.values().chain(body.masks.values()).copied()))
+        .collect()
 }
 
 /// Every object a live file of the table's leaves names: its data, its metadata and each derived file.
@@ -222,12 +233,19 @@ impl CatalogDelta {
             }
         }
         for table in tables {
-            let Some(page): Option<TablePage> = delta_page(&pages, table)? else { continue };
+            let Some(bytes) = delta_bytes(&pages, table)? else { continue };
+            let page = decode_table(bytes)?;
             let leaves: Vec<_> = page.leaves.into_iter().map(|(_, leaf)| leaf.into_ref()).collect();
-            edges.insert(table.name, leaves.iter().copied().map(PageRef::edge).collect());
+            let masks: Vec<_> = page.masks.into_iter().map(|(_, mask)| mask.into_ref()).collect();
+            edges.insert(table.name, leaves.iter().chain(&masks).copied().map(PageRef::edge).collect());
             for leaf in leaves {
                 let Some(page): Option<LeafPage> = delta_page(&pages, leaf)? else { continue };
                 edges.insert(leaf.name, page.life_edges()?);
+            }
+            for mask in masks {
+                if delta_page::<MaskPage>(&pages, mask)?.is_some() {
+                    edges.insert(mask.name, Vec::new());
+                }
             }
         }
         if edges.len() != pages.len() {
@@ -364,6 +382,8 @@ pub struct TableTries {
     source_catalogs: BTreeMap<ObjectName, SpaceId>,
     /// The position a fork or restore cap judges each of `files` at, in the same order.
     capped_at: Vec<Version>,
+    /// The cells each of `files` is read at, `None` for its whole span, in the same order (SHARD-v2 R60 P1 §5).
+    owned: Vec<Option<CellMask>>,
     last_erase: Option<Version>,
 }
 
@@ -385,6 +405,7 @@ impl TableTries {
             admitted: live().map(admitted).collect(),
             source_catalogs: live().filter_map(|file| Some((file.meta().object.name, life(file)?.source_catalog))).collect(),
             capped_at: live().map(capped_at).collect(),
+            owned: live().map(|file| body.and_then(|body| body.cat.owned_of(&file.meta().object.name)?.owned.clone())).collect(),
             last_erase }
     }
     /// The view through `successors`: each file's descriptor as the reading database opens it. The catalog's own names
@@ -414,6 +435,14 @@ impl TableTries {
     /// The position a fork or restore cap judges each of [`TableTries::files`] at, in the same order: an inherited
     /// file's data-through, or the admission of one this catalog's database id admitted.
     pub fn capped_at(&self) -> &[Version] { &self.capped_at }
+    /// The cells each of [`TableTries::files`] is read at, in the same order: `None` for a file read whole, as every file
+    /// of a database never placed is; a masked file's rows outside its mask belong to no state of this catalog
+    /// (SHARD-v2 R60 P1 §5).
+    pub fn owned(&self) -> &[Option<CellMask>] { &self.owned }
+    /// The cells the file `name` is read at, `None` for its whole span or for a file this view does not hold.
+    pub fn owned_of(&self, name: &ObjectName) -> Option<CellMask> {
+        self.files.iter().position(|file| file.object.name == *name).and_then(|index| self.owned[index].clone())
+    }
     /// The table's latest erase, the witness a publication consuming a tainted file names.
     pub fn last_erase(&self) -> Option<Version> { self.last_erase }
 }
@@ -440,7 +469,7 @@ impl BoundedCatalog {
         let name = file.meta().object.name;
         let at = self.at();
         let life = Life { admitted: at, removed: None, first: Version(1), producer: self.database_id(), source_catalog: self.root.version_line };
-        let leaf = Leaf { live: OrdMap::unit(name, file), life: OrdMap::unit(name, life) };
+        let leaf = Leaf { live: OrdMap::unit(name, file), life: OrdMap::unit(name, life), masks: OrdMap::new() };
         let cat = TableCat { leaves: OrdMap::unit(Vec::new(), Arc::new(leaf)), flushed: at, last_write: at, ..TableCat::default() };
         next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache);
         Ok(next)
@@ -573,6 +602,8 @@ impl BoundedCatalog {
         let mut next = self.clone();
         if next.root.database_id != database_id {
             next.tables.clear_pruning_frontiers();
+            // The merges are the catalog's that folded their `Place` records; the masks are the files' own and carry over.
+            next.root.merges = masks::MergeImage::default();
         }
         next.root.database_id = database_id;
         next
@@ -609,11 +640,13 @@ impl BoundedCatalog {
     /// Admits a new publication before the writer appends it. Horizon jobs name all retained files live at their base.
     pub fn decide(&self, at: Version, record: &PublishRecord) -> Decision {
         let publication = record.publication();
-        let cat = match self.published_table(record).and_then(|table| self.tables.table_cat(table, &self.store, &self.cache)) {
-            Ok(cat) => cat,
+        let (table, cat) = match self.published_table(record)
+            .and_then(|table| Ok((table, self.tables.table_cat(table, &self.store, &self.cache)?)))
+        {
+            Ok(found) => found,
             Err(refusal) => return refusal.0,
         };
-        let decision = cat.decide(at, self.root.database_id, record);
+        let decision = cat.decide(at, self.root.database_id, record, self.merge_fence(table));
         if decision == Decision::Applied && publication.horizon.is_some() && let Some(name) = cat.life().filter(|(name, life)| {
             covers_cut(life.admitted_in(self.root.database_id).0, life.removed.map(|removed| removed.0), publication.base.0)
                 && !publication.inputs.contains(name)
@@ -623,19 +656,57 @@ impl BoundedCatalog {
         decision
     }
 
-    /// The catalog-only `Publish` of a merge (SHARD-v1 §8 step 3) folded at `at`: re-admits every live file of `table` in
-    /// `giver`, the catalog of the shard merging into this one, as this catalog's own ([`TableCat::readmit`]).
-    /// `giver`'s table must be resident, as [`BoundedCatalog::tries`] leaves it, and so must this catalog's. This
-    /// catalog's registry holds the table, since definitions are global records every shard applies.
-    pub fn readmit(&self, at: Version, table: &TableRef, giver: &BoundedCatalog) -> std::result::Result<Self, CatalogRefusal> {
+    /// The fence the merges pending in this catalog put on `table`'s publications (SHARD-v2 R60 P1 §3, R1): none for a
+    /// table placed at `Home`, which has no cells to move.
+    fn merge_fence(&self, table: &TableRef) -> MergeFence<'_> {
+        if self.schema.placement(table).is_home() { MergeFence::NONE } else { MergeFence::of(&self.root.merges.pending) }
+    }
+
+    /// This catalog with the merge whose `Place` at `place` moves `moved` into it pending (SHARD-v2 R60 P1 §3): folded at
+    /// the `Place`, so every publication fenced by it is refused `MergePending` until the merge's `Adopted` composes it.
+    /// Nothing where `moved` is empty, so a `Place` that moves no cell another shard owned leaves the bytes as they were.
+    pub fn with_pending_merge(&self, place: Version, moved: CellMask) -> Self {
+        if moved.is_empty() || self.root.merges.composed.contains_key(&place) { return self.clone(); }
+        let mut next = self.clone();
+        next.root.merges.pending.insert(place, moved);
+        next
+    }
+
+    /// The merges pending in this catalog: each `Place`'s version and the cells it moves into it.
+    pub fn pending_merges(&self) -> &BTreeMap<Version, CellMask> { &self.root.merges.pending }
+
+    /// Whether the merge whose `Place` is at `place` was composed into this catalog, at its `Adopted`.
+    pub fn merge_composed(&self, place: Version) -> bool { self.root.merges.composed.contains_key(&place) }
+
+    /// A merge's composition at its `Adopted` (SHARD-v2 R60 P1 §3), folded at `at`, the `Adopted`'s version, for the merge
+    /// pending at `place`, out of `giver`: the giver's root that the `Adopted` names. Every table of either catalog is
+    /// composed ([`TableCat::compose_merge`]) under the cells the merge moves, none for a table placed at `Home`; the merge
+    /// leaves the pending set and joins the composed one, in the same fold. A merge composed already changes nothing, so a
+    /// replay folding an `Adopted` a root's image composed is the identity; a `place` pending nowhere is refused
+    /// `MergeNotPending`. Every table must be resident in both catalogs, as [`BoundedCatalog::tries`] leaves it, and this
+    /// catalog's registry holds each, since definitions are global records every shard applies.
+    pub fn compose_merge(&self, at: Version, place: Version, giver: &BoundedCatalog) -> std::result::Result<Self, CatalogRefusal> {
+        if self.merge_composed(place) { return Ok(self.clone()); }
+        let moved = self.root.merges.pending.get(&place).cloned().ok_or(CatalogRefusal(Decision::MergeNotPending(place)))?;
         let mut next = self.clone();
         next.root.at = at;
-        next.require_registered(std::iter::once(table))?;
-        let given = giver.tables.table_cat(table, &giver.store, &giver.cache)?;
-        let cat = self.tables.table_cat(table, &self.store, &self.cache)?
-            .readmit(at, self.root.database_id, &given, giver.root.database_id)?;
-        next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache);
-        next.tables.edit_scalars(table, |scalars| Scalars { pruned_through: None, ..scalars });
+        let tables: BTreeSet<TableRef> = self.tables.keys().chain(giver.tables.keys()).cloned().collect();
+        next.require_registered(tables.iter())?;
+        for table in &tables {
+            if self.retirement(table).is_some() { continue; }
+            let moved = if next.schema.placement(table).is_home() { CellMask::default() } else { moved.clone() };
+            let given = match giver.tables.get(table) {
+                Some(slot) if slot.scalars.retired.is_none() => Some(giver.tables.table_cat(table, &giver.store, &giver.cache)?),
+                _ => None,
+            };
+            let own = self.tables.table_cat(table, &self.store, &self.cache)?;
+            let cat = own.compose_merge(at, place, self.root.database_id, &moved, given.as_ref().map(|given| (given, giver.root.database_id)));
+            if cat == own { continue; }
+            next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache);
+            next.tables.edit_scalars(table, |scalars| Scalars { pruned_through: None, ..scalars });
+        }
+        next.root.merges.pending.remove(&place);
+        next.root.merges.composed.insert(place, at);
         Ok(next)
     }
 
@@ -648,7 +719,8 @@ impl BoundedCatalog {
         match e {
             CatalogEvent::Publish(record) => {
                 let table = self.published_table(record)?;
-                let cat = self.tables.table_cat(table, &self.store, &self.cache)?.publish(at, self.root.database_id, self.root.version_line, record)?;
+                let cat = self.tables.table_cat(table, &self.store, &self.cache)?
+                    .publish(at, self.root.database_id, self.root.version_line, record, self.merge_fence(table))?;
                 next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache);
                 if let Some(horizon) = record.pruning_horizon() {
                     next.tables.edit_scalars(table, |scalars| Scalars {
@@ -886,6 +958,9 @@ struct TopPage {
     /// anchors a unit, so a database never placed writes the bytes it wrote before.
     #[serde(skip)]
     anchors: Option<WireRef>,
+    /// The merges and masked counts of a [`PAGE_FORMAT_MASKED`] page (SHARD-v2 R60 P1 §5), present exactly in that format.
+    #[serde(skip)]
+    masked: Option<MaskedTail>,
 }
 
 impl TopPage {
@@ -970,13 +1045,45 @@ enum TopMeta { Inline(Vec<u8>), Paged(Vec<WireRef>) }
 #[derive(Serialize, Deserialize)]
 struct MetaPage { bytes: Vec<u8> }
 
+/// A table page: its leaf pages by IID partition prefix, then, only where some leaf masks a file, the mask page of each
+/// such leaf by the same prefix (SHARD-v2 R60 P1 §5), so a table no merge composed keeps the bytes it had before masks.
 #[derive(Serialize, Deserialize)]
-struct TablePage { leaves: Vec<(Vec<u8>, WireRef)> }
+struct TablePage {
+    leaves: Vec<(Vec<u8>, WireRef)>,
+    #[serde(skip)]
+    masks: Vec<(Vec<u8>, WireRef)>,
+}
 
 impl TablePage {
-    fn of(leaves: &OrdMap<Vec<u8>, PageRef>) -> Self {
-        Self { leaves: leaves.iter().map(|(prefix, page)| (prefix.clone(), WireRef::of(*page))).collect() }
+    fn of(leaves: &OrdMap<Vec<u8>, PageRef>, masks: &OrdMap<Vec<u8>, PageRef>) -> Self {
+        let wire = |pages: &OrdMap<Vec<u8>, PageRef>| pages.iter().map(|(prefix, page)| (prefix.clone(), WireRef::of(*page))).collect();
+        Self { leaves: wire(leaves), masks: wire(masks) }
     }
+}
+
+/// A table page's bytes: its leaves, then its mask pages only where it names one.
+fn encode_table(page: &TablePage) -> Bytes {
+    let mut bytes = bincode::serialize(page).expect("catalog pages are plain data and always encode");
+    if !page.masks.is_empty() {
+        bincode::serialize_into(&mut bytes, &page.masks).expect("catalog pages are plain data and always encode");
+    }
+    Bytes::from(bytes)
+}
+
+/// The table page [`encode_table`] wrote: mask pages, where present, each of a leaf the page names, in prefix order.
+fn decode_table(bytes: &[u8]) -> Result<TablePage> {
+    let mut rest = bytes;
+    let mut page: TablePage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+    if !rest.is_empty() {
+        page.masks = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+        let leaves: BTreeSet<&Vec<u8>> = page.leaves.iter().map(|(prefix, _)| prefix).collect();
+        if !rest.is_empty() || page.masks.is_empty() || !page.masks.windows(2).all(|pair| pair[0].0 < pair[1].0)
+            || page.masks.iter().any(|(prefix, _)| !leaves.contains(prefix))
+        {
+            return Err(corrupt("A table page's mask pages are malformed"));
+        }
+    }
+    Ok(page)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1088,6 +1195,14 @@ fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
 fn encode_top(page: &TopPage) -> Result<Bytes> {
     let fault = |error: bincode::Error| Anomaly::from_code(crate::errors::PAGE_ENCODE, error.to_string());
     let mut bytes = bincode::serialize(page).map_err(fault)?;
+    // A masked page writes every part, whatever it records, then its merges (SHARD-v2 R60 P1 §5).
+    if let Some(masked) = &page.masked {
+        bincode::serialize_into(&mut bytes, &page.tail).map_err(fault)?;
+        bincode::serialize_into(&mut bytes, &page.pruning_frontiers).map_err(fault)?;
+        bincode::serialize_into(&mut bytes, &page.anchors).map_err(fault)?;
+        bincode::serialize_into(&mut bytes, masked).map_err(fault)?;
+        return Ok(Bytes::from(bytes));
+    }
     if !page.tail.is_empty() || !page.pruning_frontiers.is_empty() || page.anchors.is_some() {
         bincode::serialize_into(&mut bytes, &page.tail).map_err(fault)?;
     }
@@ -1105,6 +1220,18 @@ fn encode_top(page: &TopPage) -> Result<Bytes> {
 fn decode_top(bytes: &[u8]) -> Result<TopPage> {
     let mut rest = bytes;
     let mut page: TopPage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+    if page.format == PAGE_FORMAT_MASKED {
+        page.tail = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+        page.pruning_frontiers = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+        page.anchors = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+        page.masked = Some(bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?);
+        if !rest.is_empty() || page.tail.places.as_ref().is_some_and(Vec::is_empty) || page.tail.shards.as_ref().is_some_and(Vec::is_empty)
+            || !page.pruning_frontiers.windows(2).all(|pair| pair[0].0 < pair[1].0)
+        {
+            return Err(corrupt("A masked top page is malformed"));
+        }
+        return Ok(page);
+    }
     if page.format != PAGE_FORMAT {
         return Err(corrupt("The catalog root uses a retired page format"));
     }
@@ -1403,7 +1530,7 @@ mod tests {
             let page = output(seq);
             read::CacheKey { page: PageRef { name: page.name, digest: page.digest }, lineage: [0; 32] }
         };
-        let body = || Arc::new(TableBody { cat: TableCat::default(), leaves: OrdMap::new() });
+        let body = || Arc::new(TableBody { cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() });
         cache.insert_table(page(1), &body(), 4);
         assert_eq!((cache.retained_bytes(), budget.used_bytes()), (4, 4), "the cache's bytes are the budget's");
 
@@ -1426,7 +1553,7 @@ mod tests {
         let original = read::CacheKey { page, lineage: [1; 32] };
         let other_lineage = read::CacheKey { page, lineage: [2; 32] };
         let other_digest = read::CacheKey { page: PageRef { digest: [9; 32], ..page }, lineage: [1; 32] };
-        let make_body = || Arc::new(TableBody { cat: TableCat::default(), leaves: OrdMap::new() });
+        let make_body = || Arc::new(TableBody { cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() });
         let body = make_body();
         cache.insert_table(original, &body, 1);
 
@@ -1946,30 +2073,73 @@ mod tests {
         assert!(decode_top(&encode_top(&retired).unwrap()).is_err());
     }
 
+    /// The registry with [`table`] placed by a column, so a merge moves cells of it.
+    fn placed_registry() -> TableCatalog {
+        registry().with_placement(&table(), &rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() }).unwrap()
+    }
+
+    /// The upper half of the cell space.
+    fn upper_cells() -> CellMask { CellMask::of([rtdb_value::cell::CellRange::new(1 << 63, None).unwrap()]) }
+
     #[tokio::test]
-    async fn a_merge_re_admits_the_giver_s_files_as_this_catalog_s_own() {
+    async fn a_merge_composes_once_at_its_adopted_and_its_masks_and_merges_survive_a_round_trip() {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
         let names = rtdb_keys::memory::object_name_key();
-        let giver = BoundedCatalog::empty(shard_catalog_id(database_id(), ShardId(1)), registry(), store.clone(), names.clone(), Arc::clone(&cache))
+        let giver = BoundedCatalog::empty(shard_catalog_id(database_id(), ShardId(1)), placed_registry(), store.clone(), names.clone(), Arc::clone(&cache))
             .step(Version(3), &flush(0, 1, 100)).unwrap();
-        assert_eq!(giver.tries(&table()).await.unwrap().admitted(), &[Version(3)]);
-        let home = BoundedCatalog::empty(database_id(), registry(), store.clone(), names, cache);
-        let merged = home.readmit(Version(5), &table(), &giver).unwrap();
+        let empty = BoundedCatalog::empty(database_id(), placed_registry(), store.clone(), names.clone(), Arc::clone(&cache));
+        let home = empty.step(Version(2), &flush(0, 1, 101)).unwrap();
+        assert_eq!(home.compose_merge(Version(5), Version(4), &giver).unwrap_err(), CatalogRefusal(Decision::MergeNotPending(Version(4))),
+            "an Adopted composes only a merge whose Place folded");
+        let pending = home.with_pending_merge(Version(4), upper_cells());
+        let compaction = Publication { table_oid: oid(&table()), base: Lsn(4), inputs: vec![output(101).name], tail: None,
+            outputs: vec![output(102)], drop_markers_below: None, absorbs_erase: None, horizon: None };
+        let compaction = PublishRecord::new(&compaction, vec![l0(102)]).unwrap();
+        assert_eq!(pending.decide(Version(5), &compaction), Decision::MergePending(Version(4)),
+            "a publication over a file from before the Place is fenced while the merge is pending");
+        let merged = pending.compose_merge(Version(5), Version(4), &giver).unwrap();
+        assert!(merged.merge_composed(Version(4)) && merged.pending_merges().is_empty());
         assert_eq!(merged.at(), Version(5));
-        assert_eq!(merged.tries(&table()).await.unwrap().admitted(), &[Version(5)], "the giver's file is admitted here at the merge");
-        assert_eq!(merged.readmit(Version(6), &table(), &giver).unwrap_err(), CatalogRefusal(Decision::AlreadyApplied));
+        let tries = merged.tries(&table()).await.unwrap();
+        let admitted: BTreeMap<u64, Version> = tries.files().iter().map(|file| file.object.name.seq).zip(tries.admitted().iter().copied()).collect();
+        assert_eq!(admitted, BTreeMap::from([(100, Version(5)), (101, Version(2))]), "the giver's file is admitted here at the Adopted");
+        assert_eq!(merged.compose_merge(Version(6), Version(4), &giver).unwrap().top_digest().unwrap(), merged.top_digest().unwrap(),
+            "a merge composed already composes nothing again");
+
+        let root = written(&merged, &empty, &store).await;
+        let installed = BoundedCatalog::install(root, store.clone(), names, Arc::clone(&cache)).await.unwrap();
+        assert!(installed.merge_composed(Version(4)));
+        assert_eq!(installed.top_digest().unwrap(), merged.top_digest().unwrap(), "the masked format reads back to the image it wrote");
+        let view = installed.tries(&table()).await.unwrap();
+        let owned: BTreeMap<u64, Option<CellMask>> = view.files().iter().map(|file| file.object.name.seq).zip(view.owned().iter().cloned()).collect();
+        assert_eq!(owned, BTreeMap::from([(100, Some(upper_cells())), (101, Some(CellMask::of([rtdb_value::cell::CellRange::new(0, Some(1 << 63)).unwrap()])))]),
+            "each file reads back the cells it is read at");
     }
 
     #[tokio::test]
-    async fn a_file_keeps_its_source_catalog_across_readmission_reopen_and_fork() {
+    async fn a_never_placed_catalog_writes_the_unmasked_format() {
+        let empty = BoundedCatalog::empty(
+            database_id(), registry(), rtdb_unit_store::memory::writer(),
+            rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)),
+        );
+        let flushed = empty.step(Version(2), &flush(0, 1, 101)).unwrap();
+        let delta = flushed.write_delta(&empty, Lsn(2)).unwrap();
+        let (_, top) = delta.pages.last().unwrap();
+        assert_eq!(decode_top(top).unwrap().format, PAGE_FORMAT, "N = 1 writes the bytes it wrote before masks");
+        assert_eq!(flushed.with_pending_merge(Version(1), CellMask::default()).top_digest().unwrap(), flushed.top_digest().unwrap(),
+            "a Place that moves no cell pends no merge");
+    }
+
+    #[tokio::test]
+    async fn a_file_keeps_its_source_catalog_across_composition_reopen_and_fork() {
         let store = rtdb_unit_store::memory::writer();
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
         let names = rtdb_keys::memory::object_name_key();
         let origin = shard_catalog_id(database_id(), ShardId(1));
-        let home = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
+        let home = BoundedCatalog::empty(database_id(), placed_registry(), store.clone(), names.clone(), Arc::clone(&cache));
         let giver = home.with_catalog_id(origin).step(Version(3), &flush(0, 1, 100)).unwrap();
-        let merged = home.readmit(Version(5), &table(), &giver).unwrap();
+        let merged = home.with_pending_merge(Version(4), CellMask::all()).compose_merge(Version(5), Version(4), &giver).unwrap();
         let root = written(&merged, &home, &store).await;
         let reopened = BoundedCatalog::install(root, store, names, cache).await.unwrap();
         let name = output(100).name;

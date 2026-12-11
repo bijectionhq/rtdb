@@ -28,6 +28,7 @@ use super::home_side::{BatchGranted, CallKey, HomeSide, LocalHome, Report, Submi
 use super::port::{Bound, CommittedFrame, FrameBatch, Forwarded, GrantAsk, Granted, Registration, Reopened, ShardPort, StreamRound, XactAsk};
 use super::xacts::XactEnd;
 use super::{FailedOver, Home, Merged, ShardFlush, ShardWriter, StreamTail, give_back, retire, successor_node};
+use super::writer::MergeRoot;
 
 /// Creates, takes over and disposes of the shards' own Logkeeper databases (SHARD-v1 §9 stage 2).
 #[async_trait::async_trait]
@@ -724,10 +725,15 @@ pub async fn own_tail(log: &dyn HomeLog, shard: ShardId, after: Version, through
     Ok(log.stream_end(shard, after).await?.into_iter().filter(|frame| frame.version <= through).collect())
 }
 
-/// Merges `giver`, a shard whose stream lives in its own database, into home (SHARD-v1 §8, SHARD-v2 §2): home appends
-/// `Place{R_B -> H}`; once the giver is complete through it, home's writer takes over the giver's tail above its root,
-/// read from the giver's own log, as a copied `Adopted`, and re-admits the giver's files by `Place` with no copy of
-/// them; the giver ends, home appends `Stream{shard -> nil}`, and the giver's database is disposed of (TERM-v1).
+/// Merges `giver`, a shard whose stream lives in its own database, into home (SHARD-v1 §8, SHARD-v2 §2, R60 P1 §3): home
+/// appends `Place{R_B -> H}`; once the giver is complete through it, home's writer takes over the giver's tail above its
+/// root, read from the giver's own log, as a copied `Adopted` naming that root, and composes the giver's files into its
+/// catalog at the `Adopted` with no copy of them; the giver ends, home appends `Stream{shard -> nil}`, and the giver's
+/// database is disposed of (TERM-v1).
+///
+/// The giver's root `giver_root` is the one home's root of roots lists, at a frontier at or above the giver's last adopted
+/// `Place` (M0); a merge without one is refused [`MERGE_GIVER_UNROOTED`](crate::errors::MERGE_GIVER_UNROOTED) before its
+/// `Place`, with nothing durable, and the giver flushes and home publishes before it is asked again.
 ///
 /// The giver flushes first where its tail is long: a copied tail carries at most `unpublished` bytes, `U`, past which it
 /// is refused [`SHARD_TAIL_OVER_U`] before anything is adopted, and a tail transaction at or below home's head is refused [`SHARD_TAIL_BELOW_HEAD`](super::SHARD_TAIL_BELOW_HEAD).
@@ -742,25 +748,22 @@ pub async fn merge_own_into_home(
     if own.database() != port.database() || home_writer.shard() != ShardId::HOME {
         return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A merge moves a shard's own stream into home's"));
     }
-    // Nothing durable before the re-admission is known to fold: a refused one after the `Place` or the `Adopted` leaves home
-    // serving the moved cells without the giver's flushed files (R60 P1).
-    require_readmittable(home_writer.head(), giver.head(), shard).await?;
+    let giver_root = merge_root(home, shard, giver_root.as_ref())?.clone();
     let handoff = give_back(home, &mut giver, home_writer).await?;
     finish_merge_own(home, port, databases, giver, home_writer, giver_root, unpublished, handoff, flush).await
 }
 
-/// Refuses [`MERGE_UNSUPPORTED_AFTER_FLUSH`](crate::errors::MERGE_UNSUPPORTED_AFTER_FLUSH) when home's catalog, `home`,
-/// would refuse to re-admit the files of `giver`, the head of `shard` merging into it ([`HeadState::readmit_refusal`]): run
-/// dry before a merge's first durable step, its `Place`, and again before its `Adopted`, so a merge whose re-admission
-/// cannot fold writes nothing and the database stays sharded and serving (R60 P1). The refusal names `OutputNotFresh`
-/// where a receiver split off home flushed a file beside the files it lists under home's names; any other refusal is
-/// refused the same way, since none may land after the `Adopted`.
-pub(super) async fn require_readmittable(home: &HeadState, giver: &HeadState, shard: ShardId) -> Result<()> {
-    match home.readmit_refusal(giver).await? {
-        None => Ok(()),
-        Some(decision) => Err(Anomaly::from_code(crate::errors::MERGE_UNSUPPORTED_AFTER_FLUSH, format!(
-            "Shard {} cannot merge into home: home's catalog refuses to re-admit its files ({decision:?}); it stays placed and \
-             serving until the masked composition of R60 P1 merges a receiver that flushed beside the files it inherited",
+/// The giver's root a merge of `shard` composes from (SHARD-v2 R60 P1 §3, M0): `listed`, the root home's root of roots
+/// lists for it, at a frontier at or above the giver's last adopted `Place`, so the root answers every cell the giver
+/// holds from that `Place` up to its frontier. Refused [`MERGE_GIVER_UNROOTED`](crate::errors::MERGE_GIVER_UNROOTED)
+/// (Busy) otherwise, before anything of the merge is durable: the giver flushes, home publishes, and the merge is asked again.
+pub(super) fn merge_root<'a>(home: &Home, shard: ShardId, listed: Option<&'a ShardRoot>) -> Result<&'a ShardRoot> {
+    let last_place = home.placement().adopted_places(shard).max().unwrap_or(0);
+    match listed {
+        Some(root) if root.frontier.0 >= last_place => Ok(root),
+        _ => Err(Anomaly::from_code(crate::errors::MERGE_GIVER_UNROOTED, format!(
+            "Shard {} cannot merge into home before home's root of roots lists a root of it at or above its last adopted Place \
+             (version {last_place}): flush it, publish the root of roots, and merge again",
             shard.0,
         ))),
     }
@@ -773,7 +776,7 @@ pub(super) async fn require_readmittable(home: &HeadState, giver: &HeadState, sh
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn finish_merge_own(
     home: &Arc<Home>, port: &OwnLogPort, databases: &dyn ShardDatabases, giver: ShardWriter, home_writer: &mut ShardWriter,
-    giver_root: Option<rtdb_fold_persisted::catalog::ShardRoot>, unpublished: u64, handoff: super::Handoff,
+    giver_root: ShardRoot, unpublished: u64, handoff: super::Handoff,
     flush: Option<&dyn ShardFlush>,
 ) -> Result<Merged> {
     use rtdb_format::log_record::{Record, shard::ShardRecord};
@@ -784,12 +787,15 @@ pub(super) async fn finish_merge_own(
     }
     // An `Adopted` a replay finds is one whose carries were published first, so a merge repeated past it has them durable.
     let mut carries_durable = home_writer.adopted(handoff.place);
+    let merge = MergeRoot { root: &giver_root, census: giver.head() };
     let adopted = if home_writer.adopted(handoff.place) {
+        // A composition refused after the `Adopted` was durable is owed, and folds now (R60 P1 §3).
+        home_writer.compose_owed(handoff.place, &merge).await?;
         None
     } else {
-        // A merge resumed past its `Place` appends its `Adopted` only over a re-admission the catalog folds (R60 P1).
-        require_readmittable(home_writer.head(), giver.head(), shard).await?;
-        let frames = own_tail(port.log().as_ref(), shard, giver.head().catalog().frontier(), handoff.place).await?;
+        // The tail is the giver's frames above the root the `Adopted` names, so the root and the tail answer every
+        // version of the moved cells once (R60 P1 §3).
+        let frames = own_tail(port.log().as_ref(), shard, giver_root.frontier, handoff.place).await?;
         let tail = copied_within(&frames, unpublished)?;
         home_writer.note_census_before(handoff.place);
         home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;
@@ -799,13 +805,13 @@ pub(super) async fn finish_merge_own(
         let carried = home_writer.carry_staged_parts(giver.head(), handoff.place, &handoff.places).await? || carried;
         // The carries reach home's root, published, before the `Adopted` that a replay would otherwise find without them.
         carries_durable = home_writer.publish_carries(flush, carried).await?;
-        let root = giver_root.as_ref().map(|root| root.root.digest);
-        home_writer.append_adopted(handoff.place, shard, root, tail).await?
+        // The `Adopted` composes the giver's root into home's catalog as it folds (R60 P1 §3), before anything ends the giver.
+        home_writer.append_merge_adopted(handoff.place, shard, &merge, tail).await?
     };
-    // The re-admission is a step of its own, done whether or not this call adopted the tail: a merge that crashed between
-    // the two finds the files absent from home's catalog and re-admits them (SHARD-v2 §2).
-    let at = adopted.as_ref().map_or(handoff.place, |bound| bound.through);
-    home_writer.readmit_merged(handoff.place, at, giver.head()).await?;
+    if !home_writer.composed(handoff.place) {
+        return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
+            "The giver is ended only once home's catalog composed the merge its Adopted names"));
+    }
     let ended = retire(giver, home_writer)?;
     home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;
     // The giver is the only copy of the carries until home's root holds them: it is disposed of only once they are durable.

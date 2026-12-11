@@ -76,7 +76,7 @@ impl SegmentCompactor {
 }
 
 /// One input as the merge reads it; `cap` is the fork cap of a fork ancestor's file, [`crate::CompactionInput::cap`].
-struct InputSegment { key: TrieKey, data: PrimaryReader, cap: Option<ForkCap> }
+struct InputSegment { key: TrieKey, data: PrimaryReader, cap: Option<ForkCap>, owned: Option<Arc<rtdb_value::cell::CellMask>> }
 
 struct InputMetadata {
     file: MetadataFile,
@@ -556,7 +556,7 @@ impl SegmentCompactor {
             metadata.push(open_metadata(&self.store, &meta_key, Some(&metadata_object), spill,
                 metadata_size, &self.memory, retained_metadata, cancellation, None).await?);
             let data = data.read(&self.memory, cancellation, Ok)?;
-            inputs.push(InputSegment { key, data, cap: input.cap() });
+            inputs.push(InputSegment { key, data, cap: input.cap(), owned: input.trie().owned.clone() });
         }
         let include_origins = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::EVENT_ORIGIN_FIELD).is_ok());
         if inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::ENTITY_KEY_FIELD).is_ok()) {
@@ -634,6 +634,11 @@ impl SegmentCompactor {
                 // capped event.
                 if let Some(cap) = input.cap {
                     events.retain(|event| !cap.hides(&event.header()));
+                }
+                // A masked input's rows outside its mask are another file's (SHARD-v2 R60 P1 §5): dropped before every
+                // other rule, erases included, so the output carries no mask and no masked-out row needs an erase witness.
+                if let Some(owned) = &input.owned {
+                    events.retain(|event| owned.holds(rtdb_value::cell::Cell::At(event.header().iid.cell())));
                 }
                 if input.key.level() == 0 && needs_same_time_resolution(&events) {
                     let (resolved, reservations) = resolve_same_time(&events, &self.memory)?;
@@ -953,7 +958,7 @@ mod tests {
             (TableRef::new("public", "docs"), RecencyMode::Partition),
         ] {
             let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
-            let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None }];
+            let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None }];
             let job = CompactionJob {
                 table, base: Version(4), inputs: Vec::new(), part: Vec::new(),
                 output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
@@ -998,7 +1003,7 @@ mod tests {
         let schema = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false,
             include_positions: rows.iter().any(|row| row.position.is_some()) };
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
-        let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap }];
+        let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap, owned: None }];
         let job = CompactionJob {
             table: TableRef::new("xt", "idempotency_receipts"), base: Version(4), inputs: Vec::new(), part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -1054,7 +1059,7 @@ mod tests {
         let mut erased = LineageErasures::default();
         erased.close_units([UnitDigest::of(b"gone").0], Timestamp(100));
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
-        let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None }];
+        let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None }];
         let job = CompactionJob {
             table: TableRef::new("public", "docs"), base: Version(5), inputs: Vec::new(), part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -1116,7 +1121,7 @@ mod tests {
         let input = crate::job::tests::input(1, rtdb_format::trie::FileClass::Current, None);
         assert!(input.admitted() < Version(5), "the input is tainted by the erase");
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
-        let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None }];
+        let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None }];
         let job = CompactionJob {
             table, base: Version(5), inputs: vec![input], part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,

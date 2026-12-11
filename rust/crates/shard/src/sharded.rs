@@ -39,7 +39,7 @@ use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Lsn, Version}, ti
 use rtdb_writer::{Parked, WriterCore, flush::Publications};
 use super::lane::{Job, Lane, Queue, Reply, Routes, Work};
 use super::fork::placed_ranges;
-use super::own_log::{require_readmittable, stage_adoption};
+use super::own_log::stage_adoption;
 use super::runtime::{RuntimeCore as _, ShardFactory};
 use super::own_db::OwnDbCore as _;
 use super::{
@@ -54,8 +54,6 @@ mod publication;
 pub(crate) use publication::GuardKeys;
 mod restore;
 mod loss;
-#[cfg(test)]
-mod unjudged_merge;
 
 pub use loss::OwnerLoss;
 pub use restore::RestoredShards;
@@ -1300,16 +1298,17 @@ impl Sharded {
         self.publish().await
     }
 
-    /// Merges `shard` into home (SHARD-v1 §8) and publishes the root of roots without it. A merge home's catalog could not
-    /// re-admit the giver's files into is refused [`MERGE_UNSUPPORTED_AFTER_FLUSH`](crate::errors::MERGE_UNSUPPORTED_AFTER_FLUSH)
-    /// before anything is durable or any writer is taken out, so the shard stays placed and serving (R60 P1). A merge refused
-    /// partway after that ends the giver's writer here; its committed frames stay in its own database, and a failover reopens it.
+    /// Merges `shard` into home (SHARD-v1 §8, SHARD-v2 R60 P1 §3) and publishes the root of roots without it. The giver
+    /// flushes first where its catalog is behind its head, and home publishes the root of roots listing its root, so the
+    /// merge's `Adopted` names a listed root at or above the giver's last adopted `Place` (M0) and composes from it. A merge
+    /// refused partway after its `Place` ends the giver's writer here; its committed frames stay in its own database, and a
+    /// failover reopens it, and the merge asked again rolls forward.
     pub async fn merge(&mut self, shard: ShardId) -> Result<Merged> {
         if shard == ShardId::HOME {
             return Err(invalid("Home never merges into another shard"));
         }
         self.rest().await?;
-        self.require_mergeable(shard).await?;
+        self.root_for_merge(shard).await?;
         let giver = self.writers.remove(&shard).ok_or_else(|| invalid("No writer of that shard runs here"))?;
         let root = self.roots.remove(&shard);
         self.born.remove(&shard);
@@ -1354,15 +1353,11 @@ impl Sharded {
     /// Merges every shard into home so the database parks as one shard (SHARD-v1 §8 "Park"), and publishes home's
     /// root listing none. Home's writer is all that runs afterwards. Each shard whose tail above its root is unflushed
     /// flushes first, so the tail home copies is short, and home's root of roots lists that root before the merge's
-    /// `Adopted` names it (§8 step 2); each shard's own database then folds into home's by its `Place` and is disposed
-    /// of ([`merge_own_into_home`]).
+    /// `Adopted` names it and composes from it (§8 step 2, R60 P1 §3); each shard's own database then folds into home's by
+    /// its `Place` and is disposed of ([`merge_own_into_home`]).
     pub async fn merge_for_park(&mut self) -> Result<Vec<Merged>> {
-        let shards = self.prepare_park().await?;
-        self.merge_prepared(shards).await
-    }
-
-    /// Merges `shards`, which [`Sharded::prepare_park`] judged, into home one by one, and checks home parks as one.
-    async fn merge_prepared(&mut self, shards: Vec<ShardId>) -> Result<Vec<Merged>> {
+        self.rest().await?;
+        let shards: Vec<ShardId> = self.own_ports.keys().copied().collect();
         let mut merged = Vec::with_capacity(shards.len());
         for shard in shards {
             merged.push(self.merge(shard).await?);
@@ -1372,36 +1367,22 @@ impl Sharded {
         Ok(merged)
     }
 
-    /// A park's steps before its first merge ([`Sharded::merge_for_park`]): each shard whose tail above its root is unflushed
-    /// flushes and home publishes the root of roots listing them, then every shard's merge is judged as
-    /// [`Sharded::merge`] judges it, over the heads the flush left. A park any merge of which home's catalog would refuse to
-    /// re-admit is refused [`MERGE_UNSUPPORTED_AFTER_FLUSH`](crate::errors::MERGE_UNSUPPORTED_AFTER_FLUSH) before any
-    /// shard merges (R60 P1): the flush is durable and harmless, nothing of a merge is, and the database stays sharded and
-    /// awake. Answers the shards the park merges, each in its own database.
-    pub async fn prepare_park(&mut self) -> Result<Vec<ShardId>> {
-        self.rest().await?;
-        let shards: Vec<ShardId> = self.own_ports.keys().copied().collect();
-        let unflushed: Vec<ShardId> = shards.iter().copied().filter(|shard| self.writers.get(shard).is_some_and(|writer| {
-            !writer.places().is_empty() && writer.head().catalog().frontier() < writer.applied_through()
-        })).collect();
-        for shard in &unflushed {
-            self.flush_shard(*shard).await?;
+    /// Readies `shard`'s root for its merge (SHARD-v2 R60 P1 §3, M0): the shard flushes where its catalog is behind its head
+    /// and home publishes the root of roots where it does not list the shard's newest root, so the root the merge's
+    /// `Adopted` names is listed and lies at or above the shard's last adopted `Place`. A shard with no writer here is left
+    /// to [`Sharded::merge`]'s own refusal.
+    async fn root_for_merge(&mut self, shard: ShardId) -> Result<()> {
+        let Some(giver) = self.writers.get(&shard) else { return Ok(()) };
+        let unflushed = giver.head().catalog().frontier() < giver.applied_through();
+        if unflushed || !self.roots.contains_key(&shard) {
+            self.flush_shard(shard).await?;
         }
-        if !unflushed.is_empty() {
+        let listed = self.writers.get(&ShardId::HOME)
+            .and_then(|home| home.head().catalog().shard_roots().iter().find(|root| root.shard == shard).cloned());
+        if listed.as_ref() != self.roots.get(&shard) {
             self.publish().await?;
         }
-        for shard in &shards {
-            self.require_mergeable(*shard).await?;
-        }
-        Ok(shards)
-    }
-
-    /// Refuses [`MERGE_UNSUPPORTED_AFTER_FLUSH`](crate::errors::MERGE_UNSUPPORTED_AFTER_FLUSH) when home's catalog would
-    /// refuse to re-admit the files of `shard`'s head (R60 P1), judged dry while both writers run here. A shard with no writer
-    /// here is left to [`Sharded::merge`]'s own refusal.
-    async fn require_mergeable(&self, shard: ShardId) -> Result<()> {
-        let (Some(home_writer), Some(giver)) = (self.writers.get(&ShardId::HOME), self.writers.get(&shard)) else { return Ok(()) };
-        require_readmittable(home_writer.head(), giver.head(), shard).await
+        Ok(())
     }
 
     /// Every placed shard's root a fork at `c` lists (SHARD-v1 §8 "Fork at c"), flushing the shards whose newest root
@@ -2239,16 +2220,7 @@ impl ShardedCore for WriterCore {
         }
         let mut sharded = self.take_plane().and_then(|state| state.downcast::<Sharded>().ok())
             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running"))?;
-        // Every merge is judged before any runs (R60 P1): a park home's catalog cannot fold is refused with nothing of a merge
-        // durable, and the runtime goes back in, so the database stays sharded and awake.
-        let shards = match sharded.prepare_park().await {
-            Ok(shards) => shards,
-            Err(error) => {
-                self.install_plane(sharded);
-                return Err(error);
-            }
-        };
-        sharded.merge_prepared(shards).await?;
+        sharded.merge_for_park().await?;
         drop(sharded);
         self.refresh().await?;
         self.writes().install_writer(writer_epoch)?;

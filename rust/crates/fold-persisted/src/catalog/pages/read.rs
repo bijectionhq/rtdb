@@ -8,8 +8,9 @@ use parking_lot::Mutex;
 use rtdb_blob::key::ObjectKey;
 use {rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, lru::Lru}, rtdb_value::object::ObjectRef, rtdb_keys::lineage::ObjectNameKey, rtdb_value::error::Result};
 
-use super::{LeafPage, PAGE_FORMAT, PageRef, TableCat, TablePage, TopMeta, WireRef,
-    census_pages::CensusPage, corrupt, decode, decode_top, root::InstalledImage, stored_key, tables::{TableBody, TableSlot}};
+use super::{LeafPage, PageRef, TableCat, TopMeta, WireRef,
+    census_pages::CensusPage, corrupt, decode, decode_table, decode_top, known_format, masks::MaskPage, root::InstalledImage, stored_key,
+    tables::{TableBody, TableSlot}};
 
 /// The store pages are read from, with the key of the lineage whose top pages it names.
 #[derive(Clone)]
@@ -33,7 +34,7 @@ impl PageStore {
     pub(super) async fn load_table(&self, slot: &TableSlot, cache: &PageCache) -> Result<Arc<TableBody>> {
         let bytes = self.fetch(slot.page).await?;
         let mut weight = bytes.len();
-        let page: TablePage = decode(&bytes)?;
+        let page = decode_table(&bytes)?;
         let mut cat = TableCat {
             leaves: OrdMap::new(), flushed: slot.scalars.flushed, last_write: slot.scalars.last_write,
             last_erase: slot.scalars.last_erase, floor: slot.scalars.floor,
@@ -48,7 +49,18 @@ impl PageStore {
             cat.leaves.insert(prefix.clone(), Arc::new(leaf.into_leaf()?));
             leaves.insert(prefix, reference);
         }
-        let body = Arc::new(TableBody { cat, leaves });
+        // Each masked leaf's masks (SHARD-v2 R60 P1 §5), from the mask page the table page names beside it.
+        let mut masks = OrdMap::new();
+        for (prefix, wire) in page.masks {
+            let reference = wire.into_ref();
+            let raw = self.fetch(reference).await?;
+            weight = weight.saturating_add(raw.len());
+            let mask: MaskPage = decode(&raw)?;
+            let leaf = cat.leaves.get_mut(&prefix).ok_or_else(|| corrupt("A table page names a mask page of no leaf"))?;
+            mask.restore(Arc::make_mut(leaf))?;
+            masks.insert(prefix, reference);
+        }
+        let body = Arc::new(TableBody { cat, leaves, masks });
         cache.insert_table(self.cache_key(slot.page), &body, weight);
         Ok(body)
     }
@@ -106,10 +118,10 @@ impl ReachWalk {
             }
             if let Some(table) = self.tables.next() {
                 self.ready = match cache.table(&store.cache_key(table)) {
-                    Some(body) => body.leaves.values().copied().collect(),
+                    Some(body) => body.leaves.values().chain(body.masks.values()).copied().collect(),
                     None => {
-                        let page: TablePage = decode(&store.fetch(table).await?)?;
-                        page.leaves.into_iter().map(|(_, leaf)| leaf.into_ref()).collect()
+                        let page = decode_table(&store.fetch(table).await?)?;
+                        page.leaves.into_iter().chain(page.masks).map(|(_, page)| page.into_ref()).collect()
                     }
                 };
                 self.ready.push(table);
@@ -117,7 +129,7 @@ impl ReachWalk {
             }
             let Some(root) = self.roots.pop() else { return Ok(None); };
             let mut top = decode_top(&store.fetch(PageRef { name: root.name, digest: root.digest }).await?)?;
-            if top.format != PAGE_FORMAT || top.database_id != root.name.space.bytes() {
+            if !known_format(top.format) || top.database_id != root.name.space.bytes() {
                 return Err(corrupt("The catalog root belongs to another database id or page format"));
             }
             // A root of roots reaches every shard root it lists, and so each of their pages (SHARD-v1 §8).

@@ -6176,7 +6176,7 @@ class ShellTests(unittest.TestCase):
             ("a merge waits for the giver to be complete through the Place",
              "if !home.complete_through(giver, handoff.place) {", "if false {"),
             ("a merge fences the giver's seat before it reads its tail",
-             "let log = databases.take_over(database).await?;\n            let listed", "let log = databases.reader(database).await?;\n            let listed"),
+             "let log = databases.take_over(database).await?;\n            // The root", "let log = databases.reader(database).await?;\n            // The root"),
             ("a tail over U is refused before anything is adopted",
              "let tail = copied_within(&frames, unpublished)?;", "let tail = crate::multi::shard::copied(&frames)?;"),
             ("a merge ends the stream once, only while the map still names it",
@@ -7457,7 +7457,7 @@ class ShellTests(unittest.TestCase):
         shell = "receiver-placed"
         carry = "a receiver's deadline slots are carried only once the Place that names its shard is durable and folded (SHARD-v2 §2)"
         adopted = "a receiver's Adopted is appended only once the Place that names its shard is durable and folded (SHARD-v2 §2)"
-        readmit = "a merge re-admits a giver's files only once the Place is durable and folded (SHARD-v2 §2)"
+        readmit = "a merge composes only a composition owed by its durable Adopted (SHARD-v2 §2, R60 P1)"
         guard = "the guard names a shard a Place gave places under its own epoch, home excepted (SHARD-v2 §2)"
         body = "if self.shard == ShardId::HOME || (self.head().meta.shard_placement().epoch(self.shard) == Some(self.epoch) && !self.places().is_empty()) {"
         for law, original, replacement in (
@@ -7465,8 +7465,8 @@ class ShellTests(unittest.TestCase):
              "    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, place: Version, places: &[PlaceRange]) -> Result<()> {\n"),
             (adopted, "            return Ok(None);\n        }\n        self.require_placed()?;\n        let floor = (self.clock)();",
              "            return Ok(None);\n        }\n        let floor = (self.clock)();"),
-            (readmit, "            return Ok(());\n        }\n        self.require_placed()?;\n        let census",
-             "            return Ok(());\n        }\n        let census"),
+            (readmit, "let Some(&at) = self.owed_compositions.get(&place.0) else { return Ok(()) };",
+             "let at = self.owed_compositions.get(&place.0).copied().unwrap_or(place);"),
             (guard, body, "if true {"),
             (guard, body, "if self.shard == ShardId::HOME || self.head().meta.shard_placement().epoch(self.shard) == Some(self.epoch) {"),
         ):
@@ -9772,7 +9772,7 @@ class ShellTests(unittest.TestCase):
         law1 = 'a replay of an Adopted skips a frame the opened root or the moving cut already holds'
         law2 = "a replay of an Adopted restricts each frame to home's own cells by the placement map at the fold"
         law3 = "a merge's Adopted drops the giver's entry from the root of roots and keeps every other"
-        law4 = "a merge re-admits the root the root of roots lists under the giver and the digest, refused otherwise, at the Adopted's version"
+        law4 = "a merge composes the root the root of roots lists under the giver and the digest, refused otherwise, at the Adopted's version (SHARD-v2 R60 P1)"
         law5 = 'the Adopted arm folds only on a multiplexed log and only above the opened root'
         law7 = "a version is rooted iff it is at or below the opened root's frontier"
         law10 = "retaining_places keeps the transaction's metadata and every placement class"
@@ -9785,7 +9785,7 @@ class ShellTests(unittest.TestCase):
         law17 = "adopt takes the giver's frames above its root through the Place, and drops what the receiver's head holds"
         law18 = "apply_tail restricts to the moved cells or those the receiver's placement map gives it"
         law19 = "a shard root's head opens its cut at the root's frontier"
-        law20 = "the merge's re-admission runs only for an unrooted Adopted of home's log of a database of shards"
+        law20 = "the merge's composition runs only for an unrooted, uncomposed Adopted of home's log of a database of shards (SHARD-v2 R60 P1)"
         for law, original, replacement in (
             (law1, 'if self.rooted(held) || at.0 <= self.transactions.head().cut().basis.position() {',
              'if at.0 <= self.transactions.head().cut().basis.position() {'),
@@ -9857,10 +9857,14 @@ class ShellTests(unittest.TestCase):
              'tx.retaining_places_and_routers(&head, &OwnedBy { placement: &placement, shard: self.shard }, self.typed_places)?'),
             (law19, 'i64::try_from(root.frontier.0)',
              'i64::try_from(0u64)'),
-            (law20, 'if !self.rooted(version) {\n                let head = self.transactions.head().clone();\n                let listed',
-             'if true {\n                let head = self.transactions.head().clone();\n                let listed'),
-            (law20, 'if self.sharded\n            && let Record::Shard(ShardRecord::Adopted { from, root: Some(digest), .. }) = &entry.record\n        {',
-             'if let Record::Shard(ShardRecord::Adopted { from, root: Some(digest), .. }) = &entry.record\n        {'),
+            (law20, 'if !self.rooted(version) && !self.transactions.head().catalog().merge_composed(Version(*place)) {',
+             'if !self.rooted(version) {'),
+            (law20, 'if !self.rooted(version) && !self.transactions.head().catalog().merge_composed(Version(*place)) {',
+             'if !self.transactions.head().catalog().merge_composed(Version(*place)) {'),
+            (law20, 'if self.sharded\n            && let Record::Shard(ShardRecord::Adopted { place, from, root: Some(digest), .. }) = &entry.record\n        {',
+             'if let Record::Shard(ShardRecord::Adopted { place, from, root: Some(digest), .. }) = &entry.record\n        {'),
+            (law4, 'let composed = head.composed(Version(*place), version, &giver).await?;',
+             'let composed = head.composed(Version(*place), Version(*place), &giver).await?;'),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -11023,7 +11027,7 @@ class ShellTests(unittest.TestCase):
             ("a unit test pins that decode_copied inverts copied_frame on records, beacons and sections entries",
              "assert_eq!(decode_copied(&bytes).unwrap(), (version, record, sections));",
              "let _ = decode_copied(&bytes);"),
-            (merge, "giver.head().catalog().frontier(), handoff.place",
+            (merge, "giver_root.frontier, handoff.place",
              "Version(0), handoff.place"),
             ("the giver's database is disposed of only after its Adopted and Stream nil are durable",
              "    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;\n"
@@ -11831,92 +11835,93 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_merge_readmission_keeps_producer_relative_erase_checks_sound(self):
+    def test_merge_composition_keeps_producer_relative_erase_checks_sound(self):
         shell = "merge-readmission"
-        readmitted = ("re-admission inserts each giver file live as this catalog's own, admitted at 0 where the giver's erase "
-                      "taints it and at the merge otherwise, first unchanged")
+        admitted = ("a composed giver file comes live as this catalog's own, admitted at 0 where the giver's erase taints it and at "
+                    "the Adopted otherwise, first unchanged, keeping its source version line (SHARD-v2 R60 P1, R70)")
         for law, original, replacement in (
-            (readmitted, "first: life.first, producer: own,", "first: life.first, producer: giver_id,"),
+            (admitted, "first: life.first, producer: own,", "first: life.first, producer: giver_id,"),
+            (admitted, "source_catalog: life.source_catalog,", "source_catalog: own,"),
+            (admitted, "admitted: if erased { Version(0) } else { at },", "admitted: at,"),
             ("a fork starts a separate version line and persists it in the root",
              "next.root.version_line = child;", ""),
             ("a publication takes the logical version line from the catalog separately from its admission producer",
-             ".publish(at, self.root.database_id, self.root.version_line, record)",
-             ".publish(at, self.root.database_id, self.root.database_id, record)"),
-            (readmitted, "source_catalog: life.source_catalog,", "source_catalog: own,"),
+             ".publish(at, self.root.database_id, self.root.version_line, record, self.merge_fence(table))",
+             ".publish(at, self.root.database_id, self.root.database_id, record, self.merge_fence(table))"),
             ("catalog pages retain the original publication catalog through checkpoint and install",
              "source_catalog: life.source_catalog.0,", "source_catalog: life.producer.0,"),
             ("catalog pages retain the original publication catalog through checkpoint and install",
              "source_catalog: SpaceId(life.source_catalog)", "source_catalog: SpaceId(life.producer)"),
-            (readmitted, "admitted: if erased { Version(0) } else { at },", "admitted: at,"),
-            ("the merged last erase is the later of the two",
-             "next.last_erase = self.last_erase.max(giver.last_erase);",
-             "next.last_erase = self.last_erase;"),
-            ("re-admission refuses a retired table, an empty giver, a replay and a known name",
-             "if given.iter().all(|&(file, _)| readmitted(file))", "if given.iter().all(|&(file, _)| readmitted(file) && false)"),
+            ("the composed last erase is the later of the two (SHARD-v2 R60 P1)",
+             "next.last_erase = self.last_erase.max(given.last_erase);", "next.last_erase = self.last_erase;"),
+            ("the bounded catalog composes under its own and the giver root's database ids (SHARD-v2 R60 P1)",
+             "(given, giver.root.database_id)", "(given, self.root.database_id)"),
+            ("a merge composed already composes nothing again, census included (SHARD-v2 R60 P1)",
+             "        if self.catalog().merge_composed(place) {\n            return Ok(self.clone());\n        }\n        let mut census",
+             "        let mut census"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_a_merge_readmits_the_giver_s_files_before_it_disposes_of_the_giver(self):
-        own = ("the own merge re-admits the giver's files, durably in home's catalog, before it ends the giver or disposes of its "
-               "database (SHARD-v2 §2)")
-        remote = ("the remote merge re-admits the giver's files unless home holds them, before it drops the giver's root, ends its "
-                  "stream or disposes of its database (SHARD-v2 §2)")
+    def test_a_merge_composes_the_giver_s_root_before_it_disposes_of_the_giver(self):
+        own = ("the own merge ends the giver and disposes of its database only once home's catalog composed the merge "
+               "(SHARD-v2 R60 P1)")
+        remote = ("the remote merge drops the giver's root, ends its stream and disposes of its database only once home's catalog "
+                  "composed the merge (SHARD-v2 R60 P1)")
         shell = "merge-readmit-order"
         for law, original, replacement in (
-            (own, "home_writer.readmit_merged(handoff.place, at, giver.head()).await?;\n    let ended = retire(giver, home_writer)?;",
-             "let ended = retire(giver, home_writer)?;\n    home_writer.readmit_merged(handoff.place, at, giver.head()).await?;"),
-            (remote, "if !home_writer.readmitted(handoff.place) {", "if !home_writer.readmitted(handoff.place) && false {"),
-            (remote, "            let giver_head = heads.durable_head(giver)",
-             "            databases.dispose(database).await?;\n            let giver_head = heads.durable_head(giver)"),
+            (own, "    if !home_writer.composed(handoff.place) {\n        return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,",
+             "    if false {\n        return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,"),
+            (remote, "        if !home_writer.composed(handoff.place) {\n            return Err(invalid(",
+             "        if false {\n            return Err(invalid("),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_no_merge_appends_its_place_or_adopted_before_its_readmission_is_judged(self):
-        """R60 P1 merge guard: no merge appends Place or Adopted before its catalog re-admission is judged."""
-        shell = "merge-guard"
-        own_place = ("an own merge judges home's re-admission of the giver's files before its Place, so a refused one writes "
-                     "nothing (R60 P1)")
-        own_adopted = "an own merge resumed past its Place judges the re-admission again before it appends its Adopted (R60 P1)"
-        refusal = "the merge judgement refuses MERGE_UNSUPPORTED_AFTER_FLUSH on any refusal of the dry re-admission (R60 P1)"
-        busy = "a merge home cannot re-admit is refused retryable Busy (R60 P1)"
-        remote_place = "a remote merge judges home's re-admission of the giver's files before its Place (R60 P1)"
-        remote_adopted = "a remote merge judges the re-admission again at the giver's fenced head before its Adopted (R60 P1)"
-        operator = ("the operator merge judges the re-admission before it takes any writer or port out, so a refused one leaves "
-                    "the shard serving (R60 P1)")
-        park = "a park judges every merge after its flush and before any merge runs (R60 P1)"
-        awake = "a park refused by its judgement reinstalls the shard runtime, so the database stays sharded and awake (R60 P1)"
-        dry = "the dry judgement runs the one re-admission fold the merge applies and answers its refusal (R60 P1)"
-        applied = "the applied re-admission folds through the same fold the judgement runs (R60 P1)"
-        replay = ("a replay refuses an Adopted home cannot re-admit, naming the recovery, instead of serving the merged cells "
-                  "stale (R60 P1)")
+    def test_owned_masks_compose_merges_once_fence_them_and_hide_masked_rows(self):
+        """SHARD-v2 R60 P1: the composition, the fence, T2, the masked format and the reads that honour masks."""
+        shell = "owned-mask"
         for law, original, replacement in (
-            (own_place, "    require_readmittable(home_writer.head(), giver.head(), shard).await?;\n    let handoff = give_back(",
-             "    let handoff = give_back("),
-            (own_place, "    require_readmittable(home_writer.head(), giver.head(), shard).await?;\n    let handoff = give_back(",
-             "    let handoff = give_back(home, &mut giver, home_writer).await?;\n    require_readmittable(home_writer.head(), giver.head(), shard).await?;\n    let _ = give_back("),
-            (own_adopted, "        require_readmittable(home_writer.head(), giver.head(), shard).await?;\n        let frames",
-             "        let frames"),
-            (refusal, "Some(decision) => Err(Anomaly::from_code(crate::errors::MERGE_UNSUPPORTED_AFTER_FLUSH",
-             "Some(decision) => Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID"),
-            (refusal, "match home.readmit_refusal(giver).await? {", "match None::<rtdb_fold_persisted::catalog::Decision> {"),
-            (busy, 'merge-unsupported-after-flush", Kind::Busy(BusyKind::Busy)',
-             'merge-unsupported-after-flush", Kind::Fault(FaultKind::Internal)'),
-            (remote_place, "        super::own_log::require_readmittable(home_writer.head(), &giver_head, giver).await?;\n", ""),
-            (remote_adopted, "            super::own_log::require_readmittable(home_writer.head(), &fenced, giver).await?;\n", ""),
-            (operator, "        self.require_mergeable(shard).await?;\n        let giver = self.writers.remove(&shard)",
-             "        let giver = self.writers.remove(&shard)"),
-            (park, "        for shard in &shards {\n            self.require_mergeable(*shard).await?;\n        }\n        Ok(shards)",
-             "        Ok(shards)"),
-            (awake, "                self.install_plane(sharded);\n                return Err(error);", "                return Err(error);"),
-            (dry, "Ok(match self.readmit_catalog(self.catalog().frontier(), giver).await? {",
-             "Ok(match Ok::<_, Anomaly>(Readmission::Nothing)? {"),
-            (dry, "Readmission::Refused(decision) => Some(decision),", "Readmission::Refused(_) => None,"),
-            (applied, "let (own, catalog, snapshot) = match self.readmit_catalog(at, giver).await? {",
-             "let (own, catalog, snapshot) = match Ok::<_, Anomaly>(Readmission::Nothing)? {"),
-            (replay, "if let Some(decision) = head.readmit_refusal(&giver).await? {",
-             "if let Some(decision) = None::<rtdb_fold_persisted::catalog::Decision> {"),
-            (replay, "return Err(Anomaly::from_code(crate::errors::MERGE_ADOPTED_UNREADMITTABLE,",
-             "return Err(Anomaly::from_code(crate::errors::MULTI_REPLAY,"),
+            ("composition step 1 narrows each file admitted before the Place to its cells less the moved ones (SHARD-v2 R60 P1 §3)",
+             "normalized(reads.minus(moved), &span)", "normalized(reads.intersect(moved), &span)"),
+            ("composition step 1 narrows each file admitted before the Place to its cells less the moved ones (SHARD-v2 R60 P1 §3)",
+             "life.admitted_in(own) < place)", "life.admitted_in(own) <= at)"),
+            ("composition step 2 reads a giver file at its owned cells within the moved ones, joining the mask of a file both list (SHARD-v2 R60 P1 §3)",
+             "let joined = reads.union(&contributed);", "let joined = reads.intersect(&contributed);"),
+            ("composition step 2 reads a giver file at its owned cells within the moved ones, joining the mask of a file both list (SHARD-v2 R60 P1 §3)",
+             "owned_cells(given.owned_of(&name), &span).intersect(moved)", "owned_cells(None, &span).intersect(moved)"),
+            ("every mask a composition changes takes the Adopted's version (SHARD-v2 R60 P1 §3)",
+             "updated.masks.insert(name, OwnedCells { owned, mask_at: at });", "updated.masks.insert(name, OwnedCells { owned, mask_at: place });"),
+            ("a publication over an input whose mask changed after its plan is refused, narrowing or widening (SHARD-v2 R60 P1 T2)",
+             "owned.mask_at.0 > base.0", "owned.mask_at.0 > base.0 && owned.owned.is_some()"),
+            ("a pending merge fences every publication over an input admitted before its Place whose owned rows meet the moved cells (SHARD-v2 R60 P1 R1)",
+             "life.admitted_in(own) < **place &&", "life.admitted_in(own) < Version(0) &&"),
+            ("both file and derived publications are judged by the merge fence at decide (SHARD-v2 R60 P1 R1)",
+             "if let Some(refusal) = self.merge_refusal(own, p.base, &p.inputs, fence) { return refusal; }", ""),
+            ("a publication's inputs lose their masks and its outputs carry none (SHARD-v2 R60 P1 §5)",
+             "                leaf.masks.remove(input);\n", ""),
+            ("the catalog routes its pending merges into every table's decide and fold, none for a table placed at Home (SHARD-v2 R60 P1 R1)",
+             "MergeFence::of(&self.root.merges.pending) }", "MergeFence::NONE }"),
+            ("a merge composes once: a composed one is the identity and an unpending one is refused (SHARD-v2 R60 P1 §3)",
+             "        if self.merge_composed(place) { return Ok(self.clone()); }\n        let moved", "        let moved"),
+            ("the composition moves the merge from pending to composed in the same fold (SHARD-v2 R60 P1 §3)",
+             "        next.root.merges.composed.insert(place, at);\n", ""),
+            ("the masked format is chosen exactly when the image holds a merge or a masked table, so N = 1 keeps its bytes (SHARD-v2 R60 P1 §8)",
+             "format: if masked.is_some() { PAGE_FORMAT_MASKED } else { PAGE_FORMAT }", "format: PAGE_FORMAT"),
+            ("every read of a masked file skips each event at a cell outside its mask, erases included (SHARD-v2 R60 P1 §5)",
+             "self.fork_cap.is_some_and(|cap| cap.hides(header)) || !self.owns(&header.iid)",
+             "self.fork_cap.is_some_and(|cap| cap.hides(header)) || (header.op != rtdb_value::time::EventOp::Erase && !self.owns(&header.iid))"),
+            ("a masked file's statistics never answer (SHARD-v2 R60 P1 §5)",
+             "pub fn answers_from_metadata(&self) -> bool { self.owned.is_none() }", "pub fn answers_from_metadata(&self) -> bool { true }"),
+            ("every scanned trie carries its catalog mask (SHARD-v2 R60 P1 §5)",
+             ".with_owned(owned.clone())", ".with_owned(None)"),
+            ("home folds a Place that gives it another shard's cells as a pending merge of those cells (SHARD-v2 R60 P1 §3)",
+             ".with_pending_merge(rtdb_value::coord::Version(version), moved);", ";"),
+            ("a merge's Adopted composes before its readers are released (SHARD-v2 R60 P1 §3, M4)",
+             "        self.owed_compositions.remove(&place.0);\n        self.progress.note_adopted(place);\n",
+             "        self.owed_compositions.remove(&place.0);\n"),
+            ("a read of the cells a merge gives home waits for the merge's composition (SHARD-v2 R60 P1 M4)",
+             "(self.shard == ShardId::HOME\n", "(false\n"),
+            ("a merge composes from a listed root at or above the giver's last adopted Place, refused before its Place otherwise (SHARD-v2 R60 P1 M0)",
+             "Some(root) if root.frontier.0 >= last_place => Ok(root),", "Some(root) => Ok(root),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -12846,8 +12851,8 @@ class ShellTests(unittest.TestCase):
             ("snap", "if giver.moved_slots(&moved).await? == slots && giver.moved_expiries(&moved).await? == expiries {", "if true {"),
             ("snap", "if giver.moved_slots(&moved).await? == slots && giver.moved_expiries(&moved).await? == expiries {", "if giver.moved_slots(&moved).await? == slots {"),
             ("snap", "self.port.adopt_slots(&moved, slots.clone()).await?;", "self.port.adopt_slots(&moved, Default::default()).await?;"),
-            ("note_writer", "        self.progress.note_adopted(place);\n", ""),
-            ("note_writer", "        self.adopted.insert(place.0);\n", ""),
+            ("note_writer", "        self.adopted.insert(place.0);\n        self.progress.note_adopted(place);\n", "        self.adopted.insert(place.0);\n"),
+            ("note_writer", "        self.adopted.insert(place.0);\n        self.progress.note_adopted(place);\n", "        self.progress.note_adopted(place);\n"),
             ("note_replay", "                self.note_adopted(Version(*place));\n                // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).\n                self.reopen_row_expiry();\n                if let AdoptedTail", "                self.adopted.insert(*place);\n                // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).\n                self.reopen_row_expiry();\n                if let AdoptedTail"),
             ("remote", "progress.note_rooted(read.adoption.rooted);", ""),
             ("remote", "progress.note_adopted(Version(*place));", ""),
@@ -13206,9 +13211,9 @@ class ShellTests(unittest.TestCase):
             ("a merge into home publishes the carries it folded before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
              "        carries_durable = home_writer.publish_carries(flush, carried).await?;\n", ("",)),
             ("a merge into home publishes the carries it folded before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
-             "        carries_durable = home_writer.publish_carries(flush, carried).await?;\n        let root = giver_root.as_ref().map(|root| root.root.digest);\n        home_writer.append_adopted(handoff.place, shard, root, tail).await?\n",
-             ("        let root = giver_root.as_ref().map(|root| root.root.digest);\n        let adopted = home_writer.append_adopted(handoff.place, shard, root, tail).await?;\n        carries_durable = home_writer.publish_carries(flush, carried).await?;\n        adopted\n",)),
-            ("a merged giver is disposed of only once the carries are durable, beside its re-admission (SHARD-v2 ix-guard, R28, V8)",
+             "        carries_durable = home_writer.publish_carries(flush, carried).await?;\n        // The `Adopted` composes the giver's root into home's catalog as it folds (R60 P1 §3), before anything ends the giver.\n        home_writer.append_merge_adopted(handoff.place, shard, &merge, tail).await?\n",
+             ("        let adopted = home_writer.append_merge_adopted(handoff.place, shard, &merge, tail).await?;\n        carries_durable = home_writer.publish_carries(flush, carried).await?;\n        adopted\n",)),
+            ("a merged giver is disposed of only once the carries are durable, beside its composition (SHARD-v2 ix-guard, R28, V8, R60 P1)",
              durable, ("    {\n",)),
             ("a merge driven from home publishes the carries it folded from the followed head before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
              "            carries_durable = home_writer.publish_carries(flush, carried).await?;\n", ("",)),

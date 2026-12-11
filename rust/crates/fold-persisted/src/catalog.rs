@@ -31,7 +31,7 @@ pub use publish_record::{
     Derivation, PublishRecord, Retirement, derived_publication, derived_retirement, file_meta, publication_files,
     sealed_under,
 };
-pub use publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, TableCat, TableRetirement};
+pub use publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableRetirement, file_span, owned_cells};
 pub use registry::{
     DefinitionEvent, DefinitionKey, DefinitionRow, HeldDefinition, SketchDrop, SketchGeneration,
     TableCatalog, TableMeta,

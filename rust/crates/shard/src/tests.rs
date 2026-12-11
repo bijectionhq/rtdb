@@ -134,6 +134,11 @@ struct Database {
 }
 
 /// The id of the own database of `shard` in a [`Database`].
+/// The root of `shard` that `home`'s root of roots lists: what a merge composes from (SHARD-v2 R60 P1 §3, M0).
+fn listed_root(home: &ShardWriter, shard: ShardId) -> Option<rtdb_fold_persisted::catalog::ShardRoot> {
+    home.head().catalog().shard_roots().iter().find(|root| root.shard == shard).cloned()
+}
+
 fn shard_database(shard: ShardId) -> uuid::Uuid { uuid::Uuid::from_u128(0x7_0000 + u128::from(shard.0)) }
 
 impl Database {

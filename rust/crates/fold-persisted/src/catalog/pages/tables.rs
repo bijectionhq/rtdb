@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     BoundedCatalog, CatalogRefusal, Decision, LeafPage, PageCache, PageRef, RootImage, TableCat, TablePage,
-    PageStore, TableRetirement, TableTries, WireRef, corrupt, encode,
+    PageStore, TableRetirement, TableTries, WireRef, corrupt, encode, encode_table, masks::MaskPage,
 };
 use crate::catalog::TableCatalog;
 
@@ -21,13 +21,18 @@ pub(super) struct Scalars {
     pub(super) l0: u32,
     pub(super) retiring: u64,
     pub(super) pruned_through: Option<Timestamp>,
+    /// How many live files the table reads masked (SHARD-v2 R60 P1 §5): zero at N = 1, and zero again once
+    /// materialization rewrote every one.
+    pub(super) masked: u64,
 }
 
-/// A table's resident leaves: the fold state and the page each leaf is stored as.
+/// A table's resident leaves: the fold state, the page each leaf is stored as, and the mask page of each leaf that masks
+/// a file (SHARD-v2 R60 P1 §5).
 #[derive(Debug)]
 pub(super) struct TableBody {
     pub(super) cat: TableCat,
     pub(super) leaves: OrdMap<Vec<u8>, PageRef>,
+    pub(super) masks: OrdMap<Vec<u8>, PageRef>,
 }
 
 #[derive(Clone, Debug)]
@@ -59,7 +64,7 @@ impl TopTables {
             let scalars = Scalars {
                 flushed: Version(wire.flushed), last_write: Version(wire.last_write), last_erase: wire.last_erase.map(Version),
                 floor: Version(wire.floor), retired: wire.retired.map(|(at, as_of)| TableRetirement { at: Version(at), as_of }),
-                l0: wire.l0, retiring: wire.retiring, pruned_through: None,
+                l0: wire.l0, retiring: wire.retiring, pruned_through: None, masked: 0,
             };
             Ok((table, TableSlot { scalars, page: wire.page.into_ref(), body: None }))
         }).collect::<Result<_>>()?;
@@ -97,6 +102,27 @@ impl TopTables {
         Ok(())
     }
 
+    /// The count of masked files of each table that reads any masked, by oid in order: what a masked top page records.
+    pub(super) fn masked(&self, schema: &TableCatalog) -> Result<Vec<(u32, u64)>> {
+        let mut masked = self.0.iter().filter(|(_, slot)| slot.scalars.masked > 0).map(|(table, slot)| Ok((
+            schema.entry(table).map(|entry| entry.oid)
+                .ok_or_else(|| Anomaly::from_code(crate::errors::UNREGISTERED_TABLE, format!("The catalog table {table} has no oid")))?,
+            slot.scalars.masked,
+        ))).collect::<Result<Vec<_>>>()?;
+        masked.sort_unstable_by_key(|(oid, _)| *oid);
+        Ok(masked)
+    }
+
+    /// Restores the masked counts a masked top page records.
+    pub(super) fn restore_masked(&mut self, masked: Vec<(u32, u64)>, tables_by_oid: &BTreeMap<u32, TableRef>) -> Result<()> {
+        for (oid, count) in masked {
+            let slot = tables_by_oid.get(&oid).and_then(|table| self.get_mut(table))
+                .ok_or_else(|| corrupt("A masked count names no catalog table"))?;
+            slot.scalars.masked = count;
+        }
+        Ok(())
+    }
+
     pub(super) fn clear_pruning_frontiers(&mut self) {
         let pruned: Vec<_> = self.0.iter().filter_map(|(table, slot)| {
             slot.scalars.pruned_through.map(|_| table.clone())
@@ -121,7 +147,12 @@ impl TopTables {
                 let leaf = body.cat.leaves.get(prefix).ok_or_else(|| Anomaly::from_code(crate::errors::DELTA, "A leaf page has no leaf"))?;
                 pages.push((page.name, encode(&LeafPage::of(leaf))?));
             }
-            pages.push((slot.page.name, encode(&TablePage::of(&body.leaves))?));
+            for (prefix, page) in body.masks.iter().filter(|(_, page)| fresh(page)) {
+                let mask = body.cat.leaves.get(prefix).and_then(|leaf| MaskPage::of(leaf))
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::DELTA, "A mask page has no masked leaf"))?;
+                pages.push((page.name, encode(&mask)?));
+            }
+            pages.push((slot.page.name, encode_table(&TablePage::of(&body.leaves, &body.masks))));
         }
         Ok(())
     }
@@ -153,8 +184,8 @@ impl TopTables {
 
     pub(super) fn ensure_table(&mut self, table: &TableRef, root: &mut RootImage) {
         if self.0.contains_key(table) { return; }
-        let body = TableBody { cat: TableCat::default(), leaves: OrdMap::new() };
-        let page = root.name_page(&TablePage::of(&body.leaves));
+        let body = TableBody { cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() };
+        let page = root.name_bytes(&encode_table(&TablePage::of(&body.leaves, &body.masks)));
         self.0.insert(table.clone(), TableSlot { scalars: Scalars::default(), page, body: Some(Arc::new(body)) });
     }
 
@@ -170,25 +201,34 @@ impl TopTables {
             ResidentTable::Absent | ResidentTable::Miss => None,
         };
         let mut leaves = OrdMap::new();
+        let mut masks = OrdMap::new();
         for (prefix, leaf) in cat.leaves.iter() {
-            let unchanged = previous.as_ref().and_then(|body| {
-                let old = body.cat.leaves.get(prefix)?;
-                Arc::ptr_eq(old, leaf).then(|| body.leaves.get(prefix).copied()).flatten()
+            let old = previous.as_ref().and_then(|body| Some((body, body.cat.leaves.get(prefix)?)));
+            // A leaf whose files and lifetimes are the ones stored keeps its page, though its masks changed (SHARD-v2 R60 P1).
+            let unchanged = old.and_then(|(body, old)| {
+                (Arc::ptr_eq(old, leaf) || (old.live.ptr_eq(&leaf.live) && old.life.ptr_eq(&leaf.life)))
+                    .then(|| body.leaves.get(prefix).copied()).flatten()
             });
             let page = match unchanged {
                 Some(page) => page,
                 None => root.name_page(&LeafPage::of(leaf)),
             };
             leaves.insert(prefix.clone(), page);
+            let Some(mask) = MaskPage::of(leaf) else { continue };
+            let kept = old.and_then(|(body, old)| {
+                (Arc::ptr_eq(old, leaf) || old.masks.ptr_eq(&leaf.masks)).then(|| body.masks.get(prefix).copied()).flatten()
+            });
+            masks.insert(prefix.clone(), kept.unwrap_or_else(|| root.name_page(&mask)));
         }
-        let page = root.name_page(&TablePage::of(&leaves));
+        let page = root.name_bytes(&encode_table(&TablePage::of(&leaves, &masks)));
         let slot = self.0.get_mut(table).expect("ensured table");
         slot.scalars = Scalars {
             flushed: cat.flushed, last_write: cat.last_write, last_erase: cat.last_erase, floor: cat.floor, retired: cat.retired,
             l0: cat.l0_count(), retiring: cat.retiring() as u64, pruned_through: slot.scalars.pruned_through,
+            masked: cat.masked_files() as u64,
         };
         slot.page = page;
-        slot.body = Some(Arc::new(TableBody { cat, leaves }));
+        slot.body = Some(Arc::new(TableBody { cat, leaves, masks }));
     }
 }
 

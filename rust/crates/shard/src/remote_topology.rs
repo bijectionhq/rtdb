@@ -29,6 +29,8 @@ use rtdb_fold_persisted::{head::HeadState, history::{PlacedRange, ShardPlacement
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 use uuid::Uuid;
 
+use super::writer::MergeRoot;
+
 use super::home_log::HomeLog;
 use super::home_side::HomeSide;
 use super::own_log::{ShardDatabases, adopt_tail, copied_within, own_tail};
@@ -289,11 +291,11 @@ pub async fn merge_remote(
             return Err(invalid("The shard's stream does not live in that database"));
         }
     }
-    // Nothing durable before the re-admission is known to fold (R60 P1): a giver still placed is judged at its head as a
-    // follower reads it, before the `Place`, so a merge the catalog would refuse writes nothing and the database stays sharded.
+    // Nothing durable before the giver's root is listed at or above its last adopted `Place` (R60 P1 §3, M0): the giver's node
+    // flushes on its own gate, and a merge asked before home lists that root is refused with no `Place` appended.
     if home.placement().stream_of(giver).is_some() {
-        let giver_head = heads.durable_head(giver).await?.head;
-        super::own_log::require_readmittable(home_writer.head(), &giver_head, giver).await?;
+        let listed = home_writer.head().catalog().shard_roots().iter().find(|root| root.shard == giver).cloned();
+        super::own_log::merge_root(home, giver, listed.as_ref())?;
     }
     let handoff = give_back_remote(home, home_log, giver).await?;
     let mut adopted = None;
@@ -310,13 +312,11 @@ pub async fn merge_remote(
             let bounds = home_writer.bounds_listing(giver).await?;
             home_writer.fold_blocks_of(giver, bounds).await?;
             let log = databases.take_over(database).await?;
+            // The root the `Adopted` names and composes from (R60 P1 §3): the one home lists now, at or above the giver's last
+            // adopted `Place`, and the tail is the giver's frames above it.
             let listed = home_writer.head().catalog().shard_roots().iter().find(|root| root.shard == giver).cloned();
-            // Judged again at the giver's fenced head, before the `Adopted`: a flush the giver landed after the first
-            // judgement and before its fence leaves the `Place` alone durable, never an `Adopted` home cannot fold (R60 P1).
-            let fenced = heads.durable_head(giver).await?.head;
-            super::own_log::require_readmittable(home_writer.head(), &fenced, giver).await?;
-            let frontier = listed.as_ref().map_or(Version(0), |root| root.frontier);
-            let frames = own_tail(log.as_ref(), giver, frontier, handoff.place).await?;
+            let listed = super::own_log::merge_root(home, giver, listed.as_ref())?.clone();
+            let frames = own_tail(log.as_ref(), giver, listed.frontier, handoff.place).await?;
             let tail = copied_within(&frames, unpublished)?;
             home_writer.note_census_before(handoff.place);
             home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;
@@ -328,15 +328,17 @@ pub async fn merge_remote(
             let carried = home_writer.carry_staged_parts(&followed, handoff.place, &handoff.places).await? || carried;
             // The carries reach home's root, published, before the `Adopted` that a replay would otherwise find without them.
             carries_durable = home_writer.publish_carries(flush, carried).await?;
-            let root = listed.as_ref().map(|root| root.root.digest);
-            adopted = home_writer.append_adopted(handoff.place, giver, root, tail).await?;
+            // The `Adopted` composes the listed root into home's catalog as it folds (R60 P1 §3).
+            adopted = home_writer.append_merge_adopted(handoff.place, giver, &MergeRoot { root: &listed, census: &followed }, tail).await?;
+        } else if !home_writer.composed(handoff.place) {
+            // A composition refused after the `Adopted` was durable is owed, and folds from the root the record names.
+            let listed = home_writer.head().catalog().shard_roots().iter().find(|root| root.shard == giver).cloned()
+                .ok_or_else(|| invalid("A merge's Adopted names a root home's root of roots no longer lists"))?;
+            let followed = heads.durable_head(giver).await?.head;
+            home_writer.compose_owed(handoff.place, &MergeRoot { root: &listed, census: &followed }).await?;
         }
-        // The re-admission is a step of its own, judged by home's catalog and done whether or not this call adopted the
-        // tail: a merge that crashed between the two re-admits the giver's files when repeated (SHARD-v2 §2).
-        if !home_writer.readmitted(handoff.place) {
-            let giver_head = heads.durable_head(giver).await?.head;
-            let at = adopted.as_ref().map_or(handoff.place, |bound| bound.through);
-            home_writer.readmit_merged(handoff.place, at, &giver_head).await?;
+        if !home_writer.composed(handoff.place) {
+            return Err(invalid("The giver's root leaves the root of roots only once home's catalog composed the merge"));
         }
         drop_shard_root(home_writer, giver)?;
         home.forget_published_root(giver);

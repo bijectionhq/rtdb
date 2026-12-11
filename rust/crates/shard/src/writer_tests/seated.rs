@@ -898,13 +898,13 @@ async fn merged_back_woken(cell: &Cell, log: &Mem) -> (WriterCore, Receipt, Rece
     (wake(cell, &handle, sealed).await, placed, homed)
 }
 
-/// The place the merge-guard tests below write in shard 1's range.
+/// The place the merge tests below write in shard 1's range.
 const MOVED: rtdb_value::id::Place = rtdb_value::id::Place::At([0x60, 0, 0, 0]);
 
-/// A database whose home flushed a row at `MOVED` into a file, then split `MOVED`'s range off to shard 1, which wrote there and
-/// flushed a file of its own: shard 1 lists home's file under home's name, beside its own (R60 P1). GUESSED fixtures (unrun):
-/// that `shard_flush` before the split writes home's row into a file the receiver's base lists, and that shard 1's flush
-/// after it writes a second file rather than rewriting the first.
+/// A database whose home flushed a row at `MOVED` into a file, then split `MOVED`'s range off to shard 1, which wrote a second
+/// row there, rewrote the first, and flushed a file of its own: shard 1 lists home's file under home's name beside its own
+/// (SHARD-v2 R60 P1). GUESSED fixtures (unrun): that `shard_flush` before the split writes home's row into a file the
+/// receiver's base lists, and that shard 1's flush after it writes a second file rather than rewriting the first.
 async fn split_with_a_flushed_receiver(cell: &Cell, log: &Mem) -> (DatabaseLog, WriterCore) {
     use rtdb_format::log_record::shard::ShardId;
 
@@ -915,85 +915,59 @@ async fn split_with_a_flushed_receiver(cell: &Cell, log: &Mem) -> (DatabaseLog, 
     writer.shard_flush().await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     writer.shard_transact(&placed_put(2, 2, "after the split", MOVED)).await.unwrap();
+    writer.shard_transact(&placed_put(3, 1, "rewritten after the split", MOVED)).await.unwrap();
     writer.shard_flush().await.unwrap();
     (handle, writer)
 }
 
-/// Asserts that nothing of a refused merge of shard 1 is durable and that the database still serves `MOVED` at shard 1: the
-/// placement map and home's log are as they were (`placement`, `end`), and a write and its receipt land at shard 1.
-async fn still_sharded_and_serving(writer: &mut WriterCore, placement: u64, end: Lsn, key: u8) {
-    use rtdb_format::log_record::shard::ShardId;
-
-    let sharded = writer.sharded().expect("the database stays sharded");
-    assert_eq!(sharded.placement().version(), placement, "the refused merge appended no Place");
-    assert_eq!(sharded.home().route(MOVED).shard, ShardId(1), "shard 1 still owns the moved places");
-    assert!(sharded.writer(ShardId(1)).is_some(), "shard 1's writer still runs");
-    assert_eq!(writer.segment_log().head().await.unwrap(), end, "home's log holds no Place and no Adopted of the refused merge");
-    let after = writer.shard_transact(&placed_put(key, i64::from(key), "after the refusal", MOVED)).await.unwrap();
-    assert_eq!(writer.writes().tx_status_at(&after.key, MOVED).await.unwrap().basis, after.basis, "shard 1 still serves its places");
-}
-
-/// R60 P1 merge guard (unrun): a merge of a receiver that flushed beside the files it inherited from home is refused
-/// `MERGE_UNSUPPORTED_AFTER_FLUSH` before its `Place`, so nothing durable is written and the database stays sharded and serving.
-#[tokio::test]
-async fn a_merge_of_a_receiver_that_flushed_beside_home_s_files_is_refused_before_its_place() {
-    use rtdb_format::log_record::shard::ShardId;
-
-    let cell = Cell::new();
-    let log = Mem::new();
-    let (_handle, mut writer) = split_with_a_flushed_receiver(&cell, &log).await;
-    let placement = writer.sharded().unwrap().placement().version();
-    let end = writer.segment_log().head().await.unwrap();
-    let refused = writer.merge_shard(ShardId(1)).await.err().expect("the merge is refused");
-    assert_eq!(refused.code.name, crate::errors::MERGE_UNSUPPORTED_AFTER_FLUSH.name);
-    assert!(matches!(refused.code.kind, rtdb_value::error::Kind::Busy(_)), "the refusal is retryable Busy");
-    still_sharded_and_serving(&mut writer, placement, end, 3).await;
-}
-
-/// R60 P1 merge guard (unrun): a park of the same database flushes, judges every merge, and is refused
-/// `MERGE_UNSUPPORTED_AFTER_FLUSH` before any merge: the runtime stays installed, sharded and awake.
-#[tokio::test]
-async fn a_park_whose_merge_home_cannot_readmit_stays_sharded_and_awake() {
-    let cell = Cell::new();
-    let log = Mem::new();
-    let (_handle, mut writer) = split_with_a_flushed_receiver(&cell, &log).await;
-    let placement = writer.sharded().unwrap().placement().version();
-    let end = writer.segment_log().head().await.unwrap();
-    let refused = writer.park_shards().await.err().expect("the park is refused");
-    assert_eq!(refused.code.name, crate::errors::MERGE_UNSUPPORTED_AFTER_FLUSH.name);
-    assert_eq!(writer.role(), rtdb_writer::Role::Follower, "home still appends for every shard: no park handed the log back");
-    still_sharded_and_serving(&mut writer, placement, end, 4).await;
-    assert_eq!(writer.sharded().unwrap().shards().len(), 2, "no shard merged");
-}
-
-/// R60 P1 merge guard (unrun; GUESSED fixture: the pre-guard merge `fixture_merge_unjudged` replays as one): a database whose
-/// merge appended its `Adopted` before the guard existed, then met the re-admission's refusal, does not reopen serving the
-/// merged cells stale: home's replay refuses `MERGE_ADOPTED_UNREADMITTABLE`, naming the recovery, and shard 1's database,
-/// which the merge never disposed of, still holds the files.
-#[tokio::test]
-async fn a_replay_of_an_adopted_home_cannot_readmit_refuses_naming_the_giver_s_database() {
-    use rtdb_format::log_record::shard::ShardId;
-    use rtdb_tx::replay::{Committed, ReplayError};
-
-    let cell = Cell::new();
-    let log = Mem::new();
-    let (_handle, mut writer) = split_with_a_flushed_receiver(&cell, &log).await;
-    let giver = writer.sharded().unwrap().placement().stream_of(ShardId(1)).expect("shard 1's stream lives in its own database").database();
-    let sharded = writer.plane_state_mut().and_then(|state| state.downcast_mut::<Sharded>()).expect("the runtime runs");
-    let wedged = sharded.fixture_merge_unjudged(ShardId(1)).await.err().expect("the unjudged merge meets the refusal after its Adopted");
-    assert_eq!(wedged.code.name, rtdb_fold_persisted::errors::READMIT.name, "the bug: the refusal lands after the Adopted");
-    assert_eq!(writer.sharded().unwrap().placement().stream_of(ShardId(1)).map(|own| own.database()), Some(giver),
-        "the giver's database is still named and was never disposed of");
+/// Replays home's log into `writer`, as a restart does, and answers how many `docs` rows it then reads.
+async fn replayed_docs(writer: &mut WriterCore) -> u64 {
+    use rtdb_tx::replay::Committed;
 
     let retention = writer.options().adapter_receipt_retention;
-    match Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None).await {
-        Err(ReplayError::Failed { error, .. }) => {
-            assert_eq!(error.code.name, rtdb_tx::errors::MERGE_ADOPTED_UNREADMITTABLE.name, "the replay names the wedged merge");
-            assert!(error.to_string().contains("shard 1's database"), "and the recovery: {error}");
-        }
-        Err(ReplayError::Regressed(error)) => panic!("the replay refused for another reason: {error}"),
-        Ok(_) => panic!("home must not reopen serving the merged cells without shard 1's files"),
-    }
+    let replayed = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None)
+        .await.unwrap_or_else(|_| panic!("home's log replays through the merge's Adopted"));
+    writer.fixture_install_committed(replayed);
+    super::visible_docs(writer).await
+}
+
+/// SHARD-v2 R60 P1, the merge bug (unrun): a receiver that flushed beside the files it inherited from home merges back. The
+/// merge composes home's catalog at its `Adopted` instead of refusing after it, so home reads every row once, the rewritten
+/// row at its newest version; a restart replays the `Adopted` into the same catalog; and a second split, flush and merge of
+/// the same cells composes again, every row still read once.
+#[tokio::test]
+async fn a_receiver_that_flushed_beside_home_s_files_merges_back_and_every_row_is_read_once_across_restarts_and_repeats() {
+    use rtdb_format::log_record::shard::ShardId;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (_handle, mut writer) = split_with_a_flushed_receiver(&cell, &log).await;
+    let merged = writer.merge_shard(ShardId(1)).await.unwrap();
+    let place = merged.handoff.place;
+    assert!(writer.sharded().unwrap().writer(ShardId::HOME).unwrap().composed(place), "home composed the merge at its Adopted");
+    assert_eq!(super::visible_docs(&writer).await, 2, "home reads each row once: the stale copy of the rewritten row is masked");
+    let digest = writer.head().catalog().top_digest().unwrap();
+    assert_eq!(replayed_docs(&mut writer).await, 2, "a restart replays the Adopted into the same rows");
+    assert_eq!(writer.head().catalog().top_digest().unwrap(), digest, "and the same catalog");
+
+    writer.split_shard(ShardId::HOME, ShardId(2), shard_one_places(), None).await.unwrap();
+    writer.shard_transact(&placed_put(4, 4, "after the second split", MOVED)).await.unwrap();
+    writer.shard_transact(&placed_put(5, 2, "rewritten after the second split", MOVED)).await.unwrap();
+    writer.shard_flush().await.unwrap();
+    writer.merge_shard(ShardId(2)).await.unwrap();
+    assert_eq!(super::visible_docs(&writer).await, 3, "a repeat composes again, every row read once");
+    assert_eq!(replayed_docs(&mut writer).await, 3);
+}
+
+/// SHARD-v2 R60 P1 (unrun): a park of the same database merges the receiver back and parks at one shard with every row read once.
+#[tokio::test]
+async fn a_park_of_a_receiver_that_flushed_beside_home_s_files_merges_it_back() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (_handle, mut writer) = split_with_a_flushed_receiver(&cell, &log).await;
+    writer.park_shards().await.unwrap();
+    assert!(writer.sharded().is_none(), "the park merged shard 1 into home and handed the log back");
+    assert_eq!(super::visible_docs(&writer).await, 2);
 }
 
 /// PINS today's behaviour (N = 1 design review G7; the fix is step B4, which runs home on `WriterCore`): a merge keeps its

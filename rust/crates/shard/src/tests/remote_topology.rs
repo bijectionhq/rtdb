@@ -522,10 +522,11 @@ async fn a_failover_repeated_after_a_home_restart_answers_the_epoch_it_holds() {
     assert_eq!(reseated.placement().epoch(shard), Some(first.epoch));
 }
 
-/// A remote merge that crashed after home adopted the tail and before it re-admitted the giver's files, repeated, re-admits
-/// them before it ends the stream and disposes of the giver's database (SHARD-v2 §2).
+/// A remote merge that crashed between its `Place` and its `Adopted`, repeated, rolls forward (SHARD-v2 R60 P1 §3): it composes
+/// the giver's listed root at its one `Adopted` before it ends the stream and disposes of the giver's database. GUESSED
+/// fixture (unrun): that the staged receiver's root is listed in home's root of roots.
 #[tokio::test]
-async fn a_remote_merge_crashed_between_the_adopt_and_the_readmission_readmits_when_repeated() {
+async fn a_remote_merge_crashed_between_its_place_and_its_adopted_rolls_forward_when_repeated() {
     let loopback = Loopback::new();
     let ports = loopback.staged(2).await;
     let giver = ShardId(1);
@@ -536,17 +537,11 @@ async fn a_remote_merge_crashed_between_the_adopt_and_the_readmission_readmits_w
     let log = loopback.database.log.as_ref();
 
     let handoff = give_back_remote(&loopback.database.home, log, giver).await.unwrap();
-    let seat = loopback.databases.take_over(loopback.database_of(1)).await.unwrap();
-    let frames = crate::own_tail(seat.as_ref(), giver, Version(0), handoff.place).await.unwrap();
-    let tail = crate::copied_within(&frames, u64::MAX).unwrap();
-    home.note_census_before(handoff.place);
-    home.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await.unwrap();
-    home.append_adopted(handoff.place, giver, None, tail).await.unwrap().unwrap();
-    assert!(home.adopted(handoff.place) && !home.readmitted(handoff.place), "the crash point: adopted, not re-admitted");
+    assert!(!home.adopted(handoff.place) && !home.composed(handoff.place), "the crash point: the Place alone is durable");
 
     let merged = merge_remote(&loopback.database.home, log, &mut home, &*loopback.shards(), &heads, giver, loopback.database_of(1), u64::MAX, None).await.unwrap();
-    assert!(home.readmitted(handoff.place), "the repeat re-admits the giver's files");
-    assert!(merged.adopted.is_none());
+    assert!(home.composed(handoff.place), "the repeat composes the giver's root at its Adopted");
+    assert!(merged.adopted.is_some());
     assert_eq!(home.applied_through(), Version(written));
     assert!(!loopback.databases.live(loopback.database_of(1)));
     assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Adopted { from, .. } if *from == giver)), 1);
