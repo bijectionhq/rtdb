@@ -2096,6 +2096,8 @@ async fn a_flushed_databases_durable_point_is_its_newest_checkpoint_and_the_root
 
     let (point, root) = rtdb_fold_persisted::placed_roots::durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a birth root was written");
     let logkeeper_contract::DurablePoint::Checkpoint(checkpoint) = point else { panic!("a flushed database's point is a checkpoint") };
+    // A full root may hold a placement, so it is never admitted as a never-flushed birth (SHARD-v2 R60 guard; unrun).
+    assert_eq!(rtdb_writer::require_unplaced_birth(&root).unwrap_err().code, rtdb_writer::errors::RESTORE_UNSUPPORTED_SHARDED);
     assert_eq!(checkpoint.root, root_digest(&root), "the root bytes are the ones its checkpoint names");
     assert_eq!(Some(*checkpoint), rtdb_fold_persisted::placed_roots::newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap());
 }
@@ -2113,8 +2115,9 @@ async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_a
     let child = handle.sibling(CHILD).adopt_fork(cold.root.clone(), forked.basis()).await.unwrap();
     let Head::Cold(logkeeper_contract::ColdImage { basis: child_root_basis, .. }) = child.value.clone() else { panic!("a fork child is born parked") };
 
-    let (point, _) = rtdb_fold_persisted::placed_roots::durable_point(cell.store.as_ref(), CHILD).await.unwrap().expect("a birth root was written");
+    let (point, root) = rtdb_fold_persisted::placed_roots::durable_point(cell.store.as_ref(), CHILD).await.unwrap().expect("a birth root was written");
     let logkeeper_contract::DurablePoint::Fork { parent, cap } = point else { panic!("an unflushed fork child's point is its birth") };
+    rtdb_writer::require_unplaced_birth(&root).expect("a fork child's birth is born at one shard, so its loss successor is N = 1");
     assert_eq!(RootBasis::Fork { parent, cap }, child_root_basis);
 
     let successor = Uuid::from_u128(0x3002);
@@ -2159,6 +2162,7 @@ async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_bor
 
     let (point, root) = rtdb_fold_persisted::placed_roots::durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a birth root was written");
     assert_eq!(point, logkeeper_contract::DurablePoint::Empty);
+    rtdb_writer::require_unplaced_birth(&root).expect("an empty birth names no shard, so its loss successor is N = 1");
     assert_eq!(ColdRoot::decode(&root).unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, lost: None, census: rtdb_format::census::CensusRegister::ungrouped() });
 
     let successor = Uuid::from_u128(0x3003);

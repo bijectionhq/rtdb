@@ -88,6 +88,23 @@ impl WriterCore {
     }
 }
 
+/// Admits the birth root of a never-flushed database as the base of a declared-loss successor, and refuses
+/// `rtdb.shard/restore-unsupported-sharded` for any other root (SHARD-v2 R60 guard).
+/// A database whose durable point is `Fork` or `Empty` has never been flushed, so its durable placement is that of its
+/// birth root, which cannot name a shard: `ColdRoot::Empty` has no placement, and `ColdRoot::Fork` is a fork child born
+/// at one shard (`DbHead::fork_child` drops the parent's placement). The successor continues exactly that N = 1 state,
+/// and whatever a `Place` appended after it is beyond the durable point, which the loss discards. Only a full
+/// `ColdRoot::Root` can carry a placement, and a birth object holds none, so one here is refused rather than read as N = 1.
+pub fn require_unplaced_birth(root: &[u8]) -> Result<()> {
+    match ColdRoot::decode(root)? {
+        ColdRoot::Empty { .. } | ColdRoot::Fork(_) => Ok(()),
+        ColdRoot::Root(_) => Err(Anomaly::from_code(
+            crate::errors::RESTORE_UNSUPPORTED_SHARDED,
+            "A birth root that holds a catalog may hold a placement; a declared-loss successor of it is not supported yet",
+        )),
+    }
+}
+
 impl Forks<'_> {
     /// Refuses `rtdb.shard/restore-unsupported-sharded` for a database of more than one shard, awake with the runtime
     /// or loaded from a root whose placement holds a `Place` (SHARD-v2 R60): every fork, restore and declared-loss

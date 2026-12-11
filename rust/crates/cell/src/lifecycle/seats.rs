@@ -1231,7 +1231,7 @@ impl Seats {
     /// The root a declared-loss successor is born on: a fork of `lost`'s newest checkpoint, or an unflushed
     /// successor of its birth basis.
     async fn loss_successor_root(&self, lost: Db, successor: Db) -> Result<(Bytes, RootBasis)> {
-        let (durable, _) = self.durable(lost).await?
+        let (durable, durable_root) = self.durable(lost).await?
             .ok_or_else(|| Anomaly::from_code(crate::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
         let birth_time = rtdb_log::KeeperTime::new(&self.own.database(lost.0)).witness(rtdb_log::time::fresh_nonce()).await?.upper();
         let (cold, basis) = match &durable {
@@ -1239,6 +1239,8 @@ impl Seats {
                 self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(checkpoint, successor.0, birth_time).await?
             }
             DurablePoint::Fork { .. } | DurablePoint::Empty => {
+                // Never flushed: its durable placement is the birth root's, which names no shard (`require_unplaced_birth`).
+                rtdb_writer::require_unplaced_birth(&durable_root)?;
                 let buffers = self.databases.opener().buffers();
                 rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, birth_time).await?
             }

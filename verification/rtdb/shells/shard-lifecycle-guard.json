@@ -29,6 +29,38 @@
         "an awake restore refuses a database of shards before it reads the head": "pub\\s+async\\s+fn\\s+restore_to\\(\\&mut\\s+self,\\s+time:\\s+Timestamp,\\s+keep_undone:\\s+Option<String>\\)\\s+\\->\\s+Result<Restored>\\s+\\{\\s+self\\.refuse_sharded\\(\"A\\s+restore\"\\)\\?;",
         "a parked restore refuses a database of shards once its root is loaded, before the restore record": "database\\.install_committed\\(state\\);\\s+self\\.refuse_sharded\\(\"A\\s+restore\"\\)\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/fork.rs"
+      ],
+      "require": {
+        "a never-flushed birth root is admitted as the base of a loss successor only when it names no placement, any full root is refused": "match\\s+ColdRoot::decode\\(root\\)\\?\\s+\\{\\s+ColdRoot::Empty\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+ColdRoot::Fork\\(_\\)\\s+=>\\s+Ok\\(\\(\\)\\),\\s+ColdRoot::Root\\(_\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(\\s+crate::errors::RESTORE_UNSUPPORTED_SHARDED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "require": {
+        "a loss successor of a Fork or Empty durable point passes the birth root through the placement proof before its successor root is written": "DurablePoint::Fork\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+DurablePoint::Empty\\s+=>\\s+\\{[^\\n]*\\n[^\\n]*\\n\\s*rtdb_writer::require_unplaced_birth\\(\\&durable_root\\)\\?;\\s*let\\s+buffers\\s+=\\s+self\\.databases\\.opener\\(\\)\\.buffers\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
+      ],
+      "require": {
+        "a fork child drops the parent's shard placement, born at one shard, which is why a Fork durable point is never sharded": "_,\\s+//\\s+\\(2\\)\\s+the\\s+shard\\s+placement:\\s+the\\s+child\\s+is\\s+born\\s+at\\s+one\\s+shard\\s+\\(SHARD\\-v1\\s+\u00a78\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/placed_roots.rs"
+      ],
+      "require": {
+        "a birth root is Empty without any placement field or a Fork root, and the loss successor of any other birth is refused": "Empty\\s+\\{\\s+window:\\s+Duration,\\s+lost:\\s+Option<Uuid>,\\s+census:\\s+CensusRegister\\s+\\},\\s+Root\\(RootRef\\),\\s+Fork\\(ForkRoot\\),[\\s\\S]*?_\\s+=>\\s+return\\s+Err\\(malformed\\(\"a\\s+birth\\s+root\\s+object\\s+is\\s+not\\s+on\\s+its\\s+birth\\s+basis\"\\)\\),"
+      }
     }
   ]
 }

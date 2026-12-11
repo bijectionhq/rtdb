@@ -3968,6 +3968,18 @@ class ShellTests(unittest.TestCase):
              '        self.refuse_sharded("A restore")?;\n        self.database.require_admitted', ("        self.database.require_admitted",)),
             ("a parked restore refuses a database of shards once its root is loaded, before the restore record",
              '        self.refuse_sharded("A restore")?;\n        let database = &mut self.database;', ("        let database = &mut self.database;",)),
+            ("a never-flushed birth root is admitted as the base of a loss successor only when it names no placement, any full root is refused",
+             "        ColdRoot::Root(_) => Err(Anomaly::from_code(", ("        ColdRoot::Root(_) => Ok(()),\n        ColdRoot::Never(_) => Err(Anomaly::from_code(",)),
+            ("a never-flushed birth root is admitted as the base of a loss successor only when it names no placement, any full root is refused",
+             "ColdRoot::Empty { .. } | ColdRoot::Fork(_) => Ok(()),", ("ColdRoot::Empty { .. } | ColdRoot::Fork(_) | ColdRoot::Root(_) => Ok(()),",)),
+            ("a loss successor of a Fork or Empty durable point passes the birth root through the placement proof before its successor root is written",
+             "                rtdb_writer::require_unplaced_birth(&durable_root)?;\n", ("",)),
+            ("a fork child drops the parent's shard placement, born at one shard, which is why a Fork durable point is never sharded",
+             "_, // (2) the shard placement: the child is born at one shard (SHARD-v1 §8)", ("placement, // (1) the shard placement is inherited",)),
+            ("a birth root is Empty without any placement field or a Fork root, and the loss successor of any other birth is refused",
+             "Empty { window: Duration, lost: Option<Uuid>, census: CensusRegister },", ("Empty { window: Duration, lost: Option<Uuid>, census: CensusRegister, placement: Vec<u8> },",)),
+            ("a birth root is Empty without any placement field or a Fork root, and the loss successor of any other birth is refused",
+             '        _ => return Err(malformed("a birth root object is not on its birth basis")),', ('        _ => return Ok((birth, RootBasis::Empty)),',)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
