@@ -2182,8 +2182,14 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
         }],
         ..request.clone()
     };
-    assert_eq!(authorized.sealed_changes(every_place.try_into().unwrap()).await.err(), Some(Reason::Unauthorized(Default::default())),
-        "a sealed read binds no writer epoch, so it never follows every place");
+    assert_eq!(authorized.sealed_changes(every_place.clone().try_into().unwrap()).await.err(), Some(Reason::Unauthorized(Default::default())));
+    let principal = Principal::configured(
+        rtdb_auth::AccountIdentity::Local(rtdb_auth::UserName::new("reader").unwrap()),
+        rtdb_auth::AccessPolicy::new(RightSet::NONE, [("sealed".to_string(), RightSet::only(Right::Read).with(Right::ReadProtected))].into()),
+        &MemoryBudget::new(1 << 20),
+    ).unwrap();
+    let unrestricted = BoundHeads { heads: fixture.heads.clone(), principal, writer_epoch: None };
+    assert_eq!(unrestricted.sealed_changes(every_place.try_into().unwrap()).await.err(), Some(Reason::Unavailable(Empty {})));
 
     let bad_id = proto::SealedChangesRequest { database_id: Bytes::from_static(b"short"), ..request };
     let status = crate::protocol::verbs::sealed_changes(&authorized, bad_id).await.unwrap_err();

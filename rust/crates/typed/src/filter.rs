@@ -1,8 +1,7 @@
 //! Predicates: the one `where` language of typed reads, guards and feed selections, and its single evaluator.
 //! A [`Predicate`] always names its table and its places: explicit places and place families, or none of either, which
 //! selects every place.
-//! Admission grants an every-place predicate only to the database's writer epoch, so no other reader or guard escapes
-//! the place filter.
+//! Every-place reads and feeds require the current writer epoch or unrestricted Read over the database.
 //!
 //! Evaluation is two-valued: a comparison, membership, prefix or containment test with a `Null` side is false, `IsNull`
 //! is the only test that holds on `Null`, and `Not` negates.

@@ -126,7 +126,7 @@ impl WriteCall {
         let lease = request.lease_until_micros.map(|until| StageLease::Requested { until: Timestamp(until) });
         let part = stage_body(&target, body, wire_bytes)?.with_reader_scope_token(clearance)
             .with_standing(standing).with_stage_lease(lease);
-        self.admit_every_place(part.guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
+        self.admit_writer_guard(part.guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
             .map_err(|reason| refusal(Verb::AdmitPublicationPart, reason, false))?;
         let staged = self.attachment().adapter_stage_publication(
             AdapterWriter { db_log: writer.db_log, epoch: writer.epoch.0 }, submit_grant(&self.principal),
@@ -164,7 +164,7 @@ impl WriteCall {
         let terminal = request.terminal.map(|part| {
             let part = lower_part(Verb::Publish, &target, part, wire_bytes)?
                 .with_reader_scope_token(visibility.reader_scope_token());
-            self.admit_every_place(part.guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
+            self.admit_writer_guard(part.guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
                 .map_err(|reason| refusal(Verb::Publish, reason, false))?;
             Ok::<_, Status>(part)
         }).transpose()?;

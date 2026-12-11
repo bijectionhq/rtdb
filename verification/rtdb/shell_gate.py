@@ -17368,6 +17368,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("cut-certificate", law, original, mutants)
 
+    def test_r79_every_place_read_uses_its_own_authority(self):
+        for law, original, mutants in (
+            ("the live every-place read requires the current writer epoch or unrestricted Read over the database (R79 §3.6)",
+             "writer_epoch.is_some() || (rights.contains(Right::Read) && principal.reader_scope(name) == ReaderScope::Unrestricted)",
+             ("writer_epoch.is_some()", "writer_epoch.is_some() || rights.contains(Right::Read)",
+              "writer_epoch.is_some() || principal.reader_scope(name) == ReaderScope::Unrestricted")),
+            ("a terminal snapshot checks unrestricted scope for every place after admitting Read (R79 §3.6)",
+             "if scope != ReaderScope::Unrestricted && queries.iter().any(|query| query.query.predicate.every_place()) {",
+             ("if queries.iter().any(|query| query.query.predicate.every_place()) {", "if false {")),
+            ("a terminal feed checks unrestricted scope for every place after admitting Read (R79 §3.6)",
+             "if scope != ReaderScope::Unrestricted && interests.any_every_place() {",
+             ("if interests.any_every_place() {", "if false {")),
+        ):
+            self.check_rejected_replacements("every-place-authority", law, original, mutants)
+
     def test_r79_cut_certificate_decodes_only_authenticated_wire_fields(self):
         for law, original, mutants in (
             ("wire decoding refuses the unauthenticated slots and binds every frame to both of its rows (R79 §3.3)",

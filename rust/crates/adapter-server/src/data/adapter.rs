@@ -148,10 +148,13 @@ impl Reading {
 
 /// What a call is bound to: the placed database whose ports it drives.
 pub(crate) trait Serves: Send + Sync {
+    fn database_name(&self) -> &str;
     fn serving(&self) -> &PlacedDatabase;
 }
 
 impl Serves for Reading {
+    fn database_name(&self) -> &str { self.name() }
+
     fn serving(&self) -> &PlacedDatabase {
         match self {
             Self::Catalog(database) => database.placed(),
@@ -161,6 +164,8 @@ impl Serves for Reading {
 }
 
 impl Serves for Arc<dyn ServingAttachment> {
+    fn database_name(&self) -> &str { self.as_ref().name() }
+
     fn serving(&self) -> &PlacedDatabase { self.as_ref().placed() }
 }
 
@@ -252,20 +257,20 @@ impl Call<()> {
     }
 }
 
-impl<D> Call<D> {
-    /// Admits a typed read, guard or change feed that selects every place of a table (`every`): only a call bound to
-    /// the database's writer epoch reads, guards or follows every place. [`Call::bound_scope`] checks the bound epoch
-    /// is current before the call is served, and a submit bound to an epoch other than its writer's is refused
-    /// `Fenced`; anyone else is refused `Unauthorized`.
+fn every_place_read_allowed(writer_epoch: Option<u64>, principal: &Principal, name: &str) -> bool {
+    let rights = principal.capability().map_or_else(|| principal.rights_on(name), |capability| capability.rights());
+    writer_epoch.is_some() || (rights.contains(Right::Read) && principal.reader_scope(name) == ReaderScope::Unrestricted)
+}
+
+impl<D: Serves> Call<D> {
+    /// Each interest uses its own bound authority. The delivery scope check confirms any named writer epoch.
     fn admit_every_place(&self, every: bool) -> Outcome<()> {
-        if every && self.writer_epoch.is_none() {
+        if every && !every_place_read_allowed(self.writer_epoch, &self.principal, self.database.database_name()) {
             return Err(Reason::Unauthorized(Default::default()));
         }
         Ok(())
     }
-}
 
-impl<D: Serves> Call<D> {
     pub(crate) fn database_id(&self) -> DatabaseId { DatabaseId(self.attachment().database_id()) }
 
     /// The database the call is bound to.
@@ -687,6 +692,13 @@ impl WriteCall {
         Ok(WriterBinding { database, db_log: writer.db_log, epoch: WriterEpoch(writer.epoch) })
     }
 
+    fn admit_writer_guard(&self, every: bool) -> Outcome<()> {
+        if every && self.writer_epoch.is_none() {
+            return Err(Reason::Unauthorized(Default::default()));
+        }
+        Ok(())
+    }
+
     /// One submission, resolved as one adapter operation in the database's ordered transaction pipeline under the
     /// authenticated principal, refused `Fenced` once `writer`'s epoch no longer holds the writer epoch. A typed submit
     /// carries erases by unit, so only a catalog write call submits.
@@ -713,7 +725,7 @@ impl WriteCall {
         let grant = submit_grant(&self.principal);
         let within = submit.within;
         let reserve_on_conflict = order.reserve_on_conflict;
-        self.admit_every_place(submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))?;
+        self.admit_writer_guard(submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))?;
         let principal = self.receipt_principal();
         let retry_key = submit.retry_key.clone();
         let kind = order.seal;
@@ -1102,12 +1114,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_a_call_bound_to_the_writer_epoch_reads_guards_or_follows_every_place() {
-        let bound = call(Some(1)).await;
-        assert!(bound.admit_every_place(true).is_ok());
-        let unbound = call(None).await;
-        assert!(matches!(unbound.admit_every_place(true), Err(Reason::Unauthorized(_))));
-        assert!(unbound.admit_every_place(false).is_ok(), "named places need no writer epoch");
+    async fn every_place_reads_admit_unrestricted_read_and_the_writer_epoch() {
+        use rtdb_auth::{AccessPolicy, AccountIdentity, RightSet, UserName};
+
+        let read = RightSet::only(Right::Read);
+        let principal = |rights| Principal::configured(
+            AccountIdentity::Local(UserName::new("reader").unwrap()),
+            AccessPolicy::new(RightSet::NONE, [("orders".to_owned(), rights)].into()), &MemoryBudget::new(1 << 20),
+        ).unwrap();
+        let scoped = principal(read);
+        let unrestricted = principal(read.with(Right::ReadProtected));
+        assert!(every_place_read_allowed(Some(1), &scoped, "orders"));
+        assert!(!every_place_read_allowed(None, &scoped, "orders"));
+        assert!(every_place_read_allowed(None, &unrestricted, "orders"));
+        assert!(!every_place_read_allowed(None, &unrestricted, "other"));
+        assert!(!every_place_read_allowed(None, &principal(RightSet::only(Right::ReadProtected)), "orders"));
         let every = proto::Selection { table: Some(proto::Table { schema: "app".into(), name: "rows".into() }), ..Default::default() };
         let follows_every_place = |selection: &proto::Selection| typed_wire::selection(selection).unwrap().every_place();
         assert!(follows_every_place(&every));

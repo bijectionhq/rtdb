@@ -5,6 +5,7 @@
 
 use rtdb_database::feeds::read_typed;
 use rtdb_value::error::{Kind, NotFoundKind};
+use rtdb_value::labels::ReaderScope;
 
 use crate::protocol::pages::{cut_evidence, sealed_exactly, typed_read_page};
 
@@ -15,11 +16,10 @@ impl BoundHeads {
     pub(super) async fn sealed_snapshot_read(&self, request: DecodedSealedRead) -> Reply<proto::ReadPage> {
         let id = uuid::Uuid::from_bytes(request.database.0);
         let queries = request.queries;
-        // A selection of every place is granted only to the database's writer epoch, which a sealed read never binds.
-        if queries.iter().any(|query| query.query.predicate.every_place()) {
+        let (pool, scope) = self.sealed_read_scope(id).await?;
+        if scope != ReaderScope::Unrestricted && queries.iter().any(|query| query.query.predicate.every_place()) {
             return Err(Reason::Unauthorized(Default::default()));
         }
-        let (pool, scope) = self.sealed_read_scope(id).await?;
         let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error)?;
         let tokens = sealed.read_tokens();

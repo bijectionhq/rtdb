@@ -4,7 +4,8 @@ Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Cr
 
 ## Retained place census
 
-`Data.PlaceCensus` selects one typed table under the current writer epoch and requires complete row-read authority for that table.
+`Data.PlaceCensus` selects one typed table and requires complete row-read authority for that table.
+The call uses the current writer epoch or unrestricted Read.
 The hosted and embedded Data service uses the captured `PlacedDatabase` and its custody delivery gate.
 The in-process `rtdb_embedded::memory::MemoryDatabase::place_census` uses its retained state and the caller's admitted read scope.
 Both pass their indexed occupancy to `rtdb_typed::place_census` for keyset pagination, continuation validation and terminal witness construction.
@@ -102,7 +103,9 @@ Stateless `QueryContinuation` tokens reopen the exact same basis, statement inst
 `RTDB.Read` defines `Snapshot`, `visible`, and `names` and imports no `RTDB.Query` item; `RTDB.Query` (owned by Pass I in `proof/RTDB/Query/`) imports `RTDB.Read` to evaluate bound plans, CTEs, aggregates, `ORDER BY`, `LEFT JOIN`, `RANK_ADMITTED_COUNT`, and `ENTITY_SORT_KEY`.
 Side indexes satisfy `CandidatesNarrowResolution`: candidate IIDs are a superset of visible matching rows at the cut, visibility is decided solely by cut resolution, and uncovered or damaged partitions fall back to exact scan.
 The adapter reads typed tables: at most 64 queries answered at one cut (none reads the cut alone), each over the rows its seeks at its places read, resolved against the table's definition there.
-A query naming no place and no family selects every place and seeks its table whole as one key range; `rtdb-adapter-server` admits it, and an every-place change-feed selection, only to a request (for a feed interest, its own `InterestAuthority`) bound to the database's current writer epoch under the writer's own authority, refusing any other `Unauthorized` (a `SealedChanges` read binds no epoch, so it never follows every place).
+A query naming no place and no family selects every place and seeks its table whole as one key range.
+Every-place reads and change-feed selections require the current writer epoch or unrestricted Read over the database.
+Sealed reads and feeds authorize every-place selections using unrestricted Read.
 A query whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries, at every place at once, and reads by key the rows they name at its places (`rtdb_tx::typed::index::predicate_seek`).
 For a declared ordered index, the planner chooses the longest leading equality or membership prefix, then intersects comparisons on the next column into a half-open derived-key range for each prefix and each selected place.
 The reader seeks those section ranges and applies the full predicate to the resolved rows at the same cut.
@@ -293,7 +296,7 @@ Authority is per interest.
 The stream's own credentials admit the open under Read and cursor-pin controls under Write.
 The stream binds no writer epoch, and interest delivery follows only the interest's authority.
 Each `RegisterInterest` carries its own `InterestAuthority` (a capability chain admitted against the stream's SPKI-bound client key by the listener's `ChainAdmission::subscription`, and an optional writer epoch).
-`rtdb_adapter_server::data::adapter::FeedPort` admits it as the interest's own read call, bound to the same database: Read and coverage on the database, its writer epoch current, every place only under a writer epoch, and the label scope its events are read under.
+`rtdb_adapter_server::data::adapter::FeedPort` admits it as the interest's own read call, bound to the same database: Read and coverage on the database, its writer epoch current, every place under the current writer epoch or unrestricted Read, and the label scope its events are read under.
 An empty chain reads under the stream's credentials only when those are configured credentials rather than a chain.
 The index holds each interest's `Admission` (its authority, label scope and lapse time); a page reads each table once per distinct scope and gives each interest only the touches its own scope reads.
 On a positioned page an erased image that passes the interest's place and visibility checks is `RowEvent.erased_address`.

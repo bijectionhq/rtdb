@@ -448,9 +448,8 @@ message ValidSelect {
 // Selectors in a guard predicate count toward the whole append's byte budget.
 // A PlaceSetUnion names its families inside the filter and leaves both lists empty.
 // Otherwise, empty places and families select every place of the table. RTDB admits an
-// every-place read or guard only to a request bound to the database's current
-// writer epoch (its writer_epoch field); any other request is refused
-// Unauthorized.
+// every-place read to a request under the current writer epoch or with
+// unrestricted Read over the database.
 message Predicate {
   Table table = 1;
   repeated bytes places = 2;
@@ -1653,6 +1652,7 @@ message ReadRequest {
   string database = 10;
   // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
   // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
+  // An absent epoch requires unrestricted Read for every-place queries.
   optional uint64 writer_epoch = 11;
   // A bounded replica read waits up to this many milliseconds (at most 30 s) to apply its bound.
   uint32 wait_millis = 13;
@@ -2065,10 +2065,8 @@ message ReadReply {
 // its request, by the same byte budget as Read.
 message Selection {
   Table table = 1;
-  // Empty places and families select every place, admitted only to a request
-  // (for a Changes interest, to an InterestAuthority) bound to the database's
-  // current writer epoch under the writer's own authority; any other request,
-  // a SealedChanges read included, is refused Unauthorized.
+  // Empty places and families select every place. The request or Changes
+  // interest needs the current writer epoch or unrestricted Read over the database.
   repeated bytes places = 2;
   repeated bytes families = 5;
   // An exact-destination PlaceSetUnion selects its distinct named places.
@@ -2133,7 +2131,7 @@ message Interest {
 // delivered under its own InterestAuthority alone, whatever the opener's or
 // any other interest's authority: its chain must grant Read on the database,
 // its writer epoch (when it names one) must be current, and a selection of
-// every place is admitted only under a writer epoch. Its events are read as
+// every place requires that epoch or unrestricted Read. Its events are read as
 // its own label scope reads them. Before each page is read, and again after
 // the snapshot it answers from, every live interest's authority is checked;
 // an interest whose authority no longer holds is ended alone (InterestEnded,
@@ -2534,8 +2532,7 @@ message SealedChangesRegistryChanged {
 // at the named cut, with the cut's frame digest and its Exact writer seal
 // with inline genesis (genesis anchor alone at position zero). Custody and
 // erase masking apply as they do to every read. A query naming no place and
-// no family selects every place, which only a writer epoch reads, and is
-// refused Unauthorized. Refuses CutRetired below the pinned restorable floor,
+// no family selects every place and requires unrestricted Read. Refuses CutRetired below the pinned restorable floor,
 // BasisRetired{HOLD_EXPIRED} outside the hold, BasisRetired{DISPOSED} once
 // disposed, CutUnsealable above terminal, and Undone inside a restore's
 // undone span.

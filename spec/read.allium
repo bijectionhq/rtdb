@@ -378,8 +378,7 @@ entity TypedRead {
     -- answer is the one a seek of every row at its places gives.
     -- A query naming no place and no family selects every place.
     -- A ranked text query enumerates those places through the places index.
-    -- Admission grants such a query only to a read bound to the database's current writer epoch; any other read is
-    -- refused Unauthorized.
+    -- Admission requires the current writer epoch or unrestricted Read over the database.
     cut: history/Version
     query_count: Integer
     expired_rows_answered: Integer
@@ -388,6 +387,7 @@ entity TypedRead {
     place_seek_answer_digest: String
     every_place_queries: Integer
     bound_to_current_writer_epoch: Boolean
+    unrestricted_read: Boolean
     -- Each key sought resolves to the versions visible at the cut: newest first, down to and including the first version
     -- after which it and the newer ones cover every valid instant, or down to the newest erase.
     -- Every older version is superseded at the cut in each valid instant, or erased, so it changes no answer.
@@ -434,9 +434,8 @@ entity TypedRead {
         expired_rows_answered == 0 and erased_versions_answered == 0
     }
 
-    invariant EveryPlaceOnlyToTheWriterEpoch {
-        -- Only the database's writer reads past the place filter.
-        every_place_queries > 0 implies bound_to_current_writer_epoch
+    invariant EveryPlaceRequiresWriterEpochOrUnrestrictedRead {
+        every_place_queries > 0 implies (bound_to_current_writer_epoch or unrestricted_read)
     }
 }
 
@@ -446,13 +445,15 @@ entity SealedSnapshotRead {
     -- The adapter decodes the database and typed queries once before opening the sealed head.
     -- Invalid typed predicates are refused before a history lookup.
     -- It is served only while the parent's terminal retention hold is live, at a cut from its pinned restorable floor through its terminal cut, and outside an undone restore span.
-    -- Its page carries the cut's frame digest and Exact writer seal, and binds no writer epoch, so it never reads every place.
+    -- Its page carries the cut's frame digest and Exact writer seal.
+    -- The call binds no epoch and needs unrestricted Read to select every place.
     at: Integer
     pinned_floor: Integer
     terminal: Integer
     hold_live: Boolean
     query_count: Integer
     every_place_queries: Integer
+    unrestricted_read: Boolean
     exact_evidence: Boolean
     answered: Boolean
 
@@ -464,8 +465,8 @@ entity SealedSnapshotRead {
         (answered and at > 0) implies exact_evidence
     }
 
-    invariant NeverEveryPlace {
-        answered implies every_place_queries == 0
+    invariant SealedEveryPlaceRequiresUnrestrictedRead {
+        (answered and every_place_queries > 0) implies unrestricted_read
     }
 
     invariant BoundedSealedQueries {
@@ -556,9 +557,9 @@ entity TypedFeedPage {
     -- A single-owner slot carries only its commit, table and writer receipt.
     -- A whole-table interest can admit the slot using the table definition at that commit, including its visibility.
     -- Filtering the signed addresses to one owner preserves those identities and their order.
-    -- A selection naming no place and no family follows every place; admission grants it only to an interest whose
-    -- own authority is bound to the database's current writer epoch, so a sealed read, which binds no epoch, never
-    -- follows every place; any other interest is refused Unauthorized.
+    -- A selection naming no place and no family follows every place.
+    -- Its own authority must bind the current writer epoch or hold unrestricted Read over the database.
+    -- A sealed feed binds no epoch.
     -- Each interest's events are read as its own authority's label scope reads them, and a page is delivered only
     -- when every interest it was read for held its own authority before the read and still holds it after the
     -- snapshot the page answers from.
@@ -592,7 +593,7 @@ entity TypedFeedPage {
     interest_count: Integer
     events_naming_no_live_interest: Integer
     erased_units_delivered: Integer
-    every_place_interests_not_bound_to_current_writer_epoch: Integer
+    every_place_interests_without_authority: Integer
     events_read_outside_their_interest_scope: Integer
     events_under_authority_lapsed_before_delivery: Integer
 
@@ -615,8 +616,8 @@ entity TypedFeedPage {
         erased_units_delivered == 0
     }
 
-    invariant EveryPlaceOnlyToTheWriterEpoch {
-        every_place_interests_not_bound_to_current_writer_epoch == 0
+    invariant EveryPlaceRequiresWriterEpochOrUnrestrictedRead {
+        every_place_interests_without_authority == 0
     }
 
     invariant EventsReadUnderTheirOwnScope {

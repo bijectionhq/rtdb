@@ -49,8 +49,7 @@ impl BoundHeads {
         let id = uuid::Uuid::from_bytes(database.0);
         let (pool, scope) = self.sealed_read_scope(id).await?;
         let (mut interests, indexed) = decoded.interests.admit(scope.clone());
-        // A selection of every place is granted only to the database's writer epoch, which a sealed read never binds.
-        if interests.any_every_place() {
+        if scope != ReaderScope::Unrestricted && interests.any_every_place() {
             return Err(Reason::Unauthorized(Default::default()));
         }
         let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
