@@ -347,10 +347,16 @@ impl Sharded {
     /// floor that a shard's trim and floor raise made collectable go in the shard's own Logkeeper database, which certifies
     /// what it collected on its own head ([`ShardDatabases::storage`]). A pass that fails changes nothing and is tried again
     /// by the next collection of home.
-    pub(crate) async fn collect_own_databases(&self, reclaim: &dyn rtdb_writer::reclaim::WriterReclaim) {
+    pub(crate) async fn collect_own_databases(&self, home: uuid::Uuid, reclaim: &dyn rtdb_writer::reclaim::WriterReclaim) {
         // A merge retired these databases: each is driven to its disposal receipt, resuming whatever step a crash left
         // (SHARD-v2 R1). Until it settles the shard's floor evidence omits it, and the history floor receipt stays pending.
+        // Home adopts each one's held parts first (SHARD-v2 R42), so a held set that names it stays whole until the floor.
+        let custody = self.held_custody(home);
         for (shard, database) in self.home.placement().retired() {
+            if let Err(error) = custody.adopt(database).await {
+                tracing::warn!(code = %error.code.name, shard = shard.0, %database, "Could not adopt a retired shard database's held parts");
+                continue;
+            }
             if let Err(error) = self.own.drive_disposal(database, reclaim).await {
                 tracing::warn!(code = %error.code.name, shard = shard.0, %database, "Could not drive a retired shard database's disposal");
             }

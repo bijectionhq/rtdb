@@ -184,7 +184,10 @@ impl HeldAnswers {
     async fn try_join(&self, manifest: &HeldManifest) -> Result<Option<Vec<u8>>> {
         let mut record = Vec::new();
         for (_, part) in manifest.parts() {
-            let Some(body) = Self::new(Arc::clone(&self.store), part.database).find(part.handle).await? else { return Ok(None) };
+            // Where the manifest names it or, once that owner was retired, where home adopted it.
+            let named = Self::new(Arc::clone(&self.store), part.database).find(part.handle).await?;
+            let found = match named { Some(body) => Some(body), None => self.find(part.handle).await? };
+            let Some(body) = found else { return Ok(None) };
             let Some(extent) = body.strip_prefix(PART_TAG) else { return Ok(None) };
             if record.len().saturating_add(extent.len()) > MAX_HELD_ANSWER_BYTES { return Ok(None); }
             record.extend_from_slice(extent);
@@ -222,6 +225,29 @@ impl HeldAnswers {
         let manifest = HeldManifest::decode(self.handle_at(key)?, &body)?;
         let Some(record) = self.try_join(&manifest).await? else { return Ok(Judged::RemoveSet(manifest)) };
         Ok(if matches(&record)? { Judged::RemoveSet(manifest) } else { Judged::Keep })
+    }
+
+    /// Adopts every part this database holds into `home`'s, under the same address (SHARD-v2 R42): what a retired owner's
+    /// database does before its disposal sweeps its prefix, so a set that names it stays whole while its cut is retained. The
+    /// adopted copy is found where the manifest's database no longer holds it, lapses with home's floor and leaves with its
+    /// manifest. Idempotent: a repeat after a crash writes the same bytes again.
+    pub async fn adopt_parts_into(&self, home: &HeldAnswers) -> Result<()> {
+        let directory = self.directory()?;
+        let mut after = None;
+        loop {
+            let objects = self.store.list_page(&directory, after.as_ref(), 128).await?;
+            if objects.is_empty() { return Ok(()); }
+            for object in objects {
+                let size = usize::try_from(object.size).ok().filter(|size| *size <= MAX_HELD_ANSWER_BYTES)
+                    .ok_or_else(AnswerReadToken::invalid)?;
+                match self.store.read_object(&object.key, ObjectRead::FreshExact(size)).await {
+                    Ok(body) if HeldManifest::is_part(&body) => home.put(self.handle_at(&object.key)?, body.to_vec()).await?,
+                    Ok(_) | Err(Error::MissingObject(_)) => {}
+                    Err(error) => return Err(error.into()),
+                }
+                after = Some(object.key);
+            }
+        }
     }
 
     /// The handle a stored key names: its cut and digest.
@@ -265,6 +291,7 @@ impl HeldAnswers {
                             for (_, part) in manifest.parts() {
                                 let owner = Self::new(Arc::clone(&self.store), part.database);
                                 delete_missing_ok(&self.store, &owner.key(part.handle)?).await?;
+                                delete_missing_ok(&self.store, &self.key(part.handle)?).await?;
                             }
                         }
                     }
@@ -373,5 +400,24 @@ mod tests {
         assert!(home.get(single).await.is_err(), "a reached whole record is retired");
         assert!(home.get(kept).await.is_ok(), "an unrelated set is kept");
         assert_eq!(home.join(&kept_manifest).await.unwrap(), b"unrelated record");
+    }
+
+    /// SHARD-v2 R42: a retired owner's parts are adopted by home before its database is swept, so the set stays whole while its
+    /// cut is retained; the floor and the purge then retire the adopted copies with the set. Written unrun.
+    #[tokio::test]
+    async fn a_retired_owners_parts_are_adopted_by_home_and_leave_with_their_set() {
+        let objects = Arc::new(crate::memory::units());
+        let home_id = Uuid::from_u128(1);
+        let home = HeldAnswers::new(Arc::clone(&objects), home_id);
+        let retired = HeldAnswers::new(Arc::clone(&objects), Uuid::from_u128(101));
+        let (address, manifest) = hold_placed(&objects, home_id, 5, b"kept-unit record").await;
+        retired.adopt_parts_into(&home).await.unwrap();
+        retired.adopt_parts_into(&home).await.unwrap();
+        retired.purge().await.unwrap();
+        assert_eq!(home.join(&manifest).await.unwrap(), b"kept-unit record", "joined from home's adopted copy");
+        home.purge_matching(|record| Ok(record.starts_with(b"kept-unit"))).await.unwrap();
+        assert!(home.get(address).await.is_err(), "the reached set leaves");
+        let adopted = manifest.part(1).unwrap().handle;
+        assert!(home.get(adopted).await.is_err(), "with home's adopted copy of its part");
     }
 }

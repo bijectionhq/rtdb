@@ -148,7 +148,7 @@ impl Plane for ShardPlane {
     async fn collection_evidence(&self, core: &WriterCore, reclaim: &dyn WriterReclaim) -> Vec<ShardEvidence> {
         match core.sharded() {
             Some(sharded) => {
-                sharded.collect_own_databases(reclaim).await;
+                sharded.collect_own_databases(core.options().database, reclaim).await;
                 sharded.collection_evidence().await
             }
             None => Vec::new(),

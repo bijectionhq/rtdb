@@ -91,7 +91,7 @@
         "rust/crates/shard/src/plane.rs"
       ],
       "require": {
-        "each shard's own database is collected before its evidence is read (SHARD-v2 R1)": "sharded\\.collect_own_databases\\(reclaim\\)\\.await;\\s+sharded\\.collection_evidence\\(\\)\\.await"
+        "each shard's own database is collected before its evidence is read (SHARD-v2 R1)": "sharded\\.collect_own_databases\\(core\\.options\\(\\)\\.database,\\s+reclaim\\)\\.await;\\s+sharded\\.collection_evidence\\(\\)\\.await"
       }
     }
   ]

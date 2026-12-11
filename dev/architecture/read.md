@@ -155,7 +155,8 @@ Place selectors and registry intervals are represented once in held evidence.
 Ordered redemption authenticates the handle and recipe and checks the held cut before accepting the guard.
 For a placed read, home holds a manifest that binds every participating owner's extent at the captured cut.
 Only reads that open an owner pin need placed custody, so a read served by home's log alone can issue its handle from a followed replica.
-Each extent is framed as a part and stored in its owner's database, and the manifest names that database, so the extent stays found after its owner moves or is retired.
+Each extent is framed as a part and stored in its owner's database, and the manifest names that database, so the extent stays found after its owner moves.
+Before home's collection disposes of a database a merge retired, home adopts its extents under the same address, so a set naming it stays whole until home's floor passes its cut (SHARD-v2 R42).
 Both ordinary guards and failed-guard conflict evidence open the same authenticated handle through database custody.
 Redemption joins the extents and checks the record's own erasure premise against every current owner's committed masks (SHARD-v2 R52).
 A missing extent, a retired cut or an intersecting erase is refused as `InvalidReadWitness`; an erase elsewhere in the database leaves the handle redeemable.

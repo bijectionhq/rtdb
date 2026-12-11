@@ -77,6 +77,14 @@ impl HeldCustody {
         Ok((manifest, record))
     }
 
+    /// Adopts the parts the retired owner database `database` holds into home's before its disposal sweeps them (SHARD-v2 R42):
+    /// a set that names the retired database stays whole while its cut is retained, and its adopted parts lapse with home's
+    /// floor. A database the node no longer keeps has nothing left to adopt.
+    pub async fn adopt(&self, database: Uuid) -> Result<()> {
+        let Some(retired) = self.databases.held(database) else { return Ok(()) };
+        retired.adopt_parts_into(&self.at(self.home)?).await
+    }
+
     /// Retires every hold, manifests and parts, below the cut `floor` at home and at every owner: a set lapses at every owner at
     /// once, since each of its records carries the one cut.
     pub async fn retire_before(&self, floor: u64) -> Result<()> {
@@ -152,5 +160,19 @@ mod tests {
         }
         assert!(custody.redeem(reached).await.is_err(), "the reached set is retired");
         assert!(custody.redeem(unrelated).await.is_ok(), "the unrelated set is kept, every part with it");
+    }
+
+    /// SHARD-v2 R42: a set survives the retirement of an owner it names: home adopts the owner's part before its database is
+    /// swept, and the adopted part lapses with home's floor. Written unrun.
+    #[tokio::test]
+    async fn a_set_survives_its_owners_retirement_until_the_floor() {
+        let (custody, databases) = custody();
+        let address = custody.hold(5, parts()).await.unwrap();
+        custody.adopt(Uuid::from_u128(12)).await.unwrap();
+        databases.held(Uuid::from_u128(12)).unwrap().purge().await.unwrap();
+        let (_, record) = custody.redeem(address).await.unwrap();
+        assert_eq!(record, b"home ranges one ranges two ranges", "the retired owner's part is read from home");
+        custody.retire_before(6).await.unwrap();
+        assert!(custody.redeem(address).await.is_err(), "and lapses with the floor");
     }
 }

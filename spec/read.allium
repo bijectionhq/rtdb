@@ -193,7 +193,8 @@ entity TypedRead {
     -- Hosted guards and live registrations check the premise under the current admitted family mask before replay.
     -- Across owners, home holds the authenticated manifest and each pinned owner holds an extent of the dependency record at the same cut.
     -- A read served entirely by home's log uses that log's custody even when other tables in the database have been placed.
-    -- The manifest names the database each extent was written to, so an extent stays found after its owner moves or is retired.
+    -- The manifest names the database each extent was written to, so an extent stays found after its owner moves.
+    -- Before a retired owner database is disposed of, home adopts its extents under the same address; redemption reads an extent where the manifest names it or else from home, and the adopted copy lapses with home's floor and leaves with its manifest.
     -- Each extent is framed as a part, so no extent is ever read as a whole record or judged alone.
     -- Redemption joins every named extent under the authoritative floor and checks the record's own erasure premise against every current owner's committed masks.
     -- A missing extent or an erase intersecting the premise refuses the entire handle as InvalidReadWitness; an unrelated erase leaves it redeemable.
