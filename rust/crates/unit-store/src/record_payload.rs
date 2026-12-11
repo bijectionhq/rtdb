@@ -301,10 +301,11 @@ mod tests {
         let keys = Keyring::new().unwrap();
         let plain = b"kept=secret-tenant-name;tenant_row=do-not-leak";
         let fields = RestoredControlFields {
-            marker_position: 7,
-            cap_position: 2,
+            marker_position: rtdb_log::sealed_frame::Lsn(7),
+            marker_version: rtdb_value::coord::Version(7),
+            cap_position: rtdb_value::coord::Version(2),
             cap_time_micros: Some(200),
-            previous_marker: Some(4),
+            previous_marker: Some(rtdb_value::coord::Version(4)),
             restore_time_micros: Some(200),
         };
         let payload = RecordPayload::new(plain).unwrap();
@@ -339,7 +340,7 @@ mod tests {
         assert_eq!(opened.restored_opening(fields).unwrap(), restored);
         assert_eq!(frame_opening.header.restore_digest(), Some(opened.restore_digest(&fields).unwrap()));
 
-        let tampered = RestoredControlFields { previous_marker: Some(3), ..fields };
+        let tampered = RestoredControlFields { previous_marker: Some(rtdb_value::coord::Version(3)), ..fields };
         assert_ne!(frame_opening.header.restore_digest(), Some(opened.restore_digest(&tampered).unwrap()));
         assert!(!RestoredRecordOpening { fields: tampered, salt: salt_r }.verifies(&frame_opening.header).unwrap());
         assert!(!RestoredRecordOpening { fields, salt: *payload.salt() }.verifies(&frame_opening.header).unwrap());

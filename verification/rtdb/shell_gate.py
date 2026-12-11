@@ -5113,6 +5113,21 @@ class ShellTests(unittest.TestCase):
                         self.assertEqual(len(failures), 1, failures)
                         self.assertIn("forbidden lifecycle admission never synthesizes a hardcoded control pool or armed_by", failures[0])
 
+    def test_restore_versions_are_never_used_as_log_position_keys(self):
+        for law, original, replacement in (
+            ("a restore version resolves through the retained index and authenticates the resulting LSN",
+             "let at = Lsn(u64::from_be_bytes(pointer.as_ref().try_into().map_err(|_| rtdb_log::seal_pack::malformed())?));",
+             "let at = Lsn(version.0);"),
+            ("a restore version resolves through the retained index and authenticates the resulting LSN",
+             "restore.marker_version() != version || restore.marker_position() != at", "false"),
+            ("an Exact restore cut uses the authenticated version of its signed frame",
+             "sealed.version().is_ok_and(|bound| bound == version)",
+             "sealed.position().is_ok_and(|at| at == Lsn(version.0))"),
+            ("restore caps and predecessor versions are ordered against the marker version",
+             "self.cap_position < self.marker_version", "self.cap_position.0 < self.marker_position.0"),
+        ):
+            self.check_rejected_replacements("restore-scales", law, original, (replacement,))
+
     def test_a_restore_chain_page_is_linked_from_its_start_to_an_authenticated_end(self):
         shell = "restore-chain"
         for law, original, replacement in (
@@ -5120,7 +5135,7 @@ class ShellTests(unittest.TestCase):
              "ExpectedLink::Head(_) | ExpectedLink::Marker(_) | ExpectedLink::Birth => {",
              "ExpectedLink::Birth => {}\n            ExpectedLink::Head(_) | ExpectedLink::Marker(_) => {"),
             ("each entry is authenticated and must be the expected link, and nothing follows birth",
-             "ExpectedLink::Marker(marker) if fields.marker_position == marker => {}", "ExpectedLink::Marker(_) => {}"),
+             "ExpectedLink::Marker(marker) if fields.marker_version.0 == marker => {}", "ExpectedLink::Marker(_) => {}"),
             ("each entry is authenticated and must be the expected link, and nothing follows birth",
              "ExpectedLink::Head(head) if fields == *head => {}", "ExpectedLink::Head(_) => {}"),
             ("an entry expects its previous marker next, or birth",
@@ -16472,7 +16487,7 @@ class ShellTests(unittest.TestCase):
              "    let fields = RestoredControlFields::decode_canonical(plaintext)?;\n    restore_digest(salt_r, &fields)",
              '    Ok(hash(b"rtdb/restore-open/v1\\0", &[salt_r, plaintext]))'),
             ("a restore opening parses canonically and verifies only an untimed continuing header's digest",
-             "Ok(header.restore_digest() == Some(self.digest()?))", "Ok(header.restore_digest().is_some())"),
+             "&& header.restore_digest() == Some(self.digest()?)", "&& header.restore_digest().is_some()"),
             ("a keyless restore opening matches its signed fields and the committed header digest",
              "if parsed.fields != expected_fields {", "if false {"),
             ("log entry metadata must match the opened record",

@@ -100,7 +100,7 @@ impl LogRecordProtection {
             return Err(Anomaly::from_code(rtdb_unit_store::errors::PLAIN_COMMITMENT, "The recorded metadata disagrees with the decrypted frame"));
         }
         let restored_opening = match &body {
-            OpenedBody::Sections(sections) => rtdb_tx::log_entry::restored_control_fields(at.0, sections)?
+            OpenedBody::Sections(sections) => rtdb_tx::log_entry::restored_control_fields(at, opening.header.coordinates(), sections)?
                 .map(|fields| payload.restored_opening(fields)).transpose()?,
             _ => None,
         };
@@ -137,6 +137,11 @@ impl RecordProtection for LogRecordProtection {
                 None,
             ),
             HeaderInput::Restored(fields) => {
+                if fields.marker_position != at || coordinates.stream != rtdb_log::frame_header::FrameStream::Home
+                    || fields.marker_version != coordinates.version(at)?
+                {
+                    return Err(rtdb_log::seal_pack::malformed());
+                }
                 let restored = payload.restored_opening(fields)?;
                 let header = FrameHeader::Continuing(ContinuingHeader {
                     time: ContinuingTime::Untimed, coordinates, digest, restore_digest: Some(restored.digest()?),
@@ -227,7 +232,7 @@ mod tests {
         plain.extend_from_slice(&1_u64.to_be_bytes());
         plain.push(0);
         plain.extend_from_slice(&encoded_record);
-        let fields = rtdb_tx::log_entry::restored_control_fields(5, &sections).unwrap().unwrap();
+        let fields = rtdb_tx::log_entry::restored_control_fields(Lsn(5), FrameCoordinates::default(), &sections).unwrap().unwrap();
         let (opening, sealed, restored_opening) = protection.seal(
             Lsn(5), FrameCoordinates::default(), HeaderInput::Restored(fields), None, &plain,
         ).await.unwrap();
@@ -246,7 +251,7 @@ mod tests {
         );
 
         // A mismatched header.restore_digest (re-committed with wrong fields) faults the writer on open.
-        let wrong_fields = RestoredControlFields { cap_position: 1, ..fields };
+        let wrong_fields = RestoredControlFields { cap_position: rtdb_value::coord::Version(1), ..fields };
         let (wrong_opening, wrong_sealed, _) = protection.seal(
             Lsn(5), FrameCoordinates::default(), HeaderInput::Restored(wrong_fields), None, &plain,
         ).await.unwrap();
@@ -286,8 +291,9 @@ mod tests {
         plain.extend_from_slice(&encoded_record);
 
         let claimed = RestoredControlFields {
-            marker_position: 1,
-            cap_position: 0,
+            marker_position: Lsn(1),
+            marker_version: rtdb_value::coord::Version(1),
+            cap_position: rtdb_value::coord::Version(0),
             cap_time_micros: None,
             previous_marker: None,
             restore_time_micros: None,
@@ -346,8 +352,9 @@ mod tests {
         assert!(protection.keys.open(address, &opening.header, &commit, &sealed).await.unwrap().is_none());
 
         let direct_claimed = RestoredControlFields {
-            marker_position: 2,
-            cap_position: 0,
+            marker_position: Lsn(2),
+            marker_version: rtdb_value::coord::Version(2),
+            cap_position: rtdb_value::coord::Version(0),
             cap_time_micros: None,
             previous_marker: None,
             restore_time_micros: None,

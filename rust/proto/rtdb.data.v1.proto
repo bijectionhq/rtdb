@@ -2798,18 +2798,19 @@ message Incarnation {
   oneof opened {
     // The database's birth, until its first in-place restore.
     Empty birth = 1;
-    // The marker position of the in-place restore that opened it.
+    // The home LSN of the in-place restore that opened it.
     uint64 restored_at = 2;
   }
 }
 
 // The in-place restore that retired an incarnation.
 message Retirement {
-  // The restore record's position, where the next incarnation opened.
+  // The restore record's home LSN, where the next incarnation opened.
   uint64 marker = 1;
-  // The last cut the restore kept; the incarnation's batches in
-  // (cap, marker) were undone.
+  // The last version the restore kept.
   Cut cap = 2;
+  // The version the restore record holds. Omitted when equal to the home LSN.
+  optional uint64 marker_version = 3;
 }
 
 message IncarnationFloor {

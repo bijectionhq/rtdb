@@ -1365,7 +1365,7 @@ fn restored_floors(database: u64, live: u64, retired: u64) -> proto::RestorableF
             },
             proto::IncarnationFloor {
                 incarnation: Some(proto::Incarnation { opened: Some(Opened::Birth(proto::Empty {})) }),
-                retired: Some(proto::Retirement { marker: 7, cap: Some(cut(5)) }),
+                retired: Some(proto::Retirement { marker: 7, marker_version: None, cap: Some(cut(5)) }),
                 floor: Some(cut(retired)),
             },
         ],

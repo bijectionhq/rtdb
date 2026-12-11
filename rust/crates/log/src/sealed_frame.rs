@@ -227,20 +227,21 @@ pub struct SealedRestore {
 }
 
 impl SealedRestore {
-    pub fn marker_position(&self) -> u64 { self.opening.fields.marker_position }
-    pub fn cap_position(&self) -> u64 { self.opening.fields.cap_position }
+    pub fn marker_position(&self) -> Lsn { self.opening.fields.marker_position }
+    pub fn marker_version(&self) -> Version { self.opening.fields.marker_version }
+    pub fn cap_position(&self) -> Version { self.opening.fields.cap_position }
     pub fn cap_time_micros(&self) -> Option<i64> { self.opening.fields.cap_time_micros }
-    pub fn previous_marker(&self) -> Option<u64> { self.opening.fields.previous_marker }
+    pub fn previous_marker(&self) -> Option<Version> { self.opening.fields.previous_marker }
     pub fn restore_time_micros(&self) -> Option<i64> { self.opening.fields.restore_time_micros }
 
     pub fn mark(&self) -> RestoreMark {
         RestoreMark {
-            position: self.opening.fields.cap_position,
+            position: self.cap_position().0,
             cap: self.opening.fields.cap_time_micros.map_or(
                 rtdb_value::timestamp::Timestamp::MIN,
                 rtdb_value::timestamp::Timestamp,
             ),
-            at: self.opening.fields.marker_position,
+            at: self.marker_version().0,
         }
     }
 
@@ -251,12 +252,11 @@ impl SealedRestore {
         if !genesis.db.same_database(db)
             || !genesis.well_formed()
             || !self.opening.verifies(&self.frame.opening.header)?
-            || !seal.holds(Lsn(marker))
+            || !seal.holds(marker)
         {
             return Err(malformed());
         }
-        self.frame.opening.header.address(Lsn(marker))?;
-        self.frame.verify(&self.sealed, Lsn(marker))
+        self.frame.verify(&self.sealed, marker)
     }
 
     pub fn encode(&self) -> Result<Vec<u8>> {
@@ -377,8 +377,9 @@ mod tests {
         let record_salt = [0xaa; 32];
         let salt_r = restore_open_salt(&record_salt);
         let fields = RestoredControlFields {
-            marker_position: 2,
-            cap_position: 1,
+            marker_position: Lsn(2),
+            marker_version: rtdb_value::coord::Version(2),
+            cap_position: rtdb_value::coord::Version(1),
             cap_time_micros: Some(400),
             previous_marker: None,
             restore_time_micros: Some(400),

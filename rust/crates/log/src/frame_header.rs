@@ -22,38 +22,40 @@ impl<'a> HeaderInput<'a> {
     }
 }
 
-/// The four control fields of a `Record::Restored` frame opened through `FrameHeader.restore_digest`.
+/// The control fields of a `Record::Restored` frame opened through `FrameHeader.restore_digest`.
 /// `restore_time_micros` is the shared restore-cap cut time already public in `Heads`, never a wall clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RestoredControlFields {
-    pub marker_position: u64,
-    pub cap_position: u64,
+    pub marker_position: Lsn,
+    pub marker_version: Version,
+    pub cap_position: Version,
     pub cap_time_micros: Option<i64>,
-    pub previous_marker: Option<u64>,
+    pub previous_marker: Option<Version>,
     pub restore_time_micros: Option<i64>,
 }
 
-const CANONICAL_RESTORE_VERSION: u8 = 1;
+const CANONICAL_RESTORE_VERSION: u8 = 2;
 
 impl RestoredControlFields {
     pub fn valid(&self) -> bool {
-        self.marker_position > 0
-            && self.cap_position < self.marker_position
-            && (self.cap_position > 0 || (self.cap_time_micros.is_none() && self.restore_time_micros.is_none()))
-            && self.previous_marker.is_none_or(|prev| prev > 0 && prev < self.marker_position)
+        self.marker_position > Lsn(0)
+            && self.cap_position < self.marker_version
+            && (self.cap_position > Version(0) || (self.cap_time_micros.is_none() && self.restore_time_micros.is_none()))
+            && self.previous_marker.is_none_or(|prev| prev > Version(0) && prev < self.marker_version)
             && self.restore_time_micros == self.cap_time_micros
     }
 
-    /// Closed canonical encoding of `{marker, cap, previous_marker, restore_time}`: no other fields,
+    /// Closed canonical encoding of `{marker_position, marker_version, cap, previous_marker, restore_time}`: no other fields,
     /// no padding, no tenant-derived bytes.
     pub fn encode_canonical(&self) -> Result<Vec<u8>> {
         if !self.valid() {
             return Err(malformed());
         }
-        let mut bytes = Vec::with_capacity(1 + 8 + 8 + 9 + 9 + 9);
+        let mut bytes = Vec::with_capacity(1 + 8 + 8 + 8 + 9 + 9 + 9);
         bytes.push(CANONICAL_RESTORE_VERSION);
-        bytes.extend_from_slice(&self.marker_position.to_be_bytes());
-        bytes.extend_from_slice(&self.cap_position.to_be_bytes());
+        bytes.extend_from_slice(&self.marker_position.0.to_be_bytes());
+        bytes.extend_from_slice(&self.marker_version.0.to_be_bytes());
+        bytes.extend_from_slice(&self.cap_position.0.to_be_bytes());
         match self.cap_time_micros {
             None => bytes.push(0),
             Some(time) => {
@@ -65,7 +67,7 @@ impl RestoredControlFields {
             None => bytes.push(0),
             Some(prev) => {
                 bytes.push(1);
-                bytes.extend_from_slice(&prev.to_be_bytes());
+                bytes.extend_from_slice(&prev.0.to_be_bytes());
             }
         }
         match self.restore_time_micros {
@@ -78,12 +80,13 @@ impl RestoredControlFields {
         Ok(bytes)
     }
 
-    /// Decodes the closed canonical encoding of `{marker, cap, previous_marker, restore_time}`,
+    /// Decodes the closed canonical encoding of the restore's control fields,
     /// refusing any trailing or extra bytes.
     pub fn decode_canonical(bytes: &[u8]) -> Result<Self> {
         let mut cursor = bytes.strip_prefix(&[CANONICAL_RESTORE_VERSION]).ok_or_else(malformed)?;
-        let marker_position = u64::from_be_bytes(take(&mut cursor)?);
-        let cap_position = u64::from_be_bytes(take(&mut cursor)?);
+        let marker_position = Lsn(u64::from_be_bytes(take(&mut cursor)?));
+        let marker_version = Version(u64::from_be_bytes(take(&mut cursor)?));
+        let cap_position = Version(u64::from_be_bytes(take(&mut cursor)?));
         let cap_time_micros = match take::<1>(&mut cursor)? {
             [0] => None,
             [1] => Some(i64::from_be_bytes(take(&mut cursor)?)),
@@ -91,7 +94,7 @@ impl RestoredControlFields {
         };
         let previous_marker = match take::<1>(&mut cursor)? {
             [0] => None,
-            [1] => Some(u64::from_be_bytes(take(&mut cursor)?)),
+            [1] => Some(Version(u64::from_be_bytes(take(&mut cursor)?))),
             _ => return Err(malformed()),
         };
         let restore_time_micros = match take::<1>(&mut cursor)? {
@@ -104,6 +107,7 @@ impl RestoredControlFields {
         }
         let fields = Self {
             marker_position,
+            marker_version,
             cap_position,
             cap_time_micros,
             previous_marker,
@@ -145,7 +149,10 @@ impl RestoredRecordOpening {
         if !self.fields.valid() || !matches!(header, FrameHeader::Continuing(next) if next.time == ContinuingTime::Untimed) {
             return Ok(false);
         }
-        Ok(header.restore_digest() == Some(self.digest()?))
+        let coordinates = header.coordinates();
+        Ok(coordinates.stream == FrameStream::Home
+            && coordinates.version(self.fields.marker_position)? == self.fields.marker_version
+            && header.restore_digest() == Some(self.digest()?))
     }
 
     pub fn verify_plaintext(salt: &[u8; 32], plaintext: &[u8], header: &FrameHeader) -> Result<Self> {
@@ -941,10 +948,11 @@ mod tests {
         assert_ne!(salt_r, salt_f);
 
         let fields = RestoredControlFields {
-            marker_position: 9,
-            cap_position: 4,
+            marker_position: Lsn(9),
+            marker_version: rtdb_value::coord::Version(9),
+            cap_position: rtdb_value::coord::Version(4),
             cap_time_micros: Some(400),
-            previous_marker: Some(5),
+            previous_marker: Some(rtdb_value::coord::Version(5)),
             restore_time_micros: Some(400),
         };
         let opening = RestoredRecordOpening { fields, salt: salt_r };
@@ -979,7 +987,7 @@ mod tests {
         assert!(!swapped_domain.verifies(&header).unwrap());
 
         let mut tampered_prev = opening;
-        tampered_prev.fields.previous_marker = Some(3);
+        tampered_prev.fields.previous_marker = Some(Version(3));
         assert!(!tampered_prev.verifies(&header).unwrap());
 
         let mut cleared_prev = opening;
@@ -987,11 +995,11 @@ mod tests {
         assert!(!cleared_prev.verifies(&header).unwrap());
 
         let mut tampered_cap = opening;
-        tampered_cap.fields.cap_position = 3;
+        tampered_cap.fields.cap_position = Version(3);
         assert!(!tampered_cap.verifies(&header).unwrap());
 
         let mut tampered_marker = opening;
-        tampered_marker.fields.marker_position = 10;
+        tampered_marker.fields.marker_position = Lsn(10);
         assert!(!tampered_marker.verifies(&header).unwrap());
 
         let bad_kind = FrameHeader::Continuing(ContinuingHeader { time: ContinuingTime::Committed(Timestamp(950)), ..continuing });

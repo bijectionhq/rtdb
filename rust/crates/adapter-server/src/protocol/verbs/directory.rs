@@ -142,7 +142,8 @@ pub(crate) fn restorable_floors_reply(database_id: &[u8], floors: &proto::Restor
     for entry in retired {
         let retirement = entry.retired.as_ref().ok_or_else(invalid)?;
         let cap = ours(retirement.cap.as_ref())?;
-        if newer != Some(retirement.marker) || cap >= retirement.marker { return Err(invalid()); }
+        let marker_version = retirement.marker_version.unwrap_or(retirement.marker);
+        if newer != Some(retirement.marker) || cap >= marker_version { return Err(invalid()); }
         newer = opened(entry)?;
         if newer.is_some_and(|marker| marker >= retirement.marker) { return Err(invalid()); }
     }
@@ -374,7 +375,7 @@ pub(crate) fn head_last_restore(
         .filter(|marker| marker.database_id.as_ref() == database_id && marker.position > 0)
         .ok_or_else(invalid)?;
     let cap = last_restore.cap.as_ref()
-        .filter(|cap| cap.database_id.as_ref() == database_id && cap.position < marker.position)
+        .filter(|cap| cap.database_id.as_ref() == database_id)
         .ok_or_else(invalid)?;
     if (cap.position == 0 && cap.time_micros.is_some()) || marker.time_micros != cap.time_micros {
         return Err(invalid());
@@ -384,8 +385,8 @@ pub(crate) fn head_last_restore(
     let opening = last_restore.opening.as_ref().ok_or_else(invalid)?;
     let (fields, genesis) = seal_evidence::verify_restored_opening(database_id, exact, frame, opening)
         .map_err(|_| invalid())?;
-    if fields.marker_position != marker.position
-        || fields.cap_position != cap.position
+    if fields.marker_position.0 != marker.position
+        || fields.cap_position.0 != cap.position
         || fields.cap_time_micros != cap.time_micros
         || genesis.db.cell.as_str() != scope.cell.as_str()
         || (marker.position > cut.position && awake != Some(&genesis))

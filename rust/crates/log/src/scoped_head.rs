@@ -256,7 +256,7 @@ impl AdoptedHead {
             return Err(Refusal::InvalidBasis);
         }
         let restores = decode_restores(&self.db, &self.restores)?;
-        if restores.as_ref().is_some_and(|evidence| evidence.last.marker_position() > self.through.0) {
+        if restores.as_ref().is_some_and(|evidence| evidence.last.marker_position() > self.through) {
             return Err(Refusal::InvalidBasis);
         }
         if annex.position == 0 {
@@ -698,7 +698,7 @@ fn decode_restores(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<RestoreHeadEvi
     let count = u32::from_be_bytes(*count) as usize;
     let last = SealedRestore::decode(sealed_bytes).map_err(|_| Refusal::Corrupted)?;
     last.verify(db).map_err(|_| Refusal::Corrupted)?;
-    let marker_position = last.marker_position();
+    let marker_version = last.marker_version().0;
     let mut prior = Vec::with_capacity(count.min(64));
     for _ in 0..count {
         let (at, next) = rest.split_first_chunk::<8>().ok_or(Refusal::Corrupted)?;
@@ -707,7 +707,7 @@ fn decode_restores(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<RestoreHeadEvi
         let position = u64::from_be_bytes(*pos);
         let time = take_option(&mut next, i64::from_be_bytes).ok_or(Refusal::Corrupted)?;
         rest = next;
-        if at <= position || at >= marker_position || (position == 0 && time.is_some()) {
+        if at <= position || at >= marker_version || (position == 0 && time.is_some()) {
             return Err(Refusal::Corrupted);
         }
         let cap = time.map_or(rtdb_value::timestamp::Timestamp::MIN, rtdb_value::timestamp::Timestamp);
@@ -722,7 +722,10 @@ fn encode_restores(prior_bytes: &[u8], db: &DbRef, next: &LastRestoreEvidence) -
     let existing = decode_restores(db, prior_bytes)?;
     if let Some(existing) = &existing {
         if existing.last == *next { return Ok(prior_bytes.to_vec()); }
-        if existing.last.marker_position() >= next.marker_position() {
+        if existing.last.marker_position() >= next.marker_position()
+            || existing.last.marker_version() >= next.marker_version()
+            || next.previous_marker() != Some(existing.last.marker_version())
+        {
             return Err(Refusal::Corrupted);
         }
     }
@@ -731,7 +734,7 @@ fn encode_restores(prior_bytes: &[u8], db: &DbRef, next: &LastRestoreEvidence) -
     if let Some(existing) = existing {
         for mark in existing.prior.into_iter().chain(std::iter::once(existing.last.mark())) {
             // A nested restore whose cap is at or below an earlier restore's cap subsumes its interval.
-            if next.cap_position() <= mark.position && mark.at <= next.marker_position() {
+            if next.cap_position().0 <= mark.position && mark.at <= next.marker_version().0 {
                 continue;
             }
             prior.push(mark);

@@ -300,13 +300,14 @@ pub fn restored_record_opening(
 ) -> rtdb_value::error::Result<proto::RestoredRecordOpening> {
     let plaintext = opening.plaintext()?;
     Ok(proto::RestoredRecordOpening {
-        marker_position: opening.fields.marker_position,
+        marker_position: opening.fields.marker_position.0,
+        marker_version: Some(opening.fields.marker_version.0),
         cap: Some(proto::Cut {
             database_id: database_id.clone(),
-            position: opening.fields.cap_position,
+            position: opening.fields.cap_position.0,
             time_micros: opening.fields.cap_time_micros,
         }),
-        previous_marker: opening.fields.previous_marker,
+        previous_marker: opening.fields.previous_marker.map(|version| version.0),
         restore_time_micros: opening.fields.restore_time_micros,
         salt: Bytes::copy_from_slice(&opening.salt),
         plaintext: Bytes::from(plaintext),
@@ -331,12 +332,12 @@ pub fn last_restore_evidence(
     Ok(proto::LastRestoreEvidence {
         marker: Some(proto::Cut {
             database_id: database_id.clone(),
-            position: restore.marker_position(),
+            position: restore.marker_position().0,
             time_micros,
         }),
         cap: Some(proto::Cut {
             database_id: database_id.clone(),
-            position: restore.cap_position(),
+            position: restore.cap_position().0,
             time_micros,
         }),
         sealed: Some(seal_evidence(&restore.sealed.genesis, restore.sealed.seal.as_ref(), proto::SealKind::Exact)),
@@ -352,15 +353,17 @@ pub fn verify_restored_opening(
     opening: &proto::RestoredRecordOpening,
 ) -> Result<(rtdb_log::frame_header::RestoredControlFields, SegmentGenesis), SealRefused> {
     use rtdb_log::frame_header::{FrameHeader, ContinuingTime, RestoredControlFields, RestoredRecordOpening};
+    use rtdb_value::coord::Version;
 
     let cap = opening.cap.as_ref()
         .filter(|cap| cap.database_id.as_ref() == database_id)
         .ok_or(SealRefused::Malformed)?;
     let expected_fields = RestoredControlFields {
-        marker_position: opening.marker_position,
-        cap_position: cap.position,
+        marker_position: Lsn(opening.marker_position),
+        marker_version: Version(opening.marker_version.ok_or(SealRefused::Malformed)?),
+        cap_position: Version(cap.position),
         cap_time_micros: cap.time_micros,
-        previous_marker: opening.previous_marker,
+        previous_marker: opening.previous_marker.map(Version),
         restore_time_micros: opening.restore_time_micros,
     };
     let salt: [u8; 32] = opening.salt.as_ref().try_into().map_err(|_| SealRefused::Malformed)?;
@@ -373,11 +376,11 @@ pub fn verify_restored_opening(
     let batch = batch.ok_or(SealRefused::Malformed)?;
     if genesis.db.db.0.to_be_bytes().as_slice() != database_id
         || !genesis.well_formed()
-        || !batch.holds(Lsn(parsed.fields.marker_position))
+        || !batch.holds(parsed.fields.marker_position)
     {
         return Err(SealRefused::Discontinuous);
     }
-    let header = verify_frame(frame, sealed, Lsn(parsed.fields.marker_position))?;
+    let header = verify_frame(frame, sealed, parsed.fields.marker_position)?;
     if !matches!(&header, FrameHeader::Continuing(next) if next.time == ContinuingTime::Untimed) {
         return Err(SealRefused::Malformed);
     }
@@ -432,7 +435,7 @@ enum ExpectedLink<'a> {
 /// When `start` is `RestoreChainStart::FromHead(last_restore)` (corresponding to a request with
 /// `from_marker: None`), the first entry must equal the `HeadEvidence.last_restore` the client
 /// verified (or the page must be empty ending at `Birth` if `last_restore` is `None`, or empty
-/// ending at an authenticated `Floor` strictly above `last_restore.marker_position`). Once a
+/// ending at an authenticated `Floor` strictly above `last_restore.marker_version`). Once a
 /// verified entry has `previous_marker == None`, any further entry is refused as `Discontinuous`
 /// and `end` must be `Birth`.
 pub fn verify_restore_chain_page(
@@ -482,13 +485,13 @@ fn verify_restore_chain_page_with(
         match expected {
             ExpectedLink::UnanchoredFirst => {}
             ExpectedLink::Head(head) if fields == *head => {}
-            ExpectedLink::Marker(marker) if fields.marker_position == marker => {}
+            ExpectedLink::Marker(marker) if fields.marker_version.0 == marker => {}
             ExpectedLink::Head(_) | ExpectedLink::Marker(_) | ExpectedLink::Birth => {
                 return Err(SealRefused::Discontinuous);
             }
         }
         expected = match fields.previous_marker {
-            Some(prev) => ExpectedLink::Marker(prev),
+            Some(prev) => ExpectedLink::Marker(prev.0),
             None => ExpectedLink::Birth,
         };
         verified.push(fields);
@@ -510,7 +513,7 @@ fn verify_restore_chain_page_with(
             let floor_pos = verify_restorable_floor(database_id, floor)?;
             match expected {
                 ExpectedLink::Marker(stopped_at) if stopped_at < floor_pos => {}
-                ExpectedLink::Head(head) if head.marker_position < floor_pos => {}
+                ExpectedLink::Head(head) if head.marker_version.0 < floor_pos => {}
                 ExpectedLink::UnanchoredFirst if floor_pos > 1 => {}
                 _ => return Err(SealRefused::Discontinuous),
             }

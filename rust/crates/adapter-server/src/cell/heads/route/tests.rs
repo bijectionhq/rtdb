@@ -172,7 +172,7 @@ fn restored_evidence_record(
     };
     let header = FrameHeader::Continuing(ContinuingHeader {
         time: ContinuingTime::Untimed,
-        coordinates: Default::default(),
+        coordinates: rtdb_log::frame_header::FrameCoordinates::aligned_at(fields.marker_position, fields.marker_version).unwrap(),
         digest: hiding_digest(&record_salt, plaintext),
         restore_digest: Some(restore_opening.digest().unwrap()),
     });
@@ -2179,8 +2179,9 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         writer.append(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).await.unwrap();
     }
     let first_fields = RestoredControlFields {
-        marker_position: 5,
-        cap_position: 2,
+        marker_position: Lsn(5),
+        marker_version: rtdb_value::coord::Version(5),
+        cap_position: rtdb_value::coord::Version(2),
         cap_time_micros: Some(2),
         previous_marker: None,
         restore_time_micros: Some(2),
@@ -2258,10 +2259,11 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     // Nested second restore: append 6 and Restored at 7, publish marker=7, cap=1, previous_marker=5.
     writer.append(Lsn(6), vec![evidence_record(&6_u64.to_be_bytes())]).await.unwrap();
     let second_fields = RestoredControlFields {
-        marker_position: 7,
-        cap_position: 1,
+        marker_position: Lsn(7),
+        marker_version: rtdb_value::coord::Version(7),
+        cap_position: rtdb_value::coord::Version(1),
         cap_time_micros: Some(1),
-        previous_marker: Some(5),
+        previous_marker: Some(rtdb_value::coord::Version(5)),
         restore_time_micros: Some(1),
     };
     let (second_record, second_frame, second_opening) = restored_evidence_record(
@@ -2469,8 +2471,9 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         writer.append(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).await.unwrap();
     }
     let fields = RestoredControlFields {
-        marker_position: 5,
-        cap_position: 2,
+        marker_position: Lsn(5),
+        marker_version: rtdb_value::coord::Version(5),
+        cap_position: rtdb_value::coord::Version(2),
         cap_time_micros: Some(2),
         previous_marker: None,
         restore_time_micros: Some(2),
@@ -2559,8 +2562,9 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     }
     let first_record_salt = [0xc1; 32];
     let first_fields = RestoredControlFields {
-        marker_position: 4,
-        cap_position: 2,
+        marker_position: Lsn(4),
+        marker_version: rtdb_value::coord::Version(4),
+        cap_position: rtdb_value::coord::Version(2),
         cap_time_micros: Some(2),
         previous_marker: None,
         restore_time_micros: Some(2),
@@ -2577,10 +2581,11 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     }
     let second_record_salt = [0xc2; 32];
     let second_fields = RestoredControlFields {
-        marker_position: 7,
-        cap_position: 1,
+        marker_position: Lsn(7),
+        marker_version: rtdb_value::coord::Version(7),
+        cap_position: rtdb_value::coord::Version(1),
         cap_time_micros: Some(1),
-        previous_marker: Some(4),
+        previous_marker: Some(rtdb_value::coord::Version(4)),
         restore_time_micros: Some(1),
     };
     let (second_record, second_frame, second_opening) = restored_evidence_record(
@@ -2594,10 +2599,10 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let first_sealed = sealed_restore_from_singleton(&segment.genesis, seals[3], first_frame, first_opening);
     let second_sealed = sealed_restore_from_singleton(&segment.genesis, seals[6], second_frame, second_opening);
     rtdb_unit_store::receipt_seals::record_restore_opening(
-        store.as_ref(), "domain", db.0, first_sealed.marker_position(), first_sealed.encode().unwrap().into(),
+        store.as_ref(), "domain", db.0, &first_sealed,
     ).await.unwrap();
     rtdb_unit_store::receipt_seals::record_restore_opening(
-        store.as_ref(), "domain", db.0, second_sealed.marker_position(), second_sealed.encode().unwrap().into(),
+        store.as_ref(), "domain", db.0, &second_sealed,
     ).await.unwrap();
 
     let log = fixture.logs.of(&pool).unwrap().database(db.0);
@@ -2767,7 +2772,12 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         writer.append(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).await.unwrap();
     }
     let first_fields = RestoredControlFields {
-        marker_position: 4, cap_position: 2, cap_time_micros: Some(2), previous_marker: None, restore_time_micros: Some(2),
+        marker_position: Lsn(4),
+        marker_version: rtdb_value::coord::Version(5),
+        cap_position: rtdb_value::coord::Version(4),
+        cap_time_micros: Some(4),
+        previous_marker: None,
+        restore_time_micros: Some(4),
     };
     let (first_record, first_frame, first_opening) = restored_evidence_record(first_fields, [0xd1; 32], b"first");
     writer.append(Lsn(4), vec![first_record]).await.unwrap();
@@ -2775,7 +2785,12 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         writer.append(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).await.unwrap();
     }
     let second_fields = RestoredControlFields {
-        marker_position: 7, cap_position: 1, cap_time_micros: Some(1), previous_marker: Some(4), restore_time_micros: Some(1),
+        marker_position: Lsn(7),
+        marker_version: rtdb_value::coord::Version(8),
+        cap_position: rtdb_value::coord::Version(1),
+        cap_time_micros: Some(1),
+        previous_marker: Some(rtdb_value::coord::Version(5)),
+        restore_time_micros: Some(1),
     };
     let (second_record, second_frame, second_opening) = restored_evidence_record(second_fields, [0xd2; 32], b"second");
     writer.append(Lsn(7), vec![second_record]).await.unwrap();
@@ -2786,7 +2801,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         sealed_restore_from_singleton(&segment.genesis, seals[6], second_frame, second_opening),
     ] {
         rtdb_unit_store::receipt_seals::record_restore_opening(
-            store.as_ref(), "domain", db.0, sealed.marker_position(), sealed.encode().unwrap().into(),
+            store.as_ref(), "domain", db.0, &sealed,
         ).await.unwrap();
         log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &sealed).await.unwrap();
     }
@@ -2795,11 +2810,34 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     let route = fixture.heads.clone().bind(reader(&["orders"]).await, None);
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
     assert_eq!(denied.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await, Err(Reason::Unauthorized(Default::default())));
+    let request = proto::HeadsRequest {
+        databases: vec![proto::HeadQuery { incarnation_name: Some("orders".into()), ..query(db) }],
+        writer_epoch: None,
+    };
+    let heads = route.heads(crate::cell::decode::DecodedHeadsRequest::try_from(&request).unwrap().queries).await.unwrap();
+    crate::protocol::verbs::directory::head_evidence(&request, &heads).unwrap();
+    let head = &heads[0];
+    let generation = u128::from_be_bytes(head.incarnation_generation.as_ref().unwrap().as_ref().try_into().unwrap());
+    assert_eq!(generation as u64, 7);
+    let marker = head.last_restore.as_ref().unwrap();
+    assert_eq!(marker.marker.as_ref().unwrap().position, 7);
+    assert_eq!(marker.opening.as_ref().unwrap().marker_version, Some(8));
+
+    let chain_request = crate::cell::decode::DecodedRestoreChain::try_from(
+        proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None },
+    ).unwrap();
+    let chain = route.restore_chain(chain_request).await.unwrap();
+    crate::protocol::verbs::directory::restore_chain_reply(chain_request, &chain).unwrap();
+    let chain_markers = |page: &proto::RestoreChainPage| page.entries.iter().map(|entry| {
+        let opening = entry.opening.as_ref().unwrap();
+        (opening.marker_position, opening.marker_version.unwrap())
+    }).collect::<Vec<_>>();
+    assert_eq!(chain_markers(&chain), vec![(7, 8), (4, 5)]);
 
     let cut = |position: u64| Some(proto::Cut { database_id: id.clone(), position, time_micros: Some(position as i64) });
     let restored_at = |marker| Some(proto::Incarnation { opened: Some(Opened::RestoredAt(marker)) });
     let birth = Some(proto::Incarnation { opened: Some(Opened::Birth(Empty {})) });
-    let retired = |marker, cap: u64| Some(proto::Retirement { marker, cap: cut(cap) });
+    let retired = |marker, marker_version, cap: u64| Some(proto::Retirement { marker, marker_version: Some(marker_version), cap: cut(cap) });
     let keyed = |floors: &proto::RestorableFloors| floors.incarnations.iter()
         .map(|entry| (entry.incarnation.clone(), entry.retired.clone(), entry.floor.as_ref().map(|floor| floor.position)))
         .collect::<Vec<_>>();
@@ -2809,8 +2847,8 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     crate::protocol::verbs::directory::restorable_floors_reply(&id, &floors).unwrap();
     assert_eq!(keyed(&floors), vec![
         (restored_at(7), None, Some(0)),
-        (restored_at(4), retired(7, 1), Some(0)),
-        (birth.clone(), retired(4, 2), Some(0)),
+        (restored_at(4), retired(7, 8, 1), Some(0)),
+        (birth.clone(), retired(4, 5, 4), Some(0)),
     ]);
     assert!(floors.seal.is_empty(), "a call under a configured principal is answered unsealed");
 
@@ -2820,7 +2858,10 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     let floors = route.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     crate::protocol::verbs::directory::restorable_floors_reply(&id, &floors).unwrap();
     assert_eq!(floors.database_floor, cut(6));
-    assert_eq!(keyed(&floors), vec![(restored_at(7), None, Some(6)), (restored_at(4), retired(7, 1), Some(1))]);
+    assert_eq!(keyed(&floors), vec![(restored_at(7), None, Some(6)), (restored_at(4), retired(7, 8, 1), Some(1))]);
+    let chain = route.restore_chain(chain_request).await.unwrap();
+    crate::protocol::verbs::directory::restore_chain_reply(chain_request, &chain).unwrap();
+    assert_eq!(chain_markers(&chain), vec![(7, 8)]);
     assert!(floors.targets.is_empty());
 
     // A promotable fork born at 5 lowers every floor above its birth cut to it.
@@ -2831,7 +2872,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     let floors = route.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     crate::protocol::verbs::directory::restorable_floors_reply(&id, &floors).unwrap();
     assert_eq!(floors.database_floor, cut(6));
-    assert_eq!(keyed(&floors), vec![(restored_at(7), None, Some(5)), (restored_at(4), retired(7, 1), Some(1))]);
+    assert_eq!(keyed(&floors), vec![(restored_at(7), None, Some(5)), (restored_at(4), retired(7, 8, 1), Some(1))]);
     assert_eq!(floors.targets, vec![Bytes::copy_from_slice(child.as_bytes())]);
 
     let mut forged = floors.clone();

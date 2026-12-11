@@ -76,7 +76,7 @@ impl RecordLog for SegmentLog {
             let folds_witness = entry.sections
                 .section(<rtdb_fold_persisted::sections::RootPublish as Schema>::NAME)
                 .is_none();
-            let header = match restored_control_fields(lsn.0, &entry.sections)? {
+            let header = match restored_control_fields(lsn, coordinates, &entry.sections)? {
                 Some(restore) => HeaderInput::Restored(restore),
                 None => HeaderInput::Continuing(sections_time(&entry.sections)?),
             };
@@ -194,7 +194,7 @@ fn invalid_genesis() -> Anomaly {
 }
 
 pub fn restored_control_fields(
-    marker_position: u64, sections: &HistoryEntry,
+    marker_position: Lsn, coordinates: FrameCoordinates, sections: &HistoryEntry,
 ) -> Result<Option<rtdb_log::frame_header::RestoredControlFields>> {
     let Some(section) = sections.section(<rtdb_history::lineage::Restored as Schema>::NAME) else {
         return Ok(None);
@@ -207,9 +207,10 @@ pub fn restored_control_fields(
     };
     Ok(Some(rtdb_log::frame_header::RestoredControlFields {
         marker_position,
-        cap_position: restored.position.0,
+        marker_version: coordinates.version(marker_position)?,
+        cap_position: restored.position,
         cap_time_micros: restore_time_micros,
-        previous_marker: restored.previous_marker.map(|marker| marker.0),
+        previous_marker: restored.previous_marker,
         restore_time_micros,
     }))
 }
@@ -235,7 +236,7 @@ pub fn agrees_with_header(
         ),
         (OpenedBody::Sections(sections), FrameHeader::Continuing(next)) => {
             if next.time != sections_time(sections)? { return Ok(false); }
-            if let Some(fields) = restored_control_fields(at, sections)? {
+            if let Some(fields) = restored_control_fields(Lsn(at), next.coordinates, sections)? {
                 return Ok(next.restore_digest == Some(restore_digest(&fields)?));
             }
             Ok(next.restore_digest.is_none())

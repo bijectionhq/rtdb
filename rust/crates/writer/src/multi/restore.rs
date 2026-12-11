@@ -66,12 +66,11 @@ impl Forks<'_> {
         let frame = batch.frames.get(index).cloned().ok_or_else(invalid_restore)?;
         let last_restore = rtdb_log::sealed_frame::SealedRestore { sealed: batch.witness, frame, opening };
         last_restore.verify(&seat.log.db)?;
-        let encoded = last_restore.encode()?;
         let seat_log = seat.log.clone();
         let publication = self.database.flush_read().publications_under(writer_epoch).publication();
         receipt_seals::record_restore_opening(
             publication.store.as_ref(), &self.database.options.domain, self.database.options.database,
-            last_restore.marker_position(), encoded.into(),
+            &last_restore,
         ).await?;
         publication.keys.publish().await?;
         if let Some(registers) = &seat_log.scoped_heads {
@@ -172,12 +171,11 @@ impl Forks<'_> {
                     opening,
                 };
                 last_restore.verify(&seat.log.db)?;
-                let encoded = last_restore.encode()?;
                 let seat_log = seat.log.clone();
                 let publication = self.database.flush_read().publications_under(writer_epoch).publication();
                 receipt_seals::record_restore_opening(
                     publication.store.as_ref(), &self.database.options.domain, self.database.options.database,
-                    last_restore.marker_position(), encoded.into(),
+                    &last_restore,
                 ).await?;
                 publication.keys.publish().await?;
                 if let Some(registers) = &seat_log.scoped_heads {
@@ -488,7 +486,7 @@ impl Forks<'_> {
         };
         receipt_seals::record_restore(publication.store.as_ref(), &options.domain, options.database, &retry, recorded.encode()?).await?;
         receipt_seals::record_restore_opening(
-            publication.store.as_ref(), &options.domain, options.database, at.0, sealed_restore_bytes.into(),
+            publication.store.as_ref(), &options.domain, options.database, &sealed_restore,
         ).await?;
         publication.keys.publish().await?;
         if let Some(pack) = pack {
@@ -734,17 +732,17 @@ impl RecordedRestore {
         let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
         let seal = WriterSeal::decode(&recorded.marker.sealed).ok_or_else(invalid_restore)?;
         let sealed_restore = rtdb_log::sealed_frame::SealedRestore::decode(&recorded.sealed_restore).map_err(|_| invalid_restore())?;
-        let at = Lsn(recorded.restore.at);
+        let at = sealed_restore.marker_position();
         let expected_cap_time = (recorded.restore.position > 0).then_some(scope.cut_time_micros).flatten();
         if !input.is_empty() || scope.database != database.into_bytes() || scope.retry_digest != retry
             || !scope.proof.as_ref().is_some_and(|proof| rtdb_tx::restore_proof::authenticates_restore(proof, scope.database, rtdb_value::coord::Version(recorded.restore.position), scope.cut_time_micros))
             || rtdb_log::log_address::database(&seal.genesis.db) != database || seal.genesis.base != at
             || !seal.seal.is_some_and(|batch| batch.last == at && batch.span_valid(at) && batch.verifies_batch(&seal.genesis.header()))
             || sealed_restore.sealed != seal
-            || sealed_restore.marker_position() != recorded.restore.at
-            || sealed_restore.cap_position() != recorded.restore.position
+            || sealed_restore.marker_version().0 != recorded.restore.at
+            || sealed_restore.cap_position().0 != recorded.restore.position
             || sealed_restore.cap_time_micros() != expected_cap_time
-            || sealed_restore.previous_marker() != recorded.restore.previous_marker
+            || sealed_restore.previous_marker().map(|version| version.0) != recorded.restore.previous_marker
         {
             return Err(invalid_restore());
         }

@@ -325,7 +325,7 @@ fn sealed_restore_entry(
         }),
         record_leaf: [5; 32],
     };
-    let pos = fields.marker_position;
+    let pos = fields.marker_position.0;
     let root = logkeeper_contract::plain_root(Lsn(pos), [frame_opening.commitment().unwrap()].into_iter()).unwrap();
     let batch = BatchSeal::sign_batch(
         signer,
@@ -363,15 +363,17 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
     let db_id = seg.db.db.0.to_be_bytes();
 
     let fields_a = RestoredControlFields {
-        marker_position: 5,
-        cap_position: 2,
+        marker_position: Lsn(5),
+        marker_version: rtdb_value::coord::Version(5),
+        cap_position: rtdb_value::coord::Version(2),
         cap_time_micros: Some(2),
         previous_marker: None,
         restore_time_micros: Some(2),
     };
     let fields_b = RestoredControlFields {
-        marker_position: 9,
-        cap_position: 6,
+        marker_position: Lsn(9),
+        marker_version: rtdb_value::coord::Version(9),
+        cap_position: rtdb_value::coord::Version(6),
         cap_time_micros: Some(6),
         previous_marker: None,
         restore_time_micros: Some(6),
@@ -434,17 +436,19 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
     let db_id = seg.db.db.0.to_be_bytes();
 
     let first_fields = RestoredControlFields {
-        marker_position: 4,
-        cap_position: 2,
+        marker_position: Lsn(4),
+        marker_version: rtdb_value::coord::Version(4),
+        cap_position: rtdb_value::coord::Version(2),
         cap_time_micros: Some(2),
         previous_marker: None,
         restore_time_micros: Some(2),
     };
     let second_fields = RestoredControlFields {
-        marker_position: 7,
-        cap_position: 1,
+        marker_position: Lsn(7),
+        marker_version: rtdb_value::coord::Version(7),
+        cap_position: rtdb_value::coord::Version(1),
         cap_time_micros: Some(1),
-        previous_marker: Some(4),
+        previous_marker: Some(rtdb_value::coord::Version(4)),
         restore_time_micros: Some(1),
     };
     let first_entry = sealed_restore_entry(&writer, &seg, first_fields, [0xc1; 32]);

@@ -4,7 +4,8 @@ use crate::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
-use rtdb_value::error::Result;
+use rtdb_log::sealed_frame::{Lsn, SealedRestore};
+use rtdb_value::{coord::Version, error::Result};
 use uuid::Uuid;
 
 /// Everything `database` keeps here, which its disposal sweeps.
@@ -29,18 +30,42 @@ pub async fn record_restore(store: &UnitStore, domain: &str, database: Uuid, ret
     keep(store, restore_key(domain, database, retry)?, receipt).await
 }
 
-fn restore_opening_key(domain: &str, database: Uuid, marker_position: u64) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{}/restore-openings/{marker_position:020}", prefix(domain, database)))?)
+fn restore_opening_key(domain: &str, database: Uuid, at: Lsn) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("{}/restore-openings/{:020}", prefix(domain, database), at.0))?)
 }
 
-pub async fn restore_opening(store: &UnitStore, domain: &str, database: Uuid, marker_position: u64) -> Result<Option<Bytes>> {
-    read(store, &restore_opening_key(domain, database, marker_position)?).await
+fn restore_version_key(domain: &str, database: Uuid, version: Version) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("{}/restore-versions/{:020}", prefix(domain, database), version.0))?)
+}
+
+/// Resolves a version through the retained restore index and checks the signed opening at the resulting LSN.
+pub async fn restore_marker(
+    store: &UnitStore, domain: &str, db: &logkeeper_contract::DbRef, version: Version,
+) -> Result<Option<SealedRestore>> {
+    let database = rtdb_log::log_address::database(db);
+    let Some(pointer) = read(store, &restore_version_key(domain, database, version)?).await? else { return Ok(None); };
+    let at = Lsn(u64::from_be_bytes(pointer.as_ref().try_into().map_err(|_| rtdb_log::seal_pack::malformed())?));
+    let bytes = read(store, &restore_opening_key(domain, database, at)?).await?
+        .ok_or_else(rtdb_log::seal_pack::malformed)?;
+    let restore = SealedRestore::decode(&bytes)?;
+    restore.verify(db)?;
+    if restore.marker_version() != version || restore.marker_position() != at {
+        return Err(rtdb_log::seal_pack::malformed());
+    }
+    Ok(Some(restore))
 }
 
 pub async fn record_restore_opening(
-    sealing: &UnitStore, domain: &str, database: Uuid, marker_position: u64, opening: Bytes,
+    sealing: &UnitStore, domain: &str, database: Uuid, restore: &SealedRestore,
 ) -> Result<()> {
-    keep(sealing, restore_opening_key(domain, database, marker_position)?, opening).await
+    let db = &restore.sealed.genesis.db;
+    if database != rtdb_log::log_address::database(db) {
+        return Err(rtdb_log::seal_pack::malformed());
+    }
+    let at = restore.marker_position();
+    let version = restore.marker_version();
+    keep(sealing, restore_opening_key(domain, database, at)?, restore.encode()?.into()).await?;
+    keep(sealing, restore_version_key(domain, database, version)?, Bytes::copy_from_slice(&at.0.to_be_bytes())).await
 }
 
 pub(super) async fn keep(sealing: &UnitStore, key: ObjectKey, bytes: Bytes) -> Result<()> {

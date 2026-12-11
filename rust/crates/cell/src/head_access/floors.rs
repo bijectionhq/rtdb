@@ -21,6 +21,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_unit_store::crypt::lineage::{self, Birth, Parent};
+use rtdb_value::coord::Version;
 use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
 
 use super::*;
@@ -42,11 +43,11 @@ pub enum Incarnation {
     /// The database's birth, until its first in-place restore.
     Birth,
     /// The incarnation the in-place restore whose record lies at `marker` opened.
-    Restored { marker: u64 },
+    Restored { marker: Lsn },
 }
 
 impl Incarnation {
-    fn opened_by(marker: Option<u64>) -> Self {
+    fn opened_by(marker: Option<Lsn>) -> Self {
         marker.map_or(Self::Birth, |marker| Self::Restored { marker })
     }
 }
@@ -55,9 +56,10 @@ impl Incarnation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Retirement {
     /// The restore record's position, where the next incarnation opened.
-    pub marker: u64,
-    /// The last position the restore kept: everything of the retired incarnation in `(cap, marker)` was undone.
-    pub cap: u64,
+    pub marker: Lsn,
+    pub marker_version: Version,
+    /// The last version the restore kept.
+    pub cap: Version,
     pub cap_time_micros: Option<i64>,
 }
 
@@ -65,17 +67,28 @@ pub struct Retirement {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ChainRestore {
     pub(crate) retirement: Retirement,
-    pub(crate) previous_marker: Option<u64>,
+    pub(crate) previous_marker: Option<Lsn>,
 }
 
 impl ChainRestore {
-    fn of(entry: &rtdb_log::sealed_frame::SealedRestore) -> Self {
-        Self {
+    async fn of(entry: &rtdb_log::sealed_frame::SealedRestore, history: &SealHistory, log: &DatabaseLog) -> std::result::Result<Self, HistoryError> {
+        let previous_marker = match entry.previous_marker() {
+            Some(version) => {
+                let previous = history.restore_marker(log, version).await?.marker_position();
+                if previous >= entry.marker_position() { return Err(HistoryError::Discontinuous); }
+                Some(previous)
+            }
+            None => None,
+        };
+        Ok(Self {
             retirement: Retirement {
-                marker: entry.marker_position(), cap: entry.cap_position(), cap_time_micros: entry.cap_time_micros(),
+                marker: entry.marker_position(),
+                marker_version: entry.marker_version(),
+                cap: entry.cap_position(),
+                cap_time_micros: entry.cap_time_micros(),
             },
-            previous_marker: entry.previous_marker(),
-        }
+            previous_marker,
+        })
     }
 }
 
@@ -105,7 +118,8 @@ impl IncarnationFloors {
     /// The floors over `restores`, the chain newest first, with `database` the chain end's floor and `lowest_birth`
     /// the lowest birth cut among the database's linked fork children.
     pub(crate) fn of_chain(
-        head_version: u64, database: RestorableFloor, restores: &[ChainRestore], lowest_birth: Option<RestorableFloor>,
+        head_version: u64, database: RestorableFloor, live_marker: Option<Lsn>,
+        restores: &[ChainRestore], lowest_birth: Option<RestorableFloor>,
         targets: BTreeSet<Uuid>,
     ) -> Self {
         let lowered = |floor: RestorableFloor| match lowest_birth {
@@ -113,16 +127,16 @@ impl IncarnationFloors {
             _ => floor,
         };
         let live = IncarnationFloor {
-            incarnation: Incarnation::opened_by(restores.first().map(|restore| restore.retirement.marker)),
+            incarnation: Incarnation::opened_by(live_marker),
             retired: None,
             floor: lowered(database),
         };
         let retired = restores.iter().map(|restore| {
             let Retirement { cap, cap_time_micros, .. } = restore.retirement;
-            let floor = if database.position <= cap {
+            let floor = if Version(database.position) <= cap {
                 database
             } else {
-                RestorableFloor { position: cap, time_micros: cap_time_micros }
+                RestorableFloor { position: cap.0, time_micros: cap_time_micros }
             };
             IncarnationFloor {
                 incarnation: Incarnation::opened_by(restore.previous_marker),
@@ -170,17 +184,21 @@ impl HeadAccess {
         let observed = head_evidence::observe(&logs, db).await?;
         self.ended_or_moved(&here, db, &observed.head.value).await?;
         let own = own_floor(&observed, &log)?;
+        let live_marker = observed.last_restore(&log.db).map_err(keeper_refusal)?
+            .map(|latest| latest.marker_position());
 
         let mut restores = Vec::new();
         let mut from = None;
         loop {
             let page = history.restore_chain(&log, &self.registers, (&self.cell, &here), from, PAGE_RESTORES).await?;
-            restores.extend(page.entries.iter().map(ChainRestore::of));
+            for entry in &page.entries {
+                restores.push(ChainRestore::of(entry, history, &log).await?);
+            }
             if restores.len() >= MAX_INCARNATIONS {
                 return Err(too_many().into());
             }
             match page.end {
-                crate::seal_history::ChainEnd::More(next) => from = Some(next),
+                crate::seal_history::ChainEnd::More(next) => from = Some(next.0),
                 crate::seal_history::ChainEnd::Birth | crate::seal_history::ChainEnd::Floor(_) => break,
             }
         }
@@ -208,7 +226,7 @@ impl HeadAccess {
         if log.observe_head().await.map_err(keeper_refusal)?.head.version != observed.head.version {
             return Err(keeper_refusal(Refusal::HeadMoved { current: Box::new(observed.head) }).into());
         }
-        Ok(IncarnationFloors::of_chain(observed.head.version.0, own, &restores, lowest_birth, targets))
+        Ok(IncarnationFloors::of_chain(observed.head.version.0, own, live_marker, &restores, lowest_birth, targets))
     }
 }
 
@@ -222,13 +240,13 @@ mod tests {
 
     fn restore(marker: u64, cap: u64, previous_marker: Option<u64>) -> ChainRestore {
         ChainRestore {
-            retirement: Retirement { marker, cap, cap_time_micros: Some(cap as i64 * 10) },
-            previous_marker,
+            retirement: Retirement { marker: Lsn(marker), marker_version: Version(marker), cap: Version(cap), cap_time_micros: Some(cap as i64 * 10) },
+            previous_marker: previous_marker.map(Lsn),
         }
     }
 
     fn floors(database: u64, restores: &[ChainRestore], lowest_birth: Option<u64>) -> Vec<(Incarnation, u64)> {
-        IncarnationFloors::of_chain(1, floor(database), restores, lowest_birth.map(floor), BTreeSet::new())
+        IncarnationFloors::of_chain(1, floor(database), restores.first().map(|restore| restore.retirement.marker), restores, lowest_birth.map(floor), BTreeSet::new())
             .incarnations.iter().map(|entry| (entry.incarnation, entry.floor.position)).collect()
     }
 
@@ -240,12 +258,12 @@ mod tests {
     #[test]
     fn a_retired_incarnation_the_floor_lies_inside_takes_the_chain_ends_floor() {
         // Birth retired by the restore at 50 that kept through 30; the floor 10 lies in what birth still shares.
-        let incarnations = IncarnationFloors::of_chain(1, floor(10), &[restore(50, 30, None)], None, BTreeSet::new()).incarnations;
+        let incarnations = IncarnationFloors::of_chain(1, floor(10), Some(Lsn(50)), &[restore(50, 30, None)], None, BTreeSet::new()).incarnations;
         assert_eq!(incarnations[0], IncarnationFloor {
-            incarnation: Incarnation::Restored { marker: 50 }, retired: None, floor: floor(10),
+            incarnation: Incarnation::Restored { marker: Lsn(50) }, retired: None, floor: floor(10),
         });
         assert_eq!(incarnations[1].incarnation, Incarnation::Birth);
-        assert_eq!(incarnations[1].retired, Some(Retirement { marker: 50, cap: 30, cap_time_micros: Some(300) }));
+        assert_eq!(incarnations[1].retired, Some(Retirement { marker: Lsn(50), marker_version: Version(50), cap: Version(30), cap_time_micros: Some(300) }));
         assert_eq!(incarnations[1].floor, floor(10));
     }
 
@@ -253,7 +271,7 @@ mod tests {
     fn a_retired_incarnation_the_floor_passed_above_its_cap_takes_the_restores_cap() {
         // The floor 40 was raised into the span (30, 50) the restore undid: birth keeps nothing above 30 to restore.
         assert_eq!(floors(40, &[restore(50, 30, None)], None), vec![
-            (Incarnation::Restored { marker: 50 }, 40),
+            (Incarnation::Restored { marker: Lsn(50) }, 40),
             (Incarnation::Birth, 30),
         ]);
     }
@@ -263,8 +281,8 @@ mod tests {
         // A restore at 80 kept through 60 of the incarnation the restore at 50 opened; a restore may still reinstate
         // any cut from 10, so none of that incarnation's history is below its floor.
         assert_eq!(floors(10, &[restore(80, 60, Some(50)), restore(50, 30, None)], None), vec![
-            (Incarnation::Restored { marker: 80 }, 10),
-            (Incarnation::Restored { marker: 50 }, 10),
+            (Incarnation::Restored { marker: Lsn(80) }, 10),
+            (Incarnation::Restored { marker: Lsn(50) }, 10),
             (Incarnation::Birth, 10),
         ]);
     }
@@ -274,15 +292,15 @@ mod tests {
         // The restore at 50 follows one at 5, below the floor 20: the incarnation the restore at 5 opened is listed,
         // and nothing older.
         assert_eq!(floors(20, &[restore(50, 30, Some(5))], None), vec![
-            (Incarnation::Restored { marker: 50 }, 20),
-            (Incarnation::Restored { marker: 5 }, 20),
+            (Incarnation::Restored { marker: Lsn(50) }, 20),
+            (Incarnation::Restored { marker: Lsn(5) }, 20),
         ]);
     }
 
     #[test]
     fn a_promotable_fork_born_below_the_floor_lowers_every_incarnation_to_its_birth_cut() {
         assert_eq!(floors(40, &[restore(50, 30, None)], Some(25)), vec![
-            (Incarnation::Restored { marker: 50 }, 25),
+            (Incarnation::Restored { marker: Lsn(50) }, 25),
             (Incarnation::Birth, 25),
         ]);
     }
@@ -290,7 +308,7 @@ mod tests {
     #[test]
     fn a_promotable_fork_born_above_a_floor_leaves_it() {
         assert_eq!(floors(40, &[restore(70, 60, None)], Some(45)), vec![
-            (Incarnation::Restored { marker: 70 }, 40),
+            (Incarnation::Restored { marker: Lsn(70) }, 40),
             (Incarnation::Birth, 40),
         ]);
     }

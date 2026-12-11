@@ -105,6 +105,14 @@ pub fn restorable_floors_digest(floors: &proto::RestorableFloors) -> [u8; 32] {
     for target in &floors.targets {
         put_bytes(&mut hash, target);
     }
+    let distinct_versions = floors.incarnations.iter().enumerate().filter_map(|(index, entry)| {
+        entry.retired.as_ref()?.marker_version.map(|version| (index, version))
+    });
+    for (index, version) in distinct_versions {
+        hash.update(b"rtdb.data.v1.retirement.marker_version");
+        hash.update((index as u64).to_be_bytes());
+        hash.update(version.to_be_bytes());
+    }
     hash.finalize().into()
 }
 
@@ -297,7 +305,7 @@ mod tests {
                 },
                 proto::IncarnationFloor {
                     incarnation: Some(proto::Incarnation { opened: Some(Opened::Birth(proto::Empty {})) }),
-                    retired: Some(proto::Retirement { marker: 50, cap: cut(30) }),
+                    retired: Some(proto::Retirement { marker: 50, marker_version: None, cap: cut(30) }),
                     floor: cut(25),
                 },
             ],
@@ -320,7 +328,8 @@ mod tests {
         assert_ne!(base, changed(|floors| floors.incarnations[0].floor = cut(26)));
         assert_ne!(base, changed(|floors| floors.incarnations[0].incarnation = Some(proto::Incarnation { opened: Some(Opened::RestoredAt(51)) })));
         assert_ne!(base, changed(|floors| floors.incarnations[1].incarnation = Some(proto::Incarnation { opened: Some(Opened::RestoredAt(0)) })));
-        assert_ne!(base, changed(|floors| floors.incarnations[1].retired = Some(proto::Retirement { marker: 50, cap: cut(31) })));
+        assert_ne!(base, changed(|floors| floors.incarnations[1].retired = Some(proto::Retirement { marker: 50, marker_version: None, cap: cut(31) })));
+        assert_ne!(base, changed(|floors| floors.incarnations[1].retired.as_mut().unwrap().marker_version = Some(51)));
         assert_ne!(base, changed(|floors| floors.incarnations[1].retired = None));
         assert_ne!(base, changed(|floors| { floors.incarnations.pop(); }));
         assert_ne!(base, changed(|floors| floors.targets.clear()));

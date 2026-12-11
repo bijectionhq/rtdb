@@ -353,11 +353,13 @@ pub(crate) fn restorable_floors(database_id: &Bytes, read: &IncarnationFloors) -
             incarnation: Some(proto::Incarnation {
                 opened: Some(match entry.incarnation {
                     Incarnation::Birth => Opened::Birth(Empty {}),
-                    Incarnation::Restored { marker } => Opened::RestoredAt(marker),
+                    Incarnation::Restored { marker } => Opened::RestoredAt(marker.0),
                 }),
             }),
             retired: entry.retired.map(|retired| proto::Retirement {
-                marker: retired.marker, cap: cut(retired.cap, retired.cap_time_micros),
+                marker: retired.marker.0,
+                marker_version: (retired.marker_version.0 != retired.marker.0).then_some(retired.marker_version.0),
+                cap: cut(retired.cap.0, retired.cap_time_micros),
             }),
             floor: floor(entry.floor),
         }).collect(),

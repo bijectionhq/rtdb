@@ -55,6 +55,7 @@ value DerivedOpening {
 
 value RestoreLink {
     marker: Version
+    marker_lsn: LogPosition
     cap: Version
     predecessor: Version?
     witnessed_time_micros: Integer
@@ -104,7 +105,9 @@ entity HistoryFold {
     }
 
     invariant RestoreChainReachesBirthOrFloor {
-        -- Every in-place restore chains to its predecessor back to genesis birth or the restorable floor.
+        -- Every in-place restore chains by version to its predecessor back to genesis birth or the restorable floor.
+        -- The signed marker frame binds its physical home log position and version.
+        -- A predecessor version resolves through the retained restore index and is authenticated at the resulting log position.
         for link in restores:
             link.cap < link.marker
     }
@@ -125,8 +128,8 @@ entity IncarnationFloor {
     -- An incarnation the chain does not list was retired by a restore whose marker lies below the database's floor, and lies wholly below it.
     -- Every floor is lowered to the lowest birth cut among the database's linked fork children, each of which a restore may promote in its place; an unlinked (disposed) child is not a target.
     database: DatabaseId
-    -- The marker of the restore that opened it; null for the birth incarnation.
-    opened_by: Version?
+    -- The home log position of the restore that opened it, or null for the birth incarnation.
+    opened_by: LogPosition?
     -- The restore that retired it; null for the live incarnation.
     retired_by: RestoreLink?
     database_floor: Version

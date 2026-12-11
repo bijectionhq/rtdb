@@ -132,7 +132,7 @@ async fn restore_of_a_database_of_one_shard_is_unchanged() {
 async fn last_marker(cell: &PlacedCell) -> Option<u64> {
     let log = cell.logs().observer(DATABASE);
     let observed = log.observe_head().await.unwrap();
-    observed.last_restore(&log.db).unwrap().map(|restore| restore.marker_position())
+    observed.last_restore(&log.db).unwrap().map(|restore| restore.marker_position().0)
 }
 
 /// SHARD-v2 R60 §4, round 54 (UNRUN; fixture guessed: a second definition at a later time is a batch the restore undoes): a restore

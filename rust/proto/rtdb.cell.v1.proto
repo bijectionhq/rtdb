@@ -159,26 +159,28 @@ message SealsAfterReply {
   }
 }
 
-// Keyless opening of a Restored control record's four control fields
-// {marker, cap, previous_marker, restore_time} against FrameHeader.restore_digest.
+// Keyless opening of {marker_position, marker_version, cap, previous_marker, restore_time}
+// against FrameHeader.restore_digest.
 // Carries the derived 32-byte sub-salt salt_r = SHA-256("rtdb/restore-open-salt/v1\0" || record_salt)
 // and the closed canonical encoding of those four fields; never reveals the record salt,
 // record key, other control fields, or tenant row data.
 
 message RestoredRecordOpening {
-  // The Restored marker position (log version).
+  // The Restored marker's physical LSN in the home log.
   uint64 marker_position = 1;
-  // The surviving cut the restore rolled back to.
+  // The surviving version the restore rolled back to.
   rtdb.data.v1.Cut cap = 2;
-  // The immediately preceding Restored marker position, or absent for the first restore after birth.
+  // The immediately preceding Restored marker version, or absent for the first restore after birth.
   optional uint64 previous_marker = 3;
   // The shared restore-cap cut time already public in Heads, or absent when untimed.
   optional int64 restore_time_micros = 4;
   // Derived 32-byte sub-salt salt_r = SHA-256("rtdb/restore-open-salt/v1\0" || record_salt).
   // FrameHeader.restore_digest equals SHA-256("rtdb/restore-open/v1\0" || salt_r || plaintext).
   bytes salt = 5;
-  // Closed canonical encoding of {marker, cap, previous_marker, restore_time}; extra bytes are refused.
+  // Closed canonical encoding of the control fields. Extra bytes are refused.
   bytes plaintext = 6;
+  // The version the signed marker frame holds.
+  optional uint64 marker_version = 7;
 }
 
 // One authenticated Restored control record in a database's restore chain.
@@ -199,7 +201,7 @@ message SealedRestore {
 message RestoreChainRequest {
   // 16 bytes.
   bytes database_id = 1;
-  // Optional starting Restored marker position (inclusive). When absent, starts
+  // Optional starting Restored marker version (inclusive). When absent, starts
   // from the newest restore recorded on the database's head.
   optional uint64 from_marker = 2;
   // The writer epoch the read is bound to; absent under the database's own authority.

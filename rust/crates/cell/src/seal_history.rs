@@ -4,6 +4,7 @@ use std::sync::Arc;
 use logkeeper_contract::{BatchSeal, Digest32, Lsn, Refusal, SegmentGenesis, SegmentId, chain_base};
 use rtdb_unit_store::seal_archive::Archive;
 use rtdb_log::{DatabaseLog, log_error, segment_continuity::SegmentContinuation};
+use rtdb_value::coord::Version;
 use {rtdb_value::error::Anomaly, rtdb_log::{sealed_frame::{SealedBirth, SealedFrames, SealedRestore}, writer_seal::{VerifiedSeal, WriterSeal}}};
 
 pub struct SealHistory {
@@ -28,7 +29,7 @@ pub enum HistoryError {
 }
 
 pub enum ChainEnd {
-    More(u64),
+    More(Version),
     Birth,
     Floor(crate::head_evidence::FloorEvidence),
 }
@@ -107,7 +108,7 @@ impl SealHistory {
         let last = observed.last_restore(&log.db).map_err(log_error)?;
         let mut current = match from_marker {
             None => match &last {
-                Some(last) => Some(last.marker_position()),
+                Some(last) => Some(last.marker_version()),
                 None => return Ok(RestoreChainPage { entries: Vec::new(), end: ChainEnd::Birth }),
             },
             Some(0) => return Err(HistoryError::Discontinuous),
@@ -116,38 +117,41 @@ impl SealHistory {
                     let evidence = crate::head_evidence::restorable_floor(log, &observed, Some(self)).await?;
                     return Ok(RestoreChainPage { entries: Vec::new(), end: ChainEnd::Floor(evidence) });
                 }
-                if last.as_ref().is_none_or(|last| marker > last.marker_position()) {
+                let marker = Version(marker);
+                if last.as_ref().is_none_or(|last| marker > last.marker_version()) {
                     return Err(HistoryError::Unsealable);
                 }
                 Some(marker)
             }
         };
-        let database = rtdb_log::log_address::database(&log.db);
         let mut entries = Vec::new();
+        let mut newer = None;
         while let Some(marker) = current {
-            if entries.len() >= max {
-                return Ok(RestoreChainPage { entries, end: ChainEnd::More(marker) });
-            }
-            if marker < floor.position {
+            if marker < Version(floor.position) {
                 let evidence = crate::head_evidence::restorable_floor(log, &observed, Some(self)).await?;
                 return Ok(RestoreChainPage { entries, end: ChainEnd::Floor(evidence) });
             }
-            let entry = if let Some(head_last) = last.as_ref().filter(|entry| entry.marker_position() == marker) {
+            if entries.len() >= max {
+                return Ok(RestoreChainPage { entries, end: ChainEnd::More(marker) });
+            }
+            let entry = if let Some(head_last) = last.as_ref().filter(|entry| entry.marker_version() == marker) {
                 head_last.clone()
             } else {
-                let bytes = rtdb_unit_store::receipt_seals::restore_opening(
-                    self.store.as_ref(), &self.domain, database, marker,
-                ).await?.ok_or(HistoryError::Unsealable)?;
-                SealedRestore::decode(&bytes).map_err(|_| HistoryError::Discontinuous)?
+                self.restore_marker(log, marker).await?
             };
-            entry.verify(&log.db).map_err(|_| HistoryError::Discontinuous)?;
-            if entry.marker_position() != marker {
+            if newer.is_some_and(|newer| entry.marker_position() >= newer) {
                 return Err(HistoryError::Discontinuous);
             }
+            newer = Some(entry.marker_position());
             current = entry.previous_marker();
             entries.push(entry);
         }
         Ok(RestoreChainPage { entries, end: ChainEnd::Birth })
+    }
+
+    pub(crate) async fn restore_marker(&self, log: &DatabaseLog, version: Version) -> Result<SealedRestore, HistoryError> {
+        rtdb_unit_store::receipt_seals::restore_marker(self.store.as_ref(), &self.domain, &log.db, version)
+            .await?.ok_or(HistoryError::Unsealable)
     }
 
     async fn read_page(
