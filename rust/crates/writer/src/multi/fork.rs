@@ -112,7 +112,7 @@ impl ShardedPoint {
 /// Whether `head` places a cell outside home or lists another owner's root (SHARD-v2 R60 P1 §8): its root holds the rows of every
 /// owner only by the roots it lists, so a fork of it composes them. A parked database merged every owner back and places none,
 /// though its placement keeps the trail of its `Place`s: it forks and restores as a database of one shard, its masks admitted.
-fn places_owners(head: &rtdb_fold_persisted::head::HeadState) -> bool {
+pub(super) fn places_owners(head: &rtdb_fold_persisted::head::HeadState) -> bool {
     let placement = head.meta.shard_placement();
     placement.shards().any(|shard| shard != rtdb_format::log_record::shard::ShardId::HOME && !placement.ranges_of(shard).is_empty())
         || !head.catalog().shard_roots().is_empty()
@@ -165,9 +165,10 @@ pub fn require_unplaced_birth(root: &[u8]) -> Result<()> {
 
 impl Forks<'_> {
     /// Refuses `rtdb.shard/restore-unsupported-sharded` for a database of more than one shard, awake with the runtime
-    /// or loaded from a root whose placement holds a `Place` (SHARD-v2 R60): every fork, restore and declared-loss
-    /// path here reads home's root of roots alone, so at N > 1 it would drop the other shards' data and in-flight
-    /// Xacts. A parked database's state must be loaded first.
+    /// or loaded from a root whose placement holds a `Place` (SHARD-v2 R60): the declared-loss successor here reads home's
+    /// root of roots alone, so at N > 1 it would drop the other shards' data and in-flight Xacts. A parked database's
+    /// state must be loaded first. Every fork and restore path routes through the shard runtime or composes instead
+    /// (R60 S1).
     pub(super) fn refuse_sharded(&self, operation: &str) -> Result<()> {
         if self.database.is_sharded()
             || !self.database.state().transactions.head().meta.shard_placement().is_absent()

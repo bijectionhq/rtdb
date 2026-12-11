@@ -100,12 +100,13 @@ impl Forks<'_> {
     /// pinned here holds the name, and `rtdb/fold-meta-full` (Busy) when the fork-pin budget is full.
     pub async fn restore_to(&mut self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
         self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
-        // SHARD-v2 R60 §4: a database of more than one shard restores across every owner, through its shard runtime.
+        // SHARD-v2 R60 §4: a database of more than one shard restores across every owner, through its shard runtime. One woken at
+        // N = 1 after merging every owner back keeps only the trail of its `Place`s and the masks of its merges, and restores its own
+        // root as any database of one shard does (R60 P1 §8).
         if self.database.is_sharded() {
             let plane = self.database.plane();
             return plane.restore(self.database, time, keep_undone).await;
         }
-        self.refuse_sharded("A restore")?;
         Box::pin(async move {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
@@ -610,7 +611,13 @@ impl Forks<'_> {
         let database = &mut self.database;
         let state = Committed::from_cold(database.options.database, &database.catalogs, database.options.adapter_receipt_retention, &cold).await?;
         database.install_committed(state);
-        self.refuse_sharded("A restore")?;
+        // SHARD-v2 R60 P1 §8: a parked database merged every owner back into home (a database of shards parks only through its merges),
+        // so its root restores as a database of one shard's, its masks admitted. A root still placing owners other than home holds
+        // their rows only in the roots it lists, and a restore in place rewinds every owner: its runtime runs it, awake.
+        if super::fork::places_owners(self.database.state().transactions.head()) {
+            return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE,
+                "The parked root still places owners other than home; seat the database and restore it awake, through its shard runtime"));
+        }
         let database = &mut self.database;
         let ColdRoot::Root(parked) = cold else { return Ok(None); };
         database.options.parent_roots.remember(log.db.clone(), &head.value, log.verifier.as_ref());
