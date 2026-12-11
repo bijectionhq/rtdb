@@ -634,6 +634,63 @@ verification/tla/ExactTemporalCutTie.cfg	-	tla	port	r-w4-temporal	Admitted-cut f
 verification/tla/ExactTemporalCutTieReach.cfg	-	tla	port	r-w4-temporal	Admitted-cut fold, strict batch assignment and explicit erasure refusal (f31c593176, d1e78f0ade)	design	retired
 verification/tla/ExternalConfirmation.cfg	-	tla	retire	r-w9-retire-docs	client-side Laws/* funded settlement restatement (J27, J32); retire after the port	design	retired
 verification/tla/ExternalConfirmation.tla	-	tla	retire	r-w9-retire-docs	client-side Laws/* funded settlement restatement (J27, J32); retire after the port	design	retired
+verification/tla/FencedHandoff.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff.md	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff.tla	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_absent_means_sealed.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_append_before_enroll.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_assign_based_timer.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_broad_confirm.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_check_before_enroll.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_cleanup_after_write.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_cross_cell.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_cut_fence_read.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_design_rebuild.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_design_stale_seal.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_drop_donor_head.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_empty_loss_gate.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_equality_swap.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_exact_prefix_seal.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_foreign_xact.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_global_mixed_s1.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_hold_grants.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_incomplete_cut.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_mutual_sealing.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_n1_checkpoint_gate.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_n1_extra_checkpoint.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_no_s0.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_no_unassign.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_non_equal_claim.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_omit_epoch_key.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_omit_orphan_join.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_outage_superseded.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_post_listing_confirm.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_protocol.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_reenroll_plain_wake.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_retain_confirmation.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_retain_receipt.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_reuse_applied_tag.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_reuse_lineage_key.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_rewind_register.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_roster_guard.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_roster_only_sweep.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_route_tenure_consumer.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_skip_cold_roots.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_skip_expected_incarnation.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_skip_free_slots.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_skip_inherited_open.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_skip_other_ids.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_skip_start_read.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_skip_sweep.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_skip_topology_reissue.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_speculative_reply.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_store_blocks_claims.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_transfer_assigned.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_truncate_pages.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_unconditional_swap.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_unfolded_owner.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_wrong_principal.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_zero_fence.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FoldReplayCheck.cfg	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
 verification/tla/FoldReplayCheck.tla	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
 verification/tla/FoldReplayEarlyAck.cfg	-	tla	keep	r-w2-fold	bounded recovery gate	design	active

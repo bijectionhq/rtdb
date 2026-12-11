@@ -1,0 +1,282 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/FencedHandoff.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-fenced-handoff",
+      "config": "verification/tla/FencedHandoff.cfg",
+      "violation": "TH9"
+    },
+    {
+      "name": "tlc-fenced-handoff-protocol",
+      "config": "verification/tla/FencedHandoff_protocol.cfg"
+    },
+    {
+      "name": "tlc-fenced-handoff-design-stale-seal",
+      "config": "verification/tla/FencedHandoff_design_stale_seal.cfg",
+      "violation": "TH9"
+    },
+    {
+      "name": "tlc-fenced-handoff-design-rebuild",
+      "config": "verification/tla/FencedHandoff_design_rebuild.cfg",
+      "violation": "CellRebuildPreservesAuthority"
+    },
+    {
+      "name": "tlc-fenced-handoff-foreign-xact",
+      "config": "verification/tla/FencedHandoff_foreign_xact.cfg",
+      "violation": "WireBoundaries"
+    },
+    {
+      "name": "tlc-fenced-handoff-reuse-lineage-key",
+      "config": "verification/tla/FencedHandoff_reuse_lineage_key.cfg",
+      "violation": "LedgerKeyBindsLineage"
+    },
+    {
+      "name": "tlc-fenced-handoff-global-mixed-s1",
+      "config": "verification/tla/FencedHandoff_global_mixed_s1.cfg",
+      "violation": "HandoffBatchAdmitted"
+    },
+    {
+      "name": "tlc-fenced-handoff-skip-sweep",
+      "config": "verification/tla/FencedHandoff_skip_sweep.cfg",
+      "violation": "TH9"
+    },
+    {
+      "name": "tlc-fenced-handoff-retain-receipt",
+      "config": "verification/tla/FencedHandoff_retain_receipt.cfg",
+      "violation": "IncarnationGate"
+    },
+    {
+      "name": "tlc-fenced-handoff-retain-confirmation",
+      "config": "verification/tla/FencedHandoff_retain_confirmation.cfg",
+      "violation": "IncarnationGate"
+    },
+    {
+      "name": "tlc-fenced-handoff-skip-start-read",
+      "config": "verification/tla/FencedHandoff_skip_start_read.cfg",
+      "violation": "CollectorStartsAtHead"
+    },
+    {
+      "name": "tlc-fenced-handoff-n1-checkpoint-gate",
+      "config": "verification/tla/FencedHandoff_n1_checkpoint_gate.cfg",
+      "violation": "IncarnationGate"
+    },
+    {
+      "name": "tlc-fenced-handoff-route-tenure-consumer",
+      "config": "verification/tla/FencedHandoff_route_tenure_consumer.cfg",
+      "violation": "TH6"
+    },
+    {
+      "name": "tlc-fenced-handoff-wrong-principal",
+      "config": "verification/tla/FencedHandoff_wrong_principal.cfg",
+      "violation": "FenceAuthorization"
+    },
+    {
+      "name": "tlc-fenced-handoff-zero-fence",
+      "config": "verification/tla/FencedHandoff_zero_fence.cfg",
+      "violation": "WireBoundaries"
+    },
+    {
+      "name": "tlc-fenced-handoff-non-equal-claim",
+      "config": "verification/tla/FencedHandoff_non_equal_claim.cfg",
+      "violation": "TH3"
+    },
+    {
+      "name": "tlc-fenced-handoff-reuse-applied-tag",
+      "config": "verification/tla/FencedHandoff_reuse_applied_tag.cfg",
+      "violation": "WireBoundaries"
+    },
+    {
+      "name": "tlc-fenced-handoff-absent-means-sealed",
+      "config": "verification/tla/FencedHandoff_absent_means_sealed.cfg",
+      "violation": "WireBoundaries"
+    },
+    {
+      "name": "tlc-fenced-handoff-n1-extra-checkpoint",
+      "config": "verification/tla/FencedHandoff_n1_extra_checkpoint.cfg",
+      "violation": "WireBoundaries"
+    },
+    {
+      "name": "tlc-fenced-handoff-cut-fence-read",
+      "config": "verification/tla/FencedHandoff_cut_fence_read.cfg",
+      "violation": "WireBoundaries"
+    },
+    {
+      "name": "tlc-fenced-handoff-exact-prefix-seal",
+      "config": "verification/tla/FencedHandoff_exact_prefix_seal.cfg",
+      "violation": "TH9"
+    },
+    {
+      "name": "tlc-fenced-handoff-roster-only-sweep",
+      "config": "verification/tla/FencedHandoff_roster_only_sweep.cfg",
+      "violation": "TH9"
+    },
+    {
+      "name": "tlc-fenced-handoff-no-s0",
+      "config": "verification/tla/FencedHandoff_no_s0.cfg",
+      "violation": "TH7"
+    },
+    {
+      "name": "tlc-fenced-handoff-roster-guard",
+      "config": "verification/tla/FencedHandoff_roster_guard.cfg",
+      "violation": "AdmissionDoesNotWaitForRoster"
+    },
+    {
+      "name": "tlc-fenced-handoff-speculative-reply",
+      "config": "verification/tla/FencedHandoff_speculative_reply.cfg",
+      "violation": "TH2"
+    },
+    {
+      "name": "tlc-fenced-handoff-broad-confirm",
+      "config": "verification/tla/FencedHandoff_broad_confirm.cfg",
+      "violation": "AdmissionCoverage"
+    },
+    {
+      "name": "tlc-fenced-handoff-omit-epoch-key",
+      "config": "verification/tla/FencedHandoff_omit_epoch_key.cfg",
+      "violation": "LedgerKeyBindsLineage"
+    },
+    {
+      "name": "tlc-fenced-handoff-empty-loss-gate",
+      "config": "verification/tla/FencedHandoff_empty_loss_gate.cfg",
+      "violation": "IncarnationGate"
+    },
+    {
+      "name": "tlc-fenced-handoff-skip-expected-incarnation",
+      "config": "verification/tla/FencedHandoff_skip_expected_incarnation.cfg",
+      "violation": "AdmissionCoverage"
+    },
+    {
+      "name": "tlc-fenced-handoff-truncate-pages",
+      "config": "verification/tla/FencedHandoff_truncate_pages.cfg",
+      "violation": "AdmissionCoverage"
+    },
+    {
+      "name": "tlc-fenced-handoff-rewind-register",
+      "config": "verification/tla/FencedHandoff_rewind_register.cfg",
+      "violation": "IncarnationGate"
+    },
+    {
+      "name": "tlc-fenced-handoff-drop-donor-head",
+      "config": "verification/tla/FencedHandoff_drop_donor_head.cfg",
+      "violation": "IncarnationGate"
+    },
+    {
+      "name": "tlc-fenced-handoff-incomplete-cut",
+      "config": "verification/tla/FencedHandoff_incomplete_cut.cfg",
+      "violation": "TH6"
+    },
+    {
+      "name": "tlc-fenced-handoff-skip-other-ids",
+      "config": "verification/tla/FencedHandoff_skip_other_ids.cfg",
+      "violation": "TH9"
+    },
+    {
+      "name": "tlc-fenced-handoff-append-before-enroll",
+      "config": "verification/tla/FencedHandoff_append_before_enroll.cfg",
+      "violation": "FirstAppendEnrolled"
+    },
+    {
+      "name": "tlc-fenced-handoff-skip-inherited-open",
+      "config": "verification/tla/FencedHandoff_skip_inherited_open.cfg",
+      "violation": "FirstAppendEnrolled"
+    },
+    {
+      "name": "tlc-fenced-handoff-skip-free-slots",
+      "config": "verification/tla/FencedHandoff_skip_free_slots.cfg",
+      "violation": "AdmissionCoverage"
+    },
+    {
+      "name": "tlc-fenced-handoff-transfer-assigned",
+      "config": "verification/tla/FencedHandoff_transfer_assigned.cfg",
+      "violation": "TH8"
+    },
+    {
+      "name": "tlc-fenced-handoff-skip-topology-reissue",
+      "config": "verification/tla/FencedHandoff_skip_topology_reissue.cfg",
+      "violation": "TH8"
+    },
+    {
+      "name": "tlc-fenced-handoff-cross-cell",
+      "config": "verification/tla/FencedHandoff_cross_cell.cfg",
+      "violation": "FenceAuthorization"
+    },
+    {
+      "name": "tlc-fenced-handoff-post-listing-confirm",
+      "config": "verification/tla/FencedHandoff_post_listing_confirm.cfg",
+      "violation": "TH9"
+    },
+    {
+      "name": "tlc-fenced-handoff-check-before-enroll",
+      "config": "verification/tla/FencedHandoff_check_before_enroll.cfg",
+      "violation": "FirstAppendEnrolled"
+    },
+    {
+      "name": "tlc-fenced-handoff-mutual-sealing",
+      "config": "verification/tla/FencedHandoff_mutual_sealing.cfg",
+      "violation": "TH9"
+    },
+    {
+      "name": "tlc-fenced-handoff-unfolded-owner",
+      "config": "verification/tla/FencedHandoff_unfolded_owner.cfg",
+      "violation": "TH2"
+    },
+    {
+      "name": "tlc-fenced-handoff-no-unassign",
+      "config": "verification/tla/FencedHandoff_no_unassign.cfg",
+      "violation": "TH5AbortBound"
+    },
+    {
+      "name": "tlc-fenced-handoff-omit-orphan-join",
+      "config": "verification/tla/FencedHandoff_omit_orphan_join.cfg",
+      "violation": "NoOrphanS1"
+    },
+    {
+      "name": "tlc-fenced-handoff-skip-cold-roots",
+      "config": "verification/tla/FencedHandoff_skip_cold_roots.cfg",
+      "violation": "CellRebuildPreservesAuthority"
+    },
+    {
+      "name": "tlc-fenced-handoff-store-blocks-claims",
+      "config": "verification/tla/FencedHandoff_store_blocks_claims.cfg",
+      "violation": "TH2"
+    },
+    {
+      "name": "tlc-fenced-handoff-equality-swap",
+      "config": "verification/tla/FencedHandoff_equality_swap.cfg",
+      "violation": "SweepDoesNotWaitForRewoundRows"
+    },
+    {
+      "name": "tlc-fenced-handoff-unconditional-swap",
+      "config": "verification/tla/FencedHandoff_unconditional_swap.cfg",
+      "violation": "TH9"
+    },
+    {
+      "name": "tlc-fenced-handoff-hold-grants",
+      "config": "verification/tla/FencedHandoff_hold_grants.cfg",
+      "violation": "OpenService"
+    },
+    {
+      "name": "tlc-fenced-handoff-reenroll-plain-wake",
+      "config": "verification/tla/FencedHandoff_reenroll_plain_wake.cfg",
+      "violation": "OpenService"
+    },
+    {
+      "name": "tlc-fenced-handoff-outage-superseded",
+      "config": "verification/tla/FencedHandoff_outage_superseded.cfg",
+      "violation": "OpenService"
+    },
+    {
+      "name": "tlc-fenced-handoff-cleanup-after-write",
+      "config": "verification/tla/FencedHandoff_cleanup_after_write.cfg",
+      "violation": "TH7"
+    },
+    {
+      "name": "tlc-fenced-handoff-assign-based-timer",
+      "config": "verification/tla/FencedHandoff_assign_based_timer.cfg",
+      "violation": "TH5AbortBound"
+    }
+  ]
+}

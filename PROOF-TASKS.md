@@ -3332,3 +3332,24 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: shard-areas shell; the placement, owner and multi crate module areas.
 - mutation-controls: Import the Xact ledger from an owner module by an absolute path, by a relative path, or through the crate facade, and check that all three fail.
   Import an owner type from placement and check that it fails.
+
+## R84 Lean replaced writer exclusion
+
+- status: todo
+- files: `verification/tla/FencedHandoff.tla`, `spec/transaction.allium`, `spec/history.allium`, and the Bijection tenure-fence driver and consumer bindings once the R84 source lands.
+- obligation: prove `replaced_writer_cannot_advance_or_decide` for TH2, TH6, and TH7, with the data decision's predecessor, the recorded per-database `raised_at`, the current-incarnation complete cut, and the source S0/S1 order as hypotheses.
+  Before the boundary, any admitted old-tenure write lies below the consumer cut.
+  Once the boundary is raised, a replaced writer can neither decide another claim nor advance source progress through S1.
+  Account for the new incarnation gate, the retire boundary, and Unassign cleanup before a resumed source's first ordinary write.
+- maps-to: R84 final §§3.3–3.8, TH2, TH6, TH7, and §§4 and 7.
+- mutation-controls: judge a claim against the batch's post-state, admit an old value after a successful raise, accept a stale or incomplete consumer cut, omit S0, and let an aborted source resume before void S1 cleanup.
+
+## R84 Verus fence encodings, join, and range domination
+
+- status: todo
+- files: the R84 typed fence codec and judge, persisted fold fence register and lifecycle head joins, plus the Verus areas to bind once those mounts land.
+- obligation: prove that the fixed-width big-endian key is injective and preserves lexicographic `(ledger_id, marker, epoch, slot)` order, and that decoding distinguishes explicit positive `at`, explicit `sealed`, and invalid zero, absent, malformed, or ambiguous inputs.
+  Prove the register join is associative, commutative, idempotent, and inflationary, with committed `raised_at` evidence retained across retries and RC7 head joins.
+  Prove half-open range membership and `id_end` isolation, sealed-range domination over individual keys under joins, compaction preserving observable values and boundaries, and incarnation-scoped confirmation.
+- maps-to: R84 final §§3.1–3.2 and §§5–7, F1–F3, F5, F7, and SHARD-v2 RC7.
+- mutation-controls: use little-endian bounds, omit epoch or slot, accept an absent oneof as sealed, take a cut or one donor instead of the head join, include the exclusive upper endpoint, cross an `id_end` into the next id, and resurrect a compacted lower entry.
