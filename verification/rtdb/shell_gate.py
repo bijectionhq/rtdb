@@ -2505,6 +2505,16 @@ class ShellTests(unittest.TestCase):
             ("", "crate::index_projection::admit_kept_totals(def, &uncovered_fields).ok();"),
         )
         self.check_rejected_replacements(
+            "kept-total-erasure", "definition admission checks the kept projection before staging or declaring it",
+            "if !lease.valid_at(identity.time.0) { return Err(invalid()); }",
+            ("if false { return Err(invalid()); }",),
+        )
+        self.check_rejected_replacements(
+            "kept-total-erasure", "definition admission checks the kept projection before staging or declaring it",
+            "let target = def.evolution(&committed.def).map_err(|_| incompatible())?;",
+            ("let target = def.clone();",),
+        )
+        self.check_rejected_replacements(
             "kept-total-erasure", "typed kept totals use only the immutable uncovered inputs",
             "KeptTotal::admit(&projection, ErasedColumns::Except(uncovered))?;",
             ("", "KeptTotal::admit(&projection, ErasedColumns::Columns(&Default::default()))?;"),
