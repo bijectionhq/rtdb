@@ -664,6 +664,23 @@ fn the_earliest_crossing_refuses_even_when_the_group_finishes_under_its_limit() 
     assert_eq!(disclosure.first_crossing, Some(BoundCrossing { mutation_index: 0, headroom: 5 }));
 }
 
+#[test]
+fn the_first_crossing_can_belong_to_a_group_only_present_inside_the_arm() {
+    let empty = view(5, "amount", &[]);
+    let debit = put_seat(b"temporary", 6);
+    let mut move_to_another_group = put_seat(b"temporary", 0);
+    let Mutation::Put { row, .. } = &mut move_to_another_group else { panic!("put") };
+    row.columns.insert("label".into(), Term::Value(Value::Utf8("other".into())));
+
+    for undo in [delete_seat(b"temporary"), move_to_another_group] {
+        let request = submit(vec![debit.clone(), undo]);
+        assert_eq!(
+            denied(decide(&empty, &request)),
+            capacity(false, &[], (0, 5)).at(SubmitSite::Primary),
+        );
+    }
+}
+
 /// SHARD-v2 R65: a group spent at two owners crosses where the merged signed prefix, ordered by the submitted mutations, first exceeds
 /// the group's room before the batch, whichever owner each mutation's row lies at. Written unrun; the fixture rows' owners are guesses.
 #[test]

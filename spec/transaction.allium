@@ -210,6 +210,7 @@ rule CommitTransaction {
 -- A cleared group refuses as soon as an ordered mutation prefix exceeds its available headroom at judgement, merging all owners' effects by submitted ordinal.
 -- Starting with the successful condition's adds, the signed prefix includes every effect of each submitted mutation before testing that mutation's zero-based index.
 -- A later refund or overwrite does not erase an earlier crossing even if the final net debit fits.
+-- Prefix judgement includes groups that arise and disappear within an arm, within the table generation the arm leaves.
 -- When several groups refuse, report the earliest submitted mutation with a crossing across the groups, breaking ties in bound-key order.
 -- The recorded crossing pairs the first such mutation index with the group's headroom at judgement.
 -- An identity-free capacity refusal carries no scope, bound identity, fit bit, mutation indices or crossing.

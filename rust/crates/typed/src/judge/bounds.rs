@@ -119,6 +119,24 @@ impl Held {
         }
     }
 
+    fn for_group<V: Predecessor>(
+        view: &AtCommit<'_, V>, key: &BoundKey, total: &Bounded<'_>, row: &Row, fresh: bool,
+    ) -> Result<Self, Refusal> {
+        let scope = bound::scope_values(total.bound, row);
+        let token = view.visibility.reader_scope_token();
+        let cleared = if total.bound.cleared_reader_scope_column.is_none() {
+            total.bound.clears(None, token)
+        } else if fresh || !view.definition(&key.table)?.is_some_and(|defined| {
+            bound::bounded(&defined.def).any(|(name, prior)| name == total.index && prior.evolves_to(total.bound)
+                && prior.cleared_reader_scope_column == total.bound.cleared_reader_scope_column)
+        }) {
+            false
+        } else {
+            bound::clears_group(view.view, key, total.bound, token, view.time)?
+        };
+        Ok(Self::new(total.bound.max, scope, cleared, fresh))
+    }
+
     /// What a spend of this bound that does not fit after the reclaim does: the writer's clearance decides (R45).
     const fn on_full(&self) -> OnFull { if self.cleared { OnFull::Refuse } else { OnFull::Owe } }
 
@@ -296,6 +314,37 @@ pub(super) struct OrderedWrites<'a> {
 }
 
 impl OrderedWrites<'_> {
+    /// Includes groups that exist in the ordered overlay but have no row at either endpoint.
+    fn include_prefix_groups<V: Predecessor>(
+        &self, view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, held: &mut BTreeMap<BoundKey, Held>,
+    ) -> Result<(), Refusal> {
+        if view.visibility.reader_scope_token().is_none() {
+            return Ok(());
+        }
+        let end = self.mutation_ends.last().copied().unwrap_or(self.initial);
+        let mut earlier_generations = BTreeSet::new();
+        for write in self.writes[..end].iter().rev() {
+            match write {
+                Write::Drop(table) | Write::Define { def: TableDef { table, .. }, lineage: Lineage::Fresh, .. } => {
+                    earlier_generations.insert(table.clone());
+                }
+                Write::Put { table, row } if row.valid.contains(view.time) && !earlier_generations.contains(table) => {
+                    let Some(def) = overlay.definition(table)? else { continue };
+                    let fresh = overlay.fresh.contains(table);
+                    for total in bounded(&def) {
+                        let group = BoundKey::of(table, total.index, total.bound, row);
+                        if let std::collections::btree_map::Entry::Vacant(entry) = held.entry(group) {
+                            let state = Held::for_group(view, entry.key(), &total, row, fresh)?;
+                            entry.insert(state);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     /// The group's signed prefix after each submitted mutation, merging all owners at the ordered cut.
     fn prefixes<V: Predecessor>(
         &self, overlay: &Overlay<'_, V>, changes: &Changes<'_>, key: &BoundKey,
@@ -420,19 +469,8 @@ pub(super) fn spend<V: Predecessor>(
                 let entry = match held.entry(group) {
                     std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                     std::collections::btree_map::Entry::Vacant(entry) => {
-                        let scope = bound::scope_values(total.bound, row);
-                        let token = view.visibility.reader_scope_token();
-                        let cleared = if total.bound.cleared_reader_scope_column.is_none() {
-                            total.bound.clears(None, token)
-                        } else if fresh || !view.definition(table)?.is_some_and(|defined| {
-                            bound::bounded(&defined.def).any(|(name, prior)| name == total.index && prior.evolves_to(total.bound)
-                                && prior.cleared_reader_scope_column == total.bound.cleared_reader_scope_column)
-                        }) {
-                            false
-                        } else {
-                            bound::clears_group(view.view, entry.key(), total.bound, token, time)?
-                        };
-                        entry.insert(Held::new(total.bound.max, scope, cleared, fresh))
+                        let state = Held::for_group(view, entry.key(), total, row, fresh)?;
+                        entry.insert(state)
                     }
                 };
                 let delta = after_in_scope.map_or(0, |row| quantity(total.bound, row))
@@ -445,6 +483,7 @@ pub(super) fn spend<V: Predecessor>(
             }
         }
     }
+    ordered.include_prefix_groups(view, overlay, &mut held)?;
     let mut tested = BTreeSet::new();
     let mut failed = Vec::new();
     let mut unread = Vec::new();
