@@ -4,6 +4,7 @@ pub mod footprint;
 mod passes;
 pub mod progress;
 pub mod receipt;
+pub mod repurge;
 mod storage;
 
 pub use passes::collection::{Audit, ByReachability, Collected, DisposalProgress, LossReleaseRefusal, Reclamation, ShardCollectionEvidence};

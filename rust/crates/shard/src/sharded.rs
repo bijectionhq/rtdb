@@ -1062,6 +1062,39 @@ impl Sharded {
         Ok(fenced)
     }
 
+    /// Logs, on every shard that runs here, the K11 completions `owed` names (R60 RE5(a)): for each owner database, home's
+    /// own `home` or a shard stream's, the purge passes of the erase at `erased_at` whose claims named it among the placed
+    /// owners that await a checkpoint, whose work landed and whose completion it has not logged. Each owner's writer logs them
+    /// into its own head ([`ShardWriter::log_purge_completions`]), and the database then flushes every shard and publishes the
+    /// root of roots, so a durable root of each owner records the purge frontier the erase job witnesses. A shard another
+    /// node runs logs for itself. Answers one mark per (owner, pass) logged.
+    pub(crate) async fn log_purges(
+        &mut self, erased_at: Version, home: uuid::Uuid, units: &BTreeSet<[u8; 32]>,
+        owed: &BTreeMap<uuid::Uuid, BTreeSet<[u8; 16]>>,
+    ) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::PurgeMark>> {
+        self.resume();
+        self.rest().await?;
+        let placement = self.home.placement();
+        let mut logged = BTreeSet::new();
+        let shards: Vec<ShardId> = std::iter::once(ShardId::HOME).chain(placement.shards().filter(|shard| *shard != ShardId::HOME)).collect();
+        for shard in shards {
+            let database = if shard == ShardId::HOME { home } else {
+                let Some(own) = placement.stream_of(shard) else { continue };
+                own.database()
+            };
+            let Some(passes) = owed.get(&database).filter(|passes| !passes.is_empty()) else { continue };
+            // A shard another node runs logs for itself, from its seat's settle pass.
+            if self.runs_elsewhere(&placement, shard) && shard != ShardId::HOME { continue; }
+            let writer = self.writers.get_mut(&shard).ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
+                "No writer of a shard that owes a purge log runs here").with_context("shard", shard.0.into()))?;
+            logged.extend(writer.log_purge_completions(database, home, erased_at, units.clone(), passes).await?);
+        }
+        if !logged.is_empty() {
+            self.flush_all().await?;
+        }
+        Ok(logged)
+    }
+
     /// Starts every writer at rest as its own task over the queue it left, or a new one, and routes again the requests
     /// left in the queue of a shard that runs no writer any more, a merged one, to the shard that owns them now.
     pub(crate) fn resume(&mut self) {

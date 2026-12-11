@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// R60 RE5(a), N > 1 only: an owner database logged the K11 completion of the erase at `erase` of `issuer`, which closed
+// `units`. A control entry of the owner's own stream; the head's purge frontier of each unit becomes the version it lands at.
+message PurgeLogged {
+  optional bytes issuer = 1;
+  optional uint64 erase = 2;
+  repeated bytes units = 3;
+}
+
+// R60 RE5(a): the purge frontier of each closed unit a root records, the version of the newest K11 completion its owner
+// logged for it. Written only where it records one, so a database that never splits writes no such snapshot.
+message PurgeFrontiers {
+  message Frontier {
+    optional bytes unit = 1;
+    optional uint64 at = 2;
+  }
+  repeated Frontier frontiers = 1;
+}

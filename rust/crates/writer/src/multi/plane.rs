@@ -197,6 +197,14 @@ pub trait Plane: Send + Sync + 'static {
         &self, core: &mut WriterCore, erased_at: Version, issuer: Uuid, members: &BTreeSet<Uuid>,
     ) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::OwnerFence>>;
 
+    /// Logs, on every shard that runs here, the K11 completions of the erase at `erased_at`, which closed `units`, that `owed`
+    /// names by owner database (R60 RE5(a)), and roots them, answering one mark per (owner, pass) logged. None at N = 1,
+    /// where no owner awaits a checkpoint.
+    async fn log_purges(
+        &self, core: &mut WriterCore, erased_at: Version, issuer: Uuid, units: &BTreeSet<[u8; 32]>,
+        owed: &std::collections::BTreeMap<Uuid, BTreeSet<[u8; 16]>>,
+    ) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::PurgeMark>>;
+
     async fn commit_router(&self, core: &mut WriterCore, planned: LedgerMark, request: RouterCommit) -> Result<Receipt>;
 
     /// The status of a receipt anchored at `anchor` read where the shard that owns the anchor serves it, `None` where the
@@ -310,6 +318,9 @@ impl Plane for NoPlane {
         &self, _: &mut WriterCore, _: Version, _: Uuid, _: &BTreeSet<Uuid>, _: &BTreeSet<KeptTotalIdentity>,
     ) -> Result<BTreeSet<KeptTotalIdentity>> { Ok(BTreeSet::new()) }
     async fn fence_owners(&self, _: &mut WriterCore, _: Version, _: Uuid, _: &BTreeSet<Uuid>) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::OwnerFence>> { Ok(BTreeSet::new()) }
+    async fn log_purges(
+        &self, _: &mut WriterCore, _: Version, _: Uuid, _: &BTreeSet<[u8; 32]>, _: &std::collections::BTreeMap<Uuid, BTreeSet<[u8; 16]>>,
+    ) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::PurgeMark>> { Ok(BTreeSet::new()) }
     async fn commit_router(&self, _: &mut WriterCore, _: LedgerMark, _: RouterCommit) -> Result<Receipt> { Err(unsupported()) }
     async fn tx_status_at(&self, _: &mut WriterCore, _: &[u8], _: rtdb_value::id::Place) -> Result<Option<Receipt>> { Ok(None) }
     async fn shard_heads_through(&self, _: &WriterCore, _: &HeadState, _: Lsn, _: Version) -> Result<Vec<HeadState>> { Ok(Vec::new()) }

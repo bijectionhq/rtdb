@@ -179,6 +179,13 @@ impl Plane for ShardPlane {
         core.sharded_or_refuse()?.fence_owners(erased_at, issuer, members).await
     }
 
+    async fn log_purges(
+        &self, core: &mut WriterCore, erased_at: Version, issuer: Uuid, units: &BTreeSet<[u8; 32]>,
+        owed: &std::collections::BTreeMap<Uuid, BTreeSet<[u8; 16]>>,
+    ) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::PurgeMark>> {
+        core.sharded_or_refuse()?.log_purges(erased_at, issuer, units, owed).await
+    }
+
     async fn commit_router(&self, core: &mut WriterCore, planned: LedgerMark, request: RouterCommit) -> Result<Receipt> {
         core.sharded_or_refuse()?.commit_router(planned, request).await
     }

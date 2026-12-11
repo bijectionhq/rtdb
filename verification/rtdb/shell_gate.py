@@ -12257,7 +12257,7 @@ class ShellTests(unittest.TestCase):
             ("a shard another node runs reports its own fence from its seat's settle pass (SHARD-v2 R52, R53)",
              "if entry.units.is_empty() || !entry.shards.contains(database.as_bytes()) { continue; }", ("if entry.units.is_empty() { continue; }",)),
             ("a mask-fence due is keyed apart from the other follow-ups of its erase (SHARD-v2 R52, R53)",
-             "OwedAfterErase::OwnerFence => 'f' };", ("OwedAfterErase::OwnerFence => 'k' };",)),
+             "OwedAfterErase::OwnerFence => 'f',", ("OwedAfterErase::OwnerFence => 'k',",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -14232,11 +14232,12 @@ class ShellTests(unittest.TestCase):
 
     def test_a_failed_erase_retains_prior_unresolved_current_and_later_positions(self):
         for original, replacements in (
-            ("let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), staged_pending.as_slice()].concat();",
+            ("let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), staged_pending.as_slice(), checkpoint_pending.as_slice()].concat();",
              ("let settled = failed.clone();",
-              "let settled = [failed.as_slice(), unfinished.as_slice(), retired_pending.as_slice(), staged_pending.as_slice()].concat();",
-              "let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice()].concat();",
-              "let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), staged_pending.as_slice()].concat();")),
+              "let settled = [failed.as_slice(), unfinished.as_slice(), retired_pending.as_slice(), staged_pending.as_slice(), checkpoint_pending.as_slice()].concat();",
+              "let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), checkpoint_pending.as_slice()].concat();",
+              "let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), staged_pending.as_slice(), checkpoint_pending.as_slice()].concat();",
+              "let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), staged_pending.as_slice()].concat();")),
             ("*owed = Some(still_owed(&settled, &positions[index..]));",
              ("*owed = Some(still_owed(&settled, &positions[index + 1..]));",)),
             ("[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]",
@@ -14252,10 +14253,11 @@ class ShellTests(unittest.TestCase):
             ("behind.push((position, entry.erase_by));", ("let _ = (position, entry.erase_by);",)),
             ("if !self.settle_recovery(marking.as_ref(), &domain, issuer, position).await? {",
              ("if false && !self.settle_recovery(marking.as_ref(), &domain, issuer, position).await? {",)),
-            ("*owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), staged_pending.as_slice()].concat(), &[]));",
-             ("*owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), retired_pending.as_slice(), staged_pending.as_slice()].concat(), &[]));",
-              "*owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice()].concat(), &[]));",
-              "*owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice(), staged_pending.as_slice()].concat(), &[]));")),
+            ("*owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), staged_pending.as_slice(), checkpoint_pending.as_slice()].concat(), &[]));",
+             ("*owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), retired_pending.as_slice(), staged_pending.as_slice(), checkpoint_pending.as_slice()].concat(), &[]));",
+              "*owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), checkpoint_pending.as_slice()].concat(), &[]));",
+              "*owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice(), staged_pending.as_slice(), checkpoint_pending.as_slice()].concat(), &[]));",
+              "*owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), staged_pending.as_slice()].concat(), &[]));")),
         ):
             self.check_rejected_replacements(
                 "page-successors", "the final owed set retains audit failures, lagging regional copies and unsettled retired shards",
@@ -15904,13 +15906,99 @@ class ShellTests(unittest.TestCase):
             ("        if false && !IndexHead::is_control(section.family()) {",),
         )
 
+    def test_r60_a_purge_receipt_waits_for_a_durable_root_of_each_placed_owner_and_a_successor_repurges_by_purge_frontier(self):
+        for shell, law, original, mutants in (
+            ("purge-receipt", "a placed owner's completed rewrite discharges it only once a durable root of it records the rewrite's purge frontier (R60 RE5(a))",
+             "let rooted = |pass: &[u8; 16]| !evidence.awaits_checkpoint(pass, database) || evidence.checkpointed(pass, database);",
+             ("let rooted = |pass: &[u8; 16]| true || evidence.checkpointed(pass, database);",
+              "let rooted = |pass: &[u8; 16]| !evidence.awaits_checkpoint(pass, database) || evidence.purge_logged.iter().any(|mark| mark.pass == *pass);")),
+            ("purge-receipt", "a placed owner's rewrite no durable root records holds the receipt (R60 RE5(a))",
+             "return Err(Owed::Checkpoint { database: *database });", ("rewrite_owed.get_or_insert(*database);",)),
+            ("purge-frontier", "an owner's logged K11 completion sets the head's purge frontier at the version it lands at (R60 RE5(a))",
+             "IndexFamily::PurgeLogged(logged) => self.purge_frontiers.log(&logged, self.cut.basis.position()),",
+             ("IndexFamily::PurgeLogged(_) => {}", "IndexFamily::PurgeLogged(logged) => self.purge_frontiers.log(&logged, 0),")),
+            ("purge-frontier", "a head that logged no K11 completion writes no purge frontier snapshot, so N = 1 bytes are unchanged (R60 RE5(a), §8)",
+             "if !self.purge_frontiers.is_empty() {\n            sections.push(Framed::encode(&self.purge_frontiers)?.into_untyped());",
+             ("if true {\n            sections.push(Framed::encode(&self.purge_frontiers)?.into_untyped());",)),
+            ("purge-frontier", "a purge frontier is raised to the logged version and never lowered (R60 RE5(a))",
+             "*frontier = (*frontier).max(at);", ("*frontier = at;", "*frontier = (*frontier).min(at);")),
+            ("purge-frontier", "the purge families are admitted only where a placed owner writes them, never by an open (R60 RE5(a), §8)",
+             "inventory.add_lazy::<crate::history::PurgeLogged>()", ("inventory.add::<crate::history::PurgeLogged>()",)),
+            ("purge-frontier", "a claim awaits a checkpoint of each placed owner it names holding, for an erase by unit only (R60 RE5(a))",
+             "window.holding.intersection(&placed_owners).copied().collect()", ("BTreeSet::new()", "window.holding.iter().copied().collect()")),
+            ("purge-frontier", "the job witnesses an owner's checkpoint only from a root whose purge frontier covers the logged completion for every unit (R60 RE5(a))",
+             "if units.iter().all(|unit| frontiers.get(unit).is_some_and(|at| *at >= mark.at)) {",
+             ("if units.iter().any(|unit| frontiers.get(unit).is_some_and(|at| *at >= mark.at)) {",
+              "if units.iter().all(|unit| frontiers.get(unit).is_none_or(|at| *at >= mark.at)) {")),
+            ("purge-frontier", "the erase job stays armed while a placed owner's rewrite is unrooted (R60 RE5(a))",
+             "return Err(Anomaly::from_code(crate::errors::ERASE_CHECKPOINT_PENDING,", ("return Ok(outcomes); let _ = (crate::errors::ERASE_CHECKPOINT_PENDING,",)),
+            ("purge-frontier", "a completed rewrite the owner has not logged is newer than every root (R60 RE5(b))",
+             ".map(|mark| Completion::Logged(mark.at)).max().unwrap_or(Completion::Unlogged))",
+             (".map(|mark| Completion::Logged(mark.at)).max().unwrap_or(Completion::Logged(0)))",)),
+            ("purge-frontier", "only a rewrite whose work record landed is a completion (R60 RE5(b))",
+             ".filter(|(pass, owners)| owners.contains(database) && self.swept_by_pass.contains_key(*pass))\n            .map(|(pass, _)| self.purge_logged",
+             (".filter(|(_, owners)| owners.contains(database))\n            .map(|(pass, _)| self.purge_logged",)),
+            ("purge-frontier", "an inherited root is re-purged of each unit whose purge frontier is absent or below its newest completion (R60 RE5(b))",
+             "inherited.get(unit).is_none_or(|frontier| Completion::Logged(*frontier) < *completion)",
+             ("inherited.get(unit).is_some_and(|frontier| Completion::Logged(*frontier) < *completion)",
+              "inherited.get(unit).is_none_or(|frontier| Completion::Logged(*frontier) <= *completion)")),
+            ("purge-frontier", "the re-purge selects by the inherited root's purge frontier against each erase's newest completion at the predecessor (R60 RE5(b))",
+             "let units = due_units(&frontiers,", ("let units = due_units(&BTreeMap::new(),",)),
+            ("purge-frontier", "the re-purge rewrites the successor's inherited files alone, every other member counted covered (R60 RE5(b))",
+             "let covered: BTreeMap<Uuid, u64> = members.iter().filter(|member| member.database != successor.database)",
+             ("let covered: BTreeMap<Uuid, u64> = members.iter().filter(|member| member.database == successor.database)",)),
+            ("purge-frontier", "a re-purge that leaves an erased unit reachable fails, so the successor serves nothing (R60 RE5(b))",
+             "if incomplete {\n                return Err(", ("if false {\n                return Err(",)),
+        ):
+            with self.subTest(law=law):
+                self.check_rejected_replacements(shell, law, original, mutants)
+        for law, original, mutants in (
+            ("an owner owes a log of each completed rewrite of it that awaits a checkpoint and that it has not logged (R60 RE5(a))",
+             "self.swept_by_pass.contains_key(*pass) && self.awaits_checkpoint(pass, database))",
+             ("self.awaits_checkpoint(pass, database))", "self.swept_by_pass.contains_key(*pass))")),
+            ("an owner's purge follow-up stays owed until a clear verdict, a rooted rewrite, a retirement or a disposal discharges it (R60 RE5(a))",
+             "&& (!self.awaits_checkpoint(pass, database) || self.checkpointed(pass, database)));\n        !discharged",
+             ("&& true);\n        !discharged",)),
+            ("a purge log is owed by home's database and every shard database of an erase by unit, none at N = 1 (R60 RE5(a), §8)",
+             "if fence && owners.sharded {", ("if fence {", "if owners.sharded {")),
+            ("a purge-log due is owed while its owner is not discharged (R60 RE5(a))",
+             "OwedAfterErase::PurgeLog => evidence.purge_log_owed(after.database.as_bytes()),", ("OwedAfterErase::PurgeLog => false,",)),
+            ("a purge-log due ends once the erase's purge receipt landed (R60 RE5(a))",
+             "if rtdb_database::purge_landed(&site, after.position).await? {\n                return Ok(false);",
+             ("if rtdb_database::purge_landed(&site, after.position).await? {\n                return Ok(true);",)),
+            ("a fired purge-log due logs the owner's owed passes on the writer this node holds and records each mark (R60 RE5(a))",
+             "for mark in writer.log_purges(erased_at, units, owed).await? {",
+             ("for mark in std::collections::BTreeSet::<rtdb_fold_persisted::ledger::erase_ledger::PurgeMark>::new() {",)),
+            ("a seated shard logs its own owed purge passes and records each mark (R60 RE5(a))",
+             "records.write(issuer.0, position, &EraseProgress::PurgeLogged(mark)).await?;", ("let _ = mark;",)),
+            ("a node that seats a shard reports its owed purge logs on every reconcile pass (R60 RE5(a))",
+             "routers.and(totals).and(fences).and(purges)", ("routers.and(totals).and(fences)",)),
+            ("a purge log is a control frame of the owner's own stream, folded at the version it lands at, which every mark names (R60 RE5(a))",
+             "self.pipeline.fold_control(|meta| meta.fold_control(&section, version.0))?;\n        Ok(passes.iter()",
+             ("Ok(passes.iter()",)),
+            ("a purge log of the owner's own stream is folded again by a catch-up and a reopen (R60 RE5(a))",
+             " || is_purge_section(section)", ("",)),
+            ("a database of shards roots the purge logs its owners wrote (R60 RE5(a))",
+             "if !logged.is_empty() {\n            self.flush_all().await?;", ("if false {\n            self.flush_all().await?;",)),
+            ("a seat writes its root once it logged a purge its root does not cover (R60 RE5(a))",
+             "&& writer.purge_root_owed()", ("&& false",)),
+        ):
+            with self.subTest(law=law):
+                self.check_rejected_replacements("purge-frontier", law, original, mutants)
+        self.check_forbidden_replacements(
+            "purge-frontier", "the re-purge selection never reads an erase's ledger or masking position (R60 RE5(b), review rev 2 R5)",
+            "    let mut newest: BTreeMap<[u8; 32], Completion> = BTreeMap::new();",
+            ("    let mut newest: BTreeMap<[u8; 32], Completion> = BTreeMap::new(); let _ = last_masking;",),
+        )
+
     def test_fold_meta_a_floor_raise_is_a_control_family_that_moves_the_catalog_floor_and_never_falls(self):
         self.check_rejected_replacements(
             "fold-meta",
             "the control families include the staging root edit alongside the existing fork and retention controls",
-            "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        StagingRootEdit::NAME,\n        TextSamplePublished::NAME,\n    ];",
-            ("        HistoryWindow::NAME,\n        StagingRootEdit::NAME,\n        TextSamplePublished::NAME,\n    ];",
-             "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        TextSamplePublished::NAME,\n    ];"),
+            "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        StagingRootEdit::NAME,\n        TextSamplePublished::NAME,\n        PurgeLogged::NAME,\n    ];",
+            ("        HistoryWindow::NAME,\n        StagingRootEdit::NAME,\n        TextSamplePublished::NAME,\n        PurgeLogged::NAME,\n    ];",
+             "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        TextSamplePublished::NAME,\n        PurgeLogged::NAME,\n    ];",
+             "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        StagingRootEdit::NAME,\n        TextSamplePublished::NAME,\n    ];"),
         )
         self.check_rejected_replacements(
             "fold-meta", "a control fold that raises the history floor raises the head catalog's read floor in the same fold",

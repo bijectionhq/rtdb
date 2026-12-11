@@ -14,7 +14,11 @@
 //!   found its staging free of `e`'s units (no staged part carrying one, no protected payload whose key custody is not retired
 //!   in both regions), or its settled disposal is recorded;
 //! - every database its claims name as retired has its settled disposal recorded;
-//! - every keyring punctured at `e`, and at each later position whose rewrite discharged `e`, is shredded in both regions.
+//! - every keyring punctured at `e`, and at each later position whose rewrite discharged `e`, is shredded in both regions;
+//! - every database a completed claim names holding among those that await a checkpoint (the placed owners of a window at
+//!   N > 1) has a durable root that records the completion's purge frontier (R60 RE5(a)): until then the claim discharges
+//!   nothing, since a loss of the owner would hand its successor a root from before the rewrite. A window of no placed
+//!   database awaits none, as at N = 1.
 //!
 //! A claim is attributed to `e` when it is recorded at `e`'s own position, or at a later position of the same issuer whose
 //! erase closes every unit `e` closes: that rewrite removes every version carrying them, so one rewrite discharges several
@@ -56,6 +60,9 @@ pub enum Owed {
     StagingHeld { database: [u8; 16] },
     /// `database` holds no live root, and its settled disposal is not recorded.
     Disposal { database: [u8; 16] },
+    /// A completed claim rewrote `database`, a placed owner, and no durable root of it records the rewrite's purge frontier
+    /// yet (R60 RE5(a)).
+    Checkpoint { database: [u8; 16] },
     /// A keyring punctured at `position` is not yet shredded in the recovery region.
     Shredding { position: u64 },
 }
@@ -102,6 +109,9 @@ pub fn settle(erase: u64, positions: &BTreeMap<u64, Position<'_>>) -> Result<Fam
             if attributed.iter().any(|(_, evidence)| evidence.rewrite_staged.values().any(|staged| staged.contains(database))) {
                 return Err(Owed::StagingHeld { database: *database });
             }
+            if attributed.iter().any(|(_, evidence)| awaits_checkpoint(evidence, database)) {
+                return Err(Owed::Checkpoint { database: *database });
+            }
             rewrite_owed.get_or_insert(*database);
             continue;
         };
@@ -127,14 +137,32 @@ pub fn settle(erase: u64, positions: &BTreeMap<u64, Position<'_>>) -> Result<Fam
 }
 
 /// The discharge of `database` by a completed claim recorded at `at`: one whose pass recorded its work and found the database's
-/// staging free of the erase's units (SHARD-v2 R53, R37), naming it holding, or clear.
+/// staging free of the erase's units (SHARD-v2 R53, R37), naming it holding, or clear. A claim that named it holding among the
+/// databases that await a checkpoint discharges it only once a durable root of it records the rewrite (R60 RE5(a)).
 fn completed_claim(at: u64, evidence: &EraseEvidence, database: &[u8; 16]) -> Option<Discharge> {
     let completed = |pass: &&[u8; 16]| evidence.swept_by_pass.contains_key(*pass)
         && evidence.rewrite_staged.get(*pass).is_none_or(|staged| !staged.contains(database));
-    let rewritten = evidence.rewrite_claims.iter().filter(|(pass, _)| completed(pass))
+    let rooted = |pass: &[u8; 16]| !evidence.awaits_checkpoint(pass, database) || evidence.checkpointed(pass, database);
+    let rewritten = evidence.rewrite_claims.iter().filter(|(pass, _)| completed(pass) && rooted(*pass))
         .find(|(_, owners)| owners.contains(database)).map(|(pass, _)| Discharge::Rewritten { at, pass: *pass });
     rewritten.or_else(|| evidence.rewrite_clear.iter().filter(|(pass, _)| completed(pass))
         .find(|(_, clear)| clear.contains(database)).map(|(pass, _)| Discharge::Clear { at, pass: *pass }))
+}
+
+/// The placed owners whose rewrite the erase's own records still await a durable root of (R60 RE5(a)): each a completed claim
+/// recorded at `at` rewrote among the databases that await a checkpoint, and that no completed claim there discharges. What
+/// keeps the erase job's timer armed until a pass witnesses each owner's root.
+pub fn awaiting_checkpoints(at: u64, evidence: &EraseEvidence) -> BTreeSet<[u8; 16]> {
+    evidence.rewrite_claims.values().flatten().copied().collect::<BTreeSet<_>>().into_iter()
+        .filter(|database| awaits_checkpoint(evidence, database) && completed_claim(at, evidence, database).is_none())
+        .collect()
+}
+
+/// Whether a completed claim of `evidence` rewrote `database` and awaits a durable root of it that records the rewrite
+/// (R60 RE5(a)).
+fn awaits_checkpoint(evidence: &EraseEvidence, database: &[u8; 16]) -> bool {
+    evidence.rewrite_claims.iter().any(|(pass, owners)| owners.contains(database) && evidence.swept_by_pass.contains_key(pass)
+        && evidence.awaits_checkpoint(pass, database) && !evidence.checkpointed(pass, database))
 }
 
 #[cfg(test)]
@@ -246,6 +274,43 @@ mod tests {
         let positions = BTreeMap::from([(10, at(&units, &evidence))]);
         assert_eq!(settle(10, &positions).unwrap().discharged[&MEMBER], Discharge::Clear { at: 10, pass: [7; 16] },
             "a later pass found the part discarded and its keys retired");
+    }
+
+    /// R60 RE5(a) (unrun): at N > 1 a completed claim that rewrote a placed owner discharges it only once a durable root of
+    /// the owner records the rewrite's purge frontier; the owner's log alone is not enough, and a window of no placed database
+    /// awaits nothing, as at N = 1.
+    #[test]
+    fn a_placed_owners_rewrite_discharges_it_only_once_a_durable_root_records_its_purge_frontier() {
+        use rtdb_fold_persisted::ledger::erase_ledger::PurgeMark;
+        let units = BTreeSet::from([[7; 32]]);
+        let mut evidence = EraseEvidence::default();
+        claimed(&mut evidence, 5, &[ISSUER, MEMBER], &[], Some(2));
+        evidence.rewrite_checkpointed.insert([5; 16], BTreeSet::from([ISSUER, MEMBER]));
+        let positions = BTreeMap::from([(10, at(&units, &evidence))]);
+        assert_eq!(settle(10, &positions), Err(Owed::Checkpoint { database: ISSUER }), "no root records the rewrite yet");
+        assert_eq!(awaiting_checkpoints(10, &evidence), BTreeSet::from([ISSUER, MEMBER]), "what keeps the erase job armed");
+
+        let mark = |database| PurgeMark { database, pass: [5; 16], at: 40 };
+        evidence.purge_logged.extend([mark(ISSUER), mark(MEMBER)]);
+        let positions = BTreeMap::from([(10, at(&units, &evidence))]);
+        assert_eq!(settle(10, &positions), Err(Owed::Checkpoint { database: ISSUER }), "a log no durable root covers discharges nothing");
+
+        evidence.purge_checkpointed.insert(mark(ISSUER));
+        let positions = BTreeMap::from([(10, at(&units, &evidence))]);
+        assert_eq!(settle(10, &positions), Err(Owed::Checkpoint { database: MEMBER }), "each placed owner's own root counts");
+
+        evidence.purge_checkpointed.insert(mark(MEMBER));
+        let positions = BTreeMap::from([(10, at(&units, &evidence))]);
+        let receipt = settle(10, &positions).unwrap();
+        assert_eq!(receipt.discharged[&MEMBER], Discharge::Rewritten { at: 10, pass: [5; 16] });
+        assert_eq!(receipt.discharged[&ISSUER], Discharge::Rewritten { at: 10, pass: [5; 16] });
+        assert!(awaiting_checkpoints(10, &evidence).is_empty());
+
+        let mut unplaced = EraseEvidence::default();
+        claimed(&mut unplaced, 5, &[ISSUER, MEMBER], &[], Some(2));
+        let positions = BTreeMap::from([(10, at(&units, &unplaced))]);
+        assert_eq!(settle(10, &positions).unwrap().discharged[&MEMBER], Discharge::Rewritten { at: 10, pass: [5; 16] },
+            "a window of no placed database settles on the completed claim, as before");
     }
 
     #[test]

@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId};
-use rtdb_fold_persisted::ledger::erase_ledger::{self, OwnerFence};
+use rtdb_fold_persisted::ledger::erase_ledger::{self, OwnerFence, PurgeMark};
 use rtdb_index::generation::RouterRetirement;
 use rtdb_index::kept_total::KeptTotalIdentity;
 use rtdb_store::ObjectRead;
@@ -76,11 +76,35 @@ pub enum EraseProgress {
         retired: BTreeSet<[u8; 16]>,
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         staged: BTreeSet<[u8; 16]>,
+        /// The databases of `owners` whose rewrite counts only once a durable root of theirs records it (R60 RE5(a), N > 1
+        /// only): the placed owners of the window, home and each shard stream's database, whose loss successor would
+        /// otherwise inherit a root from before the rewrite. Empty for a window of no placed database, so such a claim encodes
+        /// as it did.
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        checkpointed: BTreeSet<[u8; 16]>,
     },
     /// The database `db` of the erase's family window holds no live root, and its settled disposal, judged past its regional key
     /// leases by keeper time, ended its log at `end` (SHARD-v2 R53): every file it held is gone, which discharges it in the
     /// purge receipt.
     Disposed { db: [u8; 16], end: u64 },
+    /// The owner database logged, at a version of its own stream, the K11 completion of a pass whose claim named it among
+    /// `checkpointed` (R60 RE5(a)): recorded by the owner's own writer once its head holds the purge frontier.
+    PurgeLogged(PurgeMark),
+    /// A durable root of the owner database records a purge frontier at or above the logged completion for every unit the
+    /// erase closes (R60 RE5(a)): recorded by the erase job, which read that root. Only then does the claim discharge the
+    /// owner in the purge receipt.
+    PurgeCheckpointed(PurgeMark),
+}
+
+/// The newest K11 completion of an erase at one owner database, as the erase's progress records hold it (R60 RE5(b)): the
+/// version of the owner's stream it was logged at, or a completed rewrite the owner has not logged, which no root records,
+/// and so newer than every root.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Completion {
+    /// The owner logged the completion at this version of its own stream.
+    Logged(u64),
+    /// A completed rewrite claim named the owner holding, and no log of it is recorded.
+    Unlogged,
 }
 
 /// What the erase job recorded for one erase, read from its progress records at once.
@@ -125,6 +149,13 @@ pub struct EraseEvidence {
     pub disposed: BTreeMap<[u8; 16], u64>,
     /// The work each pass recorded, by the pass: patched, punctured, sketch pages and index sections.
     pub swept_by_pass: BTreeMap<[u8; 16], RewriteWork>,
+    /// The databases each pass's claim named whose rewrite counts only once a durable root of theirs records it, by the pass
+    /// (R60 RE5(a)).
+    pub rewrite_checkpointed: BTreeMap<[u8; 16], BTreeSet<[u8; 16]>>,
+    /// The K11 completions the owners logged (R60 RE5(a)).
+    pub purge_logged: BTreeSet<PurgeMark>,
+    /// The logged completions a durable root of their owner records (R60 RE5(a)).
+    pub purge_checkpointed: BTreeSet<PurgeMark>,
 }
 
 /// The work one pass recorded for an erase.
@@ -204,6 +235,59 @@ impl EraseEvidence {
             }
         }
         attributed
+    }
+
+    /// Whether the claim of `pass` named `database` among those whose rewrite counts only once a durable root of theirs
+    /// records it (R60 RE5(a)).
+    pub fn awaits_checkpoint(&self, pass: &[u8; 16], database: &[u8; 16]) -> bool {
+        self.rewrite_checkpointed.get(pass).is_some_and(|databases| databases.contains(database))
+    }
+
+    /// Whether a durable root of `database` records the completion of `pass` it logged (R60 RE5(a)).
+    pub fn checkpointed(&self, pass: &[u8; 16], database: &[u8; 16]) -> bool {
+        self.purge_checkpointed.iter().any(|mark| mark.pass == *pass && mark.database == *database)
+    }
+
+    /// The completed passes `database` still owes a log of (R60 RE5(a)): each whose claim named it holding and among those
+    /// that await a checkpoint, whose work record landed, and whose completion the owner has not logged. What the owner's
+    /// writer logs, once each.
+    pub fn owed_purge_logs(&self, database: &[u8; 16]) -> BTreeSet<[u8; 16]> {
+        self.rewrite_claims.iter()
+            .filter(|(pass, owners)| owners.contains(database) && self.swept_by_pass.contains_key(*pass) && self.awaits_checkpoint(pass, database))
+            .filter(|(pass, _)| !self.purge_logged.iter().any(|mark| mark.pass == **pass && mark.database == *database))
+            .map(|(pass, _)| *pass)
+            .collect()
+    }
+
+    /// Whether `database`, a placed owner, is still owed by this erase's records a log or a rooted log of its K11 rewrite (R60
+    /// RE5(a)): no completed claim found it clear, none rewrote it with a rewrite that awaits no checkpoint or that a durable
+    /// root of it is witnessed to record, and it is neither retired nor disposed. What keeps the owner's follow-up armed while
+    /// a pass has yet to complete, the owner to log, or its root to be witnessed.
+    pub fn purge_log_owed(&self, database: &[u8; 16]) -> bool {
+        let completed = |pass: &[u8; 16]| self.swept_by_pass.contains_key(pass);
+        let discharged = self.disposed.contains_key(database) || self.rewrite_retired.contains(database)
+            || self.rewrite_clear.iter().any(|(pass, clear)| completed(pass) && clear.contains(database))
+            || self.rewrite_claims.iter().any(|(pass, owners)| completed(pass) && owners.contains(database)
+                && (!self.awaits_checkpoint(pass, database) || self.checkpointed(pass, database)));
+        !discharged
+    }
+
+    /// The logged completions no durable root is recorded to cover yet (R60 RE5(a)): what the erase job checks each owner's
+    /// newest root against.
+    pub fn uncheckpointed_logs(&self) -> impl Iterator<Item = &PurgeMark> + '_ {
+        self.purge_logged.iter().filter(|mark| !self.checkpointed(&mark.pass, &mark.database))
+    }
+
+    /// The newest K11 completion of this erase at `database` (R60 RE5(b)): over every pass whose claim named it holding and
+    /// whose work record landed, the newest version it logged one at, or [`Completion::Unlogged`] where any such pass is not
+    /// logged; `None` where no pass rewrote it. A claim that found it clear rewrote nothing, so is no completion. Never
+    /// read from the erase's ledger position.
+    pub fn completion(&self, database: &[u8; 16]) -> Option<Completion> {
+        self.rewrite_claims.iter()
+            .filter(|(pass, owners)| owners.contains(database) && self.swept_by_pass.contains_key(*pass))
+            .map(|(pass, _)| self.purge_logged.iter().filter(|mark| mark.pass == *pass && mark.database == *database)
+                .map(|mark| Completion::Logged(mark.at)).max().unwrap_or(Completion::Unlogged))
+            .max()
     }
 
     /// Whether every landing recorded without a witness was judged since.
@@ -363,13 +447,16 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::RouterRetired(retirement) => { out.router_retirements.insert(retirement); }
                 EraseProgress::KeptTotal(total) => { out.kept_totals.insert(total); }
                 EraseProgress::OwnerFenced(fence) => { out.owner_fences.insert(fence); }
-                EraseProgress::RewriteClaimed { pass, owners, clear, retired, staged } => {
+                EraseProgress::RewriteClaimed { pass, owners, clear, retired, staged, checkpointed } => {
                     out.rewrite_claims.entry(pass).or_default().extend(owners);
                     out.rewrite_clear.entry(pass).or_default().extend(clear);
                     out.rewrite_retired.extend(retired);
                     if !staged.is_empty() { out.rewrite_staged.entry(pass).or_default().extend(staged); }
+                    if !checkpointed.is_empty() { out.rewrite_checkpointed.entry(pass).or_default().extend(checkpointed); }
                 }
                 EraseProgress::Disposed { db, end } => { out.disposed.insert(db, end); }
+                EraseProgress::PurgeLogged(mark) => { out.purge_logged.insert(mark); }
+                EraseProgress::PurgeCheckpointed(mark) => { out.purge_checkpointed.insert(mark); }
             }
         }
         Ok(out)
@@ -419,7 +506,7 @@ impl<'a> EraseProgressRecords<'a> {
                 | EraseProgress::Settled { .. } | EraseProgress::Keyring { .. } | EraseProgress::RecoveryInStep { .. }
                 | EraseProgress::RouterRetired(_)
                 | EraseProgress::KeptTotal(_) | EraseProgress::OwnerFenced(_) | EraseProgress::RewriteClaimed { .. }
-                | EraseProgress::Disposed { .. } => {}
+                | EraseProgress::Disposed { .. } | EraseProgress::PurgeLogged(_) | EraseProgress::PurgeCheckpointed(_) => {}
             }
         }
         Ok(landed.difference(&judged).cloned().collect())
@@ -604,9 +691,9 @@ mod tests {
         let progress = EraseProgressRecords::new(sealing.as_ref(), "test");
         let swept = |pass: [u8; 16], patched| EraseProgress::Swept { pass, patched, punctured: 0, sketch_pages: 0, index_sections: 0 };
         progress.write(issuer, 9, &EraseProgress::OwnerFenced(OwnerFence { database: one, erased_at: 9 })).await.unwrap();
-        progress.write(issuer, 9, &EraseProgress::RewriteClaimed { pass: [7; 16], owners: BTreeSet::from([one, two]), clear: BTreeSet::new(), retired: BTreeSet::new(), staged: BTreeSet::new() }).await.unwrap();
+        progress.write(issuer, 9, &EraseProgress::RewriteClaimed { pass: [7; 16], owners: BTreeSet::from([one, two]), clear: BTreeSet::new(), retired: BTreeSet::new(), staged: BTreeSet::new(), checkpointed: BTreeSet::new() }).await.unwrap();
         progress.write(issuer, 9, &swept([7; 16], 3)).await.unwrap();
-        progress.write(issuer, 9, &EraseProgress::RewriteClaimed { pass: [8; 16], owners: BTreeSet::from([one]), clear: BTreeSet::new(), retired: BTreeSet::new(), staged: BTreeSet::new() }).await.unwrap();
+        progress.write(issuer, 9, &EraseProgress::RewriteClaimed { pass: [8; 16], owners: BTreeSet::from([one]), clear: BTreeSet::new(), retired: BTreeSet::new(), staged: BTreeSet::new(), checkpointed: BTreeSet::new() }).await.unwrap();
         progress.write(issuer, 9, &swept([6; 16], 100)).await.unwrap();
         keys.publish().await.unwrap();
 
@@ -633,7 +720,7 @@ mod tests {
         let progress = EraseProgressRecords::new(sealing.as_ref(), "test");
         let claim = EraseProgress::RewriteClaimed {
             pass: [7; 16], owners: BTreeSet::from([[1; 16]]), clear: BTreeSet::from([[2; 16]]), retired: BTreeSet::from([[3; 16]]),
-            staged: BTreeSet::from([[2; 16]]),
+            staged: BTreeSet::from([[2; 16]]), checkpointed: BTreeSet::new(),
         };
         progress.write(issuer, 4, &claim).await.unwrap();
         progress.write(issuer, 4, &EraseProgress::Disposed { db: [3; 16], end: 40 }).await.unwrap();
@@ -651,9 +738,73 @@ mod tests {
         let mut bytes = Vec::new();
         ciborium::into_writer(&older, &mut bytes).unwrap();
         let decoded: EraseProgress = ciborium::from_reader(bytes.as_slice()).unwrap();
-        let windowless = EraseProgress::RewriteClaimed { pass: [8; 16], owners: BTreeSet::from([[1; 16]]), clear: BTreeSet::new(), retired: BTreeSet::new(), staged: BTreeSet::new() };
+        let windowless = EraseProgress::RewriteClaimed { pass: [8; 16], owners: BTreeSet::from([[1; 16]]), clear: BTreeSet::new(), retired: BTreeSet::new(), staged: BTreeSet::new(), checkpointed: BTreeSet::new() };
         assert_eq!(decoded, windowless);
         assert_eq!(canonical_bytes(&windowless).unwrap().0, bytes, "an empty window adds nothing to the record");
+    }
+
+    /// R60 RE5(a), RE5(b) (unrun): a completed rewrite of a placed owner is owed the owner's log, then a durable root's
+    /// witness; the newest completion at an owner is read from the logs of its completed rewrites, an unlogged one newer than
+    /// every root, and a clear verdict or an unfinished rewrite is no completion.
+    #[test]
+    fn a_placed_owners_completed_rewrite_is_owed_a_log_then_a_checkpoint_and_its_newest_completion_is_read_from_the_logs() {
+        let (owner, other) = ([1; 16], [2; 16]);
+        let mut evidence = EraseEvidence::default();
+        evidence.rewrite_claims.insert([5; 16], BTreeSet::from([owner, other]));
+        evidence.rewrite_checkpointed.insert([5; 16], BTreeSet::from([owner]));
+        assert!(evidence.owed_purge_logs(&owner).is_empty(), "a rewrite whose work record has not landed is owed nothing");
+        assert_eq!(evidence.completion(&owner), None, "an unfinished rewrite is no completion");
+        assert!(evidence.purge_log_owed(&owner), "the owner's follow-up waits for a pass to complete");
+
+        evidence.swept_by_pass.insert([5; 16], RewriteWork::default());
+        assert!(evidence.purge_log_owed(&owner));
+        assert!(!evidence.purge_log_owed(&other), "a rewrite that awaits no checkpoint discharges its owner");
+        assert_eq!(evidence.owed_purge_logs(&owner), BTreeSet::from([[5; 16]]));
+        assert!(evidence.owed_purge_logs(&other).is_empty(), "an owner that awaits no checkpoint logs nothing");
+        assert_eq!(evidence.completion(&owner), Some(Completion::Unlogged));
+        assert_eq!(evidence.completion(&other), Some(Completion::Unlogged), "an unplaced owner's rewrite is still a completion");
+
+        let mark = PurgeMark { database: owner, pass: [5; 16], at: 40 };
+        evidence.purge_logged.insert(mark);
+        assert!(evidence.owed_purge_logs(&owner).is_empty());
+        assert_eq!(evidence.completion(&owner), Some(Completion::Logged(40)));
+        assert_eq!(evidence.uncheckpointed_logs().copied().collect::<Vec<_>>(), vec![mark]);
+        assert!(evidence.purge_log_owed(&owner), "a log no durable root is witnessed to record is still owed");
+        evidence.purge_checkpointed.insert(mark);
+        assert!(evidence.checkpointed(&[5; 16], &owner));
+        assert!(!evidence.purge_log_owed(&owner));
+        assert_eq!(evidence.uncheckpointed_logs().count(), 0);
+
+        evidence.rewrite_claims.insert([6; 16], BTreeSet::from([owner]));
+        evidence.swept_by_pass.insert([6; 16], RewriteWork::default());
+        assert_eq!(evidence.completion(&owner), Some(Completion::Unlogged), "a later rewrite no log records is the newest");
+
+        let mut clear = EraseEvidence::default();
+        clear.rewrite_clear.insert([7; 16], BTreeSet::from([owner]));
+        clear.swept_by_pass.insert([7; 16], RewriteWork::default());
+        assert_eq!(clear.completion(&owner), None, "a clear verdict rewrote nothing");
+    }
+
+    /// R60 RE5(a) (unrun): the owner's log, the job's checkpoint witness and a claim's checkpoint set read back as the receipt
+    /// reads them.
+    #[tokio::test]
+    async fn purge_logs_checkpoints_and_a_claims_checkpoint_set_read_back() {
+        let (_raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(7);
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        let progress = EraseProgressRecords::new(sealing.as_ref(), "test");
+        let mark = PurgeMark { database: [1; 16], pass: [7; 16], at: 40 };
+        progress.write(issuer, 4, &EraseProgress::RewriteClaimed {
+            pass: [7; 16], owners: BTreeSet::from([[1; 16]]), clear: BTreeSet::new(), retired: BTreeSet::new(), staged: BTreeSet::new(),
+            checkpointed: BTreeSet::from([[1; 16]]),
+        }).await.unwrap();
+        progress.write(issuer, 4, &EraseProgress::PurgeLogged(mark)).await.unwrap();
+        progress.write(issuer, 4, &EraseProgress::PurgeCheckpointed(mark)).await.unwrap();
+        keys.publish().await.unwrap();
+        let evidence = EraseProgressRecords::new(units.as_ref(), "test").evidence(issuer, 4).await.unwrap();
+        assert_eq!(evidence.rewrite_checkpointed, BTreeMap::from([([7; 16], BTreeSet::from([[1; 16]]))]));
+        assert_eq!(evidence.purge_logged, BTreeSet::from([mark]));
+        assert_eq!(evidence.purge_checkpointed, BTreeSet::from([mark]));
     }
 
     #[tokio::test]

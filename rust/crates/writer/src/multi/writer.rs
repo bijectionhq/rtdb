@@ -96,6 +96,11 @@ enum Submission {
         reply: Reply<BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>>,
     },
     FenceOwners { erased_at: Version, members: BTreeSet<Uuid>, reply: Reply<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::OwnerFence>> },
+    /// The K11 completions of an erase the owners that run here log and root (R60 RE5(a)).
+    LogPurges {
+        erased_at: Version, units: BTreeSet<[u8; 32]>, owed: BTreeMap<Uuid, BTreeSet<[u8; 16]>>,
+        reply: Reply<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::PurgeMark>>,
+    },
     /// One pass of each shard writer's exact-cosine calibration (SHARD-v2 ix-routers): how many calibrations it published.
     CalibrateRouters { reply: Reply<usize> },
 }
@@ -1268,6 +1273,15 @@ impl WriterHandle {
         self.request(|reply| Submission::FenceOwners { erased_at, members, reply }).await
     }
 
+    /// Logs, on every shard that runs here, the K11 completions `owed` names by owner database, purge passes of the erase by
+    /// unit at `erased_at` that closed `units`, into each owner's own head, and writes the roots that record them (R60
+    /// RE5(a)); answers one mark per (owner, pass) logged. A database of one shard owes none and answers nothing.
+    pub async fn log_purges(
+        &self, erased_at: Version, units: BTreeSet<[u8; 32]>, owed: BTreeMap<Uuid, BTreeSet<[u8; 16]>>,
+    ) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::PurgeMark>> {
+        self.request(|reply| Submission::LogPurges { erased_at, units, owed, reply }).await
+    }
+
     /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes
     /// like a flush cut. Every derived publication of a Multi writer comes this way.
     pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark) -> Result<CatalogDecision> {
@@ -1900,6 +1914,11 @@ impl Writer {
                 }
                 Submission::FenceOwners { erased_at, members, reply } => {
                     let result = Box::pin(database.writes().fence_owners(erased_at, members)).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Submission::LogPurges { erased_at, units, owed, reply } => {
+                    let result = Box::pin(database.writes().log_purges(erased_at, units, owed)).await;
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
@@ -2839,6 +2858,19 @@ impl Writes<'_> {
         let issuer = self.database.options.database;
         let plane = self.database.plane();
         plane.fence_owners(self.database, erased_at, issuer, &members).await
+    }
+
+    /// The K11 completions the shards that run here log and root for the erase by unit at `erased_at` (R60 RE5(a)); none at
+    /// N = 1, where no owner awaits a checkpoint.
+    async fn log_purges(
+        &mut self, erased_at: Version, units: BTreeSet<[u8; 32]>, owed: BTreeMap<Uuid, BTreeSet<[u8; 16]>>,
+    ) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::PurgeMark>> {
+        if !self.database.is_sharded() { return Ok(BTreeSet::new()); }
+        self.database.refresh_for_write().await?;
+        let Role::Writer(_) = self.database.role() else { return Err(no_writer()); };
+        let issuer = self.database.options.database;
+        let plane = self.database.plane();
+        plane.log_purges(self.database, erased_at, issuer, &units, &owed).await
     }
 
     /// [`Self::retire_erased_routers`] on a database of shards: every shard that holds a copy of a model retires it in its

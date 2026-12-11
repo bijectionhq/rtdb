@@ -30,11 +30,18 @@ pub(crate) fn is_floor_section(section: &rtdb_history::Section) -> bool {
 }
 
 /// The control sections of `own`'s own stream its head folds at the frame's version, in the entry's order: its staging-root edits
-/// (SHARD-v2 R37) and, at an owner other than home, its named floor (R76).
+/// (SHARD-v2 R37), its purge logs (R60 RE5(a), [`crate::ShardWriter::log_purge_completions`]), so a log whose append's outcome was
+/// unknown still raises the head's purge frontier as a replay of the stream does, and, at an owner other than home, its named floor
+/// (R76).
 pub(crate) fn owner_control_sections(sections: &rtdb_history::Entry, own: ShardId) -> impl Iterator<Item = &rtdb_history::Section> {
     sections.sections().iter().filter(move |section| {
-        crate::staging::is_staging_section(section) || (own != ShardId::HOME && is_floor_section(section))
+        crate::staging::is_staging_section(section) || (own != ShardId::HOME && is_floor_section(section)) || is_purge_section(section)
     })
+}
+
+/// Whether `section` is an owner's log of a K11 completion (R60 RE5(a)).
+fn is_purge_section(section: &rtdb_history::Section) -> bool {
+    section.family() == <rtdb_fold_persisted::history::PurgeLogged as Schema>::NAME
 }
 
 /// The lowest cursor a live named hold of `meta`, an owner's head, keeps: the floor no trim of the owner's own log passes. A time pin

@@ -13,6 +13,7 @@
 pub(crate) mod audit;
 pub(crate) mod patch;
 pub(crate) mod plan;
+mod repurge;
 mod swap;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -530,6 +531,43 @@ pub(super) async fn raise_if_suspended_segment_late(
     true
 }
 
+/// The databases of the family window whose purge counts only once a durable root of theirs records it (R60 RE5(a)): every
+/// database of shards among the issuer and its members, and every owner stream's database. Empty for a window of no placed
+/// database, as at N = 1.
+fn placed_owner_databases(members: &[plan::Member], owners: &rtdb_fold_persisted::history::OwnerDatabases) -> Result<BTreeSet<[u8; 16]>> {
+    let mut placed: BTreeSet<[u8; 16]> = owners.current.iter().map(|database| *database.as_bytes()).collect();
+    for member in members {
+        let Some(meta) = member.catalog.head_image()? else { continue };
+        let placement = meta.shard_placement();
+        if placement.own_streams().next().is_some()
+            || placement.shards().any(|shard| shard != rtdb_format::log_record::shard::ShardId::HOME)
+        {
+            placed.insert(*member.database.as_bytes());
+        }
+    }
+    Ok(placed)
+}
+
+/// The logged K11 completions of `evidence` that a durable root of their owner now records (R60 RE5(a)): each whose owner's
+/// newest root among `members` holds, for every unit of `units`, a purge frontier at or above the version it was logged at.
+/// The roots are durable, read as the erase job reads every member: an owner's own newest root, or a shard's root as home's
+/// newest root lists it.
+fn rooted_purges(
+    members: &[plan::Member], evidence: &crate::progress::EraseEvidence, units: &[[u8; 32]],
+) -> Result<Vec<rtdb_fold_persisted::ledger::erase_ledger::PurgeMark>> {
+    let mut rooted = Vec::new();
+    if units.is_empty() { return Ok(rooted); }
+    for mark in evidence.uncheckpointed_logs() {
+        let Some(member) = members.iter().find(|member| *member.database.as_bytes() == mark.database) else { continue };
+        let Some(meta) = member.catalog.head_image()? else { continue };
+        let frontiers = meta.purge_frontiers();
+        if units.iter().all(|unit| frontiers.get(unit).is_some_and(|at| *at >= mark.at)) {
+            rooted.push(*mark);
+        }
+    }
+    Ok(rooted)
+}
+
 impl Collector {
     /// Runs `issuer`'s erase job for every erase in its ledger: what an Erasure timer of `issuer` fires, on a node of
     /// its pool. Each pass walks only the databases whose newest root it has not covered for that erase, so a pass
@@ -628,9 +666,13 @@ impl Collector {
         }
         // A window of the issuer alone, as at N = 1 with no fork, claims nothing: its own coverage is its receipt.
         let alone = members.iter().all(|member| member.database == issuer) && owners.current.is_empty() && owners.retired.is_empty();
+        // R60 RE5(a): the placed owners of the window, whose rewrite counts only once a durable root of theirs records it. None
+        // for a window of no placed database, as at N = 1, whose claims await nothing and encode as they did.
+        let placed_owners = placed_owner_databases(&members, &owners)?;
+        let mut checkpoint_pending: Vec<(u64, Timestamp)> = Vec::new();
         let mut incidents = Vec::new();
         for (index, &position) in positions.iter().enumerate() {
-            let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), staged_pending.as_slice()].concat();
+            let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), staged_pending.as_slice(), checkpoint_pending.as_slice()].concat();
             *owed = Some(still_owed(&settled, &positions[index..]));
             let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
             *owed = Some(still_owed(&[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]));
@@ -657,10 +699,20 @@ impl Collector {
                 if !window.staged.is_empty() {
                     staged_pending.push((position, entry.erase_by));
                 }
-                let claim = crate::progress::EraseProgress::RewriteClaimed {
-                    pass, owners: window.holding, clear: window.clear, retired: window.retired, staged: window.staged,
+                // R60 RE5(a): each placed owner this pass rewrites logs the completion into its own head, and the purge
+                // receipt counts the rewrite only once a durable root of the owner records it, which this job witnesses from
+                // the newest root it reads of each. An erase that closes no unit has no K11 rewrite to log.
+                let checkpointed: BTreeSet<[u8; 16]> = if entry.units.is_empty() { BTreeSet::new() } else {
+                    window.holding.intersection(&placed_owners).copied().collect()
                 };
-                crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain).write(issuer, position, &claim).await?;
+                let records = crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain);
+                for mark in rooted_purges(&members, &claimed, &entry.units)? {
+                    records.write(issuer, position, &crate::progress::EraseProgress::PurgeCheckpointed(mark)).await?;
+                }
+                let claim = crate::progress::EraseProgress::RewriteClaimed {
+                    pass, owners: window.holding, clear: window.clear, retired: window.retired, staged: window.staged, checkpointed,
+                };
+                records.write(issuer, position, &claim).await?;
                 marks.publish().await?;
             }
             let mut outcome = swap.rebuild(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await?;
@@ -734,10 +786,17 @@ impl Collector {
                     retired_pending.push((position, entry.erase_by));
                 }
             }
+            // R60 RE5(a): a placed owner whose rewrite no durable root of it records yet holds the receipt; the timer that ran
+            // this pass stays armed, so a later pass witnesses the owner's root once it records the logged completion.
+            if has_claim && !entry.units.is_empty() && !placed_owners.is_empty()
+                && !crate::receipt::awaiting_checkpoints(position, &progress.evidence(issuer, position).await?).is_empty()
+            {
+                checkpoint_pending.push((position, entry.erase_by));
+            }
             marks.publish().await?;
             outcomes.insert(position, outcome);
         }
-        *owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), staged_pending.as_slice()].concat(), &[]));
+        *owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), staged_pending.as_slice(), checkpoint_pending.as_slice()].concat(), &[]));
         if !incidents.is_empty() {
             return Err(ErasureIncident::failure(&incidents));
         }
@@ -768,6 +827,11 @@ impl Collector {
             let positions: Vec<u64> = retired_pending.iter().map(|(position, _)| *position).collect();
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
                 format!("Retired shard storage for {issuer}'s erases at {positions:?} has not settled")));
+        }
+        if !checkpoint_pending.is_empty() {
+            let positions: Vec<u64> = checkpoint_pending.iter().map(|(position, _)| *position).collect();
+            return Err(Anomaly::from_code(crate::errors::ERASE_CHECKPOINT_PENDING,
+                format!("A placed owner of {issuer}'s family has no durable root recording the rewrite of the erases at {positions:?}")));
         }
         Ok(outcomes)
     }

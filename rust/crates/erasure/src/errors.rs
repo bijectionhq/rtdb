@@ -10,6 +10,10 @@ pub const ERASE_AUDIT_FAILED: Code = Code::new("rtdb.multi/erase-audit-failed", 
 pub const ERASE_AUDIT_UNFINISHED: Code = Code::new("rtdb.multi/erase-audit-unfinished", Kind::Busy(BusyKind::Busy));
 pub const ERASE_ISSUER_UNROOTED: Code = Code::new("rtdb.multi/erase-issuer-unrooted", Kind::Busy(BusyKind::Busy));
 pub const ERASE_JOB: Code = Code::new("rtdb.multi/erase-job", Kind::Fault(FaultKind::Internal));
+/// R60 RE5(a): a placed owner's K11 rewrite is not yet recorded by a durable root of the owner, so the purge receipt waits.
+pub const ERASE_CHECKPOINT_PENDING: Code = Code::new("rtdb.erasure/erase-checkpoint-pending", Kind::Busy(BusyKind::Busy));
+/// R60 RE5(b): the re-purge of an inherited root left an erased unit reachable, so its successor serves nothing.
+pub const REPURGE_INCOMPLETE: Code = Code::new("rtdb.erasure/repurge-incomplete", Kind::Fault(FaultKind::Internal));
 pub const ERASE_STAGING_HELD: Code = Code::new("rtdb.erasure/erase-staging-held", Kind::Busy(BusyKind::EraseStagingHeld));
 pub const ERASE_RECOVERY_BEHIND: Code = Code::new("rtdb.multi/erase-recovery-behind", Kind::Busy(BusyKind::Busy));
 pub const ERASE_PROGRESS: Code = Code::new("rtdb.multi/erase-progress", Kind::Fault(FaultKind::Internal));

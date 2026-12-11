@@ -230,6 +230,13 @@ async fn drive(
                 Some(Command::With(job)) => {
                     job(&mut writer).await;
                     calibrate(&mut writer).await;
+                    // R60 RE5(a): a purge completion the node's report logged is witnessed only from a durable root that records
+                    // it, so the seat writes its root; one that fails is asked again after the next command.
+                    if let Some(flushing) = &flushing && writer.purge_root_owed()
+                        && let Err(error) = flushing.publish(&mut writer).await
+                    {
+                        tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard did not root its logged purge; the next command asks again");
+                    }
                 }
                 None => break,
             },

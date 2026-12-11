@@ -46,7 +46,7 @@ async fn settled(
         match family_receipt(site, position, entry, &evidence).await? {
             Ok(receipt) => Some(receipt),
             Err(Owed::StagingHeld { .. }) => return Ok(Settlement::StagingHeld),
-            Err(Owed::Unread | Owed::Rewrite { .. } | Owed::Disposal { .. } | Owed::Shredding { .. }) => return Ok(Settlement::Pending),
+            Err(Owed::Unread | Owed::Rewrite { .. } | Owed::Disposal { .. } | Owed::Shredding { .. } | Owed::Checkpoint { .. }) => return Ok(Settlement::Pending),
         }
     } else {
         None

@@ -720,6 +720,35 @@ impl ShardWriter {
     /// above it ([`crate::sharded::clears_named_floor`]). `None` while it keeps none.
     pub fn named_floor(&self) -> Option<Version> { crate::named_floor::named_floor_of(&self.head().meta) }
 
+    /// Logs the K11 completion of each of `passes`, purge passes of the erase at `erased_at` of `issuer` whose rewrite claims
+    /// named `database`, the one this shard's stream lives in, among the placed owners that await a checkpoint (R60 RE5(a)):
+    /// one `PurgeLogged` naming `units`, the units the erase closed, appended to this shard's stream as a control entry and
+    /// folded into its head at the version it landed at, which becomes the head's purge frontier of each unit. Answers one
+    /// mark per pass, at that version, for the owner's record among the erase's progress records; a durable root of this
+    /// shard that records the frontier is what the erase job then witnesses. Nothing is appended for no pass or no unit.
+    /// Logged again after a lost answer, it lands at a later version, which only raises the frontier.
+    pub async fn log_purge_completions(
+        &mut self, database: uuid::Uuid, issuer: uuid::Uuid, erased_at: Version, units: BTreeSet<[u8; 32]>, passes: &BTreeSet<[u8; 16]>,
+    ) -> Result<Vec<rtdb_fold_persisted::ledger::erase_ledger::PurgeMark>> {
+        if units.is_empty() || passes.is_empty() {
+            return Ok(Vec::new());
+        }
+        let logged = rtdb_fold_persisted::history::PurgeLogged { issuer: rtdb_value::coord::DatabaseId(*issuer.as_bytes()), erase: erased_at, units };
+        let section = rtdb_value::schema::Framed::encode(&logged)?.into_untyped();
+        let version = self.append_control_frame(Record::Beacon, rtdb_history::Entry::new(vec![section.clone()])?, false).await?;
+        self.pipeline.fold_control(|meta| meta.fold_control(&section, version.0))?;
+        Ok(passes.iter().map(|pass| rtdb_fold_persisted::ledger::erase_ledger::PurgeMark {
+            database: *database.as_bytes(), pass: *pass, at: version.0,
+        }).collect())
+    }
+
+    /// Whether this shard logged a purge completion (R60 RE5(a)) that the root its catalog last wrote or installed does not
+    /// cover: a seat with a flush of its own writes its root, so the erase job finds the purge frontier in a durable root.
+    pub(crate) fn purge_root_owed(&self) -> bool {
+        let head = self.head();
+        head.meta.purge_frontiers().values().max().is_some_and(|logged| Version(*logged) > head.catalog().frontier())
+    }
+
     /// Appends `sections`, a Pass B control entry such as `Punctured`, as one frame of this writer's stream at a fresh
     /// grant, after catching up where an outcome is unknown.
     pub async fn append_control_sections(&mut self, sections: rtdb_history::Entry) -> Result<()> {

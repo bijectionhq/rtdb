@@ -485,4 +485,18 @@ rule RetainedAnchorsAreCompactedToTombstonesByTheOwnersNextRoot {
         unit.retained_anchor_rows_are_tombstones = true
 }
 
+rule NoPrePurgeInheritanceAtManyShards {
+    -- R60 RE5 (SHARD-v2 §5.1 K11 at N > 1 only; nothing of it is written at N = 1, where every unit byte is sealed under a punctured unit key).
+    -- Checkpoint before receipt (RE5(a)). A purge pass whose window places shards names, in its rewrite claim, each placed owner it rewrites: a database of shards and every owner stream's database.
+    -- Once that pass's work record lands, each such owner logs the completion as a control entry of its own stream (`PurgeLogged`), and the head's purge frontier of every unit the erase closed becomes the version it landed at, never lowered; every root cut at or above it records the frontier.
+    -- A later pass witnesses the log (`PurgeCheckpointed`) only from the owner's newest durable root, whose purge frontier of every closed unit is at or above the logged version; until then the claim discharges nothing in the purge receipt, and the erase job stays armed (`rtdb.erasure/erase-checkpoint-pending`).
+    -- Re-purge before serving (RE5(b)). A loss successor s′ or a home-loss successor D′ re-runs K11 over its inherited files, the Bloom filter, then the exact set, then a rewrite of the successor's files alone, for every closed unit whose inherited purge frontier is absent or below the newest K11 completion of the unit at the predecessor that the erase's progress records hold, an unlogged completed rewrite being newer than every root.
+    -- The comparison never reads the unit's erase ledger position or a masking position: an erase below the inherited root's mask whose rewrite came after the root is exactly what the root does not cover.
+    -- The successor serves nothing until the re-purge answers; one that left an erased unit reachable fails (`rtdb.erasure/repurge-incomplete`).
+    -- Rust: fold-persisted history::purge (PurgeLogged, PurgeFrontiers), erasure progress (RewriteClaimed.checkpointed, PurgeLogged, PurgeCheckpointed, EraseEvidence::completion), receipt (completed_claim, awaiting_checkpoints), passes::erasure (placed_owner_databases, rooted_purges), repurge (due_units) and Collector::repurge_inherited; the shells are purge-receipt and purge-frontier.
+    when: InheritedRootServed(root)
+    ensures:
+        root.repurged_of_every_unit_rewritten_after_it = true
+}
+
 -- The family purge retires held answer range records before it records the covered erase as settled.

@@ -88,6 +88,7 @@ impl DbHead {
             erasure, // (2): the parent's erases before the fork are absent except for payload-free kept counts
             grouped_expiry_carries, // (2): the parent's payload-free summaries through the fork cut
             catalog: _, // (2): the child's catalog folds its own records
+            purge_frontiers: _, // (2): the child's owners log the K11 completions of its own database
             live, // (1)
             limits: _, // (2)
         } = &**index;

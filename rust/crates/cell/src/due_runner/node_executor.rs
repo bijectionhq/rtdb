@@ -282,6 +282,7 @@ pub(crate) fn owed_after_erase(
         }
         OwedAfterErase::KeptTotals => evidence.confirmed_kept_totals(&owner, kept).is_none(),
         OwedAfterErase::OwnerFence => evidence.fenced_owners(&owner, rtdb_value::coord::Version(after.position)).is_none(),
+        OwedAfterErase::PurgeLog => evidence.purge_log_owed(after.database.as_bytes()),
     }
 }
 
@@ -304,6 +305,7 @@ fn after_erase_pending(owed: OwedAfterErase) -> Anomaly {
         OwedAfterErase::RouterRetirement => router_retirement_pending(),
         OwedAfterErase::KeptTotals => carry_confirmation_pending(),
         OwedAfterErase::OwnerFence => owner_fence_pending(),
+        OwedAfterErase::PurgeLog => purge_log_pending(),
     }
 }
 
@@ -438,6 +440,52 @@ pub async fn report_shard_fence(
     Ok(())
 }
 
+/// Every purge log the node that seats `shard`, a shard of `issuer`'s database whose stream lives in `database`, still owes
+/// (R60 RE5(a)): for each erase entry of `issuer`'s ledger that closed units and lists `database` among its shards, the
+/// completed purge passes whose claims named `database` among the placed owners that await a checkpoint and whose completion
+/// it has not logged ([`rtdb_erasure::progress::EraseEvidence::owed_purge_logs`]). The shard logs them into its own head
+/// ([`rtdb_shard::ShardWriter::log_purge_completions`]) and the marks are recorded among the erase's progress records; the
+/// seat then writes its root, which a later pass of the erase job witnesses. A shard host calls it with
+/// [`report_owed_shard_fences`], so a restart before the report loses nothing: what is owed is read from the ledger and the
+/// progress records.
+pub async fn report_owed_purge_logs(
+    opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_shard::ShardWriter, database: Uuid, issuer: Db,
+) -> Result<()> {
+    use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
+    use rtdb_fold_persisted::ledger::erase_ledger;
+    use rtdb_unit_store::{crypt::lineage_secrets, keyrings::PublicationKeys, publication::UploadTag};
+
+    let store = opener.store();
+    let domain = opener.domain_name();
+    let progress = EraseProgressRecords::new(store.as_ref(), domain);
+    let mut pending = None;
+    for position in erase_ledger::listed(store.as_ref(), domain, issuer.0).await? {
+        let Some(entry) = erase_ledger::written_entry(store.as_ref(), domain, issuer.0, position).await? else { continue };
+        // Only an erase by unit whose entry names this shard's database is rewritten there.
+        let names_own = entry.shards.contains(database.as_bytes());
+        if !names_own || entry.units.is_empty() { continue; }
+        let passes = progress.evidence(issuer.0, position).await?.owed_purge_logs(database.as_bytes());
+        if passes.is_empty() { continue; }
+        let logged = async {
+            let units = entry.units.iter().copied().collect();
+            let marks = shard.log_purge_completions(database, issuer.0, rtdb_value::coord::Version(position), units, &passes).await?;
+            let lineage = lineage_secrets::lineage_of(store.as_ref(), issuer.0).await?;
+            let keys = Arc::new(PublicationKeys::new(Arc::clone(opener.units().keys()), rtdb_keys::names::LineageId(*lineage.as_bytes())));
+            let marking = opener.units().sealing(Arc::clone(&keys), UploadTag::erase_job(Arc::clone(store), issuer.0, position));
+            let records = EraseProgressRecords::new(&marking, domain);
+            for mark in marks {
+                records.write(issuer.0, position, &EraseProgress::PurgeLogged(mark)).await?;
+            }
+            keys.publish().await?;
+            Ok::<(), Anomaly>(())
+        }.await;
+        if let Err(error) = logged {
+            pending.get_or_insert(error);
+        }
+    }
+    pending.map_or(Ok(()), Err)
+}
+
 /// Every mask fence the node that seats `shard`, a shard of `issuer`'s database whose stream lives in `database`, still owes
 /// (SHARD-v2 R52, R53): each erase entry of `issuer`'s ledger that closed units and lists `database` among its shards, and
 /// for which `database` has no witness among the erase's progress records, is reported by [`report_shard_fence`]. A shard
@@ -478,6 +526,11 @@ fn carry_confirmation_pending() -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::KEPT_TOTAL_UNCONFIRMED, "The erase still needs its kept totals confirmed by every shard database")
 }
 
+fn purge_log_pending() -> Anomaly {
+    Anomaly::from_code(rtdb_erasure::errors::ERASE_CHECKPOINT_PENDING,
+        "The erase still needs each placed owner it rewrote to log the rewrite and a durable root of the owner to record it")
+}
+
 fn router_retirement_pending() -> Anomaly {
     Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED, "The erase still needs its router retirements committed")
 }
@@ -507,13 +560,21 @@ impl PoolDueWork for NodePoolDueWork {
         let evidence = EraseProgressRecords::new(store.as_ref(), domain).evidence(issuer.0, after.position).await?;
         let models = match after.owed {
             OwedAfterErase::RouterRetirement => self.erased_models(issuer, after.position, &entry).await?,
-            OwedAfterErase::KeptTotals | OwedAfterErase::OwnerFence => Default::default(),
+            OwedAfterErase::KeptTotals | OwedAfterErase::OwnerFence | OwedAfterErase::PurgeLog => Default::default(),
         };
         if !owed_after_erase(after, &evidence, &models, &entry.kept_totals) {
             return Ok(false);
         }
         if after.owed == OwedAfterErase::RouterRetirement && !retirement_ready(&erase_members(issuer, &entry), &evidence) {
             return Err(router_retirement_pending());
+        }
+        // R60 RE5(a): a purge log is owed only while the erase's purge receipt has not landed, which a rewrite recorded at a
+        // later position of the issuer may have settled.
+        if after.owed == OwedAfterErase::PurgeLog {
+            let site = opener.reader_database(issuer.0).await?.erase_site().await?;
+            if rtdb_database::purge_landed(&site, after.position).await? {
+                return Ok(false);
+            }
         }
         Ok(true)
     }
@@ -559,6 +620,19 @@ impl PoolDueWork for NodePoolDueWork {
                 let shards = entry.shards().into_iter().collect();
                 for fence in writer.fence_owners(erased_at, shards).await? {
                     progress.write(issuer.0, after.position, &EraseProgress::OwnerFenced(fence)).await?;
+                }
+            }
+            OwedAfterErase::PurgeLog => {
+                // R60 RE5(a): the owner logs each completed rewrite of it that awaits a checkpoint into its own head, the
+                // writer roots it, and the log is recorded; a later pass of the erase job witnesses the root.
+                let evidence = EraseProgressRecords::new(store.as_ref(), domain).evidence(issuer.0, after.position).await?;
+                let passes = evidence.owed_purge_logs(after.database.as_bytes());
+                if !passes.is_empty() {
+                    let units = entry.units.iter().copied().collect();
+                    let owed = std::collections::BTreeMap::from([(after.database, passes)]);
+                    for mark in writer.log_purges(erased_at, units, owed).await? {
+                        progress.write(issuer.0, after.position, &EraseProgress::PurgeLogged(mark)).await?;
+                    }
                 }
             }
         }

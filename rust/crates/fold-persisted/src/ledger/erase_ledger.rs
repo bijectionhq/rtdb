@@ -68,6 +68,21 @@ pub struct OwnerFence {
     pub erased_at: u64,
 }
 
+/// An owner database's log of the K11 completion of one purge pass of an erase (R60 RE5(a), N > 1 only): the pass `pass`
+/// rewrote the owner's files, and the owner logged it at `at` of its own stream ([`crate::history::PurgeLogged`]), the purge
+/// frontier every root of it cut at or above `at` records for each unit the erase closed. Recorded among the erase's progress
+/// records twice: once logged, by the owner's own writer, and once a durable root of the owner records a frontier at or
+/// above `at`, by the erase job that read that root.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct PurgeMark {
+    /// The database the owner's own stream lives in.
+    pub database: [u8; 16],
+    /// The purge pass whose completed rewrite claim named the owner holding.
+    pub pass: [u8; 16],
+    /// The version of the owner's own stream the completion was logged at.
+    pub at: u64,
+}
+
 /// One erase: the tables it removed subjects from, each with how many pages of them the entry holds, and its scope:
 /// the issuer and every descendant its lineage manifests named when the entry was written.
 #[derive(Clone, Debug, Serialize, Deserialize)]

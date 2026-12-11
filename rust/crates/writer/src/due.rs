@@ -118,6 +118,10 @@ pub enum OwedAfterErase {
     /// what replaces the owner's wait for a member's resolution of the erase, and what a purge waits on before it rewrites
     /// the owner's storage.
     OwnerFence,
+    /// Log each K11 completion of the erase whose rewrite claim named the owner among the placed owners that await a
+    /// checkpoint into the owner's own head, root it, and record the log (R60 RE5(a), N > 1 only): owed until the erase's purge
+    /// receipt no longer waits on the owner.
+    PurgeLog,
 }
 
 /// What an erase's ledger entry owes its owners, as [`AfterErase::owed`] reads it (SHARD-v2 R52, R53).
@@ -198,6 +202,12 @@ impl AfterErase {
         }
         if kept_totals {
             owed.extend(shards.iter().map(|database| at(OwedAfterErase::KeptTotals, *database)));
+        }
+        // R60 RE5(a): each placed owner, home's own database and every shard database, logs the K11 completions of an erase by
+        // unit into its own head; none at N = 1, where no owner awaits a checkpoint.
+        if fence && owners.sharded {
+            let placed = std::iter::once(&issuer).chain(shards.iter());
+            owed.extend(placed.map(|database| at(OwedAfterErase::PurgeLog, *database)));
         }
         owed
     }
@@ -969,6 +979,9 @@ mod tests {
             (OwedAfterErase::KeptTotals, merged, DueTarget::Shard(ShardId::HOME)),
             (OwedAfterErase::OwnerFence, shard, DueTarget::Shard(ShardId(2))),
             (OwedAfterErase::OwnerFence, merged, DueTarget::Shard(ShardId::HOME)),
+            (OwedAfterErase::PurgeLog, issuer, DueTarget::Shard(ShardId::HOME)),
+            (OwedAfterErase::PurgeLog, shard, DueTarget::Shard(ShardId(2))),
+            (OwedAfterErase::PurgeLog, merged, DueTarget::Shard(ShardId::HOME)),
         ]), "a shard merged away since the entry was written is owed by home, which holds what it left");
         assert!(owed.iter().all(|after| after.placed == 7 && after.position == 9));
     }

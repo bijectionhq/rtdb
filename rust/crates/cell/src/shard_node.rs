@@ -321,7 +321,9 @@ impl SeatedHost for NodeSeatedHost {
             let routers = crate::due_runner::node_executor::report_owed_shard_routers(&opener, writer, own, Db(database)).await;
             let totals = crate::due_runner::node_executor::report_owed_shard_kept_totals(&opener, writer, own, Db(database)).await;
             let fences = crate::due_runner::node_executor::report_owed_shard_fences(&opener, writer, own, Db(database)).await;
-            routers.and(totals).and(fences)
+            // R60 RE5(a): the seat logs each completed rewrite of its own database that awaits a checkpoint, and writes its root.
+            let purges = crate::due_runner::node_executor::report_owed_purge_logs(&opener, writer, own, Db(database)).await;
+            routers.and(totals).and(fences).and(purges)
         })).await?
     }
 }

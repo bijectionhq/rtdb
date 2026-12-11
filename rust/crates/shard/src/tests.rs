@@ -1080,6 +1080,29 @@ async fn home_s_writer_appends_a_puncture_as_a_control_frame_of_its_own_stream()
     assert!(database.home.complete_through(ShardId::HOME, frame.version(lsn).unwrap()));
 }
 
+/// R60 RE5(a) (unrun): a shard logs the K11 completions of an erase into its own head as one control frame, the version it
+/// lands at becoming the purge frontier of every unit the erase closed, answers one mark per pass at that version, and owes a
+/// root until one covers the frontier; with no pass it appends nothing.
+#[tokio::test]
+async fn a_shard_logs_purge_completions_into_its_head_at_the_version_they_land_and_owes_a_root_that_covers_them() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await;
+    let (own, issuer) = (uuid::Uuid::from_bytes([4; 16]), uuid::Uuid::from_bytes([9; 16]));
+    let units = std::collections::BTreeSet::from([[7u8; 32], [8u8; 32]]);
+    let passes = std::collections::BTreeSet::from([[5u8; 16], [6u8; 16]]);
+    let frames = database.own_frames(ShardId(1)).len();
+    let marks = one.log_purge_completions(own, issuer, Version(3), units.clone(), &passes).await.unwrap();
+    assert_eq!(database.own_frames(ShardId(1)).len(), frames + 1, "one control frame logs every pass");
+    let at = marks[0].at;
+    assert_eq!(marks.iter().map(|mark| mark.pass).collect::<std::collections::BTreeSet<_>>(), passes);
+    assert!(marks.iter().all(|mark| mark.database == *own.as_bytes() && mark.at == at));
+    assert_eq!(one.head().meta.purge_frontiers(), &std::collections::BTreeMap::from([([7u8; 32], at), ([8u8; 32], at)]));
+    assert!(one.purge_root_owed(), "no root covers the logged completion yet");
+    assert!(one.log_purge_completions(own, issuer, Version(3), units, &std::collections::BTreeSet::new()).await.unwrap().is_empty());
+    assert_eq!(database.own_frames(ShardId(1)).len(), frames + 1, "no pass, no frame");
+}
+
 #[tokio::test]
 async fn a_shard_writer_reads_a_row_at_its_iid_and_refuses_a_row_another_shard_owns() {
     let database = Database::new();

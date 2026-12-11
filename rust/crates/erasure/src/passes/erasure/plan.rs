@@ -29,6 +29,7 @@ use crate::ErasureStorage;
 use super::super::collection;
 
 /// One database of the domain the erase job may reach: its newest root, and its lineage chain nearest first.
+#[derive(Clone)]
 pub(super) struct Member {
     pub(super) database: Uuid,
     /// The database whose lineage keys name and key this member's objects: `database` itself, or for the catalog of a
@@ -42,6 +43,15 @@ pub(super) struct Member {
     /// Every database whose erase reaches this one: the fold's ancestors, each preceded by the lost database ids whose
     /// declared successor it, or this database, is.
     pub(super) chain: Vec<Uuid>,
+}
+
+impl Member {
+    /// The member a successor's inherited root makes (R60 RE5(b)): `database`, the successor, reading `root`, whose
+    /// objects `keys` names and keys, installed as `catalog`, which every database of `chain` reaches with its erases.
+    pub(super) fn inherited(database: Uuid, keys: Uuid, root: rtdb_value::object::ObjectRef, catalog: Arc<BoundedCatalog>, chain: Vec<Uuid>) -> Self {
+        let through = catalog.at().0;
+        Self { database, keys, root, catalog, through, chain }
+    }
 }
 
 /// One erase of the job: its issuer, its position in the issuer's log, and its subjects.
