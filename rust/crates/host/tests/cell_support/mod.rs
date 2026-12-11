@@ -351,7 +351,7 @@ impl Cell {
             standing,
             read_placement: None,
             options: AgentOptions {
-                member_ttl: MEMBER_TTL, timers_every: Duration::from_millis(500), admission: options.admission,
+                member_ttl: MEMBER_TTL, admission: options.admission,
                 reseal_every: options.writer_tick.unwrap_or(Duration::from_millis(250)),
                 job_every: options.job_every.unwrap_or(AgentOptions::default().job_every),
                 ..AgentOptions::default()

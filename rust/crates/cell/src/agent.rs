@@ -319,7 +319,6 @@ pub struct AgentOptions {
     /// The planner retries after [`JOB_BACKSTOP`] intervals without a new root.
     pub job_every: Duration,
     /// How often the node repairs its pool timer shards.
-    pub timers_every: Duration,
     /// The writer tick's step: how soon after an append, a use or a failed chore the tick visits a database.
     pub reseal_every: Duration,
     /// The create and fork timers' bound, and the `awake` cover.
@@ -341,7 +340,6 @@ impl Default for AgentOptions {
             drain_per_second: 20,
             collection_every: Duration::from_secs(600),
             job_every: Duration::from_secs(30),
-            timers_every: Duration::from_secs(5),
             reseal_every: Duration::from_secs(1),
             timing: Timing::default(),
             history_policy: crate::records::HistoryPolicy::default(),

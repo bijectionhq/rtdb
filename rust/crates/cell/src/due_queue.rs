@@ -357,28 +357,10 @@ pub struct SegmentSubject {
 /// One member of a [`SegmentSubject`]'s segment: the keeper's id (its certificate's UUID, in hex) and its zone, as the
 /// genesis names them. It names no key: a keeper's fence replies verify under its cell-CA identity.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "SubjectMemberBody")]
+#[serde(deny_unknown_fields)]
 pub struct SubjectMember {
     pub keeper: String,
     pub zone: String,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SubjectMemberBody {
-    keeper: String,
-    zone: String,
-    #[serde(default, rename = "key")]
-    _legacy_key: Option<String>,
-}
-
-impl From<SubjectMemberBody> for SubjectMember {
-    fn from(body: SubjectMemberBody) -> Self {
-        Self {
-            keeper: body.keeper,
-            zone: body.zone,
-        }
-    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1360,6 +1342,15 @@ mod tests {
         async fn complete(&self, token: &UploadToken) -> StoreResult<CreateOutcome> { self.0.complete(token).await }
         async fn abort(&self, token: &UploadToken) -> StoreResult<()> { self.0.abort(token).await }
         async fn completed(&self, token: &UploadToken) -> StoreResult<Option<BlobMeta>> { self.0.completed(token).await }
+    }
+
+    #[test]
+    fn due_segment_members_refuse_an_obsolete_key_field() {
+        let member = serde_json::json!({"keeper": "keeper", "zone": "zone"});
+        assert!(serde_json::from_value::<SubjectMember>(member.clone()).is_ok());
+        let mut obsolete = member;
+        obsolete["key"] = serde_json::json!("old");
+        assert!(serde_json::from_value::<SubjectMember>(obsolete).is_err());
     }
 
     #[tokio::test]
