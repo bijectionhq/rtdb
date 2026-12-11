@@ -7518,7 +7518,8 @@ class ShellTests(unittest.TestCase):
              "for writer in self.writers.values_mut() {\n            if writer.calibrate_routers(cancelled).await? {",
              ("for writer in self.writers.values_mut().filter(|writer| writer.shard() != ShardId::HOME) {\n            if writer.calibrate_routers(cancelled).await? {",)),
             ("a database of shards schedules its owners' calibration passes, not the unsharded planner",
-             "return self.calibrate_shard_routers().await.map(drop);", ("return Ok(());",)),
+             "return self.calibrate_shard_routers().await.map(|count| count > 0);",
+             ("return Ok(false);", "self.calibrate_shard_routers().await?;")),
             ("a seated owner calibrates on its own node after each command and each fold of what home forwards",
              "job(&mut writer).await;\n                    calibrate(&mut writer).await;", ("job(&mut writer).await;",)),
         ):

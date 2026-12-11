@@ -49,7 +49,7 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "a database of shards schedules its owners' calibration passes, not the unsharded planner": "if self\\.sharded\\.load\\(std::sync::atomic::Ordering::Acquire\\) \\{\\s*return self\\.calibrate_shard_routers\\(\\)\\.await\\.map\\(drop\\);"
+        "a database of shards schedules its owners' calibration passes, not the unsharded planner": "if self\\.sharded\\.load\\(std::sync::atomic::Ordering::Acquire\\) \\{\\s*return self\\.calibrate_shard_routers\\(\\)\\.await\\.map\\(\\|count\\| count > 0\\);"
       }
     },
     {
