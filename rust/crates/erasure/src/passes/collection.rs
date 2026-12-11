@@ -23,7 +23,7 @@ use crate::storage::{DisposalStep, ErasureStorage};
 use rtdb_store::ObjectRead;
 use super::reach::{BirthEdges, CatalogRoot};
 use rtdb_reclaim::{
-    BirthReference, ClaimEvidence, ClaimantKind, Claims, Coverage, DatabaseReference, KeepReason, MissingEvidence, ReachEvidence,
+    BirthReference, ClaimEvidence, ClaimantKind, Claims, Coverage, ReferenceReaders, KeepReason, MissingEvidence, ReachEvidence,
     ReachReaders, RemovalDecision, RootSet,
 };
 use std::{
@@ -418,8 +418,8 @@ impl<'a> Reachability<'a> {
     /// whether it is disposed, then its current roots, which mark it projected for the kernel.
     async fn project_member(&mut self, member: Uuid, disposed: bool, roots: BTreeSet<CatalogRoot>) -> Result<()> {
         let store = self.reclamation.storage.store().as_ref();
-        let references: Vec<DatabaseReference> = lineage::incoming_references(store, member).await?.into_iter()
-            .map(|(reference, _)| DatabaseReference { referrer: reference.referrer, via: reference.via }).collect();
+        let references: Vec<ReferenceReaders> = lineage::incoming_references(store, member).await?.into_iter()
+            .map(|(reference, _)| ReferenceReaders { referrer: reference.referrer, listing_catalog: reference.listing_catalog }).collect();
         if !references.is_empty() {
             self.evidence.incoming_refs.insert(member, references);
         }

@@ -769,7 +769,7 @@ fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Version) -> Result<O
 fn scan_tries(tries: &TableTries, meta: &DbHead) -> Result<Vec<CatalogTrie>> {
     tries.files().iter().map(|file| {
         Ok(CatalogTrie::published(&file.descriptor)?.with_first(file.first)
-            .with_fork_cap(meta.lineage().inherited_cap(file.capped_at)).with_owned(file.owned.clone()))
+            .with_fork_cap(meta.lineage().inherited_cap(file.capped_at)).with_owned(file.serving_cells.clone()))
     })
         .collect()
 }

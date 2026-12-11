@@ -403,7 +403,7 @@ pub struct CatalogFile {
     /// The coordinate an inherited cut compares with the file.
     pub capped_at: Version,
     /// The cells this catalog reads, or the whole file when no mask is required.
-    pub owned: Option<CellMask>,
+    pub serving_cells: Option<CellMask>,
     /// Whether this admission predates the table's latest erase.
     pub tainted: bool,
 }
@@ -426,7 +426,7 @@ impl TableTries {
                     meta: file.meta().clone(), descriptor: Arc::clone(file.descriptor()),
                     first: life.first, admitted, source_catalog: life.source_catalog, producer: life.producer,
                     capped_at: if life.producer == own { admitted } else { file.through() },
-                    owned: leaf.masks.get(name).and_then(|mask| mask.owned.clone()),
+                    serving_cells: leaf.masks.get(name).and_then(|mask| mask.owned.clone()),
                     tainted: last_erase.is_some_and(|erase| admitted < erase),
                 }
             })
@@ -1825,7 +1825,7 @@ mod tests {
         assert!(installed.merge_composed(Version(4)));
         assert_eq!(installed.top_digest().unwrap(), merged.top_digest().unwrap(), "the masked format reads back to the image it wrote");
         let view = installed.tries(&table()).await.unwrap();
-        let owned: BTreeMap<u64, Option<CellMask>> = view.files().iter().map(|file| (file.meta.object.name.seq, file.owned.clone())).collect();
+        let owned: BTreeMap<u64, Option<CellMask>> = view.files().iter().map(|file| (file.meta.object.name.seq, file.serving_cells.clone())).collect();
         assert_eq!(owned, BTreeMap::from([(100, Some(upper_cells())), (101, Some(CellMask::of([rtdb_value::cell::CellRange::new(0, Some(1 << 63)).unwrap()])))]),
             "each file reads back the cells it is read at");
     }
@@ -1849,7 +1849,7 @@ mod tests {
             "the child is born at one shard: no root of roots, every place its own, no merge");
         assert_eq!(catalog.database_id(), child);
         let tries = catalog.tries(&table()).await.unwrap();
-        let owned: BTreeMap<u64, Option<CellMask>> = tries.files().iter().map(|file| (file.meta.object.name.seq, file.owned.clone())).collect();
+        let owned: BTreeMap<u64, Option<CellMask>> = tries.files().iter().map(|file| (file.meta.object.name.seq, file.serving_cells.clone())).collect();
         assert_eq!(owned, BTreeMap::from([(100, Some(upper_cells())), (101, None)]),
             "the owner's file at its share alone; the file both list, home's lower cells joined with the owner's upper ones, whole");
         assert!(tries.files().iter().all(|file| file.admitted == Version(0)), "every composed file stays inherited");
@@ -1862,7 +1862,7 @@ mod tests {
         let root = written(catalog, &empty.reincarnate(child, Version(5)), &store).await;
         let installed = BoundedCatalog::install(root, store, names, cache).await.unwrap();
         let view = installed.tries(&table()).await.unwrap();
-        assert_eq!(view.files().iter().find(|file| file.meta.object.name == output(100).name).and_then(|file| file.owned.clone()), Some(upper_cells()), "a composed child writes and reads back its masks");
+        assert_eq!(view.files().iter().find(|file| file.meta.object.name == output(100).name).and_then(|file| file.serving_cells.clone()), Some(upper_cells()), "a composed child writes and reads back its masks");
     }
 
     /// SHARD-v2 R60 P1 §4 (unrun): a file is not admitted where no listing's share reads a cell of it, a mask a listing

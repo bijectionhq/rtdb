@@ -302,14 +302,14 @@ impl ShardDatabases for LogShardDatabases {
 
     /// The reference lives in the lineage registers of the domain store collection reads (SHARD-v2 R60 P1 §6): a shard's own
     /// database refers through home's, whose root of roots lists its catalog, and home's refers alone.
-    async fn reference(&self, referrer: Option<Uuid>, owner: Uuid) -> Result<()> {
-        use rtdb_unit_store::crypt::lineage::{DatabaseReference, reference};
+    async fn reference(&self, referrer: Option<Uuid>, custodian: Uuid) -> Result<()> {
+        use rtdb_unit_store::crypt::lineage::{CollectionReference, reference};
         let home = self.home.database();
         let referred = match referrer {
-            Some(referrer) => DatabaseReference { referrer, via: Some(home) },
-            None => DatabaseReference { referrer: home, via: None },
+            Some(referrer) => CollectionReference { referrer, listing_catalog: Some(home) },
+            None => CollectionReference { referrer: home, listing_catalog: None },
         };
-        reference(self.store.as_ref(), owner, referred).await
+        reference(self.store.as_ref(), custodian, referred).await
     }
 
     async fn declare_lost(&self, lost: Uuid, successor: Uuid, evidence: logkeeper_contract::LossEvidence) -> Result<()> {

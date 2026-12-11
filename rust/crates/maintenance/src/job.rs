@@ -35,7 +35,7 @@ pub struct CompactionInput {
 impl CompactionInput {
     fn from_file(file: &CatalogFile, fold: Option<&DbHead>) -> Result<Self> {
         Self::from_descriptor(&file.meta, &file.descriptor, (file.admitted, file.capped_at), fold)
-            .map(|input| input.with_owned(file.owned.clone()))
+            .map(|input| input.with_owned(file.serving_cells.clone()))
     }
 
     fn from_descriptor(meta: &FileMeta, descriptor: &publication::File, (admitted, capped_at): (Version, Version), fold: Option<&DbHead>) -> Result<Self> {
@@ -450,7 +450,7 @@ pub fn plan_mask_jobs(
     tries: &TableTries, base: Version, taken: &BTreeSet<ObjectName>, masked: bool, fold: Option<&DbHead>,
 ) -> Result<Vec<CompactionJob>> {
     tries.files().iter()
-        .filter(|file| file.owned.is_some() && file.meta.level >= 1 && !taken.contains(&file.meta.object.name) && (masked || !file.tainted))
+        .filter(|file| file.serving_cells.is_some() && file.meta.level >= 1 && !taken.contains(&file.meta.object.name) && (masked || !file.tainted))
         .take(MASK_REWRITES_PER_PLAN)
         .map(|file| {
             let meta = &file.meta;

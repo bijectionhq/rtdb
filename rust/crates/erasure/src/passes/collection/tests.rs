@@ -595,7 +595,7 @@ async fn a_record_that_retires_an_object_it_also_adds_keeps_it_and_settles() {
 #[tokio::test]
 async fn an_owner_s_collection_keeps_what_each_reference_to_it_reaches() {
     use rtdb_reclaim::ReachReaders;
-    use lineage::DatabaseReference;
+    use lineage::CollectionReference;
 
     let (cell, store) = fixture();
     let store = store.as_ref();
@@ -604,8 +604,8 @@ async fn an_owner_s_collection_keeps_what_each_reference_to_it_reaches() {
     let unreferenced = super::Reachability::of(&reclamation, giver).await.unwrap();
     assert!(unreferenced.evidence.incoming_refs.is_empty(), "N = 1: no reference is read");
 
-    lineage::reference(store, giver, DatabaseReference { referrer: DATABASE, via: None }).await.unwrap();
-    lineage::reference(store, giver, DatabaseReference { referrer: receiver, via: Some(DATABASE) }).await.unwrap();
+    lineage::reference(store, giver, CollectionReference { referrer: DATABASE, listing_catalog: None }).await.unwrap();
+    lineage::reference(store, giver, CollectionReference { referrer: receiver, listing_catalog: Some(DATABASE) }).await.unwrap();
     lineage::reference_owners(store, child, [giver]).await.unwrap();
     let mut family = super::Reachability::of(&reclamation, giver).await.unwrap();
     assert_eq!(family.evidence.incoming_refs.get(&giver).map(Vec::len), Some(3));
@@ -625,7 +625,7 @@ async fn an_owner_s_collection_keeps_what_each_reference_to_it_reaches() {
 /// (A reference written again after the judgement is kept: `lineage`'s own test covers the tag.)
 #[tokio::test]
 async fn a_disposal_retires_a_reference_that_reaches_nothing_its_owner_governs() {
-    use lineage::DatabaseReference;
+    use lineage::CollectionReference;
 
     let (cell, store) = fixture();
     let store = store.as_ref();
@@ -633,7 +633,7 @@ async fn a_disposal_retires_a_reference_that_reaches_nothing_its_owner_governs()
     let collection = CollectionRecords::new(store);
     let governed = ObjectKey::new(format!("~objects/{}/governed", giver.simple())).unwrap();
     collection.write_final_retirement(&FinalRetirement::from_keys(giver, DisposalEnd::Unborn, [governed.clone()]).unwrap()).await.unwrap();
-    lineage::reference(store, giver, DatabaseReference { referrer: DATABASE, via: None }).await.unwrap();
+    lineage::reference(store, giver, CollectionReference { referrer: DATABASE, listing_catalog: None }).await.unwrap();
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
     assert!(reclamation.governed_objects(giver).await.unwrap().contains(&governed), "a final retirement's objects are governed");
 

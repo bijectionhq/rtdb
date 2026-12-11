@@ -715,7 +715,7 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
                         broken.push(format!("frame at {position}: its root is in the masked format or holds a merge at N = 1"));
                     }
                     for table in catalog.tables().cloned().collect::<Vec<_>>() {
-                        if catalog.masked_files(&table) != 0 || catalog.tries(&table).await?.files().iter().any(|file| file.owned.is_some()) {
+                        if catalog.masked_files(&table) != 0 || catalog.tries(&table).await?.files().iter().any(|file| file.serving_cells.is_some()) {
                             broken.push(format!("frame at {position}: its root reads a file of {table} masked at N = 1"));
                         }
                     }

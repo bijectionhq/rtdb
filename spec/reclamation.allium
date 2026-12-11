@@ -244,3 +244,6 @@ entity DisposalSettled {
     end_position: Integer
     lease_deadline_micros: Integer
 }
+
+-- The collection custodian controls object retirement.
+-- A reference consults the referrer and any listing catalog at their current roots.

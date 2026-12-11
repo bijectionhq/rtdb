@@ -9,7 +9,7 @@ use rtdb_blob::key::ObjectKey;
 use uuid::Uuid;
 
 use crate::{
-    evidence::{BirthReference, CatalogRoot, DatabaseReference},
+    evidence::{BirthReference, CatalogRoot, ReferenceReaders},
     kernel_step,
 };
 
@@ -46,7 +46,7 @@ pub struct ReachEvidence {
     pub outgoing_births: BTreeMap<Uuid, Vec<BirthReference>>,
     /// The references between databases to each projected member (SHARD-v2 R60 P1 §6): another database's catalog names objects
     /// the member governs. Projected with the member's roots, as its birth edges are; empty for every database never placed.
-    pub incoming_refs: BTreeMap<Uuid, Vec<DatabaseReference>>,
+    pub incoming_refs: BTreeMap<Uuid, Vec<ReferenceReaders>>,
 }
 
 impl ReachEvidence {
@@ -135,7 +135,7 @@ pub fn reach(
         // home: a reference whose referrer home's own root of roots lists is never consulted by home, whose roots already reach
         // every image they list (SHARD-v2 §2).
         if let Some(references) = evidence.incoming_refs.get(&member) {
-            for reference in references.iter().filter(|reference| reference.via != Some(member)) {
+            for reference in references.iter().filter(|reference| reference.listing_catalog != Some(member)) {
                 for reader in reference.readers() {
                     let id = member_id(&mut members, &mut ids, reader);
                     if !kernel_step::is_visited(&visited, id) && !successors.contains(&id) {
@@ -238,8 +238,8 @@ mod tests {
         evidence.root_objects.insert(HOME_ROOT, BTreeSet::from([key("composed")]));
         evidence.root_objects.insert(RECEIVER_ROOT, BTreeSet::from([key("split")]));
         evidence.incoming_refs.insert(GIVER, vec![
-            DatabaseReference { referrer: HOME, via: None },
-            DatabaseReference { referrer: RECEIVER, via: Some(HOME) },
+            ReferenceReaders { referrer: HOME, listing_catalog: None },
+            ReferenceReaders { referrer: RECEIVER, listing_catalog: Some(HOME) },
         ]);
         evidence
     }
@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn home_never_consults_a_reference_whose_referrer_its_own_root_of_roots_lists() {
         let mut evidence = referred();
-        evidence.incoming_refs.insert(HOME, vec![DatabaseReference { referrer: RECEIVER, via: Some(HOME) }]);
+        evidence.incoming_refs.insert(HOME, vec![ReferenceReaders { referrer: RECEIVER, listing_catalog: Some(HOME) }]);
         assert_eq!(reach(&evidence, HOME, &key("split"), ReachReaders::OtherThan(HOME)), Ok(None),
             "home's own roots reach every image they list, so its collection reads no reference");
         let mut unprojected = referred();
