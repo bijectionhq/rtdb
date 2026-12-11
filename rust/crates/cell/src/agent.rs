@@ -2,6 +2,7 @@
 
 pub mod admission;
 pub(crate) mod disposal;
+mod maintenance;
 pub mod mover;
 pub mod pool_acts;
 pub mod residency;
@@ -499,6 +500,7 @@ impl Agent {
             mover::watch_standing(&self.mover, cancellation.clone()),
             Arc::clone(&self.due_runner).run(cancellation.clone()),
             self.run_writer_tick(cancellation.clone()),
+            self.residency.run_maintenance(cancellation.clone(), self.exit.clone()),
             self.run_audit(cancellation),
         );
     }

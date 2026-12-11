@@ -4,14 +4,13 @@
 //! so one table's jobs keep landing on one worker while it lives, and to the next one when it does not answer.
 //! A domain with no workers builds in the writer's own process, under the same lease, so a single node still compacts.
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use rtdb_fold_persisted::catalog::Decision;
 use rtdb_keys::StorageDomain;
 use rtdb_value::error::{AnomalyCategory, ConflictKind, Kind, Result};
 use rtdb_value::names::NodeId;
 use sha2::{Digest, Sha256};
-use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -53,7 +52,7 @@ impl JobDispatcher {
     /// One pass over `db_id`'s retirements, compactions, missing sections and artefacts: at home's root, then at the newest root
     /// of each shard whose writer runs under `db_writer`, each shard's jobs planned over its own catalog and published into it by
     /// its own writer (SHARD-v2 §2, §5.1 K11). Returns whether any observed work needs another pass.
-    async fn pass(&self, db_id: Uuid, db_writer: &dyn JobWriter, cancellation: &CancellationToken) -> Result<bool> {
+    pub async fn pass(&self, db_id: Uuid, db_writer: &dyn JobWriter, cancellation: &CancellationToken) -> Result<bool> {
         let mut replan = false;
         if let Some(root) = db_writer.job_root().await? {
             replan = self.pass_at(db_id, db_writer, root, cancellation).await?;
@@ -142,42 +141,6 @@ impl JobDispatcher {
         Ok(decisions)
     }
 
-    /// Runs a pass now and on demand. Only a pass that found work or failed to decide it arms a retry.
-    pub async fn run(&self, db_id: Uuid, db_writer: &dyn JobWriter, pacing: JobPacing, demand: &Notify, cancellation: CancellationToken) {
-        let cancellation = &cancellation;
-        paced(pacing, demand, cancellation, || async move {
-            self.pass(db_id, db_writer, cancellation).await.unwrap_or_else(|error| {
-                tracing::warn!(code = %error.code.name, "A job pass failed");
-                true
-            })
-        }).await;
-    }
-}
-
-/// A clean pass parks until demand. A demand received during a pass or its spacing is retained by `Notify`.
-async fn paced<F: std::future::Future<Output = bool>>(
-    pacing: JobPacing, demand: &Notify, cancellation: &CancellationToken, mut pass: impl FnMut() -> F,
-) {
-    loop {
-        let replan = pass().await;
-        let since = tokio::time::Instant::now();
-        tokio::select! {
-            () = cancellation.cancelled() => return,
-            () = demand.notified() => {}
-            () = tokio::time::sleep_until(since + pacing.retry), if replan => {}
-        }
-        tokio::select! {
-            () = cancellation.cancelled() => return,
-            () = tokio::time::sleep_until(since + pacing.every) => {}
-        }
-    }
-}
-
-/// The spacing of admitted passes and the retry delay for an outstanding pass.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct JobPacing {
-    pub every: Duration,
-    pub retry: Duration,
 }
 
 async fn dispatch_remote(workers: &dyn JobWorkers, candidates: Vec<NodeId>, request: &JobRequest) -> Result<Option<JobReply>> {
@@ -202,51 +165,6 @@ fn ranked(affinity: &[u8], mut workers: Vec<NodeId>) -> Vec<NodeId> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-
-    #[test]
-    fn quiet_passes_park_and_only_outstanding_passes_retry() {
-        let det = rtdb_effects::deterministic::DeterministicEffects::new(
-            rtdb_effects::deterministic::Seed(0),
-            rtdb_effects::deterministic::FaultPlan::empty(),
-        ).unwrap();
-        let monotonic = Arc::clone(det.effects().monotonic());
-        det.block_on(async move {
-            let pacing = JobPacing { every: Duration::from_secs(30), retry: Duration::from_secs(600) };
-            let demand = Arc::new(Notify::new());
-            let passes = Arc::new(AtomicUsize::new(0));
-            let cancellation = CancellationToken::new();
-            let task = tokio::spawn({
-                let (demand, passes, cancellation) = (Arc::clone(&demand), Arc::clone(&passes), cancellation.clone());
-                async move {
-                    paced(pacing, &demand, &cancellation, || {
-                        let pass = passes.fetch_add(1, SeqCst);
-                        async move { pass == 1 }
-                    }).await
-                }
-            });
-            monotonic.sleep(Duration::from_secs(601)).await;
-            assert_eq!(passes.load(SeqCst), 1);
-            demand.notify_one();
-            monotonic.sleep(Duration::from_secs(1)).await;
-            assert_eq!(passes.load(SeqCst), 2);
-            monotonic.sleep(Duration::from_secs(600)).await;
-            assert_eq!(passes.load(SeqCst), 3);
-            monotonic.sleep(Duration::from_secs(601)).await;
-            assert_eq!(passes.load(SeqCst), 3);
-            demand.notify_one();
-            monotonic.sleep(Duration::from_secs(1)).await;
-            demand.notify_one();
-            demand.notify_one();
-            monotonic.sleep(Duration::from_secs(28)).await;
-            assert_eq!(passes.load(SeqCst), 4);
-            monotonic.sleep(Duration::from_secs(2)).await;
-            assert_eq!(passes.load(SeqCst), 5);
-            cancellation.cancel();
-            task.await.unwrap();
-        });
-    }
-
 
     #[test]
     fn rendezvous_order_is_stable_and_losing_a_worker_keeps_the_others_in_order() {

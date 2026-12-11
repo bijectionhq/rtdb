@@ -4,7 +4,6 @@ pub mod maintenance;
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_maintenance::jobs::{JobDispatcher, JobPacing};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::{Role, WriterHandle};
 use tokio_util::sync::CancellationToken;
@@ -42,17 +41,13 @@ impl Seat {
         self.writes.fence_for_move().await
     }
 
-    /// Plans and dispatches this writer's jobs now, then on each notification of `demand`, paced by `pacing`
-    /// (`JobDispatcher::run`), until the writer shuts down or parks. A later call replaces the running loop.
-    pub async fn run_jobs(&self, dispatcher: Arc<JobDispatcher>, pacing: JobPacing, demand: Arc<tokio::sync::Notify>) -> Result<()> {
+    pub(crate) fn bind_maintenance(&self) -> Result<CancellationToken> {
         if !matches!(self.writes.status().role, Role::Writer(_)) {
             return Err(no_writer());
         }
         let cancellation = CancellationToken::new();
-        let (writes, db_id, token) = (Arc::clone(&self.writes), Uuid::from_bytes(self.handle.database_id()), cancellation.clone());
-        tokio::spawn(async move { dispatcher.run(db_id, writes.as_ref(), pacing, &demand, token).await });
-        self.handle.bind_jobs(cancellation);
-        Ok(())
+        self.handle.bind_jobs(cancellation.clone());
+        Ok(cancellation)
     }
 
     pub(crate) async fn park_cold(&self) -> Result<rtdb_writer::ColdParked> {
@@ -71,6 +66,15 @@ mod tests {
     use super::*;
     use crate::test_support::placed_cell::PlacedCell;
     use rtdb_value::timestamp::Timestamp;
+
+    #[tokio::test]
+    async fn a_scratch_database_refuses_maintenance_admission() {
+        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+        let db = Uuid::from_u128(1);
+        cell.create(db).await;
+        let seat = Seat::new(cell.reader(db).await);
+        assert_eq!(seat.bind_maintenance().unwrap_err().code.name, "rtdb/no-writer");
+    }
 
     #[tokio::test]
     async fn dropping_the_last_handle_cancels_the_seats_bound_tasks() {

@@ -1,11 +1,10 @@
-//! Job fixtures for tests above the cell: a dispatcher with no remote workers and a pacing, so a test runs a
-//! database's jobs without naming the writer's job types.
+//! A dispatcher that builds jobs locally in tests above the cell.
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_value::{error::Result, names::NodeId};
-use rtdb_maintenance::jobs::{JobDispatcher, JobPacing, JobWorkers};
+use rtdb_maintenance::jobs::{JobDispatcher, JobWorkers};
 use rtdb_maintenance::jobs::DomainJobs;
 use rtdb_keys::StorageDomain;
 
@@ -25,9 +24,4 @@ impl JobWorkers for NoWorkers {
 /// A dispatcher over `jobs` with no remote worker, so every job it dispatches runs in this process.
 pub fn without_workers(jobs: &Arc<DomainJobs>) -> JobDispatcher {
     JobDispatcher::new(Arc::clone(jobs), Arc::new(NoWorkers))
-}
-
-/// A 30-second pass spacing and a 10-minute outstanding-work retry.
-pub fn pacing() -> JobPacing {
-    JobPacing { every: Duration::from_secs(30), retry: Duration::from_secs(600) }
 }

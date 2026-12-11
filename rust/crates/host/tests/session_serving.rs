@@ -122,16 +122,6 @@ async fn a_scratch_database_refuses_writes() {
 }
 
 #[tokio::test]
-async fn a_scratch_database_refuses_to_run_jobs() {
-    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
-    let id = Uuid::from_u128(1);
-    cell.create(id).await;
-    let seat = Seat::new(cell.reader(id).await);
-    let dispatcher = Arc::new(fixtures::jobs::without_workers(cell.jobs()));
-    assert_eq!(seat.run_jobs(dispatcher, fixtures::jobs::pacing(), Default::default()).await.unwrap_err().code.name, "rtdb/no-writer");
-}
-
-#[tokio::test]
 async fn a_followed_query_reads_the_replica_s_applied_cut_and_reports_the_writer_head() {
     async fn titles(context: &Arc<QueryContext>, sql: &str) -> Vec<Value> {
         let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &Default::default(), &context.memory).unwrap();

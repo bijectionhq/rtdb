@@ -8,7 +8,7 @@ use rtdb_store::register::Db;
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, Result, UnsupportedKind}}, rtdb_effects::Monotonic};
 use crate::residency::ResidencyOverload;
 use rtdb_database::attached::{LocalAttachments, PlacedOpenPermit, PlacementAt};
-use rtdb_maintenance::jobs::{JobDispatcher, JobPacing, JobRoot};
+use rtdb_maintenance::jobs::{JobDispatcher, JobRoot};
 use tokio::{sync::{Notify, watch::Receiver}, time::Instant};
 
 #[cfg(test)]
@@ -28,6 +28,7 @@ use crate::{
 use super::{
     AgentOptions,
     admission::{Activation, Admission, Admitted, Load, store_prefix},
+    maintenance::{self, MaintenanceQueue, MaintenanceTarget},
     NodePresence,
 };
 
@@ -76,7 +77,7 @@ struct JobInputs {
 /// The job demand and its root belong to the same attachment.
 enum JobPlan {
     Deferred { recovering: bool },
-    Running { inputs: JobInputs, demand: Arc<Notify> },
+    Watching { inputs: JobInputs, target: Arc<MaintenanceTarget> },
 }
 
 impl JobPlan {
@@ -84,20 +85,22 @@ impl JobPlan {
         !matches!(self, Self::Deferred { recovering: false }) || wrote
     }
 
-    fn observe(&mut self, inputs: JobInputs) -> Option<Arc<Notify>> {
-        match self {
-            Self::Deferred { .. } => {
-                let demand = Arc::new(Notify::new());
-                *self = Self::Running { inputs, demand: Arc::clone(&demand) };
-                Some(demand)
-            }
-            Self::Running { inputs: planned, demand } => {
-                if *planned != inputs {
-                    *planned = inputs;
-                    demand.notify_one();
-                }
-                None
-            }
+    fn observe(&mut self, serving: &Arc<Seat>, inputs: JobInputs) -> Result<Option<Arc<MaintenanceTarget>>> {
+        if let Self::Watching { inputs: planned, target } = self
+            && !target.cancelled()
+        {
+            if *planned == inputs { return Ok(None); }
+            *planned = inputs;
+            return Ok(Some(Arc::clone(target)));
+        }
+        let target = Arc::new(MaintenanceTarget::new(serving, serving.bind_maintenance()?));
+        *self = Self::Watching { inputs, target: Arc::clone(&target) };
+        Ok(Some(target))
+    }
+
+    fn cancel(&self, database: DatabaseId, queue: &MaintenanceQueue) {
+        if let Self::Watching { target, .. } = self {
+            queue.cancel(database, target);
         }
     }
 }
@@ -263,7 +266,7 @@ pub struct Residency {
     rescheduled: Notify,
     admission: Admission,
     cover_failures: AtomicU64,
-    job_pacing: JobPacing,
+    maintenance: MaintenanceQueue,
     tick: Duration,
 }
 
@@ -301,7 +304,7 @@ impl Residency {
             rescheduled: Notify::new(),
             admission,
             cover_failures: AtomicU64::new(0),
-            job_pacing: JobPacing { every: options.job_every, retry: options.job_every * JOB_RETRY_INTERVALS },
+            maintenance: MaintenanceQueue::new(options.job_every, options.job_every * JOB_RETRY_INTERVALS),
             tick: options.reseal_every.max(MIN_TICK),
         }
     }
@@ -617,10 +620,10 @@ impl Residency {
         Ok(hold)
     }
 
-    async fn run_jobs(&self, db_id: DatabaseId, serving: &Seat, demand: Arc<Notify>) {
-        if let Err(error) = serving.run_jobs(Arc::clone(&self.jobs), self.job_pacing, demand).await {
-            tracing::warn!(%db_id, code = %error.code.name, "The job loop did not start; the database serves without compaction");
-        }
+    pub(super) async fn run_maintenance(
+        &self, cancellation: tokio_util::sync::CancellationToken, exit: tokio_util::sync::CancellationToken,
+    ) {
+        maintenance::run(&self.maintenance, &self.jobs, self.monotonic.as_ref(), cancellation, exit).await;
     }
 
     pub(super) async fn prune_history(&self, db: Db, parked: bool) -> Result<()> {
@@ -656,7 +659,9 @@ impl Residency {
     /// Ends this node's serving of `db_id` once its seat ends ([`ServingEnd`]): out of the map and view closed; the
     /// seat then shuts the writer down, which stops its write pipeline and jobs.
     async fn end_serving(&self, db_id: DatabaseId) {
-        self.holdings.lock().remove(&db_id);
+        if let Some(tenancy) = self.holdings.lock().remove(&db_id) {
+            tenancy.jobs.cancel(db_id, &self.maintenance);
+        }
         self.close_view(db_id).await;
     }
 
@@ -764,19 +769,14 @@ impl Residency {
         let Some(home) = serving.writer().job_root().await? else { return Ok(()); };
         let mut owners = serving.writer().owner_job_roots().await?;
         owners.sort_unstable_by_key(|root| root.owner());
-        let demand = {
-            let mut holdings = self.holdings.lock();
-            holdings.get_mut(&db_id).filter(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving))
-                .and_then(|tenancy| tenancy.jobs.observe(JobInputs { home, owners, appended }))
-        };
-        let Some(demand) = demand else {
-            return Ok(());
-        };
         let Some(tenancy) = self.acts.residency().get(Db(db_id.uuid())) else { return Ok(()) };
         let _turn = tenancy.lock_turn().await;
-        let current = self.holdings.lock().get(&db_id).is_some_and(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving));
-        if current {
-            self.run_jobs(db_id, &serving, demand).await;
+        let mut holdings = self.holdings.lock();
+        let Some(tenancy) = holdings.get_mut(&db_id).filter(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving)) else {
+            return Ok(());
+        };
+        if let Some(target) = tenancy.jobs.observe(&serving, JobInputs { home, owners, appended })? {
+            self.maintenance.demand(db_id, &target, self.monotonic.now().into_tokio());
         }
         Ok(())
     }
@@ -829,18 +829,10 @@ pub(super) fn not_held() -> Anomaly {
 #[cfg(test)]
 #[tokio::test]
 async fn a_cold_read_only_wake_leaves_job_planning_dormant() {
-    let mut plan = JobPlan::Deferred { recovering: false };
+    let plan = JobPlan::Deferred { recovering: false };
     assert!(!plan.wants_root(false));
     assert!(JobPlan::Deferred { recovering: true }.wants_root(false));
     assert!(plan.wants_root(true));
-    let inputs = |digest| JobInputs {
-        home: JobRoot::covering(1, 1, [digest; 32], Timestamp::MIN, 1), owners: Vec::new(), appended: None,
-    };
-    let demand = plan.observe(inputs(1)).expect("the first root after a write starts the planner");
-    assert!(plan.observe(inputs(1)).is_none());
-    assert!(tokio::time::timeout(Duration::ZERO, demand.notified()).await.is_err());
-    assert!(plan.observe(inputs(2)).is_none());
-    tokio::time::timeout(Duration::ZERO, demand.notified()).await.unwrap();
 }
 
 #[cfg(test)]
