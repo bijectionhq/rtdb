@@ -2363,3 +2363,155 @@ async fn a_trim_the_seat_s_checkpoint_refuses_drops_nothing_from_the_shard_s_own
     assert!(matches!(databases.log_of(database).await.unwrap().head().await.unwrap().value, Head::Hot { .. }), "the shard's database still serves");
     writer.shard_transact(&placed_put(9, 9, "after the refusal", Place::At([0x50, 0, 0, 0]))).await.unwrap();
 }
+
+/// Whether every object each of `files` names is still stored: what a read through the catalog that lists them fetches.
+async fn stored(cell: &Cell, files: &[std::sync::Arc<rtdb_fold_persisted::catalog::proto::publication::File>]) -> bool {
+    for name in files.iter().flat_map(|file| file.object_names()) {
+        let key = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap();
+        if cell.store.head_fresh(&key).await.is_err() {
+            return false;
+        }
+    }
+    true
+}
+
+/// A database whose home flushed four files holding rows at `MOVED`, then split `MOVED`'s range off to shard 1, which lists
+/// those files by reference under home's names. GUESSED fixtures (unrun): that each `shard_flush` before the split writes one
+/// level-0 file at home and that the receiver's base lists every one of them.
+async fn split_over_home_files(cell: &Cell, log: &Mem) -> (DatabaseLog, WriterCore) {
+    use rtdb_format::log_record::shard::ShardId;
+
+    let (handle, cold) = born(cell, log).await;
+    let mut writer = wake(cell, &handle, cold).await;
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    for key in 1u8..=4 {
+        writer.shard_transact(&placed_put(key, i64::from(key), "before the split", MOVED)).await.unwrap();
+        writer.shard_transact(&placed_put(key + 20, i64::from(key + 20), "home's own", rtdb_value::id::Place::Home)).await.unwrap();
+        writer.shard_flush().await.unwrap();
+    }
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
+    (handle, writer)
+}
+
+/// Two more cuts at home of a database of shards, so that no retained root names what the cuts before them replaced, then
+/// a collection pass over every database of the cell.
+async fn drain_and_collect(cell: &Cell, writer: &mut WriterCore, key: u8) -> Collected {
+    for key in [key, key + 1] {
+        writer.shard_transact(&placed_put(key, i64::from(key), "drain", rtdb_value::id::Place::Home)).await.unwrap();
+        writer.shard_flush().await.unwrap();
+    }
+    let first = collect_all(cell).await;
+    let second = collect_all(cell).await;
+    Collected { deleted: first.deleted + second.deleted, pending: second.pending }
+}
+
+/// SHARD-v2 §2, K11 (unrun; GUESSED fixtures: home's job root offers a merge of its level-0 files and home's writer accepts it
+/// through `accept_job` while the database is sharded; two cuts after it leave no retained root naming the inputs): after a
+/// split, home compacts away files shard 1 still lists by reference. Collection takes what home's compaction alone replaced
+/// and never a file shard 1 lists, so a read through shard 1 still finds every object of its catalog. Deleted them before the
+/// root of roots was judged whole (live data loss).
+#[tokio::test]
+async fn a_file_home_compacts_away_after_a_split_is_still_read_through_the_receiver_after_collection() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (_handle, mut writer) = split_over_home_files(&cell, &log).await;
+    let listed = live_files(&writer.sharded().unwrap().owner_head(ShardId(1)).unwrap()).await;
+    assert!(!listed.is_empty(), "shard 1 lists home's files by reference");
+
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let root = writer.flush_read().job_root().unwrap();
+    let mut applied = 0;
+    for request in cell.jobs.compaction_requests(writer.options().database, root).await.unwrap() {
+        if let Some(built) = cell.jobs.build(&request, &cancellation).await.unwrap() {
+            applied += usize::from(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap()
+                == Some(rtdb_fold_persisted::catalog::Decision::Applied));
+        }
+    }
+    assert!(applied > 0, "home compacts its level-0 files");
+    let home = live_files(&writer.sharded().unwrap().home_head().unwrap()).await;
+    assert!(listed.iter().any(|file| !home.contains(file)), "home's image dropped a file shard 1 still lists");
+
+    let collected = drain_and_collect(&cell, &mut writer, 40).await;
+    assert!(collected.deleted > 0, "collection ran and took what no image reaches");
+    let through_receiver = live_files(&writer.sharded().unwrap().owner_head(ShardId(1)).unwrap()).await;
+    assert!(listed.iter().all(|file| through_receiver.contains(file)), "shard 1 still lists every file it took over");
+    assert!(stored(&cell, &through_receiver).await, "every object a read through shard 1 fetches is still stored");
+}
+
+/// SHARD-v2 §2, K11 (unrun; GUESSED fixtures as above, and: shard 1's job root offers a merge of the level-0 files it took
+/// over from home, published into its own catalog through `publish_owner_job`): after a split, shard 1 compacts away files home
+/// still lists. Collection never takes a file home lists, so a read through home still finds every object of its catalog.
+#[tokio::test]
+async fn a_file_the_receiver_compacts_away_after_a_split_is_still_read_through_home_after_collection() {
+    use rtdb_fold_persisted::catalog::{Decision, PublicationRequest};
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_maintenance::jobs::JobBuilder;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (_handle, mut writer) = split_over_home_files(&cell, &log).await;
+    let home = live_files(&writer.sharded().unwrap().home_head().unwrap()).await;
+    assert!(!home.is_empty(), "home lists its own files");
+
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let root = writer.flush_read().owner_job_roots().into_iter().find(|root| root.owner == Some(1))
+        .expect("the job loop plans at shard 1's own root");
+    let mut applied = 0;
+    for request in cell.jobs.compaction_requests(writer.options().database, root).await.unwrap() {
+        if let Some(built) = cell.jobs.build(&request, &cancellation).await.unwrap() {
+            let decision = writer.flush_writer()
+                .publish_owner_job(ShardId(1), PublicationRequest::new(built, request.ledger.clone())).await.unwrap();
+            applied += usize::from(decision == Decision::Applied);
+        }
+    }
+    assert!(applied > 0, "shard 1 compacts the files it took over");
+    let receiver = live_files(&writer.sharded().unwrap().owner_head(ShardId(1)).unwrap()).await;
+    assert!(home.iter().any(|file| !receiver.contains(file)), "shard 1's image dropped a file home still lists");
+
+    let collected = drain_and_collect(&cell, &mut writer, 40).await;
+    assert!(collected.deleted > 0, "collection ran and took what no image reaches");
+    let through_home = live_files(&writer.sharded().unwrap().home_head().unwrap()).await;
+    assert!(home.iter().all(|file| through_home.contains(file)), "home still lists every file it flushed");
+    assert!(stored(&cell, &through_home).await, "every object a read through home fetches is still stored");
+}
+
+/// SHARD-v2 §2, K11 (unrun; GUESSED fixtures: `park_shards` merges shard 1 into home, re-admitting its files under their own
+/// names, and the root of roots it publishes lists no shard; two N = 1 cuts after it leave no retained root naming what the
+/// merge replaced): a merge drops shard 1's image from the root of roots while home re-admits its files. Collection takes the
+/// merged shard's root and never a re-admitted file, so a read at home still finds every row. Deleted them before
+/// `Retirement::from_keys` subtracted the added keys (live data loss).
+#[tokio::test]
+async fn the_files_a_merge_readmits_are_still_read_at_home_after_collection() {
+    use rtdb_format::log_record::shard::ShardId;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
+    for key in 1u8..=2 {
+        writer.shard_transact(&placed_put(key, i64::from(key), "on shard 1", MOVED)).await.unwrap();
+        writer.shard_flush().await.unwrap();
+    }
+    let merged = live_files(&writer.sharded().unwrap().owner_head(ShardId(1)).unwrap()).await;
+    assert!(!merged.is_empty(), "shard 1 flushed files of its own");
+
+    writer.park_shards().await.unwrap();
+    assert!(writer.sharded().is_none(), "the park merged shard 1 into home and handed the log back");
+    let readmitted = live_files(&writer.head()).await;
+    assert!(merged.iter().all(|file| readmitted.contains(file)), "home re-admitted every file of shard 1");
+    for key in [40u8, 41] {
+        writer.apply_transaction(&put(key, i64::from(key), "drain")).await.unwrap();
+        writer.flush_writer().flush().await.unwrap();
+    }
+    let first = collect_all(&cell).await;
+    let second = collect_all(&cell).await;
+    assert!(first.deleted + second.deleted > 0, "collection ran and took the merged shard's root");
+
+    assert!(stored(&cell, &merged).await, "every object of a re-admitted file is still stored");
+    assert_eq!(super::visible_docs(&writer).await, 4, "home reads shard 1's two rows and its own two");
+}
