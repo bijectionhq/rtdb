@@ -173,6 +173,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn staged_membership_visits_unit_custody_and_propagates_a_visitor_error() {
+        let pages = PackedPageStore::default();
+        let memory = MemoryBudget::new(1 << 20);
+        let body = b"part";
+        let part = StagingPartRef::store_body(
+            &pages, &memory, body, StagingPartRef::digest_body(body), BTreeSet::new(),
+        ).await.unwrap();
+        let directory = cow_tree::apply(
+            &pages, None, vec![Edit::Put(Row { key: vec![1], value: part.encode() })], &NoSummary, &memory,
+        ).await.unwrap().unwrap();
+        let custody = cow_tree::apply(
+            &pages, None, vec![Edit::Put(Row { key: vec![2], value: vec![3] })], &NoSummary, &memory,
+        ).await.unwrap().unwrap();
+        let key = ObjectKey::new(custody.object_key()).unwrap();
+        let root = StagingRoot::new(Some(directory), 1, None, Some(custody)).unwrap();
+        assert!(root.reachable_objects(&pages).await.unwrap().contains(&key));
+
+        let error = super::super::invalid();
+        let result = root.visit_reachable_objects(&pages, |object| {
+            std::future::ready(if object == key { Err(error.clone()) } else { Ok(true) })
+        }).await;
+        assert_eq!(result.unwrap_err().code.name, error.code.name);
+    }
+
+    #[tokio::test]
     async fn staged_membership_stops_on_a_match_and_requires_a_complete_negative_walk() {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);

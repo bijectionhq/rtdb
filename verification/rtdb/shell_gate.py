@@ -13605,9 +13605,13 @@ class ShellTests(unittest.TestCase):
             ("every collection projects the references to each member it reads (SHARD-v2 R60 P1 §6)",
              "listing_catalog: reference.listing_catalog", "listing_catalog: None"),
             ("a disposal retires a reference only once its readers reach nothing the owner governs, its final retirement included (SHARD-v2 R60 P1 §6)",
-             "if family.probes.catalog_matches(root, false, |object| governed.contains(object)).await? {", "if false {"),
+             "Some(batch) => probes.roots_disjoint(reader_roots, &batch).await,", "Some(_) => Ok(true),"),
             ("a disposal retires a reference only once its readers reach nothing the owner governs, its final retirement included (SHARD-v2 R60 P1 §6)",
-             "            governed.extend(record.retired_keys());\n        }\n        Ok(governed)", "        }\n        Ok(governed)"),
+             "if let Some(record) = collection.final_retirement(owner).await?", "if let Some(record) = None"),
+            ("a disposal retires a reference only once its readers reach nothing the owner governs, its final retirement included (SHARD-v2 R60 P1 §6)",
+             "if disjoint && probes.roots_disjoint(reader_roots, &keys).await?", "if disjoint"),
+            ("a disposal retires a reference only once its readers reach nothing the owner governs, its final retirement included (SHARD-v2 R60 P1 §6)",
+             "&& probes.reader_roots(reference.readers()).await? == captured", ""),
             ("a reference names a giver's own database, and none for a giver in home's log (SHARD-v2 R60 P1 §6)",
              "databases.reference(referrer, own.database()).await", "Ok(())"),
             ("a merge's reference from home to the giver stands before its Place (SHARD-v2 R60 P1 §6)",
@@ -14172,7 +14176,7 @@ class ShellTests(unittest.TestCase):
     def test_catalog_membership_keeps_root_pages_files_and_successors_with_staging(self):
         self.check_rejected_replacements(
             "reverse-birth", "catalog membership includes the pages files and successors of the named root",
-            "if !visit(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?) { return Ok(()); }",
+            "if !visit(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?).await? { return Ok(false); }",
             ("",),
         )
 

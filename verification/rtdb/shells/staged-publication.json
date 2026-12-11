@@ -100,9 +100,9 @@
         "rust/crates/fold-persisted/src/history/staging/objects.rs"
       ],
       "require": {
-        "staging reachability includes the unit custody tree": "for root in self\\.abandoned\\(\\)\\.into_iter\\(\\)\\.chain\\(self\\.unit_custody\\(\\)\\) \\{\\s*if !visit_tree_pages\\(pages, root, &mut visit\\)\\.await\\? \\{ return Ok\\(false\\); \\}\\s*\\}[\\s\\S]*?async fn visit_tree_pages\\([\\s\\S]*?let mut walk = ReachablePages::new\\(root\\);\\s*while let Some\\(\\(page, _\\)\\) = walk\\.next\\(pages\\)\\.await\\? \\{\\s*if !visit\\(ObjectKey::new\\(page\\.object_key\\(\\)\\)\\?\\) \\{ return Ok\\(false\\); \\}",
+        "staging reachability includes the unit custody tree": "for root in self\\.abandoned\\(\\)\\.into_iter\\(\\)\\.chain\\(self\\.unit_custody\\(\\)\\) \\{\\s*if !visit_tree_pages\\(pages, root, &mut visit\\)\\.await\\? \\{ return Ok\\(false\\); \\}\\s*\\}[\\s\\S]*?async fn visit_tree_pages<F>\\([\\s\\S]*?let mut walk = ReachablePages::new\\(root\\);\\s*while let Some\\(\\(page, _\\)\\) = walk\\.next\\(pages\\)\\.await\\? \\{\\s*if !visit\\(ObjectKey::new\\(page\\.object_key\\(\\)\\)\\?\\)\\.await\\? \\{ return Ok\\(false\\); \\}",
         "staging reachability follows the authenticated directory's part references": "(?s)let mut walk = ReachablePages::new\\(directory\\);.*?let part = StagingPartRef::decode\\(&row\\.value\\)\\?;\\s*match part\\.body \\{\\s*PartBody::Tree\\(root\\) => \\{\\s*if !visit_tree_pages\\(pages, &root, &mut visit\\)\\.await\\?",
-        "protected staged page inventory needs no payload key": "PartBody::Protected\\(chunks\\) => \\{\\s*for chunk in chunks \\{\\s*if !visit\\(ObjectKey::new\\(chunk\\.object_key\\(\\)\\)\\?\\)"
+        "protected staged page inventory needs no payload key": "PartBody::Protected\\(chunks\\) => \\{\\s*for chunk in chunks \\{\\s*if !visit\\(ObjectKey::new\\(chunk\\.object_key\\(\\)\\)\\?\\)\\.await\\?"
       }
     },
     {

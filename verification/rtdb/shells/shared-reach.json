@@ -6,7 +6,7 @@
       ],
       "require": {
         "the one file reach of a root follows every shard root a root of roots lists (SHARD-v2 §2, K11)": "pub fn reachable_files\\([\\s\\S]*?let\\s+Some\\(root\\)\\s+=\\s+walk\\.roots\\.pop\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+let\\s+image\\s+=\\s+cache\\.installed_image\\(\\&store,\\s+PageRef\\s+\\{\\s+name:\\s+root\\.name,\\s+digest:\\s+root\\.digest\\s+\\}\\)\\.await\\?;\\s+walk\\.roots\\.extend\\(image\\.root\\.shards\\.iter\\(\\)\\.map\\(\\|listed\\|\\s+listed\\.root\\)\\);\\s+walk\\.tables\\.extend\\(image\\.tables\\.keys\\(\\)\\.filter_map\\(\\|table\\|\\s+\\{",
-        "the staging a root protects follows every shard root a root of roots lists (SHARD-v2 §2, K11)": "pub async fn visit_staging_objects\\([\\s\\S]*?roots\\.extend\\(image\\.root\\.shards\\.iter\\(\\)\\.map\\(\\|listed\\| listed\\.root\\)\\);\\s*if let Some\\(head\\) = image\\.root\\.head\\(\\)\\? \\{"
+        "the staging a root protects follows every shard root a root of roots lists (SHARD-v2 §2, K11)": "pub async fn visit_staging_objects<F>\\([\\s\\S]*?roots\\.extend\\(image\\.root\\.shards\\.iter\\(\\)\\.map\\(\\|listed\\| listed\\.root\\)\\);\\s*if let Some\\(head\\) = image\\.root\\.head\\(\\)\\? \\{"
       }
     },
     {
@@ -14,7 +14,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "every collector reaches a root's files through the one reachable_files (SHARD-v2 §2, K11)": "async fn visit_catalog_objects\\([\\s\\S]*?let\\s+files\\s+=\\s+BoundedCatalog::reachable_files\\(\\*root,\\s+storage\\.store\\(\\)\\.clone\\(\\),\\s+names,\\s+Arc::clone\\(cache\\)\\);\\s+futures::pin_mut!\\(files\\);\\s+while\\s+let\\s+Some\\(descriptor\\)\\s+=\\s+files\\.next\\(\\)\\.await\\s+\\{\\s+let\\s+descriptor\\s+=\\s+descriptor\\?;",
+        "every collector reaches a root's files through the one reachable_files (SHARD-v2 §2, K11)": "async fn visit_catalog_objects<F>\\([\\s\\S]*?let\\s+files\\s+=\\s+BoundedCatalog::reachable_files\\(\\*root,\\s+storage\\.store\\(\\)\\.clone\\(\\),\\s+names,\\s+Arc::clone\\(cache\\)\\);\\s+futures::pin_mut!\\(files\\);\\s+while\\s+let\\s+Some\\(descriptor\\)\\s+=\\s+files\\.next\\(\\)\\.await\\s+\\{\\s+let\\s+descriptor\\s+=\\s+descriptor\\?;",
         "no object a root of the database still reaches is retired or collected (SHARD-v2 §2, K11)": "if added\\.contains\\(&key\\) \\{\\s*kept\\.insert\\(key\\);\\s*\\} else if sharded && family\\.own_roots_reach\\(db, &key\\)\\.await\\? \\{[\\s\\S]*?kept\\.insert\\(key\\);\\s*\\} else \\{\\s*candidates\\.push\\(key\\);\\s*\\}\\s*\\}\\s*let retired = candidates;",
         "an object collection keeps is never punctured (SHARD-v2 §2, K11)": "\\.filter\\(\\|\\(key, _\\)\\| !kept\\.contains\\(key\\) && \\(!left \\|\\| deleted\\.contains\\(key\\)\\)\\)",
         "a database of shards is judged by its newest root of roots and its placement (SHARD-v2 §2, K11)": "Ok\\(!catalog\\.shard_roots\\(\\)\\.is_empty\\(\\) \\|\\| placed\\)"
