@@ -493,6 +493,14 @@ impl XactLedger {
         self.open.range(..version).any(|(_, open)| open.end.is_none())
     }
 
+    /// The first owner of `unreachable` that an undecided transaction below `version` names, as coordinator or participant
+    /// (SHARD-v2 R60 M2): a gating global at `version` would wait on it until the owner's declaration.
+    pub(super) fn undecided_naming(&self, version: Version, unreachable: &BTreeSet<ShardId>) -> Option<ShardId> {
+        self.open.range(..version).filter(|(_, open)| open.end.is_none()).find_map(|(_, open)| {
+            std::iter::once(&open.coordinator).chain(open.participants.iter()).find(|shard| unreachable.contains(shard)).copied()
+        })
+    }
+
     /// `Some(Ok)` once every participant acknowledged its hold of `v` (X1, X2); `Some(Err)` once the transaction is
     /// voided or not open; `None` while a participant has not answered.
     pub(super) fn ready(&self, v: Version) -> Option<Result<()>> {
@@ -735,6 +743,20 @@ mod tests {
 
     /// SHARD-v2 R60 L2, L3: a succession decides every undecided transaction above its cut that names the lost shard undone by cut,
     /// owing no copy (no `Void` over a `Commit`), releasing A20's wait and the X9 floor, and leaves the rest as they were.
+    #[test]
+    fn an_undecided_transaction_naming_an_owner_past_x8_is_found_below_a_version() {
+        let mut ledger = XactLedger::default();
+        open(&mut ledger, 10, 1, &[0, 1]);
+        open(&mut ledger, 20, 2, &[0, 2]);
+        let unreachable = BTreeSet::from([ShardId(2)]);
+        assert_eq!(ledger.undecided_naming(Version(15), &unreachable), None, "a global below the transaction never waits on it");
+        assert_eq!(ledger.undecided_naming(Version(21), &unreachable), Some(ShardId(2)));
+        assert_eq!(ledger.undecided_naming(Version(21), &BTreeSet::from([ShardId(0)])), Some(ShardId(0)), "a participant is named too");
+        assert_eq!(ledger.undecided_naming(Version(21), &BTreeSet::new()), None);
+        ledger.undo_by_cut(ShardId(2), Version(15));
+        assert_eq!(ledger.undecided_naming(Version(21), &unreachable), None, "the declaration decides what M2 refused on");
+    }
+
     #[test]
     fn a_succession_undoes_by_cut_the_lost_shard_s_transactions_above_the_cut() {
         let mut ledger = XactLedger::default();

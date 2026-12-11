@@ -1,0 +1,38 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/home.rs"
+      ],
+      "require": {
+        "no gating global begins while an undecided Xact names an owner past X8 (SHARD-v2 R60 M2)": "if\\s+reach\\.is_some\\(\\)\\s+\\{\\s+state\\.check_reachable\\(&record\\)\\?;\\s+\\}",
+        "an armed gating global waiting on an owner past X8 is withdrawn (SHARD-v2 R60 M2)": "if\\s+!state\\.xacts\\.undecided_below\\(version\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+if\\s+let\\s+Some\\(shard\\)\\s+=\\s+state\\.xacts\\.undecided_naming\\(version,\\s+&state\\.unreachable\\)\\s+\\{\\s+return\\s+Err\\(loss::unreachable\\(shard\\)\\);\\s+\\}",
+        "a withdrawn global still holds its record, so its drop releases its version as a hole and disarms it (SHARD-v2 R60 M2)": "if\\s+a20\\s+\\{\\s+self\\.home\\.decided_below\\(self\\.version\\)\\.await\\?;\\s+\\}\\s+let\\s+record\\s+=\\s+self\\.record\\.take\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home/loss.rs"
+      ],
+      "require": {
+        "only a loss record is exempt from the unreachable-owner refusal, which reads every undecided Xact (SHARD-v2 R60 M2)": "pub\\(super\\)\\s+fn\\s+check_reachable\\(&self,\\s+record:\\s+&Record\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+exempt_from_a20\\(record\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+match\\s+self\\.xacts\\.undecided_naming\\(Version\\(u64::MAX\\),\\s+&self\\.unreachable\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/xacts.rs"
+      ],
+      "require": {
+        "an undecided Xact names an owner as its coordinator or a participant (SHARD-v2 R60 M2)": "self\\.open\\.range\\(\\.\\.version\\)\\.filter\\(\\|\\(_,\\s+open\\)\\|\\s+open\\.end\\.is_none\\(\\)\\)\\.find_map\\(\\|\\(_,\\s+open\\)\\|\\s+\\{\\s+std::iter::once\\(&open\\.coordinator\\)\\.chain\\(open\\.participants\\.iter\\(\\)\\)\\.find\\(\\|shard\\|\\s+unreachable\\.contains\\(shard\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/remote_topology.rs"
+      ],
+      "require": {
+        "an owner waited on past X8 is marked unreachable (SHARD-v2 R60 M2)": "for\\s+shard\\s+in\\s+home\\.await_stalled\\(detection\\)\\.await\\s+\\{\\s+(?://[^\\n]*\\n\\s+)*home\\.mark_unreachable\\(shard\\);"
+      }
+    }
+  ]
+}

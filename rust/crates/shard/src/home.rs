@@ -191,6 +191,10 @@ struct HomeState {
     restoring: Option<restoring::Restoring>,
     /// The owners declared lost whose `Restored` has not committed (SHARD-v2 R60 L1, L2), by shard.
     declared: BTreeMap<ShardId, loss::Declared>,
+    /// The owners past X8 (SHARD-v2 R60 M2): an open cross-shard transaction waited on each past `slot_window_max`. Home begins
+    /// no gating global that would wait on an undecided `Xact` naming one, and withdraws one already armed. Cleared by the
+    /// owner's failover or its succession.
+    unreachable: BTreeSet<ShardId>,
 }
 
 /// A restore or placement record refused because a participant it involves has an open cross-shard transaction: it
@@ -380,11 +384,13 @@ impl PendingGlobal {
     pub async fn commit(mut self) -> Result<Bound> {
         // SHARD-v2 R60 R1: a loss record gates grants but never waits on A20, since it decides what A20 waits for.
         let a20 = self.waits_on_a20();
-        let record = self.record.take().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A global record commits once"))?;
-        let sections = std::mem::take(&mut self.sections);
+        // R60 M2: a global withdrawn while it waits (an undecided `Xact` below it names an owner past X8) is dropped here with its
+        // record still held, so `Drop` releases its version as a hole and disarms its gate; it is retried after the declaration.
         if a20 {
             self.home.decided_below(self.version).await?;
         }
+        let record = self.record.take().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A global record commits once"))?;
+        let sections = std::mem::take(&mut self.sections);
         let epoch = self.home.home_epoch();
         let batch = FrameBatch { terms: Default::default(),
             shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch,
@@ -768,6 +774,7 @@ impl Home {
                 erased_through,
                 restoring: None,
                 declared: BTreeMap::new(),
+                unreachable: BTreeSet::new(),
             }),
             globals_committed: watch::channel(0).0,
             idle: Notify::new(),
@@ -965,6 +972,10 @@ impl Home {
         let ask = [GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
         // A control record takes a version but no time (SHARD-v1 §5).
         let reach = gate.then(|| reach_of(state.meta.shard_placement(), &record, &sections)).flatten();
+        // SHARD-v2 R60 M2: no gating global begins whose A20 set holds an undecided `Xact` naming an owner past X8.
+        if reach.is_some() {
+            state.check_reachable(&record)?;
+        }
         // SHARD-v2 R60 §1 F1: a `Place` is a version at which its receiver receives a record.
         let receiver: Vec<ShardId> = match &record {
             Record::Shard(ShardRecord::Place { shard, .. }) => vec![*shard],
@@ -1044,6 +1055,8 @@ impl Home {
             outstanding.retain(|version| *version > fenced.through);
         }
         self.install_end(shard, next).await?;
+        // R60 M2: a successor seat answers for the shard again.
+        self.lock().unreachable.remove(&shard);
         Ok(next)
     }
 
@@ -2223,11 +2236,20 @@ impl Home {
 
     /// Waits until every `Xact` below `version` is decided (SHARD-v2 §1, A20): a gating global's append lands only
     /// then, so a `Restored{cap}` cannot commit while an `Xact` below it is open on another coordinator.
+    ///
+    /// SHARD-v2 R60 M2: one that waits on an undecided `Xact` naming an owner past X8 is withdrawn, refused Busy
+    /// [`OWNER_UNREACHABLE`](crate::errors::OWNER_UNREACHABLE) naming it: healthy shards stall only on what names that owner.
     async fn decided_below(&self, version: Version) -> Result<()> {
         let mut committed = self.globals_committed.subscribe();
         loop {
-            if !self.lock().xacts.undecided_below(version) {
-                return Ok(());
+            {
+                let state = self.lock();
+                if !state.xacts.undecided_below(version) {
+                    return Ok(());
+                }
+                if let Some(shard) = state.xacts.undecided_naming(version, &state.unreachable) {
+                    return Err(loss::unreachable(shard));
+                }
             }
             if committed.changed().await.is_err() {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a global record waited on a cross-shard transaction"));

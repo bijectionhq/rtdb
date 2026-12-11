@@ -4114,7 +4114,8 @@ class ShellTests(unittest.TestCase):
             ("a further pause only lowers the held cut (SHARD-v2 R60 L7)",
              "pause.held_above.min(held_above)", ("pause.held_above.max(held_above)", "held_above")),
             (settled, ".is_some_and(|versions| !versions.is_empty()))", (".is_some_and(|versions| versions.len() > 1))",)),
-            (settled, "                None => Ok(()),\n                Some(shard) => Err(", ("                Some(_) => Ok(()),\n                None => Err(",)),
+            (settled, "                    None => Ok(()),\n                    Some(shard) => {", ("                    Some(_) => Ok(()),\n                    None => {",)),
+            (settled, "                        self.mark_unreachable(shard);\n", ("",)),
             ("a restore of shards pauses, and leaves the pause whatever it answered (SHARD-v2 R60 A1)",
              "        self.home.leave_restoring();\n        restored", ("        restored",)),
             ("a restore of shards pauses, and leaves the pause whatever it answered (SHARD-v2 R60 A1)",
@@ -4149,6 +4150,28 @@ class ShellTests(unittest.TestCase):
              ("                    cut,\n                    undone,\n                    cause: Vec::new(),\n                })",)),
             ("the restore cause is a family of its own file, so the Restored family keeps its schema id (SHARD-v2 R60 S7)",
              "(\"RESTORE_CAUSE\", \"restore_cause.proto\", \"RestoreCause\")", ("(\"RESTORE_CAUSE\", \"lineage.proto\", \"RestoreCause\")",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
+    def test_an_unreachable_owner_stalls_only_its_own_work(self):
+        # SHARD-v2 R60 M2: refusal of a new gating global and withdrawal of an armed one waiting on an owner past X8.
+        shell = "shard-unreachable"
+        for law, original, replacements in (
+            ("no gating global begins while an undecided Xact names an owner past X8 (SHARD-v2 R60 M2)",
+             "            state.check_reachable(&record)?;\n", ("",)),
+            ("an armed gating global waiting on an owner past X8 is withdrawn (SHARD-v2 R60 M2)",
+             "state.xacts.undecided_naming(version, &state.unreachable)", ("None::<ShardId>",)),
+            ("a withdrawn global still holds its record, so its drop releases its version as a hole and disarms it (SHARD-v2 R60 M2)",
+             "        if a20 {\n            self.home.decided_below(self.version).await?;\n        }\n        let record = self.record.take()",
+             ("        let record = self.record.take()",)),
+            ("only a loss record is exempt from the unreachable-owner refusal, which reads every undecided Xact (SHARD-v2 R60 M2)",
+             "        if exempt_from_a20(record) {\n            return Ok(());\n        }\n        match self.xacts.undecided_naming(Version(u64::MAX)",
+             ("        match self.xacts.undecided_naming(Version(u64::MAX)",
+              "        if exempt_from_a20(record) {\n            return Ok(());\n        }\n        match self.xacts.undecided_naming(Version(0)")),
+            ("an undecided Xact names an owner as its coordinator or a participant (SHARD-v2 R60 M2)",
+             "std::iter::once(&open.coordinator).chain(open.participants.iter())", ("std::iter::once(&open.coordinator)",)),
+            ("an owner waited on past X8 is marked unreachable (SHARD-v2 R60 M2)",
+             "        home.mark_unreachable(shard);\n", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
@@ -10989,7 +11012,7 @@ class ShellTests(unittest.TestCase):
             ("a gating global's append waits until every Xact below its version is decided",
              "if a20 {\n            self.home.decided_below(self.version).await?;\n        }\n", ""),
             ("a global record waits on the ledger until no Xact below its version is undecided",
-             "if !self.lock().xacts.undecided_below(version) {", "if true {"),
+             "if !state.xacts.undecided_below(version) {", "if true {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

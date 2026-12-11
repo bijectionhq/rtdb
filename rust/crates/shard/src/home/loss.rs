@@ -57,6 +57,8 @@ impl HomeState {
                 self.xacts.undo_by_cut(*shard, cut);
                 // V5′ "fenced past": every version granted to the lost shard's old epoch is a hole now.
                 self.outstanding.remove(shard);
+                // R60 M2: the declaration decided every transaction that held a global back on the lost owner.
+                self.unreachable.remove(shard);
             }
             _ => {}
         }
@@ -109,6 +111,44 @@ impl Home {
         self.lock().declared.clear();
         self.leave_restoring();
     }
+}
+
+/// The refusal of a gating global that would wait on an undecided `Xact` naming `shard`, an owner past X8 (R60 M2).
+pub(super) fn unreachable(shard: ShardId) -> Anomaly {
+    Anomaly::from_code(crate::errors::OWNER_UNREACHABLE,
+        "An owner past its slot window has an undecided cross-shard transaction this record would wait on; declare it lost, then retry")
+        .with_context("shard", shard.0.into())
+}
+
+impl HomeState {
+    /// Refuses `record`, a gating global about to take its version, where an undecided `Xact` names an owner past X8 (R60 M2): it
+    /// would arm the gate on every healthy shard and wait on a decision only the owner's declaration makes. A loss record never
+    /// waits on A20, so it is never refused.
+    pub(super) fn check_reachable(&self, record: &Record) -> Result<()> {
+        if exempt_from_a20(record) {
+            return Ok(());
+        }
+        match self.xacts.undecided_naming(Version(u64::MAX), &self.unreachable) {
+            Some(shard) => Err(unreachable(shard)),
+            None => Ok(()),
+        }
+    }
+}
+
+impl Home {
+    /// Records that an open cross-shard transaction waited on `shard` past X8 (`slot_window_max`), and alerts
+    /// `rtdb.shard/owner-unreachable` (R60 M2). Wakes every armed global waiting on A20, so one that waits on it is withdrawn.
+    pub fn mark_unreachable(&self, shard: ShardId) {
+        if shard == ShardId::HOME || !self.lock().unreachable.insert(shard) {
+            return;
+        }
+        tracing::error!(code = %crate::errors::OWNER_UNREACHABLE.name, shard = shard.0,
+            "An owner stayed silent past its slot window: gating globals that would wait on it are refused until it is declared lost or failed over");
+        self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+    }
+
+    /// The owners past X8 that home refuses gating globals on (R60 M2).
+    pub fn unreachable_owners(&self) -> Vec<ShardId> { self.lock().unreachable.iter().copied().collect() }
 }
 
 impl PendingGlobal {

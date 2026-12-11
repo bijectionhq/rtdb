@@ -483,6 +483,8 @@ pub async fn fail_over_stalled(
 ) -> Result<Vec<FailedOver>> {
     let mut failed = Vec::new();
     for shard in home.await_stalled(detection).await {
+        // SHARD-v2 R60 M2: waited on past X8, the owner is unreachable until a successor seat or its declaration answers for it.
+        home.mark_unreachable(shard);
         let Some(seat) = seats.get(&shard) else {
             return Err(invalid("A stalled shard has no seat to fail over"));
         };

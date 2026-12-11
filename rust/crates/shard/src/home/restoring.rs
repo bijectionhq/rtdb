@@ -110,12 +110,19 @@ impl Home {
         };
         match tokio::time::timeout(patience, wait).await {
             Ok(answer) => answer,
-            Err(_) => match self.lock().unsettled(owners).first() {
-                None => Ok(()),
-                Some(shard) => Err(Anomaly::from_code(crate::errors::OWNER_UNREACHABLE,
-                    "An owner did not settle its granted versions within the detection interval")
-                    .with_context("shard", shard.0.into())),
-            },
+            Err(_) => {
+                let first = self.lock().unsettled(owners).first().copied();
+                match first {
+                    None => Ok(()),
+                    Some(shard) => {
+                        // R60 M2: an owner that gives no keyed answer is unreachable.
+                        self.mark_unreachable(shard);
+                        Err(Anomaly::from_code(crate::errors::OWNER_UNREACHABLE,
+                            "An owner did not settle its granted versions within the detection interval")
+                            .with_context("shard", shard.0.into()))
+                    }
+                }
+            }
         }
     }
 }

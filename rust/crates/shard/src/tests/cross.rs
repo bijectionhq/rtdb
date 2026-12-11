@@ -448,3 +448,32 @@ async fn the_writes_ahead_of_a_transaction_share_its_grant_and_its_append() {
     let reply = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap();
     assert!(reply.grants[0].version > Version(grant.version.0 + 1), "the participant is granted above the transaction once its copy landed");
 }
+
+/// SHARD-v2 R60 M2 (unrun): past X8 for the coordinator of an undecided transaction, home begins no gating global that would wait
+/// on it (refused Busy `owner-unreachable`), and a global already armed and waiting on it is withdrawn: its version released as a
+/// hole. A loss record still begins, since it decides what A20 waits for. (Fixture guessed: `Stream` of an unplaced shard 2 is a
+/// gating global whose reach is shard 2 alone.)
+#[tokio::test]
+async fn past_x8_a_gating_global_waiting_on_the_silent_owner_is_refused_and_an_armed_one_withdrawn() {
+    let (database, _grant) = opened().await;
+    let stream = || Record::Shard(ShardRecord::Stream { shard: ShardId(2), database: uuid::Uuid::from_u128(0x22) });
+
+    let armed = database.home.begin_global(stream()).expect("an owner not yet past X8 holds nothing back");
+    let home = std::sync::Arc::clone(&database.home);
+    let waiting = tokio::spawn(async move { armed.commit().await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(!waiting.is_finished(), "A20: the global waits on the open transaction");
+
+    database.home.mark_unreachable(PARTICIPANT);
+    assert_eq!(home.unreachable_owners(), vec![PARTICIPANT]);
+    let withdrawn = tokio::time::timeout(Duration::from_secs(1), waiting).await.expect("the armed global is withdrawn").unwrap();
+    assert_eq!(withdrawn.unwrap_err().code, crate::errors::OWNER_UNREACHABLE);
+
+    let refused = database.home.begin_global(stream()).map(drop).unwrap_err();
+    assert_eq!(refused.code, crate::errors::OWNER_UNREACHABLE, "no new gating global arms on the silent owner");
+    assert_eq!(refused.context.get("shard").and_then(|shard| shard.as_u64()), Some(u64::from(PARTICIPANT.0)));
+
+    let c0 = database.home.stream_head(ShardId::HOME).unwrap_or(Version(0));
+    database.home.declare_owner_lost(PARTICIPANT, uuid::Uuid::from_u128(0x10), uuid::Uuid::from_u128(0x11), c0).await
+        .expect("a declaration is never refused by M2");
+}
