@@ -177,7 +177,9 @@ A supplied `identity` must be in the cell's account, and its CA must have an EC 
 The module composes Logkeeper's `logkeeper-cluster` module (`keepers.tf`) at the Logkeeper revision RTDB's `Cargo.lock` pins; re-pin its `ref` in the same commit as the lock.
 It places one keeper group per zone of `keepers.subnet_ids`, at least three, and those zones are the deployment's `keepers.zones`, where nodes read keeper hints.
 Keepers mint their identity from the cell CA at first boot and advertise it under `hint/<cell>/`, so there is no roster.
-Logkeeper owns the keepers' role; keepers hold no keys and store ciphertext only.
+Logkeeper owns the keepers' role and grants the owner-feed directory prefixes of the data pools registered in `node_pools`.
+Supply the deployment's keeper clock drift bound through `keepers.advance_directory_drift_ms` when defining those pools.
+Keepers hold no keys and store ciphertext only.
 The keepers admit the cell's node security group as their only client.
 `keepers.image_digest` must be the keeper image digest the release manifest names.
 

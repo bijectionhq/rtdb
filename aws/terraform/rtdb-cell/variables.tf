@@ -171,16 +171,18 @@ variable "keepers" {
       and that image's digest, which must be the one the release manifest names.
     - `q_ms`: the writer silence `q`, the deployment's `keepers.quietMs` and every keeper's `quiet_ms`.
     - `segment_expiry_secs`: every keeper's segment expiry, at least 60 · q.
+    - `advance_directory_drift_ms`: the deployment's keeper clock drift bound in whole milliseconds, required when node_pools is populated.
   EOT
   type = object({
-    subnet_ids            = list(string)
-    per_zone              = optional(number, 2)
-    instance_type         = optional(string, "i8g.large")
-    ami_id                = string
-    image_repository_name = string
-    image_digest          = string
-    q_ms                  = optional(number, 10000)
-    segment_expiry_secs   = optional(number, 21600)
+    subnet_ids                 = list(string)
+    per_zone                   = optional(number, 2)
+    instance_type              = optional(string, "i8g.large")
+    ami_id                     = string
+    image_repository_name      = string
+    image_digest               = string
+    q_ms                       = optional(number, 10000)
+    segment_expiry_secs        = optional(number, 21600)
+    advance_directory_drift_ms = optional(number)
   })
   validation {
     condition     = length(distinct(var.keepers.subnet_ids)) == length(var.keepers.subnet_ids) && length(var.keepers.subnet_ids) >= 3
@@ -193,6 +195,13 @@ variable "keepers" {
   validation {
     condition     = floor(var.keepers.segment_expiry_secs) == var.keepers.segment_expiry_secs && var.keepers.segment_expiry_secs * 1000 >= 60 * var.keepers.q_ms
     error_message = "Give keepers.segment_expiry_secs as whole seconds of at least 60 · q_ms."
+  }
+  validation {
+    condition = var.keepers.advance_directory_drift_ms == null ? length(var.node_pools) == 0 : (
+      var.keepers.advance_directory_drift_ms >= 0 &&
+      floor(var.keepers.advance_directory_drift_ms) == var.keepers.advance_directory_drift_ms
+    )
+    error_message = "Give keepers.advance_directory_drift_ms as the whole, nonnegative keeper clock drift bound when any node pool is configured."
   }
 }
 

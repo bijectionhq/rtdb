@@ -152,6 +152,13 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
     }
   }
   assert {
+    condition = (
+      local.keeper_advance_directory.pools == toset(keys(var.node_pools)) &&
+      local.keeper_advance_directory.drift_ms == 25
+    )
+    error_message = "The keeper advance directory uses the registered data pools and the configured drift bound."
+  }
+  assert {
     condition = length(local.member_head_swaps) == 2 && alltrue([
       for statement in local.member_register_policy :
       toset(statement.Resource) == toset([
@@ -187,10 +194,11 @@ variables {
   issuer_https_ca_pem = "-----BEGIN CERTIFICATE-----\nfunction-url-fixture\n-----END CERTIFICATE-----"
   aws_https_ca_pem   = "-----BEGIN CERTIFICATE-----\naws-api-fixture\n-----END CERTIFICATE-----"
   keepers = {
-    subnet_ids            = ["subnet-aaaaaaaa", "subnet-bbbbbbbb", "subnet-cccccccc"]
-    ami_id                = "ami-11111111"
-    image_repository_name = "logkeeper"
-    image_digest          = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    subnet_ids                 = ["subnet-aaaaaaaa", "subnet-bbbbbbbb", "subnet-cccccccc"]
+    ami_id                     = "ami-11111111"
+    image_repository_name      = "logkeeper"
+    image_digest               = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    advance_directory_drift_ms = 25
   }
   storage = { domain = "main", legal_erasure_bound = "P30D" }
   ingress = {

@@ -15,6 +15,8 @@
 -- An owner restores its known bindings before serving and refuses cross-pool reads when the binding is unknown or conflicting.
 -- The client checks every advance page entry's genesis domain.
 -- Read, Tail, held Tail, Replay, ReplayCursor and Routes preserve the keeper's typed refusal.
+-- The shipped cell passes every registered data pool and the deployment's keeper clock drift bound to the keeper advance directory.
+-- The keeper role may read and conditionally write those pool directory prefixes.
 -- An owner-feed Malformed is a definite, non-retryable refusal of the request.
 -- A keeper's Malformed on quorum and segment paths counts as unavailable.
 -- Corrupted reports failed integrity checks on evidence, order, reply shape or the expiry floor.

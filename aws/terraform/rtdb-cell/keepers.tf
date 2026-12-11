@@ -21,6 +21,7 @@ module "keepers" {
   image_digest              = var.keepers.image_digest
   client_security_group_ids = [aws_security_group.role["node"].id, aws_security_group.role["follower"].id]
   registers_bucket_name     = aws_s3_bucket.registers.bucket
+  advance_directory         = local.keeper_advance_directory
   pki = {
     ca_arn            = local.ca_arn
     signing_algorithm = local.signing_algorithm
@@ -33,6 +34,11 @@ module "keepers" {
 }
 
 locals {
+  keeper_advance_directory = length(var.node_pools) == 0 ? null : {
+    pools    = toset(keys(var.node_pools))
+    drift_ms = var.keepers.advance_directory_drift_ms
+  }
+
   # The pinned logkeeper-cluster module owns this listener on its keeper security group.
   keeper_client_port = 5448
   # The zones the keepers run in, one group each: where nodes read keeper hints (the deployment's `keepers.zones`).
