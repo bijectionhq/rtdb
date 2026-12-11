@@ -428,6 +428,9 @@ pub struct RowAddress {
     pub row_key: Vec<u8>,
 }
 
+/// The largest row key an explicit row-deadline edit can name.
+pub const MAX_ROW_DEADLINE_KEY_BYTES: usize = 4096;
+
 /// When and under which event a slot fired: the last component of its [`FiredKey`].
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct FiredPosition {

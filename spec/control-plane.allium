@@ -1596,6 +1596,7 @@ rule PendingRowDuesReadOnlyTheSelectedRows {
     -- A selection naming a table reads that table's [start, end) part; a selection naming no table names those keys of every table.
     -- Pages follow fired-key order and a continuation resumes strictly after the last fired key a page returned.
     -- The admitted PendingRowDues request decodes its database and selection before lookup, and the continuation remains bound to that selection, cell and pool.
+    -- R83: the size bounds admit every continuation and watermark the encoder issues, including the longest escaped fired key.
     when: PendingRowDuesRead(db, page)
 
     ensures:

@@ -390,9 +390,9 @@ pub fn row_deadline_receipt(
     edit: &RowDeadlineEdit, ordinal: usize, fingerprint: &Digest, time: Timestamp, position: Version,
 ) -> Result<RowDeadlineEdited, Refusal> {
     use crate::submit::DeadlineMinimumArm;
-    use rtdb_history::row_deadline::{Armed, CommitTimeTerms, Edit, valid_time, valid_role};
+    use rtdb_history::row_deadline::{Armed, CommitTimeTerms, Edit, MAX_ROW_DEADLINE_KEY_BYTES, valid_time, valid_role};
     let invalid = || Refusal::RowDeadline { mutation: ordinal };
-    if !valid_role(&edit.address.role) || edit.address.key.bytes.len() > 4096 { return Err(invalid()); }
+    if !valid_role(&edit.address.role) || edit.address.key.bytes.len() > MAX_ROW_DEADLINE_KEY_BYTES { return Err(invalid()); }
     let mutation_ordinal = u32::try_from(ordinal).map_err(|_| invalid())?;
     let relative_instant = |plus_micros| Instant::CommitTime { plus_micros }.at_commit(time);
     let slot_edit = edit.edit.resolve_relative(|terms| Some(match terms {

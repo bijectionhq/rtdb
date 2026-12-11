@@ -25,11 +25,11 @@ pub(crate) fn permit(digest: &[u8]) -> Result<(), Status> {
 
 pub(crate) fn row_deadline(edit: &proto::RowDeadlineEdit) -> Result<(), Status> {
     use proto::row_deadline_edit::Edit;
-    use rtdb_history::row_deadline::{valid_time, valid_role};
+    use rtdb_history::row_deadline::{MAX_ROW_DEADLINE_KEY_BYTES, valid_time, valid_role};
 
     let address = edit.address.as_ref().ok_or_else(|| invalid_request_status("missing row deadline address"))?;
     table(address.table.as_ref())?;
-    require(address.row_key.len() <= 4096 && valid_role(&address.purpose), "invalid row deadline address")?;
+    require(address.row_key.len() <= MAX_ROW_DEADLINE_KEY_BYTES && valid_role(&address.purpose), "invalid row deadline address")?;
     let event = |bytes: &[u8]| uuid::Uuid::from_slice(bytes).is_ok_and(|event| !event.is_nil());
     let valid = match edit.edit.as_ref() {
         Some(Edit::SetAtMicros(at)) => valid_time(*at),

@@ -1,12 +1,13 @@
 //! Parse-don't-validate `TryFrom<proto>` decoders for `rtdb.data.v1` requests (I09-54).
 
-use std::{collections::BTreeSet, marker::PhantomData, num::NonZeroU64, time::Duration};
+use std::{collections::BTreeSet, marker::PhantomData, num::NonZeroU64, sync::LazyLock, time::Duration};
 
 use bytes::{Buf, Bytes};
 use prost::Message;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_history::history_pin::FeedHoldRequest;
+use rtdb_history::row_deadline::{FiredKey, MAX_ROW_DEADLINE_KEY_BYTES, RowAddress};
 use rtdb_index::read_token::READ_ENVELOPE_BYTES;
 use rtdb_typed::changes::ChangeLimits;
 use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, error::{Anomaly, Code, IncorrectKind, Kind, Result}, id::TableRef};
@@ -529,6 +530,24 @@ pub(crate) struct DecodedPendingRowDues {
     pub(crate) limit: usize,
 }
 
+// Size the two protobuf envelopes with the longest input to the fired-key codec. Zero bytes
+// exercise its longest escaping. Both components of a typed table name fit MAX_NAME_BYTES.
+static PENDING_DUE_RESUME_BYTES: LazyLock<(usize, usize)> = LazyLock::new(|| {
+    let name = "\0".repeat(rtdb_typed::model::MAX_NAME_BYTES);
+    let row = RowAddress {
+        table: TableRef::new(&name, &name),
+        row_key: vec![0; MAX_ROW_DEADLINE_KEY_BYTES],
+    };
+    let after = Bytes::from(FiredKey::new(&row, 0, uuid::Uuid::nil()).into_bytes());
+    let selection_digest = Bytes::from_static(&[0; 32]);
+    let cursor = proto::PendingRowDuesCursor {
+        selection_digest: selection_digest.clone(), fired_root: Bytes::from_static(&[0; 32]),
+        through: u64::MAX, writer_epoch: u64::MAX, terminal: true, after: after.clone(),
+    };
+    let watermark = proto::PendingRowDuesWatermark { selection_digest, through: u64::MAX, after };
+    (cursor.encoded_len(), watermark.encoded_len())
+});
+
 impl TryFrom<proto::PendingRowDuesRequest> for DecodedPendingRowDues {
     type Error = Status;
 
@@ -536,9 +555,10 @@ impl TryFrom<proto::PendingRowDuesRequest> for DecodedPendingRowDues {
         let database = database(&request.database_id)?;
         let range = request.range.map(PendingDueRange::try_from).transpose()?;
         require_limit(request.limit <= 128, proto::refusal::LimitKind::PageSize, 128, "invalid pending row due page size")?;
-        require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 256),
+        let (cursor_bytes, watermark_bytes) = *PENDING_DUE_RESUME_BYTES;
+        require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= cursor_bytes),
             "invalid pending row due continuation")?;
-        require(request.watermark.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 256),
+        require(request.watermark.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= watermark_bytes),
             "invalid pending row due watermark")?;
         require(request.continuation.is_none() || request.watermark.is_none(),
             "a pending row due read resumes from a continuation or a watermark, not both")?;
@@ -721,7 +741,10 @@ mod tests {
             proto::PendingRowDuesRequest { place_hash: Some(proto::PlaceHashRange { start: 4, end: 4 }), ..request.clone() },
             proto::PendingRowDuesRequest { place_hash: Some(proto::PlaceHashRange { start: 0, end: (1 << 32) + 1 }), ..request.clone() },
             proto::PendingRowDuesRequest { watermark: Some(Bytes::new()), ..request.clone() },
-            proto::PendingRowDuesRequest { watermark: Some(Bytes::from(vec![1; 257])), ..request.clone() },
+            proto::PendingRowDuesRequest { watermark: Some(Bytes::from(vec![1; PENDING_DUE_RESUME_BYTES.1 + 1])), ..request.clone() },
+            proto::PendingRowDuesRequest {
+                watermark: None, continuation: Some(Bytes::from(vec![1; PENDING_DUE_RESUME_BYTES.0 + 1])), ..request.clone()
+            },
             proto::PendingRowDuesRequest { continuation: Some(Bytes::from_static(b"c")), ..request.clone() },
         ] {
             assert_eq!(DecodedPendingRowDues::try_from(refused).unwrap_err().code(), tonic::Code::InvalidArgument);

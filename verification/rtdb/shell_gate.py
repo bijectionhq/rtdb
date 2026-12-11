@@ -19334,6 +19334,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("adapter-window", law, original, (replacement,))
 
+    def test_pending_dues_accept_encoder_sized_resume_fields(self):
+        bounds = "pending dues size both envelopes with the maximum escaped fired key (R83)"
+        admission = "the pending dues request admits both encoder-sized resume fields (R83)"
+        for law, original, mutants in (
+            (bounds, "row_key: vec![0; MAX_ROW_DEADLINE_KEY_BYTES],",
+             ("row_key: vec![1; MAX_ROW_DEADLINE_KEY_BYTES],", "row_key: vec![0; 128],")),
+            (admission, "bytes.len() <= cursor_bytes", ("bytes.len() <= 256", "bytes.len() < cursor_bytes")),
+            (admission, "bytes.len() <= watermark_bytes", ("bytes.len() <= 256", "bytes.len() < watermark_bytes")),
+        ):
+            self.check_rejected_replacements("resumable-tokens", law, original, mutants)
+
     def test_commit_relative_deadlines_depend_on_the_ordered_commit_time(self):
         for law, original, mutants in (
             ("a selected deadline edit receives its commit time only after the ordered time is assigned",

@@ -376,6 +376,7 @@ An index page counts at most 1024 authorized entries and returns at most 128 due
 The due runner populates the family projection from existing exact-table fired index entries in bounded pages before prefix reads open.
 New fires, settles and restores maintain the family projection alongside the exact-table index.
 The pool watch reads the fired index by database for each change that advanced a fired root.
+The pending-dues continuation and watermark byte bounds use the fired-key codec on the maximum escaped address and account for each protobuf envelope's metadata (R83).
 `PoolFeed` maintains an opaque `FeedPosition` over LKVIEW-v1 range cursors: ranges close only on terminal `Successors`, merge successors wait until every intersecting predecessor is drained, and `keeper_floor` repair replays losslessly or surfaces explicit `Reset { reason: Gap }`.
 Cell.FeedPosition passes a decoded pool and interval selection to the feed and returns the same intervals in request order after checking feed authority.
 Unary PoolWatch and streaming Watch use the same decoded pool, selected intervals, starting position and database evidence.

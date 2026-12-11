@@ -352,6 +352,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pending_row_due_resume_fields_read_back_the_largest_escaped_row_address() {
+        use rtdb_history::row_deadline::{MAX_ROW_DEADLINE_KEY_BYTES, RowAddress};
+
+        let table = TableRef::new("app", "t".repeat(rtdb_typed::model::MAX_NAME_BYTES));
+        let row = RowAddress { table, row_key: vec![0; MAX_ROW_DEADLINE_KEY_BYTES] };
+        let after = FiredKey::new(&row, i64::MAX, Uuid::from_u128(1));
+        let request = proto::PendingRowDuesRequest {
+            database_id: Bytes::from_static(&[1; 16]), owner: Some(0), ..Default::default()
+        };
+        let binding = selection_binding(&DecodedPendingRowDues::try_from(request.clone()).unwrap(), "pool", "cell");
+        let position = PendingRowPosition {
+            root: [2; 32], cut: u64::MAX, writer_epoch: u64::MAX, terminal: true, after: after.clone(),
+        };
+        let continuation = encode_cursor(position.clone(), binding.clone());
+        assert!(continuation.len() > 256);
+        let decoded = DecodedPendingRowDues::try_from(proto::PendingRowDuesRequest {
+            continuation: Some(continuation), ..request.clone()
+        }).unwrap();
+        assert_eq!(decode_cursor(&decoded.continuation.unwrap(), &binding), Ok(position));
+
+        let position = PendingWatermark { cut: u64::MAX, after };
+        let watermark = encode_watermark(position.clone(), binding.clone());
+        assert!(watermark.len() > 256);
+        let decoded = DecodedPendingRowDues::try_from(proto::PendingRowDuesRequest {
+            watermark: Some(watermark), ..request
+        }).unwrap();
+        assert_eq!(decode_watermark(&decoded.watermark.unwrap(), &binding), Ok(position));
+    }
+
+    #[test]
     fn pending_row_due_continuations_bind_the_database_range_and_terminal_position() {
         let request = proto::PendingRowDuesRequest {
             database_id: Bytes::from_static(&[1; 16]),
