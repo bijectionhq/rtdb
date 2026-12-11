@@ -140,6 +140,13 @@ impl Held {
     /// What a spend of this bound that does not fit after the reclaim does: the writer's clearance decides (R45).
     const fn on_full(&self) -> OnFull { if self.cleared { OnFull::Refuse } else { OnFull::Owe } }
 
+    fn settle_block(&mut self, owner: u64, before: BlockRow, after: BlockRow) {
+        if after != before {
+            self.moved.insert(owner);
+        }
+        self.blocks.insert(owner, after);
+    }
+
     /// `owner`'s block, read once. A block row is written whenever a parent lists its owner, so a listed owner whose block reads as
     /// absent lies where this read did not reach, and is unread.
     fn block<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey, owner: u64, listed: bool) -> Result<BlockRow, Unread> {
@@ -417,8 +424,16 @@ fn judge_group<V: Predecessor>(
         let peak = prefixes.iter().copied().max().unwrap_or(0);
         if peak > 0 {
             let local = if state.spends.len() == 1 {
-                let owner = *state.spends.keys().next().expect("one spending owner");
-                state.block(view, key, owner, false)?.live_headroom(state.max, view.time)
+                let (&owner, &net) = state.spends.first_key_value().expect("one spending owner");
+                let block = state.block(view, key, owner, false)?;
+                let live = block.live_headroom(state.max, view.time);
+                if peak <= i128::from(live) && let Ok(net) = i64::try_from(net)
+                    && let Ok(after) = block.spend(net, state.max, view.time)
+                {
+                    state.settle_block(owner, block, after);
+                    return Ok(None);
+                }
+                live
             } else {
                 0
             };
@@ -606,10 +621,7 @@ fn judge_bound<V: Predecessor>(
         loop {
             match ledger::judge(owner, block, delta, bound.max, view.time, parent.as_ref(), others.as_ref(), bound.on_full()) {
                 Judged::Local(after) => {
-                    if after != block {
-                        bound.moved.insert(owner);
-                    }
-                    bound.blocks.insert(owner, after);
+                    bound.settle_block(owner, block, after);
                     break;
                 }
                 Judged::Borrowed { bound: lent, block } => {

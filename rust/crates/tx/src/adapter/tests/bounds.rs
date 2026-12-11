@@ -287,6 +287,29 @@ fn at_one_owner_a_first_spend_borrows_from_the_parent_at_home_and_the_next_is_a_
 }
 
 #[test]
+fn a_cleared_cross_label_debit_spends_its_live_block_without_a_total_guard() {
+    let def = group_clearance_definition();
+    let IndexKind::Total { bound: Some(declared), .. } = &def.indexes[0].kind else { unreachable!() };
+    let mut clearance = seat(b"clearance", 0);
+    clearance.columns.insert("scopes".into(), Value::Binary(CLEARED.0.to_vec()));
+    let key = BoundKey::of(&seats(), "charges", declared, &clearance);
+    let mut held = view(2, "amount", &[clearance]);
+    held.definitions.insert(seats(), Defined::fresh(def));
+    held.bounds_unread.insert(key.parent_key());
+    held.owners.insert(seat(b"debit", 0).key(), 7);
+    with_block(&mut held, &key, 7, &BlockRow { spent: 0, headroom: 2, lease_until: ALIVE, lent_under: 2 });
+
+    let (parent, blocks) = moved(&writes(&held, vec![put_seat(b"debit", 2)]));
+    assert_eq!(parent, None);
+    assert_eq!(blocks, [(7, BlockRow { spent: 2, headroom: 0, lease_until: ALIVE, lent_under: 2 })].into());
+
+    let exceeds_block_before_refund = submit(vec![put_seat(b"debit", 3), put_seat(b"debit", 2)]);
+    assert_eq!(decide(&held, &exceeds_block_before_refund).unwrap_err(), Refusal::BoundUnread {
+        keys: vec![(bound::bounds_table().table, key.parent_key())],
+    });
+}
+
+#[test]
 fn a_spend_past_the_bound_refuses_capacity_exceeded_and_a_refund_is_never_refused() {
     let mut full = view(2, "", &[seat(b"a", 1), seat(b"b", 1)]);
     with_parent(&mut full, &key(2, ""), &BoundRow { max: 2, free: 0, debt: 0, blocks: [(0, 2)].into(), asked: Default::default() });

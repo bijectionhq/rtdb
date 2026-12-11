@@ -62,6 +62,9 @@ A token update first influences subsequent decisions and leaves the escrow ident
 Submit, Stage and Publish carry an optional `reader_scope_token` under the database's explicit `assert-reader-scope` right.
 An absent assertion, a principal without that right, or a token outside the declared set receives least bound clearance.
 An uncleared debit that exceeds the bound commits using escrow debt and discloses no fit bit.
+A cleared debit can settle against one owner's live escrow block without an application guard on the Total.
+The fast path checks the selected arm's peak prefix and applies its net debit to the block without a parent read.
+An uncovered peak still uses the bound's common-cut headroom for first-crossing judgement.
 A total can declare `IndexDef.Total.Bound.max = 0`, which gives its groups zero reclaimable headroom.
 A positive spend then fails fit, a nonpositive spend fits, and a cleared refusal records zero headroom at the first positive prefix.
 The judge uses the ordinary clearance, escrow and arm selection rules at zero, including if a redefine lowered the maximum to zero.
