@@ -140,6 +140,8 @@ use "./read.allium" as read
 -- Either count or duration above either limit refuses ReservationStockExhausted without issuing a turn or consuming the conflict.
 -- The refusal identifies the exhausted stock and whether the holder-label or the database tier limit applies.
 -- A replay of the same redemption returns the original grant without taking another charge.
+-- At N > 1 Home charges every fresh grant of its book by the same live policy and both stocks, after the replay lookup and under the lock that issues the sequence, against every turn its book holds live including records still in flight.
+-- A Home that takes over charges each restored turn the full lease its Redeemed record carries, and a settled or lapsed turn releases its charge once.
 
 value RetryKey {
     namespace: String

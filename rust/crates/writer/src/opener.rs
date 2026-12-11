@@ -90,6 +90,7 @@ pub trait ReservationLimitsReader: Send + Sync {
     async fn read(&self, cell: &Cell, db: Db) -> Result<Option<ChargingLimits>>;
 }
 
+#[derive(Clone)]
 pub enum ReservationPolicy {
     Fixed(Option<ChargingLimits>),
     Controlled(Arc<dyn ReservationLimitsReader>),

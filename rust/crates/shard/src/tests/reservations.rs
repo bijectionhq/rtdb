@@ -44,8 +44,19 @@ fn ask<'a>(principal: u8, turn: &'a Turn, now: i64, changes: &'a BTreeMap<TableN
     TurnAsk { database: DATABASE, principal: [principal; 32], turn, now: Timestamp(now), changes, delta }
 }
 
-fn limits() -> rtdb_typed::reservation::Limits {
-    rtdb_typed::reservation::Limits { outstanding: NonZeroU32::new(8).unwrap(), attempt_lease_micros: NonZeroU64::new(1_000).unwrap() }
+/// The deployment's policy: eight turns of one attempt lease each, which neither stock binds below.
+fn limits() -> rtdb_writer::turns::ReservationLimitsSource {
+    stocked(8, 8_000, 8, 8_000)
+}
+
+/// A fixed policy of a 1 000 µs attempt lease, `holder` turns and `holder_lease` µs per holder label, and `tier` turns and
+/// `tier_lease` µs for the database.
+fn stocked(holder: u32, holder_lease: u64, tier: u32, tier_lease: u64) -> rtdb_writer::turns::ReservationLimitsSource {
+    use rtdb_typed::reservation::{ChargingLimits, StockLimit};
+    let stock = |count, lease| StockLimit { count: NonZeroU32::new(count).unwrap(), lease_micros: NonZeroU64::new(lease).unwrap() };
+    rtdb_writer::turns::ReservationLimitsSource::fixed(Some(ChargingLimits {
+        attempt_lease_micros: NonZeroU64::new(1_000).unwrap(), holder: stock(holder, holder_lease), tier: stock(tier, tier_lease),
+    }))
 }
 
 /// A database whose shard 1 owns the quarter from `0x40` and writes its own log, so home holds a durable lease (guessed: the
@@ -55,7 +66,7 @@ async fn booked() -> Database {
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     database.port(ShardId(1)).await;
     database.home.ensure_lease().await.unwrap();
-    database.home.set_reservation_limits(limits());
+    database.home.set_reservation_policy(limits());
     database
 }
 
@@ -113,7 +124,7 @@ async fn taken_over(database: &Database) -> Arc<Home> {
     let resumed = reseat_in_memory_home(&database.home, &database.log, DbHead::genesis([1; 16])).unwrap();
     resumed.registered(ShardId(1));
     resumed.ensure_lease().await.unwrap();
-    resumed.set_reservation_limits(limits());
+    resumed.set_reservation_policy(limits());
     resumed
 }
 
@@ -388,7 +399,7 @@ async fn a_caller_whose_clock_stands_still_cannot_keep_a_turn_alive_past_the_wit
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     database.port(ShardId(1)).await;
     database.home.ensure_lease().await.unwrap();
-    database.home.set_reservation_limits(limits());
+    database.home.set_reservation_policy(limits());
 
     let authority = crate::HomeTurns::new(Arc::clone(&database.home));
     let held = authority.reserve(conflict(1, b"a"), ClassToken([1; 32]), Timestamp(500)).await.unwrap();
@@ -397,4 +408,74 @@ async fn a_caller_whose_clock_stands_still_cannot_keep_a_turn_alive_past_the_wit
     lower.store(600, std::sync::atomic::Ordering::SeqCst);
     let lapsed = authority.check_turn([1; 32], &turn).unwrap_err();
     assert_eq!(lapsed.code, rtdb_tx::errors::RESERVATION_EXPIRED, "the witnessed bound lapses a turn whatever clock the caller reads");
+}
+
+/// SHARD-v2 R40 (wr-order handoff): home charges each fresh redemption against both stocks of the live policy, after the replay
+/// lookup. The holder label (principal and class) and the database tier each refuse in count and in lease time with the typed
+/// stock exhaustion; a replay of a granted conflict is answered even with every stock spent; a settled turn releases its charge
+/// once; and a home that takes over charges the original lease the `Redeemed` record carries. (Guessed fixture: predecessor 0 is of
+/// the database's one incarnation; the policy is fixed rather than read from Control.) Unrun.
+#[tokio::test]
+async fn home_charges_both_stocks_after_the_replay_lookup_and_releases_them_once() {
+    use rtdb_typed::reservation::Refusal;
+    use rtdb_value::error::{ReservationLimit, ReservationStock, ReservationStockExhaustion};
+
+    let exhausted = |error: rtdb_value::error::Anomaly, stock, limit| {
+        let expected = rtdb_tx::transact::reservation_refused(Refusal::StockExhausted(ReservationStockExhaustion { stock, limit }));
+        assert_eq!((error.code, error.to_string()), (expected.code, expected.to_string()),
+            "the refusal names the exhausted stock and the limit that set it");
+    };
+    let class = ClassToken([1; 32]);
+    let other = ClassToken([2; 32]);
+
+    // Holder count: one live turn per holder label, three for the database.
+    let database = booked().await;
+    database.home.set_reservation_policy(stocked(1, 8_000, 3, 8_000));
+    let held = database.home.redeem_conflict(deciding(1, b"a", 1), class, Timestamp(10), Timestamp(5_000)).await.unwrap();
+    exhausted(database.home.redeem_conflict(deciding(1, b"b", 2), class, Timestamp(11), Timestamp(5_000)).await.unwrap_err(),
+        ReservationStock::Count, ReservationLimit::HolderLabel);
+    database.home.redeem_conflict(deciding(1, b"c", 3), other, Timestamp(12), Timestamp(5_000)).await
+        .expect("another class of the same principal is another holder label");
+    database.home.redeem_conflict(deciding(2, b"d", 4), class, Timestamp(13), Timestamp(5_000)).await
+        .expect("another principal of the same class is another holder label");
+    // Tier count: the database's three turns are live.
+    exhausted(database.home.redeem_conflict(deciding(3, b"e", 5), class, Timestamp(14), Timestamp(5_000)).await.unwrap_err(),
+        ReservationStock::Count, ReservationLimit::Tier);
+    // A replay is answered before any stock is judged, and spends nothing.
+    let replayed = database.home.redeem_conflict(deciding(1, b"a", 1), class, Timestamp(15), Timestamp(5_000)).await.unwrap();
+    assert_eq!(replayed.ticket.sequence(), held.ticket.sequence(), "a lost reply replays its grant with every stock spent");
+    // Settlement releases the holder's charge once; the refusals above recorded nothing and hold no charge.
+    database.port(ShardId::HOME).await.finish_turn(&held.ticket).await.unwrap();
+    database.port(ShardId::HOME).await.finish_turn(&held.ticket).await.unwrap();
+    database.home.redeem_conflict(deciding(1, b"b", 6), class, Timestamp(16), Timestamp(5_000)).await
+        .expect("the settled turn released its holder and tier charge");
+    exhausted(database.home.redeem_conflict(deciding(4, b"f", 7), class, Timestamp(17), Timestamp(5_000)).await.unwrap_err(),
+        ReservationStock::Count, ReservationLimit::Tier);
+
+    // Lease time: each turn is charged its admitted lease (at most the 1 000 µs attempt lease); the holder label holds 1 500 µs and
+    // the tier 2 500 µs.
+    let database = booked().await;
+    database.home.set_reservation_policy(stocked(8, 1_500, 8, 2_500));
+    let first = database.home.redeem_conflict(deciding(1, b"a", 1), class, Timestamp(10), Timestamp(50_000)).await.unwrap();
+    assert_eq!(first.lease_micros, 1_000);
+    exhausted(database.home.redeem_conflict(deciding(1, b"b", 2), class, Timestamp(11), Timestamp(50_000)).await.unwrap_err(),
+        ReservationStock::LeaseTime, ReservationLimit::HolderLabel);
+    database.home.redeem_conflict(deciding(1, b"b", 3), class, Timestamp(11), Timestamp(11 + 400)).await
+        .expect("a deadline that shortens the lease to 400 µs fits the holder's remaining 500 µs");
+    database.home.redeem_conflict(deciding(2, b"c", 4), class, Timestamp(12), Timestamp(12 + 1_000)).await
+        .expect("another holder label: the tier holds 1 400 µs of 2 500 µs, so 1 000 µs more fits");
+    exhausted(database.home.redeem_conflict(deciding(3, b"d", 5), class, Timestamp(13), Timestamp(13 + 200)).await.unwrap_err(),
+        ReservationStock::LeaseTime, ReservationLimit::Tier);
+
+    // A home that takes over charges each restored turn the original lease its `Redeemed` record carries, not what remains of it:
+    // at 900 the first turn still holds its whole 1 000 µs, so 600 µs more exceeds the holder label (110 µs remaining would not).
+    let resumed = taken_over(&database).await;
+    resumed.set_reservation_policy(stocked(8, 1_500, 8, 2_500));
+    exhausted(resumed.redeem_conflict(deciding(1, b"e", 6), class, Timestamp(900), Timestamp(900 + 600)).await.unwrap_err(),
+        ReservationStock::LeaseTime, ReservationLimit::HolderLabel);
+
+    let disabled = booked().await;
+    disabled.home.set_reservation_policy(rtdb_writer::turns::ReservationLimitsSource::fixed(None));
+    assert_eq!(disabled.home.redeem_conflict(deciding(1, b"a", 1), class, Timestamp(10), Timestamp(500)).await.unwrap_err().code,
+        rtdb_tx::errors::RESERVATION_DISABLED, "a disabled policy grants nothing fresh");
 }

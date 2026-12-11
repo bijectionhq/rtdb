@@ -1572,6 +1572,8 @@ impl ShardedCore for WriterCore {
         let chain = self.flush_read().chain_from();
         let runtime = self.shard_runtime()?;
         let (home, log, mut home_writer, factory) = runtime.into_parts();
+        // Home charges every grant against the deployment's live policy, read as the single-log writer reads it (SHARD-v2 R40).
+        home.set_reservation_policy(self.reservation_limits_source());
         let family = Arc::clone(factory.family());
         // Home's own frames count toward its own `U` like any shard's (SHARD-v2 §2).
         let home_gate = Arc::new(UnpublishedGate::new(Arc::clone(&home) as Arc<dyn ShardPort>, self.options().limits.unpublished_bytes));

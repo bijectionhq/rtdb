@@ -13,9 +13,9 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_typed::reservation::{AfterConflict, Check, ClassToken, Grant, Limits, Ticket, Turn};
+use rtdb_typed::reservation::{AfterConflict, ChargingLimits, Check, ClassToken, Grant, Limits, StockLimit, Ticket, Turn};
 use rtdb_value::{error::Result, hash::Digest, timestamp::Timestamp};
-use rtdb_writer::turns::{TurnAuthority, TurnClock};
+use rtdb_writer::turns::{ReservationLimitsSource, TurnAuthority, TurnClock};
 
 use super::Home;
 
@@ -50,5 +50,16 @@ impl TurnAuthority for HomeTurns {
 
     fn end_turn(&self, ticket: &Ticket) { self.home.finish_turn(ticket) }
 
-    fn set_limits(&self, limits: Limits) { self.home.set_reservation_limits(limits) }
+    /// Fixes home's policy at `limits`: the turn count and attempt lease, with stocks that bind nothing beyond them (every turn
+    /// holds at most one attempt lease). The live deployment policy replaces it at the runtime's start ([`Home::set_reservation_policy`]).
+    fn set_limits(&self, limits: Limits) { self.home.set_reservation_policy(ReservationLimitsSource::fixed(Some(turn_only(limits)))) }
+}
+
+/// The charging policy that admits exactly what `limits` admits.
+fn turn_only(limits: Limits) -> ChargingLimits {
+    let stock = StockLimit {
+        count: limits.outstanding,
+        lease_micros: limits.attempt_lease_micros.saturating_mul(std::num::NonZeroU64::from(limits.outstanding)),
+    };
+    ChargingLimits { attempt_lease_micros: limits.attempt_lease_micros, holder: stock, tier: stock }
 }

@@ -42,6 +42,35 @@ pub trait TurnAuthority: Send + Sync {
     fn set_limits(&self, limits: Limits);
 }
 
+/// The deployment's live reservation policy for one database (SHARD-v2 R40): the holder and tier stocks and the attempt lease,
+/// fixed by the opener or read from the cell's Control record before each fresh grant. An already issued grant keeps its
+/// original charge, so a policy change never reprices a live turn.
+#[derive(Clone)]
+pub struct ReservationLimitsSource {
+    policy: crate::ReservationPolicy,
+    /// The cell whose Control record holds a controlled policy; `None` on an unseated writer, which reads no controlled policy.
+    cell: Option<rtdb_store::register::Cell>,
+    db: rtdb_store::register::Db,
+}
+
+impl ReservationLimitsSource {
+    /// A policy fixed for the life of the authority (`None`: reservations are disabled).
+    pub fn fixed(limits: Option<rtdb_typed::reservation::ChargingLimits>) -> Self {
+        Self { policy: crate::ReservationPolicy::Fixed(limits), cell: None, db: rtdb_store::register::Db(uuid::Uuid::nil()) }
+    }
+
+    /// The policy in force now. `None` disables a fresh grant; a replay never asks.
+    pub async fn read(&self) -> Result<Option<rtdb_typed::reservation::ChargingLimits>> {
+        match &self.policy {
+            crate::ReservationPolicy::Fixed(limits) => Ok(*limits),
+            crate::ReservationPolicy::Controlled(reader) => {
+                let cell = self.cell.as_ref().ok_or_else(rtdb_log::no_writer)?;
+                reader.read(cell, self.db).await
+            }
+        }
+    }
+}
+
 /// The in-process authority and configured limits of the single-log writer.
 #[derive(Default)]
 pub(crate) struct LocalTurns {
@@ -163,15 +192,16 @@ impl super::WriterCore {
     }
 
     async fn reservation_limits(&self) -> Result<Option<rtdb_typed::reservation::ChargingLimits>> {
-        use rtdb_store::register::{Cell, Db};
+        self.reservation_limits_source().read().await
+    }
 
-        match &self.options.reservation_policy {
-            crate::ReservationPolicy::Fixed(limits) => Ok(*limits),
-            crate::ReservationPolicy::Controlled(reader) => {
-                let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-                let cell = Cell::new(seat.log.db.cell.as_str());
-                reader.read(&cell, Db(self.options.database)).await
-            }
+    /// Where this database's ordering authority reads its live stock policy before each fresh grant (SHARD-v2 R40): the
+    /// single-log writer here, and Home at N > 1 for every redemption it records, local or forwarded by a remote owner.
+    pub fn reservation_limits_source(&self) -> ReservationLimitsSource {
+        ReservationLimitsSource {
+            policy: self.options.reservation_policy.clone(),
+            cell: self.db_log.seat().map(|seat| rtdb_store::register::Cell::new(seat.log.db.cell.as_str())),
+            db: rtdb_store::register::Db(self.options.database),
         }
     }
 

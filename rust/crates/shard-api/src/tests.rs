@@ -236,12 +236,14 @@ async fn a_remote_turn_is_reserved_checked_and_ended_over_the_wire() {
     use std::{collections::BTreeMap, num::{NonZeroU32, NonZeroU64}};
     use rtdb_index::section::IndexDelta;
     use rtdb_shard::{ReserveAsk, TurnAsk, reservation::{AfterConflict, ClassToken, Footprint, Turn}};
-    use rtdb_typed::{filter::{Predicate, ValidSelect}, model::{Row, TableName, ValidTime}, reservation::Limits, submit::TableChanges};
+    use rtdb_typed::{filter::{Predicate, ValidSelect}, model::{Row, TableName, ValidTime}, reservation::{ChargingLimits, StockLimit}, submit::TableChanges};
 
     let endpoint = endpoint();
-    endpoint.home().set_reservation_limits(Limits {
-        outstanding: NonZeroU32::new(8).unwrap(), attempt_lease_micros: NonZeroU64::new(1_000).unwrap(),
-    });
+    endpoint.home().set_reservation_policy(rtdb_writer::turns::ReservationLimitsSource::fixed(Some(ChargingLimits {
+        attempt_lease_micros: NonZeroU64::new(1_000).unwrap(),
+        holder: StockLimit { count: NonZeroU32::new(8).unwrap(), lease_micros: NonZeroU64::new(8_000).unwrap() },
+        tier: StockLimit { count: NonZeroU32::new(8).unwrap(), lease_micros: NonZeroU64::new(8_000).unwrap() },
+    })));
     endpoint.home().ensure_lease().await.unwrap();
     let writer = client(&endpoint, CallerRole::Shard(ShardId(1)));
     let items = TableName::new("app", "items").unwrap();
@@ -288,12 +290,14 @@ async fn a_remote_turn_is_reserved_checked_and_ended_over_the_wire() {
 async fn a_remote_redemption_is_single_use_over_the_wire() {
     use std::num::{NonZeroU32, NonZeroU64};
     use rtdb_shard::{ReserveAsk, reservation::{AfterConflict, ClassToken, ConflictId, Footprint}};
-    use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName, reservation::Limits};
+    use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName, reservation::{ChargingLimits, StockLimit}};
 
     let endpoint = endpoint();
-    endpoint.home().set_reservation_limits(Limits {
-        outstanding: NonZeroU32::new(8).unwrap(), attempt_lease_micros: NonZeroU64::new(1_000).unwrap(),
-    });
+    endpoint.home().set_reservation_policy(rtdb_writer::turns::ReservationLimitsSource::fixed(Some(ChargingLimits {
+        attempt_lease_micros: NonZeroU64::new(1_000).unwrap(),
+        holder: StockLimit { count: NonZeroU32::new(8).unwrap(), lease_micros: NonZeroU64::new(8_000).unwrap() },
+        tier: StockLimit { count: NonZeroU32::new(8).unwrap(), lease_micros: NonZeroU64::new(8_000).unwrap() },
+    })));
     endpoint.home().ensure_lease().await.unwrap();
     let (one, two) = (client(&endpoint, CallerRole::Shard(ShardId(1))), client(&endpoint, CallerRole::Shard(ShardId(2))));
     let predicate = Predicate {

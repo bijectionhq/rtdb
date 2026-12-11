@@ -299,6 +299,12 @@ pub struct LiveReservation {
     lease_micros: Option<u64>,
 }
 
+impl LiveReservation {
+    /// The lease this turn was charged at its grant (SHARD-v2 R40), which it holds of both stocks while it lives; `None` for a
+    /// turn recorded `Reserved`, which holds what remains of its lease.
+    pub fn lease_micros(&self) -> Option<u64> { self.lease_micros }
+}
+
 /// A durable grant receipt, with its original charge of one reservation and `lease_micros` of lease time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReservationRedemption {

@@ -2710,8 +2710,10 @@ class ShellTests(unittest.TestCase):
              "Some(reader) => ReservationPolicy::Controlled(Arc::clone(reader)),", "Some(_) => ReservationPolicy::Fixed(self.reservation_limits),"),
             ("a fresh single-log grant reads its own database policy after deciding replay",
              "let limits = self.reservation_limits().await?", "let limits = None"),
-            ("a fresh single-log grant reads its own database policy after deciding replay",
-             "reader.read(&cell, Db(self.options.database)).await", "reader.read(&cell, Db(other)).await"),
+            ("the database policy is read from its own cell's Control record, by the single-log writer and by Home alike (SHARD-v2 R40)",
+             "db: rtdb_store::register::Db(self.options.database),", "db: rtdb_store::register::Db(uuid::Uuid::nil()),"),
+            ("the database policy is read from its own cell's Control record, by the single-log writer and by Home alike (SHARD-v2 R40)",
+             "reader.read(cell, self.db).await", "Ok(None)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(shell, "the pool cell service never routes the reservation limit edit",
@@ -7886,7 +7888,7 @@ class ShellTests(unittest.TestCase):
              "lapsed.into_iter().map(|sequence| (sequence, ReservationEvent::Lapsed))",
              ("lapsed.into_iter().map(|sequence| (sequence, ReservationEvent::Ended))", "lapsed.into_iter().take(0).map(|sequence| (sequence, ReservationEvent::Lapsed))")),
             ("the book is replayed from the turns the log's records hold live, never dropped (SHARD-v2 R40, V9′)",
-             "Ok(turn) => reservations.book.restore(sequence, turn),", ("Ok(turn) => drop((sequence, turn)),",)),
+             "reservations.book.restore(sequence, restored);", ("drop((sequence, restored));",)),
             ("the book resumes above the newest durable lease bound (SHARD-v2 R40, V9′)",
              "reservations.book.resume_above(placement.lease().map_or(0, |lease| lease.through_reservation));",
              ("reservations.book.resume_above(0);",)),
@@ -18457,6 +18459,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_home_charges_both_stocks_of_the_live_policy(self):
+        shell = "reservation-order"
+        for law, original, mutants in (
+            ("home charges every fresh grant against both stocks of the live policy, judged under its lock against every live turn, "
+             "records in flight included (SHARD-v2 R40)",
+             "match limits.require_stock(proposed, live) {", ("match Ok::<(), Refusal>(drop((proposed, live))) {",)),
+            ("home charges every fresh grant against both stocks of the live policy, judged under its lock against every live turn, "
+             "records in flight included (SHARD-v2 R40)",
+             "let live = state.reservations.charges(now);", ("let live = Vec::<LiveCharge>::new();",)),
+            ("home charges every fresh grant against both stocks of the live policy, judged under its lock against every live turn, "
+             "records in flight included (SHARD-v2 R40)",
+             "state.reservations.leases.insert(grant.ticket.sequence(), grant.lease_micros);", ("drop(grant);",)),
+            ("a live turn holds the lease it was charged at its grant, never only what remains of it (SHARD-v2 R40)",
+             "lease_micros: self.leases.get(&sequence).copied().unwrap_or(turn.lapse.0.abs_diff(now.0)),",
+             ("lease_micros: turn.lapse.0.abs_diff(now.0),",)),
+            ("a resumed home charges each restored turn the lease its grant was charged, which a Redeemed record carries (SHARD-v2 R40)",
+             "reservations.leases.insert(sequence, lease);", ("drop((sequence, lease));",)),
+            ("a redemption's replay is answered before the live policy is read, and spends nothing (SHARD-v2 R40)",
+             "if let Some(id) = redeeming && let Some(replayed) = self.redemption_replay(id, caller)? {",
+             ("if let Some(id) = redeeming && let Some(replayed) = None::<Grant>.filter(|_| id.attempt == caller) {",)),
+            ("a shard runtime's home charges its grants by the database's live policy (SHARD-v2 R40)",
+             "home.set_reservation_policy(self.reservation_limits_source());", ("drop(&home);",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_ticket_redeems_once_at_home_and_a_staged_publish_takes_its_turn(self):
         shell = "reservation-order"
         for law, original, mutants in (
@@ -18468,9 +18495,9 @@ class ShellTests(unittest.TestCase):
             ("a redemption is judged by the one rule the single-log writer shares: the same attempt of the same caller replays its original grant, live, settled or lapsed, and any other caller is refused, before any limit or lease (SHARD-v2 R40)",
              "match state.meta.shard_placement().redemption_state(id, caller) {", ("match RedemptionState::Fresh {",)),
             ("a redemption is judged by the one rule the single-log writer shares: the same attempt of the same caller replays its original grant, live, settled or lapsed, and any other caller is refused, before any limit or lease (SHARD-v2 R40)",
-             "RedemptionState::Replay(receipt) => return Ok(receipt.grant(cut.basis.database_id())),", ("RedemptionState::Replay(_) => {}",)),
+             "RedemptionState::Replay(receipt) => Ok(Some(receipt.grant(cut.basis.database_id()))),", ("RedemptionState::Replay(_) => Ok(None),",)),
             ("a redemption is judged by the one rule the single-log writer shares: the same attempt of the same caller replays its original grant, live, settled or lapsed, and any other caller is refused, before any limit or lease (SHARD-v2 R40)",
-             "RedemptionState::Refused => return Err(already_redeemed()),", ("RedemptionState::Refused => {}",)),
+             "RedemptionState::Refused => Err(already_redeemed()),", ("RedemptionState::Refused => Ok(None),",)),
 
             ("a redemption is one Redeemed record that grants the turn and consumes the identity together (SHARD-v2 R40)",
              "Some(id) => ReservationEvent::Redeemed {",

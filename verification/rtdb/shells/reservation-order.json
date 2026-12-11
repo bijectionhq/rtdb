@@ -5,7 +5,8 @@
         "rust/crates/writer/src/multi/turns.rs"
       ],
       "require": {
-        "a fresh single-log grant reads its own database policy after deciding replay": "(?s)RedemptionState::Replay\\(receipt\\) => return Ok\\(receipt\\.grant\\(basis\\.database_id\\(\\)\\)\\),.*?RedemptionState::Fresh => \\{\\}\\s*\\}\\s*let limits = self\\.reservation_limits\\(\\)\\.await\\?\\.ok_or_else\\(\\|\\| rtdb_tx::transact::reservation_refused\\(Refusal::Disabled\\)\\)\\?;.*?crate::ReservationPolicy::Controlled\\(reader\\) => \\{.*?reader\\.read\\(&cell, Db\\(self\\.options\\.database\\)\\)\\.await"
+        "a fresh single-log grant reads its own database policy after deciding replay": "(?s)RedemptionState::Replay\\(receipt\\) => return Ok\\(receipt\\.grant\\(basis\\.database_id\\(\\)\\)\\),.*?RedemptionState::Fresh => \\{\\}\\s*\\}\\s*let limits = self\\.reservation_limits\\(\\)\\.await\\?\\.ok_or_else\\(\\|\\| rtdb_tx::transact::reservation_refused\\(Refusal::Disabled\\)\\)\\?;",
+        "the database policy is read from its own cell's Control record, by the single-log writer and by Home alike (SHARD-v2 R40)": "crate::ReservationPolicy::Controlled\\(reader\\) => \\{\\s*let cell = self\\.cell\\.as_ref\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?;\\s*reader\\.read\\(cell, self\\.db\\)\\.await[\\s\\S]*?db: rtdb_store::register::Db\\(self\\.options\\.database\\),"
       }
     },
     {
@@ -168,7 +169,9 @@
       }
     },
     {
-      "paths": ["rust/crates/typed/src/reservation.rs"],
+      "paths": [
+        "rust/crates/typed/src/reservation.rs"
+      ],
       "require": {
         "every live lease and the new lease spend absolute tier stock and only matching holders spend holder stock": "(?s)let mut holder = StockLeft::from\\(self\\.holder\\);\\s*let mut tier = StockLeft::from\\(self\\.tier\\);\\s*holder\\.take\\(proposed\\.lease_micros, ReservationLimit::HolderLabel\\)\\?;\\s*tier\\.take\\(proposed\\.lease_micros, ReservationLimit::Tier\\)\\?;\\s*for held in live \\{\\s*tier\\.take\\(held\\.lease_micros, ReservationLimit::Tier\\)\\?;\\s*if held\\.principal == proposed\\.principal && held\\.class == proposed\\.class \\{\\s*holder\\.take\\(held\\.lease_micros, ReservationLimit::HolderLabel\\)\\?;",
         "each stock independently refuses excess count or lease time": "self\\.count = self\\.count\\.checked_sub\\(1\\)\\.ok_or\\(Refusal::StockExhausted\\(\\s*ReservationStockExhaustion \\{ stock: ReservationStock::Count, limit \\},\\s*\\)\\)\\?;\\s*self\\.lease_micros = self\\.lease_micros\\.checked_sub\\(lease_micros\\)\\.ok_or\\(Refusal::StockExhausted\\(\\s*ReservationStockExhaustion \\{ stock: ReservationStock::LeaseTime, limit \\},\\s*\\)\\)\\?;"
@@ -195,7 +198,9 @@
       }
     },
     {
-      "paths": ["rust/crates/database/src/read_tokens.rs"],
+      "paths": [
+        "rust/crates/database/src/read_tokens.rs"
+      ],
       "require": {
         "a reservation opens the deciding conflict only under its original authority and a retained predecessor": "(?s)pub async fn open_reservation_conflict\\(.*?open_read_token::<ReservationConflictToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;.*?evidence\\.principal != principal.*?evidence\\.scope != scope\\.read_fingerprint\\(\\) \\|\\| evidence\\.incarnation != incarnation.*?!retained\\.contains\\(&evidence\\.position\\).*?AfterConflict::admitted\\(evidence, footprint\\)"
       }
@@ -242,19 +247,23 @@
         "a lapsed turn ends, wakes its waiters and is recorded before any ticket is admitted (SHARD-v2 R40)": "let lapsed = state\\.reservations\\.lapse\\(now\\);\\s*let admitted = state\\.reservations\\.book\\.admit\\([\\s\\S]*?self\\.turns_lapsed\\(lapsed\\);",
         "a turn is durable in home's log before its ticket is answered (SHARD-v2 R40)": "match self\\.record_turn\\(sequence, event\\)\\.await \\{[\\s\\S]*?return Err\\(error\\);\\s*\\}\\s*\\}\\s*Ok\\(grant\\)",
         "a deciding conflict is consumed under home's lock before anything is recorded, so a ticket redeems once across concurrent requests and failover (SHARD-v2 R40, V9′)": "if !state\\.reservations\\.redeeming\\.insert\\(id\\) \\{\\s*return Err\\(already_redeemed\\(\\)\\);",
-        "a redemption is judged by the one rule the single-log writer shares: the same attempt of the same caller replays its original grant, live, settled or lapsed, and any other caller is refused, before any limit or lease (SHARD-v2 R40)": "(?s)match state\\.meta\\.shard_placement\\(\\)\\.redemption_state\\(id, caller\\) \\{\\s*RedemptionState::Replay\\(receipt\\) => return Ok\\(receipt\\.grant\\(cut\\.basis\\.database_id\\(\\)\\)\\),\\s*RedemptionState::Refused => return Err\\(already_redeemed\\(\\)\\),\\s*RedemptionState::Fresh => \\{\\}\\s*\\}\\s*\\}\\s*let Some\\(limits\\) = state\\.reservations\\.limits",
+        "a redemption is judged by the one rule the single-log writer shares: the same attempt of the same caller replays its original grant, live, settled or lapsed, and any other caller is refused, before any limit or lease (SHARD-v2 R40)": "(?s)match state\\.meta\\.shard_placement\\(\\)\\.redemption_state\\(id, caller\\) \\{\\s*RedemptionState::Replay\\(receipt\\) => Ok\\(Some\\(receipt\\.grant\\(cut\\.basis\\.database_id\\(\\)\\)\\)\\),\\s*RedemptionState::Refused => Err\\(already_redeemed\\(\\)\\),\\s*RedemptionState::Fresh => Ok\\(None\\),\\s*\\}.*?if let Some\\(replayed\\) = redemption_state\\(state, id, caller\\)\\? \\{\\s*return Ok\\(replayed\\);\\s*\\}\\s*\\}\\s*let Some\\(limits\\) = limits else",
         "a redemption is one Redeemed record that grants the turn and consumes the identity together (SHARD-v2 R40)": "Some\\(id\\) => ReservationEvent::Redeemed \\{\\s*principal, class: class\\.0, lapse: grant\\.lapse\\.0, footprint, predecessor: id\\.predecessor, attempt: id\\.attempt,\\s*lease_micros: grant\\.lease_micros,",
         "a redemption refused before its turn was granted consumes nothing (SHARD-v2 R40)": "Err\\(refusal\\) => \\{\\s*unconsume\\(&\\*\\*self\\);\\s*return Err\\(rtdb_tx::transact::reservation_refused\\(refusal\\)\\);",
         "a redemption of another incarnation's retained conflict is refused (SHARD-v2 R40)": "if state\\.meta\\.incarnation_at\\(id\\.predecessor\\) != incarnation \\{",
         "a redemption holds the one guard its deciding attempt conflicted on (SHARD-v2 R40)": "Ok\\(held\\) if conflict\\.deciding\\(\\)\\.is_some\\(\\) && held\\.len\\(\\) != 1 =>",
         "a settled attempt's turn is recorded ended (SHARD-v2 R40)": "self\\.turns_ended\\(vec!\\[\\(ticket\\.sequence\\(\\), ReservationEvent::Ended\\)\\]\\);",
         "a lapsed turn is recorded lapsed (SHARD-v2 R40)": "lapsed\\.into_iter\\(\\)\\.map\\(\\|sequence\\| \\(sequence, ReservationEvent::Lapsed\\)\\)",
-        "the book is replayed from the turns the log's records hold live, never dropped (SHARD-v2 R40, V9′)": "match restored\\(turn\\) \\{\\s*Ok\\(turn\\) => reservations\\.book\\.restore\\(sequence, turn\\),",
+        "the book is replayed from the turns the log's records hold live, never dropped (SHARD-v2 R40, V9′)": "match restored\\(turn\\) \\{\\s*Ok\\(restored\\) => \\{\\s*reservations\\.book\\.restore\\(sequence, restored\\);",
         "the book resumes above the newest durable lease bound (SHARD-v2 R40, V9′)": "reservations\\.book\\.resume_above\\(placement\\.lease\\(\\)\\.map_or\\(0, \\|lease\\| lease\\.through_reservation\\)\\);",
         "a turn lapses on the time the effects port witnessed, never below the keepers' witness (SHARD-v2 R40)": "fn judged\\(&self, now: Timestamp\\) -> Timestamp \\{ now\\.max\\(self\\.log\\.witnessed_lower\\(\\)\\) \\}",
         "a reservation is issued and lapsed on the judged instant of the call (SHARD-v2 R40)": "let now = self\\.judged\\(now\\);\\s*let footprint = match",
         "an ordered decision is admitted and its lapsed turns ended on the judged instant of the call (SHARD-v2 R40)": "let now = self\\.judged\\(now\\);\\s*let mut state = self\\.lock\\(\\);",
-        "every owner's decision that carries a turn is ordered by home's one reservation sequence (SHARD-v2 R40)": "\\.map\\(\\|own\\| state\\.reservations\\.book\\.check\\(own, &turn\\.yields_to\\)\\);[\\s\\S]*?Ok\\(TurnOrder \\{ turn: check\\.turn, defer: check\\.defer\\(changes, delta\\) \\}\\)"
+        "every owner's decision that carries a turn is ordered by home's one reservation sequence (SHARD-v2 R40)": "\\.map\\(\\|own\\| state\\.reservations\\.book\\.check\\(own, &turn\\.yields_to\\)\\);[\\s\\S]*?Ok\\(TurnOrder \\{ turn: check\\.turn, defer: check\\.defer\\(changes, delta\\) \\}\\)",
+        "a resumed home charges each restored turn the lease its grant was charged, which a Redeemed record carries (SHARD-v2 R40)": "if let Some\\(lease\\) = turn\\.lease_micros\\(\\) \\{\\s*reservations\\.leases\\.insert\\(sequence, lease\\);",
+        "home charges every fresh grant against both stocks of the live policy, judged under its lock against every live turn, records in flight included (SHARD-v2 R40)": "let live = state\\.reservations\\.charges\\(now\\);[\\s\\S]*?\\.reserve\\(database, incarnation, conflict, class, now, deadline, limits\\.turn_limits\\(\\)\\)[\\s\\S]*?let proposed = LiveCharge \\{ principal: caller, class, lease_micros: grant\\.lease_micros \\};\\s*match limits\\.require_stock\\(proposed, live\\) \\{\\s*Ok\\(\\(\\)\\) => Ok\\(grant\\),[\\s\\S]*?state\\.reservations\\.leases\\.insert\\(grant\\.ticket\\.sequence\\(\\), grant\\.lease_micros\\);",
+        "a live turn holds the lease it was charged at its grant, never only what remains of it (SHARD-v2 R40)": "lease_micros: self\\.leases\\.get\\(&sequence\\)\\.copied\\(\\)\\.unwrap_or\\(turn\\.lapse\\.0\\.abs_diff\\(now\\.0\\)\\),",
+        "a redemption's replay is answered before the live policy is read, and spends nothing (SHARD-v2 R40)": "if let Some\\(id\\) = redeeming && let Some\\(replayed\\) = self\\.redemption_replay\\(id, caller\\)\\? \\{\\s*return Ok\\(replayed\\);\\s*\\}\\s*// The live policy is read outside home's lock[^\\n]*\\n\\s*let policy = self\\.lock\\(\\)\\.reservations\\.policy\\.clone\\(\\);\\s*let limits = match policy \\{\\s*Some\\(policy\\) => policy\\.read\\(\\)\\.await\\?,"
       },
       "forbid": {
         "a reservation's lapse reads no wall clock: only the effects port's witnessed or keeper time (SHARD-v2 R40)": "SystemTime|Instant::now|Utc::now|Timestamp::now|chrono::|OffsetDateTime|\\bnow_micros\\("
@@ -430,6 +439,14 @@
       ],
       "require": {
         "hosted submit decodes the caller ticket and opaque yield set once": "(?s)turn: reservation_turn\\(request\\.reservation_ticket\\.as_ref\\(\\), &request\\.yields_to\\),.*?fn reservation_turn.*?Ticket::new\\(database, ticket\\.sequence, lapse\\).*?tokens\\.iter\\(\\)\\.map\\(\\|token\\| \\{\\s*token\\.as_ref\\(\\)\\.try_into\\(\\)\\.map\\(ClassToken\\).*?Ok\\(Turn \\{ attempt, yields_to \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "a shard runtime's home charges its grants by the database's live policy (SHARD-v2 R40)": "let \\(home, log, mut home_writer, factory\\) = runtime\\.into_parts\\(\\);[^\\n]*\\n[^\\n]*\\n\\s*home\\.set_reservation_policy\\(self\\.reservation_limits_source\\(\\)\\);"
       }
     }
   ]

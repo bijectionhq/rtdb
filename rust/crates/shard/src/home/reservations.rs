@@ -33,6 +33,14 @@
 //! the turn settled or lapsed), and any other caller is refused against ([`rtdb_tx::errors::RESERVATION_REDEEMED`]).
 //! Locally, over the remote `Reserve` verb (which carries the identity) and through the writer's turn authority it is one path.
 //!
+//! **Stock (SHARD-v2 R40).** Home charges every grant it records against both absolute stocks of the deployment's live policy, as
+//! the single-log writer does: the holder-label stock of the authenticated principal and its opaque class, and the database's tier
+//! stock, each in live turns and in the sum of their admitted lease durations. The policy is read before home's lock
+//! ([`ReservationLimitsSource`]); the replay lookup, the turn limits and both stock checks run under the lock against the book
+//! home holds live, records in flight included, so two concurrent grants never spend the same stock. A turn keeps the lease it was
+//! charged at its grant until it settles or lapses, across a failover too (the `Redeemed` record carries it). A replay is answered
+//! before the policy is consulted and spends nothing.
+//!
 //! **Settlement and lapse.** An attempt's turn ends when its decision settles ([`Home::finish_turn`]) or when it lapses; either
 //! bumps [`Home::turns_changed`], which a deferred submission's waiter watches. A turn lives at home, not at an owner, so a
 //! handoff of the places of its footprint, or a reseat of the deciding owner, neither duplicates nor drops it. A retry of a
@@ -47,10 +55,11 @@ use rtdb_format::log_record::{Record, shard::{ReservationEvent, ShardRecord}};
 use rtdb_index::section::IndexDelta;
 use rtdb_typed::{
     model::TableName,
-    reservation::{AfterConflict, Book, Check, ClassToken, ConflictId, Footprint, Grant, Limits, Refusal, Reservation, Ticket, Turn},
+    reservation::{AfterConflict, Book, Check, ClassToken, ConflictId, Footprint, Grant, LiveCharge, Refusal, Reservation, Ticket, Turn},
     submit::TableChanges,
 };
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, timestamp::Timestamp};
+use rtdb_writer::turns::ReservationLimitsSource;
 use tokio::sync::watch;
 
 use super::{Bound, Home};
@@ -68,8 +77,11 @@ pub struct TurnOrder {
 /// Home's book and the bound below which it issues sequences, under home's lock.
 pub(super) struct Reservations {
     book: Book,
-    /// The ordering limits; `None` takes no reservation (`Disabled`).
-    limits: Option<Limits>,
+    /// Where the deployment's live stock policy is read before each grant; `None` takes no reservation (`Disabled`).
+    policy: Option<ReservationLimitsSource>,
+    /// The lease each live turn was charged at its grant, by sequence: what it holds of both stocks until it settles or lapses. A
+    /// turn restored from a record that carries no charge (`Reserved`) holds what remains of its lease.
+    leases: BTreeMap<u64, u64>,
     /// The deciding conflicts whose redemption is being recorded, or whose record may have landed unanswered: consumed in
     /// memory before home's log holds them, so a concurrent redemption of the same conflict is refused and cannot race the
     /// record into a second turn ([`Home::redeem_conflict`]). Once a redemption is durable the placement map holds it.
@@ -79,7 +91,9 @@ pub(super) struct Reservations {
 }
 
 impl Default for Reservations {
-    fn default() -> Self { Self { book: Book::default(), limits: None, redeeming: BTreeSet::new(), changed: watch::channel(0).0 } }
+    fn default() -> Self {
+        Self { book: Book::default(), policy: None, leases: BTreeMap::new(), redeeming: BTreeSet::new(), changed: watch::channel(0).0 }
+    }
 }
 
 impl Reservations {
@@ -91,7 +105,12 @@ impl Reservations {
         reservations.book.resume_above(placement.lease().map_or(0, |lease| lease.through_reservation));
         for (sequence, turn) in placement.reservations() {
             match restored(turn) {
-                Ok(turn) => reservations.book.restore(sequence, turn),
+                Ok(restored) => {
+                    reservations.book.restore(sequence, restored);
+                    if let Some(lease) = turn.lease_micros() {
+                        reservations.leases.insert(sequence, lease);
+                    }
+                }
                 Err(refusal) => tracing::error!(sequence, ?refusal, "Home's log holds a reservation whose footprint does not decode"),
             }
         }
@@ -107,9 +126,25 @@ impl Reservations {
     fn lapse(&mut self, now: Timestamp) -> Vec<u64> {
         let lapsed = self.book.lapse(now);
         if !lapsed.is_empty() {
+            self.release();
             self.ended();
         }
         lapsed
+    }
+
+    /// Releases the charge of every turn the book no longer holds: settled, lapsed or never answered. Exactly once, since a
+    /// charge is held only while its turn is.
+    fn release(&mut self) {
+        let book = &self.book;
+        self.leases.retain(|sequence, _| book.get(*sequence).is_some());
+    }
+
+    /// What every live turn of the book holds of the stocks at `now`: its charged lease, or what remains of a restored one's.
+    fn charges(&self, now: Timestamp) -> Vec<LiveCharge> {
+        self.book.live().filter(|(_, turn)| turn.lapse > now).map(|(sequence, turn)| LiveCharge {
+            principal: turn.principal, class: turn.class,
+            lease_micros: self.leases.get(&sequence).copied().unwrap_or(turn.lapse.0.abs_diff(now.0)),
+        }).collect()
     }
 }
 
@@ -127,6 +162,21 @@ fn lease_stopped() -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a reservation waited for its lease")
 }
 
+/// What the durable book answers a redemption of `id` by `caller`: the original grant to replay, `None` for a fresh one, or a
+/// refusal (another incarnation's conflict, or another caller of a consumed identity).
+fn redemption_state(state: &super::HomeState, id: ConflictId, caller: Digest) -> Result<Option<Grant>> {
+    let cut = state.meta.head();
+    let incarnation = state.meta.incarnation_at(cut.basis.position());
+    if state.meta.incarnation_at(id.predecessor) != incarnation {
+        return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
+    }
+    match state.meta.shard_placement().redemption_state(id, caller) {
+        RedemptionState::Replay(receipt) => Ok(Some(receipt.grant(cut.basis.database_id()))),
+        RedemptionState::Refused => Err(already_redeemed()),
+        RedemptionState::Fresh => Ok(None),
+    }
+}
+
 /// A deciding conflict is single use (SHARD-v2 R40): its second redemption issues no turn.
 fn already_redeemed() -> Anomaly {
     Anomaly::from_code(rtdb_tx::errors::RESERVATION_REDEEMED, "The deciding conflict was redeemed already; a ticket is single use")
@@ -137,9 +187,12 @@ fn unissued() -> Anomaly {
 }
 
 impl Home {
-    /// Sets the ordering limits of the database's book: how many turns may be live and how long an attempt's lease is.
-    /// Until set, a reservation is refused `Disabled`.
-    pub fn set_reservation_limits(&self, limits: Limits) { self.lock().reservations.limits = Some(limits); }
+    /// Sets where the database's book reads the deployment's live policy (SHARD-v2 R40): the attempt lease and the holder and tier
+    /// stocks every grant is charged against. Until set, a reservation is refused `Disabled`.
+    pub fn set_reservation_policy(&self, policy: ReservationLimitsSource) { self.lock().reservations.policy = Some(policy); }
+
+    /// The original grant of a redemption the durable book holds already, read under a short hold of home's lock.
+    fn redemption_replay(&self, id: ConflictId, caller: Digest) -> Result<Option<Grant>> { redemption_state(&self.lock(), id, caller) }
 
     /// The instant a lapse is judged at when the caller's effects port says `now`: never below the newest keeper-witnessed lower
     /// bound of home's log, so a caller whose clock stands still cannot keep a turn alive. Home reads no wall clock.
@@ -158,8 +211,9 @@ impl Home {
     /// (the placement map replays the consumption, V9′). Once the record is durable the same attempt of the same caller, whose
     /// reply was lost, gets the original grant again, whether its turn is live, settled or lapsed (a fresh grant is never issued:
     /// the ticket is judged on its own, a settled attempt replays its receipt and a lapsed one ends `Expired`); any other caller is
-    /// refused. The single-log writer judges it by the same [`ShardPlacement::redemption_state`]. Home revalidates the retained conflict (its database, incarnation, one guard footprint) and
-    /// charges the turn against its own limits before it records anything. A refused or failed redemption that left no record
+    /// refused. The single-log writer judges it by the same [`ShardPlacement::redemption_state`]. Home revalidates the retained
+    /// conflict (its database, incarnation, one guard footprint) and, after the replay lookup, charges the turn against the live
+    /// policy's turn limits and both its stocks before it records anything. A refused or failed redemption that left no record
     /// consumes nothing.
     pub async fn reserve(
         self: &Arc<Self>, conflict: AfterConflict, class: ClassToken, now: Timestamp, deadline: Timestamp,
@@ -174,6 +228,17 @@ impl Home {
         };
         let redeeming = conflict.deciding();
         let caller = conflict.principal();
+        // A replay is answered before the policy is read, under any policy, and spends nothing; the lookup is judged again under
+        // the lock that grants, since a record may land meanwhile.
+        if let Some(id) = redeeming && let Some(replayed) = self.redemption_replay(id, caller)? {
+            return Ok(replayed);
+        }
+        // The live policy is read outside home's lock, since its Control record is remote, and judged under it.
+        let policy = self.lock().reservations.policy.clone();
+        let limits = match policy {
+            Some(policy) => policy.read().await?,
+            None => None,
+        };
         let mut committed = self.globals_committed.subscribe();
         let mut conflict = Some(conflict);
         let (lapsed, granted, principal): (Vec<u64>, std::result::Result<Grant, Refusal>, Option<Digest>) = loop {
@@ -184,18 +249,11 @@ impl Home {
                     // Under home's lock, before any limit or lease: a redemption is judged against the durable book once, in the
                     // order the lock is taken in. The same attempt of the same caller replays its original grant, live, settled or
                     // lapsed (a lost reply); any other caller is refused. Both are the single-log writer's rule.
-                    let cut = state.meta.head();
-                    let incarnation = state.meta.incarnation_at(cut.basis.position());
-                    if state.meta.incarnation_at(id.predecessor) != incarnation {
-                        return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
-                    }
-                    match state.meta.shard_placement().redemption_state(id, caller) {
-                        RedemptionState::Replay(receipt) => return Ok(receipt.grant(cut.basis.database_id())),
-                        RedemptionState::Refused => return Err(already_redeemed()),
-                        RedemptionState::Fresh => {}
+                    if let Some(replayed) = redemption_state(state, id, caller)? {
+                        return Ok(replayed);
                     }
                 }
-                let Some(limits) = state.reservations.limits else {
+                let Some(limits) = limits else {
                     return Err(rtdb_tx::transact::reservation_refused(Refusal::Disabled));
                 };
                 let leased = state.own.lease.map_or(0, |lease| lease.reservation);
@@ -211,7 +269,24 @@ impl Home {
                     }
                     let lapsed = state.reservations.lapse(now);
                     let conflict = conflict.take().expect("taken once, under the lock that issues the sequence");
-                    let granted = state.reservations.book.reserve(database, incarnation, conflict, class, now, deadline, limits);
+                    // Both stocks are judged against every turn the book holds, records in flight included, under the lock
+                    // that issues the sequence: two concurrent grants never spend the same stock.
+                    let live = state.reservations.charges(now);
+                    let granted = state.reservations.book
+                        .reserve(database, incarnation, conflict, class, now, deadline, limits.turn_limits())
+                        .and_then(|grant| {
+                            let proposed = LiveCharge { principal: caller, class, lease_micros: grant.lease_micros };
+                            match limits.require_stock(proposed, live) {
+                                Ok(()) => Ok(grant),
+                                Err(refusal) => {
+                                    state.reservations.book.finish(Some(grant.ticket.sequence()));
+                                    Err(refusal)
+                                }
+                            }
+                        });
+                    if let Ok(grant) = &granted {
+                        state.reservations.leases.insert(grant.ticket.sequence(), grant.lease_micros);
+                    }
                     let principal = granted.as_ref().ok()
                         .and_then(|grant| state.reservations.book.get(grant.ticket.sequence())).map(|turn| turn.principal);
                     break (lapsed, granted, principal);
@@ -305,6 +380,7 @@ impl Home {
         let live = state.reservations.book.len();
         state.reservations.book.finish(Some(sequence));
         if state.reservations.book.len() != live {
+            state.reservations.release();
             state.reservations.ended();
         }
     }
@@ -347,6 +423,7 @@ impl Home {
         state.reservations.book.finish(Some(ticket.sequence()));
         let ended = state.reservations.book.len() != live;
         if ended {
+            state.reservations.release();
             state.reservations.ended();
         }
         drop(state);
