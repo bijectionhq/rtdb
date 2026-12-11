@@ -164,6 +164,9 @@ Spatial reads open repaired sections for the selected prefixes, score encoded po
 Their cursor binds the section generation, effective scope and erasure admission.
 The scan enforces a logical candidate bound and uses the ordinary configured read memory budget.
 A ranked cursor pins the request to its retained cut before replica routing and seeks strictly after the last hit's rank position under the same query and staged overlay.
+Under a single ordering authority, an aggregate section page over explicit places can record its signed fragment and logical continuation.
+The dependency covers the input through the next prefix, including retracted prefixes that can consume page work.
+After a possible change, the writer uses the serving prefix walk on the predecessor's signed sections at the assigned expiry clock.
 Fuse takes a bounded window from each of the text and vector section readers under the same captured cut, predicate and staged overlay.
 It combines the windows by reciprocal rank with offset 60, carries the vector component's serving evidence, and pins its continuation to both projection identities and the fused order.
 The cursor binds each hit's component ranks and resumes strictly after the last hit's descending score and ascending `(place, id, valid_from)` position.

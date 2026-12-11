@@ -767,24 +767,34 @@ async fn aggregate_answer<S: SectionSource>(
     budget: &mut S::Budget, mut work: Option<&mut QueryWork>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     if let Some(work) = &mut work { work.path(AccessPath::OrderedIndexSeek, Some(plan.name)); }
-    let mut groups = match &query.shape {
-        Shape::Aggregate { group_by, measures } => Some(AggregateFold::new(&defined.def, group_by, measures)),
-        Shape::Count => None,
-        _ => unreachable!(),
+    let table = defined.def.table.table_ref();
+    let key = section_key(&defined.def, plan.name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered aggregate projection"))?;
+    let context = at.context(query, &key)?;
+    let ranges = aggregate_ranges(query, plan, places, |bytes| budget.charge(bytes))?;
+    let held = match enclosing_range(&ranges) {
+        Some(range) => Some(captured.sections(&key, &range, &[], budget).await?),
+        None => None,
     };
+    aggregate_page(&defined.def, query, plan, key, ranges, (at.cut, context), held.as_ref().map(ReadSections::read), work)
+}
+
+fn enclosing_range(ranges: &[KeyRange]) -> Option<KeyRange> {
+    ranges.first().zip(ranges.last()).map(|(first, last)| (first.0.clone(), last.1.clone()))
+}
+
+fn aggregate_ranges(
+    query: &Query, plan: &index::AggregateIndex<'_>, places: &BTreeSet<Vec<u8>>, mut charge: impl FnMut(u64) -> Result<()>,
+) -> Result<Vec<KeyRange>> {
     let mut ranges = Vec::new();
     if query.predicate.every_place() && !plan.window.is_restricted() {
         ranges.push(index::whole_range());
     } else {
         for range in places.iter().flat_map(|place| plan.window.ranges(place)) {
-            budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
+            charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
             ranges.push(range);
         }
     }
     ranges.sort_unstable();
-    let table = defined.def.table.table_ref();
-    let key = section_key(&defined.def, plan.name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered aggregate projection"))?;
-    let context = at.context(query, &key)?;
     if let Some(after) = &query.section_after {
         let SectionPosition::Aggregate { next } = &after.position else {
             return Err(invalid_predicate("The section cursor names a row page"));
@@ -794,15 +804,26 @@ async fn aggregate_answer<S: SectionSource>(
             hi.is_empty() || lo.as_slice() < hi.as_slice()
         });
     }
+    Ok(ranges)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn aggregate_page(
+    def: &TableDef, query: &Query, plan: &index::AggregateIndex<'_>, key: SectionKey, mut ranges: Vec<KeyRange>,
+    (cut, context): (Cut, [u8; 32]), read: Option<IndexRead<'_>>, mut work: Option<&mut QueryWork>,
+) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
+    let mut groups = match &query.shape {
+        Shape::Aggregate { group_by, measures } => Some(AggregateFold::new(def, group_by, measures)),
+        Shape::Count => None,
+        _ => unreachable!(),
+    };
     let mut count = 0u64;
     let mut resume = None;
     let mut group_inputs = GroupInputs::new();
-    if let Some((first, last)) = ranges.first().zip(ranges.last()) {
-        let sections = captured.sections(&key, &(first.0.clone(), last.1.clone()), &[], budget).await?;
-        let read = sections.read();
+    if let Some(read) = read {
         let rows_in = |range: &KeyRange| {
-            if ordered_slices(&defined.def) {
-                read.summary_slices(range, query.predicate.valid.section_window(), at.cut.system_time.0, 0).rows
+            if ordered_slices(def) {
+                read.summary_slices(range, query.predicate.valid.section_window(), cut.system_time.0, 0).rows
             } else {
                 read.summary(range, 0).rows
             }
@@ -823,7 +844,7 @@ async fn aggregate_answer<S: SectionSource>(
                     ))?;
                     if examined == SECTION_PAGE_WORK {
                         resume = Some(SectionCursor {
-                            cut: at.cut.basis, context,
+                            cut: cut.basis, context,
                             position: SectionPosition::Aggregate { next: remaining.0.max(prefix.key.to_vec()) },
                         });
                         break 'ranges;
@@ -852,9 +873,12 @@ async fn aggregate_answer<S: SectionSource>(
     }
     if let Some(work) = &mut work { work.section(work.index_entries > 0); }
     if let Some(SectionCursor { position: SectionPosition::Aggregate { next }, .. }) = &resume {
+        let through = successor(next);
         ranges.retain_mut(|(lo, hi)| {
-            if hi.is_empty() || hi.as_slice() > next.as_slice() { hi.clone_from(next); }
-            lo.as_slice() < hi.as_slice()
+            if !through.is_empty() && (hi.is_empty() || hi.as_slice() > through.as_slice()) {
+                hi.clone_from(&through);
+            }
+            hi.is_empty() || lo.as_slice() < hi.as_slice()
         });
     }
     let residual = if plan.predicate_in_ranges { None } else { query.predicate.row_filter().cloned() };
@@ -878,6 +902,44 @@ async fn aggregate_answer<S: SectionSource>(
         (answer, DerivedFootprint::summary(key, ranges, summary))
     };
     Ok((answer, ReadFootprint { derived: Some(dependency), ..(&query.predicate).into() }))
+}
+
+/// A recorded aggregate page's normal signed read, reopened at its ordered predecessor.
+pub struct AggregateReplay<'a> {
+    def: &'a TableDef,
+    query: &'a Query,
+    plan: index::AggregateIndex<'a>,
+    key: SectionKey,
+    ranges: Vec<KeyRange>,
+}
+
+impl<'a> AggregateReplay<'a> {
+    pub fn new(
+        def: &'a TableDef, query: &'a Query, generation: u64, places: &BTreeSet<Vec<u8>>,
+        access: RowAccess<'a>, visibility: Option<&str>, charge: impl FnMut(u64) -> Result<()>,
+    ) -> Result<Option<Self>> {
+        let labels = match access {
+            RowAccess::All => None,
+            RowAccess::Hidden => return Ok(None),
+            RowAccess::Labels(labels) => {
+                let Some(column) = visibility else { return Ok(None); };
+                Some((column, labels))
+            }
+        };
+        let Some(plan) = index::aggregate_index(def, query, labels) else { return Ok(None); };
+        let key = section_key(def, plan.name, generation).ok_or_else(|| invalid_predicate("No ordered aggregate projection"))?;
+        let ranges = aggregate_ranges(query, &plan, places, charge)?;
+        Ok(Some(Self { def, query, plan, key, ranges }))
+    }
+
+    pub fn section(&self) -> &SectionKey { &self.key }
+
+    pub fn range(&self) -> Option<KeyRange> { enclosing_range(&self.ranges) }
+
+    pub fn answer(self, cut: Cut, read: Option<IndexRead<'_>>) -> Result<Answer<AdapterRow>> {
+        // The original cursor was authenticated on capture. Only its position enters the logical comparison.
+        aggregate_page(self.def, self.query, &self.plan, self.key, self.ranges, (cut, [0; 32]), read, None).map(|(answer, _)| answer)
+    }
 }
 
 fn range_footprint(predicate: &crate::filter::Predicate, key: SectionKey, ranges: Vec<KeyRange>) -> ReadFootprint {

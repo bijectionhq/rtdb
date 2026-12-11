@@ -1729,8 +1729,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
         self.check_rejected_replacements(
             "derived-read-footprint", "the live evaluator consumes the same ordered evidence with the live matcher",
-            "witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None)",
-            ("witness_part_at(view, &definitions(view)?, witness, scope, Use::Unchanged, None)", "Ok(None)"),
+            "witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None, false)",
+            ("witness_part_at(view, &definitions(view)?, witness, scope, Use::Unchanged, None, false)", "Ok(None)"),
         )
         self.check_rejected_replacements(
             "derived-read-footprint", "the live evaluator consumes the same ordered evidence with the live matcher",
@@ -3473,7 +3473,7 @@ class ShellTests(unittest.TestCase):
 
     def test_a_witnessed_write_is_assigned_after_its_speculative_predecessor_at_its_next_position(self):
         shell = "witnessed-assignment"
-        group = '                    grant.frame().with_commit_ts(commit_ts),\n                    now,\n                    rtdb_tx::decide::WriteContext::new(features, claims, None).with_visibility(visibility.as_ref()),'
+        group = '                    grant.frame().with_commit_ts(commit_ts),\n                    now,\n                    rtdb_tx::decide::WriteContext::new(features, claims, None).with_visibility(visibility.as_ref())\n                        .with_answer_replays(&answer_replays),'
         for law, original, replacement in (
             ("a witnessed time is the verified automatic assignment over the witnessed upper bound and the predecessor",
              "assign(None, predecessor,", "assign(None, None,"),
@@ -17487,6 +17487,21 @@ class ShellTests(unittest.TestCase):
              "projection.sections = Arc::new(Sections::OrderedRanges(section.clone()));"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, ("",))
+
+    def test_answer_guard_replays_signed_aggregate_page_boundaries(self):
+        for law, original, replacement in (
+            ("aggregate capture and replay evaluate the same bounded signed prefix page",
+             "read.first_counted_key(&remaining)", "read.entries(&remaining, ScanDirection::Forward).next().map(|entry| entry.key.as_slice())"),
+            ("aggregate capture and replay evaluate the same bounded signed prefix page",
+             "let through = successor(next);", "let through = next.clone();"),
+            ("only an aggregate observation flagged by its matcher requests a signed comparison",
+             "let agrees = replays.aggregate(key,", "let agrees = agree_without_read(key,"),
+            ("an aggregate page matches prefix changes independently of valid time",
+             "let valid = (!aggregate_page).then_some(predicate.valid);", "let valid = Some(predicate.valid);"),
+            ("aggregate replay reads predecessor signed sections and uses the assigned expiry clock",
+             "system_time: self.time, ..predecessor", "system_time: predecessor.system_time, ..predecessor"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
     def test_answer_guard_rejects_unsealed_evidence_and_unconditional_conflicts(self):
         shell = "answer-guard"

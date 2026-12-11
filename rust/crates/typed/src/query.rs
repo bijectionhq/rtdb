@@ -95,13 +95,13 @@ pub struct Group {
     pub measures: Vec<Value>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum MeasureFragment {
     Value(Value),
     IntegerSum(i128),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct GroupFragment {
     pub key: Vec<Value>,
     pub measures: Vec<MeasureFragment>,
@@ -121,7 +121,7 @@ impl GroupFragment {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum AggregateFragment {
     Count(u64),
     Groups(Vec<GroupFragment>),

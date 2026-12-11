@@ -22,7 +22,7 @@ use crate::{
     filter::Keyset,
     index_projection::{Image, index_targets, section_key},
     model::{Defined, F64, IndexKind, OnExpire, Row, TableDef},
-    query::{AggregateFragment, Answer, Group, GroupFragment, Nearness, Query, RankedPage, SectionPosition, Shape, SpatialProbe, effective_limit},
+    query::{AggregateFragment, Answer, Group, Nearness, Query, RankedPage, SectionPosition, Shape, SpatialProbe, effective_limit},
     read::{SECTION_PAGE_WORK, TypedAnswer, admitted_staged_rows, ordered_position, ordered_row_plan, row_answer_with_staged, rows_with_staged},
     seek::OrderedPage,
 };
@@ -35,6 +35,7 @@ pub struct RecordedAnswer {
     digest: Digest,
     spans_places: bool,
     erasures: Digest,
+    aggregate_page: bool,
 }
 
 /// The retained part of an answer observation. It carries no replay operands or result values.
@@ -61,6 +62,7 @@ impl AnswerObservation {
 }
 
 const HELD_ENCODING: &[u8] = b"rtdb.held-answer\x01";
+const AGGREGATE_PAGE_ENCODING: &[u8] = b"rtdb.held-answer.aggregate\x01";
 const RECIPE_ENCODING: &[u8] = b"rtdb.answer-recipe\x01";
 
 pub fn recipe_digest(recipe: &[u8]) -> Digest {
@@ -77,6 +79,7 @@ enum AnswerValue<'a> {
     SectionRows { rows: Vec<Row>, position: &'a SectionPosition },
     ExactVector { rows: Vec<(Row, F64)>, resume: Option<(F64, &'a [u8], &'a [u8])>, examined: u64 },
     ScopedFlatVector { rows: Vec<(Row, F64)>, resume: Option<(F64, &'a [u8], &'a [u8])>, recall: F64, bound: F64, examined: u64 },
+    AggregatePage { fragment: &'a AggregateFragment, position: Option<&'a SectionPosition> },
 }
 
 impl RecordedAnswer {
@@ -86,7 +89,10 @@ impl RecordedAnswer {
                 Shape::Rows { .. } => query.section_after.as_ref().is_none_or(|cursor| {
                     query.staged.is_empty() && matches!(cursor.position, SectionPosition::Rows { .. })
                 }),
-                Shape::Count | Shape::Aggregate { .. } | Shape::Total { .. } | Shape::Spatial { .. } => query.section_after.is_none(),
+                Shape::Count | Shape::Aggregate { .. } => query.section_after.as_ref().is_none_or(|cursor| {
+                    Self::admits_aggregate_page(query) && matches!(cursor.position, SectionPosition::Aggregate { .. })
+                }),
+                Shape::Total { .. } | Shape::Spatial { .. } => query.section_after.is_none(),
                 Shape::Vector { .. } => query.section_after.is_none(),
                 _ => false,
             }
@@ -121,6 +127,8 @@ impl RecordedAnswer {
         let access = scope.for_table(answer.visibility_column.is_some());
         if !Self::admits_vector_mode(query, access) { return Ok(None); }
         if !Self::admits_dependency(query, &footprint, cut.system_time) { return Ok(None); }
+        let aggregate_page = matches!(answer.answer, Answer::SectionAggregate { .. });
+        if aggregate_page && (!Self::admits_aggregate_page(query) || footprint.is_place_selection()) { return Ok(None); }
         let Some(digest) = digest(&answer.answer)? else { return Ok(None) };
         let selection = WitnessSelection::from(&query.predicate);
         let mut predicate = selection.predicate();
@@ -128,7 +136,7 @@ impl RecordedAnswer {
         let witness = WitnessEvidence::new(cut, incarnation, scope, selection, footprint.into_answer_ranges(), cut.system_time);
         let spans_places = query.predicate.spans_places();
         let query = Query { predicate, ..query.clone() };
-        Ok(Some(Self { witness, query, digest, spans_places, erasures }))
+        Ok(Some(Self { witness, query, digest, spans_places, erasures, aggregate_page }))
     }
 
     pub fn witness(&self) -> &WitnessEvidence<WitnessSelection, SummaryWitness> { &self.witness }
@@ -136,6 +144,17 @@ impl RecordedAnswer {
     pub fn query(&self) -> &Query { &self.query }
 
     pub fn erasure_fingerprint(&self) -> Digest { self.erasures }
+
+    pub fn is_aggregate_page(&self) -> bool { self.aggregate_page }
+
+    fn admits_aggregate_page(query: &Query) -> bool {
+        matches!(query.shape, Shape::Count | Shape::Aggregate { .. }) && query.staged.is_empty()
+            && !query.predicate.places.is_empty() && query.predicate.families.is_empty() && !query.predicate.has_membership()
+    }
+
+    pub fn agrees_aggregate_page(&self, answer: &Answer<crate::read::AdapterRow>) -> Result<bool> {
+        Ok(digest(answer)? == Some(self.digest))
+    }
 
     fn admits_vector_mode(query: &Query, access: RowAccess<'_>) -> bool {
         match query.shape {
@@ -309,7 +328,7 @@ impl RecordedAnswer {
         let held = HeldAnswer {
             witness: self.witness.clone(), recipe: recipe_digest(&recipe), digest: self.digest, spans_places: self.spans_places, erasures: self.erasures,
         };
-        let mut bytes = HELD_ENCODING.to_vec();
+        let mut bytes = if self.aggregate_page { AGGREGATE_PAGE_ENCODING } else { HELD_ENCODING }.to_vec();
         witness_encoding().serialize_into(&mut bytes, &held).map_err(|_| AnswerReadToken::invalid())?;
         let handle = AnswerHandle::from_body(self.witness.cut().basis.position(), &bytes);
         Ok((handle, bytes, recipe))
@@ -319,8 +338,12 @@ impl RecordedAnswer {
         if AnswerHandle::from_body(handle.position, body) != handle || recipe.len() > AnswerRecipeToken::MAX_BYTES {
             return Err(AnswerReadToken::invalid());
         }
+        let (body, aggregate_page) = match body.strip_prefix(AGGREGATE_PAGE_ENCODING) {
+            Some(body) => (body, true),
+            None => (body.strip_prefix(HELD_ENCODING).ok_or_else(AnswerReadToken::invalid)?, false),
+        };
         let held: HeldAnswer = witness_encoding().with_limit(body.len() as u64)
-            .deserialize(body.strip_prefix(HELD_ENCODING).ok_or_else(AnswerReadToken::invalid)?)
+            .deserialize(body)
             .map_err(|_| AnswerReadToken::invalid())?;
         if held.witness.cut().basis.position() != handle.position || held.recipe != recipe_digest(recipe) {
             return Err(AnswerReadToken::invalid());
@@ -331,9 +354,11 @@ impl RecordedAnswer {
         let mut predicate = held.witness.selection().predicate();
         predicate.filter = filter;
         let query = Query { predicate, shape, staged, section_after };
-        if !Self::can_record(&query) || query.predicate.has_membership() { return Err(AnswerReadToken::invalid()); }
+        if !Self::can_record(&query) || query.predicate.has_membership() || (aggregate_page && !Self::admits_aggregate_page(&query)) {
+            return Err(AnswerReadToken::invalid());
+        }
         Ok(Self {
-            query, witness: held.witness, digest: held.digest, spans_places: held.spans_places, erasures: held.erasures,
+            query, witness: held.witness, digest: held.digest, spans_places: held.spans_places, erasures: held.erasures, aggregate_page,
         })
     }
 }
@@ -348,12 +373,11 @@ fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
             rows: rows.iter().map(|(row, _)| projected(row)).collect(),
             position: &resume.position,
         },
-        Answer::Count(count) | Answer::SectionAggregate {
-            fragment: AggregateFragment::Count(count), resume: None,
-        } => AnswerValue::Count(*count),
+        Answer::Count(count) => AnswerValue::Count(*count),
         Answer::Groups(groups) => AnswerValue::Groups(Cow::Borrowed(groups)),
-        Answer::SectionAggregate { fragment: AggregateFragment::Groups(groups), resume: None } =>
-            AnswerValue::Groups(Cow::Owned(groups.iter().cloned().map(GroupFragment::into_group).collect())),
+        Answer::SectionAggregate { fragment, resume } => AnswerValue::AggregatePage {
+            fragment, position: resume.as_ref().map(|cursor| &cursor.position),
+        },
         Answer::Total { count, sums } => AnswerValue::Total { count: *count, sums },
         Answer::Ranked(page) => AnswerValue::Spatial {
             rows: page.rows.iter().map(|((row, _), score)| (projected(row), *score)).collect(),

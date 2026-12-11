@@ -242,6 +242,7 @@ impl ViewPredecessor {
     fn read(
         view: &View<'_>, key: Vec<u8>, request: &super::AdapterSubmission, stored: Option<&StoredReceipt>,
         retention: std::time::Duration, assigned: Option<Timestamp>, typed_places: crate::typed::placer::TypedPlaces,
+        answer_replays: Option<&super::answer_replay::AnswerReplays>,
     ) -> Result<Self> {
         let submit = &request.submit;
         let head = head(view);
@@ -290,6 +291,7 @@ impl ViewPredecessor {
                     (Some(time), Some(Ok(answer))) => answer_changed(
                         view, &predecessor.definitions, answer, request.visibility.read_scope(), time,
                         request.owner_judgments.get(sealed).copied(), request.owner_kept.as_ref().map(|kept| kept.0.as_ref()),
+                        answer_replays.map(|replays| (replays, &key)),
                     )?,
                     (Some(_), Some(Err(error))) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
                         return Err(error.clone()),
@@ -306,7 +308,7 @@ impl ViewPredecessor {
                         super::OwnerJudgment::Invalid => WitnessCheck::Invalid,
                         super::OwnerJudgment::Checked { first, expiry } => WitnessCheck::Checked { first, expiry },
                     },
-                    Some(Ok(witness)) => witnessed_changes(view, &predecessor.definitions, witness, request.visibility.read_scope())?,
+                    Some(Ok(witness)) => witnessed_changes(view, &predecessor.definitions, witness, request.visibility.read_scope(), false)?,
                     Some(Err(error)) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
                         return Err(error.clone()),
                     _ => WitnessCheck::Invalid,
@@ -634,8 +636,9 @@ fn first_recheck(
 fn witnessed_changes(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     scope: &rtdb_value::labels::ReaderScope,
+    aggregate_page: bool,
 ) -> Result<WitnessCheck> {
-    Ok(match witness_part_at(view, definitions, witness, scope, Use::Unchanged, None)? {
+    Ok(match witness_part_at(view, definitions, witness, scope, Use::Unchanged, None, aggregate_page)? {
         None => WitnessCheck::Invalid,
         Some(part) => {
             let expiry = if part.conflict.is_some() { None } else { part.expiry };
@@ -649,6 +652,7 @@ fn answer_changed(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, answer: &RecordedAnswer,
     scope: &rtdb_value::labels::ReaderScope, time: Timestamp, judged: Option<super::OwnerJudgment>,
     owner_kept: Option<&dyn super::OwnerKept>,
+    replay: Option<(&super::answer_replay::AnswerReplays, &(Vec<u8>, rtdb_value::hash::Digest))>,
 ) -> Result<WitnessCheck> {
     if answer.erasure_fingerprint() != view.head.erasure_fingerprint() {
         return Ok(WitnessCheck::Invalid);
@@ -656,7 +660,7 @@ fn answer_changed(
     let check = match judged {
         Some(super::OwnerJudgment::Invalid) => WitnessCheck::Invalid,
         Some(super::OwnerJudgment::Checked { first, expiry }) => WitnessCheck::Checked { first, expiry },
-        None => witnessed_changes(view, definitions, answer.witness(), scope)?,
+        None => witnessed_changes(view, definitions, answer.witness(), scope, answer.is_aggregate_page())?,
     };
     let WitnessCheck::Checked { first, expiry } = check else { return Ok(WitnessCheck::Invalid); };
     let query = answer.query();
@@ -669,6 +673,15 @@ fn answer_changed(
     let conflict = |changed: bool| WitnessCheck::Checked { first: changed.then(|| view.cut.basis.version()), expiry: None };
     let Some(defined) = definitions.get(table) else { return Ok(conflict(true)); };
     if query.check(&defined.def).is_err() { return Ok(conflict(true)); }
+    if answer.is_aggregate_page() {
+        let Some((replays, key)) = replay else { return Ok(WitnessCheck::Invalid); };
+        let agrees = replays.aggregate(key, || super::answer_replay::Aggregate {
+            answer: answer.clone(), defined: defined.clone(),
+            generation: view.meta().table(&table.table_ref()).map_or(0, |definition| definition.generation),
+            scope: scope.clone(), visibility: label.map(str::to_owned), time,
+        })?;
+        return Ok(conflict(!agrees));
+    }
     let mut memberships = answer.witness().footprint().memberships().peekable();
     let members = if memberships.peek().is_some() {
         let mut members = query.predicate.places.clone();
@@ -738,7 +751,7 @@ fn answer_changed(
 /// its own, so the cut is judged by the caller's pinned cut ([`judge_witness_parts`]).
 fn witness_part_at(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
-    scope: &rtdb_value::labels::ReaderScope, use_as: Use, owns: Option<OwnsTablePlace<'_>>,
+    scope: &rtdb_value::labels::ReaderScope, use_as: Use, owns: Option<OwnsTablePlace<'_>>, aggregate_page: bool,
 ) -> Result<Option<WitnessPart>> {
     let part = owns.is_some();
     let head = view.cut;
@@ -835,7 +848,8 @@ fn witness_part_at(
         BTreeMap::new()
     } else {
         let histories = histories.into_iter().flat_map(|(_, events)| unmasked(view, &table, events)).collect();
-        crate::typed::derive::witness_commits(defined, generation, histories, at, predicate.valid, access, label, witness.footprint())?
+        let valid = (!aggregate_page).then_some(predicate.valid);
+        crate::typed::derive::witness_commits(defined, generation, histories, at, valid, access, label, witness.footprint())?
     };
     if matches!(use_as, Use::Live) {
         for writes in commits.values_mut() {
@@ -1000,7 +1014,7 @@ fn membership_commits(
     let access = scope.for_table(visibility.is_some());
     let label = visibility.map(|visibility| visibility.column.as_str());
     let histories = histories.into_iter().flat_map(|(_, events)| unmasked(view, table, events)).collect();
-    crate::typed::derive::witness_commits(defined, generation, histories, at, predicate.valid, access, label, witness.footprint()).map(Some)
+    crate::typed::derive::witness_commits(defined, generation, histories, at, Some(predicate.valid), access, label, witness.footprint()).map(Some)
 }
 
 /// One owner's part of a live witness, read at that owner's published head (SHARD-v2 ix-guard): the commits, router change
@@ -1026,7 +1040,7 @@ pub async fn witness_part_for_tables(
     let mut admission = rtdb_fold_persisted::catalog::Admission::read(buffers.read_memory())?;
     let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
         super::receipts::lookup_view(set, head, |view| {
-            witness_part_at(view, &definitions(view)?, witness, scope, use_as, Some(owns))
+            witness_part_at(view, &definitions(view)?, witness, scope, use_as, Some(owns), false)
         })
     }).await?;
     part.ok_or_else(|| {
@@ -1115,7 +1129,7 @@ pub async fn live_witness(
     let mut admission = rtdb_fold_persisted::catalog::Admission::read(buffers.read_memory())?;
     let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
         super::receipts::lookup_view(set, head, |view| {
-            witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None)
+            witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None, false)
         })
     }).await?;
     let Some(part) = part else {
@@ -1691,12 +1705,13 @@ pub(super) struct AdapterResolve<'a> {
     pub(super) typed_places: crate::typed::placer::TypedPlaces,
     /// The shard deciding a single shard's write, which moves no bound row another shard holds (SHARD-v2 R59).
     pub(super) single_shard: Option<rtdb_format::log_record::shard::ShardId>,
+    pub(super) answer_replays: Option<&'a super::answer_replay::AnswerReplays>,
 }
 
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned; everything else answers at the head.
 pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention, typed_places, single_shard } = input;
+    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention, typed_places, single_shard, answer_replays } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     // A publication settles its staged parts: at its one owner by `publication_settlement`, or, across the owners of a database
     // of shards, by each owner's edit, which the shard runtime judges at that owner and installs in its share (SHARD-v2 R37).
@@ -1722,7 +1737,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     };
     let assigned = assign(head(view).time.map(|time| time.0)).ok()
         .filter(|assigned| submit.within.is_none_or(|within| within.judge(*assigned).is_ok()));
-    let mut predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, assigned, typed_places)?;
+    let mut predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, assigned, typed_places, answer_replays)?;
     let fingerprint = |submit: &adapter::Submit| crate::adapter::submission_fingerprint(submit, adapter.publication_manifest, adapter.publication_intent);
     // A batch whose bounds need rows the judge has not read re-plans at the same view (SHARD-v2 R59): the block, then the parent,
     // then every other block for a reclaim at one cut, each judged over the whole batch again, so a commit-time refusal is the

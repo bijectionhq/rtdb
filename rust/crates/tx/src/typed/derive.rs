@@ -615,14 +615,18 @@ pub fn derive_rows(defined: &Defined, generation: u64, cut_time: Timestamp, even
 /// The caller supplies complete changed-row histories and reports wholesale
 /// invalidations before deriving them. Visibility is applied to an entry's
 /// source version even when an invisible replacement caused its retraction.
+/// A bounded aggregate observes every signed prefix in its range, including
+/// prefixes outside the answer's validity and expiry clocks, and passes no window.
 pub fn witness_commits(
     defined: &Defined, generation: u64, events: Vec<StoredEvent>, after: TimedCut,
-    valid: rtdb_typed::filter::ValidSelect, access: RowAccess<'_>, label_column: Option<&str>, footprint: &rtdb_index::witness::DerivedFootprint<SummaryWitness>,
+    valid: Option<rtdb_typed::filter::ValidSelect>, access: RowAccess<'_>, label_column: Option<&str>, footprint: &rtdb_index::witness::DerivedFootprint<SummaryWitness>,
 ) -> Result<BTreeMap<u64, IndexDelta>> {
     let time = footprint.total_time();
-    let valid = if time.is_some_and(|time| time.frame.moving_valid_time) { rtdb_typed::filter::ValidSelect::All } else { valid };
     let live_at = time.map_or(after.system_time, |time| time.frame.live_at);
-    let window = valid.section_window();
+    let window = valid.map(|valid| {
+        let valid = if time.is_some_and(|time| time.frame.moving_valid_time) { rtdb_typed::filter::ValidSelect::All } else { valid };
+        valid.section_window()
+    });
     let committed = |event: &StoredEvent| event.system_from > after.system_time;
     if events.iter().filter(|event| committed(event)).any(|event| {
         event.position.is_none_or(|position| u64::try_from(position.transaction.0)
@@ -642,12 +646,14 @@ pub fn witness_commits(
         let sliced = carries_valid_slices(&target.projection);
         let current_text = matches!(target.projection.kind, Kind::Text { .. }) && !defined.def.valid_time;
         for entry in delta.get(&target.key).into_iter().flatten().filter(|entry| admitted.contains(&entry.version)) {
-            let valid_at_commit = |slice: ValidSlice| {
-                if current_text { slice.from <= entry.time && entry.time < slice.to }
-                else { slice.from < window.to && window.from < slice.to }
-            };
-            if sliced && (!ValidSlice::split(&entry.key).is_some_and(|(_, slice)| valid_at_commit(slice))
-                || entry.payload.last_chunk::<8>().is_some_and(|expiry| i64::from_be_bytes(*expiry) <= live_at.0))
+            if sliced && window.is_some_and(|window| {
+                let valid_at_commit = |slice: ValidSlice| {
+                    if current_text { slice.from <= entry.time && entry.time < slice.to }
+                    else { slice.from < window.to && window.from < slice.to }
+                };
+                !ValidSlice::split(&entry.key).is_some_and(|(_, slice)| valid_at_commit(slice))
+                    || entry.payload.last_chunk::<8>().is_some_and(|expiry| i64::from_be_bytes(*expiry) <= live_at.0)
+            })
             {
                 continue;
             }
@@ -1537,8 +1543,12 @@ mod tests {
         let key = section_key(&defined.def, "by_part", 0).unwrap();
         let footprint = DerivedFootprint::ranges(key, vec![ordered_prefix(b"home", &[Value::Binary(b"one".to_vec())]).unwrap()]);
         let at = TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
+        let prefixes = witness_commits(
+            &defined, 0, vec![outside.clone(), inside.clone()], at, None, RowAccess::All, None, &footprint,
+        ).unwrap();
+        assert_eq!(prefixes.keys().copied().collect::<Vec<_>>(), [2, 3]);
         let writes = witness_commits(
-            &defined, 0, vec![outside, inside], at, ValidSelect::At(5), RowAccess::All, None, &footprint,
+            &defined, 0, vec![outside, inside], at, Some(ValidSelect::At(5)), RowAccess::All, None, &footprint,
         ).unwrap();
         assert_eq!(writes.keys().copied().collect::<Vec<_>>(), [3]);
         for use_as in [Use::Live, Use::Unchanged] {

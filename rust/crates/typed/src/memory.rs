@@ -596,7 +596,7 @@ impl MemoryDatabase {
     /// Evaluate an existing registration using the same ordered footprint matcher as the durable feed.
     pub fn witness_changes(&self, registration: &RegisteredWitness, scope: &ReaderScope, now: Timestamp) -> Result<Option<Version>> {
         registration.0.check_context(self.id, self.state.incarnation, scope)?;
-        self.match_witness(&registration.0, Use::Live, scope, now)
+        self.match_witness(&registration.0, Use::Live, scope, now, false)
     }
 
     fn open_witness(&self, sealed: &[u8]) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
@@ -604,7 +604,10 @@ impl MemoryDatabase {
         WitnessEvidence::decode(&payload)
     }
 
-    fn match_witness(&self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, use_as: Use, scope: &ReaderScope, now: Timestamp) -> Result<Option<Version>> {
+    fn match_witness(
+        &self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, use_as: Use, scope: &ReaderScope, now: Timestamp,
+        aggregate_page: bool,
+    ) -> Result<Option<Version>> {
         let since = witness.cut().basis.position();
         let basis = self.retained(since).map_err(|_| DerivedReadToken::invalid())?;
         let mut matcher = witness.footprint().matcher(use_as);
@@ -616,7 +619,7 @@ impl MemoryDatabase {
         }).collect();
         let time = witness.footprint().total_time();
         let row_scope = witness.footprint().row_scope();
-        let valid = if time.is_some_and(|time| time.frame.moving_valid_time) { ValidSelect::All } else { selection.valid };
+        let valid = if aggregate_page || time.is_some_and(|time| time.frame.moving_valid_time) { ValidSelect::All } else { selection.valid };
         let mut clock = if use_as == Use::Live { self.summary_clock(witness, basis, scope) } else { None };
         let captured_liveness = time.filter(|_| clock.is_none()).map(|time| time.frame.live_at);
         for (&at, entry) in self.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Included(self.head))) {
@@ -1108,7 +1111,7 @@ impl Predecessor for PredecessorView<'_> {
     fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
         let witness = self.db.open_witness(sealed).map_err(|_| Refusal::InvalidReadWitness)?;
         witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| Refusal::InvalidReadWitness)?;
-        self.db.match_witness(&witness, Use::Unchanged, self.scope, time).map_err(|_| Refusal::InvalidReadWitness)
+        self.db.match_witness(&witness, Use::Unchanged, self.scope, time, false).map_err(|_| Refusal::InvalidReadWitness)
     }
     fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
         let invalid = |_| Refusal::InvalidReadWitness;
@@ -1135,7 +1138,7 @@ impl Predecessor for PredecessorView<'_> {
                 }))
         });
         let possible = answer.staged_expired_at(time, access, label)
-            || self.db.match_witness(witness, Use::Unchanged, self.scope, answer.clock_at_ordering(time)).map_err(invalid)?.is_some()
+            || self.db.match_witness(witness, Use::Unchanged, self.scope, answer.clock_at_ordering(time), answer.is_aggregate_page()).map_err(invalid)?.is_some()
             || membership_erased
             || (!self.erased.is_empty() || !is_total && table.def.def.expires) && before.tables.get(name).is_some_and(|table| {
                 table.rows.values().flatten().any(|event| event.row.as_ref().is_some_and(|row| {
@@ -1153,6 +1156,19 @@ impl Predecessor for PredecessorView<'_> {
             });
         if !possible { return Ok(None); }
         if query.check(&table.def.def).is_err() { return Ok(conflict()); }
+        if answer.is_aggregate_page() {
+            use rtdb_index::section::{EraseMask, IndexRead};
+
+            let Some(replay) = read::AggregateReplay::new(
+                &table.def.def, query, table.generation, &query.predicate.places, access, label, |_| Ok(()),
+            ).map_err(invalid)? else { return Ok(conflict()); };
+            let sections = self.db.state.sections.get(replay.section()).map(std::slice::from_ref).unwrap_or_default();
+            let mask = EraseMask::new(table.rows.values().flatten().filter(|event| event.erased(self.erased)).map(|event| event.version));
+            let mut cut = self.db.cut();
+            cut.system_time = time;
+            let signed = replay.answer(cut, Some(IndexRead::new(sections, self.db.head, &mask))).map_err(invalid)?;
+            return Ok(if answer.agrees_aggregate_page(&signed).map_err(invalid)? { None } else { conflict() });
+        }
         let mut memberships = witness.footprint().memberships().peekable();
         let members = if memberships.peek().is_some() {
             let mut members = query.predicate.places.clone();
@@ -1815,6 +1831,61 @@ mod tests {
         let answer = read::TypedAnswer { def, visibility_column: None, answer: Answer::Count(0), section_footprint: None };
         let db = MemoryDatabase::create([1; 16], [9; 32]);
         assert!(RecordedAnswer::capture(db.cut(), 0, &ReaderScope::Unrestricted, [0; 32], &query, &answer).unwrap().is_none());
+    }
+
+    #[test]
+    fn aggregate_answer_guards_replay_signed_prefix_pages_and_their_continuations() {
+        use crate::query::{Measure, MeasureFragment};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.columns.push(ColumnDef { name: "ordinal".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
+        def.indexes = vec![IndexDef { name: "by_ordinal".into(), kind: IndexKind::Ordered { columns: vec!["ordinal".into()] } }];
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let id = |number: usize| (number as u32).to_be_bytes().to_vec();
+        let indexed = |number: usize, body| {
+            let Mutation::Put { table, mut row } = put(1, body, b"subject") else { unreachable!() };
+            row.id = id(number);
+            row.columns.insert("ordinal".into(), Term::Value(Value::Int64(number as i64)));
+            Mutation::Put { table, row }
+        };
+        let stop = read::SECTION_PAGE_WORK;
+        for (batch, start) in (0..stop + 2).step_by(64).enumerate() {
+            let rows = (start..(start + 64).min(stop + 2)).map(|n| indexed(n, "original")).collect();
+            apply(&mut db, u8::try_from(batch + 2).unwrap(), rows);
+        }
+        let remove = |number| Mutation::Delete { table: table(), place: b"one".to_vec(), id: id(number) };
+        apply(&mut db, 80, vec![remove(0)]);
+        let at = db.cut().basis.position();
+        let mut query = Query {
+            shape: Shape::Aggregate { group_by: vec!["ordinal".into()], measures: vec![Measure::Sum("ordinal".into())] },
+            ..text()
+        };
+        let at_cut = |query| complete(db.read(&[query], Some(at), &ReaderScope::Unrestricted, 1 << 26, Timestamp(90), None)).unwrap();
+        let first = at_cut(query.clone());
+        let Answer::SectionAggregate { fragment: AggregateFragment::Groups(groups), resume: Some(resume) } = &first.result.answers[0].answer
+            else { panic!("expected a partial aggregate page"); };
+        assert_eq!(groups.len(), stop - 1);
+        query.section_after = Some(resume.clone());
+        let continued = at_cut(query);
+        let Answer::SectionAggregate { fragment: AggregateFragment::Groups(groups), resume: None } = &continued.result.answers[0].answer
+            else { panic!("expected the final aggregate fragment"); };
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].measures, [MeasureFragment::IntegerSum(stop as i128)]);
+        let first = first.recorded_answers.into_iter().next().flatten().unwrap();
+        let continued = continued.recorded_answers.into_iter().next().flatten().unwrap();
+        let judge = |db: &mut MemoryDatabase, time, observed: &AnswerObservation| {
+            db.submit(&Submit {
+                database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+                guards: vec![observed.clone().guard()], ops: Vec::new(), alternative: None, within: None,
+            }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+        };
+        apply(&mut db, 91, vec![indexed(1, "replacement"), indexed(stop, "replacement")]);
+        assert!(matches!(judge(&mut db, 92, &first), Ok(Evidence::Validated { .. })));
+        assert!(matches!(judge(&mut db, 93, &continued), Ok(Evidence::Validated { .. })));
+        apply(&mut db, 94, vec![remove(stop)]);
+        assert_eq!(judge(&mut db, 95, &continued), Err(Refusal::AssertFailed { guard: 0 }));
+        assert!(matches!(judge(&mut db, 96, &first), Ok(Evidence::Validated { .. })));
     }
 
     #[test]

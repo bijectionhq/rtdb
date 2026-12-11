@@ -50,6 +50,7 @@ pub struct WriteContext<'a> {
     /// The shard deciding a single shard's write, which writes no row another shard holds (SHARD-v2 R59: an escrowed bound's parent or
     /// another owner's block); `None` for a database with one writer and for a cross-shard transaction, whose shares split by owner.
     pub single_shard: Option<rtdb_format::log_record::shard::ShardId>,
+    answer_replays: Option<&'a crate::transact::answer_replay::AnswerReplays>,
 }
 
 impl<'a> WriteContext<'a> {
@@ -67,11 +68,17 @@ impl<'a> WriteContext<'a> {
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
             typed_places: crate::typed::placer::declared_place,
             single_shard: None,
+            answer_replays: None,
         }
     }
 
     pub fn with_visibility(mut self, visibility: Option<&'a DecisionVisibility>) -> Self {
         self.visibility = visibility;
+        self
+    }
+
+    pub fn with_answer_replays(mut self, replays: &'a crate::transact::answer_replay::AnswerReplays) -> Self {
+        self.answer_replays = Some(replays);
         self
     }
 
@@ -232,6 +239,7 @@ pub(crate) fn dispatch(
                 claims: context.write.claims,
                 authority: context.write.authority,
                 visibility: context.write.visibility,
+                answer_replays: context.write.answer_replays,
                 typed_places: context.write.typed_places,
                 single_shard: context.write.single_shard,
                 legal_erasure_bound: context.write.legal_erasure_bound,

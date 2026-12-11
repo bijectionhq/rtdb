@@ -436,6 +436,7 @@ impl ReadCall {
                     let recorded = RecordedAnswer::capture(read.cut, read.incarnation, &scope, read.erasure_fingerprint, &query, answer)
                         .map_err(|error| refusal_of(&error))?;
                     if let Some(recorded) = recorded {
+                        if recorded.is_aggregate_page() && !read.local_sections { continue; }
                         let observation = tokens.seal_answer(&recorded).await.map_err(|error| refusal_of(&error))?;
                         wire.recorded_answer = observation.sealed.into();
                         wire.answer_recipe = observation.recipe.into();

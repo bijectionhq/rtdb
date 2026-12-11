@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 mod adapter_resolve;
+pub mod answer_replay;
 pub use adapter_resolve::{
     ADAPTER_RECEIPT_RETENTION, OwnsTablePlace, WitnessPart, adapter_receipt_retention, judge_unchanged_witness_parts,
     judge_witness_parts, live_witness, witness_part, witness_part_for_tables,

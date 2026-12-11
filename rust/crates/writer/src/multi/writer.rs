@@ -2497,7 +2497,7 @@ pub async fn resolve_prefetched(
     decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
     let reads = prefetch(&head, buffers, &keys, head.cut(), admission).await?;
-    resolve_reads(pipeline, head, buffers, reads, admission, decide).await
+    resolve_reads(pipeline, head, buffers, reads, admission, None, decide).await
 }
 
 /// The first round of a write's reads at `head`, the writer's speculative head: the reads its caller prefetched at a
@@ -2537,13 +2537,17 @@ async fn resolve_reads(
     buffers: &Arc<BufferPool>,
     mut reads: ReadSet,
     admission: &mut Admission,
+    answer_replays: Option<&rtdb_tx::transact::answer_replay::AnswerReplays>,
     mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
     let cut = head.cut();
     loop {
         pipeline.settle_deadline_reads(&head, &mut reads, admission).await?;
         match pipeline.within_room(admission.staging_room(), |pipeline| decide(pipeline, &reads))? {
-            Decision::NeedReads(more) => reads.merge(prefetch(&head, buffers, &more, cut, admission).await?)?,
+            Decision::NeedReads(more) => {
+                if let Some(replays) = answer_replays { replays.read_at(&head, buffers, admission).await?; }
+                reads.merge(prefetch(&head, buffers, &more, cut, admission).await?)?;
+            }
             decided @ Decision::Append { .. } => {
                 admission.hold_staged(pipeline.newest_staged_bytes())?;
                 return Ok(decided);
@@ -3007,7 +3011,9 @@ impl Writes<'_> {
         let features = self.database.write_view().write_features();
         let kernel = Request::Write(Box::new(self.database.erasure().admit_erase_ancestry(request).await?));
         let write_features = if scope.is_some() { SCOPED_FEATURES } else { features };
-        let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(visibility);
+        let answer_replays = rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory);
+        let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(visibility)
+            .with_answer_replays(&answer_replays);
         if request.validates_only() {
             let now = match witnessed {
                 Some(time) => time.lower(),
@@ -3023,14 +3029,16 @@ impl Writes<'_> {
                 None => &mut self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.pipeline,
             };
             // A validation answers at the durable head and takes no position.
-            let (head, reads) = pipeline.read_keys_for(&kernel, scope)?;
+            let (head, keys) = pipeline.read_keys_for(&kernel, scope)?;
+            let reads = prefetch(&head, &buffers, &keys, head.cut(), &mut admission).await?;
             let context = rtdb_tx::decide::DecisionContext::for_write(Frame::at(Version(0)), now, write_ctx);
-            return match resolve_prefetched(
+            return match resolve_reads(
                 pipeline,
                 head,
                 &buffers,
                 reads,
                 &mut admission,
+                Some(&answer_replays),
                 |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
             ).await? {
                 Decision::Answer(receipt) => Ok(Planned::Answer(receipt)),
@@ -3057,6 +3065,7 @@ impl Writes<'_> {
             &buffers,
             reads,
             &mut admission,
+            Some(&answer_replays),
             |pipeline, reads| {
                 let decision = into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)?;
                 if let (Decision::Append { position, .. }, Some(check), Some(base)) = (&decision, &checked, &base) {
@@ -3123,10 +3132,12 @@ impl Writes<'_> {
                 let kernel = Request::Write(Box::new(request.clone()));
                 let (head, keys) = writer.pipeline.read_keys_for(&kernel, None)?;
                 let reads = first_reads(&writer.pipeline, &head, &buffers, keys, prefetched, &mut admission).await?;
+                let answer_replays = rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory);
                 let context = rtdb_tx::decide::DecisionContext::for_write(
                     grant.frame().with_commit_ts(commit_ts),
                     now,
-                    rtdb_tx::decide::WriteContext::new(features, claims, None).with_visibility(visibility.as_ref()),
+                    rtdb_tx::decide::WriteContext::new(features, claims, None).with_visibility(visibility.as_ref())
+                        .with_answer_replays(&answer_replays),
                 );
                 let decision = resolve_reads(
                     &mut writer.pipeline,
@@ -3134,6 +3145,7 @@ impl Writes<'_> {
                     &buffers,
                     reads,
                     &mut admission,
+                    Some(&answer_replays),
                     |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
                 ).await?;
                 writer.took(stream, grant, &decision)?;
