@@ -689,6 +689,8 @@ entity ShardAppendAtCut {
 -- SHARD-v2 §5.1 (R56) K4, §2: a shard's anchor table stays honest by two jobs run at the anchor's current owner.
 -- A freeze whose coordinator died is cleared by Clear{plan} once slot_window_max (X8) passed, only by the anchor's current owner, only for the named plan and only while the unit is open.
 -- Once a closed unit's purge receipt landed its anchor is reduced to {cell, digest, closed, plan history} in the live row, and the owner's next root names an anchor-table page holding the tombstone alone: the job writes that root before it answers wherever the owner's current root still holds an older row; a fork member compacts its inherited reference after its own purge.
+-- R87 §2.13.3 SJ1: a compaction due is specific to its erase.
+-- Its retry key and predecessor judgment both name that erase, so a stale compaction cannot compact an anchor now closed by another erase.
 -- Rust: shard writer::scope_jobs (ScopeJobs, run_scope_job, arm_freeze_clears, clear_stale_freezes, compact_purged, root_holds_purged_rows), writer due::ScopeJobDue (each job is a due of the issuer targeted at its owner, never a lane clock), tx AnchorCommit::{Clear, Compact}, UnitScopes::tombstones; the shells are scoped-erase and anchor-table-compaction.
 invariant AnAnchorIsKeptHonestByItsOwner {
     for anchor in AnchorAtCut:

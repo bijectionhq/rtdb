@@ -245,7 +245,7 @@
         "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
-        "a unit's anchor compacts only once its purge receipt landed (SHARD-v2 §5.1 §2)": "\\.filter\\(\\|\\(at,\\s*_\\)\\|\\s*purged\\.contains\\(at\\)\\)"
+        "a unit's anchor compacts only once its purge receipt landed (SHARD-v2 §5.1 §2)": "if units\\.is_empty\\(\\) \\|\\| !receipts\\.purged\\(&BTreeSet::from\\(\\[erase\\]\\)\\)\\.await\\?\\.contains\\(&erase\\) \\{\\s*return Ok\\(0\\);\\s*\\}"
       }
     },
     {
@@ -253,7 +253,7 @@
         "rust/crates/tx/src/transact/decide/anchors.rs"
       ],
       "require": {
-        "a compaction compacts only a closed unit's anchor not compacted yet (SHARD-v2 §5.1 §2)": "AnchorCommit::Compact\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*\\(anchor\\.closed\\.is_some\\(\\)\\s*\\&\\&\\s*!anchor\\.compacted\\)\\.then_some\\(AnchorChange::Compact\\),"
+        "a compaction compacts only a closed unit's anchor not compacted yet (SHARD-v2 §5.1 §2)": "AnchorCommit::Compact \\{ erase, \\.\\. \\} => \\(anchor\\.closed == Some\\(\\*erase\\) && !anchor\\.compacted\\)\\.then_some\\(AnchorChange::Compact\\),"
       }
     },
     {

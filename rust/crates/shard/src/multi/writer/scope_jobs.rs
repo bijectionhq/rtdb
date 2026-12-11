@@ -124,17 +124,18 @@ impl ShardWriter {
     ///
     /// - [`OwedScope::FreezeClear`]: the clear of every freeze the shard owns that stands since before the bound; one younger
     ///   waits.
-    /// - [`OwedScope::Compaction`]: the compaction of the closed anchors whose purge receipt landed, in the live row, folded
+    /// - [`OwedScope::Compaction`]: the compaction of the closed anchors named by this due's erase when its purge receipt landed,
+    ///   in the live row, folded
     ///   before it answers so that its runtime judges the root it last wrote over the compacted rows
     ///   ([`Self::root_holds_purged_rows`]).
     ///
     /// Nothing is owed in a database that registers no unit: one never placed.
-    pub async fn run_scope_job(&mut self, job: OwedScope, jobs: &ScopeJobs) -> Result<JobsReport> {
+    pub async fn run_scope_job(&mut self, due: &ScopeJobDue, jobs: &ScopeJobs) -> Result<JobsReport> {
         let mut report = JobsReport::default();
-        if !self.head().meta.shard_placement().registers_units() {
+        if due.shard() != Some(self.shard) || !self.head().meta.shard_placement().registers_units() {
             return Ok(report);
         }
-        match job {
+        match due.job {
             OwedScope::FreezeClear => {
                 report.cleared = self.clear_stale_freezes().await?;
                 if report.cleared > 0 {
@@ -145,7 +146,7 @@ impl ShardWriter {
                 report.waiting = report.until.is_some();
             }
             OwedScope::Compaction => {
-                report.compacted = self.compact_purged(jobs.receipts.as_ref()).await?;
+                report.compacted = self.compact_purged(due.erase, jobs.receipts.as_ref()).await?;
                 if report.compacted > 0 {
                     // The compaction folds from the owner's own stream: the root its runtime writes next holds the tombstones.
                     self.catch_up().await?;
@@ -196,35 +197,25 @@ impl ShardWriter {
         Ok(cleared)
     }
 
-    /// The closed anchors this shard owns that the compaction has not reduced, by the version of the erase that closed each.
-    pub(crate) fn closed_anchors(&self) -> BTreeMap<u64, Vec<UnitAnchorKey>> {
+    /// The uncompacted anchors this shard owns that the named erase closed.
+    fn closed_anchors(&self, erase: u64) -> Vec<UnitAnchorKey> {
         let placement = self.head().meta.shard_placement();
-        let mut closed: BTreeMap<u64, Vec<UnitAnchorKey>> = BTreeMap::new();
-        for (unit, anchor) in placement.unit_scopes().anchors() {
-            if let (Some(at), false) = (anchor.closed, anchor.compacted)
-                && placement.owner(unit.cell()).shard == self.shard
-            {
-                closed.entry(at).or_default().push(*unit);
-            }
-        }
-        closed
+        placement.unit_scopes().anchors().iter()
+            .filter(|(unit, anchor)| anchor.closed == Some(erase) && !anchor.compacted && placement.owner(unit.cell()).shard == self.shard)
+            .map(|(unit, _)| *unit)
+            .collect()
     }
 
-    /// Compacts the anchors this shard owns of every closed unit whose purge receipt landed (§2): [`AnchorCommit::Compact`] in
+    /// Compacts the anchors this shard owns of the erase whose purge receipt landed (§2): [`AnchorCommit::Compact`] in
     /// the live row. Answers the number of units it asked to compact. The anchor table a root names follows at the owner's next
     /// root ([`Self::root_holds_purged_rows`]).
-    pub(crate) async fn compact_purged(&mut self, receipts: &dyn PurgeReceipts) -> Result<usize> {
-        let closed = self.closed_anchors();
-        if closed.is_empty() {
-            return Ok(0);
-        }
-        let purged = receipts.purged(&closed.keys().copied().collect()).await?;
-        let units: Vec<UnitAnchorKey> = closed.iter().filter(|(at, _)| purged.contains(at)).flat_map(|(_, units)| units.iter().copied()).collect();
-        if units.is_empty() {
+    pub(crate) async fn compact_purged(&mut self, erase: u64, receipts: &dyn PurgeReceipts) -> Result<usize> {
+        let units = self.closed_anchors(erase);
+        if units.is_empty() || !receipts.purged(&BTreeSet::from([erase])).await?.contains(&erase) {
             return Ok(0);
         }
         let compacted = units.len();
-        self.commit_anchors(AnchorCommit::Compact { units }).await?;
+        self.commit_anchors(AnchorCommit::Compact { erase, units }).await?;
         Ok(compacted)
     }
 

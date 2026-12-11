@@ -3669,3 +3669,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - Obligation: an exact reference to an erased incarnation still refuses after retirement, and later use of the subject has a fresh unit with the same R97 routing cell and a different closure digest.
 - Obligation: SHARD must authenticate the binding owner's tenure and ordered premise before including both the binding and the carrier in one Xact.
 - Mutation controls: `verification/rtdb/shell_gate.py::test_owner_binding_refuses_closed_and_reuses_live_incarnation` and `test_selected_binding_is_atomic_at_its_owner`.
+
+### R87 step 3, SJ1 scope compaction identity
+
+- status: todo
+- files: `rust/crates/shard/src/multi/writer/scope_jobs.rs`, `rust/crates/tx/src/{anchors.rs,transact/decide/anchors.rs}`, `verification/tla/ScopeCompactionErase.tla`
+- obligation: A due for compaction(e) proposes only its owner's uncompacted anchors closed by e, and the decision still finds that closure at the predecessor. An intervening re-close cannot reuse an earlier purge receipt or retry key. Root compaction and the named history floor keep their earlier obligations.
+- maps-to: R87 §2.13.3 SJ1, SHARD-v2 §5.1 §2 and K11, R76.
+- mutation-controls: Compact anchors of any closed erase at the decision, skip the receipt, omit the owner filter, or group different erases under one retry key.
+- shell classifications: MOVED — scoped-erase and named-floor bind purge to the named erase and verify the same closure at the decision. Scope-remote still binds execution at the seat through the full due. LOST — none.

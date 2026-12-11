@@ -25,8 +25,8 @@ pub enum AnchorCommit {
     /// owner orders it, once `slot_window_max` passed since the freeze, so an erase whose coordinator failed before its grant
     /// frees its units. A late grant of that erase then finds no freeze at `v − 1` and refuses (K5).
     Clear { plan: [u8; 32], units: Vec<UnitAnchorKey>, before: Timestamp },
-    /// Compacts each of `units`' anchors to its tombstone once its purge receipt landed (§2).
-    Compact { units: Vec<UnitAnchorKey> },
+    /// Compacts the named anchors still closed by `erase` once its purge receipt landed (§2).
+    Compact { erase: u64, units: Vec<UnitAnchorKey> },
     /// Registers each of `attaches` for rows home's files or staged parts held before the database's first `Place` (K3, X12):
     /// the first split's registration scan, in one record with its markers, at home. Idempotent: a pair already marked at home
     /// is left as it is, a unit closed is skipped (its rows are removed by the fingerprint sets, K11), and a unit frozen by an
@@ -51,7 +51,7 @@ impl AnchorCommit {
     /// The units whose anchors it changes.
     pub fn units(&self) -> Cow<'_, [UnitAnchorKey]> {
         match self {
-            Self::Freeze { units, .. } | Self::Clear { units, .. } | Self::Compact { units } => Cow::Borrowed(units),
+            Self::Freeze { units, .. } | Self::Clear { units, .. } | Self::Compact { units, .. } => Cow::Borrowed(units),
             Self::FirstSplitScan { attaches } | Self::Stage { attaches } => Cow::Owned(attaches.iter().map(|attach| attach.unit).collect()),
         }
     }
@@ -78,7 +78,10 @@ impl AnchorCommit {
                 digest.update(plan);
                 digest.update(before.0.to_be_bytes());
             }
-            Self::Compact { .. } => digest.update(b"compact\0"),
+            Self::Compact { erase, .. } => {
+                digest.update(b"compact\0");
+                digest.update(erase.to_be_bytes());
+            }
             Self::FirstSplitScan { attaches } | Self::Stage { attaches } => {
                 digest.update(if self.is_first_split_scan() { b"first-split-scan\0".as_slice() } else { b"stage\0".as_slice() });
                 for attach in attaches {
@@ -146,6 +149,14 @@ mod tests {
         assert_ne!(staged.retry(), at(Cell::At(7)).retry(), "a Stage's attach is never answered by the scan's receipt");
         assert_eq!(staged.attaches(), Some([Attach { unit: unit(), cell: Cell::At(7) }].as_slice()));
         assert!(!staged.is_first_split_scan());
-        assert!(at(Cell::Home).is_first_split_scan() && !AnchorCommit::Compact { units: vec![] }.is_first_split_scan());
+        assert!(at(Cell::Home).is_first_split_scan() && !AnchorCommit::Compact { erase: 5, units: vec![] }.is_first_split_scan());
+    }
+
+    #[test]
+    fn a_scope_compaction_receipt_names_the_erase() {
+        let earlier = AnchorCommit::Compact { erase: 7, units: vec![unit()] };
+        let later = AnchorCommit::Compact { erase: 11, units: vec![unit()] };
+        assert_eq!(earlier.retry(), earlier.clone().retry());
+        assert_ne!(earlier.retry(), later.retry());
     }
 }

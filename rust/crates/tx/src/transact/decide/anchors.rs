@@ -34,7 +34,7 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
 ///   receipt), and refuses [`rtdb_fold_persisted::errors::UNIT_ERASING`], retryably, a unit another plan froze: each anchor
 ///   holds at most one plan.
 /// - A clear clears only the named plan's freeze, and only one that stands since before its bound.
-/// - A compaction compacts only a closed unit's anchor not compacted yet.
+/// - A compaction compacts only an uncompacted anchor still closed by the erase whose purge receipt authorized it.
 ///
 /// - The first split's scan registers each (unit, cell) it found in home's files and staged parts, as an attach does
 ///   ([`registration_effects`]), and records the marker of each at home in the same record.
@@ -66,7 +66,7 @@ pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Fram
             AnchorCommit::Clear { plan, before, .. } => anchor.erasing
                 .filter(|erasing| erasing.plan == *plan && erasing.since_micros < before.0 && anchor.closed.is_none())
                 .map(|_| AnchorChange::Clear { plan: *plan }),
-            AnchorCommit::Compact { .. } => (anchor.closed.is_some() && !anchor.compacted).then_some(AnchorChange::Compact),
+            AnchorCommit::Compact { erase, .. } => (anchor.closed == Some(*erase) && !anchor.compacted).then_some(AnchorChange::Compact),
             AnchorCommit::FirstSplitScan { .. } | AnchorCommit::Stage { .. } => None,
         };
         if let Some(change) = change {

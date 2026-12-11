@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/writer/scope_jobs.rs"],
+      "require": {
+        "SJ1 selects the named erase from the owner's uncompacted anchors": "anchor\\.closed == Some\\(erase\\) && !anchor\\.compacted && placement\\.owner\\(unit\\.cell\\(\\)\\)\\.shard == self\\.shard",
+        "SJ1 commits the erase that the due and purge receipt named": "self\\.compact_purged\\(due\\.erase, jobs\\.receipts\\.as_ref\\(\\)\\)\\.await\\?[\\s\\S]*?self\\.commit_anchors\\(AnchorCommit::Compact \\{ erase, units \\}\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/anchors.rs"],
+      "require": {
+        "SJ1 separates the retry receipts of compactions of different erases": "Self::Compact \\{ erase, \\.\\. \\} => \\{\\s*digest\\.update\\(b.\\S*?compact.*?\\);\\s*digest\\.update\\(erase\\.to_be_bytes\\(\\)\\);"
+      }
+    }
+  ]
+}

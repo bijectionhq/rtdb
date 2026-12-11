@@ -1038,7 +1038,7 @@ impl Sharded {
         let writer = self.writers.get_mut(&shard).ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
             "No writer of the shard that owes a scoped-erase job runs here").with_context("shard", shard.0.into()))?;
         writer.catch_up().await?;
-        let report = writer.run_scope_job(due.job, jobs).await?;
+        let report = writer.run_scope_job(due, jobs).await?;
         if due.job != rtdb_writer::due::OwedScope::Compaction || !writer.root_holds_purged_rows() {
             return Ok(ScopeRun::Ran(report));
         }

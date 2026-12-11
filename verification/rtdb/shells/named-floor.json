@@ -118,7 +118,7 @@
         "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
-        "a seat's scoped compaction rewrites only the anchors of purged units, never a held row's history (R76, SHARD-v2 §5.1 K11)": "\\.filter\\(\\|\\(at,\\s*_\\)\\|\\s*purged\\.contains\\(at\\)\\)"
+        "a seat's scoped compaction rewrites only the anchors of purged units, never a held row's history (R76, SHARD-v2 §5.1 K11)": "if units\\.is_empty\\(\\) \\|\\| !receipts\\.purged\\(&BTreeSet::from\\(\\[erase\\]\\)\\)\\.await\\?\\.contains\\(&erase\\) \\{\\s*return Ok\\(0\\);\\s*\\}"
       }
     }
   ]

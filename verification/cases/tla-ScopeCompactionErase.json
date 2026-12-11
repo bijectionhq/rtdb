@@ -1,0 +1,17 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/ScopeCompactionErase.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-scope-compaction-erase",
+      "config": "verification/tla/ScopeCompactionErase.cfg"
+    },
+    {
+      "name": "tlc-scope-compaction-ignore-erase",
+      "config": "verification/tla/ScopeCompactionEraseIgnoreErase.cfg",
+      "violation": "CompactionRequiresItsPurge"
+    }
+  ]
+}

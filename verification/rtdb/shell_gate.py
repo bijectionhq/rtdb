@@ -731,11 +731,12 @@ class ShellTests(unittest.TestCase):
              '.filter(|erasing| erasing.plan == *plan && erasing.since_micros < before.0 && anchor.closed.is_none())',
              ('.filter(|erasing| erasing.since_micros < before.0 && anchor.closed.is_none())', '.filter(|erasing| erasing.plan == *plan && anchor.closed.is_none())', '.filter(|erasing| erasing.plan == *plan && erasing.since_micros < before.0)',)),
             ("a unit's anchor compacts only once its purge receipt landed (SHARD-v2 §5.1 §2)",
-             '.filter(|(at, _)| purged.contains(at))',
-             ('.filter(|_| true)', '.filter(|(at, _)| !purged.contains(at))',)),
+             'if units.is_empty() || !receipts.purged(&BTreeSet::from([erase])).await?.contains(&erase) {',
+             ('if units.is_empty() {', 'if units.is_empty() || receipts.purged(&BTreeSet::from([erase])).await?.contains(&erase) {',)),
             ("a compaction compacts only a closed unit's anchor not compacted yet (SHARD-v2 §5.1 §2)",
-             'AnchorCommit::Compact { .. } => (anchor.closed.is_some() && !anchor.compacted).then_some(AnchorChange::Compact),',
-             ('AnchorCommit::Compact { .. } => (!anchor.compacted).then_some(AnchorChange::Compact),', 'AnchorCommit::Compact { .. } => Some(AnchorChange::Compact),',)),
+             'AnchorCommit::Compact { erase, .. } => (anchor.closed == Some(*erase) && !anchor.compacted).then_some(AnchorChange::Compact),',
+             ('AnchorCommit::Compact { .. } => (anchor.closed.is_some() && !anchor.compacted).then_some(AnchorChange::Compact),',
+              'AnchorCommit::Compact { erase, .. } => (anchor.closed == Some(*erase)).then_some(AnchorChange::Compact),',)),
             ('a tombstone is the digest, the closure and the plan history alone: no place, parent, child or freeze (SHARD-v2 §5.1 §2)',
              'Self { closed: Some(closed), plans: self.plans.clone(), compacted: true, ..Self::default() }',
              ('Self { closed: Some(closed), plans: self.plans.clone(), compacted: true, ..self.clone() }',)),
@@ -9181,8 +9182,8 @@ class ShellTests(unittest.TestCase):
              "None => super::JobsReport { elsewhere: true, waiting: true, ..Default::default() },",
              ("None => super::JobsReport { elsewhere: true, ..Default::default() },",)),
             ("a seat answers a job only after it ran it on its own writer, over what home appended, with its own node's grounds (SHARD-v2 R56, R4)",
-             "            writer.catch_up().await?;\n            writer.run_scope_job(due.job, &jobs).await",
-             ("            writer.run_scope_job(due.job, &jobs).await", "            writer.catch_up().await?;\n            Ok(JobsReport::default())")),
+             "            writer.catch_up().await?;\n            writer.run_scope_job(&due, &jobs).await",
+             ("            writer.run_scope_job(&due, &jobs).await", "            writer.catch_up().await?;\n            Ok(JobsReport::default())")),
             ("a job the seat could not run is not answered and stays posted (SHARD-v2 R56)",
              "            Err(failed) => {\n                failure = Some(failed);\n                break;",
              ("            Err(_) => {\n                break;",)),
@@ -10712,8 +10713,8 @@ class ShellTests(unittest.TestCase):
              "let keep_from = self.named_floor(*shard).map_or(raised_to, |named| raised_to.min(Version(named.0.saturating_add(1))));",
              ("let keep_from = raised_to;",)),
             ("a seat's scoped compaction rewrites only the anchors of purged units, never a held row's history (R76, SHARD-v2 §5.1 K11)",
-             ".filter(|(at, _)| purged.contains(at))",
-             (".filter(|_| true)",)),
+             "if units.is_empty() || !receipts.purged(&BTreeSet::from([erase])).await?.contains(&erase) {",
+             ("if units.is_empty() {",)),
             ("a release frees every owner before it answers (R76)",
              "self.spread_named_floors().await?;\n            self.database.flush_read()",
              ("self.database.flush_read()",)),
@@ -24060,6 +24061,22 @@ class ShellTests(unittest.TestCase):
              "let snapshot = self.snapshot().without_split_table(&table);", ("let snapshot = self.snapshot().clone();",)),
             ("the split image drops the owner-local block relation from all row views (R87 §2.7.3)",
              "visible.durable = Arc::new(visible.durable.without_split_table(table));", ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_scope_compaction_names_its_erase(self):
+        shell = "scope-compaction-erase"
+        for law, original, mutants in (
+            ("SJ1 selects the named erase from the owner's uncompacted anchors",
+             "anchor.closed == Some(erase) && !anchor.compacted && placement.owner(unit.cell()).shard == self.shard",
+             ("anchor.closed.is_some() && !anchor.compacted && placement.owner(unit.cell()).shard == self.shard",
+              "anchor.closed == Some(erase) && !anchor.compacted")),
+            ("SJ1 commits the erase that the due and purge receipt named",
+             "self.commit_anchors(AnchorCommit::Compact { erase, units }).await?;",
+             ("self.commit_anchors(AnchorCommit::Compact { erase: 0, units }).await?;",)),
+            ("SJ1 separates the retry receipts of compactions of different erases",
+             'digest.update(b"compact\\0");\n                digest.update(erase.to_be_bytes());',
+             ('digest.update(b"compact\\0");',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

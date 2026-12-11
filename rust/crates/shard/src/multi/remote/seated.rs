@@ -356,7 +356,7 @@ pub(crate) async fn deliver_scope(
         let ran = async {
             let jobs = scope.jobs.jobs(scope.issuer, &due).await?;
             writer.catch_up().await?;
-            writer.run_scope_job(due.job, &jobs).await
+            writer.run_scope_job(&due, &jobs).await
         }.await;
         let ran = match ran {
             Ok(report) if due.job == OwedScope::Compaction => rerooted(writer, flushing, report).await,

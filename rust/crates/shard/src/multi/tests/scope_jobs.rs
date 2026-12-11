@@ -129,8 +129,8 @@ async fn s2_compaction_leaves_no_place_ids_once_the_purge_receipt_landed() {
     }
     rooted(&mut home);
     assert!(!home.root_holds_purged_rows(), "no unit is purged yet");
-    let receipts = Purges { landed: BTreeSet::from([9]) };
-    assert_eq!(home.compact_purged(&receipts).await.unwrap(), 1, "only the unit whose receipt landed compacts");
+    let receipts = Purges { landed: BTreeSet::from([9, 12]) };
+    assert_eq!(home.compact_purged(9, &receipts).await.unwrap(), 1, "only the unit named by this due compacts");
     home.catch_up().await.unwrap();
     let tombstone = anchor_of(&home, &purged).unwrap();
     assert!(tombstone.compacted && tombstone.places.is_empty() && tombstone.children.is_empty() && tombstone.parent.is_none(),
@@ -143,7 +143,28 @@ async fn s2_compaction_leaves_no_place_ids_once_the_purge_receipt_landed() {
     assert!(!home.root_holds_purged_rows(), "the owner's next root holds the tombstone alone");
     assert_eq!(home.head().catalog().anchor_table().rows().get(&purged), Some(&tombstone));
     assert!(home.head().catalog().anchor_table().rows()[&waiting].places.contains(&place), "an unpurged unit's row stays");
-    assert_eq!(home.compact_purged(&receipts).await.unwrap(), 0, "a compacted anchor is compacted once");
+    assert_eq!(home.compact_purged(9, &receipts).await.unwrap(), 0, "a compacted anchor is compacted once");
+    assert_eq!(home.compact_purged(12, &Purges::default()).await.unwrap(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_scope_compaction_for_an_earlier_erase_preserves_the_anchor_at_its_predecessor() {
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let unit = key(&unit_anchored_at(&home, ShardId::HOME));
+    let place = rtdb_value::id::Place::At([0x5a, 0x6b, 0x7c, 0x8d]);
+    inject(&mut home, &unit, AnchorChange::Register { place });
+    inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1 });
+    inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 12 });
+
+    home.commit_anchors(AnchorCommit::Compact { erase: 9, units: vec![unit] }).await.unwrap();
+    home.catch_up().await.unwrap();
+    let anchor = anchor_of(&home, &unit).unwrap();
+    assert_eq!(anchor.closed, Some(12));
+    assert!(!anchor.compacted && anchor.places.contains(&place));
+    assert_eq!(home.compact_purged(12, &Purges { landed: BTreeSet::from([12]) }).await.unwrap(), 1);
+    home.catch_up().await.unwrap();
+    assert!(anchor_of(&home, &unit).unwrap().compacted);
 }
 
 /// SHARD-v2 §2 (R56; unrun): an owner whose root names an anchor table that holds no row of the purged unit, as a Bloom miss
@@ -162,7 +183,8 @@ async fn s2_an_owner_whose_root_holds_no_purged_unit_writes_no_root() {
     inject(&mut home, &unit, AnchorChange::Register { place: rtdb_value::id::Place::Home });
     inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1 });
     inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 9 });
-    let report = home.run_scope_job(OwedScope::Compaction, &jobs_over(Arc::new(Purges { landed: BTreeSet::from([9]) }))).await.unwrap();
+    let due = ScopeJobDue::compaction(ShardId::HOME, 0, uuid::Uuid::nil(), 9);
+    let report = home.run_scope_job(&due, &jobs_over(Arc::new(Purges { landed: BTreeSet::from([9]) }))).await.unwrap();
     assert_eq!((report.compacted, report.waiting), (1, false));
     assert!(anchor_of(&home, &unit).unwrap().compacted, "the live row is compacted");
     assert!(!home.root_holds_purged_rows(), "the root never held the unit: nothing is written");
@@ -227,7 +249,7 @@ async fn k12_a_fork_member_derives_the_family_erase_and_compacts_its_anchor_afte
 
     rooted(&mut home);
     let receipts = Purges { landed: BTreeSet::from([closed.closed.unwrap()]) };
-    assert_eq!(home.compact_purged(&receipts).await.unwrap(), 1);
+    assert_eq!(home.compact_purged(closed.closed.unwrap(), &receipts).await.unwrap(), 1);
     home.catch_up().await.unwrap();
     let tombstone = anchor_of(&home, &unit_digest).unwrap();
     assert!(tombstone.compacted && tombstone.places.is_empty(), "the member's anchor holds no place id after its purge: {tombstone:?}");
@@ -285,11 +307,13 @@ async fn k4_a_coordinator_arms_the_freeze_clear_at_each_anchor_s_owner_for_the_i
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn r56_a_fired_job_runs_what_it_owes_and_answers_whether_work_is_left() {
     let jobs = jobs_over(Arc::new(Purges::default()));
+    let freeze = ScopeJobDue::freeze_clear(ShardId::HOME, 0, uuid::Uuid::nil());
+    let compact = ScopeJobDue::compaction(ShardId::HOME, 0, uuid::Uuid::nil(), 9);
     let (_never, mut alone) = super::executor::placed(1, super::executor::plain, Arc::new(NoClaims)).await;
     let mut lone = alone.remove(0);
     assert!(!lone.head().meta.shard_placement().registers_units(), "a database never placed registers nothing");
-    assert_eq!(lone.run_scope_job(OwedScope::FreezeClear, &jobs).await.unwrap(), crate::JobsReport::default(), "nothing owed before the first Place");
-    assert_eq!(lone.run_scope_job(OwedScope::Compaction, &jobs).await.unwrap(), crate::JobsReport::default());
+    assert_eq!(lone.run_scope_job(&freeze, &jobs).await.unwrap(), crate::JobsReport::default(), "nothing owed before the first Place");
+    assert_eq!(lone.run_scope_job(&compact, &jobs).await.unwrap(), crate::JobsReport::default());
 
     let (_database, mut home, mut two) = defined().await;
     register_units(&mut home, &mut two).await;
@@ -302,12 +326,12 @@ async fn r56_a_fired_job_runs_what_it_owes_and_answers_whether_work_is_left() {
     let now = home.head().cut().system_time.0;
     inject(&mut home, &stale, AnchorChange::Erasing { plan: [7; 32], since_micros: now - 6_000_000 });
     inject(&mut home, &live, AnchorChange::Erasing { plan: [8; 32], since_micros: now });
-    let first = home.run_scope_job(OwedScope::FreezeClear, &jobs).await.unwrap();
+    let first = home.run_scope_job(&freeze, &jobs).await.unwrap();
     assert_eq!((first.cleared, first.waiting), (1, true), "the stale freeze clears and the live one waits for a later fire");
     assert_eq!(first.until, Some(Timestamp(now + 5_000_000)), "which comes due when the live freeze passes the bound");
     home.catch_up().await.unwrap();
     assert_eq!(anchor_of(&home, &stale).unwrap().erasing, None);
     inject(&mut home, &live, AnchorChange::Clear { plan: [8; 32] });
-    let second = home.run_scope_job(OwedScope::FreezeClear, &jobs).await.unwrap();
+    let second = home.run_scope_job(&freeze, &jobs).await.unwrap();
     assert_eq!((second.cleared, second.waiting, second.until), (0, false, None), "nothing is left for a later fire");
 }

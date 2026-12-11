@@ -35,7 +35,7 @@
         "rust/crates/shard/src/multi/remote/seated.rs"
       ],
       "require": {
-        "a seat answers a job only after it ran it on its own writer, over what home appended, with its own node's grounds (SHARD-v2 R56, R4)": "let\\s*jobs\\s*=\\s*scope\\.jobs\\.jobs\\(scope\\.issuer,\\s*\\&due\\)\\.await\\?;\\s*writer\\.catch_up\\(\\)\\.await\\?;\\s*writer\\.run_scope_job\\(due\\.job,\\s*\\&jobs\\)\\.await",
+        "a seat answers a job only after it ran it on its own writer, over what home appended, with its own node's grounds (SHARD-v2 R56, R4)": "let\\s*jobs\\s*=\\s*scope\\.jobs\\.jobs\\(scope\\.issuer,\\s*\\&due\\)\\.await\\?;\\s*writer\\.catch_up\\(\\)\\.await\\?;\\s*writer\\.run_scope_job\\(\\&due,\\s*\\&jobs\\)\\.await",
         "a job the seat could not run is not answered and stays posted (SHARD-v2 R56)": "Ok\\(report\\)\\s*=>\\s*answered\\.push\\(\\(due,\\s*report\\)\\),\\s*Err\\(failed\\)\\s*=>\\s*\\{\\s*failure\\s*=\\s*Some\\(failed\\);\\s*break;",
         "a seat answers what it ran before it reports a failure (SHARD-v2 R56)": "if\\s*!answered\\.is_empty\\(\\)\\s*\\{\\s*home\\.scope_done\\(shard,\\s*epoch,\\s*answered\\)\\.await\\?;",
         "a seat pulls the jobs home owes it on start and at every wake, and asks again after a failed run (SHARD-v2 R56)": "let\\s*mut\\s*scope_due\\s*=\\s*scope\\.is_some\\(\\);",
