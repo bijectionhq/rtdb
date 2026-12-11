@@ -9,7 +9,7 @@
         "every write of a reference is a tag-CAS with a fresh nonce, so a stale retirement never deletes it (SHARD-v2 R60 P1 §6)": "let\\s*body\\s*=\\s*serde_json::to_vec\\(\\&StoredReference\\s*\\{\\s*reference,\\s*nonce:\\s*Uuid::new_v4\\(\\)\\s*\\}\\)[\\s\\S]*?None\\s*=>\\s*matches!\\(store\\.create\\(entry\\.key\\(\\),\\s*bytes\\)\\.await\\?,\\s*CreateOutcome::Created\\(_\\)\\),\\s*Some\\(\\(_,\\s*tag\\)\\)\\s*=>\\s*matches!\\(store\\.replace\\(entry\\.key\\(\\),\\s*\\&tag,\\s*bytes\\)\\.await\\?,\\s*ReplaceOutcome::Replaced\\(_\\)\\),",
         "a reference is retired only under the tag it was judged at (SHARD-v2 R60 P1 §6)": "Ok\\(store\\.delete_tagged\\(child_entry\\(owner,\\s*REFERENCES,\\s*referrer\\)\\?\\.key\\(\\),\\s*tag\\)\\.await\\?\\)",
         "a birth refers its child to every owner database of the parent but itself (SHARD-v2 R60 P1 §4, §6)": "if\\s*owner\\s*!=\\s*child\\s*\\{\\s*reference\\(store,\\s*owner,\\s*DatabaseReference\\s*\\{\\s*referrer:\\s*child,\\s*via:\\s*None\\s*\\}\\)\\.await\\?;",
-        "a removed owner's lineage keeps no reference to it (SHARD-v2 R60 P1 §6)": "for\\s*index\\s*in\\s*\\[CHILDREN,\\s*LOSSES,\\s*BIRTH_ROOTS,\\s*REFERENCES\\]\\s*\\{"
+        "a removed owner's lineage keeps no reference to it (SHARD-v2 R60 P1 §6)": "for\\s*index\\s*in\\s*\\[CHILDREN,\\s*LOSSES,\\s*BIRTH_ROOTS,\\s*REFERENCES,\\s*LOST_OWNERS,\\s*RETIRED_OWNERS\\]\\s*\\{"
       }
     },
     {

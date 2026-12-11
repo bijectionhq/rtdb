@@ -26,6 +26,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) mod disposal;
 mod successor;
 pub(crate) use successor::{compose as compose_successor, require_unplaced_since};
 

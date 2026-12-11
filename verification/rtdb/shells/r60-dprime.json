@@ -209,6 +209,40 @@
         "a survivor's transient replay folds home's retained global records through C, never a shard record the checkpoint's map holds (SHARD-v2 R60 §2 H2)": "frame\\.version\\s+<=\\s+cut\\s+&&\\s+!matches!\\(frame\\.record,\\s+Record::Shard\\(_\\)\\)\\s+&&\\s+crate::home::ships_to_shards\\(",
         "a survivor's replay folds those records above its base root, through C (SHARD-v2 R60 §2 H2)": "let\\s+above:\\s+Vec<GlobalRecord>\\s+=\\s+globals\\.iter\\(\\)\\.filter\\(\\|global\\|\\s+global\\.version\\s+>\\s+base\\.frontier\\)\\.cloned\\(\\)\\.collect\\(\\);\\s+writer\\.replay_stream\\(&through,\\s+above,\\s+cut\\)\\.await\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/flush.rs"
+      ],
+      "require": {
+        "a collection pass drives the retired owners of a lost home this database succeeds to disposal before it certifies the history floor (SHARD-v2 R60 §2 H5, R1)": "self\\.database\\.plane\\(\\)\\.dispose_lost_owners\\(self\\.database,\\s+reclaim\\.as_ref\\(\\)\\)\\.await;[\\s\\S]*?if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home_loss/disposal.rs"
+      ],
+      "require": {
+        "only a successor of a lost home drives disposals, and N = 1 reads nothing (SHARD-v2 R60 §2 H5)": "if\\s+head\\.meta\\.succeeds_loss\\(\\)\\.is_none\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+let\\s+retired\\s+=\\s+retired_owners_of\\(",
+        "a retired owner is due only once the successor materialized and every carried hold passed its cut (SHARD-v2 R60 §2 H5)": "let\\s+materialized\\s+=\\s+head\\.meta\\.fork_edge\\(\\)\\.is_none\\(\\)\\s+&&\\s+head\\.meta\\.fork_caps\\(\\)\\.is_empty\\(\\);[\\s\\S]*?\\.filter\\(\\|\\(_,\\s+lost\\)\\|\\s+lost_owner_disposable\\(materialized,\\s+holds\\.iter\\(\\)\\.copied\\(\\),\\s+lost\\.cut\\)\\)",
+        "every due owner is driven through the one disposal path every ended database takes (SHARD-v2 R60 §2 H5, R1)": "databases\\.drive_disposal\\(owner,\\s+reclaim\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/history_floor.rs"
+      ],
+      "require": {
+        "the successor's history floor receipt waits on every retired owner's published disposal receipt, its leases past (SHARD-v2 R60 §2 H5, R1)": "if\\s+!self\\.lost_owners_settled\\(db\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(true\\);\\s+\\}[\\s\\S]*?Some\\(settled\\)\\s+if\\s+settled\\.lease_deadline\\.judge\\(now\\)\\s+==\\s+rtdb_log::Verdict::Past\\s+=>\\s+\\{\\}\\s+_\\s+=>\\s+return\\s+Ok\\(false\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage.rs"
+      ],
+      "require": {
+        "a retired owner is recorded under the owner and under the successor that drives it, before the catalog is durable (SHARD-v2 R60 §2 H5)": "child_entry\\(owner,\\s+LOST_OWNERS,\\s+successor\\)\\?\\.write\\(store,\\s+framed\\(FORMAT,\\s+&body\\)\\)\\.await\\?;\\s+child_entry\\(successor,\\s+RETIRED_OWNERS,\\s+owner\\)\\?\\.write\\(store,\\s+framed\\(FORMAT,\\s+&body\\)\\)\\.await\\?;"
+      }
     }
   ]
 }

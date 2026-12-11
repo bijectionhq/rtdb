@@ -181,6 +181,12 @@ impl Plane for ShardPlane {
         }
     }
 
+    async fn dispose_lost_owners(&self, core: &WriterCore, reclaim: &dyn WriterReclaim) {
+        if let Err(error) = super::home_loss::disposal::dispose_lost_owners(core, reclaim).await {
+            tracing::warn!(code = %error.code.name, database = %core.options().database, "Could not drive a lost home's retired owners to disposal");
+        }
+    }
+
     async fn ledger_erase(&self, core: &mut WriterCore, receipt: Receipt) -> Result<Receipt> { core.ledger_sharded_erase(receipt).await }
 
     async fn calibrate_routers(&self, core: &mut WriterCore) -> Result<usize> {

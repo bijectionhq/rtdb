@@ -715,3 +715,16 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
     assert_eq!(collector(&cell).dispose(&cell.observer(DROPPED), dropped).await.unwrap_err().code.name, "rtdb.reclaim/uncertified-coverage");
     assert!(!collection.is_disposed(DROPPED).await.unwrap(), "the drop waits for its range to be archived");
 }
+
+/// SHARD-v2 R60 §2 H5, R1 (unrun): the history floor receipt of the successor of a lost home of shards waits on every retired owner of
+/// that home: a database that succeeds none waits on nothing, and an owner with no published disposal receipt holds it.
+#[tokio::test]
+async fn a_successors_floor_receipt_waits_on_every_retired_owner_of_the_lost_home_it_succeeds() {
+    let (cell, store) = fixture();
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    assert!(reclamation.lost_owners_settled(CHILD).await.unwrap(), "a database that succeeds no lost home waits on nothing");
+    let owner = Uuid::from_u128(7);
+    lineage::retire_lost_owners(store.as_ref(), DATABASE, CHILD, 30, [owner]).await.unwrap();
+    assert!(!reclamation.lost_owners_settled(CHILD).await.unwrap(), "a retired owner with no disposal receipt holds the receipt");
+    assert!(reclamation.lost_owners_settled(DATABASE).await.unwrap(), "the lost home itself names no retired owner");
+}

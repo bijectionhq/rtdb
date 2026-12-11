@@ -3235,3 +3235,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: (1) every committed `Xact(v)`, v at or below C, that a surviving stream or the lost home's retained stream holds and that names a survivor whose stream (its base root's frontier, or its last frame) ends below v, is appended to the survivor's own log as the copy home owed it, wherever the decision lies relative to any checkpoint; (2) a copy at or below the survivor's root frontier is never appended again (X5); (3) each survivor's transient replay folds the global records home's retained stream holds in (root, C], in version order, and no placement record the checkpoint's map holds.
 - maps-to: SHARD-v2 §4 X5, X6, X9, R60 §2 H2 (design-r60 NOTE-final); `verification/rtdb/shells/r60-dprime.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_transient_seat_settles_decisions_below_the_checkpoint_and_replays_home_s_globals`.
+
+## SHARD-v2 R60 §2 H5, R1: a lost home's retired owners are disposed of by its successor under the floor receipt
+
+- status: todo
+- files: `rust/crates/shard/src/home_loss/disposal.rs` (`dispose_lost_owners`, `due`), `rust/crates/unit-store/src/crypt/lineage.rs` (`retire_lost_owners`, `retired_owners_of`, `lost_owner_disposable`), `rust/crates/erasure/src/passes/collection/history_floor.rs` (`lost_owners_settled`, `certify_history_collection`), `rust/crates/writer/src/multi/flush.rs` (`collect`).
+- obligation: (1) a retired owner of a lost home is driven to disposal only once its successor's head holds no fork edge and no cap and every live cursor hold of the successor has read past the owner's cut; (2) the successor's history floor receipt is never recorded while a retired owner has no published disposal receipt with its key leases past; (3) a database that succeeds no lost home of shards reads and writes none of it.
+- maps-to: SHARD-v2 R60 §2 H5, R1 (design-r60 NOTE-final); `verification/rtdb/shells/r60-dprime.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_the_retired_owners_of_a_lost_home_are_disposed_of_by_its_successor_under_the_floor_receipt`.

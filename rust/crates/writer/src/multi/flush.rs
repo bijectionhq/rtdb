@@ -884,6 +884,9 @@ impl FlushRead<'_> {
         let Some(seat) = self.database.db_log.seat() else { return Ok(()) };
         let head = self.advance_history_floor(self.database.authority()?).await?;
         let reclaim = &self.database.options.reclaim;
+        // The retired owners of a lost home this database succeeds are driven to their disposal receipts (SHARD-v2 R60 §2 H5, R1) before
+        // the pass that certifies this database's history floor, which waits on them.
+        self.database.plane().dispose_lost_owners(self.database, reclaim.as_ref()).await;
         // N > 1: each shard's own database is collected first, then every shard's collected prefix on home's line joins
         // home's own bound (SHARD-v2 R1, A21). N = 1 passes no evidence, and collects as before.
         if self.database.is_sharded() {

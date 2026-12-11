@@ -12541,7 +12541,7 @@ class ShellTests(unittest.TestCase):
             ("a birth refers its child to every owner database of the parent but itself (SHARD-v2 R60 P1 §4, §6)",
              "reference(store, owner, DatabaseReference { referrer: child, via: None }).await?;", "let _ = owner;"),
             ("a removed owner's lineage keeps no reference to it (SHARD-v2 R60 P1 §6)",
-             "for index in [CHILDREN, LOSSES, BIRTH_ROOTS, REFERENCES] {", "for index in [CHILDREN, LOSSES, BIRTH_ROOTS] {"),
+             "for index in [CHILDREN, LOSSES, BIRTH_ROOTS, REFERENCES, LOST_OWNERS, RETIRED_OWNERS] {", "for index in [CHILDREN, LOSSES, BIRTH_ROOTS] {"),
             ("a reference keeps what its referrer and the root of roots listing it reach, consulted only outside home (SHARD-v2 R60 P1 §6)",
              "filter(|reference| reference.via != Some(member))", "filter(|reference| reference.via.is_none())"),
             ("a reference keeps what its referrer and the root of roots listing it reach, consulted only outside home (SHARD-v2 R60 P1 §6)",
@@ -12737,6 +12737,29 @@ class ShellTests(unittest.TestCase):
              "writer.replay_stream(&through, above, cut).await?;", "writer.replay_stream(&through, Vec::new(), base.frontier).await?;"),
             ("a survivor's replay folds those records above its base root, through C (SHARD-v2 R60 §2 H2)",
              "global.version > base.frontier", "global.version > Version(0)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_the_retired_owners_of_a_lost_home_are_disposed_of_by_its_successor_under_the_floor_receipt(self):
+        """SHARD-v2 R60 §2 H5, R1: D′'s collection drives each retired owner to disposal once D′ materialized and every carried hold
+        passed C, and D′'s history floor receipt waits on every owner's published disposal receipt."""
+        shell = "r60-dprime"
+        driver = "a collection pass drives the retired owners of a lost home this database succeeds to disposal before it certifies the history floor (SHARD-v2 R60 §2 H5, R1)"
+        gated = "only a successor of a lost home drives disposals, and N = 1 reads nothing (SHARD-v2 R60 §2 H5)"
+        due = "a retired owner is due only once the successor materialized and every carried hold passed its cut (SHARD-v2 R60 §2 H5)"
+        receipt = "the successor's history floor receipt waits on every retired owner's published disposal receipt, its leases past (SHARD-v2 R60 §2 H5, R1)"
+        recorded = "a retired owner is recorded under the owner and under the successor that drives it, before the catalog is durable (SHARD-v2 R60 §2 H5)"
+        for law, original, replacement in (
+            (driver, "        self.database.plane().dispose_lost_owners(self.database, reclaim.as_ref()).await;\n", ""),
+            (gated, "    if head.meta.succeeds_loss().is_none() {\n        return Ok(());\n    }\n", ""),
+            (due, "head.meta.fork_edge().is_none() && head.meta.fork_caps().is_empty()", "head.meta.fork_edge().is_none() || head.meta.fork_caps().is_empty()"),
+            (due, ".filter(|(_, lost)| lost_owner_disposable(materialized, holds.iter().copied(), lost.cut))", ".filter(|(_, lost)| lost.cut > 0)"),
+            ("every due owner is driven through the one disposal path every ended database takes (SHARD-v2 R60 §2 H5, R1)",
+             "databases.drive_disposal(owner, reclaim).await", "databases.dispose(owner).await.map(|()| true)"),
+            (receipt, "        if !self.lost_owners_settled(db).await? {\n            return Ok(true);\n        }\n", ""),
+            (receipt, "settled.lease_deadline.judge(now) == rtdb_log::Verdict::Past =>", "settled.lease_deadline.judge(now) != rtdb_log::Verdict::Unknown =>"),
+            (receipt, "                _ => return Ok(false),\n", "                _ => {}\n"),
+            (recorded, "            child_entry(successor, RETIRED_OWNERS, owner)?.write(store, framed(FORMAT, &body)).await?;\n", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

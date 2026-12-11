@@ -75,6 +75,9 @@ impl Reclamation<'_> {
             return Ok(true);
         };
         if required <= history.collected_before { return Ok(false); }
+        if !self.lost_owners_settled(db).await? {
+            return Ok(true);
+        }
         if retirements_pending != 0
             || meta.fork_edge().is_some()
             || self.storage.fork_staging(rtdb_store::register::Db(db))?.has_writers().await?
@@ -120,6 +123,26 @@ impl Reclamation<'_> {
         }
         let settled = log.record_collection(head, candidate).await.map_err(rtdb_log::write_error)?;
         Ok(settled.collected_before < required)
+    }
+
+    /// Whether every retired owner of the lost home `db` succeeds has a published disposal receipt whose key leases are past (SHARD-v2
+    /// R60 §2 H5, R1): the receipt of `db`'s history floor claims no copy below it is readable, and an undisposed owner of the lost home
+    /// still holds files `db`'s catalog named. True for a database that succeeds no lost home of shards.
+    pub(super) async fn lost_owners_settled(&self, db: Uuid) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        let retired = rtdb_unit_store::crypt::lineage::retired_owners_of(store, db).await?;
+        if retired.is_empty() {
+            return Ok(true);
+        }
+        let records = CollectionRecords::new(store);
+        let now = self.time.bounded().await?;
+        for (owner, _) in retired {
+            match records.disposal_settled(owner).await? {
+                Some(settled) if settled.lease_deadline.judge(now) == rtdb_log::Verdict::Past => {}
+                _ => return Ok(false),
+            }
+        }
+        Ok(true)
     }
 
     pub(super) async fn collection_catalog(&self, db: Uuid, root: &RootRef) -> Result<BoundedCatalog> {

@@ -220,6 +220,12 @@ pub trait Plane: Send + Sync + 'static {
     /// Collects each shard's own database and answers every shard's collected prefix on home's line.
     async fn collection_evidence(&self, core: &WriterCore, reclaim: &dyn WriterReclaim) -> Vec<ShardEvidence>;
 
+    /// Drives the disposal of the retired owners of the lost home this database succeeds (SHARD-v2 R60 §2 H5, R1): each database a
+    /// `Prepare` of the lost home created is ended and disposed of as every retired database is, once this database materialized its
+    /// fork ancestry and every cursor hold it carried passed the cut. A pass that cannot finish one changes nothing and is tried again
+    /// by the next collection. Nothing for a database that succeeds no lost home of shards, which is every database at N = 1.
+    async fn dispose_lost_owners(&self, core: &WriterCore, reclaim: &dyn WriterReclaim);
+
     /// The erase by unit `receipt` acknowledges, ledgered and its family-resolution due armed.
     async fn ledger_erase(&self, core: &mut WriterCore, receipt: Receipt) -> Result<Receipt>;
 
@@ -402,6 +408,7 @@ impl Plane for NoPlane {
     ) -> Result<()> { Err(unsupported()) }
     async fn raise_floor(&self, _: &mut WriterCore, _: u64) -> Result<FloorRaise> { Err(unsupported()) }
     async fn collection_evidence(&self, _: &WriterCore, _: &dyn WriterReclaim) -> Vec<ShardEvidence> { Vec::new() }
+    async fn dispose_lost_owners(&self, _: &WriterCore, _: &dyn WriterReclaim) {}
     async fn ledger_erase(&self, _: &mut WriterCore, _: Receipt) -> Result<Receipt> { Err(unsupported()) }
     async fn calibrate_routers(&self, _: &mut WriterCore) -> Result<usize> { Ok(0) }
     async fn retire_routers(
