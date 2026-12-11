@@ -16259,7 +16259,6 @@ class ShellTests(unittest.TestCase):
         restore = "a restore folds every owner's headroom and every absent owner's block, each by a system Xact (SHARD-v2 R59, fork and restore)"
         fork = "a fork's child and a declared loss fold the inherited blocks of absent owners into home's before serving (SHARD-v2 R59)"
         delete = "a fold deletes the ended owner's block row, so no block stays listed for a shard that no longer exists (SHARD-v2 R59)"
-        split = "a split folds the giver's headroom back to the parent in the handoff, before the receiver serves, so a refusal at the receiver means the database reached its bound (SHARD-v2 R59, topology)"
         for law, original, mutants in (
             (bound, "Share::Block { granted, .. } => self.limits.unpublished_bytes.min(granted),", ("Share::Block { .. } => self.limits.unpublished_bytes,",)),
             (used, "&Limits { unpublished_bytes: self.bound(), ..self.limits }", ("&self.limits",)),
@@ -16271,7 +16270,6 @@ class ShellTests(unittest.TestCase):
             (refuse, "Some(Evidence::Unrecorded(Refusal::CapacityExceeded(_))) => return Err(WritePressure::UnpublishedBytes.into_anomaly()),", ("Some(Evidence::Unrecorded(Refusal::CapacityExceeded(_))) => {}",)),
             (refuse, "tokio::time::sleep(pause).await;", ("",)),
             (merge, "receiver.fold_blocks_of(giver.shard(), bounds).await?;", ("let _ = bounds;",)),
-            (split, "giver.fold_own_headroom().await?;\n    Ok(Handoff", ("let _ = &giver;\n    Ok(Handoff", "Ok(Handoff")),
             (remote, "home_writer.fold_blocks_of(giver, bounds).await?;\n            let log", ("let _ = bounds;\n            let log",)),
             (restore, "        self.fold_own_headroom().await?;\n        self.fold_absent_owners().await?;\n        self.restored_fold_due = false;",
              ("        self.fold_own_headroom().await?;\n        self.restored_fold_due = false;",)),
@@ -23948,6 +23946,21 @@ class ShellTests(unittest.TestCase):
              'if named.len() != issued.len() || named.contains(&ShardId::HOME) {', ('if false {',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_escrow_folds_before_split_place(self):
+        fold = "    giver.fold_own_headroom().await?;\n"
+        place = (
+            "    let Bound { through, .. } = match seat {\n"
+            "        Some(seat) => home.place_seated(places.clone(), receiver, epoch, seat).await?,\n"
+            "        None => home.place(places.clone(), receiver, epoch).await?,\n"
+            "    };\n"
+            "    giver.catch_up().await?;\n"
+        )
+        self.check_rejected_replacements(
+            "escrow-fold-split-before-place",
+            "the giver folds before either split Place and then applies the Place (R87 §2.7.3, R59 MOVED)",
+            fold + place, (place + fold, place),
+        )
 
     def test_r87_coordinator_trim_reads_every_durable_participant(self):
         shell = "coordinator-trim-x9"

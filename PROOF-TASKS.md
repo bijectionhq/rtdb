@@ -3580,3 +3580,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.10.8 m-l, `spec/shard.allium` `ControlRequiresPreparedFold`, `verification/tla/ShardControlReaders.tla` `PreparedControl` and `PreparedRootAccepts`.
 - mutation-controls: Bypass the predecessor fold in replay, resume or placement, or require a retained Prepare despite a prepared root.
 - shell classifications: MOVED — preparation admission at replay, replay's aligned switch and Home resume now bind to P_state. LOST — none.
+
+## R87 step 6a: R59 escrow split folds before Place
+
+- status: todo
+- files: `rust/crates/shard/src/multi/topology.rs`, `rust/crates/shard/src/multi/tests/quota.rs`, `verification/tla/EscrowSplitR59.tla`.
+- obligation: the giver returns headroom while it can still reach the parent at its pre-Place owner, and any re-borrow before the drain is conserved at every cut.
+- maps-to: R87 §2.7.3, SHARD-v2 R59, `verification/rtdb/shells/escrow-fold-split-before-place.json` (MOVED from `shard-quota`).
+- mutation-controls: `verification/rtdb/shell_gate.py::test_r87_escrow_folds_before_split_place`, `verification/tla/EscrowSplitR59AfterPlace.cfg`.

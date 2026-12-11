@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/topology.rs"
+      ],
+      "require": {
+        "the giver folds before either split Place and then applies the Place (R87 \u00a72.7.3, R59 MOVED)": "giver\\.fold_own_headroom\\(\\)\\.await\\?;\\s+let Bound \\{ through, \\.\\. \\} = match seat \\{\\s+Some\\(seat\\) => home\\.place_seated\\(places\\.clone\\(\\), receiver, epoch, seat\\)\\.await\\?,\\s+None => home\\.place\\(places\\.clone\\(\\), receiver, epoch\\)\\.await\\?,\\s+\\};\\s+giver\\.catch_up\\(\\)\\.await\\?;\\s+Ok\\(Handoff"
+      }
+    }
+  ]
+}

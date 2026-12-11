@@ -1,0 +1,17 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/EscrowSplitR59.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-escrow-split-r59",
+      "config": "verification/tla/EscrowSplitR59.cfg"
+    },
+    {
+      "name": "tlc-escrow-split-r59-after-place",
+      "config": "verification/tla/EscrowSplitR59AfterPlace.cfg",
+      "violation": "SplitFoldAtGiver"
+    }
+  ]
+}

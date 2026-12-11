@@ -117,7 +117,16 @@ async fn a_split_gives_the_givers_headroom_back_so_the_receiver_refuses_only_at_
     let before = home.held_blocks().await.unwrap();
     assert!(before.iter().any(|held| held.owner == 0 && held.bound != quota && held.block.headroom > 0), "home holds headroom before the split");
 
+    let before_split = home.applied_through();
     let handoff = crate::split(&database.home, &mut home, ShardId(1), vec![quarter(0x40)]).await.unwrap();
+    let folds: Vec<_> = database.log.stream_end(ShardId::HOME, before_split).await.unwrap().into_iter()
+        .filter_map(|frame| {
+            let tx = rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections).unwrap()?;
+            let rtdb_tx::transact::TransactionRecord::Tx(tx) = tx;
+            tx.effects().iter().any(rtdb_tx::typed::bound_places::writes_parent).then_some(frame.version)
+        }).collect();
+    assert!(!folds.is_empty());
+    assert!(folds.iter().all(|version| *version < handoff.place));
     let after = home.held_blocks().await.unwrap();
     let own = || after.iter().filter(|held| held.owner == 0 && held.bound != quota);
     assert!(own().all(|held| held.block.headroom == 0), "the giver's headroom went back to the parent in the handoff");

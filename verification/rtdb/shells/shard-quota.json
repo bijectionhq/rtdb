@@ -35,8 +35,7 @@
       ],
       "require": {
         "a merge folds the giver's block rows into the receiver's in the handoff, after the Place that left it owning nothing (SHARD-v2 R59, topology)": "receiver\\.fold_blocks_of\\(giver\\.shard\\(\\),\\s+bounds\\)\\.await\\?;",
-        "a remote merge folds the giver's blocks into home's before the giver is fenced (SHARD-v2 R59, topology)": "let\\s+bounds\\s+=\\s+home_writer\\.bounds_listing\\(giver\\)\\.await\\?;\\s+home_writer\\.fold_blocks_of\\(giver,\\s+bounds\\)\\.await\\?;\\s+let\\s+log\\s+=\\s+databases\\.take_over",
-        "a split folds the giver's headroom back to the parent in the handoff, before the receiver serves, so a refusal at the receiver means the database reached its bound (SHARD-v2 R59, topology)": "giver\\.catch_up\\(\\)\\.await\\?;\\s+(?://[^\\n]*\\n\\s*)*giver\\.fold_own_headroom\\(\\)\\.await\\?;\\s+Ok\\(Handoff\\s+\\{\\s+giver:\\s+giver\\.shard\\(\\),\\s+receiver,\\s+places,\\s+epoch,\\s+place:\\s+through\\s+\\}\\)"
+        "a remote merge folds the giver's blocks into home's before the giver is fenced (SHARD-v2 R59, topology)": "let\\s+bounds\\s+=\\s+home_writer\\.bounds_listing\\(giver\\)\\.await\\?;\\s+home_writer\\.fold_blocks_of\\(giver,\\s+bounds\\)\\.await\\?;\\s+let\\s+log\\s+=\\s+databases\\.take_over"
       }
     },
     {
