@@ -10,7 +10,7 @@ use super::{Definitions, Head, IndexHead, Lineage, Retention};
 
 impl DbHead {
     /// Re-identifies a filtered birth image for an unflushed child's declared-loss successor.
-    pub(crate) fn rebase_fork_birth(&self, database: [u8; 16]) -> Self {
+    pub(crate) fn rebase_fork_birth(&self, database: [u8; 16]) -> Result<Self> {
         let rebase = |basis: Basis| Basis::new(database, basis.position());
         let mut next = self.clone();
         let index = next.index_mut();
@@ -190,8 +190,8 @@ impl DbHead {
         );
         let meta = Head { index: Arc::new(index), rest };
         meta.advance(Cut { basis: Basis::new(child, at), system_time: head.system_time })
-            .map(|child| child.with_generation_floors(&generation_floors.0)
-                .with_inherited_fence_floors([&fence_floors.0]))
+            .map(|child| child.with_generation_floors(&generation_floors.0))
+            .and_then(|child| child.with_inherited_fence_floors([&fence_floors.0]))
     }
 }
 

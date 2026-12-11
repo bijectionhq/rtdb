@@ -193,8 +193,8 @@ fn fence_rc7_joins_values_and_receipt_floors_without_inheriting_admission() {
     assert!(raise(&mut other, fence, 11, 17));
     assert!(raise(&mut other, later_sealed, 20, 18));
     let mut child = FenceRegister::default();
-    child.join(&head);
-    child.join(&other);
+    child.join(&head).unwrap();
+    child.join(&other).unwrap();
     assert!(!child.is_enrolled(NAMESPACE, LEDGER));
     assert!(!child.confirms(fence, BIRTH));
     assert_eq!(
@@ -216,10 +216,87 @@ fn fence_rc7_joins_values_and_receipt_floors_without_inheriting_admission() {
     assert_eq!(child.entries().count(), 1);
 
     let mut reverse = FenceRegister::default();
-    reverse.join(&other);
-    reverse.join(&head);
+    reverse.join(&other).unwrap();
+    reverse.join(&head).unwrap();
     assert_eq!(child, reverse);
     head.reset_confirmations();
     assert!(head.is_enrolled(NAMESPACE, LEDGER));
     assert!(!head.confirms(fence, BIRTH));
+}
+
+#[test]
+fn a_seal_of_a_retired_range_still_requires_the_current_issuer() {
+    let previous = FenceIssuer {
+        generation: NonZeroU64::new(1).unwrap(),
+        lineage: lineage(2),
+    };
+    let current = FenceIssuer {
+        generation: NonZeroU64::new(2).unwrap(),
+        lineage: lineage(3),
+    };
+    let stamp = LineageStamp::new(current, BTreeSet::new(), current.lineage).unwrap();
+    let span = FenceSpan::new(lineage(1), FenceUpper::To(lineage(2))).unwrap();
+    let seal = |issued_under| FenceWrite::Seal { span, issued_under };
+    assert_eq!(
+        stamp.admit(&seal(previous), true),
+        Err(FenceAuthorityRefusal::Superseded)
+    );
+    assert_eq!(stamp.admit(&seal(current), true), Ok(()));
+    let future = FenceIssuer {
+        generation: NonZeroU64::new(3).unwrap(),
+        ..current
+    };
+    assert_eq!(
+        stamp.admit(&seal(future), true),
+        Err(FenceAuthorityRefusal::RegisterBehind)
+    );
+    let wrong = FenceIssuer {
+        lineage: previous.lineage,
+        ..current
+    };
+    assert_eq!(
+        stamp.admit(&seal(wrong), true),
+        Err(FenceAuthorityRefusal::Superseded)
+    );
+}
+
+#[test]
+fn a_fence_birth_joins_the_newest_issuer_even_when_its_stamp_is_elsewhere() {
+    let previous = FenceIssuer {
+        generation: NonZeroU64::new(8).unwrap(),
+        lineage: lineage(2),
+    };
+    let current = FenceIssuer {
+        generation: NonZeroU64::new(9).unwrap(),
+        lineage: lineage(3),
+    };
+    let stamp = LineageStamp::new(previous, BTreeSet::new(), previous.lineage).unwrap();
+    let previous_write = FenceWrite::Stamp(stamp.clone());
+    let mut origin = FenceRegister::default();
+    let mut successor = FenceRegister::default();
+    assert_eq!(origin.record_issuer(NAMESPACE, &previous_write), Ok(true));
+    assert_eq!(
+        successor.record_issuer(
+            NAMESPACE,
+            &FenceWrite::Confirm {
+                lineage: current.lineage,
+                issued_under: current,
+            }
+        ),
+        Ok(true)
+    );
+    successor.join(&origin).unwrap();
+    successor.reset_confirmations();
+    successor.reset_enrollments();
+    let authority = successor.authority(NAMESPACE).unwrap();
+    assert_eq!(authority.floor(), current);
+    assert_eq!(authority.highest_stamp(), Some(&stamp));
+    assert_eq!(
+        successor.record_issuer(NAMESPACE, &previous_write),
+        Err(FenceAuthorityRefusal::Superseded)
+    );
+    assert_eq!(
+        successor.record_issuer(FenceNamespace([7; 32]), &previous_write),
+        Ok(true)
+    );
 }

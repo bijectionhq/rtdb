@@ -34,5 +34,20 @@ message FenceFloors {
     repeated Seal seals = 5;
     repeated Confirmation confirmations = 6;
   }
+  message Issuer {
+    uint64 generation = 1;
+    optional bytes lineage = 2;
+  }
+  message Stamp {
+    Issuer issuer = 1;
+    repeated bytes sealed_ids = 2;
+    optional bytes sealed_below = 3;
+  }
+  message Authority {
+    optional bytes namespace = 1;
+    Issuer floor = 2;
+    Stamp highest_stamp = 3;
+  }
   repeated Ledger ledgers = 1;
+  repeated Authority authorities = 2;
 }

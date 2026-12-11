@@ -341,7 +341,7 @@ impl DbHead {
         next.index_mut().lineage.record_restore(Restore {
             position: cut, cap, at: first, through, root, kept: None, scope_change: None, previous_marker: None,
         });
-        Ok(next.with_inherited_fence_floors([]))
+        next.with_inherited_fence_floors([])
     }
 
     /// `F′`, where this is the birth head of the successor of a lost home of shards ([`DbHead::with_succession`]): the marker of the

@@ -250,7 +250,7 @@ pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoo
         if !matches!(fork.cut, crate::placed_roots::ForkCut::DeclaredLoss { .. }) {
             return Err(refused("the catalog belongs to another database"));
         }
-        meta = meta.rebase_fork_birth(*database.as_bytes());
+        meta = meta.rebase_fork_birth(*database.as_bytes())?;
         meta.census_fold_mut().start_moments(fork.birth_time);
         if let Some(mut birth) = meta.filtered_birth_census().cloned() {
             birth.aggregate = meta.census_fold().aggregate().clone();

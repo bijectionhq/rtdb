@@ -11,6 +11,9 @@ use rtdb_value::{
 };
 use serde::{Deserialize, Serialize};
 
+mod authority;
+pub use authority::{FenceAuthority, FenceAuthorityRefusal, FenceIssuer, FenceWrite, LineageStamp};
+
 /// Identifies the database incarnation even when a name has moved to a different history line.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct FenceIncarnation {
@@ -384,29 +387,32 @@ impl LedgerFences {
 
 /// A passive value owned by the ordered fold. Saved heads share unchanged ledgers.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct FenceRegister(Arc<BTreeMap<(FenceNamespace, DatabaseId), Arc<LedgerFences>>>);
+pub struct FenceRegister {
+    ledgers: Arc<BTreeMap<(FenceNamespace, DatabaseId), Arc<LedgerFences>>>,
+    authorities: Arc<BTreeMap<FenceNamespace, FenceAuthority>>,
+}
 
 impl FenceRegister {
     fn ledger_mut(&mut self, namespace: FenceNamespace, ledger: DatabaseId) -> &mut LedgerFences {
         Arc::make_mut(
-            Arc::make_mut(&mut self.0)
+            Arc::make_mut(&mut self.ledgers)
                 .entry((namespace, ledger))
                 .or_default(),
         )
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.ledgers.is_empty() && self.authorities.is_empty()
     }
 
     pub fn is_enrolled(&self, namespace: FenceNamespace, ledger: DatabaseId) -> bool {
-        self.0
+        self.ledgers
             .get(&(namespace, ledger))
             .is_some_and(|group| group.enrolled)
     }
 
     pub fn ledgers(&self) -> impl Iterator<Item = (FenceNamespace, DatabaseId, bool)> + '_ {
-        self.0
+        self.ledgers
             .iter()
             .map(|(&(namespace, ledger), group)| (namespace, ledger, group.enrolled))
     }
@@ -422,7 +428,9 @@ impl FenceRegister {
     }
 
     pub fn get(&self, fence: FenceId) -> Option<FenceState> {
-        let group = self.0.get(&(fence.namespace, fence.key.lineage.ledger))?;
+        let group = self
+            .ledgers
+            .get(&(fence.namespace, fence.key.lineage.ledger))?;
         let (value, raised_at) = match group.seal_at(fence.key.lineage) {
             Some(raised_at) => (FenceValue::Sealed, raised_at),
             None => *group.entries.get(&fence.key)?,
@@ -435,7 +443,7 @@ impl FenceRegister {
     }
 
     pub fn entries(&self) -> impl Iterator<Item = FenceState> + '_ {
-        self.0.iter().flat_map(|(&(namespace, _), group)| {
+        self.ledgers.iter().flat_map(|(&(namespace, _), group)| {
             group
                 .entries
                 .iter()
@@ -448,7 +456,7 @@ impl FenceRegister {
     }
 
     pub fn seals(&self) -> impl Iterator<Item = FenceRange> + '_ {
-        self.0.iter().flat_map(|(&(namespace, _), group)| {
+        self.ledgers.iter().flat_map(|(&(namespace, _), group)| {
             group
                 .sealed
                 .iter()
@@ -461,7 +469,7 @@ impl FenceRegister {
     }
 
     pub fn confirmations(&self) -> impl Iterator<Item = FenceConfirmation> + '_ {
-        self.0.iter().flat_map(|(&(namespace, _), group)| {
+        self.ledgers.iter().flat_map(|(&(namespace, _), group)| {
             group
                 .confirmed
                 .iter()
@@ -480,7 +488,7 @@ impl FenceRegister {
 
     pub fn confirms(&self, fence: FenceId, incarnation: FenceIncarnation) -> bool {
         let lineage = fence.key.lineage;
-        self.0
+        self.ledgers
             .get(&(fence.namespace, lineage.ledger))
             .and_then(|group| group.confirmed.get(&lineage))
             .is_some_and(|(current, _)| *current == incarnation)
@@ -541,8 +549,17 @@ impl FenceRegister {
     }
 
     /// RC7 joins durable floors, keeping this database's local enrollment state.
-    pub fn join(&mut self, other: &Self) {
-        for (&(namespace, ledger), incoming) in other.0.iter() {
+    pub fn join(&mut self, other: &Self) -> Result<(), FenceAuthorityRefusal> {
+        let mut authorities = self.authorities.clone();
+        for (namespace, authority) in other.authorities() {
+            let merged = match authorities.get(&namespace) {
+                Some(local) => local.join(authority)?,
+                None => authority.clone(),
+            };
+            Arc::make_mut(&mut authorities).insert(namespace, merged);
+        }
+        self.authorities = authorities;
+        for (&(namespace, ledger), incoming) in other.ledgers.iter() {
             let group = self.ledger_mut(namespace, ledger);
             for (&from, &(upper, at)) in &incoming.sealed {
                 group.seal(FenceSpan { from, upper }, at, true);
@@ -551,16 +568,68 @@ impl FenceRegister {
                 group.join_entry(key, value, at);
             }
         }
+        Ok(())
+    }
+
+    pub fn authority(&self, namespace: FenceNamespace) -> Option<&FenceAuthority> {
+        self.authorities.get(&namespace)
+    }
+
+    pub fn authorities(&self) -> impl Iterator<Item = (FenceNamespace, &FenceAuthority)> + '_ {
+        self.authorities
+            .iter()
+            .map(|(&namespace, authority)| (namespace, authority))
+    }
+
+    pub fn restore_authority(
+        &mut self,
+        namespace: FenceNamespace,
+        authority: FenceAuthority,
+    ) -> Result<(), FenceAuthorityRefusal> {
+        let authority = match self.authority(namespace) {
+            Some(known) => known.join(&authority)?,
+            None => authority,
+        };
+        Arc::make_mut(&mut self.authorities).insert(namespace, authority);
+        Ok(())
+    }
+
+    /// Advance the floor at the ordered append, keeping the lineage needed for cell rebuild.
+    pub fn record_issuer(
+        &mut self,
+        namespace: FenceNamespace,
+        write: &FenceWrite,
+    ) -> Result<bool, FenceAuthorityRefusal> {
+        let Some(issuer) = write.issuer() else {
+            return Ok(false);
+        };
+        if let Some(authority) = self.authority(namespace) {
+            authority.admit_floor(issuer)?;
+        }
+        let stamp = match write {
+            FenceWrite::Stamp(stamp) => Some(stamp.clone()),
+            _ => None,
+        };
+        let observed = FenceAuthority::new(issuer, stamp)?;
+        let authority = match self.authority(namespace) {
+            Some(current) => current.join(&observed)?,
+            None => observed,
+        };
+        if self.authority(namespace) == Some(&authority) {
+            return Ok(false);
+        }
+        Arc::make_mut(&mut self.authorities).insert(namespace, authority);
+        Ok(true)
     }
 
     pub fn reset_confirmations(&mut self) {
-        for group in Arc::make_mut(&mut self.0).values_mut() {
+        for group in Arc::make_mut(&mut self.ledgers).values_mut() {
             Arc::make_mut(group).confirmed.clear();
         }
     }
 
     pub fn reset_enrollments(&mut self) {
-        for group in Arc::make_mut(&mut self.0).values_mut() {
+        for group in Arc::make_mut(&mut self.ledgers).values_mut() {
             Arc::make_mut(group).enrolled = false;
         }
     }

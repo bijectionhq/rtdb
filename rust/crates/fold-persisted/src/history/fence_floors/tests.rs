@@ -151,3 +151,43 @@ fn fence_floors_reject_an_empty_image_a_zero_raise_and_duplicate_ledger_scopes()
     assert!(FenceFloors::try_decode(&encoded.encode_to_vec()).is_err());
     Ok(())
 }
+
+#[test]
+fn fence_floors_keep_stamp_and_issuer_independently_at_the_birth() -> Result<()> {
+    use rtdb_typed::fence::FenceWrite;
+    let previous = FenceIssuer {
+        generation: NonZeroU64::new(1).unwrap(),
+        lineage: LINEAGE,
+    };
+    let current = FenceIssuer {
+        generation: NonZeroU64::new(2).unwrap(),
+        lineage: FenceLineage {
+            epoch: 2,
+            ..LINEAGE
+        },
+    };
+    let stamp = LineageStamp::new(previous, Default::default(), previous.lineage).unwrap();
+    let mut floors = FenceRegister::default();
+    assert!(
+        floors
+            .record_issuer(NAMESPACE, &FenceWrite::Stamp(stamp.clone()))
+            .unwrap()
+    );
+    assert!(
+        floors
+            .record_issuer(
+                NAMESPACE,
+                &FenceWrite::Confirm {
+                    lineage: current.lineage,
+                    issued_under: current
+                }
+            )
+            .unwrap()
+    );
+    let head = DbHead::genesis(CHILD.0).with_inherited_fence_floors([&floors])?;
+    let reopened = DbHead::restore(&head.snapshots()?, &host_inventory())?;
+    let authority = reopened.fence_floors().authority(NAMESPACE).unwrap();
+    assert_eq!(authority.floor(), current);
+    assert_eq!(authority.highest_stamp(), Some(&stamp));
+    Ok(())
+}

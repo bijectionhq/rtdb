@@ -18890,7 +18890,8 @@ class ShellTests(unittest.TestCase):
 
     def test_tenure_fences_keep_floors_and_reset_admission_at_birth(self):
         law = "a new incarnation joins source floors and resets confirmations and enrollment (R84 F1, F2, F5)"
-        for line in ("floors.join(listing);", "floors.reset_confirmations();", "floors.reset_enrollments();"):
+        for line in ('floors\n                .join(listing)\n                .map_err(|_| invalid("Fence floor listings disagree on namespace authority"))?;',
+                     "floors.reset_confirmations();", "floors.reset_enrollments();"):
             self.check_rejected_replacements("tenure-fences", law, line, ("",))
         self.check_rejected_replacements(
             "tenure-fences", "an untouched database writes no fence snapshot (R84 F4)",
@@ -18909,6 +18910,17 @@ class ShellTests(unittest.TestCase):
              "adapter.fences.claims.first().filter(|_| false)"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
+
+    def test_tenure_fences_refuse_a_different_issuer_and_keep_the_stamp_floor(self):
+        for law, original, mutants in (
+            ("a lineage-carrying mutation must name the observed issuer exactly (R84 D1)",
+             "if issuer != self.issuer {", ("if false {", "if issuer.generation < self.issuer.generation {")),
+            ("a lineage-carrying mutation must name the observed issuer exactly (R84 D1)",
+             "return Err(FenceAuthorityRefusal::RegisterBehind);", ("return Ok(());",)),
+            ("an ordered issuer is checked against its namespace stamp floor (R84 D2)",
+             "authority.admit_floor(issuer)?;", ("let _ = (authority, issuer);",)),
+        ):
+            self.check_rejected_replacements("tenure-fences", law, original, mutants)
 
     def test_multi_recovery_rejects_a_substituted_catalog_or_fold_digest(self):
         shell = "multi-replay"

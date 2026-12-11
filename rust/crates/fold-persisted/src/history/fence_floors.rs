@@ -5,8 +5,8 @@ use std::num::NonZeroU64;
 
 use prost::Message;
 use rtdb_typed::fence::{
-    FenceId, FenceIncarnation, FenceKey, FenceLineage, FenceNamespace, FenceRegister, FenceSpan,
-    FenceUpper, FenceValue,
+    FenceAuthority, FenceId, FenceIncarnation, FenceIssuer, FenceKey, FenceLineage, FenceNamespace,
+    FenceRegister, FenceSpan, FenceUpper, FenceValue, LineageStamp,
 };
 use rtdb_value::{
     coord::{DatabaseId, Version},
@@ -89,6 +89,19 @@ impl FenceFloors {
         }
         proto::FenceFloors {
             ledgers: ledgers.into_values().collect(),
+            authorities: self
+                .0
+                .authorities()
+                .map(|(namespace, authority)| wire::Authority {
+                    namespace: Some(namespace.0.to_vec()),
+                    floor: Some(issuer_to_wire(authority.floor())),
+                    highest_stamp: authority.highest_stamp().map(|stamp| wire::Stamp {
+                        issuer: Some(issuer_to_wire(stamp.issuer())),
+                        sealed_ids: stamp.sealed_ids().iter().map(|id| id.0.to_vec()).collect(),
+                        sealed_below: Some(stamp.sealed_below().bytes().to_vec()),
+                    }),
+                })
+                .collect(),
         }
     }
 }
@@ -153,6 +166,17 @@ impl Schema for FenceFloors {
                 );
             }
         }
+        for authority in &message.authorities {
+            let namespace = FenceNamespace(fixed(authority.namespace.as_deref())?);
+            let floor = issuer_of(authority.floor.as_ref())?;
+            let highest_stamp = authority.highest_stamp.as_ref().map(stamp_of).transpose()?;
+            let authority = FenceAuthority::new(floor, highest_stamp).map_err(|_| {
+                invalid("A fence authority checkpoint names inconsistent generations")
+            })?;
+            image.restore_authority(namespace, authority).map_err(|_| {
+                invalid("Fence authority checkpoints disagree on a namespace generation")
+            })?;
+        }
         let section = Self(image);
         if section.0.is_empty() || section.wire() != message {
             return Err(invalid(
@@ -161,6 +185,36 @@ impl Schema for FenceFloors {
         }
         Ok(section)
     }
+}
+
+fn issuer_to_wire(issuer: FenceIssuer) -> wire::Issuer {
+    wire::Issuer {
+        generation: issuer.generation.get(),
+        lineage: Some(issuer.lineage.bytes().to_vec()),
+    }
+}
+
+fn issuer_of(issuer: Option<&wire::Issuer>) -> Result<FenceIssuer> {
+    let issuer = issuer.ok_or_else(|| invalid("Fence authority must name an issuer"))?;
+    let generation = NonZeroU64::new(issuer.generation)
+        .ok_or_else(|| invalid("A fence issuer must name a positive generation"))?;
+    let lineage = FenceLineage::from_bytes(fixed(issuer.lineage.as_deref())?);
+    Ok(FenceIssuer {
+        generation,
+        lineage,
+    })
+}
+
+fn stamp_of(stamp: &wire::Stamp) -> Result<LineageStamp> {
+    let issuer = issuer_of(stamp.issuer.as_ref())?;
+    let sealed_ids = stamp
+        .sealed_ids
+        .iter()
+        .map(|id| fixed(Some(id)).map(DatabaseId))
+        .collect::<Result<_>>()?;
+    let sealed_below = FenceLineage::from_bytes(fixed(stamp.sealed_below.as_deref())?);
+    LineageStamp::new(issuer, sealed_ids, sealed_below)
+        .ok_or_else(|| invalid("A fence stamp seals its current lineage"))
 }
 
 fn fixed<const N: usize>(bytes: Option<&[u8]>) -> Result<[u8; N]> {
@@ -198,14 +252,16 @@ impl super::DbHead {
     pub fn with_inherited_fence_floors<'a>(
         &self,
         listings: impl IntoIterator<Item = &'a FenceRegister>,
-    ) -> Self {
+    ) -> Result<Self> {
         let mut floors = self.fence_floors().clone();
         for listing in listings {
-            floors.join(listing);
+            floors
+                .join(listing)
+                .map_err(|_| invalid("Fence floor listings disagree on namespace authority"))?;
         }
         floors.reset_confirmations();
         floors.reset_enrollments();
-        self.with_fence_floors(floors)
+        Ok(self.with_fence_floors(floors))
     }
 }
 

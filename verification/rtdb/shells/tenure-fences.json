@@ -1,6 +1,18 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/typed/src/fence/authority.rs"],
+      "require": {
+        "a lineage-carrying mutation must name the observed issuer exactly (R84 D1)": "if issuer\\.generation > self\\.issuer\\.generation \\{\\s*return Err\\(FenceAuthorityRefusal::RegisterBehind\\);\\s*\\}\\s*if issuer != self\\.issuer \\{\\s*return Err\\(FenceAuthorityRefusal::Superseded\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/fence.rs"],
+      "require": {
+        "an ordered issuer is checked against its namespace stamp floor (R84 D2)": "if let Some\\(authority\\) = self\\.authority\\(namespace\\) \\{\\s*authority\\.admit_floor\\(issuer\\)\\?;\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/typed/src/judge.rs"],
       "require": {
         "a definite fence refusal writes only its receipt before either arm (R84 TH2)": "if let Err\\(cause\\) = fences\\(\\) \\{\\s*let refusal = Refusal::Fence\\(cause\\);\\s*return Ok\\(Resolution::Append\\(PreparedBatch \\{[\\s\\S]*?outcome: BatchOutcome::Refused\\(refusal\\),\\s*\\}\\)\\);\\s*\\}[\\s\\S]*?selected\\(&judged, head, submit\\)"
@@ -16,7 +28,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/history/fence_floors.rs"],
       "require": {
-        "a new incarnation joins source floors and resets confirmations and enrollment (R84 F1, F2, F5)": "let mut floors = self\\.fence_floors\\(\\)\\.clone\\(\\);\\s*for listing in listings \\{\\s*floors\\.join\\(listing\\);\\s*\\}\\s*floors\\.reset_confirmations\\(\\);\\s*floors\\.reset_enrollments\\(\\);\\s*self\\.with_fence_floors\\(floors\\)"
+        "a new incarnation joins source floors and resets confirmations and enrollment (R84 F1, F2, F5)": "let mut floors = self\\.fence_floors\\(\\)\\.clone\\(\\);\\s*for listing in listings \\{\\s*floors\\s*\\.join\\(listing\\)\\s*\\.map_err\\(\\|_\\| invalid\\(\"Fence floor listings disagree on namespace authority\"\\)\\)\\?;\\s*\\}\\s*floors\\.reset_confirmations\\(\\);\\s*floors\\.reset_enrollments\\(\\);\\s*Ok\\(self\\.with_fence_floors\\(floors\\)\\)"
       }
     },
     {

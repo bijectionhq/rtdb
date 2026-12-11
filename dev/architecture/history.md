@@ -32,6 +32,8 @@ R84 stores tenure fences in the optional `rtdb.fold.FenceFloors` checkpoint sect
 In-place restore and replica restore retain the head's entries, seals and local enrollment bits and clear all confirmations.
 A new database joins fence floors from the latest source listings and owes enrollment for every inherited ledger.
 The fence admission token binds the database identity and the latest logical restore marker, including when a name resolves to a different database.
+The checkpoint carries the highest issued generation and lineage per namespace, plus the latest complete lineage stamp.
+These records survive confirmation reset and supply authority evidence to a cell rebuild.
 
 SealsAfter receives a typed database, upper cut and genesis or seal anchor.
 The history route binds a seal anchor to the authorized log and its feed key.

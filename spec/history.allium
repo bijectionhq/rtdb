@@ -18,6 +18,9 @@
 -- Restore keeps entries and seals from the head and clears all confirmations.
 -- Birth joins the latest source listings independently of the data cut and clears confirmations and enrollment bits.
 -- The fence incarnation identifies a database and its latest logical restore marker.
+-- The fence floor carries the highest applied issuer generation and its lineage per namespace.
+-- The highest complete lineage stamp is retained independently of the floor.
+-- Restores preserve them and births join them from the latest source listings.
 -- Its undone interval uses versions at both ends.
 -- It also supplies their shared row-deadline slot transitions, restore reconciliation and fired-index keys.
 -- Reconstructing slots orders their arms and removals by commit version when system times tie.
