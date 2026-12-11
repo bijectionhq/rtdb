@@ -12,7 +12,7 @@
 use std::sync::{Arc, Mutex};
 
 use futures::TryStreamExt;
-use rtdb_effects::{Monotonic, WallClock};
+use rtdb_effects::Monotonic;
 use {rtdb_value::object::ObjectRef, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
 use rtdb_fold_core::erasure::{ErasurePolicy, LedgerMark, LineageErasures};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, Decision, ErasureBehind, ErasureBehindRegistry, ErasureStep, PageCache, Successors, roots::FollowedSuccessors};
@@ -31,11 +31,14 @@ use rtdb_unit_store::reclaim_ledger::CollectionRecords;
 use rtdb_keys::StorageDomain;
 use rtdb_unit_store::keyrings::PublicationKeys;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, position::{TransactionKey, TxId}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, position::{TransactionKey, TxId}};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{JobBuilder, JobKind, JobRequest, JobRoot, offered_compaction};
+
+mod index_planning;
+use index_planning::StageExpiryClock;
 use crate::unit_purge::{UnitHits, UnitPurge};
 use crate::{CompactionExecutor, MergeConfig, SegmentCompactor, SnapshotSource, available_jobs_purging, build_derived_job,
     plan_derived_jobs, uncovered_records};
@@ -115,7 +118,7 @@ pub struct DomainJobs {
     memory: Arc<MemoryBudget>,
     erase_ledger_bytes: u64,
     monotonic: Arc<dyn Monotonic>,
-    wall: Arc<dyn WallClock>,
+    stage_clock: StageExpiryClock,
     removal: Removal,
 }
 
@@ -206,21 +209,6 @@ impl DerivedPublisher for Planned<'_> {
 }
 
 impl DomainJobs {
-    /// The jobs of `domain`, over `units` as stored (the read cache applied, unconfined, so every fork family's files
-    /// are read), installing roots through `page_cache` under each database's lineage secret from `lineage_secrets`,
-    /// reading each database's files through the successors `successors` serves, and building the derived artefacts of
-    /// `derived_kinds` within `memory`. `erase_ledger_bytes` bounds what one job reads of a chain's ledgers.
-    #[expect(clippy::too_many_arguments, reason = "each is a separate port the host assembles; no bundle type carries them")]
-    pub fn new(
-        domain: StorageDomain, units: UnitStore, page_cache: Arc<PageCache>, lineage_secrets: Arc<dyn LineageSecrets>,
-        successors: Arc<dyn SuccessorSource>, derived_kinds: DerivedKinds, memory: Arc<MemoryBudget>, erase_ledger_bytes: u64,
-        monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>,
-    ) -> Self {
-        let store: Arc<UnitStore> = Arc::new(units.clone());
-        let removal = Removal { purge: UnitPurge::new(ErasurePolicy::default()), standing: None };
-        Self { domain, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory, erase_ledger_bytes, monotonic, wall, removal }
-    }
-
     /// These jobs under the erasure `policy` of the deployment (its legal bound, rewrite bound, window and throughput are stated
     /// settings, never constants), planning the physical removal of closed units for the writers of its databases: once per
     /// window of `policy` it reads each file's Bloom filter, rewrites the files that truly hold a closed unit ahead of every
@@ -364,7 +352,7 @@ impl DomainJobs {
         let Some(value) = self.root_partition(db_id, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
         let head = self.root_head(db_id, &catalog).await?.make_resident(std::slice::from_ref(table)).await?;
         let storage = self.section_storage();
-        let projections = self.derived_kinds.sections().maintained(&head, &storage, self.stage_time(), table).await?;
+        let projections = self.maintained(&head, &storage, table).await?;
         let compactor = SegmentCompactor::new(Arc::clone(store), Arc::new(AtRoot(value)),
             Arc::clone(&self.memory), MergeConfig::default())?
             .with_projections(projections, storage);
@@ -389,38 +377,6 @@ impl DomainJobs {
         Arc::new(BufferPool::new(Arc::clone(&self.store), SECTION_POOL_BYTES, Arc::clone(&self.monotonic)))
     }
 
-    fn stage_time(&self) -> Timestamp {
-        Timestamp(self.wall.now().as_micros())
-    }
-
-    /// The missing index sections at `root`, each published independently.
-    pub async fn section_requests(&self, db_id: Uuid, root: JobRoot) -> Result<SectionPlan> {
-        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(SectionPlan::default()); };
-        let chain = self.catalog_chain(db_id, &catalog).await?;
-        let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
-        let head = self.root_head(db_id, &catalog).await?;
-        let storage = self.section_storage();
-        let stage_time = self.stage_time();
-        let mut plan = SectionPlan::default();
-        for table in catalog.tables() {
-            let table_plan = async {
-                let resident = head.make_resident(std::slice::from_ref(table)).await?;
-                if resident.snapshot().trie_entries(table).is_empty() { return Ok(()); }
-                let maintained = self.derived_kinds.sections().maintained(&resident, &storage, stage_time, table).await?;
-                for key in maintained.keys {
-                    for trie in unsectioned(resident.snapshot(), &key) {
-                        plan.requests.push(JobRequest::sections(*db_id.as_bytes(), root, ledger.clone(), key.clone(), trie.key.to_string()));
-                    }
-                }
-                Ok(())
-            }.await;
-            if let Err(error) = table_plan {
-                plan.unreadable.push((table.clone(), error));
-            }
-        }
-        Ok(plan)
-    }
-
     /// Builds all runs of one file's section. The writer attaches them to its descriptor in one publication.
     async fn build_sections(
         &self, db_id: Uuid, root: JobRoot, key: &SectionKey, trie: &str, store: &Arc<UnitStore>, cancellation: &CancellationToken,
@@ -428,7 +384,7 @@ impl DomainJobs {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
         let head = self.root_head(db_id, &catalog).await?.make_resident(std::slice::from_ref(&key.table)).await?;
         let storage = self.section_storage();
-        let maintained = self.derived_kinds.sections().maintained(&head, &storage, self.stage_time(), &key.table).await?;
+        let maintained = self.maintained(&head, &storage, &key.table).await?;
         if !maintained.keys.contains(key) { return Ok(None); }
         let snapshot = head.snapshot();
         let Some(input) = unsectioned(snapshot, key).into_iter().find(|input| input.key.to_string() == trie)

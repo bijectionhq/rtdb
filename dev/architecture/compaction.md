@@ -10,6 +10,8 @@ The pruning publication consumes every live file while the table has no unflushe
 The catalog persists the resulting per-table horizon in its root and stops offering that rewrite once the horizon covers the raise.
 Collection still has to settle the superseded copies and the log.
 Ordinary compaction never picks an input admitted before the table's latest erase; erasure rewrites apply recorded erase masks and witness the latest erase.
+The physical erasure planner evaluates deadlines and throttle standing from the keeper-witnessed lower bound for the catalog's owning database.
+The maintenance worker reads wall time only for the separate projection of live index preparation leases.
 Horizon rewrites drop versions fully superseded strictly before the safe time horizon, which stays at or below live pins and the history floor.
 An exact cut at the horizon can still see a version superseded later at the same time.
 The rewrite keeps erase markers until all older inputs have been rewritten.

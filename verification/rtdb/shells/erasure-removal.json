@@ -337,7 +337,7 @@
         "rust/crates/fold-persisted/src/catalog/pressure.rs"
       ],
       "forbid": {
-        "erasure deadlines and the throttle read no wall clock (K11, X20)": "WallClock|\\bclock\\.now\\(|SystemTime|Instant::now|Utc::now|Timestamp::now|chrono::|OffsetDateTime"
+        "erasure deadlines and the throttle read no wall clock (K11, X20)": "WallClock|\\b(?:clock|wall)\\.now\\(|SystemTime|Instant::now|Utc::now|Timestamp::now|chrono::|OffsetDateTime|rtdb_effects::system::wall\\(|\\bself\\.stage_clock\\b"
       }
     },
     {

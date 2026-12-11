@@ -1476,6 +1476,8 @@ class ShellTests(unittest.TestCase):
         for original, mutant in (
             ('let witnessed = time.witnessed_lower(database).await;',
              'let wall = rtdb_effects::system::wall(); let clock = wall; let _ = clock.now();\n        let witnessed = time.witnessed_lower(database).await;'),
+            ('let witnessed = time.witnessed_lower(database).await;',
+             'let witnessed = Some(self.stage_clock.read());'),
             ('fn window_of(&self, now: Timestamp) -> i64 {',
              'fn window_of(&self, now: Timestamp) -> i64 {\n        let _ = std::time::SystemTime::now();'),
             ('pub fn evaluate(&self, within: bool) -> ErasureStep {',

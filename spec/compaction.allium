@@ -102,3 +102,4 @@ invariant TaintedInputRequiresErasureRewrite {
 
 -- A planner distinguishes an unavailable writer or shard owner from a successful read of an absent job root.
 -- An index section build reads the owning definition at the job root and uses current time to judge the preparation lease.
+-- Physical erasure deadlines and throttle decisions use the keeper-witnessed lower bound for the database that owns the input catalog.
