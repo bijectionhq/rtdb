@@ -23,7 +23,7 @@
       "require": {
         "the erase judge selects held versions by the unit posting set": "view\\.unit_versions\\(\\)\\?\\.iter\\(\\)\\.filter\\(\\|version\\| !version\\.row\\.units\\.is_disjoint\\(&erase\\.units\\)\\)",
         "a new held image retains the hold and the source generations that stay open": "source\\.row\\.units\\.difference\\(closing\\)\\s*\\.filter\\(\\|unit\\| GenerationUnit::from_unit\\(unit\\)\\.is_some\\(\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*units\\.insert\\(hold_unit\\(&hold\\.id\\)\\);",
-        "the erase writes the original image before applying source masks": "Value::Binary\\(held_image\\(&source\\.row\\)\\)[\\s\\S]*?let copy = held_copy\\(hold, source, &closing, None\\);\\s*emitted\\.push\\(Write::Put \\{ table: held_table\\(\\)\\.table, row: copy \\}\\);[\\s\\S]*?emitted\\.push\\(Write::Erase"
+        "the erase writes the original image before applying source masks": "Value::Binary\\(held_image\\(&source\\.row\\)\\)[\\s\\S]*?let copy = held_copy\\(hold, source, &closing, None\\);\\s*emitted\\.push\\(Write::Put \\{ table: legal_hold_definition\\(\\)\\.table, row: copy \\}\\);[\\s\\S]*?emitted\\.push\\(Write::Erase"
       }
     },
     {

@@ -5,7 +5,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "every judged held put checks attachment membership before its unit closures": "fn unerased\\([^\\n]*\\n\\s*let Write::Put \\{ table, row \\} = write else \\{ return Ok\\(\\(\\)\\) \\};\\s*if table\\.is_held\\(\\) && !valid_held_attachments\\(row\\) \\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);\\s*\\}\\s*if let Some\\(unit\\) = row\\.units\\.intersection\\(closing\\)\\.next\\(\\)"
+        "every judged held put checks attachment membership before its unit closures": "fn unerased\\([^\\n]*\\n\\s*let Write::Put \\{ table, row \\} = write else \\{ return Ok\\(\\(\\)\\) \\};\\s*if table\\.is_legal_hold\\(\\) && !valid_held_attachments\\(row\\) \\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);\\s*\\}\\s*if let Some\\(unit\\) = row\\.units\\.intersection\\(closing\\)\\.next\\(\\)"
       }
     },
     {

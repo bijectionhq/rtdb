@@ -1664,6 +1664,9 @@ class ShellTests(unittest.TestCase):
              "units.insert(hold_unit(&hold.id));", ""),
             ("the erase writes the original image before applying source masks",
              "Value::Binary(held_image(&source.row))", "Value::Binary(Vec::new())"),
+            ("the erase writes the original image before applying source masks",
+             "let copy = held_copy(hold, source, &closing, None);\n                        emitted.push(Write::Put { table: legal_hold_definition().table, row: copy });",
+             "let copy = held_copy(hold, source, &closing, None);\n                        emitted.push(Write::Put { table: source.table.clone(), row: copy });"),
             ("held reads are governed by hold ID",
              'Visibility { column: "hold".into() }', 'Visibility { column: "_place".into() }'),
             ("generation selection binds both the protection and the exact generation",
@@ -19603,7 +19606,7 @@ class ShellTests(unittest.TestCase):
         shell = "held-copy-subject-erase"
         self.check_rejected_replacements(
             shell, "every judged held put checks attachment membership before its unit closures",
-            "if table.is_held() && !valid_held_attachments(row)", ("if false",),
+            "if table.is_legal_hold() && !valid_held_attachments(row)", ("if false", "if !valid_held_attachments(row)"),
         )
         law = "held attachment membership requires the hold and permits only exact image generations alongside it"
         self.check_rejected_replacements(shell, law, "row.units.contains(&owner) && ", ("",))
@@ -22055,7 +22058,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "the selected arm checks new wrapping units before staging a put",
-            "if let Write::Put { table, row } = &write && !table.is_held() {",
+            "if let Write::Put { table, row } = &write && !table.is_legal_hold() {",
             ("if let Write::Put { table, row } = &write {", "if let Write::Put { table, row } = &write && false {"),
             occurrences=2,
         )
