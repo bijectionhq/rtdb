@@ -1431,6 +1431,7 @@ mod tests {
         use prost::Message as _;
         use crate::protocol::proto::refusal::WriterEpochStale;
         use rtdb_cell::{registers::Registers, seat::Seat};
+        use rtdb_shard::WriterShards as _;
         use rtdb_value::timestamp::Timestamp;
         use uuid::Uuid;
 

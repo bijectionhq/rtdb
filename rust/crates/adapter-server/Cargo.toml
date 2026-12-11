@@ -34,6 +34,7 @@ rtdb-writer.workspace = true
 rtdb-log.workspace = true
 rtdb-grpc.workspace = true
 rtdb-source-state.workspace = true
+rtdb-store.workspace = true
 rtdb-trust.workspace = true
 rtdb-tx.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
@@ -61,7 +62,6 @@ rtdb-fold-persisted.workspace = true
 rtdb-keys.workspace = true
 rtdb-log = { workspace = true, features = ["memory"] }
 rtdb-maintenance.workspace = true
-rtdb-store.workspace = true
 rtdb-unit-store.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }

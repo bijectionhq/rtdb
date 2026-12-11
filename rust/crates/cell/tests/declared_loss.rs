@@ -95,6 +95,11 @@ impl HeadAuthority for QuietHeads {
     async fn edit_census_register(&self, _: Db, _: CensusRegister) -> Result<()> { Ok(()) }
     async fn split_shards(&self, _: Db, _: &ShardSplit) -> Result<(u64, u64)> { Ok((7, 1)) }
     async fn merge_shard(&self, _: Db, _: u32) -> Result<u64> { Ok(12) }
+    async fn declare_owner_lost(
+        &self, _: Db, _: u32, _: Db, _: &LossEvidence,
+    ) -> Result<(u64, rtdb_shard::RestoredShards)> {
+        unreachable!("these scenarios declare database loss, never shard owner loss")
+    }
     async fn bind_source(&self, _: Db, _: BindSource, _: WriterSeat) -> Result<u64> { Ok(0) }
     async fn unbind_source(&self, _: Db, _: Vec<u8>) -> Result<()> { Ok(()) }
     async fn restore_points(&self, _: Db) -> Result<RestorePoints> { unreachable!() }
