@@ -13,6 +13,7 @@ mod erasure;
 mod expiry_carries;
 mod fence_edits;
 mod fence_floors;
+mod fences_enrolled;
 mod fork_child;
 mod generation_floors;
 mod group_counts;
@@ -46,6 +47,7 @@ pub use purge::PurgeLogged;
 pub use generation_floors::GenerationFloorSection;
 pub use fence_floors::FenceFloors;
 pub use fence_edits::{FenceEdits, FoldedFences, decode_fence_operation, encode_fence_operation};
+pub use fences_enrolled::FencesEnrolled;
 pub(crate) use purge::PurgeFrontiers;
 pub(crate) use kept_versions::VersionedCarries;
 pub use kept_versions::CarriesFolded;
@@ -164,6 +166,7 @@ enum IndexFamily {
     PurgeLogged(PurgeLogged),
     GenerationFloors(GenerationFloorSection),
     FenceEdits(FenceEdits),
+    FencesEnrolled(FencesEnrolled),
     CarriesFolded(CarriesFolded),
 }
 
@@ -195,6 +198,7 @@ impl IndexFamily {
             PurgeLogged::NAME => Ok(Some(Self::PurgeLogged(section.decode()?))),
             GenerationFloorSection::NAME => Ok(Some(Self::GenerationFloors(section.decode()?))),
             FenceEdits::NAME => Ok(Some(Self::FenceEdits(section.decode()?))),
+            FencesEnrolled::NAME => Ok(Some(Self::FencesEnrolled(section.decode()?))),
             CarriesFolded::NAME => Ok(Some(Self::CarriesFolded(section.decode()?))),
             _ => Ok(None),
         }
@@ -228,6 +232,7 @@ impl IndexHead {
         PurgeLogged::NAME,
         GenerationFloorSection::NAME,
         FenceEdits::NAME,
+        FencesEnrolled::NAME,
         CarriesFolded::NAME,
     ];
     /// The section families the index folds from a log entry.
@@ -246,6 +251,7 @@ impl IndexHead {
         StagingRootEdit::NAME,
         TextSamplePublished::NAME,
         PurgeLogged::NAME,
+        FencesEnrolled::NAME,
         CarriesFolded::NAME,
     ];
 
@@ -515,6 +521,13 @@ impl IndexHead {
             IndexFamily::GenerationFloors(raised) => self.generation_floors.0.join(&raised.0),
             IndexFamily::FenceEdits(edits) => {
                 self.fence_floors.0 = edits.fold(&self.fence_floors.0, self.cut.basis.version())?.register;
+            }
+            IndexFamily::FencesEnrolled(enrolled) => {
+                let incarnation = rtdb_typed::fence::FenceIncarnation {
+                    database: self.cut.basis.database,
+                    marker: rtdb_value::coord::Version(self.last_restore_marker().unwrap_or_default()),
+                };
+                self.fence_floors.0 = enrolled.fold(&self.fence_floors.0, incarnation)?;
             }
             // SHARD-v2 R60 P1 K-a: home logged that P2′ holds at `through`⁺; the carries at or below it fold, never prune.
             IndexFamily::CarriesFolded(folded) => self.fold_versioned_carries(folded.through)?,

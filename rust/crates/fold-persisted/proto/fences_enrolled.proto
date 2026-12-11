@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+import "fence_floors.proto";
+
+// The cell enrollment and lineage observed by a home in its current writer open.
+message FencesEnrolled {
+  message Tag {
+    optional bytes namespace = 1;
+    optional bytes ledger_id = 2;
+    FenceFloors.Issuer issuer = 3;
+  }
+  optional bytes incarnation = 1;
+  uint64 open = 2;
+  repeated Tag tags = 3;
+}

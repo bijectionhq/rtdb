@@ -19139,6 +19139,11 @@ class ShellTests(unittest.TestCase):
             "if entry.sections.section(<rtdb_fold_persisted::history::FenceEdits as Schema>::NAME).is_some() {",
             ("if false {",),
         )
+        self.check_rejected_replacements(
+            "tenure-fences", "current-open enrollment gates subsequent owner grants (R84 Appendix F G1)",
+            "if entry.sections.section(<rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME).is_some() {",
+            ("if false {",),
+        )
 
     def test_tenure_fence_directory_and_swaps_use_conditional_writes(self):
         for law, original, mutant in (

@@ -2,11 +2,12 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    num::NonZeroU64,
     sync::{Arc, Mutex},
     time::Duration,
 };
 
-use rtdb_fold_persisted::history::DbHead;
+use rtdb_fold_persisted::history::{DbHead, FencesEnrolled};
 use rtdb_store::register::Cell;
 use rtdb_tx::transact::{FenceAdmission, FenceGate, GuardedWrite};
 use rtdb_typed::{
@@ -37,22 +38,37 @@ pub(super) struct FenceOpen {
 }
 
 impl super::WriterCore {
+    /// Reads the tags the home's ordered FencesEnrolled global can carry for this open.
+    pub async fn observe_fence_enrollment(&self, head: &DbHead) -> Result<FencesEnrolled> {
+        let seat = self.db_log.seat().ok_or_else(super::no_writer)?;
+        let open = NonZeroU64::new(seat.epoch.0).ok_or_else(super::no_writer)?;
+        let incarnation = head.fence_incarnation();
+        let mut tags = BTreeMap::new();
+        let namespaces = enrollment_namespaces(head);
+        if !namespaces.is_empty() {
+            let registers = self.options.fence_registers.as_ref().ok_or_else(registers_unavailable)?;
+            let cell = Cell::new(seat.log.scope().cell.as_str());
+            for (namespace, ledgers) in namespaces {
+                for (ledger, issuer) in enroll_open_namespace(&**registers, &cell, namespace, incarnation.database, &ledgers).await? {
+                    tags.insert((namespace, ledger), issuer);
+                }
+            }
+        }
+        Ok(FencesEnrolled { incarnation, open, tags })
+    }
+
     pub(super) fn start_fence_open(&mut self) {
         let head = &self.durable_transactions().head().meta;
         let incarnation = head.fence_incarnation();
         let mut open = FenceOpen { incarnation: Some(incarnation), ..FenceOpen::default() };
-        let ledgers = head.fence_floors().ledgers().collect::<Vec<_>>();
-        if !ledgers.is_empty()
+        let namespaces = enrollment_namespaces(head);
+        if !namespaces.is_empty()
             && let Some(registers) = self.options.fence_registers.clone()
             && let Some(seat) = self.db_log.seat()
         {
             let ready = Arc::clone(&open.enrolled);
             let cell = Cell::new(seat.log.scope().cell.as_str());
             let monotonic = self.monotonic();
-            let mut namespaces = BTreeMap::<_, Vec<_>>::new();
-            for (namespace, ledger, tag) in ledgers {
-                namespaces.entry(namespace).or_default().push((ledger, tag));
-            }
             open._task = Some(AbortOnDropHandle::new(tokio::spawn(async move {
                 let enrollments = namespaces.into_iter().map(|(namespace, ledgers)| {
                     let (registers, ready, cell, monotonic) =
@@ -141,6 +157,14 @@ impl super::WriterCore {
         }
         request.with_fence_admission(FenceAdmission { incarnation, namespace, enrolled, current_lineage })
     }
+}
+
+fn enrollment_namespaces(head: &DbHead) -> BTreeMap<FenceNamespace, Vec<(DatabaseId, Option<FenceIssuer>)>> {
+    let mut namespaces = BTreeMap::<_, Vec<_>>::new();
+    for (namespace, ledger, tag) in head.fence_floors().ledgers() {
+        namespaces.entry(namespace).or_default().push((ledger, tag));
+    }
+    namespaces
 }
 
 fn admit_open(ready: &Mutex<EnrollmentMap>, namespace: FenceNamespace, ledger: DatabaseId, issuer: FenceIssuer) {

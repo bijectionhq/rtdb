@@ -70,6 +70,13 @@
    "ancestors": [],
    "proto_scope": "rtdb.fold.FenceFloors"
   },
+  "rtdb.fold.FencesEnrolled": {
+   "crate": "rtdb-fold-persisted",
+   "type": "FencesEnrolled",
+   "schema_id": "proto:4f6879ee1a66a307cceae7e94e310caa8ea8f22fac8ad388bed594e5a5e30980",
+   "ancestors": [],
+   "proto_scope": "rtdb.fold.FencesEnrolled"
+  },
   "rtdb.fold.FlushCut": {
    "crate": "rtdb-fold-persisted",
    "type": "FlushCut",
@@ -4570,6 +4577,12 @@
    "rtdb.fold.FenceFloors.Stamp.sealed_ids=2",
    "rtdb.fold.FenceFloors.authorities=2",
    "rtdb.fold.FenceFloors.ledgers=1",
+   "rtdb.fold.FencesEnrolled.Tag.issuer=3",
+   "rtdb.fold.FencesEnrolled.Tag.ledger_id=2",
+   "rtdb.fold.FencesEnrolled.Tag.namespace=1",
+   "rtdb.fold.FencesEnrolled.incarnation=1",
+   "rtdb.fold.FencesEnrolled.open=2",
+   "rtdb.fold.FencesEnrolled.tags=3",
    "rtdb.fold.FilteredBirthCensusEntry.aggregate=3",
    "rtdb.fold.FilteredBirthCensusEntry.position=1",
    "rtdb.fold.FilteredBirthCensusEntry.time=2",
@@ -7084,6 +7097,8 @@
    "rtdb.fold.FenceFloors.Seal",
    "rtdb.fold.FenceFloors.Sealed",
    "rtdb.fold.FenceFloors.Stamp",
+   "rtdb.fold.FencesEnrolled",
+   "rtdb.fold.FencesEnrolled.Tag",
    "rtdb.fold.FilteredBirthCensusEntry",
    "rtdb.fold.FlushCut",
    "rtdb.fold.ForkCapEntry",

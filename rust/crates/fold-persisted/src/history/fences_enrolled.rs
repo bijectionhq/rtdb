@@ -1,0 +1,100 @@
+//! An ordered home enrollment, folded by the deciding database and its owners.
+
+use std::{collections::BTreeMap, num::NonZeroU64};
+
+use prost::Message;
+use rtdb_typed::fence::{FenceIncarnation, FenceIssuer, FenceNamespace, FenceRegister};
+use rtdb_value::{coord::DatabaseId, error::Result, schema::{Schema, SchemaId}};
+
+use super::{
+    fence_floors::{fixed, issuer_of, issuer_to_wire},
+    snapshots::{invalid, malformed},
+};
+use crate::{proto, schemas::{FENCES_ENROLLED_ID, FENCES_ENROLLED_NAME}};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FencesEnrolled {
+    pub incarnation: FenceIncarnation,
+    pub open: NonZeroU64,
+    pub tags: BTreeMap<(FenceNamespace, DatabaseId), FenceIssuer>,
+}
+
+impl FencesEnrolled {
+    pub fn fold(&self, before: &FenceRegister, incarnation: FenceIncarnation) -> Result<FenceRegister> {
+        if self.incarnation != incarnation {
+            return Err(invalid("Fence enrollment belongs to another database incarnation"));
+        }
+        let mut register = before.clone();
+        for (&(namespace, ledger), &issuer) in &self.tags {
+            if !register.enrollment(namespace, ledger).is_some_and(|tag| tag.lineage == issuer.lineage) {
+                return Err(invalid("Fence open enrollment cannot change a folded tag's lineage"));
+            }
+            register.mark_enrolled(namespace, ledger, issuer)
+                .map_err(|_| invalid("Fence open enrollment conflicts with the ordered issuer"))?;
+        }
+        Ok(register)
+    }
+}
+
+impl Schema for FencesEnrolled {
+    const NAME: &'static str = FENCES_ENROLLED_NAME;
+    const ID: SchemaId = FENCES_ENROLLED_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(proto::FencesEnrolled {
+            incarnation: Some(self.incarnation.bytes().to_vec()),
+            open: self.open.get(),
+            tags: self.tags.iter().map(|(&(namespace, ledger), &issuer)| proto::fences_enrolled::Tag {
+                namespace: Some(namespace.0.to_vec()),
+                ledger_id: Some(ledger.0.to_vec()),
+                issuer: Some(issuer_to_wire(issuer)),
+            }).collect(),
+        }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let wire = proto::FencesEnrolled::decode(bytes).map_err(malformed)?;
+        let incarnation = FenceIncarnation::from_bytes(fixed(wire.incarnation.as_deref())?);
+        let open = NonZeroU64::new(wire.open).ok_or_else(|| invalid("Fence enrollment requires a writer open"))?;
+        let mut tags = BTreeMap::new();
+        for tag in wire.tags {
+            let key = (FenceNamespace(fixed(tag.namespace.as_deref())?), DatabaseId(fixed(tag.ledger_id.as_deref())?));
+            if tags.last_key_value().is_some_and(|(previous, _)| *previous >= key) {
+                return Err(invalid("Fence enrollment tags must be strictly ordered"));
+            }
+            tags.insert(key, issuer_of(tag.issuer.as_ref())?);
+        }
+        Ok(Self { incarnation, open, tags })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_typed::fence::FenceLineage;
+    use rtdb_value::coord::Version;
+
+    #[test]
+    fn fence_open_reenrollment_updates_only_the_matching_incarnation_and_lineage() -> Result<()> {
+        let incarnation = FenceIncarnation { database: DatabaseId([3; 16]), marker: Version(2) };
+        let namespace = FenceNamespace([5; 32]);
+        let ledger = DatabaseId([6; 16]);
+        let lineage = FenceLineage::first(ledger);
+        let old = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
+        let current = FenceIssuer { store_epoch: 1, ..old };
+        let mut register = FenceRegister::default();
+        register.mark_enrolled(namespace, ledger, old).unwrap();
+        let event = FencesEnrolled {
+            incarnation,
+            open: NonZeroU64::new(4).unwrap(),
+            tags: BTreeMap::from([((namespace, ledger), current)]),
+        };
+        assert_eq!(FencesEnrolled::try_decode(&event.encode()?)?, event);
+        assert!(event.fold(&register, FenceIncarnation { marker: Version(3), ..incarnation }).is_err());
+        assert_eq!(event.fold(&register, incarnation)?.enrollment(namespace, ledger), Some(current));
+        let other = FenceIssuer { lineage: FenceLineage { epoch: 1, ..lineage }, ..current };
+        let changed_lineage = FencesEnrolled { tags: BTreeMap::from([((namespace, ledger), other)]), ..event };
+        assert!(changed_lineage.fold(&register, incarnation).is_err());
+        Ok(())
+    }
+}
