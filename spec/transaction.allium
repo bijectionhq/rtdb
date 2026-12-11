@@ -4,6 +4,8 @@
 -- An ordered ledger stamp can only name its own database as the ledger.
 -- Fence writes carry the admitted lineage tag through the ordered fold, with the largest edition surviving a join.
 -- A fence claim requires the current open's enrollment and a folded tag naming the exact lineage of its key.
+-- Fence refusals retain their typed identity across wire hops.
+-- Missing enrollment, a rebuilt or temporarily behind lineage register, and an unavailable fence register can be retried.
 -- R77 Submit and Publish judge a retained place census witness at the ordered predecessor.
 -- MemoryDatabase Submit in rtdb-embedded uses rtdb-typed's publication premise over retained occupancy at the ordered predecessor.
 -- A place whose first surviving put is above the census cut fails the assertion, while another put at an already occupied place leaves it true.

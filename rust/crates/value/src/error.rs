@@ -209,6 +209,7 @@ pub enum ForbiddenKind {
     ProtectedRowUnreadable,
     /// The caller cannot observe the domain of an ordered constraint.
     ConstraintAboveWriter,
+    FenceEnrolledCellMove,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -291,6 +292,10 @@ pub enum ConflictKind {
     /// A shard writer refused a request whose place another shard or seat epoch owns now; nothing of it was applied
     /// and the refusal carries the placement the caller resends by, once (SHARD-v2 R4).
     ShardMoved,
+    FenceValueChanged,
+    FencesUnconfirmed,
+    IncarnationChanged,
+    FenceLineageSuperseded,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -316,6 +321,10 @@ pub enum BusyKind {
     UncertifiedCoverage,
     /// A park found a timed write with no terminal record on its segment: the park seals onward instead.
     ParkUnsettled,
+    FencesUnenrolled,
+    FenceRegistersUnavailable,
+    FenceRegisterBehind,
+    FenceRegisterRebuilt,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -521,7 +530,11 @@ impl Kind {
                 | ConflictKind::ShardStale
                 | ConflictKind::ShardLate
                 | ConflictKind::ShardAnchorElsewhere
-                | ConflictKind::ShardMoved,
+                | ConflictKind::ShardMoved
+                | ConflictKind::FenceValueChanged
+                | ConflictKind::FencesUnconfirmed
+                | ConflictKind::IncarnationChanged
+                | ConflictKind::FenceLineageSuperseded,
             ) => Retry::Never,
             Self::Busy(BusyKind::Overloaded(_)) => Retry::Now,
             Self::Busy(
@@ -536,7 +549,11 @@ impl Kind {
                 | BusyKind::LogFull
                 | BusyKind::NeedReads
                 | BusyKind::UncertifiedCoverage
-                | BusyKind::ParkUnsettled,
+                | BusyKind::ParkUnsettled
+                | BusyKind::FencesUnenrolled
+                | BusyKind::FenceRegistersUnavailable
+                | BusyKind::FenceRegisterBehind
+                | BusyKind::FenceRegisterRebuilt,
             ) => Retry::Later,
             Self::Unavailable(UnavailableKind::Stopping | UnavailableKind::PeerIo | UnavailableKind::TerminalUnsealed) => {
                 Retry::Now
@@ -650,6 +667,15 @@ impl Kind {
             Self::Conflict(ConflictKind::HeadMoved) => "rtdb.error/conflict-head-moved",
             Self::Conflict(ConflictKind::CutUndone) => "rtdb.error/conflict-cut-undone",
             Self::Conflict(ConflictKind::Fenced) => "rtdb.error/conflict-fenced",
+            Self::Conflict(ConflictKind::FenceValueChanged) => "rtdb/fenced",
+            Self::Conflict(ConflictKind::FencesUnconfirmed) => "rtdb/fences-unconfirmed",
+            Self::Busy(BusyKind::FencesUnenrolled) => "rtdb/fences-unenrolled",
+            Self::Conflict(ConflictKind::IncarnationChanged) => "rtdb/incarnation-changed",
+            Self::Conflict(ConflictKind::FenceLineageSuperseded) => "rtdb/fence-lineage-superseded",
+            Self::Busy(BusyKind::FenceRegistersUnavailable) => "rtdb/fence-registers-unavailable",
+            Self::Busy(BusyKind::FenceRegisterBehind) => "rtdb/fence-register-behind",
+            Self::Busy(BusyKind::FenceRegisterRebuilt) => "rtdb/fence-register-rebuilt",
+            Self::Forbidden(ForbiddenKind::FenceEnrolledCellMove) => "rtdb/fence-enrolled-cell-move",
             Self::Conflict(ConflictKind::WriterEpochStale) => "rtdb.error/conflict-writer-epoch-stale",
             Self::Conflict(ConflictKind::Quarantined) => "rtdb.error/conflict-quarantined",
             Self::Conflict(ConflictKind::NameTaken) => "rtdb.error/conflict-name-taken",
