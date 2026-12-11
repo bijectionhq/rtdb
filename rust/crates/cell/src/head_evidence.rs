@@ -122,7 +122,7 @@ pub(crate) async fn exact_floor_frame(
     Err(floor_unavailable())
 }
 
-async fn live_floor_frame(
+pub(crate) async fn live_floor_frame(
     log: &DatabaseLog, head: &HeadObservation, at: Lsn,
 ) -> Result<Option<SealedFrame>> {
     if let Some(segment) = log.segment_holding_from(&head.head.value, at).await.map_err(log_error)? {

@@ -210,9 +210,9 @@ impl HeadObservation {
             .map(|evidence| evidence.last))
     }
 
-    pub fn undone_restore(&self, db: &DbRef, position: u64) -> ReadResult<Option<RestoreMark>> {
+    pub fn undone_restore(&self, db: &DbRef, version: rtdb_value::coord::Version) -> ReadResult<Option<RestoreMark>> {
         Ok(decode_restores(db, self.register.as_ref().map_or(&[], |register| register.restores.as_ref()))?
-            .and_then(|evidence| evidence.undone(position)))
+            .and_then(|evidence| evidence.undone(version.0)))
     }
 
     pub(crate) fn for_adoption(

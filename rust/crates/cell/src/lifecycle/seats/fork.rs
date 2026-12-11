@@ -103,7 +103,7 @@ impl Seats {
             }
             Place::Here | Place::Parked { .. } => {}
         }
-        if let Some(mark) = observed.undone_restore(&parent_log.db, fork.cut.position).map_err(log_error)? {
+        if let Some(mark) = observed.undone_restore(&parent_log.db, rtdb_value::coord::Version(fork.cut.position)).map_err(log_error)? {
             let cap_time = (mark.position > 0 && mark.cap != Timestamp::MIN).then_some(mark.cap.0);
             return Err(Anomaly::cut_undone(*parent.0.as_bytes(), mark.at, mark.position, cap_time));
         }
@@ -556,7 +556,7 @@ impl Seats {
         }
         let at = self.parent_cut_lsn(parent, &head.value, cut.position).await?;
         let floor = RestorableFloor::from_head(head).map_err(log_error)?;
-        if at.0 < floor.position {
+        if cut.position < floor.position {
             return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The fork cut is below the sealed parent's restorable floor"));
         }
         if at > *end {
@@ -576,6 +576,12 @@ impl Seats {
             return Ok(Some(seal));
         }
         self.kept_fork_seal(db, at).await
+    }
+
+    async fn kept_fork_seal(&self, db: Db, at: Lsn) -> Result<Option<WriterSeal>> {
+        let storage = self.databases.opener();
+        let kept = rtdb_writer::read_kept_cut(storage.buffers().object_store().as_ref(), storage.domain_name(), db.0, at).await?;
+        Ok(kept.map(|frame| frame.witness))
     }
 
     /// The exact seal of the batch holding `at` that `head`, parked or ended, still carries.

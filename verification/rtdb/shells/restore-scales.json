@@ -47,6 +47,14 @@
       "require": {
         "archived Exact evidence requires an LSN for physical reads": "pub async fn cut\\(&self, at: Lsn\\) -> Result<Option<SealedFrame>>"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/seal_history.rs"
+      ],
+      "require": {
+        "SealsAfter checks undone intervals in the signed endpoint version": "if frame\\.position\\(\\)\\? != boundary \\|\\| !frame\\.witness\\.genesis\\.db\\.same_database\\(&log\\.db\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+if let Some\\(mark\\) = observed\\.undone_restore\\(&log\\.db, frame\\.version\\(\\)\\?\\)\\.map_err\\(log_error\\)\\? \\{"
+      }
     }
   ]
 }

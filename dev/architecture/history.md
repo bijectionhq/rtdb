@@ -30,6 +30,7 @@ For a declared-loss successor of an unflushed fork, it records the lost fork's s
 
 SealsAfter receives a typed database, upper cut and genesis or seal anchor.
 The history route binds a seal anchor to the authorized log and its feed key.
+SealsAfter compares its physical start with the authenticated floor LSN and checks undone intervals against the signed versions of its endpoints.
 RestoreChain receives the typed database and an optional positive starting marker, and verifies the returned links and chain end from that start.
 
 Recovery selects the newest complete published root image at or above `restorable_floor` and at or below `head`, installs that image, and replays the remaining suffix through a chain-verifying cursor so `fold(prefix) = install(image) ⊕ replay(suffix)`.

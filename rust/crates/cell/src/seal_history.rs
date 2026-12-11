@@ -81,13 +81,13 @@ impl SealHistory {
     ) -> Result<Vec<SealedFrames>, HistoryError> {
         let database = rtdb_log::log_address::database(&log.db);
         let archive = Archive::new(self.store.as_ref(), &self.domain, database);
-        let at = match &start {
-            HistoryStart::After(after) => batch(after)?.last,
-            HistoryStart::Genesis { position, .. } => *position,
+        let (at, begins_at_genesis) = match &start {
+            HistoryStart::After(after) => (batch(after)?.last, false),
+            HistoryStart::Genesis { position, .. } => (*position, true),
         };
-        check_head(log, at, through).await?;
+        self.check_head(log, at, through, begins_at_genesis).await?;
         let page = Self::read_page(&archive, log, start, at, through, max).await;
-        check_head(log, at, through).await?;
+        self.check_head(log, at, through, begins_at_genesis).await?;
         page
     }
 
@@ -268,18 +268,33 @@ impl SealHistory {
         }
         Ok(result)
     }
-}
 
-async fn check_head(log: &DatabaseLog, at: Lsn, through: Lsn) -> Result<(), HistoryError> {
-    let observed = log.observe_head().await.map_err(log_error)?;
-    let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(log_error)?.position;
-    if at.0 < floor { return Err(HistoryError::Retired(floor)); }
-    if let Some(mark) = observed.undone_restore(&log.db, at.0).map_err(log_error)?
-        .or(observed.undone_restore(&log.db, through.0).map_err(log_error)?)
-    {
-        return Err(HistoryError::Undone(mark));
+    async fn check_head(&self, log: &DatabaseLog, at: Lsn, through: Lsn, begins_at_genesis: bool) -> Result<(), HistoryError> {
+        let observed = log.observe_head().await.map_err(log_error)?;
+        let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(log_error)?;
+        if floor.position > 0 {
+            let frame = crate::head_evidence::exact_floor_frame(log, &observed, Some(self), Version(floor.position)).await?;
+            let floor_lsn = frame.position()?;
+            if at < floor_lsn { return Err(HistoryError::Retired(floor_lsn.0)); }
+        }
+        if observed.last_restore(&log.db).map_err(log_error)?.is_none() {
+            return Ok(());
+        }
+        let start = (!begins_at_genesis && at != through).then_some(at);
+        for boundary in start.into_iter().chain(std::iter::once(through)).filter(|&boundary| boundary != Lsn(0)) {
+            let frame = match crate::head_evidence::live_floor_frame(log, &observed, boundary).await? {
+                Some(frame) => frame,
+                None => self.kept_frame(log, boundary).await?.ok_or(HistoryError::Unsealable)?,
+            };
+            if frame.position()? != boundary || !frame.witness.genesis.db.same_database(&log.db) {
+                return Err(HistoryError::Discontinuous);
+            }
+            if let Some(mark) = observed.undone_restore(&log.db, frame.version()?).map_err(log_error)? {
+                return Err(HistoryError::Undone(mark));
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 fn batch(witness: &WriterSeal) -> Result<&BatchSeal, HistoryError> {

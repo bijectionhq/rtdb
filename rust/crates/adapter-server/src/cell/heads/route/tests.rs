@@ -2840,6 +2840,22 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         (opening.marker_position, opening.marker_version.unwrap())
     }).collect::<Vec<_>>();
     assert_eq!(chain_markers(&chain), vec![(7, 8), (4, 5)]);
+    let seals_request = |through| proto::SealsAfterRequest {
+        database_id: id.clone(),
+        start: Some(proto::seals_after_request::Start::Genesis(proto::GenesisStart {
+            segment_id: Bytes::copy_from_slice(&segment.id.0.to_be_bytes()),
+            chain_base: Bytes::copy_from_slice(&logkeeper_contract::chain_base(segment.id)),
+            position: 0,
+        })),
+        through: Some(proto::Cut { database_id: id.clone(), position: through, time_micros: None }),
+        writer_epoch: None,
+    };
+    assert_eq!(route.seals_after(seals_request(7).try_into().unwrap()).await.unwrap().entries.len(), 7);
+    let Err(Reason::Undone(undone)) = route.seals_after(seals_request(6).try_into().unwrap()).await else {
+        panic!("LSN 6 has version 7 inside the undone interval");
+    };
+    assert_eq!(undone.restored_marker.unwrap().position, 8);
+    assert_eq!(undone.cap.unwrap().position, 1);
 
     let cut = |position: u64| Some(proto::Cut { database_id: id.clone(), position, time_micros: Some(position as i64) });
     let restored_at = |marker| Some(proto::Incarnation { opened: Some(Opened::RestoredAt(marker)) });

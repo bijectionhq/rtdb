@@ -5121,6 +5121,11 @@ class ShellTests(unittest.TestCase):
              "self.cap_position < self.marker_version", "self.cap_position.0 < self.marker_position.0"),
             ("an Exact floor resolves a version to a signed home frame",
              "let found = frame.version()?;", "let found = Version(frame.position()?.0);"),
+            ("archived Exact evidence requires an LSN for physical reads",
+             "pub async fn cut(&self, at: Lsn)", "pub async fn cut(&self, at: u64)"),
+            ("SealsAfter checks undone intervals in the signed endpoint version",
+             "observed.undone_restore(&log.db, frame.version()?)",
+             "observed.undone_restore(&log.db, Version(boundary.0))"),
         ):
             self.check_rejected_replacements("restore-scales", law, original, (replacement,))
 
