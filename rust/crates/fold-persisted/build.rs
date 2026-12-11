@@ -113,7 +113,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if matches!(symbol, "TX_BATCH" | "SHARD_PLACEMENT_SNAPSHOT") {
             let before_r94 = if symbol == "TX_BATCH" {
-                let unreserved = before_source_reservations(&canonical)?;
+                let before_observe = before_arm_observations(&canonical)?;
+                let id: [u8; 32] = Sha256::digest(before_observe.encode_to_vec()).into();
+                writeln!(schemas, "pub const BEFORE_ARM_OBSERVATIONS_TX_BATCH_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+                let unreserved = before_source_reservations(&before_observe)?;
                 let id: [u8; 32] = Sha256::digest(unreserved.encode_to_vec()).into();
                 writeln!(schemas, "pub const BEFORE_SOURCE_RESERVATIONS_TX_BATCH_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
                 let previous = before_r94_globals(&unreserved)?;
@@ -187,6 +190,17 @@ fn remove_address_field(file: &mut FileDescriptorProto, number: i32, name: &str)
     }
     addresses.field.pop();
     Ok(())
+}
+
+fn before_arm_observations(canonical: &FileDescriptorSet) -> Result<FileDescriptorSet, &'static str> {
+    let mut previous = canonical.clone();
+    let mutation = previous.file.iter_mut().find(|file| file.name() == "outcome.proto")
+        .and_then(|file| file.message_type.iter_mut().find(|message| message.name() == "Mutation"))
+        .ok_or("the outcome mutation descriptor is absent")?;
+    let observe = mutation.field.iter().position(|field| field.name() == "observe" && field.number() == 18)
+        .ok_or("the arm observation mutation field is absent")?;
+    mutation.field.remove(observe);
+    Ok(previous)
 }
 
 fn before_source_reservations(canonical: &FileDescriptorSet) -> Result<FileDescriptorSet, &'static str> {

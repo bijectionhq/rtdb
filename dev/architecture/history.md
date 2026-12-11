@@ -15,6 +15,7 @@ Application deadline cursors keep their own fired root.
 Its `coord::Cut` carries a database ID and the history version of a read or receipt basis.
 `rtdb-value` owns the generic `Schema` and `SchemaId` framing, and `rtdb-history` owns `SchemaAdmitted`.
 The transaction batch family admits the source-free descriptor that preceded the reservations for the retired foreign-source metadata and request fields.
+The arm observation descriptor admits both preceding source-free batch descriptors, with and without those reservations.
 `rtdb-format` owns trie encodings, copy-on-write page decoding and plaintext log record encoding.
 `rtdb-fold-core` computes pure fold, temporal visibility, and erase-mask decisions; `rtdb-fold-persisted` applies them to `IndexHead` and `DbHead`.
 `IndexHead` holds registers only.

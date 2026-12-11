@@ -345,6 +345,7 @@
    "type": "TxBatch",
    "schema_id": "proto:c5a7dc87813e308ed5e8123149869073bf7845c8ec5daa3bf1e5b7530eb228e2",
    "ancestors": [
+    "expr:BEFORE_ARM_OBSERVATIONS_TX_BATCH_ID",
     "expr:BEFORE_CELL_KEYED_PARTS",
     "expr:BEFORE_PUBLICATION_INTENT",
     "expr:BEFORE_SOURCE_RESERVATIONS_TX_BATCH_ID",
