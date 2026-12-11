@@ -280,7 +280,7 @@ pub(super) async fn deliver_staging(writer: &mut ShardWriter, home: &dyn HomeSid
     let mut failure = None;
     for delivery in work {
         let outcome = match delivery.edit() {
-            Ok(edit) => writer.commit_staging_edit(edit).await,
+            Ok(edit) => writer.commit_staging_edit(edit, delivery.lease_cutoff).await,
             Err(error) => Err(error),
         };
         match outcome {

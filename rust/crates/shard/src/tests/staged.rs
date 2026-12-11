@@ -92,7 +92,7 @@ pub(super) async fn stage(writer: &mut ShardWriter, ground: &StagingGround, id: 
     let root = writer.head().meta.staging_root().clone();
     let (_, edit) = ground.directory().stage(&root, id, key, None, part, ground.limit, None).await.unwrap();
     ground.pages.finish().await.unwrap();
-    writer.commit_staging_edit(edit.expect("a new part edits the root")).await.unwrap();
+    writer.commit_staging_edit(edit.expect("a new part edits the root"), None).await.unwrap();
 }
 
 pub(super) async fn holdings(ground: &StagingGround, id: &PublicationId, owners: &[(ShardId, &ShardWriter)]) -> BTreeMap<ShardId, Holding> {
@@ -211,7 +211,7 @@ pub(super) async fn stage_protected(
     let root = writer.head().meta.staging_root().clone();
     let (_, edit) = ground.directory().stage(&root, id, key, None, prepared, ground.limit, None).await?;
     ground.pages.finish().await?;
-    writer.commit_staging_edit(edit.expect("a new part edits the root")).await
+    writer.commit_staging_edit(edit.expect("a new part edits the root"), None).await
 }
 
 /// SHARD-v2 R37, R56 K3, K9, X12: a protected part staged at each of two owners attaches its unit at the unit's anchor (home's)
@@ -379,7 +379,7 @@ async fn k6_a_plain_scoped_erase_discards_every_staged_part_carrying_the_unit_at
     ground.pages.finish().await.unwrap();
     for (shard, edit) in edits {
         let writer = if shard == ShardId::HOME { &mut home } else { &mut two };
-        writer.commit_staging_edit(edit).await.unwrap();
+        writer.commit_staging_edit(edit, None).await.unwrap();
     }
     assert_eq!(home.head().meta.staging_root(), &StagingRoot::EMPTY, "home's part carrying the unit is discarded");
     assert!(two.head().meta.staging_root().charged_bytes() < before, "shard 2's part carrying the unit is discarded");

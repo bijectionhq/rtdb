@@ -181,7 +181,10 @@ A Publish with leased legs requires every named part to have a lease.
 The common transaction decision checks the earliest authenticated deadline against its assigned keeper commit time before resolving any effects.
 An identical retry that has a retained receipt answers that receipt before consulting staging.
 An expired lease prevents settlement by Publish, and Abandon can still release the expired part's bytes and custody.
-Placed Stage needs the corresponding append admission on the owner stream before it can accept leases.
+A placed Stage admits its lease at the writer on the keepers' witness, and each owner's own append of the Stage or a renewal is granted strictly before the lease's cutoff on home's keeper-witnessed time, at an owner seated here or on another node (the cutoff travels in the staging mail).
+A grant at or past the cutoff appends an empty frame and the edit is refused as a lapsed lease.
+A Publish across owners carries the earliest deadline of every owner's part into its one decision, so it is refused unless its grant lies before all of them.
+A handoff carries a part's lease with its leaf, and a leased Stage first discards, at every owner, the parts whose deadline the keepers' lower bound has reached, retiring their payload keys.
 It rechecks the cell span against the declarations in the corresponding arm before handing off the combined submission.
 Each single-log Stage can authenticate a checked change prefix for public, non-expiring `Unchanged` guards.
 Typed `Unchanged` and witnessed guards compare the transaction versions of row and definition writes against their basis, including writes at the basis's system time.

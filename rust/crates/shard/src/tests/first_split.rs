@@ -146,7 +146,7 @@ async fn a_staged_part_from_n_1_is_registered_by_the_first_split() {
     let (_, edit) = ground.directory()
         .stage(&root, &id, PartKey { cell: PartCell::at(cell), name: vec![1] }, None, part, ground.limit, None).await.unwrap();
     ground.pages.finish().await.unwrap();
-    home.commit_staging_edit(edit.expect("a new part edits the root")).await.unwrap();
+    home.commit_staging_edit(edit.expect("a new part edits the root"), None).await.unwrap();
     assert!(!marked(&home, &digest(&unit), cell), "a part staged at N = 1 attached nothing");
 
     prepare(&database, &mut home).await;

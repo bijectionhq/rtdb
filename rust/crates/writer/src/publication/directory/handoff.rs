@@ -304,6 +304,40 @@ mod tests {
         ).await.is_err() && stale.len() == 1);
     }
 
+    /// SHARD-v2 R71 at N > 1: a stage lease rides the handoff with its leaf and its stock, so the receiver judges it as the giver
+    /// did, and a lapsed leased part is discarded with its stock while an unleased one never lapses. (Unrun; guessed fixture: the
+    /// lease is admitted by hand, as the writer's keeper witness admits it.)
+    #[tokio::test]
+    async fn a_stage_lease_rides_the_handoff_and_a_lapsed_part_is_discarded_with_its_stock() {
+        use rtdb_tx::publication::StageLease;
+
+        let fixture = fixture();
+        let directory = Directory::new(&fixture.pages, &fixture.memory);
+        let lease = StageLease::Admitted { until: Timestamp(500), witnessed_upper: Timestamp(100) };
+        let low = fixture.stage(&StagingRoot::EMPTY, PartCell::at(fixture.low.0), 1, fixture.part(&[fixture.low.1])).await;
+        let giver = fixture.stage(&low, PartCell::at(fixture.high.0), 2, fixture.part(&[fixture.high.1]).with_stage_lease(Some(lease))).await;
+        let moved = fixture.upper();
+
+        let receiver = directory.adopt_moved(&StagingRoot::EMPTY, &giver, &moved, &fixture.snapshot, 1 << 20).await.unwrap().unwrap().next;
+        let held = directory.entries(&receiver, &fixture.id).await.unwrap();
+        assert_eq!(held.values().map(|part| part.lease_until).collect::<Vec<_>>(), [Some(Timestamp(500))],
+            "the receiver holds the lease the giver held");
+        assert_eq!(receiver.charged_bytes() + low.charged_bytes(), giver.charged_bytes(), "the lease's stock moves with the leaf");
+
+        // Live strictly before its deadline, lapsed from it: judged at the receiver as at the giver.
+        assert!(directory.discard_lapsed(&receiver, Timestamp(499)).await.unwrap().is_none());
+        let (edit, discarded) = directory.discard_lapsed(&receiver, Timestamp(500)).await.unwrap().unwrap();
+        assert_eq!(discarded.len(), 1);
+        assert_eq!(edit.next.charged_bytes(), 0, "the lapsed part's stock is released");
+        assert!(directory.discard_lapsed(&edit.next, Timestamp(i64::MAX)).await.unwrap().is_none(), "a repeat edits nothing");
+
+        // At the giver only the leased part lapses: a part without a lease is never discarded.
+        let (edit, _) = directory.discard_lapsed(&giver, Timestamp(i64::MAX)).await.unwrap().unwrap();
+        assert_eq!(edit.next.charged_bytes(), low.charged_bytes());
+        assert_eq!(directory.entries(&edit.next, &fixture.id).await.unwrap().keys().map(|key| key.cell).collect::<Vec<_>>(),
+            [PartCell::at(fixture.low.0)]);
+    }
+
     #[tokio::test]
     async fn a_part_across_the_boundary_stays_whole_on_both_sides_until_it_settles() {
         let fixture = fixture();

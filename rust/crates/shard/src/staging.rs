@@ -61,6 +61,26 @@ pub async fn discard_closed_edits(
     Ok(edits)
 }
 
+/// The removal of the parts whose stage lease lapsed (SHARD-v2 R37, R71): for each owner whose `heads` hold a leased part whose
+/// deadline the keepers' witnessed lower bound `witnessed_lo` has reached, the edit of its own staging root that discards every
+/// such part, prepared on `ground` over the root the owner holds. An owner that holds none has no edit, so run again over the heads
+/// the edits produced it finds none: idempotent. The instant is the keepers' witness read at home, never a clock of the caller's.
+pub async fn discard_lapsed_edits(
+    ground: &rtdb_writer::publication::StagingGround, heads: &std::collections::BTreeMap<ShardId, HeadState>, witnessed_lo: rtdb_value::timestamp::Timestamp,
+) -> Result<Vec<(ShardId, StagingRootEdit)>> {
+    let directory = ground.directory();
+    let mut edits = Vec::new();
+    for (shard, head) in heads {
+        if head.meta.staging_root() == &rtdb_fold_persisted::history::StagingRoot::EMPTY {
+            continue;
+        }
+        if let Some((edit, _)) = directory.discard_lapsed(head.meta.staging_root(), witnessed_lo).await? {
+            edits.push((*shard, edit));
+        }
+    }
+    Ok(edits)
+}
+
 /// Judges one owner's settlement of a publication at `head`, that owner's state at the granted predecessor (SHARD-v2 R37, R56
 /// K9, K10): its staging root is still the one the edit was prepared over, so the edit installs exactly the release it was built
 /// as; and no unit its parts carry was closed by an erase folded since they were staged.

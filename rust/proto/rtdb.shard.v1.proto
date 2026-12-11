@@ -596,6 +596,10 @@ message StagingEdit {
   bytes id = 1;
   // The history entry (rtdb_history) carrying one StagingRootEdit section.
   bytes sections = 2;
+  // SHARD-v2 R37, R71, additive: the strict bound of a lease-bearing Stage or renewal, in microseconds. The seat asks home for the
+  // grant of its append before it, so the keepers' witnessed time at the grant judges the lease, never the seat's clock; an
+  // append granted at or past it lands nothing and the edit is settled. Absent for an edit with no lease (every older edit).
+  optional int64 lease_cutoff_micros = 3;
 }
 
 message StagingWorkRequest {

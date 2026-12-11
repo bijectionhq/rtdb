@@ -17,6 +17,14 @@
 //! owner is posted to the seat's staging mail ([`crate::Home::post_staging`]), which the seat pulls, appends to its own stream and
 //! acknowledges (`StagingWork`, `StagingDone`); the verb answers once the seat did, after reading the owner's head again. A
 //! Publish's settlement of such an owner is built from its head and installed by the `Xact`'s copy, as for any participant.
+//!
+//! **Leases (R71).** A part staged with a lease carries its deadline in its owner's leaf, renewed by a Stage at the same address
+//! and digest and carried by a handoff with the leaf. The writer admits the lease on the keepers' witness; each owner's own append
+//! of the Stage or renewal is granted strictly before its cutoff (`commit_edits`), on home's keeper-witnessed grant time,
+//! at an owner seated here or on another node (`StagingWork`), never on a wall clock. A Publish decides every part of every owner
+//! at one grant and is refused unless that grant lies before the earliest deadline of all of them, in the one `Xact`. A part
+//! whose deadline the keepers' lower bound reached is discarded at its owner and its payload keys retire
+//! (`discard_lapsed_staged`), as every leased Stage first does.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -33,7 +41,7 @@ use rtdb_writer::publication::{
 use tokio::sync::oneshot;
 
 use super::{AtRestHome, Sharded};
-use crate::{DatabaseHeads, HomeView, ParticipantHeads, ShardRequest, StreamTail, lane::Reply};
+use crate::{DatabaseHeads, HomeLog, HomeView, ParticipantHeads, ShardRequest, StreamTail, lane::Reply};
 
 fn moved(message: &'static str) -> Anomaly { Anomaly::from_code(rtdb_writer::errors::STAGING_ROOT_MOVED, message) }
 
@@ -53,6 +61,11 @@ impl Sharded {
         self.rest().await?;
         match op {
             PublicationOp::Stage { id, key, expected, part, protected } => {
+                // A leased Stage first returns the stock of every lapsed part to its owner, so a lease never holds stock past
+                // its deadline (R71): its payload keys retire with the roots that named them.
+                if part.stage_lease().is_some() {
+                    self.discard_lapsed_staged(&ground, &buffers).await?;
+                }
                 self.stage_part(&ground, &buffers, &id, key, expected, part, protected).await.map(PublicationAnswer::Staged)
             }
             PublicationOp::Abandon { id, manifest, witnessed_lo, expires_at } => {
@@ -115,13 +128,19 @@ impl Sharded {
     /// Orders each owner's `edits`: an owner whose writer runs here appends its edit to its stream; one seated on another node has
     /// it posted to its seat's staging mail, and every post is waited on together. A seat acknowledges an edit it appended and one
     /// that no longer applied to its root, so the owner's durable head is read again and must hold the edit's result.
-    async fn commit_edits(&mut self, edits: Vec<(ShardId, StagingRootEdit)>, buffers: &Arc<BufferPool>) -> Result<()> {
+    ///
+    /// A lease-bearing Stage or renewal passes its `lease_cutoff` (SHARD-v2 R37, R71), the strict bound its owner's append is granted
+    /// before on the keepers' witnessed time: an owner here appends within it, and a seat is posted it with the edit, so a lease that
+    /// lapsed before the owner ordered the edit is refused at the owner, seated here or elsewhere, never judged on a clock of home's.
+    async fn commit_edits(
+        &mut self, edits: Vec<(ShardId, StagingRootEdit)>, lease_cutoff: Option<Timestamp>, buffers: &Arc<BufferPool>,
+    ) -> Result<()> {
         let mut posted = Vec::new();
         for (shard, edit) in edits {
             match self.writers.get_mut(&shard) {
-                Some(writer) => writer.commit_staging_edit(edit).await?,
+                Some(writer) => writer.commit_staging_edit(edit, lease_cutoff).await?,
                 None => {
-                    let id = self.home.post_staging(shard, &edit)?;
+                    let id = self.home.post_staging(shard, &edit, lease_cutoff)?;
                     posted.push((shard, id, edit));
                 }
             }
@@ -155,7 +174,7 @@ impl Sharded {
         let removals = crate::staging::discard_closed_edits(ground, &heads, closed).await?;
         // The pages of every owner's edit are opened by the root that names them: their keyring is published first.
         ground.pages.finish().await?;
-        self.commit_edits(removals, buffers).await?;
+        self.commit_edits(removals, None, buffers).await?;
         // A repeat after a crash between the edit and the retirement settles the keys too.
         Self::retire_unheld(ground, &self.heads(buffers).await?).await
     }
@@ -189,6 +208,10 @@ impl Sharded {
             None => heads,
         };
         let head = heads.get(&custodian).ok_or_else(|| moved("No writer of the part's owner runs"))?;
+        // A lease-bearing part lands, or its lease is renewed, only at an append granted strictly before this bound: the new
+        // deadline, and the deadline of the lease it renews where the part is held (R71). It is judged at the custodian's own
+        // append on the keepers' witnessed time at home's grant (`commit_edits`), whether its writer runs here or on its seat.
+        let lease_cutoff = directory.stage_lease_cutoff(head.meta.staging_root(), id, &key, &part).await?;
         let prepared = match protected {
             None => PreparedStagePart::from(part),
             Some(protected) => {
@@ -207,7 +230,7 @@ impl Sharded {
         let heads = match edit {
             Some(edit) => {
                 ground.pages.finish().await?;
-                self.commit_edits(vec![(custodian, edit)], buffers).await?;
+                self.commit_edits(vec![(custodian, edit)], lease_cutoff, buffers).await?;
                 self.heads(buffers).await?
             }
             None => heads,
@@ -280,7 +303,7 @@ impl Sharded {
         if !edits.is_empty() {
             ground.pages.finish().await?;
         }
-        self.commit_edits(edits, buffers).await?;
+        self.commit_edits(edits, None, buffers).await?;
         // The released parts' keys, and those of a release a repeat answers, retire against every owner's root as it is now.
         Self::retire_unheld(ground, &self.heads(buffers).await?).await?;
         Ok(released)
@@ -352,5 +375,25 @@ impl Sharded {
         // its parts, and a later verb retires them.
         Self::retire_unheld(ground, &self.heads(buffers).await?).await?;
         Ok(receipt)
+    }
+
+    /// Discards, at every owner, each staged part whose lease lapsed, as an edit of the owner's own staging root ordered on its
+    /// stream, then retires the keys of the parts no owner's root names (SHARD-v2 R37, R71). A part is lapsed once the keepers'
+    /// witnessed lower bound, read through home's log, has reached its deadline: every later grant lies at or past it, so no Publish
+    /// can decide it again. Its stock returns to its owner and its payload keys retire with the roots that named them. A part without
+    /// a lease never lapses. Idempotent, as the erase's K6 is: a repeat, or a seat that already appended the edit, finds none.
+    /// Answers how many owners discarded a part.
+    pub(crate) async fn discard_lapsed_staged(&mut self, ground: &StagingGround, buffers: &Arc<BufferPool>) -> Result<usize> {
+        self.rest().await?;
+        let witnessed_lo = self.log.commit_window(Timestamp::MIN).await?.0;
+        let heads = self.heads(buffers).await?;
+        let removals = crate::staging::discard_lapsed_edits(ground, &heads, witnessed_lo).await?;
+        let lapsed = removals.len();
+        // The pages of every owner's edit are opened by the root that names them: their keyring is published first.
+        ground.pages.finish().await?;
+        self.commit_edits(removals, None, buffers).await?;
+        // The keys of a lapse a crash left half done retire here too: every key no owner's root names retires.
+        Self::retire_unheld(ground, &self.heads(buffers).await?).await?;
+        Ok(lapsed)
     }
 }

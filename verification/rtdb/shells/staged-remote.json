@@ -17,7 +17,7 @@
         "rust/crates/shard/src/seated.rs"
       ],
       "require": {
-        "a seat acknowledges a staging edit only after it appended it to its own stream, and an edit that no longer applies is settled without an append (SHARD-v2 R37)": "Ok\\(edit\\) => writer\\.commit_staging_edit\\(edit\\)\\.await,\\s*Err\\(error\\) => Err\\(error\\),\\s*\\};\\s*match outcome \\{\\s*Ok\\(\\(\\)\\) => settled\\.push\\(delivery\\.id\\),\\s*Err\\(error\\) if error\\.is\\(&Kind::Conflict\\(ConflictKind::PublicationMoved\\)\\) => settled\\.push\\(delivery\\.id\\),\\s*Err\\(error\\) => \\{\\s*failure = Some\\(error\\);\\s*break;",
+        "a seat acknowledges a staging edit only after it appended it to its own stream, and an edit that no longer applies is settled without an append (SHARD-v2 R37)": "Ok\\(edit\\) => writer\\.commit_staging_edit\\(edit, delivery\\.lease_cutoff\\)\\.await,\\s*Err\\(error\\) => Err\\(error\\),\\s*\\};\\s*match outcome \\{\\s*Ok\\(\\(\\)\\) => settled\\.push\\(delivery\\.id\\),\\s*Err\\(error\\) if error\\.is\\(&Kind::Conflict\\(ConflictKind::PublicationMoved\\)\\) => settled\\.push\\(delivery\\.id\\),\\s*Err\\(error\\) => \\{\\s*failure = Some\\(error\\);\\s*break;",
         "a seat acknowledges what it settled before it reports a failure, so a delivery that landed is never owed twice (SHARD-v2 R37)": "if !settled\\.is_empty\\(\\) \\{\\s*home\\.staging_done\\(shard, epoch, settled\\)\\.await\\?;\\s*\\}",
         "a seat pulls what home owes it on start and at every wake, and asks again after a failed delivery (SHARD-v2 R37)": "let mut staging_due = true;\\s*loop \\{\\s*if staging_due \\{\\s*staging_due = deliver_staging\\(&mut writer, home\\.as_ref\\(\\)\\)\\.await\\.is_err\\(\\);\\s*\\}"
       }
@@ -27,13 +27,13 @@
         "rust/crates/shard/src/sharded/publication.rs"
       ],
       "require": {
-        "an edit for an owner seated on another node is posted to its seat, never appended from here, and the verb waits for the seat (SHARD-v2 R37, R4)": "None => \\{\\s*let id = self\\.home\\.post_staging\\(shard, &edit\\)\\?;\\s*posted\\.push\\(\\(shard, id, edit\\)\\);\\s*\\}",
+        "an edit for an owner seated on another node is posted to its seat, never appended from here, and the verb waits for the seat (SHARD-v2 R37, R4)": "None => \\{\\s*let id = self\\.home\\.post_staging\\(shard, &edit, lease_cutoff\\)\\?;\\s*posted\\.push\\(\\(shard, id, edit\\)\\);\\s*\\}",
         "a verb answers only once the owner's durable head holds the edit's result: a seat settles an edit that no longer applied too (SHARD-v2 R37)": "self\\.home\\.staging_settled\\(shard, id\\)\\.await\\?;\\s*if reads\\.durable_head\\(shard\\)\\.await\\?\\.head\\.meta\\.staging_root\\(\\) != &edit\\.next \\{\\s*return Err\\(moved",
         "an edit is built over an owner's head only once its seat appended every edit home posted it (SHARD-v2 R37)": "self\\.home\\.staging_drained\\(shard\\)\\.await\\?;\\s*let reads = match remote\\.take\\(\\)",
-        "an Abandon's pages are published before any owner's release is ordered or posted (SHARD-v2 R37)": "if !edits\\.is_empty\\(\\) \\{\\s*ground\\.pages\\.finish\\(\\)\\.await\\?;\\s*\\}\\s*self\\.commit_edits\\(edits, buffers\\)\\.await\\?;",
+        "an Abandon's pages are published before any owner's release is ordered or posted (SHARD-v2 R37)": "if !edits\\.is_empty\\(\\) \\{\\s*ground\\.pages\\.finish\\(\\)\\.await\\?;\\s*\\}\\s*self\\.commit_edits\\(edits, None, buffers\\)\\.await\\?;",
         "an owner that runs neither here nor on its seat is refused retryably, never skipped (SHARD-v2 R37)": "if !self\\.seated_elsewhere\\(shard\\) \\{\\s*return Err\\(moved",
-        "a staging reply follows the owner's StagingDone: a Stage answers its manifest only after its edit is appended and acknowledged by its owner (SHARD-v2 R37)": "self\\.commit_edits\\(vec!\\[\\(custodian, edit\\)\\], buffers\\)\\.await\\?;\\s*self\\.heads\\(buffers\\)\\.await\\?",
-        "a staging reply follows the owner's StagingDone: an Abandon answers its release only after every edit is appended and acknowledged by its owner (SHARD-v2 R37)": "self\\.commit_edits\\(edits, buffers\\)\\.await\\?;(?:\\s*//[^\\n]*\\n)*\\s*Self::retire_unheld\\(ground, &self\\.heads\\(buffers\\)\\.await\\?\\)\\.await\\?;\\s*Ok\\(released\\)"
+        "a staging reply follows the owner's StagingDone: a Stage answers its manifest only after its edit is appended and acknowledged by its owner (SHARD-v2 R37)": "self\\.commit_edits\\(vec!\\[\\(custodian, edit\\)\\], lease_cutoff, buffers\\)\\.await\\?;\\s*self\\.heads\\(buffers\\)\\.await\\?",
+        "a staging reply follows the owner's StagingDone: an Abandon answers its release only after every edit is appended and acknowledged by its owner (SHARD-v2 R37)": "self\\.commit_edits\\(edits, None, buffers\\)\\.await\\?;(?:\\s*//[^\\n]*\\n)*\\s*Self::retire_unheld\\(ground, &self\\.heads\\(buffers\\)\\.await\\?\\)\\.await\\?;\\s*Ok\\(released\\)"
       }
     },
     {

@@ -695,7 +695,13 @@ impl ShardWriter {
     /// Installs `edit`, an edit of this shard's own staging root built over the root it holds, as a control entry of its stream
     /// folded at the version it landed at (SHARD-v2 R37): a Stage or an Abandon at an owner of the parts' cells. A root that
     /// is `edit`'s result already answers at once; one that moved since `edit` was built is refused, and the edit is rebuilt.
-    pub(crate) async fn commit_staging_edit(&mut self, edit: rtdb_fold_persisted::history::StagingRootEdit) -> Result<()> {
+    ///
+    /// A lease-bearing Stage or renewal passes its `lease_cutoff` (SHARD-v2 R37, R71): the owner's append is granted strictly before
+    /// it, on the keepers' witnessed time at home's grant, never on this node's clock. A grant at or past it appends nothing the
+    /// edit carries and the edit is refused [`rtdb_writer::errors::STAGE_LEASE_LAPSED`]: the lease lapsed before the owner ordered it.
+    pub(crate) async fn commit_staging_edit(
+        &mut self, edit: rtdb_fold_persisted::history::StagingRootEdit, lease_cutoff: Option<Timestamp>,
+    ) -> Result<()> {
         let held = self.pipeline.durable().head().meta.staging_root().clone();
         if held == edit.next {
             return Ok(());
@@ -704,7 +710,12 @@ impl ShardWriter {
             return Err(Anomaly::from_code(rtdb_writer::errors::STAGING_ROOT_MOVED, "The shard's staged-publication directory moved"));
         }
         let section = rtdb_value::schema::Framed::encode(&edit)?.into_untyped();
-        let version = self.append_control_frame(Record::Beacon, rtdb_history::Entry::new(vec![section.clone()])?, false).await?;
+        let (version, fit) = self.append_control_frame_before(
+            Record::Beacon, rtdb_history::Entry::new(vec![section.clone()])?, false, lease_cutoff,
+        ).await?;
+        if fit != rtdb_tx::time_window::WindowFit::Inside {
+            return Err(Anomaly::from_code(rtdb_writer::errors::STAGE_LEASE_LAPSED, "The stage owner's append no longer admits the lease"));
+        }
         self.pipeline.fold_control(|meta| meta.fold_control(&section, version.0))?;
         Ok(())
     }
@@ -857,15 +868,27 @@ impl ShardWriter {
     }
 
     async fn append_control_frame(&mut self, record: Record, sections: rtdb_history::Entry, global: bool) -> Result<Version> {
+        self.append_control_frame_before(record, sections, global, None).await.map(|(version, _)| version)
+    }
+
+    /// Appends one control frame at a fresh grant, asking home for an instant strictly before `strictly_before` where it is given (SHARD-v2
+    /// R37, R71): the grant's time is the keepers' witnessed bound at home, never this node's clock, so a lease-bearing edit is
+    /// judged on keeper time at its own append. A grant home places at or past `strictly_before` still holds its version, so the frame is
+    /// appended empty, carrying nothing; the answer names how the grant sat against the bound, and the caller folds nothing for one
+    /// that sat late.
+    async fn append_control_frame_before(
+        &mut self, record: Record, sections: rtdb_history::Entry, global: bool, strictly_before: Option<Timestamp>,
+    ) -> Result<(Version, rtdb_tx::time_window::WindowFit)> {
         debug_assert!(sections.is_empty() || record == Record::Beacon, "a frame carries a record or sections, never both");
         if self.uncertain {
             self.catch_up().await?;
         }
         let floor = (self.clock)();
+        let window = rtdb_tx::time_window::TimeWindow { not_before: None, before: strictly_before };
         let ask = GrantAsk {
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
             applied_through: Version(self.pipeline.durable().cut().basis.position()),
-            asks: vec![Ask { floor, time: rtdb_tx::system_time::TimeReq::Observed(floor.0), window: rtdb_tx::time_window::TimeWindow::OPEN, global }],
+            asks: vec![Ask { floor, time: rtdb_tx::system_time::TimeReq::Observed(floor.0), window, global }],
         };
         let _requested = self.progress.request();
         let granted = self.port.grant(ask).await?;
@@ -873,6 +896,12 @@ impl ShardWriter {
         let grant = granted.grants.first().copied()
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every ask"))?;
         self.check_grant(&grant)?;
+        let fit = grant.fit;
+        let (record, sections) = if fit == rtdb_tx::time_window::WindowFit::Inside {
+            (record, sections)
+        } else {
+            (Record::Beacon, rtdb_history::Entry::default())
+        };
         let batch = FrameBatch { terms: Default::default(),
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
             frames: vec![ShardFrame::record(grant.version, record).with_sections(sections)], released: Vec::new(),
@@ -884,14 +913,14 @@ impl ShardWriter {
                 // The frame folds nothing, but it is the stream's head now: a fresh read waits for the writer's
                 // acknowledged head to reach it (SHARD-v1 §4), so the writer acknowledges it.
                 self.settle_live();
-                Ok(grant.version)
+                Ok((grant.version, fit))
             }
             Ok(None) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home appended no control frame")),
             Err(error) if is_definite(&error) => Err(error),
             Err(error) => match self.reopen_lost(before).await {
                 Ok(_) if self.last_frame.is_some_and(|(last, _)| last >= grant.version) => {
                     self.settle_live();
-                    Ok(grant.version)
+                    Ok((grant.version, fit))
                 }
                 Ok(_) => Err(error),
                 Err(_) => {

@@ -645,7 +645,7 @@ class ShellTests(unittest.TestCase):
             (discard, "if !closed.is_empty() {\n            let ground = self.staging_ground()?;", ("if closed.is_empty() {\n            let ground = self.staging_ground()?;",)),
             (edit, "let removals = crate::staging::discard_closed_edits(ground, &heads, closed).await?;",
              ("let removals: Vec<(ShardId, StagingRootEdit)> = Vec::new();",)),
-            (edit, "self.commit_edits(removals, buffers).await?;\n        // A repeat after a crash", ("let _ = removals;\n        // A repeat after a crash",)),
+            (edit, "self.commit_edits(removals, None, buffers).await?;\n        // A repeat after a crash", ("let _ = removals;\n        // A repeat after a crash",)),
             (edit, "Self::retire_unheld(ground, &self.heads(buffers).await?).await\n    }\n\n    #[allow(clippy::too_many_arguments)]\n    async fn stage_part(",
              ("Ok(())\n    }\n\n    #[allow(clippy::too_many_arguments)]\n    async fn stage_part(",)),
             (removal, "directory.discard_closed_units(head.meta.staging_root(), closed).await?",
@@ -7613,8 +7613,8 @@ class ShellTests(unittest.TestCase):
             ("a part a split left whole at two owners is fixed until it settles (SHARD-v2 R37, R57 §7)",
              "if *shard != custodian && directory.held_part(meta.staging_root(), id, &key).await?.is_some() {", ("if false {",)),
             ("a staged edit's pages are published before the edit is ordered (SHARD-v2 R37)",
-             "            Some(edit) => {\n                ground.pages.finish().await?;\n                self.commit_edits(vec![(custodian, edit)], buffers).await?;",
-             ("            Some(edit) => {\n                self.commit_edits(vec![(custodian, edit)], buffers).await?;",)),
+             "            Some(edit) => {\n                ground.pages.finish().await?;\n                self.commit_edits(vec![(custodian, edit)], lease_cutoff, buffers).await?;",
+             ("            Some(edit) => {\n                self.commit_edits(vec![(custodian, edit)], lease_cutoff, buffers).await?;",)),
             ("a shard's staging edit installs only over the root it was built over (SHARD-v2 R37)",
              "if held != edit.predecessor {", ("if false {",)),
             ("a replay folds the staging edits of the shard's own stream (SHARD-v2 R37)",
@@ -7869,7 +7869,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
             ("a seat acknowledges a staging edit only after it appended it to its own stream, and an edit that no longer applies is settled without an append (SHARD-v2 R37)",
-             "Ok(edit) => writer.commit_staging_edit(edit).await,", ("Ok(_) => Ok(()),",)),
+             "Ok(edit) => writer.commit_staging_edit(edit, delivery.lease_cutoff).await,", ("Ok(_) => Ok(()),",)),
             ("a seat acknowledges a staging edit only after it appended it to its own stream, and an edit that no longer applies is settled without an append (SHARD-v2 R37)",
              "Err(error) if error.is(&Kind::Conflict(ConflictKind::PublicationMoved)) => settled.push(delivery.id),",
              ("Err(_) => settled.push(delivery.id),", "Err(error) if error.is(&Kind::Conflict(ConflictKind::PublicationMoved)) => {}")),
@@ -7887,7 +7887,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
             ("an edit for an owner seated on another node is posted to its seat, never appended from here, and the verb waits for the seat (SHARD-v2 R37, R4)",
-             "let id = self.home.post_staging(shard, &edit)?;", ("let id = [0u8; 32];",)),
+             "let id = self.home.post_staging(shard, &edit, lease_cutoff)?;", ("let id = [0u8; 32];",)),
             ("a verb answers only once the owner's durable head holds the edit's result: a seat settles an edit that no longer applied too (SHARD-v2 R37)",
              "self.home.staging_settled(shard, id).await?;", ("let _ = id;",)),
             ("a verb answers only once the owner's durable head holds the edit's result: a seat settles an edit that no longer applied too (SHARD-v2 R37)",
@@ -7902,10 +7902,10 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
             ("a staging reply follows the owner's StagingDone: a Stage answers its manifest only after its edit is appended and acknowledged by its owner (SHARD-v2 R37)",
-             "self.commit_edits(vec![(custodian, edit)], buffers).await?;\n                self.heads(buffers).await?",
+             "self.commit_edits(vec![(custodian, edit)], lease_cutoff, buffers).await?;\n                self.heads(buffers).await?",
              ("let _ = edit;\n                self.heads(buffers).await?",)),
             ("a staging reply follows the owner's StagingDone: an Abandon answers its release only after every edit is appended and acknowledged by its owner (SHARD-v2 R37)",
-             "        self.commit_edits(edits, buffers).await?;\n", ("",)),
+             "        self.commit_edits(edits, None, buffers).await?;\n", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_rejected_replacements(
@@ -7924,6 +7924,99 @@ class ShellTests(unittest.TestCase):
             shell, "a follower may neither pull nor acknowledge staging edits (SHARD-v2 R37, R4)",
             "    CUT_TIME, CERTIFY_CUT,\n];",
             ("    CUT_TIME, CERTIFY_CUT, STAGING_WORK,\n];", "    CUT_TIME, CERTIFY_CUT, STAGING_DONE,\n];"))
+
+    def test_a_placed_stage_lease_is_enforced_at_each_owner_s_append_and_decided_at_one_grant(self):
+        # SHARD-v2 R37, R57 §7, R71 at N > 1 (placed-stage-lease): a leased part carries its renewable deadline in its owner's
+        # leaf; the owner's own append of a Stage or renewal is granted strictly before the cutoff, on home's keeper-witnessed
+        # grant time, at an owner seated here or on another node; a handoff carries the lease with the leaf; a Publish decides every
+        # owner's parts at one grant, refused unless it lies before the earliest deadline; a lapsed part is discarded and its keys retire.
+        shell = "stage-leases"
+        laws = [law for check in json.loads((RULES / f"{shell}.json").read_text())["checks"] for law in check.get("require", {})]
+
+        def law(needle):
+            return next(candidate for candidate in laws if needle in candidate)
+
+        admit = "if until <= witnessed.upper() || until.0 > witnessed.lower().0.saturating_add(MAX_LEASE_MICROS) {"
+        retire = ("        self.commit_edits(removals, None, buffers).await?;\n"
+                  "        // The keys of a lapse a crash left half done retire here too: every key no owner's root names retires.\n"
+                  "        Self::retire_unheld(ground, &self.heads(buffers).await?).await?;\n        Ok(lapsed)")
+        sweep = "if part.stage_lease().is_some() {\n                    self.discard_lapsed_staged(&ground, &buffers).await?;\n                }"
+        for needle, original, mutants in (
+            ("admitted at the writer on the keepers", admit, (
+                admit.replace("witnessed.upper()", "witnessed.lower()", 1),
+                "if until.0 > witnessed.lower().0.saturating_add(MAX_LEASE_MICROS) {",
+                "if until <= witnessed.upper() {")),
+            ("granted before the cutoff computed over its custodian's own root",
+             "let lease_cutoff = directory.stage_lease_cutoff(head.meta.staging_root(), id, &key, &part).await?;", (
+                 "let lease_cutoff: Option<Timestamp> = None;",
+                 "let lease_cutoff = directory.stage_lease_cutoff(&StagingRoot::EMPTY, id, &key, &part).await?;")),
+            ("reaches the owner's append whether its writer runs here", "Some(writer) => writer.commit_staging_edit(edit, lease_cutoff).await?,",
+             ("Some(writer) => writer.commit_staging_edit(edit, None).await?,",)),
+            ("reaches the owner's append whether its writer runs here", "let id = self.home.post_staging(shard, &edit, lease_cutoff)?;",
+             ("let id = self.home.post_staging(shard, &edit, None)?;",)),
+            ("leased Stage first discards", sweep, (
+                sweep.replace("is_some()", "is_none()", 1), sweep.replace("stage_lease().is_some()", "stage_lease().is_some() && false", 1),
+                "")),
+            ("lapses on the keepers' witnessed lower bound", "let witnessed_lo = self.log.commit_window(Timestamp::MIN).await?.0;", (
+                "let witnessed_lo = self.log.commit_window(Timestamp::MIN).await?.1;", "let witnessed_lo = Timestamp::MAX;",
+                "let witnessed_lo = Timestamp(0);")),
+            ("is discarded by an edit of its owner's own root", retire, (
+                retire.replace("        Self::retire_unheld(ground, &self.heads(buffers).await?).await?;\n", "", 1),
+                retire.replace("        self.commit_edits(removals, None, buffers).await?;\n", "        let _ = removals;\n", 1))),
+        ):
+            self.check_rejected_replacements(shell, law(needle), original, mutants)
+        self.check_rejected_replacements(
+            shell, law("each owner discards the parts its root holds"), "directory.discard_lapsed(head.meta.staging_root(), witnessed_lo).await?",
+            ("directory.discard_lapsed(head.meta.staging_root(), rtdb_value::timestamp::Timestamp::MIN).await?",
+             "directory.discard_lapsed(head.meta.staging_root(), rtdb_value::timestamp::Timestamp::MAX).await?"))
+        self.check_rejected_replacements(
+            shell, law("a part lapses when the keepers' lower bound reaches its deadline"), "part.lease_until.is_some_and(|until| until <= witnessed_lo)",
+            ("part.lease_until.is_some_and(|until| until < witnessed_lo)", "part.lease_until.is_some_and(|until| until >= witnessed_lo)",
+             "part.lease_until.is_none_or(|until| until <= witnessed_lo)"))
+        late = "if fit != rtdb_tx::time_window::WindowFit::Inside {"
+        refuse = "return Err(Anomaly::from_code(rtdb_writer::errors::STAGE_LEASE_LAPSED, \"The stage owner's append no longer admits the lease\"));"
+        for needle, original, mutants in (
+            ("asks home for a grant strictly before its cutoff",
+             "let window = rtdb_tx::time_window::TimeWindow { not_before: None, before: strictly_before };", (
+                 "let window = rtdb_tx::time_window::TimeWindow { not_before: None, before: None };",
+                 "let window = rtdb_tx::time_window::TimeWindow { not_before: strictly_before, before: None };")),
+            ("appends an empty frame", "let (record, sections) = if fit == rtdb_tx::time_window::WindowFit::Inside {",
+             ("let (record, sections) = if true {",)),
+            ("appends an empty frame", "(Record::Beacon, rtdb_history::Entry::default())", ("(record, sections)",)),
+            ("is refused STAGE_LEASE_LAPSED and folded nowhere", late, ("if false {",)),
+            ("is refused STAGE_LEASE_LAPSED and folded nowhere", refuse, ("return Ok(());",)),
+            ("cutoff reaches its owner's grant", "Record::Beacon, rtdb_history::Entry::new(vec![section.clone()])?, false, lease_cutoff,",
+             ("Record::Beacon, rtdb_history::Entry::new(vec![section.clone()])?, false, None,",)),
+            ("names the delivery and travels with it", "            digest.update(cutoff.0.to_be_bytes());", ("            let _ = cutoff;",)),
+            ("names the delivery and travels with it", "Ok(Self { id: digest.finalize().into(), sections, lease_cutoff })",
+             ("Ok(Self { id: digest.finalize().into(), sections, lease_cutoff: None })",)),
+            ("crosses the wire to the seat", "lease_cutoff_micros: work.lease_cutoff.map(|at| at.0)", ("lease_cutoff_micros: None",)),
+            ("is read back from the wire", "lease_cutoff: wire.lease_cutoff_micros.map(Timestamp)", ("lease_cutoff: None",)),
+            ("installs only a later deadline", "previous.lease_until.is_none_or(|held| *until > held)", (
+                "previous.lease_until.is_none_or(|held| *until >= held)", "previous.lease_until.is_none_or(|held| *until < held)")),
+            ("a lease admitted at or after the deadline it replaces", "lease.is_none_or(|(_, observed)| observed >= previous_until)", (
+                "lease.is_none_or(|(_, observed)| observed > previous_until)", "lease.is_none_or(|(_, observed)| false)")),
+            ("takes the earliest deadline of every part and refuses a mix", ".filter_map(|part| part.lease_until).min();",
+             (".filter_map(|part| part.lease_until).max();",)),
+            ("takes the earliest deadline of every part and refuses a mix",
+             "if earliest.is_some() && parts.values().any(|part| part.lease_until.is_none()) {", (
+                 "if false {", "if earliest.is_some() && parts.values().all(|part| part.lease_until.is_none()) {")),
+            ("takes the earliest deadline over every owner's part", "let live_until = super::manifest_lease(&whole)?;",
+             ("let live_until = None::<Timestamp>;",)),
+            ("is carried into the one decision", ".with_publication_lease(live_until)?;", (".with_publication_lease(None)?;",)),
+            ("strictly before the earliest deadline of its staged parts", "&& commit_ts.is_none_or(|at| at >= live_until)", (
+                "&& commit_ts.is_none_or(|at| at > live_until)", "&& commit_ts.is_some_and(|at| at >= live_until)")),
+            ("carries a part's lease with its leaf", "puts.push(Edit::Put(Row { key: held.key, value: held.part.encode() }));", (
+                "puts.push(Edit::Put(Row { key: held.key, value: StagingPartRef { lease_until: None, ..held.part }.encode() }));",)),
+            ("charges the receiver the lease's stock", "self.part.units.len(), self.part.extension_bytes())", ("self.part.units.len(), 0)",)),
+        ):
+            self.check_rejected_replacements(shell, law(needle), original, mutants)
+        forbidden = "a database of shards refuses no lease at the writer: its owner enforces the cutoff at its own append (SHARD-v2 R37, R71)"
+        self.check_forbidden_replacements(
+            shell, forbidden, "let part = if let Some(lease) = part.stage_lease() {\n",
+            ("let part = if let Some(lease) = part.stage_lease() {\n            if self.is_sharded() {\n"
+             "                return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,\n"
+             "                    \"The stage owner must support lease admission at its append\"));\n            }\n",))
 
     def test_the_owners_answers_tile_the_cell_space_at_the_pinned_cut(self):
         shell = "cell-tiling"

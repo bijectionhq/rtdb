@@ -388,13 +388,30 @@ fn a_reservation_and_a_turn_check_survive_the_wire() {
 #[test]
 fn a_staging_edit_survives_the_wire() {
     use rtdb_fold_persisted::history::{StagingRoot, StagingRootEdit};
-    let work = rtdb_shard::StagingWork::of(&StagingRootEdit { predecessor: StagingRoot::EMPTY, next: StagingRoot::EMPTY }).unwrap();
+    let edit = StagingRootEdit { predecessor: StagingRoot::EMPTY, next: StagingRoot::EMPTY };
+    let work = rtdb_shard::StagingWork::of(&edit, None).unwrap();
     let wire = codec::staging_edit(&work).unwrap();
     assert_eq!(codec::staging_edit_from(&wire).unwrap(), work);
     assert_eq!(codec::staging_ids_from(&codec::staging_ids(&[work.id])).unwrap(), vec![work.id]);
     let mut short = wire;
     short.id.pop();
     assert_eq!(codec::staging_edit_from(&short).unwrap_err().kind, errors::MALFORMED.kind);
+}
+
+/// `rtdb.shard.v1.StagingEdit.lease_cutoff_micros` (additive, SHARD-v2 R71): a lease-bearing edit carries its strict cutoff, an edit
+/// without a lease carries none and keeps the id it always had, and the cutoff is part of the delivery's name. (Unrun.)
+#[test]
+fn a_staging_edit_carries_its_lease_cutoff_over_the_wire() {
+    use rtdb_fold_persisted::history::{StagingRoot, StagingRootEdit};
+    use rtdb_value::timestamp::Timestamp;
+    let edit = StagingRootEdit { predecessor: StagingRoot::EMPTY, next: StagingRoot::EMPTY };
+    let bare = rtdb_shard::StagingWork::of(&edit, None).unwrap();
+    let leased = rtdb_shard::StagingWork::of(&edit, Some(Timestamp(7_000))).unwrap();
+    assert_ne!(bare.id, leased.id, "the cutoff names the delivery");
+    assert_eq!(codec::staging_edit(&bare).unwrap().lease_cutoff_micros, None);
+    let wire = codec::staging_edit(&leased).unwrap();
+    assert_eq!(wire.lease_cutoff_micros, Some(7_000));
+    assert_eq!(codec::staging_edit_from(&wire).unwrap(), leased);
 }
 
 /// Only the writer of a shard pulls and acknowledges the staging edits home owes it, and home refuses a seat at an epoch its
@@ -432,7 +449,7 @@ fn the_named_floors_survive_the_wire() {
     let mut foreign = wire;
     foreign.floors = vec![codec::staging_edit(&rtdb_shard::StagingWork::of(&rtdb_fold_persisted::history::StagingRootEdit {
         predecessor: rtdb_fold_persisted::history::StagingRoot::EMPTY, next: rtdb_fold_persisted::history::StagingRoot::EMPTY,
-    }).unwrap()).unwrap().sections];
+    }, None).unwrap()).unwrap().sections];
     assert_eq!(codec::named_floors_from(&foreign).unwrap_err().kind, errors::MALFORMED.kind);
 }
 

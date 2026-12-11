@@ -21,7 +21,7 @@ use std::{collections::BTreeMap, sync::Mutex, time::Duration};
 
 use rtdb_fold_persisted::history::StagingRootEdit;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_value::{error::{Anomaly, Result}, hash::Digest, schema::Schema};
+use rtdb_value::{error::{Anomaly, Result}, hash::Digest, schema::Schema, timestamp::Timestamp};
 use sha2::Digest as _;
 use tokio::sync::Notify;
 
@@ -32,19 +32,30 @@ use super::Home;
 pub const STAGING_WAIT: Duration = Duration::from_secs(30);
 
 /// One staging-root edit home owes an owner's seat: `sections` is the entry that carries it, which the seat folds as it would an
-/// edit it ordered itself, and `id` the digest of that entry's encoding, which names the delivery.
+/// edit it ordered itself, and `id` the digest of that entry's encoding (and of the cutoff, where there is one), which names the
+/// delivery.
+///
+/// `lease_cutoff` is the strict bound of a lease-bearing Stage or renewal (SHARD-v2 R37, R71): the instant at or after which the
+/// owner's append no longer admits the edit, because the lease it extends, or the one it installs, lapsed. The seat asks home for
+/// the grant of its append within `[.., lease_cutoff)`, so the keepers' witnessed time at the grant, never the seat's clock, judges
+/// it; an append granted at or past the cutoff is refused and the edit settles without landing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StagingWork {
     pub id: Digest,
     pub sections: rtdb_history::Entry,
+    pub lease_cutoff: Option<Timestamp>,
 }
 
 impl StagingWork {
-    /// The delivery of `edit`.
-    pub fn of(edit: &StagingRootEdit) -> Result<Self> {
+    /// The delivery of `edit`, bounded by `lease_cutoff` where it is a lease-bearing Stage.
+    pub fn of(edit: &StagingRootEdit, lease_cutoff: Option<Timestamp>) -> Result<Self> {
         let sections = rtdb_history::Entry::single(edit)?;
-        let id = sha2::Sha256::digest(Schema::encode(&sections)?).into();
-        Ok(Self { id, sections })
+        let mut digest = sha2::Sha256::new();
+        digest.update(Schema::encode(&sections)?);
+        if let Some(cutoff) = lease_cutoff {
+            digest.update(cutoff.0.to_be_bytes());
+        }
+        Ok(Self { id: digest.finalize().into(), sections, lease_cutoff })
     }
 
     /// The edit this delivery carries.
@@ -115,9 +126,10 @@ impl StagingMail {
 
 impl Home {
     /// Posts `edit`, an edit of the staging root of `shard`, an owner seated on another node, for that seat to append, and wakes
-    /// the seats. Posting the same edit twice is one post. Answers the delivery's id.
-    pub fn post_staging(&self, shard: ShardId, edit: &StagingRootEdit) -> Result<Digest> {
-        let work = StagingWork::of(edit)?;
+    /// the seats. Posting the same edit twice is one post. Answers the delivery's id. A lease-bearing Stage or renewal carries its
+    /// `lease_cutoff`, which the seat's append is granted strictly before (see [`StagingWork`]).
+    pub fn post_staging(&self, shard: ShardId, edit: &StagingRootEdit, lease_cutoff: Option<Timestamp>) -> Result<Digest> {
+        let work = StagingWork::of(edit, lease_cutoff)?;
         let id = work.id;
         self.staging_mail.post(shard, work);
         self.pushed.send_modify(|count| *count = count.wrapping_add(1));
@@ -171,15 +183,15 @@ mod tests {
 
     #[test]
     fn a_delivery_is_named_by_its_edit_and_decodes_to_it() {
-        let work = StagingWork::of(&edit()).unwrap();
+        let work = StagingWork::of(&edit(), None).unwrap();
         assert_eq!(work.edit().unwrap(), edit());
-        assert_eq!(work.id, StagingWork::of(&edit()).unwrap().id);
+        assert_eq!(work.id, StagingWork::of(&edit(), None).unwrap().id);
     }
 
     #[test]
     fn an_edit_posted_twice_is_pending_once_and_settles_once() {
         let mail = StagingMail::default();
-        let work = StagingWork::of(&edit()).unwrap();
+        let work = StagingWork::of(&edit(), None).unwrap();
         mail.post(ShardId(1), work.clone());
         mail.post(ShardId(1), work.clone());
         assert_eq!(mail.pending(ShardId(1)), vec![work.clone()]);
@@ -192,7 +204,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_verb_waits_for_the_seat_and_refuses_busy_when_it_never_answers() {
         let mail = std::sync::Arc::new(StagingMail::default());
-        let work = StagingWork::of(&edit()).unwrap();
+        let work = StagingWork::of(&edit(), None).unwrap();
         mail.post(ShardId(1), work.clone());
         let waiting = {
             let (mail, id) = (std::sync::Arc::clone(&mail), work.id);

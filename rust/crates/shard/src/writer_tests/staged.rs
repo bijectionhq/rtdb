@@ -80,6 +80,63 @@ async fn a_database_of_shards_stages_carries_its_parts_through_a_split_and_publi
     assert!(writer.stage_publication_part(admission, id, PartKey { cell: outside(), name: vec![3] }, None, empty()).await.is_err());
 }
 
+/// An empty part leased until `until`, as the hosted Stage asks for it; the writer admits it on the keepers' witness.
+fn leased(until: i64) -> Part {
+    use rtdb_tx::publication::StageLease;
+    empty().with_stage_lease(Some(StageLease::Requested { until: rtdb_value::timestamp::Timestamp(until) }))
+}
+
+/// SHARD-v2 R37, R71 at N > 1: a database of shards admits a stage lease (the N > 1 refusal is lifted), a split carries it with the
+/// moved part, and the receiver judges it as the giver did: a Publish at a grant past its deadline is refused, atomically, and the
+/// receiver keeps the part. Unrun; guessed fixtures: the keepers' clock set by `cell.at`, and an empty part in the moved cells.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stage_lease_is_carried_across_a_split_and_a_publish_past_it_is_refused_at_the_receiver() {
+    use rtdb_value::error::{ConflictKind, Kind};
+
+    let cell = Cell::new();
+    let (writer, admission, id) = two_shards(&cell).await;
+    let high = PartKey { cell: inside(), name: vec![2] };
+    cell.at(10_000);
+    let staged = writer.stage_publication_part(admission, id.clone(), high, None, leased(20_000)).await
+        .expect("a lease is admitted at an owner of a database of shards");
+    writer.split_shard(ShardId::HOME, ShardId(1), moved_places()).await.expect("a giver holding a leased part splits");
+    assert!(charged(&writer, ShardId(1)).await > 0, "the receiver holds the leased part of its cells");
+
+    cell.at(25_000);
+    let refused = writer.publish_publication(
+        admission, id.clone(), staged.manifest, None, None, DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly,
+    ).await.unwrap_err();
+    assert!(refused.is(&Kind::Conflict(ConflictKind::PublicationMoved)), "the receiver carries the lease the giver held: {refused:?}");
+    assert!(charged(&writer, ShardId(1)).await > 0, "a refused Publish settles no owner's part");
+}
+
+/// A lease is renewed at the part's owner after a split, the receiver, with the part's digest and manifest unchanged; a Publish past
+/// the first deadline and before the renewed one commits, each owner releasing its part at the one grant. Unrun; guessed fixtures
+/// as above.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stage_lease_renewed_at_the_receiver_after_a_split_keeps_the_publication_live() {
+    let cell = Cell::new();
+    let (writer, admission, id) = two_shards(&cell).await;
+    let (low, high) = (PartKey { cell: outside(), name: vec![1] }, PartKey { cell: inside(), name: vec![2] });
+    cell.at(10_000);
+    writer.stage_publication_part(admission, id.clone(), low, None, leased(30_000)).await.unwrap();
+    let staged = writer.stage_publication_part(admission, id.clone(), high.clone(), None, leased(20_000)).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), moved_places()).await.unwrap();
+
+    cell.at(15_000);
+    let renewed = writer.stage_publication_part(admission, id.clone(), high, Some(staged.part), leased(40_000)).await
+        .expect("a lease is renewed at the owner the part moved to, while it is live");
+    assert_eq!(renewed, staged, "a renewal changes neither the part nor the manifest");
+
+    // Past the first deadline of the moved part (20_000), before every renewed or original deadline that remains.
+    cell.at(25_000);
+    let (receipt, _) = writer.publish_publication(
+        admission, id, staged.manifest, None, None, DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly,
+    ).await.expect("every part is live at the grant");
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+    assert_eq!((charged(&writer, ShardId::HOME).await, charged(&writer, ShardId(1)).await), (0, 0), "each owner released its part");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_abandonment_across_owners_releases_every_owner_s_parts_once() {
     let cell = Cell::new();

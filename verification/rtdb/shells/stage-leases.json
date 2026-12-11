@@ -1,0 +1,196 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "a stage lease is admitted at the writer on the keepers' witnessed upper bound and within thirty seconds of their lower bound, never on a wall clock (SHARD-v2 R71)": "let witnessed = self\\.write_state\\.writer\\.as_ref\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\.keeper_time\\.bounded\\(\\)\\.await\\?;\\s*if until <= witnessed\\.upper\\(\\) \\|\\| until\\.0 > witnessed\\.lower\\(\\)\\.0\\.saturating_add\\(MAX_LEASE_MICROS\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded/publication.rs"
+      ],
+      "require": {
+        "a lease-bearing part lands, or its lease renews, only at an append granted before the cutoff computed over its custodian's own root, before the part is consumed (SHARD-v2 R37, R71)": "let lease_cutoff = directory\\.stage_lease_cutoff\\(head\\.meta\\.staging_root\\(\\), id, &key, &part\\)\\.await\\?;\\s*let prepared = match protected"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded/publication.rs"
+      ],
+      "require": {
+        "the cutoff reaches the owner's append whether its writer runs here or on its seat, and the seat is posted it with the edit (SHARD-v2 R37, R71)": "Some\\(writer\\) => writer\\.commit_staging_edit\\(edit, lease_cutoff\\)\\.await\\?,\\s*None => \\{\\s*let id = self\\.home\\.post_staging\\(shard, &edit, lease_cutoff\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded/publication.rs"
+      ],
+      "require": {
+        "a leased Stage first discards the parts whose lease lapsed, so a lease never holds stock past its deadline (SHARD-v2 R71)": "if part\\.stage_lease\\(\\)\\.is_some\\(\\) \\{\\s*self\\.discard_lapsed_staged\\(&ground, &buffers\\)\\.await\\?;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded/publication.rs"
+      ],
+      "require": {
+        "a lease lapses on the keepers' witnessed lower bound read through home's log, never on a wall clock (SHARD-v2 R71)": "let witnessed_lo = self\\.log\\.commit_window\\(Timestamp::MIN\\)\\.await\\?\\.0;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded/publication.rs"
+      ],
+      "require": {
+        "a lapsed part is discarded by an edit of its owner's own root, ordered on its stream, and the keys no owner's root names then retire (SHARD-v2 R37, R71)": "discard_lapsed_edits\\(ground, &heads, witnessed_lo\\)\\.await\\?;\\s*let lapsed = removals\\.len\\(\\);\\s*//[^\\n]*\\s*ground\\.pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_edits\\(removals, None, buffers\\)\\.await\\?;\\s*//[^\\n]*\\s*Self::retire_unheld\\(ground, &self\\.heads\\(buffers\\)\\.await\\?\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/staging.rs"
+      ],
+      "require": {
+        "each owner discards the parts its root holds whose lease the keepers' witness has reached (SHARD-v2 R71)": "directory\\.discard_lapsed\\(head\\.meta\\.staging_root\\(\\), witnessed_lo\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory/lease.rs"
+      ],
+      "require": {
+        "a part lapses when the keepers' lower bound reaches its deadline, and a part without a lease never lapses (SHARD-v2 R71)": "part\\.lease_until\\.is_some_and\\(\\|until\\| until <= witnessed_lo\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "an owner's append of a lease-bearing edit asks home for a grant strictly before its cutoff, so the keepers' witnessed time at the grant judges the lease (SHARD-v2 R37, R71)": "let window = rtdb_tx::time_window::TimeWindow \\{ not_before: None, before: strictly_before \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "a grant that sat at or past the cutoff appends an empty frame: its version is filled and nothing the edit carries lands (SHARD-v2 R71)": "let \\(record, sections\\) = if fit == rtdb_tx::time_window::WindowFit::Inside \\{\\s*\\(record, sections\\)\\s*\\} else \\{\\s*\\(Record::Beacon, rtdb_history::Entry::default\\(\\)\\)\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "an edit whose append sat past its cutoff is refused STAGE_LEASE_LAPSED and folded nowhere (SHARD-v2 R71)": "if fit != rtdb_tx::time_window::WindowFit::Inside \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::STAGE_LEASE_LAPSED,[^\\n]*\\);\\s*\\}\\s*self\\.pipeline\\.fold_control"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "a staging edit's cutoff reaches its owner's grant (SHARD-v2 R37, R71)": "Record::Beacon, rtdb_history::Entry::new\\(vec!\\[section\\.clone\\(\\)\\]\\)\\?, false, lease_cutoff,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home/staging_mail.rs"
+      ],
+      "require": {
+        "the cutoff names the delivery and travels with it to the seat (SHARD-v2 R37, R71)": "if let Some\\(cutoff\\) = lease_cutoff \\{\\s*digest\\.update\\(cutoff\\.0\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*Ok\\(Self \\{ id: digest\\.finalize\\(\\)\\.into\\(\\), sections, lease_cutoff \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/codec.rs"
+      ],
+      "require": {
+        "a staging edit's cutoff crosses the wire to the seat (SHARD-v2 R71, additive rtdb.shard.v1.StagingEdit.lease_cutoff_micros)": "lease_cutoff_micros: work\\.lease_cutoff\\.map\\(\\|at\\| at\\.0\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/codec.rs"
+      ],
+      "require": {
+        "a staging edit's cutoff is read back from the wire as the seat's bound (SHARD-v2 R71)": "lease_cutoff: wire\\.lease_cutoff_micros\\.map\\(Timestamp\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory.rs"
+      ],
+      "require": {
+        "a renewal installs only a later deadline, and only at the digest the owner holds (SHARD-v2 R71)": "lease\\.filter\\(\\|\\(until, _\\)\\| previous\\.lease_until\\.is_none_or\\(\\|held\\| \\*until > held\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory.rs"
+      ],
+      "require": {
+        "a lease admitted at or after the deadline it replaces is refused, so a lapsed lease is never renewed (SHARD-v2 R71)": "lease\\.is_none_or\\(\\|\\(_, observed\\)\\| observed >= previous_until\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory.rs"
+      ],
+      "require": {
+        "a Publish takes the earliest deadline of every part and refuses a mix of leased and unleased parts (SHARD-v2 R71)": "let earliest = parts\\.values\\(\\)\\.filter_map\\(\\|part\\| part\\.lease_until\\)\\.min\\(\\);\\s*if earliest\\.is_some\\(\\) && parts\\.values\\(\\)\\.any\\(\\|part\\| part\\.lease_until\\.is_none\\(\\)\\) \\{\\s*return Err\\(moved\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory/across.rs"
+      ],
+      "require": {
+        "a Publish across owners takes the earliest deadline over every owner's part (SHARD-v2 R37, R71)": "let live_until = super::manifest_lease\\(&whole\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory/across.rs"
+      ],
+      "require": {
+        "the earliest deadline of every owner's part is carried into the one decision (SHARD-v2 R37, R71)": "\\.with_publication_lease\\(live_until\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "a decision is refused unless its grant lies strictly before the earliest deadline of its staged parts, and a grant with no time is refused (SHARD-v2 R71)": "&& commit_ts\\.is_none_or\\(\\|at\\| at >= live_until\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory/handoff.rs"
+      ],
+      "require": {
+        "a handoff carries a part's lease with its leaf, by the leaf's own encoding (SHARD-v2 R37, R71)": "puts\\.push\\(Edit::Put\\(Row \\{ key: held\\.key, value: held\\.part\\.encode\\(\\) \\}\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory/handoff.rs"
+      ],
+      "require": {
+        "a handoff charges the receiver the lease's stock with its leaf (SHARD-v2 R37, R71)": "self\\.part\\.units\\.len\\(\\), self\\.part\\.extension_bytes\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "forbid": {
+        "a database of shards refuses no lease at the writer: its owner enforces the cutoff at its own append (SHARD-v2 R37, R71)": "The stage owner must support lease admission"
+      }
+    }
+  ]
+}

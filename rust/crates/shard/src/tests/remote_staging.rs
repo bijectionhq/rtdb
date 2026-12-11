@@ -62,8 +62,8 @@ async fn a_stage_at_an_owner_seated_elsewhere_is_pulled_appended_and_acknowledge
     let place = name_in(&seat.head().snapshot().lineage_keys().clone(), 0x80);
     let edit = stage_edit(&seat, &ground, &id, &place, b"r1", 1).await;
 
-    let posted = home.post_staging(SEAT, &edit).unwrap();
-    assert_eq!(home.post_staging(SEAT, &edit).unwrap(), posted, "an edit posted twice is one delivery");
+    let posted = home.post_staging(SEAT, &edit, None).unwrap();
+    assert_eq!(home.post_staging(SEAT, &edit, None).unwrap(), posted, "an edit posted twice is one delivery");
     let owed = side.staging_work(SEAT, 1).await.unwrap();
     assert_eq!(owed.len(), 1);
     assert_eq!(owed[0].edit().unwrap(), edit);
@@ -85,10 +85,10 @@ async fn a_crash_before_the_acknowledgement_redelivers_the_edit_once() {
     let (ground, id) = (ground(), publication(&seat));
     let place = name_in(&seat.head().snapshot().lineage_keys().clone(), 0x80);
     let edit = stage_edit(&seat, &ground, &id, &place, b"r1", 1).await;
-    home.post_staging(SEAT, &edit).unwrap();
+    home.post_staging(SEAT, &edit, None).unwrap();
 
     // The seat appended the edit and stopped before it acknowledged: home still owes it.
-    seat.commit_staging_edit(edit.clone()).await.unwrap();
+    seat.commit_staging_edit(edit.clone(), None).await.unwrap();
     let appended = seat.last_frame().map(|(version, _)| version);
     assert_eq!(side.staging_work(SEAT, 1).await.unwrap().len(), 1, "an edit nobody acknowledged is handed again");
 
@@ -109,7 +109,7 @@ async fn a_lost_acknowledgement_is_repeated_and_an_edit_that_no_longer_applies_i
     // Two edits built over the same empty root: the second no longer applies once the first has landed.
     let first = stage_edit(&seat, &ground, &id, &place, b"r1", 1).await;
     let second = stage_edit(&seat, &ground, &id, &place, b"r2", 2).await;
-    home.post_staging(SEAT, &first).unwrap();
+    home.post_staging(SEAT, &first, None).unwrap();
 
     loopback.plan.drop_next("staging_done", 1);
     assert_eq!(deliver_staging(&mut seat, &*side).await.unwrap(), 1, "the reply was lost and the call repeated");
@@ -117,7 +117,7 @@ async fn a_lost_acknowledgement_is_repeated_and_an_edit_that_no_longer_applies_i
     assert!(side.staging_work(SEAT, 1).await.unwrap().is_empty());
 
     let appended = seat.last_frame().map(|(version, _)| version);
-    let late = home.post_staging(SEAT, &second).unwrap();
+    let late = home.post_staging(SEAT, &second, None).unwrap();
     assert_eq!(deliver_staging(&mut seat, &*side).await.unwrap(), 1, "the seat settles it");
     assert_eq!(seat.last_frame().map(|(version, _)| version), appended, "nothing was appended for it");
     assert_eq!(seat.head().meta.staging_root(), &first.next, "the root is the first edit's: the verb reads it and refuses retryably");
@@ -132,7 +132,7 @@ async fn an_abandon_at_an_owner_seated_elsewhere_releases_its_parts_under_a_rece
     let (ground, id) = (ground(), publication(&seat));
     let place = name_in(&seat.head().snapshot().lineage_keys().clone(), 0x80);
     let edit = stage_edit(&seat, &ground, &id, &place, b"r1", 1).await;
-    home.post_staging(SEAT, &edit).unwrap();
+    home.post_staging(SEAT, &edit, None).unwrap();
     assert_eq!(deliver_staging(&mut seat, &*side).await.unwrap(), 1);
     assert!(seat.head().meta.staging_root().charged_bytes() > 0);
 
@@ -146,7 +146,7 @@ async fn an_abandon_at_an_owner_seated_elsewhere_releases_its_parts_under_a_rece
     let abandon = abandon.expect("a held part is released by an edit");
     assert!(released > 0);
 
-    let posted = home.post_staging(SEAT, &abandon).unwrap();
+    let posted = home.post_staging(SEAT, &abandon, None).unwrap();
     assert_eq!(deliver_staging(&mut seat, &*side).await.unwrap(), 1);
     home.staging_settled(SEAT, posted).await.unwrap();
     assert_eq!(seat.head().meta.staging_root(), &abandon.next);
@@ -154,7 +154,7 @@ async fn an_abandon_at_an_owner_seated_elsewhere_releases_its_parts_under_a_rece
     assert!(directory.retains_abandonment(seat.head().meta.staging_root(), &id, Some(Timestamp(10))).await.unwrap(),
         "the owner retains the abandonment receipt");
     // A repeat of the Abandon, redelivered, lands nothing.
-    home.post_staging(SEAT, &abandon).unwrap();
+    home.post_staging(SEAT, &abandon, None).unwrap();
     let appended = seat.last_frame().map(|(version, _)| version);
     assert_eq!(deliver_staging(&mut seat, &*side).await.unwrap(), 1);
     assert_eq!(seat.last_frame().map(|(version, _)| version), appended);
@@ -174,7 +174,7 @@ async fn a_publication_across_home_and_an_owner_seated_elsewhere_settles_both_at
     let (far, near) = (name_in(&keys, 0x80), name_in(&keys, 0xC0));
 
     let edit = stage_edit(&seat, &ground, &id, &far, b"r1", 1).await;
-    home.post_staging(SEAT, &edit).unwrap();
+    home.post_staging(SEAT, &edit, None).unwrap();
     assert_eq!(deliver_staging(&mut seat, &*side).await.unwrap(), 1);
     stage(&mut coordinator, &ground, &id, &near, b"r2", 2).await;
     assert!(seat.head().meta.staging_root().charged_bytes() > 0 && coordinator.head().meta.staging_root().charged_bytes() > 0);
@@ -204,7 +204,7 @@ async fn a_stage_retried_after_home_lost_its_queue_lands_one_part() {
     let (ground, id) = (ground(), publication(&seat));
     let place = name_in(&seat.head().snapshot().lineage_keys().clone(), 0x80);
     let edit = stage_edit(&seat, &ground, &id, &place, b"r1", 1).await;
-    home.post_staging(SEAT, &edit).unwrap();
+    home.post_staging(SEAT, &edit, None).unwrap();
     assert_eq!(deliver_staging(&mut seat, &*side).await.unwrap(), 1, "the owner appended it");
     let appended = seat.last_frame().map(|(version, _)| version);
 
@@ -249,10 +249,10 @@ async fn a_seated_owner_s_protected_part_keeps_its_keys_until_its_abandon_is_app
 
     // Nothing the seat appended yet names the keys, but a retirement is judged only over the roots read after the seat
     // appended: once it did (and again after a redelivery), the key survives.
-    home.post_staging(SEAT, &edit).unwrap();
+    home.post_staging(SEAT, &edit, None).unwrap();
     assert_eq!(deliver_staging(&mut seat, &*side).await.unwrap(), 1);
     ground.pages.retire_unheld_payloads(&roots(&seat)).await.unwrap();
-    home.post_staging(SEAT, &edit).unwrap();
+    home.post_staging(SEAT, &edit, None).unwrap();
     assert_eq!(deliver_staging(&mut seat, &*side).await.unwrap(), 1, "redelivered, it lands nothing");
     ground.pages.retire_unheld_payloads(&roots(&seat)).await.unwrap();
     assert!(custody.retired().is_empty(), "the seat's root names the keys while the part is held");
@@ -265,7 +265,7 @@ async fn a_seated_owner_s_protected_part_keeps_its_keys_until_its_abandon_is_app
     let (_, abandon) = directory.abandon_held(&holding, &id, manifest, Timestamp(10), Timestamp(1_000)).await.unwrap();
     ground.pages.finish().await.unwrap();
     let abandon = abandon.expect("a held part is released by an edit");
-    home.post_staging(SEAT, &abandon).unwrap();
+    home.post_staging(SEAT, &abandon, None).unwrap();
     ground.pages.retire_unheld_payloads(&roots(&seat)).await.unwrap();
     assert!(custody.retired().is_empty(), "posted is not appended: the seat's stream still names the part");
     assert_eq!(deliver_staging(&mut seat, &*side).await.unwrap(), 1);
@@ -273,7 +273,7 @@ async fn a_seated_owner_s_protected_part_keeps_its_keys_until_its_abandon_is_app
     assert_eq!(custody.retired().into_iter().collect::<std::collections::BTreeSet<_>>(), keys, "the released part's keys retire");
     assert_eq!(custody.retired().len(), keys.len(), "each one time");
 
-    home.post_staging(SEAT, &abandon).unwrap();
+    home.post_staging(SEAT, &abandon, None).unwrap();
     assert_eq!(deliver_staging(&mut seat, &*side).await.unwrap(), 1, "a redelivered Abandon lands nothing");
     ground.pages.retire_unheld_payloads(&roots(&seat)).await.unwrap();
     assert_eq!(custody.retired().len(), keys.len(), "a repeated retirement retires nothing more");

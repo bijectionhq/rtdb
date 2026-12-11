@@ -29,6 +29,10 @@ pub const KEPT_TOTAL_UNCONFIRMED: Code = Code::new("rtdb.shard/kept-total-unconf
 pub const OWNER_FENCE_PENDING: Code = Code::new("rtdb.shard/owner-fence-pending", Kind::Busy(BusyKind::Busy));
 pub const FENCED: Code = Code::new(rtdb_value::error::ADAPTER_FENCED, Kind::Conflict(ConflictKind::Fenced));
 pub const STAGING_ROOT_MOVED: Code = Code::new("rtdb.writer/staging-root-moved", Kind::Conflict(ConflictKind::PublicationMoved));
+/// A lease-bearing Stage or renewal whose owner's append was granted at or past the lease's cutoff (SHARD-v2 R37, R71): the lease it
+/// extends, or the one it installs, lapsed on the keepers' witnessed time before the owner ordered the edit. The part is not
+/// staged, or its lease not extended; the same kind as a root that moved, so a caller that repeats on one repeats on both.
+pub const STAGE_LEASE_LAPSED: Code = Code::new("rtdb.writer/stage-lease-lapsed", Kind::Conflict(ConflictKind::PublicationMoved));
 pub const STAGING_EXHAUSTED: Code = Code::new("rtdb.writer/staging-exhausted", Kind::Busy(BusyKind::StagingExhausted));
 /// A history floor raise that a shard did not acknowledge folding within the detection interval (SHARD-v2 A13, §7): the
 /// raise is logged and gating, and a repeat finishes it once the shard folded it or its successor did.

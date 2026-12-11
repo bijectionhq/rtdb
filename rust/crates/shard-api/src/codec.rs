@@ -591,13 +591,15 @@ pub fn database(wire: &[u8]) -> Result<uuid::Uuid> {
     uuid::Uuid::from_slice(wire).map_err(|_| malformed("database id"))
 }
 
-/// One staging-root edit home owes a seat (SHARD-v2 R37, additive `StagingEdit`): its digest, and the history entry that carries it.
+/// One staging-root edit home owes a seat (SHARD-v2 R37, additive `StagingEdit`): its digest, the history entry that carries it, and the bound of its lease (R71) where it has one.
 pub fn staging_edit(work: &StagingWork) -> Result<pb::StagingEdit> {
-    Ok(pb::StagingEdit { id: work.id.to_vec(), sections: sections_bytes(&work.sections)? })
+    Ok(pb::StagingEdit { id: work.id.to_vec(), sections: sections_bytes(&work.sections)?, lease_cutoff_micros: work.lease_cutoff.map(|at| at.0) })
 }
 
 pub fn staging_edit_from(wire: &pb::StagingEdit) -> Result<StagingWork> {
-    Ok(StagingWork { id: array(&wire.id, "staging edit id")?, sections: sections_from(&wire.sections)? })
+    Ok(StagingWork {
+        id: array(&wire.id, "staging edit id")?, sections: sections_from(&wire.sections)?, lease_cutoff: wire.lease_cutoff_micros.map(Timestamp),
+    })
 }
 
 pub fn staging_edits(work: &[StagingWork]) -> Result<Vec<pb::StagingEdit>> { work.iter().map(staging_edit).collect() }

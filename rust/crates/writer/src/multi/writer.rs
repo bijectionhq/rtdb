@@ -268,11 +268,9 @@ impl WriterCore {
             return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
                 "A sharded publication requires reaction support at its custody owners"));
         }
+        // A lease is admitted here, on the keepers' witness, before the part is staged anywhere; a database of shards enforces its
+        // cutoff at the owner's own append, judged on home's witnessed grant time (SHARD-v2 R37, R71).
         let part = if let Some(lease) = part.stage_lease() {
-            if self.is_sharded() {
-                return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
-                    "The stage owner must support lease admission at its append"));
-            }
             const MAX_LEASE_MICROS: i64 = 30_000_000;
             let until = match lease { StageLease::Requested { until } | StageLease::Admitted { until, .. } => until };
             let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.bounded().await?;
