@@ -3039,9 +3039,23 @@ mod tests {
         let start = db.cut().basis.position();
         apply(&mut db, 2, vec![put(2, "other", b"private"), put(1, "original", b"private")]);
         apply(&mut db, 3, vec![put(1, "updated", b"private")]);
+        let before_delete = db.cut().basis.position();
         apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1] }]);
         let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
         let scope = ReaderScope::Unrestricted;
+
+        let query = Query {
+            predicate: Predicate { table: table(), places: BTreeSet::from([b"one".to_vec()]), families: BTreeSet::new(), valid: ValidSelect::All, filter: None },
+            shape: Shape::Rows { project: Projection::All, order: Vec::new(), limit: 10, after: None },
+            staged: Default::default(), section_after: None,
+        };
+        let ids = |basis| {
+            let read = complete(db.read(std::slice::from_ref(&query), basis, &scope, 1 << 20, Timestamp(4), None)).unwrap();
+            let Answer::Rows { rows, resume: None } = &read.result.answers[0].answer else { panic!("a complete row page") };
+            rows.iter().map(|(row, _)| row.id[0]).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(Some(before_delete)), [1, 2]);
+        assert_eq!(ids(None), [2]);
 
         let limits = ChangeLimits { groups: 2, ..ChangeLimits::default() };
         let Changes::Page { cursor, groups, .. } = db.changes(ChangeCursor::Commit(Version(start)), None, limits, &selection, &scope).unwrap()
@@ -3059,9 +3073,7 @@ mod tests {
             else { panic!("second change page") };
         let delete = &groups[0].events[0].change;
         assert_eq!(groups[0].at, Version(4));
-        let mut affected = after.clone();
-        affected.valid = ValidTime::new(4, None).unwrap();
-        assert_eq!(delete.before, [affected]);
+        assert_eq!(delete.before, [after.clone()]);
         assert_eq!(delete.action, ChangeAction::Delete);
     }
 

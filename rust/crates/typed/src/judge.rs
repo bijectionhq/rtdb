@@ -844,10 +844,11 @@ fn materialize<'v, V: Predecessor>(
                 emitted.push(Write::Put { table: table.clone(), row });
             }
             Mutation::Delete { table, place, id } => {
-                overlay.defined(table)?;
+                let def = overlay.defined(table)?;
                 let key = row_key(place, id);
                 if overlay.row(table, &key)?.is_some() {
-                    emitted.push(Write::Delete { table: table.clone(), key, valid: DeleteValidTime::FromCommit });
+                    let valid = if def.valid_time { DeleteValidTime::FromCommit } else { DeleteValidTime::All };
+                    emitted.push(Write::Delete { table: table.clone(), key, valid });
                 }
             }
             Mutation::Retract { table, place, id, from, to } => {
@@ -911,7 +912,7 @@ fn materialize<'v, V: Predecessor>(
                 for ((table, key), (versions, units)) in rows {
                     let current = overlay.stored(&table, &key)?;
                     if let Some(row) = &current { judged.require_visible(&table, row)?; }
-                    let ends_visible = current.is_some_and(|row| !row_units(&table, row).is_disjoint(&erase.units));
+                    let ends_visible = current.as_ref().is_some_and(|row| !row_units(&table, row).is_disjoint(&erase.units));
                     emitted.push(Write::Erase {
                         table, key, permit: erase.permit, units, versions: versions.into_iter().collect(), ends_visible,
                     });
