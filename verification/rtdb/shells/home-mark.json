@@ -160,7 +160,7 @@
         "rust/crates/shard/src/multi/home/mark.rs"
       ],
       "require": {
-        "on demand a reader's ask waits for a durable Mark at or above its version, clamped to what was granted": "let\\s+through\\s*=\\s*through\\.min\\(state\\.sequencer\\.last\\(\\)\\);\\s*\\(state\\.marks\\.durable_w\\(\\)\\s*>=\\s*through,\\s*state\\.marks\\.in_flight\\(\\)\\)"
+        "on demand a reader's ask waits for a durable Mark at or above its version, clamped to what was granted": "let target = through\\.min\\(self\\.lock\\(\\)\\.sequencer\\.last\\(\\)\\);\\s*self\\.write_mark_covering\\(None, Some\\(target\\)\\)\\.await\\?;\\s*Ok\\(self\\.lock\\(\\)\\.marks\\.durable_w\\(\\)\\)"
       }
     },
     {

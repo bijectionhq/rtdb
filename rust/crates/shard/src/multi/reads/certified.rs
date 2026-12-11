@@ -43,8 +43,52 @@ pub struct CertifiedRounds {
     running: tokio::sync::Mutex<()>,
 }
 
+#[derive(Default)]
+pub(crate) struct PrincipalRounds(Mutex<BTreeSet<[u8; 32]>>);
+
+pub(crate) struct PrincipalRound<'a> {
+    principals: &'a Mutex<BTreeSet<[u8; 32]>>,
+    principal: [u8; 32],
+}
+
+impl Drop for PrincipalRound<'_> {
+    fn drop(&mut self) {
+        self.principals.lock().unwrap_or_else(|error| error.into_inner()).remove(&self.principal);
+    }
+}
+
+impl PrincipalRounds {
+    pub(crate) fn enter(&self, principal: Option<[u8; 32]>) -> Result<Option<PrincipalRound<'_>>> {
+        let Some(principal) = principal else { return Ok(None) };
+        let mut principals = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        if !principals.insert(principal) {
+            return Err(rtdb_value::error::Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
+                "This principal already holds a certification round for this database"));
+        }
+        Ok(Some(PrincipalRound { principals: &self.0, principal }))
+    }
+
+}
+
 impl CertifiedRounds {
     pub fn new() -> Self { Self::default() }
+
+    /// The certified head, with one outstanding Mark round per epoch-free principal.
+    pub async fn certify_for(&self, reads: &ShardReads, principal: Option<[u8; 32]>) -> Result<Version> {
+        match principal {
+            Some(_) => reads.mark(Version(u64::MAX), principal).await,
+            None => self.certify(reads).await,
+        }
+    }
+
+    /// Ensures a specific cut is covered, sharing the principal bound with certified head reads.
+    pub async fn mark_for(&self, reads: &ShardReads, through: Version, principal: Option<[u8; 32]>) -> Result<()> {
+        if reads.placement.mark_w().unwrap_or(0) >= through.0 {
+            return Ok(());
+        }
+        reads.mark(through, principal).await?;
+        Ok(())
+    }
 
     /// The version home certifies for the batch this call joins, through `reads`' readers' port to home.
     pub async fn certify(&self, reads: &ShardReads) -> Result<Version> {
@@ -81,5 +125,24 @@ impl ShardReads {
     pub async fn pin_certified_cut(&self, rounds: &CertifiedRounds, places: &BTreeSet<Place>) -> Result<PinnedCut> {
         let at = rounds.certify(self).await?;
         self.pin_cut_for(places, at).await
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::PrincipalRounds;
+
+    #[test]
+    fn epoch_free_mark_rounds_are_bounded_by_principal_and_database() {
+        let database = PrincipalRounds::default();
+        let other_database = PrincipalRounds::default();
+        let first = database.enter(Some([1; 32])).unwrap().unwrap();
+        assert!(database.enter(Some([1; 32])).is_err());
+        assert!(database.enter(Some([2; 32])).unwrap().is_some());
+        assert!(other_database.enter(Some([1; 32])).unwrap().is_some());
+        assert!(database.enter(None).unwrap().is_none());
+        drop(first);
+        assert!(database.enter(Some([1; 32])).unwrap().is_some());
     }
 }

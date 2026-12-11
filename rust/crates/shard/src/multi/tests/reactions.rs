@@ -366,7 +366,7 @@ impl ShardPort for CustodyReads {
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
 
-    async fn mark(&self, through: Version) -> Result<Version> { self.inner.mark(through).await }
+    async fn mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version> { self.inner.mark(through, principal).await }
 
     async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> { self.inner.grant_xact(ask).await }
 

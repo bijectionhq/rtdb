@@ -79,6 +79,7 @@ pub struct DatabaseHandle {
     buffers: Arc<BufferPool>,
     exact_mirror: ExactQuorumMirror,
     heads: FreshViewCoalescer<Arc<CapturedHead>>,
+    mark_rounds: rtdb_shard::CertifiedRounds,
     quorum_head: FreshViewCoalescer<MirrorEvidence>,
     bound: Mutex<BoundTasks>,
     writes: Arc<WriterHandle>,
@@ -169,6 +170,7 @@ impl DatabaseHandle {
         Self {
             writes, database_id, tokens, features, buffers, monotonic, wall, exact_mirror, reader, follower,
             bound: Mutex::default(),
+            mark_rounds: rtdb_shard::CertifiedRounds::new(),
             heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
         }
     }

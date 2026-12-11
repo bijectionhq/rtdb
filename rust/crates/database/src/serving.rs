@@ -95,6 +95,8 @@ impl crate::delivery::PlaintextReleaseCheck for SpeculativeReadRelease {
     }
 }
 
+const SHARD_READ_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
 #[derive(Clone, Copy)]
 enum TypedCut {
     /// The writer's head, confirmed linearizable before it is captured.
@@ -105,6 +107,8 @@ enum TypedCut {
     AtLeast(MinCut),
     /// One exact position a followed replica answers once it has applied it.
     ExactApplied(MinCut),
+    /// A head cut home certified on its database-wide version line.
+    Certified(MinCut),
 }
 
 /// One version of the database line for all witnesses on a feed page.
@@ -216,6 +220,17 @@ impl AccessRegister {
     pub fn admits(&self, principal: Option<&str>) -> bool {
         self.current.read().admits(principal)
     }
+}
+
+/// Reader visibility and the identity that may start a Mark round under epoch-free authority.
+#[derive(Clone, Copy)]
+pub struct AdapterReadAuthority<'a> {
+    pub scope: &'a ReaderScope,
+    pub mark_principal: Option<[u8; 32]>,
+}
+
+impl<'a> From<&'a ReaderScope> for AdapterReadAuthority<'a> {
+    fn from(scope: &'a ReaderScope) -> Self { Self { scope, mark_principal: None } }
 }
 
 pub struct PlacedDatabase {
@@ -552,11 +567,11 @@ impl PlacedDatabase {
     /// fences their delivery. A head read is linearizable: it is captured only after the writer confirms its applied
     /// head holds every commit acknowledged before the call, and a followed attachment refuses it
     /// ([`DatabaseHandle::confirm_head_read`]).
-    pub async fn adapter_read(
-        &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadWork>,
+    pub async fn adapter_read<'a>(
+        &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadWork>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        self.typed_read(queries, at, evidence, scope, cancellation, work.into()).await
+        self.typed_read(queries, at, evidence, authority.into(), cancellation, work.into()).await
     }
 
     /// Reads one retained place page under the same capture and delivery admission as typed rows.
@@ -610,19 +625,19 @@ impl PlacedDatabase {
     /// Every query answered at the database's admitted cut, at or above `min_cut`: a followed database's applied head
     /// once its replica applied the cut, waiting for it until the cut's deadline, or the writer's head. Refused
     /// `rtdb/basis-ahead` when the head is still below the cut; never answered below it.
-    pub async fn adapter_read_at_least(
+    pub async fn adapter_read_at_least<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
-        scope: &ReaderScope, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadWork>,
+        authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadWork>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
-        self.typed_read(queries, TypedCut::AtLeast(min_cut), evidence, scope, cancellation, work.into()).await
+        self.typed_read(queries, TypedCut::AtLeast(min_cut), evidence, authority.into(), cancellation, work.into()).await
     }
 
     /// Every query of a bounded read a followed replica serves (`read`), answered at the replica's admitted cut at or
     /// above its min cut, or at its exact position, once the replica has applied that cut, waiting for it until
     /// `until`. Refused `rtdb/basis-ahead` while the replica is still below it; never answered at the replica's own head.
-    pub async fn adapter_read_replica(
+    pub async fn adapter_read_replica<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
-        evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadWork>,
+        evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadWork>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         let min_cut = MinCut { position: read.applied_through(), until };
         let at = match read.cut() {
@@ -633,10 +648,10 @@ impl PlacedDatabase {
                 if basis.database_id() != self.database_id() {
                     return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, "The read index belongs to another database"));
                 }
-                TypedCut::ExactApplied(min_cut)
+                TypedCut::Certified(min_cut)
             }
         };
-        self.typed_read(queries, at, evidence, scope, cancellation, work.into()).await
+        self.typed_read(queries, at, evidence, authority.into(), cancellation, work.into()).await
     }
 
     /// Answers at the existing writer snapshot without waiting for its staged writes to apply.
@@ -679,19 +694,28 @@ impl PlacedDatabase {
 
     async fn typed_read(
         &self, queries: Vec<rtdb_typed::query::Query>, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
-        scope: &ReaderScope, cancellation: &CancellationToken, work: rtdb_typed::read::ReadWork,
+        authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken, work: rtdb_typed::read::ReadWork,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         use crate::feeds::{AdapterReadEvidence, read_typed_at};
         let work = &work;
         self.serve(async {
             let (rows, view) = cancellation.run_until_cancelled(async {
+                let at = if matches!(at, TypedCut::Head)
+                    && let Some(reads) = self.handle.shard_reads().await?.filter(|reads| reads.placement.mark_fold_state().placed_from() > 0)
+                {
+                    let version = self.handle.mark_rounds.certify_for(&reads, authority.mark_principal).await?;
+                    let until = self.monotonic.now().saturating_add(SHARD_READ_WAIT);
+                    TypedCut::Certified(MinCut { position: version.0, until })
+                } else {
+                    at
+                };
                 let admission = match at {
                     TypedCut::Head => {
                         self.handle.confirm_head_read().await?;
                         self.handle.admit_replica_read(None).await?
                     }
                     TypedCut::Exact(position) => self.handle.admit_replica_read(Some(position)).await?,
-                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) => {
+                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::Certified(min_cut) => {
                         let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;
                         self.handle.admitted_head(min_cut.position, min_cut.until).await?;
                         admission
@@ -703,7 +727,7 @@ impl PlacedDatabase {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let exact = match at {
                         TypedCut::Head => None,
-                        TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) => Some(position),
+                        TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) | TypedCut::Certified(MinCut { position, .. }) => Some(position),
                         TypedCut::AtLeast(min_cut) => {
                             min_cut.admits(&head)?;
                             None
@@ -727,7 +751,7 @@ impl PlacedDatabase {
                         self.handle.shard_reads_under(admission).await?
                     } else { None };
                     let rows = read_typed_at(
-                        &head, &storage, &queries, cut, register, scope, shard_reads.as_ref().map(|reads| (reads, admission)), true, Some(&self.tokens), work,
+                        &head, &storage, &queries, cut, register, authority.scope, shard_reads.as_ref().map(|reads| (reads, admission)), true, Some(&self.tokens), work,
                     ).await;
                     if rows.is_err() && work.enabled()
                         && let Err(error) = self.handle.require_current_family(&InflightBasis::of(head.as_ref())).await
@@ -743,12 +767,13 @@ impl PlacedDatabase {
                             .with_context("cut", position.into());
                         let reads = shard_reads.as_ref().ok_or_else(required)?;
                         let version = rows.cut.basis.version();
-                        if reads.placement.mark_w().unwrap_or(0) < version.0 {
-                            reads.mark(version).await?;
-                        }
+                        self.handle.mark_rounds.mark_for(reads, version, authority.mark_principal).await?;
                         let reads = self.handle.shard_reads_under(admission).await?.ok_or_else(required)?;
                         let selection = crate::feeds::certificate_selection(&head, &queries);
-                        let kind = if exact.is_some() { rtdb_history::certificate::ReadKind::Exact } else { rtdb_history::certificate::ReadKind::Head };
+                        let kind = match at {
+                            TypedCut::Exact(_) | TypedCut::ExactApplied(_) => rtdb_history::certificate::ReadKind::Exact,
+                            _ => rtdb_history::certificate::ReadKind::Head,
+                        };
                         let certificate = reads.authenticated_cut(uuid::Uuid::from_bytes(self.handle.database_id()), version, &selection, &kind,
                             head.shard_placement().mark_fold_state().incarnation().marker_lsn)
                             .await.map_err(|error| {
@@ -775,9 +800,32 @@ impl PlacedDatabase {
         }).await
     }
 
+    /// Certifies a pool reader at the current home, retaining the single-log read index for a Never database.
+    pub async fn adapter_read_index(
+        &self, scope: Option<rtdb_writer::ReadIndexScope>, principal: Option<[u8; 32]>,
+    ) -> Result<rtdb_value::coord::Cut> {
+        self.serve(async {
+            let reads = self.handle.shard_reads().await?;
+            match reads.filter(|reads| reads.placement.mark_fold_state().placed_from() > 0) {
+                Some(reads) => {
+                    let (epoch, pool) = match scope.as_ref() {
+                        Some(scope) => (scope.epoch.0, scope.pool.as_deref()),
+                        None => (self.handle.adapter_writer().await?.epoch, None),
+                    };
+                    self.handle.adapter_scope(epoch, pool).await?;
+                    let version = self.handle.mark_rounds.certify_for(&reads, principal).await?;
+                    self.handle.adapter_scope(epoch, pool).await?;
+                    Ok(rtdb_value::coord::Cut::new(self.database_id, version.0))
+                }
+                None => self.handle.certify_read_index(scope).await.map(rtdb_writer::ReadIndex::basis),
+            }
+        }).await
+    }
+
     /// Authenticates an admitted adapter cut under home's durable Mark.
     pub async fn adapter_certificate(
         &self, position: u64, selection: &rtdb_history::certificate::Selection, kind: &rtdb_history::certificate::ReadKind,
+        principal: Option<[u8; 32]>,
     ) -> Result<rtdb_history::certificate::Certificate> {
         self.serve(async {
             let admission = self.handle.admit_replica_read(Some(position)).await?;
@@ -786,7 +834,7 @@ impl PlacedDatabase {
                 .with_context("cut", position.into());
             let mut reads = self.handle.shard_reads_under(&admission).await?.ok_or_else(required)?;
             if reads.placement.mark_w().unwrap_or(0) < position {
-                reads.mark(version).await?;
+                self.handle.mark_rounds.mark_for(&reads, version, principal).await?;
                 reads = self.handle.shard_reads_under(&admission).await?.ok_or_else(required)?;
             }
             let incarnation = reads.placement.mark_fold_state().incarnation().marker_lsn;

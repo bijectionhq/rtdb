@@ -7096,7 +7096,7 @@ class ShellTests(unittest.TestCase):
             ("a remote participant is read at its durable end, above its root's frontier",
              "own_tail(log, shard, listed.frontier, limit)", "own_tail(log, shard, Version(0), limit)"),
             ("the X2 answer for a remote participant is home's, after home's Mark",
-             "    port.mark(v).await?;\n    port.completeness(shard, v).await", "    port.completeness(shard, v).await"),
+             "    port.mark(v, None).await?;\n    port.completeness(shard, v).await", "    port.completeness(shard, v).await"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(
@@ -11799,7 +11799,7 @@ class ShellTests(unittest.TestCase):
             ("a Mark is written at lease extension, and the lease is durable with it before any grant above it",
              "self.write_mark(Some(lease)).await", "self.write_mark(None).await"),
             ("on demand a reader's ask waits for a durable Mark at or above its version, clamped to what was granted",
-             "let through = through.min(state.sequencer.last());", "let through = through;"),
+             "let target = through.min(self.lock().sequencer.last());", "let target = through;"),
             ("one Mark is in flight at a time: every trigger inside it is coalesced into it",
              "        if state.marks.in_flight() {\n            return Err(mark_in_flight());\n        }\n", ""),
             ("the backstop runs only while a registration is live and ends with the last one",
@@ -17495,6 +17495,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("span-admission", law, original, mutants)
 
+    def test_r79_mark_admission_counts_principals_at_home_and_reuses_durable_marks(self):
+        for law, original, mutants in (
+            ('home binds the epoch-free principal before asking for a Mark (R79 §3.6)',
+             'let _turn = home.principal_marks.enter(principal)?;', ('',)),
+            ('on-demand admission checks its target against the durable Mark under the append lock (R79 §3.6)',
+             'if cover.is_some_and(|target| state.marks.durable_w() >= target) {', ('if false {', 'if cover.is_some_and(|target| state.marks.durable_w() > target) {')),
+            ('a remote Mark preserves its admitted principal digest (R79 §3.6)',
+             'endpoint.mark(Version(q.through), principal)', ('endpoint.mark(Version(q.through), None)',)),
+            ('a certified replica reads home’s head basis under a head certificate (R79 §3.5)',
+             '                TypedCut::Certified(min_cut)\n', ('                TypedCut::ExactApplied(min_cut)\n',)),
+        ):
+            self.check_rejected_replacements("mark-admission", law, original, mutants)
+
     def test_r79_cut_certificate_decodes_only_authenticated_wire_fields(self):
         for law, original, mutants in (
             ("wire decoding refuses the unauthenticated slots and binds every frame to both of its rows (R79 §3.3)",
@@ -21698,13 +21711,13 @@ class ShellTests(unittest.TestCase):
              "self.handle.admit_replica_read(None).await?\n                    }",
              ("unmasked_admission\n                    }",)),
             ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
-             "TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) => {",
+             "TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::Certified(min_cut) => {",
              ("TypedCut::AtLeast(min_cut) => {",)),
             ("a replica read answers at its own bound, never at the replica's head",
              "ReplicaCut::Exact(_) => TypedCut::ExactApplied(min_cut),",
              ("ReplicaCut::Exact(_) => TypedCut::Head,", "ReplicaCut::Exact(position) => TypedCut::Exact(position),")),
             ("a replica read answers at its own bound, never at the replica's head",
-             "                TypedCut::ExactApplied(min_cut)\n            }",
+             "                TypedCut::Certified(min_cut)\n            }",
              ("                TypedCut::AtLeast(min_cut)\n            }", "                TypedCut::Head\n            }")),
             ("a replica read answers at its own bound, never at the replica's head",
              "if basis.database_id() != self.database_id() {",
@@ -21716,8 +21729,8 @@ class ShellTests(unittest.TestCase):
              "ReadConsistency::of(request.writer_epoch, at.exact(), at.at_least()) else {",
              ("ReadConsistency::of(None, at.exact(), at.at_least()) else {",)),
             ("a replica-bound call answers only the bounded read it was bound to",
-             "attachment.adapter_read_replica(queries, *read, until, read_evidence, &scope, &self.cancellation, request.work.clone()).await",
-             ("attachment.adapter_read(queries, request.at, read_evidence, &scope, &self.cancellation, request.work.clone()).await",)),
+             "attachment.adapter_read_replica(queries, *read, until, read_evidence, authority, &self.cancellation, request.work.clone()).await",
+             ("attachment.adapter_read(queries, request.at, read_evidence, authority, &self.cancellation, request.work.clone()).await",)),
             ("a followed handle is handed out only for a bounded read",
              "pub async fn reader(&self, db_id: DatabaseId, _read: &ReplicaRead) -> Result<Arc<DatabaseHandle>> {",
              ("pub async fn reader(&self, db_id: DatabaseId) -> Result<Arc<DatabaseHandle>> {",)),
@@ -21757,8 +21770,8 @@ class ShellTests(unittest.TestCase):
         for original, replacements in (
             ("let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;", ("let admission = unchecked;",)),
             ("self.handle.admitted_head(min_cut.position, min_cut.until).await?;", ("",)),
-            ("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) => Some(position),",
-             ("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) => None,",)),
+            ("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) | TypedCut::Certified(MinCut { position, .. }) => Some(position),",
+             ("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) | TypedCut::Certified(MinCut { position, .. }) => None,",)),
         ):
             self.check_rejected_replacements("certified-read-index", law, original, replacements)
 
@@ -23179,7 +23192,7 @@ class ShellTests(unittest.TestCase):
              "request.require_database(database).map_err(read_index_refusal)?;",
              ("",)),
             ("certified reads count once after writer and attachment validation",
-             "if index.basis().database_id() != database.0 {",
+             "if index.database_id() != database.0 {",
              ("if false {",)),
             ("the relayed read index binds its returned cut to the admitted database",
              "request.require_database(DatabaseId(cut.database_id())).map_err(read_index_refusal)?;",
@@ -23195,11 +23208,11 @@ class ShellTests(unittest.TestCase):
              "                service.check_certified_delivery(&admitted, &database).await?;\n                service.check_read",
              ("                service.check_read",)),
             ("the certifying call checks the caller and passes managed scope into its one round",
-             "    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_writer::ReadIndex> {\n"
+             "    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {\n"
              "        self.check_reader_authority().await?;",
-             ("    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_writer::ReadIndex> {\n"
+             ("    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {\n"
               "        self.bound_scope().await?;",
-              "    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_writer::ReadIndex> {")),
+              "    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {")),
             ("the relay rotates only inside the demand-sized follower prefix",
              "        placed.truncate(width);",
              ("",)),

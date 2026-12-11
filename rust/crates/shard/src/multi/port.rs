@@ -74,7 +74,7 @@ pub trait CoordinationPort: OwnerPort {
     /// Asks home for a durable Mark (SHARD-v2 §3, on demand) whose `w` is at or above `through`: every grant at or below
     /// `through` is then accounted for in home's log, which a reader that sees only logs proves a shard complete from
     /// (V5'). Returns the `w` of the newest durable Mark. A port that writes no Mark answers at once.
-    async fn mark(&self, through: Version) -> Result<Version> { Ok(through) }
+    async fn mark(&self, through: Version, _principal: Option<[u8; 32]>) -> Result<Version> { Ok(through) }
 
     /// Makes the deadline slots of the rows `moved` holds in the database this port appends to exactly `slots`, the
     /// giver's (SHARD-v2 R12, SHARD-v1 V8): the receiver's `Adopted` follows it, so a place's deadlines arrive with the

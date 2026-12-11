@@ -337,7 +337,7 @@ impl DataService {
         let database = reading.database_id();
         request.require_database(database).map_err(read_index_refusal)?;
         let index = run(admitted, reading.certify_read_index(), RefusalEffect::NotApplied).await?.map_err(read_index_refusal)?;
-        if index.basis().database_id() != database.0 {
+        if index.database_id() != database.0 {
             return Err(internal_status("The writer certified another database", RefusalEffect::NotApplied));
         }
         let covering_seal = if request.want_covering_seal {
@@ -348,7 +348,7 @@ impl DataService {
         self.check_read(admitted, reading.database())?;
         let fanout = routing.count_certified(database, self.0.monotonic.now());
         Ok(proto::ReadIndexReply {
-            cut: Some(proto::Cut { database_id: to_wire(database), position: index.basis().position(), time_micros: None }),
+            cut: Some(proto::Cut { database_id: to_wire(database), position: index.position(), time_micros: None }),
             followers: fanout.width.get(),
             ticket: fanout.ticket,
             covering_seal,

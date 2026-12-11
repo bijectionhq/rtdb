@@ -107,6 +107,7 @@ pub struct Home {
     stream: FrameCoordinates,
     state: Mutex<HomeState>,
     spans: Arc<span::SpanQueue>,
+    principal_marks: super::reads::certified::PrincipalRounds,
     resumed_through: Version,
     /// The number of global records committed, which a gated grant waits on.
     globals_committed: watch::Sender<u64>,
@@ -632,6 +633,7 @@ impl Home {
             log,
             stream,
             spans: span::SpanQueue::new(),
+            principal_marks: Default::default(),
             resumed_through: last,
             state: Mutex::new(HomeState {
                 sequencer: Sequencer::home(home_epoch, last),
@@ -2408,9 +2410,18 @@ impl ShardPort for Home {
         }
     }
 
-    async fn mark(&self, through: Version) -> Result<Version> {
+    async fn mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version> {
         let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a reader asked for a Mark"))?;
-        home.mark_through(through).await
+        let target = {
+            let state = home.lock();
+            let target = through.min(state.sequencer.last());
+            if state.marks.durable_w() >= target {
+                return Ok(state.marks.durable_w());
+            }
+            target
+        };
+        let _turn = home.principal_marks.enter(principal)?;
+        home.mark_through(target).await
     }
 
     async fn register(&self, held: Option<u64>) -> Result<Registration> {

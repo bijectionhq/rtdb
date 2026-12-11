@@ -1110,3 +1110,23 @@ surface ReadSurface {
 -- A time basis distinguishes an absent time from the Unix epoch.
 -- A history pin retains a cut, and a recorded answer retains authenticated read evidence.
 -- Legal-hold copies and their erasure attachments have their own lifecycle.
+
+
+entity OnDemandMark {
+    -- R79 §3.6: epoch-free principals share the certification rounds of one database.
+    -- A placed head read takes its cut from home.
+    -- Home appends no Mark when its newest durable Mark already covers the requested cut.
+    epoch_free: Boolean
+    rounds_held_by_principal: Integer
+    requested_version: Integer
+    durable_mark_through: Integer
+    appended_mark: Boolean
+
+    invariant AtMostOneEpochFreeRound {
+        epoch_free implies rounds_held_by_principal <= 1
+    }
+
+    invariant CoveredReadAppendsNothing {
+        requested_version <= durable_mark_through implies not appended_mark
+    }
+}

@@ -175,7 +175,8 @@ async fn completeness(endpoint: Arc<HomeEndpoint>, q: pb::CompletenessRequest) -
 }
 
 async fn mark(endpoint: Arc<HomeEndpoint>, q: pb::MarkRequest) -> Result<pb::MarkReply> {
-    Ok(pb::MarkReply { w: endpoint.mark(Version(q.through)).await?.0, error: None })
+    let principal = q.principal.as_deref().map(|digest| digest.try_into().map_err(|_| malformed("valid Mark principal"))).transpose()?;
+    Ok(pb::MarkReply { w: endpoint.mark(Version(q.through), principal).await?.0, error: None })
 }
 
 async fn register(endpoint: Arc<HomeEndpoint>, q: pb::RegisterRequest) -> Result<pb::RegisterReply> {

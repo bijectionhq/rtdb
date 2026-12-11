@@ -3484,3 +3484,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   No reader invents a time where a legacy Mark or a resumed composer lacks a timed grant.
 - maps-to: R87 §2.3 R96 and V11, `spec/shard.allium` `MarkCarriesItsLineTime`, `verification/tla/MarkTimeFloor.tla`.
 - mutation-controls: Substitute the lease bound, drop the persisted time, or move an older floor to the current Mark.
+
+## R79 on-demand Mark admission
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home.rs`, `rust/crates/shard/src/multi/home/mark.rs`, `rust/crates/shard/src/multi/reads/certified.rs`, `rust/crates/shard-api/src/service.rs`.
+- obligation: at most one Mark round for an epoch-free principal at the current home, and a durable Mark covering the request prevents an append even after the caller raced an in-flight Mark.
+- maps-to: `spec/read.allium` `OnDemandMark`, SHARD-v2 R49 and R79 §3.6.
+- mutation-controls: omit the principal on the peer hop, omit the per-principal registration, or test coverage outside the append admission.

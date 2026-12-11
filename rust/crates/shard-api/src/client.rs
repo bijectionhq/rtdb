@@ -183,8 +183,8 @@ impl HomeSide for GrpcHome {
         Ok(reply.complete)
     }
 
-    async fn mark(&self, through: Version) -> Result<Version> {
-        let reply: pb::MarkReply = self.call(paths::MARK, pb::MarkRequest { through: through.0 }).await?;
+    async fn mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version> {
+        let reply: pb::MarkReply = self.call(paths::MARK, pb::MarkRequest { through: through.0, principal: principal.map(|digest| digest.to_vec()) }).await?;
         Ok(Version(reply.w))
     }
 

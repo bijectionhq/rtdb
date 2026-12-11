@@ -109,7 +109,7 @@ fn a_submit_answer_survives_the_wire() {
 async fn a_follower_marks_and_registers_over_the_wire() {
     let endpoint = endpoint();
     let home = client(&endpoint, CallerRole::Follower);
-    assert!(home.mark(Version(0)).await.unwrap() >= Version(0));
+    assert!(home.mark(Version(0), Some([2; 32])).await.unwrap() >= Version(0));
     let registered = home.register(None).await.unwrap();
     assert_eq!(registered.ttl, ATTACH_TTL);
     assert_eq!(home.register(Some(registered.id)).await.unwrap().id, registered.id, "a renewal keeps the registration");

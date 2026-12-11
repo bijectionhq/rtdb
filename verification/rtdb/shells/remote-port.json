@@ -65,7 +65,7 @@
       ],
       "require": {
         "a remote participant is read at its durable end, above its root's frontier": "own_tail\\(log, shard, listed\\.frontier, limit\\)",
-        "the X2 answer for a remote participant is home's, after home's Mark": "port\\.mark\\(v\\)\\.await\\?;\\s*port\\.completeness\\(shard, v\\)\\.await",
+        "the X2 answer for a remote participant is home's, after home's Mark": "port\\.mark\\(v, None\\)\\.await\\?;\\s*port\\.completeness\\(shard, v\\)\\.await",
         "a remote participant is read through its own database's read seat, not through a call to it": "self\\.databases\\.reader\\(stream\\.database\\(\\)\\)\\.await\\?"
       },
       "forbid": {

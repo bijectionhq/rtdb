@@ -41,7 +41,7 @@ impl<P: ShardPort + ?Sized> ShardPort for UnpublishedGate<P> {
 
     async fn moved_slots(&self, moved: &crate::MovedPlaces) -> Result<crate::DeadlineSlots> { self.port.moved_slots(moved).await }
 
-    async fn mark(&self, through: Version) -> Result<Version> { self.port.mark(through).await }
+    async fn mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version> { self.port.mark(through, principal).await }
 
     async fn register(&self, held: Option<u64>) -> Result<Registration> { self.port.register(held).await }
 

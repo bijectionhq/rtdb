@@ -429,6 +429,9 @@ The peer ReadIndex call checks the admitted database before certification and ch
 Ingress uses one decoded cut and query plan for local routing, authorization and reply checks.
 The ingress node asks the current writer on its local attachment or through the peer-only `Data.ReadIndex` RPC.
 The writer checks the caller's Read authority and any bound writer epoch, certifies one exact cut, and returns it with the database's follower fanout.
+For a placed database, home certifies the cut under a durable Mark.
+Requests share certification rounds, and an epoch-free principal can hold one outstanding round per database.
+A cut the newest durable Mark already covers needs no append.
 The writer checks the managed epoch and suspension in the same certification command under the probed tenure.
 The ingress relays the original query directly to a follower in that fanout using one `x-rtdb-read-index-bin` value, the 16-byte database ID followed by the unsigned 64-bit big-endian position.
 The header is admitted only on an authenticated same-pool relay.

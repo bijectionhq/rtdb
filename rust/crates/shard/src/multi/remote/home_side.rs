@@ -212,7 +212,7 @@ pub trait HomeSide: Send + Sync {
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded>;
     async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound>;
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool>;
-    async fn mark(&self, through: Version) -> Result<Version>;
+    async fn mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version>;
     async fn register(&self, held: Option<u64>) -> Result<Registration>;
 
     /// Tells home where `shard`'s own database lives, so it reads a coordinator's installed end and the stream after a
@@ -355,7 +355,7 @@ impl HomeSide for LocalHome {
         OwnerPort::stream_round(&*self.0, shard, epoch, home_epoch).await
     }
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { ShardPort::completeness(&*self.0, shard, through).await }
-    async fn mark(&self, through: Version) -> Result<Version> { ShardPort::mark(&*self.0, through).await }
+    async fn mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version> { ShardPort::mark(&*self.0, through, principal).await }
     async fn register(&self, held: Option<u64>) -> Result<Registration> { ShardPort::register(&*self.0, held).await }
 
     async fn attach(&self, shard: ShardId, _database: Uuid, log: Arc<dyn HomeLog>) -> Result<()> {
@@ -566,7 +566,7 @@ impl HomeSide for HomeEndpoint {
         self.local.stream_round(shard, epoch, home_epoch).await
     }
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.local.completeness(shard, through).await }
-    async fn mark(&self, through: Version) -> Result<Version> { self.local.mark(through).await }
+    async fn mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version> { self.local.mark(through, principal).await }
     async fn register(&self, held: Option<u64>) -> Result<Registration> { self.local.register(held).await }
     async fn attach(&self, shard: ShardId, database: Uuid, log: Arc<dyn HomeLog>) -> Result<()> {
         self.local.attach(shard, database, log).await
@@ -740,7 +740,7 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> {
         resending(self.attempts, || self.inner.completeness(shard, through)).await
     }
-    async fn mark(&self, through: Version) -> Result<Version> { resending(self.attempts, || self.inner.mark(through)).await }
+    async fn mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version> { resending(self.attempts, || self.inner.mark(through, principal)).await }
     async fn register(&self, held: Option<u64>) -> Result<Registration> {
         resending(self.attempts, || self.inner.register(held)).await
     }
@@ -868,7 +868,7 @@ impl crate::OwnerPort for RemoteShardPort {
 #[async_trait::async_trait]
 impl ShardPort for RemoteShardPort {
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home.completeness(shard, through).await }
-    async fn mark(&self, through: Version) -> Result<Version> { self.home.mark(through).await }
+    async fn mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version> { self.home.mark(through, principal).await }
     async fn register(&self, held: Option<u64>) -> Result<Registration> { self.home.register(held).await }
     async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
         self.home.take_read_lease(shards, at).await
@@ -968,7 +968,7 @@ impl HomeSide for LossyHome {
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> {
         lossy!(self, "completeness", self.inner.completeness(shard, through))
     }
-    async fn mark(&self, through: Version) -> Result<Version> { lossy!(self, "mark", self.inner.mark(through)) }
+    async fn mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version> { lossy!(self, "mark", self.inner.mark(through, principal)) }
     async fn register(&self, held: Option<u64>) -> Result<Registration> { lossy!(self, "register", self.inner.register(held)) }
     async fn attach(&self, shard: ShardId, database: Uuid, log: Arc<dyn HomeLog>) -> Result<()> {
         lossy!(self, "attach", self.inner.attach(shard, database, log))

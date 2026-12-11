@@ -276,9 +276,12 @@ impl Home {
     /// instant of the sequencer: `w` is the highest version granted, and every grant at or below it is accounted for
     /// (SHARD-v2 §3). Its lease is `lease`, or the one home holds. Refused [`MARK_IN_FLIGHT`]
     /// (rtdb_writer::errors::MARK_IN_FLIGHT) while another Mark is in flight.
-    fn begin_mark(self: &Arc<Self>, lease: Option<Lease>) -> Result<PendingGlobal> {
+    fn begin_mark(self: &Arc<Self>, lease: Option<Lease>, cover: Option<Version>) -> Result<Option<PendingGlobal>> {
         let mut guard = self.lock();
         let state = &mut *guard;
+        if cover.is_some_and(|target| state.marks.durable_w() >= target) {
+            return Ok(None);
+        }
         if state.marks.in_flight() {
             return Err(mark_in_flight());
         }
@@ -313,7 +316,7 @@ impl Home {
             w: w.0, lease_v, lease_t, lease_r, last_grant, issued, home_epoch: epoch.0, fold, time_floor,
         });
         drop(guard);
-        Ok(PendingGlobal::of(Arc::clone(self), version, record))
+        Ok(Some(PendingGlobal::of(Arc::clone(self), version, record)))
     }
 
     /// R79 §3.1: writes this home's tenure Mark before a grant, `to_owner` where it is to an owner other than home, where one
@@ -334,17 +337,22 @@ impl Home {
     /// Writes one Mark, waiting while another is in flight, and returns where it landed. `lease` extends the lease it
     /// carries (V7: the lease is durable before any grant above it).
     pub(super) async fn write_mark(self: &Arc<Self>, lease: Option<Lease>) -> Result<Bound> {
+        Ok(self.write_mark_covering(lease, None).await?.expect("an unconditional Mark appends"))
+    }
+
+    async fn write_mark_covering(self: &Arc<Self>, lease: Option<Lease>, cover: Option<Version>) -> Result<Option<Bound>> {
         let mut committed = self.globals_committed.subscribe();
         loop {
-            match self.begin_mark(lease) {
-                Ok(pending) => {
+            match self.begin_mark(lease, cover) {
+                Ok(None) => return Ok(None),
+                Ok(Some(pending)) => {
                     let landed = pending.commit().await;
                     if landed.is_err() {
                         self.lock().marks.failed();
                     }
                     self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
                     self.age_flush();
-                    return landed;
+                    return landed.map(Some);
                 }
                 Err(error) if error.code == rtdb_writer::errors::MARK_IN_FLIGHT => {
                     if committed.changed().await.is_err() {
@@ -361,25 +369,9 @@ impl Home {
     /// for. `through` above every version granted asks for the Mark that covers the last grant. Returns the `w` of the
     /// newest durable Mark.
     pub async fn mark_through(self: &Arc<Self>, through: Version) -> Result<Version> {
-        let mut committed = self.globals_committed.subscribe();
-        loop {
-            let (durable, inflight) = {
-                let state = self.lock();
-                let through = through.min(state.sequencer.last());
-                (state.marks.durable_w() >= through, state.marks.in_flight())
-            };
-            if durable {
-                return Ok(self.lock().marks.durable_w());
-            }
-            if inflight {
-                // Coalesced: the Mark in flight answers this ask too, or the next pass writes the one that does.
-                if committed.changed().await.is_err() {
-                    return Err(stopped("Home stopped while a reader waited for a Mark"));
-                }
-                continue;
-            }
-            self.write_mark(None).await?;
-        }
+        let target = through.min(self.lock().sequencer.last());
+        self.write_mark_covering(None, Some(target)).await?;
+        Ok(self.lock().marks.durable_w())
     }
 
     /// Registers a follower or a feed with home (SHARD-v2 §3): while any registration is live and some grant is

@@ -623,7 +623,7 @@ impl ShardPort for OwnLogPort {
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home().completeness(shard, through).await }
 
-    async fn mark(&self, through: Version) -> Result<Version> { self.home().mark(through).await }
+    async fn mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version> { self.home().mark(through, principal).await }
 
     async fn register(&self, held: Option<u64>) -> Result<Registration> { self.home().register(held).await }
 

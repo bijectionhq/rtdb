@@ -271,7 +271,7 @@ async fn a_follower_port_reads_reaction_custody_through_home() {
 async fn a_follower_port_marks_and_registers_and_owns_no_stream() {
     let remote = staged_remote(2).await;
     let port = RemoteShardPort::new(remote.home_side());
-    assert!(port.mark(Version(0)).await.unwrap() >= Version(0));
+    assert!(port.mark(Version(0), None).await.unwrap() >= Version(0));
     assert!(port.register(None).await.is_ok());
     let refused = port.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap_err();
     assert_eq!(refused.kind, rtdb_writer::errors::SHARD_UNSUPPORTED.kind);

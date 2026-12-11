@@ -1010,6 +1010,21 @@ async fn the_mark_time_floor_is_the_last_timed_grant_and_survives_the_checkpoint
 /// SHARD-v2 §3: the backstop writes a Mark every `mark_backstop`, but only while a follower or feed registration is live and
 /// some grant is unaccounted for; a registration that ends stops it, and an idle database is never marked.
 #[tokio::test]
+async fn an_epoch_free_read_at_a_durable_mark_appends_nothing() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let at = database.home.certified_cut().await.unwrap();
+    let before = database.log.frames().len();
+    let (a, b) = tokio::join!(
+        database.home.mark(at, Some([1; 32])),
+        database.home.mark(at, Some([2; 32])),
+    );
+    assert!(a.unwrap() >= at);
+    assert!(b.unwrap() >= at);
+    assert_eq!(database.log.frames().len(), before);
+}
+
+#[tokio::test]
 async fn the_backstop_writes_a_mark_only_while_a_registration_is_live_and_a_grant_is_unaccounted_for() {
     let database = Database::new();
     database.home.set_mark_backstop(std::time::Duration::from_millis(20));

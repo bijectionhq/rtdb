@@ -235,6 +235,8 @@ message CompletenessReply {
 
 message MarkRequest {
   uint64 through = 1;
+  // R79: admitted epoch-free principal, bounded by the current home.
+  optional bytes principal = 2;
 }
 
 message MarkReply {

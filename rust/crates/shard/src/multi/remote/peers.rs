@@ -172,7 +172,7 @@ impl RemotePeers {
 /// The one path a coordinator takes to ask it, for a participant in process or on another machine
 /// ([`RemotePeers::answers`], and a cross-shard decision's read of a participant).
 pub async fn answers(port: &dyn ShardPort, shard: ShardId, v: Version) -> Result<bool> {
-    port.mark(v).await?;
+    port.mark(v, None).await?;
     port.completeness(shard, v).await
 }
 

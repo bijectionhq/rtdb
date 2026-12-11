@@ -276,6 +276,13 @@ impl<D: Serves> Call<D> {
         Ok(())
     }
 
+    fn mark_principal(&self) -> Option<[u8; 32]> {
+        self.writer_epoch.is_none().then(|| match self.principal.user_id() {
+            Some(user) => rtdb_typed::submit::principal_digest(user),
+            None => self.principal.receipt_namespace().into_bytes(),
+        })
+    }
+
     pub(crate) fn database_id(&self) -> DatabaseId { DatabaseId(self.attachment().database_id()) }
 
     /// The database the call is bound to.
@@ -321,13 +328,13 @@ pub(crate) struct AdapterRead {
 }
 
 impl ReadCall {
-    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_writer::ReadIndex> {
+    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {
         self.check_reader_authority().await?;
         let scope = self.writer_epoch.map(|epoch| rtdb_writer::ReadIndexScope {
             epoch: WriterEpoch(epoch),
             pool: self.principal.capability().map(|capability| capability.pool().as_str().to_owned()),
         });
-        self.attachment().handle().certify_read_index(scope).await.map_err(|error| refusal_of(&error))
+        self.attachment().adapter_read_index(scope, self.mark_principal()).await.map_err(|error| refusal_of(&error))
     }
 
     pub(crate) async fn covering_seal(&self) -> Option<proto::SealEvidence> {
@@ -396,6 +403,7 @@ impl ReadCall {
         };
         let until = self.monotonic.now().saturating_add(request.wait);
         let scope = self.principal.reader_scope(self.database.name());
+        let authority = rtdb_database::serving::AdapterReadAuthority { scope: &scope, mark_principal: self.mark_principal() };
         let ((read, view), speculative) = match (&self.database, at) {
             (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {})),
             (Reading::Catalog(_), typed_wire::ReadAt::Speculative) => {
@@ -408,16 +416,16 @@ impl ReadCall {
                 }))
             }
             (Reading::Replica { attachment, read, .. }, _) => {
-                (attachment.adapter_read_replica(queries, *read, until, read_evidence, &scope, &self.cancellation, request.work.clone()).await
+                (attachment.adapter_read_replica(queries, *read, until, read_evidence, authority, &self.cancellation, request.work.clone()).await
                     .map_err(retained_refusal)?, None)
             }
             (Reading::Catalog(_), typed_wire::ReadAt::AtLeast(position)) => {
                 let min_cut = MinCut { position, until };
-                (self.attachment().adapter_read_at_least(queries, min_cut, read_evidence, &scope, &self.cancellation, request.work.clone()).await
+                (self.attachment().adapter_read_at_least(queries, min_cut, read_evidence, authority, &self.cancellation, request.work.clone()).await
                     .map_err(|error| read_cut_refusal(database, None, &error))?, None)
             }
             (Reading::Catalog(_), typed_wire::ReadAt::Head | typed_wire::ReadAt::Exact(_)) => {
-                (self.attachment().adapter_read(queries, at.exact(), read_evidence, &scope, &self.cancellation, request.work.clone()).await
+                (self.attachment().adapter_read(queries, at.exact(), read_evidence, authority, &self.cancellation, request.work.clone()).await
                     .map_err(retained_refusal)?, None)
             }
         };
@@ -652,7 +660,7 @@ impl ReadCall {
                 } else {
                     ReadKind::Feed { after: request.after }
                 };
-                let certificate = self.attachment().adapter_certificate(through.position, &selection, &kind).await
+                let certificate = self.attachment().adapter_certificate(through.position, &selection, &kind, self.mark_principal()).await
                     .map_err(|error| read_cut_refusal(database, Some(through.position), &error))?;
                 page.certificate = Some(rtdb_adapter_api::evidence::certificate::encode(&certificate)
                     .map_err(|error| read_cut_refusal(database, Some(through.position), &error))?);

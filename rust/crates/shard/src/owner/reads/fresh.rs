@@ -313,7 +313,7 @@ impl ShardReader {
     /// Asks home for a durable Mark at or above `through` (SHARD-v2 §3, on demand): what a feed or follower that sees
     /// only logs waits for before it proves this shard complete through `through`. Returns the `w` of the newest durable
     /// Mark.
-    pub async fn mark(&self, through: Version) -> Result<Version> { self.port.mark(through).await }
+    pub async fn mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version> { self.port.mark(through, principal).await }
 
     /// Waits until the writer applies a version above `seen`: what wakes a change feed's long poll on this shard's
     /// progress (SHARD-v1 §4).
@@ -850,9 +850,9 @@ impl ShardReads {
     /// Asks home for a durable Mark at or above `through` (SHARD-v2 §3, on demand): what a follower or a feed that sees
     /// only logs needs before it proves every shard complete through `through`. Returns the `w` of the newest durable
     /// Mark; refused Busy ([`SHARD_INCOMPLETE`]) where no writer runs here to ask home through.
-    pub async fn mark(&self, through: Version) -> Result<Version> {
+    pub async fn mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version> {
         let reader = self.readers.values().next().ok_or_else(|| not_running(ShardId::HOME))?;
-        reader.mark(through).await
+        reader.mark(through, principal).await
     }
 
     /// The history floor in force now across the shards this runtime serves: the highest raise any of them has folded
