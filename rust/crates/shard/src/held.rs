@@ -227,6 +227,22 @@ mod tests {
         assert!(resting.redeem(placed).await.is_err(), "a placed record is judged through its own premise");
     }
 
+    /// ix-placeset SHARD handoff: a certified reader judges a placed record over the heads it follows by the one rule a writer at
+    /// rest uses; a joined record that carries no admitted dependencies is refused, never judged premise-free. Written unrun; the
+    /// head is the guessed empty fixture above.
+    #[tokio::test]
+    async fn a_certified_reader_judges_a_placed_record_over_the_heads_it_follows() {
+        let (custody, _databases) = custody();
+        let address = custody.hold(5, parts()).await.unwrap();
+        let (manifest, record) = custody.redeem(address).await.unwrap();
+        let followed = vec![(ShardId::HOME, HeadState::empty(
+            rtdb_value::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]), &rtdb_unit_store::memory::writer(),
+            rtdb_fold_persisted::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+            rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
+        ), Version(5))];
+        assert!(judge_held_record(&manifest, &record, followed.iter().map(|(_, head, _)| head)).is_err());
+    }
+
     /// SHARD-v2 R42: a set survives the retirement of an owner it names: home adopts the owner's part before its database is
     /// swept, and the adopted part lapses with home's floor. Written unrun.
     #[tokio::test]
