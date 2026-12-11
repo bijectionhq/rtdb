@@ -22,6 +22,8 @@ Usage: rtdb --build-info\n\
        rtdb grant-root remove OPERATOR --control ADDR --version N --root ID\n\
        rtdb source-credential --config FILE --name NAME --credential-file FILE\n\
        rtdb due-signing-key --config FILE --cell CELL --pool POOL --version N\n\
+       rtdb bind-pool-domain --config FILE --pool POOL\n\
+       rtdb pool-domains --config FILE --pools POOL[,POOL...]\n\
        rtdb iam-policy cell|pool\n\n\
 `run` runs the process its configuration document names: a node, worker, read follower, ingress (the edge) or control\n\
 process, on the deployment the same document names, cloud or local. The document is YAML:\n\
@@ -58,6 +60,9 @@ source binding's credential reference gives; it replaces what NAME held. It runs
 write role, never over the wire: a source's credential never travels in a lifecycle request.\n\
 due-signing-key provisions or rotates the pool's wrapped due-ticket signing key at the pool signer's next version.\n\
 Run it with the operator's register and due-signing key-home grants.\n\
+bind-pool-domain creates the pool's permanent storage-domain binding from the deployment in FILE.\n\
+On AWS, run it under the home control role before deploying the pool.\n\
+pool-domains reads each requested pool's binding and prints the cell's node_pools Terraform input as JSON.\n\
 A node terminates client TLS on its client port (default 6432, on the IP of its peer listener) with the cell's client\n\
 certificate. The edge holds no certificate: it reads the SNI of each client's ClientHello and splices the TCP stream to\n\
 a node's client port. pgwire clients use direct TLS (sslnegotiation=direct); Flight SQL clients use ALPN h2.\n";
@@ -82,6 +87,8 @@ impl Arguments {
             "grant-root remove" => (&["control", "version", "root"], true),
             "source-credential" => (&["config", "name", "credential-file"], false),
             "due-signing-key" => (&["config", "cell", "pool", "version"], false),
+            "bind-pool-domain" => (&["config", "pool"], false),
+            "pool-domains" => (&["config", "pools"], false),
             _ => return Err(usage(format!("Unknown command {command}"))),
         };
         let mut flags = BTreeMap::new();

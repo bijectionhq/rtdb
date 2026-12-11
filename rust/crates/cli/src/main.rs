@@ -119,6 +119,15 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         }
         "source-credential" => source_credential(&arguments, &effects).await,
         "due-signing-key" => due_signing_key(&arguments, &effects).await,
+        "bind-pool-domain" => providers::bind_pool_domain(
+            &arguments.config()?.deployment, arguments.required("pool")?, &effects,
+        ).await,
+        "pool-domains" => {
+            let bindings = providers::pool_domains(
+                &arguments.config()?.deployment, arguments.required("pools")?.split(','), &effects,
+            ).await?;
+            print(&serde_json::json!({"node_pools": bindings}))
+        }
         _ => Err(usage(format!("Unknown command {command}"))),
     }
 }

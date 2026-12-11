@@ -28,6 +28,7 @@ mod keepers;
 mod registers;
 
 pub use keepers::{KeeperTransport, keeper_zones};
+pub use registers::{bind_pool_domain, pool_domains};
 
 #[cfg(test)]
 mod tests;

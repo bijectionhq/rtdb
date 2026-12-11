@@ -16,6 +16,7 @@ variable "cell" {
     registers_arn             = string
     node_roles                = string
     domain                    = string
+    node_pools                = map(string)
     key_homes                 = list(string)
     deployment                = string
     trust                     = string
@@ -25,6 +26,13 @@ variable "cell" {
     grants                    = object({ node = string, worker = string, follower = string, node_disposal = string })
     client_hostname           = string
   })
+  validation {
+    condition = alltrue([for pool, domain in var.cell.node_pools :
+      can(regex("^[a-z0-9-]{1,63}$", pool)) && !contains(["control", "keepers"], pool) &&
+      can(regex("^[a-z0-9-]{1,63}$", domain))
+    ])
+    error_message = "The cell's node_pools must contain valid data-pool and storage-domain names."
+  }
 }
 
 variable "cell_account_cluster_arn" {
@@ -59,6 +67,10 @@ variable "pool" {
   validation {
     condition     = length("rtdb.${var.cell.cell}.${var.pool}.follower") <= 64
     error_message = "Shorten the pool name so that rtdb.<cell>.<pool>.follower fits an IAM role name (64 characters)."
+  }
+  validation {
+    condition     = lookup(var.cell.node_pools, var.pool, null) == var.cell.domain
+    error_message = "Provision PoolDomain for this pool in the cell's storage domain and refresh the cell's node_pools."
   }
 }
 

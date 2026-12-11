@@ -3,15 +3,17 @@
 # registers bucket policy recognises every pool's node role by the pattern `rtdb.<cell>.*.node`.
 #
 # Each role carries the cell's storage grants for its process role (rtdb-cell grants.tf, passed in `cell.grants`),
-# which name the storage domain and never a pool, and the statements scoped to this pool alone: its registers
+# which name the storage domain and never a pool, and the statements scoped to this pool: its registers
 # (`rtdb iam-policy pool`, rendered over this pool), its due signing keys and its retry receipts.
+# A node also swaps heads within its storage domain under an ETag.
 
 locals {
   registers_policy = jsondecode(templatefile("${path.module}/registers-policy.json.tftpl", {
-    registers = var.cell.registers_arn
-    cell      = local.cell
-    domain    = var.cell.domain
-    pool      = var.pool
+    registers  = var.cell.registers_arn
+    cell       = local.cell
+    domain     = var.cell.domain
+    pool       = var.pool
+    node_pools = var.cell.node_pools
   }))
   task_trust = jsonencode({
     Version   = "2012-10-17"

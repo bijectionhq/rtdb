@@ -38,6 +38,7 @@ variables {
     registers_arn  = "arn:aws:s3:::rtdb-test-reg-123456789012-eu-north-1"
     node_roles     = "arn:aws:iam::123456789012:role/rtdb.cell-a.*.node"
     domain         = "main"
+    node_pools     = { app = "main", peer = "main", isolated = "elsewhere", m-234567890123-app = "main" }
     key_homes      = ["arn:aws:s3:::rtdb-test-keys-123456789012-eu-north-1/keys/main", "arn:aws:s3:::rtdb-test-keys-123456789012-eu-west-1/keys/main"]
     deployment     = "deployment:\n  cloud:\n    domain: main\n    metrics: {namespace: rtdb.test.metrics}\n"
     trust          = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
@@ -121,6 +122,21 @@ run "a_pool_can_disable_parking_writers_with_running_sources" {
   }
 }
 
+run "a_node_creates_its_own_heads_and_swaps_only_in_its_domain" {
+  command = apply
+  assert {
+    condition = (
+      toset(local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadCreate")].Resource) ==
+      toset(["${var.cell.registers_arn}/head/app/*"]) &&
+      toset(local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadSwap")].Resource) ==
+      toset([for pool in ["app", "peer", "m-234567890123-app"] : "${var.cell.registers_arn}/head/${pool}/*"]) &&
+      local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadCreate")].Condition.StringEquals["s3:if-none-match"] == "*" &&
+      local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadSwap")].Condition.Null["s3:if-match"] == "false"
+    )
+    error_message = "Head creates require absence in the node's pool and swaps require an ETag within the node's domain."
+  }
+}
+
 run "a_pool_root_writes_only_its_own_pool" {
   command = apply
   assert {
@@ -155,6 +171,14 @@ run "a_pool_named_keepers_is_refused" {
   command = plan
   variables {
     pool = "keepers"
+  }
+  expect_failures = [var.pool]
+}
+
+run "a_pool_in_another_storage_domain_is_refused" {
+  command = plan
+  variables {
+    pool = "isolated"
   }
   expect_failures = [var.pool]
 }

@@ -9,7 +9,11 @@ const CONTROL_ROLE: &str = "arn:aws:iam::1:role/rtdb.c1.control";
 const NODE_ROLES: &str = "arn:aws:iam::1:role/rtdb.c1.*.node";
 
 fn facts(pool: Option<&str>) -> Facts {
-    Facts { registers: REGISTERS.into(), cell: "c1".into(), domain: "d1".into(), pool: pool.map(Into::into), node_roles: NODE_ROLES.into(), control_role: CONTROL_ROLE.into() }
+    Facts {
+        registers: REGISTERS.into(), cell: "c1".into(), domain: "d1".into(), pool: pool.map(Into::into),
+        node_pools: [("p1".into(), "d1".into()), ("p2".into(), "d1".into()), ("p3".into(), "d2".into())].into(),
+        node_roles: NODE_ROLES.into(), control_role: CONTROL_ROLE.into(),
+    }
 }
 
 /// A section rendered in its own root: a pool's sections over `pool`, the cell's over none.
@@ -216,12 +220,14 @@ fn the_break_glass_statement_deletes_exactly_every_pools_domain_binding() {
 }
 
 #[test]
-fn the_cell_root_names_no_pool() {
+fn the_cell_root_uses_pool_names_only_for_the_member_head_swap() {
     let template = terraform_template(Root::Cell);
-    assert!(!template.contains("pools"), "{template}");
-    for (_, statements) in concrete(Root::Cell, &facts(None)).as_object().expect("sections") {
+    assert_eq!(template.matches("node_pools").count(), 1);
+    for (name, statements) in concrete(Root::Cell, &facts(None)).as_object().expect("sections") {
+        if name == "member_head_swap" { continue; }
         for statement in statements.as_array().expect("a statement list") {
-            assert!(!statement.to_string().contains("rtdb.c1.p"), "{statement}");
+            let statement = statement.to_string();
+            assert!(!["/p1/", "/p2/", "/p3/"].into_iter().any(|name| statement.contains(name)), "{statement}");
         }
     }
 }
@@ -233,7 +239,7 @@ fn every_section_is_rendered_in_exactly_one_root() {
         names.sort();
         names
     };
-    assert_eq!(names(Root::Cell), ["bucket", "control", "control_break_glass", "ingress", "issuer", "member_follower", "member_node", "member_worker"]);
+    assert_eq!(names(Root::Cell), ["bucket", "control", "control_break_glass", "ingress", "issuer", "member_follower", "member_head_swap", "member_node", "member_worker"]);
     assert_eq!(names(Root::Pool), ["follower", "node", "worker"]);
     for principal in Principal::ALL {
         assert_eq!(Root::parse(Root::of(principal).as_str()), Some(Root::of(principal)));
@@ -246,8 +252,49 @@ fn member_resource_grants_use_the_same_scope_as_pool_identity_grants() {
     let pool = concrete(Root::Pool, &facts(Some("${aws:PrincipalTag/rtdb_pool}")));
     for role in ["node", "worker", "follower"] {
         let section = format!("member_{role}");
-        assert_eq!(cell[section.as_str()], pool[role]);
+        let mut statements = cell[section.as_str()].as_array().unwrap().clone();
+        if role == "node" {
+            statements.extend(cell["member_head_swap"].as_array().unwrap().iter().cloned());
+        }
+        assert_eq!(&statements, pool[role].as_array().unwrap());
     }
+}
+
+#[test]
+fn logkeeper_heads_are_created_locally_and_swapped_only_within_the_nodes_domain() {
+    let node = section(Some("p1"), "node");
+    let read = statement(&node, "NodeKeeperHeadsAndHints");
+    assert_eq!(strings(&read["Action"]), ["s3:GetObject"]);
+    assert!(strings(&read["Resource"]).iter().any(|resource| covers(resource, &format!("{REGISTERS}/head/p3/db"))));
+
+    for (pool, expected) in [("p1", vec!["NodeKeeperHeadCreate", "NodeKeeperHeadSwap"]), ("p2", vec!["NodeKeeperHeadSwap"]), ("p3", vec![])] {
+        let key = format!("{REGISTERS}/head/{pool}/db");
+        let writes = node.iter().filter(|statement| {
+            statement["Effect"] == "Allow"
+                && strings(&statement["Action"]).iter().any(|action| action == "s3:*" || action == "s3:PutObject" || action.starts_with("s3:Delete"))
+                && strings(&statement["Resource"]).iter().any(|resource| covers(resource, &key))
+        }).map(|statement| statement["Sid"].as_str().unwrap()).collect::<Vec<_>>();
+        assert_eq!(writes, expected, "{pool}");
+    }
+    assert_eq!(statement(&node, "NodeKeeperHeadCreate")["Condition"], json!({"StringEquals": {"s3:if-none-match": "*"}}));
+    assert_eq!(statement(&node, "NodeKeeperHeadSwap")["Condition"], json!({"Null": {"s3:if-match": "false"}}));
+}
+
+#[test]
+fn the_pool_domain_head_boundary_uses_a_control_owned_create_only_binding() {
+    let control = section(None, "control");
+    let bucket = section(None, "bucket");
+    let bind = statement(&control, "BindPoolDomain");
+    let read = statement(&control, "ReadPoolDomain");
+    let deny_writes = statement(&bucket, "DenyForeignPoolDomainWrites");
+    let deny_swap = statement(&bucket, "DenyPoolDomainSwap");
+    assert_eq!(bind["Condition"], json!({"StringEquals": {"s3:if-none-match": "*"}}));
+    assert_eq!(deny_writes["Condition"], json!({"ArnNotEquals": {"aws:PrincipalArn": CONTROL_ROLE}}));
+    assert_eq!(deny_swap["Condition"], json!({"Null": {"s3:if-match": "false"}}));
+    assert_eq!(read["Resource"], bind["Resource"]);
+    assert_eq!(read["Action"], json!(["s3:GetObject"]));
+    assert_eq!(deny_writes["Resource"], bind["Resource"]);
+    assert_eq!(deny_swap["Resource"], bind["Resource"]);
 }
 
 #[test]

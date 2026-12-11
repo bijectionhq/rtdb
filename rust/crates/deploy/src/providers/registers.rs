@@ -1,12 +1,51 @@
 //! The cell's registers in an S3 bucket: compare-and-set over the provider's register space.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_blob::StorageRoot;
+use rtdb_cell::records::{ControlRecords, Pool};
 use rtdb_effects::Effects;
-use rtdb_value::error::Result;
+use rtdb_identity::subject::logkeeper::KEEPERS_POOL;
+use rtdb_store::register::Domain;
+use rtdb_value::{error::{Anomaly, Result}, names::{DomainName, PoolName}};
 
-use crate::deployment::S3Location;
+use crate::deployment::{Deployment, S3Location};
+
+/// Binds a pool before its AWS task roles or service can use the cell's domain.
+pub async fn bind_pool_domain(deployment: &Deployment, name: &str, effects: &Effects) -> Result<()> {
+    let pool = data_pool(name)?;
+    let domain = DomainName::try_from(deployment.domain().to_owned())?;
+    let records = ControlRecords::new(super::register_store(deployment, effects).await?);
+    records.bind_pool_domain(&pool, &Domain::new(domain.as_str())).await
+}
+
+/// Reads the durable bindings for the pools included in an IAM deployment.
+pub async fn pool_domains<'a>(
+    deployment: &Deployment, names: impl IntoIterator<Item = &'a str>, effects: &Effects,
+) -> Result<BTreeMap<String, DomainName>> {
+    let pools = names.into_iter().map(data_pool).collect::<Result<Vec<_>>>()?;
+    let records = ControlRecords::new(super::register_store(deployment, effects).await?);
+    bound_domains(&records, pools).await
+}
+
+fn data_pool(name: &str) -> Result<Pool> {
+    let pool = PoolName::try_from(name.to_owned())?;
+    if pool.as_str() == KEEPERS_POOL {
+        return Err(Anomaly::from_code(rtdb_value::errors::INVALID_POOL_NAME, "keepers is reserved for Logkeeper"));
+    }
+    Ok(Pool::new(pool.as_str()))
+}
+
+async fn bound_domains(records: &ControlRecords, pools: Vec<Pool>) -> Result<BTreeMap<String, DomainName>> {
+    let mut bindings = BTreeMap::new();
+    for pool in pools {
+        let domain = records.pool_domain(&pool).await?.ok_or_else(|| {
+            Anomaly::from_code(rtdb_cell::errors::POOL_DOMAIN, format!("Pool {pool} has no storage domain binding"))
+        })?;
+        bindings.insert(pool.to_string(), DomainName::try_from(domain.0)?);
+    }
+    Ok(bindings)
+}
 
 /// The registers under `location`, with conditional puts.
 pub(super) async fn s3(location: &S3Location, effects: &Effects) -> Result<rtdb_blob::RegisterSpace> {
@@ -22,4 +61,33 @@ pub(super) async fn s3(location: &S3Location, effects: &Effects) -> Result<rtdb_
     };
     let opened = cfg.open(http, creds, rtdb_blob::IoRegion::new(), &storage_root).await?;
     Ok(opened.registers)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_store::register::RegisterStore;
+
+    #[tokio::test]
+    async fn policy_input_reads_each_durable_binding_and_refuses_an_unbound_pool() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let first = data_pool("first").unwrap();
+        let second = data_pool("second").unwrap();
+        let main = Domain::new("main");
+        let other = Domain::new("other");
+        records.bind_pool_domain(&first, &main).await.unwrap();
+        records.bind_pool_domain(&second, &other).await.unwrap();
+        records.bind_pool_domain(&first, &main).await.unwrap();
+        assert_eq!(records.bind_pool_domain(&first, &other).await.unwrap_err().code, rtdb_cell::errors::POOL_DOMAIN);
+        assert_eq!(
+            serde_json::to_value(bound_domains(&records, vec![first, second]).await.unwrap()).unwrap(),
+            serde_json::json!({"first": "main", "second": "other"}),
+        );
+        assert_eq!(
+            bound_domains(&records, vec![data_pool("missing").unwrap()]).await.unwrap_err().code,
+            rtdb_cell::errors::POOL_DOMAIN,
+        );
+        assert!(data_pool("control").is_err());
+        assert!(data_pool("keepers").is_err());
+    }
 }

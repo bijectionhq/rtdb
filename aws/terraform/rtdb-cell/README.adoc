@@ -4,7 +4,6 @@ This module provides the shared infrastructure of one RTDB cell in the link:../R
 One module instance is one cell.
 It holds what every pool of the cell shares: the identity, the registers, the storage domain, the keepers and the edge.
 Each pool is its own root, link:../rtdb-pool/README.adoc[`rtdb-pool`], which Control applies over this root's `pool_contract` output (`Root::StorePool` on the provider-step chain).
-Adding or retiring a pool applies only that pool's root.
 The cell root takes initial pool names when it commissions genesis databases.
 
 Pin `image` to an immutable Linux ARM64 `rtdb` image by digest; it runs the cell's ingress and control services.
@@ -23,6 +22,7 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 
 | `name` | Resource prefix, unique in the account and region.
 | `cell` | The cell's name; it scopes every role name (`rtdb.<cell>.…`) and certificate.
+| `node_pools` | Pool-to-storage-domain bindings from the cell's create-only PoolDomain records.
 | `image` | The `rtdb` image the ingress runs, by digest.
 | `vpc_id`, `private_subnet_ids` | Where the cell's tasks, every pool's included, run.
 | `recovery_region` | The storage domain's recovery region (`aws.replica`).
@@ -64,10 +64,10 @@ Remove any old `!CloudWatch` entry from the engine settings when upgrading the i
 | `ingress_task_role_arn` | The edge's task role.
 |===
 
-== Pool scoping without a pool list
+== Pool scoping
 
-No cell-wide bucket policy, role policy or resource policy lists pools, because S3's 20 KB bucket policy limit and IAM's policy limits would cap the pool count.
-Pools are scoped structurally instead:
+Cell-wide grants use wildcard pool prefixes.
+Head swaps use an explicit pool-to-storage-domain map:
 
 * A pool's task roles are named `rtdb.<cell>.<pool>.node`, `.worker` and `.follower`; the registers bucket policy recognises every pool's node role by the ARN pattern `rtdb.<cell>.*.node` (pool names hold no dot).
 * A cell-wide grant over every pool is the wildcard pool scope of the cell's own registers bucket: `registers/rtdb/pool/*/…`, `head/*/*`, `retry/*/v3/*`, and `due-signing/v1/<cell>/*` in each key bucket.
@@ -79,6 +79,11 @@ Pools are scoped structurally instead:
 
 `rtdb iam-policy cell` renders the home register bucket's member statements, the ingress and control statements, and the control role's break-glass statement into `registers-policy.json.tftpl`.
 The member statements use the task role's `rtdb_pool` tag where the pool root would use its own pool name.
+Run `rtdb bind-pool-domain --config FILE --pool POOL` under the home control role before deploying the pool.
+Run `rtdb pool-domains --config FILE --pools POOL[,POOL...]` with the full set of pools to produce the cell's JSON Terraform inputs for `node_pools`.
+Apply the cell root with those inputs, then use its refreshed `pool_contract` for the pool roots.
+Refresh the existing pool roles when the domain's pool set changes so every same-domain node has the new swap grants.
+For a break-glass domain rebind, drain the pool and revoke grants using the old binding before deleting it or admitting the pool under another binding.
 `cargo test -p rtdb-deploy` fails when the checked-in template differs from the rendering.
 
 == Cell accounts

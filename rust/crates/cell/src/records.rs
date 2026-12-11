@@ -1599,11 +1599,20 @@ impl ControlRecords {
     pub async fn bind_pool_domain(&self, pool: &Pool, domain: &Domain) -> Result<()> {
         let key = ControlFamily::PoolDomain.key(pool.as_str(), &["domain"])?;
         let reg = self.pool_domains();
+        let confirm = |value: PoolDomainRecord| {
+            if value.domain == *domain {
+                Ok(())
+            } else {
+                Err(Anomaly::from_code(crate::errors::POOL_DOMAIN, format!("Pool {pool} serves storage domain {}, not {domain}", value.domain)))
+            }
+        };
+        if let Some(Tagged { value, .. }) = reg.read(&key).await? {
+            return confirm(value);
+        }
         match reg.create(&key, &PoolDomainRecord { domain: domain.clone() }).await? {
             CasOutcome::Applied(_) => Ok(()),
             CasOutcome::Conflict => match reg.read(&key).await? {
-                Some(Tagged { value, .. }) if value.domain == *domain => Ok(()),
-                Some(Tagged { value, .. }) => Err(Anomaly::from_code(crate::errors::POOL_DOMAIN, format!("Pool {pool} serves storage domain {}, not {domain}", value.domain))),
+                Some(Tagged { value, .. }) => confirm(value),
                 None => Err(Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, format!("{key} conflicted and then read as absent"))),
             },
         }

@@ -1,0 +1,90 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/deploy/src/iam.rs"
+      ],
+      "require": {
+        "head swaps enumerate only same-domain pool prefixes": "node_pools[^\\n]*if\\ bound\\ ==\\ domain\\]"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/deploy/src/iam.rs"
+      ],
+      "require": {
+        "the node swap is an If-Match put of only heads in its domain": "\"NodeKeeperHeadSwap\"\\.into\\(\\),\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::DomainHeads\\],\\ Some\\(Condition::CompareAndSwap\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/deploy/src/iam.rs"
+      ],
+      "require": {
+        "the node create is an If-None-Match put of only its own heads": "\"NodeKeeperHeadCreate\"\\.into\\(\\),\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::Heads\\(Reach::OwnPool\\)\\],\\ Some\\(Condition::CreateOnly\\)"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/registers.tf"
+      ],
+      "require": {
+        "each member node caller and target head are scoped to one storage domain": "pools_by_domain\\ =\\ \\{\\ for\\ pool,\\ domain\\ in\\ var\\.node_pools\\ :\\ domain\\ =>\\ pool\\.\\.\\.\\ \\}"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/registers.tf"
+      ],
+      "require": {
+        "the bucket uses the selected group domain for the target heads": "merge\\(local\\.registers_facts,\\ \\{\\ domain\\ =\\ domain\\ \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/registers.tf"
+      ],
+      "require": {
+        "the bucket checks the caller pool against the same group": "Condition\\ =\\ merge\\(statement\\.Condition,\\ \\{\\ StringEquals\\ =\\ \\{\\ \"aws:PrincipalTag/rtdb_pool\"\\ =\\ pools\\ \\}\\ \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-pool/variables.tf"
+      ],
+      "require": {
+        "the task role uses the durable domain of its own pool": "lookup\\(var\\.cell\\.node_pools,\\ var\\.pool,\\ null\\)\\ ==\\ var\\.cell\\.domain"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/deploy/src/providers/registers.rs"
+      ],
+      "require": {
+        "the IAM map uses the deployed pools durable domain bindings": "let\\ domain\\ =\\ records\\.pool_domain\\(\\&pool\\)\\.await\\?\\.ok_or_else\\(\\|\\|"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/registers-policy.json.tftpl"
+      ],
+      "require": {
+        "the rendered swap filters target pool bindings": "\"Sid\": \"NodeKeeperHeadSwap\"[^\\n]*in node_pools[^\\n]*if bound == domain\\][^\\n]*\"s3:if-match\": \"false\""
+      },
+      "forbid": {
+        "an allow cannot write wildcard head prefixes": "\"Effect\": \"Allow\"[^\\n]*(?:s3:PutObject|s3:\\*)[^\\n]*/head/\\*"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-pool/registers-policy.json.tftpl"
+      ],
+      "require": {
+        "the rendered swap filters target pool bindings": "\"Sid\": \"NodeKeeperHeadSwap\"[^\\n]*in node_pools[^\\n]*if bound == domain\\][^\\n]*\"s3:if-match\": \"false\""
+      },
+      "forbid": {
+        "an allow cannot write wildcard head prefixes": "\"Effect\": \"Allow\"[^\\n]*(?:s3:PutObject|s3:\\*)[^\\n]*/head/\\*"
+      }
+    }
+  ]
+}

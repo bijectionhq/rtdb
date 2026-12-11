@@ -6,27 +6,31 @@
 # Terraform writes no statement of its own: `rtdb-deploy` renders the cell root's statements (ingress, control, the
 # control role's break-glass statement and the bucket policy) into `registers-policy.json.tftpl`
 # (`rtdb iam-policy cell`), and `cargo test -p rtdb-deploy` fails when the checked-in template differs from the
-# rendering. The template's only facts are the bucket, the cell, the domain and the role patterns: it has no pool
-# variable, so every statement reaches pools as `rtdb/pool/*/` or `head/*` and stays the same size whatever the pool
-# count. A pool's own node and worker statements are the pool root's (rtdb-pool, `rtdb iam-policy pool`).
+# rendering. The member head swap statement is rendered once per storage domain from the PoolDomain map.
+# A pool's own role statements are the pool root's (rtdb-pool, `rtdb iam-policy pool`).
 
 locals {
   registers_arn = aws_s3_bucket.registers.arn
-  registers_policy = jsondecode(templatefile("${path.module}/registers-policy.json.tftpl", {
+  registers_facts = {
     registers    = local.registers_arn
     cell         = var.cell
     domain       = local.domain
     node_roles   = local.node_pattern
     control_role = aws_iam_role.control.arn
     pool         = local.pool_tag
-  }))
+    node_pools   = var.node_pools
+  }
+  registers_policy = jsondecode(templatefile("${path.module}/registers-policy.json.tftpl", local.registers_facts))
   # BREAK-GLASS: allows control to delete a pool's domain binding only when explicitly enabled.
   control_statements = concat(
     local.registers_policy.control,
     var.allow_domain_rebind ? local.registers_policy.control_break_glass : [],
   )
   member_register_grants = {
-    node = concat(local.registers_policy.member_node, [
+    node = concat([
+      for statement in local.registers_policy.member_node : statement
+      if statement.Sid != "NodeKeeperHeadCreate" || length(var.node_pools) > 0
+    ], local.member_head_swaps, [
       {
         Sid      = "ReadReservedForkReceipts"
         Effect   = "Allow"
@@ -44,13 +48,28 @@ locals {
     worker   = local.registers_policy.member_worker
     follower = local.registers_policy.member_follower
   }
+  pools_by_domain = { for pool, domain in var.node_pools : domain => pool... }
+  member_head_swaps = flatten([
+    for domain, pools in local.pools_by_domain : [
+      for statement in jsondecode(templatefile("${path.module}/registers-policy.json.tftpl",
+        merge(local.registers_facts, { domain = domain })
+      )).member_head_swap : merge(statement, {
+        Sid       = "${statement.Sid}${index(keys(local.pools_by_domain), domain)}"
+        Condition = merge(statement.Condition, { StringEquals = { "aws:PrincipalTag/rtdb_pool" = pools } })
+      })
+    ]
+  ])
   member_register_policy = flatten([
     for role, statements in local.member_register_grants : [
       for statement in statements : merge(statement, {
         Principal = "*"
         Condition = {
           for op in setunion(keys(local.member_conditions[role]), keys(try(statement.Condition, {}))) :
-          op => merge(try(statement.Condition[op], {}), try(local.member_conditions[role][op], {}))
+          op => merge(try(statement.Condition[op], {}), try(local.member_conditions[role][op], {}),
+            op == "StringEquals" && statement.Sid == "NodeKeeperHeadCreate" ? {
+              "aws:PrincipalTag/rtdb_pool" = sort(keys(var.node_pools))
+            } : {}
+          )
         }
       })
     ] if var.cell_accounts != null

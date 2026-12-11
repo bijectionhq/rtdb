@@ -1,11 +1,11 @@
 output "pool_contract" {
   description = <<-EOT
-    Everything a pool root of this cell takes (rtdb-pool `cell`), and nothing that names a pool: Control passes it
+    Everything a pool root of this cell takes (rtdb-pool `cell`): Control passes it
     unchanged to every `rtdb-pool` root it applies over this cell. `name`, `cell`, `region` and `vpc_id` place the
     pool's resources; `cluster_arn` and `cluster_name` are the ECS cluster its services join; `subnet_ids` its tasks'
     subnets; `security_groups` and `execution_roles` the node, worker and follower ones every pool shares; `registers_arn` the
     registers bucket its roles' statements name; `node_roles` the pattern every pool's node role matches; `domain` the
-    storage domain; `key_homes` the key home in each key bucket (a pool's due signing keys live under
+    storage domain; `node_pools` the PoolDomain bindings used for head swaps; `key_homes` the key home in each key bucket (a pool's due signing keys live under
     `due-signing/v1/<cell>/<pool>/`); `deployment`, `trust` and `launcher` the configuration every process runs on;
     `domain_storage` the engine's `domainStorage` timings; `node_configuration_secret` the optional node engine
     settings; `grants` the storage statements of every pool's node, worker and follower roles (and the node's disposal);
@@ -27,6 +27,7 @@ output "pool_contract" {
     registers_arn             = local.registers_arn
     node_roles                = local.node_pattern
     domain                    = local.domain
+    node_pools                = var.node_pools
     key_homes                 = local.key_homes
     deployment                = local.deployment
     trust                     = local.trust

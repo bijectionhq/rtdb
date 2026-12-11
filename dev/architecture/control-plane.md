@@ -489,8 +489,14 @@ No publisher arms a family resolution due.
 ## Deployment roots
 
 A cell deploys as one cell root and one root per pool (round 28 G2): `aws/terraform/rtdb-cell` holds the shared identity (cell CA and issuance function), the registers bucket and its control role, the storage domain, the keepers (Logkeeper's `logkeeper-cluster`, composed and placed by zone) and the edge; each pool is its own `aws/terraform/rtdb-pool` root, applied by Control over the cell root's `pool_contract` output.
-The cell root takes no pool and lists none, so a pool's birth or retirement applies or destroys only its own root.
-No cell-wide bucket policy, role policy or resource policy enumerates pools, because S3's 20 KB bucket policy limit would cap the pool count: `rtdb_deploy::iam` renders a grant over every pool as the wildcard pool scope (`rtdb/pool/*/`, `head/*/*`) of the cell's own registers bucket and recognises every pool's node role by the ARN pattern `rtdb.<cell>.*.node`.
+The cell root publishes the `node_pools` map from create-only `PoolDomain` records in its pool contract (Logkeeper R88 §2).
+Before starting a pool, the home control role records its binding with `rtdb bind-pool-domain`.
+`rtdb pool-domains` reads the binding of each deployed pool to render the next policy input and refuses a missing or invalid binding.
+General cell-wide grants keep wildcard pool prefixes and the role pattern `rtdb.<cell>.*.node`.
+Nodes and followers can read every pool's head and the cell's keeper hints.
+A node's create grant uses its own head prefix with `If-None-Match: *`.
+Its swap grant uses `If-Match` on the head prefixes for its own storage domain.
+The home bucket policy renders one member swap grant per storage domain, matching the authenticated node role's pool and the target head prefix using the same domain group.
 `rtdb_deploy::iam::Root` renders the home register bucket's member grants and the pool roles from the same register declarations.
 Member-side role policies and home-side resource policies both apply to cross-account use.
 Control opens cell accounts in one cell-specific Organizations OU as quota headroom requires, in the serving region and regime.

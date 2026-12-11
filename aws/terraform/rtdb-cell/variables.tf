@@ -11,12 +11,26 @@ variable "cell" {
   description = <<-EOT
     The cell's name. Its ingress task role is `rtdb.<cell>.ingress` and its control role `rtdb.<cell>.control`; every
     pool root of the cell names its task roles `rtdb.<cell>.<pool>.node` and `.worker`, which the issuance function maps
-    to the certificate's `{cell, pool}`. The pools themselves are not an input: each is its own `rtdb-pool` root.
+    to the certificate's `{cell, pool}`. Each pool's services are deployed by its own `rtdb-pool` root.
   EOT
   type        = string
   validation {
     condition     = can(regex("^[a-z0-9-]{1,63}$", var.cell))
     error_message = "Name the cell with 1–63 lowercase letters, digits or hyphens."
+  }
+}
+
+variable "node_pools" {
+  description = "Pool-to-domain map emitted by rtdb pool-domains from the deployed pools' create-only PoolDomain records."
+  type        = map(string)
+  default     = {}
+  nullable    = false
+  validation {
+    condition = alltrue([for pool, domain in var.node_pools :
+      can(regex("^[a-z0-9-]{1,63}$", pool)) && !contains(["control", "keepers"], pool) &&
+      can(regex("^[a-z0-9-]{1,63}$", domain))
+    ])
+    error_message = "Use data-pool and storage-domain names of 1–63 lowercase letters, digits or hyphens."
   }
 }
 

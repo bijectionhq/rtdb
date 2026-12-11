@@ -3224,6 +3224,31 @@ class ShellTests(unittest.TestCase):
             "cell_paths::GRANT_ROOTS => Some(Route::Public)",
             ("cell_paths::GRANT_ROOTS | cell_paths::SET_RESERVATION_LIMITS => Some(Route::Public)",))
 
+    def test_logkeeper_head_writes_stay_within_the_nodes_storage_domain(self):
+        shell = "logkeeper-head-domains"
+        for law, original, mutant in (
+            ("head swaps enumerate only same-domain pool prefixes",
+             "if bound == domain]", "if true]"),
+            ("the node swap is an If-Match put of only heads in its domain",
+             'vec![Resource::DomainHeads], Some(Condition::CompareAndSwap)',
+             'vec![Resource::Heads(Reach::EveryPool)], Some(Condition::CompareAndSwap)'),
+            ("the node create is an If-None-Match put of only its own heads",
+             'vec![Resource::Heads(Reach::OwnPool)], Some(Condition::CreateOnly)',
+             'vec![Resource::DomainHeads], Some(Condition::CreateOnly)'),
+            ("each member node caller and target head are scoped to one storage domain",
+             'domain => pool...', '"all" => pool...'),
+            ("the bucket uses the selected group domain for the target heads",
+             'merge(local.registers_facts, { domain = domain })', 'local.registers_facts'),
+            ("the bucket checks the caller pool against the same group",
+             '"aws:PrincipalTag/rtdb_pool" = pools', '"aws:PrincipalTag/rtdb_pool" = keys(var.node_pools)'),
+            ("the task role uses the durable domain of its own pool",
+             'lookup(var.cell.node_pools, var.pool, null) == var.cell.domain', 'true'),
+            ("the IAM map uses the deployed pools durable domain bindings",
+             'let domain = records.pool_domain(&pool).await?.ok_or_else(||',
+             'let domain = Some(Domain::new("main")).ok_or_else(||'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_member_storage_authority_stays_with_the_cell_and_account(self):
         for law, original, mutant in (
             (

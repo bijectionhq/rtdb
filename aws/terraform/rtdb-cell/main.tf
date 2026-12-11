@@ -1,5 +1,5 @@
 # One RTDB cell's shared root (round 28 G2): one module instance is one cell. It holds what every pool shares, and it
-# names no pool anywhere:
+# provides the shared infrastructure:
 #   identity.tf   the cell CA and the issuance function
 #   registers.tf  the registers bucket, its policy and the control role
 #   control.tf    the control process, which registers the deployment's assignment root at the cell's genesis
@@ -8,10 +8,8 @@
 #   ingress.tf    the edge: the ingress service behind the internal network load balancer
 #   main.tf       the ECS cluster, the per-role security groups and execution roles, and the deployment document
 # Each pool is its own `rtdb-pool` root over output `pool_contract`, applied by Control (`Root::StorePool`). Pool
-# scoping is structural: a pool's task roles are `rtdb.<cell>.<pool>.<process>`, and every cell-wide statement reaches
-# pools through the `rtdb/pool/*/` and `head/*` prefixes of the cell's own registers bucket, or the role name pattern
-# `rtdb.<cell>.*.node`, so no cell-wide policy grows with the pool count (S3's 20 KB bucket policy limit, IAM's role
-# policy limit).
+# scoping is structural: a pool's task roles are `rtdb.<cell>.<pool>.<process>`.
+# Cell-wide reads use wildcard prefixes, and member head writes use the pools' registered domain bindings.
 
 data "aws_region" "current" {}
 data "aws_partition" "current" {}

@@ -98,6 +98,32 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
   }
 }
 
+run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
+  command = apply
+  variables {
+    cell_accounts = {
+      organization_path                  = "o-abcdefghij/r-abcd/ou-abcd-efghijkl/"
+      organization_management_account_id = "456789012345"
+    }
+    node_pools = {
+      app = "main", m-234567890123-app = "main", m-234567890124-app = "elsewhere"
+    }
+  }
+  assert {
+    condition = length(local.member_head_swaps) == 2 && alltrue([
+      for statement in local.member_register_policy :
+      toset(statement.Resource) == toset([
+        for pool in statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"] : "${local.registers_arn}/head/${pool}/*"
+      ]) &&
+      length(distinct([for pool in statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"] : var.node_pools[pool]])) == 1 &&
+      statement.Condition.Null["s3:if-match"] == "false" &&
+      statement.Condition.StringEquals["aws:PrincipalOrgID"] == local.member_org
+      if startswith(statement.Sid, "NodeKeeperHeadSwap")
+    ])
+    error_message = "Each bucket grant limits member callers and swap targets to the same registered storage domain."
+  }
+}
+
 # The composed Logkeeper module's own resources are its tests'; here only its outputs matter.
 override_module {
   target = module.keepers
@@ -132,7 +158,7 @@ variables {
   }
 }
 
-run "the_cell_root_names_no_pool" {
+run "an_empty_cell_needs_no_named_pool_grants" {
   command = apply
   assert {
     condition = (
@@ -157,8 +183,8 @@ run "the_cell_root_names_no_pool" {
     error_message = "The control role reaches every pool's due signing keys through one prefix per key bucket."
   }
   assert {
-    condition     = !contains(keys(output.pool_contract), "pools")
-    error_message = "The pool contract does not list any pool."
+    condition     = length(output.pool_contract.node_pools) == 0
+    error_message = "An empty cell has no pool-domain bindings in its pool contract."
   }
   assert {
     condition     = length(output.genesis_databases) == 0
