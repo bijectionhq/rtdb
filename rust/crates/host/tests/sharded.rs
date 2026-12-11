@@ -131,7 +131,7 @@ async fn a_full_query_at_two_shards_through_the_session() {
         // Once it is in the log, a follower assigned after it reads at the writer's version, every row once.
         let fresh = writer.query().admit(ReadSelector::latest(), node.now(), &cancellation).await.unwrap().cut().basis;
         let reads = writer.placed().handle().shard_reads().await.unwrap().expect("this node writes the database across shards");
-        reads.mark(rtdb_value::coord::Version(fresh.position())).await.unwrap();
+        reads.mark(rtdb_value::coord::Version(fresh.position()), None).await.unwrap();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         let (follower, assigned, view) = loop {
             let follower = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(
@@ -198,7 +198,7 @@ async fn an_idle_database_s_head_is_its_last_write_and_a_follower_at_least_it_re
         let head = writer.query().admit(ReadSelector::latest(), node.now(), &cancellation).await.unwrap().cut().basis;
         assert_eq!(head, last_real, "the writer's head across shards is shard 1's last write: nothing idle wrote above it");
         let reads = writer.placed().handle().shard_reads().await.unwrap().expect("this node writes the database across shards");
-        reads.mark(rtdb_value::coord::Version(head.position())).await.unwrap();
+        reads.mark(rtdb_value::coord::Version(head.position()), None).await.unwrap();
 
         let follower = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(
             rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(placed.cell.reader(placed.database_id("rtdb")).await)).await.unwrap(),
@@ -737,7 +737,7 @@ async fn a_follower_scan_of_a_placed_table_succeeds_under_a_read_lease_and_refus
         let cancellation = CancellationToken::new();
         let fresh = writer.query().admit(ReadSelector::latest(), node.now(), &cancellation).await.unwrap().cut().basis;
         let reads = writer.placed().handle().shard_reads().await.unwrap().expect("this node writes the database across shards");
-        reads.mark(rtdb_value::coord::Version(fresh.position())).await.unwrap();
+        reads.mark(rtdb_value::coord::Version(fresh.position()), None).await.unwrap();
         let home = reads.readers[&rtdb_format::log_record::shard::ShardId::HOME].port();
         let text = "SELECT COUNT(*) FROM orders WHERE SEARCH_SCORE(note, 'fox') > 0";
         for leased in [true, false] {
@@ -780,7 +780,7 @@ async fn a_follower_of_a_sharded_database_holds_a_lease_at_home_and_its_placed_s
         let cancellation = CancellationToken::new();
         let fresh = writer.query().admit(ReadSelector::latest(), node.now(), &cancellation).await.unwrap().cut().basis;
         let reads = writer.placed().handle().shard_reads().await.unwrap().expect("this node writes the database across shards");
-        reads.mark(rtdb_value::coord::Version(fresh.position())).await.unwrap();
+        reads.mark(rtdb_value::coord::Version(fresh.position()), None).await.unwrap();
         let home: Arc<dyn rtdb_cell::pool_reads::FollowerHome> = Arc::new(InProcessHome(reads.readers[&rtdb_format::log_record::shard::ShardId::HOME].port()));
         let id = placed.database_id("rtdb");
         let handle = rtdb_database::DatabaseHandle::follow(Arc::new(placed.cell.reader(id).await)).await.unwrap();
