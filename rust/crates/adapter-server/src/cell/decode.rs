@@ -474,7 +474,7 @@ fn due_table(table: Option<proto::Table>) -> Result<TableRef, Status> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DecodedCreate {
     pub(crate) placement: PlacedCreate,
-    pub(super) retry_key: ForkRetryKey,
+    pub(super) retry_key: Bytes,
 }
 
 #[derive(Debug)]
