@@ -1,6 +1,6 @@
 //! Signed answer reads requested by the guard judge after its dependency matcher rechecks.
 
-use std::{collections::BTreeMap, sync::{Arc, Mutex}};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
@@ -32,6 +32,7 @@ pub(super) struct Observation {
     pub answer: RecordedAnswer,
     pub defined: Defined,
     pub generation: u64,
+    pub places: BTreeSet<Vec<u8>>,
     pub scope: ReaderScope,
     pub visibility: Option<String>,
     pub time: Timestamp,
@@ -72,7 +73,7 @@ impl Observation {
         }
         let access = self.scope.for_table(self.visibility.is_some());
         let Some(replay) = AggregateReplay::new(
-            &self.defined.def, query, self.generation, &query.predicate.places, access, self.visibility.as_deref(),
+            &self.defined.def, query, self.generation, &self.places, access, self.visibility.as_deref(),
             |bytes| admission.charge(bytes),
         )? else { return Ok(false); };
         let predecessor = head.cut();

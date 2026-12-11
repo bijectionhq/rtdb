@@ -17538,7 +17538,17 @@ class ShellTests(unittest.TestCase):
             ("a router model or calibration change can reach a scoped ranked observation without changing rows",
              "router_model_change(view, answer)?", "None"),
             ("a router model or calibration change can reach a scoped ranked observation without changing rows",
-             "if selected.contains(&scope.place) && answer.witness().footprint().sections().any", "if answer.witness().footprint().sections().any"),
+             "if (selected.contains(&scope.place) || indexed && footprint.covers_place(&scope.place)) && footprint.sections().any",
+             "if footprint.sections().any"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
+    def test_signed_answer_guard_reads_every_sealed_place_set_before_replaying(self):
+        law = "signed comparison uses the current members from every sealed registry dependency"
+        for original, replacement in (
+            ("members.extend(places);", "let _ = places;"),
+            ("places: members.unwrap_or_else(|| query.predicate.places.clone()),", "places: query.predicate.places.clone(),"),
+            ("membership, registry_rows.iter(), scope.for_table(label.is_some()), label,", "membership, registry_rows.iter(), RowAccess::All, label,"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
@@ -17584,6 +17594,8 @@ class ShellTests(unittest.TestCase):
              "Self::can_record(query) || selectors.all(|(family, membership)| {"),
             ("answer guards seal and open only replayable selections",
              "}) && dependencies.next().is_none()", "})"),
+            ("answer guards seal and open only replayable selections",
+             "let indexed = held.witness.footprint().memberships().next().is_some();", "let indexed = true;"),
             ("answer guards seal and open only replayable selections",
              "if held.witness.cut().basis.position() != handle.position || held.recipe != recipe_digest(recipe)", "if false"),
             ("answer guards seal and open only replayable selections",

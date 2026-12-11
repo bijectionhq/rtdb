@@ -1447,12 +1447,11 @@ async fn text_answer<S: SectionSource>(
 
 /// Replay the original logical cursor against the assigned clock and the predecessor's signed rank sources.
 pub async fn replay_ranked<S: RankedPageSource>(
-    source: &S, cut: Cut, defined: &Defined, query: &Query, budget: &mut S::Budget, access: RowAccess<'_>,
+    source: &S, cut: Cut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget, access: RowAccess<'_>,
 ) -> Result<Answer<AdapterRow>> {
     let visibility = source.visibility_column(&defined.def.table.table_ref());
     let additions: Vec<_> = admitted_staged_rows(query, cut.system_time, access, visibility).collect();
     let boundary = RankBoundary::Recorded(cut);
-    let places = &query.predicate.places;
     match &query.shape {
         Shape::Text { .. } => text_page(source, boundary, defined, query, places, budget, access, &additions, None).await,
         Shape::Vector { .. } => vector_page(source, boundary, defined, query, places, budget, access, &additions, None).await,

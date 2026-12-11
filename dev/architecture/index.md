@@ -140,6 +140,7 @@ It nets that read's transaction-local events with the retained sections and appl
   A scoped named total applies the same admission directly when its group tuple includes the stored label.
   Floating groups and extrema can use covered prefixes, with floating comparison predicates evaluated on the decoded values in typed order.
   Their bounded section pages continue at an authenticated prefix position under the same retained cut.
+  At ordering, an indexed place-set observation replays the signed aggregate or ranked page over the resolved membership at the predecessor.
   `IndexDef.Total.keeps_erased` selects a distinct total projection identity.
   An expiry-folded count combines carries strictly below the surviving history floor within their projection and place.
   It keeps the individual entries at and above the floor for retained reads and signed witness matching.

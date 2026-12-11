@@ -676,15 +676,6 @@ fn answer_changed(
     let conflict = |changed: bool| WitnessCheck::Checked { first: changed.then(|| view.cut.basis.version()), expiry: None };
     let Some(defined) = definitions.get(table) else { return Ok(conflict(true)); };
     if query.check(&defined.def).is_err() { return Ok(conflict(true)); }
-    if answer.requires_local_signed_replay() {
-        let Some((replays, key)) = replay else { return Ok(WitnessCheck::Invalid); };
-        let agrees = replays.request(key, || super::answer_replay::Observation {
-            answer: answer.clone(), defined: defined.clone(),
-            generation: view.meta().table(&table.table_ref()).map_or(0, |definition| definition.generation),
-            scope: scope.clone(), visibility: label.map(str::to_owned), time,
-        })?;
-        return Ok(conflict(!agrees));
-    }
     let mut memberships = answer.witness().footprint().memberships().peekable();
     let members = if memberships.peek().is_some() {
         let mut members = query.predicate.places.clone();
@@ -708,6 +699,16 @@ fn answer_changed(
     } else {
         None
     };
+    if answer.requires_local_signed_replay() {
+        let Some((replays, key)) = replay else { return Ok(WitnessCheck::Invalid); };
+        let agrees = replays.request(key, || super::answer_replay::Observation {
+            answer: answer.clone(), defined: defined.clone(),
+            generation: view.meta().table(&table.table_ref()).map_or(0, |definition| definition.generation),
+            places: members.unwrap_or_else(|| query.predicate.places.clone()),
+            scope: scope.clone(), visibility: label.map(str::to_owned), time,
+        })?;
+        return Ok(conflict(!agrees));
+    }
     let mut selection = query.predicate.clone();
     if answer.reads_ordered_candidates(&defined.def, access) {
         selection.filter = None;
@@ -755,12 +756,14 @@ fn router_model_change(view: &View<'_>, answer: &RecordedAnswer) -> Result<Optio
     let models = router_models_table();
     if !view.head.snapshot().contains_table(&models) { return Ok(None); }
     let at = answer.witness().cut();
+    let footprint = answer.witness().footprint();
+    let indexed = footprint.memberships().next().is_some();
     let selected = &answer.query().predicate.places;
     let rows = view.reads.range(&models, &[], &[])?;
     for event in rows.iter().flat_map(|(_, events)| events).filter(|event| event.system_from > at.system_time) {
         let StoredOperation::Put(cells) = &event.operation else { continue; };
         let scope = model_id(cells)?.scope;
-        if selected.contains(&scope.place) && answer.witness().footprint().sections().any(|key| {
+        if (selected.contains(&scope.place) || indexed && footprint.covers_place(&scope.place)) && footprint.sections().any(|key| {
             key.table == scope.table && key.generation == scope.table_generation && key.identity == scope.projection
         }) {
             return Ok(Some(view.cut.basis.version()));

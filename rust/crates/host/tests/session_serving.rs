@@ -2917,7 +2917,7 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     use rtdb_typed::{
         filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector},
         model::{IndexDef, IndexKind, TableName, Value},
-        query::{Answer, Shape},
+        query::{Answer, Projection, Shape},
         recorded_answer::RecordedAnswer,
         submit::{Evidence, Instant, Mutation, Refusal, SubmitSeal},
     };
@@ -2944,6 +2944,12 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
             fields.push("member".into());
         }
         def.indexes = vec![IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: fields } }];
+        if !def.valid_time {
+            def.indexes.push(IndexDef {
+                name: "words".into(),
+                kind: IndexKind::Text { analyzer: Default::default(), column: "text".into(), filter_fields: Vec::new() },
+            });
+        }
         Mutation::Define(def)
     };
     let member = |place: &[u8]| {
@@ -2990,16 +2996,30 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     let observation = RecordedAnswer::capture(page.cut, page.incarnation, &scope, page.erasure_fingerprint, &query, &page.answers[0]).unwrap().unwrap();
     let sealed = driver.read_tokens().seal_answer(&observation).await.unwrap();
     let submit = |request| driver.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel);
-    let check = |retry| {
+    let check = |retry, guard| {
         let mut request = typed_submit(driver.database_id(), retry, Vec::new());
-        request.guards.push(sealed.clone().guard());
+        request.guards.push(guard);
         request
     };
-    submit(typed_submit(driver.database_id(), 2, vec![grant(a, "other"), grant(b, "cleared")])).await.unwrap();
-    let (equal, _) = submit(check(3)).await.unwrap();
+    let ranked = rtdb_typed::query::Query {
+        shape: Shape::Text { index: "words".into(), query: "visible".into(), project: Projection::All, limit: 1, after: None },
+        ..query
+    };
+    let (page, _) = driver.adapter_read(vec![ranked.clone()], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
+    let Answer::Ranked(initial) = &page.answers[0].answer else { panic!("expected a ranked page"); };
+    assert_eq!(initial.rows[0].0.0.place, a);
+    let recorded = RecordedAnswer::capture(page.cut, page.incarnation, &scope, page.erasure_fingerprint, &ranked, &page.answers[0]).unwrap().unwrap();
+    let ranked_seal = driver.read_tokens().seal_answer(&recorded).await.unwrap();
+    let (equal, _) = submit(check(6, ranked_seal.clone().guard())).await.unwrap();
     assert!(matches!(equal.adapter, Some(Evidence::Validated { .. })));
+
+    submit(typed_submit(driver.database_id(), 2, vec![grant(a, "other"), grant(b, "cleared")])).await.unwrap();
+    let (equal, _) = submit(check(3, sealed.clone().guard())).await.unwrap();
+    assert!(matches!(equal.adapter, Some(Evidence::Validated { .. })));
+    let (changed, _) = submit(check(7, ranked_seal.guard())).await.unwrap();
+    assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
     submit(typed_submit(driver.database_id(), 4, vec![grant(b, "other")])).await.unwrap();
-    let (changed, _) = submit(check(5)).await.unwrap();
+    let (changed, _) = submit(check(5, sealed.guard())).await.unwrap();
     assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
 }
 

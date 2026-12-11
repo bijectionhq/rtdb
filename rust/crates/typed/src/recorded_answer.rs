@@ -88,17 +88,21 @@ enum AnswerValue<'a> {
 
 impl RecordedAnswer {
     pub fn can_record(query: &Query) -> bool {
+        Self::can_record_selection(query, query.predicate.has_membership())
+    }
+
+    fn can_record_selection(query: &Query, indexed: bool) -> bool {
         !query.predicate.every_place()
             && match &query.shape {
                 Shape::Rows { .. } => query.section_after.as_ref().is_none_or(|cursor| {
                     query.staged.is_empty() && matches!(cursor.position, SectionPosition::Rows { .. })
                 }),
                 Shape::Count | Shape::Aggregate { .. } => query.section_after.as_ref().is_none_or(|cursor| {
-                    Self::admits_aggregate_page(query) && matches!(cursor.position, SectionPosition::Aggregate { .. })
+                    Self::admits_aggregate_page(query, indexed) && matches!(cursor.position, SectionPosition::Aggregate { .. })
                 }),
                 Shape::Total { .. } | Shape::Spatial { .. } => query.section_after.is_none(),
                 Shape::Vector { .. } => query.section_after.is_none(),
-                Shape::Text { .. } | Shape::Fuse { .. } => query.section_after.is_none() && Self::explicit_places(query),
+                Shape::Text { .. } | Shape::Fuse { .. } => query.section_after.is_none() && Self::bounded_places(query, indexed),
                 _ => false,
             }
     }
@@ -132,11 +136,12 @@ impl RecordedAnswer {
             return Ok(None);
         }
         let access = scope.for_table(answer.visibility_column.is_some());
-        let signed_vector = Self::is_signed_vector_query(query) && access == RowAccess::All;
+        let indexed = query.predicate.has_membership();
+        let signed_vector = Self::is_signed_vector_query(query, indexed) && access == RowAccess::All;
         if !signed_vector && !Self::admits_vector_mode(query, access) { return Ok(None); }
         if !Self::admits_dependency(query, &footprint, cut.system_time) { return Ok(None); }
         let aggregate_page = matches!(answer.answer, Answer::SectionAggregate { .. });
-        if aggregate_page && (!Self::admits_aggregate_page(query) || footprint.is_place_selection()) { return Ok(None); }
+        if aggregate_page && (!Self::admits_aggregate_page(query, indexed) || footprint.is_place_selection()) { return Ok(None); }
         let Some(digest) = digest(&answer.answer)? else { return Ok(None) };
         let selection = WitnessSelection::from(&query.predicate);
         let mut predicate = selection.predicate();
@@ -163,17 +168,17 @@ impl RecordedAnswer {
         self.signed_vector || matches!(self.query.shape, Shape::Fuse { ref vector, .. } if vector.near != Some(Nearness::Exact))
     }
 
-    fn is_signed_vector_query(query: &Query) -> bool {
-        matches!(query.shape, Shape::Vector { near, .. } if near != Some(Nearness::Exact)) && Self::explicit_places(query)
+    fn is_signed_vector_query(query: &Query, indexed: bool) -> bool {
+        matches!(query.shape, Shape::Vector { near, .. } if near != Some(Nearness::Exact)) && Self::bounded_places(query, indexed)
     }
 
-    fn admits_aggregate_page(query: &Query) -> bool {
+    fn admits_aggregate_page(query: &Query, indexed: bool) -> bool {
         matches!(query.shape, Shape::Count | Shape::Aggregate { .. }) && query.staged.is_empty()
-            && Self::explicit_places(query)
+            && Self::bounded_places(query, indexed)
     }
 
-    fn explicit_places(query: &Query) -> bool {
-        !query.predicate.places.is_empty() && query.predicate.families.is_empty() && !query.predicate.has_membership()
+    fn bounded_places(query: &Query, indexed: bool) -> bool {
+        indexed || !query.predicate.places.is_empty() && query.predicate.families.is_empty()
     }
 
     pub fn agrees_signed_answer(&self, answer: &Answer<crate::read::AdapterRow>) -> Result<bool> {
@@ -379,10 +384,13 @@ impl RecordedAnswer {
         let mut predicate = held.witness.selection().predicate();
         predicate.filter = filter;
         let query = Query { predicate, shape, staged, section_after };
-        if !Self::can_record(&query) || query.predicate.has_membership() || (aggregate_page && !Self::admits_aggregate_page(&query)) {
+        let indexed = held.witness.footprint().memberships().next().is_some();
+        if !Self::can_record_selection(&query, indexed) || query.predicate.has_membership()
+            || (aggregate_page && !Self::admits_aggregate_page(&query, indexed))
+        {
             return Err(AnswerReadToken::invalid());
         }
-        if signed_vector && !Self::is_signed_vector_query(&query) { return Err(AnswerReadToken::invalid()); }
+        if signed_vector && !Self::is_signed_vector_query(&query, indexed) { return Err(AnswerReadToken::invalid()); }
         Ok(Self {
             query, witness: held.witness, digest: held.digest, spans_places: held.spans_places, erasures: held.erasures, aggregate_page, signed_vector,
         })
