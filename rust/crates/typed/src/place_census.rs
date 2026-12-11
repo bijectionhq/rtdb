@@ -166,9 +166,16 @@ pub struct UnsealedPage {
 impl Window<'_> {
     pub fn range(&self) -> &KeyRange { &self.range }
 
+    pub fn frontier(&self) -> occupancy::Frontier {
+        occupancy::Frontier::new(self.limit.saturating_add(1))
+    }
+
     pub fn page(&self, read: &IndexRead<'_>) -> Result<UnsealedPage> {
+        self.finish(occupancy::extents(read, &self.range, self.census.generation))
+    }
+
+    pub fn finish(&self, mut extents: impl Iterator<Item = Result<occupancy::Extent>>) -> Result<UnsealedPage> {
         let Census { table, generation, cut, incarnation, scope, erasure } = self.census;
-        let mut extents = occupancy::extents(read, &self.range, generation);
         let places = extents.by_ref().take(self.limit.get())
             .map(|extent| extent.map(|extent| extent.place)).collect::<Result<Vec<_>>>()?;
         let next = if extents.next().transpose()?.is_some() {

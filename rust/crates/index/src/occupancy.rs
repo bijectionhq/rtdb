@@ -1,5 +1,7 @@
 //! Retained typed place occupancy. A put contributes its place and erasure identity for as long as that version is retained.
 
+use std::{collections::BTreeMap, num::NonZeroUsize, ops::ControlFlow};
+
 use sha2::{Digest, Sha256};
 
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, index_key::{KeyRange, ordered_place, split_ordered_place, successor}, unit_digest::UnitDigest};
@@ -47,20 +49,61 @@ pub struct Extent {
     pub last: u64,
 }
 
+/// A bounded merge of sorted runs. Only the smallest distinct keys and their version extents stay resident.
+pub struct Frontier {
+    capacity: NonZeroUsize,
+    entries: BTreeMap<Vec<u8>, (u64, u64)>,
+}
+
+impl Frontier {
+    pub fn new(capacity: NonZeroUsize) -> Self {
+        Self { capacity, entries: BTreeMap::new() }
+    }
+
+    /// Offers a posting that has already passed time, erasure and custody admission.
+    /// A break skips the remainder of this sorted run. Every other run must still be admitted.
+    pub fn offer(&mut self, entry: &SignedEntry) -> ControlFlow<()> {
+        if self.entries.len() == self.capacity.get() {
+            let (last, _) = self.entries.last_key_value().expect("nonzero capacity");
+            if entry.key > *last {
+                return ControlFlow::Break(());
+            }
+        }
+        if let Some((first, last)) = self.entries.get_mut(&entry.key) {
+            *first = (*first).min(entry.at);
+            *last = (*last).max(entry.at);
+        } else {
+            if self.entries.len() == self.capacity.get() {
+                self.entries.pop_last();
+            }
+            self.entries.insert(entry.key.clone(), (entry.at, entry.at));
+        }
+        ControlFlow::Continue(())
+    }
+
+    pub fn extents(self) -> impl Iterator<Item = Result<Extent>> {
+        self.entries.into_iter().map(|(key, (first, last))| extent(&key, first, last))
+    }
+}
+
+fn extent(key: &[u8], first: u64, last: u64) -> Result<Extent> {
+    let Some((place, [])) = split_ordered_place(key) else {
+        return Err(Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Invalid retained occupancy key"));
+    };
+    Ok(Extent { place, first, last })
+}
+
 /// Groups the surviving postings at the read's version into one extent per place.
 pub fn extents<'a>(read: &'a IndexRead<'_>, range: &KeyRange, generation: u64) -> impl Iterator<Item = Result<Extent>> + 'a {
     let mut entries = read.entries(range, ScanDirection::Forward).filter(move |entry| entry.at >= generation).peekable();
     std::iter::from_fn(move || {
         let entry = entries.next()?;
-        let Some((place, [])) = split_ordered_place(&entry.key) else {
-            return Some(Err(Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Invalid retained occupancy key")));
-        };
         let (mut first, mut last) = (entry.at, entry.at);
         while let Some(next) = entries.next_if(|next| next.key == entry.key) {
             first = first.min(next.at);
             last = last.max(next.at);
         }
-        Some(Ok(Extent { place, first, last }))
+        Some(extent(&entry.key, first, last))
     })
 }
 
@@ -75,6 +118,23 @@ pub fn count_new(read: &IndexRead<'_>, range: &KeyRange, generation: u64, since:
 mod tests {
     use super::*;
     use crate::section::{EraseMask, Section};
+
+    #[test]
+    fn frontier_keeps_only_the_earliest_keys_and_merges_their_versions_across_runs() {
+        let version = VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: 3 };
+        let mut frontier = Frontier::new(NonZeroUsize::new(3).unwrap());
+        for run in [[(b"b", 9), (b"d", 6), (b"e", 4), (b"z", 1)], [(b"a", 5), (b"b", 2), (b"c", 7), (b"z", 3)]] {
+            for (key, at) in run {
+                if frontier.offer(&posting(key, version, at, [])).is_break() { break; }
+            }
+            assert_eq!(frontier.entries.len(), 3);
+        }
+        assert_eq!(frontier.extents().collect::<Result<Vec<_>>>().unwrap(), [
+            Extent { place: b"a".to_vec(), first: 5, last: 5 },
+            Extent { place: b"b".to_vec(), first: 2, last: 9 },
+            Extent { place: b"c".to_vec(), first: 7, last: 7 },
+        ]);
+    }
 
     #[test]
     fn retained_occupancy_posting_carries_only_place_version_and_opaque_attachments() {

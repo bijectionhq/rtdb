@@ -10,6 +10,8 @@
 -- R77 PlaceCensus admits one typed table under its writer's epoch and authority over every row of that table.
 -- An initial page selects the confirmed head or a retained exact cut, and a continuation binds the database, table, authority, incarnation, retained inventory and that same cut.
 -- Each page returns distinct occupied places in ascending byte order, starting strictly after the last place in the continuation.
+-- An unplaced hosted page merges sorted occupancy runs with at most its limit plus one distinct place in the frontier.
+-- Exhausting the frontier in one run still requires coverage from every remaining run.
 -- A change to the captured inventory or lineage mask requires a fresh census.
 -- The final page mints the whole selection's publication witness under the derived read-token key, even for an empty selection.
 -- Hosted and embedded Data serving share capture and plaintext delivery admission.

@@ -66,12 +66,15 @@ impl HeadSection {
     pub fn section(&self) -> Section { Section::new(self.entries.values().cloned().collect()) }
 
     /// The entries whose keys lie in `range`, as a section.
-    pub fn within(&self, (lo, hi): &KeyRange) -> Section {
+    pub fn within(&self, range: &KeyRange) -> Section {
+        Section::new(self.entries_in(range).cloned().collect())
+    }
+
+    fn entries_in<'a>(&'a self, (lo, hi): &'a KeyRange) -> impl Iterator<Item = &'a SignedEntry> {
         let start = (lo.clone(), VersionId { iid: [0; 16], system_from: i64::MIN, version: 0, ordinal: 0 }, 0, Sign::Minus);
-        Section::new(self.entries.range(start..)
+        self.entries.range(start..)
             .take_while(|((key, ..), _)| hi.is_empty() || key.as_slice() < hi.as_slice())
-            .map(|(_, entry)| entry.clone())
-            .collect())
+            .map(|(_, entry)| entry)
     }
 
     /// This section without the entries of versions its flush masks.
@@ -397,37 +400,50 @@ pub(crate) enum LiveSectionRead<'a> {
 pub async fn occupancy_sections_at(
     snapshot: &Snapshot, storage: &BufferPool, table: &TableRef, range: &KeyRange, cut: u64, budget: &Arc<MemoryBudget>,
 ) -> Result<IndexSections> {
+    let mut admission = Admission::read(budget)?;
+    let mut sections = Vec::new();
+    visit_occupancy_runs(snapshot, storage, table, range, cut, budget, |entries| {
+        let kept = entries.map(|entry| entry.map(SignedEntry::clone)).collect::<Result<Vec<_>>>()?;
+        let section = Section::new(kept);
+        admission.charge(section.read_bytes())?;
+        sections.push(section);
+        Ok(())
+    }).await?;
+    Ok(IndexSections { sections: sections.into(), mask: Arc::new(EraseMask::default()), cut, _memory: vec![Arc::new(admission)] })
+}
+
+/// Visits admitted postings in sorted runs, opening at most one persisted run at a time.
+/// A visitor can stop consuming a run at its frontier. The next run still has to answer coverage.
+pub async fn visit_occupancy_runs(
+    snapshot: &Snapshot, storage: &BufferPool, table: &TableRef, range: &KeyRange, cut: u64, budget: &Arc<MemoryBudget>,
+    mut visit: impl for<'a> FnMut(&mut dyn Iterator<Item = Result<&'a SignedEntry>>) -> Result<()>,
+) -> Result<()> {
     use rtdb_index::occupancy;
 
     let key = occupancy::key(table.clone());
     let erased = snapshot.lineage_erasures();
     let uncovered = || Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED,
         format!("Retained occupancy of {table} is awaiting complete index coverage"));
-    let mut admission = Admission::read(budget)?;
-    let mut sections = Vec::new();
-    let mut admit = |entries: &[SignedEntry]| -> Result<()> {
-        let mut kept = Vec::new();
-        for entry in entries {
-            if entry.at <= cut && snapshot.admits_index_version(entry.at, Timestamp(entry.time))
-                && !hidden(erased, table, &entry.version) && !occupancy::closed(entry, |unit| erased.closes(unit))?
-            {
-                kept.push(entry.clone());
-            }
-        }
-        let section = Section::new(kept);
-        admission.charge(section.read_bytes())?;
-        sections.push(section);
-        Ok(())
+    let admitted = |entry: &SignedEntry| -> Result<bool> {
+        Ok(entry.at <= cut && snapshot.admits_index_version(entry.at, Timestamp(entry.time))
+                && !hidden(erased, table, &entry.version) && !occupancy::closed(entry, |unit| erased.closes(unit))?)
     };
+    fn run<'a>(
+        entries: impl Iterator<Item = &'a SignedEntry>,
+        admitted: impl Fn(&SignedEntry) -> Result<bool>,
+        visit: &mut impl FnMut(&mut dyn Iterator<Item = Result<&'a SignedEntry>>) -> Result<()>,
+    ) -> Result<()> {
+        visit(&mut entries.filter_map(|entry| admitted(entry).map(|keep| keep.then_some(entry)).transpose()))
+    }
     for source in snapshot.live().sections_at(&key, cut) {
         match source {
-            LiveSectionRead::Held(head) => admit(head.within(range).entries())?,
+            LiveSectionRead::Held(head) => run(head.entries_in(range), admitted, &mut visit)?,
             LiveSectionRead::Missing(_) => return Err(uncovered()),
         }
     }
     for overlay in snapshot.occupancy_overlays(&key) {
         let section = Section::new(overlay.ok_or_else(uncovered)?.to_vec());
-        admit(section.in_range(range))?;
+        run(section.in_range(range).iter(), admitted, &mut visit)?;
     }
     for trie in snapshot.trie_entries(table) {
         match section_object(trie, &key) {
@@ -436,11 +452,13 @@ pub async fn occupancy_sections_at(
             Beside::Held(held) => for object in held.runs(&key) {
                 let section = read_section(storage.object_store(), object, trie.fork_cap, trie.owned.as_deref(), budget).await?
                     .ok_or_else(uncovered)?;
-                admit(section.in_range(range))?;
+                let mut memory = Admission::read(budget)?;
+                memory.charge(section.read_bytes())?;
+                run(section.in_range(range).iter(), admitted, &mut visit)?;
             },
         }
     }
-    Ok(IndexSections { sections: sections.into(), mask: Arc::new(EraseMask::default()), cut, _memory: vec![Arc::new(admission)] })
+    Ok(())
 }
 
 /// The sections of `key` a read at log position `cut` reads within `range`: each live segment's head section of

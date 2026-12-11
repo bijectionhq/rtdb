@@ -15,7 +15,7 @@
       ],
       "require": {
         "a census admits only retained versions at its cut under lineage erasure (R77)": "entry\\.at <= cut && snapshot\\.admits_index_version\\(entry\\.at, Timestamp\\(entry\\.time\\)\\)\\s*&& !hidden\\(erased, table, &entry\\.version\\) && !occupancy::closed\\(entry, \\|unit\\| erased\\.closes\\(unit\\)\\)\\?",
-        "an uncovered persisted occupancy run refuses the complete census (R77)": "(?s)pub async fn occupancy_sections_at.*?Beside::Missing => return Err\\(uncovered\\(\\)\\),.*?read_section\\(storage\\.object_store\\(\\), object, trie\\.fork_cap, trie\\.owned\\.as_deref\\(\\), budget\\)\\.await\\?\\s*\\.ok_or_else\\(uncovered\\)\\?;"
+        "an uncovered persisted occupancy run refuses the complete census (R77)": "(?s)pub async fn visit_occupancy_runs.*?Beside::Missing => return Err\\(uncovered\\(\\)\\),.*?read_section\\(storage\\.object_store\\(\\), object, trie\\.fork_cap, trie\\.owned\\.as_deref\\(\\), budget\\)\\.await\\?\\s*\\.ok_or_else\\(uncovered\\)\\?;"
       }
     },
     {

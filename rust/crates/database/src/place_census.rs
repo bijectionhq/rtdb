@@ -1,6 +1,6 @@
 //! Retained place pages and publication evidence over a captured typed table.
 
-use rtdb_fold_persisted::{head::HeadState, index::occupancy_sections_at, snapshot::Snapshot};
+use rtdb_fold_persisted::{head::HeadState, index::visit_occupancy_runs, snapshot::Snapshot};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_shard::ShardReads;
@@ -103,10 +103,18 @@ pub(crate) async fn page(
         let mut inventory = Sha256::new_with_prefix(b"rtdb.read/place-census-files/v1\0");
         stamp_files(&mut inventory, open.snapshot(), &name);
         let window = census.window(resume.as_ref(), floor, inventory.finalize().into(), limit)?;
-        let sections = occupancy_sections_at(
+        let mut frontier = window.frontier();
+        visit_occupancy_runs(
             open.snapshot(), files, &name, window.range(), cut.basis.position(), files.read_memory(),
+            |entries| {
+                for entry in entries {
+                    let entry = entry?;
+                    if entry.at >= definition.generation && frontier.offer(entry).is_break() { break; }
+                }
+                Ok(())
+            },
         ).await?;
-        window.page(&sections.read())?
+        window.finish(frontier.extents())?
     } else {
         let reads = owners.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
             "No reader of every owner runs on this node for the census of a placed database"))?;

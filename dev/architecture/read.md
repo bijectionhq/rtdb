@@ -10,6 +10,8 @@ The in-process `MemoryDatabase::place_census` uses its retained state and the ca
 Both pass their indexed occupancy to `rtdb_typed::place_census` for keyset pagination, continuation validation and terminal witness construction.
 A fork contributes retained puts inherited through its birth cut under its filter, plus its own retained puts through the census cut.
 Each page reads the occupancy index at the opening page's cut and resumes strictly above the last place key.
+The unplaced hosted reader visits one persisted run at a time and merges them into a frontier of at most the page size plus one distinct place.
+It can skip the rest of a sorted run above the frontier and still checks coverage of every other run.
 The continuation is authenticated under a database read-token key and binds the table, effective read authority, incarnation, erase state and retained file inventory.
 A change to that inventory, including a flush of the table, requires a fresh census.
 A continuation may choose a new page size between 1 and 256 places.
