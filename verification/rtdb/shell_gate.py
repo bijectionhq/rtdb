@@ -16497,6 +16497,18 @@ class ShellTests(unittest.TestCase):
             ("successor redemption recovery opens the original receipt without entering Submit ordering",
              "if confirmed.state().meta.fence_incarnation() != incarnation {",
              ("if false {",)),
+            ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
+             "proto::SealKind::Exact => attachment.reopen_adapter_frame(receipt.clone(), &self.cancellation)",
+             ("proto::SealKind::Exact => attachment.adapter_cut_evidence(receipt.basis.position(), &self.cancellation)",)),
+            ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
+             "reservation_guard: None, xact_opening: receipt.xact_opening,",
+             ("reservation_guard: None, xact_opening: None,",)),
+            ("anchored status carries the recorded coordinator opening into and out of the database port",
+             "Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, xact_opening, cancelled_deadlines, not_after }",
+             ("Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, xact_opening: None, cancelled_deadlines, not_after }",)),
+            ("placed recovery uses the same original owner-frame opener as an Exact Submit",
+             "db.plane().seal(db, receipt).await.map(|(_, frame)| frame)",
+             ("db.write_view().adapter_exact_seal(&receipt).await",)),
         ):
             self.check_rejected_replacements("external-escrow-authenticated-tenure", law, original, mutants)
 

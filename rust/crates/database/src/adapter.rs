@@ -197,6 +197,11 @@ impl DatabaseHandle {
         self.writes.abandon_publication(admission, id, manifest).await
     }
 
+    /// Opens the committing frame for a receipt already read from its anchor.
+    pub async fn reopen_adapter_frame(&self, receipt: super::transaction::OrderedReceipt) -> Result<Option<SealedFrame>> {
+        self.writes.reopen_adapter_frame(receipt.into_kernel_receipt()).await
+    }
+
     pub async fn adapter_tip_seal(&self) -> Result<Option<WriterSeal>> {
         self.writes.adapter_tip_seal().await
     }

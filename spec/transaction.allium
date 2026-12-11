@@ -355,6 +355,9 @@ rule CommitTransaction {
 -- The holder's signed authority supplies the redeeming principal.
 -- A separate recovery authority for the retired account generation uses the stable issuer for reclaim and linked release.
 -- Recovery of a redemption reads the old holder's ordered receipt by its anchored retry key without entering the ordering queue.
+-- Exact recovery opens the retained receipt's original committing frame and returns its inclusion proof.
+-- A placed cross-owner receipt identifies its coordinator and participant set for opening the decision frame.
+-- Recovery reconfirms the Store incarnation and the receipt's surviving cut after opening the evidence.
 -- An absent retained outcome is distinguishable from an unavailable read and does not run redemption.
 -- An overdue linked charge blocks a negative capacity verdict until its reservation is settled in order.
 -- Every successful movement returns its durable ordered receipt, including the unspent units a reclaim returned.

@@ -832,9 +832,6 @@ impl WriteCall {
     ) -> Outcome<SubmitResult> {
         use rtdb_typed::submit::AdapterReceipt;
 
-        if kind != proto::SealKind::Covering {
-            return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "external-escrow-recovery-exact".into() }));
-        }
         let attachment = self.attachment();
         let head = attachment.admitted_feed_head().await.map_err(|error| refusal_of(&error))?;
         if head.state().meta.fence_incarnation() != incarnation {
@@ -859,19 +856,24 @@ impl WriteCall {
         if receipt.erasure.is_some() {
             return Err(Reason::RetryUnverifiable(proto::refusal::RetryUnverifiable { position: receipt.basis.position() }));
         }
+        if !matches_redemption_receipt(submit, receipt.adapter.as_ref()) {
+            return Err(Reason::KeyConflict(proto::Empty {}));
+        }
+        let exact = match kind {
+            proto::SealKind::Exact => attachment.reopen_adapter_frame(receipt.clone(), &self.cancellation)
+                .await.map_err(|error| refusal_of(&error))?,
+            proto::SealKind::Covering => None,
+        };
         let confirmed = attachment.admitted_feed_head().await.map_err(|error| refusal_of(&error))?;
         if confirmed.state().meta.fence_incarnation() != incarnation {
             return Err(Reason::IncarnationChanged(proto::Empty {}));
         }
         confirmed.check_not_undone(receipt.basis.position()).map_err(|error| refusal_of(&error))?;
-        if !matches_redemption_receipt(submit, receipt.adapter.as_ref()) {
-            return Err(Reason::KeyConflict(proto::Empty {}));
-        }
         self.bound_scope().await?;
         self.submit_receipt(database, &AdapterReceipt {
             basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter,
-            reservation_guard: None, xact_opening: None,
-        }, None, kind).await
+            reservation_guard: None, xact_opening: receipt.xact_opening,
+        }, exact, kind).await
     }
 
     async fn add_conflict_reservation(
@@ -1621,13 +1623,14 @@ mod tests {
             }]).await.unwrap();
             let epoch = raw.adapter_writer().await.unwrap().epoch;
             let table = TableName::new("app", "rows").unwrap();
+            let request = |retry, ops| typed::Submit {
+                database_id: rtdb_value::coord::LogId::of(TENANT).bytes(),
+                retry_key: vec![retry; 16], guards: Vec::new(), ops, alternative: None, within: None,
+            };
             let send = |retry, ops| {
                 let raw = Arc::clone(&raw);
+                let request = request(retry, ops);
                 async move {
-                    let request = typed::Submit {
-                        database_id: rtdb_value::coord::LogId::of(TENANT).bytes(),
-                        retry_key: vec![retry; 16], guards: Vec::new(), ops, alternative: None, within: None,
-                    };
                     let evidence = if retry == 2 { typed::SubmitSeal::Exact } else { typed::SubmitSeal::ReceiptOnly };
                     raw.adapter_submit(epoch, [7; 32], request, evidence, None, ReaderScope::Unrestricted.for_decision())
                         .await.unwrap()
@@ -1658,15 +1661,29 @@ mod tests {
             assert_eq!(receipt.xact_opening, retry.xact_opening);
             assert_eq!(exact, repeated);
             let SubmitResult::Applied(mut applied) = receipt_submit(TENANT, &receipt).unwrap() else { panic!("applied") };
-            let (sealed, frame) = frame_sealed_exactly(exact, applied.cut.as_ref().unwrap()).unwrap();
+            let (sealed, frame) = frame_sealed_exactly(exact.clone(), applied.cut.as_ref().unwrap()).unwrap();
             let opening = receipt.xact_opening.unwrap();
             applied.sealed = Some(sealed);
             applied.frame = Some(frame);
             applied.xact_opening = Some(proto::XactOpening {
-                version: opening.version, coordinator: opening.coordinator, participants: opening.participants,
+                version: opening.version, coordinator: opening.coordinator, participants: opening.participants.clone(),
             });
             raw.flush().await.unwrap();
             let writer = Arc::new(PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)));
+            let original = request(2, vec![put(&home), put(&remote)]);
+            let anchor = rtdb_tx::typed::spread::reach(head.snapshot(), &original).anchor(placement).unwrap();
+            let key = typed::receipt_key(&[7; 32], &original.retry_key);
+            let before = raw.confirmed_head().await.unwrap().cut();
+            let retained = writer.tx_status_at(&key, anchor).await.unwrap();
+            assert!(retained.replayed);
+            assert_eq!(retained.basis, receipt.basis);
+            assert_eq!(retained.xact_opening.as_ref(), Some(&opening));
+            assert_eq!(
+                writer.reopen_adapter_frame(retained, &CancellationToken::new()).await.unwrap(),
+                exact,
+            );
+            assert_eq!(raw.confirmed_head().await.unwrap().cut(), before);
+
             let mut refresh = typed_read();
             refresh.queries.clear();
             refresh.require_cut_evidence = true;

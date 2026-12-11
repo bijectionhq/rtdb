@@ -1192,6 +1192,15 @@ impl PlacedDatabase {
         self.serve(async { self.handle.adapter_handoff(from_epoch).await }).await
     }
 
+    /// Reads the original committing frame of an anchored adapter receipt.
+    pub async fn reopen_adapter_frame(
+        &self, receipt: OrderedReceipt, cancellation: &CancellationToken,
+    ) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+        self.serve(async {
+            cancellation.run_until_cancelled(self.handle.reopen_adapter_frame(receipt)).await.ok_or_else(interrupted)?
+        }).await
+    }
+
     /// The writer's seal of its committed tip, with its segment's genesis; `None` where this node does not write the
     /// database.
     pub async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {

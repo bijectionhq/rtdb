@@ -24,21 +24,22 @@ pub struct OrderedReceipt {
     pub replayed: bool,
     pub erasure: Option<Timestamp>,
     pub adapter: Option<Evidence>,
+    pub xact_opening: Option<rtdb_history::certificate::XactOpening>,
     pub cancelled_deadlines: Vec<CancelledDeadline>,
     pub not_after: Option<Timestamp>,
 }
 
 impl From<Receipt> for OrderedReceipt {
     fn from(receipt: Receipt) -> Self {
-        let Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, cancelled_deadlines, not_after, .. } = receipt;
-        Self { key, basis, system_time, outcome, replayed, erasure, adapter, cancelled_deadlines, not_after }
+        let Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, xact_opening, cancelled_deadlines, not_after, .. } = receipt;
+        Self { key, basis, system_time, outcome, replayed, erasure, adapter, xact_opening, cancelled_deadlines, not_after }
     }
 }
 
 impl OrderedReceipt {
     pub fn into_kernel_receipt(self) -> Receipt {
-        let Self { key, basis, system_time, outcome, replayed, erasure, adapter, cancelled_deadlines, not_after } = self;
-        Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, xact_opening: None, cancelled_deadlines, not_after }
+        let Self { key, basis, system_time, outcome, replayed, erasure, adapter, xact_opening, cancelled_deadlines, not_after } = self;
+        Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, xact_opening, cancelled_deadlines, not_after }
     }
 }
 

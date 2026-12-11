@@ -1,17 +1,38 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/trust/src/escrow.rs"],
+      "paths": [
+        "rust/crates/trust/src/escrow.rs"
+      ],
       "require": {
         "external tenure is signed by a current scoped root and binds the proved actor": "(?s)let roots = capability\\.observed_roots\\(now\\)\\?;.*?let root = roots\\.roots\\(\\)\\.root\\(root_id\\)\\.ok_or_else\\(invalid\\)\\?;.*?!root\\.ceiling\\(\\)\\.coverage\\.contains\\(capability\\.coverage\\(\\)\\).*?let claim: Self = root\\.rule\\(\\)\\.verify\\(&signed\\)\\.ok_or_else\\(invalid\\)\\?;\\s*if &claim\\.root != root_id \\|\\| claim\\.root_version != root\\.version\\(\\) \\|\\| &claim\\.cell != capability\\.cell\\(\\)\\s*\\|\\| claim\\.actor != capability\\.subject_key\\(\\) \\|\\| now\\.as_micros\\(\\) >= claim\\.expires\\.0\\s*\\|\\| claim\\.access == Access::Hold && claim\\.holder != claim\\.actor"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/adapter.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
       "require": {
         "all hosted external movements order under their proved tenure principal": "(?s)let tenure = match self\\.external_tenure\\(&submit, order\\.external_tenure\\.as_ref\\(\\)\\)\\? \\{\\s*Some\\(EscrowAdmission::Order \\{ principal, expires, incarnation \\}\\) => \\{.*?fences\\.expected_incarnation = Some\\(incarnation\\);\\s*Some\\(\\(principal, expires\\)\\).*?let principal = tenure\\.map_or_else\\(\\|\\| self\\.receipt_principal\\(\\), \\|\\(principal, _\\)\\| principal\\);.*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, seal, grant.*?let proof = proof\\.ok_or_else\\(tenure_denied\\)\\?;.*?rtdb_trust::escrow::Tenure::verify\\(capability, &root, &proof\\.signatures, self\\.wall\\.now\\(\\)\\)",
         "the attested account generation bounds issuance and scopes recovery separately from holding": "(?s)if rtdb_value::coord::LogId::of\\(incarnation\\.database\\)\\.bytes\\(\\) != tenure\\.database\\s*\\|\\| submit\\.database_id != tenure\\.database \\|\\| movement\\.bound\\.bound_key\\(\\)\\.id\\(\\) != tenure\\.bound\\s*\\|\\| request\\.account\\.issuer != issuer \\|\\| request\\.account\\.account != tenure\\.account \\|\\| request\\.generation != tenure\\.generation.*?\\(Access::Issue, Action::Issue \\{ holder, \\.\\. \\}\\)\\s*if holder == tenure\\.holder\\(\\) && before <= tenure\\.expires\\.0\\.saturating_sub\\(LEASE_MICROS\\) => Some\\(order\\(issuer\\)\\),\\s*\\(Access::Issue, Action::SettleCapacity \\{ \\.\\. \\}\\) \\| \\(Access::Recover, Action::Reclaim \\| Action::Release \\{ \\.\\. \\}\\)\\s*if before <= tenure\\.expires\\.0 => Some\\(order\\(issuer\\)\\),\\s*\\(Access::Hold, Action::Redeem \\{ \\.\\. \\} \\| Action::Release \\{ \\.\\. \\}\\)\\s*if before <= tenure\\.expires\\.0 => Some\\(order\\(tenure\\.holder\\(\\)\\)\\)",
-        "successor redemption recovery opens the original receipt without entering Submit ordering": "(?s)Some\\(EscrowAdmission::Replay \\{ principal, incarnation \\}\\) => \\{\\s*return self\\.replay_external_redemption\\(writer\\.database, principal, incarnation, &submit, order\\.seal\\)\\.await;.*?async fn replay_external_redemption.*?if head\\.state\\(\\)\\.meta\\.fence_incarnation\\(\\) != incarnation.*?let key = rtdb_typed::submit::receipt_key\\(&principal, &submit\\.retry_key\\);\\s*let receipt = attachment\\.tx_status_at\\(&key, anchor\\)\\.await.*?if confirmed\\.state\\(\\)\\.meta\\.fence_incarnation\\(\\) != incarnation.*?if !matches_redemption_receipt\\(submit, receipt\\.adapter\\.as_ref\\(\\)\\).*?\\(Access::Recover, Action::Redeem \\{ \\.\\. \\}\\) if before <= tenure\\.expires\\.0 =>\\s*Some\\(EscrowAdmission::Replay \\{ principal: tenure\\.holder\\(\\), incarnation \\}\\)"
+        "successor redemption recovery opens the original receipt without entering Submit ordering": "(?s)Some\\(EscrowAdmission::Replay \\{ principal, incarnation \\}\\) => \\{\\s*return self\\.replay_external_redemption\\(writer\\.database, principal, incarnation, &submit, order\\.seal\\)\\.await;.*?async fn replay_external_redemption.*?if head\\.state\\(\\)\\.meta\\.fence_incarnation\\(\\) != incarnation.*?let key = rtdb_typed::submit::receipt_key\\(&principal, &submit\\.retry_key\\);\\s*let receipt = attachment\\.tx_status_at\\(&key, anchor\\)\\.await.*?if !matches_redemption_receipt\\(submit, receipt\\.adapter\\.as_ref\\(\\)\\).*?if confirmed\\.state\\(\\)\\.meta\\.fence_incarnation\\(\\) != incarnation.*?\\(Access::Recover, Action::Redeem \\{ \\.\\. \\}\\) if before <= tenure\\.expires\\.0 =>\\s*Some\\(EscrowAdmission::Replay \\{ principal: tenure\\.holder\\(\\), incarnation \\}\\)",
+        "Exact successor recovery reopens the retained frame and reconfirms the Store before replying": "(?s)let exact = match kind \\{\\s*proto::SealKind::Exact => attachment\\.reopen_adapter_frame\\(receipt\\.clone\\(\\), &self\\.cancellation\\).*?proto::SealKind::Covering => None,\\s*\\};\\s*let confirmed = attachment\\.admitted_feed_head\\(\\).*?confirmed\\.check_not_undone\\(receipt\\.basis\\.position\\(\\)\\).*?xact_opening: receipt\\.xact_opening,\\s*\\}, exact, kind\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/transaction.rs"
+      ],
+      "require": {
+        "anchored status carries the recorded coordinator opening into and out of the database port": "(?s)impl From<Receipt> for OrderedReceipt.*?Self \\{ key, basis, system_time, outcome, replayed, erasure, adapter, xact_opening, cancelled_deadlines, not_after \\}.*?pub fn into_kernel_receipt.*?Receipt \\{ key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, xact_opening, cancelled_deadlines, not_after \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/ports.rs"
+      ],
+      "require": {
+        "placed recovery uses the same original owner-frame opener as an Exact Submit": "Self::ReopenAdapterFrame \\{ receipt, reply \\} => \\{\\s*let result = if db\\.is_sharded\\(\\) \\{\\s*db\\.plane\\(\\)\\.seal\\(db, receipt\\)\\.await\\.map\\(\\|\\(_, frame\\)\\| frame\\)\\s*\\} else \\{\\s*db\\.write_view\\(\\)\\.adapter_exact_seal\\(&receipt\\)\\.await"
       }
     }
   ]

@@ -70,6 +70,7 @@ pub(super) enum WriterControl {
     },
     AdapterWriter(Reply<AdapterWriter>),
     AdapterTipSeal(Reply<Option<WriterSeal>>),
+    ReopenAdapterFrame { receipt: Receipt, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
     ExactSeal { position: u64, reply: Reply<Option<WriterSeal>> },
     AdapterExactSeal { position: u64, reply: Reply<Option<WriterSeal>> },
     AdapterFrameDigest { position: u64, reply: Reply<[u8; 32]> },
@@ -309,6 +310,14 @@ impl WriterControl {
             }
             Self::AdapterTipSeal(reply) => {
                 let result = db.write_view().tip_seal().await;
+                finish(db, status, reply, result);
+            }
+            Self::ReopenAdapterFrame { receipt, reply } => {
+                let result = if db.is_sharded() {
+                    db.plane().seal(db, receipt).await.map(|(_, frame)| frame)
+                } else {
+                    db.write_view().adapter_exact_seal(&receipt).await
+                };
                 finish(db, status, reply, result);
             }
             Self::ExactSeal { position, reply } => {
@@ -816,6 +825,11 @@ impl WriterHandle {
 
     pub async fn adapter_tip_seal(&self) -> Result<Option<WriterSeal>> {
         self.call_control(WriterControl::AdapterTipSeal).await
+    }
+
+    /// Opens the original frame for a retained adapter receipt, using the receipt's Xact opening when placed.
+    pub async fn reopen_adapter_frame(&self, receipt: Receipt) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+        self.call_control(|reply| WriterControl::ReopenAdapterFrame { receipt, reply }).await
     }
 
     pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
