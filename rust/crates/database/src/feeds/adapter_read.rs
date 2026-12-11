@@ -81,7 +81,7 @@ pub async fn read_typed(head: &CapturedHead, storage: &DatabaseFiles, queries: &
         Some(position) => head.census_register_at(position).clone(),
         None => head.census_register().clone(),
     };
-    read_typed_at(head, storage, queries, cut, register, scope, None, true, &work.into()).await
+    read_typed_at(head, storage, queries, cut, register, scope, None, true, None, &work.into()).await
 }
 
 fn whole() -> Result<TypedRange> {
@@ -112,12 +112,29 @@ async fn seek_limited_ranges(
 pub(crate) async fn read_typed_at(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], mut cut: Cut,
     register: rtdb_format::census::CensusRegister, scope: &ReaderScope,
-    shard_read: Option<(&ShardReads, &ReadAdmission)>, record_answers: bool, work: &read::ReadWork,
+    shard_read: Option<(&ShardReads, &ReadAdmission)>, record_answers: bool,
+    tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadWork,
 ) -> Result<AdapterRows> {
     for query in queries { read::require_primary_ranges(query)?; }
     let placed_database = !head.shard_placement().is_absent();
     let indexed = queries.iter().any(|query| query.predicate.has_membership());
+    use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
+    use rtdb_typed::count_contributors;
+
     let mut admission = storage.read_budget()?;
+    let current_incarnation = head.incarnation_at(head.cut().basis.position());
+    let mut redemption = match queries {
+        [query @ Query { shape: rtdb_typed::query::Shape::CountContributors(request), .. }] => {
+            let tokens = tokens.ok_or_else(AnswerReadToken::invalid)?;
+            let observation = tokens.open_count_answer(request, &mut admission).await?;
+            head.fold().check_answer_erasure(observation.erasure())?;
+            let query = count_contributors::query_at(&observation, query, cut.basis, current_incarnation, scope)?;
+            Some(([query], observation, request))
+        }
+        _ => None,
+    };
+    let original_queries = queries;
+    let queries = redemption.as_ref().map_or(original_queries, |(queries, _, _)| queries.as_slice());
     // The registry's generation and default valid instant both depend on the exact time of the version line.
     let _membership_clock = if placed_database && indexed {
         let (reads, read_admission) = shard_read.ok_or_else(missing_rank_owner)?;
@@ -162,14 +179,25 @@ pub(crate) async fn read_typed_at(
     }
     let now = || storage.engine_files().monotonic().now().into_std();
     let clock = work.enabled().then_some(&now as read::WorkClock<'_>);
-    let result = read::answer(
-        &mut source, &mut admission, &definitions, queries, cut, scope,
-        erasures, head.incarnation_at(head.cut().basis.position()), clock, work,
-    ).await?;
     let incarnation = head.incarnation_at(cut.basis.position());
+    if let Some(([query], _, _)) = &mut redemption {
+        let defined = definitions.get(&query.predicate.table).ok_or_else(AnswerReadToken::invalid)?;
+        count_contributors::rebind_cursor(&source, defined, scope, erasures, current_incarnation, query)?;
+    }
+    let queries = redemption.as_ref().map_or(original_queries, |(queries, _, _)| queries.as_slice());
+    let mut result = read::answer(
+        &mut source, &mut admission, &definitions, queries, cut, scope, erasures, current_incarnation, clock, work,
+    ).await?;
+    if let Some(([query], observation, request)) = &redemption {
+        let defined = &definitions[&query.predicate.table];
+        let answer = &mut result.answers[0];
+        answer.count_contributors = Some(count_contributors::page(
+            &source, defined, &mut admission, scope, query, cut, answer, observation, request,
+        ).await?);
+    }
     let local_sections = head.shard_placement().is_absent();
     let mut recorded_answers = Vec::new();
-    if record_answers {
+    if record_answers && redemption.is_none() {
         recorded_answers.reserve(queries.len());
         for (query, answer) in queries.iter().zip(&result.answers) {
             let recorded = RecordedAnswer::record(&source, &mut admission, &definitions, cut, incarnation, scope, query, answer).await?;

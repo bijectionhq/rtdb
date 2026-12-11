@@ -306,6 +306,9 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
                 None => return Err(invalid_request_status("a query names its shape")),
             }
         }
+        let redeems_count = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::CountContributors(_))));
+        require(!redeems_count || (query_count == 1 && at.exact().is_some()),
+            "count contributor redemption requires one query at its exact cut")?;
         let requested_seal = request.seal_evidence();
         if at == ReadAt::Speculative {
             require(!request.require_cut_evidence && requested_seal == proto::SealKind::Covering

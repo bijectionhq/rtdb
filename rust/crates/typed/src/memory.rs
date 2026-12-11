@@ -339,21 +339,50 @@ impl MemoryDatabase {
     async fn read_at(
         &self, queries: &[Query], at: u64, scope: &ReaderScope, budget: usize, now: Timestamp, clock: Option<read::WorkClock<'_>>,
     ) -> Result<MemoryRead> {
-        let state = self.retained(at)?;
+        use crate::count_contributors;
+
+        let held = match queries {
+            [query @ Query { shape: Shape::CountContributors(request), .. }] => Some((query, request)),
+            _ => None,
+        };
+        let state = self.retained(at).map_err(|error| {
+            if held.is_some() { AnswerReadToken::invalid() } else { error }
+        })?;
         let cut = self.timed_cut(at, state);
         let (erased, carries) = {
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
             (family.closed_units(id), family.reflect(id, state)?)
         };
-        let definitions = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
+        let definitions: BTreeMap<_, _> = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
         let mut source = source::MemorySections::new(self.id, cut, scope, state, &carries, &erased);
         let erasures = erasure_fingerprint(&erased);
         let mut budget = source::Budget::new(budget);
-        let result = read::answer(
+        let redemption = if let Some((query, request)) = held {
+            let observation = self.open_recorded_answer(&request.handle, &request.answer_recipe, &erased)?;
+            let mut query = count_contributors::query_at(&observation, query, cut.basis, self.state.incarnation, scope)?;
+            let defined = definitions.get(&query.predicate.table).ok_or_else(AnswerReadToken::invalid)?;
+            count_contributors::rebind_cursor(&source, defined, scope, erasures, self.state.incarnation, &mut query)?;
+            Some(([query], observation, request))
+        } else {
+            None
+        };
+        let queries = redemption.as_ref().map_or(queries, |(queries, _, _)| queries.as_slice());
+        let mut result = read::answer(
             &mut source, &mut budget, &definitions, queries, cut, scope,
             erasures, self.state.incarnation, clock, &read::ReadWork::default(),
         ).await?;
+        if let Some(([query], observation, request)) = &redemption {
+            let defined = &definitions[&query.predicate.table];
+            let answer = &mut result.answers[0];
+            answer.count_contributors = Some(count_contributors::page(
+                &source, defined, &mut budget, scope, query, cut, answer, observation, request,
+            ).await?);
+            let family = self.erasures.lock().expect("memory erase ledger");
+            let current = family.closed_units(DatabaseId(self.id));
+            observation.erasure().check(|unit| current.contains(unit), |_, _| false)?;
+            return Ok(MemoryRead { cut, result, witnesses: vec![None], recorded_answers: vec![None] });
+        }
         let witnesses = result.answers.iter().zip(queries).map(|(answer, query)| {
             let Some(footprint) = answer.read_footprint().and_then(|footprint| footprint.derived.clone()) else { return Ok(None) };
             let evidence = WitnessEvidence::new(cut, self.state.incarnation, scope, WitnessSelection::from(&query.predicate), footprint, now);
@@ -381,6 +410,9 @@ impl MemoryDatabase {
         &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, now: Timestamp,
         clock: Option<read::WorkClock<'_>>,
     ) -> Result<MemoryRead> {
+        if at.is_none() && queries.iter().any(|query| matches!(query.shape, Shape::CountContributors(_))) {
+            return Err(AnswerReadToken::invalid());
+        }
         self.read_at(queries, at.unwrap_or(self.head), scope, budget, now, clock).await
     }
 
@@ -2636,10 +2668,66 @@ mod tests {
         });
         let Mutation::Define(def) = definition() else { unreachable!() };
         let answer = read::TypedAnswer {
-            def, visibility_column: None, uncovered_fields: BTreeSet::new(), answer: Answer::Count(0), section_footprint: None, row_erasure: None,
+            def, visibility_column: None, uncovered_fields: BTreeSet::new(), answer: Answer::Count(0), section_footprint: None, row_erasure: None, count_contributors: None,
         };
         let db = MemoryDatabase::create([1; 16], [9; 32]);
         assert!(RecordedAnswer::capture(db.cut(), 0, &ReaderScope::Unrestricted, &query, &answer).unwrap().is_none());
+    }
+
+    #[test]
+    fn held_count_redemption_binds_scope_recipe_and_only_committed_occurrences() {
+        use crate::count_contributors::Request;
+        use crate::query::Staged;
+        use rtdb_value::labels::LabelScope;
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(def) = definition() else { unreachable!() };
+        apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: crate::model::PLACE.into() } }]);
+        apply(&mut db, 2, vec![put(1, "release", b"subject"), put(2, "replaced", b"superseded"), census_put(b"other", 3, b"secret")]);
+        let staged = Staged::new(vec![Row {
+            id: vec![2], place: b"one".to_vec(), valid: ValidTime::ALWAYS, expires: None,
+            units: BTreeSet::from([b"draft".to_vec()]),
+            columns: BTreeMap::from([("body".into(), Value::Utf8("staged release".into()))]),
+        }], Vec::new()).unwrap();
+        let mut query = Query { shape: Shape::Count, staged, ..text() };
+        query.predicate.places.insert(b"other".to_vec());
+        let scope = ReaderScope::scoped(LabelScope { read: BTreeSet::from([b"one".to_vec()]), write: BTreeSet::new() });
+        let at = db.cut().basis.position();
+        let read = |db: &MemoryDatabase, query, cut, scope: &ReaderScope| {
+            complete(db.read(&[query], Some(cut), scope, 1 << 20, Timestamp(4), None))
+        };
+        let observed = read(&db, query.clone(), at, &scope).unwrap();
+        assert_eq!(observed.result.answers[0].answer, Answer::Count(2));
+        assert!(observed.result.answers[0].count_contributors.is_none());
+        let held = observed.recorded_answers.into_iter().next().flatten().unwrap();
+        query.shape = Shape::CountContributors(Request {
+            handle: held.sealed, answer_recipe: held.recipe, columns: BTreeSet::from(["body".into()]), offset: 0,
+        });
+        let page = read(&db, query.clone(), at, &scope).unwrap().result.answers.remove(0).count_contributors.unwrap();
+        assert_eq!(page.next_offset, None);
+        let [retained, staged] = page.contributors.as_slice() else { panic!("two contributors") };
+        assert_eq!(retained.label.as_deref(), Some(b"one".as_slice()));
+        assert_eq!(retained.units, BTreeSet::from([b"subject".to_vec()]));
+        assert_eq!(retained.columns["body"], Value::Utf8("release".into()));
+        assert_eq!(retained.occurrence.as_ref().unwrap().position, at);
+        assert_eq!(staged.units, BTreeSet::from([b"draft".to_vec()]));
+        assert!(staged.occurrence.is_none());
+        assert!(read(&db, query.clone(), at, &ReaderScope::Unrestricted).is_err());
+        assert!(read(&db, query.clone(), at - 1, &scope).is_err());
+        let mut tampered = query.clone();
+        let Shape::CountContributors(request) = &mut tampered.shape else { unreachable!() };
+        *request.answer_recipe.last_mut().unwrap() ^= 1;
+        assert!(read(&db, tampered, at, &scope).is_err());
+
+        let erase = |unit: &[u8]| Mutation::Erase(EraseUnits {
+            units: [unit.to_vec()].into(), permit: [1; 32], hold: None,
+        });
+        apply(&mut db, 3, vec![erase(b"secret")]);
+        assert!(read(&db, query.clone(), at, &scope).is_ok());
+        apply(&mut db, 4, vec![erase(b"subject")]);
+        assert!(read(&db, query.clone(), at, &scope).is_err());
+        db.reclaim(db.cut().basis.version()).unwrap();
+        assert!(read(&db, query, at, &scope).is_err());
     }
 
     #[test]
@@ -2671,13 +2759,35 @@ mod tests {
         });
         let scope = ReaderScope::Unrestricted;
         let read = |db: &MemoryDatabase, query| complete(db.read(&[query], None, &scope, 1 << 26, Timestamp(90), None)).unwrap();
+        let project = |mut query: Query, held: &AnswerObservation, offset| {
+            query.shape = Shape::CountContributors(crate::count_contributors::Request {
+                handle: held.sealed.clone(), answer_recipe: held.recipe.clone(), columns: BTreeSet::from(["body".into()]), offset,
+            });
+            complete(db.read(&[query], Some(db.cut().basis.position()), &scope, 1 << 26, Timestamp(90), None))
+                .unwrap().result.answers.remove(0).count_contributors.unwrap()
+        };
         let fragment = read(&db, query.clone());
-        assert!(matches!(fragment.result.answers[0].answer,
-            Answer::SectionAggregate { fragment: AggregateFragment::Count(count), resume: Some(_) } if count == limit as u64));
+        let Answer::SectionAggregate { fragment: AggregateFragment::Count(count), resume: Some(resume) } = &fragment.result.answers[0].answer
+            else { panic!("expected a Count fragment") };
+        assert_eq!(*count, limit as u64);
+        let first = project(query.clone(), fragment.recorded_answers[0].as_ref().unwrap(), 0);
+        assert_eq!(first.contributors.len(), crate::count_contributors::PAGE_OCCURRENCES);
+        assert_eq!(first.next_offset, Some(crate::count_contributors::PAGE_OCCURRENCES as u64));
+        let last = project(query.clone(), fragment.recorded_answers[0].as_ref().unwrap(), limit as u64 - 1);
+        assert_eq!(last.contributors[0].id, ((limit - 1) as u32).to_be_bytes());
+        assert_eq!(last.next_offset, None);
+
+        let continuation = Query { section_after: Some(resume.clone()), ..query.clone() };
+        let final_fragment = read(&db, continuation.clone());
+        let last = project(continuation, final_fragment.recorded_answers[0].as_ref().unwrap(), 0);
+        assert_eq!(last.contributors[0].id, (limit as u32).to_be_bytes());
+        assert_eq!(last.next_offset, None);
         query.shape = Shape::CompleteCount;
-        let merged = read(&db, query);
+        let merged = read(&db, query.clone());
         assert_eq!(merged.result.answers[0].answer, Answer::Count(limit as u64 + 1));
-        assert!(merged.recorded_answers[0].is_some());
+        let merged_tail = project(query, merged.recorded_answers[0].as_ref().unwrap(), limit as u64 - 1);
+        assert_eq!(merged_tail.contributors.len(), 2);
+        assert_eq!(merged_tail.contributors[1], last.contributors[0]);
         let registration = db.register_positioned_witness(merged.witnesses[0].as_ref().unwrap(), &scope).unwrap();
         apply(&mut db, 91, vec![indexed(limit, b"replacement")]);
         assert_eq!(db.witness_changes(&registration, &scope, Timestamp(91)).unwrap(), Some(db.cut().basis.version()));

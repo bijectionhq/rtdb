@@ -40,6 +40,8 @@ impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + Deserialize
 
     pub fn cut(&self) -> TimedCut { self.cut }
 
+    pub fn incarnation(&self) -> u64 { self.incarnation }
+
     pub fn selection(&self) -> &S { &self.selection }
 
     pub fn footprint(&self) -> &DerivedFootprint<A> { &self.footprint }

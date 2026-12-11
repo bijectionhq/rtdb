@@ -1,5 +1,39 @@
 {
   "checks": [
+    {
+      "paths": [
+        "rust/crates/typed/src/count_contributors.rs"
+      ],
+      "require": {
+        "count redemption binds its exact cut scope selection and replay": "(?s)witness\\.check_context\\(cut\\.database_id\\(\\), incarnation, scope\\).*?if witness\\.cut\\(\\)\\.basis != cut.*?WitnessSelection::from\\(&request\\.predicate\\) != \\*witness\\.selection\\(\\).*?request\\.predicate\\.row_filter\\(\\) != recipe\\.predicate\\.row_filter\\(\\).*?request\\.staged != recipe\\.staged \\|\\| request\\.section_after != recipe\\.section_after.*?if witness\\.cut\\(\\) != cut.*?if !observation\\.same_count_selection\\(&replay\\)",
+        "count contributor projection checks both fragment bounds and the admitted occurrence": "(?s)query\\.predicate\\.matches\\(&row\\).*?in_fragment\\(&row, order, lower, upper\\)\\?.*?AdapterOrigin::Committed \\{ database, position \\} = origin.*?observation\\.erasure\\(\\)\\.contains_version\\(&table_ref, &version\\).*?selected\\.push\\(\\(row, Some\\(Occurrence \\{ version, database, position \\}\\)\\)\\);.*?selected\\.push\\(\\(row\\.clone\\(\\), None\\)\\);.*?if selected\\.len\\(\\) as u64 != count.*?lower\\.is_none_or\\(\\|lower\\| key\\.as_slice\\(\\) >= lower\\) && upper\\.is_none_or\\(\\|upper\\| key\\.as_slice\\(\\) < upper\\)",
+        "count contributor pages bound projected columns occurrences and bytes": "(?s)\\.skip\\(request\\.offset as usize\\)\\.take\\(PAGE_OCCURRENCES\\).*?request\\.columns\\.contains\\(name\\).*?if bytes\\.saturating_add\\(size\\) > PAGE_BYTES \\{ break; \\}.*?next_offset: \\(next < count\\)\\.then_some\\(next\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/read_tokens.rs"
+      ],
+      "require": {
+        "hosted count redemption authenticates both tokens charges custody and checks their binding": "(?s)async fn open_count_answer.*?open_read_token::<AnswerReadToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), &request\\.handle\\)\\.await\\?;.*?open_read_token::<AnswerRecipeToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), &request\\.answer_recipe\\)\\.await\\?;.*?let retained = self\\.answers\\.redeem\\(handle\\)\\.await\\?;.*?budget\\.charge\\(retained\\.len\\(\\)\\.saturating_mul\\(4\\) as u64\\)\\?;.*?RecordedAnswer::open_held\\(AnswerHandle::from_body\\(handle\\.position, &retained\\), &retained, &recipe\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "hosted count redemption checks erasure before the shared scoped page": "(?s)let observation = tokens\\.open_count_answer\\(request, &mut admission\\)\\.await\\?;\\s*head\\.fold\\(\\)\\.check_answer_erasure\\(observation\\.erasure\\(\\)\\)\\?;.*?count_contributors::query_at\\(.*?count_contributors::page\\(\\s*&source, defined, &mut admission, scope, query, cut, answer, observation, request,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/memory.rs"
+      ],
+      "require": {
+        "embedded count redemption uses the same page and checks the family before delivery": "(?s)let observation = self\\.open_recorded_answer\\(&request\\.handle, &request\\.answer_recipe, &erased\\)\\?;.*?count_contributors::query_at\\(.*?count_contributors::page\\(\\s*&source, defined, &mut budget, scope, query, cut, answer, observation, request,.*?let current = family\\.closed_units\\(DatabaseId\\(self\\.id\\)\\);\\s*observation\\.erasure\\(\\)\\.check\\(\\|unit\\| current\\.contains\\(unit\\), \\|_, _\\| false\\)\\?;"
+      }
+    },
     {"paths": ["rust/crates/typed/src/memory/source.rs"], "require": {"embedded signed section replay applies the captured version mask": "(?s)let mask = EraseMask::for_sections\\(&sections, \\|version\\| \\{.*?self\\.section_mask\\.get_or_init\\(\\|\\| \\{.*?self\\.state\\.erased_events\\(self\\.erased\\)\\.map\\(\\|event\\| event\\.version\\)\\.collect\\(\\).*?\\}\\)\\.contains\\(version\\)"}},
     {"paths": ["rust/crates/typed/src/memory.rs"], "require": {"embedded ranked replay uses admitted sections and the assigned clock only after a possible change": "(?s)fn compare_ranked_answer.*?TimedCut \\{ system_time: time, \\.\\.self\\.db\\.cut\\(\\) \\}.*?let source = source::MemorySections::new\\(self\\.db\\.id, cut, self\\.scope, state, self\\.reflected, self\\.erased\\);.*?let ranked = read::ServingRanked\\(&source\\);.*?read::replay_ranked\\(&ranked, cut, defined, answer\\.query\\(\\), &places, &mut budget, access\\).*?answer\\.agrees_signed_answer\\(&current\\).*?if !possible \\{ return Ok\\(None\\); \\}.*?if answer\\.requires_local_signed_replay\\(\\) \\{.*?PlaceSeeks::of\\(&query\\.predicate\\)\\.with_members\\(.*?self\\.compare_ranked_answer\\(&answer, &table\\.def, places, time, access\\)"}},
     {
@@ -246,7 +280,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "hosted answers gather erase dependencies while the answering cut and scope are held": "(?s)let result = read::answer\\(\\s*&mut source, &mut admission, &definitions, queries, cut, scope,.*?RecordedAnswer::record\\(&source, &mut admission, &definitions, cut, incarnation, scope, query, answer\\)\\.await\\?;"
+        "hosted answers gather erase dependencies while the answering cut and scope are held": "(?s)let mut result = read::answer\\(\\s*&mut source, &mut admission, &definitions, queries, cut, scope,.*?RecordedAnswer::record\\(&source, &mut admission, &definitions, cut, incarnation, scope, query, answer\\)\\.await\\?;"
       }
     },
     {

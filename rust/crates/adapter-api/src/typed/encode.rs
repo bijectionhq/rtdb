@@ -317,6 +317,10 @@ pub fn query_to_wire(
         }),
         Shape::Count => q::Shape::Count(proto::Empty {}),
         Shape::CompleteCount => q::Shape::CompleteCount(proto::Empty {}),
+        Shape::CountContributors(request) => q::Shape::CountContributors(q::CountContributors {
+            handle: Bytes::copy_from_slice(&request.handle), answer_recipe: Bytes::copy_from_slice(&request.answer_recipe),
+            columns: request.columns.iter().cloned().collect(), offset: request.offset,
+        }),
         Shape::Aggregate { group_by, measures } => q::Shape::Aggregate(q::Aggregate {
             group_by: group_by.clone(),
             measures: measures

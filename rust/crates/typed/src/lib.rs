@@ -24,3 +24,4 @@ pub mod reservation;
 
 pub mod purge;
 pub mod changes;
+pub mod count_contributors;

@@ -274,6 +274,9 @@ fn codec_round_trips_every_typed_query_shape() {
         },
         Shape::Count,
         Shape::CompleteCount,
+        Shape::CountContributors(rtdb_typed::count_contributors::Request {
+            handle: vec![1], answer_recipe: vec![2], columns: BTreeSet::from(["name".into()]), offset: 128,
+        }),
         Shape::Aggregate {
             group_by: vec!["name".into()],
             measures: vec![
@@ -427,7 +430,7 @@ fn decimal_totals_round_trip_their_declaration_rows_and_wire_coefficients() {
     assert_eq!(rows::decode_untyped(&ipc).unwrap(), [row]);
 
     let reply = DecodedAnswer {
-        answer: Answer::Total { count: 2, sums: vec![i128::MIN] }, section_footprint: None, recorded_answer: None, answer_recipe: Bytes::new(),
+        answer: Answer::Total { count: 2, sums: vec![i128::MIN] }, section_footprint: None, recorded_answer: None, answer_recipe: Bytes::new(), count_contributors: None,
     };
     let wire = protobuf(answer_to_wire(&def, &reply).unwrap());
     let Some(proto::answer::Answer::Total(total)) = &wire.answer else { panic!("expected a total") };
@@ -441,12 +444,41 @@ fn a_decoded_answer_preserves_its_seal_on_the_wire() {
     let sealed = bytes::Bytes::from_static(b"opaque recorded answer");
     let wire = proto::Answer {
         answer: Some(proto::answer::Answer::Count(7)),
-        recorded_answer: sealed.clone(), answer_recipe: Bytes::from_static(b"opaque replay input"),
+        recorded_answer: sealed.clone(), answer_recipe: Bytes::from_static(b"opaque replay input"), count_contributors: None,
         summary_footprint: None,
     };
     let decoded = answer(&def, &protobuf(wire.clone())).unwrap();
     assert_eq!(decoded.recorded_answer.as_ref(), Some(&sealed));
     assert_eq!(protobuf(answer_to_wire(&def, &decoded).unwrap()), wire);
+}
+
+#[test]
+fn a_held_count_contributor_page_round_trips_its_projection_and_occurrence() {
+    use rtdb_index::projection::VersionId;
+    use rtdb_typed::count_contributors::{Contributor, Occurrence, Page};
+
+    let def = schema();
+    let projected = Contributor {
+        id: b"one".to_vec(),
+        place: b"place".to_vec(),
+        label: Some(b"label".to_vec()),
+        units: BTreeSet::from([b"unit".to_vec()]),
+        valid: rtdb_typed::model::ValidTime::new(4, Some(9)).unwrap(),
+        columns: BTreeMap::from([("name".into(), Value::Utf8("release source".into()))]),
+        occurrence: Some(Occurrence {
+            version: VersionId { iid: [1; 16], system_from: 4, version: 5, ordinal: 3 },
+            database: Some([2; 16]),
+            position: 5,
+        }),
+    };
+    let reply = DecodedAnswer {
+        answer: Answer::Count(2), section_footprint: None, recorded_answer: None, answer_recipe: Bytes::new(),
+        count_contributors: Some(Page { contributors: vec![projected], next_offset: Some(1) }),
+    };
+    let mut wire = protobuf(answer_to_wire(&def, &reply).unwrap());
+    assert_eq!(answer(&def, &wire).unwrap(), reply);
+    wire.count_contributors.as_mut().unwrap().contributors[0].occurrence.as_mut().unwrap().version = Bytes::from_static(b"short");
+    assert!(answer(&def, &wire).is_err());
 }
 
 #[test]
@@ -457,7 +489,7 @@ fn a_count_contributor_digest_round_trips_with_its_derived_witness() {
         derived: Some(Bytes::from_static(b"sealed count witness")), text_statistics_partition_limit: false,
         count_contributor_digest: Some([9; 32]),
     };
-    let reply = DecodedAnswer { answer: Answer::Count(3), section_footprint: Some(footprint), recorded_answer: None, answer_recipe: Bytes::new() };
+    let reply = DecodedAnswer { answer: Answer::Count(3), section_footprint: Some(footprint), recorded_answer: None, answer_recipe: Bytes::new(), count_contributors: None };
     let mut wire = protobuf(answer_to_wire(&def, &reply).unwrap());
     assert_eq!(answer(&def, &wire).unwrap(), reply);
     wire.summary_footprint.as_mut().unwrap().count_contributor_digest = Some(Bytes::from_static(b"short"));
@@ -563,7 +595,7 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
         let reply = DecodedAnswer {
             answer: body,
             section_footprint,
-            recorded_answer: None, answer_recipe: Bytes::new(),
+            recorded_answer: None, answer_recipe: Bytes::new(), count_contributors: None,
         };
         assert_eq!(
             answer(&def, &protobuf(answer_to_wire(&def, &reply).unwrap())).unwrap(),

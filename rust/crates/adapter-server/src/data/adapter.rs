@@ -355,6 +355,16 @@ impl ReadCall {
         self.admit_every_place(queries.iter().any(|query| !query.query.is_describe() && query.query.predicate.every_place()))?;
         let tokens = self.attachment().read_tokens();
         let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
+        let redeems_count = queries.iter().any(|query| matches!(query.shape, rtdb_typed::query::Shape::CountContributors(_)));
+        let retained_refusal = |error: Anomaly| {
+            if redeems_count && (error.is(&Kind::NotFound(NotFoundKind::CutRetired))
+                || error.is(&Kind::Conflict(rtdb_value::error::ConflictKind::CutUndone)))
+            {
+                Reason::InvalidReadWitness(proto::Empty {})
+            } else {
+                read_cut_refusal(database, at.exact(), &error)
+            }
+        };
         let selections: Vec<_> = queries.iter().map(|query| {
             (query.staged.is_empty() && !query.predicate.every_place())
                 .then(|| (WitnessSelection::from(&query.predicate), query.predicate.exact_destinations().next().is_some()))
@@ -379,7 +389,7 @@ impl ReadCall {
             }
             (Reading::Replica { attachment, read, .. }, _) => {
                 (attachment.adapter_read_replica(queries, *read, until, read_evidence, &scope, &self.cancellation, request.work.clone()).await
-                    .map_err(|error| read_cut_refusal(database, at.exact(), &error))?, None)
+                    .map_err(retained_refusal)?, None)
             }
             (Reading::Catalog(_), typed_wire::ReadAt::AtLeast(position)) => {
                 let min_cut = MinCut { position, until };
@@ -388,7 +398,7 @@ impl ReadCall {
             }
             (Reading::Catalog(_), typed_wire::ReadAt::Head | typed_wire::ReadAt::Exact(_)) => {
                 (self.attachment().adapter_read(queries, at.exact(), read_evidence, &scope, &self.cancellation, request.work.clone()).await
-                    .map_err(|error| read_cut_refusal(database, at.exact(), &error))?, None)
+                    .map_err(retained_refusal)?, None)
             }
         };
         let page = async {
@@ -409,7 +419,7 @@ impl ReadCall {
                 AdapterReadEvidence::None => None,
             };
             let mut witnesses = Vec::new();
-            if read.local_sections || speculative.is_none() {
+            if !redeems_count && (read.local_sections || speculative.is_none()) {
                 let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
                 for (number, (selection, answer)) in selections.into_iter().zip(&read.answers).enumerate() {
                     let recordable = read.recorded_answers.get(number).is_some_and(Option::is_some);
@@ -453,7 +463,7 @@ impl ReadCall {
                     }
                 }
                 for ((answer, wire), witness) in read.answers.iter().zip(&page.answers).zip(&witnesses) {
-                    if witness.is_none() && wire.recorded_answer.is_empty()
+                    if !redeems_count && witness.is_none() && wire.recorded_answer.is_empty()
                         && answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
                             .is_some_and(|footprint| footprint.memberships().next().is_some())
                     {
@@ -1924,6 +1934,36 @@ mod tests {
                 rtdb_effects::deterministic::Seed(0),
                 rtdb_effects::deterministic::FaultPlan::empty(),
             ).unwrap()
+        }
+
+        #[tokio::test]
+        async fn a_hosted_count_redeems_its_held_recipe_at_the_exact_cut() {
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, epoch, seat) = writer(&cell, &Registers::in_memory()).await;
+            define(&writer).await;
+            seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+            let original = typed_read();
+            let initial = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&original).unwrap()).await.unwrap()
+                .chunks.next().await.unwrap().unwrap();
+            let answer = &initial.answers[0];
+            assert!(!answer.recorded_answer.is_empty());
+            assert!(answer.count_contributors.is_none());
+            let mut query = original.queries[0].clone();
+            query.shape = Some(proto::query::Shape::CountContributors(proto::query::CountContributors {
+                handle: answer.recorded_answer.clone(), answer_recipe: answer.answer_recipe.clone(),
+                columns: Vec::new(), offset: 0,
+            }));
+            let request = ReadRequest {
+                queries: vec![query],
+                selector: Some(proto::read_request::Selector::At(initial.cut.unwrap().position)),
+                ..original
+            };
+            let bound = call(Some(epoch)).await.bind(replica(Arc::clone(&writer), &request), Right::Read).unwrap();
+            let redeemed = Arc::new(bound).checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap()
+                .chunks.next().await.unwrap().unwrap();
+            let answer = &redeemed.answers[0];
+            assert!(matches!(answer.answer, Some(proto::answer::Answer::Count(0))));
+            assert_eq!(answer.count_contributors, Some(proto::CountContributorPage::default()));
         }
 
         #[tokio::test]

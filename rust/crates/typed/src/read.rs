@@ -122,6 +122,8 @@ pub struct TypedAnswer {
     pub section_footprint: Option<ReadFootprint>,
     /// Dependencies for a row page, gathered from its bounded input window.
     pub row_erasure: Option<AnswerErasure>,
+    /// Present only on an explicit held Count redemption.
+    pub count_contributors: Option<crate::count_contributors::Page>,
 }
 
 impl TypedAnswer {
@@ -304,7 +306,7 @@ pub struct ReadResult {
 /// The required unit of a row query, including counts and aggregates over rows.
 pub fn query_unit(query: &Query) -> Option<Vec<u8>> {
     match query.shape {
-        Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } =>
+        Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::Count | Shape::CompleteCount | Shape::CountContributors(_) | Shape::Aggregate { .. } =>
             query.predicate.row_filter().and_then(index::sought_unit),
         _ => None,
     }
@@ -908,7 +910,7 @@ async fn answer_at<S: SectionSource>(
         let visibility_column = captured.visibility_column(&def.table.table_ref()).map(str::to_owned);
         let uncovered_fields = definitions[&query.predicate.table].uncovered_fields.clone();
         let row_erasure = row_erasures.remove(&number);
-        let mut answer = TypedAnswer { def: def.clone(), visibility_column, uncovered_fields, answer, section_footprint, row_erasure };
+        let mut answer = TypedAnswer { def: def.clone(), visibility_column, uncovered_fields, answer, section_footprint, row_erasure, count_contributors: None };
         if let Some((places, dependencies)) = membership {
             let expiry = unit_expiries.remove(&number).unwrap_or_else(|| rows.get(&query.predicate.table).into_iter().flatten()
                 .filter(|(row, _)| places.contains(&row.place) && query.predicate.valid.admits(&row.valid))
@@ -2103,6 +2105,6 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
             Answer::Groups(groups.finish())
         }
         Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. }
-        | Shape::Describe | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } => unreachable!(),
+        | Shape::Describe | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } | Shape::CountContributors(_) => unreachable!(),
     }
 }

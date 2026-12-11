@@ -742,6 +742,10 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
         },
         Wire::Count(_) => Shape::Count,
         Wire::CompleteCount(_) => Shape::CompleteCount,
+        Wire::CountContributors(request) => Shape::CountContributors(rtdb_typed::count_contributors::Request {
+            handle: request.handle.to_vec(), answer_recipe: request.answer_recipe.to_vec(),
+            columns: request.columns.iter().cloned().collect(), offset: request.offset,
+        }),
         Wire::Aggregate(aggregate) => Shape::Aggregate {
             group_by: aggregate.group_by.clone(),
             measures: aggregate.measures.iter().map(|measure| Ok(match measure.measure.as_ref().ok_or_else(|| invalid("missing measure"))? {
@@ -818,7 +822,7 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
 }
 
 fn supports_section_cursor(shape: &Shape) -> bool {
-    matches!(shape, Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. })
+    matches!(shape, Shape::Rows { .. } | Shape::Count | Shape::CountContributors(_) | Shape::Aggregate { .. })
 }
 
 /// The existing authenticated section cursor, carried unchanged between replies and requests.
@@ -925,11 +929,11 @@ pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>
             Some(Shape::Vector(vector)) => vector.after.as_ref(),
             Some(Shape::Spatial(spatial)) => spatial.after.as_ref(),
             Some(Shape::Fuse(fuse)) => fuse.after.as_ref(),
-            Some(Shape::Rows(_) | Shape::UnitRows(_) | Shape::PrimaryRows(_) | Shape::Count(_) | Shape::CompleteCount(_) | Shape::Aggregate(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
+            Some(Shape::Rows(_) | Shape::UnitRows(_) | Shape::PrimaryRows(_) | Shape::Count(_) | Shape::CompleteCount(_) | Shape::CountContributors(_) | Shape::Aggregate(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
         };
         let cut = match (ranked, &query.section_after) {
             (Some(after), None) => ranked_cursor(after)?.cut,
-            (None, Some(after)) if matches!(query.shape, Some(Shape::Rows(_) | Shape::Count(_) | Shape::Aggregate(_))) =>
+            (None, Some(after)) if matches!(query.shape, Some(Shape::Rows(_) | Shape::Count(_) | Shape::CountContributors(_) | Shape::Aggregate(_))) =>
                 SealedSectionCursor::from_wire(after)?.cut(),
             (None, None) => continue,
             _ => return Err(invalid("the section cursor must accompany rows, count or aggregate")),

@@ -209,6 +209,13 @@ entity TypedRead {
     -- A complete signed count binds the cardinality and a fixed-width contributor digest under its derived seal.
     -- A complete Count request combines the signed count and contributor digest of the entire committed selection under one cut, even when ordinary Count would have returned multiple section fragments.
     -- A complete Count starts at the beginning of the selection and carries no staged edits.
+    -- A held Count or Count fragment may redeem bounded pages of contributing occurrence metadata, including a complete Count that combined section fragments.
+    -- Redemption authenticates the handle and recipe and uses the same database, incarnation, cut, reader scope, predicate, staged edits and section frontier under the current committed erasure mask.
+    -- The projection exposes place, visibility label, erasure unit references and explicitly selected declared fields, including application authority or release metadata.
+    -- Only a committed contributor can supply a source database, position, version identity and effective valid slice for strict occurrence reuse.
+    -- The held answer stores dependency and recipe digests and ranges, and the admitted read reconstructs projected metadata.
+    -- A lapsed handle, mismatched selection or intersecting erase refuses as InvalidReadWitness.
+    -- An authority or custody consumer uses the Count only after admitting all its contributor pages.
     -- Each admitted occurrence contributes its place and immutable originating version, including that write's release provenance and erasure dependencies, within the selected valid window.
     -- Changing the count or its contributing occurrences invalidates the witness, including a replacement that leaves the count equal.
     -- Equal total and grouped results remain stable, including a clamped sum that stays at its bound or an extremum unaffected by replacement.

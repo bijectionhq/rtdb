@@ -1507,6 +1507,16 @@ message Query {
     repeated Row additions = 1;
     repeated Key retractions = 2;
   }
+  // Redeem one held Count at its exact cut. Echo its predicate, staged
+  // edits and input section cursor. The recipe selects Count or CompleteCount.
+  message CountContributors {
+    bytes handle = 1;
+    bytes answer_recipe = 2;
+    // Explicit declared metadata fields, for example application release sources.
+    repeated string columns = 3;
+    // Zero for the first page. Echo CountContributorPage.next_offset thereafter.
+    uint64 offset = 4;
+  }
   Predicate predicate = 1;
   oneof shape {
     Rows rows = 2;
@@ -1523,6 +1533,7 @@ message Query {
     // Combines the entire committed count at one cut, including selections
     // whose ordinary Count has multiple section pages.
     Empty complete_count = 26;
+    CountContributors count_contributors = 27;
   }
   Staged staged = 8;
   SectionCursor section_after = 22;
@@ -1836,6 +1847,34 @@ message Answer {
   bytes recorded_answer = 24;
   // Replay input to echo with recorded_answer in Guard.answer_recipe.
   bytes answer_recipe = 26;
+  // Metadata for this Count or Count fragment on explicit held redemption.
+  CountContributorPage count_contributors = 27;
+}
+
+// A bounded projection of exactly the contributing occurrences, in primary
+// storage order then effective valid-time start. Consume through the last page
+// before using the Count under an authority or custody gate.
+message CountContributorPage {
+  message Occurrence {
+    // Omitted for this database, otherwise the originating database's id.
+    optional bytes database_id = 1;
+    uint64 position = 2;
+    // Opaque version identity, including within-commit ordinal.
+    bytes version = 3;
+  }
+  message Contributor {
+    bytes id = 1;
+    bytes place = 2;
+    optional bytes label = 3;
+    repeated bytes units = 4;
+    sint64 valid_from_micros = 5;
+    optional sint64 valid_to_micros = 6;
+    repeated TypedValue.Field columns = 7;
+    // Present only for a committed occurrence eligible for strict reuse.
+    Occurrence occurrence = 8;
+  }
+  repeated Contributor contributors = 1;
+  optional uint64 next_offset = 2;
 }
 
 message SpeculativeReadHeader {

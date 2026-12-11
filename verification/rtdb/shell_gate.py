@@ -19194,8 +19194,8 @@ class ShellTests(unittest.TestCase):
              "self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, Some(release),",
              ("self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, None,",)),
             ("a speculative read admits its position and family closure and passes the generation to delivery",
-             "read_typed_at(&head, &storage, &queries, cut, register, scope, None, false, work)",
-             ("read_typed_at(&head, &storage, &queries, cut, register, &ReaderScope::Unrestricted, None, false, work)",)),
+             "read_typed_at(&head, &storage, &queries, cut, register, scope, None, false, None, work)",
+             ("read_typed_at(&head, &storage, &queries, cut, register, &ReaderScope::Unrestricted, None, false, None, work)",)),
             ("speculative release re-admits the same position and compares the masks the answer held",
              "admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref())",
              ("admit_speculative_read(self.generation, 0, self.epoch, self.pool.as_deref())",)),
@@ -19340,6 +19340,35 @@ class ShellTests(unittest.TestCase):
              "port.admit_held_witness(&authority, sealed, None, positioned, reservation).await?", "port.admit_witness(&authority, sealed).await?"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
+    def test_held_count_contributor_admission_and_page_boundaries(self):
+        for law, original, mutants in (
+            ("count redemption binds its exact cut scope selection and replay",
+             "witness.check_context(cut.database_id(), incarnation, scope)", ("Ok(())",)),
+            ("count redemption binds its exact cut scope selection and replay",
+             "if !observation.same_count_selection(&replay)", ("if false",)),
+            ("count redemption binds its exact cut scope selection and replay",
+             "request.staged != recipe.staged || request.section_after != recipe.section_after", ("false",)),
+            ("count contributor projection checks both fragment bounds and the admitted occurrence",
+             "upper.is_none_or(|upper| key.as_slice() < upper)", ("true", "upper.is_none_or(|upper| key.as_slice() <= upper)")),
+            ("count contributor projection checks both fragment bounds and the admitted occurrence",
+             "observation.erasure().contains_version(&table_ref, &version)", ("true",)),
+            ("count contributor projection checks both fragment bounds and the admitted occurrence",
+             "selected.push((row.clone(), None));", ("selected.push((row.clone(), Some(staged_occurrence)));",)),
+            ("count contributor pages bound projected columns occurrences and bytes",
+             "request.columns.contains(name)", ("true",)),
+            ("count contributor pages bound projected columns occurrences and bytes",
+             ".take(PAGE_OCCURRENCES)", ("",)),
+            ("count contributor pages bound projected columns occurrences and bytes",
+             "if bytes.saturating_add(size) > PAGE_BYTES { break; }", ("if false { break; }",)),
+            ("hosted count redemption authenticates both tokens charges custody and checks their binding",
+             "&request.answer_recipe).await?;", ("&request.handle).await?;",)),
+            ("hosted count redemption checks erasure before the shared scoped page",
+             "head.fold().check_answer_erasure(observation.erasure())?;", ("",)),
+            ("embedded count redemption uses the same page and checks the family before delivery",
+             "observation.erasure().check(|unit| current.contains(unit), |_, _| false)?;", ("",)),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, mutants)
 
     def test_answer_guard_replays_signed_aggregate_page_boundaries(self):
         for law, original, replacement in (

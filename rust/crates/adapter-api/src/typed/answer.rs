@@ -1,5 +1,7 @@
 use bytes::Bytes;
+use prost::Message as _;
 use rtdb_typed::{
+    count_contributors::{self, Contributor, Occurrence, Page},
     model::{F64, TableDef},
     query::{
         AggregateFragment, Answer, FusedHit, Group, GroupFragment, MeasureFragment, Nearness,
@@ -20,11 +22,12 @@ pub struct DecodedAnswer {
     /// Opaque evidence for `Guard::Answer`, issued by the database that answered the read.
     pub recorded_answer: Option<Bytes>,
     pub answer_recipe: Bytes,
+    pub count_contributors: Option<Page>,
 }
 
 /// Encode an answer with its already sealed continuations and dependencies.
 pub fn answer_to_wire(def: &TableDef, answer: &DecodedAnswer) -> Result<proto::Answer, Status> {
-    encode_answer(
+    let mut wire = encode_answer(
         def,
         &answer.answer,
         answer.section_footprint.as_ref(),
@@ -32,7 +35,9 @@ pub fn answer_to_wire(def: &TableDef, answer: &DecodedAnswer) -> Result<proto::A
         answer.answer_recipe.clone(),
         |footprint| typed_wire::footprint_to_wire(footprint, footprint.derived.as_deref()),
         |cursor| Ok(cursor.to_wire()),
-    )
+    )?;
+    wire.count_contributors = answer.count_contributors.as_ref().map(contributors_to_wire).transpose()?;
+    Ok(wire)
 }
 
 /// Encode an engine answer using the tokens issued by the database that answered it.
@@ -45,7 +50,7 @@ pub fn sealed_answer_to_wire(
         .as_ref()
         .map(SealedSectionCursor::from_wire)
         .transpose()?;
-    encode_answer(
+    let mut wire = encode_answer(
         &answer.def,
         &answer.answer,
         answer.section_footprint.as_ref(),
@@ -59,7 +64,9 @@ pub fn sealed_answer_to_wire(
                 .map(SealedSectionCursor::to_wire)
                 .ok_or_else(|| invalid("a section answer requires its authenticated continuation"))
         },
-    )
+    )?;
+    wire.count_contributors = answer.count_contributors.as_ref().map(contributors_to_wire).transpose()?;
+    Ok(wire)
 }
 
 fn encode_answer<C, D>(
@@ -162,6 +169,7 @@ fn encode_answer<C, D>(
         answer: Some(wire),
         recorded_answer,
         answer_recipe,
+        count_contributors: None,
         summary_footprint: match answer {
             Answer::Count(_)
             | Answer::Groups(_)
@@ -361,12 +369,84 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
     {
         return Err(invalid("a contributor digest belongs to a complete count"));
     }
+    if wire.count_contributors.is_some()
+        && !matches!(&answer, Answer::Count(_) | Answer::SectionAggregate { fragment: AggregateFragment::Count(_), .. })
+    {
+        return Err(invalid("contributor evidence belongs to a Count"));
+    }
+    let count_contributors = wire.count_contributors.as_ref().map(contributors_from_wire).transpose()?;
     Ok(DecodedAnswer {
         answer,
         section_footprint,
         recorded_answer: (!wire.recorded_answer.is_empty()).then(|| wire.recorded_answer.clone()),
         answer_recipe: wire.answer_recipe.clone(),
+        count_contributors,
     })
+}
+
+fn contributors_to_wire(page: &Page) -> Result<proto::CountContributorPage, Status> {
+    use proto::count_contributor_page as wire;
+
+    let page = proto::CountContributorPage {
+        contributors: page.contributors.iter().map(|contributor| wire::Contributor {
+            id: Bytes::copy_from_slice(&contributor.id),
+            place: Bytes::copy_from_slice(&contributor.place),
+            label: contributor.label.as_deref().map(Bytes::copy_from_slice),
+            units: contributor.units.iter().map(|unit| Bytes::copy_from_slice(unit)).collect(),
+            valid_from_micros: contributor.valid.from,
+            valid_to_micros: contributor.valid.to,
+            columns: contributor.columns.iter().map(|(name, value)| proto::typed_value::Field {
+                name: name.clone(), value: Some(typed_wire::value_to_wire(value)),
+            }).collect(),
+            occurrence: contributor.occurrence.as_ref().map(|occurrence| {
+                let mut version = Vec::new();
+                occurrence.version.encode(&mut version);
+                wire::Occurrence {
+                    database_id: occurrence.database.map(|id| Bytes::copy_from_slice(&id)),
+                    position: occurrence.position,
+                    version: version.into(),
+                }
+            }),
+        }).collect(),
+        next_offset: page.next_offset,
+    };
+    check_contributor_page(&page)?;
+    Ok(page)
+}
+
+fn check_contributor_page(page: &proto::CountContributorPage) -> Result<(), Status> {
+    if page.contributors.len() > count_contributors::PAGE_OCCURRENCES || page.encoded_len() > count_contributors::PAGE_BYTES {
+        return Err(invalid("count contributor page exceeds its bound"));
+    }
+    Ok(())
+}
+
+fn contributors_from_wire(page: &proto::CountContributorPage) -> Result<Page, Status> {
+    use rtdb_index::projection::VersionId;
+
+    check_contributor_page(page)?;
+    let contributors = page.contributors.iter().map(|contributor| {
+        let valid = rtdb_typed::model::ValidTime::new(contributor.valid_from_micros, contributor.valid_to_micros)
+            .ok_or_else(|| invalid("a contributor requires a nonempty valid interval"))?;
+        let mut columns = std::collections::BTreeMap::new();
+        for field in &contributor.columns {
+            if columns.insert(field.name.clone(), typed_wire::value(field.value.as_ref())?).is_some() {
+                return Err(invalid("duplicate contributor metadata field"));
+            }
+        }
+        let occurrence = contributor.occurrence.as_ref().map(|occurrence| {
+            let version = occurrence.version.as_ref().try_into().map_err(|_| invalid("invalid contributor version identity"))?;
+            let database = occurrence.database_id.as_deref().map(|id| {
+                id.try_into().map_err(|_| invalid("invalid contributor source database"))
+            }).transpose()?;
+            Ok::<_, Status>(Occurrence { version: VersionId::decode(version), database, position: occurrence.position })
+        }).transpose()?;
+        Ok(Contributor {
+            id: contributor.id.to_vec(), place: contributor.place.to_vec(), label: contributor.label.as_deref().map(<[u8]>::to_vec),
+            units: contributor.units.iter().map(|unit| unit.to_vec()).collect(), valid, columns, occurrence,
+        })
+    }).collect::<Result<_, Status>>()?;
+    Ok(Page { contributors, next_offset: page.next_offset })
 }
 
 fn ordered_footprint(
@@ -581,7 +661,7 @@ mod tests {
                 },
             },
             section_footprint: None,
-            row_erasure: None,
+            row_erasure: None, count_contributors: None,
         };
         let Some(proto::answer::Answer::Nearest(wire)) =
             sealed_answer_to_wire(&answer, None, None).unwrap().answer

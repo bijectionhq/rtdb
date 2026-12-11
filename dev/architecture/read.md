@@ -320,6 +320,17 @@ The capability `typed.count-contributor-witness` advertises `ReadFootprint.count
 The capability `typed.complete-count-witness` accepts `Query.complete_count` for one complete committed Count under the admitted cut and its section budget.
 The complete form combines all admitted prefixes in the same signed fold, including selections that require multiple ordinary Count fragments.
 It starts at the beginning of the selection and can return one held answer and one signed dependency for the merged result.
+The capability `typed.count-contributor-redemption` accepts `Query.count_contributors` with that held answer and its recipe at the exact cut.
+It also accepts a recorded ordinary Count or Count fragment with the original predicate, overlay and input section cursor.
+Hosted and embedded authenticate custody and use the same contributor projection over their admitted typed row source.
+The original Count and its signed section boundaries must replay before the Store exposes a page.
+The held observation names the immutable row versions, and the projection returns each qualifying contributor's place, label, unit references, and the declared fields requested for authority and release checks.
+A committed contributor also carries an occurrence identity and effective valid slice for strict reuse.
+Staged contributors carry the same projected metadata with no committed occurrence identity.
+The Store caps a page at 128 occurrences and 1 MiB, and uses the original cut and stable primary order for every offset.
+A client must consume the entire projection before releasing its Count through an authority or custody gate.
+The projection is reconstructed from retained, scoped, erasure-masked reads, while stored custody keeps only the held observation's dependencies.
+An invalidated custody token or retired cut uses the existing InvalidReadWitness refusal.
 R77 occupancy describes retained puts, which can include superseded versions, so it cannot enumerate a live count's contributors.
 Totals compare the returned count and sums under the declared overflow policy, and grouped summaries fold signed multiplicities of covered inputs through the query's aggregate evaluator.
 When expiry removal transfers an event into a kept count, the live total judges the admitted count and its signed retractions in the same commit.

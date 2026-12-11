@@ -107,6 +107,17 @@ impl ReadTokens {
         Ok((witness, filter))
     }
 
+    pub(crate) async fn open_count_answer(
+        &self, request: &rtdb_typed::count_contributors::Request, budget: &mut impl rtdb_typed::read::Admission,
+    ) -> Result<RecordedAnswer> {
+        let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), &request.handle).await?;
+        let handle = AnswerHandle::from_bytes(&address)?;
+        let recipe = tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), &request.answer_recipe).await?;
+        let retained = self.answers.redeem(handle).await?;
+        budget.charge(retained.len().saturating_mul(4) as u64)?;
+        RecordedAnswer::open_held(AnswerHandle::from_body(handle.position, &retained), &retained, &recipe)
+    }
+
     pub async fn seal_answer(&self, evidence: &RecordedAnswer) -> Result<AnswerObservation> {
         self.seal_answer_at(evidence, None).await
     }

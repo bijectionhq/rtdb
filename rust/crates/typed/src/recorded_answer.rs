@@ -78,8 +78,16 @@ impl AnswerErasure {
         Ok(())
     }
 
+    pub(crate) fn contains_version(&self, table: &TableRef, version: &VersionId) -> bool {
+        self.versions.get(table).is_some_and(|versions| versions.contains(version))
+    }
+
     pub(crate) fn add_units(&mut self, row: &Row, budget: &mut impl Admission) -> Result<()> {
-        for unit in &row.units {
+        self.add_unit_refs(&row.units, budget)
+    }
+
+    fn add_unit_refs(&mut self, units: &BTreeSet<Vec<u8>>, budget: &mut impl Admission) -> Result<()> {
+        for unit in units {
             if self.units.insert(UnitDigest::of(unit)) {
                 budget.charge(std::mem::size_of::<UnitDigest>() as u64)?;
             }
@@ -232,29 +240,12 @@ impl RecordedAnswer {
         let access = scope.for_table(visibility.is_some());
         if access != RowAccess::Hidden && !matches!(self.query.shape, Shape::Rows { .. }) {
             let defined = &definitions[&predicate.table];
-            let destinations = self.witness.footprint().membership_destinations();
-            let rows = if let Some(unit) = crate::read::query_unit(&self.query) {
-                crate::read::unit_rows(source, defined, predicate, &unit, destinations.as_ref(), budget).await?
-                    .into_iter().filter(|(_, (row, _))| crate::erase::row_units(&predicate.table, row).contains(&unit)).collect()
-            } else {
-                let places = match destinations {
-                    Some(places) => places,
-                    None => {
-                        let mut places = predicate.places.clone();
-                        if !predicate.families.is_empty() {
-                            let ranges = predicate.families.iter().map(|family| seek::family_entries(family)).collect();
-                            let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, None, budget).await?;
-                            places.extend(keys.iter().filter_map(|key| rtdb_value::index_key::split_ordered_place(key)
-                                .map(|(place, _)| place)).filter(|place| predicate.admits_place(place)));
-                        }
-                        places
-                    }
-                };
-                let ranges = places.iter().map(|place| seek::place_rows(place)).collect();
-                source.rows(defined, ranges, None, budget).await?.into_iter().flatten().collect::<Vec<_>>()
-            };
+            let rows = self.admitted_data_rows(source, defined, budget).await?;
             for (version, (row, _)) in rows.into_iter().filter(|(_, (row, _))| predicate.valid.admits(&row.valid)) {
                 erasure.add_version(&table, version, &row, budget)?;
+                if predicate.table.is_held() && matches!(self.query.shape, Shape::Count | Shape::CompleteCount) {
+                    erasure.add_unit_refs(&crate::erase::erasure_units(&predicate.table, &row), budget)?;
+                }
             }
             for row in admitted_staged_rows(&self.query, cut.system_time, access, visibility).filter(|row| predicate.matches(row)) {
                 erasure.add_units(row, budget)?;
@@ -280,6 +271,36 @@ impl RecordedAnswer {
             }
         }
         Ok(erasure)
+    }
+
+    pub(crate) async fn admitted_data_rows<S: SectionSource>(
+        &self, source: &S, defined: &Defined, budget: &mut S::Budget,
+    ) -> Result<Vec<(VersionId, crate::read::AdapterRow)>> {
+        let predicate = &self.query.predicate;
+        let destinations = self.witness.footprint().membership_destinations();
+        if let Some(unit) = crate::read::query_unit(&self.query) {
+            return Ok(crate::read::unit_rows(source, defined, predicate, &unit, destinations.as_ref(), budget).await?
+                .into_iter().filter(|(_, (row, _))| crate::erase::row_units(&predicate.table, row).contains(&unit)).collect());
+        }
+        let places = match destinations {
+            Some(places) => places,
+            None => {
+                let mut places = predicate.places.clone();
+                if !predicate.families.is_empty() {
+                    let ranges = predicate.families.iter().map(|family| seek::family_entries(family)).collect();
+                    let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, None, budget).await?;
+                    places.extend(keys.into_iter().filter_map(|key| rtdb_value::index_key::split_ordered_place(&key)
+                        .map(|(place, _)| place)).filter(|place| predicate.admits_place(place)));
+                }
+                places
+            }
+        };
+        let ranges = places.iter().map(|place| seek::place_rows(place)).collect();
+        Ok(source.rows(defined, ranges, None, budget).await?.into_iter().flatten().collect())
+    }
+
+    pub(crate) fn same_count_selection(&self, replay: &Self) -> bool {
+        self.witness == replay.witness && self.query == replay.query && self.digest == replay.digest
     }
 
     pub fn is_aggregate_page(&self) -> bool { self.aggregate_page }

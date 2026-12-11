@@ -626,7 +626,7 @@ impl PlacedDatabase {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, None).await?;
                     let register = head.census_register().clone();
-                    let rows = crate::feeds::read_typed_at(&head, &storage, &queries, cut, register, scope, None, false, work).await;
+                    let rows = crate::feeds::read_typed_at(&head, &storage, &queries, cut, register, scope, None, false, None, work).await;
                     if rows.is_err() && work.enabled()
                         && let Err(error) = self.handle.require_current_family(&InflightBasis::of(head.as_ref())).await
                     {
@@ -691,13 +691,14 @@ impl PlacedDatabase {
                     };
                     let needs_shards = !head.shard_placement().is_absent() && queries.iter().any(|query| {
                         query.predicate.has_membership() || rtdb_typed::read::is_ranked_query(query)
+                            || (query.predicate.table.is_held() && rtdb_typed::read::query_unit(query).is_some())
                             || !head.row_iids(&query.predicate.table.table_ref()).class().is_home()
                     });
                     let shard_reads = if needs_shards {
                         self.handle.shard_reads().await?
                     } else { None };
                     let rows = read_typed_at(
-                        &head, &storage, &queries, cut, register, scope, shard_reads.as_ref().map(|reads| (reads, admission)), true, work,
+                        &head, &storage, &queries, cut, register, scope, shard_reads.as_ref().map(|reads| (reads, admission)), true, Some(&self.tokens), work,
                     ).await;
                     if rows.is_err() && work.enabled()
                         && let Err(error) = self.handle.require_current_family(&InflightBasis::of(head.as_ref())).await

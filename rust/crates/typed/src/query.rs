@@ -83,6 +83,8 @@ pub enum Shape {
     PrimaryRows { project: Projection, limit: u32, after: Option<Keyset> },
     /// A complete committed count, even when the ordinary section read would return fragments.
     CompleteCount,
+    /// Reopen a Count observation to expose the metadata of its selected occurrences.
+    CountContributors(crate::count_contributors::Request),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -245,6 +247,7 @@ impl Query {
             Shape::Count => Ok(()),
             Shape::CompleteCount if self.staged.is_empty() && self.section_after.is_none() => Ok(()),
             Shape::CompleteCount => Err("A complete count requires a committed view and starts at the beginning".into()),
+            Shape::CountContributors(_) => Err("A count contributor read requires an authenticated observation".into()),
             Shape::Aggregate { group_by, measures } => {
                 for column in group_by {
                     if def.column(column).is_none_or(|column| !column.ty.ordered()) {
