@@ -1,10 +1,11 @@
 use rtdb_value::labels::DecisionVisibility;
 use bytes::Bytes;
+use rtdb_index::total::Overflow;
 use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
 use rtdb_fold_persisted::placed_roots::recovery::Won;
 use rtdb_format::census::COUNTER_FIELD;
-use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Overflow, Refusal};
+use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Refusal};
 use rtdb_tx::transact::Receipt;
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::error::ADAPTER_FENCED;
@@ -25,7 +26,7 @@ async fn stored_rows_at(database: &WriterCore, cut: rtdb_value::coord::TimedCut)
     let head = database.head();
     let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap().admit(0, 0).unwrap();
-    let events = rtdb_fold_persisted::persisted::prefetch(&head, &database.buffers, &std::collections::BTreeSet::from([range]), cut, &mut admission).await.unwrap();
+    let events = rtdb_fold_persisted::persisted::prefetch(&head, &database.buffers(), &std::collections::BTreeSet::from([range]), cut, &mut admission).await.unwrap();
     events.range(&table, &[], &[]).unwrap().iter().filter_map(|(key, versions)| {
         let StoredOperation::Put(cells) = &versions.first()?.operation else { return None; };
         Some((key.clone(), cells.clone()))
@@ -160,9 +161,9 @@ async fn a_database_of_two_shards_runs_adapter_submissions_and_granted_writes_on
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"l", b"two")]);
     let granted = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 3, vec![], vec![put_value(b"m", b"three")]));
-    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
-    let pipeline = crate::WriterHandle::new(writer);
+    let pipeline = rtdb_writer::WriterHandle::fixture(writer);
 
     let (receipt, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
@@ -195,9 +196,9 @@ async fn a_database_of_two_shards_refuses_a_grant_the_keepers_may_have_seen_expi
     let (mut writer, _) = writer_with_history(&cell).await;
     let submit = submission(&cell, &writer, 1, vec![], vec![put_value(b"g", b"granted")]);
     let granted = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, submit);
-    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
-    let pipeline = crate::WriterHandle::new(writer);
+    let pipeline = rtdb_writer::WriterHandle::fixture(writer);
 
     // The wall clock stays at `wall` while the keepers witness [wall, wall + 1_000].
     let wall = cell.time.load(std::sync::atomic::Ordering::SeqCst);
@@ -219,9 +220,9 @@ async fn a_database_of_two_shards_answers_an_exact_submit_with_the_seal_of_its_o
     cell.create(DATABASE).await;
     let (mut writer, _) = writer_with_history(&cell).await;
     let writes = [(1, b"a"), (2, b"b"), (3, b"c")].map(|(retry, id)| submission(&cell, &writer, retry, vec![], vec![put_value(id, b"v")]));
-    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
-    let pipeline = crate::WriterHandle::new(writer);
+    let pipeline = rtdb_writer::WriterHandle::fixture(writer);
 
     for write in writes {
         let (receipt, exact) = pipeline.adapter_submit(epoch, PRINCIPAL, write.clone(), adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await.unwrap();
@@ -247,9 +248,9 @@ async fn concurrent_exact_submits_at_n_above_one_group_and_each_gets_its_own_sea
     let (mut writer, _) = writer_with_history(&cell).await;
     let writes: Vec<_> = (1..=6u8).map(|n| submission(&cell, &writer, n, vec![], vec![put_value(&[b'a' + n], b"v")])).collect();
     let refused = submission(&cell, &writer, 7, vec![Guard::Unchanged { predicate: ids_between(b"a", b"z"), since: 0 }], vec![put_value(b"never", b"v")]);
-    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
-    let pipeline = crate::WriterHandle::new(writer);
+    let pipeline = rtdb_writer::WriterHandle::fixture(writer);
 
     let submits = writes.iter().cloned().chain(std::iter::once(refused))
         .map(|write| pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()));
@@ -300,13 +301,13 @@ async fn home_appends_a_place_and_its_head_folds_the_placement_map() {
     assert!(writer.head().meta.shard_placement().is_absent(), "a database of one shard has no placement");
     let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
     let place = Record::Shard(ShardRecord::Place { places, shard: ShardId(1), epoch: 1, seat: None });
-    let at = writer.writes().append_group(writer_epoch, vec![place]).await.unwrap();
+    let at = writer.writes().fixture_append_group(writer_epoch, vec![place]).await.unwrap();
     let placement = writer.head().meta.shard_placement().clone();
     assert_eq!(placement.version(), at.0, "the map's version is the Place's, at offset 0");
     assert_eq!(placement.owner(Place::At([0x50, 0, 0, 0]).anchor_cell()).shard, ShardId(1));
     assert_eq!(placement.owner(Place::At([0x50, 0, 0, 0]).anchor_cell()).epoch, Some(1));
     assert_eq!(placement.owner(Place::Home.anchor_cell()).shard, ShardId::HOME);
-    writer.writes().append_group(writer_epoch, vec![Record::Beacon]).await.unwrap();
+    writer.writes().fixture_append_group(writer_epoch, vec![Record::Beacon]).await.unwrap();
 }
 
 /// A plain put of the docs row `id` whose `_units` cell carries `units`.
@@ -350,12 +351,12 @@ async fn put_refused(cell: &Cell, writer: &mut WriterCore, epoch: u64, retry: u8
 
 /// The position of the newest entry of `database`'s erase ledger.
 async fn newest_erase(writer: &WriterCore, database: Uuid) -> u64 {
-    *rtdb_fold_persisted::ledger::erase_ledger::listed(writer.store.as_ref(), &writer.options.domain, database).await.unwrap().last().unwrap()
+    *rtdb_fold_persisted::ledger::erase_ledger::listed(writer.unit_store().as_ref(), &writer.options().domain, database).await.unwrap().last().unwrap()
 }
 
 /// The position of `member`'s entry resolving the erase `issuer` issued at `position`, where it holds one.
 async fn resolution_of(writer: &WriterCore, member: Uuid, issuer: Uuid, position: u64) -> Option<u64> {
-    rtdb_fold_persisted::ledger::erase_ledger::resolution(writer.store.as_ref(), &writer.options.domain, member, issuer, position).await.unwrap()
+    rtdb_fold_persisted::ledger::erase_ledger::resolution(writer.unit_store().as_ref(), &writer.options().domain, member, issuer, position).await.unwrap()
 }
 
 /// R5c on shards (SHARD-v2 §5): a member of more than one shard resolves a family erase the root acknowledged after its
@@ -372,7 +373,7 @@ async fn a_database_of_shards_resolves_a_family_erase_before_its_flush_and_befor
         let (mut root, root_epoch) = writer_with_history(&cell).await;
         let (mut member, member_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
         assert!(!put_refused(&cell, &mut member, member_epoch, 1, b"own", UNIT).await);
-        member.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        ShardPlane::default().start(&mut member, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
 
         let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
         assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
@@ -385,7 +386,7 @@ async fn a_database_of_shards_resolves_a_family_erase_before_its_flush_and_befor
             member.shard_flush().await.unwrap();
         }
         assert!(resolution_of(&member, CHILD, DATABASE, position).await.is_some(), "the flush or park resolved the erase (park: {park})");
-        assert!(member.erasure_reader.current().unresolved().is_empty(), "nothing is owed (park: {park})");
+        assert!(member.erasure_reader().current().unresolved().is_empty(), "nothing is owed (park: {park})");
     }
 }
 
@@ -420,7 +421,7 @@ async fn a_replay_of_an_adopted_tail_holding_a_typed_indexed_write_derives_the_e
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], None).await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
 
@@ -450,8 +451,8 @@ async fn a_replay_of_an_adopted_tail_holding_a_typed_indexed_write_derives_the_e
     let held = entries(&writer.head());
     assert!(held > 0, "the writer's head holds the entries it derived");
 
-    let retention = writer.options.adapter_receipt_retention;
-    let Ok(reopened) = Committed::read_head(&writer.db_log, &writer.catalogs, retention, None).await else {
+    let retention = writer.options().adapter_receipt_retention;
+    let Ok(reopened) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None).await else {
         panic!("home's log replays from scratch");
     };
     assert_eq!(entries(reopened.transactions.head()), held, "the replay prefetched each adopted frame's index reads and derived the same entries");
@@ -488,7 +489,7 @@ async fn a_pinned_cut_reads_a_flushed_shard_file_whose_section_object_was_delete
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], None).await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
     let class = PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.to_owned() };
@@ -516,7 +517,7 @@ async fn a_pinned_cut_reads_a_flushed_shard_file_whose_section_object_was_delete
     assert_eq!(read().await, 1, "the flushed file's section answers the entry of its row");
 
     let object = head.snapshot().trie_catalog().current_tries(&table.table_ref()).into_iter()
-        .find_map(|trie| trie.index_sections().section(&key).map(|object| object.key.clone()))
+        .find_map(|trie| trie.index_sections().runs(&key).next().map(|object| object.key.clone()))
         .expect("the shard's flush wrote the section object");
     cell.store.delete(&object).await.unwrap();
     let source = crate::SectionSource::new(writer.buffers(), rtdb_budget::memory::MemoryBudget::new(1 << 24));

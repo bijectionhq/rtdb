@@ -34,6 +34,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-writer = { workspace = true, features = ["test-support"] }
 async-trait.workspace = true
 keyhome = { workspace = true, features = ["logkeeper"] }
 logkeeper.workspace = true

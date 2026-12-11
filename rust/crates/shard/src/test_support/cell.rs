@@ -261,10 +261,10 @@ impl Cell {
             memory,
             buffer_bytes: 1 << 20,
             lineage_secrets,
-            erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
-            erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
-            adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
-            legal_erasure_bound: crate::DEFAULT_LEGAL_ERASURE_BOUND,
+            erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
+            erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
+            adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
+            legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         };
         let (marks, marks_space) = Marks::opened();
@@ -435,7 +435,7 @@ fn erasure_storage(opener: &DatabaseOpener, registers: rtdb_log::terminal_regist
             disposal_pace: Duration::from_secs(60),
             lineage_secrets: Arc::clone(&settings.lineage_secrets),
             erase_ledger_bytes: settings.erase_ledger_bytes,
-            erase_audit_pages: crate::DEFAULT_ERASE_AUDIT_PAGES,
+            erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
         },
         rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets::new(
             Arc::clone(opener.store()), Arc::clone(opener.units().keys().lineages()),

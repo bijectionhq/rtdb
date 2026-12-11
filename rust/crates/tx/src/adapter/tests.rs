@@ -2,7 +2,7 @@ use rtdb_value::coord::LogCut;
 use rtdb_value::coord::LogId;
 use rtdb_typed::judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge};
 
-use rtdb_typed::submit::{Alternative, AssertionGroup, BoundedAddGroup, EraseUnits, Hold, TableChanges, UnitVersion, VersionAt};
+use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, BoundedAddGroup, EraseUnits, Hold, TableChanges, UnitVersion, VersionAt};
 use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, Defined, SectionCoverage, StageLease, StagedIndex}};
 
 use std::collections::{BTreeMap, BTreeSet};

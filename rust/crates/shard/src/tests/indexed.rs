@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 
 use rtdb_format::log_record::shard::CopyKind;
 use rtdb_index::derive::entry_row;
+use rtdb_value::coord::SpaceId;
 use rtdb_typed::{submit as adapter, index_projection::section_key, seek::ordered_prefix, model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value}};
 
 use super::*;
@@ -119,7 +120,7 @@ fn committed_frames(database: &Database) -> Vec<CommittedFrame> {
 }
 
 fn empty_state(database: &Database) -> TransactState {
-    let head = HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &database.store, PageCache::new(MemoryBudget::new(1 << 20)),
+    let head = HeadState::empty(SpaceId([3; 32]), DbHead::genesis([1; 16]), &database.store, PageCache::new(MemoryBudget::new(1 << 20)),
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     TransactState::new(head, MemoryBudget::new(1 << 24))
 }
@@ -679,7 +680,7 @@ async fn two_reads_at_one_cut_over_different_owners_get_the_same_time() {
         let (reads, source, key) = (&reads, &source, &owners.key);
         let places: BTreeSet<Vec<u8>> = places.iter().map(|place| place.to_vec()).collect();
         async move {
-            reads.ranked_cut(&places, ranked_places, owners.at, source, key, &(Vec::new(), Vec::new())).await.unwrap().time()
+            reads.ranked_cut(&places, &ranked_places, owners.at, source, key, &(Vec::new(), Vec::new())).await.unwrap().time()
         }
     };
     let (home_only, alpha_only, both) = (time_of(&[b"home"]).await, time_of(&[b"alpha"]).await, time_of(&[b"alpha", b"home"]).await);
@@ -824,13 +825,13 @@ async fn a_witness_is_judged_on_a_cut_holding_every_owner_of_its_places_and_one_
 
     // A cut that leaves shard 1 out leaves a gap in the cells of `alpha`'s place: refused incomplete, never answered short.
     let home_only = reads.pin_cut(&BTreeSet::from([ShardId::HOME]), minted).await.unwrap();
-    let short = reads.live_witness(&home_only, &source, &witness, &ReaderScope::Unrestricted, &ranked_places).await.unwrap_err();
+    let short = reads.live_witness(&home_only, &source, &witness, &ReaderScope::Unrestricted, &ranked_places).await.err().expect("the live witness is refused");
     assert_eq!(short.code, rtdb_writer::errors::INCOMPLETE);
 
     // A witness minted after the line's time at the cut is not this line's.
     let future = rtdb_value::coord::TimedCut { basis: cut.basis, system_time: Timestamp(cut.system_time.0 + 1_000_000_000) };
     let witness = witness_over_both(&home, future);
-    let refused = reads.live_witness(&pinned, &source, &witness, &ReaderScope::Unrestricted, &ranked_places).await.unwrap_err();
+    let refused = reads.live_witness(&pinned, &source, &witness, &ReaderScope::Unrestricted, &ranked_places).await.err().expect("the live witness is refused");
     assert!(refused.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)));
 }
 
@@ -893,7 +894,7 @@ async fn an_incomplete_owner_sum_is_refused_and_only_the_anchor_publishes() {
 
     let history = PlaceEpochs::from_corpus(Version(0), CorpusDelta::default()).unwrap();
     let sample = || rtdb_value::coord::TimedCut {
-        basis: rtdb_value::coord::Cut::new(owners.one.head().cut().database_id(), owners.at.0),
+        basis: rtdb_value::coord::Cut::new(owners.one.head().cut().basis.database_id(), owners.at.0),
         system_time: owners.database.home.cut_time(owners.at).unwrap(),
     };
     let mut meta = owners.one.head().meta.as_ref().clone();
@@ -920,7 +921,7 @@ async fn an_anchor_s_tick_samples_a_place_only_where_the_sum_drifted_from_the_pu
     let place = ranked_places(&key.table, b"alpha");
     async fn due(owners: &Owners, key: &rtdb_index::section::SectionKey, place: rtdb_value::id::Place) -> bool {
         let sample = rtdb_value::coord::TimedCut {
-            basis: rtdb_value::coord::Cut::new(owners.one.head().cut().database_id(), owners.at.0),
+            basis: rtdb_value::coord::Cut::new(owners.one.head().cut().basis.database_id(), owners.at.0),
             system_time: owners.database.home.cut_time(owners.at).unwrap(),
         };
         let reads = reads_of(&owners.database, [owners.home.reader(), owners.one.reader()]);
@@ -1045,7 +1046,7 @@ async fn a_place_born_split_with_no_set_is_found_by_its_partials_and_publishes_o
         "the partials name the place and the shard that owns its anchor cell");
 
     let sample = rtdb_value::coord::TimedCut {
-        basis: rtdb_value::coord::Cut::new(owners.one.head().cut().database_id(), owners.at.0),
+        basis: rtdb_value::coord::Cut::new(owners.one.head().cut().basis.database_id(), owners.at.0),
         system_time: owners.database.home.cut_time(owners.at).unwrap(),
     };
     let reads = reads_of(&owners.database, [owners.home.reader(), owners.one.reader()]);
@@ -1085,7 +1086,7 @@ async fn a_sharded_inherited_mask_corrects_df_and_length_at_whole_and_split_plac
         &rtdb_fold_persisted::catalog::roots::host_inventory(),
     ).unwrap();
     let one = owners.one.head().clone();
-    let at_set = TimedCut { basis: Cut::new(one.cut().database_id(), 1), system_time: Timestamp(1) };
+    let at_set = TimedCut { basis: Cut::new(one.cut().basis.database_id(), 1), system_time: Timestamp(1) };
     let mut meta = admit(one.meta.as_ref());
     meta.install_text_epochs(key.clone(), b"whole".to_vec(),
         PlaceEpochs::from_sources(at_set, None, BTreeMap::from([(row(1), document(3)), (row(2), document(4))])).unwrap());

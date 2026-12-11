@@ -207,7 +207,7 @@ fn the_trim_floor_keeps_the_xact_of_an_open_transaction() {
     use crate::sharded::trim_due;
     let root = |frontier: u64, through: u64| ShardRoot {
         shard: SHARD, places: Vec::new(),
-        root: ObjectRef { name: root_name(shard_catalog_id(Default::default(), SHARD), rtdb_value::coord::Lsn(through)), digest: [7; 32] },
+        root: ObjectRef { name: root_name(shard_catalog_id(rtdb_value::coord::SpaceId([0; 32]), SHARD), rtdb_value::coord::Lsn(through)), digest: [7; 32] },
         frontier: Version(frontier), through: rtdb_value::coord::Lsn(through),
     };
     let open = Some(Version(10));

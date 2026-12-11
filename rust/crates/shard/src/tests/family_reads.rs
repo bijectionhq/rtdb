@@ -102,10 +102,10 @@ async fn an_owner_admitted_under_the_committed_mask_keeps_its_own_masks_and_admi
     let unit = rtdb_value::unit_digest::UnitDigest::of(b"u1").0;
     let mut committed = rtdb_fold_core::erasure::LineageErasures::default();
     committed.issue_family([9; 16], 4, [unit]);
-    committed.close_units([unit]);
+    committed.close_units([unit], rtdb_value::timestamp::Timestamp(1));
     let committed = Arc::new(committed);
     let mut own = rtdb_fold_core::erasure::LineageErasures::default();
-    own.close_units([[7; 32]]);
+    own.close_units([[7; 32]], rtdb_value::timestamp::Timestamp(1));
     let owner = two.head().with_lineage_erasures(Arc::new(own));
 
     let admitted = crate::admit_owner(&owner, &committed);
@@ -200,7 +200,7 @@ async fn a_flush_fence_masks_under_the_committed_mask_joined_with_the_held_one()
     let (family, marks) = family_before_erase(&database, own, root).await;
     let (unit, held_unit) = (rtdb_value::unit_digest::UnitDigest::of(b"u1").0, [7; 32]);
     let mut held = rtdb_fold_core::erasure::LineageErasures::default();
-    held.close_units([held_unit]);
+    held.close_units([held_unit], rtdb_value::timestamp::Timestamp(1));
     let held = Arc::new(held);
 
     let before = family.fence(Vec::new()).await.unwrap();
@@ -225,11 +225,11 @@ async fn cell_owner_evidence_names_the_owner_and_predecessor_at_the_erase_cut() 
         .await.unwrap();
     let placement = database.home.placement();
     let moved = Place::At([0x90, 0, 0, 0]).anchor_cell();
-    let at = crate::CellOwnerEvidence::at_cut(&placement, [1; 16], moved, handoff.place).unwrap();
+    let at = crate::CellOwnerEvidence::at_cut(&placement, [1; 16], moved, handoff.place.0).unwrap();
     assert_eq!((at.owner, at.predecessor), (ShardId(3), Some(ShardId(2))), "the receiver owns the moved cell at the Place, its giver just below");
-    let below = crate::CellOwnerEvidence::at_cut(&placement, [1; 16], moved, handoff.place - 1).unwrap();
+    let below = crate::CellOwnerEvidence::at_cut(&placement, [1; 16], moved, handoff.place.0 - 1).unwrap();
     assert_eq!((below.owner, below.predecessor), (ShardId(2), None), "below the Place the giver is the retained owner");
-    let home_cell = crate::CellOwnerEvidence::at_cut(&placement, [1; 16], rtdb_value::cell::Cell::Home, handoff.place).unwrap();
+    let home_cell = crate::CellOwnerEvidence::at_cut(&placement, [1; 16], rtdb_value::cell::Cell::Home, handoff.place.0).unwrap();
     assert_eq!((home_cell.owner, home_cell.predecessor), (ShardId::HOME, None), "home owns Cell::Home at every cut");
 }
 

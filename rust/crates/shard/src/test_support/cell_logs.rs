@@ -254,7 +254,7 @@ impl CellLogs {
             }
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
         };
-        let mut database = self.storage.writer_state(db_id).await?;
+        let mut database = self.storage.fixture_writer(db_id).await?;
         match grant {
             Some(grant) => database.seat_lifecycle().open_writer_with_grant(won, grant).await?,
             None => database.seat_lifecycle().open_writer(won).await?,
@@ -289,6 +289,6 @@ impl CellLogs {
     async fn reader_opening(&self, db_id: Uuid, opening: Option<ColdRoot>) -> Result<WriterCore> {
         let log = self.observer(db_id);
         let head = log.head().await.map_err(log_anomaly)?;
-        self.storage.reader_state_at_head(log, head, self.store.as_ref(), opening).await
+        self.storage.fixture_reader_at_head(log, head, self.store.as_ref(), opening).await
     }
 }

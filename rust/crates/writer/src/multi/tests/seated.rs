@@ -13,7 +13,7 @@ use logkeeper_testkit::{FaultLog, LogCall, MemoryLog, MemoryLogWorld, TestIdenti
 use rtdb_log::DatabaseLog;
 use rtdb_log::log_address::db_ref;
 
-use rtdb_value::error::AnomalyCategory;
+use rtdb_value::error::{AnomalyCategory, Kind};
 
 use super::*;
 use rtdb_fold_persisted::placed_roots::recovery::Won;

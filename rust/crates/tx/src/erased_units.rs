@@ -2,7 +2,8 @@
 //! include a unit an erase at or before the write's position closed is refused `Erased{unit}`
 //! ([`rtdb_value::error::ConflictKind::Erased`]), so no later write resurrects an erased unit.
 //!
-//! The rule is one pure check, [`check_units`], over a narrow port, [`ErasedUnits`], that answers whether one unit is
+//! The rule is one pure check, [`rtdb_typed::erase::check_units`], over a narrow port,
+//! [`rtdb_typed::erase::ErasedUnits`], that answers whether one unit is
 //! closed. Each writer evaluates it against the erases ordered before the decision: the bounded writer's decision
 //! against its speculative head (the [`marker_table`] rows the head holds, read as one point read per unit, which the
 //! group-commit snapshot path re-reads whenever a later staged decision writes them), the typed submit's judge against
@@ -14,7 +15,7 @@
 //! store keeps no plaintext unit once the erase is purged. Only an erase by unit writes the table: it lies in the
 //! reserved `xt` schema, which no transaction writes.
 
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, list_value::ListValue, value::Value};
+use rtdb_value::{id::{EntityId, TableRef}, list_value::ListValue, value::Value};
 use rtdb_value::unit_digest::UnitDigest;
 
 /// The table of erased-unit markers: one row per unit an erase by unit closed, written by that erase's decision.
@@ -58,6 +59,9 @@ fn list_units(list: &ListValue) -> Vec<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
+
+    use rtdb_typed::erase::{ErasedUnits, check_units};
+    use rtdb_value::error::{Anomaly, Result};
 
     use super::*;
 

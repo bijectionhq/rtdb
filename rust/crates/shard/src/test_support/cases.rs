@@ -220,7 +220,7 @@ macro_rules! writer_case_helpers {
                 alternative: None,
                 within: None,
             };
-            let receipt = writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap();
+            let receipt = writer.writes().adapter_submit(epoch, [4; 32], submit, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
             assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })), "{receipt:?}");
         }
     };
@@ -291,7 +291,7 @@ macro_rules! typed_submission_fixture {
         }
 
         /// A bounded add of `delta` to the counter column of the adapter row `id`.
-        fn add(id: &[u8], delta: i64, min: i64, max: i64, overflow: adapter::Overflow) -> adapter::Mutation {
+        fn add(id: &[u8], delta: i64, min: i64, max: i64, overflow: rtdb_index::total::Overflow) -> adapter::Mutation {
             adapter::Mutation::Add(adapter::BoundedAdd {
                 table: adapter_table(),
                 place: ADAPTER_PLACE.to_vec(),
@@ -358,7 +358,7 @@ macro_rules! typed_submission_fixture {
         }
 
         async fn submit(writer: &mut WriterCore, epoch: u64, submit: adapter::Submit) -> Receipt {
-            writer.writes().adapter_submit(epoch, PRINCIPAL, submit).await.unwrap()
+            writer.writes().adapter_submit(epoch, PRINCIPAL, submit, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap()
         }
     };
 }

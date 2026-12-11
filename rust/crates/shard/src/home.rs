@@ -2334,7 +2334,7 @@ mod group_tests {
     use rtdb_value::coord::Version;
     use tokio::sync::oneshot;
 
-    use rtdb_writer::{AppendTerms, FrameBatch, ShardFrame};
+    use crate::{AppendTerms, FrameBatch, ShardFrame};
     use super::{GROUP_FRAMES, Queued, take_group};
 
     fn queued(shard: u32, frames: usize) -> Queued {

@@ -425,7 +425,7 @@ mod tests {
         let stream = FrameCoordinates::aligned(7);
         let sequencer = Sequencer::home(WriterEpoch(3), Version(16));
         let after = Predecessor { next_lsn: Lsn(10), time: Some(Timestamp(900)) };
-        let window = |not_before, before| TimeWindow { not_before: not_before.map(Timestamp), before: before.map(Timestamp) };
+        let window = |not_before: Option<i64>, before: Option<i64>| TimeWindow { not_before: not_before.map(Timestamp), before: before.map(Timestamp) };
         let asked = |window| GrantRequest { window, ..GrantRequest::observed(Timestamp(1_000), false) };
         // The line's time here is 1_000 (the floor above the predecessor 900), then 1_001, 1_002, 1_003.
         let batch = [

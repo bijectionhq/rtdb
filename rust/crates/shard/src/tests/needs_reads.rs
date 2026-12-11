@@ -162,6 +162,6 @@ async fn a_cursor_cover_resolves_a_remote_only_version_across_the_owners_and_hol
         assert!(!reads.readers.get(&shard).unwrap().pinned(), "the cover releases every owner when it drops");
     }
 
-    let beyond = reads.cover_cursor(&database.home, &source, Version(on_a.0 + 1_000_000)).await.unwrap_err();
+    let beyond = reads.cover_cursor(&database.home, &source, Version(on_a.0 + 1_000_000)).await.err().expect("the cursor is beyond ordered coverage");
     assert_eq!(beyond.code.name, rtdb_fold_persisted::persisted::history::basis_retired().code.name, "no certified cut covers a position above it");
 }

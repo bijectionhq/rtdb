@@ -329,7 +329,18 @@ pub struct WriterCore {
 impl WriterCore {
     pub fn options(&self) -> &MultiOptions { &self.options }
 
+    #[cfg(feature = "test-support")]
+    pub fn fixture_options(&mut self) -> &mut MultiOptions { &mut self.options }
+
+    #[cfg(feature = "test-support")]
+    pub fn fixture_install_committed(&mut self, state: Committed) { self.install_committed(state); }
+
     pub fn segment_log(&self) -> &SegmentLog { &self.db_log }
+
+    #[cfg(feature = "test-support")]
+    pub fn fixture_replace_seated_log(&mut self, seat: rtdb_log::segment_log::SeatedLog) {
+        self.db_log = self.db_log.seated(seat);
+    }
 
     pub fn unit_store(&self) -> &Arc<UnitStore> { &self.store }
 

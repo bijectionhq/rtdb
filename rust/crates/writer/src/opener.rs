@@ -316,6 +316,11 @@ impl DatabaseOpener {
         Ok(database)
     }
 
+    #[cfg(feature = "test-support")]
+    pub async fn fixture_writer(&self, db_id: Uuid) -> Result<WriterCore> {
+        self.writer_state(db_id).await
+    }
+
     /// The record protection `db_id`'s frames are sealed under, which the databases of its shards are sealed under as well.
     pub async fn record_protection(&self, db_id: Uuid) -> Result<Arc<dyn rtdb_log::segment_log::commitment::RecordProtection>> {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
@@ -357,6 +362,14 @@ impl DatabaseOpener {
         let mut database = self.reader_state(log.database()).await?;
         database.seat_lifecycle().open_reader(log, head, root_store, opening, crate::multi::seat::ReadHead::Latest).await?;
         Ok(database)
+    }
+
+    #[cfg(feature = "test-support")]
+    pub async fn fixture_reader_at_head(
+        &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
+        root_store: &UnitStore, opening: Option<rtdb_fold_persisted::placed_roots::ColdRoot>,
+    ) -> Result<WriterCore> {
+        self.reader_state_at_head(log, head, root_store, opening).await
     }
 
     /// Opens a read-only database at a head register's cut, including the fenced prefix of an awake head.

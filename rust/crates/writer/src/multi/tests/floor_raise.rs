@@ -280,35 +280,6 @@ fn two_places() -> Vec<rtdb_format::log_record::shard::PlaceRange> {
     vec![rtdb_format::log_record::shard::PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]
 }
 
-/// A merge retires a shard database and a crash leaves its disposal half done (unrun): a segment drop admitted and
-/// recorded, its keys not settled. The next collection of home resumes it from the durable records alone and publishes the
-/// receipt.
-#[tokio::test]
-async fn a_retired_shard_database_resumes_its_disposal_after_a_crash_and_publishes_its_receipt() {
-    use logkeeper_contract::{EndCause, Head};
-    use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentExtent, SegmentRetirementState};
-
-    let cell = Cell::new();
-    let (writer, giver, _) = raised_across_a_merge(&cell).await;
-    let Head::End { end, cause: EndCause::Terminal { last: Some(last), .. }, .. } = cell.logs.observer(giver).head().await.unwrap().value
-        else { panic!("a merge disposes of the giver's database by a drop") };
-    // The crash: the terminal segment's drop was admitted and journalled, and nothing after it ran.
-    let last = logkeeper_contract::SegmentRef::new(*last);
-    let segment = uuid::Uuid::from_u128(last.id.0);
-    let records = CollectionRecords::new(cell.store.as_ref());
-    records.record_segment_drop(giver, segment, SegmentExtent::fenced(&last.genesis, end)).await.unwrap();
-    assert!(records.disposal_settled(giver).await.unwrap().is_none(), "the disposal has not settled");
-
-    for at in [120_000_000, 180_000_000, 240_000_000, 300_000_000] {
-        cell.at(at);
-        writer.flush_read().collect().await.unwrap();
-    }
-    let retirements = records.segment_retirements(giver).await.unwrap();
-    assert!(retirements.iter().all(|(_, retirement)| matches!(retirement.state, SegmentRetirementState::Settled(_))),
-        "the journalled drop resumed and settled");
-    assert!(records.disposal_settled(giver).await.unwrap().is_some(), "the permanent receipt is published");
-}
-
 #[tokio::test]
 async fn a_raise_advances_the_restorable_floor_once() {
     let cell = Cell::new();

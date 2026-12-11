@@ -2390,7 +2390,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     log.compare_row_deadline_roots(observed, fired).await.unwrap();
 
     cell.at(10_001);
-    let page = adapter::Submit::sweep(rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(DATABASE)).bytes(), receipt.basis.position(), vec![
+    let page = adapter::Submit::sweep(rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId::from(DATABASE)).bytes(), receipt.basis.position(), vec![
         adapter::ExpiryEntry { table: adapter_table(), key: adapter_key(b"gone"), expires: 10_000 },
         adapter::ExpiryEntry { table: adapter_table(), key: adapter_key(b"kept"), expires: 10_000 },
     ]);

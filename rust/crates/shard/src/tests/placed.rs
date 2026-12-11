@@ -254,7 +254,7 @@ async fn k2_a_write_attaching_a_frozen_unit_is_refused_retryably() {
     let unit = unit_anchored_at(&two, ShardId(2));
     let digest = rtdb_value::unit_digest::UnitDigest::of(&unit).0;
     let frozen = two.head().meta.fold_anchor(&digest, &rtdb_fold_persisted::history::AnchorChange::Erasing { plan: [7; 32], since_micros: 1 }).unwrap();
-    two.rebase(two.head().with_meta(Arc::new(frozen))).unwrap();
+    two.rebase(two.head().clone().with_meta(Arc::new(frozen))).unwrap();
     let request = anchored(&two, typed(&two, 2, Vec::new(), vec![put_with(&far, b"r1", &[&unit], None)]));
     let reply = two.run(std::slice::from_ref(&request)).await.remove(0);
     assert!(reply.as_ref().is_err_and(|error| error.code == rtdb_fold_persisted::errors::UNIT_ERASING), "{reply:?}");

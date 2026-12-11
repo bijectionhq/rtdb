@@ -160,7 +160,7 @@ async fn a_row_lookup_answers_version_cell_place_deadline_and_kept_membership_an
     let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic()));
     let head = home.head();
     let locate = |table: &TableDef, id: &[u8]| {
-        let table = TableRef::new(&table.table.schema, &table.table.table);
+        let table = TableRef::new(&table.table.schema, &table.table.name);
         let iid = row_iid(head.snapshot().lineage_keys(), &PlacementClass::Home, &table, &rtdb_value::place::row_key(b"home", id)).unwrap();
         (table, iid)
     };

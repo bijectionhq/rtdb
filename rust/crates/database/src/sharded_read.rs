@@ -331,7 +331,7 @@ mod tests {
         let unit = rtdb_value::unit_digest::UnitDigest::of(b"u1").0;
         let mut committed = LineageErasures::default();
         committed.issue_family([9; 16], 4, [unit]);
-        committed.close_units([unit]);
+        committed.close_units([unit], rtdb_value::timestamp::Timestamp(40));
         let files = DatabaseFiles::from(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())));
         let parts = || vec![part(ShardId::HOME), part(ShardId(2))];
 

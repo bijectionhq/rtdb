@@ -10,10 +10,10 @@ async fn a_database_of_two_shards_refuses_a_scoped_transaction_definitely_and_ap
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "row")).await.unwrap();
-    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
-    let log = writer.db_log.clone();
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let log = writer.segment_log().clone();
     let before = log.head().await.unwrap();
-    let pipeline = crate::WriterHandle::new(writer);
+    let pipeline = rtdb_writer::WriterHandle::fixture(writer);
     let labels = || rtdb_value::labels::LabelScope { read: BTreeSet::new(), write: BTreeSet::new() };
 
     let scoped = pipeline.transact_scoped(put(2, 2, "scoped"), labels(), [7; 32], rtdb_value::labels::ReaderScope::scoped(labels()).for_decision()).await.unwrap_err();
@@ -52,7 +52,7 @@ async fn a_cursor_pin_on_a_sharded_database_is_held_by_home_and_re_enrolled_befo
         positions.push(Version(writer.apply_transaction(&put(key, i64::from(key), "held")).await.unwrap().basis.position()));
     }
     let [first, second, third] = [positions[0], positions[1], positions[2]];
-    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let floor = |writer: &WriterCore| writer.sharded().unwrap().home().cursor_floor();
 
     let grant = writer.forks().update_cursor_pin("feed".into(), Enroll { after: first }).await.expect("a sharded database enrolls a cursor pin");

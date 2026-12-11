@@ -144,7 +144,7 @@ fn cross_shard() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use rtdb_fold_persisted::{catalog::PageCache, history::DbHead};
-    use rtdb_value::{claim::ClaimFootprint, coord::{Cut, DatabaseId}};
+    use rtdb_value::{claim::ClaimFootprint, coord::{Cut, SpaceId}};
 
     use super::*;
 
@@ -157,7 +157,7 @@ mod tests {
     fn head() -> HeadState {
         let store: Arc<rtdb_unit_store::unit_store::UnitStore> = rtdb_unit_store::memory::writer();
         HeadState::empty(
-            DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store, PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+            SpaceId([3; 32]), DbHead::genesis([1; 16]), &store, PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
             rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
         )
     }

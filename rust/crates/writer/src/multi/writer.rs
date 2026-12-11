@@ -489,8 +489,8 @@ impl WriterCore {
     }
 
     /// Applies a transaction inside an operation that already owns this database.
-    #[cfg(test)]
-    pub(crate) async fn apply_transaction(&mut self, request: &GuardedWrite) -> Result<Receipt> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn apply_transaction(&mut self, request: &GuardedWrite) -> Result<Receipt> {
         self.apply_serial_transaction(request, TransactionOrder::Local, None).await.map(|resolved| resolved.receipt)
     }
 
@@ -755,6 +755,9 @@ impl Observations {
 }
 
 impl WriterHandle {
+    #[cfg(feature = "test-support")]
+    pub fn fixture(database: WriterCore) -> Self { Self::new(database) }
+
     pub fn database_id(&self) -> [u8; 16] { self.database_id }
     pub fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.monotonic) }
     pub fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { Arc::clone(&self.wall) }
@@ -3799,6 +3802,11 @@ impl Writes<'_> {
         self.commit_group(writer_epoch, writes).await?;
         Ok(last)
     }
+
+    #[cfg(feature = "test-support")]
+    pub async fn fixture_append_group(&mut self, epoch: AppendAuthority, records: Vec<Record>) -> Result<Lsn> {
+        self.append_group(epoch, records).await
+    }
 }
 
 impl WriteView<'_> {
@@ -4020,9 +4028,9 @@ mod transact_kind_tests {
 
     use super::*;
 
-    fn table() -> TableName { TableName { schema: "public".into(), name: "notes".into() } }
+    pub(super) fn table() -> TableName { TableName { schema: "public".into(), name: "notes".into() } }
 
-    fn erase() -> adapter::Mutation {
+    pub(super) fn erase() -> adapter::Mutation {
         adapter::Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None })
     }
 
@@ -4030,7 +4038,7 @@ mod transact_kind_tests {
         adapter::Mutation::Delete { table: table(), place: b"tenant".to_vec(), id: b"a".to_vec() }
     }
 
-    fn add() -> BoundedAdd {
+    pub(super) fn add() -> BoundedAdd {
         BoundedAdd {
             table: table(), place: b"tenant".to_vec(), id: b"a".to_vec(), column: "n".into(),
             delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None,
@@ -4095,8 +4103,10 @@ mod transact_kind_tests {
 #[cfg(test)]
 mod waiting_tests {
     use {rtdb_value::object::ObjectName, rtdb_fold_persisted::catalog::publish::Publication, rtdb_value::coord::Version};
+    use rtdb_typed::{filter::{Predicate, ValidSelect}, submit::{self as adapter, BoundedAdd}};
 
     use super::*;
+    use super::transact_kind_tests::{add, erase, table};
 
     /// SHARD-v2 R40: a staged Publish at a single log carries a reservation turn and is ordered by the writer's own book like any
     /// turn-bearing decision: a ticket the book holds no live turn for is refused before the manifest settles anything (the staged
@@ -4469,9 +4479,8 @@ mod waiting_tests {
         let id = PublicationId { database: binding.db_log, principal: [1; 32], key: vec![2; 16] };
         let part_key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
         let subject = b"subject".to_vec();
-        let adapter::Mutation::Add(counter) = add() else { unreachable!() };
         let part = Part::new(Vec::new(), vec![adapter::Mutation::Add(BoundedAdd {
-            units_on_create: [subject.clone()].into(), ..counter
+            units_on_create: [subject.clone()].into(), ..add()
         })], None).unwrap();
         let units = part.new_units();
         writer.require_staging_units_open(&units).await.unwrap();

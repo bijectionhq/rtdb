@@ -198,7 +198,7 @@ fn published_root(shard: u32) -> rtdb_shard::ShardRoot {
         places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }, PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: None }],
         root: ObjectRef { name: ObjectName { space: ObjectSpace::from_bytes([5; 32]), seq: 9 }, digest: [7; 32] },
         frontier: Version(12),
-        through: logkeeper_contract::Lsn(4),
+        through: rtdb_value::coord::Lsn(4),
     }
 }
 

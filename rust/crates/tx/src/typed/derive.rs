@@ -803,11 +803,31 @@ impl TypedProjections {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_index::derive::entry_row;
+    use rtdb_index::ranked_sections::RankedSectionsAtPlace;
     use rtdb_index::section::{EraseMask, IndexRead, Section};
+    use rtdb_typed::{index_projection::section_key, query::Staged, text::{RankedText, TextRead}};
     use rtdb_value::{position::TxId, time::EventPosition, timestamp::Timestamp};
 
     use super::*;
     use rtdb_typed::{seek::ordered_prefix, model::{ColumnDef, ColumnType, IndexDef, ValidTime, Value}};
+
+    fn rank_text<'r>(
+        text: &TextRead<'_>, partitions: &[(&BTreeSet<Vec<u8>>, IndexRead<'_>)],
+        staged: &Staged, additions: impl Iterator<Item = &'r Row>,
+    ) -> RankedText<'r> {
+        let sources: Vec<_> = partitions.iter().enumerate().flat_map(|(partition, (places, sections))| {
+            places.iter().map(move |place| (partition, RankedSectionsAtPlace { place, sections: *sections }))
+        }).collect();
+        let corpus = text.combine_statistics(
+            sources.iter().map(|(_, source)| text.statistics(source, staged)), additions, "part",
+        );
+        let mut hits = Vec::new();
+        for (partition, source) in sources {
+            hits.extend(text.score(&source, &corpus, staged, partition).unwrap());
+        }
+        text.finish(corpus, hits)
+    }
 
     fn parts() -> Defined {
         Defined::fresh(TableDef {
@@ -1186,7 +1206,7 @@ mod tests {
         let staged = Staged::default();
         let hits = |cut, valid, now, query, mask: &EraseMask| {
             let text = TextRead::new(analyzer, query, &ValidSelect::At(valid), now).unwrap();
-            text.rank(&[(&text.ranges(&places), IndexRead::new(&sections, cut, mask))], &staged, staged.additions(now), "part").unwrap().hits
+            rank_text(&text, &[(&places, IndexRead::new(&sections, cut, mask))], &staged, staged.additions(now)).hits
         };
         let unmasked = EraseMask::default();
         assert!(matches!(hits(1, 15, 20, "FOX", &unmasked)[0].document, Document::Stored { version, partition: 0 } if version == version_of(&older)));
@@ -1255,7 +1275,6 @@ mod tests {
         let left_places = [b"left".to_vec()].into();
         let right_places = [b"right".to_vec()].into();
         let both_places = [b"left".to_vec(), b"right".to_vec()].into();
-        let both_ranges = text.ranges(&both_places);
         let staged = Staged::default();
         let mask = EraseMask::default();
         for cut in [1, 2] {
@@ -1272,7 +1291,7 @@ mod tests {
             let mut scored = text.score(&left_source, &statistics, &staged, 0).unwrap();
             scored.extend(text.score(&right_source, &statistics, &staged, 1).unwrap());
             let hits = text.finish(statistics, scored).hits;
-            let single = text.rank(&[(&both_ranges, IndexRead::new(&joined, cut, &mask))], &staged, staged.additions(10), "part").unwrap().hits;
+            let single = rank_text(&text, &[(&both_places, IndexRead::new(&joined, cut, &mask))], &staged, staged.additions(10)).hits;
             assert!(matches!(hits[0].document, Document::Stored { version, partition: 0 } if version == version_of(&left)));
             assert!(matches!(hits[1].document, Document::Stored { version, partition: 1 } if version == version_of(&right)));
             assert_eq!(hits.iter().map(|hit| (&hit.id, &hit.place, hit.score)).collect::<Vec<_>>(),
@@ -1281,8 +1300,8 @@ mod tests {
             let expected = (1.0 + (n - 2.0 + 0.5) / 2.5).ln() * 2.2 / (1.0 + 1.2 * (0.25 + 0.75 / avg));
             assert!((hits[0].score.0 - expected).abs() < 1e-12);
             let filter = Filter::Compare { column: Column::Field("part".into()), op: Compare::Eq, value: Value::Utf8("fox".into()) };
-            let filtered = TextRead::new(analyzer, "fox", &ValidSelect::All, 10).unwrap().with_filter(&fields, Some(&filter))
-                .rank(&[(&both_ranges, IndexRead::new(&joined, cut, &mask))], &staged, staged.additions(10), "part").unwrap().hits;
+            let filtered = TextRead::new(analyzer, "fox", &ValidSelect::All, 10).unwrap().with_filter(&fields, Some(&filter));
+            let filtered = rank_text(&filtered, &[(&both_places, IndexRead::new(&joined, cut, &mask))], &staged, staged.additions(10)).hits;
             assert_eq!(filtered.len(), 1);
             assert!(matches!(filtered[0].document, Document::Stored { version, .. } if version == version_of(&left)));
             assert_eq!(filtered[0].score, hits[0].score);
@@ -1290,10 +1309,10 @@ mod tests {
         let admitted = [version_of(&right)].into();
         for valid in [ValidSelect::All, ValidSelect::At(0)] {
             let text = TextRead::new(analyzer, "fox", &valid, 10).unwrap();
-            let hits = text.rank(&[
-                (&text.ranges(&left_places), IndexRead::new(&left_sections, 1, &mask)),
-                (&text.ranges(&right_places), IndexRead::new(&right_sections, 1, &mask).with_admitted_versions(Some(&admitted))),
-            ], &staged, staged.additions(10), "part").unwrap().hits;
+            let hits = rank_text(&text, &[
+                (&left_places, IndexRead::new(&left_sections, 1, &mask)),
+                (&right_places, IndexRead::new(&right_sections, 1, &mask).with_admitted_versions(Some(&admitted))),
+            ], &staged, staged.additions(10)).hits;
             let expected = (1.0_f64 + 0.5 / 2.5).ln() * 2.2 / (1.0 + 1.2 * (0.25 + 0.75 / 1.5));
             assert_eq!(hits.len(), 2);
             assert!((hits[0].score.0 - expected).abs() < 1e-12);
@@ -1473,10 +1492,10 @@ mod tests {
         let text = TextRead::new(analyzer, "fox", &ValidSelect::All, 10).unwrap();
         let home = [b"home".to_vec()].into();
         let annex = [b"annex".to_vec()].into();
-        let hits = text.rank(&[
-            (&text.ranges(&home), IndexRead::new(&sections, 1, &mask)),
-            (&text.ranges(&annex), IndexRead::new(&sections, 1, &mask)),
-        ], &staged, staged.additions(10), "part").unwrap().hits;
+        let hits = rank_text(&text, &[
+            (&home, IndexRead::new(&sections, 1, &mask)),
+            (&annex, IndexRead::new(&sections, 1, &mask)),
+        ], &staged, staged.additions(10)).hits;
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].id.as_slice(), b"a");
         let score = 2.0_f64.ln() * 2.2 / (1.0 + 1.2 * (0.25 + 0.75 / 2.0));
@@ -1486,10 +1505,10 @@ mod tests {
             .unwrap().into_values().next().unwrap();
         let committed = [Section::new(committed)];
         let no_edits = Staged::default();
-        let materialized = text.rank(&[
-            (&text.ranges(&home), IndexRead::new(&committed, 1, &mask)),
-            (&text.ranges(&annex), IndexRead::new(&committed, 1, &mask)),
-        ], &no_edits, no_edits.additions(10), "part").unwrap().hits;
+        let materialized = rank_text(&text, &[
+            (&home, IndexRead::new(&committed, 1, &mask)),
+            (&annex, IndexRead::new(&committed, 1, &mask)),
+        ], &no_edits, no_edits.additions(10)).hits;
         assert_eq!(hits.iter().map(|hit| (&hit.id, hit.score)).collect::<Vec<_>>(),
             materialized.iter().map(|hit| (&hit.id, hit.score)).collect::<Vec<_>>());
     }
@@ -1510,7 +1529,7 @@ mod tests {
         for (query, token) in [("fox", "fox"), ("fo*", "foxes"), ("boar~1", "boat"), ("NOT blocked", "")] {
             let probe = TextRead::new(analyzer, query, &ValidSelect::All, 10).unwrap();
             let ranges = probe.ranges(&places);
-            let ranked = probe.rank(&[(&ranges, IndexRead::new(&[], 1, &mask))], &edits, edits.additions(10), "part").unwrap();
+            let ranked = rank_text(&probe, &[(&places, IndexRead::new(&[], 1, &mask))], &edits, edits.additions(10));
             assert!(ranked.hits.is_empty());
             let footprint = ranked.footprint(std::iter::once((&key, ranges)), 0, None);
 

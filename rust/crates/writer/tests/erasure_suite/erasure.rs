@@ -1585,8 +1585,8 @@ async fn an_erase_reaching_an_object_stored_unsealed_refuses_and_raises_an_incid
     let mut unsealed_metadata = descriptor.as_ref().clone();
     unsealed_metadata.metadata.as_mut().expect("a flushed file has a metadata object").sealed = None;
     let refusals = [
-        ("its data object", rtdb_erasure::data_object(&unsealed_data, cell.storage.incidents()).map(drop)),
-        ("its metadata object", rtdb_erasure::derived_objects(&unsealed_metadata, cell.storage.incidents()).map(drop)),
+        ("its data object", rtdb_erasure::data_object(&unsealed_data, cell.storage.incidents().as_ref()).map(drop)),
+        ("its metadata object", rtdb_erasure::derived_objects(&unsealed_metadata, cell.storage.incidents().as_ref()).map(drop)),
     ];
     for (what, refused) in refusals {
         let refused = refused.unwrap_err();

@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use rtdb_value::object::ObjectRef;
+use rtdb_value::{coord::SpaceId, object::ObjectRef};
 use rtdb_format::log_record::shard::AdoptedTail;
 use rtdb_fold_persisted::catalog::{ShardRoot, root_name};
 use rtdb_log::frame_header::FrameCoordinates;
@@ -47,7 +47,7 @@ impl ShardFlush for NoFlush {
 /// never flushed, whose version frontier is 0.
 pub(super) async fn parts(database: &Database, shard: ShardId, epoch: u64) -> ShardWriterParts {
     let port = database.port(shard).await;
-    let head = HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &database.store, PageCache::new(MemoryBudget::new(1 << 20)),
+    let head = HeadState::empty(SpaceId([3; 32]), DbHead::genesis([1; 16]), &database.store, PageCache::new(MemoryBudget::new(1 << 20)),
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     ShardWriterParts {
         shard, epoch, home_epoch: HOME_EPOCH,
@@ -495,7 +495,7 @@ async fn an_own_merge_crashed_between_the_adopt_and_the_readmission_readmits_whe
     assert!(database.databases.live(shard_database(ShardId(1))));
 
     let merged = crate::own_log::finish_merge_own(
-        &database.home, &port, database.databases.as_ref(), one, &mut home, None, u64::MAX, handoff.clone()).await.unwrap();
+        &database.home, &port, database.databases.as_ref(), one, &mut home, None, u64::MAX, handoff.clone(), None).await.unwrap();
     assert!(home.readmitted(handoff.place), "the repeat re-admits the giver's files");
     assert!(merged.adopted.is_none(), "and adopts nothing again");
     assert_eq!(home.applied_through(), Version(written), "every row is readable from home");
@@ -530,7 +530,7 @@ fn armed_slots(at_micros: i64, event: u128) -> rtdb_history::row_deadline::Slots
 fn everywhere() -> crate::MovedPlaces {
     // A head that places no table: `slot_places` ignores the head and the table, as every seam of these tests does.
     let store: Arc<rtdb_unit_store::unit_store::UnitStore> = rtdb_unit_store::memory::writer();
-    let head = HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)),
+    let head = HeadState::empty(SpaceId([3; 32]), DbHead::genesis([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)),
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     crate::MovedPlaces::new(
         &[PlaceRange::Home, PlaceRange::Prefixes { start: [0; 4], end: None }],
@@ -1489,41 +1489,6 @@ async fn a_partial_text_handoff_keeps_the_receiver_s_own_partial_and_absorbs_the
     drop(giver_log);
 }
 
-/// A port that passes everything to `port` and holds `ground` as its database's staging pages (SHARD-v2 R37).
-struct Grounded {
-    port: Arc<dyn ShardPort>,
-    ground: crate::StagingGround,
-}
-
-#[async_trait::async_trait]
-impl ShardPort for Grounded {
-    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.port.grant(ask).await }
-
-    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> { self.port.submit(batch).await }
-
-    async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> { self.port.grant_xact(ask).await }
-
-    async fn xact_ready(&self, v: Version) -> Result<()> { self.port.xact_ready(v).await }
-
-    async fn xact_end(&self, v: Version) -> Result<XactEnd> { self.port.xact_end(v).await }
-
-    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
-        self.port.forwarded(shard, after, globals_after).await
-    }
-
-    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
-        self.port.stream_round(shard, epoch, home_epoch).await
-    }
-
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
-
-    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
-        self.port.reopen(shard, epoch, home_epoch, after, owed).await
-    }
-
-    fn staging_ground(&self) -> Option<crate::StagingGround> { Some(self.ground.clone()) }
-}
-
 /// SHARD-v2 R37, R57 §7 (c1cba72496), end to end through a split: the staged parts whose cells lie in the moved range travel
 /// with it. The receiver reads them from the giver's sealed staging root into its own, with their stock, before its `Adopted`;
 /// the parts that stay are not copied; asked again nothing changes; the giver retires what moved once the receiver adopted, and
@@ -1560,7 +1525,7 @@ async fn a_split_moves_the_staged_parts_of_the_moved_cells_and_the_giver_retires
     };
     let place_where = |inside: bool| -> Vec<u8> {
         (0u32..).map(|n| format!("place-{n}").into_bytes())
-            .find(|place| ((cell_of(place).number().unwrap() >> 56) as u8 >= 0x40 && (cell_of(place).number().unwrap() >> 56) as u8 < 0x60) == inside)
+            .find(|place| ((cell_of(place).number().unwrap() >> 56) as u8 >= 0x40 && ((cell_of(place).number().unwrap() >> 56) as u8) < 0x60) == inside)
             .unwrap()
     };
     let (inside, outside) = (place_where(true), place_where(false));
@@ -1589,14 +1554,14 @@ async fn a_split_moves_the_staged_parts_of_the_moved_cells_and_the_giver_retires
     bare.rebase(declare(bare.head())).unwrap();
     let refused = adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut bare, Version(0), ROOMY, None)
         .await.unwrap_err();
-    assert_eq!(refused.code, crate::errors::SHARD_UNSUPPORTED, "no staging ground: the handoff is refused before Adopted");
+    assert_eq!(refused.code, rtdb_writer::errors::SHARD_UNSUPPORTED, "no staging ground: the handoff is refused before Adopted");
     assert_eq!(bare.head().meta.staging_root(), &StagingRoot::EMPTY, "nothing was installed");
 
     // With a ground the moved part arrives, whole and charged, and the one outside the range does not.
-    let mut two_parts = parts(&database, ShardId(2), 1).await;
+    let two_parts = parts(&database, ShardId(2), 1).await;
     let ground = crate::StagingGround { pages: Arc::clone(&pages) as Arc<_>, memory: Arc::clone(&memory), limit: 1 << 20 };
-    two_parts.port = Arc::new(Grounded { port: Arc::clone(&two_parts.port), ground });
     let mut two = ShardWriter::new(two_parts).unwrap().with_typed_places(slot_places);
+    two.supply_staging(Some(ground));
     two.rebase(declare(two.head())).unwrap();
     assert_eq!(two.head().meta.staging_root(), &StagingRoot::EMPTY, "the receiver holds no staged part before the handoff");
     adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None).await.unwrap().unwrap();
@@ -1644,7 +1609,7 @@ async fn a_split_keeps_a_protected_part_s_keys_while_any_owner_holds_it_and_reti
     };
     let place_where = |inside: bool| -> Vec<u8> {
         (0u32..).map(|n| format!("place-{n}").into_bytes())
-            .find(|place| ((cell_of(place).number().unwrap() >> 56) as u8 >= 0x40 && (cell_of(place).number().unwrap() >> 56) as u8 < 0x60) == inside)
+            .find(|place| ((cell_of(place).number().unwrap() >> 56) as u8 >= 0x40 && ((cell_of(place).number().unwrap() >> 56) as u8) < 0x60) == inside)
             .unwrap()
     };
     let (inside, outside) = (place_where(true), place_where(false));
@@ -1676,9 +1641,9 @@ async fn a_split_keeps_a_protected_part_s_keys_while_any_owner_holds_it_and_reti
     let places = [prefixes(0x40, 0x60)];
 
     let handoff = split(&database.home, &mut one, ShardId(2), places.to_vec()).await.unwrap();
-    let mut receiving = parts(&database, ShardId(2), 1).await;
-    receiving.port = Arc::new(Grounded { port: Arc::clone(&receiving.port), ground: ground.clone() });
+    let receiving = parts(&database, ShardId(2), 1).await;
     let mut two = ShardWriter::new(receiving).unwrap().with_typed_places(slot_places);
+    two.supply_staging(Some(ground.clone()));
     two.rebase(declare(two.head())).unwrap();
     adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None).await.unwrap().unwrap();
     assert_eq!(custody.claim(two.head().meta.staging_root()).await, moved_keys, "the receiver names the moved part's keys, and only them");

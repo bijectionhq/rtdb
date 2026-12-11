@@ -368,6 +368,7 @@ fn sql_partitions<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_fold_persisted::index::derive::version_of;
     use rtdb_format::derived::IndexDeclaration;
     use rtdb_value::{
         id::EntityId,
@@ -435,7 +436,7 @@ mod tests {
             put(2, "west", "dog", Interval::from_micros(15, 30).unwrap()),
             put(3, "east", "fox", Interval::ALL),
         ];
-        let labels = events.iter().map(|event| (super::super::version_of(event), None)).collect();
+        let labels = events.iter().map(|event| (version_of(event), None)).collect();
         let delta = sql::write_entries(&targets, &events, &[], &class).unwrap();
         let partitions = sql_partitions(1, 10, &delta[&targets[0].key], &labels).unwrap();
         let east = &partitions[&EntityId::String("east".into()).handle_bytes()][&None];

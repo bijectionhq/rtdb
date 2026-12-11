@@ -895,6 +895,9 @@ impl FlushRead<'_> {
         }
     }
 
+    #[cfg(feature = "test-support")]
+    pub async fn fixture_collect(&self) -> Result<()> { self.collect().await }
+
     /// The newest masking position the log holds, which bounds the last masking position at or below any root.
     pub(super) async fn last_masking(&self) -> Result<Lsn> {
         match self.database.db_log.fresh_head().await.and_then(rtdb_log::segment_log::FreshHead::committed).map_err(rtdb_log::segment_log::segment_log_error)? {

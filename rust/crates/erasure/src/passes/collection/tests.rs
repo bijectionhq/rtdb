@@ -1,4 +1,4 @@
-use rtdb_unit_store::reclaim_ledger::{CollectionRecords, FinalRetirement, Retirement};
+use rtdb_unit_store::reclaim_ledger::{CollectionRecords, DisposalEnd, FinalRetirement, Retirement};
 use {rtdb_keys::StorageDomain, rtdb_unit_store::crypt::{lineage, lineage_secrets}};
 
 use bytes::Bytes;
@@ -630,6 +630,6 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
         cause: EndCause::Terminal { last: None, memo: Bytes::new() }, last_masking: Lsn(0),
     };
     let dropped = LogEnded::checked(DROPPED, EndWitness::Drop(&dropped)).unwrap();
-    assert_eq!(collector(&cell).dispose(dropped).await.unwrap_err().code.name, "rtdb.reclaim/uncertified-coverage");
+    assert_eq!(collector(&cell).dispose(&cell.observer(DROPPED), dropped).await.unwrap_err().code.name, "rtdb.reclaim/uncertified-coverage");
     assert!(!collection.is_disposed(DROPPED).await.unwrap(), "the drop waits for its range to be archived");
 }

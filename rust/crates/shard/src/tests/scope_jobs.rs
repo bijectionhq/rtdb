@@ -25,7 +25,7 @@ use rtdb_writer::due::{DuePurpose, DueReporter, DueSet, OwedScope, ReportPositio
 /// Folds `change` into `writer`'s own anchor table, as an owner that had folded the records of it holds it.
 fn inject(writer: &mut ShardWriter, unit: &[u8; 32], change: AnchorChange) {
     let meta = writer.head().meta.fold_anchor(unit, &change).unwrap();
-    writer.rebase(writer.head().with_meta(Arc::new(meta))).unwrap();
+    writer.rebase(writer.head().clone().with_meta(Arc::new(meta))).unwrap();
 }
 
 fn digest(unit: &[u8]) -> [u8; 32] { UnitDigest::of(unit).0 }

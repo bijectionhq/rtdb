@@ -51,7 +51,7 @@ fn seats(loopback: &Loopback, shards: &[ShardId]) -> BTreeMap<ShardId, Seat> {
 }
 
 fn root_of(bound: &Bound, since: u64) -> ShardRoot {
-    let catalog = shard_catalog_id(Default::default(), COORDINATOR);
+    let catalog = shard_catalog_id(rtdb_value::coord::SpaceId([0; 32]), COORDINATOR);
     let _ = since;
     ShardRoot {
         shard: COORDINATOR, places: Vec::new(),

@@ -37,6 +37,8 @@ impl BackfillGround for Listed {
 
     async fn publish_sidecar(&self, _: rtdb_fold_persisted::catalog::PublishRecord) -> Result<()> { Ok(()) }
 
+    fn take_sidecars(&self) -> Vec<rtdb_fold_persisted::catalog::PublishRecord> { Vec::new() }
+
     async fn every_shard_scanned(&self) -> Result<bool> { Ok(true) }
 }
 

@@ -39,7 +39,7 @@ async fn raised_across_a_merge(cell: &Cell) -> (WriterCore, uuid::Uuid, u64) {
     let write = |key: u8, place: Place| rtdb_tx::transact::GuardedWrite { anchor: place, ..put(key, i64::from(key), "raised over") };
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
     let giver = writer.sharded().unwrap().own_port(ShardId(1)).expect("the receiver has a database of its own").database();
     cell.at(1_000_000);
@@ -75,7 +75,7 @@ async fn a_sharded_floor_receipt_settles_only_after_every_shard_and_every_retire
     assert!(evidence.is_empty(), "the retired giver's disposal has not settled: its shard shows nothing, even once its database reads NotFound");
 
     // The first collection of home disposes of the retired database; its key leases are not past, so the receipt waits.
-    writer.flush_read().collect().await.unwrap();
+    writer.flush_read().fixture_collect().await.unwrap();
     assert_eq!(read().await.collected_before, 0, "a retired database whose disposal has not settled keeps the floor receipt pending");
     assert!(cell.logs.observer(giver).head().await.is_ok_and(|head| matches!(head.value, logkeeper_contract::Head::End { .. })),
         "home's collection ended and swept the retired database: no other pass was run for it");
@@ -83,7 +83,7 @@ async fn a_sharded_floor_receipt_settles_only_after_every_shard_and_every_retire
     // Every pass runs well past the key leases: the disposal publishes its receipt and the floor receipt follows.
     for at in [120_000_000, 180_000_000, 240_000_000, 300_000_000, 360_000_000, 420_000_000] {
         cell.at(at);
-        writer.flush_read().collect().await.unwrap();
+        writer.flush_read().fixture_collect().await.unwrap();
     }
     assert_eq!(read().await.collected_before, raised, "home and every shard settled: the receipt certifies the raise");
 }
@@ -100,7 +100,7 @@ async fn a_shard_that_trimmed_several_times_leaves_settled_extents_that_tile_its
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
     let database = writer.sharded().unwrap().own_port(ShardId(1)).expect("the receiver has a database of its own").database();
     // Each failover fences the shard's segment and seats a new one; the flush after it roots the shard and trims the
@@ -120,7 +120,7 @@ async fn a_shard_that_trimmed_several_times_leaves_settled_extents_that_tile_its
     writer.merge_shard(ShardId(1)).await.unwrap();
     for at in [120_000_000, 180_000_000, 240_000_000, 300_000_000, 360_000_000] {
         cell.at(at);
-        writer.flush_read().collect().await.unwrap();
+        writer.flush_read().fixture_collect().await.unwrap();
     }
     let mut extents: Vec<_> = records.segment_retirements(database).await.unwrap().into_iter().map(|(_, retirement)| {
         assert!(matches!(retirement.state, SegmentRetirementState::Settled(_)), "every drop settled");
@@ -143,7 +143,7 @@ async fn giver_merged_while_the_receiver_references_its_base(cell: &Cell) -> (Wr
     let write = |key: u8, place: Place| rtdb_tx::transact::GuardedWrite { anchor: place, ..put(key, i64::from(key), "shared base") };
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    writer.start_shards_with(std::num::NonZeroU32::new(3).unwrap()).await.unwrap();
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(3).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
     let giver = writer.sharded().unwrap().own_port(ShardId(1)).expect("the giver has a database of its own").database();
     cell.at(1_000_000);
@@ -172,11 +172,11 @@ async fn a_giver_disposed_while_its_receiver_references_a_base_file_keeps_the_fi
     use rtdb_unit_store::reclaim_ledger::CollectionRecords;
 
     let cell = Cell::new();
-    let (writer, giver, receiver) = giver_merged_while_the_receiver_references_its_base(&cell).await;
+    let (mut writer, giver, receiver) = giver_merged_while_the_receiver_references_its_base(&cell).await;
     let records = CollectionRecords::new(cell.store.as_ref());
     for at in [120_000_000, 180_000_000, 240_000_000, 300_000_000, 360_000_000, 420_000_000] {
         cell.at(at);
-        writer.flush_read().collect().await.unwrap();
+        writer.flush_read().fixture_collect().await.unwrap();
     }
     assert!(records.disposal_settled(giver).await.unwrap().is_none(),
         "a file of the giver's catalog is still referenced by the receiver's listed root: the giver's receipt stays pending");
@@ -187,7 +187,7 @@ async fn a_giver_disposed_while_its_receiver_references_a_base_file_keeps_the_fi
     writer.shard_flush().await.unwrap();
     for at in [480_000_000, 540_000_000, 600_000_000, 660_000_000] {
         cell.at(at);
-        writer.flush_read().collect().await.unwrap();
+        writer.flush_read().fixture_collect().await.unwrap();
     }
     assert!(records.disposal_settled(giver).await.unwrap().is_some(), "no live receiver references the base: the receipt is published");
 }
@@ -223,10 +223,10 @@ async fn a_retired_owner_is_disposed_of_through_the_owner_pool_resolver_across_t
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    let pool = writer.db_log.seat().expect("seated").log.pool();
+    let pool = writer.segment_log().seat().expect("seated").log.pool();
     let resolver = Arc::new(MovedPools { pool, stage: 0.into(), lookups: Default::default() });
-    writer.options.owner_pools = Some(Arc::clone(&resolver) as Arc<dyn rtdb_writer::OwnerPoolResolver>);
-    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.fixture_options().owner_pools = Some(Arc::clone(&resolver) as Arc<dyn rtdb_writer::OwnerPoolResolver>);
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
     let owner = writer.sharded().unwrap().own_port(ShardId(1)).expect("the receiver has a database of its own").database();
     cell.at(1_000_000);
@@ -238,13 +238,13 @@ async fn a_retired_owner_is_disposed_of_through_the_owner_pool_resolver_across_t
     for (stage, at) in [(0usize, 120_000_000i64), (1, 180_000_000), (2, 240_000_000)] {
         resolver.stage.store(stage, Ordering::SeqCst);
         cell.at(at);
-        writer.flush_read().collect().await.unwrap();
+        writer.flush_read().fixture_collect().await.unwrap();
         assert!(resolver.lookups.lock().unwrap().iter().any(|(at_stage, db, looked)| *at_stage == stage && db.0 == DATABASE && *looked == owner),
             "stage {stage}: the retired owner is resolved under the logical database before it is read or disposed of");
     }
     for at in [300_000_000, 360_000_000, 420_000_000, 480_000_000] {
         cell.at(at);
-        writer.flush_read().collect().await.unwrap();
+        writer.flush_read().fixture_collect().await.unwrap();
     }
     assert!(records.disposal_settled(owner).await.unwrap().is_some(), "the retired owner's disposal settled under the R1 receipt");
 }
@@ -260,7 +260,7 @@ async fn a_merged_giver_is_read_through_its_receiver_and_a_live_owner_is_never_c
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
     cell.at(1_000_000);
     writer.shard_transact(&rtdb_tx::transact::GuardedWrite { anchor: Place::At([0x50, 0, 0, 0]), ..put(1, 1, "carried") }).await.unwrap();
@@ -275,4 +275,33 @@ async fn a_merged_giver_is_read_through_its_receiver_and_a_live_owner_is_never_c
     assert!(!reads.history_carried(ShardId::HOME), "home is an owner, never a carried giver");
     reads.fresh(&std::collections::BTreeSet::from([ShardId::HOME, ShardId(1)]), None).await.unwrap();
     reads.require_history_through(rtdb_value::coord::Version(0)).unwrap();
+}
+
+/// A merge retires a shard database and a crash leaves its disposal half done (unrun): a segment drop admitted and
+/// recorded, its keys not settled. The next collection of home resumes it from the durable records alone and publishes the
+/// receipt.
+#[tokio::test]
+async fn a_retired_shard_database_resumes_its_disposal_after_a_crash_and_publishes_its_receipt() {
+    use logkeeper_contract::{EndCause, Head};
+    use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentExtent, SegmentRetirementState};
+
+    let cell = Cell::new();
+    let (writer, giver, _) = raised_across_a_merge(&cell).await;
+    let Head::End { end, cause: EndCause::Terminal { last: Some(last), .. }, .. } = cell.logs.observer(giver).head().await.unwrap().value
+        else { panic!("a merge disposes of the giver's database by a drop") };
+    // The crash: the terminal segment's drop was admitted and journalled, and nothing after it ran.
+    let last = logkeeper_contract::SegmentRef::new(*last);
+    let segment = uuid::Uuid::from_u128(last.id.0);
+    let records = CollectionRecords::new(cell.store.as_ref());
+    records.record_segment_drop(giver, segment, SegmentExtent::fenced(&last.genesis, end)).await.unwrap();
+    assert!(records.disposal_settled(giver).await.unwrap().is_none(), "the disposal has not settled");
+
+    for at in [120_000_000, 180_000_000, 240_000_000, 300_000_000] {
+        cell.at(at);
+        writer.flush_read().fixture_collect().await.unwrap();
+    }
+    let retirements = records.segment_retirements(giver).await.unwrap();
+    assert!(retirements.iter().all(|(_, retirement)| matches!(retirement.state, SegmentRetirementState::Settled(_))),
+        "the journalled drop resumed and settled");
+    assert!(records.disposal_settled(giver).await.unwrap().is_some(), "the permanent receipt is published");
 }

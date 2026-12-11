@@ -539,7 +539,8 @@ fn a_shard_folds_of_a_definition_only_the_deletes_of_its_own_bound_blocks() -> R
     ];
     let tx = ResolvedTransact {
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects, receipt_namespace: None, admitted_at: Timestamp(30),
-        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), appended: None,
+        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false,
+        foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     let at_five = tx.bound_blocks_at(ShardId(5))?.expect("shard 5 holds a block of the ended bound");
     assert_eq!(at_five.effects(), [delete(&blocks, key.block_key(5))].as_slice(), "its own block alone: the parent and the rows are home's");
@@ -778,8 +779,8 @@ fn a_record_writing_a_typed_table_reads_the_registry_and_each_written_row_s_hist
 }
 
 #[test]
-fn whole_place_text_evidence_refuses_each_partial_owner_of_a_split_place() -> Result<()> {
-    use rtdb_fold_persisted::history::ShardPlacement;
+fn text_evidence_tracks_the_cells_each_owner_holds() -> Result<()> {
+    use rtdb_fold_persisted::{history::ShardPlacement, sections::TextEvidenceShare};
     use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
 
     let place = Place::At(9u32.to_be_bytes());
@@ -790,15 +791,12 @@ fn whole_place_text_evidence_refuses_each_partial_owner_of_a_split_place() -> Re
     let placement = ShardPlacement::default().fold_record(&record, 1)?;
     for shard in [ShardId::HOME, ShardId(1)] {
         let owns = OwnedBy { placement: &placement, shard };
-        assert_eq!(
-            keep_text_evidence(&placement, &owns, place).unwrap_err().code.name,
-            rtdb_fold_persisted::errors::PLACE_SPLIT.name,
-        );
+        assert_eq!(keep_text_evidence(&placement, &owns, place), TextEvidenceShare::Cells);
     }
     let outsider = OwnedBy { placement: &placement, shard: ShardId(2) };
-    assert!(!keep_text_evidence(&placement, &outsider, place)?);
+    assert_eq!(keep_text_evidence(&placement, &outsider, place), TextEvidenceShare::Nothing);
     let home = OwnedBy { placement: &placement, shard: ShardId::HOME };
-    assert!(keep_text_evidence(&placement, &home, Place::Home)?);
+    assert_eq!(keep_text_evidence(&placement, &home, Place::Home), TextEvidenceShare::Whole);
     Ok(())
 }
 

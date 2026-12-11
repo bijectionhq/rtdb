@@ -244,10 +244,10 @@ struct NoopCollection;
 #[async_trait::async_trait]
 impl rtdb_writer::reclaim::DomainReclaim for NoopCollection {
     async fn collect(
-        &self, _: &crate::DatabaseOpener, _: &rtdb_log::DatabaseLog,
+        &self, _: &rtdb_writer::DatabaseOpener, _: &rtdb_log::DatabaseLog,
         _: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()> { Ok(()) }
-    async fn run_erasures(&self, _: &crate::DatabaseOpener, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
+    async fn run_erasures(&self, _: &rtdb_writer::DatabaseOpener, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
 }
 
 impl rtdb_maintenance::jobs::SuccessorSource for NoopCollection {
@@ -271,7 +271,7 @@ struct DifferentialCell {
 impl DifferentialCell {
     async fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
-        let settings = crate::DatabaseSettings {
+        let settings = rtdb_writer::DatabaseSettings {
             monotonic: rtdb_effects::system::monotonic(),
             wall: Arc::new(ClosureWall(clock)),
             limits: rtdb_fold_persisted::catalog::Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
@@ -281,10 +281,10 @@ impl DifferentialCell {
             memory,
             buffer_bytes: 1 << 20,
             lineage_secrets: Arc::new(rtdb_keys::memory::FixedLineageSecret),
-            erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
-            erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
-            adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
-            legal_erasure_bound: crate::DEFAULT_LEGAL_ERASURE_BOUND,
+            erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
+            erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
+            adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
+            legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         };
         let lease = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
@@ -300,7 +300,7 @@ impl DifferentialCell {
             rtdb_log::terminal_register::Registers::in_memory(),
             domain.as_str().to_owned(), Arc::clone(units.keys().clock()),
         );
-        let storage = crate::DatabaseOpener::new(crate::OpenerParts {
+        let storage = rtdb_writer::DatabaseOpener::new(rtdb_writer::OpenerParts {
             domain: domain.clone(),
             units: units.clone(),
             keys: Arc::new(rtdb_keys::memory::LocalKeyService::default()),
@@ -308,7 +308,7 @@ impl DifferentialCell {
             parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
             incidents: Arc::new(IncidentRecorder::default()),
             reclaim: Arc::new(NoopCollection),
-            ports: crate::PoolPorts { masking_marks: Some(masking_marks), ..crate::PoolPorts::default() },
+            ports: rtdb_writer::PoolPorts { masking_marks: Some(masking_marks), ..rtdb_writer::PoolPorts::default() },
         });
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, units, Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), Arc::new(NoopCollection),
@@ -324,7 +324,7 @@ impl DifferentialCell {
         &self.logs
     }
 
-    fn storage(&self) -> &crate::DatabaseOpener {
+    fn storage(&self) -> &rtdb_writer::DatabaseOpener {
         self.logs.storage()
     }
 
@@ -332,8 +332,8 @@ impl DifferentialCell {
         self.logs.create(db_id).await.unwrap();
     }
 
-    async fn writer(&self, db_id: Uuid, node: u8) -> crate::WriterHandle {
-        crate::WriterHandle::new(self.logs.writer(db_id, node).await.unwrap())
+    async fn writer(&self, db_id: Uuid, node: u8) -> rtdb_writer::WriterHandle {
+        rtdb_writer::WriterHandle::fixture(self.logs.writer(db_id, node).await.unwrap())
     }
 }
 

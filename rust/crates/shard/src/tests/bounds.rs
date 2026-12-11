@@ -37,7 +37,8 @@ pub(super) async fn defined(max: u64) -> (Database, ShardWriter, ShardWriter) {
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     registry.join(&mut home);
     home.catch_up().await.unwrap();
-    assert!(applied(&judged(&mut home, typed(&home, 1, Vec::new(), vec![adapter::Mutation::Define(bounded(max))])).await));
+    let request = typed(&home, 1, Vec::new(), vec![adapter::Mutation::Define(bounded(max))]);
+    assert!(applied(&judged(&mut home, request).await));
     let mut two = database.writer(ShardId(2), 1).await;
     registry.join(&mut two);
     two.catch_up().await.unwrap();
@@ -99,7 +100,8 @@ async fn at_one_owner_every_movement_is_homes_own_write_and_the_bound_refuses_ex
     let database = Database::new();
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let unplaced = TableDef { place_by: None, ..bounded(2) };
-    assert!(applied(&judged(&mut home, typed(&home, 1, Vec::new(), vec![adapter::Mutation::Define(unplaced)])).await));
+    let request = typed(&home, 1, Vec::new(), vec![adapter::Mutation::Define(unplaced)]);
+    assert!(applied(&judged(&mut home, request).await));
     for retry in [2u8, 3] {
         assert!(applied(&spend_as(&mut home, retry, Some(CLEARED), b"home", &[retry]).await));
     }
@@ -116,8 +118,10 @@ async fn a_dropped_tables_block_is_deleted_where_it_lies_and_the_table_defined_a
     assert!(applied(&spend(&mut two, 2, &far, b"r1").await), "the first spend borrows, leaving shard 2 headroom of the old table");
     let borrowed = xacts(&database);
     let drop = adapter::Mutation::DropTable { table: placed(), permit: [4; 32] };
-    assert!(applied(&judged(&mut home, typed(&home, 3, Vec::new(), vec![drop])).await), "the drop deletes the parent and every listed block");
-    assert!(applied(&judged(&mut home, typed(&home, 4, Vec::new(), vec![adapter::Mutation::Define(bounded(8))])).await));
+    let request = typed(&home, 3, Vec::new(), vec![drop]);
+    assert!(applied(&judged(&mut home, request).await), "the drop deletes the parent and every listed block");
+    let request = typed(&home, 4, Vec::new(), vec![adapter::Mutation::Define(bounded(8))]);
+    assert!(applied(&judged(&mut home, request).await));
     // GUESS: shard 2 folds both globals before its next decision, as its grant carries them.
     assert!(applied(&spend(&mut two, 5, &far, b"r2").await));
     assert_eq!(xacts(&database), borrowed + 1, "the old headroom is gone: shard 2 borrows from the new parent");

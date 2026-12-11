@@ -109,7 +109,8 @@ async fn a_split_gives_the_givers_headroom_back_so_the_receiver_refuses_only_at_
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     registry.join(&mut home);
     home.catch_up().await.unwrap();
-    assert!(applied(&judged(&mut home, typed(&home, 1, Vec::new(), vec![adapter::Mutation::Define(bounded(8))])).await));
+    let request = typed(&home, 1, Vec::new(), vec![adapter::Mutation::Define(bounded(8))]);
+    assert!(applied(&judged(&mut home, request).await));
     let near = name_in(home.head().snapshot().lineage_keys(), 0x00);
     assert!(applied(&spend(&mut home, 2, &near, b"h1").await), "home borrows a block of the bound and spends 1 of it");
     let quota = RuntimeBound::UnpublishedBytes.key().id();
