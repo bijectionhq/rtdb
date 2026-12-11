@@ -525,8 +525,8 @@ class ShellTests(unittest.TestCase):
         shell = "scoped-erase"
         for law, original, mutants in (
             ('every put registers each unit it lands at the owner of its cell (SHARD-v2 §5.1 K3)',
-             'let cell = row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), &row.id, Some(&cells))?;\n                    self.register_units(cell, &units)?;',
-             ('let cell = row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), &row.id, Some(&cells))?;\n                    let _ = (cell, &units);',)),
+             'let cell = self.registered_cell(table, &row.id, &cells)?;\n                    self.register_units(cell, &units)?;',
+             ('let cell = self.registered_cell(table, &row.id, &cells)?;\n                    let _ = (cell, &units);',)),
             ('a unit the writing owner holds no marker of at the place attaches: its anchor registers the place and the owner takes the marker, in one record (SHARD-v2 §5.1 K3)',
              'if !self.marked.insert((digest, cell)) || self.view.reads.marked(&digest, cell)? {\n                continue;\n            }\n            let anchor = self.attachable(&digest, unit)?;\n            if !anchor.is_some_and(|anchor| anchor.places.contains(&place)) && self.registered.insert((digest, place)) {\n                self.effects.push(Effect::Anchor {\n                    unit: digest, change: rtdb_fold_persisted::history::AnchorChange::Register { place },\n                });\n            }\n            self.effects.push(Effect::Marker { unit: digest, cell });',
              ('if !self.marked.insert((digest, cell)) || true {\n                continue;\n            }\n            let anchor = self.attachable(&digest, unit)?;\n            if !anchor.is_some_and(|anchor| anchor.places.contains(&place)) && self.registered.insert((digest, place)) {\n                self.effects.push(Effect::Anchor {\n                    unit: digest, change: rtdb_fold_persisted::history::AnchorChange::Register { place },\n                });\n            }\n            self.effects.push(Effect::Marker { unit: digest, cell });', 'if !self.marked.insert((digest, cell)) || self.view.reads.marked(&digest, cell)? {\n                continue;\n            }\n            let anchor = self.attachable(&digest, unit)?;\n            if !anchor.is_some_and(|anchor| anchor.places.contains(&place)) && self.registered.insert((digest, place)) {\n                self.effects.push(Effect::Anchor {\n                    unit: digest, change: rtdb_fold_persisted::history::AnchorChange::Register { place },\n                });\n            }', 'if !self.marked.insert((digest, cell)) || self.view.reads.marked(&digest, cell)? {\n                continue;\n            }\n            let anchor = self.attachable(&digest, unit)?;\n            self.effects.push(Effect::Marker { unit: digest, cell });',)),
@@ -7983,7 +7983,7 @@ class ShellTests(unittest.TestCase):
              ("let _ = AnchorCommit::FirstSplitScan { attaches: batch.to_vec() };",
               "self.commit_anchors(AnchorCommit::Stage { attaches: batch.to_vec() }).await?;")),
             ("a file's rows are read as placed or unplaced by its table's placement at the scanned head (SHARD-v2 §5.1 X12)",
-             "let placed = !head.snapshot().placement(&table).is_home();", ("let placed = true;",)),
+             "} else if head.snapshot().placement(&table).is_home() {\n            Locate::Home", ("} else if true {\n            Locate::Home",)),
             ("the files are listed in one total order by table oid and data key, strictly after the last read (SHARD-v2 §5.1 X12)",
              "if after.is_some_and(|after| name.as_str() <= after) || least.as_ref().is_some_and(|(least, _, _)| *least <= name) {",
              ("if after.is_some_and(|after| name.as_str() < after) || least.as_ref().is_some_and(|(least, _, _)| *least <= name) {",
@@ -18263,8 +18263,8 @@ class ShellTests(unittest.TestCase):
              "for unit in erasure_units_of(table, event, memory)? {",
              ("for unit in rtdb_fold_persisted::catalog::event_units(event, memory)? {",)),
             (": the first split names each file's table to the selector (R75, SHARD-v2 §5.1 K3, X12)",
-             "trie.data_object().as_ref(), &table, placed, &self.memory,",
-             ("trie.data_object().as_ref(), &rtdb_value::id::TableRef::new(\"app\", \"t\"), placed, &self.memory,",)),
+             "trie.data_object().as_ref(), &table, locate, &self.memory,",
+             ("trie.data_object().as_ref(), &rtdb_value::id::TableRef::new(\"app\", \"t\"), locate, &self.memory,",)),
             (": a subject erase leaves each owner's copy readable and selected by no subject unit",
              'assert!(!units.contains(&subject), "the subject\'s unit selects no held copy: neither the mask nor K11 removes it");',
              ("",)),
@@ -18281,6 +18281,58 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             shell, law + ": an exact generation erase keeps its own capture under the hold unit",
             "assert_eq!(copies[0].1, vec![held]);", ("",))
+
+    def test_a_held_copy_registers_by_its_hold_at_its_source_cell_and_legacy_held_state_is_refused(self):
+        # Legal-hold final rule (Bijection er-held contract) over SHARD-v2 §5.1 K3, K13, R57 §6, R75: a held copy registers its
+        # hold's unit and its image's exact generation units at the place of its source row, in a live write and in the first split's
+        # scan alike; a held copy or posting with no hold unit is pre-cutover state, refused with a typed code and never backfilled.
+        shell = "held-copy-subject-erase"
+        law = "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled"
+        for suffix, original, mutants in (
+            (": a held copy's units register at its source row's cell, every other put at its own row's cell (K3, R57 §6)",
+             "let cell = self.registered_cell(table, &row.id, &cells)?;\n                    self.register_units(cell, &units)?;",
+             ("let cell = row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), &row.id, Some(&cells))?;\n                    self.register_units(cell, &units)?;",)),
+            (": the source row's cell is the placer's cell of the source table and key the copy's source columns name (R57 §6)",
+             "return Ok(crate::typed::placer::declared_cell(self.view.head, &source, &key));",
+             ("return Ok(RowCell::Home);",)),
+            (": every other put registers at its table's own row cell (K3)",
+             "row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), id, Some(cells))\n    }",
+             ("Ok(RowCell::Home)\n    }",)),
+            (": the first split registers a held copy at its source row's cell, by its source columns (K3, R57 §6)",
+             "Some((source, key)) => at(&source, &key),\n                    None => Cell::Home,",
+             ("Some((source, key)) => { let _ = (source, key); Cell::Home }\n                    None => Cell::Home,",)),
+            (": a held posting registers nothing of its own, its copy registers the units it carries (R75)",
+             "if is_held_posting(table) {\n                continue;\n            }",
+             ("if false {\n                continue;\n            }",)),
+            (": every other table keeps its own cell, a placed table's by its iid and any other at Home (R56)",
+             "Locate::Iid => Cell::At(event.iid.cell()),",
+             ("Locate::Iid => Cell::Home,",)),
+            (": the first split locates a held file's copies by the placer of the head it scans (K3, R57 §6)",
+             "Locate::HeldSource(&at_source)",
+             ("Locate::Home",)),
+            (": a held file with no evidence of its holds' units is refused before it is read (no backfill)",
+             "if descriptor.lacks_held_unit_evidence(&table) {",
+             ("if false {",)),
+            (": a held copy is current only when its attachments name its hold's unit (R75)",
+             "encoded_unit_digests(event, &[UNITS], memory)?.contains(&hold_unit_digest(&hold))",
+             ("true",)),
+            (": a held posting is current only when it names an erasure unit (R75)",
+             "!encoded_unit_digests(event, &[HELD_POSTING_UNITS], memory)?.is_empty()",
+             ("true",)),
+            (": the refusal is the typed code, bound to its kind (SHARD-v2 R75)",
+             "Anomaly::from_code(crate::errors::PRE_CUTOVER_HELD, message.to_owned())",
+             ("Anomaly::from_code(crate::errors::INVALID_ROW, message.to_owned())",)),
+            (": a hold survives its subject's erase across a split and the receiver holds its registrations",
+             'assert!(receiver.unit_scopes().is_marked(&unit, place), "the receiver holds the copy\'s registrations: it owns the hold\'s family at the place");',
+             ("",)),
+            (": a handoff carries a held copy's hold and generation units with its source place and no other place's",
+             'assert_eq!(away.markers, BTreeSet::from([(subject, place(0x70))]), "a place the copy is not at carries none of its units");',
+             ("",)),
+            (": a restore installs a hold's registrations as they stood at the cut",
+             'assert_eq!(installed, at_cut, "the cut\'s snapshot and anchor page install exactly the cut\'s scopes");',
+             ("",)),
+        ):
+            self.check_rejected_replacements(shell, law + suffix, original, mutants)
 
     def test_an_erase_that_names_no_row_wakes_the_interests_holding_the_rows_it_ends(self):
         for law, original, mutants in (

@@ -178,6 +178,20 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
+    /// The cell a put of `table`'s row `id` registers its units at (SHARD-v2 §5.1 K3): the cell of the row, except a held copy's,
+    /// which lies at its source row's cell (R33, R57 §6), where its index entries and its owner's decision lie. A copy registers its
+    /// stored attachments (its hold's unit and the exact generation units the decision left open) at the place of its source row, so the family of its hold spans the owners of
+    /// the places its copies lie at, and a split, merge or seat transfer of a place carries the copies' markers with the place
+    /// (K13). A copy naming no source row lies at the row's own cell, a home table's.
+    fn registered_cell(&self, table: &TableRef, id: &EntityId, cells: &StructFields<Value>) -> Result<RowCell> {
+        if rtdb_typed::erase::is_held_row(table)
+            && let Some((source, key)) = crate::typed::hold_places::hold_source_cells(cells)
+        {
+            return Ok(crate::typed::placer::declared_cell(self.view.head, &source, &key));
+        }
+        row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), id, Some(cells))
+    }
+
     /// The anchor of the unit with `digest` (whose plaintext is `unit`) at this decision's predecessor, once its whole anchor
     /// path, the unit and each ancestor its parent links name, admits an attach (SHARD-v2 §5.1 K2): refused `Erased` where an
     /// anchor of the path is closed, [`rtdb_fold_persisted::errors::UNIT_ERASING`] where one is frozen by an erase.
@@ -483,7 +497,7 @@ impl<'a> Candidate<'a> {
                     let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
                     rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
                     // The first write of a unit into a place at the owner of the row's cell attaches it (SHARD-v2 §5.1 K3).
-                    let cell = row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), &row.id, Some(&cells))?;
+                    let cell = self.registered_cell(table, &row.id, &cells)?;
                     self.register_units(cell, &units)?;
                     if *if_absent && self.present(table, &row.id, valid, visibility)? {
                         return Err(Anomaly::from_code(crate::errors::ALREADY_PRESENT, "The put overlaps an existing row"));

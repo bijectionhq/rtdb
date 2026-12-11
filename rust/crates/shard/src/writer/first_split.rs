@@ -32,6 +32,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{catalog::CatalogTrie, history::registered_place};
+use rtdb_maintenance::unit_backfill::Locate;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::{anchors::{AnchorCommit, Attach}, transact::HeadState};
 use rtdb_unit_store::unit_store::UnitStore;
@@ -112,10 +113,24 @@ impl FirstSplitFiles for HomeFiles {
         let Some((name, table, descriptor)) = least else { return Ok(None) };
         let trie = CatalogTrie::published(&descriptor)?;
         let entry = registry.entry(&table).ok_or_else(|| unscanned("A table home's catalog lists has no registry entry"))?;
-        let placed = !head.snapshot().placement(&table).is_home();
-        // The table names the selector (R75): a held file registers its copies by their hold and image units, legacy ones too.
+        // The table names the selector and where its rows lie (R75, R57 §6): a held copy registers its hold's unit and its image's
+        // exact generation units at its source row's cell, where a live write of it registers them (K3); a table placed by its
+        // keys' place at the cell each row's iid names; any other table at `Home`. Held state that predates its hold's unit is
+        // refused `PRE_CUTOVER_HELD`, never backfilled: the file's evidence is checked before the file is read.
+        if descriptor.lacks_held_unit_evidence(&table) {
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PRE_CUTOVER_HELD,
+                "A held file predates the evidence of its holds' units, and the first split backfills no held state"));
+        }
+        let at_source = |source: &rtdb_value::id::TableRef, key: &[u8]| rtdb_tx::typed::placer::declared_cell(head, source, key);
+        let locate = if rtdb_fold_persisted::catalog::is_held_copy(&table) {
+            Locate::HeldSource(&at_source)
+        } else if head.snapshot().placement(&table).is_home() {
+            Locate::Home
+        } else {
+            Locate::Iid
+        };
         let read = rtdb_maintenance::unit_backfill::scan_file(
-            &self.units, &trie.data_key(&entry.slug)?, trie.data_object().as_ref(), &table, placed, &self.memory,
+            &self.units, &trie.data_key(&entry.slug)?, trie.data_object().as_ref(), &table, locate, &self.memory,
         ).await?;
         Ok(Some(FileScan { name, attaches: read.attaches }))
     }

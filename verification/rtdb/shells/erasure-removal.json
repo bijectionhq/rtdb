@@ -8,7 +8,7 @@
         "every observed unit enters the exact fingerprint set a Bloom hit is checked against (K11)": "if\\ self\\.fingerprints\\.insert\\(fingerprint\\(\\&digest\\.0\\)\\)\\ \\{",
         "every observed unit enters the Bloom filter in front of the exact set (K11)": "\\ \\ \\ \\ \\ \\ \\ \\ self\\.insert_filter\\(digest,\\ memory\\)\\\n\\ \\ \\ \\ \\}",
         "the evidence a segment finishes holds the set of units it observed (K11)": "set:\\ UnitSet::of\\(self\\.fingerprints\\)",
-        "a row's units are read from its put document only (K11)": "if event\\.header\\(\\)\\.op != EventOp::Put \\{ return Ok\\(Vec::new\\(\\)\\); \\}\\s*let read = \\|column: \\&str\\| \\-> Result<_> \\{\\s*let Some\\(PutColumn::Stored\\(field, values, offset\\)\\) = event\\.put_column\\(column\\) else \\{ return Ok\\(None\\) \\};\\s*if values\\.is_null\\(offset\\) \\{ return Ok\\(None\\); \\}"
+        "a row's units are read from its put document only (K11)": "let Some\\(PutColumn::Stored\\(field, values, offset\\)\\) = event\\.put_column\\(column\\) else \\{ return Ok\\(None\\) \\};\\s*if values\\.is_null\\(offset\\) \\{ return Ok\\(None\\); \\}"
       }
     },
     {

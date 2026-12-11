@@ -26,7 +26,7 @@
         "rust/crates/shard/src/writer/first_split.rs"
       ],
       "require": {
-        "no subject erase masks, purges or refuses a held copy: the first split names each file's table to the selector (R75, SHARD-v2 §5.1 K3, X12)": "trie\\.data_object\\(\\)\\.as_ref\\(\\), &table, placed, &self\\.memory,",
+        "no subject erase masks, purges or refuses a held copy: the first split names each file's table to the selector (R75, SHARD-v2 §5.1 K3, X12)": "trie\\.data_object\\(\\)\\.as_ref\\(\\), &table, locate, &self\\.memory,",
         "no subject erase masks, purges or refuses a held copy: the first split registers a held file's copies by their stored attachments, by the table's erasure selector (R75, SHARD-v2 §5.1 K3, X12)": "for unit in erasure_units_of\\(table, event, memory\\)\\? \\{"
       }
     },
@@ -39,6 +39,63 @@
         "no subject erase masks, purges or refuses a held copy: erasing the hold's own unit removes its copies at every owner": "async fn erasing_the_hold_s_own_unit_removes_its_copies_at_every_owner\\(\\)[\\s\\S]*?for writer in \\[&two, &home\\] \\{\\s*assert!\\(held_copies\\(writer\\)\\.await\\.is_empty\\(\\),",
         "no subject erase masks, purges or refuses a held copy: lifting a hold removes exactly its copies": "async fn lifting_a_hold_removes_its_copies_and_leaves_another_hold_s\\(\\)[\\s\\S]*?assert!\\(held_copies\\(&two\\)\\.await\\.is_empty\\(\\),[\\s\\S]*?assert_eq!\\(kept\\.len\\(\\), 1,",
         "no subject erase masks, purges or refuses a held copy: an exact generation erase keeps its own capture under the hold unit": "async fn a_generation_erase_registers_the_capture_at_the_source_row_owner\\(\\)[\\s\\S]*?assert_eq!\\(copies\\[0\\]\\.1, vec!\\[held\\]\\);"
+      }
+    },
+    {
+      "note": "Legal-hold final rule over SHARD-v2 §5.1 K3, K13, R57 §6, R75 (Bijection legal-hold contract, er-held): a held copy registers its hold's unit and its image's exact generation units at the place of its source row, where its owner decides it and where a split, merge or seat transfer carries it, never at Home or at a subject's place; the first split registers the same pairs; a held copy or posting with no hold unit is pre-cutover state and is refused with a typed code, with no backfill.",
+      "paths": [
+        "rust/crates/tx/src/transact/candidate.rs"
+      ],
+      "require": {
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: the source row's cell is the placer's cell of the source table and key the copy's source columns name (R57 §6)": "if rtdb_typed::erase::is_held_row\\(table\\)\\s*&&\\s*let Some\\(\\(source, key\\)\\) = crate::typed::hold_places::hold_source_cells\\(cells\\)\\s*\\{\\s*return Ok\\(crate::typed::placer::declared_cell\\(self\\.view\\.head, &source, &key\\)\\);",
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held copy's units register at its source row's cell, every other put at its own row's cell (K3, R57 §6)": "let cell = self\\.registered_cell\\(table, &row\\.id, &cells\\)\\?;\\s*self\\.register_units\\(cell, &units\\)\\?;",
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: every other put registers at its table's own row cell (K3)": "row_cell\\(self\\.view\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\), table, &self\\.placement\\(table\\), id, Some\\(cells\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/unit_backfill.rs"
+      ],
+      "require": {
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: the first split registers a held copy at its source row's cell, by its source columns (K3, R57 §6)": "Locate::HeldSource\\(at\\) => match held_copy_source\\(table, event, memory\\)\\? \\{\\s*Some\\(\\(source, key\\)\\) => at\\(&source, &key\\),\\s*None => Cell::Home,",
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held posting registers nothing of its own, its copy registers the units it carries (R75)": "require_hold_selected\\(table, event, memory\\)\\?;\\s*if is_held_posting\\(table\\) \\{\\s*continue;\\s*\\}",
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: every other table keeps its own cell, a placed table's by its iid and any other at Home (R56)": "Locate::Home => Cell::Home,\\s*Locate::Iid => Cell::At\\(event\\.iid\\.cell\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/first_split.rs"
+      ],
+      "require": {
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: the first split locates a held file's copies by the placer of the head it scans (K3, R57 §6)": "let at_source = \\|source: &rtdb_value::id::TableRef, key: &\\[u8\\]\\| rtdb_tx::typed::placer::declared_cell\\(head, source, key\\);\\s*let locate = if rtdb_fold_persisted::catalog::is_held_copy\\(&table\\) \\{\\s*Locate::HeldSource\\(&at_source\\)",
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held file with no evidence of its holds' units is refused before it is read (no backfill)": "if descriptor\\.lacks_held_unit_evidence\\(&table\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::PRE_CUTOVER_HELD,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/unit_filter.rs"
+      ],
+      "require": {
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held copy is current only when its attachments name its hold's unit (R75)": "encoded_unit_digests\\(event, &\\[UNITS\\], memory\\)\\?\\.contains\\(&hold_unit_digest\\(&hold\\)\\)",
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held posting is current only when it names an erasure unit (R75)": "!encoded_unit_digests\\(event, &\\[HELD_POSTING_UNITS\\], memory\\)\\?\\.is_empty\\(\\)",
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: the refusal is the typed code, bound to its kind (SHARD-v2 R75)": "Anomaly::from_code\\(crate::errors::PRE_CUTOVER_HELD, message\\.to_owned\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/tests/placed.rs"
+      ],
+      "require": {
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a hold survives its subject's erase across a split and the receiver holds its registrations": "async fn a_hold_survives_its_subject_s_erase_across_a_split_and_the_receiver_holds_its_registrations\\(\\)[\\s\\S]*?for unit in \\[hold_digest\\(&hold\\), digest\\(&generation\\)\\] \\{\\s*assert!\\(receiver\\.unit_scopes\\(\\)\\.is_marked\\(&unit, place\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/unit_scope.rs"
+      ],
+      "require": {
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a handoff carries a held copy's hold and generation units with its source place and no other place's": "fn a_held_copy_s_hold_and_generation_units_follow_its_source_place_through_a_handoff\\(\\)[\\s\\S]*?assert_eq!\\(away\\.markers, BTreeSet::from\\(\\[\\(subject, place\\(0x70\\)\\)\\]\\)",
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a restore installs a hold's registrations as they stood at the cut": "fn a_restore_installs_a_hold_s_registrations_as_they_stood_at_the_cut\\(\\)[\\s\\S]*?assert_eq!\\(installed, at_cut,"
       }
     }
   ]

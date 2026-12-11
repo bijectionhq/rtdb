@@ -635,6 +635,53 @@ async fn a_held_copy_and_its_postings_are_addressed_at_the_source_row_and_hand_o
     assert_eq!(carried(&three), expected, "and carries no copy or entry twice");
 }
 
+/// Legal-hold contract (final rule) over SHARD-v2 R57 §6, R60 P1, R75, K3, K13 (unrun; GUESSED fixture as the handoff test above:
+/// home gives the quarter of `near` to a new shard 3 that adopts home's tail; the subject's anchor lies at home, so the subject's own
+/// erase is home's): a hold survives the erase of its subject across a split. The copy is made by the subject's erase at home,
+/// registered by its hold's unit and its image's exact generation unit at its source place (never by the subject's, which the
+/// erase closes), and the split of that place hands the receiver the copy readable, the two registrations that select it, and the
+/// subject's closure that does not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hold_survives_its_subject_s_erase_across_a_split_and_the_receiver_holds_its_registrations() {
+    use rtdb_value::unit_digest::{GenerationUnit, UnitDigest};
+
+    let (database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let keys = home.head().snapshot().lineage_keys().clone();
+    let (_, near) = across(&keys);
+    let (subject, hold) = (unit_anchored_at(&home, ShardId::HOME), b"legal".to_vec());
+    let generation = GenerationUnit { protection: [4; 32], generation: 1 }.to_unit();
+    let digest = |unit: &[u8]| UnitDigest::of(unit).0;
+    let seed = anchored(&home, typed(&home, 2, Vec::new(), vec![put_with(&near, b"r2", &[subject.as_slice(), generation.as_slice()], None)]));
+    assert!(applied(&judged(&mut home, seed).await));
+    let erase = typed(&home, 3, Vec::new(), vec![adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [subject.clone()].into(), permit: [1; 32], hold: Some(adapter::Hold { id: hold.clone(), at: adapter::HoldAt::Source }),
+    })]);
+    assert!(applied(&judged(&mut home, erase).await), "home decides the subject's erase and the copy it holds");
+    let place = place_in(&keys, &class(), &near);
+    let giver = home.head().meta.shard_placement();
+    assert!(giver.is_unit_erased(&digest(&subject)), "the subject's unit is closed at its owner");
+    for unit in [hold_digest(&hold), digest(&generation)] {
+        assert!(giver.unit_scopes().is_marked(&unit, place), "the copy registers its hold's unit and its image's generation unit at its place");
+    }
+
+    let handoff = split(&database.home, &mut home, ShardId(3), vec![quarter(0xC0)]).await.unwrap();
+    let mut three = ShardWriter::new(super::topology::parts(&database, ShardId(3), 1).await).unwrap();
+    let adopted = adopt_own(&database.home, database.log.as_ref(), database.log.as_ref(), home.head(), &handoff, &mut three, Version(0),
+        super::topology::ROOMY, None).await.unwrap();
+    assert!(adopted.is_some(), "the receiver adopts the giver's tail through the Place");
+
+    let receiver = three.head().meta.shard_placement();
+    for unit in [hold_digest(&hold), digest(&generation)] {
+        assert!(receiver.unit_scopes().is_marked(&unit, place), "the receiver holds the copy's registrations: it owns the hold's family at the place");
+    }
+    assert!(receiver.is_unit_erased(&digest(&subject)), "and the subject's closure, which the copy never carried");
+    let copies = held_copies(&three).await;
+    assert_eq!(copies.len(), 1, "the copy is readable at the receiver after the subject's erase folded there");
+    assert!(copies[0].1.contains(&hold_digest(&hold)) && copies[0].1.contains(&digest(&generation)), "selected by its hold and its generation");
+    assert!(!copies[0].1.contains(&digest(&subject)), "and by no subject unit");
+}
+
 #[tokio::test]
 async fn a_typed_submission_reaches_no_place_where_no_table_is_placed() {
     let database = Database::new();

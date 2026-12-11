@@ -97,6 +97,9 @@ pub const PLACEMENT_TRIMMED: Code = Code::new("rtdb.shard/placement-trimmed", Ki
 pub const PLACEMENT_INVALID: Code = Code::new(crate::history::PLACEMENT_INVALID, Kind::Incorrect(IncorrectKind::Invalid));
 pub const PLACEMENT_LOCALITY: Code =
     Code::new(rtdb_value::id::PLACEMENT_LOCALITY, Kind::Incorrect(IncorrectKind::Invalid));
+/// A held copy or a held posting predates its hold's unit (legal-hold contract, SHARD-v2 R75): refused, never read through a shim
+/// and never backfilled. Zero users; the database is reinstalled.
+pub const PRE_CUTOVER_HELD: Code = Code::new("rtdb.held/pre-cutover", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const PREDECESSOR_UNSIGNED: Code = Code::new("rtdb/predecessor-unsigned", Kind::Fault(FaultKind::Internal));
 pub const PUBLISH_BEFORE_RESTORE: Code =
     Code::new("rtdb/publish-before-restore", Kind::Incorrect(IncorrectKind::Invalid));

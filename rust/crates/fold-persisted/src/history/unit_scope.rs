@@ -482,6 +482,72 @@ mod tests {
         assert_eq!(restored, anchored);
     }
 
+    /// A held copy's registered units (legal-hold contract, final rule, R75): its hold's unit and its image's exact generation unit,
+    /// by digest, each registered at the place of the copy's source row and no other, as a live write of the copy marks them.
+    fn held_registered(source: Place) -> (UnitScopes, [u8; 32], [u8; 32], [u8; 32]) {
+        use rtdb_value::unit_digest::{GenerationUnit, UnitDigest};
+        let hold = crate::catalog::hold_unit_digest(b"legal").0;
+        let generation = UnitDigest::of(&GenerationUnit { protection: [3; 32], generation: 2 }.to_unit()).0;
+        let subject = UnitDigest::of(b"subject").0;
+        let scopes = UnitScopes::default()
+            .fold_anchor(&hold, &AnchorChange::Register { place: source }).unwrap()
+            .fold_anchor(&generation, &AnchorChange::Register { place: source }).unwrap()
+            .fold_marker(&hold, source).fold_marker(&generation, source);
+        (scopes, hold, generation, subject)
+    }
+
+    /// Legal-hold contract over R57 §6, R75, K13: a `Place` that moves the source place of a held copy carries the copy's hold unit
+    /// and its generation unit with it, keyed by those units and never by a subject unit, which the copy does not carry; a place the
+    /// copy is not at carries neither. Folded twice a carry changes nothing, so a repeated handoff is the same handoff.
+    #[test]
+    fn a_held_copy_s_hold_and_generation_units_follow_its_source_place_through_a_handoff() {
+        let (scopes, hold, generation, subject) = held_registered(place(0x20));
+        let scopes = scopes.fold_marker(&subject, place(0x70));
+        let carried = scopes.moved(&[(0x2000_0000_0000_0000, 0x2100_0000_0000_0000)], false, &BTreeMap::new());
+        assert_eq!(carried.markers, BTreeSet::from([(hold, place(0x20)), (generation, place(0x20))]),
+            "the copy's units follow its place; the subject's marker at another place stays");
+        let receiver = UnitScopes::default().with_carried(&carried);
+        assert!(receiver.is_marked(&hold, place(0x20)) && receiver.is_marked(&generation, place(0x20)));
+        assert!(!receiver.is_marked(&subject, place(0x20)) && !receiver.is_marked(&subject, place(0x70)), "no subject unit is carried for the copy");
+        assert_eq!(receiver.with_carried(&carried), receiver, "a carry folded twice");
+        let away = scopes.moved(&[(0x7000_0000_0000_0000, 0x7100_0000_0000_0000)], false, &BTreeMap::new());
+        assert_eq!(away.markers, BTreeSet::from([(subject, place(0x70))]), "a place the copy is not at carries none of its units");
+    }
+
+    /// Legal-hold contract over R57 §6, R75: the anchor of a hold's unit lies at its digest's cell, whichever place its copies are
+    /// at, and it moves with that cell. Its family, the places its copies lie at, is carried whole, so a hold erased after the move
+    /// still reaches the owners of every place its copies are at.
+    #[test]
+    fn a_hold_s_anchor_moves_with_its_cell_and_keeps_every_place_its_copies_lie_at() {
+        let hold = crate::catalog::hold_unit_digest(b"legal").0;
+        let scopes = UnitScopes::default()
+            .fold_anchor(&hold, &AnchorChange::Register { place: place(0x20) }).unwrap()
+            .fold_anchor(&hold, &AnchorChange::Register { place: place(0x70) }).unwrap();
+        let cell = u128::from(match anchor_cell(&hold) { Cell::At(cell) => cell, Cell::Home => unreachable!("an anchor lies at a digest's cell") });
+        let moved = scopes.moved(&[(u64::try_from(cell).unwrap(), cell + 1)], false, &BTreeMap::new());
+        let receiver = UnitScopes::default().with_carried(&moved);
+        assert_eq!(receiver.anchor(&hold).map(|anchor| anchor.places.clone()), Some(BTreeSet::from([place(0x20), place(0x70)])),
+            "the receiver of the anchor's cell holds the hold's whole family");
+        let elsewhere = scopes.moved(&[(0, 1)], false, &BTreeMap::new());
+        assert!(elsewhere.anchors.is_empty(), "a range that does not hold the anchor's cell moves no anchor");
+    }
+
+    /// Legal-hold contract over R60 restore in place, R75: the scopes a restore installs at the cut are the scopes the cut recorded:
+    /// a hold's markers and anchor, through a snapshot and its anchor-table page, are exactly as they stood at the cut, and a hold
+    /// registered above the cut is not there. Keyed by the hold's unit and the exact generation unit.
+    #[test]
+    fn a_restore_installs_a_hold_s_registrations_as_they_stood_at_the_cut() {
+        let (at_cut, hold, generation, _) = held_registered(place(0x20));
+        let later = crate::catalog::hold_unit_digest(b"later").0;
+        let above = at_cut.fold_anchor(&later, &AnchorChange::Register { place: place(0x20) }).unwrap().fold_marker(&later, place(0x20));
+        let installed = UnitScopes::from_snapshot(at_cut.registration(), at_cut.markers().clone(), at_cut.grants().clone())
+            .with_anchors(at_cut.anchors().clone());
+        assert_eq!(installed, at_cut, "the cut's snapshot and anchor page install exactly the cut's scopes");
+        assert!(installed.is_marked(&hold, place(0x20)) && installed.is_marked(&generation, place(0x20)));
+        assert!(!installed.is_marked(&later, place(0x20)) && installed.anchor(&later).is_none(), "a registration above the cut is undone");
+        assert!(above.is_marked(&later, place(0x20)), "control: the head above the cut held it");
+    }
+
     #[test]
     fn k2_a_path_refuses_an_attach_where_any_anchor_on_it_is_frozen_or_closed() {
         let open = UnitAnchor::default();

@@ -4,7 +4,7 @@ use arrow_array::RecordBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::ColumnReader;
 use rtdb_format::{batch::EventBatch, bloom::{BLOOM_K, BloomFilter}, event::{EncodedEvent, PageEvent, PutColumn}};
-use rtdb_typed::{erase::{HELD_POSTING_UNITS, is_held_row, unit_columns}, seek::is_held_units, model::UNITS};
+use rtdb_typed::{erase::{HELD_POSTING_UNITS, HOLD_ID, hold_unit, is_held_row, unit_columns}, seek::is_held_units, model::{TableName, UNITS}};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::EventOp, unit_digest::UnitDigest, value::Value};
 
 use super::{proto::publication, unit_set::{UnitSet, fingerprint}};
@@ -104,16 +104,70 @@ pub(crate) fn encoded_unit_digests(
     event: &impl EncodedEvent, columns: &[&str], memory: &Arc<MemoryBudget>,
 ) -> Result<Vec<UnitDigest>> {
     if event.header().op != EventOp::Put { return Ok(Vec::new()); }
-    let read = |column: &str| -> Result<_> {
-        let Some(PutColumn::Stored(field, values, offset)) = event.put_column(column) else { return Ok(None) };
-        if values.is_null(offset) { return Ok(None); }
-        let charge = memory.reserve(rtdb_columnar::estimate_read_cell_bytes(field, values, offset)?)?;
-        Ok(Some((ColumnReader::new(field)?.read(values, offset)?, charge)))
-    };
     let [column] = columns else { return Ok(Vec::new()) };
-    let cell = read(column)?;
+    let cell = read_put_column(event, column, memory)?;
     attachment_digests(columns, cell.as_ref().map(|(value, _)| value))
 }
+
+/// A put's stored `column`, charged to `memory` while the value is held: `None` where the put has no such column or holds a null.
+fn read_put_column(
+    event: &impl EncodedEvent, column: &str, memory: &Arc<MemoryBudget>,
+) -> Result<Option<(Value, Arc<MemoryReservation>)>> {
+    let Some(PutColumn::Stored(field, values, offset)) = event.put_column(column) else { return Ok(None) };
+    if values.is_null(offset) { return Ok(None); }
+    let charge = memory.reserve(rtdb_columnar::estimate_read_cell_bytes(field, values, offset)?)?;
+    Ok(Some((ColumnReader::new(field)?.read(values, offset)?, charge)))
+}
+
+/// A held copy's source row (SHARD-v2 R33, R57 §6): the source table and the storage key `row_key(source_place, source_id)` its
+/// `source_*` columns name, which locate the copy at its source row's cell. `None` for a put of any other table, an event that is
+/// no put, and a put whose source columns are absent or malformed.
+pub fn held_copy_source(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<Option<(TableRef, Vec<u8>)>> {
+    if !is_held_copy(table) || event.header().op != EventOp::Put { return Ok(None); }
+    let bytes = |read: Option<(Value, Arc<MemoryReservation>)>| match read {
+        Some((Value::Binary(bytes) | Value::FixedSizeBinary(bytes), _)) => Some(bytes),
+        _ => None,
+    };
+    let Some((Value::Utf8(source), _)) = read_put_column(event, "source_table", memory)? else { return Ok(None) };
+    let Ok(source) = TableName::try_from(source) else { return Ok(None) };
+    let place = bytes(read_put_column(event, "source_place", memory)?);
+    let id = bytes(read_put_column(event, "source_id", memory)?);
+    Ok(place.zip(id).map(|(place, id)| (source.table_ref(), rtdb_value::place::row_key(&place, &id))))
+}
+
+/// The digest of the unit every copy under `hold` carries (R75): what an erase of the hold, a lift, a close or a redistribution
+/// selects its copies by.
+pub fn hold_unit_digest(hold: &[u8]) -> UnitDigest { UnitDigest::of(&hold_unit(hold)) }
+
+/// Whether `table` is `sys.held`, whose rows are legal-hold copies (R75).
+pub fn is_held_copy(table: &TableRef) -> bool { is_held_row(table) }
+
+/// Whether `table` is `sys.held$units`, whose rows are the postings of a held copy's erasure attachments (R75): each carries the
+/// same units its copy's own row does, which the copy registers, so a posting registers nothing of its own.
+pub fn is_held_posting(table: &TableRef) -> bool { is_held_units(table) }
+
+/// Refuses [`PRE_CUTOVER_HELD`](crate::errors::PRE_CUTOVER_HELD) a put of a held copy or a held posting that predates its hold's
+/// unit (legal-hold contract, SHARD-v2 R75): no state is read through a shim, and there is no backfill (hard cutover). A held
+/// copy is current when its stored attachments (`_units`) name its hold's unit; a posting is current when its
+/// `erasure_unit_digests` cell names any unit, since every current posting names at least its hold's. Every other put, and every
+/// event that is no put, passes.
+pub fn require_hold_selected(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<()> {
+    if event.header().op != EventOp::Put { return Ok(()); }
+    let current = if is_held_copy(table) {
+        let hold = match read_put_column(event, HOLD_ID, memory)? {
+            Some((Value::Binary(hold) | Value::FixedSizeBinary(hold), _)) => hold,
+            _ => return Err(pre_cutover("A held copy names no hold")),
+        };
+        encoded_unit_digests(event, &[UNITS], memory)?.contains(&hold_unit_digest(&hold))
+    } else if is_held_posting(table) {
+        !encoded_unit_digests(event, &[HELD_POSTING_UNITS], memory)?.is_empty()
+    } else {
+        true
+    };
+    if current { Ok(()) } else { Err(pre_cutover("A held copy or posting is registered by no hold unit")) }
+}
+
+fn pre_cutover(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::PRE_CUTOVER_HELD, message.to_owned()) }
 
 pub(crate) fn attachment_digests(columns: &[&str], first: Option<&Value>) -> Result<Vec<UnitDigest>> {
     let Some(Value::List(units)) = first else { return Ok(Vec::new()) };
