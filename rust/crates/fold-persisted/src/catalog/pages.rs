@@ -2002,6 +2002,31 @@ mod tests {
         assert!(shard.with_places(Some(Vec::new())).is_err());
     }
 
+    /// SHARD-v2 §2, K11 (unrun): a root of roots reaches the files of every shard root it lists, beside its own, as it reaches
+    /// their pages, so collection's reach of home's root keeps a file a shard image lists after home's own image dropped it.
+    #[tokio::test]
+    async fn the_root_of_roots_reaches_the_files_of_each_shard_root_it_lists() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let names = rtdb_keys::memory::object_name_key();
+        let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+        let shard_empty = BoundedCatalog::empty(shard_catalog_id(database_id(), ShardId(1)), registry(), store.clone(), names.clone(), Arc::clone(&cache));
+        let shard = shard_empty.step(Version(3), &flush(0, 1, 100)).unwrap()
+            .with_places(Some(places.clone())).unwrap().with_frontier(Version(40), Lsn(3));
+        let shard_root = written(&shard, &shard_empty, &store).await;
+        let entry = ShardRoot { shard: ShardId(1), places, root: shard_root, frontier: Version(40), through: Lsn(3) };
+        let home_empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
+        let home = home_empty.step(Version(2), &flush(0, 1, 101)).unwrap().with_shard_roots(vec![entry]).unwrap();
+        let home_root = written(&home, &home_empty, &store).await;
+
+        let files = BoundedCatalog::reachable_files(home_root, store.clone(), names.clone(), &cache).await.unwrap();
+        assert_eq!(files.len(), 2, "home's file and the listed shard's: {files:?}");
+        assert!(files.contains(&Arc::new(l0(101))), "home's own file");
+        assert!(files.contains(&Arc::new(l0(100))), "the file of the shard root home's root of roots lists");
+        assert_eq!(BoundedCatalog::reachable_files(shard_root, store, names, &cache).await.unwrap(), vec![Arc::new(l0(100))],
+            "a shard root lists no other root and reaches its own files alone");
+    }
+
     /// SHARD-v2 R4: a receiver that takes over its giver's files by reference (`with_catalog_id`, no copy) reaches each of
     /// them through its own root, by the same `ObjectRef` life edges the giver's root does, so a file a live receiver
     /// references is reachable and the giver's disposal cannot reclaim it.

@@ -553,11 +553,40 @@ async fn settle_retired_objects_refuses_foreign_database_records_and_objects() {
     assert!(store_ref.head_fresh(&foreign_root).await.is_ok(), "foreign record must not delete any object");
 
     let err = reclamation
-        .settle_retired_objects(&mut family, CHILD, CHILD, None, vec![foreign_root.clone()], Vec::new(), &claims)
+        .settle_retired_objects(
+            &mut family, CHILD, CHILD, None, vec![foreign_root.clone()], Vec::new(), &claims, &std::collections::BTreeSet::new(), false,
+        )
         .await
         .unwrap_err();
     assert_eq!(err.code.name, "rtdb/collection-database");
     assert!(store_ref.head_fresh(&foreign_root).await.is_ok(), "foreign database object must not be deleted");
+}
+
+/// SHARD-v2 §2, K11 (unrun): a record that names one object as both retired and added, as a root of roots that dropped a
+/// merged shard wrote for each file home re-admitted before `Retirement::from_keys` subtracted the added keys, never deletes it:
+/// the object is not the record's to take, and the record settles without it. Written through `Retirement::new`, which keeps
+/// such a record as an older node stored it.
+#[tokio::test]
+async fn a_record_that_retires_an_object_it_also_adds_keeps_it_and_settles() {
+    use rtdb_unit_store::reclaim_ledger::RetiredObject;
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let store = store.as_ref();
+    let collection = CollectionRecords::new(store);
+    let readmitted = ObjectKey::new(format!("~objects/{}/readmitted", CHILD.simple())).unwrap();
+    let dropped = ObjectKey::new(format!("~objects/{}/dropped", CHILD.simple())).unwrap();
+    cell.raw.plant(&readmitted, Bytes::from_static(b"readmitted")).await;
+    cell.raw.plant(&dropped, Bytes::from_static(b"dropped")).await;
+    let object = |key: &ObjectKey| RetiredObject::from_key(key.clone()).unwrap();
+    let record = Retirement::new(1, [0; 32], [object(&readmitted), object(&dropped)].into(), [object(&readmitted)].into());
+    collection.write_retirement(CHILD, &record).await.unwrap();
+
+    let collected = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).collect_db(&cell.observer(CHILD)).await.unwrap();
+    assert_eq!(collected, Collected { deleted: 1, pending: 0 }, "the dropped object goes and the record settles");
+    assert!(cell.raw.holds(&readmitted).await, "the object the record also adds is kept");
+    assert!(!cell.raw.holds(&dropped).await);
+    assert!(collection.retirements(CHILD).await.unwrap().is_empty());
 }
 
 // Generation-range coverage over the stored roots and sealed packs (Pass D law 5).

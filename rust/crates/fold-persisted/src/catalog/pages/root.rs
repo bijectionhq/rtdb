@@ -386,33 +386,49 @@ impl BoundedCatalog {
             successors: Arc::new(NoSuccessors), absorbed: None })
     }
 
-    /// Reads the file descriptors from an immutable root without opening its sketch payloads.
+    /// Reads the file descriptors an immutable root reaches without opening its sketch payloads: its own image's and, for a
+    /// root of roots, every listed shard image's, as `reachable_pages` walks their pages (SHARD-v1 §8, SHARD-v2 §2). A shard
+    /// split off another lists the giver's files by reference under the giver's names, so a file one image of the root of roots
+    /// dropped is still reached while another image lists it, and collection never takes it from under that image. A file two
+    /// images list is named once per image.
     pub async fn reachable_files(
         root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: &PageCache,
     ) -> Result<Vec<Arc<publication::File>>> {
         let store = PageStore { objects: store, names };
-        let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
+        let mut roots = vec![root];
         let mut files = Vec::new();
-        for table in image.tables.keys() {
-            let Some(slot) = image.tables.get(table) else { continue };
-            let body = match cache.table(&store.cache_key(slot.page)) {
-                Some(body) => body,
-                None => store.load_table(slot, cache).await?,
-            };
-            files.extend(body.cat.live_files().map(|file| Arc::clone(file.descriptor())));
+        while let Some(root) = roots.pop() {
+            let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
+            roots.extend(image.root.shards.iter().map(|listed| listed.root));
+            for table in image.tables.keys() {
+                let Some(slot) = image.tables.get(table) else { continue };
+                let body = match cache.table(&store.cache_key(slot.page)) {
+                    Some(body) => body,
+                    None => store.load_table(slot, cache).await?,
+                };
+                files.extend(body.cat.live_files().map(|file| Arc::clone(file.descriptor())));
+            }
         }
         Ok(files)
     }
 
-    /// The local staging graph protected by this checkpoint while it is a current root.
+    /// The local staging graph protected by this checkpoint while it is a current root: its own head's and, for a root of
+    /// roots, each listed shard head's (SHARD-v2 §2).
     pub async fn reachable_staging_objects(
         root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: &PageCache,
     ) -> Result<BTreeSet<ObjectKey>> {
         let store = PageStore { objects: store, names };
-        let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
-        let Some(head) = image.root.head()? else { return Ok(BTreeSet::new()); };
         let pages = crate::history::StagingPageReader::new(&store.objects);
-        head.staging_root().reachable_objects(&pages).await
+        let mut roots = vec![root];
+        let mut reached = BTreeSet::new();
+        while let Some(root) = roots.pop() {
+            let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
+            roots.extend(image.root.shards.iter().map(|listed| listed.root));
+            if let Some(head) = image.root.head()? {
+                reached.extend(head.staging_root().reachable_objects(&pages).await?);
+            }
+        }
+        Ok(reached)
     }
 
     /// The image a fork child writes under `child`: pages it names from here on are `child`'s, and every page it leaves
