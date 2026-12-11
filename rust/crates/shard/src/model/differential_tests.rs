@@ -6,7 +6,7 @@
 //! commits that change N = 1 bytes (`differential::BASELINE_PORTS`). Since then, Pass B's section families and the
 //! per-family `SchemaId` have changed the bytes on purpose. Capturing them means running a build, which waits for the
 //! final build pass. In that pass the fixtures are re-captured from main at N = 1 (VERIFY-DEBT: `RTDB_N1_CURRENT=<dir>
-//! cargo test --locked -p rtdb-writer --lib multi::shard::model::differential_tests::dump_current_captures -- --ignored`,
+//! cargo test --locked -p rtdb-shard --lib model::differential_tests::a_capture_is_deterministic`,
 //! then copy them in). From then on they change only in an explicit commit that names the format change it absorbs, for
 //! example "re-capture: pass B sections".
 
@@ -44,6 +44,7 @@ async fn n1_writes_nothing_of_the_multi_shard_protocol() {
 /// noise; a workload that never parks draws nothing at random, so nothing of it is masked.
 #[tokio::test]
 async fn a_capture_is_deterministic() {
+    let output = std::env::var_os("RTDB_N1_CURRENT").map(std::path::PathBuf::from);
     for workload in WORKLOADS {
         let first = differential::capture_stable(workload).await.unwrap();
         let second = differential::capture_stable(workload).await.unwrap();
@@ -51,6 +52,10 @@ async fn a_capture_is_deterministic() {
         assert!(differences.is_empty(), "{}: two captures differ:\n{}", workload.name, differences.join("\n"));
         if !workload.writes.iter().any(|write| matches!(write, differential::Write::Park)) {
             assert_eq!(first, differential::capture(workload).await.unwrap(), "{}: a capture masked a byte", workload.name);
+        }
+        if let Some(output) = &output {
+            let path = output.join(format!("{}.json", workload.name));
+            std::fs::write(path, serde_json::to_string_pretty(&first).unwrap()).unwrap();
         }
     }
 }
@@ -103,18 +108,6 @@ fn a_pre_shard_frame_unit_name_maps_to_stream_0_ordinal_0_at_its_log_position() 
         "another stream's frame is another unit",
     );
     assert_eq!(differential::normalize_unit("pages/abc"), "pages/abc");
-}
-
-/// Writes today's captures to `$RTDB_N1_CURRENT`, to diff by hand against the golden fixtures.
-#[tokio::test]
-#[ignore = "a diagnostic: run with RTDB_N1_CURRENT set"]
-async fn dump_current_captures() {
-    let directory = std::env::var("RTDB_N1_CURRENT").expect("RTDB_N1_CURRENT names a directory");
-    for workload in WORKLOADS {
-        let current = differential::capture_stable(workload).await.unwrap();
-        let path = std::path::Path::new(&directory).join(format!("{}.json", workload.name));
-        std::fs::write(&path, serde_json::to_string_pretty(&current).unwrap()).unwrap();
-    }
 }
 
 /// Home's catalog id is the database's own, so at N = 1 every store unit keeps its name; another shard's catalog id

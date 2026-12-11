@@ -1521,26 +1521,34 @@ async fn rtdb_v1_changes_returns_singleton_images_and_progress_covers_the_same_g
 }
 
 #[tokio::test]
-#[ignore = "requires a running rtdb.v1 endpoint"]
-async fn rtdb_v1_remote_consumer() {
-    let endpoint = std::env::var("RTDB_CONFORMANCE_ENDPOINT").expect("conformance endpoint");
-    let transport = Channel::from_shared(endpoint)
-        .unwrap()
-        .connect()
-        .await
-        .unwrap();
-    let mut client = NativeClient::new(transport);
-    let database = std::env::var("RTDB_CONFORMANCE_DATABASE").unwrap_or_else(|_| DEFAULT_DATABASE.into());
-    fn authorized<T>(message: T) -> Request<T> {
+async fn rtdb_v1_native_consumer() {
+    let running = if std::env::var_os("RTDB_CONFORMANCE_ENDPOINT").is_none() {
+        Some(Running::start(None, FlightTransport::default()).await)
+    } else {
+        None
+    };
+    let (mut client, database, authorization) = match &running {
+        Some(running) => {
+            let client = V1::connect(&running.server, None).await;
+            (client.native, client.database, None)
+        }
+        None => {
+            let endpoint = std::env::var("RTDB_CONFORMANCE_ENDPOINT").unwrap();
+            let transport = Channel::from_shared(endpoint).unwrap().connect().await.unwrap();
+            let database = std::env::var("RTDB_CONFORMANCE_DATABASE").unwrap_or_else(|_| DEFAULT_DATABASE.into());
+            (NativeClient::new(transport), database, std::env::var("RTDB_CONFORMANCE_AUTHORIZATION").ok())
+        }
+    };
+    fn authorized<T>(message: T, authorization: Option<&str>) -> Request<T> {
         let mut request = Request::new(message);
-        if let Ok(token) = std::env::var("RTDB_CONFORMANCE_AUTHORIZATION") {
+        if let Some(token) = authorization {
             request.metadata_mut().insert("authorization", token.parse().unwrap());
         }
         request
     }
-    assert!(client.capabilities(authorized(v1::CapabilitiesRequest {})).await.unwrap().into_inner().limits.is_some());
+    assert!(client.capabilities(authorized(v1::CapabilitiesRequest {}, authorization.as_deref())).await.unwrap().into_inner().limits.is_some());
     let request = v1::QueryRequest { database, ..input("SELECT 42::BIGINT AS value") };
-    let frames: Vec<v1::QueryFrame> = client.query(authorized(request)).await.unwrap().into_inner().try_collect().await.unwrap();
+    let frames: Vec<v1::QueryFrame> = client.query(authorized(request, authorization.as_deref())).await.unwrap().into_inner().try_collect().await.unwrap();
     let (messages, trailers): (Vec<_>, Vec<_>) = frames.into_iter().map(|frame| frame.frame.unwrap())
         .partition(|frame| matches!(frame, v1::query_frame::Frame::ArrowIpc(_)));
     let messages = messages.into_iter().map(|frame| match frame {
@@ -1550,6 +1558,7 @@ async fn rtdb_v1_remote_consumer() {
     assert_eq!(ints(&ipc_batches(messages)), [42]);
     let [v1::query_frame::Frame::Trailer(trailer)] = trailers.as_slice() else { panic!("one trailer") };
     assert!(trailer.basis.is_some());
+    if let Some(running) = running { running.stop().await; }
 }
 
 struct FixtureTokenKeys(rtdb_unit_store::crypt::tokens::TokenKey);
