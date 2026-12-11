@@ -571,6 +571,19 @@ impl ShardWriter {
         Ok(())
     }
 
+    /// The visible versions of every row of `table` this shard's head holds, by the ordered key index from its first key:
+    /// erased versions are not read, so a row an erase masked here is not found.
+    #[cfg(test)]
+    pub(crate) async fn visible_rows(
+        &self, table: &TableRef, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Result<Vec<(Vec<u8>, Vec<rtdb_format::event::StoredEvent>)>> {
+        let head = self.head();
+        let mut admission = Admission::read(memory)?;
+        let seek = rtdb_fold_persisted::persisted::ReadKey::Seek { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
+        let reads = rtdb_fold_persisted::persisted::prefetch(head, &self.buffers, &BTreeSet::from([seek]), head.cut(), &mut admission).await?;
+        Ok(reads.seek(table, &[], &[])?.to_vec())
+    }
+
     /// The lineage erasures this writer's decisions read now.
     #[cfg(test)]
     pub(crate) fn held_erasures(&self) -> &Arc<LineageErasures> { &self.erasures }

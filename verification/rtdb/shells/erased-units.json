@@ -31,7 +31,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "every row a decision puts is checked against the units closed at its head before it is written": "self\\.key_placed\\(table,\\s*&row\\.id,\\s*Some\\(&cells\\)\\)\\?;(?:\\s*//[^\\n]*)*\\s*let\\s+units:\\s*Vec<Vec<u8>>\\s*=\\s*erased_units::put_units\\(table,\\s*\\|column\\|\\s*cells\\.get\\(column\\)\\)\\.into_iter\\(\\)[\\s\\S]*?\\.collect\\(\\);\\s*rtdb_typed::erase::check_units\\(&\\*self,\\s*units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
+        "every row a decision puts is checked against the units closed at its head before it is written": "self\\.key_placed\\(table,\\s*&row\\.id,\\s*Some\\(&cells\\)\\)\\?;(?:\\s*//[^\\n]*)*\\s*let\\s+units\\s*=\\s*erased_units::put_units\\(table,\\s*\\|column\\|\\s*cells\\.get\\(column\\)\\);\\s*rtdb_typed::erase::check_units\\(&\\*self,\\s*units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
         "a unit is closed once its marker holds a version at the decision's head or in its own writes": "impl\\s+rtdb_typed::erase::ErasedUnits\\s+for\\s+Candidate<'_>\\s*\\{\\s*fn\\s+is_erased\\(&self,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.meta\\.shard_placement\\(\\)\\.is_unit_erased\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.closing\\.contains\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}\\s*Ok\\(self\\.history\\(&erased_units::marker_table\\(\\),\\s*&erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\|\\s*version\\.cells\\.is_some\\(\\)\\)\\)",
         "an erase by unit closes each of its units in its own decision": "LoweredOp::CloseUnits\\(units\\)\\s*=>\\s*\\{\\s*for\\s+unit\\s+in\\s+units\\s*\\{\\s*self\\.close_unit\\(unit, request_key\\)\\?;\\s*\\}\\s*\\}",
         "a shard other than home holds no marker row: it closes a unit from the ledger its erase global stamped on it (SHARD-v2 A13)": "let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;[\\s\\S]*?self\\.meta\\.shard_placement\\(\\)\\.is_unit_erased\\(&digest\\)",
@@ -256,33 +256,6 @@
       ],
       "require": {
         "an issuer position is local only on the common prefix across all intervening forks": "(?s)if issuer == self\\.head\\(\\)\\.basis\\.database_id\\(\\) \\{\\s*return Some\\(Version\\(position\\)\\);.*?if self\\.shared_ancestor_through\\(issuer\\)\\.is_some_and\\(\\|through\\| position <= through\\) \\{\\s*return Some\\(Version\\(position\\)\\);.*?self\\.index\\.erasure\\.reflected_erase_at\\(issuer, position\\).*?\\*through = \\(\\*through\\)\\.min\\(ancestor\\.forked_at\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/candidate.rs",
-        "rust/crates/tx/src/erased_units.rs"
-      ],
-      "require": {
-        "a held copy lands its hold's unit and its image's generation units by the shared selector, and the units its own erase closes neither refuse nor register it (R75, SHARD-v2 §5.1 K3)": "let units: Vec<Vec<u8>> = erased_units::put_units\\(table, \\|column\\| cells\\.get\\(column\\)\\)\\.into_iter\\(\\)\\s*\\.filter\\(\\|unit\\| !rtdb_typed::erase::is_held_row\\(table\\) \\|\\| !self\\.erases_now\\(unit\\)\\)\\s*\\.collect\\(\\);\\s*rtdb_typed::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;[\\s\\S]*?self\\.register_units\\(cell, &units\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/erased_units.rs"
-      ],
-      "require": {
-        "a held copy lands its hold's unit and its image's generation units by the shared selector, and the units its own erase closes neither refuse nor register it (R75, SHARD-v2 §5.1 K3) [selector]": "if rtdb_typed::erase::is_held_row\\(table\\) \\{[\\s\\S]*?\\(Some\\(hold\\), Some\\(image\\)\\) => rtdb_typed::erase::held_erasure_units\\(hold, image\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/maintenance/src/unit_backfill.rs",
-        "rust/crates/shard/src/writer/first_split.rs"
-      ],
-      "require": {
-        "the first split registers each file's puts by the table's erasure selector, a held file's copies by their hold and image units (R75, SHARD-v2 §5.1 K3, X12)": "for unit in erasure_units_of\\(table, event, memory\\)\\? \\{",
-        "the first split registers each file's puts by the table's erasure selector, a held file's copies by their hold and image units (R75, SHARD-v2 §5.1 K3, X12) [table]": "trie\\.data_object\\(\\)\\.as_ref\\(\\), &table, placed, &self\\.memory,"
       }
     }
   ]

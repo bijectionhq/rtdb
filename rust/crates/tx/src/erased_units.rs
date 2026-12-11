@@ -42,8 +42,9 @@ pub fn closed_by(effects: &[crate::transact::db_writer::Effect]) -> Vec<UnitDige
 }
 
 /// The units a put of `table` lands, its cells read by `cell`, by the one selector the erase judge, the index and the family mask
-/// use ([`rtdb_typed::erase::erasure_units`], R75): a held copy's are its hold's unit and every generation unit of its canonical
-/// image, never a `_units` cell it does not have; every other row's are its `_units` cell's. A held copy whose hold or image is
+/// use ([`rtdb_typed::erase::erasure_units`], R75): a held copy's are its hold's unit and every exact generation unit of its
+/// canonical image, never a subject unit and never a `_units` cell it does not have, so no subject erase refuses, registers or
+/// reaches it; every other row's are its `_units` cell's. A held copy whose hold or image is
 /// absent or malformed lands none: its write is refused where its cells are checked.
 pub fn put_units<'a>(table: &TableRef, cell: impl Fn(&str) -> Option<&'a Value>) -> Vec<Vec<u8>> {
     if rtdb_typed::erase::is_held_row(table) {

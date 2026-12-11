@@ -249,30 +249,114 @@ async fn k3_a_first_write_of_a_unit_into_a_place_attaches_it_at_its_anchor_in_on
     assert_eq!(cross_frames(&database).len(), after, "a unit the owner marked at the place attaches nothing");
 }
 
-/// er-held (R75) over SHARD-v2 §5.1 K3, X12: a held copy an erase by unit writes at its source place, another owner's, registers its
-/// hold's unit there, by the image selector, so a later scoped erase of the hold reaches that owner; the unit the erase closes
-/// neither refuses nor registers the copy the erase creates. GUESSED: an erase by unit beside a hold at the source place runs as one
-/// scoped `Xact` its row's owner coordinates, with the hold unit's anchor owner joining as a participant on a miss.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_held_copy_registers_its_hold_unit_at_its_place_and_not_the_unit_its_erase_closes() {
-    let (_database, mut home, mut two) = defined().await;
-    register_units(&mut home, &mut two).await;
+/// The held copies `writer` holds readable at its head, each with the digests of the units an erase selects it by: the one
+/// selector ([`rtdb_fold_persisted::catalog::erasure_units_of`]) the scoped closure's mask (K6) and the K11 rewrite read.
+async fn held_copies(writer: &ShardWriter) -> Vec<(Vec<u8>, Vec<[u8; 32]>)> {
+    let memory = MemoryBudget::new(1 << 20);
+    let held = rtdb_typed::model::held_table().table.table_ref();
+    let mut copies = Vec::new();
+    for (key, events) in writer.visible_rows(&held, &memory).await.unwrap() {
+        for event in events.iter().filter(|event| matches!(event.operation, rtdb_format::event::StoredOperation::Put(_))) {
+            let units = rtdb_fold_persisted::catalog::erasure_units_of(&held, event, &memory).unwrap();
+            copies.push((key.clone(), units.into_iter().map(|unit| unit.0).collect()));
+        }
+    }
+    copies
+}
+
+/// The digest of the unit every copy under `hold` carries.
+fn hold_digest(hold: &[u8]) -> [u8; 32] { rtdb_value::unit_digest::UnitDigest::of(&rtdb_typed::erase::hold_unit(hold)).0 }
+
+/// A subject at each owner, erased under a source-place hold: `r1` at a place of shard 2 under `far_hold`, decided by shard 2,
+/// and `r2` at a place of home under `near_hold`, decided by home. Answers each subject's place and unit digest, shard 2's first.
+/// GUESSED: an erase by unit beside a `HoldAt::Source` hold is decided by the owner of its subject's place (as a scoped `Xact`
+/// that owner coordinates in a placed database), so each copy lies at its own owner.
+async fn held_at_both_owners(
+    home: &mut ShardWriter, two: &mut ShardWriter, far_hold: &[u8], near_hold: &[u8],
+) -> [(Place, [u8; 32]); 2] {
+    register_units(home, two).await;
     let keys = two.head().snapshot().lineage_keys().clone();
-    let far = name_in(&keys, 0x80);
-    let unit = unit_anchored_at(&two, ShardId(2));
-    let put = anchored(&two, typed(&two, 2, Vec::new(), vec![put_with(&far, b"r1", &[&unit], None)]));
-    assert!(applied(&judged(&mut two, put).await));
-    let hold = b"legal-hold".to_vec();
-    let erase = adapter::Mutation::Erase(adapter::EraseUnits {
-        units: [unit.clone()].into(), permit: [1; 32], hold: Some(adapter::Hold { id: hold.clone(), at: adapter::HoldAt::Source }),
+    let (far, near) = (name_in(&keys, 0x80), name_in(&keys, 0xC0));
+    let (far_unit, near_unit) = (unit_anchored_at(two, ShardId(2)), unit_anchored_at(home, ShardId::HOME));
+    let erase = |unit: &[u8], hold: &[u8]| adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [unit.to_vec()].into(), permit: [1; 32], hold: Some(adapter::Hold { id: hold.to_vec(), at: adapter::HoldAt::Source }),
     });
-    let request = anchored(&two, typed(&two, 3, Vec::new(), vec![erase]));
-    assert!(applied(&judged(&mut two, request).await), "the copy the erase writes is not refused by the unit the erase closes");
+    let seed = anchored(two, typed(two, 2, Vec::new(), vec![put_with(&far, b"r1", &[&far_unit], None)]));
+    assert!(applied(&judged(two, seed).await));
+    let seed = anchored(home, typed(home, 3, Vec::new(), vec![put_with(&near, b"r2", &[&near_unit], None)]));
+    assert!(applied(&judged(home, seed).await));
+    let held = anchored(two, typed(two, 4, Vec::new(), vec![erase(&far_unit, far_hold)]));
+    assert!(applied(&judged(two, held).await), "the subject erase commits: the copy it writes carries none of its units");
+    home.catch_up().await.unwrap();
+    let held = typed(home, 5, Vec::new(), vec![erase(&near_unit, near_hold)]);
+    assert!(applied(&judged(home, held).await), "the subject erase commits: the copy it writes carries none of its units");
     home.catch_up().await.unwrap();
     two.catch_up().await.unwrap();
-    let place = place_in(&keys, &class(), &far);
-    let held = rtdb_value::unit_digest::UnitDigest::of(&rtdb_typed::erase::hold_unit(&hold)).0;
-    assert!(two.head().meta.shard_placement().unit_scopes().is_marked(&held, place), "the copy's owner marks the hold's unit at its place");
+    let digest = |unit: &[u8]| rtdb_value::unit_digest::UnitDigest::of(unit).0;
+    [(place_in(&keys, &class(), &far), digest(&far_unit)), (place_in(&keys, &class(), &near), digest(&near_unit))]
+}
+
+/// Bijection legal-hold contract (er-held correction) over SHARD-v2 §5.1 K3, K6, K11, X12, R75: no subject erase masks, purges or
+/// refuses a held copy, at any owner. Each owner keeps the copy its subject's erase wrote readable after that erase folded there;
+/// the copy's erasure attachments, which the closure's mask and the K11 rewrite select by, are its hold's unit and never the
+/// subject's, and no unit it carries is closed at its owner, so neither the mask nor the purge reaches it; and the copy registers
+/// its hold's unit at its place (K3), never the subject's on its behalf.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_subject_erase_leaves_its_held_copy_readable_and_unpurged_at_every_owner() {
+    let (_database, mut home, mut two) = defined().await;
+    let hold = b"legal-hold".to_vec();
+    let [far, near] = held_at_both_owners(&mut home, &mut two, &hold, &hold).await;
+    for (writer, (place, subject)) in [(&two, far), (&home, near)] {
+        let placement = writer.head().meta.shard_placement();
+        let copies = held_copies(writer).await;
+        assert_eq!(copies.len(), 1, "shard {} keeps its copy readable after the subject erase", writer.shard().0);
+        let (_, units) = &copies[0];
+        assert!(units.contains(&hold_digest(&hold)), "the copy belongs to its hold");
+        assert!(!units.contains(&subject), "the subject's unit selects no held copy: neither the mask nor K11 removes it");
+        assert!(units.iter().all(|unit| !placement.is_unit_erased(unit)), "no unit the copy carries is closed at its owner");
+        assert!(placement.unit_scopes().is_marked(&hold_digest(&hold), place), "the copy registers its hold's unit at its place");
+    }
+}
+
+/// Bijection legal-hold contract over SHARD-v2 §5.1 K3, K6, R75 (spec/erasure.allium EraseByUnit: erasing the hold unit selects
+/// and removes every copy under that hold): the erase of the hold's own unit reaches every owner holding one of its copies,
+/// through the places each copy registered, and removes the copy there. GUESSED: home decides the erase of a unit whose places
+/// lie at two owners as one scoped `Xact` (as `k1_k6_…` does).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn erasing_the_hold_s_own_unit_removes_its_copies_at_every_owner() {
+    let (_database, mut home, mut two) = defined().await;
+    let hold = b"legal-hold".to_vec();
+    held_at_both_owners(&mut home, &mut two, &hold, &hold).await;
+    assert_eq!((held_copies(&two).await.len(), held_copies(&home).await.len()), (1, 1), "control: both copies are readable");
+    let erase = typed(&home, 6, Vec::new(), vec![adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [rtdb_typed::erase::hold_unit(&hold)].into(), permit: [2; 32], hold: None,
+    })]);
+    assert!(applied(&judged(&mut home, erase).await), "the hold's own erase commits");
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    for writer in [&two, &home] {
+        assert!(held_copies(writer).await.is_empty(), "shard {} no longer holds a copy under the erased hold", writer.shard().0);
+    }
+}
+
+/// Bijection legal-hold contract over R75 (lift, close and redistribute select copies by their hold's unit): lifting one hold,
+/// which RTDB expresses as the erase of that hold's unit, removes exactly its copies, at their owner, and leaves the copy of
+/// another hold over a subject erased the same way readable at its own. GUESSED: as above.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lifting_a_hold_removes_its_copies_and_leaves_another_hold_s() {
+    let (_database, mut home, mut two) = defined().await;
+    let (lifted, standing) = (b"lifted-hold".to_vec(), b"standing-hold".to_vec());
+    held_at_both_owners(&mut home, &mut two, &lifted, &standing).await;
+    let lift = typed(&home, 6, Vec::new(), vec![adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [rtdb_typed::erase::hold_unit(&lifted)].into(), permit: [2; 32], hold: None,
+    })]);
+    assert!(applied(&judged(&mut home, lift).await), "the lift commits");
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    assert!(held_copies(&two).await.is_empty(), "the lifted hold's copy leaves shard 2");
+    let kept = held_copies(&home).await;
+    assert_eq!(kept.len(), 1, "the standing hold's copy stays readable at home");
+    assert!(kept[0].1.contains(&hold_digest(&standing)) && !kept[0].1.contains(&hold_digest(&lifted)));
 }
 
 /// SHARD-v2 §5.1 K2 (R56): a write that would attach a unit whose anchor an erase froze is refused retryably, and nothing lands.

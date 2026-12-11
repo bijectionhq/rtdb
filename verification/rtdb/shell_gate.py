@@ -18163,21 +18163,46 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
-    def test_a_held_copy_registers_and_is_judged_by_its_image_units(self):
-        put = "a held copy lands its hold's unit and its image's generation units by the shared selector, and the units its own erase closes neither refuse nor register it (R75, SHARD-v2 §5.1 K3)"
-        scan = "the first split registers each file's puts by the table's erasure selector, a held file's copies by their hold and image units (R75, SHARD-v2 §5.1 K3, X12)"
-        for law, original, mutants in (
-            (put, "erased_units::put_units(table, |column| cells.get(column))",
-             ("erased_units::row_units(cells.get(rtdb_typed::model::UNITS))",)),
-            (put, ".filter(|unit| !rtdb_typed::erase::is_held_row(table) || !self.erases_now(unit))",
-             (".filter(|unit| !self.erases_now(unit))", ".filter(|_| true)")),
-            (put + " [selector]", "(Some(hold), Some(image)) => rtdb_typed::erase::held_erasure_units(hold, image)",
-             ("(Some(hold), Some(_)) => Some([rtdb_typed::erase::hold_unit(hold)].into())",)),
-            (scan, "for unit in erasure_units_of(table, event, memory)? {", ("for unit in rtdb_fold_persisted::catalog::event_units(event, memory)? {",)),
-            (scan + " [table]", "trie.data_object().as_ref(), &table, placed, &self.memory,",
+    def test_no_subject_erase_masks_purges_or_refuses_a_held_copy(self):
+        # Bijection legal-hold contract (er-held correction) over R75, SHARD-v2 §5.1 K3, K9, X12: a held copy lands only its
+        # hold's unit and its image's exact generations, every one checked and registered, none exempted by the erase that
+        # writes it; K9 and the first split read the same selector; the owner tests keep each owner's copy readable.
+        shell, law = "held-copy-subject-erase", "no subject erase masks, purges or refuses a held copy"
+        put = "let units = erased_units::put_units(table, |column| cells.get(column));"
+        for suffix, original, mutants in (
+            (": a decision checks and registers every unit a held copy lands, none exempted by the erase that writes it (R75, SHARD-v2 §5.1 K3)",
+             put,
+             ("let units: Vec<Vec<u8>> = erased_units::put_units(table, |column| cells.get(column)).into_iter()"
+              ".filter(|unit| !self.closing.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)).collect();",
+              "let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));")),
+            (": a held copy lands its hold's unit and its image's exact generations by the shared selector, never a subject unit or a `_units` cell (R75)",
+             "(Some(hold), Some(image)) => rtdb_typed::erase::held_erasure_units(hold, image)",
+             ("(Some(_), Some(image)) => rtdb_typed::erase::held_image_units(image)",
+              "(Some(hold), Some(_)) => Some([rtdb_typed::erase::hold_unit(hold)].into())")),
+            (": K9 refuses a held copy's append only by a unit the shared selector lands for it (SHARD-v2 §5.1 K9)",
+             "Effect::Put { table, cells, .. } => rtdb_tx::erased_units::put_units(table, |column| cells.get(column)).into_iter()",
+             ("Effect::Put { table, cells, .. } => rtdb_tx::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()",)),
+            (": the first split registers a held file's copies by their hold and exact generation units, by the table's erasure selector (R75, SHARD-v2 §5.1 K3, X12)",
+             "for unit in erasure_units_of(table, event, memory)? {",
+             ("for unit in rtdb_fold_persisted::catalog::event_units(event, memory)? {",)),
+            (": the first split names each file's table to the selector (R75, SHARD-v2 §5.1 K3, X12)",
+             "trie.data_object().as_ref(), &table, placed, &self.memory,",
              ("trie.data_object().as_ref(), &rtdb_value::id::TableRef::new(\"app\", \"t\"), placed, &self.memory,",)),
+            (": a subject erase leaves each owner's copy readable and selected by no subject unit",
+             'assert!(!units.contains(&subject), "the subject\'s unit selects no held copy: neither the mask nor K11 removes it");',
+             ("",)),
+            (": erasing the hold's own unit removes its copies at every owner",
+             'assert!(held_copies(writer).await.is_empty(), "shard {} no longer holds a copy under the erased hold", writer.shard().0);',
+             ("",)),
+            (": lifting a hold removes exactly its copies",
+             'assert!(held_copies(&two).await.is_empty(), "the lifted hold\'s copy leaves shard 2");',
+             ("",)),
         ):
-            self.check_rejected_replacements("erased-units", law, original, mutants)
+            self.check_rejected_replacements(shell, law + suffix, original, mutants)
+        self.check_forbidden_replacements(
+            shell, law + ": no decision exempts a held copy's units by its own erase (R75)", put,
+            ("let units: Vec<Vec<u8>> = erased_units::put_units(table, |column| cells.get(column)).into_iter()"
+             ".filter(|unit| !rtdb_typed::erase::is_held_row(table) || !self.erases_now(unit)).collect();",))
 
     def test_an_erase_that_names_no_row_wakes_the_interests_holding_the_rows_it_ends(self):
         for law, original, mutants in (
