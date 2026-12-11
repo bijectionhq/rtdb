@@ -13,7 +13,7 @@
         "rust/crates/typed/src/recorded_answer.rs"
       ],
       "require": {
-        "held aggregate state stays in the authenticated recipe and is restored only after the erasure check": "(?s)serialize_into\\(&mut recipe, &\\(operands, summary\\)\\).*?let held = HeldAnswer \\{\\s*witness: self\\.witness\\.clone\\(\\), recipe: recipe_digest\\(&recipe\\).*?if held\\.witness\\.cut\\(\\)\\.basis\\.position\\(\\) != handle\\.position \\|\\| held\\.recipe != recipe_digest\\(recipe\\).*?check_erasure\\(&self\\.erasure\\)\\?;.*?self\\.witness\\.footprint_mut\\(\\)\\.restore_live_summary\\(section, summary\\)\\?;.*?if kind == HeldKind::LiveAggregate \\|\\| held\\.witness\\.cut\\(\\)\\.basis\\.position\\(\\) != position"
+        "held aggregate state stays in the authenticated recipe and is restored only after the erasure check": "(?s)serialize_into\\(&mut recipe, &\\(operands, summary\\)\\).*?let held = RecordedBody \\{\\s*witness: self\\.witness\\.clone\\(\\), recipe: recipe_digest\\(&recipe\\).*?if held\\.witness\\.cut\\(\\)\\.basis\\.position\\(\\) != handle\\.position \\|\\| held\\.recipe != recipe_digest\\(recipe\\).*?check_erasure\\(&self\\.erasure\\)\\?;.*?self\\.witness\\.footprint_mut\\(\\)\\.restore_live_summary\\(section, summary\\)\\?;.*?if kind == RecordedKind::LiveAggregate \\|\\| held\\.witness\\.cut\\(\\)\\.basis\\.position\\(\\) != position"
       }
     },
     {
