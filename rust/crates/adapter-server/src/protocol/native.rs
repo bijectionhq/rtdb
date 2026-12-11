@@ -95,7 +95,7 @@ pub fn receipt_submit(
     database: DatabaseId,
     receipt: &rtdb_typed::submit::AdapterReceipt,
 ) -> Outcome<SubmitResult> {
-    use rtdb_value::coord::{LogCut, Version};
+    use rtdb_value::coord::LogCut;
 
     let unavailable = || proto::refusal::Reason::Unavailable(proto::Empty {});
     if receipt.basis.database_id() != database.0 {
@@ -105,7 +105,7 @@ pub fn receipt_submit(
     let applied = tx::Head {
         cut: LogCut {
             log: db_log,
-            through: Version(receipt.basis.position()),
+            through: receipt.basis.version(),
         },
         time: Some(receipt.system_time),
     };

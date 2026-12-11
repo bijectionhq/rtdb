@@ -274,6 +274,8 @@ rule GroupCommitQueuedWrites {
     -- A serial erase publishes that head only after its append and lineage ledger settlement, before any Decided for the erase.
     -- Decided is advisory: a later terminal reply may report a withdrawal or an unknown outcome.
     -- The decided writes append as one batch at consecutive positions; each keeps its own receipt, matched by position and retry key.
+    -- A recorded Submit or Publish outcome exposes its original commit version in the cut position, including on replay and in a reconstructed paged Publish reply.
+    -- Embedded receipts expose that same coordinate as the version of the recorded cut.
     -- Group commit marks the batch as submit work, with one frame per staged submit, so the log counts the submits separately in each acknowledged physical batch even if it has to split the group.
     -- A burst holds at most burst_capacity writes (64 by default) across its queued decisions, joined retries and pending batches.
     -- Several batches of a burst are in flight at once (Logkeeper API-v1 §5.4, the tier's pipeline_depth): each claims its positions when it is sent, in position order, and is published when it lands, oldest first.

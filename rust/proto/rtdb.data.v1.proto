@@ -36,7 +36,7 @@ package rtdb.data.v1;
 //   Vector{dims} -> FixedSizeList<Float32>(dims),
 //   Point -> Struct{lon: Float64, lat: Float64} with rtdb.typed = "point",
 //   List<T> -> List<T>, Struct -> Struct.
-// A read row adds _origin: UInt64 (the position that wrote the version, or zero for a staged row),
+// A read row adds _origin: UInt64 (the originating commit version, or zero for a staged row),
 // _origin_database: FixedSizeBinary(16) (nullable: present for versions inherited from an ancestor)
 // and, in a ranked answer, _score: Float64.
 //
@@ -100,6 +100,8 @@ message ByteRange {
 message Cut {
   // The 16-byte database id. An in-place restore keeps it.
   bytes database_id = 1;
+  // The cut on the database's version line. In a recorded outcome this is
+  // the original commit version, including on an idempotent retry.
   uint64 position = 2;
   // Absent if no Batch has assigned history time at or below position.
   optional sint64 time_micros = 3;
@@ -974,7 +976,8 @@ message PublishRequest {
   ReserveOnConflict reserve_on_conflict = 9;
 }
 
-// Commitment to the canonical SubmitReply, including its original frame and cut evidence.
+// Commitment to the canonical SubmitReply, including its original commit version,
+// frame and cut evidence. Decode the assembled payload as one SubmitReply.
 message PublicationReplyCommitment {
   bytes database_id = 1;
   bytes receipt_key = 2;
@@ -1034,7 +1037,8 @@ message AppendEnvelope {
 }
 
 message Applied {
-  // The stored batch's witnessed history cut assigned by RTDB.
+  // The stored batch's witnessed history cut assigned by RTDB. Its position
+  // is the commit version, shared by Submit, Publish and assembled PublishPages.
   Cut cut = 1;
   bool took_alternative = 2;
   // SHA-256 of the committed frame bytes at cut.position.
@@ -2044,6 +2048,8 @@ message RowEvent {
 
 // Writer position of a delivered change, independent of interest and images.
 message ChangeWriterReceipt {
+  // Its position is the version that committed this event, even when its
+  // images have been erased. A put's after-image was written at that version.
   Cut commit = 1;
   // The opaque 32-byte identity of the event within the commit.
   bytes event_key = 2;

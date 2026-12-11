@@ -1981,10 +1981,32 @@ use rtdb_adapter_server::data::service::DataRoutes;
                 Some(submit_reply::Outcome::Applied(applied)) => applied,
                 other => panic!("expected an applied publication: {other:?}"),
             };
-            cuts.push(applied.cut.unwrap().position);
+            cuts.push(applied.cut.unwrap());
         }
         assert_eq!(cuts[0], cuts[1]);
-        assert_eq!(count(&mut client, Some(cuts[0])).await, 3);
+        let commit_version = cuts[0].position;
+        let read = proto::ReadRequest {
+            database: "tenant".into(),
+            database_id: Some(DATABASE.as_bytes().to_vec().into()),
+            selector: Some(proto::read_request::Selector::At(commit_version)),
+            queries: vec![proto::Query {
+                predicate: Some(proto::Predicate { table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default() }),
+                shape: Some(proto::query::Shape::Rows(proto::query::Rows {
+                    project: Some(proto::Projection { projection: Some(proto::projection::Projection::All(proto::Empty {})) }),
+                    ..Default::default()
+                })),
+                staged: None,
+                section_after: None,
+            }],
+            ..Default::default()
+        };
+        let read_reply::Outcome::Page(page) = client.read_outcome(read).await else { panic!("expected a read page") };
+        let decoded = rtdb_adapter_api::typed::answer(&definition(), &page.answers[0]).unwrap();
+        let rtdb_typed::query::Answer::Rows { rows, .. } = decoded.answer else { panic!("expected committed rows") };
+        assert_eq!(rows.len(), 3);
+        for (_, origin) in rows {
+            assert_eq!(origin, rtdb_typed::read::AdapterOrigin::Committed { database: None, position: commit_version });
+        }
 
         let manifest = publish.manifest.clone();
         let request = client.request(publish.clone());
@@ -1996,7 +2018,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         rtdb_adapter_api::evidence::publication::check_request(&commitment, &publish).unwrap();
         let reply = rtdb_adapter_api::evidence::publication::open(&commitment, first.payload).unwrap();
         assert!(matches!(reply.outcome, Some(submit_reply::Outcome::Applied(applied))
-            if applied.cut.as_ref().is_some_and(|cut| cut.position == cuts[0])));
+            if applied.cut.as_ref() == Some(&cuts[0])));
         assert!(pages.message().await.unwrap().is_none());
 
         let request = client.request(stage(3, b"c", unprotected(b"c")));
@@ -2012,8 +2034,8 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let Some(submit_reply::Outcome::Applied(applied)) = &reply.outcome else { panic!("expected an applied erase: {reply:?}") };
         assert_eq!(applied.erasures.len(), 1);
         let erased_at = applied.cut.as_ref().unwrap().position;
-        assert!(erased_at > cuts[0]);
-        assert_eq!(count(&mut client, Some(cuts[0])).await, 2);
+        assert!(erased_at > commit_version);
+        assert_eq!(count(&mut client, Some(commit_version)).await, 2);
         assert_eq!(count(&mut client, Some(erased_at)).await, 3);
 
         let retry = client.request(publish.clone());

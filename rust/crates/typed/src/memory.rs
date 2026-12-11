@@ -2842,7 +2842,9 @@ mod tests {
     fn memory_changes_resume_inside_a_commit_after_erasure() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![put(1, "first", b"erase"), put(2, "second", b"keep"), put(3, "third", b"keep")]);
+        let Evidence::Applied { head, .. } =
+            apply(&mut db, 2, vec![put(1, "first", b"erase"), put(2, "second", b"keep"), put(3, "third", b"keep")])
+            else { panic!("applied submit") };
         let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
         let scope = ReaderScope::Unrestricted;
         let start = ChangeCursor::Commit(Version(1));
@@ -2851,6 +2853,7 @@ mod tests {
             else { panic!("first event") };
         let first = &groups[0].events[0];
         assert_eq!(first.receipt.commit, through.basis);
+        assert_eq!(first.receipt.commit.version(), head.cut.through);
         assert_eq!(cursor, first.receipt.cursor());
         assert_eq!(first.change.id, [1]);
 
