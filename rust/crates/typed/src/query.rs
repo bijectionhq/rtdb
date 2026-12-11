@@ -289,6 +289,11 @@ impl Query {
         RankedWindow::new(RankOrder::Descending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
     }
 
+    pub(crate) fn text_replay_window<R: Clone>(&self, cut: Cut) -> RankedWindow<'_, R> {
+        let Shape::Text { project, limit, after, .. } = &self.shape else { unreachable!() };
+        RankedWindow::replay(RankOrder::Descending, cut, after.as_ref(), project, *limit, (&self.predicate).into())
+    }
+
     fn ranked_digest(&self, cut: TimedCut, project: &Projection, limit: u32, probe: impl Serialize) -> [u8; 32] {
         let scope = bincode::serialize(&(cut.basis, cut.system_time.0, &self.predicate, &self.staged, project, limit, probe))
             .expect("a typed query has a fixed serialization");

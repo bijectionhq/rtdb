@@ -17494,12 +17494,25 @@ class ShellTests(unittest.TestCase):
              "read.first_counted_key(&remaining)", "read.entries(&remaining, ScanDirection::Forward).next().map(|entry| entry.key.as_slice())"),
             ("aggregate capture and replay evaluate the same bounded signed prefix page",
              "let through = successor(next);", "let through = next.clone();"),
-            ("only an aggregate observation flagged by its matcher requests a signed comparison",
-             "let agrees = replays.aggregate(key,", "let agrees = agree_without_read(key,"),
+            ("only an observation flagged by its matcher requests a signed comparison",
+             "let agrees = replays.request(key,", "let agrees = agree_without_read(key,"),
             ("an aggregate page matches prefix changes independently of valid time",
              "let valid = (!aggregate_page).then_some(predicate.valid);", "let valid = Some(predicate.valid);"),
             ("aggregate replay reads predecessor signed sections and uses the assigned expiry clock",
              "system_time: self.time, ..predecessor", "system_time: predecessor.system_time, ..predecessor"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
+    def test_answer_guard_replays_text_from_the_signed_predecessor(self):
+        for law, original, replacement in (
+            ("live and recorded text pages share the signed scoring path and use the recorded logical boundary",
+             "TextBoundary::Recorded(cut) => query.text_replay_window(cut.basis),", "TextBoundary::Recorded(_) => window_without_cursor(),"),
+            ("live and recorded text pages share the signed scoring path and use the recorded logical boundary",
+             "text.score(source, &corpus, &query.staged, partition)?;", "Vec::new();"),
+            ("text replay uses signed predecessor sections and admits the published corpus at the assigned clock",
+             "cut.basis.version(), cut.system_time, self.clock, limit)", "cut.basis.version(), cut.system_time, cut.system_time, limit)"),
+            ("text replay uses signed predecessor sections and admits the published corpus at the assigned clock",
+             "let resident = head.make_resident(std::slice::from_ref(&table)).await?;", "let resident = head.clone();"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 

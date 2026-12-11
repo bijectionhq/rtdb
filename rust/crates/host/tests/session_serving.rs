@@ -3004,6 +3004,58 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
 }
 
 #[tokio::test]
+async fn a_text_answer_guard_replays_the_signed_ranked_continuation() {
+    use rtdb_database::feeds::AdapterReadEvidence;
+    use rtdb_typed::{
+        model::{IndexDef, IndexKind}, query::{Answer, Projection, Shape}, recorded_answer::RecordedAnswer,
+        submit::{Evidence, Mutation, Refusal, SubmitSeal},
+    };
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.fetch_add(1, Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.indexes = vec![IndexDef {
+        name: "words".into(), kind: IndexKind::Text { analyzer: Default::default(), column: "text".into(), filter_fields: Vec::new() },
+    }];
+    let installed = submit_typed!(&writer, epoch, 1, vec![Mutation::Define(definition),
+        note_write(b"a", Some("fox")), note_write(b"b", Some("fox")), note_write(b"c", Some("fox"))]);
+    assert!(matches!(installed.adapter, Some(Evidence::Applied { .. })));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    let scope = ReaderScope::Unrestricted;
+    let cancel = CancellationToken::new();
+    let mut query = notes_query(Shape::Text { index: "words".into(), query: "fox".into(), project: Projection::All, limit: 1, after: None });
+    let (page, _) = driver.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
+    let Answer::Ranked(first) = &page.answers[0].answer else { panic!("expected a ranked text page") };
+    assert_eq!((first.rows[0].0).0.id.as_slice(), b"a");
+    let Shape::Text { after, .. } = &mut query.shape else { unreachable!() };
+    *after = first.resume.clone();
+    assert!(after.is_some());
+    let (page, _) = driver.adapter_read(vec![query.clone()], Some(page.cut.basis.position()), AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
+    let Answer::Ranked(second) = &page.answers[0].answer else { panic!("expected a ranked text continuation") };
+    assert_eq!((second.rows[0].0).0.id.as_slice(), b"b");
+    let observed = RecordedAnswer::capture(page.cut, page.incarnation, &scope, page.erasure_fingerprint, &query, &page.answers[0]).unwrap().unwrap();
+    let sealed = driver.read_tokens().seal_answer(&observed).await.unwrap();
+    let submit = |request| driver.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel);
+    let check = |retry| {
+        let mut request = typed_submit(driver.database_id(), retry, Vec::new());
+        request.guards.push(sealed.clone().guard());
+        request
+    };
+    submit(typed_submit(driver.database_id(), 2, vec![note_write(b"a", Some("fox")), note_write(b"b", Some("fox"))])).await.unwrap();
+    assert!(matches!(submit(check(3)).await.unwrap().0.adapter, Some(Evidence::Validated { .. })));
+    submit(typed_submit(driver.database_id(), 4, vec![note_write(b"outside", Some("owl"))])).await.unwrap();
+    assert!(matches!(submit(check(5)).await.unwrap().0.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
+}
+
+#[tokio::test]
 async fn a_family_resolution_folds_only_the_expired_child_event() {
     use rtdb_typed::{model::{IndexDef, IndexKind, OnExpire}, query::{Answer, Shape}, submit::{EraseUnits, Evidence, Instant, Mutation}};
     use rtdb_value::labels::ReaderScope;

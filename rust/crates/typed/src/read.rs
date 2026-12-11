@@ -221,6 +221,45 @@ pub trait RankedSectionViews: Send + Sync {
     fn sources<'a>(&'a self, places: &'a BTreeSet<Vec<u8>>) -> Vec<RankedSectionsAtPlace<'a>>;
 }
 
+/// Signed inputs of a text page at its admitted cut and evaluation clock.
+pub trait TextPageSource: Sync {
+    type Budget: Admission;
+    type Sections: RankedSectionViews;
+
+    fn generation(&self, table: &TableRef) -> u64;
+    fn visibility_column(&self, table: &TableRef) -> Option<&str>;
+    fn text_statistics(
+        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess<'_>, limit: usize,
+    ) -> std::result::Result<Option<PublishedStatistics>, PartitionLimit>;
+    fn text_statistics_label(&self, label: &[u8]) -> Result<[u8; 32]>;
+    fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Self::Budget)
+        -> impl Future<Output = Result<Vec<Vec<(VersionId, AdapterRow)>>>> + Send;
+    fn sections(&self, key: &SectionKey, range: &KeyRange, places: &BTreeSet<Vec<u8>>, budget: &mut Self::Budget)
+        -> impl Future<Output = Result<Self::Sections>> + Send;
+}
+
+struct ServingText<'a, S>(&'a S);
+
+impl<S: SectionSource> TextPageSource for ServingText<'_, S> {
+    type Budget = S::Budget;
+    type Sections = S::RankedSections;
+
+    fn generation(&self, table: &TableRef) -> u64 { self.0.generation(table) }
+    fn visibility_column(&self, table: &TableRef) -> Option<&str> { self.0.visibility_column(table) }
+    fn text_statistics(
+        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess<'_>, limit: usize,
+    ) -> std::result::Result<Option<PublishedStatistics>, PartitionLimit> {
+        self.0.text_statistics(key, place, terms, access, limit)
+    }
+    fn text_statistics_label(&self, label: &[u8]) -> Result<[u8; 32]> { self.0.text_statistics_label(label) }
+    async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Self::Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
+        self.0.rows(def, ranges, None, budget).await
+    }
+    async fn sections(&self, key: &SectionKey, range: &KeyRange, places: &BTreeSet<Vec<u8>>, budget: &mut Self::Budget) -> Result<Self::Sections> {
+        self.0.ranked_sections(key, range, places, &[], budget).await
+    }
+}
+
 pub struct LocalRankedSections<S>(pub S);
 
 impl<S: ReadSections> RankedSectionViews for LocalRankedSections<S> {
@@ -1370,9 +1409,34 @@ async fn fuse_answer<S: SectionSource>(
 
 async fn text_answer<S: SectionSource>(
     captured: &S, cut: Cut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
-    budget: &mut S::Budget, access: RowAccess<'_>,
-    additions: &[&Row], mut work: Option<&mut QueryWork>,
+    budget: &mut S::Budget, access: RowAccess<'_>, additions: &[&Row], work: Option<&mut QueryWork>,
 ) -> Result<Answer<AdapterRow>> {
+    text_page(&ServingText(captured), TextBoundary::Captured(cut), defined, query, places, budget, access, additions, work).await
+}
+
+/// Replay the original logical cursor against the assigned clock and the predecessor's signed text sources.
+pub async fn replay_text<S: TextPageSource>(
+    source: &S, cut: Cut, defined: &Defined, query: &Query, budget: &mut S::Budget, access: RowAccess<'_>,
+) -> Result<Answer<AdapterRow>> {
+    if access == RowAccess::Hidden {
+        return Ok(Answer::Ranked(query.text_replay_window(cut.basis).finish()));
+    }
+    let visibility = source.visibility_column(&defined.def.table.table_ref());
+    let additions: Vec<_> = admitted_staged_rows(query, cut.system_time, access, visibility).collect();
+    text_page(source, TextBoundary::Recorded(cut), defined, query, &query.predicate.places, budget, access, &additions, None).await
+}
+
+#[derive(Clone, Copy)]
+enum TextBoundary {
+    Captured(Cut),
+    Recorded(Cut),
+}
+
+async fn text_page<S: TextPageSource>(
+    captured: &S, boundary: TextBoundary, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
+    budget: &mut S::Budget, access: RowAccess<'_>, additions: &[&Row], mut work: Option<&mut QueryWork>,
+) -> Result<Answer<AdapterRow>> {
+    let cut = match boundary { TextBoundary::Captured(cut) | TextBoundary::Recorded(cut) => cut };
     let Shape::Text { index: name, query: terms, .. } = &query.shape else { unreachable!() };
     if let Some(work) = &mut work { work.path(AccessPath::Text, Some(name)); }
     let Some(IndexKind::Text { analyzer, column, filter_fields }) = defined.def.index(name).map(|index| &index.kind) else { unreachable!() };
@@ -1384,7 +1448,7 @@ async fn text_answer<S: SectionSource>(
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No text projection"))?;
     let ranges = text.ranges(places);
     let held = match ranges.section_range() {
-        Some(range) => Some(captured.ranked_sections(&key, &range, places, &[], budget).await?),
+        Some(range) => Some(captured.sections(&key, &range, places, budget).await?),
         None => None,
     };
     let mut sources = held.as_ref().map_or_else(Vec::new, |sections| sections.sources(places));
@@ -1394,7 +1458,8 @@ async fn text_answer<S: SectionSource>(
             keys.extend(text.document_rows(&text.ranges(&local), &source.sections)?);
             Ok::<_, Anomaly>(keys)
         })?;
-        Some(admitted_versions(captured, defined, documents, None, budget).await?)
+        let rows = captured.rows(defined, documents.iter().map(|key| index::row_point(key)).collect(), budget).await?;
+        Some(rows.into_iter().flatten().map(|(version, _)| version).collect())
     } else {
         None
     };
@@ -1428,7 +1493,7 @@ async fn text_answer<S: SectionSource>(
                     let column = captured.visibility_column(&table).ok_or_else(|| {
                         Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A mixed text corpus has no visibility declaration")
                     })?;
-                    let found = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), None, budget).await?;
+                    let found = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
                     for (version, row) in found.into_iter().flatten() {
                         let label = match row.0.columns.get(column) {
                             Some(crate::model::Value::Binary(bytes)) if !bytes.is_empty() =>
@@ -1470,8 +1535,10 @@ async fn text_answer<S: SectionSource>(
         generation.update(key.generation.to_be_bytes());
         generation.update(key.identity);
     }
-    let mut window = query.text_window(cut, generation.finalize().into(), ranking_digest(&ranked.hits))
-        .map_err(invalid_predicate)?;
+    let mut window = match boundary {
+        TextBoundary::Captured(cut) => query.text_window(cut, generation.finalize().into(), ranking_digest(&ranked.hits)).map_err(invalid_predicate)?,
+        TextBoundary::Recorded(cut) => query.text_replay_window(cut.basis),
+    };
     let start = ranked.hits.partition_point(|hit| !window.may_include(hit.score, &hit.id, &hit.place));
     let mut certified_prefix = start;
     for candidates in ranked.hits[start..].chunks(128) {
@@ -1488,7 +1555,7 @@ async fn text_answer<S: SectionSource>(
         }
         let mut passing = BTreeMap::<_, Vec<_>>::new();
         for (partition, keys) in keys {
-            let found = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), None, budget).await?;
+            let found = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
             for (version, row) in found.into_iter().flatten() {
                 if query.predicate.matches(&row.0) && text.matches_row(&row.0, column) {
                     passing.entry((partition, version)).or_default().push(row);

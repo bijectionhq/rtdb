@@ -94,6 +94,7 @@ impl RecordedAnswer {
                 }),
                 Shape::Total { .. } | Shape::Spatial { .. } => query.section_after.is_none(),
                 Shape::Vector { .. } => query.section_after.is_none(),
+                Shape::Text { .. } => query.section_after.is_none() && Self::explicit_places(query),
                 _ => false,
             }
     }
@@ -121,7 +122,9 @@ impl RecordedAnswer {
         if !Self::can_record(query) { return Ok(None); }
         let footprint = answer.read_footprint().and_then(|footprint| footprint.derived.clone())
             .unwrap_or_else(DerivedFootprint::place_selection);
-        if matches!(query.shape, Shape::Spatial { .. } | Shape::Vector { .. }) && (answer.def.valid_time || footprint.is_place_selection()) {
+        if matches!(query.shape, Shape::Spatial { .. } | Shape::Vector { .. } | Shape::Text { .. })
+            && (answer.def.valid_time || footprint.is_place_selection())
+        {
             return Ok(None);
         }
         let access = scope.for_table(answer.visibility_column.is_some());
@@ -147,12 +150,20 @@ impl RecordedAnswer {
 
     pub fn is_aggregate_page(&self) -> bool { self.aggregate_page }
 
-    fn admits_aggregate_page(query: &Query) -> bool {
-        matches!(query.shape, Shape::Count | Shape::Aggregate { .. }) && query.staged.is_empty()
-            && !query.predicate.places.is_empty() && query.predicate.families.is_empty() && !query.predicate.has_membership()
+    pub fn requires_local_signed_replay(&self) -> bool {
+        self.aggregate_page || matches!(self.query.shape, Shape::Text { .. })
     }
 
-    pub fn agrees_aggregate_page(&self, answer: &Answer<crate::read::AdapterRow>) -> Result<bool> {
+    fn admits_aggregate_page(query: &Query) -> bool {
+        matches!(query.shape, Shape::Count | Shape::Aggregate { .. }) && query.staged.is_empty()
+            && Self::explicit_places(query)
+    }
+
+    fn explicit_places(query: &Query) -> bool {
+        !query.predicate.places.is_empty() && query.predicate.families.is_empty() && !query.predicate.has_membership()
+    }
+
+    pub fn agrees_signed_answer(&self, answer: &Answer<crate::read::AdapterRow>) -> Result<bool> {
         Ok(digest(answer)? == Some(self.digest))
     }
 

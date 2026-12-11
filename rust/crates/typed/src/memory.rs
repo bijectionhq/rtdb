@@ -297,6 +297,7 @@ impl MemoryDatabase {
             TokenSealer::new(self.id).seal::<DerivedReadToken>(0, &self.key, &payload).map(|sealed| Some(sealed.into_bytes()))
         }).collect::<Result<_>>()?;
         let recorded_answers = result.answers.iter().zip(queries).map(|(answer, query)| {
+            if matches!(query.shape, Shape::Text { .. }) { return Ok(None); }
             let Some(answer) = RecordedAnswer::capture(cut, self.state.incarnation, scope, erasures, query, answer)? else { return Ok(None); };
             let (handle, body, recipe) = answer.hold()?;
             let sealer = TokenSealer::new(self.id);
@@ -1167,7 +1168,7 @@ impl Predecessor for PredecessorView<'_> {
             let mut cut = self.db.cut();
             cut.system_time = time;
             let signed = replay.answer(cut, Some(IndexRead::new(sections, self.db.head, &mask))).map_err(invalid)?;
-            return Ok(if answer.agrees_aggregate_page(&signed).map_err(invalid)? { None } else { conflict() });
+            return Ok(if answer.agrees_signed_answer(&signed).map_err(invalid)? { None } else { conflict() });
         }
         let mut memberships = witness.footprint().memberships().peekable();
         let members = if memberships.peek().is_some() {

@@ -227,6 +227,9 @@ entity TypedRead {
     -- An exact-corpus text witness centers its stability box from the admitted corpus and candidate order, even when no row matches.
     -- A ranked continuation binds the ordering position to the same query and overlay and pins the exact retained cut before routing.
     -- Text resumption requires the same section generation and candidate ranking after erasure and reader admission.
+    -- A committed text answer over explicit places and without valid-time slices can record its logical ranked page at a single ordering authority.
+    -- After a possible change it recomputes BM25 with the predecessor's signed postings and admitted published or exact corpus statistics at the assigned clock.
+    -- It resumes after the observed score, id and place and compares projected rows, scores and the logical continuation.
     -- A resumed page starts strictly after the last returned hit, with id, place and valid-time start breaking ties and text comparing version before valid-time start.
     -- Text orders by descending BM25 score, vector by ascending cosine distance, and spatial by ascending distance in metres or zero for containment and intersection.
     -- Typed spatial reads stream signed point sections for the selected places and fixed partition prefixes.

@@ -3,20 +3,32 @@
     {
       "paths": ["rust/crates/typed/src/read.rs"],
       "require": {
+        "live and recorded text pages share the signed scoring path and use the recorded logical boundary": "(?s)text_page\\(&ServingText\\(captured\\), TextBoundary::Captured\\(cut\\),.*?pub async fn replay_text.*?if access == RowAccess::Hidden.*?text_page\\(source, TextBoundary::Recorded\\(cut\\),.*?text\\.score\\(source, &corpus, &query\\.staged, partition\\)\\?;.*?TextBoundary::Recorded\\(cut\\) => query\\.text_replay_window\\(cut\\.basis\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/answer_replay/text.rs"],
+      "require": {
+        "text replay uses signed predecessor sections and admits the published corpus at the assigned clock": "(?s)let resident = head\\.make_resident\\(std::slice::from_ref\\(&table\\)\\)\\.await\\?;.*?published_text_statistics_at_clock\\(self\\.head, self\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\), key, place, terms, access,\\s*cut\\.basis\\.version\\(\\), cut\\.system_time, self\\.clock, limit\\).*?repaired_sections_at\\(self\\.head\\.snapshot\\(\\), self\\.buffers, key, range, self\\.head\\.cut\\(\\)\\.basis\\.position\\(\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/read.rs"],
+      "require": {
         "aggregate capture and replay evaluate the same bounded signed prefix page": "(?s)aggregate_answer<S: SectionSource>.*?aggregate_ranges\\(query, plan, places,.*?aggregate_page\\(&defined\\.def, query, plan, key, ranges,.*?fn aggregate_page.*?while let Some\\(entry\\) = read\\.first_counted_key\\(&remaining\\).*?if examined == SECTION_PAGE_WORK.*?position: SectionPosition::Aggregate.*?let through = successor\\(next\\);.*?impl<'a> AggregateReplay<'a>.*?aggregate_ranges\\(query, &plan, places, charge\\)\\?;.*?aggregate_page\\(self\\.def, self\\.query, &self\\.plan, self\\.key, self\\.ranges,"
       }
     },
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
-        "only an aggregate observation flagged by its matcher requests a signed comparison": "(?s)if first\\.is_none\\(\\) && expiry\\.is_none_or\\(\\|expiry\\| answer\\.clock_at_ordering\\(time\\) < expiry\\) && !answer\\.staged_expired_at\\(time, access, label\\) \\{\\s*return Ok\\(WitnessCheck::Checked \\{ first: None, expiry: None \\}\\);.*?if answer\\.is_aggregate_page\\(\\) \\{.*?let agrees = replays\\.aggregate\\(key,.*?return Ok\\(conflict\\(!agrees\\)\\);",
+        "only an observation flagged by its matcher requests a signed comparison": "(?s)if first\\.is_none\\(\\) && expiry\\.is_none_or\\(\\|expiry\\| answer\\.clock_at_ordering\\(time\\) < expiry\\) && !answer\\.staged_expired_at\\(time, access, label\\) \\{\\s*return Ok\\(WitnessCheck::Checked \\{ first: None, expiry: None \\}\\);.*?if answer\\.requires_local_signed_replay\\(\\) \\{.*?let agrees = replays\\.request\\(key,.*?return Ok\\(conflict\\(!agrees\\)\\);",
         "an aggregate page matches prefix changes independently of valid time": "let valid = \\(!aggregate_page\\)\\.then_some\\(predicate\\.valid\\);\\s*crate::typed::derive::witness_commits\\(defined, generation, histories, at, valid,"
       }
     },
     {
       "paths": ["rust/crates/tx/src/transact/answer_replay.rs"],
       "require": {
-        "aggregate replay reads predecessor signed sections and uses the assigned expiry clock": "(?s)repaired_sections_at\\(head\\.snapshot\\(\\), buffers, replay\\.section\\(\\), &range, predecessor\\.basis\\.position\\(\\),\\s*Repair \\{ memory, derivation: &derivation \\}\\)\\.await\\?.*?TimedCut \\{ system_time: self\\.time, \\.\\.predecessor \\};\\s*self\\.answer\\.agrees_aggregate_page\\(&replay\\.answer\\(cut, sections\\.as_ref\\(\\)\\.map\\(\\|sections\\| sections\\.read\\(\\)\\)\\)\\?\\)"
+        "aggregate replay reads predecessor signed sections and uses the assigned expiry clock": "(?s)head\\.make_resident\\(std::slice::from_ref\\(&replay\\.section\\(\\)\\.table\\)\\)\\.await\\?;\\s*Some\\(repaired_sections_at\\(resident\\.snapshot\\(\\), buffers, replay\\.section\\(\\), &range, predecessor\\.basis\\.position\\(\\),\\s*Repair \\{ memory, derivation: &derivation \\}\\)\\.await\\?.*?TimedCut \\{ system_time: self\\.time, \\.\\.predecessor \\};\\s*self\\.answer\\.agrees_signed_answer\\(&replay\\.answer\\(cut, sections\\.as_ref\\(\\)\\.map\\(\\|sections\\| sections\\.read\\(\\)\\)\\)\\?\\)"
       }
     },
     {

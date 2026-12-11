@@ -673,9 +673,9 @@ fn answer_changed(
     let conflict = |changed: bool| WitnessCheck::Checked { first: changed.then(|| view.cut.basis.version()), expiry: None };
     let Some(defined) = definitions.get(table) else { return Ok(conflict(true)); };
     if query.check(&defined.def).is_err() { return Ok(conflict(true)); }
-    if answer.is_aggregate_page() {
+    if answer.requires_local_signed_replay() {
         let Some((replays, key)) = replay else { return Ok(WitnessCheck::Invalid); };
-        let agrees = replays.aggregate(key, || super::answer_replay::Aggregate {
+        let agrees = replays.request(key, || super::answer_replay::Observation {
             answer: answer.clone(), defined: defined.clone(),
             generation: view.meta().table(&table.table_ref()).map_or(0, |definition| definition.generation),
             scope: scope.clone(), visibility: label.map(str::to_owned), time,

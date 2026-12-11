@@ -14,6 +14,8 @@ use rtdb_value::{error::Result, hash::Digest, labels::ReaderScope, timestamp::Ti
 
 use crate::typed::derive::TypedDerivation;
 
+mod text;
+
 /// A decision-local exchange between the synchronous guard judge and its ordered reader.
 /// Every loaded answer is consumed only in rounds at the same predecessor and assigned time.
 pub struct AnswerReplays {
@@ -22,11 +24,11 @@ pub struct AnswerReplays {
 }
 
 enum Read {
-    Requested(Aggregate),
+    Requested(Observation),
     Compared(bool),
 }
 
-pub(super) struct Aggregate {
+pub(super) struct Observation {
     pub answer: RecordedAnswer,
     pub defined: Defined,
     pub generation: u64,
@@ -40,7 +42,7 @@ impl AnswerReplays {
         Self { memory: Arc::clone(memory), reads: Mutex::default() }
     }
 
-    pub(super) fn aggregate(&self, key: &(Vec<u8>, Digest), replay: impl FnOnce() -> Aggregate) -> Result<bool> {
+    pub(super) fn request(&self, key: &(Vec<u8>, Digest), replay: impl FnOnce() -> Observation) -> Result<bool> {
         let mut reads = self.reads.lock().expect("decision answer reads");
         match reads.entry(key.clone()).or_insert_with(|| Read::Requested(replay())) {
             Read::Requested(_) => Err(super::db_writer::need_reads()),
@@ -54,17 +56,20 @@ impl AnswerReplays {
             reads.extract_if(.., |_, read| matches!(read, Read::Requested(_))).collect()
         };
         for (key, read) in pending {
-            let Read::Requested(aggregate) = read else { unreachable!("pending answer read") };
-            let agrees = aggregate.compare(head, buffers, &self.memory, admission).await?;
+            let Read::Requested(observation) = read else { unreachable!("pending answer read") };
+            let agrees = observation.compare(head, buffers, &self.memory, admission).await?;
             self.reads.lock().expect("decision answer reads").insert(key, Read::Compared(agrees));
         }
         Ok(())
     }
 }
 
-impl Aggregate {
+impl Observation {
     async fn compare(self, head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, admission: &mut Admission) -> Result<bool> {
         let query = self.answer.query();
+        if !self.answer.is_aggregate_page() {
+            return text::compare(self, head, buffers, memory, admission).await;
+        }
         let access = self.scope.for_table(self.visibility.is_some());
         let Some(replay) = AggregateReplay::new(
             &self.defined.def, query, self.generation, &query.predicate.places, access, self.visibility.as_deref(),
@@ -77,12 +82,13 @@ impl Aggregate {
                     cut_time: predecessor.system_time,
                     definitions: BTreeMap::from([(query.predicate.table.clone(), self.defined.clone())]),
                 };
-                Some(repaired_sections_at(head.snapshot(), buffers, replay.section(), &range, predecessor.basis.position(),
+                let resident = head.make_resident(std::slice::from_ref(&replay.section().table)).await?;
+                Some(repaired_sections_at(resident.snapshot(), buffers, replay.section(), &range, predecessor.basis.position(),
                     Repair { memory, derivation: &derivation }).await?)
             }
             None => None,
         };
         let cut = rtdb_value::coord::TimedCut { system_time: self.time, ..predecessor };
-        self.answer.agrees_aggregate_page(&replay.answer(cut, sections.as_ref().map(|sections| sections.read()))?)
+        self.answer.agrees_signed_answer(&replay.answer(cut, sections.as_ref().map(|sections| sections.read()))?)
     }
 }

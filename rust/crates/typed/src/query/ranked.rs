@@ -163,8 +163,14 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     pub(super) fn replay_ascending(
         cut: Cut, after: Option<&'q RankedCursor>, project: &'q Projection, limit: u32, footprint: ReadFootprint,
     ) -> Self {
+        Self::replay(RankOrder::Ascending, cut, after, project, limit, footprint)
+    }
+
+    pub(super) fn replay(
+        order: RankOrder, cut: Cut, after: Option<&'q RankedCursor>, project: &'q Projection, limit: u32, footprint: ReadFootprint,
+    ) -> Self {
         Self::at_position(
-            RankOrder::Ascending, cut, [0; 32], [0; 32], after.map(|cursor| After::Row(&cursor.position)), project, limit, footprint,
+            order, cut, [0; 32], [0; 32], after.map(|cursor| After::Row(&cursor.position)), project, limit, footprint,
         )
     }
 
