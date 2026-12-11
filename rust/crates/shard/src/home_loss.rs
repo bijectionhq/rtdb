@@ -5,7 +5,11 @@
 //!   times), which the caller supplies since it reads batch times. A shard whose stream never left home's log (stage 1) is lost with
 //!   home, at the frontier of the root home lists for it.
 //! - **The survivors (H2).** Every owner whose stream lives in a database of its own and that is not lost: each gets a transient seat
-//!   that fences its orphaned writer, runs X6 and flushes to `C`.
+//!   that fences its orphaned writer, runs X6 and flushes to `C`. So does a giver merged above `C` (R60 P1 §4): its database is
+//!   retired but not disposed of (P2′, [`crate::Sharded::collect_own_databases`]), and it holds its moved cells at `C`.
+//! - **The birth at `u = C` (R60 P1 §4).** The listings are home's durable image and every owner's root at `C`, each read at the
+//!   cells it held at `C` ([`successor_listings`]); the head is composed as a fork's at `u = C` ([`successor_head`]): kept counts as
+//!   of `C` with the holder filter at `C` (K-b), refused `rtdb.shard/carry-unversioned` below a pre-K2 replace carry (K-c).
 //! - **`P*` (P1).** The ranges each shard other than home held at `C`, from the placement map in home's durable root
 //!   ([`ShardPlacement::cells_of_at`]). The map's trail of `Place` steps is not persisted, so a map restored from a root answers cuts
 //!   from its own version on: a `Place` in `(C, f_H]` refuses `rtdb.shard/placement-trimmed` (the conservative reading, until the
@@ -27,12 +31,15 @@ use rtdb_fold_persisted::{catalog::ShardRoot, history::{PlacedRange, ShardPlacem
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 use uuid::Uuid;
 
-/// An owner of the lost database that survives home's loss (H2): its stream's database and the epoch its placement names.
+/// An owner of the lost database that survives home's loss (H2): its stream's database and the epoch its placement names, and for a
+/// giver merged above the cut the version of its merge's `Place`: its database is retired, kept seatable by P2′, and the transient
+/// seat flushes it to `C` all the same.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Survivor {
     pub shard: ShardId,
     pub database: Uuid,
     pub epoch: Option<u64>,
+    pub merged: Option<Version>,
 }
 
 /// Where a cursor hold of the lost database stands against its successor (SHARD-v2 R60 §3, R62).
@@ -84,9 +91,15 @@ impl HomeLossPlan {
         if cut > bound {
             return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "RC6 never raises the cut"));
         }
-        let survivors = own.iter().filter(|(shard, _)| !lost.contains_key(shard))
-            .map(|(&shard, &database)| Survivor { shard, database, epoch: placement.epoch(shard) })
-            .collect();
+        let current = own.iter().filter(|(shard, _)| !lost.contains_key(shard))
+            .map(|(&shard, &database)| Survivor { shard, database, epoch: placement.epoch(shard), merged: None });
+        // A giver merged above `C` held its moved cells at `C` (R60 P1 §4): P2′ kept its database, which gets a transient seat too.
+        let merged_above = placement.merged_streams()
+            .filter(|(database, merged)| merged.held_at(cut.0) && !own.values().any(|current| current == database))
+            .map(|(database, merged)| Survivor {
+                shard: merged.shard(), database, epoch: placement.epoch(merged.shard()), merged: Some(Version(merged.place())),
+            });
+        let survivors = current.chain(merged_above).collect();
         Ok(Self { cut, survivors, placed: placed_at(placement, cut)?, retired: retired_owners(placement, prepared_past) })
     }
 
@@ -109,6 +122,72 @@ impl HomeLossPlan {
             .chain(highest.iter().filter(|(_, version)| **version > self.cut).map(|(shard, _)| *shard))
             .collect::<BTreeSet<_>>().into_iter().collect()
     }
+}
+
+/// The listings of D′ at `u = cut` other than home's durable image (SHARD-v2 R60 P1 §4): every shard other than home that held a cell at
+/// `cut`, with the newest of `roots` (each with the database it lies in) of the database that held the shard's stream at `cut`
+/// ([`ShardPlacement::database_at`]: a giver merged above `cut` is its retired database) whose frontier reaches `cut`, installed
+/// through `home`, and its cells at `cut` as its share. Refused `rtdb.shard/fork-unflushed` where such an owner lists no root at or
+/// above `cut`: H2 flushes every survivor to `C`, and a lost owner's `f_s` is at or above it.
+pub async fn successor_listings(
+    home: &rtdb_fold_persisted::head::HeadState, roots: &[(Uuid, ShardRoot)], placement: &ShardPlacement, cut: Version,
+) -> Result<Vec<crate::OwnerListing>> {
+    // `u = C`: each owner's share is the cells it held at the birth's one version.
+    let u = cut;
+    let mut listings = Vec::new();
+    for shard in placement.shards().filter(|&shard| shard != ShardId::HOME) {
+        let share = rtdb_value::cell::CellMask::of(placement.cells_of_at(shard, u.0)?);
+        if share.is_empty() {
+            continue;
+        }
+        let database = placement.database_at(shard, cut.0);
+        let root = roots.iter()
+            .filter(|(at, root)| Some(*at) == database && root.shard == shard && root.frontier >= cut)
+            .map(|(_, root)| root)
+            .max_by_key(|root| (root.frontier, root.through)).cloned()
+            .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_UNFLUSHED,
+                format!("Shard {} lists no root at or above the successor's cut; flush it under its transient seat", shard.0)))?;
+        let head = home.shard_root_head(&root).await?;
+        listings.push(crate::OwnerListing { shard, root, head, share });
+    }
+    Ok(listings)
+}
+
+/// The `Place` versions of `placement`'s trail that handed `shard` cells, home's merges included (SHARD-v2 R60 P1 K-c): every
+/// version at which `shard` may have taken a replace carry. A superset of its replace carries, so the refusal it feeds is
+/// conservative.
+pub fn carry_places(placement: &ShardPlacement, shard: ShardId) -> Vec<Version> {
+    placement.changes(0, u64::MAX).into_iter().filter(|change| change.to.shard == shard).map(|change| Version(change.version)).collect()
+}
+
+/// Refuses D′ at `cut` (SHARD-v2 R60 P1 K-c) where a listing, home's durable image `home` or an owner of `listings`, took a replace
+/// carry above `cut` before its first carry under K2: that carry overwrote the listing's partial as of `cut`. Refused
+/// `rtdb.shard/carry-unversioned`, naming the `Place`.
+pub fn require_versioned_listings(
+    home: &rtdb_fold_persisted::history::DbHead, listings: &[(ShardId, &rtdb_fold_persisted::history::DbHead)], placement: &ShardPlacement,
+    cut: Version,
+) -> Result<()> {
+    home.require_versioned_carries(cut, carry_places(placement, ShardId::HOME))?;
+    for (shard, meta) in listings {
+        meta.require_versioned_carries(cut, carry_places(placement, *shard))?;
+    }
+    Ok(())
+}
+
+/// D′'s head at birth (SHARD-v2 R60 P1 §4, `u = C`, S5): K-c first ([`require_versioned_listings`]), then home's durable image composed
+/// with every listing of [`successor_listings`] at its share ([`crate::child_catalog`]), and the head built at `u = C`
+/// ([`crate::birth_head_at`]): the cut's cap at the root, kept counts as of `C` with the holder filter at `C`, grouped carries and
+/// purge frontiers per listing.
+#[allow(clippy::too_many_arguments)]
+pub async fn successor_head(
+    home: &rtdb_fold_persisted::head::HeadState, listings: &[crate::OwnerListing], placement: &ShardPlacement,
+    locator: &rtdb_tx::typed::placer::Locator, point: crate::BirthPoint, child: Uuid, limits: rtdb_fold_persisted::meta::HeadLimits,
+    cut: Version,
+) -> Result<rtdb_fold_persisted::head::HeadState> {
+    let metas: Vec<(ShardId, &rtdb_fold_persisted::history::DbHead)> = listings.iter().map(|listing| (listing.shard, listing.head.meta.as_ref())).collect();
+    require_versioned_listings(&home.meta, &metas, placement, cut)?;
+    let composed = crate::child_catalog(home.catalog(), listings, rtdb_fold_persisted::catalog::database_id(child), point.at).await?;
+    crate::birth_head_at(home, listings, composed, placement, locator, point, child, limits, cut)
 }
 
 /// `P*` at `cut` (R60 P1): the ranges each shard other than home held then, from the `Place` records `placement` folded.
@@ -171,7 +250,7 @@ mod tests {
         let lost = BTreeMap::from([(ShardId(2), Version(30))]);
         let plan = HomeLossPlan::of(&placement(false), &[], Version(40), &lost, &[], identity).unwrap();
         assert_eq!(plan.cut, Version(30), "C = min(f_H, f_s of each other lost owner)");
-        assert_eq!(plan.survivors, vec![Survivor { shard: ShardId(1), database: A, epoch: Some(1) }]);
+        assert_eq!(plan.survivors, vec![Survivor { shard: ShardId(1), database: A, epoch: Some(1), merged: None }]);
         assert_eq!(plan.placed.keys().copied().collect::<Vec<_>>(), vec![ShardId(1), ShardId(2)], "P* names every shard holding cells at C");
         let alone = HomeLossPlan::of(&placement(false), &[], Version(40), &BTreeMap::new(), &[], identity).unwrap();
         assert_eq!(alone.cut, Version(40), "with home alone lost, C = f_H");
@@ -232,6 +311,35 @@ mod tests {
         assert_eq!(plan.carried_hold(Version(50), first), CarriedHold::Restored);
         let highest = BTreeMap::from([(ShardId(1), Version(44)), (ShardId(2), Version(30))]);
         assert_eq!(plan.undone_owners(&highest), vec![ShardId::HOME, ShardId(1)]);
+    }
+
+    /// SHARD-v2 R60 P1 §4, §11 "D′ with a giver merged above C" (unrun; guessed fixture: shard 2 merges back into home at 35, its
+    /// `Stream{-> nil}` at 36): a giver merged above `C` is a survivor on its retired database, with its merge named, so H2 gives it
+    /// a transient seat; a giver merged at or below `C` holds nothing at `C` and is none.
+    #[test]
+    fn a_giver_merged_above_the_cut_is_a_transient_survivor_on_its_retired_database() {
+        let merged = placement(false)
+            .fold_record(&place(200, 300, 0), 35).unwrap()
+            .fold_record(&ShardRecord::Stream { shard: ShardId(2), database: Uuid::nil() }, 36).unwrap();
+        let plan = HomeLossPlan::of(&merged, &[], Version(30), &BTreeMap::new(), &[], identity).unwrap();
+        assert!(plan.survivors.contains(&Survivor { shard: ShardId(2), database: B, epoch: Some(1), merged: Some(Version(35)) }),
+            "the giver held [200, 300) at C = 30 and is seated on its retired database");
+        assert_eq!(plan.placed[&ShardId(2)], vec![PlacedRange::of_cells(200, 300)], "P* names its cells at C");
+        let after = HomeLossPlan::of(&merged, &[], Version(40), &BTreeMap::new(), &[], identity).unwrap();
+        assert!(after.survivors.iter().all(|survivor| survivor.merged.is_none()), "merged at or below C: home holds its cells at C");
+        assert_eq!(merged.database_at(ShardId(2), 30), Some(B), "the listing of shard 2 at C is its retired database's root");
+    }
+
+    /// SHARD-v2 R60 P1 K-c, §11 "D′ below a pre-K2 replace carry is refused" (unrun): a listing that took a carry at a `Place` above
+    /// `C` before its first versioned carry is refused `rtdb.shard/carry-unversioned`; at or above that `Place`, it is not.
+    #[test]
+    fn a_successor_below_an_unversioned_carry_is_refused() {
+        let map = placement(false);
+        assert_eq!(carry_places(&map, ShardId(2)), vec![Version(20)]);
+        let genesis = rtdb_fold_persisted::history::DbHead::genesis([1; 16]);
+        let refused = require_versioned_listings(&genesis, &[(ShardId(2), &genesis)], &map, Version(15)).unwrap_err();
+        assert_eq!(refused.code.name, "rtdb.shard/carry-unversioned", "the Place at 20 lies above C = 15 with no versioned carry since");
+        assert!(require_versioned_listings(&genesis, &[(ShardId(2), &genesis)], &map, Version(20)).is_ok(), "C at the Place is exact");
     }
 
     #[test]

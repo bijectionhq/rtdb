@@ -127,10 +127,11 @@ pub async fn child_catalog(parent: &BoundedCatalog, owners: &[OwnerListing], chi
     parent.compose_birth(child, basis, &listed).await
 }
 
-/// Whether the listing of `shard` held a cell of the logical place `name` of `table` at `u = w` (SHARD-v2 R60 P1 §4, K-b): one of
-/// the place's owners in `placement`, the current map, located by `locator`. A place at `Home` is home's.
-fn holds_place(placement: &ShardPlacement, locator: &Locator, shard: ShardId, table: &TableRef, name: &[u8]) -> bool {
-    placement.owner_shards(locator.place(table, name)).contains(&shard)
+/// Whether the listing of `shard` held a cell of the logical place `name` of `table` at `u` (SHARD-v2 R60 P1 §4, K-b): one of the
+/// place's owners in `placement` at `u`, located by `locator`. A place at `Home` is home's. The caller has checked that the map's
+/// trail reaches `u`, so a trimmed trail never reads as a holder.
+fn holds_place(placement: &ShardPlacement, locator: &Locator, shard: ShardId, table: &TableRef, name: &[u8], u: Version) -> bool {
+    placement.owner_shards_at(locator.place(table, name), u.0).is_ok_and(|owners| owners.contains(&shard))
 }
 
 /// What a birth at N > 1 names of its parent (SHARD-v2 R60 P1 §4): the parent database, its root of roots the child is born on, at
@@ -161,17 +162,28 @@ pub fn birth_head(
     home: &HeadState, owners: &[OwnerListing], composed: ComposedBirth, placement: &ShardPlacement, locator: &Locator,
     point: BirthPoint, child: uuid::Uuid, limits: HeadLimits,
 ) -> Result<HeadState> {
+    birth_head_at(home, owners, composed, placement, locator, point, child, limits, Version(placement.version()))
+}
+
+/// [`birth_head`] at the birth's one `u` (SHARD-v2 R60 P1 §4): `w`, the current placement version, for a fork; `C` for D′, the
+/// successor of a lost home ([`crate::home_loss::successor_head`]), whose kept counts are each listing's as of `C` with the holder
+/// filter at `C` (K-b), carries above `C` excluded. A trail trimmed below `u` is refused `PLACEMENT_TRIMMED`.
+#[allow(clippy::too_many_arguments)]
+pub fn birth_head_at(
+    home: &HeadState, owners: &[OwnerListing], composed: ComposedBirth, placement: &ShardPlacement, locator: &Locator,
+    point: BirthPoint, child: uuid::Uuid, limits: HeadLimits, u: Version,
+) -> Result<HeadState> {
+    placement.owner_at(rtdb_value::cell::Cell::Home, u.0)?;
     let BirthPoint { parent, at, root, cut } = point;
     if composed.cap_floor > at {
         return Err(Anomaly::from_code(crate::errors::FORK_UNFLUSHED,
             "An owner's root holds rows above the parent's root of roots; publish it and fork again"));
     }
-    let u = Version(placement.version());
     let edge = ForkEdge { predecessor: database_id(parent), through: at, evidence: root };
     let base = DbHead::fork_child(&home.meta, *parent.as_bytes(), *child.as_bytes(), at.0, Some(cut), edge, limits)?;
     let cap = ForkCap { at: at.0, position: cut.basis.position(), system_time: cut.system_time };
     let through = (cut.system_time, cut.basis.position());
-    let held = |shard: ShardId| move |table: &TableRef, name: &[u8]| holds_place(placement, locator, shard, table, name);
+    let held = |shard: ShardId| move |table: &TableRef, name: &[u8]| holds_place(placement, locator, shard, table, name, u);
     let home_holds = held(ShardId::HOME);
     let owner_holds: Vec<_> = owners.iter().map(|owner| held(owner.shard)).collect();
     let mut kept: Vec<(&DbHead, &dyn Fn(&TableRef, &[u8]) -> bool)> = Vec::with_capacity(owners.len() + 1);

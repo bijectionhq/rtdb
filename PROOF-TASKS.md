@@ -3155,3 +3155,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: (1) home logs `CarriesFolded{through}` only when home's checkpoint and every owner's durable root frontier are ≥ `line_after(through)` ≥ through⁺; (2) every owner folds it at the record's version, live and on replay, to the same head; (3) the fold preserves the head view and the as-of view at or above `through`, and prunes nothing (the K2 obligation (3)); (4) no D′ cut C chosen after the record lies below `through`.
 - maps-to: SHARD-v2 R60 P1 §4 "Folding, never pruning (K-a)" (NOTE-final); `verification/rtdb/shells/r60-dprime.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_settled_kept_count_carries_fold_at_home_s_record_never_pruned`.
+
+## SHARD-v2 R60 P1 §4: D′ composes every owner at u = C
+
+- status: todo
+- files: `rust/crates/shard/src/home_loss.rs` (`HomeLossPlan::of` survivors, `successor_listings`, `carry_places`, `require_versioned_listings`, `successor_head`), `rust/crates/shard/src/fork.rs` (`birth_head_at`, `holds_place` at u).
+- obligation: (1) every owner at C (`owner_at(·, C)`) is a listing, read from the root of the database that held its stream at C (a giver merged above C from its retained database) at a frontier ≥ C, at its cells at C; (2) every giver merged above C is an H2 survivor; (3) kept counts are each listing's as of C, filtered by `owners_at(P, C)` (K-b), so a place's total at C is exact (K2 lemma); (4) a cut below a pre-K2 replace carry of any listing is refused before anything is composed (K-c).
+- maps-to: SHARD-v2 R60 P1 §4 "Births: fork child and D′" (NOTE-final), §7.1 H1–H5, S5; `verification/rtdb/shells/r60-dprime.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_home_loss_successor_composes_every_owner_at_c`.

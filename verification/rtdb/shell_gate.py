@@ -4618,7 +4618,11 @@ class ShellTests(unittest.TestCase):
             ("a birth reads every composed file under its cut's cap at the root's position (SHARD-v2 R60 P1 §4)",
              "let cap = ForkCap { at: at.0,", ("let cap = ForkCap { at: composed.cap_floor.0,",)),
             ("a listing's kept counts and grouped residues of a place are taken only where it held a cell of the place at u (SHARD-v2 R60 P1 §4, K-b)",
-             "placement.owner_shards(locator.place(table, name)).contains(&shard)", ("true",)),
+             "placement.owner_shards_at(locator.place(table, name), u.0).is_ok_and(|owners| owners.contains(&shard))", ("true",)),
+            # The holder filter at the head instead of at u (a D′ at u = C below an owner change).
+            ("a listing's kept counts and grouped residues of a place are taken only where it held a cell of the place at u (SHARD-v2 R60 P1 §4, K-b)",
+             "placement.owner_shards_at(locator.place(table, name), u.0).is_ok_and(|owners| owners.contains(&shard))",
+             ("placement.owner_shards(locator.place(table, name)).contains(&shard)",)),
             ("a birth's kept counts are every listing's as of u through the cut, its grouped residues start from none and fold every listing's (SHARD-v2 R60 P1 §4, K2)",
              ".with_birth_kept_counts(&kept, u, through).without_grouped_carries();", (".with_birth_kept_counts(&kept, u, through);",)),
             ("a birth's kept counts are every listing's as of u through the cut, its grouped residues start from none and fold every listing's (SHARD-v2 R60 P1 §4, K2)",
@@ -12307,6 +12311,25 @@ class ShellTests(unittest.TestCase):
              "                <rtdb_fold_persisted::history::CarriesFolded as Schema>::NAME => {\n                    self.pipeline.fold_control(|owner| owner.fold_control(section, global.version.0))?;\n                }\n", ""),
             ("an owner's replay folds home's CarriesFolded at its version, as the live owner does (SHARD-v2 R60 P1 K-a)",
              "            <rtdb_fold_persisted::history::CarriesFolded as Schema>::NAME => {\n                state.fold_control(|owner| owner.fold_control(section, global.version.0))?;\n            }\n", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_home_loss_successor_composes_every_owner_at_c(self):
+        """SHARD-v2 R60 P1 §4, S5: D′ seats a giver merged above C, lists each owner's root at C, refuses below a pre-K2 carry."""
+        shell = "r60-dprime"
+        for law, original, replacement in (
+            ("a giver merged above C is a survivor on its retired database, given an H2 transient seat (SHARD-v2 R60 P1 §4, §7.1 H2)",
+             ".filter(|(database, merged)| merged.held_at(cut.0) &&", ".filter(|(database, merged)| false &&"),
+            ("D′ lists each owner at C from the root of the database that held its stream at C, at or above C (SHARD-v2 R60 P1 §4)",
+             ".filter(|(at, root)| Some(*at) == database && root.shard == shard && root.frontier >= cut)",
+             ".filter(|(_, root)| root.shard == shard && root.frontier >= cut)"),
+            ("D′ refuses a cut below a pre-K2 replace carry before it composes anything, then composes at u = C (SHARD-v2 R60 P1 K-c, §4)",
+             "    require_versioned_listings(&home.meta, &metas, placement, cut)?;\n", "    let _ = &metas;\n"),
+            ("D′ refuses a cut below a pre-K2 replace carry before it composes anything, then composes at u = C (SHARD-v2 R60 P1 K-c, §4)",
+             "crate::birth_head_at(home, listings, composed, placement, locator, point, child, limits, cut)",
+             "crate::birth_head(home, listings, composed, placement, locator, point, child, limits)"),
+            ("every listing, home's included, is checked against every Place that handed it cells (SHARD-v2 R60 P1 K-c)",
+             "    home.require_versioned_carries(cut, carry_places(placement, ShardId::HOME))?;\n", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

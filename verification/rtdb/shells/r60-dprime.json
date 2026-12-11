@@ -110,6 +110,25 @@
       "require": {
         "an owner's replay folds home's CarriesFolded at its version, as the live owner does (SHARD-v2 R60 P1 K-a)": "<rtdb_fold_persisted::history::CarriesFolded\\s*as\\s*Schema>::NAME\\s*=>\\s*\\{\\s*state\\.fold_control\\(\\|owner\\|\\s*owner\\.fold_control\\(section,\\s*global\\.version\\.0\\)\\)\\?;\\s*\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home_loss.rs"
+      ],
+      "require": {
+        "a giver merged above C is a survivor on its retired database, given an H2 transient seat (SHARD-v2 R60 P1 §4, §7.1 H2)": "let\\s*merged_above\\s*=\\s*placement\\.merged_streams\\(\\)\\s*\\.filter\\(\\|\\(database,\\s*merged\\)\\|\\s*merged\\.held_at\\(cut\\.0\\)\\s*\\&\\&\\s*!own\\.values\\(\\)\\.any\\(\\|current\\|\\s*current\\s*==\\s*database\\)\\)[\\s\\S]*?let\\s*survivors\\s*=\\s*current\\.chain\\(merged_above\\)\\.collect\\(\\);",
+        "D′ lists each owner at C from the root of the database that held its stream at C, at or above C (SHARD-v2 R60 P1 §4)": "let\\s*database\\s*=\\s*placement\\.database_at\\(shard,\\s*cut\\.0\\);\\s*let\\s*root\\s*=\\s*roots\\.iter\\(\\)\\s*\\.filter\\(\\|\\(at,\\s*root\\)\\|\\s*Some\\(\\*at\\)\\s*==\\s*database\\s*\\&\\&\\s*root\\.shard\\s*==\\s*shard\\s*\\&\\&\\s*root\\.frontier\\s*>=\\s*cut\\)",
+        "D′ refuses a cut below a pre-K2 replace carry before it composes anything, then composes at u = C (SHARD-v2 R60 P1 K-c, §4)": "require_versioned_listings\\(\\&home\\.meta,\\s*\\&metas,\\s*placement,\\s*cut\\)\\?;\\s*let\\s*composed\\s*=\\s*crate::child_catalog\\(home\\.catalog\\(\\),\\s*listings,\\s*rtdb_fold_persisted::catalog::database_id\\(child\\),\\s*point\\.at\\)\\.await\\?;\\s*crate::birth_head_at\\(home,\\s*listings,\\s*composed,\\s*placement,\\s*locator,\\s*point,\\s*child,\\s*limits,\\s*cut\\)",
+        "every listing, home's included, is checked against every Place that handed it cells (SHARD-v2 R60 P1 K-c)": "home\\.require_versioned_carries\\(cut,\\s*carry_places\\(placement,\\s*ShardId::HOME\\)\\)\\?;\\s*for\\s*\\(shard,\\s*meta\\)\\s*in\\s*listings\\s*\\{\\s*meta\\.require_versioned_carries\\(cut,\\s*carry_places\\(placement,\\s*\\*shard\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/fork.rs"
+      ],
+      "require": {
+        "a birth's head reads its kept counts as of its own u, the fork's w or D′'s C (SHARD-v2 R60 P1 §4)": "birth_head_at\\(home,\\s*owners,\\s*composed,\\s*placement,\\s*locator,\\s*point,\\s*child,\\s*limits,\\s*Version\\(placement\\.version\\(\\)\\)\\)[\\s\\S]*?placement\\.owner_at\\(rtdb_value::cell::Cell::Home,\\s*u\\.0\\)\\?;"
+      }
     }
   ]
 }

@@ -137,10 +137,10 @@ pub use kept_owner::{CellOwnerEvidence, InheritedSettlement, settle_inherited, s
 pub use exact::{SHARD_EXACT_ROOT_MISSING, fold_exact};
 pub use flush::{ShardFlush, Unpublished, UnpublishedGate};
 pub use fork::{
-    BirthPoint, FORK_UNFLUSHED, OwnerListing, birth_head, birth_listings, birth_owner_databases, child_catalog, fork_frontier, restore,
+    BirthPoint, FORK_UNFLUSHED, OwnerListing, birth_head, birth_head_at, birth_listings, birth_owner_databases, child_catalog, fork_frontier, restore,
     roots_for_fork, shards_to_flush,
 };
-pub use home_loss::{CarriedHold, HomeLossPlan, Survivor};
+pub use home_loss::{CarriedHold, HomeLossPlan, Survivor, carry_places, require_versioned_listings, successor_head, successor_listings};
 pub use read::{
     FreshRead, GrantRequested, HomeRegistration, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardHead, ShardProgress, ShardReader, ShardReads, DeadlineHolders, DeadlineOwner,
     BirthCellOf, birth_cell_of, deadline_owner_in, deadline_owner_in_at, fresh_across, reaction_holders_in, reaction_holders_in_at, retired_below,
