@@ -2124,6 +2124,18 @@ class ShellTests(unittest.TestCase):
             "*slot = Slot::FiredPending(fired);", ('self.0.remove(role);',),
         )
 
+    def test_an_expiry_page_cannot_enumerate_places_without_fired_deadlines(self):
+        self.check_rejected_replacements(
+            "automatic-expiry", "the expiry page seeks only the owner time index through the witnessed deadline (R69)",
+            "cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_TIME]..end,",
+            ("cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_ROW]..vec![AUTOMATIC_BY_ROW + 1],",
+             "cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_TIME]..vec![AUTOMATIC_BY_TIME + 1],"),
+        )
+        self.check_rejected_replacements(
+            "automatic-expiry", "the expiry page stops at its nominated row limit (R69)",
+            "Ok(deadlines.len() < limit.get())", ("Ok(true)",),
+        )
+
     def test_pool_adoption_cannot_drop_the_active_slot_or_fired_index(self):
         self.check_rejected_replacements(
             "row-deadline-move", "the moved head preserves both committed deadline roots",

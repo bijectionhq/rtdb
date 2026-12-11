@@ -1,4 +1,4 @@
-use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
 use bytes::Bytes;
 use rtdb_format::log_record::shard::ShardId;
@@ -8,7 +8,7 @@ use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, RowAddress, RowRange, Slots, reconcile_restored_slots, row_prefix, table_prefix};
 use rtdb_store::register::{Db, Pool, RegisterStore, decode_envelope, encode_envelope};
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, index_key::ordered_instant, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -16,6 +16,44 @@ use crate::cow_tree::{self, AllocatedPageStore, Edit, NoSummary, PageReader};
 
 const ROW_DEADLINE_INDEX_FORMAT: u32 = 4;
 const ROW_DEADLINE_SLOT_FORMAT: u32 = 5;
+const EXPIRY_DEADLINE_FORMAT: u32 = 6;
+
+// Each key space in the slot tree is disjoint. The fired tree continues to contain only application deadlines.
+const AUTOMATIC_BY_TIME: u8 = 2;
+const AUTOMATIC_BY_ROW: u8 = 3;
+
+/// One automatic expiry of a typed row. Multiple valid-time slices can share a deadline.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+pub struct ExpiryDeadline {
+    pub row: RowAddress,
+    pub at_micros: i64,
+}
+
+impl ExpiryDeadline {
+    fn time_key(&self) -> Vec<u8> {
+        let mut key = vec![AUTOMATIC_BY_TIME];
+        key.extend_from_slice(&ordered_instant(self.at_micros));
+        key.extend_from_slice(&row_prefix(&self.row));
+        key
+    }
+
+    fn row_key(&self) -> Vec<u8> {
+        let mut key = automatic_prefix(row_prefix(&self.row));
+        key.extend_from_slice(&ordered_instant(self.at_micros));
+        key
+    }
+}
+
+fn automatic_prefix(mut key: Vec<u8>) -> Vec<u8> {
+    key[0] = AUTOMATIC_BY_ROW;
+    key
+}
+
+fn prefix_keys(prefix: Vec<u8>) -> Range<Vec<u8>> {
+    let mut end = prefix.clone();
+    *end.last_mut().expect("a deadline prefix has a tag or terminator") += 1;
+    prefix..end
+}
 
 /// Where the pool routes a row deadline when it fires (SHARD-v2 R4, R11, R12): the database armed it under is always
 /// the one the head names, home, and the target says which part of it owns the slot.
@@ -325,7 +363,8 @@ impl<'a> RowDeadlineIndex<'a> {
         loop {
             const PAGE: usize = 32;
             let mut rows = Vec::new();
-            cow_tree::visit(&self.pages, &root, start..vec![u8::MAX], &|_| true, self.memory, |row| {
+            let slots = RowRange { table: None, start: &[], end: None }.fired_keys();
+            cow_tree::visit(&self.pages, &root, start.max(slots.start)..slots.end, &|_| true, self.memory, |row| {
                 rows.push(row);
                 Ok(rows.len() < PAGE)
             }).await?;
@@ -352,7 +391,8 @@ impl<'a> RowDeadlineIndex<'a> {
         loop {
             const PAGE: usize = 32;
             let mut rows = Vec::new();
-            cow_tree::visit(&self.pages, &root, start..vec![u8::MAX], &|_| true, self.memory, |row| {
+            let slots = RowRange { table: None, start: &[], end: None }.fired_keys();
+            cow_tree::visit(&self.pages, &root, start.max(slots.start)..slots.end, &|_| true, self.memory, |row| {
                 rows.push(row);
                 Ok(rows.len() < PAGE)
             }).await?;
@@ -525,6 +565,62 @@ impl<'a> RowDeadlineIndex<'a> {
         Ok(Some((roots, FiredRow { row, role: role.to_owned(), slot })))
     }
 
+    /// Updates both orders in the same slot root as the application's row deadlines.
+    /// A removal ends the old deadlines before the record's new rows can arm them.
+    pub async fn stage_automatic_expiry(
+        &self, roots: RowDeadlineRoots, removals: &RowRemovals, entries: BTreeMap<ExpiryDeadline, bool>,
+    ) -> Result<RowDeadlineRoots> {
+        if removals.is_empty() && entries.is_empty() { return Ok(roots); }
+        let base = self.pages.root(roots.slots).await?;
+        let mut edits = BTreeMap::new();
+        if let Some(root) = &base {
+            let prefixes = removals.tables.iter().map(table_prefix)
+                .chain(removals.rows.iter().filter(|row| !removals.tables.contains(&row.table)).map(row_prefix));
+            for prefix in prefixes {
+                let keys = prefix_keys(automatic_prefix(prefix));
+                cow_tree::visit(&self.pages, root, keys, &|_| true, self.memory, |row| {
+                    let deadline: ExpiryDeadline = decode_envelope(EXPIRY_DEADLINE_FORMAT, &row.value)?;
+                    if deadline.row_key() != row.key { return Err(invalid("The expiry address differs from its row key")); }
+                    edits.insert(row.key, None);
+                    edits.insert(deadline.time_key(), None);
+                    Ok(true)
+                }).await?;
+            }
+        }
+        for (deadline, armed) in entries {
+            let encoded = armed.then(|| encode_envelope(EXPIRY_DEADLINE_FORMAT, &deadline)).transpose()?;
+            edits.insert(deadline.row_key(), encoded.clone());
+            edits.insert(deadline.time_key(), encoded);
+        }
+        let slots = self.apply(roots.slots, base.as_ref(), edits).await?;
+        Ok(RowDeadlineRoots { slots, ..roots })
+    }
+
+    /// The first deadline across the owner's rows, including a future deadline when nothing has fired yet.
+    pub async fn next_automatic_expiry(&self, roots: RowDeadlineRoots) -> Result<Option<i64>> {
+        Ok(self.fired_automatic_expiries(roots, i64::MAX, NonZeroUsize::MIN).await?.first().map(|deadline| deadline.at_micros))
+    }
+
+    /// One time-bounded page, with the upper bound inclusive at the witnessed instant.
+    pub async fn fired_automatic_expiries(
+        &self, roots: RowDeadlineRoots, through: i64, limit: NonZeroUsize,
+    ) -> Result<Vec<ExpiryDeadline>> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
+        let mut end = vec![AUTOMATIC_BY_TIME + 1];
+        if let Some(next) = through.checked_add(1) {
+            end = vec![AUTOMATIC_BY_TIME];
+            end.extend_from_slice(&ordered_instant(next));
+        }
+        let mut deadlines = Vec::new();
+        cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_TIME]..end, &|_| true, self.memory, |row| {
+            let deadline: ExpiryDeadline = decode_envelope(EXPIRY_DEADLINE_FORMAT, &row.value)?;
+            if deadline.time_key() != row.key { return Err(invalid("The expiry address differs from its time key")); }
+            deadlines.push(deadline);
+            Ok(deadlines.len() < limit.get())
+        }).await?;
+        Ok(deadlines)
+    }
+
     /// Visits the exact fired root's slots of the rows in `rows`, in fired-key order (table, row key, then firing),
     /// after `after`. Only `rows`' part of the index is read. The visitor may stop once it has enough visible rows.
     pub async fn visit_fired(
@@ -585,6 +681,56 @@ mod tests {
 
     fn every() -> RowRange<'static> {
         RowRange { table: None, start: &[], end: None }
+    }
+
+    #[tokio::test]
+    async fn automatic_expiry_pages_only_fired_deadlines_and_reopens_the_unconsumed_prefix() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 20);
+        let pool = Pool::new("pool");
+        let db = Db(Uuid::from_u128(1));
+        let index = RowDeadlineIndex::new(&objects, &memory, &pool, db);
+        let early = ExpiryDeadline { row: row(b"z"), at_micros: -5 };
+        let due = ExpiryDeadline { row: row(b"m"), at_micros: 10 };
+        let future = ExpiryDeadline { row: row(b"a"), at_micros: 11 };
+        let far = ExpiryDeadline { row: row(b"b"), at_micros: i64::MAX };
+        let roots = index.stage_automatic_expiry(RowDeadlineRoots::default(), &RowRemovals::default(), BTreeMap::from([
+            (future.clone(), true), (early.clone(), true), (far.clone(), true), (due.clone(), true),
+        ])).await.unwrap();
+        let reopened = RowDeadlineIndex::new(&objects, &memory, &pool, db);
+        let page = NonZeroUsize::new(2).unwrap();
+        assert_eq!(reopened.next_automatic_expiry(roots).await.unwrap(), Some(-5));
+        assert!(reopened.fired_automatic_expiries(roots, -6, page).await.unwrap().is_empty());
+        assert_eq!(reopened.fired_automatic_expiries(roots, 10, NonZeroUsize::MIN).await.unwrap(), vec![early.clone()]);
+        assert_eq!(reopened.fired_automatic_expiries(roots, 10, page).await.unwrap(), vec![early.clone(), due.clone()]);
+        let settled = reopened.stage_automatic_expiry(roots, &RowRemovals::default(), BTreeMap::from([
+            (early, false), (due, false),
+        ])).await.unwrap();
+        assert!(reopened.fired_automatic_expiries(settled, 10, page).await.unwrap().is_empty());
+        assert_eq!(reopened.fired_automatic_expiries(settled, i64::MAX, page).await.unwrap(), vec![future, far]);
+        assert!(reopened.all_slots(settled).await.unwrap().is_empty());
+        assert_eq!(settled.fired, roots.fired);
+    }
+
+    #[tokio::test]
+    async fn automatic_expiry_removal_clears_the_row_and_table_orders_before_rearming() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 20);
+        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let removed = ExpiryDeadline { row: row(b"x"), at_micros: 10 };
+        let neighbor = ExpiryDeadline { row: row(b"x\0"), at_micros: 20 };
+        let rearmed = ExpiryDeadline { row: removed.row.clone(), at_micros: 30 };
+        let other = ExpiryDeadline { row: row_in(&TableRef::new("public", "other"), b"x"), at_micros: 40 };
+        let roots = index.stage_automatic_expiry(RowDeadlineRoots::default(), &RowRemovals::default(), BTreeMap::from([
+            (removed.clone(), true), (neighbor.clone(), true), (other.clone(), true),
+        ])).await.unwrap();
+        let mut removals = RowRemovals { rows: BTreeSet::from([removed.row.clone()]), tables: BTreeSet::new() };
+        let roots = index.stage_automatic_expiry(roots, &removals, BTreeMap::from([(rearmed.clone(), true)])).await.unwrap();
+        let page = NonZeroUsize::new(10).unwrap();
+        assert_eq!(index.fired_automatic_expiries(roots, 40, page).await.unwrap(), vec![neighbor, rearmed, other.clone()]);
+        removals.tables.insert(removed.row.table);
+        let roots = index.stage_automatic_expiry(roots, &removals, BTreeMap::new()).await.unwrap();
+        assert_eq!(index.fired_automatic_expiries(roots, 40, page).await.unwrap(), vec![other]);
     }
 
     fn fired_key(table: &TableRef, row_key: &[u8], fired_at_micros: i64) -> FiredKey {

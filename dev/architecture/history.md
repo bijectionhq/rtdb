@@ -7,6 +7,10 @@ Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.
 `rtdb-history` owns ordered entry sections, passive register contracts, canonical `SignedBirth` (created, forked, declared-loss), and authenticated `ForkFilterOpening` under domain-separated derived sub-salts (`salt_r` for restore openings, `salt_f` for fork-filter openings, never revealing the record salt).
 `rtdb-history` owns the fork selection, feed pin policy and physical erasure time bounds shared by the durable fold and the portable typed engine.
 Its `row_deadline` module supplies both engines with the same slot transitions, restore reconciliation, and fired-index keys.
+The durable row-deadline slot root supports automatic expiry entries in two key orders (R69).
+The deadline order supports a bounded page through the owner's witnessed cutoff.
+The row order lets a row or table removal retire its deadlines from both orders in one root transition.
+Application deadline cursors keep their own fired root.
 `rtdb-value` owns `DatabaseId`, `SpaceId`, `LogId` and the `LogCut` carried by both the embedded and durable typed submitters.
 Its `coord::Cut` carries a database ID and the history version of a read or receipt basis.
 `rtdb-value` owns the generic `Schema` and `SchemaId` framing, and `rtdb-history` owns `SchemaAdmitted`.
