@@ -197,3 +197,4 @@ pub const TAKEOVER_POOL: Code = Code::new("rtdb.edge/takeover-pool", Kind::Forbi
 
 pub const WORKER_UNREACHABLE: Code =
     Code::new("rtdb.jobs/worker-unreachable", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const FENCE_ENROLLED_CELL_MOVE: Code = Code::new("rtdb/fence-enrolled-cell-move", Kind::Forbidden(ForbiddenKind::OutOfScope));

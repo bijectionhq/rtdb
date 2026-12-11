@@ -87,6 +87,18 @@
       "require": {
         "the open and the folded tag both gate a claim (R84 Appendix F G1)": "if !open_enrolled\\s*\\|\\| !predecessor\\.enrollment\\(fence\\.namespace, fence\\.key\\.lineage\\.ledger\\)\\s*\\.is_some_and\\(\\|tag\\| tag\\.lineage == fence\\.key\\.lineage\\)\\s*\\{\\s*return Err\\(FenceRefusal::FencesUnenrolled \\{ fence \\}\\);"
       }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/seats.rs"],
+      "require": {
+        "a fence birth enrolls before the cold head is published (R84 F5)": "enroll_birth\\(DatabaseId::from_uuid\\(db\\.0\\), &floors\\)\\.await\\?;\\s*\\}\\s*let created = match basis"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/fences.rs"],
+      "require": {
+        "a cross-cell move of a fence database is refused (R84 F6)": "if from != to && floors\\.ledgers\\(\\)\\.next\\(\\)\\.is_some\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FENCE_ENROLLED_CELL_MOVE,"
+      }
     }
   ]
 }

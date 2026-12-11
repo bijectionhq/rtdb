@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, num::NonZeroU64};
 
 use rtdb_store::register::{CasOutcome, Cell, Register, RegisterStore, Tagged};
-use rtdb_typed::fence::{FenceIssuer, FenceLineage, FenceNamespace, LineageStamp};
+use rtdb_typed::fence::{FenceIssuer, FenceLineage, FenceNamespace, FenceRegister, LineageStamp};
 use rtdb_unit_store::{crypt::lineage, unit_store::UnitStore};
 use rtdb_value::{
     coord::DatabaseId,
@@ -71,6 +71,13 @@ impl FenceEnrollments {
         Ok(())
     }
 
+    pub(crate) async fn enroll_birth(&self, database: DatabaseId, floors: &FenceRegister) -> Result<()> {
+        for (namespace, ledger, _) in floors.ledgers() {
+            self.enroll(namespace, FenceEnrollment { ledger, database }).await?;
+        }
+        Ok(())
+    }
+
     pub async fn list(
         &self, namespace: FenceNamespace, after: Option<FenceEnrollment>, limit: usize,
     ) -> Result<Vec<FenceEnrollment>> {
@@ -103,6 +110,14 @@ impl FenceEnrollments {
             continuation = Some(next);
         }
     }
+}
+
+pub(crate) fn require_move_cell(from: &str, to: &str, floors: &FenceRegister) -> Result<()> {
+    if from != to && floors.ledgers().next().is_some() {
+        return Err(Anomaly::from_code(crate::errors::FENCE_ENROLLED_CELL_MOVE,
+            "A database with fence enrollments must stay in its cell"));
+    }
+    Ok(())
 }
 
 fn parse_database(text: &str) -> Option<DatabaseId> {
@@ -305,12 +320,16 @@ mod tests {
         for (ns, entry) in [(namespace, first), (namespace, first), (namespace, second), (other_namespace, kept)] {
             enrollments.enroll(ns, entry).await.unwrap();
         }
+        let mut inherited = FenceRegister::default();
+        inherited.remember_ledger(namespace, first.ledger);
+        let child = FenceEnrollment { database: DatabaseId([6; 16]), ..first };
+        enrollments.enroll_birth(child.database, &inherited).await.unwrap();
         assert_eq!(enrollments.list(namespace, None, 1).await.unwrap(), vec![first]);
-        assert_eq!(enrollments.list(namespace, Some(first), 1).await.unwrap(), vec![second]);
+        assert_eq!(enrollments.list(namespace, Some(first), 2).await.unwrap(), vec![child, second]);
         for _ in 0..2 {
             enrollments.remove_disposed(first.database).await.unwrap();
         }
-        assert!(enrollments.list(namespace, None, 10).await.unwrap().is_empty());
+        assert_eq!(enrollments.list(namespace, None, 10).await.unwrap(), vec![child]);
         assert_eq!(enrollments.list(other_namespace, None, 10).await.unwrap(), vec![kept]);
     }
 
@@ -334,5 +353,15 @@ mod tests {
         let resurrection = FenceLineageProposal { next: original, sealed_below: original, ..proposal };
         assert_eq!(lineages.swap(namespace, &resurrection, FenceSwapAuthority::Operator, &units).await.unwrap(),
                    FenceLineageSwap::Current(swapped.issuer()));
+    }
+
+    #[test]
+    fn a_fence_birth_cannot_move_across_cells() {
+        let mut floors = FenceRegister::default();
+        assert!(require_move_cell("here", "there", &floors).is_ok());
+        floors.remember_ledger(FenceNamespace([3; 32]), DatabaseId([4; 16]));
+        assert!(require_move_cell("here", "here", &floors).is_ok());
+        assert_eq!(require_move_cell("here", "there", &floors).unwrap_err().code,
+                   crate::errors::FENCE_ENROLLED_CELL_MOVE);
     }
 }

@@ -19270,6 +19270,16 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("tenure-fences", law, operation, ("",))
 
+    def test_tenure_fence_birth_and_move_keep_directory_custody(self):
+        self.check_rejected_replacements(
+            "tenure-fences", "a fence birth enrolls before the cold head is published (R84 F5)",
+            ".enroll_birth(DatabaseId::from_uuid(db.0), &floors).await?;", (";",),
+        )
+        self.check_rejected_replacements(
+            "tenure-fences", "a cross-cell move of a fence database is refused (R84 F6)",
+            "if from != to && floors.ledgers().next().is_some() {", ("if false {",),
+        )
+
     def test_multi_recovery_rejects_a_substituted_catalog_or_fold_digest(self):
         shell = "multi-replay"
         top = "head.catalog().top_digest().map_err(|error| refused(&error))? != root_publish.root"

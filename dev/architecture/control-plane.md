@@ -530,3 +530,12 @@ The same-cell operator connection serves `Cell.SetReservationLimits` for a route
 Control records the owner's absolute tier and holder policy by database identity and revision in the cell-admin `reservation-limits` family.
 Single-log serving nodes read the policy when admitting a new grant, so an open writer uses a new limit without reseating.
 Clearing the policy disables new grants and leaves already admitted leases and their charges in place until the turns end.
+
+## Tenure fences
+
+The cell keeps a conditional enrollment directory keyed by installation namespace, ledger identity and database identity.
+Home enrolls before admitting a first fence mutation, and a fork or loss birth enrolls the ledger scopes it inherits before adopting its cold head.
+Terminal disposal removes the database's entries after checking that no other pool still owns it.
+An enrolled database stays in its cell when moved.
+The cell lineage register admits swaps by compare-and-set over the observed edition and keeps superseded ledger identities sealed.
+The writer records a ledger stamp in its own history and marks its head annex so cell recovery can find ledger databases.

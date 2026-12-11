@@ -1879,6 +1879,7 @@
    "rtdb/feature-required",
    "rtdb/feed-restored",
    "rtdb/fence-certificate",
+   "rtdb/fence-enrolled-cell-move",
    "rtdb/fence-lineage-superseded",
    "rtdb/fence-register-behind",
    "rtdb/fence-register-rebuilt",

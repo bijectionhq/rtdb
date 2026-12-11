@@ -17,6 +17,8 @@
 -- The cell lineage register changes by tagged CAS on a dominant lineage or an authorized operator switch.
 -- Every successful non-idempotent swap advances generation once and retains the sealed ledger identities and any applicable sealed-prefix floor.
 -- No swap, including an operator switch, can reintroduce a sealed ledger identity.
+-- Fork and loss births enroll the inherited ledger scopes before adopting the cold head.
+-- A move with a fence enrollment is admissible only within the source cell.
 
 use "./history.allium" as history
 use "./log.allium" as log

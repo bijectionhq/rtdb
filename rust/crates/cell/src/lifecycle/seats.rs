@@ -889,6 +889,9 @@ impl Seats {
             Head::Cold(_) | Head::Hot { .. } => opener.recorded_reader_at_head(log.clone(), head.clone()).await?,
         };
         let folded = reader.applied_head().await?;
+        crate::fences::require_move_cell(
+            log.scope().cell.as_str(), self.own.scope.cell.as_str(), folded.meta.fence_floors(),
+        )?;
         let placement = folded.meta.shard_placement();
         let members = std::iter::once(Db(log.database())).chain(
             placement.independent_streams().map(|(_, stream)| Db(stream.database())),
@@ -1106,6 +1109,13 @@ impl Seats {
             BirthPlan::LossSuccessor { lost, .. } => self.loss_successor_root(*lost, db).await?,
         };
         let log = self.log(db);
+        let cold = ColdRoot::decode(&root)?;
+        if !matches!(&cold, ColdRoot::Empty { .. }) {
+            let reader = self.databases.opener().reader_state(db.0).await?;
+            let floors = reader.cold_fence_floors(&cold).await?;
+            crate::fences::FenceEnrollments::new(self.registers.shared().objects().clone(), self.cell.clone())
+                .enroll_birth(DatabaseId::from_uuid(db.0), &floors).await?;
+        }
         let created = match basis {
             RootBasis::Empty => log.create(root).await,
             basis => {
