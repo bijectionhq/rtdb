@@ -5,7 +5,6 @@ use arrow_array::ArrayRef;
 use arrow_buffer::{Buffer, MutableBuffer};
 use arrow_ipc::reader::{
     BufferAllocator, read_dictionary_values_funded, read_record_batch_funded,
-    read_record_batch_unchecked_funded,
 };
 use arrow_schema::{ArrowError, Schema, SchemaRef};
 use rtdb_budget::credit::{Credit, try_funded_vec_with_capacity, try_resize};
@@ -158,47 +157,6 @@ pub fn decode_funded_record_batch(
         metadata,
         &mut allocator,
     ) {
-        Ok(batch) => batch,
-        Err(error) => {
-            if let Some(budget_error) = allocator.take_budget_error() {
-                return Err(budget_error);
-            }
-            return Err(crate::arrow_error(error));
-        }
-    };
-    assemble_funded_batch(decoded, body, body_owner, allocator.allocated_owners(), dictionaries)
-}
-
-/// Funded variant of `arrow_ipc::reader::read_record_batch_unchecked`, returning a [`FundedBatch`].
-///
-/// # Safety
-/// The batch must be valid for `schema`, or the caller must validate it before any other use.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn decode_funded_record_batch_unchecked(
-    body: &Buffer,
-    body_owner: Option<&Arc<FundedAllocation>>,
-    batch: arrow_ipc::RecordBatch<'_>,
-    schema: SchemaRef,
-    dictionaries: &HashMap<i64, FundedColumn>,
-    projection: Option<&[usize]>,
-    metadata: &arrow_ipc::MetadataVersion,
-    budget: &Arc<MemoryBudget>,
-    custody: Option<Arc<dyn FundedCustody>>,
-) -> Result<FundedBatch> {
-    let mut allocator = FundedIpcAllocator::new(budget, custody);
-    let dict_arrays = dict_array_map(dictionaries);
-    // SAFETY: forwarded from caller's contract.
-    let decoded = match unsafe {
-        read_record_batch_unchecked_funded(
-            body,
-            batch,
-            schema,
-            &dict_arrays,
-            projection,
-            metadata,
-            &mut allocator,
-        )
-    } {
         Ok(batch) => batch,
         Err(error) => {
             if let Some(budget_error) = allocator.take_budget_error() {

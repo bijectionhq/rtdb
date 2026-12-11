@@ -982,31 +982,6 @@ pub fn read_record_batch_funded<A: BufferAllocator>(
         .read_record_batch()
 }
 
-/// RTDB: Funded variant of [`read_record_batch_unchecked`]: decompressed and realigned buffers
-/// are allocated through `allocator` instead of the global heap.
-///
-/// # Safety
-/// The batch must be valid for `schema`, or the caller must validate it before any other use.
-pub unsafe fn read_record_batch_unchecked_funded<A: BufferAllocator>(
-    buf: &Buffer,
-    batch: crate::RecordBatch<'_>,
-    schema: SchemaRef,
-    dictionaries_by_id: &HashMap<i64, ArrayRef>,
-    projection: Option<&[usize]>,
-    metadata: &MetadataVersion,
-    allocator: &mut A,
-) -> Result<RecordBatch, ArrowError> {
-    let mut skip_validation = UnsafeFlag::new();
-    // SAFETY: the caller upholds this function's contract.
-    unsafe { skip_validation.set(true) };
-    RecordBatchDecoder::try_new(buf, batch, schema, dictionaries_by_id, metadata)?
-        .with_projection(projection)
-        .with_require_alignment(false)
-        .with_skip_validation(skip_validation)
-        .with_buffer_allocator(allocator)
-        .read_record_batch()
-}
-
 /// RTDB: Decodes one IPC dictionary batch's values array using `allocator` for any decompressed
 /// or realigned buffers.
 pub fn read_dictionary_values_funded<A: BufferAllocator>(
