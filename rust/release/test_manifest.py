@@ -51,16 +51,16 @@ class ManifestTest(unittest.TestCase):
             lambda m: m["modules"]["cell"].update(path="aws/terraform/rtdb-cluster"),
             lambda m: m.update(schema_version=2),
             lambda m: m.pop("pool_classes"),
-            lambda m: m["pool_classes"].pop("tenant"),
+            lambda m: m["pool_classes"].pop("installation"),
             lambda m: m["pool_classes"]["cell"]["limits"].pop("quota_bytes"),
             lambda m: m["pool_classes"]["cell"]["limits"].update(max_record_bytes=0),
             lambda m: m["pool_classes"]["cell"]["node"].update(memory="4096"),
             lambda m: m["pool_classes"]["cell"].update(sources={}),
             lambda m: m["pool_classes"]["cell"].pop("followers"),
-            lambda m: m["pool_classes"]["tenant"]["followers"].pop("target"),
-            lambda m: m["pool_classes"]["tenant"]["followers"].update(min=-1),
-            lambda m: m["pool_classes"]["tenant"]["followers"].update(max=0),
-            lambda m: m["pool_classes"]["tenant"]["followers"].update(count=2),
+            lambda m: m["pool_classes"]["installation"]["followers"].pop("target"),
+            lambda m: m["pool_classes"]["installation"]["followers"].update(min=-1),
+            lambda m: m["pool_classes"]["installation"]["followers"].update(max=0),
+            lambda m: m["pool_classes"]["installation"]["followers"].update(count=2),
         ]:
             manifest = sample()
             mutate(manifest)
@@ -112,11 +112,11 @@ class ManifestTest(unittest.TestCase):
         published = json.loads((release.REPOSITORY / release.MODULES["pool"] / release.POOL_CLASSES).read_text())
         classes = release.pool_classes(release.REPOSITORY)
         self.assertEqual(classes, published["classes"])
-        self.assertEqual(sorted(classes), ["cell", "tenant"])
+        self.assertEqual(sorted(classes), ["cell", "installation"])
         cited = {f"limits.{name}" for entry in classes.values() for name in entry["limits"]} | {"node", "worker", "followers", "classes"}
         self.assertEqual(cited, set(published["sources"]))
         manifest = sample()
-        manifest["pool_classes"]["tenant"]["worker"].update(min=9, max=8)
+        manifest["pool_classes"]["installation"]["worker"].update(min=9, max=8)
         with self.assertRaises(ValueError):
             check(manifest)
         manifest = sample()
@@ -124,7 +124,7 @@ class ManifestTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(manifest)
         manifest = sample()
-        manifest["pool_classes"]["tenant"]["followers"].update(min=0)
+        manifest["pool_classes"]["installation"]["followers"].update(min=0)
         self.assertTrue(check(manifest).startswith("sha256:"), "a pool class runs no follower while its pool has no read demand")
         self.assertEqual({entry["followers"]["min"] for entry in classes.values()}, {0})
 

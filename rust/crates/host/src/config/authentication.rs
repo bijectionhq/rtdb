@@ -112,41 +112,41 @@ fn rules(values: Option<Vec<Yaml>>, default: Method) -> Result<Vec<MethodRule>> 
 
 #[cfg(feature = "multi")]
 #[derive(Debug)]
-struct DeploymentAdministrators {
+struct InstallationAdministrators {
     administrators: std::collections::BTreeSet<String>,
     creators: std::collections::BTreeSet<String>,
 }
 
 #[cfg(feature = "multi")]
-impl rtdb_adapter_server::admin::deployment::DeploymentAdminAuthority<rtdb_auth::Principal> for DeploymentAdministrators {
+impl rtdb_adapter_server::admin::installation::InstallationAdminAuthority<rtdb_auth::Principal> for InstallationAdministrators {
     fn authorize(
-        &self, principal: &rtdb_auth::Principal, action: rtdb_adapter_server::admin::deployment::DeploymentAdminAction<'_>,
+        &self, principal: &rtdb_auth::Principal, action: rtdb_adapter_server::admin::installation::InstallationAdminAction<'_>,
     ) -> Result<()> {
         if principal.user_id().is_some_and(|user| {
             self.administrators.contains(user)
-                || matches!(action, rtdb_adapter_server::admin::deployment::DeploymentAdminAction::Create { .. }) && self.creators.contains(user)
+                || matches!(action, rtdb_adapter_server::admin::installation::InstallationAdminAction::Create { .. }) && self.creators.contains(user)
         }) {
             return Ok(());
         }
-        Err(Anomaly::from_code(crate::errors::DEPLOYMENT_ADMIN_PRINCIPAL, "The authenticated principal has no deployment administration grant"))
+        Err(Anomaly::from_code(crate::errors::INSTALLATION_ADMIN_PRINCIPAL, "The authenticated principal has no installation administration grant"))
     }
 }
 
 /// Parses an explicit host grant. Flight verifies the credential and scope before applying it.
 #[cfg(feature = "multi")]
-pub(super) fn deployment_administrators(
+pub(super) fn installation_administrators(
     administrators: Option<Vec<Yaml>>,
     creators: Option<Vec<Yaml>>,
-) -> Result<Option<std::sync::Arc<dyn rtdb_adapter_server::admin::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>>> {
-    let administrators = deployment_principal_names("deploymentAdminPrincipals", administrators)?;
-    let creators = deployment_principal_names("deploymentCreatePrincipals", creators)?;
+) -> Result<Option<std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority<rtdb_auth::Principal>>>> {
+    let administrators = installation_principal_names("installationAdminPrincipals", administrators)?;
+    let creators = installation_principal_names("installationCreatePrincipals", creators)?;
     Ok((!administrators.is_empty() || !creators.is_empty()).then(|| {
-        std::sync::Arc::new(DeploymentAdministrators { administrators, creators }) as std::sync::Arc<dyn rtdb_adapter_server::admin::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>
+        std::sync::Arc::new(InstallationAdministrators { administrators, creators }) as std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority<rtdb_auth::Principal>>
     }))
 }
 
 #[cfg(feature = "multi")]
-fn deployment_principal_names(
+fn installation_principal_names(
     field: &str, values: Option<Vec<Yaml>>,
 ) -> Result<std::collections::BTreeSet<String>> {
     let mut principals = std::collections::BTreeSet::new();

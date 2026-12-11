@@ -94,7 +94,7 @@ pub struct NodeConfiguration {
     pub server: Option<PgwireSettings>,
     pub flight_sql: Option<FlightSettings>,
     #[cfg(feature = "multi")]
-    pub(crate) deployment_admin: Option<std::sync::Arc<dyn rtdb_adapter_server::admin::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>>,
+    pub(crate) installation_admin: Option<std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority<rtdb_auth::Principal>>>,
     #[cfg(feature = "multi")]
     pub(crate) adapter_lifecycle: Option<std::sync::Arc<rtdb_adapter_server::cell::lifecycle::PoolLifecycle>>,
     #[cfg(feature = "multi")]
@@ -142,10 +142,10 @@ impl std::fmt::Debug for NodeConfiguration {
 }
 
 impl NodeConfiguration {
-    /// Mounts the host's deployment authority on the ordinary Flight listener.
+    /// Mounts the host's installation authority on the ordinary Flight listener.
     #[cfg(feature = "multi")]
-    pub fn with_deployment_admin(mut self, authority: std::sync::Arc<dyn rtdb_adapter_server::admin::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>) -> Self {
-        self.deployment_admin = Some(authority);
+    pub fn with_installation_admin(mut self, authority: std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority<rtdb_auth::Principal>>) -> Self {
+        self.installation_admin = Some(authority);
         self
     }
 
@@ -212,7 +212,7 @@ impl NodeConfiguration {
         let configuration = if ingest {
             Self { playground: false, server: None, flight_sql: None,
                 #[cfg(feature = "multi")]
-                deployment_admin: None,
+                installation_admin: None,
                 #[cfg(feature = "multi")]
                 adapter_lifecycle: None,
                 #[cfg(feature = "multi")]
@@ -238,12 +238,12 @@ impl NodeConfiguration {
             let search = search(fields.take("search"))?;
             let auth = fields.take("authn").map(|value| authentication::decode(value, environment)).transpose()?.unwrap_or_else(|| authentication::default_auth(environment));
             #[cfg(feature = "multi")]
-            let deployment_admin = authentication::deployment_administrators(
-                fields.sequence("deploymentAdminPrincipals")?, fields.sequence("deploymentCreatePrincipals")?,
+            let installation_admin = authentication::installation_administrators(
+                fields.sequence("installationAdminPrincipals")?, fields.sequence("installationCreatePrincipals")?,
             )?;
             #[cfg(feature = "multi")]
-            if deployment_admin.is_some() && !flight_sql.as_ref().is_some_and(|flight| flight.port >= 0) {
-                return Err(invalid("Deployment administration grants require an ordinary Flight SQL listener"));
+            if installation_admin.is_some() && !flight_sql.as_ref().is_some_and(|flight| flight.port >= 0) {
+                return Err(invalid("Installation administration grants require an ordinary Flight SQL listener"));
             }
             let tracing = tracing(fields.take("tracer"))?;
             let modules = fields.sequence("modules")?.unwrap_or_default().into_iter().map(module).collect::<Result<_>>()?;
@@ -255,7 +255,7 @@ impl NodeConfiguration {
             };
             Self { playground: false, server, flight_sql,
                 #[cfg(feature = "multi")]
-                deployment_admin,
+                installation_admin,
                 #[cfg(feature = "multi")]
                 adapter_lifecycle: None,
                 #[cfg(feature = "multi")]

@@ -28,7 +28,7 @@ locals {
         advertiseHost = "@ADVERTISE_HOST@"
         # The same required bound every node states: a control process refuses to start without it.
         legalErasureBound = var.storage.legal_erasure_bound
-      }, var.membership == null ? {} : {
+      }, var.cell_accounts == null ? {} : {
         homeAccount = local.account
       }, var.assignment_root == null ? {} : {
         assignmentRoot = one(data.aws_kms_public_key.assignment).public_key

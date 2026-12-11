@@ -11,7 +11,7 @@ use std::{
 
 use rtdb_adapter_api::{cell::v1 as proto, cell_paths, data::v1 as data, status::invalid_request_status};
 use rtdb_cell::{control::ControlPlane, records::{Db, ReservationLimitEdit, ReservationLimitRecord}};
-use rtdb_identity::accounts::{AccountEdit, AccountId, MemberAccount, MemberState};
+use rtdb_identity::accounts::{AccountEdit, AccountId, CellAccount, CellAccountState};
 use rtdb_typed::reservation::{ChargingLimits, StockLimit};
 use rtdb_value::error::{Anomaly, OutcomeEffect};
 use tonic::{
@@ -32,45 +32,45 @@ pub(super) struct CellOperatorService(pub Option<(Arc<ControlPlane>, Option<Acco
 impl CellOperatorService {
     fn configured_accounts(&self, method: &'static str) -> Result<(&ControlPlane, &AccountId), Status> {
         self.0.as_ref().and_then(|(plane, home)| home.as_ref().map(|home| (plane.as_ref(), home)))
-            .ok_or_else(|| unsupported_status(method, "This cell does not manage AWS member accounts"))
+            .ok_or_else(|| unsupported_status(method, "This cell does not manage AWS cell accounts"))
     }
 
-    async fn set(&self, body: proto::SetMemberAccountRequest) -> Result<proto::SetMemberAccountReply, Status> {
-        let (plane, home) = self.configured_accounts("SetMemberAccount")?;
+    async fn set(&self, body: proto::SetCellAccountRequest) -> Result<proto::SetCellAccountReply, Status> {
+        let (plane, home) = self.configured_accounts("SetCellAccount")?;
         let account = AccountId::parse(&body.account_id).map_err(not_applied)?;
-        let state = match proto::MemberAccountState::try_from(body.state) {
-            Ok(proto::MemberAccountState::Open) => MemberState::Open,
-            Ok(proto::MemberAccountState::Closed) => MemberState::Closed,
-            Ok(proto::MemberAccountState::Unspecified) | Err(_) => {
+        let state = match proto::CellAccountState::try_from(body.state) {
+            Ok(proto::CellAccountState::Open) => CellAccountState::Open,
+            Ok(proto::CellAccountState::Closed) => CellAccountState::Closed,
+            Ok(proto::CellAccountState::Unspecified) | Err(_) => {
                 return Err(crate::protocol::status::status_from_refusal(
                     data::Refusal::new(data::refusal::Reason::InvalidRequest(data::Empty {}), RefusalEffect::NotApplied),
-                    "The member account state must be open or closed",
+                    "The cell account state must be open or closed",
                 ));
             }
         };
-        use proto::set_member_account_reply::Outcome;
-        let outcome = plane.desk().set_member_account(home, &account, body.expected_revision, state).await
+        use proto::set_cell_account_reply::Outcome;
+        let outcome = plane.desk().set_cell_account(home, &account, body.expected_revision, state).await
             .map_err(edit_refusal)?;
         let answer = match outcome {
             AccountEdit::Recorded(record) => Outcome::Recorded(encode_record(record)),
-            AccountEdit::Conflict(current) => Outcome::Conflict(proto::MemberAccountConflict { current: current.map(encode_record) }),
+            AccountEdit::Conflict(current) => Outcome::Conflict(proto::CellAccountConflict { current: current.map(encode_record) }),
         };
-        Ok(proto::SetMemberAccountReply { outcome: Some(answer) })
+        Ok(proto::SetCellAccountReply { outcome: Some(answer) })
     }
 
-    async fn get(&self, body: proto::GetMemberAccountRequest) -> Result<proto::GetMemberAccountReply, Status> {
-        let (plane, home) = self.configured_accounts("GetMemberAccount")?;
+    async fn get(&self, body: proto::GetCellAccountRequest) -> Result<proto::GetCellAccountReply, Status> {
+        let (plane, home) = self.configured_accounts("GetCellAccount")?;
         let account = AccountId::parse(&body.account_id).map_err(not_applied)?;
-        let current = plane.desk().get_member_account(home, &account).await.map_err(not_applied)?;
-        Ok(proto::GetMemberAccountReply { current: current.map(encode_record) })
+        let current = plane.desk().get_cell_account(home, &account).await.map_err(not_applied)?;
+        Ok(proto::GetCellAccountReply { current: current.map(encode_record) })
     }
 
-    async fn list(&self, body: proto::ListMemberAccountsRequest) -> Result<proto::ListMemberAccountsReply, Status> {
-        let (plane, home) = self.configured_accounts("ListMemberAccounts")?;
+    async fn list(&self, body: proto::ListCellAccountsRequest) -> Result<proto::ListCellAccountsReply, Status> {
+        let (plane, home) = self.configured_accounts("ListCellAccounts")?;
         let after = body.after_account_id.as_deref().map(AccountId::parse).transpose().map_err(not_applied)?;
-        let page = plane.desk().list_member_accounts(home, after.as_ref(), body.limit).await.map_err(not_applied)?;
-        Ok(proto::ListMemberAccountsReply {
-            accounts: page.accounts.into_iter().map(|(account, record)| proto::MemberAccountEntry {
+        let page = plane.desk().list_cell_accounts(home, after.as_ref(), body.limit).await.map_err(not_applied)?;
+        Ok(proto::ListCellAccountsReply {
+            accounts: page.accounts.into_iter().map(|(account, record)| proto::CellAccountEntry {
                 account_id: account.as_str().to_owned(),
                 record: Some(encode_record(record)),
             }).collect(),
@@ -132,12 +132,12 @@ fn encode_reservation_record(record: ReservationLimitRecord) -> proto::Reservati
     }
 }
 
-fn encode_record(record: MemberAccount) -> proto::MemberAccountRecord {
+fn encode_record(record: CellAccount) -> proto::CellAccountRecord {
     let state = match record.state {
-        MemberState::Open => proto::MemberAccountState::Open,
-        MemberState::Closed => proto::MemberAccountState::Closed,
+        CellAccountState::Open => proto::CellAccountState::Open,
+        CellAccountState::Closed => proto::CellAccountState::Closed,
     };
-    proto::MemberAccountRecord { revision: record.revision.get(), state: state as i32 }
+    proto::CellAccountRecord { revision: record.revision.get(), state: state as i32 }
 }
 
 impl NamedService for CellOperatorService {
@@ -178,12 +178,12 @@ impl Service<http::Request<Body>> for CellOperatorService {
 
     fn call(&mut self, request: http::Request<Body>) -> Self::Future {
         match request.uri().path() {
-            cell_paths::SET_MEMBER_ACCOUNT =>
-                unary!(self.clone(), request, set, proto::SetMemberAccountRequest, proto::SetMemberAccountReply),
-            cell_paths::GET_MEMBER_ACCOUNT =>
-                unary!(self.clone(), request, get, proto::GetMemberAccountRequest, proto::GetMemberAccountReply),
-            cell_paths::LIST_MEMBER_ACCOUNTS =>
-                unary!(self.clone(), request, list, proto::ListMemberAccountsRequest, proto::ListMemberAccountsReply),
+            cell_paths::SET_CELL_ACCOUNT =>
+                unary!(self.clone(), request, set, proto::SetCellAccountRequest, proto::SetCellAccountReply),
+            cell_paths::GET_CELL_ACCOUNT =>
+                unary!(self.clone(), request, get, proto::GetCellAccountRequest, proto::GetCellAccountReply),
+            cell_paths::LIST_CELL_ACCOUNTS =>
+                unary!(self.clone(), request, list, proto::ListCellAccountsRequest, proto::ListCellAccountsReply),
             cell_paths::SET_RESERVATION_LIMITS =>
                 unary!(self.clone(), request, set_reservation_limits, proto::SetReservationLimitsRequest, proto::SetReservationLimitsReply),
             _ => Box::pin(async { Ok(unsupported_status("cell.method", "Unknown cell operator RPC method").into_http()) }),

@@ -53,7 +53,7 @@ locals {
           op => merge(try(statement.Condition[op], {}), try(local.member_conditions[role][op], {}))
         }
       })
-    ] if var.membership != null
+    ] if var.cell_accounts != null
   ])
 }
 

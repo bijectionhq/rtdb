@@ -291,35 +291,36 @@ impl PoolLifecycle {
 }
 
 #[async_trait::async_trait]
-impl crate::admin::deployment::DeploymentLifecycle for PoolLifecycle {
-    async fn create_deployment(&self, request: admin::CreateDeploymentRequest) -> Result<admin::Deployment> {
+impl crate::admin::installation::InstallationLifecycle for PoolLifecycle {
+    async fn create_installation(&self, request: admin::CreateInstallationRequest) -> Result<admin::Installation> {
+        // This subject scopes existing lifecycle receipts.
         let caller = CallerScope::Pool { principal: "deployment".into(), pool: self.pool.clone() };
-        match self.api.create_deployment(&caller, &request).await {
-            Ok(Done::Created(created)) => deployment(request, created),
+        match self.api.create_installation(&caller, &request).await {
+            Ok(Done::Created(created)) => installation(request, created),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(reason) => Err(admin_refusal(&reason)),
         }
     }
 
-    async fn delete_deployment(&self, request: admin::DeleteDeploymentRequest) -> Result<admin::ErasureProof> {
+    async fn delete_installation(&self, request: admin::DeleteInstallationRequest) -> Result<admin::ErasureProof> {
         let caller = CallerScope::Pool { principal: "deployment".into(), pool: self.pool.clone() };
-        match self.api.delete_deployment(&caller, &request).await {
-            Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.deployment, &dropped)),
+        match self.api.delete_installation(&caller, &request).await {
+            Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.installation, &dropped)),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(reason) => Err(admin_refusal(&reason)),
         }
     }
 }
 
-/// The `Deployment` a create answers: the database it created, which is the request's id when it named one.
-fn deployment(request: admin::CreateDeploymentRequest, created: proto::Created) -> Result<admin::Deployment> {
+/// The `Installation` a create answers: the database it created, which is the request's id when it named one.
+fn installation(request: admin::CreateInstallationRequest, created: proto::Created) -> Result<admin::Installation> {
     if request.database_id.as_deref().is_some_and(|id| id != created.database_id.as_ref()) {
         return Err(Anomaly::from_code(crate::errors::CREATED_DATABASE_ID, "The pool created another database than the id asked"));
     }
-    let scope = created.scope.ok_or_else(|| Anomaly::from_code(crate::errors::CREATE_SCOPE, "The created deployment has no serving scope"))?;
-    let reference = scope.r#ref.ok_or_else(|| Anomaly::from_code(crate::errors::CREATE_SCOPE, "The created deployment has no scope reference"))?;
-    Ok(admin::Deployment {
-        deployment: request.deployment,
+    let scope = created.scope.ok_or_else(|| Anomaly::from_code(crate::errors::CREATE_SCOPE, "The created installation has no serving scope"))?;
+    let reference = scope.r#ref.ok_or_else(|| Anomaly::from_code(crate::errors::CREATE_SCOPE, "The created installation has no scope reference"))?;
+    Ok(admin::Installation {
+        installation: request.installation,
         basis: None,
         database_id: created.database_id.to_vec(),
         scope: Some(admin::ServingScope {
@@ -331,8 +332,8 @@ fn deployment(request: admin::CreateDeploymentRequest, created: proto::Created) 
 }
 
 /// The `ErasureProof` a delete answers: the recorded `Dropped`, encoded, and its deadline.
-fn erasure_proof(deployment: String, dropped: &proto::Dropped) -> admin::ErasureProof {
-    admin::ErasureProof { deployment, proof: dropped.encode_to_vec(), unreadable_by_micros: dropped.unreadable_by_micros }
+fn erasure_proof(installation: String, dropped: &proto::Dropped) -> admin::ErasureProof {
+    admin::ErasureProof { installation, proof: dropped.encode_to_vec(), unreadable_by_micros: dropped.unreadable_by_micros }
 }
 
 /// The anomaly an admin call answers for the control process's refusal.
@@ -340,10 +341,10 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
     match reason {
         Reason::NameTaken(taken) => Anomaly::from_code(crate::errors::NAME_TAKEN, format!("{} binds another database", taken.name))
             .with_context("name", taken.name.clone().into()),
-        Reason::KeyConflict(_) => Anomaly::from_code(crate::errors::RETRY_KEY_REUSED, "The database id was asked for another deployment"),
-        Reason::Gone(_) => Anomaly::from_code(crate::errors::DEPLOYMENT_GONE, "The deployment, or the database its id names, no longer exists"),
+        Reason::KeyConflict(_) => Anomaly::from_code(crate::errors::RETRY_KEY_REUSED, "The database id was asked for another installation"),
+        Reason::Gone(_) => Anomaly::from_code(crate::errors::INSTALLATION_GONE, "The installation, or the database its id names, no longer exists"),
         Reason::Unauthorized(_) => Anomaly::from_code(crate::errors::UNAUTHORIZED, "This node's authority does not cover the request"),
-        Reason::Forbidden(_) => Anomaly::from_code(crate::errors::DEPLOYMENT_FORBIDDEN, "The database id is another deployment's, or the deployment is in a pool this node may not administer"),
+        Reason::Forbidden(_) => Anomaly::from_code(crate::errors::INSTALLATION_FORBIDDEN, "The database id is another installation's, or the installation is in a pool this node may not administer"),
         Reason::Unsupported(unsupported) => Anomaly::from_code(crate::errors::POOL_UNSUPPORTED, format!("The pool refused {}", unsupported.feature))
             .with_context("feature", unsupported.feature.clone().into()),
         Reason::LimitExceeded(limit) => Anomaly::from_code(crate::errors::LIMIT_EXCEEDED, format!("The pool refused limit {:?}", limit.kind())),

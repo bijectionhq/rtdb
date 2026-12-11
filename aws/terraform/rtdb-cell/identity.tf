@@ -163,7 +163,7 @@ resource "aws_lambda_function_url" "issuer" {
 # IAM authenticates organization callers. The issuer admits only a caller with an Open account
 # record and a task role in that account's pool namespace.
 resource "aws_lambda_permission" "member_url" {
-  count                  = local.own_identity && var.membership != null ? 1 : 0
+  count                  = local.own_identity && var.cell_accounts != null ? 1 : 0
   statement_id           = "OrganizationFunctionUrl"
   action                 = "lambda:InvokeFunctionUrl"
   function_name          = local.issuer_arn
@@ -173,7 +173,7 @@ resource "aws_lambda_permission" "member_url" {
 }
 
 resource "aws_lambda_permission" "member_invoke" {
-  count                    = local.own_identity && var.membership != null ? 1 : 0
+  count                    = local.own_identity && var.cell_accounts != null ? 1 : 0
   statement_id             = "OrganizationFunctionUrlInvoke"
   action                   = "lambda:InvokeFunction"
   function_name            = local.issuer_arn

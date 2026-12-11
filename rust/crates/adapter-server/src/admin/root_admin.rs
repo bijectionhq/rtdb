@@ -3,7 +3,7 @@
 //! Serves `rtdb.admin.v1` administration of the cell's grant root set (`ReadGrantRoots`, `RegisterGrantRoot`,
 //! `WidenGrantRoot`, `RemoveGrantRoot`) over native tonic HTTP/2 without `arrow-flight`, and opens the operator's
 //! channel to it ([`OperatorRootAdmin`]) under a certificate of the cell's control pool.
-//! The same channel serves `rtdb.cell.v1.Cell` member account reads and edits.
+//! The same channel serves `rtdb.cell.v1.Cell` cell account reads and edits.
 
 use std::{
     convert::Infallible,
@@ -217,7 +217,7 @@ impl OperatorRootAdmin {
     }
 }
 
-/// Opens a channel for the operator RPCs, including the member account reads and edits on `CellClient`.
+/// Opens a channel for the operator RPCs, including the cell account reads and edits on `CellClient`.
 pub async fn connect_operator(
     dialer: &rtdb_cell::peer::Dialer, control: &str,
 ) -> rtdb_value::error::Result<tonic::transport::Channel> {

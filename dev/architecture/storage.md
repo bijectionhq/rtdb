@@ -47,9 +47,9 @@ The family settlement time is the latest witnessed settlement when every member 
 ## Home and serving accounts
 
 The cell home account owns one domain's registers, data objects, key buckets and KMS keys.
-Processes in member accounts use those same resources under pool-role grants constrained by the cell's Organizations OU and the account's own pool namespace.
+Processes in cell accounts use those same resources under pool-role grants constrained by the cell's Organizations OU and the account's own pool namespace.
 The Organizations OU is the account-set condition on direct storage access, so retiring an account removes it from the cell OU after its pools drain and the issuer closes certificate admission.
-The issuer's home register grant reads only the member account family.
+The issuer's home register grant reads only the cell account family.
 The register bucket denies its deletion and reserves conditional writes to the home control role.
 Member nodes, workers and followers retain their distinct write and delete permissions.
 The authoritative home resources keep their existing posture and conditional-write checks, including on the recovery copy.

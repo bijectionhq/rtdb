@@ -6,11 +6,11 @@ pub const ACCOUNT_ID: Code = Code::new(
     "rtdb.identity/account-id",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const MEMBER_ACCOUNT_PAGE_SIZE: Code = Code::new(
+pub const CELL_ACCOUNT_PAGE_SIZE: Code = Code::new(
     "rtdb.identity/member-account-page-size",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const MEMBER_ACCOUNT_RECORD: Code = Code::new(
+pub const CELL_ACCOUNT_RECORD: Code = Code::new(
     "rtdb.identity/member-account-record",
     Kind::Fault(FaultKind::Internal),
 );

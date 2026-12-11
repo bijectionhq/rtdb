@@ -171,14 +171,14 @@ fn a_user_list_grants_databases_per_user() {
 
 #[cfg(feature = "multi")]
 #[test]
-fn deployment_administration_grants_require_explicit_principals_and_flight() {
-    assert!(decode("deploymentAdminPrincipals: [automation]").is_ok());
-    assert!(decode("deploymentAdminPrincipals: [automation]\nflightSql: null").is_err());
-    assert!(decode("deploymentAdminPrincipals: [123]").is_err());
-    assert!(decode("deploymentAdminPrincipals: [' ']").is_err());
-    assert!(decode("deploymentCreatePrincipals: [cell-creator]").is_ok());
-    assert!(decode("deploymentCreatePrincipals: [cell-creator]\nflightSql: null").is_err());
-    assert!(decode("deploymentCreatePrincipals: [123]").is_err());
+fn installation_administration_grants_require_explicit_principals_and_flight() {
+    assert!(decode("installationAdminPrincipals: [automation]").is_ok());
+    assert!(decode("installationAdminPrincipals: [automation]\nflightSql: null").is_err());
+    assert!(decode("installationAdminPrincipals: [123]").is_err());
+    assert!(decode("installationAdminPrincipals: [' ']").is_err());
+    assert!(decode("installationCreatePrincipals: [cell-creator]").is_ok());
+    assert!(decode("installationCreatePrincipals: [cell-creator]\nflightSql: null").is_err());
+    assert!(decode("installationCreatePrincipals: [123]").is_err());
 }
 
 #[cfg(feature = "multi")]

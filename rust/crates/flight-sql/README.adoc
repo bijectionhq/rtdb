@@ -265,18 +265,19 @@ A present `key_ipc`, `before_ipc`, or `after_ipc` cell carries a standalone one-
 Default mode serves the same wire operations on local or shared logs.
 Branch selectors, timed writes and administrative actions require their corresponding feature implementations.
 
-`rtdb.admin.v1.Admin/CreateDeployment` and `/DeleteDeployment` are tonic gRPC calls on the same listener (not Flight actions), served by `rtdb-adapter-server` as the cell's lifecycle create and drop through the node's lifecycle route: the node relays each to the control process, which decides it as it decides `rtdb.cell.v1` `Create` and `Drop`.
-A node without that route, or without a deployment administration grant, refuses both as `unsupported`; the grant-root edits of `rtdb.admin.v1.Admin` run only on the cell control listener.
-An administrator, or a creator for CreateDeployment, needs a verified, unscoped credential and the matching deployment administration grant.
-CreateDeployment bears the database the request's `database_id` names, or one the control process picks, born parked at its tier's default history window, and replies with that id and no basis.
-The control process keeps its decision under a retry key derived from the database id, or from the name when the request names none, so a resent request answers the first one's `Deployment`; once that record has expired after 24 hours, a name that already binds the id answers it too.
-A name that binds another database refuses `rtdb/name-taken`, an id something already holds (a head or a birth root) refuses `rtdb.multi/deployment-forbidden`, an id whose database ended or was disposed refuses `rtdb.multi/deployment-gone`, and an id first asked for under another name refuses `rtdb.multi/retry-key-reused`.
+`rtdb.admin.v1.Admin/CreateInstallation` and `/DeleteInstallation` are tonic gRPC calls on the same listener (not Flight actions), served by `rtdb-adapter-server` as the cell's lifecycle create and drop through the node's lifecycle route: the node relays each to the control process, which decides it as it decides `rtdb.cell.v1` `Create` and `Drop`.
+A node needs the lifecycle route and an installation administration grant to serve either call.
+The grant-root edits of `rtdb.admin.v1.Admin` run only on the cell control listener.
+An administrator, or a creator for CreateInstallation, needs a verified, unscoped credential and the matching installation administration grant.
+CreateInstallation bears the database the request's `database_id` names, or one the control process picks, born parked at its tier's default history window, and replies with that id and no basis.
+The control process keeps its decision under a retry key derived from the database id, or from the name when the request names none, so a resent request answers the first one's `Installation`; once that record has expired after 24 hours, a name that already binds the id answers it too.
+A name that binds another database refuses `rtdb/name-taken`, an id something already holds (a head or a birth root) refuses `rtdb.multi/installation-forbidden`, an id whose database ended or was disposed refuses `rtdb.multi/installation-gone`, and an id first asked for under another name refuses `rtdb.multi/retry-key-reused`.
 Whether an id may be born is judged only from its head, birth root and tombstone, read fresh by the node that creates it, so of two creates racing for one id exactly one is born.
-DeleteDeployment drops the database the name binds; afterwards the name serves nothing, and disposal deletes what no live root reaches.
+DeleteInstallation drops the database the name binds; afterwards the name serves nothing, and disposal deletes what no live root reaches.
 It replies with an `ErasureProof` whose `proof` is the encoded `rtdb.adapter.v1.Dropped`, and whose `unreadable_by_micros` is the drop's legal deadline: the keepers' witnessed time the drop was admitted plus 30 days, as the database's first drop recorded it.
-A resent delete answers the same proof for 24 hours, and refuses `rtdb.multi/deployment-gone` after that.
+A resent delete answers the same proof for 24 hours, and refuses `rtdb.multi/installation-gone` after that.
 Every drop records that deadline before its seal, whether the lifecycle API, an operator or a timer asked for it, and every disposal pass left unfinished within seven days of it raises `rtdb_erasure_drop_unreadable_late_total`.
-DeleteDeployment needs the deployment administration grant, even for a deployment its caller created.
+DeleteInstallation needs the installation administration grant, even when the caller created the installation.
 
 [cols="1,3"]
 |===

@@ -14,7 +14,7 @@ use rtdb_cell::records::{NameRecord, ServingScope};
 use rtdb_cell::registers::Registers;
 use rtdb_adapter_server::cell::lifecycle::PoolLifecycle;
 use rtdb_wire::admin::v1 as admin;
-use rtdb_adapter_server::admin::deployment::DeploymentLifecycle;
+use rtdb_adapter_server::admin::installation::InstallationLifecycle;
 use rtdb_store::register::Pool;
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
@@ -143,9 +143,9 @@ async fn bound(registers: &Registers, pool: &Pool, name: &str) -> Result<Option<
 
 /// Creates `name` in the node's pool. A create another process won first answers the database it bound.
 async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
-    let request = admin::CreateDeploymentRequest { deployment: name.to_owned(), database_id: None };
-    match node.lifecycle.create_deployment(request).await {
-        Ok(deployment) => uuid::Uuid::from_slice(&deployment.database_id).map(DatabaseId::from)
+    let request = admin::CreateInstallationRequest { installation: name.to_owned(), database_id: None };
+    match node.lifecycle.create_installation(request).await {
+        Ok(installation) => uuid::Uuid::from_slice(&installation.database_id).map(DatabaseId::from)
             .map_err(|_| Anomaly::from_code(rtdb_adapter_server::errors::CREATED_DATABASE_ID, "The pool answered a malformed database id")),
         Err(error) if error.is(&Kind::Conflict(ConflictKind::NameTaken)) => bound(&node.registers, node.agent.pool(), name).await?
             .ok_or_else(|| not_served(name, "another pool binds the name")),

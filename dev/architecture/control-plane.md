@@ -477,17 +477,17 @@ The cell root takes no pool and lists none, so a pool's birth or retirement appl
 No cell-wide bucket policy, role policy or resource policy enumerates pools, because S3's 20 KB bucket policy limit would cap the pool count: `rtdb_deploy::iam` renders a grant over every pool as the wildcard pool scope (`rtdb/pool/*/`, `head/*/*`) of the cell's own registers bucket and recognises every pool's node role by the ARN pattern `rtdb.<cell>.*.node`.
 `rtdb_deploy::iam::Root` renders the home register bucket's member grants and the pool roles from the same register declarations.
 Member-side role policies and home-side resource policies both apply to cross-account use.
-Control opens member accounts in one cell-specific Organizations OU as quota headroom requires, in the serving region and regime.
+Control opens cell accounts in one cell-specific Organizations OU as quota headroom requires, in the serving region and regime.
 The cell shares its subnets and pool security groups to those accounts, and each member pool uses a cluster and execution roles in its own account.
 The cell root declares the RAM association with that OU as a dependency of `pool_contract`.
 The process deployment still names the home cell's registers, storage domain, issuer and keepers.
 The launcher translates the task's local Availability Zone name to the home cell's name for the same physical zone.
-Control records account openings and closures through `rtdb.cell.v1.Cell/SetMemberAccount` on its same-cell mTLS operator listener.
-The lifecycle desk reserves the home account and writes one conditional register per member account under `rtdb/cell/<cell>/cell-admin/rtdb-identity/member-account/<account-id>`.
+Control records account openings and closures through `rtdb.cell.v1.Cell/SetCellAccount` on its same-cell mTLS operator listener.
+The lifecycle desk reserves the home account and writes one conditional register per cell account under `rtdb/cell/<cell>/cell-admin/rtdb-identity/member-account/<account-id>`.
 A revision of zero asserts absence.
 Open and Closed records carry positive revisions, and a close leaves a tombstone so any earlier open retry is fenced.
-Control recovers a lost reply through `rtdb.cell.v1.Cell/GetMemberAccount` on the same operator listener, using the current durable revision and state to reconcile the edit.
-`rtdb.cell.v1.Cell/ListMemberAccounts` pages through Open and Closed records in ascending account-id order on that listener, with an exclusive account-id continuation.
+Control recovers a lost reply through `rtdb.cell.v1.Cell/GetCellAccount` on the same operator listener, using the current durable revision and state to reconcile the edit.
+`rtdb.cell.v1.Cell/ListCellAccounts` pages through Open and Closed records in ascending account-id order on that listener, with an exclusive account-id continuation.
 Each returned state and revision comes from its own live register read, with no shared snapshot across entries or pages.
 The issuer's IAM-authenticated function URL delegates to the organization, and the issuer restricts signing to an Open account and that account's `m-<account>-` pool namespace.
 The issuer follows the account register on demand for each eligible member request, including renewal, by a fresh account-key read from home storage.

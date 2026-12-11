@@ -158,10 +158,10 @@ fn the_bucket_denies_every_unconditional_register_or_head_put() {
 }
 
 #[test]
-fn the_issuer_reads_only_the_member_account_family_and_control_cannot_delete_it() {
-    use rtdb_identity::accounts::{AccountId, MemberAccount};
+fn the_issuer_reads_only_the_cell_account_family_and_control_cannot_delete_it() {
+    use rtdb_identity::accounts::{AccountId, CellAccount};
 
-    let key = MemberAccount::key("c1", &AccountId::parse("000011112222").unwrap()).unwrap();
+    let key = CellAccount::key("c1", &AccountId::parse("000011112222").unwrap()).unwrap();
     let resource = format!("{REGISTERS}/registers/{key}");
     let issuer = section(None, "issuer");
     let read = statement(&issuer, "ReadMemberAccount");

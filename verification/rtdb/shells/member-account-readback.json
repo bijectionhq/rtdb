@@ -15,7 +15,7 @@
       ],
       "require": {
         "the operator service consumes the admitted connection queue": "let incoming = ReceiverStream::new\\(incoming\\)\\.map\\(\\|stream\\| Ok::<_, io::Error>\\(OperatorConnection\\(stream\\)\\)\\);",
-        "the operator server registers the member account service": "\\.add_service\\(super::cell_operator::CellOperatorService\\(cell\\)\\)"
+        "the operator server registers the cell account service": "\\.add_service\\(super::cell_operator::CellOperatorService\\(cell\\)\\)"
       }
     },
     {
@@ -23,7 +23,7 @@
         "rust/crates/adapter-server/src/cell/service.rs"
       ],
       "forbid": {
-        "the pool cell service never routes member account operations": "\\b(?:SET_MEMBER_ACCOUNT|GET_MEMBER_ACCOUNT|LIST_MEMBER_ACCOUNTS)\\b"
+        "the pool cell service never routes cell account operations": "\\b(?:SET_CELL_ACCOUNT|GET_CELL_ACCOUNT|LIST_CELL_ACCOUNTS)\\b"
       }
     },
     {
@@ -31,8 +31,8 @@
         "rust/crates/adapter-server/src/admin/cell_operator.rs"
       ],
       "require": {
-        "Get dispatches through the same lifecycle desk as Set": "plane\\.desk\\(\\)\\.get_member_account\\(home, &account\\)\\.await",
-        "List dispatches through the same lifecycle desk as Set": "plane\\.desk\\(\\)\\.list_member_accounts\\(home, after\\.as_ref\\(\\), body\\.limit\\)\\.await"
+        "Get dispatches through the same lifecycle desk as Set": "plane\\.desk\\(\\)\\.get_cell_account\\(home, &account\\)\\.await",
+        "List dispatches through the same lifecycle desk as Set": "plane\\.desk\\(\\)\\.list_cell_accounts\\(home, after\\.as_ref\\(\\), body\\.limit\\)\\.await"
       }
     },
     {
@@ -40,7 +40,7 @@
         "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "Get reads the current durable account register": "self\\.member_account_records\\(home, account\\)\\?\\.current\\(account\\)\\.await"
+        "Get reads the current durable account register": "self\\.cell_account_records\\(home, account\\)\\?\\.current\\(account\\)\\.await"
       }
     },
     {

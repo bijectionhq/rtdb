@@ -2,24 +2,24 @@
 
 use async_trait::async_trait;
 use aws_sdk_s3::operation::get_object::GetObjectError;
-use rtdb_identity::accounts::{AccountId, MemberAccount, MemberAccountSource};
+use rtdb_identity::accounts::{AccountId, CellAccount, CellAccountSource};
 use rtdb_value::error::{Anomaly, Result};
 
 const MAX_ACCOUNT_RECORD_BYTES: i64 = 4096;
 
-pub struct S3MemberAccounts {
+pub struct S3CellAccounts {
     client: aws_sdk_s3::Client,
     bucket: String,
     owner: AccountId,
     cell: String,
 }
 
-impl S3MemberAccounts {
+impl S3CellAccounts {
     pub fn new(client: aws_sdk_s3::Client, bucket: String, owner: AccountId, cell: String) -> Self {
         Self { client, bucket, owner, cell }
     }
 
-    async fn confirm_absent(&self, key: &str) -> Result<Option<MemberAccount>> {
+    async fn confirm_absent(&self, key: &str) -> Result<Option<CellAccount>> {
         // With family-scoped list access, S3 can report a missing object as AccessDenied.
         // Confirm absence using just this account's key. An unreadable record is unavailable.
         let page = self.client.list_objects_v2()
@@ -33,14 +33,14 @@ impl S3MemberAccounts {
         if page.contents().is_empty() && page.is_truncated() == Some(false) {
             return Ok(None);
         }
-        Err(unavailable("The member account record could not be read"))
+        Err(unavailable("The cell account record could not be read"))
     }
 }
 
 #[async_trait]
-impl MemberAccountSource for S3MemberAccounts {
-    async fn current(&self, account: &AccountId) -> Result<Option<MemberAccount>> {
-        let key = format!("{}/{}", rtdb_blob::REGISTER_SPACE_PREFIX, MemberAccount::key(&self.cell, account)?);
+impl CellAccountSource for S3CellAccounts {
+    async fn current(&self, account: &AccountId) -> Result<Option<CellAccount>> {
+        let key = format!("{}/{}", rtdb_blob::REGISTER_SPACE_PREFIX, CellAccount::key(&self.cell, account)?);
         let object = match self.client.get_object()
             .bucket(&self.bucket)
             .expected_bucket_owner(self.owner.as_str())
@@ -56,10 +56,10 @@ impl MemberAccountSource for S3MemberAccounts {
             Err(error) => return Err(unavailable(error.to_string())),
         };
         if !matches!(object.content_length(), Some(1..=MAX_ACCOUNT_RECORD_BYTES)) {
-            return Err(unavailable("Invalid member account record size"));
+            return Err(unavailable("Invalid cell account record size"));
         }
         let bytes = object.body.collect().await.map_err(|error| unavailable(error.to_string()))?.into_bytes();
-        Ok(Some(MemberAccount::decode(&bytes)?))
+        Ok(Some(CellAccount::decode(&bytes)?))
     }
 }
 

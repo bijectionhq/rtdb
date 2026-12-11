@@ -26,7 +26,7 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `image` | The `rtdb` image the ingress runs, by digest.
 | `vpc_id`, `private_subnet_ids` | Where the cell's tasks, every pool's included, run.
 | `recovery_region` | The storage domain's recovery region (`aws.replica`).
-| `membership` | Optional cell-specific Organizations OU path and the Organizations management account that owns it.
+| `cell_accounts` | Optional cell-specific Organizations OU path and the Organizations management account that owns it.
 | `identity` | Optional: an existing issuance function, in this account, and the cell's CA.
 | `ca`, `issuer`, `issuer_log_retention_days` | The module's own CA and the issuance function's zip, when `identity` is null.
 | `issuer_https_ca_pem` | The pinned HTTPS trust anchors for the issuance function URL.
@@ -71,7 +71,7 @@ Pools are scoped structurally instead:
 
 * A pool's task roles are named `rtdb.<cell>.<pool>.node`, `.worker` and `.follower`; the registers bucket policy recognises every pool's node role by the ARN pattern `rtdb.<cell>.*.node` (pool names hold no dot).
 * A cell-wide grant over every pool is the wildcard pool scope of the cell's own registers bucket: `registers/rtdb/pool/*/…`, `head/*/*`, `retry/*/v3/*`, and `due-signing/v1/<cell>/*` in each key bucket.
-* The issuer maps ECS task roles in the home account and admitted member accounts to pool certificates.
+* The issuer maps ECS task roles in the home account and admitted cell accounts to pool certificates.
 * Member pools use names of the form `m-<account>-<name>`.
 * The organization-scoped function URL authenticates callers with IAM, and the issuer admits member roles through the durable account register.
 * Security group rules name process roles, never pools: every pool's tasks join the cell's node, worker or follower group.
@@ -81,20 +81,20 @@ Pools are scoped structurally instead:
 The member statements use the task role's `rtdb_pool` tag where the pool root would use its own pool name.
 `cargo test -p rtdb-deploy` fails when the checked-in template differs from the rendering.
 
-== Member accounts
+== Cell accounts
 
-Control opens serving accounts in the cell's region and residency regime as quota headroom requires.
-Configure `membership.organization_path` with the exact path of the dedicated leaf OU and `membership.organization_management_account_id` with the Organizations management account.
+Control opens cell accounts in the cell's region and residency regime as quota headroom requires.
+Configure `cell_accounts.organization_path` with the exact path of the dedicated leaf OU and `cell_accounts.organization_management_account_id` with the Organizations management account.
 Enable AWS RAM sharing within the organization so the home cell can share its existing pool subnets and security groups with that OU.
 The `pool_contract` output depends on the OU's RAM association as well as the subnet and security-group associations.
 Keep the OU dedicated to accounts managed by this cell, since OU placement is the account-set test for direct S3 and KMS access.
 The direct resource grants also bind the pool tag to `m-<account>-*` and to its named process role.
 
-After provisioning a member in the OU, Control calls `rtdb.cell.v1.Cell/SetMemberAccount` with that account, state Open, and its expected revision (zero for a new account).
-Use a certificate of the same cell's control pool on the control listener's HTTP/2 ALPN.
+After provisioning a cell account in the OU, Bijection Control's executor calls `rtdb.cell.v1.Cell/SetCellAccount` with the same twelve-digit AWS account id, state Open, and its expected revision (zero for a new account).
+The executor uses a certificate of the same RTDB cell's control pool on the control listener's HTTP/2 ALPN.
 A repeated applied request returns its recorded revision while that state holds, and a conflicting request returns the current record to let Control reconcile.
-If the reply is lost, call `rtdb.cell.v1.Cell/GetMemberAccount` with the account id over the same operator listener and reconcile the current revision and state with the intended edit.
-Use `rtdb.cell.v1.Cell/ListMemberAccounts` on that listener to recover the inventory of Open and Closed accounts.
+If the reply is lost, call `rtdb.cell.v1.Cell/GetCellAccount` with the account id over the same operator listener and reconcile the current revision and state with the intended edit.
+Use `rtdb.cell.v1.Cell/ListCellAccounts` on that listener to recover the inventory of Open and Closed accounts.
 The list defaults to 100 accounts per page and allows at most 256.
 Pass the returned `next_after_account_id` as `after_account_id` to continue in strictly ascending account-id order.
 Revisions belong to each account, and the list can observe edits made during pagination.
@@ -106,7 +106,7 @@ Drain a retiring member's pools while they can still renew.
 Publish Closed to stop admission at the issuer, then remove the account from the cell OU to withdraw direct resource and network access.
 Certificates already issued remain valid through their expiry under the cell CA.
 The domain's data, keys, registers and issuance authority remain in the home account, including the recovery key copy.
-A supplied issuer and its resource policy must honor the same home-account and durable member-account admission contract.
+A supplied issuer and its resource policy must honor the same home-account and durable cell-account admission contract.
 
 == Processes
 
@@ -140,7 +140,9 @@ Choose the initial pool names as part of commissioning the cell, and pass their 
 After applying the cell root, apply each corresponding pool root with that name as its `pool` input and the cell's unchanged `pool_contract` as its `cell` input.
 Choose an image with the release capability `cell.genesis-databases` when declaring databases.
 
-The module names each database `genesis.<pool_class>.<role>` and allocates its UUID once in Terraform state, keyed by the role and pool class.
+The module reports databases by `<role>/<pool_class>`, using the `cell` and `installation` class names.
+It allocates each UUID once in Terraform state and names the database `genesis.<namespace>.<role>`.
+The fixed namespaces are `cell` and `tenant` respectively, preserving the UUID resource addresses and commissioned database names.
 Keep the Terraform state and the genesis declarations for the lifetime of the cell.
 The module passes the output's exact UUIDs, names and initial pools to the control process through `process.control.genesisDatabases`.
 Terraform outputs describe what control will commission.

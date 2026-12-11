@@ -5,8 +5,8 @@
         "aws/terraform/rtdb-cell/members.tf"
       ],
       "require": {
-        "storage membership is scoped to the cell OU": "\"ForAnyValue:StringEquals\"\\ =\\ \\{\\ \"aws:PrincipalOrgPaths\"\\ =\\ var\\.membership\\.organization_path\\ \\}",
-        "the pool tag is scoped to the authenticated member account": "StringLike\\ =\\ \\{\\ \"aws:PrincipalTag/rtdb_pool\"\\ =\\ \"m\\-\\$\\$\\{aws:PrincipalAccount\\}\\-\\*\"\\ \\}",
+        "storage membership is scoped to the cell OU": "\"ForAnyValue:StringEquals\"\\ =\\ \\{\\ \"aws:PrincipalOrgPaths\"\\ =\\ var\\.cell_accounts\\.organization_path\\ \\}",
+        "the pool tag is scoped to the authenticated cell account": "StringLike\\ =\\ \\{\\ \"aws:PrincipalTag/rtdb_pool\"\\ =\\ \"m\\-\\$\\$\\{aws:PrincipalAccount\\}\\-\\*\"\\ \\}",
         "member grants bind the tagged pool to its process role ARN": "ArnLike\\ =\\ \\{\\ \"aws:PrincipalArn\"\\ =\\ \"arn:\\$\\{local\\.partition\\}:iam::\\*:role/rtdb\\.\\$\\{var\\.cell\\}\\.\\$\\{local\\.pool_tag\\}\\.\\$\\{role\\}\"\\ \\}"
       }
     },
@@ -26,7 +26,7 @@
       ],
       "require": {
         "only the home account can obtain the control certificate": "\\[\"rtdb\",\\ cell,\\ \"control\"\\]\\ if\\ home\\ =>",
-        "the issuer rejects another accounts pool namespace": "if\\ \\(home\\ \\&\\&\\ member_account\\.is_some\\(\\)\\)\\ \\|\\|\\ \\(!home\\ \\&\\&\\ member_account\\ !=\\ Some\\(account\\)\\)\\ \\{"
+        "the issuer rejects another accounts pool namespace": "if\\ \\(home\\ \\&\\&\\ cell_account\\.is_some\\(\\)\\)\\ \\|\\|\\ \\(!home\\ \\&\\&\\ cell_account\\ !=\\ Some\\(account\\)\\)\\ \\{"
       }
     }
   ]

@@ -1,15 +1,15 @@
-//! The passive tonic gRPC service `rtdb.admin.v1.Admin` on the pool's one HTTP/2 listener (Pass N §3.3): deployment
+//! The passive tonic gRPC service `rtdb.admin.v1.Admin` on the pool's one HTTP/2 listener (Pass N §3.3): installation
 //! creation and deletion through the cell's lifecycle route, behind the shared admission
 //! ([`rtdb_grpc::admission`]). Its client is [`rtdb_adapter_api::AdminClient`].
 //!
-//! Each call is authorized by the host's deployment administration grant ([`DeploymentAdminAuthority`]) before it
+//! Each call is authorized by the host's installation administration grant ([`InstallationAdminAuthority`]) before it
 //! reaches the cell. The grant-root reads and edits the package also declares run only on the cell control listener
 //! ([`root_admin`]), so this listener answers them `UNIMPLEMENTED`.
 
 pub mod root_admin;
 mod cell_operator;
 
-pub mod deployment;
+pub mod installation;
 pub mod grant_roots;
 
 use std::{
@@ -21,7 +21,7 @@ use std::{
 };
 
 use rtdb_auth::Principal;
-use crate::admin::deployment::{DeploymentAdminAction, DeploymentAdminAuthority, DeploymentLifecycle as _, deployment_id};
+use crate::admin::installation::{InstallationAdminAction, InstallationAdminAuthority, InstallationLifecycle as _, database_id};
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
 use rtdb_wire::admin::v1 as proto;
 use rtdb_adapter_api::admin_paths;
@@ -43,13 +43,13 @@ const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
-/// What the deployment administration drives; an absent part refuses its calls `Unsupported`.
+/// What the installation administration drives; an absent part refuses its calls `Unsupported`.
 #[derive(Clone, Default)]
 pub struct AdminRoutes {
-    /// The cell lifecycle route a deployment is created and dropped through.
+    /// The cell lifecycle route used to create and drop installations.
     pub lifecycle: Option<Arc<PoolLifecycle>>,
-    /// The host's deployment administration grant.
-    pub authority: Option<Arc<dyn DeploymentAdminAuthority<Principal>>>,
+    /// The host's installation administration grant.
+    pub authority: Option<Arc<dyn InstallationAdminAuthority<Principal>>>,
 }
 
 /// The passive tonic service of `rtdb.admin.v1.Admin`. The listener serves it only behind its admission
@@ -63,30 +63,30 @@ impl AdminService {
     }
 
     /// The lifecycle route, once the host's grant admits `action` for the call's principal.
-    fn admit(&self, admitted: &Admitted, action: DeploymentAdminAction<'_>) -> Result<Arc<PoolLifecycle>, Status> {
+    fn admit(&self, admitted: &Admitted, action: InstallationAdminAction<'_>) -> Result<Arc<PoolLifecycle>, Status> {
         let authority = self.0.authority.as_ref()
-            .ok_or_else(|| unsupported_status("admin.deployments", "Deployment administration is not granted on this listener"))?;
+            .ok_or_else(|| unsupported_status("admin.installations", "Installation administration is not granted on this listener"))?;
         authority.authorize(admitted.principal(), action).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
         self.0.lifecycle.clone()
-            .ok_or_else(|| unsupported_status("admin.deployments", "The cell lifecycle is not served on this listener"))
+            .ok_or_else(|| unsupported_status("admin.installations", "The cell lifecycle is not served on this listener"))
     }
 
-    async fn create_deployment(&self, request: Request<proto::CreateDeploymentRequest>) -> Result<Response<proto::Deployment>, Status> {
+    async fn create_installation(&self, request: Request<proto::CreateInstallationRequest>) -> Result<Response<proto::Installation>, Status> {
         let admitted = Admitted::of(&request)?;
         let request = request.into_inner();
-        let lifecycle = self.admit(&admitted, DeploymentAdminAction::Create { deployment: &request.deployment })?;
-        request.database_id.as_deref().map(deployment_id).transpose()?;
-        let created = admitted.cancellation().run_until_cancelled(lifecycle.create_deployment(request)).await
+        let lifecycle = self.admit(&admitted, InstallationAdminAction::Create { installation: &request.installation })?;
+        request.database_id.as_deref().map(database_id).transpose()?;
+        let created = admitted.cancellation().run_until_cancelled(lifecycle.create_installation(request)).await
             .ok_or_else(|| cancelled_status(RefusalEffect::MayHaveApplied))?
             .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
         Ok(Response::new(created))
     }
 
-    async fn delete_deployment(&self, request: Request<proto::DeleteDeploymentRequest>) -> Result<Response<proto::ErasureProof>, Status> {
+    async fn delete_installation(&self, request: Request<proto::DeleteInstallationRequest>) -> Result<Response<proto::ErasureProof>, Status> {
         let admitted = Admitted::of(&request)?;
         let request = request.into_inner();
-        let lifecycle = self.admit(&admitted, DeploymentAdminAction::Delete { deployment: &request.deployment })?;
-        let proof = admitted.cancellation().run_until_cancelled(lifecycle.delete_deployment(request)).await
+        let lifecycle = self.admit(&admitted, InstallationAdminAction::Delete { installation: &request.installation })?;
+        let proof = admitted.cancellation().run_until_cancelled(lifecycle.delete_installation(request)).await
             .ok_or_else(|| cancelled_status(RefusalEffect::MayHaveApplied))?
             .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
         Ok(Response::new(proof))
@@ -100,7 +100,7 @@ impl NamedService for AdminService {
 impl AdmittedRoutes for AdminService {
     fn route(path: &str) -> Option<Route> {
         match path {
-            admin_paths::CREATE_DEPLOYMENT | admin_paths::DELETE_DEPLOYMENT => Some(Route::Ordinary),
+            admin_paths::CREATE_INSTALLATION | admin_paths::DELETE_INSTALLATION => Some(Route::Ordinary),
             _ => None,
         }
     }
@@ -156,10 +156,10 @@ impl Service<http::Request<Body>> for AdminService {
     fn call(&mut self, request: http::Request<Body>) -> Self::Future {
         let service = self.clone();
         match request.uri().path() {
-            admin_paths::CREATE_DEPLOYMENT =>
-                unary!(service, request, create_deployment, proto::CreateDeploymentRequest, proto::Deployment),
-            admin_paths::DELETE_DEPLOYMENT =>
-                unary!(service, request, delete_deployment, proto::DeleteDeploymentRequest, proto::ErasureProof),
+            admin_paths::CREATE_INSTALLATION =>
+                unary!(service, request, create_installation, proto::CreateInstallationRequest, proto::Installation),
+            admin_paths::DELETE_INSTALLATION =>
+                unary!(service, request, delete_installation, proto::DeleteInstallationRequest, proto::ErasureProof),
             path => {
                 let answer = unimplemented(path);
                 Box::pin(async move { Ok(answer) })
@@ -173,9 +173,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_deployment_rpcs_are_admitted_on_the_pool_listener() {
-        assert_eq!(AdminService::route(admin_paths::CREATE_DEPLOYMENT), Some(Route::Ordinary));
-        assert_eq!(AdminService::route(admin_paths::DELETE_DEPLOYMENT), Some(Route::Ordinary));
+    fn only_the_installation_rpcs_are_admitted_on_the_pool_listener() {
+        assert_eq!(AdminService::route(admin_paths::CREATE_INSTALLATION), Some(Route::Ordinary));
+        assert_eq!(AdminService::route(admin_paths::DELETE_INSTALLATION), Some(Route::Ordinary));
         for path in [
             admin_paths::READ_GRANT_ROOTS, admin_paths::REGISTER_GRANT_ROOT, admin_paths::REMOVE_GRANT_ROOT,
             admin_paths::WIDEN_GRANT_ROOT,

@@ -30,7 +30,7 @@ Known gaps, shared with Logkeeper: an established connection is not closed when 
 A node presents that same identity to its clients: `NodeIdentity::client_listener_config` resolves the current chain at each handshake, with optional possession-only client authentication and no session resumption.
 AWS IAM attests the caller's task role and account.
 The home account alone may name Control, and a member role must name a pool in its own account namespace.
-The issuer reads the caller's durable member account record before issuing or renewing and proceeds only when it observes Open.
+The issuer reads the caller's durable cell account record before issuing or renewing and proceeds only when it observes Open.
 Closure affects subsequent admission observations, and a previously issued certificate expires under the usual certificate lifetime.
 
 A certificate names `{node, cell, pool}` and, for a read follower alone, its role (`rtdb_identity::PoolRole`, `urn:rtdb:role:follower`); the issuance function decides the role from the caller's task role, so no process takes it from its configuration (Pass M; the deploy lane reverses the "never a role" rule for this one role, recorded in DEVIATIONS).

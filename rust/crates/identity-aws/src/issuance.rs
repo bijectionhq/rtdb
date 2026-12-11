@@ -3,7 +3,7 @@ use std::{sync::Arc, time::SystemTime};
 use base64::Engine;
 use rtdb_identity::{
     CONTROL_POOL, Certificate, NodeSubject, PoolAddress, PoolRole,
-    accounts::{AccountId, MemberAccountSource, MemberState},
+    accounts::{AccountId, CellAccountSource, CellAccountState},
     issuance::{CertificateAuthority, Issuance, PlatformAttestation},
 };
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, names::NodeId};
@@ -11,13 +11,13 @@ use uuid::Uuid;
 
 pub struct AwsAttestation {
     account: AccountId,
-    members: Arc<dyn MemberAccountSource>,
+    members: Arc<dyn CellAccountSource>,
     cell: String,
     reserved_pool: Option<&'static str>,
 }
 
 impl AwsAttestation {
-    pub fn new(account: AccountId, members: Arc<dyn MemberAccountSource>, cell: impl Into<String>, reserved_pool: Option<&'static str>) -> Self {
+    pub fn new(account: AccountId, members: Arc<dyn CellAccountSource>, cell: impl Into<String>, reserved_pool: Option<&'static str>) -> Self {
         Self { account, members, cell: cell.into(), reserved_pool }
     }
 }
@@ -53,11 +53,11 @@ impl PlatformAttestation for AwsAttestation {
         if cell != self.cell {
             return Err(forbidden("The caller's role belongs to another cell"));
         }
-        let member_account = pool.strip_prefix("m-")
+        let cell_account = pool.strip_prefix("m-")
             .and_then(|name| name.split_once('-'))
             .filter(|(owner, name)| owner.len() == 12 && owner.bytes().all(|byte| byte.is_ascii_digit()) && !name.is_empty())
             .map(|(owner, _)| owner);
-        if (home && member_account.is_some()) || (!home && member_account != Some(account)) {
+        if (home && cell_account.is_some()) || (!home && cell_account != Some(account)) {
             return Err(forbidden("The caller's account does not own the pool namespace"));
         }
         let scope = PoolAddress::new(cell, pool).map_err(|_| forbidden("The caller's role names an invalid cell or pool"))?;
@@ -65,7 +65,7 @@ impl PlatformAttestation for AwsAttestation {
         if !home {
             let account = AccountId::parse(account).map_err(|_| forbidden("Malformed caller account"))?;
             let current = self.members.current(&account).await?;
-            if !current.is_some_and(|record| record.state == MemberState::Open) {
+            if !current.is_some_and(|record| record.state == CellAccountState::Open) {
                 return Err(forbidden("The caller's account is outside the cell"));
             }
         }
@@ -217,7 +217,7 @@ mod tests {
         let other = "333344445555";
         let (records, issuance) = attestation();
         for id in [account, other] {
-            records.set(&AccountId::parse(id).unwrap(), 0, MemberState::Open).await.unwrap();
+            records.set(&AccountId::parse(id).unwrap(), 0, CellAccountState::Open).await.unwrap();
         }
         let pool = "m-222233334444-app";
         let role = format!("rtdb.cell-a.{pool}.follower");
@@ -315,11 +315,11 @@ mod tests {
         let account = AccountId::parse("222233334444").unwrap();
         let arn = caller_in(account.as_str(), "rtdb.cell-a.m-222233334444-app.node");
         assert_eq!(issuance.subject(&arn).await.unwrap_err().category(), AnomalyCategory::Forbidden);
-        records.set(&account, 0, MemberState::Open).await.unwrap();
+        records.set(&account, 0, CellAccountState::Open).await.unwrap();
         assert!(issuance.subject(&arn).await.is_ok());
-        records.set(&account, 1, MemberState::Closed).await.unwrap();
+        records.set(&account, 1, CellAccountState::Closed).await.unwrap();
         assert_eq!(issuance.subject(&arn).await.unwrap_err().category(), AnomalyCategory::Forbidden);
-        records.set(&account, 2, MemberState::Open).await.unwrap();
+        records.set(&account, 2, CellAccountState::Open).await.unwrap();
         assert!(issuance.subject(&arn).await.is_ok());
     }
 
@@ -328,8 +328,8 @@ mod tests {
         struct Unavailable;
 
         #[async_trait::async_trait]
-        impl MemberAccountSource for Unavailable {
-            async fn current(&self, _: &AccountId) -> Result<Option<rtdb_identity::accounts::MemberAccount>> {
+        impl CellAccountSource for Unavailable {
+            async fn current(&self, _: &AccountId) -> Result<Option<rtdb_identity::accounts::CellAccount>> {
                 Err(super::super::unavailable(crate::errors::ISSUANCE, "account view unavailable"))
             }
         }

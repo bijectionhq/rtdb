@@ -111,12 +111,12 @@ impl LifecycleApi {
         }
     }
 
-    pub(super) async fn create_deployment(
+    pub(super) async fn create_installation(
         &self,
         caller: &CallerScope,
-        request: &admin::CreateDeploymentRequest,
+        request: &admin::CreateInstallationRequest,
     ) -> Reply<Done> {
-        let name = DatabaseName::parse(&request.deployment).map_err(|e| refusal(&e))?;
+        let name = DatabaseName::parse(&request.installation).map_err(|e| refusal(&e))?;
         let planned = match request.database_id.as_deref() {
             Some(bytes) => chosen_id(bytes).map_err(|e| refusal(&e))?,
             None => Db(uuid::Uuid::new_v4()),
@@ -137,12 +137,12 @@ impl LifecycleApi {
         }
     }
 
-    pub(super) async fn delete_deployment(
+    pub(super) async fn delete_installation(
         &self,
         caller: &CallerScope,
-        request: &admin::DeleteDeploymentRequest,
+        request: &admin::DeleteInstallationRequest,
     ) -> Reply<Done> {
-        let name = DatabaseName::parse(&request.deployment).map_err(|e| refusal(&e))?;
+        let name = DatabaseName::parse(&request.installation).map_err(|e| refusal(&e))?;
         let db = match self.desk.records().name(&self.pool, name.as_str()).await.map_err(|e| refusal(&e))? {
             Some(observed) => match observed.value {
                 NameRecord::Bound { db, .. } | NameRecord::Dropped { db, .. } => db,
@@ -746,7 +746,7 @@ fn chosen_id(bytes: &[u8]) -> Result<Db> {
         .ok()
         .filter(|id| !id.is_nil())
         .map(Db)
-        .ok_or_else(|| Anomaly::from_code(crate::errors::DATABASE_ID, "A deployment's database id is 16 nonzero bytes"))
+        .ok_or_else(|| Anomaly::from_code(crate::errors::DATABASE_ID, "A installation's database id is 16 nonzero bytes"))
 }
 
 fn wire(db: Db) -> Bytes {

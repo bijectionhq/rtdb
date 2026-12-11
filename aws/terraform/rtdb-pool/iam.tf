@@ -49,10 +49,10 @@ resource "aws_iam_role_policy" "member_node_secret" {
       Effect   = "Allow"
       Action   = strcontains(local.node_secret_arn, ":secretsmanager:") ? "secretsmanager:GetSecretValue" : "ssm:GetParameters"
       Resource = local.node_secret_arn
-    }], length(var.member_secrets_kms_key_arns) == 0 ? [] : [{
+    }], length(var.cell_account_secrets_kms_key_arns) == 0 ? [] : [{
       Effect   = "Allow"
       Action   = "kms:Decrypt"
-      Resource = sort(tolist(var.member_secrets_kms_key_arns))
+      Resource = sort(tolist(var.cell_account_secrets_kms_key_arns))
     }])
   })
 }

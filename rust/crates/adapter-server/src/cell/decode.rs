@@ -967,7 +967,7 @@ mod tests {
             database_id: database_id.clone(),
             retry_key: retry_key.clone(),
             name: "orders".into(),
-            pool_class: "tenant".into(),
+            pool_class: "installation".into(),
             class: proto::DatabaseClass::Ledger.into(),
             window_micros: Some(23),
             grants: vec!["alice".into(), "bob".into(), "alice".into()],
@@ -982,7 +982,7 @@ mod tests {
         assert_eq!(decoded.placement.database, database);
         assert_eq!(decoded.retry_key, retry_key);
         assert_eq!(decoded.placement.name.as_str(), "orders");
-        assert_eq!(decoded.placement.pool_class, PoolClass::parse("tenant").unwrap());
+        assert_eq!(decoded.placement.pool_class, PoolClass::parse("installation").unwrap());
         assert_eq!(decoded.placement.class, DatabaseClass::Ledger);
         assert_eq!(decoded.placement.history_window, Some(Duration::from_micros(23)));
         assert_eq!(decoded.placement.principals, BTreeSet::from(["alice".into(), "bob".into()]));

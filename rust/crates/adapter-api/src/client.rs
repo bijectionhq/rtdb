@@ -1,4 +1,4 @@
-//! The client-facing gRPC contract of `rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1`'s deployment administration
+//! The client-facing gRPC contract of `rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1`'s installation administration
 //! (Pass N §3.3, DEVIATIONS item 10).
 //!
 //! The services are tonic gRPC on one HTTP/2 connection per pool, routed by path.
@@ -55,9 +55,9 @@ pub mod cell_paths {
     pub const RESTORE_CHAIN: &str = "/rtdb.cell.v1.Cell/RestoreChain";
     pub const FORK_FILTER_OPENING: &str = "/rtdb.cell.v1.Cell/ForkFilterOpening";
     pub const GRANT_ROOTS: &str = "/rtdb.cell.v1.Cell/GrantRoots";
-    pub const SET_MEMBER_ACCOUNT: &str = "/rtdb.cell.v1.Cell/SetMemberAccount";
-    pub const GET_MEMBER_ACCOUNT: &str = "/rtdb.cell.v1.Cell/GetMemberAccount";
-    pub const LIST_MEMBER_ACCOUNTS: &str = "/rtdb.cell.v1.Cell/ListMemberAccounts";
+    pub const SET_CELL_ACCOUNT: &str = "/rtdb.cell.v1.Cell/SetCellAccount";
+    pub const GET_CELL_ACCOUNT: &str = "/rtdb.cell.v1.Cell/GetCellAccount";
+    pub const LIST_CELL_ACCOUNTS: &str = "/rtdb.cell.v1.Cell/ListCellAccounts";
     pub const SET_RESERVATION_LIMITS: &str = "/rtdb.cell.v1.Cell/SetReservationLimits";
     pub const ROTATE_GRANT_ROOT: &str = "/rtdb.cell.v1.Cell/RotateGrantRoot";
     pub const FEED_POSITION: &str = "/rtdb.cell.v1.Cell/FeedPosition";
@@ -90,8 +90,8 @@ pub mod cell_paths {
 /// gRPC paths of `rtdb.admin.v1.Admin`.
 pub mod admin_paths {
     pub const SERVICE: &str = "rtdb.admin.v1.Admin";
-    pub const CREATE_DEPLOYMENT: &str = "/rtdb.admin.v1.Admin/CreateDeployment";
-    pub const DELETE_DEPLOYMENT: &str = "/rtdb.admin.v1.Admin/DeleteDeployment";
+    pub const CREATE_INSTALLATION: &str = "/rtdb.admin.v1.Admin/CreateInstallation";
+    pub const DELETE_INSTALLATION: &str = "/rtdb.admin.v1.Admin/DeleteInstallation";
     pub const READ_GRANT_ROOTS: &str = "/rtdb.admin.v1.Admin/ReadGrantRoots";
     pub const REGISTER_GRANT_ROOT: &str = "/rtdb.admin.v1.Admin/RegisterGrantRoot";
     pub const REMOVE_GRANT_ROOT: &str = "/rtdb.admin.v1.Admin/RemoveGrantRoot";
@@ -249,9 +249,9 @@ where
     unary!(restore_chain, cell_paths::RESTORE_CHAIN, cell::RestoreChainRequest, cell::RestoreChainReply);
     unary!(fork_filter_opening, cell_paths::FORK_FILTER_OPENING, cell::ForkFilterOpeningRequest, cell::ForkFilterOpeningReply);
     unary!(grant_roots, cell_paths::GRANT_ROOTS, cell::GrantRootsRequest, cell::GrantRootsReply);
-    unary!(set_member_account, cell_paths::SET_MEMBER_ACCOUNT, cell::SetMemberAccountRequest, cell::SetMemberAccountReply);
-    unary!(get_member_account, cell_paths::GET_MEMBER_ACCOUNT, cell::GetMemberAccountRequest, cell::GetMemberAccountReply);
-    unary!(list_member_accounts, cell_paths::LIST_MEMBER_ACCOUNTS, cell::ListMemberAccountsRequest, cell::ListMemberAccountsReply);
+    unary!(set_cell_account, cell_paths::SET_CELL_ACCOUNT, cell::SetCellAccountRequest, cell::SetCellAccountReply);
+    unary!(get_cell_account, cell_paths::GET_CELL_ACCOUNT, cell::GetCellAccountRequest, cell::GetCellAccountReply);
+    unary!(list_cell_accounts, cell_paths::LIST_CELL_ACCOUNTS, cell::ListCellAccountsRequest, cell::ListCellAccountsReply);
     unary!(set_reservation_limits, cell_paths::SET_RESERVATION_LIMITS, cell::SetReservationLimitsRequest, cell::SetReservationLimitsReply);
     unary!(rotate_grant_root, cell_paths::ROTATE_GRANT_ROOT, cell::RotateGrantRootRequest, cell::RotateGrantRootReply);
     unary!(feed_position, cell_paths::FEED_POSITION, cell::FeedPositionRequest, cell::FeedPositionReply);
@@ -302,7 +302,7 @@ where
 }
 
 client!(
-    /// The client of `rtdb.admin.v1.Admin`'s deployment administration, on a pool's listener. The grant-root reads
+    /// The client of `rtdb.admin.v1.Admin`'s installation administration, on a pool's listener. The grant-root reads
     /// and edits the package also declares are [`RootAdminClient`]'s.
     AdminClient
 );
@@ -314,8 +314,8 @@ where
     T::ResponseBody: Body<Data = Bytes> + Send + 'static,
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
-    unary!(create_deployment, admin_paths::CREATE_DEPLOYMENT, admin::CreateDeploymentRequest, admin::Deployment);
-    unary!(delete_deployment, admin_paths::DELETE_DEPLOYMENT, admin::DeleteDeploymentRequest, admin::ErasureProof);
+    unary!(create_installation, admin_paths::CREATE_INSTALLATION, admin::CreateInstallationRequest, admin::Installation);
+    unary!(delete_installation, admin_paths::DELETE_INSTALLATION, admin::DeleteInstallationRequest, admin::ErasureProof);
 }
 
 client!(
@@ -408,9 +408,9 @@ mod tests {
         client.restore_chain(cell::RestoreChainRequest::default()).await.unwrap_err();
         client.fork_filter_opening(cell::ForkFilterOpeningRequest::default()).await.unwrap_err();
         client.grant_roots(cell::GrantRootsRequest::default()).await.unwrap_err();
-        client.set_member_account(cell::SetMemberAccountRequest::default()).await.unwrap_err();
-        client.get_member_account(cell::GetMemberAccountRequest::default()).await.unwrap_err();
-        client.list_member_accounts(cell::ListMemberAccountsRequest::default()).await.unwrap_err();
+        client.set_cell_account(cell::SetCellAccountRequest::default()).await.unwrap_err();
+        client.get_cell_account(cell::GetCellAccountRequest::default()).await.unwrap_err();
+        client.list_cell_accounts(cell::ListCellAccountsRequest::default()).await.unwrap_err();
         client.set_reservation_limits(cell::SetReservationLimitsRequest::default()).await.unwrap_err();
         client.rotate_grant_root(cell::RotateGrantRootRequest::default()).await.unwrap_err();
         client.feed_position(cell::FeedPositionRequest::default()).await.unwrap_err();
@@ -439,8 +439,8 @@ mod tests {
         client.resume(cell::ResumeRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
-            cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS, cell_paths::SET_MEMBER_ACCOUNT,
-            "/rtdb.cell.v1.Cell/GetMemberAccount", "/rtdb.cell.v1.Cell/ListMemberAccounts",
+            cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS, cell_paths::SET_CELL_ACCOUNT,
+            "/rtdb.cell.v1.Cell/GetCellAccount", "/rtdb.cell.v1.Cell/ListCellAccounts",
             cell_paths::SET_RESERVATION_LIMITS,
             cell_paths::ROTATE_GRANT_ROOT, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH,
             cell_paths::POOL_HEAD_REPLAY, cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE, cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE, cell_paths::RETIRE_POOL, cell_paths::CONFIRM_SCOPES,
@@ -455,9 +455,9 @@ mod tests {
     async fn every_deployment_rpc_travels_on_its_own_path() {
         let (paths, service) = recording();
         let mut client = AdminClient::new(service);
-        client.create_deployment(admin::CreateDeploymentRequest::default()).await.unwrap_err();
-        client.delete_deployment(admin::DeleteDeploymentRequest::default()).await.unwrap_err();
-        assert_eq!(*paths.lock().unwrap(), [admin_paths::CREATE_DEPLOYMENT, admin_paths::DELETE_DEPLOYMENT]);
+        client.create_installation(admin::CreateInstallationRequest::default()).await.unwrap_err();
+        client.delete_installation(admin::DeleteInstallationRequest::default()).await.unwrap_err();
+        assert_eq!(*paths.lock().unwrap(), [admin_paths::CREATE_INSTALLATION, admin_paths::DELETE_INSTALLATION]);
     }
 
     #[tokio::test]
@@ -483,7 +483,7 @@ mod tests {
             assert!(path.starts_with(&format!("/{}/", cell_paths::SERVICE)));
         }
         for path in [
-            admin_paths::CREATE_DEPLOYMENT, admin_paths::DELETE_DEPLOYMENT, admin_paths::READ_GRANT_ROOTS,
+            admin_paths::CREATE_INSTALLATION, admin_paths::DELETE_INSTALLATION, admin_paths::READ_GRANT_ROOTS,
             admin_paths::REGISTER_GRANT_ROOT, admin_paths::REMOVE_GRANT_ROOT, admin_paths::WIDEN_GRANT_ROOT,
         ] {
             assert!(path.starts_with(&format!("/{}/", admin_paths::SERVICE)));

@@ -160,7 +160,7 @@ locals {
           for arn in flatten([statement.Resource]) :
           arn == bucket.bucket.arn || startswith(arn, "${bucket.bucket.arn}/")
         ])
-      ] if var.membership != null
+      ] if var.cell_accounts != null
     ])
   }
 }

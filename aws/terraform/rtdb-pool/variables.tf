@@ -5,7 +5,7 @@ variable "cell" {
     cell                      = string
     region                    = string
     home_account              = string
-    member_pools_enabled      = bool
+    cell_account_pools_enabled      = bool
     home_zones                = map(string)
     vpc_id                    = string
     cluster_arn               = string
@@ -27,19 +27,19 @@ variable "cell" {
   })
 }
 
-variable "member_cluster_arn" {
+variable "cell_account_cluster_arn" {
   description = "The Control-provisioned ECS cluster in the member account and cell region. Omit for a home-account pool."
   type        = string
   default     = null
 }
 
-variable "member_node_configuration_secret" {
+variable "cell_account_node_configuration_secret" {
   description = "The member account's node engine secret, required there when home uses a node engine secret."
   type        = string
   default     = null
 }
 
-variable "member_secrets_kms_key_arns" {
+variable "cell_account_secrets_kms_key_arns" {
   description = "The member account's KMS keys needed by ECS to read the pool's node engine secret."
   type        = set(string)
   default     = []
@@ -73,7 +73,7 @@ variable "image" {
 
 variable "class" {
   description = <<-EOT
-    The pool's class, a key of `pool-classes.json`: `cell` or `tenant`. Its entry, which the release manifest
+    The pool's class, a key of `pool-classes.json`: `cell` or `installation`. Its entry, which the release manifest
     publishes as `pool_classes`, gives every limit and sizing this root is not given, so the first pool of a class
     is sized from RTDB's published defaults; its read followers' floor, ceiling, target and task size are its alone.
   EOT

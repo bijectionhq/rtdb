@@ -19,7 +19,7 @@
 
 use rtdb_blob::REGISTER_SPACE_PREFIX;
 use rtdb_cell::records::ControlFamily;
-use rtdb_identity::accounts::MEMBER_ACCOUNTS;
+use rtdb_identity::accounts::CELL_ACCOUNTS;
 use rtdb_store::register::{GrantClass, ScopeKind};
 use serde_json::{Map, Value, json};
 
@@ -324,16 +324,16 @@ pub fn node_protected() -> Vec<Resource> {
         .collect()
 }
 
-fn member_accounts() -> Resource {
-    let tail = format!("{}/{}/{}/*", MEMBER_ACCOUNTS.grant_class(), MEMBER_ACCOUNTS.owner(), MEMBER_ACCOUNTS.family());
-    Resource::Scoped { kind: MEMBER_ACCOUNTS.scope_kind(), reach: Reach::Scope, tail }
+fn cell_accounts() -> Resource {
+    let tail = format!("{}/{}/{}/*", CELL_ACCOUNTS.grant_class(), CELL_ACCOUNTS.owner(), CELL_ACCOUNTS.family());
+    Resource::Scoped { kind: CELL_ACCOUNTS.scope_kind(), reach: Reach::Scope, tail }
 }
 
 fn issuer_statements() -> Vec<Statement> {
     vec![
-        Statement::allow("ReadMemberAccount".into(), vec!["s3:GetObject"], vec![member_accounts()], None),
+        Statement::allow("ReadMemberAccount".into(), vec!["s3:GetObject"], vec![cell_accounts()], None),
         Statement::allow("FindMemberAccount".into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
-            Some(Condition::Prefixes(vec![member_accounts()]))),
+            Some(Condition::Prefixes(vec![cell_accounts()]))),
     ]
 }
 
@@ -344,8 +344,8 @@ pub fn bucket_statements() -> Vec<Statement> {
         Statement::deny("DenyUnconditionalWrites", vec!["s3:PutObject"], vec![Resource::TypedRegisters, Resource::Root("head/*")], Condition::Unconditional),
         Statement::deny("DenyNodeProtectedCompareAndSet", vec!["s3:PutObject"], node_protected(), Condition::NodeCompareAndSet),
         Statement::deny("DenyNodeProtectedDelete", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], node_protected(), Condition::Node),
-        Statement::deny("DenyForeignMemberAccountWrites", vec!["s3:PutObject"], vec![member_accounts()], Condition::OutsideControl),
-        Statement::deny("DenyMemberAccountDelete", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![member_accounts()], None),
+        Statement::deny("DenyForeignMemberAccountWrites", vec!["s3:PutObject"], vec![cell_accounts()], Condition::OutsideControl),
+        Statement::deny("DenyMemberAccountDelete", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![cell_accounts()], None),
     ]
 }
 
@@ -424,9 +424,9 @@ pub struct Facts {
     pub domain: String,
     /// The pool whose root renders the statements; `None` for the cell root.
     pub pool: Option<String>,
-    /// The ARN pattern every pool's node role matches, including member accounts when present.
+    /// The ARN pattern every pool's node role matches, including cell accounts when present.
     pub node_roles: String,
-    /// The one home role that may change member account records.
+    /// The one home role that may change cell account records.
     pub control_role: String,
 }
 

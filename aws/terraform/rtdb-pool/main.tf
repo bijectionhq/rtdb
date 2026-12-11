@@ -28,10 +28,10 @@ locals {
   account = data.aws_caller_identity.current.account_id
   member  = local.account != var.cell.home_account
   member_cluster_prefix = "arn:${data.aws_partition.current.partition}:ecs:${var.cell.region}:${local.account}:cluster/"
-  cluster_arn  = local.member ? var.member_cluster_arn : var.cell.cluster_arn
-  cluster_name = local.member ? basename(coalesce(var.member_cluster_arn, "-")) : var.cell.cluster_name
+  cluster_arn  = local.member ? var.cell_account_cluster_arn : var.cell.cluster_arn
+  cluster_name = local.member ? basename(coalesce(var.cell_account_cluster_arn, "-")) : var.cell.cluster_name
   member_pool  = can(regex("^m-[0-9]{12}-.+$", var.pool))
-  node_configuration_secret = local.member ? var.member_node_configuration_secret : var.cell.node_configuration_secret
+  node_configuration_secret = local.member ? var.cell_account_node_configuration_secret : var.cell.node_configuration_secret
   node_secret_arn = local.node_configuration_secret == null ? "" : join(":", slice(split(":", local.node_configuration_secret), 0, min(7, length(split(":", local.node_configuration_secret)))))
   # Availability Zone letters can name different physical zones in different accounts.
   zone_names = {
@@ -234,20 +234,20 @@ resource "aws_ecs_task_definition" "unit" {
     }
     precondition {
       condition = local.member ? (
-        var.cell.member_pools_enabled &&
+        var.cell.cell_account_pools_enabled &&
         startswith(var.pool, "m-${local.account}-") && local.member_pool &&
-        startswith(coalesce(var.member_cluster_arn, "-"), local.member_cluster_prefix)
-      ) : !local.member_pool && var.member_cluster_arn == null && var.member_node_configuration_secret == null && length(var.member_secrets_kms_key_arns) == 0
+        startswith(coalesce(var.cell_account_cluster_arn, "-"), local.member_cluster_prefix)
+      ) : !local.member_pool && var.cell_account_cluster_arn == null && var.cell_account_node_configuration_secret == null && length(var.cell_account_secrets_kms_key_arns) == 0
       error_message = "For a member pool, enable the home cell OU and use the local cluster and its m-<account>- pool namespace."
     }
     precondition {
       condition = !local.member || (
-        (var.cell.node_configuration_secret == null || var.member_node_configuration_secret != null) &&
-        (var.member_node_configuration_secret == null || can(regex(
+        (var.cell.node_configuration_secret == null || var.cell_account_node_configuration_secret != null) &&
+        (var.cell_account_node_configuration_secret == null || can(regex(
           "^arn:[^:]+:(secretsmanager|ssm):${var.cell.region}:${local.account}:",
-          var.member_node_configuration_secret,
+          var.cell_account_node_configuration_secret,
         ))) &&
-        alltrue([for arn in var.member_secrets_kms_key_arns : can(regex(
+        alltrue([for arn in var.cell_account_secrets_kms_key_arns : can(regex(
           "^arn:[^:]+:kms:${var.cell.region}:${local.account}:key/", arn,
         ))])
       )

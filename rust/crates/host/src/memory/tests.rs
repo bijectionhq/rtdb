@@ -194,7 +194,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
     let (control, control_driver) = assemble(control, media.control_providers().await.unwrap()).await.unwrap();
     let control_run = tokio::spawn(control_driver.run());
     let cache = tempfile::tempdir().unwrap();
-    let spec = hosted_node_spec(&media, cache.path(), "tenant");
+    let spec = hosted_node_spec(&media, cache.path(), "installation");
     let (node, node_driver) = assemble(spec, media.providers("pool-a").await.unwrap()).await.unwrap();
     let node_run = tokio::spawn(node_driver.run());
     let serving = tokio::time::timeout(Duration::from_secs(45), node.lifecycle().serving()).await.unwrap().unwrap();
@@ -294,7 +294,7 @@ async fn hosted_create_places_by_class_only_under_cell_wide_recover_access() {
     }).await.unwrap();
 
     let target_cache = tempfile::tempdir().unwrap();
-    let spec = hosted_node_spec(&media, target_cache.path(), "tenant");
+    let spec = hosted_node_spec(&media, target_cache.path(), "installation");
     let (target, target_driver) = assemble(spec, media.providers("pool-b").await.unwrap()).await.unwrap();
     let target_run = tokio::spawn(target_driver.run());
     let caller_cache = tempfile::tempdir().unwrap();
@@ -323,7 +323,7 @@ async fn hosted_create_places_by_class_only_under_cell_wide_recover_access() {
     retry_key.extend(1u64.to_be_bytes());
     let create = proto::CreateRequest {
         name: "placed".into(),
-        pool_class: "tenant".into(),
+        pool_class: "installation".into(),
         database_id: database.0.as_bytes().to_vec().into(),
         retry_key: retry_key.into(),
         ..Default::default()
@@ -651,10 +651,10 @@ async fn control_operator_sets_absolute_database_reservation_limits_over_cell_v1
 }
 
 #[tokio::test]
-async fn control_operator_records_member_accounts_over_cell_v1() {
+async fn control_operator_records_cell_accounts_over_cell_v1() {
     use rtdb_adapter_api::{CellClient, cell::v1 as proto};
     use rtdb_identity::accounts::AccountId;
-    use proto::MemberAccountState::{Closed, Open};
+    use proto::CellAccountState::{Closed, Open};
 
     let media = media();
     let Providers::Control(operator) = media.control_providers().await.unwrap() else { panic!("expected control") };
@@ -678,47 +678,47 @@ async fn control_operator_records_member_accounts_over_cell_v1() {
     let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &address.to_string()).await.unwrap();
     let mut client = CellClient::new(channel);
     let account_id = "000011112222".to_owned();
-    let get = proto::GetMemberAccountRequest { account_id: account_id.clone() };
-    assert_eq!(client.get_member_account(get.clone()).await.unwrap().into_inner().current, None);
-    let response = client.set_member_account(proto::SetMemberAccountRequest {
+    let get = proto::GetCellAccountRequest { account_id: account_id.clone() };
+    assert_eq!(client.get_cell_account(get.clone()).await.unwrap().into_inner().current, None);
+    let response = client.set_cell_account(proto::SetCellAccountRequest {
         account_id: account_id.clone(), expected_revision: 0, state: Open as i32,
     }).await.unwrap().into_inner();
-    assert!(matches!(response.outcome, Some(proto::set_member_account_reply::Outcome::Recorded(record)) if record.revision == 1));
+    assert!(matches!(response.outcome, Some(proto::set_cell_account_reply::Outcome::Recorded(record)) if record.revision == 1));
 
     let other = "222233334444".to_owned();
-    client.set_member_account(proto::SetMemberAccountRequest {
+    client.set_cell_account(proto::SetCellAccountRequest {
         account_id: other.clone(), expected_revision: 0, state: Open as i32,
     }).await.unwrap();
-    drop(client.set_member_account(proto::SetMemberAccountRequest {
+    drop(client.set_cell_account(proto::SetCellAccountRequest {
         account_id: account_id.clone(), expected_revision: 1, state: Closed as i32,
     }).await.unwrap());
     drop(client);
 
     let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &address.to_string()).await.unwrap();
     let mut client = CellClient::new(channel);
-    let closed = proto::MemberAccountRecord { revision: 2, state: Closed as i32 };
-    assert_eq!(client.get_member_account(get).await.unwrap().into_inner().current, Some(closed.clone()));
-    let first = client.list_member_accounts(proto::ListMemberAccountsRequest { after_account_id: None, limit: 1 })
+    let closed = proto::CellAccountRecord { revision: 2, state: Closed as i32 };
+    assert_eq!(client.get_cell_account(get).await.unwrap().into_inner().current, Some(closed.clone()));
+    let first = client.list_cell_accounts(proto::ListCellAccountsRequest { after_account_id: None, limit: 1 })
         .await.unwrap().into_inner();
-    assert_eq!(first.accounts, vec![proto::MemberAccountEntry { account_id: account_id.clone(), record: Some(closed) }]);
+    assert_eq!(first.accounts, vec![proto::CellAccountEntry { account_id: account_id.clone(), record: Some(closed) }]);
     assert_eq!(first.next_after_account_id.as_ref(), Some(&account_id));
-    let last = client.list_member_accounts(proto::ListMemberAccountsRequest { after_account_id: first.next_after_account_id, limit: 1 })
+    let last = client.list_cell_accounts(proto::ListCellAccountsRequest { after_account_id: first.next_after_account_id, limit: 1 })
         .await.unwrap().into_inner();
-    assert_eq!(last.accounts, vec![proto::MemberAccountEntry {
-        account_id: other, record: Some(proto::MemberAccountRecord { revision: 1, state: Open as i32 }),
+    assert_eq!(last.accounts, vec![proto::CellAccountEntry {
+        account_id: other, record: Some(proto::CellAccountRecord { revision: 1, state: Open as i32 }),
     }]);
     assert_eq!(last.next_after_account_id, None);
 
     let home = "111122223333".to_owned();
-    let refused = client.set_member_account(proto::SetMemberAccountRequest {
+    let refused = client.set_cell_account(proto::SetCellAccountRequest {
         account_id: home.clone(), expected_revision: 0, state: Open as i32,
     }).await.unwrap_err();
     assert_eq!(refused.code(), tonic::Code::InvalidArgument);
     for account_id in [home, "not-an-account".to_owned()] {
-        let refused = client.get_member_account(proto::GetMemberAccountRequest { account_id }).await.unwrap_err();
+        let refused = client.get_cell_account(proto::GetCellAccountRequest { account_id }).await.unwrap_err();
         assert_eq!(refused.code(), tonic::Code::InvalidArgument);
     }
-    let refused = client.list_member_accounts(proto::ListMemberAccountsRequest {
+    let refused = client.list_cell_accounts(proto::ListCellAccountsRequest {
         after_account_id: Some(String::new()), limit: 1,
     }).await.unwrap_err();
     assert_eq!(refused.code(), tonic::Code::InvalidArgument);

@@ -67,7 +67,7 @@ pub struct Grpc {
     pub data: Option<DataRoutes>,
     /// The routes `rtdb.cell.v1.Cell` serves; absent, the service is not served.
     pub cell: Option<CellRoutes>,
-    /// What `rtdb.admin.v1.Admin` administers deployments through; absent, the service is not served.
+    /// What `rtdb.admin.v1.Admin` administers installations through; absent, the service is not served.
     pub admin: Option<rtdb_adapter_server::admin::AdminRoutes>,
     /// The trust roots capability chains are admitted against; absent, a capability chain is refused.
     pub trust_roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,

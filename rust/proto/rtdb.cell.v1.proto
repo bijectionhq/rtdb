@@ -25,7 +25,7 @@ import "rtdb.data.v1.proto";
 // or a capability chain (x-rtdb-capability-chain) bound to the TLS client key.
 // GrantRoots and RotateGrantRoot read no credential. Rotation is authorized
 // by the signatures in its request.
-// SetMemberAccount, GetMemberAccount and ListMemberAccounts run only on the
+// SetCellAccount, GetCellAccount and ListCellAccounts run only on the
 // control listener, under a certificate of this cell's control pool.
 // SetReservationLimits uses the same operator connection.
 // A directory request bound to a writer epoch names it in its writer_epoch
@@ -791,7 +791,8 @@ message CreateRequest {
   CensusRegister census_register = 9;
   // The database's class, fixed at birth and never changed. Unset creates a data database.
   DatabaseClass class = 10;
-  // The placement class of the serving pools. RTDB chooses an Open pool of this class.
+  // The placement class of the serving pools. The release classes are "cell" and "installation".
+  // RTDB chooses an Open pool of the requested class.
   string pool_class = 11;
 }
 
@@ -1878,65 +1879,65 @@ message ResumeReply {
   }
 }
 
-// SetMemberAccount. Control records the AWS account after provisioning it, or
+// SetCellAccount. Control records the AWS account after provisioning it, or
 // closes its issuance admission before retiring the account. Zero expected
 // revision means no record has ever been written. Repeating an applied step
 // succeeds while that revision and state still hold.
-enum MemberAccountState {
-  MEMBER_ACCOUNT_STATE_UNSPECIFIED = 0;
-  MEMBER_ACCOUNT_STATE_OPEN = 1;
-  MEMBER_ACCOUNT_STATE_CLOSED = 2;
+enum CellAccountState {
+  CELL_ACCOUNT_STATE_UNSPECIFIED = 0;
+  CELL_ACCOUNT_STATE_OPEN = 1;
+  CELL_ACCOUNT_STATE_CLOSED = 2;
 }
 
-message SetMemberAccountRequest {
+message SetCellAccountRequest {
   string account_id = 1;
   uint64 expected_revision = 2;
-  MemberAccountState state = 3;
+  CellAccountState state = 3;
 }
 
-message MemberAccountRecord {
+message CellAccountRecord {
   uint64 revision = 1;
-  MemberAccountState state = 2;
+  CellAccountState state = 2;
 }
 
-message MemberAccountConflict {
+message CellAccountConflict {
   // Absent if the account has never been recorded.
-  MemberAccountRecord current = 1;
+  CellAccountRecord current = 1;
 }
 
-message SetMemberAccountReply {
+message SetCellAccountReply {
   oneof outcome {
-    MemberAccountRecord recorded = 1;
-    MemberAccountConflict conflict = 2;
+    CellAccountRecord recorded = 1;
+    CellAccountConflict conflict = 2;
   }
 }
 
-// GetMemberAccount reads the current durable register for one member account.
-message GetMemberAccountRequest {
+// GetCellAccount reads the current durable register for one cell account.
+message GetCellAccountRequest {
   string account_id = 1;
 }
 
-message GetMemberAccountReply {
-  // Absent if the member account has never been recorded.
-  MemberAccountRecord current = 1;
+message GetCellAccountReply {
+  // Absent if the cell account has never been recorded.
+  CellAccountRecord current = 1;
 }
 
-message ListMemberAccountsRequest {
+message ListCellAccountsRequest {
   // Exclusive twelve-digit account id. Omit for the first page.
   optional string after_account_id = 1;
   // Zero selects the default (100). The maximum is 256.
   uint32 limit = 2;
 }
 
-message MemberAccountEntry {
+message CellAccountEntry {
   string account_id = 1;
-  MemberAccountRecord record = 2;
+  CellAccountRecord record = 2;
 }
 
-message ListMemberAccountsReply {
+message ListCellAccountsReply {
   // Includes Open and Closed accounts in ascending account-id order.
   // Revisions are per account. Pages expose live reads, without a shared snapshot.
-  repeated MemberAccountEntry accounts = 1;
+  repeated CellAccountEntry accounts = 1;
   // The last returned account id when another page is available. Omit at the end.
   optional string next_after_account_id = 2;
 }
@@ -1971,9 +1972,9 @@ message SetReservationLimitsReply {
 }
 
 service Cell {
-  rpc SetMemberAccount(SetMemberAccountRequest) returns (SetMemberAccountReply);
-  rpc GetMemberAccount(GetMemberAccountRequest) returns (GetMemberAccountReply);
-  rpc ListMemberAccounts(ListMemberAccountsRequest) returns (ListMemberAccountsReply);
+  rpc SetCellAccount(SetCellAccountRequest) returns (SetCellAccountReply);
+  rpc GetCellAccount(GetCellAccountRequest) returns (GetCellAccountReply);
+  rpc ListCellAccounts(ListCellAccountsRequest) returns (ListCellAccountsReply);
   rpc SetReservationLimits(SetReservationLimitsRequest) returns (SetReservationLimitsReply);
   rpc WatchSession(stream WatchSessionRequest) returns (stream WatchSessionReply);
   rpc Heads(HeadsRequest) returns (HeadsReply);

@@ -105,7 +105,7 @@ rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_ya
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_yaml_with_environment	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn with_adapter_heads	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn with_adapter_lifecycle	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn with_deployment_admin	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn with_installation_admin	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct CompactorSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct DefaultErasureSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct DiskCacheSettings	Parses or carries typed host startup configuration.

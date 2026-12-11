@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_identity::accounts::{
-    AccountEdit, AccountId, AccountRecords, MemberAccount, MemberAccountPage, MemberAccountSource, MemberState,
+    AccountEdit, AccountId, AccountRecords, CellAccount, CellAccountPage, CellAccountSource, CellAccountState,
 };
 use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::TerminalCut;
@@ -860,21 +860,21 @@ impl LifecycleDesk {
     pub fn policy(&self) -> HistoryPolicy { self.policy }
 
     /// Records account admission after the same-cell control listener admitted the operator.
-    pub async fn set_member_account(
-        &self, home: &AccountId, account: &AccountId, expected: u64, state: MemberState,
+    pub async fn set_cell_account(
+        &self, home: &AccountId, account: &AccountId, expected: u64, state: CellAccountState,
     ) -> Result<AccountEdit> {
-        self.member_account_records(home, account)?.set(account, expected, state).await
+        self.cell_account_records(home, account)?.set(account, expected, state).await
     }
 
-    pub async fn get_member_account(&self, home: &AccountId, account: &AccountId) -> Result<Option<MemberAccount>> {
-        self.member_account_records(home, account)?.current(account).await
+    pub async fn get_cell_account(&self, home: &AccountId, account: &AccountId) -> Result<Option<CellAccount>> {
+        self.cell_account_records(home, account)?.current(account).await
     }
 
-    pub async fn list_member_accounts(&self, home: &AccountId, after: Option<&AccountId>, limit: u32) -> Result<MemberAccountPage> {
+    pub async fn list_cell_accounts(&self, home: &AccountId, after: Option<&AccountId>, limit: u32) -> Result<CellAccountPage> {
         self.account_records().list(home, after, limit).await
     }
 
-    fn member_account_records(&self, home: &AccountId, account: &AccountId) -> Result<AccountRecords> {
+    fn cell_account_records(&self, home: &AccountId, account: &AccountId) -> Result<AccountRecords> {
         if account == home {
             return Err(Anomaly::from_code(rtdb_identity::errors::ACCOUNT_ID, "The cell's home account cannot be a member"));
         }

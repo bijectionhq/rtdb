@@ -33,7 +33,7 @@ locals {
   data_root   = var.storage.prefix == null || var.storage.prefix == "" ? "data/${local.domain}" : "${trimsuffix(var.storage.prefix, "/")}/data/${local.domain}"
   role_kinds  = toset(["node", "worker", "follower", "ingress", "control"])
   # Every pool's node task role, `rtdb.<cell>.<pool>.node`; pool names hold no dot, so nothing else matches.
-  node_pattern = "arn:${local.partition}:iam::${var.membership == null ? local.account : "*"}:role/rtdb.${var.cell}.*.node"
+  node_pattern = "arn:${local.partition}:iam::${var.cell_accounts == null ? local.account : "*"}:role/rtdb.${var.cell}.*.node"
   task_trust = jsonencode({
     Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole" }]

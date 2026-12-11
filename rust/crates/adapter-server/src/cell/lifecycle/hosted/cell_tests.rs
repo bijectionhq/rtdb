@@ -129,7 +129,7 @@ async fn create_and_replay_via_hosted_desk_produce_identical_proto_replies() {
     let db = Uuid::from_u128(42);
     let req = proto::CreateRequest {
         name: "orders".into(),
-        pool_class: "tenant".into(),
+        pool_class: "installation".into(),
         database_id: Bytes::copy_from_slice(db.as_bytes()),
         retry_key: Bytes::from(vec![7; 16]),
         ..Default::default()

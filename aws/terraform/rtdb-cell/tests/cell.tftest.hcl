@@ -59,14 +59,14 @@ mock_provider "aws" {
 run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
   command = apply
   variables {
-    membership = {
+    cell_accounts = {
       organization_path                  = "o-abcdefghij/r-abcd/ou-abcd-efghijkl/"
       organization_management_account_id = "456789012345"
     }
   }
   assert {
     condition = (
-      output.pool_contract.member_pools_enabled &&
+      output.pool_contract.cell_account_pools_enabled &&
       one(aws_lambda_permission.member_url).principal == "*" &&
       one(aws_lambda_permission.member_url).principal_org_id == "o-abcdefghij" &&
       one(aws_lambda_permission.member_url).function_url_auth_type == "AWS_IAM" &&
@@ -82,7 +82,7 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
   assert {
     condition = alltrue([
       for statement in jsondecode(aws_kms_key.domain.policy).Statement :
-      try(statement.Condition["ForAnyValue:StringEquals"]["aws:PrincipalOrgPaths"] == var.membership.organization_path &&
+      try(statement.Condition["ForAnyValue:StringEquals"]["aws:PrincipalOrgPaths"] == var.cell_accounts.organization_path &&
         !contains(flatten([statement.Action]), "kms:*"), false) if startswith(statement.Sid, "Member")
     ]) && aws_kms_key.domain.policy == aws_kms_replica_key.domain.policy
     error_message = "Both key policies limit member roles to use in the cell OU and reserve administration for home."
@@ -91,7 +91,7 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
     condition = (
       strcontains(aws_s3_bucket_policy.registers.policy, "$${aws:PrincipalTag/rtdb_pool}") &&
       alltrue([for policy in [aws_s3_bucket_policy.primary["data"].policy, aws_s3_bucket_policy.primary["keys"].policy, aws_s3_bucket_policy.replica["keys"].policy] :
-        strcontains(policy, var.membership.organization_path) && strcontains(policy, "aws:PrincipalArn")
+        strcontains(policy, var.cell_accounts.organization_path) && strcontains(policy, "aws:PrincipalArn")
       ])
     )
     error_message = "Home data, both key buckets and registers admit the named role of any enrolled pool."
@@ -422,20 +422,21 @@ run "the_control_process_registers_the_deployments_assignment_root_at_genesis" {
 run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
   command = apply
   variables {
-    genesis_pools = { cell = "pool-a", tenant = "pool-b" }
+    genesis_pools = { cell = "pool-a", installation = "pool-b" }
     genesis_databases = [
       { role = "index_worker", pool_class = "cell" },
-      { role = "index_worker", pool_class = "tenant" },
+      { role = "index_worker", pool_class = "installation" },
       { role = "maintenance", pool_class = "cell" },
     ]
   }
   assert {
     condition = (
-      toset(keys(output.genesis_databases)) == toset(["index_worker/cell", "index_worker/tenant", "maintenance/cell"]) &&
+      toset(keys(output.genesis_databases)) == toset(["index_worker/cell", "index_worker/installation", "maintenance/cell"]) &&
       output.genesis_databases["index_worker/cell"].name == "genesis.cell.index_worker" &&
       output.genesis_databases["index_worker/cell"].pool == "pool-a" &&
-      output.genesis_databases["index_worker/tenant"].name == "genesis.tenant.index_worker" &&
-      output.genesis_databases["index_worker/tenant"].pool == "pool-b" &&
+      output.genesis_databases["index_worker/installation"].name == "genesis.tenant.index_worker" &&
+      output.genesis_databases["index_worker/installation"].database_id == random_uuid.genesis_database["index_worker/tenant"].result &&
+      output.genesis_databases["index_worker/installation"].pool == "pool-b" &&
       length(toset([for database in values(output.genesis_databases) : database.database_id])) == 3 &&
       alltrue([for database in values(output.genesis_databases) :
         can(regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", database.database_id))
@@ -458,10 +459,10 @@ run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
 run "reordering_the_declarations_preserves_every_id" {
   command = plan
   variables {
-    genesis_pools = { cell = "pool-a", tenant = "pool-b" }
+    genesis_pools = { cell = "pool-a", installation = "pool-b" }
     genesis_databases = [
       { role = "maintenance", pool_class = "cell" },
-      { role = "index_worker", pool_class = "tenant" },
+      { role = "index_worker", pool_class = "installation" },
       { role = "index_worker", pool_class = "cell" },
     ]
   }

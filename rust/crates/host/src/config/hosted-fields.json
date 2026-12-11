@@ -14,8 +14,8 @@
   "compactor": {"threads": true},
   "defaultCheckpointRestoreDirectory": true,
   "defaultTz": true,
-  "deploymentAdminPrincipals": [true],
-  "deploymentCreatePrincipals": [true],
+  "installationAdminPrincipals": [true],
+  "installationCreatePrincipals": [true],
   "diskCache": {"path": true, "maxSizeBytes": true, "maxSizeRatio": true},
   "domainStorage": {
     "collectionInterval": true, "jobInterval": true,

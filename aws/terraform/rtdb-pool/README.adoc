@@ -12,10 +12,10 @@ Adding a pool applies a new root and retiring one destroys its root; neither tou
 
 | `cell` | The cell root's `pool_contract` output, passed unchanged.
 | `pool` | The pool's name: lowercase letters, digits or hyphens, neither `control` nor `keepers`, short enough that `rtdb.<cell>.<pool>.follower` fits an IAM role name.
-| `member_cluster_arn` | The ECS cluster Control opens in the member account and cell region. Control records the account as Open with the home cell before starting pool tasks. Omit for a home pool.
-| `member_node_configuration_secret`, `member_secrets_kms_key_arns` | Account-local engine settings and the optional keys for reading them. Supply a local secret if the home contract uses one.
+| `cell_account_cluster_arn` | The ECS cluster Control opens in the cell account and serving region. Control records the account as Open with the home cell before starting pool tasks. Omit for a home pool.
+| `cell_account_node_configuration_secret`, `cell_account_secrets_kms_key_arns` | Account-local engine settings and the optional keys for reading them. Supply a local secret if the home contract uses one.
 | `image` | The `rtdb` image the pool's nodes, workers and followers run, by digest, as the release manifest names it.
-| `class` | The pool's class, a key of link:pool-classes.json[`pool-classes.json`]: `cell` or `tenant`, Bijection's store-pool classes. Its entry gives every limit and size the root is not given; see <<classes>>.
+| `class` | The pool's class, a key of link:pool-classes.json[`pool-classes.json`]: `cell` or `installation`, Bijection's store-pool classes. Its entry gives every limit and size the root is not given; see <<classes>>.
 | `limits` | A node's `quotaBytes`, `maxRecordBytes` and `maxHoldings` (`max_open_per_node`); each one not given is the class's.
 | `pgwire` | `served` (the default) or `off`: whether the pool's nodes serve pgwire beside Flight SQL, rendered as `process.node.pgwire`. Off, a node runs no pgwire server and binds no pgwire listener; a pool reached only by typed gRPC sets it off.
 | `node`, `worker` | Each service's CPU target tracking range (`min`, `max`) and task size (`cpu`, `memory`); each one not given is the class's. The node service's `max` is the pool's node bound (`maxNodes`), published with its `limits` in the pool envelope (`rtdb.cell.v1` `Cell.PoolEnvelope`).
@@ -32,7 +32,7 @@ The deployment translates worker and node zone names to the home cell's names by
 
 `pool-classes.json` is the one source of a pool's default limits and sizing, per class: `quota_bytes`, `max_record_bytes`, `max_open_per_node`, the node and worker `min`, `max`, `cpu` and `memory`, and the read followers' `followers.min`, `followers.max`, `followers.target` and task `cpu` and `memory`.
 The release manifest publishes it as `pool_classes`, so the first pool of a class is sized from RTDB's published defaults before any running pool publishes its envelope, and no client invents a number.
-The file's `sources` cite where each number comes from; `cell` and `tenant` carry the same values until a design or a measured envelope tells them apart.
+The file's `sources` cite where each number comes from; `cell` and `installation` carry the same values until a design or a measured envelope tells them apart.
 A root given a limit or a node or worker size replaces that field of its class's entry and keeps the rest; no root input sets anything of its followers (see <<followers>>).
 `max_open_per_node` follows the node's memory (its memory limit over the 8 MiB awake idle footprint), so a root that changes `node.memory` changes it too.
 

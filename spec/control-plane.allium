@@ -436,11 +436,12 @@ entity PoolFeedShardHorizon {
 -- The capability's Read right admits the other directory reads except RestoreChain, and admits WatchSession.
 -- Hosted database lifecycle actions bind a TLS-keyed assignment capability admitted on that listener.
 -- The desk records the request and its retry under the grant subject key.
+-- The pool's rtdb.admin.v1.Admin listener admits CreateInstallation and DeleteInstallation under the host's installation administration grants and dispatches lifecycle create and drop.
 -- An account credential carries no public cell lifecycle authority.
 -- An admitted Drop decodes its serving scope and checks its retry key and caller label length before lifecycle dispatch.
 -- The drop record binds the caller label and the decoded writer epoch.
 
--- Control opens serving accounts in the cell's region and residency regime as quota headroom requires.
+-- Control opens cell accounts in the cell's region and residency regime as quota headroom requires.
 -- A member pool joins the home cell's network and storage domain while its tasks and compute quotas belong to its own account.
 -- The cell module's pool contract depends on the network share's association to the cell's OU.
 -- The home issuer derives a member's pool from the IAM task role in that account's namespace.
@@ -452,7 +453,7 @@ entity PoolFeedShardHorizon {
 
 ---- Rules
 
-rule SetMemberAccount {
+rule SetCellAccount {
     -- The lifecycle desk admits this operation only on a same-cell control mTLS connection.
     -- The home account is outside the member family.
     -- One permanent register per account carries its positive revision and Open or Closed state.
@@ -461,16 +462,16 @@ rule SetMemberAccount {
     -- Closure leaves the record in place so revision zero cannot become current again.
 }
 
-rule GetMemberAccount {
-    -- The lifecycle desk requires the same control mTLS authority as SetMemberAccount.
+rule GetCellAccount {
+    -- The lifecycle desk requires the same control mTLS authority as SetCellAccount.
     -- The request identifies one member by its twelve-digit account id.
     -- The desk refuses the home account and reads the member's current permanent register directly.
     -- The reply carries the current positive revision and Open or Closed state, or absence if no register exists.
     -- A failed read is a refusal.
 }
 
-rule ListMemberAccounts {
-    -- The lifecycle desk requires the same control mTLS authority as SetMemberAccount.
+rule ListCellAccounts {
+    -- The lifecycle desk requires the same control mTLS authority as SetCellAccount.
     -- The page contains both Open and Closed accounts in ascending account-id order, strictly after the requested id when one is supplied.
     -- The page defaults to 100 and admits at most 256 records.
     -- Each entry carries the current state and revision of its account's permanent register.
@@ -481,7 +482,8 @@ rule ListMemberAccounts {
 
 rule CommissionGenesisDatabase {
     -- R19: the deployment supplies a distinct name and non-nil database id for each genesis database, plus its initial data pool.
-    -- In the Terraform cell module, each distinct role and pool-class pair gets a UUID retained in Terraform state, and the caller supplies the initial pool of that class.
+    -- In the Terraform cell module, the caller supplies the initial pool of each release pool class, cell or installation.
+    -- Each distinct role and class pair gets a UUID retained in Terraform state under its fixed namespace, and that namespace also fixes its commissioned database name.
     -- Only the control process under its own certified control tenure records the declaration, keyed by cell and name, before it dispatches the create.
     -- The declaration pins the id and initial pool permanently and survives ordinary receipt expiry, drop and disposal.
     -- The target pool's acting node binds that exact id to the name and creates an empty data database using the default history window.

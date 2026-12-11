@@ -15,7 +15,7 @@ mock_provider "aws" {
 
 variables {
   pool   = "app"
-  class  = "tenant"
+  class  = "installation"
   image  = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/rtdb@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   limits = { quota_bytes = 1073741824, max_record_bytes = 1048576 }
   cell = {
@@ -23,7 +23,7 @@ variables {
     cell            = "cell-a"
     region          = "eu-north-1"
     home_account    = "123456789012"
-    member_pools_enabled = true
+    cell_account_pools_enabled = true
     home_zones      = { eun1-az1 = "eu-north-1b", eun1-az2 = "eu-north-1a" }
     vpc_id          = "vpc-11111111"
     cluster_arn     = "arn:aws:ecs:eu-north-1:123456789012:cluster/rtdb-test"
@@ -57,7 +57,7 @@ run "a_member_pool_runs_locally_and_points_to_home_storage" {
   command = apply
   variables {
     pool               = "m-234567890123-app"
-    member_cluster_arn = "arn:aws:ecs:eu-north-1:234567890123:cluster/rtdb-member"
+    cell_account_cluster_arn = "arn:aws:ecs:eu-north-1:234567890123:cluster/rtdb-member"
   }
   override_data {
     target = data.aws_caller_identity.current
@@ -66,7 +66,7 @@ run "a_member_pool_runs_locally_and_points_to_home_storage" {
   assert {
     condition = (
       output.pool.account == "234567890123" &&
-      aws_ecs_service.unit["node"].cluster == var.member_cluster_arn &&
+      aws_ecs_service.unit["node"].cluster == var.cell_account_cluster_arn &&
       aws_ecs_task_definition.unit["node"].execution_role_arn == aws_iam_role.member_execution["node"].arn &&
       aws_iam_role.unit["node"].tags.rtdb_pool == var.pool
     )
@@ -186,13 +186,13 @@ run "a_pools_followers_scale_from_zero_on_the_read_demand_its_nodes_publish" {
   command = apply
   assert {
     condition = (
-      jsondecode(file("pool-classes.json")).classes.tenant.followers.min == 0 &&
+      jsondecode(file("pool-classes.json")).classes.installation.followers.min == 0 &&
       jsondecode(file("pool-classes.json")).classes.cell.followers.min == 0 &&
       aws_appautoscaling_target.unit["follower"].min_capacity == 0 &&
-      aws_appautoscaling_target.unit["follower"].max_capacity == jsondecode(file("pool-classes.json")).classes.tenant.followers.max &&
+      aws_appautoscaling_target.unit["follower"].max_capacity == jsondecode(file("pool-classes.json")).classes.installation.followers.max &&
       aws_ecs_service.unit["follower"].desired_count == 0 &&
-      aws_ecs_task_definition.unit["follower"].memory == tostring(jsondecode(file("pool-classes.json")).classes.tenant.followers.memory) &&
-      aws_ecs_task_definition.unit["follower"].cpu == tostring(jsondecode(file("pool-classes.json")).classes.tenant.followers.cpu)
+      aws_ecs_task_definition.unit["follower"].memory == tostring(jsondecode(file("pool-classes.json")).classes.installation.followers.memory) &&
+      aws_ecs_task_definition.unit["follower"].cpu == tostring(jsondecode(file("pool-classes.json")).classes.installation.followers.cpu)
     )
     error_message = "A pool's follower service starts at zero and runs between zero and its class's ceiling, at its class's task size."
   }
@@ -234,12 +234,12 @@ run "a_pools_followers_scale_from_zero_on_the_read_demand_its_nodes_publish" {
   }
   assert {
     condition = (
-      length(aws_appautoscaling_policy.follower_demand.step_scaling_policy_configuration[0].step_adjustment) == jsondecode(file("pool-classes.json")).classes.tenant.followers.max &&
+      length(aws_appautoscaling_policy.follower_demand.step_scaling_policy_configuration[0].step_adjustment) == jsondecode(file("pool-classes.json")).classes.installation.followers.max &&
       alltrue([for step in aws_appautoscaling_policy.follower_demand.step_scaling_policy_configuration[0].step_adjustment : (
-        tonumber(step.metric_interval_lower_bound) == (step.scaling_adjustment - 1) * jsondecode(file("pool-classes.json")).classes.tenant.followers.target * 60 &&
-        (step.scaling_adjustment == jsondecode(file("pool-classes.json")).classes.tenant.followers.max ?
+        tonumber(step.metric_interval_lower_bound) == (step.scaling_adjustment - 1) * jsondecode(file("pool-classes.json")).classes.installation.followers.target * 60 &&
+        (step.scaling_adjustment == jsondecode(file("pool-classes.json")).classes.installation.followers.max ?
           step.metric_interval_upper_bound == null || step.metric_interval_upper_bound == "" :
-          tonumber(step.metric_interval_upper_bound) == step.scaling_adjustment * jsondecode(file("pool-classes.json")).classes.tenant.followers.target * 60)
+          tonumber(step.metric_interval_upper_bound) == step.scaling_adjustment * jsondecode(file("pool-classes.json")).classes.installation.followers.target * 60)
       )]) &&
       [for step in aws_appautoscaling_policy.follower_idle.step_scaling_policy_configuration[0].step_adjustment : step.scaling_adjustment] == [0] &&
       alltrue([for step in aws_appautoscaling_policy.follower_idle.step_scaling_policy_configuration[0].step_adjustment : tonumber(step.metric_interval_upper_bound) == 0])
@@ -316,9 +316,9 @@ run "a_pool_overrides_its_classs_defaults_field_by_field" {
   assert {
     condition = (
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "quotaBytes: 2147483648") &&
-      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxRecordBytes: ${jsondecode(file("pool-classes.json")).classes.tenant.limits.max_record_bytes}") &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxRecordBytes: ${jsondecode(file("pool-classes.json")).classes.installation.limits.max_record_bytes}") &&
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxNodes: 20") &&
-      aws_appautoscaling_target.unit["node"].min_capacity == jsondecode(file("pool-classes.json")).classes.tenant.node.min
+      aws_appautoscaling_target.unit["node"].min_capacity == jsondecode(file("pool-classes.json")).classes.installation.node.min
     )
     error_message = "A limit or size the pool root is given replaces only that field of its class's entry."
   }

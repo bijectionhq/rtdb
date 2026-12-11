@@ -5,7 +5,7 @@
         "rust/crates/identity-aws/src/issuance.rs"
       ],
       "require": {
-        "every member issuance reads the current account and requires Open": "let\\ current\\ =\\ self\\.members\\.current\\(\\&account\\)\\.await\\?;\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ if\\ !current\\.is_some_and\\(\\|record\\|\\ record\\.state\\ ==\\ MemberState::Open\\)\\ \\{"
+        "every member issuance reads the current account and requires Open": "let\\ current\\ =\\ self\\.members\\.current\\(\\&account\\)\\.await\\?;\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ if\\ !current\\.is_some_and\\(\\|record\\|\\ record\\.state\\ ==\\ CellAccountState::Open\\)\\ \\{"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/deploy/src/iam.rs"
       ],
       "require": {
-        "member account records can only be written by Control": "Statement::deny\\(\"DenyForeignMemberAccountWrites\",\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[member_accounts\\(\\)\\],\\ Condition::OutsideControl\\)"
+        "cell account records can only be written by Control": "Statement::deny\\(\"DenyForeignMemberAccountWrites\",\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[cell_accounts\\(\\)\\],\\ Condition::OutsideControl\\)"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/deploy/src/iam.rs"
       ],
       "require": {
-        "member account closure records cannot be deleted": "Statement::deny\\(\"DenyMemberAccountDelete\",\\ vec!\\[\"s3:DeleteObject\",\\ \"s3:DeleteObjectVersion\"\\],\\ vec!\\[member_accounts\\(\\)\\],\\ None\\)"
+        "cell account closure records cannot be deleted": "Statement::deny\\(\"DenyMemberAccountDelete\",\\ vec!\\[\"s3:DeleteObject\",\\ \"s3:DeleteObjectVersion\"\\],\\ vec!\\[cell_accounts\\(\\)\\],\\ None\\)"
       }
     },
     {
@@ -77,7 +77,7 @@
         "aws/terraform/rtdb-cell/members.tf"
       ],
       "require": {
-        "RAM shares the home network only with the dedicated cell OU": "principal\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ =\\ \"arn:\\$\\{local\\.partition\\}:organizations::\\$\\{var\\.membership\\.organization_management_account_id\\}:ou/\\$\\{local\\.member_org\\}/\\$\\{local\\.member_ou\\}\""
+        "RAM shares the home network only with the dedicated cell OU": "principal\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ =\\ \"arn:\\$\\{local\\.partition\\}:organizations::\\$\\{var\\.cell_accounts\\.organization_management_account_id\\}:ou/\\$\\{local\\.member_org\\}/\\$\\{local\\.member_ou\\}\""
       }
     },
     {

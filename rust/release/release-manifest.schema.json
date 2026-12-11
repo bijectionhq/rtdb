@@ -56,10 +56,10 @@
       "description": "Each pool class's default limits and sizing, `aws/terraform/rtdb-pool/pool-classes.json` `classes` at the source revision: what `rtdb-pool` runs for a limit or size its root is not given, so the first pool of a class is sized from these before any pool publishes its envelope.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["cell", "tenant"],
+      "required": ["cell", "installation"],
       "properties": {
         "cell": {"$ref": "#/$defs/pool_class"},
-        "tenant": {"$ref": "#/$defs/pool_class"}
+        "installation": {"$ref": "#/$defs/pool_class"}
       }
     },
     "logkeeper": {

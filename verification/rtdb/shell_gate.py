@@ -2722,7 +2722,7 @@ class ShellTests(unittest.TestCase):
             ("let want = crate::fired_dues::LIST_PAGE;",),
         )
 
-    def test_member_account_edits_require_control_and_compare_the_revision(self):
+    def test_cell_account_edits_require_control_and_compare_the_revision(self):
         for law, original, mutant in (
             (
                 "the operator listener requires the same cell's control certificate",
@@ -2746,7 +2746,7 @@ class ShellTests(unittest.TestCase):
         for law, original, mutant in (
             (
                 "every member issuance reads the current account and requires Open",
-                "let current = self.members.current(&account).await?;\n            if !current.is_some_and(|record| record.state == MemberState::Open) {",
+                "let current = self.members.current(&account).await?;\n            if !current.is_some_and(|record| record.state == CellAccountState::Open) {",
                 "let current = self.members.current(&account).await?;\n            if current.is_none() {",
             ),
             (
@@ -2755,14 +2755,14 @@ class ShellTests(unittest.TestCase):
                 ".key(&key)",
             ),
             (
-                "member account records can only be written by Control",
-                "Statement::deny(\"DenyForeignMemberAccountWrites\", vec![\"s3:PutObject\"], vec![member_accounts()], Condition::OutsideControl)",
-                "Statement::deny(\"DenyForeignMemberAccountWrites\", vec![\"s3:PutObject\"], vec![member_accounts()], Condition::Node)",
+                "cell account records can only be written by Control",
+                "Statement::deny(\"DenyForeignMemberAccountWrites\", vec![\"s3:PutObject\"], vec![cell_accounts()], Condition::OutsideControl)",
+                "Statement::deny(\"DenyForeignMemberAccountWrites\", vec![\"s3:PutObject\"], vec![cell_accounts()], Condition::Node)",
             ),
             (
-                "member account closure records cannot be deleted",
-                "Statement::deny(\"DenyMemberAccountDelete\", vec![\"s3:DeleteObject\", \"s3:DeleteObjectVersion\"], vec![member_accounts()], None)",
-                "Statement::deny(\"DenyMemberAccountDelete\", vec![\"s3:DeleteObjectVersion\"], vec![member_accounts()], None)",
+                "cell account closure records cannot be deleted",
+                "Statement::deny(\"DenyMemberAccountDelete\", vec![\"s3:DeleteObject\", \"s3:DeleteObjectVersion\"], vec![cell_accounts()], None)",
+                "Statement::deny(\"DenyMemberAccountDelete\", vec![\"s3:DeleteObjectVersion\"], vec![cell_accounts()], None)",
             ),
             (
                 "unconditional typed register writes are denied in their physical space",
@@ -2791,8 +2791,8 @@ class ShellTests(unittest.TestCase):
             ),
             (
                 "RAM shares the home network only with the dedicated cell OU",
-                "principal          = \"arn:${local.partition}:organizations::${var.membership.organization_management_account_id}:ou/${local.member_org}/${local.member_ou}\"",
-                "principal          = \"arn:${local.partition}:organizations::${var.membership.organization_management_account_id}:organization/${local.member_org}\"",
+                "principal          = \"arn:${local.partition}:organizations::${var.cell_accounts.organization_management_account_id}:ou/${local.member_org}/${local.member_ou}\"",
+                "principal          = \"arn:${local.partition}:organizations::${var.cell_accounts.organization_management_account_id}:organization/${local.member_org}\"",
             ),
             (
                 "the second Lambda permission is restricted to function URL calls",
@@ -2802,7 +2802,7 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("member-account-issuer", law, original, (mutant,))
 
-    def test_member_account_readback_uses_the_operator_boundary_and_current_registers(self):
+    def test_cell_account_readback_uses_the_operator_boundary_and_current_registers(self):
         shell = "member-account-readback"
         for law, original, mutants in (
             ("operator HTTP2 admits only both control pools in the same cell",
@@ -2814,15 +2814,15 @@ class ShellTests(unittest.TestCase):
             ("the operator service consumes the admitted connection queue",
              "let incoming = ReceiverStream::new(incoming).map(|stream| Ok::<_, io::Error>(OperatorConnection(stream)));",
              ("let incoming = listener.incoming();",)),
-            ("the operator server registers the member account service",
+            ("the operator server registers the cell account service",
              ".add_service(super::cell_operator::CellOperatorService(cell))", ("",)),
             ("Get dispatches through the same lifecycle desk as Set",
-             "plane.desk().get_member_account(home, &account).await", ("Ok(None)",)),
+             "plane.desk().get_cell_account(home, &account).await", ("Ok(None)",)),
             ("List dispatches through the same lifecycle desk as Set",
-             "plane.desk().list_member_accounts(home, after.as_ref(), body.limit).await",
-             ("plane.desk().list_member_accounts(home, None, body.limit).await",)),
+             "plane.desk().list_cell_accounts(home, after.as_ref(), body.limit).await",
+             ("plane.desk().list_cell_accounts(home, None, body.limit).await",)),
             ("Get reads the current durable account register",
-             "self.member_account_records(home, account)?.current(account).await", ("self.cache.get(account)",)),
+             "self.cell_account_records(home, account)?.current(account).await", ("self.cache.get(account)",)),
             ("List seeks exclusively with a bounded page and one continuation witness",
              "self.register.list_page(&prefix, after.as_ref().map(RegisterKey::as_str), limit + 1).await?",
              ("self.register.list_page(&prefix, None, limit + 1).await?",
@@ -2831,8 +2831,8 @@ class ShellTests(unittest.TestCase):
              "let record = self.current(&account).await?.ok_or_else(||", ("let record = cached.ok_or_else(||",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
-        for path in ("SET_MEMBER_ACCOUNT", "GET_MEMBER_ACCOUNT", "LIST_MEMBER_ACCOUNTS"):
-            self.check_forbidden_replacements(shell, "the pool cell service never routes member account operations",
+        for path in ("SET_CELL_ACCOUNT", "GET_CELL_ACCOUNT", "LIST_CELL_ACCOUNTS"):
+            self.check_forbidden_replacements(shell, "the pool cell service never routes cell account operations",
                 "cell_paths::GRANT_ROOTS => Some(Route::Public)",
                 (f"cell_paths::GRANT_ROOTS | cell_paths::{path} => Some(Route::Public)",))
 
@@ -2865,11 +2865,11 @@ class ShellTests(unittest.TestCase):
         for law, original, mutant in (
             (
                 "storage membership is scoped to the cell OU",
-                "\"ForAnyValue:StringEquals\" = { \"aws:PrincipalOrgPaths\" = var.membership.organization_path }",
+                "\"ForAnyValue:StringEquals\" = { \"aws:PrincipalOrgPaths\" = var.cell_accounts.organization_path }",
                 "\"ForAnyValue:StringLike\" = { \"aws:PrincipalOrgPaths\" = \"*\" }",
             ),
             (
-                "the pool tag is scoped to the authenticated member account",
+                "the pool tag is scoped to the authenticated cell account",
                 "StringLike = { \"aws:PrincipalTag/rtdb_pool\" = \"m-$${aws:PrincipalAccount}-*\" }",
                 "StringLike = { \"aws:PrincipalTag/rtdb_pool\" = \"m-*\" }",
             ),
@@ -2900,8 +2900,8 @@ class ShellTests(unittest.TestCase):
             ),
             (
                 "the issuer rejects another accounts pool namespace",
-                "if (home && member_account.is_some()) || (!home && member_account != Some(account)) {",
-                "if home && member_account.is_some() {",
+                "if (home && cell_account.is_some()) || (!home && cell_account != Some(account)) {",
+                "if home && cell_account.is_some() {",
             ),
         ):
             self.check_rejected_replacements("member-storage", law, original, (mutant,))

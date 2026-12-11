@@ -3,19 +3,19 @@ package rtdb.admin.v1;
 
 import "rtdb.v1.proto";
 
-// A tonic gRPC service (Pass N §3.3). CreateDeployment and DeleteDeployment are served on the pool's one HTTP/2 listener
-// beside Flight SQL, behind the listener's shared admission and the host's deployment administration grant. The node
+// A tonic gRPC service (Pass N §3.3). CreateInstallation and DeleteInstallation are served on the pool's one HTTP/2 listener
+// beside Flight SQL, behind the listener's shared admission and the host's installation administration grant. The node
 // relays them to the cell's control process, which serves them as the lifecycle's create and drop (rtdb.cell.v1) under
 // retry keys derived from the request, so a retry answers the first call's outcome.
 service Admin {
-  // Idempotent: the same deployment and database id answer the same Deployment, from the first call's retry record or
+  // Idempotent: the same installation and database id answer the same Installation, from the first call's retry record or
   // from the name already binding that id. Refused when the name binds another database, or the id names another
-  // deployment's database or one that ended.
-  rpc CreateDeployment(CreateDeploymentRequest) returns (Deployment);
+  // installation's database or one that ended.
+  rpc CreateInstallation(CreateInstallationRequest) returns (Installation);
   // Afterwards the name serves nothing, and disposal deletes what no live root reaches. A retry answers the same
-  // ErasureProof for 24 hours; after that, a deleted deployment is refused NOT_FOUND. Only a principal the host's
-  // deployment administration grant admits may delete, even a deployment it created.
-  rpc DeleteDeployment(DeleteDeploymentRequest) returns (ErasureProof);
+  // ErasureProof for 24 hours; after that, a deleted installation is refused NOT_FOUND. Only a principal the host's
+  // installation administration grant admits may delete, including an installation they created.
+  rpc DeleteInstallation(DeleteInstallationRequest) returns (ErasureProof);
   // The cell's grant root set: one set every pool of the cell admits capability chains under. Reads and edits run at
   // the cell control listener over HTTP/2 with a control-pool client certificate, which the cell's issuance function
   // issues to a holder of the cell's control role: no stored secret authorizes them. Each edit names the next version
@@ -26,14 +26,14 @@ service Admin {
   rpc RemoveGrantRoot(RemoveGrantRootRequest) returns (GrantRootsEdited);
   rpc WidenGrantRoot(WidenGrantRootRequest) returns (GrantRootsEdited);
 }
-message CreateDeploymentRequest {
+message CreateInstallationRequest {
   // Born parked under this name, at the tier's default history window.
-  string deployment = 1;
+  string installation = 1;
   // The owner's 16-byte nonzero UUID, under which the database is born. When omitted, the control process picks one.
   optional bytes database_id = 2;
 }
-message Deployment {
-  string deployment = 1;
+message Installation {
+  string installation = 1;
   // Absent: a created database has committed nothing.
   rtdb.v1.Basis basis = 2;
   // The attached database id confirmed by Create.
@@ -50,13 +50,13 @@ message ServingScope {
   string pool = 2;
   string cell = 3;
 }
-message DeleteDeploymentRequest { string deployment = 1; }
+message DeleteInstallationRequest { string installation = 1; }
 message ErasureProof {
-  string deployment = 1;
+  string installation = 1;
   // The encoded rtdb.adapter.v1.Dropped: the dropped database id and unreadable_by_micros, read from the record the
   // database's drop wrote. A retry answers the same bytes. It is RTDB's record, not a signature.
   bytes proof = 2;
-  // The legal deadline by which the deployment's data is unreadable: the keepers' witnessed time the drop was admitted
+  // The legal deadline by which the installation's data is unreadable: the keepers' witnessed time the drop was admitted
   // plus the legal erasure bound of 30 days, as Dropped.unreadable_by_micros.
   sint64 unreadable_by_micros = 3;
 }
