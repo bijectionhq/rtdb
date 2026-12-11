@@ -7898,8 +7898,8 @@ class ShellTests(unittest.TestCase):
              "frames.iter().find(|frame| frame.lsn.0 > collected).map_or(raised.0, |frame| frame.version.0)",))
         self.check_rejected_replacements(
             shell, "each shard the placement names reports at its placement epoch, and one that shows nothing is left out (SHARD-v2 R1)",
-            "if let Some(collected_before) = super::collection_evidence::home_line(&view, raised) {",
-            ("if let Some(collected_before) = super::collection_evidence::home_line(&view, raised).or(Some(Lsn(raised.0))) {",))
+            "if let Some(collected_before) = crate::collection_evidence::home_line(&view, raised) {",
+            ("if let Some(collected_before) = crate::collection_evidence::home_line(&view, raised).or(Some(Lsn(raised.0))) {",))
         self.check_rejected_replacements(
             shell, "every storage incarnation a shard retired is read before the shard reports (SHARD-v2 R1)",
             "for database in placement.retired_of(shard) {",

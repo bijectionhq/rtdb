@@ -25,7 +25,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/sharded/custody.rs"
       ],
       "require": {
         "home's collection resolves each own database's pool before it collects it (rt-movedues 6993ff71c6)": "let\\s+log\\s+=\\s+match\\s+self\\.own\\.database_log\\(stream\\.database\\(\\)\\)\\.await\\s+\\{\\s+Ok\\(Some\\(log\\)\\)\\s+=>\\s+log,"

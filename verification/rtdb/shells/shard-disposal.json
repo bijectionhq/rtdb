@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/sharded/custody.rs"
       ],
       "require": {
         "every database a merge retired is driven to its disposal receipt by home's collection, resuming after a crash (SHARD-v2 R1)": "for\\s+\\(shard,\\s+database\\)\\s+in\\s+placement\\.retired\\(\\)\\s+\\{[\\s\\S]*?if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.own\\.drive_disposal\\(database,\\s+reclaim\\)\\.await"
