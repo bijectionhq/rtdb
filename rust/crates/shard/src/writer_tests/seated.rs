@@ -871,8 +871,122 @@ async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_s
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let woken = wake(&cell, &handle, sealed).await;
-    assert!(woken.sharded().is_none(), "the wake is at N = 1");
+    // Which runtime a merged-back database wakes into is pinned by `a_merged_back_database_wakes_into_the_shard_runtime_with_home_alone`:
+    // a merge keeps its epochs, so the wake is not "at N = 1" in the sense of running no runtime.
     assert_eq!(super::visible_docs(&woken).await, 2);
+}
+
+/// A database split in two and written on both shards, merged back into home by its park, parked and woken: the state of every
+/// database that was ever split and then merged back (N = 1 design review G7). The two writes' receipts come with it. GUESSED
+/// fixtures (unrun): that a flush before the park leaves nothing for `park_shards` to refuse.
+async fn merged_back_woken(cell: &Cell, log: &Mem) -> (WriterCore, Receipt, Receipt) {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let (handle, cold) = born(cell, log).await;
+    let mut writer = wake(cell, &handle, cold).await;
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
+    let placed = writer.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    let homed = writer.shard_transact(&placed_put(2, 2, "at home", Place::Home)).await.unwrap();
+    writer.shard_flush().await.unwrap();
+    writer.park_shards().await.unwrap();
+    assert!(writer.sharded().is_none(), "the park merged shard 1 into home and handed the log back");
+    writer.set_shards(std::num::NonZeroU32::new(1).unwrap());
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    (wake(cell, &handle, sealed).await, placed, homed)
+}
+
+/// PINS today's behaviour (N = 1 design review G7; the fix is step B4, which runs home on `WriterCore`): a merge keeps its
+/// epochs, so `placed_shards` still names two shards and every wake of a merged-back database restarts the shard runtime with
+/// home alone as a `ShardWriter`. Reads and writes work. When B4 lands, this test is rewritten deliberately: the wake then
+/// starts no runtime where no range is placed out, and the assertions on `sharded()` flip with it.
+#[tokio::test]
+async fn a_merged_back_database_wakes_into_the_shard_runtime_with_home_alone() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::{coord::Version, id::Place};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (mut woken, placed, homed) = merged_back_woken(&cell, &log).await;
+    assert_eq!(woken.placed_shards(), std::num::NonZeroU32::new(2), "the merge kept shard 1's epoch, so the placement still names two shards");
+    assert!(woken.is_sharded(), "the wake restarted the shard runtime (G7): a merged-back database is not at N = 1");
+    let sharded = woken.sharded().expect("the wake's runtime");
+    assert_eq!(sharded.shards(), std::collections::BTreeSet::from([ShardId::HOME]), "home alone runs: wake_own_shards skips a shard that owns no range");
+    assert!(sharded.home().placement().ranges_of(ShardId(1)).is_empty(), "shard 1 owns nothing: its range went back to home");
+    assert!(sharded.writer(ShardId(1)).is_none());
+    assert!(sharded.writer(ShardId::HOME).is_some(), "home is a ShardWriter behind the lane, not today's pipelined writer");
+
+    // Both receipts, one anchored in the merged range, are found at home after the wake.
+    assert_eq!(woken.writes().tx_status_at(&placed.key, Place::At([0x50, 0, 0, 0])).await.unwrap().basis, placed.basis);
+    assert_eq!(woken.writes().tx_status_at(&homed.key, Place::Home).await.unwrap().basis, homed.basis);
+
+    // Writes in the merged range and at home both run on home.
+    let before = homed.basis.position();
+    let merged_range = woken.shard_transact(&placed_put(3, 3, "in the merged range after the wake", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    let at_home = woken.shard_transact(&placed_put(4, 4, "at home after the wake", Place::Home)).await.unwrap();
+    assert!(merged_range.basis.position() > before && at_home.basis.position() > merged_range.basis.position(), "versions go on above the park's");
+    assert_eq!(woken.sharded().unwrap().writer(ShardId::HOME).unwrap().applied_through().0, at_home.basis.position(), "home's writer applied both");
+    let reads = woken.sharded().map(Sharded::reads).expect("the runtime serves home's head");
+    let read = reads.fresh(&std::collections::BTreeSet::from([ShardId::HOME]), None).await.unwrap();
+    assert_eq!(read.version, Version(at_home.basis.position()), "a read answers at home's head, which holds the wake's writes");
+}
+
+/// PINS today's refusals of a merged-back database (N = 1 design review G7; each one lifts only with step B4, and its lift edits
+/// this test on purpose). It runs the shard runtime, so a request that today's writer takes is refused by the shard path:
+/// 1. a leased Stage (R71): `SHARD_UNSUPPORTED` (`stage_publication_part` refuses on `is_sharded()`);
+/// 2. a submit on a speculative basis: `GenerationEnded` (`require_speculative_basis` answers it whenever `is_sharded()`);
+/// 3. a validation-only request: `SHARD_UNSUPPORTED` (`ShardWriter::admit`: "runs no validation").
+/// GUESSED fixtures (unrun): that a part admits at home before a lease check, that the ordinary Stage is accepted as in
+/// `writer_tests::staged`, and that a never-placed database answers a validation-only request.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_merged_back_database_refuses_a_leased_stage_a_speculative_basis_and_a_validation_only_request() {
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};
+    use rtdb_value::{cell::Cell as Coordinate, coord::{DatabaseId, LogId, SpeculativeGeneration}, error::{ConflictKind, Kind}};
+    use rtdb_writer::{adapter_submit::SpeculativeSubmit, publication::PublicationAdmission};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (mut woken, ..) = merged_back_woken(&cell, &log).await;
+    assert!(woken.is_sharded(), "the fixture is a merged-back database running the shard runtime (see the wake test)");
+    let epoch = woken.sharded().unwrap().home().home_epoch().0;
+    let admission = PublicationAdmission { writer: woken.writes().adapter_writer().await.unwrap(), grant: None };
+    let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: vec![4; 16] };
+    // An empty submission: the basis is refused before the submission is read.
+    let speculative = rtdb_typed::submit::Submit {
+        database_id: LogId::of(DatabaseId(woken.database_id())).bytes(), retry_key: vec![9; 16], guards: vec![], ops: vec![],
+        alternative: None, within: None,
+    };
+    let handle = WriterHandle::fixture(woken);
+
+    // 1. A leased Stage is refused; the same part without a lease is staged.
+    let part = || Part::new(Vec::new(), Vec::new(), None).unwrap();
+    let key = |name: u8| PartKey { cell: PartCell::at(Coordinate::At(0x50 << 56)), name: vec![name] };
+    let leased = part().with_stage_lease(Some(StageLease::Requested { until: rtdb_value::timestamp::Timestamp::MAX }));
+    let refused = handle.stage_publication_part(admission, id.clone(), key(1), None, leased).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_writer::errors::SHARD_UNSUPPORTED, "a leased Stage needs lease admission at its append, which the shard path has not");
+    handle.stage_publication_part(admission, id, key(2), None, part()).await.expect("an unleased Stage is staged at home");
+
+    // 2. A submit on a speculative basis is answered `GenerationEnded`, whatever the generation.
+    let basis = SpeculativeGeneration { incarnation: [7; 16], generation: 4 };
+    let ended = handle.adapter_submit_ordered(
+        epoch, [4; 32], speculative, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(),
+        Default::default(), None, SpeculativeSubmit { basis_generation: Some(basis), decided: None },
+    ).await.unwrap_err();
+    assert_eq!(ended.code, Kind::Conflict(ConflictKind::GenerationEnded).code(), "a merged-back database publishes no speculative head");
+
+    // 3. A validation-only request (no adapter submission, no effect in either branch) is refused by the shard writer.
+    let validation = || GuardedWrite { then: Effects::default(), otherwise: Effects::default(), ..put(5, 5, "validated") };
+    assert!(validation().validates_only());
+    let refused = handle.transact(validation()).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_writer::errors::SHARD_UNSUPPORTED, "ShardWriter::admit: a shard writer runs no validation");
+
+    // The same request at a database never placed is answered: the refusal is the merged-back database's alone.
+    let plain = Cell::new();
+    plain.create(DATABASE).await;
+    let never_placed = WriterHandle::fixture(plain.writer(DATABASE, 1).await);
+    never_placed.transact(validation()).await.expect("a never-placed database answers a validation-only request");
 }
 
 /// SHARD-v1 stage 2 on Logkeeper (§8, §9, §4), at N = 2 and N = 4: a database of shards
