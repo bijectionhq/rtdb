@@ -134,8 +134,7 @@ resource "aws_ecs_cluster" "cell" {
   tags = var.tags
 }
 
-# One security group per process role, shared by every pool's tasks of that role; the rules between them name roles,
-# never pools.
+# One home security group per process role. The rules between them name roles, never pools.
 resource "aws_security_group" "role" {
   for_each    = local.role_kinds
   name        = "${var.name}-${each.key}"

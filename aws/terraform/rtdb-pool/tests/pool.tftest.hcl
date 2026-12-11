@@ -11,6 +11,20 @@ mock_provider "aws" {
   mock_data "aws_availability_zones" {
     defaults = { names = ["eu-north-1a", "eu-north-1b"], zone_ids = ["eun1-az1", "eun1-az2"] }
   }
+  mock_data "aws_subnet" {
+    defaults = { owner_id = "234567890123", vpc_id = "vpc-22222222", map_public_ip_on_launch = false }
+  }
+  mock_data "aws_security_group" {
+    defaults = { vpc_id = "vpc-22222222" }
+  }
+  mock_data "aws_ec2_transit_gateway_vpc_attachment" {
+    defaults = {
+      vpc_id                             = "vpc-22222222"
+      vpc_owner_id                       = "234567890123"
+      transit_gateway_id                 = "tgw-11111111"
+      security_group_referencing_support = "enable"
+    }
+  }
 }
 
 variables {
@@ -24,6 +38,7 @@ variables {
     region          = "eu-north-1"
     home_account    = "123456789012"
     cell_account_pools_enabled = true
+    member_transit  = { gateway_id = "tgw-11111111" }
     home_zones      = { eun1-az1 = "eu-north-1b", eun1-az2 = "eu-north-1a" }
     vpc_id          = "vpc-11111111"
     cluster_arn     = "arn:aws:ecs:eu-north-1:123456789012:cluster/rtdb-test"
@@ -57,12 +72,28 @@ variables {
 run "a_member_pool_runs_locally_and_points_to_home_storage" {
   command = apply
   variables {
-    pool               = "m-234567890123-app"
+    pool                     = "m-234567890123-app"
     cell_account_cluster_arn = "arn:aws:ecs:eu-north-1:234567890123:cluster/rtdb-member"
+    cell_account_network = {
+      account                       = "234567890123"
+      region                        = "eu-north-1"
+      vpc_id                        = "vpc-22222222"
+      transit_gateway_attachment_id = "tgw-attach-22222222"
+      private_subnet_ids            = { eun1-az1 = "subnet-33333333", eun1-az2 = "subnet-44444444" }
+      security_groups               = { node = "sg-55555555", worker = "sg-66666666", follower = "sg-77777777" }
+    }
   }
   override_data {
     target = data.aws_caller_identity.current
     values = { account_id = "234567890123" }
+  }
+  override_data {
+    target = data.aws_subnet.member["eun1-az1"]
+    values = { availability_zone_id = "eun1-az1" }
+  }
+  override_data {
+    target = data.aws_subnet.member["eun1-az2"]
+    values = { availability_zone_id = "eun1-az2" }
   }
   assert {
     condition = (
@@ -72,6 +103,14 @@ run "a_member_pool_runs_locally_and_points_to_home_storage" {
       aws_iam_role.unit["node"].tags.rtdb_pool == var.pool
     )
     error_message = "The member owns the cluster, execution role and pool-scoped task role."
+  }
+  assert {
+    condition = alltrue([for role, service in aws_ecs_service.unit :
+      one(service.network_configuration).subnets == toset(values(var.cell_account_network.private_subnet_ids)) &&
+      one(service.network_configuration).security_groups == toset([var.cell_account_network.security_groups[role]]) &&
+      !one(service.network_configuration).assign_public_ip
+    ])
+    error_message = "Every member service uses its VPC's private subnets and its own role group."
   }
   assert {
     condition = (
@@ -86,6 +125,19 @@ run "a_member_pool_runs_locally_and_points_to_home_storage" {
   }
 }
 
+run "a_member_cluster_cannot_fall_back_to_the_home_network" {
+  command = plan
+  variables {
+    pool                     = "m-234567890123-app"
+    cell_account_cluster_arn = "arn:aws:ecs:eu-north-1:234567890123:cluster/rtdb-member"
+  }
+  override_data {
+    target = data.aws_caller_identity.current
+    values = { account_id = "234567890123" }
+  }
+  expect_failures = [var.cell_account_network]
+}
+
 run "a_pool_root_runs_its_node_and_worker_under_its_own_roles" {
   command = apply
   assert {
@@ -94,6 +146,8 @@ run "a_pool_root_runs_its_node_and_worker_under_its_own_roles" {
       aws_iam_role.unit["worker"].name == "rtdb.cell-a.app.worker" &&
       aws_ecs_service.unit["node"].name == "app-node" &&
       aws_ecs_service.unit["node"].cluster == var.cell.cluster_arn &&
+      one(aws_ecs_service.unit["node"].network_configuration).subnets == toset(var.cell.subnet_ids) &&
+      one(aws_ecs_service.unit["node"].network_configuration).security_groups == toset([var.cell.security_groups.node]) &&
       output.pool.endpoint == "app.cell-a.example.com"
     )
     error_message = "A pool's services join the cell's cluster under the task roles the issuance function maps to the pool."

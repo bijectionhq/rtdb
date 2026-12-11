@@ -14,7 +14,7 @@
 #                  function certify it as a follower (Pass M: the certificate, never the process's configuration, names
 #                  the role). Their count follows the pool's read demand its nodes publish (Bijection R13b), from
 #                  zero to the class's ceiling; no input sets it. Scaled in, a follower drains on SIGTERM.
-# All join the cell's shared subnets and role security groups. Each process runs the cell's launcher over the same
+# Each joins its account's private subnets and role security groups. Each process runs the cell's launcher over the same
 # deployment document, with its own process section.
 
 data "aws_caller_identity" "current" {}
@@ -24,6 +24,29 @@ data "aws_availability_zones" "current" {
   state = "available"
 }
 
+data "aws_subnet" "member" {
+  for_each = local.member_subnets
+  id       = each.value
+}
+
+data "aws_security_group" "member" {
+  for_each = local.member_groups
+  id       = each.value
+  filter {
+    name   = "owner-id"
+    values = [local.account]
+  }
+}
+
+data "aws_ec2_transit_gateway_vpc_attachment" "member" {
+  count = var.cell_account_network == null ? 0 : 1
+  id    = var.cell_account_network.transit_gateway_attachment_id
+  filter {
+    name   = "state"
+    values = ["available"]
+  }
+}
+
 locals {
   account = data.aws_caller_identity.current.account_id
   member  = local.account != var.cell.home_account
@@ -31,6 +54,8 @@ locals {
   cluster_arn  = local.member ? var.cell_account_cluster_arn : var.cell.cluster_arn
   cluster_name = local.member ? basename(coalesce(var.cell_account_cluster_arn, "-")) : var.cell.cluster_name
   member_pool  = can(regex("^m-[0-9]{12}-.+$", var.pool))
+  member_subnets = var.cell_account_network == null ? {} : var.cell_account_network.private_subnet_ids
+  member_groups  = var.cell_account_network == null ? {} : tomap(var.cell_account_network.security_groups)
   node_configuration_secret = local.member ? var.cell_account_node_configuration_secret : var.cell.node_configuration_secret
   node_secret_arn = local.node_configuration_secret == null ? "" : join(":", slice(split(":", local.node_configuration_secret), 0, min(7, length(split(":", local.node_configuration_secret)))))
   # Availability Zone letters can name different physical zones in different accounts.
@@ -236,11 +261,27 @@ resource "aws_ecs_task_definition" "unit" {
     }
     precondition {
       condition = local.member ? (
-        var.cell.cell_account_pools_enabled &&
+        var.cell.cell_account_pools_enabled && try(var.cell_account_network.account == local.account, false) &&
         startswith(var.pool, "m-${local.account}-") && local.member_pool &&
-        startswith(coalesce(var.cell_account_cluster_arn, "-"), local.member_cluster_prefix)
-      ) : !local.member_pool && var.cell_account_cluster_arn == null && var.cell_account_node_configuration_secret == null && length(var.cell_account_secrets_kms_key_arns) == 0
-      error_message = "For a member pool, enable the home cell OU and use the local cluster and its m-<account>- pool namespace."
+        can(regex("^${local.member_cluster_prefix}[a-zA-Z0-9_-]+$", var.cell_account_cluster_arn))
+      ) : !local.member_pool && var.cell_account_network == null && var.cell_account_cluster_arn == null && var.cell_account_node_configuration_secret == null && length(var.cell_account_secrets_kms_key_arns) == 0
+      error_message = "For a member pool, use the local cluster and member network in its m-<account>- pool namespace."
+    }
+    precondition {
+      condition = var.cell_account_network == null ? true : (
+        data.aws_ec2_transit_gateway_vpc_attachment.member[0].vpc_id == var.cell_account_network.vpc_id &&
+        data.aws_ec2_transit_gateway_vpc_attachment.member[0].vpc_owner_id == local.account &&
+        data.aws_ec2_transit_gateway_vpc_attachment.member[0].transit_gateway_id == var.cell.member_transit.gateway_id &&
+        data.aws_ec2_transit_gateway_vpc_attachment.member[0].security_group_referencing_support == "enable" &&
+        alltrue([for zone, subnet in data.aws_subnet.member :
+          subnet.vpc_id == var.cell_account_network.vpc_id && subnet.owner_id == local.account &&
+          subnet.availability_zone_id == zone && !subnet.map_public_ip_on_launch
+        ]) &&
+        alltrue([for group in data.aws_security_group.member :
+          group.vpc_id == var.cell_account_network.vpc_id
+        ])
+      )
+      error_message = "Use private subnets in their declared AZs and role groups owned by the member VPC, attached to the cell gateway with security group referencing enabled."
     }
     precondition {
       condition = !local.member || (
@@ -271,8 +312,8 @@ resource "aws_ecs_service" "unit" {
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
   network_configuration {
-    subnets          = var.cell.subnet_ids
-    security_groups  = [var.cell.security_groups[each.key]]
+    subnets          = local.member ? values(local.member_subnets) : var.cell.subnet_ids
+    security_groups  = local.member ? compact([lookup(local.member_groups, each.key, null)]) : [var.cell.security_groups[each.key]]
     assign_public_ip = false
   }
   deployment_circuit_breaker {

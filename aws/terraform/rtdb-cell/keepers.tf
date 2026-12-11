@@ -33,6 +33,8 @@ module "keepers" {
 }
 
 locals {
+  # The pinned logkeeper-cluster module owns this listener on its keeper security group.
+  keeper_client_port = 5448
   # The zones the keepers run in, one group each: where nodes read keeper hints (the deployment's `keepers.zones`).
   keeper_zones = sort(keys(module.keepers.keeper_groups))
 }

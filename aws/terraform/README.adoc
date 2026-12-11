@@ -3,6 +3,7 @@
 Compose the released modules in your Terraform roots.
 Apply one link:rtdb-cell/README.adoc[`rtdb-cell`] root for the shared cell infrastructure.
 Apply one link:rtdb-pool/README.adoc[`rtdb-pool`] root for each pool and pass the cell root's `pool_contract` to its `cell` input.
+For a member account, apply the link:rtdb-pool/README.adoc#member-network[member network] once for its private VPC and retain its output for each of the account's pools.
 
 Pin both module sources to the revision in the link:../../rust/release/README.adoc#_release_manifest[RTDB release manifest].
 Use the node image digest, issuer package, and keeper image digest from that manifest.

@@ -27,6 +27,7 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `vpc_id`, `private_subnet_ids` | Where the cell's tasks, every pool's included, run.
 | `recovery_region` | The storage domain's recovery region (`aws.replica`).
 | `cell_accounts` | Optional cell-specific Organizations OU path and the Organizations management account that owns it.
+| `member_transit` | Required with `cell_accounts`. The home-owned `gateway_id`, available `home_attachment_id` and `peer_ipv4_cidrs` from the private IPAM space dedicated to member VPCs.
 | `identity` | Optional: an existing issuance function, in this account, and the cell's CA.
 | `ca`, `issuer`, `issuer_log_retention_days` | The module's own CA and the issuance function's zip, when `identity` is null.
 | `issuer_https_ca_pem` | The pinned HTTPS trust anchors for the issuance function URL.
@@ -53,14 +54,14 @@ Remove any old `!CloudWatch` entry from the engine settings when upgrading the i
 |===
 | Output | Meaning
 
-| `pool_contract` | The one input of every `rtdb-pool` root of this cell (its `cell` variable), passed unchanged: the ECS cluster, subnets, the node, worker and follower security groups and execution roles, the registers bucket, the node role pattern, the storage domain and key homes, the deployment document, trust anchors and launcher, the `domainStorage` timings, the optional node engine secret, the node, worker and follower storage grants, and the client hostname.
+| `pool_contract` | Pass unchanged as `cell` to every pool and member network root. It includes the home cluster, subnets and role groups, the member transit contract, and the shared storage, deployment, grants and identity settings.
 | `genesis_databases` | Map keyed by `<role>/<pool_class>` whose values contain `database_id`, `pool`, and `name` strings. The UUID is available after the first apply, and `pool` is the initial route.
 | `ingress_endpoint` | The client hostname, under which clients name pool `p` as `p.<host>`, the pgwire and Flight ports, and `security_group_id` of the internal load balancer.
 | `identity` | The issuance function's URL and ARN, the CA's ARN, its PEM certificate and chain, and `signing_algorithm`.
 | `registers` | The registers bucket and the control role.
 | `keepers` | The keepers' zones, security group, role and timings.
 | `storage` | The data bucket, both key buckets and both domain keys.
-| `security_groups` | The node, worker, follower, ingress and control security groups; every pool shares the node, worker and follower ones.
+| `security_groups` | The home VPC's node, worker, follower, ingress and control security groups.
 | `ingress_task_role_arn` | The edge's task role.
 |===
 
@@ -74,7 +75,7 @@ Head swaps use an explicit pool-to-storage-domain map:
 * The issuer maps ECS task roles in the home account and admitted cell accounts to pool certificates.
 * Member pools use names of the form `m-<account>-<name>`.
 * The organization-scoped function URL authenticates callers with IAM, and the issuer admits member roles through the durable account register.
-* Security group rules name process roles, never pools: every pool's tasks join the cell's node, worker or follower group.
+* Pool tasks join the node, worker or follower security group in their own VPC.
 * The edge's DNS name is one wildcard record, `*.<hostname>`.
 
 `rtdb iam-policy cell` renders the home register bucket's member statements, the ingress and control statements, and the control role's break-glass statement into `registers-policy.json.tftpl`.
@@ -90,12 +91,15 @@ For a break-glass domain rebind, drain the pool and revoke grants using the old 
 
 Control opens cell accounts in the cell's region and residency regime as quota headroom requires.
 Configure `cell_accounts.organization_path` with the exact path of the dedicated leaf OU and `cell_accounts.organization_management_account_id` with the Organizations management account.
-Enable AWS RAM sharing within the organization so the home cell can share its existing pool subnets and security groups with that OU.
-The `pool_contract` output depends on the OU's RAM association as well as the subnet and security-group associations.
+Enable AWS RAM sharing within the organization so the cell root can share the Transit Gateway with the dedicated OU.
+Supply the regional home VPC attachment and enable security group referencing on the gateway and each attachment.
+The home network owner accepts each member attachment, associates and propagates it in the cell transit table, and installs return routes for the private member ranges from the home task and keeper subnets.
+Keep the member ranges disjoint from the home VPC and from other networks on the cell transit table.
+The `pool_contract` output depends on both RAM associations.
 Keep the OU dedicated to accounts managed by this cell, since OU placement is the account-set test for direct S3 and KMS access.
 The direct resource grants also bind the pool tag to `m-<account>-*` and to its named process role.
 
-After provisioning a cell account in the OU, Bijection Control's executor calls `rtdb.cell.v1.Cell/SetCellAccount` with the same twelve-digit AWS account id, state Open, and its expected revision (zero for a new account).
+After provisioning a cell account in the OU, its private VPC, and the link:../rtdb-pool/README.adoc#member-network[member network], Control calls `rtdb.cell.v1.Cell/SetCellAccount` with the same twelve-digit AWS account id, state Open, and its expected revision (zero for a new account).
 The executor uses a certificate of the same RTDB cell's control pool on the control listener's HTTP/2 ALPN.
 A repeated applied request returns its recorded revision while that state holds, and a conflicting request returns the current record to let Control reconcile.
 If the reply is lost, call `rtdb.cell.v1.Cell/GetCellAccount` with the account id over the same operator listener and reconcile the current revision and state with the intended edit.

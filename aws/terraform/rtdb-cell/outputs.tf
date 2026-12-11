@@ -2,8 +2,8 @@ output "pool_contract" {
   description = <<-EOT
     Everything a pool root of this cell takes (rtdb-pool `cell`): Control passes it
     unchanged to every `rtdb-pool` root it applies over this cell. `name`, `cell`, `region` and `vpc_id` place the
-    pool's resources; `cluster_arn` and `cluster_name` are the ECS cluster its services join; `subnet_ids` its tasks'
-    subnets; `security_groups` and `execution_roles` the node, worker and follower ones every pool shares; `registers_arn` the
+    home resources; `cluster_arn`, `cluster_name`, `subnet_ids`, `security_groups` and `execution_roles` are for
+    home pools; `member_transit` identifies the gateway and the home endpoints a member network joins; `registers_arn` the
     registers bucket its roles' statements name; `node_roles` the pattern every pool's node role matches; `domain` the
     storage domain; `node_pools` the PoolDomain bindings used for head swaps; `key_homes` the key home in each key bucket (a pool's due signing keys live under
     `due-signing/v1/<cell>/<pool>/`); `deployment`, `trust` and `launcher` the configuration every process runs on;
@@ -16,7 +16,7 @@ output "pool_contract" {
     cell                      = var.cell
     region                    = local.region
     home_account              = local.account
-    cell_account_pools_enabled      = var.cell_accounts != null
+    cell_account_pools_enabled = var.cell_accounts != null
     home_zones                = zipmap(data.aws_availability_zones.current.zone_ids, data.aws_availability_zones.current.names)
     vpc_id                    = var.vpc_id
     cluster_arn               = aws_ecs_cluster.cell.arn
@@ -24,6 +24,12 @@ output "pool_contract" {
     subnet_ids                = var.private_subnet_ids
     security_groups           = { for role in ["node", "worker", "follower"] : role => aws_security_group.role[role].id }
     execution_roles           = { for role in ["node", "worker", "follower"] : role => aws_iam_role.execution[role].arn }
+    member_transit = var.member_transit == null ? null : {
+      gateway_id        = var.member_transit.gateway_id
+      peer_ipv4_cidrs   = var.member_transit.peer_ipv4_cidrs
+      security_groups   = merge({ for role, group in aws_security_group.role : role => group.id }, { keeper = module.keepers.keeper_security_group_id })
+      ports             = { peer = local.peer_port, client = local.client_port, jobs = local.jobs_port, cache = local.cache_port, keeper = local.keeper_client_port }
+    }
     registers_arn             = local.registers_arn
     node_roles                = local.node_pattern
     domain                    = local.domain
@@ -44,8 +50,7 @@ output "pool_contract" {
   }
   depends_on = [
     aws_ram_principal_association.member_ou,
-    aws_ram_resource_association.member_subnet,
-    aws_ram_resource_association.member_security_group,
+    aws_ram_resource_association.member_transit,
     aws_lambda_permission.member_url,
     aws_lambda_permission.member_invoke,
     aws_s3_bucket_policy.registers,
@@ -121,7 +126,7 @@ output "storage" {
 }
 
 output "security_groups" {
-  description = "The security group of each process role, shared by every pool."
+  description = "The home VPC's security group for each process role."
   value       = { for role, group in aws_security_group.role : role => group.id }
 }
 

@@ -85,7 +85,8 @@
         "aws/terraform/rtdb-cell/members.tf"
       ],
       "require": {
-        "RAM shares the home network only with the dedicated cell OU": "principal\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ =\\ \"arn:\\$\\{local\\.partition\\}:organizations::\\$\\{var\\.cell_accounts\\.organization_management_account_id\\}:ou/\\$\\{local\\.member_org\\}/\\$\\{local\\.member_ou\\}\""
+        "RAM shares the member gateway only with the dedicated cell OU": "principal\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ =\\ \"arn:\\$\\{local\\.partition\\}:organizations::\\$\\{var\\.cell_accounts\\.organization_management_account_id\\}:ou/\\$\\{local\\.member_org\\}/\\$\\{local\\.member_ou\\}\"",
+        "the member RAM resource is the cell Transit Gateway": "resource_arn\\s*=\\s*data\\.aws_ec2_transit_gateway\\.members\\[0\\]\\.arn"
       }
     },
     {

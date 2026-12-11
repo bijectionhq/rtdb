@@ -28,6 +28,24 @@ mock_provider "aws" {
   mock_data "aws_availability_zones" {
     defaults = { names = ["eu-north-1a", "eu-north-1b"], zone_ids = ["eun1-az1", "eun1-az2"] }
   }
+  mock_data "aws_ec2_transit_gateway" {
+    defaults = {
+      arn                                = "arn:aws:ec2:eu-north-1:123456789012:transit-gateway/tgw-11111111"
+      owner_id                           = "123456789012"
+      security_group_referencing_support = "enable"
+      auto_accept_shared_attachments     = "disable"
+      default_route_table_association    = "disable"
+      default_route_table_propagation    = "disable"
+    }
+  }
+  mock_data "aws_ec2_transit_gateway_vpc_attachment" {
+    defaults = {
+      transit_gateway_id                 = "tgw-11111111"
+      vpc_id                             = "vpc-11111111"
+      vpc_owner_id                       = "123456789012"
+      security_group_referencing_support = "enable"
+    }
+  }
   mock_resource "aws_ram_resource_share" {
     defaults = { arn = "arn:aws:ram:eu-north-1:123456789012:resource-share/11111111-1111-1111-1111-111111111111" }
   }
@@ -63,6 +81,11 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
       organization_path                  = "o-abcdefghij/r-abcd/ou-abcd-efghijkl/"
       organization_management_account_id = "456789012345"
     }
+    member_transit = {
+      gateway_id         = "tgw-11111111"
+      home_attachment_id = "tgw-attach-11111111"
+      peer_ipv4_cidrs    = ["10.64.0.0/12"]
+    }
   }
   assert {
     condition = (
@@ -75,9 +98,12 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
       one(aws_ram_principal_association.member_ou).principal == "arn:aws:organizations::456789012345:ou/o-abcdefghij/ou-abcd-efghijkl" &&
       yamldecode(local.control_process).process.control.homeAccount == local.account &&
       yamldecode(local.control_process).process.control.legalErasureBound == var.storage.legal_erasure_bound &&
-      toset(keys(aws_ram_resource_association.member_security_group)) == toset(["node", "worker", "follower"])
+      one(aws_ram_resource_association.member_transit).resource_arn == "arn:aws:ec2:eu-north-1:123456789012:transit-gateway/tgw-11111111" &&
+      !one(aws_ram_resource_share.members).allow_external_principals &&
+      output.pool_contract.member_transit.security_groups.ingress == aws_security_group.role["ingress"].id &&
+      output.pool_contract.member_transit.security_groups.keeper == module.keepers.keeper_security_group_id
     )
-    error_message = "The member OU shares the home network and the organization can reach the signed URL."
+    error_message = "The dedicated member OU may attach to the cell gateway and the organization can reach the signed URL."
   }
   assert {
     condition = alltrue([
@@ -98,12 +124,28 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
   }
 }
 
+run "a_member_ou_requires_private_cell_transit" {
+  command = plan
+  variables {
+    cell_accounts = {
+      organization_path                  = "o-abcdefghij/r-abcd/ou-abcd-efghijkl/"
+      organization_management_account_id = "456789012345"
+    }
+  }
+  expect_failures = [var.member_transit]
+}
+
 run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
   command = apply
   variables {
     cell_accounts = {
       organization_path                  = "o-abcdefghij/r-abcd/ou-abcd-efghijkl/"
       organization_management_account_id = "456789012345"
+    }
+    member_transit = {
+      gateway_id         = "tgw-11111111"
+      home_attachment_id = "tgw-attach-11111111"
+      peer_ipv4_cidrs    = ["10.64.0.0/12"]
     }
     node_pools = {
       app = "main", m-234567890123-app = "main", m-234567890124-app = "elsewhere"

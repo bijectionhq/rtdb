@@ -7,8 +7,8 @@
 #   node ─► worker jobs listener (3002)                          the worker admits `node` certificates only
 #   node, worker ◄─► node, worker peer-cache listener (3003)      disk-cache reads within the zone; mTLS admits the
 #                                                                 cell's `node` and `worker` certificates only
-# Every rule names process roles, never pools: a pool root's tasks join their role's security group. Every task keeps
-# open egress for AWS APIs, keepers and peers.
+# Home tasks use these role groups. Member listeners and their transit paths are wired by the member network module.
+# Tasks keep open TCP egress for AWS APIs, keepers and peers.
 
 locals {
   # Clients reach pgwire on 5432 and Flight on 443.

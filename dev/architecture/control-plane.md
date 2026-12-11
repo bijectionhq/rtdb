@@ -505,8 +505,13 @@ The home bucket policy renders one member swap grant per storage domain, matchin
 `rtdb_deploy::iam::Root` renders the home register bucket's member grants and the pool roles from the same register declarations.
 Member-side role policies and home-side resource policies both apply to cross-account use.
 Control opens cell accounts in one cell-specific Organizations OU as quota headroom requires, in the serving region and regime.
-The cell shares its subnets and pool security groups to those accounts, and each member pool uses a cluster and execution roles in its own account.
-The cell root declares the RAM association with that OU as a dependency of `pool_contract`.
+The home cell root shares the regional Transit Gateway with the exact OU and publishes the ready share in `pool_contract`.
+Each member account retains its private VPC, attachment, subnets by physical Availability Zone ID, and node, worker and follower security groups before placing pools there.
+Every member pool binds that network and its account-local ECS cluster in the cell region.
+The member network module admits the home ingress group to the node's client splice, and admits lifecycle, keeper, worker, follower and cache traffic on their named role paths.
+The cached topology for other members consists of the cell's dedicated private IPAM ranges routed to the shared gateway and admitted only to the node peer listener, so joining one member requires no rule in every other member VPC.
+Peer operations still use their existing cell, pool and role authentication, and gossip authenticates the serving node whose published membership it reads.
+Guest networks do not join the cell transit table, and the NLB admits clients by their security group.
 The process deployment still names the home cell's registers, storage domain, issuer and keepers.
 The launcher translates the task's local Availability Zone name to the home cell's name for the same physical zone.
 Control records account openings and closures through `rtdb.cell.v1.Cell/SetCellAccount` on its same-cell mTLS operator listener.

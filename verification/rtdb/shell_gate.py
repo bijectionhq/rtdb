@@ -3224,9 +3224,14 @@ class ShellTests(unittest.TestCase):
                 "function_url_auth_type = \"AWS_IAM\"",
             ),
             (
-                "RAM shares the home network only with the dedicated cell OU",
+                "RAM shares the member gateway only with the dedicated cell OU",
                 "principal          = \"arn:${local.partition}:organizations::${var.cell_accounts.organization_management_account_id}:ou/${local.member_org}/${local.member_ou}\"",
                 "principal          = \"arn:${local.partition}:organizations::${var.cell_accounts.organization_management_account_id}:organization/${local.member_org}\"",
+            ),
+            (
+                "the member RAM resource is the cell Transit Gateway",
+                "resource_arn       = data.aws_ec2_transit_gateway.members[0].arn",
+                'resource_arn       = aws_security_group.role["node"].arn',
             ),
             (
                 "the second Lambda permission is restricted to function URL calls",

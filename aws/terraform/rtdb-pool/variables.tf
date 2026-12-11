@@ -5,7 +5,7 @@ variable "cell" {
     cell                      = string
     region                    = string
     home_account              = string
-    cell_account_pools_enabled      = bool
+    cell_account_pools_enabled = bool
     home_zones                = map(string)
     vpc_id                    = string
     cluster_arn               = string
@@ -13,6 +13,7 @@ variable "cell" {
     subnet_ids                = list(string)
     security_groups           = object({ node = string, worker = string, follower = string })
     execution_roles           = object({ node = string, worker = string, follower = string })
+    member_transit            = optional(object({ gateway_id = string }))
     registers_arn             = string
     node_roles                = string
     domain                    = string
@@ -39,6 +40,45 @@ variable "cell_account_cluster_arn" {
   description = "The Control-provisioned ECS cluster in the member account and cell region. Omit for a home-account pool."
   type        = string
   default     = null
+}
+
+variable "cell_account_network" {
+  description = "The retained member network, passed from rtdb-pool/modules/member-network alongside the member ECS cluster."
+  type = object({
+    account                       = string
+    region                        = string
+    vpc_id                        = string
+    transit_gateway_attachment_id = string
+    private_subnet_ids            = map(string)
+    security_groups               = object({ node = string, worker = string, follower = string })
+  })
+  default = null
+
+  validation {
+    condition     = (var.cell_account_network == null) == (var.cell_account_cluster_arn == null)
+    error_message = "Supply the member network and member ECS cluster together."
+  }
+  validation {
+    condition = var.cell_account_network == null ? true : try(
+      var.cell.cell_account_pools_enabled && var.cell.member_transit.gateway_id != "" &&
+      can(regex("^[0-9]{12}$", var.cell_account_network.account)) &&
+      var.cell_account_network.account != var.cell.home_account &&
+      var.cell_account_network.region == var.cell.region &&
+      var.cell_account_network.vpc_id != var.cell.vpc_id &&
+      can(regex("^vpc-[0-9a-f]+$", var.cell_account_network.vpc_id)) &&
+      can(regex("^tgw-attach-[0-9a-f]+$", var.cell_account_network.transit_gateway_attachment_id)) &&
+      length(distinct(values(var.cell_account_network.private_subnet_ids))) >= 2 &&
+      length(distinct(values(var.cell_account_network.private_subnet_ids))) == length(var.cell_account_network.private_subnet_ids) &&
+      alltrue([for zone, subnet in var.cell_account_network.private_subnet_ids :
+        contains(keys(var.cell.home_zones), zone) && can(regex("^subnet-[0-9a-f]+$", subnet))
+      ]) &&
+      length(distinct(values(var.cell_account_network.security_groups))) == 3 &&
+      alltrue([for id in values(var.cell_account_network.security_groups) :
+        can(regex("^sg-[0-9a-f]+$", id)) && !contains(values(var.cell.security_groups), id)
+      ]), false
+    )
+    error_message = "Use a member VPC in the cell region and gateway, distinct role groups, and private subnets keyed by at least two physical home AZ IDs."
+  }
 }
 
 variable "cell_account_node_configuration_secret" {

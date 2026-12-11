@@ -13,6 +13,7 @@ Adding a pool applies a new root and retiring one destroys its root; neither tou
 | `cell` | The cell root's `pool_contract` output, passed unchanged.
 | `pool` | The pool's name: lowercase letters, digits or hyphens, neither `control` nor `keepers`, short enough that `rtdb.<cell>.<pool>.follower` fits an IAM role name.
 | `cell_account_cluster_arn` | The ECS cluster Control opens in the cell account and serving region. Control records the account as Open with the home cell before starting pool tasks. Omit for a home pool.
+| `cell_account_network` | The retained `network` output of the member network module, required alongside the member ECS cluster. Omit for a home pool.
 | `cell_account_node_configuration_secret`, `cell_account_secrets_kms_key_arns` | Account-local engine settings and the optional keys for reading them. Supply a local secret if the home contract uses one.
 | `image` | The `rtdb` image the pool's nodes, workers and followers run, by digest, as the release manifest names it.
 | `class` | The pool's class, a key of link:pool-classes.json[`pool-classes.json`]: `cell` or `installation`, Bijection's store-pool classes. Its entry gives every limit and size the root is not given; see <<classes>>.
@@ -25,8 +26,30 @@ Adding a pool applies a new root and retiring one destroys its root; neither tou
 
 For a member pool, use the admitted account's AWS provider in the cell's region and a pool named `m-<account>-<name>`.
 Use an image the member's execution roles can pull from its serving region.
-Member task definitions use account-local execution roles and the cell's shared network, storage domain and issuer.
-The deployment translates worker and node zone names to the home cell's names by Availability Zone ID.
+Member task definitions use account-local execution roles and the cell's shared storage domain and issuer.
+The deployment translates node, worker and follower zone names to the home cell's names by Availability Zone ID.
+
+[[member-network]]
+== Member network
+
+Apply `rtdb-pool/modules/member-network` once per member VPC, using `aws` in the member account and `aws.home` in the home account, both in the cell region.
+Pass the cell's `pool_contract` as `cell` and pass the retained member VPC, accepted Transit Gateway attachment, private subnets keyed by physical AZ ID, and distinct private route tables as `network`.
+The network owner associates each private route table with the supplied subnets, routes home VPC ranges through transit, and provides egress for AWS APIs.
+The home network owner associates and propagates the attachment on the cell transit table.
+One attachment subnet in each task AZ supplies transit to that AZ.
+The module owns the member role groups, the private route tables' routes to the cell's member ranges, and the associated role rules at both ends.
+Retain the module's `network` output with the member account and pass it to every member pool before starting tasks.
+Drain and remove its pools before removing the member network.
+
+The home ingress group can splice clients to member nodes on TCP 6432.
+Home and member role groups admit the peer and lifecycle paths between home and the member on TCP 3001.
+Member node and follower groups can reach the home keeper listener on TCP 5448.
+Within the member VPC, node-to-follower traffic uses TCP 3001, node-to-worker jobs use TCP 3002, and node and worker cache traffic uses TCP 3003.
+Between member VPCs, only the node peer listener admits the cell's private member address ranges.
+Each node's peer protocols retain their certificate-based cell, pool and role checks.
+Membership gossip authenticates the serving node and returns its published membership view.
+Keep guest and untrusted networks off this transit table.
+The home role and keeper groups consume a fixed number of rules per member account, and the member node group consumes one peer rule per cell IPAM range.
 
 [[classes]]
 == Pool classes
@@ -49,7 +72,7 @@ A root given a limit or a node or worker size replaces that field of its class's
 * `<pool>-follower`: read followers (`rtdb run`), under `rtdb.<cell>.<pool>.follower`, as many as their pool's read demand needs, from zero to the class's ceiling.
 A follower answers the bounded reads its pool's nodes relay to it and writes nothing.
 
-Each joins the cell's ECS cluster, the cell's security group and execution role for its process role, and runs the cell's launcher over the cell's deployment document and its own `process` section.
+Each joins its account's ECS cluster, security group and execution role for its process role, and runs the cell's launcher over the cell's deployment document and its own `process` section.
 The issuance function maps each task role to the certificate's `{cell, pool}`.
 It certifies the follower role as a follower, and only that role's certificate names a role (Pass M).
 A follower's `process` section names no role: a process runs only as its certificate names it, so a follower certificate starts only a follower, and a node's or worker's certificate never starts one.

@@ -48,7 +48,7 @@ variable "vpc_id" {
 }
 
 variable "private_subnet_ids" {
-  description = "Routed private subnets for the cell's tasks, in at least two availability zones. Every pool root runs its tasks in them (output `pool_contract`)."
+  description = "Routed private subnets for the home-account tasks, in at least two availability zones."
   type        = list(string)
   validation {
     condition     = length(distinct(var.private_subnet_ids)) >= 2
