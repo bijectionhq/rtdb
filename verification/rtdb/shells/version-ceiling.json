@@ -21,6 +21,24 @@
         "a committed raise answers only a ceiling at or above the one asked": "Ok\\(committed\\)\\s*=>\\s*\\{\\s*return\\s*version_ceiling\\(\\&committed\\)\\?\\.filter\\(\\|held\\|\\s*\\*held\\s*>=\\s*ceiling\\)\\.ok_or_else\\(\\|\\|\\s*Refusal::Corrupted\\.into\\(\\)\\);\\s*\\}",
         "a successor reads only an ended head's ceiling": "pub\\s*fn\\s*ended_version_ceiling\\(head:\\s*\\&Versioned<Head>\\)\\s*\\->\\s*Result<Option<Version>,\\s*Refusal>\\s*\\{\\s*if\\s*!matches!\\(head\\.value,\\s*Head::End\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*\\{\\s*return\\s*Err\\(Refusal::InvalidBasis\\);\\s*\\}\\s*version_ceiling\\(head\\)\\s*\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home/own.rs"
+      ],
+      "require": {
+        "a lease Mark is written only once the ceiling covers the lease": "let\\s*lease\\s*=\\s*next_lease\\(\\&self\\.lock\\(\\)\\);\\s*let\\s*renewed\\s*=\\s*match\\s*self\\.cover_lease\\(lease\\.through\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*self\\.write_mark\\(Some\\(lease\\)\\)\\.await\\.map\\(\\|_\\|\\s*\\(\\)\\),\\s*Err\\(error\\)\\s*=>\\s*Err\\(error\\),\\s*\\};",
+        "home raises the ceiling to the stride over the lease and refuses a ceiling below it": "if\\s*self\\.lock\\(\\)\\.own\\.ceiling\\.is_some_and\\(\\|ceiling\\|\\s*ceiling\\s*>=\\s*through\\)\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*let\\s*ceiling\\s*=\\s*self\\.log\\.raise_version_ceiling\\(rtdb_log::version_ceiling::stride_over\\(through\\)\\)\\.await\\?;\\s*if\\s*ceiling\\s*<\\s*through\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::VERSION_CEILING_SHORT,",
+        "check_lease grants nothing above the ceiling home raised": "let\\s*ceiled\\s*=\\s*state\\.own\\.ceiling\\.is_some_and\\(\\|ceiling\\|\\s*last\\s*<=\\s*ceiling\\);\\s*match\\s*state\\.own\\.lease\\s*\\{\\s*Some\\(lease\\)\\s*if\\s*last\\s*<=\\s*lease\\.through\\s*\\&\\&\\s*time\\s*<=\\s*lease\\.time\\s*\\&\\&\\s*ceiled\\s*=>\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home_log.rs"
+      ],
+      "require": {
+        "home's Logkeeper log raises the ceiling on its database head": "async\\s*fn\\s*raise_version_ceiling\\(\\&self,\\s*ceiling:\\s*Version\\)\\s*\\->\\s*Result<Version>\\s*\\{\\s*let\\s*seat\\s*=\\s*self\\.db_log\\.seat\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?;\\s*seat\\.log\\.raise_version_ceiling\\(ceiling\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\s*\\}"
+      }
     }
   ]
 }

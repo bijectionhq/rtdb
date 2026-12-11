@@ -77,6 +77,9 @@ pub const SHARD_WRITER_TASK: Code = Code::new("rtdb/shard-writer-task", Kind::Fa
 /// planner's gate, not a rule of the placement map; the caller splits again later.
 pub const SPLIT_TOO_SOON: Code = Code::new("rtdb.shard/split-too-soon", Kind::Busy(BusyKind::Busy));
 pub const TOPOLOGY_INVALID: Code = Code::new(super::TOPOLOGY_INVALID, Kind::Incorrect(IncorrectKind::Invalid));
+/// Home's log answered a raise of the version ceiling (R60 RV2) with a ceiling below the one asked: home writes no lease above
+/// it, so a successor of a lost home never reuses a version the lease let a shard take.
+pub const VERSION_CEILING_SHORT: Code = Code::new("rtdb.shard/version-ceiling-short", Kind::Fault(FaultKind::Internal));
 
 /// The codes of the in-process recorder and workload runtime (test builds only).
 #[cfg(test)]

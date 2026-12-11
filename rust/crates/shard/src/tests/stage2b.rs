@@ -204,6 +204,10 @@ impl ShardDatabases for Losing {
 impl HomeLog for LosingSeat {
     fn next(&self) -> logkeeper_contract::Lsn { self.seat.next() }
 
+    async fn version_ceiling(&self) -> Result<Option<Version>> { self.seat.version_ceiling().await }
+
+    async fn raise_version_ceiling(&self, ceiling: Version) -> Result<Version> { self.seat.raise_version_ceiling(ceiling).await }
+
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
         let lose = self.next.lock().unwrap().take();
         match lose {

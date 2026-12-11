@@ -141,6 +141,16 @@ pub trait HomeLog: Send + Sync {
         Ok(false)
     }
 
+    /// The version ceiling on this log's database head (R60 RV2, RV3): no version of the line above it was ever granted.
+    /// `None` where none is recorded. A log with no head annex records none.
+    async fn version_ceiling(&self) -> Result<Option<Version>> { Ok(None) }
+
+    /// Raises the version ceiling on this log's database head to `ceiling` by compare-and-set (R60 RV2), and returns the
+    /// ceiling in force after it, at least `ceiling`: home calls it before a version lease above the ceiling is durable.
+    /// Monotone: a ceiling at or below the one in force changes nothing. A log with no head annex has no head for a
+    /// successor to read a ceiling from, so it bounds nothing and answers `ceiling`.
+    async fn raise_version_ceiling(&self, ceiling: Version) -> Result<Version> { Ok(ceiling) }
+
     /// The row-deadline slots of the rows `moved` holds, as this log's database holds them now (SHARD-v2 R12, SHARD-v1
     /// V8): what a handoff of those places carries to the receiver's database. A log that settles no deadlines holds none.
     async fn moved_slots(&self, moved: &MovedPlaces) -> Result<DeadlineSlots> {
@@ -229,6 +239,16 @@ impl HomeLog for SegmentHomeLog {
     async fn raise_restorable_floor(&self, position: u64) -> Result<bool> {
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         rtdb_writer::flush::raise_log_floor(&seat.log, rtdb_log::restorable_floor::RestorableFloor { position, time_micros: None }).await
+    }
+
+    async fn version_ceiling(&self) -> Result<Option<Version>> {
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        seat.log.version_ceiling().await.map_err(rtdb_log::write_error)
+    }
+
+    async fn raise_version_ceiling(&self, ceiling: Version) -> Result<Version> {
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        seat.log.raise_version_ceiling(ceiling).await.map_err(rtdb_log::write_error)
     }
 
     async fn moved_slots(&self, moved: &MovedPlaces) -> Result<DeadlineSlots> {
@@ -441,6 +461,11 @@ pub struct MemoryHomeLog {
     cancelled: Mutex<Vec<RowDeadlineDue>>,
     /// The number of frames each append held, in append order.
     appends: Mutex<Vec<usize>>,
+    /// The version ceiling on this log's head (R60 RV2), as a Logkeeper database's head annex holds it.
+    ceiling: Mutex<Option<Version>>,
+    /// Each raise of the ceiling that changed it, in order: the log position the next append started at then, and the
+    /// ceiling it raised to.
+    ceiling_raises: Mutex<Vec<(Lsn, Version)>>,
 }
 
 struct MemoryState {
@@ -453,7 +478,20 @@ impl MemoryHomeLog {
     /// An empty log whose first append lands at `next`.
     pub fn starting_at(next: Lsn) -> Self {
         Self { state: Mutex::new(MemoryState { next, seal: [0; 32], frames: Vec::new() }), witness: None, lower: None, fence: None,
-            deadlines: MemoryDeadlines::default(), cancelled: Mutex::new(Vec::new()), appends: Mutex::new(Vec::new()) }
+            deadlines: MemoryDeadlines::default(), cancelled: Mutex::new(Vec::new()), appends: Mutex::new(Vec::new()),
+            ceiling: Mutex::new(None), ceiling_raises: Mutex::new(Vec::new()) }
+    }
+
+    /// This log, its head carrying the version ceiling `ceiling` already (R60 RV3): as an older home left it.
+    pub fn with_version_ceiling(self, ceiling: Version) -> Self {
+        *self.ceiling.lock().unwrap_or_else(|error| error.into_inner()) = Some(ceiling);
+        self
+    }
+
+    /// Each raise of the version ceiling that changed it, in order, with the log position the next append started at
+    /// then: a lease Mark appended at or after that position was appended after the raise (R60 RV2).
+    pub fn ceiling_raises(&self) -> Vec<(Lsn, Version)> {
+        self.ceiling_raises.lock().unwrap_or_else(|error| error.into_inner()).clone()
     }
 
     /// This log, its keepers' newest witnessed lower bound read from `lower()`.
@@ -508,6 +546,19 @@ impl HomeLog for MemoryHomeLog {
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
         StreamTail::tail(self, shard, after, Version(u64::MAX)).await
+    }
+
+    async fn version_ceiling(&self) -> Result<Option<Version>> { Ok(*self.ceiling.lock().unwrap_or_else(|error| error.into_inner())) }
+
+    async fn raise_version_ceiling(&self, ceiling: Version) -> Result<Version> {
+        let mut held = self.ceiling.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some(held) = held.filter(|held| *held >= ceiling) {
+            return Ok(held);
+        }
+        *held = Some(ceiling);
+        let next = self.state.lock().unwrap_or_else(|error| error.into_inner()).next;
+        self.ceiling_raises.lock().unwrap_or_else(|error| error.into_inner()).push((next, ceiling));
+        Ok(ceiling)
     }
 
     async fn moved_slots(&self, moved: &MovedPlaces) -> Result<DeadlineSlots> { Ok(self.deadlines.moved(&|row| moved.holds(row))) }

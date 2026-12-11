@@ -214,6 +214,10 @@ struct Unreadable {
 impl HomeLog for Unreadable {
     fn next(&self) -> logkeeper_contract::Lsn { self.inner.next() }
 
+    async fn version_ceiling(&self) -> Result<Option<Version>> { self.inner.version_ceiling().await }
+
+    async fn raise_version_ceiling(&self, ceiling: Version) -> Result<Version> { self.inner.raise_version_ceiling(ceiling).await }
+
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> { self.inner.append(frames).await }
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {

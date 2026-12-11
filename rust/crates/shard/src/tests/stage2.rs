@@ -113,6 +113,10 @@ struct FailsRenewal {
 impl HomeLog for FailsRenewal {
     fn next(&self) -> logkeeper_contract::Lsn { self.inner.next() }
 
+    async fn version_ceiling(&self) -> Result<Option<Version>> { self.inner.version_ceiling().await }
+
+    async fn raise_version_ceiling(&self, ceiling: Version) -> Result<Version> { self.inner.raise_version_ceiling(ceiling).await }
+
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
         let leasing = frames.iter().any(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Mark { lease_v, .. }) if *lease_v > 0));
         if leasing && self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
@@ -435,4 +439,121 @@ async fn a_follower_merges_home_s_log_and_an_own_log() {
     assert!(merged.frontier >= Version(third), "home's Mark, written on demand at the last version, proves every stream through it");
     assert!(versions.contains(&(1, third)), "{versions:?}");
     assert!(reader.append(Vec::new()).await.is_err(), "a reader's seat appends nothing");
+}
+
+/// The log positions of the Marks home's log holds that carry a version lease, with each lease's version bound.
+fn lease_marks(log: &MemoryHomeLog) -> Vec<(logkeeper_contract::Lsn, Version)> {
+    log.frames().into_iter().filter_map(|(lsn, frame)| match frame.record {
+        Record::Shard(ShardRecord::Mark { lease_v, .. }) if lease_v > 0 => Some((lsn, Version(lease_v))),
+        _ => None,
+    }).collect()
+}
+
+/// R60 RV2: home raises the version ceiling on its database's head, by one stride of 2^32, before its first lease Mark is
+/// appended; a renewal inside the stride raises nothing (one head CAS per stride), and no lease ever passes the ceiling.
+#[tokio::test]
+async fn a_lease_is_written_only_after_the_version_ceiling_covers_it_and_a_renewal_within_the_stride_raises_nothing() {
+    let (database, _, ports) = staged(2).await;
+    let stride = Version(rtdb_log::version_ceiling::VERSION_CEILING_STRIDE);
+    let raises = database.log.ceiling_raises();
+    assert_eq!(raises.len(), 1, "the first lease raised the ceiling once: {raises:?}");
+    let (raised_at, ceiling) = raises[0];
+    assert_eq!(ceiling, stride);
+    assert_eq!(database.home.version_ceiling(), Some(stride));
+    let first = lease_marks(&database.log);
+    assert!(!first.is_empty() && first.iter().all(|(lsn, _)| *lsn >= raised_at), "every lease Mark follows the raise: {first:?}");
+
+    let (_, until) = database.home.version_lease().unwrap();
+    let late = Timestamp(until.0 + 1);
+    let mut asked = ask(ShardId(1), 1, HOME_EPOCH);
+    asked.asks[0].floor = late;
+    asked.asks[0].time = TimeReq::Observed(late.0);
+    ports[&ShardId(1)].grant(asked).await.unwrap();
+    let renewed = lease_marks(&database.log);
+    assert!(renewed.len() > first.len(), "the grant past the lease renewed it");
+    assert_eq!(database.log.ceiling_raises().len(), 1, "a renewal within the stride writes no ceiling");
+    assert!(renewed.iter().all(|(_, through)| *through <= stride), "no lease passes the ceiling");
+}
+
+/// R60 RV3: a home over a log whose head carries the ceiling a predecessor left, below the lease this home needs, grants
+/// nothing before it has raised the ceiling over its own lease; and a home resumed under V9′ over a ceiling that covers its
+/// lease already reads it there and writes none.
+#[tokio::test]
+async fn a_resumed_home_raises_the_ceiling_its_predecessor_left_before_its_first_lease() {
+    let left = Version(5);
+    let log = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)).with_version_ceiling(left));
+    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
+    assert_eq!(home.version_ceiling(), None, "a new home knows no ceiling before its first lease");
+    let (through, _) = home.ensure_lease().await.unwrap();
+    let stride = Version(rtdb_log::version_ceiling::VERSION_CEILING_STRIDE);
+    let raises = log.ceiling_raises();
+    assert_eq!(raises.len(), 1, "{raises:?}");
+    assert!(through > left && through <= raises[0].1, "the lease lies above the ceiling left and within the one raised");
+    assert_eq!(raises[0].1, stride);
+    assert!(lease_marks(&log).iter().all(|(lsn, _)| *lsn >= raises[0].0), "no lease Mark precedes the raise");
+
+    let (database, _, _) = staged(2).await;
+    let reseated = reseat_in_memory_home(&database.home, &database.log, DbHead::genesis([1; 16])).unwrap();
+    assert_eq!(reseated.version_ceiling(), None, "a resumed home knows no ceiling until it reads one");
+    reseated.beacon().await.unwrap();
+    assert_eq!(reseated.version_ceiling(), Some(stride), "it read the ceiling its predecessor raised");
+    assert_eq!(database.log.ceiling_raises().len(), 1, "which covers its own lease: no write");
+    let (resumed_through, _) = reseated.version_lease().unwrap();
+    assert!(resumed_through <= stride);
+}
+
+/// Home's log whose raises of the version ceiling fail, or answer a ceiling below the one asked.
+struct CeilingFails {
+    inner: Arc<MemoryHomeLog>,
+    /// Raises left to fail before one is forwarded; `u32::MAX` answers every raise short instead.
+    failing: std::sync::atomic::AtomicU32,
+}
+
+#[async_trait::async_trait]
+impl HomeLog for CeilingFails {
+    fn next(&self) -> logkeeper_contract::Lsn { self.inner.next() }
+
+    async fn version_ceiling(&self) -> Result<Option<Version>> { self.inner.version_ceiling().await }
+
+    async fn raise_version_ceiling(&self, ceiling: Version) -> Result<Version> {
+        use std::sync::atomic::Ordering::SeqCst;
+        match self.failing.load(SeqCst) {
+            u32::MAX => Ok(Version(1)),
+            0 => self.inner.raise_version_ceiling(ceiling).await,
+            _ => {
+                self.failing.fetch_sub(1, SeqCst);
+                Err(Anomaly::from_code(super::TEST_LOST_APPEND, "The ceiling's head CAS failed"))
+            }
+        }
+    }
+
+    async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> { self.inner.append(frames).await }
+
+    async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> { self.inner.stream_end(shard, after).await }
+}
+
+/// R60 RV2, RV3: a raise of the ceiling that fails writes no lease, and the renewal is retried until the raise lands; a log
+/// that answers a ceiling below the lease never gets a lease written, so home grants a shard writing its own log nothing.
+#[tokio::test]
+async fn no_lease_is_written_until_the_ceiling_is_raised_over_it() {
+    async fn leased(failing: u32) -> (Arc<Home>, Arc<MemoryHomeLog>, std::result::Result<Result<(Version, Timestamp)>, tokio::time::error::Elapsed>) {
+        let inner = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
+        let log = Arc::new(CeilingFails { inner: Arc::clone(&inner), failing: std::sync::atomic::AtomicU32::new(failing) });
+        let home = Home::new(log as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
+        let lease = tokio::time::timeout(std::time::Duration::from_millis(500), home.ensure_lease()).await;
+        (home, inner, lease)
+    }
+
+    let (home, inner, lease) = leased(2).await;
+    let (through, _) = lease.expect("a failed raise does not strand the lease's waiter").unwrap();
+    let raises = inner.ceiling_raises();
+    assert_eq!(raises.len(), 1, "only the raise that landed changed the ceiling");
+    assert!(lease_marks(&inner).iter().all(|(lsn, _)| *lsn >= raises[0].0), "no lease Mark was written before it");
+    assert!(through <= raises[0].1 && home.version_ceiling() == Some(raises[0].1));
+
+    let (home, inner, lease) = leased(u32::MAX).await;
+    assert!(lease.is_err(), "a ceiling below the lease never lets one be written");
+    assert!(lease_marks(&inner).is_empty());
+    assert_eq!(home.version_lease(), None);
+    assert_eq!(home.version_ceiling(), None, "home records no ceiling below its lease");
 }

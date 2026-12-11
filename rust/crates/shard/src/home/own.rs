@@ -68,6 +68,10 @@ pub(super) struct OwnStreams {
     pub(super) lease: Option<Lease>,
     /// Whether a renewal is in flight.
     pub(super) renewing: bool,
+    /// The version ceiling this home raised on its database's head, or read there at its raise (R60 RV2, RV3): no lease
+    /// above it is written. `None` until home's first renewal reads and raises it, so a home resumed under V9′ grants
+    /// nothing above the ceiling its predecessor left until it has raised it over its own lease.
+    pub(super) ceiling: Option<Version>,
     /// The highest version and time a grant asked beyond the lease, which the next renewal covers.
     pub(super) wanted: Option<(Version, Timestamp)>,
     /// The frames home owes each such shard, in version order, which its writer appends to its own log.
@@ -198,8 +202,10 @@ impl Home {
         let Some(last) = grants.iter().map(|grant| grant.last()).max() else { return Ok(()) };
         let time = grants.iter().filter_map(|grant| grant.time.ok()).max()
             .unwrap_or(Timestamp::MIN);
+        // R60 RV3: no grant above the version ceiling, whatever lease home holds.
+        let ceiled = state.own.ceiling.is_some_and(|ceiling| last <= ceiling);
         match state.own.lease {
-            Some(lease) if last <= lease.through && time <= lease.time => {
+            Some(lease) if last <= lease.through && time <= lease.time && ceiled => {
                 let versions_left = lease.through.0 - last.0;
                 let time_left = lease.time.0.saturating_sub(time.0);
                 if versions_left < LEASE_VERSIONS / 2 || time_left < LEASE_MICROS / 2 {
@@ -234,12 +240,39 @@ impl Home {
     /// again then. A failed renewal leaves the lease where it was, and the next grant past it starts another.
     pub(super) async fn renew_lease(self: Arc<Self>) {
         let lease = next_lease(&self.lock());
-        if let Err(error) = self.write_mark(Some(lease)).await.map(|_| ()) {
+        let renewed = match self.cover_lease(lease.through).await {
+            Ok(()) => self.write_mark(Some(lease)).await.map(|_| ()),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = renewed {
             tracing::warn!(%error, "Home could not renew its version lease");
         }
         self.lock().own.renewing = false;
         self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
     }
+
+    /// Raises the version ceiling on home's database head over `through` before a lease through it is written (R60 RV2):
+    /// to the next multiple of [`rtdb_log::version_ceiling::VERSION_CEILING_STRIDE`], so steady state costs one head CAS
+    /// per stride. A ceiling home knows covers `through` already needs no write. A home that knows none, as one resumed
+    /// under V9′ does (RV3), reads it in the raise, which answers the ceiling in force when it covers `through` already.
+    /// A failure leaves the lease where it was, and the renewal is retried as a failed Mark is.
+    pub(super) async fn cover_lease(&self, through: Version) -> Result<()> {
+        if self.lock().own.ceiling.is_some_and(|ceiling| ceiling >= through) {
+            return Ok(());
+        }
+        let ceiling = self.log.raise_version_ceiling(rtdb_log::version_ceiling::stride_over(through)).await?;
+        if ceiling < through {
+            return Err(Anomaly::from_code(crate::errors::VERSION_CEILING_SHORT, format!(
+                "Home's log raised the version ceiling to {}, below the lease through {}", ceiling.0, through.0,
+            )));
+        }
+        let mut state = self.lock();
+        state.own.ceiling = Some(state.own.ceiling.map_or(ceiling, |known| known.max(ceiling)));
+        Ok(())
+    }
+
+    /// The version ceiling home knows durable on its database's head (R60 RV2): `None` before its first lease.
+    pub fn version_ceiling(&self) -> Option<Version> { self.lock().own.ceiling }
 
     /// The lease home holds: `(through_v, through_t)`, `None` before its first.
     pub fn version_lease(&self) -> Option<(Version, Timestamp)> {

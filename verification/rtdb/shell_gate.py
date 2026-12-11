@@ -10230,11 +10230,12 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_the_version_ceiling(self):
-        """R60 RV2, §8: the head annex's version ceiling and its monotone raise."""
+        """R60 RV2, RV3, §8: the head annex's version ceiling, raised before any lease passes it."""
         shell = "version-ceiling"
         encodes = "an annex with no version ceiling encodes the v4 tag and body, and one with a ceiling the v5 tag and the ceiling ahead of the same body"
         decodes = "the decoder reads a v5 ceiling ahead of the v4 body and a v4 annex as carrying none"
         stride = "the ceiling rises in strides of 2^32"
+        covers = "home raises the ceiling to the stride over the lease and refuses a ceiling below it"
         for law, original, replacements in (
             (encodes, "None => TAG.to_vec(),", ("None => TAG_V5.to_vec(),",)),
             (encodes, "Some(ceiling) => [TAG_V5, ceiling.0.to_be_bytes().as_slice()].concat(),",
@@ -10254,8 +10255,23 @@ class ShellTests(unittest.TestCase):
              ("return Ok(ceiling);",)),
             ("a successor reads only an ended head's ceiling",
              "if !matches!(head.value, Head::End { .. }) {\n        return Err(Refusal::InvalidBasis);\n    }\n", ("",)),
+            ("a lease Mark is written only once the ceiling covers the lease",
+             "let renewed = match self.cover_lease(lease.through).await {", ("let renewed = match Ok::<(), Anomaly>(()) {",)),
+            (covers, "self.log.raise_version_ceiling(rtdb_log::version_ceiling::stride_over(through))",
+             ("self.log.raise_version_ceiling(through)",)),
+            (covers, "if ceiling < through {", ("if false {",)),
+            (covers, "if self.lock().own.ceiling.is_some_and(|ceiling| ceiling >= through) {",
+             ("if self.lock().own.ceiling.is_some() {",)),
+            ("check_lease grants nothing above the ceiling home raised",
+             "let ceiled = state.own.ceiling.is_some_and(|ceiling| last <= ceiling);",
+             ("let ceiled = state.own.ceiling.is_none_or(|ceiling| last <= ceiling);",)),
+            ("home's Logkeeper log raises the ceiling on its database head",
+             "seat.log.raise_version_ceiling(ceiling).await.map_err(rtdb_log::write_error)", ("Ok(ceiling)",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
+        self.check_rejected_replacements(
+            "version-lease", "check_lease admits a grant only within the lease home holds, and refuses it before the first",
+            "time <= lease.time && ceiled =>", ("time <= lease.time =>",))
 
     def test_the_copied_adopted_tail_and_the_merge_back(self):
         shell = "copied-tail"

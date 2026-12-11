@@ -18,6 +18,10 @@ struct LosesPlace {
 impl HomeLog for LosesPlace {
     fn next(&self) -> logkeeper_contract::Lsn { self.inner.next() }
 
+    async fn version_ceiling(&self) -> Result<Option<Version>> { self.inner.version_ceiling().await }
+
+    async fn raise_version_ceiling(&self, ceiling: Version) -> Result<Version> { self.inner.raise_version_ceiling(ceiling).await }
+
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
         let placing = frames.iter().any(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Place { shard, .. }) if *shard == ShardId(2)));
         if placing && self.armed.swap(false, Ordering::SeqCst) {
@@ -99,6 +103,10 @@ struct LosesNext {
 #[async_trait::async_trait]
 impl HomeLog for LosesNext {
     fn next(&self) -> logkeeper_contract::Lsn { self.inner.next() }
+
+    async fn version_ceiling(&self) -> Result<Option<Version>> { self.inner.version_ceiling().await }
+
+    async fn raise_version_ceiling(&self, ceiling: Version) -> Result<Version> { self.inner.raise_version_ceiling(ceiling).await }
 
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
         if self.armed.swap(false, Ordering::SeqCst) {

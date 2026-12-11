@@ -1623,6 +1623,7 @@
    "rtdb.shard/unit-erasing",
    "rtdb.shard/unrouted",
    "rtdb.shard/unsupported",
+   "rtdb.shard/version-ceiling-short",
    "rtdb.side-index/duplicate-kind",
    "rtdb.side-index/kind-mismatch",
    "rtdb.side-index/reserved-kind",

@@ -905,6 +905,19 @@ impl HomeLog for MemorySeat {
         self.database.log.moved_slots(moved).await
     }
 
+    async fn version_ceiling(&self) -> Result<Option<Version>> { self.database.log.version_ceiling().await }
+
+    /// Raises through this seat, or refuses `rtdb/writer-fenced`, as an append does.
+    async fn raise_version_ceiling(&self, ceiling: Version) -> Result<Version> {
+        if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
+            return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
+        }
+        if *self.database.seat.lock().unwrap_or_else(|error| error.into_inner()) != self.seat {
+            return Err(segment_log_error(SegmentLogError::Fenced));
+        }
+        self.database.log.raise_version_ceiling(ceiling).await
+    }
+
     /// Adopts through this seat, or refuses `rtdb/writer-fenced`, as an append does.
     async fn adopt_slots(&self, moved: &super::MovedPlaces, slots: super::DeadlineSlots) -> Result<()> {
         if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {

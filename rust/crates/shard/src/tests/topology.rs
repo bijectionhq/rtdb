@@ -589,6 +589,10 @@ struct FiringGiver {
 #[async_trait::async_trait]
 impl HomeLog for FiringGiver {
     fn next(&self) -> logkeeper_contract::Lsn { self.inner.next() }
+
+    async fn version_ceiling(&self) -> Result<Option<Version>> { self.inner.version_ceiling().await }
+
+    async fn raise_version_ceiling(&self, ceiling: Version) -> Result<Version> { self.inner.raise_version_ceiling(ceiling).await }
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> { self.inner.append(frames).await }
     async fn moved_slots(&self, _: &crate::MovedPlaces) -> Result<crate::DeadlineSlots> {
         let read = self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
