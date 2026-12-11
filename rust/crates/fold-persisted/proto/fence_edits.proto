@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+import "fence_floors.proto";
+
+// A home decision's ordered tenure-fence operations, folded at the same version by each owner.
+message FenceEdits {
+  message Raise {
+    optional bytes key = 1;
+    oneof value {
+      uint64 at = 2;
+      FenceFloors.Sealed sealed = 3;
+    }
+    FenceFloors.Issuer issued_under = 4;
+  }
+  message Seal {
+    optional bytes from = 1;
+    oneof upper {
+      bytes to = 2;
+      FenceFloors.Sealed id_end = 3;
+    }
+    FenceFloors.Issuer issued_under = 4;
+  }
+  message Confirm {
+    optional bytes lineage = 1;
+    FenceFloors.Issuer issued_under = 2;
+  }
+  message Operation {
+    oneof kind {
+      Raise raise = 1;
+      Seal seal = 2;
+      Confirm confirm = 3;
+      FenceFloors.Stamp stamp = 4;
+    }
+  }
+  optional bytes namespace = 1;
+  optional bytes incarnation = 2;
+  repeated Operation operations = 3;
+}

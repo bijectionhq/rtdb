@@ -18947,6 +18947,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("tenure-fences", law, original, mutants)
 
+    def test_tenure_fence_edits_gate_other_owner_grants(self):
+        self.check_rejected_replacements(
+            "tenure-fences", "durable fence edits gate subsequent owner grants (R84 Section 6)",
+            "if entry.sections.section(<rtdb_fold_persisted::history::FenceEdits as Schema>::NAME).is_some() {",
+            ("if false {",),
+        )
+
     def test_multi_recovery_rejects_a_substituted_catalog_or_fold_digest(self):
         shell = "multi-replay"
         top = "head.catalog().top_digest().map_err(|error| refused(&error))? != root_publish.root"

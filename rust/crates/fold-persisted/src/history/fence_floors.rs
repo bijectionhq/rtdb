@@ -187,14 +187,14 @@ impl Schema for FenceFloors {
     }
 }
 
-fn issuer_to_wire(issuer: FenceIssuer) -> wire::Issuer {
+pub(super) fn issuer_to_wire(issuer: FenceIssuer) -> wire::Issuer {
     wire::Issuer {
         generation: issuer.generation.get(),
         lineage: Some(issuer.lineage.bytes().to_vec()),
     }
 }
 
-fn issuer_of(issuer: Option<&wire::Issuer>) -> Result<FenceIssuer> {
+pub(super) fn issuer_of(issuer: Option<&wire::Issuer>) -> Result<FenceIssuer> {
     let issuer = issuer.ok_or_else(|| invalid("Fence authority must name an issuer"))?;
     let generation = NonZeroU64::new(issuer.generation)
         .ok_or_else(|| invalid("A fence issuer must name a positive generation"))?;
@@ -205,7 +205,7 @@ fn issuer_of(issuer: Option<&wire::Issuer>) -> Result<FenceIssuer> {
     })
 }
 
-fn stamp_of(stamp: &wire::Stamp) -> Result<LineageStamp> {
+pub(super) fn stamp_of(stamp: &wire::Stamp) -> Result<LineageStamp> {
     let issuer = issuer_of(stamp.issuer.as_ref())?;
     let sealed_ids = stamp
         .sealed_ids
@@ -217,7 +217,7 @@ fn stamp_of(stamp: &wire::Stamp) -> Result<LineageStamp> {
         .ok_or_else(|| invalid("A fence stamp seals its current lineage"))
 }
 
-fn fixed<const N: usize>(bytes: Option<&[u8]>) -> Result<[u8; N]> {
+pub(super) fn fixed<const N: usize>(bytes: Option<&[u8]>) -> Result<[u8; N]> {
     bytes
         .and_then(|bytes| bytes.try_into().ok())
         .ok_or_else(|| invalid("A fence floor field has the wrong width"))

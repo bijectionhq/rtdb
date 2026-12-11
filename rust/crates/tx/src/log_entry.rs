@@ -611,6 +611,9 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
     if entry.sections.section(<rtdb_fold_persisted::history::GenerationFloorSection as Schema>::NAME).is_some() {
         return Ok(true);
     }
+    if entry.sections.section(<rtdb_fold_persisted::history::FenceEdits as Schema>::NAME).is_some() {
+        return Ok(true);
+    }
     if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry.sections)?
         && (!tx.metadata().defines().is_empty()
             || tx.effects().iter().any(|effect| effect_masks(effect) || matches!(effect, Effect::Place { .. }))
@@ -889,6 +892,22 @@ mod tests {
             sections: HistoryEntry::new(vec![rtdb_value::schema::Framed::encode(section).unwrap().into_untyped()]).unwrap(),
             coordinates: FrameCoordinates::default(),
         }
+    }
+
+    #[test]
+    fn a_fence_edit_gates_the_other_owners() {
+        use rtdb_fold_persisted::history::FenceEdits;
+        use rtdb_typed::fence::{FenceIncarnation, FenceIssuer, FenceLineage, FenceNamespace, FenceWrite};
+        use rtdb_value::coord::DatabaseId;
+        use std::num::NonZeroU64;
+
+        let database = DatabaseId([6; 16]);
+        let lineage = FenceLineage::first(DatabaseId([7; 16]));
+        let issued_under = FenceIssuer { generation: NonZeroU64::new(1).unwrap(), lineage };
+        let edits = FenceEdits::new(FenceNamespace([8; 32]), FenceIncarnation { database, marker: Version(0) },
+            vec![FenceWrite::Confirm { lineage, issued_under }]).unwrap();
+        assert!(gates_shard_grants(&section_entry(&edits)).unwrap());
+        assert!(!gates_shard_grants(&entry_of(Record::Beacon)).unwrap());
     }
 
     /// R79 §7, CR8: a database never placed seals today's bytes: its log was never preceded by a `Place`, none of its

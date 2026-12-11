@@ -12,7 +12,7 @@
 
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
-    history::{Addresses, DbHead, GenerationFloorSection, ScopedHoldEdit, StagingRootEdit, TableDefinitions},
+    history::{Addresses, DbHead, FenceEdits, GenerationFloorSection, ScopedHoldEdit, StagingRootEdit, TableDefinitions},
     scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
@@ -34,6 +34,7 @@ pub struct Metadata {
     source: Option<SourceSection>,
     staging: Option<StagingRootEdit>,
     generation_floors: Option<GenerationFloorSection>,
+    fence_edits: Option<FenceEdits>,
 }
 
 /// The scoped hold a transaction takes or releases: `floor` is the history floor when it was decided, which bounds
@@ -55,7 +56,7 @@ impl Metadata {
     pub fn is_empty(&self) -> bool { self.is_empty_except_generation_floors() && self.generation_floors.is_none() }
 
     pub(crate) fn is_empty_except_generation_floors(&self) -> bool {
-        self.defines.is_empty() && self.hold.is_none() && self.source.is_none() && self.staging.is_none()
+        self.defines.is_empty() && self.hold.is_none() && self.source.is_none() && self.staging.is_none() && self.fence_edits.is_none()
     }
 
     pub fn generation_floors(&self) -> Option<&GenerationFloors> {
@@ -66,8 +67,16 @@ impl Metadata {
         self.generation_floors = (!floors.is_empty()).then_some(GenerationFloorSection(floors));
     }
 
+    pub fn fence_edits(&self) -> Option<&FenceEdits> { self.fence_edits.as_ref() }
+
+    pub fn with_fence_edits(mut self, edits: FenceEdits) -> Self {
+        self.fence_edits = Some(edits);
+        self
+    }
+
     pub(super) fn defines_only(&self) -> bool {
-        !self.defines.is_empty() && self.hold.is_none() && self.source.is_none() && self.staging.is_none() && self.generation_floors.is_none()
+        !self.defines.is_empty() && self.hold.is_none() && self.source.is_none() && self.staging.is_none()
+            && self.generation_floors.is_none() && self.fence_edits.is_none()
     }
 
     pub(super) fn staging(&self) -> Option<&StagingRootEdit> { self.staging.as_ref() }
@@ -88,7 +97,7 @@ impl Metadata {
     /// Whether a shard other than home folds any of it as home's global record (SHARD-v1 V6): a definition, a released
     /// hold or a source step, none of which names a row.
     pub fn folds_globally(&self) -> bool {
-        !self.defines.is_empty() || self.source.is_some() || self.generation_floors.is_some()
+        !self.defines.is_empty() || self.source.is_some() || self.generation_floors.is_some() || self.fence_edits.is_some()
             || self.hold.as_ref().is_some_and(|hold| matches!(hold.command, ScopedHoldCommand::Release { .. }))
     }
 
@@ -116,6 +125,10 @@ impl Metadata {
         if let Some(raised) = self.generation_floors() {
             head = head.with_generation_floors(raised);
         }
+        if let Some(edits) = self.fence_edits() {
+            let folded = edits.fold(head.fence_floors(), head.head().basis.version())?;
+            head = head.with_fence_floors(folded.register);
+        }
         match &self.source {
             Some(step) => head.source_step(step),
             None => Ok(head),
@@ -136,6 +149,10 @@ impl Metadata {
             if let Some(raised) = self.generation_floors() {
                 head = head.with_generation_floors(raised);
             }
+            if let Some(edits) = self.fence_edits() {
+                let folded = edits.fold(head.fence_floors(), head.head().basis.version())?;
+                head = head.with_fence_floors(folded.register);
+            }
             match &self.source {
                 Some(step) => head.source_step(step),
                 None => Ok(head),
@@ -154,6 +171,7 @@ impl Metadata {
             source: self.source.clone(),
             staging: self.staging.clone(),
             generation_floors: self.generation_floors.clone(),
+            fence_edits: self.fence_edits.clone(),
             text_erase: None,
             text_writes: None,
             row_addresses: None,
@@ -178,6 +196,7 @@ impl Metadata {
             source: self.source.as_ref().map(owner_section).transpose()?,
             publication_staging_edit: self.staging.as_ref().map(owner_section).transpose()?,
             generation_floors: self.generation_floors.as_ref().map(owner_section).transpose()?,
+            fence_edits: self.fence_edits.as_ref().map(owner_section).transpose()?,
         }))
     }
 
@@ -200,6 +219,7 @@ impl Metadata {
             source: message.source.map(owner_section_of).transpose()?,
             staging: message.publication_staging_edit.map(owner_section_of).transpose()?,
             generation_floors: message.generation_floors.map(owner_section_of).transpose()?,
+            fence_edits: message.fence_edits.map(owner_section_of).transpose()?,
         };
         if metadata.is_empty() {
             return Err(family::invalid("A record's metadata message changes nothing"));
@@ -274,6 +294,7 @@ pub struct MetadataSections {
     source: Option<SourceSection>,
     staging: Option<StagingRootEdit>,
     generation_floors: Option<GenerationFloorSection>,
+    fence_edits: Option<FenceEdits>,
     pub(super) text_erase: Option<TextEraseCorrections>,
     pub(super) text_writes: Option<TextWriteUpdates>,
     /// The payload-free addresses of the row events it wrote (SHARD-v2 R61), authored only by a database of shards.
@@ -311,6 +332,7 @@ impl MetadataSections {
             source: self.source.clone(),
             staging: self.staging.clone(),
             generation_floors: self.generation_floors.clone(),
+            fence_edits: self.fence_edits.clone(),
         })
     }
 
@@ -321,6 +343,7 @@ impl MetadataSections {
         if let Some(source) = &self.source { sections.push(Framed::encode(source)?.into_untyped()); }
         if let Some(staging) = &self.staging { sections.push(Framed::encode(staging)?.into_untyped()); }
         if let Some(raised) = &self.generation_floors { sections.push(Framed::encode(raised)?.into_untyped()); }
+        if let Some(edits) = &self.fence_edits { sections.push(Framed::encode(edits)?.into_untyped()); }
         if let Some(erase) = &self.text_erase { sections.push(Framed::encode(erase)?.into_untyped()); }
         if let Some(writes) = &self.text_writes { sections.push(Framed::encode(writes)?.into_untyped()); }
         if let Some(addresses) = &self.row_addresses { sections.push(Framed::encode(addresses)?.into_untyped()); }
@@ -334,6 +357,7 @@ impl MetadataSections {
             source: entry.decode_section()?,
             staging: entry.decode_section()?,
             generation_floors: entry.decode_section()?,
+            fence_edits: entry.decode_section()?,
             text_erase: entry.decode_section()?,
             text_writes: entry.decode_section()?,
             row_addresses: entry.decode_section()?,

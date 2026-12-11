@@ -68,7 +68,7 @@
       ],
       "require": {
         "a transaction's entry is its metadata sections, then its TxBatch, and nothing else": "let\\s*mut\\s*entry\\s*=\\s*sections\\.encode\\(\\)\\?;\\s*entry\\.push\\(Framed::encode\\(&TxBatch\\s*\\{\\s*payload:\\s*Self::Tx\\(batch\\)\\.encode\\(\\)\\?\\.to_vec\\(\\),\\s*objects:\\s*Vec::new\\(\\)\\s*\\}\\)\\?\\.into_untyped\\(\\)\\);\\s*Entry::new\\(entry\\)",
-        "a transaction's metadata folds on shards for a definition, a released hold or a source step": "pub\\s+fn\\s+folds_globally\\(&self\\)\\s+->\\s+bool\\s+\\{\\s*!self\\.defines\\.is_empty\\(\\)\\s+\\|\\|\\s+self\\.source\\.is_some\\(\\)\\s*\\|\\|\\s*self\\.generation_floors\\.is_some\\(\\)\\s*\\|\\|\\s+self\\.hold\\.as_ref\\(\\)\\.is_some_and\\(\\|hold\\|\\s+matches!\\(hold\\.command,\\s+ScopedHoldCommand::Release\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s*\\}"
+        "a transaction's metadata folds on shards for a definition, a released hold or a source step": "pub\\s+fn\\s+folds_globally\\(&self\\)\\s+->\\s+bool\\s+\\{\\s*!self\\.defines\\.is_empty\\(\\)\\s+\\|\\|\\s+self\\.source\\.is_some\\(\\)\\s*\\|\\|\\s*self\\.generation_floors\\.is_some\\(\\)\\s*\\|\\|\\s*self\\.fence_edits\\.is_some\\(\\)\\s*\\|\\|\\s+self\\.hold\\.as_ref\\(\\)\\.is_some_and\\(\\|hold\\|\\s+matches!\\(hold\\.command,\\s+ScopedHoldCommand::Release\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s*\\}"
       }
     },
     {

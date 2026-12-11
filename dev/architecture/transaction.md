@@ -23,6 +23,8 @@ The tenure claim judge uses the ordered predecessor and requires open-time enrol
 The ordered request binds fence claims and the expected incarnation in its retry fingerprint.
 Staged part bytes bind their fence claims, which Publish joins into the common premises of its single decision.
 On a placed database the deciding owner supplies the home enrollment gate at the grant predecessor.
+`rtdb.fold.FenceEdits` carries home's ordered edit to the durable fold and gates subsequent grants until the other owners have it.
+The edit installs issuer authority and the fence mutation in the same version.
 The embedded database is a Passive Object that owns its current state, receipts, retained history, fork and restore state and family erase ledger.
 Its submit methods complete on the caller's task and use the caller's supplied time.
 

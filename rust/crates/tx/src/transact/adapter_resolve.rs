@@ -1630,7 +1630,8 @@ fn index_schema(placed: bool) -> StructFields<LogicalType> {
 /// A record without a frame carries no adapter receipt.
 pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
     let Some(frame_bytes) = &tx.adapter_frame else {
-        return if tx.receipt.adapter.is_some() || tx.metadata.staging().is_some() || tx.metadata.generation_floors().is_some() { Err(invalid_record()) } else { Ok(()) };
+        return if tx.receipt.adapter.is_some() || tx.metadata.staging().is_some() || tx.metadata.generation_floors().is_some()
+            || tx.metadata.fence_edits().is_some() { Err(invalid_record()) } else { Ok(()) };
     };
     let request = tx.request.as_ref().ok_or_else(invalid_record)?.decode().map_err(|_| invalid_record())?;
     let (principal, submit) = request.adapter_submit().ok_or_else(invalid_record)?;

@@ -18,6 +18,9 @@
 -- A different expected incarnation refuses the request before a retained outcome can answer it.
 -- A fence whose value differs or whose lineage is unconfirmed produces one refused receipt and no branch writes.
 -- An owner without the current open's enrollment confirmation returns a retryable refusal without allocating a receipt.
+-- The fence edit section folds an admitted mutation batch atomically at its ordered version.
+-- Owners fold the same tenure fence edit at the home's version before later grants.
+-- A fence edit cannot install a generation below the local stamp floor, even if its authorization read preceded a lineage swap.
 -- Transaction subsystem: connection-level begin, buffer, commit, rollback, access mode,
 -- read basis, typed RowEffect and CatalogEffect write resolution, HistoryWindow checks,
 -- generic Guard::{Unchanged, Absent}, keyed retry receipts, and definite apply-status outcomes

@@ -1,0 +1,91 @@
+use std::num::NonZeroU64;
+
+use rtdb_typed::fence::FenceIssuer;
+use rtdb_value::coord::DatabaseId;
+
+use super::*;
+
+#[test]
+fn a_fence_edit_folds_its_enrollment_issuer_and_point_once() -> Result<()> {
+    let namespace = FenceNamespace([5; 32]);
+    let database = DatabaseId([6; 16]);
+    let ledger = DatabaseId([7; 16]);
+    let lineage = FenceLineage::first(ledger);
+    let issuer = FenceIssuer {
+        generation: NonZeroU64::new(1).unwrap(),
+        lineage,
+    };
+    let key = FenceKey { lineage, slot: 2 };
+    let fence = FenceId { namespace, key };
+    let value = FenceValue::at(19).unwrap();
+    let incarnation = FenceIncarnation {
+        database,
+        marker: Version(0),
+    };
+    let operations = vec![FenceWrite::Raise {
+        key,
+        value,
+        issued_under: Some(issuer),
+    }];
+    let edits = FenceEdits::new(namespace, incarnation, operations).unwrap();
+    let edits = FenceEdits::try_decode(&edits.encode()?)?;
+    let applied = edits.fold(&FenceRegister::default(), Version(8))?;
+    assert!(applied.changed);
+    assert_eq!(
+        applied.states,
+        [FenceState {
+            fence,
+            value,
+            raised_at: Version(8)
+        }]
+    );
+    assert!(applied.register.is_enrolled(namespace, ledger));
+    assert_eq!(
+        applied.register.authority(namespace).unwrap().floor(),
+        issuer
+    );
+
+    let repeated = edits.fold(&applied.register, Version(9))?;
+    assert!(!repeated.changed);
+    assert_eq!(repeated.states, applied.states);
+    assert_eq!(repeated.register, applied.register);
+    Ok(())
+}
+
+#[test]
+fn a_stale_fence_edit_cannot_change_a_newer_register() -> Result<()> {
+    let namespace = FenceNamespace([5; 32]);
+    let database = DatabaseId([6; 16]);
+    let ledger = DatabaseId([7; 16]);
+    let lineage = FenceLineage::first(ledger);
+    let old = FenceIssuer {
+        generation: NonZeroU64::new(1).unwrap(),
+        lineage,
+    };
+    let current = FenceIssuer {
+        generation: NonZeroU64::new(2).unwrap(),
+        lineage: FenceLineage {
+            epoch: 1,
+            ..lineage
+        },
+    };
+    let incarnation = FenceIncarnation {
+        database,
+        marker: Version(0),
+    };
+    let stamp = LineageStamp::new(current, Default::default(), current.lineage).unwrap();
+    let edits = FenceEdits::new(namespace, incarnation, vec![FenceWrite::Stamp(stamp)]).unwrap();
+    let register = edits.fold(&FenceRegister::default(), Version(8))?.register;
+    let late = FenceEdits::new(
+        namespace,
+        incarnation,
+        vec![FenceWrite::Seal {
+            span: FenceSpan::lineage(lineage),
+            issued_under: old,
+        }],
+    )
+    .unwrap();
+    assert!(late.fold(&register, Version(9)).is_err());
+    assert_eq!(register.seals().count(), 0);
+    Ok(())
+}

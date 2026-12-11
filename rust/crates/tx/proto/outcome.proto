@@ -593,6 +593,7 @@ message TransactionMetadata {
   optional OwnerSection source = 3;
   optional OwnerSection publication_staging_edit = 4;
   optional OwnerSection generation_floors = 5;
+  optional OwnerSection fence_edits = 6;
 }
 
 // A resolved transaction: its canonical request's fingerprint, receipt, metadata and effects, the ordered admission

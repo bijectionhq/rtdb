@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/log_entry.rs"],
+      "require": {
+        "durable fence edits gate subsequent owner grants (R84 Section 6)": "if entry\\.sections\\.section\\(<rtdb_fold_persisted::history::FenceEdits as Schema>::NAME\\)\\.is_some\\(\\) \\{\\s*return Ok\\(true\\);\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/typed/src/fence/authority.rs"],
       "require": {
         "a lineage-carrying mutation must name the observed issuer exactly (R84 D1)": "if issuer\\.generation > self\\.issuer\\.generation \\{\\s*return Err\\(FenceAuthorityRefusal::RegisterBehind\\);\\s*\\}\\s*if issuer != self\\.issuer \\{\\s*return Err\\(FenceAuthorityRefusal::Superseded\\);\\s*\\}"

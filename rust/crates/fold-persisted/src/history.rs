@@ -11,6 +11,7 @@ mod definitions;
 mod edits;
 mod erasure;
 mod expiry_carries;
+mod fence_edits;
 mod fence_floors;
 mod fork_child;
 mod generation_floors;
@@ -44,6 +45,7 @@ pub use text_sample::{HistoryCorrection, TextSamplePublished, published_digest};
 pub use purge::PurgeLogged;
 pub use generation_floors::GenerationFloorSection;
 pub use fence_floors::FenceFloors;
+pub use fence_edits::{FenceEdits, FoldedFences, decode_fence_operation, encode_fence_operation};
 pub(crate) use purge::PurgeFrontiers;
 pub(crate) use kept_versions::VersionedCarries;
 pub use kept_versions::CarriesFolded;
@@ -161,6 +163,7 @@ enum IndexFamily {
     TextSamplePublished(TextSamplePublished),
     PurgeLogged(PurgeLogged),
     GenerationFloors(GenerationFloorSection),
+    FenceEdits(FenceEdits),
     CarriesFolded(CarriesFolded),
 }
 
@@ -191,6 +194,7 @@ impl IndexFamily {
             TextSamplePublished::NAME => Ok(Some(Self::TextSamplePublished(section.decode()?))),
             PurgeLogged::NAME => Ok(Some(Self::PurgeLogged(section.decode()?))),
             GenerationFloorSection::NAME => Ok(Some(Self::GenerationFloors(section.decode()?))),
+            FenceEdits::NAME => Ok(Some(Self::FenceEdits(section.decode()?))),
             CarriesFolded::NAME => Ok(Some(Self::CarriesFolded(section.decode()?))),
             _ => Ok(None),
         }
@@ -223,6 +227,7 @@ impl IndexHead {
         TextSamplePublished::NAME,
         PurgeLogged::NAME,
         GenerationFloorSection::NAME,
+        FenceEdits::NAME,
         CarriesFolded::NAME,
     ];
     /// The section families the index folds from a log entry.
@@ -508,6 +513,9 @@ impl IndexHead {
             // An owner's log of a K11 completion (R60 RE5(a)): each unit it names is purged through the version it landed at.
             IndexFamily::PurgeLogged(logged) => self.purge_frontiers.log(&logged, self.cut.basis.position()),
             IndexFamily::GenerationFloors(raised) => self.generation_floors.0.join(&raised.0),
+            IndexFamily::FenceEdits(edits) => {
+                self.fence_floors.0 = edits.fold(&self.fence_floors.0, self.cut.basis.version())?.register;
+            }
             // SHARD-v2 R60 P1 K-a: home logged that P2′ holds at `through`⁺; the carries at or below it fold, never prune.
             IndexFamily::CarriesFolded(folded) => self.fold_versioned_carries(folded.through)?,
         }
@@ -892,6 +900,9 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         }
         if system_time.is_none() && entry.section(TxBatch::NAME).is_some() {
             return Err(invalid("A transaction batch section requires a committed entry system time"));
+        }
+        if entry.section(FenceEdits::NAME).is_some() && entry.section(TxBatch::NAME).is_none() {
+            return Err(invalid("Fence edits require their ordered transaction batch"));
         }
         let system_time = system_time.unwrap_or(current.system_time);
         if system_time < current.system_time {
