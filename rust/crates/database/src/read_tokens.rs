@@ -39,7 +39,17 @@ impl TokenPayload for ReservationConflictToken {
 
 impl ReadTokens {
     pub fn new(database_id: Uuid, keys: Arc<dyn TokenKeyRing>, store: Arc<UnitStore>) -> Self {
-        Self { database_id, keys, answers: AnswerCustody { home: HeldAnswers::new(store, database_id), writer: Weak::new() } }
+        Self {
+            database_id, keys,
+            answers: AnswerCustody { home: HeldAnswers::new(store, database_id), writer: Weak::new(), follower: Weak::new() },
+        }
+    }
+
+    /// Redeems placed held answers as the certified reader `owner` registers (ix-placeset): over the followed owners' heads, since
+    /// it runs no shard runtime. Bound before the writer, so the holds the writer binds carry it.
+    pub(crate) fn following(mut self, owner: &Arc<()>) -> Self {
+        self.answers.follower = Arc::downgrade(owner);
+        self
     }
 
     pub(crate) fn with_writer(mut self, writer: &Arc<rtdb_writer::WriterHandle>) -> Self {

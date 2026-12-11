@@ -119,16 +119,26 @@ impl<'a> rtdb_tx::transact::AnswerHolds for RestingAnswers<'a> {
         let body = self.custody.at_home(address).await?;
         if RecordedAnswer::is_held_body(&body) { return Ok(body); }
         let (manifest, record) = self.custody.redeem(address).await?;
-        let at = Version(manifest.position());
-        let floor = self.heads.values().filter_map(|head| head.meta.raised_floor()).max_by_key(|raised| raised.position);
-        crate::read::retired_below(floor, at).map_err(|_| AnswerReadToken::invalid())?;
-        let erasure = RecordedAnswer::held_erasure(&record)?;
-        for head in self.heads.values() {
-            head.check_not_undone(at.0).map_err(|_| AnswerReadToken::invalid())?;
-            head.check_answer_erasure(&erasure)?;
-        }
+        judge_held_record(&manifest, &record, self.heads.values())?;
         Ok(record.into())
     }
+}
+
+/// Judges a placed set's joined `record` against `heads`, the owners' current states as the redeemer holds them (SHARD-v2 R42,
+/// R52): refused as an invalid read witness where the authoritative floor any of them carries has passed the set's cut, where
+/// the cut was undone, or where an erase folded at any owner reaches the record's own admitted dependencies (inherited closures
+/// before exact resolutions, [`HeadState::check_answer_erasure`]). An erase elsewhere leaves it redeemable. The one judgment of
+/// a writer at rest ([`RestingAnswers`]) and of a certified reader that runs no shard runtime, over the heads it follows.
+pub fn judge_held_record<'h>(manifest: &HeldManifest, record: &[u8], heads: impl Iterator<Item = &'h HeadState> + Clone) -> Result<()> {
+    let at = Version(manifest.position());
+    let floor = heads.clone().filter_map(|head| head.meta.raised_floor()).max_by_key(|raised| raised.position);
+    crate::read::retired_below(floor, at).map_err(|_| AnswerReadToken::invalid())?;
+    let erasure = RecordedAnswer::held_erasure(record)?;
+    for head in heads {
+        head.check_not_undone(at.0).map_err(|_| AnswerReadToken::invalid())?;
+        head.check_answer_erasure(&erasure)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

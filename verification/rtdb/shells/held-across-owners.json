@@ -9,7 +9,7 @@
         "a set is redeemed as the one record its manifest's parts join into (SHARD-v2 R66)": "let\\s+manifest\\s+=\\s+HeldManifest::decode\\(address,\\s+&home\\.get\\(address\\)\\.await\\?\\)\\?;\\s+let\\s+record\\s+=\\s+home\\.join\\(&manifest\\)\\.await\\?;",
         "a floor retires the holds of home and of every owner together, each below the one cut (SHARD-v2 R42)": "for\\s+database\\s+in\\s+self\\.owners\\.values\\(\\)\\.copied\\(\\)\\.collect::<std::collections::BTreeSet<Uuid>>\\(\\)\\s+\\{\\s+if\\s+let\\s+Some\\(held\\)\\s+=\\s+self\\.databases\\.held\\(database\\)\\s+\\{\\s+held\\.retire_before\\(floor\\)\\.await\\?;",
         "home's shard is home's own database, whatever stream the placement names for it (SHARD-v2 R42)": "owners\\.insert\\(ShardId::HOME,\\s+home\\);",
-        "a placed answer opened at rest is judged under its own dependencies against every owner's head and the authoritative floor (SHARD-v2 R42, R52)": "let\\s+\\(manifest,\\s+record\\)\\s+=\\s+self\\.custody\\.redeem\\(address\\)\\.await\\?;\\s+let\\s+at\\s+=\\s+Version\\(manifest\\.position\\(\\)\\);\\s+let\\s+floor\\s+=\\s+self\\.heads\\.values\\(\\)\\.filter_map\\(\\|head\\|\\s+head\\.meta\\.raised_floor\\(\\)\\)\\.max_by_key\\(\\|raised\\|\\s+raised\\.position\\);\\s+crate::read::retired_below\\(floor,\\s+at\\)\\.map_err\\(\\|_\\|\\s+AnswerReadToken::invalid\\(\\)\\)\\?;\\s+let\\s+erasure\\s+=\\s+RecordedAnswer::held_erasure\\(&record\\)\\?;\\s+for\\s+head\\s+in\\s+self\\.heads\\.values\\(\\)\\s+\\{\\s+head\\.check_not_undone\\(at\\.0\\)\\.map_err\\(\\|_\\|\\s+AnswerReadToken::invalid\\(\\)\\)\\?;\\s+head\\.check_answer_erasure\\(&erasure\\)\\?;"
+        "a placed record redeemed at rest or by a certified reader is judged under its own dependencies against every owner's head and the authoritative floor (SHARD-v2 R42, R52)": "let\\s+\\(manifest,\\s+record\\)\\s+=\\s+self\\.custody\\.redeem\\(address\\)\\.await\\?;\\s+judge_held_record\\(&manifest,\\s+&record,\\s+self\\.heads\\.values\\(\\)\\)\\?;[\\s\\S]*?pub\\s+fn\\s+judge_held_record<'h>\\([^)]*\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+at\\s+=\\s+Version\\(manifest\\.position\\(\\)\\);\\s+let\\s+floor\\s+=\\s+heads\\.clone\\(\\)\\.filter_map\\(\\|head\\|\\s+head\\.meta\\.raised_floor\\(\\)\\)\\.max_by_key\\(\\|raised\\|\\s+raised\\.position\\);\\s+crate::read::retired_below\\(floor,\\s+at\\)\\.map_err\\(\\|_\\|\\s+AnswerReadToken::invalid\\(\\)\\)\\?;\\s+let\\s+erasure\\s+=\\s+RecordedAnswer::held_erasure\\(record\\)\\?;\\s+for\\s+head\\s+in\\s+heads\\s+\\{\\s+head\\.check_not_undone\\(at\\.0\\)\\.map_err\\(\\|_\\|\\s+AnswerReadToken::invalid\\(\\)\\)\\?;\\s+head\\.check_answer_erasure\\(&erasure\\)\\?;"
       }
     },
     {
@@ -64,6 +64,14 @@
       ],
       "require": {
         "a placed Publish opens its witness and answer guards through home's custody at rest before it is decided (ix-placeset, SHARD-v2 R42, R52)": "let\\s+resting\\s+=\\s+crate::held::RestingAnswers\\s+\\{\\s+custody:\\s+self\\.held_custody\\(guards\\.database\\),\\s+heads:\\s+&heads\\s+\\};\\s+let\\s+request\\s+=\\s+request\\.open_adapter_witnesses\\(guards\\.database,\\s+guards\\.tokens\\.as_ref\\(\\),\\s+&resting\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/read_tokens/custody.rs"
+      ],
+      "require": {
+        "a certified reader without a shard runtime redeems a placed set over the heads it follows, under the one judgment (ix-placeset)": "if\\s+let\\s+Some\\(owner\\)\\s+=\\s+self\\.follower\\.upgrade\\(\\)\\s+\\{\\s+return\\s+self\\.redeem_followed\\(handle,\\s+&body,\\s+&owner\\)\\.await;\\s+\\}[\\s\\S]*?let\\s+manifest\\s+=\\s+HeldManifest::decode\\(handle,\\s+body\\)\\?;\\s+let\\s+record\\s+=\\s+self\\.home\\.join\\(&manifest\\)\\.await\\?;\\s+let\\s+\\(heads,\\s+_\\)\\s+=\\s+writer\\.follower_shard_heads\\(owner\\)\\.await\\?;\\s+rtdb_shard::judge_held_record\\(&manifest,\\s+&record,\\s+heads\\.iter\\(\\)\\.map\\(\\|\\(_,\\s+head,\\s+_\\)\\|\\s+head\\)\\)\\?;"
       }
     }
   ]

@@ -159,7 +159,11 @@ impl DatabaseHandle {
         let buffers = writes.buffers();
         let tokens = self::read_tokens::ReadTokens::new(
             Uuid::from_bytes(database_id), writes.token_keys(), Arc::clone(buffers.object_store()),
-        ).with_writer(&writes);
+        );
+        let tokens = match &follower {
+            Some(followed) => tokens.following(&followed.owner),
+            None => tokens,
+        }.with_writer(&writes);
         let exact_mirror = writes.exact_mirror();
         Self {
             writes, database_id, tokens, features, buffers, monotonic, wall, exact_mirror, reader, follower,
