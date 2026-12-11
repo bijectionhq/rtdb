@@ -6,7 +6,7 @@ use logkeeper_contract::{PlainBatch, PlainCommitmentPath};
 use rtdb_history::lineage::{Birth, ForkPoint, ForkedBirth, RestoreMark};
 use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
 
-use {rtdb_value::error::Result, crate::{frame_header::{FrameOpening, RestoredRecordOpening}, seal_pack::malformed, writer_seal::WriterSeal}};
+use {rtdb_value::error::Result, crate::{frame_header::{FrameOpening, FrameStream, RestoredRecordOpening}, seal_pack::malformed, writer_seal::WriterSeal}};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrameProof {
@@ -119,6 +119,48 @@ impl SealedFrame {
         self.frame.verify(&self.witness, at)?;
         self.frame.opening.header.coordinates().version(at)
     }
+}
+
+/// Finds an authenticated home version in a physical range of retained frames.
+pub async fn find_home_frame(
+    database: DatabaseId, version: Version, first: Lsn, last: Lsn,
+    read: impl AsyncFn(Lsn) -> Result<Option<SealedFrame>>,
+) -> Result<Option<SealedFrame>> {
+    if first == Lsn(0) { return Err(malformed()); }
+    let mut low = first.0;
+    let mut high = last.0;
+    'search: while low <= high {
+        let middle = low + (high - low) / 2;
+        let mut at = Lsn(middle);
+        loop {
+            let Some(frame) = read(at).await? else {
+                low = at.0.checked_add(1).ok_or_else(malformed)?;
+                continue 'search;
+            };
+            if frame.position()? != at || frame.witness.genesis.db.db.0.to_be_bytes() != database.0 {
+                return Err(malformed());
+            }
+            let found = frame.version()?;
+            let coordinates = frame.frame.opening.header.coordinates();
+            if coordinates.stream == FrameStream::Home {
+                if found == version && coordinates.ordinal == 0 {
+                    return Ok(Some(frame));
+                }
+                if found < version {
+                    low = at.0.checked_add(1).ok_or_else(malformed)?;
+                } else {
+                    high = middle - 1;
+                }
+                continue 'search;
+            }
+            if at.0 == high {
+                high = middle - 1;
+                continue 'search;
+            }
+            at.0 += 1;
+        }
+    }
+    Ok(None)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -435,8 +477,8 @@ mod tests {
         assert!(SealedRestore::decode(&encoded[..encoded.len() - 1]).is_err());
     }
 
-    #[test]
-    fn a_signed_frame_binds_its_version_to_its_own_log_position() {
+    #[tokio::test]
+    async fn a_signed_frame_binds_its_version_to_its_own_log_position() {
         let signer = Signer::generate();
         let genesis = test_genesis(&signer, Lsn(1));
         let opening = |text: &[u8]| FrameOpening {
@@ -464,6 +506,15 @@ mod tests {
         }
         assert!(batch.clone().take(Lsn(0)).is_err(), "below the batch");
         assert!(batch.clone().take(Lsn(4)).is_err(), "above the batch");
+        let database = super::DatabaseId(batch.witness.genesis.db.db.0.to_be_bytes());
+        let version = super::Version(22);
+        let located = super::find_home_frame(database, version, Lsn(1), Lsn(3), async |at| {
+            batch.clone().take(at).map(Some)
+        }).await.unwrap().unwrap();
+        assert_eq!(located.position().unwrap(), Lsn(2));
+        assert!(super::find_home_frame(database, version, Lsn(1), Lsn(1), async |at| {
+            batch.clone().take(at).map(Some)
+        }).await.unwrap().is_none());
 
         let mut other = batch.take(Lsn(2)).unwrap();
         other.frame.path.index = 0;

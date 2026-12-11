@@ -10,7 +10,7 @@ use crate::records::{LossStage, NamedRecord, ParkedSeal};
 use crate::records::NameRecord;
 use {
     rtdb_value::error::{Anomaly, Result},
-    rtdb_log::{fence_backed::FenceBacked, frame_header::FrameStream, sealed_frame::{SealedBirth, SealedFrame}, writer_seal::WriterSeal},
+    rtdb_log::{fence_backed::FenceBacked, sealed_frame::{SealedBirth, SealedFrame, find_home_frame}, writer_seal::WriterSeal},
 };
 
 use crate::seal_history::SealHistory;
@@ -108,62 +108,18 @@ pub(crate) async fn exact_floor_frame(
         if let Some(seal) = log.segments.latest_seal(&segment).await.map_err(log_error)? {
             through = seal.last;
         }
-        if let Some(frame) = find_floor_frame(log, version, Lsn(1), through, async |at| {
+        if let Some(frame) = find_home_frame(log.database().into(), version, Lsn(1), through, async |at| {
             live_floor_frame(log, head, at).await
         }).await? {
             return Ok(frame);
         }
     }
-    if let Some(history) = history {
-        for (first, last) in history.kept_frame_ranges(log).await?.into_iter().rev() {
-            if let Some(frame) = find_floor_frame(log, version, first, last.min(through), async |at| {
-                history.kept_frame(log, at).await
-            }).await? {
-                return Ok(frame);
-            }
-        }
+    if let Some(history) = history
+        && let Some(frame) = history.kept_version(log, version, through).await?
+    {
+        return Ok(frame);
     }
     Err(floor_unavailable())
-}
-
-async fn find_floor_frame(
-    log: &DatabaseLog, version: Version, first: Lsn, last: Lsn,
-    read: impl AsyncFn(Lsn) -> Result<Option<SealedFrame>>,
-) -> Result<Option<SealedFrame>> {
-    let mut low = first.0;
-    let mut high = last.0;
-    'search: while low <= high {
-        let middle = low + (high - low) / 2;
-        let mut at = Lsn(middle);
-        loop {
-            let Some(frame) = read(at).await? else {
-                low = at.0.checked_add(1).ok_or_else(floor_unavailable)?;
-                continue 'search;
-            };
-            if frame.position()? != at || !frame.witness.genesis.db.same_database(&log.db) {
-                return Err(log_error(Refusal::Corrupted));
-            }
-            let found = frame.version()?;
-            let coordinates = frame.frame.opening.header.coordinates();
-            if coordinates.stream == FrameStream::Home {
-                if found == version && coordinates.ordinal == 0 {
-                    return Ok(Some(frame));
-                }
-                if found < version {
-                    low = at.0.checked_add(1).ok_or_else(floor_unavailable)?;
-                } else {
-                    high = middle - 1;
-                }
-                continue 'search;
-            }
-            if at.0 == high {
-                high = middle - 1;
-                continue 'search;
-            }
-            at.0 += 1;
-        }
-    }
-    Ok(None)
 }
 
 async fn live_floor_frame(

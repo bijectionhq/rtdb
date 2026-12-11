@@ -840,22 +840,22 @@ impl Seats {
         if roots != Default::default() && log.scoped_heads.is_none() {
             return Err(log_error(Refusal::Unreachable));
         }
-        let origin = if log.scoped_heads.is_some() {
+        let (origin, floor_frame) = if log.scoped_heads.is_some() {
             let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&old.head).map_err(log_error)?;
-            if floor.position > 0 {
-                let witness = self.kept_fork_seal(db, Lsn(floor.position)).await?.ok_or_else(|| {
-                    Anomaly::from_code(rtdb_erasure::errors::SEAL_UNAVAILABLE, "The moved floor's Exact seal is unavailable")
-                })?;
-                if !witness.genesis.db.same_database(&log.db)
-                    || !witness.seal.is_some_and(|seal| seal.holds(Lsn(floor.position))
-                        && rtdb_log::writer_seal::VerifiedSeal::verify(&witness.genesis, &seal).is_ok())
-                {
-                    return Err(log_error(Refusal::InvalidBasis));
-                }
-            }
-            self.birth_origin(db).await?
+            let frame = if floor.position > 0 {
+                let storage = self.databases.opener();
+                let history = crate::seal_history::SealHistory::new(
+                    Arc::clone(storage.buffers().object_store()), storage.domain_name().to_owned(),
+                );
+                Some(crate::head_evidence::exact_floor_frame(
+                    &from_log, &old, Some(&history), rtdb_value::coord::Version(floor.position),
+                ).await?)
+            } else {
+                None
+            };
+            (self.birth_origin(db).await?, frame)
         } else {
-            None
+            (None, None)
         };
         let (members, owners) = self.move_membership(&from_log, &old.head).await?;
         self.owner_pools(pools).carry(db, from, owners).await?;
@@ -870,7 +870,7 @@ impl Seats {
         for member in members {
             self.registers.fired_dues().stage_database_move(from, &self.pool, member).await?;
         }
-        match log.adopt_moved(moved, &old, cut, origin).await {
+        match log.adopt_moved(moved, &old, cut, origin, floor_frame).await {
             Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}
             // The create-only put may have landed: a head there now is this adoption's, or a repeat's.
             Err(error @ WriteError::Unknown(_)) => if self.observe(db).await?.is_none() { return Err(write_error(error)) },
@@ -966,12 +966,6 @@ impl Seats {
         let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
         reader.load_newest_root().await?;
         Ok(reader.restore_cap_time(position).await?.map(|time| time.0))
-    }
-
-    async fn kept_fork_seal(&self, db: Db, at: Lsn) -> Result<Option<WriterSeal>> {
-        let storage = self.databases.opener();
-        let kept = rtdb_writer::read_kept_cut(storage.buffers().object_store().as_ref(), storage.domain_name(), db.0, at).await?;
-        Ok(kept.map(|cut| cut.witness))
     }
 
     async fn birth_origin(&self, db: Db) -> Result<Option<rtdb_log::scoped_head::BirthOrigin>> {

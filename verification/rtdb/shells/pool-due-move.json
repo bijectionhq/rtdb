@@ -14,7 +14,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "a move carries every undisposed owner's pool": "let \\(members, owners\\) = self\\.move_membership\\(&from_log, &old\\.head\\)\\.await\\?;\\s*self\\.owner_pools\\(pools\\)\\.carry\\(db, from, owners\\)\\.await\\?;(?:(?!log\\.adopt_moved)[\\s\\S])*?match log\\.adopt_moved\\(moved, &old, cut, origin\\)\\.await"
+        "a move carries every undisposed owner's pool": "let \\(members, owners\\) = self\\.move_membership\\(&from_log, &old\\.head\\)\\.await\\?;\\s*self\\.owner_pools\\(pools\\)\\.carry\\(db, from, owners\\)\\.await\\?;(?:(?!log\\.adopt_moved)[\\s\\S])*?match log\\.adopt_moved\\(moved, &old, cut, origin, floor_frame\\)\\.await"
       }
     },
     {
@@ -22,7 +22,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "a move adopts only after staging every source database's dues": "let \\(members, owners\\) = self\\.move_membership\\(&from_log, &old\\.head\\)\\.await\\?;(?:(?!log\\.adopt_moved)[\\s\\S])*?for member in &members \\{(?:(?!log\\.adopt_moved)[\\s\\S])*?timers\\.stage_database_move\\(from, &self\\.pool, \\*member\\)\\.await\\?;(?:(?!log\\.adopt_moved)[\\s\\S])*?match log\\.adopt_moved\\(moved, &old, cut, origin\\)\\.await",
+        "a move adopts only after staging every source database's dues": "let \\(members, owners\\) = self\\.move_membership\\(&from_log, &old\\.head\\)\\.await\\?;(?:(?!log\\.adopt_moved)[\\s\\S])*?for member in &members \\{(?:(?!log\\.adopt_moved)[\\s\\S])*?timers\\.stage_database_move\\(from, &self\\.pool, \\*member\\)\\.await\\?;(?:(?!log\\.adopt_moved)[\\s\\S])*?match log\\.adopt_moved\\(moved, &old, cut, origin, floor_frame\\)\\.await",
         "the sealed cut supplies the physical shard database subjects": "let placement = folded\\.meta\\.shard_placement\\(\\);\\s*let members = std::iter::once\\(Db\\(log\\.database\\(\\)\\)\\)\\.chain\\(\\s*placement\\.independent_streams\\(\\)\\.map\\(\\|\\(_, stream\\)\\| Db\\(stream\\.database\\(\\)\\)\\),\\s*\\)\\.collect\\(\\);\\s*Ok\\(\\(members, placement\\.ended_owners\\(\\)\\.collect\\(\\)\\)\\)"
       }
     },

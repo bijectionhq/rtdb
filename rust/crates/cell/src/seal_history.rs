@@ -53,13 +53,14 @@ impl SealHistory {
 
     pub(crate) async fn kept_frame(&self, log: &DatabaseLog, at: Lsn) -> rtdb_value::error::Result<Option<SealedFrame>> {
         let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
-        Ok(archive.cut(at.0).await?.filter(|frame| frame.witness.genesis.db.same_database(&log.db)))
+        Ok(archive.cut(at).await?.filter(|frame| frame.witness.genesis.db.same_database(&log.db)))
     }
 
-    pub(crate) async fn kept_frame_ranges(&self, log: &DatabaseLog) -> rtdb_value::error::Result<Vec<(Lsn, Lsn)>> {
+    pub(crate) async fn kept_version(
+        &self, log: &DatabaseLog, version: Version, through: Lsn,
+    ) -> rtdb_value::error::Result<Option<SealedFrame>> {
         let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
-        let (_, ranges) = archive.certified_ranges().await?;
-        Ok(ranges.into_iter().map(|(first, last)| (Lsn(first), Lsn(last))).collect())
+        Ok(archive.home_frame(version, through).await?.filter(|frame| frame.witness.genesis.db.same_database(&log.db)))
     }
 
     pub(crate) async fn kept_birth(&self, log: &DatabaseLog) -> rtdb_value::error::Result<Option<SealedBirth>> {
@@ -231,11 +232,11 @@ impl SealHistory {
         if after.genesis.db != log.db || !after.genesis.well_formed() {
             return Err(HistoryError::Discontinuous);
         }
-        let held = match archive.cut(at.0).await? {
+        let held = match archive.cut(at).await? {
             Some(cut) => Some(cut.witness),
             None => match log.seal_holding(at).await {
                 Ok(Some((genesis, seal))) => Some(WriterSeal { genesis, seal: Some(seal) }),
-                Ok(None) | Err(Refusal::NotFound) => archive.cut(at.0).await?.map(|cut| cut.witness),
+                Ok(None) | Err(Refusal::NotFound) => archive.cut(at).await?.map(|cut| cut.witness),
                 Err(error) => return Err(log_error(error).into()),
             },
         };

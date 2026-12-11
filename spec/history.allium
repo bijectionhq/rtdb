@@ -8,6 +8,8 @@
 -- Its authenticated frame coordinates yield the cut version, and its hiding digest matches the receipt's digest.
 -- An Exact floor carries the same signed position-to-version binding for a home frame.
 -- A floor truncates the restore chain strictly below its signed version.
+-- Root collection and pool adoption resolve archived floor evidence by the signed version.
+-- For adoption the physical floor frame must lie at or below the moved log cut.
 -- A sharded restore receipt publishes the selected version cut and the physical home log position of its committed marker.
 -- Its undone interval uses versions at both ends.
 -- It also supplies their shared row-deadline slot transitions, restore reconciliation and fired-index keys.

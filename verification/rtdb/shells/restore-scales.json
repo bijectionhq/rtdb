@@ -29,7 +29,23 @@
         "rust/crates/cell/src/head_evidence.rs"
       ],
       "require": {
-        "an Exact floor resolves a version to a signed home frame": "let frame = exact_floor_frame\\(log, head, history, Version\\(floor\\.position\\)\\)\\.await\\?;\\s+return Ok\\(FloorEvidence::Exact \\{ floor, frame \\}\\);[\\s\\S]*?let found = frame\\.version\\(\\)\\?;\\s+let coordinates = frame\\.frame\\.opening\\.header\\.coordinates\\(\\);\\s+if coordinates\\.stream == FrameStream::Home \\{\\s+if found == version && coordinates\\.ordinal == 0"
+        "Heads resolves its positive floor by version": "let frame = exact_floor_frame\\(log, head, history, Version\\(floor\\.position\\)\\)\\.await\\?;\\s+return Ok\\(FloorEvidence::Exact \\{ floor, frame \\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/sealed_frame.rs"
+      ],
+      "require": {
+        "an Exact floor resolves a version to a signed home frame": "let found = frame\\.version\\(\\)\\?;\\s+let coordinates = frame\\.frame\\.opening\\.header\\.coordinates\\(\\);\\s+if coordinates\\.stream == FrameStream::Home \\{\\s+if found == version && coordinates\\.ordinal == 0"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/seal_archive.rs"
+      ],
+      "require": {
+        "archived Exact evidence requires an LSN for physical reads": "pub async fn cut\\(&self, at: Lsn\\) -> Result<Option<SealedFrame>>"
       }
     }
   ]

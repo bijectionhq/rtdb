@@ -456,7 +456,7 @@ async fn park_archives_only_the_tail_of_a_partly_archived_segment() {
         writer.writes().append_control(writer_epoch, rtdb_format::log_record::Record::Beacon).await.unwrap();
     }
     assert!(archive.contains(prefix).await.unwrap());
-    assert!(archive.cut(last + 1).await.unwrap().is_none());
+    assert!(archive.cut(Lsn(last + 1)).await.unwrap().is_none());
 
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let end = parked.root.through.0;
@@ -965,7 +965,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     assert_eq!(archive.birth().await.unwrap(), Some((frame, original)));
     reclaim.collect_db(&child).await.unwrap();
     assert_eq!(archive.birth().await.unwrap(), None);
-    assert!(archive.cut(later).await.unwrap().is_some());
+    assert!(archive.cut(Lsn(later)).await.unwrap().is_some());
 
     lineage::record_child(store, CHILD, Uuid::from_u128(71), lineage::Birth::Fork { at: later, as_of: None }).await.unwrap();
     let current = child.head().await.unwrap();
@@ -975,7 +975,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
         CHILD, rtdb_log::ended::EndWitness::Drop(&ended.value),
     ).unwrap();
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
-    assert!(archive.cut(later).await.unwrap().is_none());
+    assert!(archive.cut(Lsn(later)).await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -1294,7 +1294,7 @@ async fn a_writer_whose_member_is_lost_rolls_in_place_and_keeps_its_seat_and_eve
     assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::multi::Roll::InPlace(_)), "a lost member rolls in place");
     let units = cell.units();
     let archive = rtdb_unit_store::seal_archive::Archive::new(units.as_ref(), "test", DATABASE);
-    let witness = archive.cut(degraded.genesis.base.0).await.unwrap().unwrap().witness;
+    let witness = archive.cut(degraded.genesis.base).await.unwrap().unwrap().witness;
     assert_eq!(witness.genesis, degraded.genesis);
     assert!(Arc::ptr_eq(&seat, &writer.db_log.seat().unwrap().writer), "the same seat writes on");
     assert_ne!(segment(&handle).await.id, degraded.id, "onto a fresh segment");

@@ -16,7 +16,7 @@ pub(super) const PACK_RECORDS: u64 = 256;
 pub async fn read_kept_cut(
     store: &UnitStore, domain: &str, database: Uuid, at: Lsn,
 ) -> Result<Option<SealedFrame>> {
-    Archive::new(store, domain, database).cut(at.0).await
+    Archive::new(store, domain, database).cut(at).await
 }
 
 impl WriteView<'_> {

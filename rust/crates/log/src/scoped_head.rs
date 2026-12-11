@@ -4,7 +4,7 @@ use bytes::Bytes;
 use logkeeper::{Condition, Log, RegisterError, RegisterStore, Tag, head_key};
 use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, ReadResult, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned};
 use rtdb_history::lineage::RestoreMark;
-use crate::{sealed_frame::{SealedBirth, SealedRestore}, writer_seal::WriterSeal};
+use crate::{frame_header::FrameStream, sealed_frame::{SealedBirth, SealedFrame, SealedRestore}, writer_seal::WriterSeal};
 use uuid::Uuid;
 
 use crate::deadline::{RowDeadlineRoots, decided_row_deadline_roots, terminal_end};
@@ -181,6 +181,7 @@ pub(crate) struct AdoptedHead {
     pub(crate) cut: RecordedCut,
     pub(crate) annex: Bytes,
     pub(crate) origin: Option<BirthOrigin>,
+    floor_frame: Option<SealedFrame>,
     birth: Bytes,
     restores: Bytes,
 }
@@ -216,6 +217,7 @@ impl HeadObservation {
 
     pub(crate) fn for_adoption(
         &self, db: &DbRef, through: Lsn, version: HeadVersion, cut: RecordedCut, origin: Option<BirthOrigin>,
+        floor_frame: Option<SealedFrame>,
     ) -> ReadResult<AdoptedHead> {
         if !matches!(&self.head.value, Head::End { end, cause: logkeeper_contract::EndCause::Moved { to }, .. }
             if *end == through && to.0 == db.pool && to.1 == db.db)
@@ -225,7 +227,7 @@ impl HeadObservation {
         let (birth, restores) = self.register.as_ref()
             .map(|register| (register.birth.clone(), register.restores.clone()))
             .ok_or(Refusal::InvalidBasis)?;
-        Ok(AdoptedHead { db: db.clone(), through, version, cut, annex: self.head.annex.clone(), origin, birth, restores })
+        Ok(AdoptedHead { db: db.clone(), through, version, cut, annex: self.head.annex.clone(), origin, floor_frame, birth, restores })
     }
 
     pub(crate) async fn read_seal(
@@ -246,7 +248,21 @@ impl AdoptedHead {
             return Err(Refusal::InvalidBasis);
         }
         let annex = RestorableFloor::decode(&self.annex).ok_or(Refusal::Corrupted)?;
-        if annex.position > self.through.0 { return Err(Refusal::InvalidBasis); }
+        match &self.floor_frame {
+            None if annex.position == 0 => {}
+            Some(frame) if annex.position > 0 => {
+                let at = frame.position().map_err(|_| Refusal::InvalidBasis)?;
+                let version = frame.version().map_err(|_| Refusal::InvalidBasis)?;
+                let coordinates = frame.frame.opening.header.coordinates();
+                if at > self.through || version.0 != annex.position
+                    || !frame.witness.genesis.db.same_database(&self.db)
+                    || coordinates.stream != FrameStream::Home || coordinates.ordinal != 0
+                {
+                    return Err(Refusal::InvalidBasis);
+                }
+            }
+            _ => return Err(Refusal::InvalidBasis),
+        }
         let birth = decode_birth(&self.db, &self.birth)?;
         if let Some(birth) = &birth
             && (birth.witness.genesis.base > self.through
@@ -1206,7 +1222,7 @@ mod tests {
         };
         let adoption = AdoptedHead {
             db: db.clone(), through: Lsn(3), version: record.version, cut: RecordedCut::default(),
-            annex: Bytes::new(), origin: Some(BirthOrigin::Fork(Uuid::from_u128(1))), birth: Bytes::new(), restores: Bytes::new(),
+            annex: Bytes::new(), origin: Some(BirthOrigin::Fork(Uuid::from_u128(1))), floor_frame: None, birth: Bytes::new(), restores: Bytes::new(),
         };
         let key = head_key(&db);
         let _adoption = registers.scope_adoption(adoption);

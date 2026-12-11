@@ -8,8 +8,8 @@ use crate::keyrings::{PublicationKeys, UnitKeyrings};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
 use {
-    rtdb_value::error::Result,
-    rtdb_log::{seal_pack, sealed_frame::{FrameProof, SealedFrame, SealedFrames}, writer_seal::WriterSeal},
+    rtdb_value::{coord::Version, error::Result},
+    rtdb_log::{seal_pack, sealed_frame::{FrameProof, Lsn, SealedFrame, SealedFrames, find_home_frame}, writer_seal::WriterSeal},
     rtdb_keys::names::UnitSeal,
     rtdb_blob::key::ObjectKey,
 };
@@ -246,14 +246,32 @@ impl<'a> Archive<'a> {
     }
 
     /// The archived frame at log position `position` under its batch's original seal.
-    pub async fn cut(&self, position: u64) -> Result<Option<SealedFrame>> {
+    pub async fn cut(&self, at: Lsn) -> Result<Option<SealedFrame>> {
         let (manifest, _) = self.manifest().await?;
-        let Some(pack) = manifest.packs.get(manifest.seek(position)).filter(|pack| pack.range.first <= position) else {
+        let Some(pack) = manifest.packs.get(manifest.seek(at.0)).filter(|pack| pack.range.first <= at.0) else {
             return Ok(None);
         };
-        let range = pack.range;
-        let Some(mut page) = self.page(range, &self.key(range)?, position, 1).await? else { return Ok(None); };
-        page.pop().ok_or_else(seal_pack::malformed)?.take(rtdb_log::sealed_frame::Lsn(position)).map(Some)
+        self.cut_in(pack.range, &self.key(pack.range)?, at).await
+    }
+
+    /// Looks up a logical home version within the physical bound of the observed head.
+    pub async fn home_frame(&self, version: Version, through: Lsn) -> Result<Option<SealedFrame>> {
+        let (manifest, _) = self.manifest().await?;
+        for pack in manifest.packs.into_iter().rev().filter(|pack| Lsn(pack.range.first) <= through) {
+            let range = pack.range;
+            let key = self.key(range)?;
+            if let Some(frame) = find_home_frame(self.database.into(), version, Lsn(range.first), Lsn(range.last).min(through), async |at| {
+                self.cut_in(range, &key, at).await
+            }).await? {
+                return Ok(Some(frame));
+            }
+        }
+        Ok(None)
+    }
+
+    async fn cut_in(&self, range: SegmentRange, key: &ObjectKey, at: Lsn) -> Result<Option<SealedFrame>> {
+        let Some(mut page) = self.page(range, key, at.0, 1).await? else { return Ok(None); };
+        page.pop().ok_or_else(seal_pack::malformed)?.take(at).map(Some)
     }
 
     /// The contiguous archive prefix above `after`. A missing pack leaves the caller at the last signed batch.

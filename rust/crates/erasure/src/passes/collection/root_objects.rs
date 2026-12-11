@@ -92,7 +92,7 @@ pub(super) async fn retire_root_objects(
         && present_recovery_basis(head, newest)?
         && root_serves_pruned_floor(newest, &catalog, raised.position.min(restorable.position), raised.time).await?
         && rtdb_unit_store::seal_archive::Archive::new(store.as_ref(), domain, db)
-            .cut(raised.position.min(restorable.position)).await?.is_some()
+            .home_frame(rtdb_value::coord::Version(raised.position.min(restorable.position)), newest.through).await?.is_some()
     {
         let materialized_birth = if meta.as_ref().is_some_and(|meta| meta.fork_edge().is_none()) {
             objects.iter().find_map(|(key, root)| matches!(root, ColdRoot::Fork(_)).then(|| key.clone()))

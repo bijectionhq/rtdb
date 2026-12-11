@@ -633,7 +633,7 @@ impl Reclamation<'_> {
             let candidate = self.storage.parked_retention_floor(log, &observed.head, witnessed).await?;
             if candidate.position > floor.position {
                 let archive = rtdb_unit_store::seal_archive::Archive::new(self.storage.store().as_ref(), self.storage.domain_name(), db);
-                if archive.cut(candidate.position).await?.is_none() {
+                if archive.home_frame(rtdb_value::coord::Version(candidate.position), observed.head.value.recorded()).await?.is_none() {
                     return Err(Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE,
                         "The parked floor's Exact seal is unavailable"));
                 }

@@ -54,6 +54,8 @@ Replay and the cell wire verifier authenticate the opening, derive the cut versi
 An Exact restorable floor carries the frame opening under the original batch seal.
 The floor reader seeks authenticated home versions through the physical positions of live frames and archived packs.
 The wire verifier authenticates the same opening, including its physical position, before comparing the floor version with a restore link.
+The seal archive takes a typed LSN for physical reads and resolves logical floor versions by authenticating their home frames.
+Pool adoption verifies that frame and bounds its LSN by the moved cut, while collection checks that the recovery floor version still has an authenticated archived frame.
 Fork birth inherits the parent's raised version floor so an earlier exact version at that timestamp stays retired across birth and checkpoint reload.
 Fork and restore caps retain the resolved time and version in the catalog.
 Primary scans, signed index sections and rewrites apply that same cut, including when a parent file straddles the cut at one system time.

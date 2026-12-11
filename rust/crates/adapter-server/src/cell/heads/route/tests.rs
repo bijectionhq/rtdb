@@ -838,7 +838,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     assert!(!packed.windows(32).any(|window| window == [6; 32]));
     assert!(!packed.windows(b"fixture ciphertext".len()).any(|window| window == b"fixture ciphertext"));
     let packed = archive.keep(store.as_ref(), SegmentRange { first: 1, last: 2, segment: first.id.0 }, packed).await.unwrap();
-    assert!(archive.cut(1).await.unwrap().is_none());
+    assert!(archive.cut(Lsn(1)).await.unwrap().is_none());
     archive.publish(packed).await.unwrap();
     let log = fixture.logs.of(&pool).unwrap().database(db.0);
     let history = SealHistory::new(store.clone(), "domain".into());
