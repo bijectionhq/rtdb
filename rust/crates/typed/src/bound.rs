@@ -27,7 +27,7 @@ use sha2::{Digest as _, Sha256};
 use crate::{
     filter::{Column, Filter, Predicate, ValidSelect},
     model::{ColumnDef, ColumnType, IndexKind, PLACE, Row, TableDef, TableName, TotalBound, ValidTime, Value},
-    submit::{FitCondition, Mutation, Predecessor, Refusal, Submit, SubmitSite},
+    submit::{BoundGroup, Mutation, Predecessor, Refusal, Submit, SubmitSite},
 };
 
 /// The logical place both tables key their rows at.
@@ -167,31 +167,38 @@ pub fn require_fit_clearance<V: Predecessor>(
     let above = || Refusal::ConstraintAboveWriter.at(SubmitSite::Condition);
     let invalid = || Refusal::InvalidMutation { mutation: 0 }.at(SubmitSite::Condition);
     let token = visibility.reader_scope_token().ok_or_else(above)?;
-    let def = &view.definition(&condition.table)?.ok_or_else(invalid)?.def;
-    let bound = bounded(def).find_map(|(name, bound)| (name == condition.index).then_some(bound)).ok_or_else(invalid)?;
-    if condition.scope.len() != bound.scope.len() || !bound.scope.iter().zip(&condition.scope).all(|(name, value)| {
-        def.column(name).is_some_and(|column| column.ty.admits(value) || column.nullable && value.is_null())
-    }) {
-        return Err(invalid());
-    }
-    if !clears_group(view, &condition.bound_key(), bound, Some(token), time)? {
-        return Err(above());
-    }
-    for op in &submit.ops {
-        match op {
-            Mutation::DropTable { table, .. } if *table == condition.table => return Err(invalid()),
-            Mutation::Define(next) | Mutation::DefineGoverned { def: next, .. } if next.table == condition.table => {
-                if !bounded(next).any(|(name, next_bound)| name == condition.index && next_bound == bound) {
-                    return Err(invalid());
+    let mut seen = BTreeSet::new();
+    for group in condition.groups() {
+        let def = &view.definition(&group.table)?.ok_or_else(invalid)?.def;
+        let bound = bounded(def).find_map(|(name, bound)| (name == group.index).then_some(bound)).ok_or_else(invalid)?;
+        if group.scope.len() != bound.scope.len() || !bound.scope.iter().zip(&group.scope).all(|(name, value)| {
+            def.column(name).is_some_and(|column| column.ty.admits(value) || column.nullable && value.is_null())
+        }) {
+            return Err(invalid());
+        }
+        let key = group.bound_key();
+        if !seen.insert(key.clone()) {
+            return Err(invalid());
+        }
+        if !clears_group(view, &key, bound, Some(token), time)? {
+            return Err(above());
+        }
+        for op in &submit.ops {
+            match op {
+                Mutation::DropTable { table, .. } if *table == group.table => return Err(invalid()),
+                Mutation::Define(next) | Mutation::DefineGoverned { def: next, .. } if next.table == group.table => {
+                    if !bounded(next).any(|(name, next_bound)| name == group.index && next_bound == bound) {
+                        return Err(invalid());
+                    }
                 }
+                _ => {}
             }
-            _ => {}
         }
     }
     Ok(())
 }
 
-impl FitCondition {
+impl BoundGroup {
     pub(crate) fn bound_key(&self) -> BoundKey {
         BoundKey { table: self.table.clone(), index: self.index.clone(), scope: scope_bytes(&self.scope) }
     }

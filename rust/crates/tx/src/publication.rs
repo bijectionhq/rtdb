@@ -470,8 +470,10 @@ mod tests {
     #[test]
     fn a_staged_fit_condition_is_joined_with_both_arms() {
         let table = TableName::new("app", "registry").unwrap();
-        let condition = Condition::FitsBound(rtdb_typed::submit::FitCondition {
-            table: table.clone(), index: "limit".into(), scope: vec![rtdb_typed::model::Value::Binary(vec![9; 32])],
+        use rtdb_typed::submit::{BoundGroup, FitCondition};
+        let condition = Condition::FitsBound(FitCondition {
+            bound: BoundGroup { table: table.clone(), index: "limit".into(), scope: vec![rtdb_typed::model::Value::Binary(vec![9; 32])] },
+            additional_bounds: vec![BoundGroup { table: table.clone(), index: "ceiling".into(), scope: Vec::new() }],
         });
         assert_staged_condition_joined(table, condition);
     }

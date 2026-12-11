@@ -177,9 +177,10 @@ fn outcome_of(outcome: Option<proto::Outcome>) -> Result<Outcome> {
 fn evidence(evidence: &Evidence) -> Result<proto::AdapterEvidence> {
     use proto::adapter_evidence::Kind;
     let kind = match evidence {
-        Evidence::Applied { branch: applied, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, .. } => Kind::Applied(proto::adapter_evidence::Applied {
+        Evidence::Applied { branch: applied, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, .. } => Kind::Applied(proto::adapter_evidence::Applied {
             branch: Some(branch(*applied)),
             batch_digest: Some(batch_digest.to_vec()),
+            fit_denials: fit_denials.iter().map(family::typed::bound_group).collect(),
             adds: adds.iter().map(add_result).collect(),
             condition_adds: condition_adds.iter().map(add_result).collect(),
             row_deadlines: row_deadlines.iter().map(row_deadline).collect(),
@@ -207,6 +208,7 @@ fn evidence_of(evidence: proto::AdapterEvidence, head: Head) -> Result<Evidence>
         Kind::Applied(applied) => Evidence::Applied {
             head,
             branch: branch_of(applied.branch)?,
+            fit_denials: applied.fit_denials.into_iter().map(family::typed::bound_group_of).collect::<Result<_>>()?,
             batch_digest: array(required(applied.batch_digest, "an applied batch's digest")?, "batch digest")?,
             adds: applied.adds.into_iter().map(add_result_of).collect::<Result<_>>()?,
             condition_adds: applied.condition_adds.into_iter().map(add_result_of).collect::<Result<_>>()?,
@@ -737,9 +739,19 @@ mod tests {
                 armed: rtdb_history::row_deadline::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(6) },
             }],
             erasures: vec![[1; 16]],
+            fit_denials: Vec::new(),
+        };
+        let conditional_denial = Evidence::Applied {
+            head: super::evidence_head(original.basis, original.system_time),
+            branch: Branch::Alternative, batch_digest: [4; 32],
+            adds: Vec::new(), condition_adds: Vec::new(), row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(),
+            fit_denials: vec![rtdb_typed::submit::BoundGroup {
+                table: rtdb_typed::model::TableName::new("app", "t").unwrap(),
+                index: "ceiling".into(), scope: Vec::new(),
+            }],
         };
         for adapter in [
-            applied,
+            applied, conditional_denial,
             Evidence::Refused(Refusal::BasisRetired { guard: 1, floor: LogVersion(4) }),
             Evidence::Refused(Refusal::Erased { mutation: 2, unit: b"subject".to_vec() }),
             Evidence::Refused(Refusal::Expired { mutation: 2 }),

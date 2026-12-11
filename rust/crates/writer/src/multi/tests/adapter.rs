@@ -1346,6 +1346,13 @@ async fn an_admitted_fit_condition_commits_and_replays_its_recorded_denial_arm()
             ..TotalBound::new(String::new(), 1, vec!["value".into()])
         }),
     } });
+    definition.indexes.push(IndexDef { name: "ceiling".into(), kind: IndexKind::Total {
+        group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
+        bound: Some(TotalBound { cleared_reader_scopes: [token].into(), ..TotalBound::new(String::new(), 2, Vec::new()) }),
+    } });
+    let budget = adapter::BoundGroup {
+        table: adapter_table(), index: "budget".into(), scope: vec![Value::Binary(b"budget".to_vec())],
+    };
     cell.at(1_000);
     let setup = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition), budget_row(b"first")]);
     let setup = writer.writes().adapter_submit(epoch, PRINCIPAL, setup, read_scope()).await.unwrap();
@@ -1355,7 +1362,8 @@ async fn an_admitted_fit_condition_commits_and_replays_its_recorded_denial_arm()
     let mut request = submission(&cell, &writer, 2, vec![], vec![budget_row(b"over-budget")]);
     request.alternative = Some(adapter::Alternative {
         condition: adapter::Condition::FitsBound(adapter::FitCondition {
-            table: adapter_table(), index: "budget".into(), scope: vec![Value::Binary(b"budget".to_vec())],
+            bound: budget.clone(),
+            additional_bounds: vec![adapter::BoundGroup { table: adapter_table(), index: "ceiling".into(), scope: Vec::new() }],
         }),
         on_false: vec![put_value(b"denial", b"denied")],
     });
@@ -1363,7 +1371,8 @@ async fn an_admitted_fit_condition_commits_and_replays_its_recorded_denial_arm()
     assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::ConstraintAboveWriter.at(adapter::SubmitSite::Condition))));
     assert_eq!(refused.basis.position(), setup.basis.position());
     let committed = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), read_scope()).await.unwrap();
-    assert!(matches!(&committed.adapter, Some(Evidence::Applied { branch: Branch::Alternative, .. })));
+    assert!(matches!(&committed.adapter, Some(Evidence::Applied { branch: Branch::Alternative, fit_denials, .. })
+        if fit_denials == &vec![budget]));
     assert_eq!(committed.basis.position(), setup.basis.position() + 1);
     let replay = writer.writes().adapter_submit(epoch, PRINCIPAL, request, read_scope()).await.unwrap();
     assert!(replay.replayed);

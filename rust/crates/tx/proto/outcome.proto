@@ -503,6 +503,7 @@ message AdapterEvidence {
     repeated bytes erasures = 5;
     repeated RowDeadlineCancelled cancelled = 6;
     repeated AddResult condition_adds = 7;
+    repeated BoundGroup fit_denials = 8;
   }
   oneof kind {
     Applied applied = 1;
@@ -1062,10 +1063,17 @@ message Mutation {
   }
 }
 
+message BoundGroup {
+  optional TypedTable table = 1;
+  optional string index = 2;
+  repeated TypedValue scope = 3;
+}
+
 message FitCondition {
   optional TypedTable table = 1;
   optional string index = 2;
   repeated TypedValue scope = 3;
+  repeated BoundGroup additional_bounds = 4;
 }
 
 message Alternative {
@@ -1481,6 +1489,7 @@ message SubmitFrame {
     repeated bytes erasures = 5;
     repeated RowDeadlineCancelled cancelled = 6;
     repeated AddResult condition_adds = 7;
+    repeated BoundGroup fit_denials = 8;
   }
   optional bytes database_id = 1;
   optional uint64 predecessor_position = 2;

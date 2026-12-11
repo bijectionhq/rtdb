@@ -10,7 +10,7 @@ use rtdb_typed::{
     judge::{BatchOutcome, Resolution},
     model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, TotalBound, ValidTime, Value},
     submit::{
-        Alternative, BoundContributors, BoundCrossing, BoundedAdd, BoundedAddGroup, Branch, Capacity, CapacityDisclosure, Condition, FitCondition,
+        Alternative, BoundContributors, BoundCrossing, BoundGroup, BoundedAdd, BoundedAddGroup, Branch, Capacity, CapacityDisclosure, Condition, FitCondition,
         Mutation, PutRow, Refusal, SYSTEM_PRINCIPAL, Submit,
         SubmitSite, SystemOrigin, Term, Write,
     },
@@ -516,7 +516,10 @@ fn a_bound_denial_attributes_the_net_overlay_and_condition_adds_separately() {
 #[test]
 fn a_fit_condition_spends_or_records_the_denial_arm_at_the_same_cut() {
     let empty = view(2, "amount", &[]);
-    let condition = FitCondition { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
+    let condition = FitCondition {
+        bound: BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] },
+        additional_bounds: Vec::new(),
+    };
     let request = |amount| Submit {
         alternative: Some(Alternative {
             condition: Condition::FitsBound(condition.clone()),
@@ -553,6 +556,47 @@ fn a_fit_condition_spends_or_records_the_denial_arm_at_the_same_cut() {
 }
 
 #[test]
+fn a_multi_bound_fit_condition_records_the_failing_targets_even_without_a_denial_write() {
+    let receiver = BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
+    let ceiling = BoundGroup { table: seats(), index: "ceiling".into(), scope: Vec::new() };
+    let request = |amount| Submit {
+        alternative: Some(Alternative {
+            condition: Condition::FitsBound(FitCondition { bound: receiver.clone(), additional_bounds: vec![ceiling.clone()] }),
+            on_false: Vec::new(),
+        }),
+        ..submit(vec![put_seat(b"debit", amount)])
+    };
+    let mut def = bounded(5, "amount");
+    def.indexes.push(IndexDef {
+        name: ceiling.index.clone(),
+        kind: IndexKind::Total {
+            group_by: Vec::new(), sums: vec!["amount".into()], keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
+            bound: Some(TotalBound { cleared_reader_scopes: [CLEARED].into(), ..TotalBound::new("amount".into(), 2, Vec::new()) }),
+        },
+    });
+    let held = |def| View { definitions: [(seats(), Defined::fresh(def))].into(), ..View::default() };
+    for (amount, expected) in [(2, vec![]), (3, vec![ceiling.clone()]), (6, vec![receiver.clone(), ceiling.clone()])] {
+        let Resolution::Append(batch) = decide(&held(def.clone()), &request(amount)).unwrap() else { panic!("recorded decision") };
+        let frame = crate::adapter::SubmitFrame::from_batch(batch);
+        let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
+        let BatchOutcome::Writes { branch, writes, fit_denials, .. } = frame.outcome() else { panic!("applied arm") };
+        assert_eq!(fit_denials, &expected);
+        assert_eq!(writes.is_empty(), !expected.is_empty());
+        assert_eq!(*branch, if expected.is_empty() { Branch::Primary } else { Branch::Alternative });
+    }
+
+    let IndexKind::Total { bound: Some(bound), .. } = &mut def.indexes[1].kind else { unreachable!() };
+    bound.cleared_reader_scopes.clear();
+    let mut unreadable = held(def);
+    let receiver_key = key(5, "amount");
+    unreadable.bounds_unread.insert(receiver_key.block_key(0));
+    assert_eq!(
+        decide(&unreadable, &request(6)).unwrap_err(),
+        Refusal::ConstraintAboveWriter.at(SubmitSite::Condition),
+    );
+}
+
+#[test]
 fn a_fit_condition_without_clearance_for_its_group_refuses_before_reading_capacity() {
     let def = group_clearance_definition();
     let IndexKind::Total { bound: Some(declared), .. } = &def.indexes[0].kind else { unreachable!() };
@@ -568,7 +612,10 @@ fn a_fit_condition_without_clearance_for_its_group_refuses_before_reading_capaci
     };
     let request = Submit {
         alternative: Some(Alternative {
-            condition: Condition::FitsBound(FitCondition { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] }),
+            condition: Condition::FitsBound(FitCondition {
+                bound: BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] },
+                additional_bounds: Vec::new(),
+            }),
             on_false: vec![put_seat(b"invalid-arm", 0)],
         }),
         ..submit(vec![put_seat(b"debit", 4)])

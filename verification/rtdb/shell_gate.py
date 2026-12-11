@@ -12934,9 +12934,9 @@ class ShellTests(unittest.TestCase):
 
     def test_fit_conditions_are_refused_unless_the_writer_clears_the_group(self):
         for law, original, mutants in (
-            ('fit admission requires the admitted token to clear the named group (R59)',
-             'if !clears_group(view, &condition.bound_key(), bound, Some(token), time)? {',
-             ('if false {', 'if !clears_group(view, &condition.bound_key(), bound, None, time)? {')),
+            ('fit admission requires the admitted token to clear every target (R59)',
+             'if !clears_group(view, &key, bound, Some(token), time)? {',
+             ('if false {', 'if !clears_group(view, &key, bound, None, time)? {')),
             ('a fresh fit condition is refused at admission before guards or either arm (R59)',
              'crate::bound::require_fit_clearance(submit, visibility, view, time.0)?;',
              ('let _ = crate::bound::require_fit_clearance(submit, visibility, view, time.0);',)),
@@ -12944,11 +12944,22 @@ class ShellTests(unittest.TestCase):
              '&predecessor, assigned.0).is_err() {\n                return Ok(predecessor);',
              ('&predecessor, assigned.0).is_ok() {\n                return Ok(predecessor);',)),
             ('only the primary tests fit and a false fit restarts the alternative at the same predecessor (R59)',
-             'let fit = submit.fit_condition().filter(|_| branch == Branch::Primary).map(|condition| condition.bound_key());',
-             ('let fit = submit.fit_condition().map(|condition| condition.bound_key());',)),
-            ('only the named cleared group can select the false arm and any unread balance remains an error (R59)',
-             'if judge_group(view, overlay, changes, ordered, key, state).map_err(refusal)?.is_some() {',
-             ('if judge_group(view, overlay, changes, ordered, key, state).ok().flatten().is_some() {', 'if true {')),
+             'let fit = submit.fit_condition().filter(|_| branch == Branch::Primary);',
+             ('let fit = submit.fit_condition();',)),
+            ('fit admission requires the admitted token to clear every target (R59)',
+             'for group in condition.groups() {',
+             ('for group in std::iter::once(&condition.bound) {',)),
+            ('only named cleared groups can select the false arm and any unread target remains an error (R59)',
+             'Ok(Some(_)) => failed.push(group.clone()),\n                Ok(None) => {}\n                Err(Unread::Keys(keys)) => unread.extend(keys),',
+             ('Ok(Some(_)) => failed.push(group.clone()),\n                Ok(None) => {}\n                Err(Unread::Keys(_)) => {},',)),
+            ('only named cleared groups can select the false arm and any unread target remains an error (R59)',
+             'if !failed.is_empty() {',
+             ('if failed.is_empty() {',)),
+            ('an effect-free fit denial still appends its audit receipt (R59)',
+             '&& fit_denials.is_empty()', ('',)),
+            ("the alternative's ordered frame records its fit audit and rejects primary fit denials (R59)",
+             'fit_denials: fit_denials.iter().map(typed::bound_group).collect(),',
+             ('fit_denials: Vec::new(),',)),
         ):
             self.check_rejected_replacements("bound-fit-condition", law, original, mutants)
 
@@ -12980,7 +12991,7 @@ class ShellTests(unittest.TestCase):
         shell = "bound-judge"
         for law, original, mutants in (
             ("a write that changes a bounded total is judged against its bound at the commit, in the same batch (SHARD-v2 R59, R45)",
-             "let bounded = match bounds::spend(judged, &overlay, &bound_changes, &ordered, fit.as_ref()) {",
+             "let bounded = match bounds::spend(judged, &overlay, &bound_changes, &ordered, fit) {",
              ("let bounded = match Ok::<_, Refusal>(bounds::Spend::Writes(Vec::new())) {",)),
             ("only the commit judge writes the tables a bound is held in (SHARD-v2 R59)",
              "if writes_bounds(op) {", ("if false {",)),

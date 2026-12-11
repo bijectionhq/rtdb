@@ -61,7 +61,7 @@ impl SubmitFrame {
                 .map_err(|_| invalid_frame())?,
             outcome: BatchOutcome::Writes {
                 branch, writes: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(),
-                row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(),
+                row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), fit_denials: Vec::new(),
             },
         })
     }
@@ -71,8 +71,9 @@ impl SubmitFrame {
         use proto::submit_frame::{Outcome, Writes};
         let refused = |refusal: proto::TimeRefusal| Outcome::Refused(refusal as i32);
         let outcome = match &self.outcome {
-            BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures } => Outcome::Writes(Writes {
+            BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials } => Outcome::Writes(Writes {
                 branch: Some(typed::branch(*branch)),
+                fit_denials: fit_denials.iter().map(typed::bound_group).collect(),
                 writes: writes.iter().map(typed::write).collect(),
                 adds: adds.iter().map(typed::add_result).collect(),
                 condition_adds: condition_adds.iter().map(typed::add_result).collect(),
@@ -139,12 +140,15 @@ impl SubmitFrame {
                     .collect::<Result<Vec<_>>>()?;
                 let cancelled = applied.cancelled.into_iter().map(typed::row_deadline_cancelled_of).collect::<Result<Vec<_>>>()
                     .map_err(|_| invalid_frame())?;
+                let fit_denials = applied.fit_denials.into_iter().map(typed::bound_group_of).collect::<Result<Vec<_>>>()
+                    .map_err(|_| invalid_frame())?;
                 let addresses = cancelled.iter().map(|ended| (&ended.address.key, &ended.address.role))
                     .collect::<std::collections::BTreeSet<_>>();
                 if writes.is_empty() && (
-                    publication_manifest.is_none() && row_deadlines.is_empty() && adds.is_empty() && erasures.is_empty()
+                    publication_manifest.is_none() && row_deadlines.is_empty() && adds.is_empty() && erasures.is_empty() && fit_denials.is_empty()
                     || adds.iter().any(|add| add.effective_delta != 0)
                 )
+                    || !fit_denials.is_empty() && branch != rtdb_typed::submit::Branch::Alternative
                     || adds.windows(2).any(|adds| adds[0].mutation_ordinal >= adds[1].mutation_ordinal)
                     || erasures.windows(2).any(|ids| ids[0] >= ids[1])
                     || !condition_adds.is_empty() && (branch != rtdb_typed::submit::Branch::Primary || writes.is_empty())
@@ -159,7 +163,7 @@ impl SubmitFrame {
                 {
                     return Err(invalid_frame());
                 }
-                BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures }
+                BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials }
             }
             Outcome::Refused(refusal) => {
                 let expected =
@@ -227,10 +231,11 @@ impl SubmitFrame {
     /// The receipt evidence this frame's record carries, its batch named by `frame_digest`.
     pub fn evidence(&self, frame_digest: Digest) -> Evidence {
         match self.outcome() {
-            BatchOutcome::Writes { branch, adds, condition_adds, row_deadlines, cancelled, erasures, .. } => Evidence::Applied {
+            BatchOutcome::Writes { branch, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, .. } => Evidence::Applied {
                 branch: *branch, batch_digest: frame_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
                 cancelled: cancelled.clone(), erasures: erasures.clone(),
                 condition_adds: condition_adds.clone(),
+                fit_denials: fit_denials.clone(),
                 head: self.head(),
             },
             BatchOutcome::Refused(cause) => Evidence::Refused(cause.clone()),
@@ -311,6 +316,7 @@ mod tests {
                 writes: writes.iter().map(typed::write).collect(),
                 adds: adds.iter().map(typed::add_result).collect(),
                 condition_adds: Vec::new(),
+                fit_denials: Vec::new(),
                 row_deadlines: Vec::new(),
                 erasures: Vec::new(),
                 cancelled: Vec::new(),

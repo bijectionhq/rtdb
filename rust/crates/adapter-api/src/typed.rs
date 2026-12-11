@@ -210,6 +210,22 @@ pub fn value(wire: Option<&proto::TypedValue>) -> Result<Value, Status> {
     })
 }
 
+pub fn bound_group_to_wire(group: &rtdb_typed::submit::BoundGroup) -> proto::BoundGroup {
+    proto::BoundGroup {
+        table: Some(table_to_wire(&group.table)),
+        index: group.index.clone(),
+        scope: group.scope.iter().map(value_to_wire).collect(),
+    }
+}
+
+pub fn bound_group(wire: &proto::BoundGroup) -> Result<rtdb_typed::submit::BoundGroup, Status> {
+    Ok(rtdb_typed::submit::BoundGroup {
+        table: table(wire.table.as_ref())?,
+        index: wire.index.clone(),
+        scope: wire.scope.iter().map(|item| value(Some(item))).collect::<Result<_, _>>()?,
+    })
+}
+
 pub fn value_to_wire(value: &Value) -> proto::TypedValue {
     use proto::typed_value::{self as wire, Value as Wire};
     let value = match value {

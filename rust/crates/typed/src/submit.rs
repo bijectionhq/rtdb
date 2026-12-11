@@ -329,11 +329,25 @@ impl AssertionGroup {
 }
 
 /// One declared total bound at an exact group, named in the bound's scope order.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct FitCondition {
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct BoundGroup {
     pub table: TableName,
     pub index: String,
     pub scope: Vec<TypedValue>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct FitCondition {
+    #[serde(flatten)]
+    pub bound: BoundGroup,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub additional_bounds: Vec<BoundGroup>,
+}
+
+impl FitCondition {
+    pub fn groups(&self) -> impl Iterator<Item = &BoundGroup> {
+        std::iter::once(&self.bound).chain(&self.additional_bounds)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -342,7 +356,7 @@ pub enum Condition {
     Adds(BoundedAddGroup),
     /// Selects the alternative if the proposed primary overlay has more than one live holder.
     RequireUnique(UniqueCondition),
-    /// Selects the alternative when the primary arm's net spend does not fit this group.
+    /// Selects the alternative when any of its declared groups denies the primary arm.
     FitsBound(FitCondition),
 }
 
@@ -552,7 +566,7 @@ impl Submit {
         tables.extend(self.all_guards().filter_map(|guard| Some(guard.predicate()?.table.clone())));
         tables.extend(self.all_adds().map(|add| add.table.clone()));
         tables.extend(self.unique_condition().map(|condition| condition.table.clone()));
-        tables.extend(self.fit_condition().map(|condition| condition.table.clone()));
+        tables.extend(self.fit_condition().into_iter().flat_map(FitCondition::groups).map(|group| group.table.clone()));
         for op in self.all_ops() {
             match op {
                 Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => { tables.insert(def.table.clone()); }
@@ -896,6 +910,7 @@ pub enum Recorded {
         row_deadlines: Vec<RowDeadlineEdited>,
         cancelled: Vec<RowDeadlineCancelled>,
         erasures: Vec<[u8; 16]>,
+        fit_denials: Vec<BoundGroup>,
     },
     Refused {
         head: Head,
@@ -1010,6 +1025,8 @@ pub enum Evidence {
         row_deadlines: Vec<RowDeadlineEdited>,
         cancelled: Vec<RowDeadlineCancelled>,
         erasures: Vec<[u8; 16]>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        fit_denials: Vec<BoundGroup>,
     },
     Refused(Refusal),
     #[serde(skip)]
@@ -1022,10 +1039,10 @@ impl Evidence {
     /// The recorded outcome. A refused batch takes its cut from the enclosing receipt.
     pub fn recorded(&self, head: Head) -> Option<Recorded> {
         match self {
-            Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures } => Some(Recorded::Applied {
+            Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials } => Some(Recorded::Applied {
                 head: *head, branch: *branch, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
                 condition_adds: condition_adds.clone(),
-                cancelled: cancelled.clone(), erasures: erasures.clone(),
+                cancelled: cancelled.clone(), erasures: erasures.clone(), fit_denials: fit_denials.clone(),
             }),
             Self::Refused(cause) => Some(Recorded::Refused { head, cause: cause.clone() }),
             Self::Validated { .. } | Self::Unrecorded(_) => None,
@@ -1036,8 +1053,8 @@ impl Evidence {
 impl From<Recorded> for Evidence {
     fn from(recorded: Recorded) -> Self {
         match recorded {
-            Recorded::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures } =>
-                Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures },
+            Recorded::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials } =>
+                Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials },
             Recorded::Refused { cause, .. } => Self::Refused(cause),
         }
     }

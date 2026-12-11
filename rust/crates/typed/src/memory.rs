@@ -861,7 +861,7 @@ impl State {
         let at = batch.position().0;
         let time = batch.time().0;
         let (writes, evidence) = match batch.outcome() {
-            BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures } => {
+            BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials } => {
                 for cancel in cancelled {
                     self.deadlines.remove(&RowAddress {
                         table: cancel.address.key.table.clone(), row_key: cancel.address.key.bytes.to_vec(),
@@ -882,7 +882,7 @@ impl State {
                 (writes, Evidence::Applied {
                     head, branch: *branch, batch_digest: *batch.fingerprint(), adds: adds.clone(), row_deadlines: row_deadlines.clone(),
                     condition_adds: condition_adds.clone(),
-                    cancelled: cancelled.clone(), erasures: erasures.clone(),
+                    cancelled: cancelled.clone(), erasures: erasures.clone(), fit_denials: fit_denials.clone(),
                 })
             }
             BatchOutcome::Refused(cause) => return Ok(Evidence::Refused(cause.clone())),

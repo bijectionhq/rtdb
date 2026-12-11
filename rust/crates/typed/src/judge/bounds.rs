@@ -39,7 +39,7 @@ use super::{AtCommit, Overlay};
 use crate::{
     bound::{self, BoundKey},
     model::{IndexKind, Row, TableDef, TableName, TotalBound, Value},
-    submit::{BoundContributors, BoundCrossing, Capacity, DeleteValidTime, Lineage, Predecessor, Refusal, SystemOrigin, Write},
+    submit::{BoundContributors, BoundCrossing, BoundGroup, Capacity, FitCondition, DeleteValidTime, Lineage, Predecessor, Refusal, SystemOrigin, Write},
 };
 
 /// A bounded total of a table.
@@ -387,13 +387,13 @@ fn judge_group<V: Predecessor>(
 
 pub(super) enum Spend {
     Writes(Vec<Write>),
-    DoesNotFit,
+    DoesNotFit(Vec<BoundGroup>),
 }
 
 /// The bound rows the batch moves, judged at the commit's time: the writes to append, or the refusal.
 pub(super) fn spend<V: Predecessor>(
     view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, changes: &Changes<'_>, ordered: &OrderedWrites<'_>,
-    fit: Option<&BoundKey>,
+    fit: Option<&FitCondition>,
 ) -> Result<Spend, Refusal> {
     let time = view.time;
     let mut held: BTreeMap<BoundKey, Held> = BTreeMap::new();
@@ -445,18 +445,33 @@ pub(super) fn spend<V: Predecessor>(
             }
         }
     }
-    if let Some(key) = fit && let Some(state) = held.get_mut(key) {
-        if !state.cleared {
-            return Err(Refusal::ConstraintAboveWriter.at(crate::submit::SubmitSite::Condition));
-        }
-        if judge_group(view, overlay, changes, ordered, key, state).map_err(refusal)?.is_some() {
-            return Ok(Spend::DoesNotFit);
-        }
-    }
+    let mut tested = BTreeSet::new();
+    let mut failed = Vec::new();
     let mut unread = Vec::new();
+    for group in fit.into_iter().flat_map(FitCondition::groups) {
+        let key = group.bound_key();
+        if let Some(state) = held.get_mut(&key) {
+            if !state.cleared {
+                return Err(Refusal::ConstraintAboveWriter.at(crate::submit::SubmitSite::Condition));
+            }
+            match judge_group(view, overlay, changes, ordered, &key, state) {
+                Ok(Some(_)) => failed.push(group.clone()),
+                Ok(None) => {}
+                Err(Unread::Keys(keys)) => unread.extend(keys),
+                Err(Unread::Refused(cause)) => return Err(cause),
+            }
+        }
+        tested.insert(key);
+    }
+    if !unread.is_empty() {
+        return Err(Refusal::BoundUnread { keys: unread });
+    }
+    if !failed.is_empty() {
+        return Ok(Spend::DoesNotFit(failed));
+    }
     let mut denied: Option<(&BoundKey, &Held, Denial)> = None;
     for (key, state) in &mut held {
-        if fit == Some(key) {
+        if tested.contains(key) {
             continue;
         }
         match judge_group(view, overlay, changes, ordered, key, state) {

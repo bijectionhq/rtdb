@@ -34,7 +34,7 @@
       ],
       "require": {
         "a decoded frame keeps ordered results": "\\|\\|\\s*adds\\.windows\\(2\\)\\.any\\(\\|adds\\|\\s*adds\\[0\\]\\.mutation_ordinal\\s*>=\\s*adds\\[1\\]\\.mutation_ordinal\\)\\s*\\|\\|\\s*erasures\\.windows\\(2\\)\\.any\\(\\|ids\\|\\s*ids\\[0\\]\\s*>=\\s*ids\\[1\\]\\)",
-        "replay returns the committed frame's recorded results": "BatchOutcome::Writes\\s*\\{\\s*branch,\\s*adds,\\s*condition_adds,\\s*row_deadlines,\\s*cancelled,\\s*erasures,\\s*\\.\\.\\s*\\}\\s*=>\\s*Evidence::Applied\\s*\\{\\s*branch:\\s*\\*branch,\\s*batch_digest:\\s*frame_digest,\\s*adds:\\s*adds\\.clone\\(\\),\\s*row_deadlines:\\s*row_deadlines\\.clone\\(\\),\\s*cancelled:\\s*cancelled\\.clone\\(\\),\\s*erasures:\\s*erasures\\.clone\\(\\),\\s*condition_adds:\\s*condition_adds\\.clone\\(\\),"
+        "replay returns the committed frame's recorded results": "BatchOutcome::Writes\\s*\\{\\s*branch,\\s*adds,\\s*condition_adds,\\s*row_deadlines,\\s*cancelled,\\s*erasures,\\s*fit_denials,\\s*\\.\\.\\s*\\}\\s*=>\\s*Evidence::Applied\\s*\\{\\s*branch:\\s*\\*branch,\\s*batch_digest:\\s*frame_digest,\\s*adds:\\s*adds\\.clone\\(\\),\\s*row_deadlines:\\s*row_deadlines\\.clone\\(\\),\\s*cancelled:\\s*cancelled\\.clone\\(\\),\\s*erasures:\\s*erasures\\.clone\\(\\),\\s*condition_adds:\\s*condition_adds\\.clone\\(\\),"
       }
     },
     {

@@ -49,9 +49,10 @@ pub fn submit_to_wire(
             }),
             Condition::RequireUnique(condition) => Wire::RequireUnique(unique_to_wire(condition)),
             Condition::FitsBound(condition) => Wire::FitsBound(proto::FitCondition {
-                table: Some(table_to_wire(&condition.table)),
-                index: condition.index.clone(),
-                scope: condition.scope.iter().map(super::value_to_wire).collect(),
+                table: Some(table_to_wire(&condition.bound.table)),
+                index: condition.bound.index.clone(),
+                scope: condition.bound.scope.iter().map(super::value_to_wire).collect(),
+                additional_bounds: condition.additional_bounds.iter().map(super::bound_group_to_wire).collect(),
             }),
             Condition::Adds(group) => Wire::Adds(proto::BoundedAddGroup {
                 adds: group.adds().iter().map(add_to_wire).collect(),

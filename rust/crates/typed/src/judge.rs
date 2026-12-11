@@ -26,6 +26,7 @@ pub enum BatchOutcome {
         /// The row deadlines its removals cancelled, in the order of the removals.
         cancelled: Vec<RowDeadlineCancelled>,
         erasures: Vec<[u8; 16]>,
+        fit_denials: Vec<crate::submit::BoundGroup>,
     },
     Refused(Refusal),
 }
@@ -954,18 +955,22 @@ fn materialize<'v, V: Predecessor>(
     writes.extend(ended);
     // The escrowed bounds the batch's rows spend against, judged at its commit (SHARD-v2 R59, R45): their rows join its writes.
     let ordered = bounds::OrderedWrites { writes: &writes, initial: initial_writes, mutation_ends: &mutation_ends };
-    let fit = submit.fit_condition().filter(|_| branch == Branch::Primary).map(|condition| condition.bound_key());
-    let bounded = match bounds::spend(judged, &overlay, &bound_changes, &ordered, fit.as_ref()) {
-        Ok(bounds::Spend::DoesNotFit) => {
+    let fit = submit.fit_condition().filter(|_| branch == Branch::Primary);
+    let bounded = match bounds::spend(judged, &overlay, &bound_changes, &ordered, fit) {
+        Ok(bounds::Spend::DoesNotFit(failed)) => {
             let on_false = submit.selected_ops(Branch::Alternative).expect("a fit condition has an alternative");
-            return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity);
+            let mut outcome = judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity)?;
+            if let BatchOutcome::Writes { fit_denials, .. } = &mut outcome {
+                *fit_denials = failed;
+            }
+            return Ok(outcome);
         }
         Ok(bounds::Spend::Writes(bounded)) => bounded,
         Err(cause @ Refusal::CapacityExceeded(_)) => return Ok(BatchOutcome::Refused(cause.at(branch.into()))),
         Err(cause) => return Err(cause),
     };
     writes.extend(bounded);
-    Ok(BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled: cancellations.cancelled, erasures })
+    Ok(BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled: cancellations.cancelled, erasures, fit_denials: Vec::new() })
 }
 
 fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCondition, mutation: usize) -> Result<(), Refusal> {
@@ -1176,8 +1181,8 @@ impl SubmitJudge {
         }
         let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
         let outcome = judge_arm(&judged, submit, branch, writes, ops, identity)?;
-        if let BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures, .. } = &outcome
-            && writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty()
+        if let BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures, fit_denials, .. } = &outcome
+            && writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()
         {
             return Ok(Resolution::Validated { head, branch: *branch });
         }

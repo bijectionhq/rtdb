@@ -44,12 +44,14 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             row_deadlines,
             cancelled,
             erasures,
+            fit_denials,
         } => SubmitResult::Applied(proto::Applied {
             cut: Some(cut(database, head)),
             took_alternative: branch == tx::Branch::Alternative,
             batch_digest: Bytes::copy_from_slice(&batch_digest),
             sealed: None,
             frame: None,
+            fit_denials: fit_denials.iter().map(typed_wire::bound_group_to_wire).collect(),
             adds: adds.into_iter().map(add_result).collect(),
             condition_adds: condition_adds.into_iter().map(add_result).collect(),
             erasures: erasures.into_iter().map(|erasure| Bytes::copy_from_slice(&erasure)).collect(),
@@ -465,9 +467,12 @@ fn lower_branches(
                 }
                 Condition::RequireUnique(condition) => tx::Condition::RequireUnique(lower_unique(condition)?),
                 Condition::FitsBound(condition) => tx::Condition::FitsBound(tx::FitCondition {
-                    table: typed_wire::table(condition.table.as_ref())?,
-                    index: condition.index.clone(),
-                    scope: condition.scope.iter().map(|value| typed_wire::value(Some(value))).collect::<Result<_, _>>()?,
+                    bound: tx::BoundGroup {
+                        table: typed_wire::table(condition.table.as_ref())?,
+                        index: condition.index.clone(),
+                        scope: condition.scope.iter().map(|value| typed_wire::value(Some(value))).collect::<Result<_, _>>()?,
+                    },
+                    additional_bounds: condition.additional_bounds.iter().map(typed_wire::bound_group).collect::<Result<_, _>>()?,
                 }),
                 Condition::Adds(group) => {
                     let adds = group.adds.iter().map(lower_add).collect::<Result<Vec<_>, _>>()?;
@@ -749,7 +754,8 @@ mod tests {
             table: table.clone(), index: "by_data".into(), place: b"home".to_vec(), values: vec![Value::Int64(42)],
         });
         let fit_condition = tx::Condition::FitsBound(tx::FitCondition {
-            table: table.clone(), index: "limit".into(), scope: vec![Value::Binary(vec![1; 32])],
+            bound: tx::BoundGroup { table: table.clone(), index: "limit".into(), scope: vec![Value::Binary(vec![1; 32])] },
+            additional_bounds: vec![tx::BoundGroup { table: another.clone(), index: "ceiling".into(), scope: Vec::new() }],
         });
         for condition in [guard_condition, add_condition, unique_condition, fit_condition] {
             let submit = tx::Submit {

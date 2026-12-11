@@ -191,13 +191,17 @@ rule CommitTransaction {
 -- Signed refunds and credits contribute to later prefixes.
 -- A capacity refusal names its bound as the refused write supplied it (the table, the bounded total's index, the scope columns' values) and carries the one fit/full bit: whether the bound has room for any positive spend.
 -- Only the arm a Condition selects and the successful condition's adds spend against a bound.
--- FitsBound selects on the proposed primary arm's net spend of one declared bound group, named by table, index and exact scope values in declared order (R59).
--- Fresh submissions with FitsBound must be cleared for the named group at admission, before guards or capacity reads can determine an arm.
+-- FitsBound selects the primary arm exactly when every named bound group fits its proposed effects at the ordered cut (R59).
+-- Each target names a table, a declared bounded index and its exact scope tuple in the bound's scope order.
+-- Fresh submissions with FitsBound must be cleared for every target at admission, before guards or capacity reads can determine an arm.
 -- An uncleared writer receives the typed, unrecorded ConstraintAboveWriter refusal at the condition site and runs neither arm.
--- Admission uses the predecessor definition, and the primary arm must preserve the tested declaration and table generation.
--- The judge tests the named group first at the ordinary spend cut.
--- A capacity denial for that group selects the alternative from the original predecessor, discarding the primary overlay and escrow effects.
--- When the group fits, any other bound's denial remains a refusal of the primary arm.
+-- Admission uses the predecessor definition and committed group rows, and the primary arm must preserve each tested declaration and table generation.
+-- The judge tests every target at the ordinary spend cut.
+-- Unread evidence for any target delays the verdict, even when another target already denies.
+-- A capacity denial for any target selects the alternative from the original predecessor, discarding the primary overlay and escrow effects.
+-- The selected alternative's receipt records every failed target in submitted target order, atomically with the alternative's effects.
+-- An effect-free denial arm still appends its audit receipt at the same cut.
+-- When every target fits, any other bound's denial remains a refusal of the primary arm.
 -- A selected alternative is judged against the ordinary bounds on its own writes.
 -- An exact receipt retry replays the prior selection under its original admitted token binding.
 -- A cleared total-bound denial records the selected arm in the receipt and ledger at the ordered cut, without applying the denied batch's writes.

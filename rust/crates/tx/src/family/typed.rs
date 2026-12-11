@@ -14,7 +14,7 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
 use rtdb_typed::bound::RuntimeBound;
-use rtdb_typed::submit::{ExpiredEvent, FitCondition, UniqueCondition};
+use rtdb_typed::submit::{BoundGroup, ExpiredEvent, FitCondition, UniqueCondition};
 use rtdb_typed::submit::{SystemOrigin, AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
@@ -986,6 +986,22 @@ fn alternative(alternative: &Alternative) -> proto::Alternative {
     }
 }
 
+pub(crate) fn bound_group(group: &BoundGroup) -> proto::BoundGroup {
+    proto::BoundGroup {
+        table: Some(table(&group.table)),
+        index: Some(group.index.clone()),
+        scope: group.scope.iter().map(value).collect(),
+    }
+}
+
+pub(crate) fn bound_group_of(group: proto::BoundGroup) -> Result<BoundGroup> {
+    Ok(BoundGroup {
+        table: table_name_of(group.table)?,
+        index: required(group.index, "a bound group's index")?,
+        scope: values_of(group.scope)?,
+    })
+}
+
 fn condition(condition: &Condition) -> proto::alternative::Condition {
     use proto::alternative::{Adds, Condition as ProtoCondition, Guards};
     match condition {
@@ -993,9 +1009,10 @@ fn condition(condition: &Condition) -> proto::alternative::Condition {
         Condition::Adds(group) => ProtoCondition::Adds(Adds { adds: group.adds().iter().map(bounded_add).collect() }),
         Condition::RequireUnique(condition) => ProtoCondition::RequireUnique(unique(condition)),
         Condition::FitsBound(condition) => ProtoCondition::FitsBound(proto::FitCondition {
-            table: Some(table(&condition.table)),
-            index: Some(condition.index.clone()),
-            scope: condition.scope.iter().map(value).collect(),
+            table: Some(table(&condition.bound.table)),
+            index: Some(condition.bound.index.clone()),
+            scope: condition.bound.scope.iter().map(value).collect(),
+            additional_bounds: condition.additional_bounds.iter().map(bound_group).collect(),
         }),
     }
 }
@@ -1009,9 +1026,8 @@ fn condition_of(condition: proto::alternative::Condition) -> Result<Condition> {
         ),
         ProtoCondition::RequireUnique(condition) => Condition::RequireUnique(unique_of(condition)?),
         ProtoCondition::FitsBound(condition) => Condition::FitsBound(FitCondition {
-            table: table_name_of(condition.table)?,
-            index: required(condition.index, "a fit condition's index")?,
-            scope: condition.scope.into_iter().map(|scope| value_of(Some(scope))).collect::<Result<_>>()?,
+            bound: bound_group_of(proto::BoundGroup { table: condition.table, index: condition.index, scope: condition.scope })?,
+            additional_bounds: condition.additional_bounds.into_iter().map(bound_group_of).collect::<Result<_>>()?,
         }),
         ProtoCondition::Adds(group) => Condition::Adds(
             BoundedAddGroup::new(group.adds.into_iter().map(bounded_add_of).collect::<Result<_>>()?)

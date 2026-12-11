@@ -274,7 +274,8 @@ impl ViewPredecessor {
         let Some(assigned) = assigned else { return Ok(predecessor) };
         if let Some(condition) = submit.fit_condition() {
             if request.visibility.reader_scope_token().is_some() {
-                predecessor.read_bound_clearance(view, [condition.table.clone()])?;
+                let tables: BTreeSet<_> = condition.groups().map(|group| group.table.clone()).collect();
+                predecessor.read_bound_clearance(view, tables)?;
             }
             if rtdb_typed::bound::require_fit_clearance(submit, &request.visibility, &predecessor, assigned.0).is_err() {
                 return Ok(predecessor);
@@ -2122,7 +2123,17 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
         return Err(invalid_record());
     }
     match frame.outcome() {
-        BatchOutcome::Writes { branch, writes, adds: added, condition_adds, row_deadlines, cancelled, erasures } => {
+        BatchOutcome::Writes { branch, writes, adds: added, condition_adds, row_deadlines, cancelled, erasures, fit_denials } => {
+            if let Some(fit) = submit.fit_condition().filter(|_| *branch == adapter::Branch::Alternative) {
+                let mut named = fit.groups();
+                if (fit_denials.is_empty() && !fit.additional_bounds.is_empty())
+                    || !fit_denials.iter().all(|failed| named.any(|group| group == failed))
+                {
+                    return Err(invalid_record());
+                }
+            } else if !fit_denials.is_empty() {
+                return Err(invalid_record());
+            }
             // One owner's share of a publication settled across the owners of a database of shards settles that owner's edit,
             // or none where the owner holds no part (SHARD-v2 R37); a record a log holds whole always settles one.
             let share_settles_none = manifest.is_some() && tx.kept_owner.is_some();
