@@ -147,7 +147,7 @@
         "rust/crates/host/src/shard_front.rs"
       ],
       "require": {
-        "a follower dials home as a follower, naming no shard, through the peer front (SHARD-v2 ix-interface 2)": "PeerDial::new\\(self\\.dialer\\.clone\\(\\),\\s+addr,\\s+self\\.db_id,\\s+None\\)\\.dial\\(\\)\\.await"
+        "a follower dials home as a follower, naming no shard, through the peer front (SHARD-v2 ix-interface 2)": "PeerDial::new\\(self\\.dialer\\.clone\\(\\),\\s+addr,\\s+pool,\\s+self\\.db_id,\\s+None\\)\\.dial\\(\\)\\.await"
       }
     },
     {

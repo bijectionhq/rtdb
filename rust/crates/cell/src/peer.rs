@@ -216,7 +216,8 @@ fn admits_adapter(own: &PoolAddress, peer: &Certified) -> bool {
 }
 
 fn admits_shard(own: &PoolAddress, peer: &Certified, shard: Option<u32>) -> bool {
-    !own.is_control() && peer.scope.same_pool(own) && (peer.role != PoolRole::Follower || shard.is_none())
+    !own.is_control() && !peer.scope.is_control() && peer.scope.cell == own.cell
+        && (peer.role == PoolRole::Member || (peer.scope.same_pool(own) && shard.is_none()))
 }
 
 pub async fn write_frame<T: Serialize>(stream: &mut (impl AsyncWrite + Unpin), value: &T) -> Result<()> {
@@ -313,9 +314,9 @@ impl Dialer {
         self.open(stream, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }).await
     }
 
-    pub async fn open_shard(&self, addr: &str, db_id: DatabaseId, shard: Option<u32>) -> Result<NetStream> {
+    pub async fn open_shard(&self, addr: &str, pool: &Pool, db_id: DatabaseId, shard: Option<u32>) -> Result<NetStream> {
         let (stream, peer) = self.dial_alpn(addr, SHARD_ALPN).await?;
-        if peer.role != PoolRole::Member || !peer.scope.same_pool(&self.identity.scope()) {
+        if peer.role != PoolRole::Member || peer.scope.pool() != pool.as_str() {
             return Err(unauthenticated());
         }
         self.open(stream, addr, SHARD_ALPN, &ShardOpen { db_id, shard }).await
@@ -614,10 +615,10 @@ mod tests {
         assert!(admits_shard(&own, &certified("pool-a"), Some(1)));
         assert!(admits_shard(&own, &follower, None));
         assert!(!admits_shard(&own, &follower, Some(1)));
-        assert!(!admits_shard(&own, &certified("pool-b"), Some(1)));
+        assert!(admits_shard(&own, &certified("pool-b"), Some(1)));
         // an unseated member names no shard and is a follower at home; one of another pool is refused all the same
         assert!(admits_shard(&own, &certified("pool-a"), None));
-        assert!(!admits_shard(&own, &certified("pool-b"), None));
+        assert!(admits_shard(&own, &certified("pool-b"), None));
         assert!(!admits_shard(&PoolAddress::new("cell-a", CONTROL_POOL).unwrap(), &certified(CONTROL_POOL), None));
     }
 
@@ -840,9 +841,9 @@ mod tests {
 
         let follower = Dialer::new(net, follower, REQUEST_WITHIN, wall).unwrap();
         let db_id = DatabaseId::from_log_number(7);
-        let Err(refusal) = follower.open_shard(&addr, db_id, Some(1)).await else { panic!("Follower opened a writer shard") };
+        let Err(refusal) = follower.open_shard(&addr, &Pool::new(follower.identity().scope().pool()), db_id, Some(1)).await else { panic!("Follower opened a writer shard") };
         assert_eq!(refusal.kind, open_forbidden().kind);
-        let Err(refusal) = follower.open_shard(&addr, db_id, None).await else { panic!("The simulated home is busy") };
+        let Err(refusal) = follower.open_shard(&addr, &Pool::new(follower.identity().scope().pool()), db_id, None).await else { panic!("The simulated home is busy") };
         assert_eq!(refusal.kind, Anomaly::overloaded(rtdb_value::error::Overload::Connections, "busy").kind);
         assert!(matches!(follower.request(&addr, &Request::Drain).await.unwrap().0, Answer::Refused(_)));
         cancel.cancel();

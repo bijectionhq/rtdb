@@ -506,6 +506,14 @@ impl Membership {
         Ok(())
     }
 
+    /// Reads the pool’s published view without reading its private member registers.
+    pub(crate) async fn published(records: &ControlRecords, pool: &Pool) -> Result<Option<PoolView>> {
+        match records.read_membership_summary(pool, None).await? {
+            RegisterRead::Changed(summary) => Self::load(records, pool, None, summary).await.map(Some),
+            RegisterRead::Missing | RegisterRead::Unchanged => Ok(None),
+        }
+    }
+
     /// The view `summary` names: `current` caught up through the retained log when the log still holds every entry
     /// after it, and otherwise the summary's checkpoint and the entries after that. Every read runs concurrently.
     async fn load(

@@ -78,6 +78,7 @@ pub enum ControlFamily {
     RouteJournalBounds,
     /// Internal seat-intent journal records in one pool's route partition.
     RouteSeatHint,
+    DomainSeatHint,
     /// The permanent cell-scoped projection of a pool closure.
     RoutePoolClosure,
     /// The permanent admission fence set before draining a pool.
@@ -151,7 +152,7 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 43] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -159,6 +160,7 @@ impl ControlFamily {
         Self::RouteJournal,
         Self::RouteJournalBounds,
         Self::RouteSeatHint,
+        Self::DomainSeatHint,
         Self::RoutePoolClosure,
         Self::RoutePoolDrain,
         Self::RoutePoolReference,
@@ -226,6 +228,7 @@ impl ControlFamily {
             Self::GenesisDatabase => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "genesis-database", 1),
             Self::RouteJournalBounds => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 6),
             Self::RouteSeatHint => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolSeatHints, WriteDiscipline::CreateThenDelete, OWNER, "route-seat-hint", 1),
+            Self::DomainSeatHint => RegisterFamily::new(ScopeKind::Domain, GrantClass::DomainMutable, WriteDiscipline::CreateThenDelete, OWNER, "domain-seat-hint", 1),
             Self::Name => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 2),
             Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 8),
             Self::DropEvidence => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
@@ -951,7 +954,9 @@ impl ControlRecords {
     pub fn store(&self) -> &RegisterStore { &self.store }
 
     pub fn routes(&self) -> Register<RouteSlot> { self.store.family(ControlFamily::Route.declaration()) }
-    pub fn seat_routes(&self) -> Routes { Routes::new(self.store.family(ControlFamily::RouteSeatHint.declaration())) }
+    pub fn seat_routes(&self) -> Routes { Routes::new(
+        self.store.family(ControlFamily::RouteSeatHint.declaration()), self.store.family(ControlFamily::DomainSeatHint.declaration()),
+    ) }
     fn route_journal(&self) -> Register<RouteJournalPage> { self.store.family(ControlFamily::RouteJournal.declaration()) }
     pub fn route_pool_closures(&self) -> Register<ClosedRoutePool> {
         self.store.family(ControlFamily::RoutePoolClosure.declaration())
@@ -1601,6 +1606,15 @@ impl ControlRecords {
         let key = ControlFamily::PoolClass.key(pool.as_str(), &["class"])?;
         let family = self.store.family::<PoolClass>(ControlFamily::PoolClass.declaration());
         Ok(family.read(&key).await?.map(|record| record.value))
+    }
+
+    /// The class and storage-domain bindings which allow a shard peer to cross pools.
+    pub(crate) async fn same_shard_scope(&self, source: &Pool, target: &Pool) -> Result<bool> {
+        if source == target { return Ok(true); }
+        let domain = self.pool_domain(source).await?;
+        let class = self.pool_class(source).await?;
+        Ok(domain.is_some() && class.is_some() && self.pool_domain(target).await? == domain
+            && self.pool_class(target).await? == class)
     }
 
     pub async fn bind_pool_class(&self, pool: &Pool, class: &PoolClass) -> Result<()> {

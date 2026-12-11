@@ -5,7 +5,7 @@ use std::future::Future;
 use futures::{StreamExt, TryStreamExt, stream};
 use rtdb_fold_persisted::history::{PlacedRange, ShardPlacement};
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_store::register::{CasOutcome, Db, NodeId, Pool, Register, RegisterKey};
+use rtdb_store::register::{CasOutcome, Db, Domain, NodeId, Pool, Register, RegisterKey, RegisterPrefix};
 use rtdb_value::{cell::Cell, error::{Anomaly, Result}};
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +27,9 @@ pub struct SeatHint {
     pub places: Vec<PlacedRange>,
     pub node: NodeId,
     pub seat_epoch: u64,
+    /// A foreign receiver, mirrored in that pool’s journal before placement commits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination: Option<Pool>,
 }
 
 impl SeatHint {
@@ -58,10 +61,11 @@ impl SeatHint {
 #[derive(Clone)]
 pub struct Routes {
     seats: Register<SeatHint>,
+    domain_seats: Register<SeatHint>,
 }
 
 impl Routes {
-    pub(crate) fn new(seats: Register<SeatHint>) -> Self { Self { seats } }
+    pub(crate) fn new(seats: Register<SeatHint>, domain_seats: Register<SeatHint>) -> Self { Self { seats, domain_seats } }
 
     fn key(&self, pool: &Pool, hint: &SeatHint) -> Result<RegisterKey> {
         self.seats.key(pool.as_str(), &[&hint.database.to_string(), &hint.shard.0.to_string(), &hint.seat_epoch.to_string()])
@@ -72,9 +76,23 @@ impl Routes {
     pub async fn record_seat_hint(&self, pool: &Pool, hint: &SeatHint) -> Result<()> {
         hint.validate()?;
         let key = self.key(pool, hint)?;
-        match self.seats.create(&key, hint).await? {
+        Self::record(&self.seats, &key, hint).await
+    }
+
+    fn domain_key(&self, domain: &Domain, pool: &Pool, hint: &SeatHint) -> Result<RegisterKey> {
+        self.domain_seats.key(domain.as_str(), &[pool.as_str(), &hint.database.to_string(), &hint.shard.0.to_string(), &hint.seat_epoch.to_string()])
+    }
+
+    /// Publishes an already recorded foreign intent to the receiving pool through the storage domain’s private journal.
+    pub(crate) async fn mirror_seat_hint(&self, domain: &Domain, pool: &Pool, hint: &SeatHint) -> Result<()> {
+        let key = self.domain_key(domain, pool, hint)?;
+        Self::record(&self.domain_seats, &key, hint).await
+    }
+
+    async fn record(register: &Register<SeatHint>, key: &RegisterKey, hint: &SeatHint) -> Result<()> {
+        match register.create(key, hint).await? {
             CasOutcome::Applied(_) => Ok(()),
-            CasOutcome::Conflict => match self.seats.read(&key).await? {
+            CasOutcome::Conflict => match register.read(key).await? {
                 Some(existing) if existing.value == *hint => Ok(()),
                 _ => Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, "The shard seat epoch already has another intent")),
             },
@@ -94,6 +112,22 @@ impl Routes {
         commit(hint).await
     }
 
+    pub(crate) async fn seat_intent(&self, home: &Pool, database: Db, shard: ShardId, epoch: u64) -> Result<Option<SeatHint>> {
+        let key = self.seats.key(home.as_str(), &[&database.to_string(), &shard.0.to_string(), &epoch.to_string()])?;
+        let Some(row) = self.seats.read(&key).await? else { return Ok(None) };
+        row.value.validate()?;
+        if key != self.key(home, &row.value)? {
+            return Err(Anomaly::from_code(crate::errors::SHARD_TOPOLOGY, "A seat hint differs from its journal key"));
+        }
+        Ok(Some(row.value))
+    }
+
+    /// Reads the pool recorded by the exact seat epoch in home's journal.
+    pub async fn seat_destination(&self, home: &Pool, database: Db, shard: ShardId, epoch: u64, node: &str) -> Result<Option<Pool>> {
+        Ok(self.seat_intent(home, database, shard, epoch).await?
+            .filter(|hint| hint.node.as_str() == node).and_then(|hint| hint.destination))
+    }
+
     /// Lists the node's intents across the supplied pool partitions, scanning in bounded provider pages.
     /// The caller checks the returned intents against authoritative placement before using a seat.
     pub async fn seat_hints_for_node(&self, node: &NodeId, pools: &[Pool]) -> Result<Vec<(Pool, SeatHint)>> {
@@ -110,16 +144,29 @@ impl Routes {
         self.scan(pool, SCAN_PAGE).await
     }
 
+    pub(crate) async fn domain_seat_hints(&self, domain: &Domain, pool: &Pool) -> Result<Vec<SeatHint>> {
+        let prefix = self.domain_seats.prefix(domain.as_str(), &[pool.as_str()])?;
+        Self::scan_keys(&self.domain_seats, &prefix, SCAN_PAGE, |hint| self.domain_key(domain, pool, hint)).await
+    }
+
     async fn scan(&self, pool: &Pool, limit: usize) -> Result<Vec<SeatHint>> {
         let prefix = self.seats.prefix(pool.as_str(), &[])?;
+        Self::scan_keys(&self.seats, &prefix, limit, |hint| self.key(pool, hint)).await
+    }
+
+    async fn scan_keys(
+        register: &Register<SeatHint>, prefix: &RegisterPrefix, limit: usize,
+        key_for: impl Fn(&SeatHint) -> Result<RegisterKey> + Sync,
+    ) -> Result<Vec<SeatHint>> {
         let mut hints = Vec::new();
         let mut continuation = None;
         loop {
-            let (page, next) = self.seats.scan_page(&prefix, continuation.as_ref(), limit).await?;
+            let (page, next) = register.scan_page(prefix, continuation.as_ref(), limit).await?;
+            let key_for = &key_for;
             let mut rows = stream::iter(page).map(|key| async move {
-                let Some(row) = self.seats.read(&key).await? else { return Ok(None); };
+                let Some(row) = register.read(&key).await? else { return Ok(None); };
                 row.value.validate()?;
-                if key != self.key(pool, &row.value)? {
+                if key != key_for(&row.value)? {
                     return Err(Anomaly::from_code(crate::errors::SHARD_TOPOLOGY, "A seat hint differs from its journal key"));
                 }
                 Ok(Some(row.value))
@@ -134,6 +181,16 @@ impl Routes {
             continuation = Some(next);
         }
         Ok(hints)
+    }
+
+    pub(crate) async fn compact_domain_seat_hint(&self, domain: &Domain, pool: &Pool, hint: &SeatHint, placement: &ShardPlacement) -> Result<()> {
+        if placement.epoch(hint.shard).is_some_and(|epoch| epoch > hint.seat_epoch) {
+            let key = self.domain_key(domain, pool, hint)?;
+            if let Some(observed) = self.domain_seats.read(&key).await? && observed.value == *hint {
+                self.domain_seats.delete_tagged(&key, &observed.tag).await?;
+            }
+        }
+        Ok(())
     }
 
     /// Removes an exact observation once home's placement fences the hint's epoch.
@@ -158,7 +215,7 @@ mod tests {
 
     fn hint(shard: u32, node: &str, seat_epoch: u64) -> SeatHint {
         SeatHint { database: Db(uuid::Uuid::from_u128(1)), shard: ShardId(shard), seat_epoch, node: NodeId::new(node),
-            places: vec![PlacedRange::Prefixes { start: 10, end: Some(20) }] }
+            places: vec![PlacedRange::Prefixes { start: 10, end: Some(20) }], destination: None }
     }
 
     fn cell(prefix: u32, coordinate: u32) -> rtdb_value::cell::Cell { rtdb_value::cell::Cell::in_place(rtdb_value::id::Place::At(prefix.to_be_bytes()), coordinate) }

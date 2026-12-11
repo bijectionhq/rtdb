@@ -1,5 +1,5 @@
 //! The node's shard peer front (SHARD-v2 R4): a node that holds the home of a database of more than one shard serves
-//! `rtdb.shard.v1.ShardPort` to the shard writers and followers of that database that run on other nodes of its pool, and
+//! `rtdb.shard.v1.ShardPort` to the shard writers and followers of that database that run on other nodes of its class and storage domain, and
 //! a node that runs a shard writer or a follower dials it.
 //!
 //! There is no listener of its own: a shard peer's connection is one of the node's peer front (`rtdb-shard/1` ALPN), already mutually authenticated. This module decides who the caller is:
@@ -7,13 +7,12 @@
 //! - the role comes only from the verified certificate ([`Certified::role`]): a [`PoolRole::Follower`] is a
 //!   [`CallerRole::Follower`], and a [`PoolRole::Member`] that names no shard (an unseated member: the follower handles of a
 //!   node's `PoolReads` and `SeatedFollowers`) is a [`CallerRole::Follower`] too, which makes the follower calls alone
-//!   (`FOLLOWER_CALLS`: the read-lease calls, `CutTime`, and the reads of home), never a call that writes, adopts, publishes or
-//!   grants. It must pass the node's `admits_pool_node` first, so a member of another pool is refused;
+//!   (`FOLLOWER_CALLS`: the read-lease calls, `CutTime`, and the reads of home). Members are checked against their own pool’s membership;
 //! - the shard a member claims is checked against home's placement alone: it must be placed in a database of its own,
 //!   and placement must seat this node's writer of it ([`ShardPlacement::is_seated`]): the `Place` that gave the shard its
 //!   ranges, or the failover's `Place` after it, recorded the node in the same record. A claim that fails is refused
 //!   `FORBIDDEN`;
-//! - the pool is checked before this (`rtdb_cell::peer`), and the node's `admits_pool_node` for members.
+//! - a shard writer’s certified pool must also hold that owner’s installed physical head.
 //!
 //! The front is opened by the database's writer as it wakes with a shard seated on another node ([`ShardServing`]) and
 //! closed by the same writer when it parks or drops; a database of one shard, or whose shards all run in process, never
@@ -25,6 +24,7 @@ use std::{collections::BTreeMap, io, sync::{Arc, Mutex, OnceLock}};
 use rtdb_cell::peer::Dialer;
 use rtdb_cell::peer::node::{ShardPorts, ShardSession};
 use rtdb_identity::{Certified, PoolRole};
+use rtdb_store::register::Pool;
 use rtdb_cell::shard_node::HomeDial;
 use rtdb_shard_api::{CallerRole, Dial, Duplex, ShardId, remote_home, serve_connection};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
@@ -162,29 +162,34 @@ impl ShardPorts for ShardFront {
     async fn admit(&self, peer: &Certified, db_id: DatabaseId, shard: Option<u32>) -> Result<Box<dyn ShardSession>> {
         let (endpoint, hold) = self.endpoint_or_wake(db_id).await?;
         let role = caller_role(peer, shard, &endpoint)?;
+        if let CallerRole::Shard(shard) = role
+            && !endpoint.owner_pool(shard).await?.is_some_and(|pool| pool.as_str() == peer.scope.pool())
+        {
+            return Err(Anomaly::from_code(SHARD_FRONT_FORBIDDEN, "The certified pool does not hold the shard's installed writer"));
+        }
         Ok(Box::new(Session { endpoint, role, _hold: hold }))
     }
 }
 
 /// The dial of a shard writer's node, or a follower, to the node that holds the home of `db_id`: one connection of the
-/// node's peer front, opened with `rtdb-shard/1` and the node's certificate. The home it reaches must be a member
-/// of the caller's own pool.
+/// node's peer front, opened with `rtdb-shard/1` and the node's certificate. The home must certify the routed pool.
 pub struct PeerDial {
     dialer: Dialer,
     addr: String,
+    pool: Pool,
     db_id: DatabaseId,
     /// The shard whose writer this node runs; `None` for a follower.
     shard: Option<ShardId>,
 }
 
 impl PeerDial {
-    pub fn new(dialer: Dialer, addr: String, db_id: DatabaseId, shard: Option<ShardId>) -> Self { Self { dialer, addr, db_id, shard } }
+    pub fn new(dialer: Dialer, addr: String, pool: Pool, db_id: DatabaseId, shard: Option<ShardId>) -> Self { Self { dialer, addr, pool, db_id, shard } }
 }
 
 #[async_trait::async_trait]
 impl Dial for PeerDial {
     async fn dial(&self) -> io::Result<Box<dyn Duplex>> {
-        let stream = self.dialer.open_shard(&self.addr, self.db_id, self.shard.map(|shard| shard.0)).await
+        let stream = self.dialer.open_shard(&self.addr, &self.pool, self.db_id, self.shard.map(|shard| shard.0)).await
             .map_err(io::Error::other)?;
         Ok(Box::new(stream))
     }
@@ -194,7 +199,7 @@ impl Dial for PeerDial {
 /// writes the database now, never one that would wake it (a parked home wakes through the front on the first dial that
 /// reaches a node, [`ShardWake`]).
 struct RoutedDial {
-    agent: std::sync::Weak<rtdb_cell::agent::Agent>,
+    route: Arc<rtdb_cell::pool_reads::HomeRoute>,
     dialer: Dialer,
     db_id: DatabaseId,
     shard: ShardId,
@@ -203,11 +208,9 @@ struct RoutedDial {
 #[async_trait::async_trait]
 impl Dial for RoutedDial {
     async fn dial(&self) -> io::Result<Box<dyn Duplex>> {
-        let agent = self.agent.upgrade().ok_or_else(|| io::Error::other("The pool node is stopping"))?;
-        let addr = agent.mover().home_route(self.db_id).await.map_err(|error| io::Error::other(error.to_string()))?
-            .and_then(|home| home.addr)
+        let (pool, addr) = self.route.addr_of(self.db_id).await.map_err(|error| io::Error::other(error.to_string()))?
             .ok_or_else(|| io::Error::other("No node advertises the home of the database"))?;
-        PeerDial::new(self.dialer.clone(), addr, self.db_id, Some(self.shard)).dial().await
+        PeerDial::new(self.dialer.clone(), addr, pool, self.db_id, Some(self.shard)).dial().await
     }
 }
 
@@ -216,17 +219,17 @@ const HOME_ATTEMPTS: usize = 5;
 
 /// The dials of this node's shard writers to the homes of their databases ([`HomeDial`]).
 pub(crate) struct PeerHome {
-    agent: std::sync::Weak<rtdb_cell::agent::Agent>,
+    route: Arc<rtdb_cell::pool_reads::HomeRoute>,
     dialer: Dialer,
 }
 
 impl PeerHome {
-    pub(crate) fn new(agent: std::sync::Weak<rtdb_cell::agent::Agent>, dialer: Dialer) -> Self { Self { agent, dialer } }
+    pub(crate) fn new(route: Arc<rtdb_cell::pool_reads::HomeRoute>, dialer: Dialer) -> Self { Self { route, dialer } }
 }
 
 impl HomeDial for PeerHome {
     fn home_of(&self, database: uuid::Uuid, shard: ShardId) -> Arc<dyn HomeSide> {
-        let dial = RoutedDial { agent: self.agent.clone(), dialer: self.dialer.clone(), db_id: DatabaseId::from_uuid(database), shard };
+        let dial = RoutedDial { route: Arc::clone(&self.route), dialer: self.dialer.clone(), db_id: DatabaseId::from_uuid(database), shard };
         remote_home(Arc::new(dial), HOME_ATTEMPTS)
     }
 }
@@ -242,9 +245,9 @@ struct FollowerDial {
 #[async_trait::async_trait]
 impl Dial for FollowerDial {
     async fn dial(&self) -> io::Result<Box<dyn Duplex>> {
-        let addr = self.route.addr_of(self.db_id).await.map_err(|error| io::Error::other(error.to_string()))?
+        let (pool, addr) = self.route.addr_of(self.db_id).await.map_err(|error| io::Error::other(error.to_string()))?
             .ok_or_else(|| io::Error::other("No node advertises the home of the database"))?;
-        PeerDial::new(self.dialer.clone(), addr, self.db_id, None).dial().await
+        PeerDial::new(self.dialer.clone(), addr, pool, self.db_id, None).dial().await
     }
 }
 

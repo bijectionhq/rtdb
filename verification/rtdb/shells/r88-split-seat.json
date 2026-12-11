@@ -1,0 +1,31 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/cell/src/shard_node.rs"],
+      "note": "SHARD-v2 §2 and R88 split placement",
+      "require": {
+        "a split receiver pool shares the source storage domain and class and is Open": "self\\.records\\.pool_domain\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(domain\\)\\s*\\|\\| self\\.records\\.pool_class\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(class\\)[\\s\\S]*?match self\\.records\\.require_open_route_pool\\(&self\\.cell, &pool\\)\\.await[\\s\\S]*?Membership::published\\(&self\\.records, &pool\\)\\.await\\?",
+        "home records the destination and mirrors it inside the domain before placement": "routes\\.record_seat_hint\\(&self\\.pool, &hint\\)\\.await\\?;\\s*if let Some\\(\\(domain, destination\\)\\) = mirror \\{\\s*routes\\.mirror_seat_hint\\(&domain, destination, &hint\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/sharded.rs"],
+      "require": {
+        "an interrupted split recovers its recorded receiver before it chooses one": "intents\\.split_receiver\\(sharded\\.database, receiver\\)\\.await\\?[\\s\\S]*?sharded\\.split_to_pool\\(giver, receiver, places, &pending\\.node, Some\\(&pending\\.pool\\)\\)",
+        "the split ranks eligible nodes before recording the receiver pool": "candidates_port\\.split_receivers\\(\\)\\.await\\?[\\s\\S]*?rtdb_value::rendezvous::rank\\(b\"rtdb\\.shard\\.split-seat\\.v1\", &key, &candidates, \\|candidate\\| candidate\\.node\\.as_str\\(\\)\\)[\\s\\S]*?sharded\\.split_to_pool\\(giver, receiver, places, &selected\\.node, Some\\(&selected\\.pool\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/host/src/shard_front.rs"],
+      "require": {
+        "an admitted shard peer certifies the installed writer's physical pool": "let role = caller_role\\(peer, shard, &endpoint\\)\\?;\\s*if let CallerRole::Shard\\(shard\\) = role\\s*&& !endpoint\\.owner_pool\\(shard\\)\\.await\\?\\.is_some_and\\(\\|pool\\| pool\\.as_str\\(\\) == peer\\.scope\\.pool\\(\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/own/own_db.rs"],
+      "require": {
+        "the receiver refuses a previously occupied address before fencing the source": "match receiver\\.head\\(\\)\\.await \\{\\s*Err\\(Refusal::NotFound\\) => \\{\\}\\s*Err\\(error\\) => return Err\\(log_anomaly\\(error\\)\\),\\s*Ok\\(_\\) => return Err\\(log_anomaly\\(Refusal::Exists\\)\\),\\s*\\}\\s*let sealed = receiver\\.take_over_from"
+      }
+    }
+  ]
+}

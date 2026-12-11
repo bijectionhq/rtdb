@@ -28,7 +28,7 @@ impl AnchorRouter for SeatRequests {
             match route.destination {
                 SeatDestination::Home => at_home(home, place, request).await,
                 SeatDestination::Remote { member, seat } => {
-                    match self.dialer.forward_seat(&member, database, seat, place, request, &self.memory).await? {
+                    match self.dialer.forward_seat(&route.pool, &member, database, seat, place, request, &self.memory).await? {
                         SeatReply::Answered(receipt) => home.settle_seated_receipt(receipt).await.map(SeatReply::Answered),
                         moved @ SeatReply::Moved { .. } => Ok(moved),
                     }

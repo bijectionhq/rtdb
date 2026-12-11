@@ -7,7 +7,7 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_store::register::{Db, NodeId, Pool};
 use rtdb_value::{cell::Cell, coord::DatabaseId, error::Result};
 
-use crate::{head_access::SeatView, membership::MemberStatus, rank::Candidate};
+use crate::{head_access::SeatView, membership::{MemberStatus, Membership}, rank::Candidate};
 
 use super::CellRouter;
 
@@ -54,14 +54,22 @@ pub enum SeatReply<T> {
 }
 
 impl CellRouter {
-    async fn seat_member(&self, pool: &Pool, node: &NodeId) -> Result<Option<Candidate>> {
+    async fn seat_member(&self, home: &Pool, pool: &Pool, node: &NodeId) -> Result<Option<Candidate>> {
         let now = crate::wall_millis(self.wall.as_ref());
         if let Some(view) = self.membership.pool(pool)
             && let MemberStatus::Live(record) = view.by_node(node, now)
         {
             return Ok(record.is_candidate(now, self.schemas.as_ref()).then(|| Candidate::of(record)));
         }
-        Ok(self.registers.control_records().read_member(pool, node).await?
+        let records = self.registers.control_records();
+        if home != pool {
+            let Some(view) = Membership::published(&records, pool).await? else { return Ok(None) };
+            return Ok(match view.by_node(node, now) {
+                MemberStatus::Live(record) if record.is_candidate(now, self.schemas.as_ref()) => Some(Candidate::of(record)),
+                _ => None,
+            });
+        }
+        Ok(records.read_member(pool, node).await?
             .filter(|record| &record.node == node && record.is_candidate(now, self.schemas.as_ref()))
             .map(Candidate::of))
     }
@@ -78,25 +86,34 @@ impl CellRouter {
     {
         let pool = Pool::new(pool);
         let database = Db(database.uuid());
-        let destination = if let Some(hint) = seats.hint_for(&pool, database, cell)
-            && let Some(member) = self.seat_member(&pool, &hint.node).await?
-        {
-            SeatDestination::Remote { member: Box::new(member), seat: ForwardedSeat { shard: hint.shard, seat_epoch: hint.seat_epoch } }
-        } else {
-            SeatDestination::Home
-        };
-        let first = forward(SeatRoute { pool: pool.clone(), database, destination }).await?;
-        let SeatReply::Moved { placement } = first else { return Ok(first); };
+        let mut destination_pool = pool.clone();
+        let mut destination = SeatDestination::Home;
+        if let Some(hint) = seats.hint_for(&pool, database, cell) {
+            let candidate_pool = hint.destination.as_ref().unwrap_or(&pool);
+            if self.registers.control_records().same_shard_scope(&pool, candidate_pool).await?
+                && let Some(member) = self.seat_member(&pool, candidate_pool, &hint.node).await?
+            {
+                destination_pool = candidate_pool.clone();
+                destination = SeatDestination::Remote { member: Box::new(member), seat: ForwardedSeat { shard: hint.shard, seat_epoch: hint.seat_epoch } };
+            }
+        }
+        let first = forward(SeatRoute { pool: destination_pool, database, destination }).await?;
+        let SeatReply::Moved { placement } = first else { return Ok(first) };
         let owner = placement.owner(cell);
-        let destination = if let (Some(node), Some(seat_epoch)) = (placement.seat_of(owner.shard), owner.epoch) {
-            let Some(member) = self.seat_member(&pool, &NodeId::new(node)).await? else {
+        if let (Some(node), Some(seat_epoch)) = (placement.seat_of(owner.shard), owner.epoch) {
+            let records = self.registers.control_records();
+            let destination_pool = records.seat_routes().seat_destination(&pool, database, owner.shard, seat_epoch, node).await?
+                .unwrap_or_else(|| pool.clone());
+            if !records.same_shard_scope(&pool, &destination_pool).await? {
+                return Ok(SeatReply::Moved { placement });
+            }
+            let Some(member) = self.seat_member(&pool, &destination_pool, &NodeId::new(node)).await? else {
                 return Ok(SeatReply::Moved { placement });
             };
-            SeatDestination::Remote { member: Box::new(member), seat: ForwardedSeat { shard: owner.shard, seat_epoch } }
-        } else {
-            SeatDestination::Home
-        };
-        forward(SeatRoute { pool, database, destination }).await
+            let destination = SeatDestination::Remote { member: Box::new(member), seat: ForwardedSeat { shard: owner.shard, seat_epoch } };
+            return forward(SeatRoute { pool: destination_pool, database, destination }).await;
+        }
+        forward(SeatRoute { pool, database, destination: SeatDestination::Home }).await
     }
 }
 
@@ -132,7 +149,7 @@ mod tests {
         }
         let view = SeatView::default();
         let hint = SeatHint { database, shard: ShardId(1), places: vec![PlacedRange::Prefixes { start: 10, end: Some(20) }],
-            node: NodeId::new("previous"), seat_epoch: 1 };
+            node: NodeId::new("previous"), seat_epoch: 1, destination: None };
         view.install(pool.clone(), vec![hint.clone()]);
         view.install(Pool::new("other"), vec![SeatHint { node: NodeId::new("wrong-pool"), seat_epoch: 9, ..hint }]);
         (CellRouter::new(registers, cell, Duration::ZERO, None, Arc::new(SystemEffects::new())), view, pool, database)

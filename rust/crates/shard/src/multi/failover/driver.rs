@@ -105,7 +105,7 @@ impl FailoverDriver {
         if nodes.is_empty() {
             return Ok(Vec::new());
         }
-        let seating = self.seat_intents.as_deref().map(|intents| Seating { intents, database: self.database });
+        let seating = self.seat_intents.as_deref().map(|intents| Seating { intents, database: self.database, pool: None });
         let mut failed = Vec::new();
         if !self.home.unregistered().is_empty() {
             failed.extend(complete_registration(&self.home, &*self.databases, self.intervals.detection, &nodes, &seats, seating).await?);

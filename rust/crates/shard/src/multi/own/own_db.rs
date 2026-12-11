@@ -301,6 +301,11 @@ impl ShardDatabases for LogShardDatabases {
             Head::End { .. } if !moving_here => return Err(ended()),
             _ if source.db == receiver.db => self.seal_hot(receiver, current.version).await?,
             Head::Hot { .. } | Head::End { .. } => {
+                match receiver.head().await {
+                    Err(Refusal::NotFound) => {}
+                    Err(error) => return Err(log_anomaly(error)),
+                    Ok(_) => return Err(log_anomaly(Refusal::Exists)),
+                }
                 let sealed = receiver.take_over_from(&source.db, current.version).await.map_err(write_anomaly)?;
                 self.won(receiver, sealed).await?
             }
@@ -538,7 +543,7 @@ mod tests {
     use logkeeper::{LogConfig, MemoryRegisters};
     use logkeeper_contract::{CellId, Ending, NoRoots, NodeId, PoolId, Scope};
     use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
-    use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId}};
+    use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId, ShardRecord}};
     use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
     use rtdb_log::{CellLimits, PoolLog, keeper::{LogTier, Placement}};
     use rtdb_value::coord::Version;
@@ -550,7 +555,11 @@ mod tests {
 
     #[async_trait::async_trait]
     impl OwnerPoolResolver for Pools {
-        async fn owner_pool(&self, _: Db, _: Uuid) -> Result<PoolLog> { Ok(self.birth.clone()) }
+        async fn owner_pool(&self, _: Db, _: Uuid) -> Result<PoolLog> {
+            let mut addressed = self.seat.clone();
+            addressed.scope.pool = self.birth.scope.pool.clone();
+            Ok(addressed)
+        }
         async fn bind_owner_birth(&self, _: Db, _: Uuid) -> Result<PoolLog> { Ok(self.birth.clone()) }
         fn seat_pool(&self) -> PoolLog { self.seat.clone() }
     }
@@ -599,6 +608,8 @@ mod tests {
         let target_pool = interrupted.db.pool.clone();
         interrupted.db.pool = source.scope.pool.clone();
         let source_head = interrupted.head().await.unwrap();
+        let source_segment = source_head.value.segment().unwrap();
+        source.maintenance.fence(&source_segment).await.unwrap();
         interrupted.seal(source_head.version, Next::End(Ending::Moved {
             to: (target_pool.clone(), interrupted.db.db), checkpoint: None,
         })).await.unwrap();
@@ -607,13 +618,24 @@ mod tests {
         assert_eq!(open(3, "target").database(receiver).head().await, Err(Refusal::NotFound));
 
         let receiving = databases(open(3, "target"));
-        receiving.take_over(receiver).await.unwrap();
+        let seated = receiving.take_over(receiver).await.unwrap();
         let active = home.log_of(receiver).await.unwrap();
         assert_eq!(active.db.pool, target_pool);
         assert_eq!(active.head().await.unwrap().version.0, source_head.version.0 + 2);
         let foreign = receiving.reader(giver).await.unwrap();
         let frames = own_tail(foreign.as_ref(), ShardId(1), Version(0), Version(6)).await.unwrap();
         assert_eq!(frames.iter().map(|frame| frame.version).collect::<Vec<_>>(), vec![Version(6)]);
-        assert!(matches!(copied_within(&frames, 1 << 20).unwrap(), AdoptedTail::Copied(copies) if copies.len() == 1));
+        let tail = copied_within(&frames, 1 << 20).unwrap();
+        assert!(matches!(&tail, AdoptedTail::Copied(copies) if copies.len() == 1));
+        let adopted = Record::Shard(ShardRecord::Adopted { place: 6, from: ShardId(1), root: None, tail });
+        let coordinates = FrameCoordinates {
+            stream: FrameStream::Shard { shard: NonZeroU32::new(2).unwrap(), epoch: 1, home_epoch: 1 },
+            ..coordinates
+        };
+        seated.append(vec![LoggedFrame::record(coordinates, adopted.clone())]).await.unwrap();
+        let reader = home.reader(receiver).await.unwrap();
+        let copied = own_tail(reader.as_ref(), ShardId(2), Version(0), Version(6)).await.unwrap();
+        assert_eq!(copied.len(), 1);
+        assert_eq!(copied[0].record, adopted);
     }
 }

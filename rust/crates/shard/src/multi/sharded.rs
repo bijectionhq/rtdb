@@ -621,6 +621,13 @@ impl Sharded {
     pub async fn split_to_node(
         &mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: &str,
     ) -> Result<Handoff> {
+        self.split_to_pool(giver, receiver, places, node, None).await
+    }
+
+    async fn split_to_pool(
+        &mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: &str,
+        pool: Option<&rtdb_store::register::Pool>,
+    ) -> Result<Handoff> {
         self.rest().await?;
         if receiver.0 >= self.factory.shards().get() || self.writers.contains_key(&receiver) {
             return Err(invalid("A split gives places to a configured shard that runs no writer here"));
@@ -636,7 +643,7 @@ impl Sharded {
         // The receiver's base lists the giver's files by reference: its reference to the giver's own database stands before the
         // `Place` (SHARD-v2 R60 P1 §6).
         crate::multi::own::own_log::refer_to_giver(&self.home, self.own.as_ref(), giver, Some(database)).await?;
-        let seating = self.seat_intents.as_deref().map(|intents| crate::Seating { intents, database: self.database });
+        let seating = self.seat_intents.as_deref().map(|intents| crate::Seating { intents, database: self.database, pool });
         let handoff = split_remote(&self.home, self.log.as_ref(), giver, receiver, places, node, seating).await?;
         if let Some(giving) = self.writers.get_mut(&giver) {
             giving.catch_up().await?;
@@ -2155,8 +2162,40 @@ impl ShardedCore for WriterCore {
         let ground = self.staging_ground().ok();
         let sharded = self.sharded_or_refuse()?;
         sharded.staging = ground;
-        let elsewhere = node.filter(|node| sharded.node.as_deref() != Some(node.as_str()));
-        match elsewhere {
+        if let Some(recorded) = sharded.placement().seat_of(receiver).map(str::to_owned) {
+            if node.as_ref().is_some_and(|requested| *requested != recorded) {
+                return Err(invalid("A repeated split names the seat its Place recorded"));
+            }
+            if sharded.node.as_deref() == Some(recorded.as_str()) {
+                return sharded.split(giver, receiver, places).await;
+            }
+            return sharded.split_to_node(giver, receiver, places, &recorded).await;
+        }
+        if let Some(intents) = &sharded.seat_intents
+            && let Some(pending) = intents.split_receiver(sharded.database, receiver).await?
+        {
+            if node.as_deref().is_some_and(|requested| requested != pending.node) {
+                return Err(invalid("The split already recorded another receiver seat"));
+            }
+            return sharded.split_to_pool(giver, receiver, places, &pending.node, Some(&pending.pool)).await;
+        }
+        if let Some(candidates_port) = &sharded.seat_candidates {
+            let mut candidates = candidates_port.split_receivers().await?;
+            candidates.retain(|candidate| node.as_deref().is_none_or(|requested| candidate.node == requested));
+            let key = format!("{}/{}", sharded.database, receiver.0);
+            let selected = rtdb_value::rendezvous::rank(b"rtdb.shard.split-seat.v1", &key, &candidates, |candidate| candidate.node.as_str()).into_iter().next()
+                .ok_or_else(|| match node {
+                    Some(_) => Anomaly::from_code(rtdb_log::errors::LOG_SCOPE,
+                        "The requested seat is not a live node in an open pool of the source class and storage domain"),
+                    None => Anomaly::from_code(crate::errors::SEAT_NO_CANDIDATE,
+                        "No live node in an open pool of the source class and storage domain can seat the split receiver"),
+                })?;
+            if selected.pool == candidates_port.source_pool() && sharded.node.as_deref() == Some(selected.node.as_str()) {
+                return sharded.split(giver, receiver, places).await;
+            }
+            return sharded.split_to_pool(giver, receiver, places, &selected.node, Some(&selected.pool)).await;
+        }
+        match node.filter(|node| sharded.node.as_deref() != Some(node.as_str())) {
             Some(node) => sharded.split_to_node(giver, receiver, places, &node).await,
             None => sharded.split(giver, receiver, places).await,
         }

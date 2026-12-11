@@ -295,6 +295,10 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
     }
     if principal == Principal::Node {
         statements.push(Statement::allow(
+            "NodeShardPoolDiscovery".into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
+            Some(Condition::Prefixes(vec![Resource::Root("registers/rtdb/pool/")])),
+        ));
+        statements.push(Statement::allow(
             "NodeKeeperHeadCreate".into(), vec!["s3:PutObject"], vec![Resource::Heads(Reach::OwnPool)], Some(Condition::CreateOnly),
         ));
         statements.push(head_swap());

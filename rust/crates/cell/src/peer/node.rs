@@ -9,8 +9,9 @@ use logkeeper_contract::HeadVersion;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::DatabaseId;
 use rtdb_net::NetStream;
-use rtdb_store::register::Db;
+use rtdb_store::register::{Db, NodeId, Pool};
 
+use crate::membership::{MemberStatus, Membership};
 use crate::peer::{self, Answer, Handler, Request};
 
 pub trait AdapterIngress: Send + Sync {
@@ -54,12 +55,30 @@ pub trait ShardSession: Send {
 
 pub struct NodeHandler {
     pub node: Arc<crate::agent::Agent>,
+    pub records: crate::records::ControlRecords,
+    pub wall: Arc<dyn rtdb_effects::WallClock>,
     /// The shard peer front; `None` where the node serves no database of more than one shard (N = 1 holds none).
     pub shard_ports: Option<Arc<dyn ShardPorts>>,
     pub seated_requests: Option<crate::shard_node::forwarded::SeatedRequests>,
     pub flight: Option<Arc<dyn AdapterIngress>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
     pub membership: Arc<crate::membership::Membership>,
+}
+
+impl NodeHandler {
+    async fn admits_shard_member(&self, peer: &Certified) -> Result<bool> {
+        let pool = Pool::new(peer.scope.pool());
+        if &pool == self.node.pool() {
+            return Ok(self.node.admits_pool_node(peer).await);
+        }
+        if !self.records.same_shard_scope(self.node.pool(), &pool).await? {
+            return Ok(false);
+        }
+        let now = crate::wall_millis(self.wall.as_ref());
+        let Some(view) = Membership::published(&self.records, &pool).await? else { return Ok(false) };
+        Ok(matches!(view.by_node(&NodeId::new(peer.node.to_string()), now), MemberStatus::Live(record)
+            if record.writer_key() == Some(peer.key)))
+    }
 }
 
 #[async_trait::async_trait]
@@ -79,7 +98,7 @@ impl Handler for NodeHandler {
 
     async fn admit_shard(&self, peer: &Certified, db_id: DatabaseId, shard: Option<u32>) -> Result<Box<dyn ShardSession>> {
         let ports = self.shard_ports.as_ref().ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_PORT, "This node holds no home of a sharded database"))?;
-        if peer.role == PoolRole::Member && !self.node.admits_pool_node(peer).await {
+        if peer.role == PoolRole::Member && !self.admits_shard_member(peer).await? {
             return Err(super::open_forbidden());
         }
         ports.admit(peer, db_id, shard).await
@@ -88,8 +107,14 @@ impl Handler for NodeHandler {
     fn serves_seat(&self) -> bool { self.seated_requests.is_some() }
 
     async fn serve_seat(&self, peer: &Certified, open: peer::seat::ForwardSeat, stream: &mut NetStream) -> Result<()> {
-        if self.node.admits_pool_node(peer).await && let Some(seated) = &self.seated_requests {
-            return seated.serve(open, stream).await;
+        if let Some(seated) = &self.seated_requests && self.admits_shard_member(peer).await? {
+            let cell = super::own_cell(&peer.scope);
+            let database = Db(open.database.uuid());
+            if peer.scope.pool() == self.node.pool().as_str()
+                || self.records.read_route(&cell, database).await?.is_some_and(|route| route.value.pool.as_str() == peer.scope.pool())
+            {
+                return seated.serve(open, stream).await;
+            }
         }
         peer::seat::write_reply(stream, Err(super::open_forbidden())).await
     }

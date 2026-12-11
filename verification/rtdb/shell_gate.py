@@ -7020,10 +7020,10 @@ class ShellTests(unittest.TestCase):
              "if peer.role == rtdb_identity::PoolRole::Follower {\n        return false;",
              "if peer.role == rtdb_identity::PoolRole::Follower {\n        return true;"),
             ("a follower opens only a read-only shard connection in its own pool",
-             "!own.is_control() && peer.scope.same_pool(own) && (peer.role != PoolRole::Follower || shard.is_none())",
+             "!own.is_control() && !peer.scope.is_control() && peer.scope.cell == own.cell\n        && (peer.role == PoolRole::Member || (peer.scope.same_pool(own) && shard.is_none()))",
              "peer.scope.same_pool(own)"),
             ("a follower opens only a read-only shard connection in its own pool",
-             "!own.is_control() && peer.scope.same_pool(own) && (peer.role != PoolRole::Follower || shard.is_none())",
+             "!own.is_control() && !peer.scope.is_control() && peer.scope.cell == own.cell\n        && (peer.role == PoolRole::Member || (peer.scope.same_pool(own) && shard.is_none()))",
              "!own.is_control() && (peer.role != PoolRole::Follower || shard.is_none())"),
             ("the shard ALPN is offered on the node peer listener",
              "protocols.push(SHARD_ALPN.as_bytes().to_vec());",
@@ -7032,7 +7032,7 @@ class ShellTests(unittest.TestCase):
              "let admitted = if admits_shard(&identity.scope(), &peer, open.shard) {",
              "let admitted = if true {"),
             ("a shard writer certificate names a current pool member before the front checks its seat",
-             "peer.role == PoolRole::Member && !self.node.admits_pool_node(peer).await",
+             "peer.role == PoolRole::Member && !self.admits_shard_member(peer).await?",
              "false"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -9796,6 +9796,36 @@ class ShellTests(unittest.TestCase):
             shell, "no row key or label in an address's access", "pub governed: bool,",
             ("pub governed: bool,\n    pub label: Vec<u8>,",))
 
+    def test_r88_split_seats_and_their_pool_boundaries(self):
+        shell = "r88-split-seat"
+        for law, original, mutants in (
+            ("a split receiver pool shares the source storage domain and class and is Open",
+             "self.records.pool_domain(&pool).await?.as_ref() != Some(domain)",
+             ("false",)),
+            ("a split receiver pool shares the source storage domain and class and is Open",
+             "self.records.pool_class(&pool).await?.as_ref() != Some(class)",
+             ("false",)),
+            ("a split receiver pool shares the source storage domain and class and is Open",
+             "self.records.require_open_route_pool(&self.cell, &pool).await",
+             ("Ok::<(), Anomaly>(())",)),
+            ("the split ranks eligible nodes before recording the receiver pool",
+             'rtdb_value::rendezvous::rank(b"rtdb.shard.split-seat.v1", &key, &candidates, |candidate| candidate.node.as_str())',
+             ("candidates.iter().collect::<Vec<_>>()",)),
+            ("an interrupted split recovers its recorded receiver before it chooses one",
+             "intents.split_receiver(sharded.database, receiver).await?",
+             ("None::<crate::SeatCandidate>",)),
+            ("home records the destination and mirrors it inside the domain before placement",
+             "routes.mirror_seat_hint(&domain, destination, &hint).await?;",
+             ("routes.record_seat_hint(destination, &hint).await?;", "")),
+            ("an admitted shard peer certifies the installed writer's physical pool",
+             "endpoint.owner_pool(shard).await?.is_some_and(|pool| pool.as_str() == peer.scope.pool())",
+             ("true", "endpoint.owner_pool(shard).await?.is_some()")),
+            ("the receiver refuses a previously occupied address before fencing the source",
+             "Ok(_) => return Err(log_anomaly(Refusal::Exists)),",
+             ("Ok(_) => {},",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_shard_database_is_addressed_where_the_hosted_resolver_says_it_lies(self):
         shell = "owner-pool-resolution"
         for law, original, mutants in (
@@ -10170,7 +10200,8 @@ class ShellTests(unittest.TestCase):
             ("a node whose shards run in process follows and reconciles none",
              "shard_front.as_ref().map(|_| rtdb_cell::shard_node::SeatedFollowers::new", "Some(()).map(|_| rtdb_cell::shard_node::SeatedFollowers::new"),
             ("a shard writer re-resolves the node that writes its database at every dial and wakes none",
-             "agent.mover().home_route(self.db_id)", "agent.mover().adapter_writer(self.db_id)"),
+             "impl Dial for RoutedDial {\n    async fn dial(&self) -> io::Result<Box<dyn Duplex>> {\n        let (pool, addr) = self.route.addr_of(self.db_id)",
+             "impl Dial for RoutedDial {\n    async fn dial(&self) -> io::Result<Box<dyn Duplex>> {\n        let (pool, addr) = agent.mover().adapter_writer(self.db_id)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(
@@ -10206,7 +10237,7 @@ class ShellTests(unittest.TestCase):
             ("a node forwarded a request by hint answers Moved with placement unless placement and its running writer both hold the hinted seat",
              "rust/crates/cell/src/shard_node.rs", "SeatReply::Answered(()) if running => SeatReply::Answered(()),", "SeatReply::Answered(()) => SeatReply::Answered(()),"),
             ("the seat journal records the exact intent through the pool's route journal",
-             "rust/crates/cell/src/shard_node.rs", "self.routes.record_seat_hint(&self.pool, &hint).await", "Ok(())"),
+             "rust/crates/cell/src/shard_node.rs", "routes.record_seat_hint(&self.pool, &hint).await?", "Ok(())"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -10218,8 +10249,8 @@ class ShellTests(unittest.TestCase):
             ("placement.is_seated(self.shard, node.as_str())", "owner.epoch == Some(self.seat_epoch)"))
         self.check_rejected_replacements(
             shell, "the edge redirects from an explicit Moved using its placement",
-            "let owner = placement.owner(cell);\n        let destination",
-            ("let owner = ShardPlacement::default().owner(cell);\n        let destination",))
+            "let owner = placement.owner(cell);\n        if let (Some(node), Some(seat_epoch))",
+            ("let owner = ShardPlacement::default().owner(cell);\n        if let (Some(node), Some(seat_epoch))",))
 
     def test_forwarded_seat_requests_cannot_bypass_admission_or_the_authenticated_dial(self):
         shell = "shard-remote-run"
@@ -10233,8 +10264,8 @@ class ShellTests(unittest.TestCase):
             ("SeatReply::Moved { .. } => {},",))
         self.check_rejected_replacements(
             shell, "request-aware ingress uses the seat router and the authenticated dial",
-            "self.dialer.forward_seat(&member, database, seat, place, request,",
-            ("self.dialer.forward_without_authentication(&member, database, seat, place, request,",))
+            "self.dialer.forward_seat(&route.pool, &member, database, seat, place, request,",
+            ("self.dialer.forward_without_authentication(&route.pool, &member, database, seat, place, request,",))
 
     def test_a_seated_start_adopts_its_place_before_it_serves_and_adopt_over_has_a_production_caller(self):
         shell = "seated-adopt"
@@ -14926,7 +14957,7 @@ class ShellTests(unittest.TestCase):
             ('a read follower process hands its pool reads the port to home (SHARD-v2 ix-interface 2)',
              'max_followed, home: Some(home),', ('max_followed, home: None,',)),
             ('a follower dials home as a follower, naming no shard, through the peer front (SHARD-v2 ix-interface 2)',
-             'PeerDial::new(self.dialer.clone(), addr, self.db_id, None).dial().await', ('PeerDial::new(self.dialer.clone(), addr, self.db_id, Some(ShardId(1))).dial().await',)),
+             'PeerDial::new(self.dialer.clone(), addr, pool, self.db_id, None).dial().await', ('PeerDial::new(self.dialer.clone(), addr, pool, self.db_id, Some(ShardId(1))).dial().await',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

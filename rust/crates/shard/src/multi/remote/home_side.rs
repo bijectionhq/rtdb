@@ -500,6 +500,12 @@ impl HomeEndpoint {
 
     pub fn home(&self) -> &Arc<Home> { &self.home }
 
+    /// The physical pool that holds this shard’s installed writer head.
+    pub async fn owner_pool(&self, shard: ShardId) -> Result<Option<logkeeper_contract::PoolId>> {
+        let Some(stream) = self.home.placement().stream_of(shard) else { return Ok(None) };
+        Ok(self.databases.database_log(stream.database()).await?.map(|log| log.db.pool))
+    }
+
     fn ledger(&self) -> std::sync::MutexGuard<'_, Ledger> { self.ledger.lock().unwrap_or_else(|error| error.into_inner()) }
 
     /// Registers the read side of `shard`'s own database `database`, opened here (the shard's writer is elsewhere).

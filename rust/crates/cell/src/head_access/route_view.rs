@@ -184,7 +184,13 @@ impl RouteViewFollower {
         loop {
             let hints = tokio::select! {
                 _ = cancelled.cancelled() => return,
-                hints = routes.seat_hints_in_pool(pool) => hints,
+                hints = async {
+                    let mut hints = routes.seat_hints_in_pool(pool).await?;
+                    if let Some(domain) = self.records.pool_domain(pool).await? {
+                        hints.extend(routes.domain_seat_hints(&domain, pool).await?);
+                    }
+                    Ok::<_, rtdb_value::error::Anomaly>(hints)
+                } => hints,
             };
             match hints {
                 Ok(hints) => self.view.seats.install(pool.clone(), hints),
@@ -249,7 +255,7 @@ mod tests {
         let hint = SeatHint {
             database: Db(uuid::Uuid::from_u128(1)), shard: rtdb_format::log_record::shard::ShardId(1),
             places: vec![rtdb_fold_persisted::history::PlacedRange::Prefixes { start: 10, end: None }],
-            node: NodeId::new("node-a"), seat_epoch: 2,
+            node: NodeId::new("node-a"), seat_epoch: 2, destination: None,
         };
         view.install(pool.clone(), vec![hint.clone()]);
         assert!(waiter.has_changed().unwrap());
@@ -267,7 +273,7 @@ mod tests {
         let hint = SeatHint {
             database: Db(uuid::Uuid::from_u128(1)), shard: rtdb_format::log_record::shard::ShardId(1),
             places: vec![rtdb_fold_persisted::history::PlacedRange::Prefixes { start: 10, end: None }],
-            node: NodeId::new("remote"), seat_epoch: 2,
+            node: NodeId::new("remote"), seat_epoch: 2, destination: None,
         };
         records.seat_routes().record_seat_hint(&pool, &hint).await.unwrap();
         let view = Arc::new(RouteView::default());

@@ -3426,3 +3426,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   The scan refuses retryably on an unexplained read failure, missing key evidence or unsettled recovery copy.
 - maps-to: R87 §8(b).1, SHARD-v2 R37 and R56 X12, `spec/shard.allium` `AFirstPlaceFollowsHomesRegistrationScan`, `verification/tla/FirstSplitStagedRetirement.tla`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_first_split_scan_skips_only_proven_retired` and `tlc-first-split-staged-retirement-skip-on-read-error`.
+
+## R88 split receiver authority (SHARD-v2 §2, §7)
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{sharded.rs,remote/seat_intents.rs,own/own_db.rs}`, `rust/crates/cell/src/shard_node.rs`, `rust/crates/host/src/shard_front.rs`.
+- obligation: Preserve the unique installed seat and adoption correspondence across the durable intent, Place, source end and destination head.
+- maps-to: RTDB.Multi.CopiedTail, shard-remote-run, r88-split-seat.
+- mutation-controls: skip Open, pool class or PoolDomain, skip the domain mirror, select again after a durable intent, or trust a peer with a different physical pool.

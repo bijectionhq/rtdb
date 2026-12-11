@@ -112,7 +112,7 @@
         "a follower certificate is a follower and may not name a shard": "\\(PoolRole::Follower, None\\) => Ok\\(CallerRole::Follower\\),\\s*\\(PoolRole::Follower, Some\\(_\\)\\) => Err",
         "a member is a shard's writer only where the placement seats this node": "if placement\\.is_seated\\(shard, node\\) \\{\\s*Ok\\(CallerRole::Shard\\(shard\\)\\)",
         "a member's claim is checked against home's placement": "placement\\.stream_of\\(shard\\)",
-        "a node admits a shard peer only to a home its writer opened, waking a parked one first": "async fn endpoint_or_wake\\([^\\n]*\\{\\s*let wake = self\\.wake\\.get\\(\\)\\.ok_or_else\\(no_home\\)\\?;\\s*let hold = wake\\.hold\\(db_id\\)\\.await\\?;\\s*let endpoint = self\\.endpoint\\(db_id\\)\\.ok_or_else\\(no_home\\)\\?;\\s*Ok\\(\\(endpoint, hold\\)\\)[\\s\\S]*?async fn admit\\([^\\n]*\\{\\s*let \\(endpoint, hold\\) = self\\.endpoint_or_wake\\(db_id\\)\\.await\\?;\\s*let role = caller_role\\(peer, shard, &endpoint\\)\\?;\\s*Ok\\(Box::new\\(Session \\{ endpoint, role, _hold: hold \\}\\)\\)",
+        "a node admits a shard peer only to a home its writer opened, waking a parked one first": "async fn endpoint_or_wake\\([^\\n]*\\{\\s*let wake = self\\.wake\\.get\\(\\)\\.ok_or_else\\(no_home\\)\\?;\\s*let hold = wake\\.hold\\(db_id\\)\\.await\\?;\\s*let endpoint = self\\.endpoint\\(db_id\\)\\.ok_or_else\\(no_home\\)\\?;\\s*Ok\\(\\(endpoint, hold\\)\\)[\\s\\S]*?async fn admit\\([^\\n]*\\{\\s*let \\(endpoint, hold\\) = self\\.endpoint_or_wake\\(db_id\\)\\.await\\?;\\s*let role = caller_role\\(peer, shard, &endpoint\\)\\?;[\\s\\S]*?Ok\\(Box::new\\(Session \\{ endpoint, role, _hold: hold \\}\\)\\)",
         "an unseated member is a follower and never reaches a call that writes, adopts, publishes or grants (SHARD-v2 ix-interface 2)": "\\(PoolRole::Member, None\\) => Ok\\(CallerRole::Follower\\),"
       },
       "forbid": {
@@ -126,7 +126,7 @@
       ],
       "require": {
         "a follower is refused every one-shot cell act": "pub fn admits\\(own: &PoolAddress, peer: &Certified, request: &Request\\) -> bool \\{\\s*if peer\\.role == rtdb_identity::PoolRole::Follower \\{\\s*return false;",
-        "a follower opens only a read-only shard connection in its own pool": "fn admits_shard\\(own: &PoolAddress, peer: &Certified, shard: Option<u32>\\) -> bool \\{\\s*!own\\.is_control\\(\\) && peer\\.scope\\.same_pool\\(own\\) && \\(peer\\.role != PoolRole::Follower \\|\\| shard\\.is_none\\(\\)\\)",
+        "a follower opens only a read-only shard connection in its own pool": "fn admits_shard\\(own: &PoolAddress, peer: &Certified, shard: Option<u32>\\) -> bool \\{\\s*!own\\.is_control\\(\\) && !peer\\.scope\\.is_control\\(\\) && peer\\.scope\\.cell == own\\.cell\\s*&& \\(peer\\.role == PoolRole::Member \\|\\| \\(peer\\.scope\\.same_pool\\(own\\) && shard\\.is_none\\(\\)\\)\\)",
         "the shard ALPN is offered on the node peer listener": "if handler\\.serves_shard\\(\\) \\{\\s*protocols\\.push\\(SHARD_ALPN\\.as_bytes\\(\\)\\.to_vec\\(\\)\\);",
         "the shard ALPN passes only an admitted certificate to the shard handler": "Some\\(SHARD_ALPN\\) => \\{\\s*let open: ShardOpen = read_open\\([^;]+;\\s*let admitted = if admits_shard\\(&identity\\.scope\\(\\), &peer, open\\.shard\\) \\{\\s*handler\\.admit_shard\\(&peer, open\\.db_id, open\\.shard\\)\\.await"
       },
@@ -184,7 +184,7 @@
         "rust/crates/cell/src/peer/node.rs"
       ],
       "require": {
-        "a shard writer certificate names a current pool member before the front checks its seat": "if peer\\.role == PoolRole::Member && !self\\.node\\.admits_pool_node\\(peer\\)\\.await \\{\\s*return Err\\(super::open_forbidden\\(\\)\\);\\s*\\}\\s*ports\\.admit\\(peer, db_id, shard\\)\\.await"
+        "a shard writer certificate names a current pool member before the front checks its seat": "if peer\\.role == PoolRole::Member && !self\\.admits_shard_member\\(peer\\)\\.await\\? \\{\\s*return Err\\(super::open_forbidden\\(\\)\\);\\s*\\}\\s*ports\\.admit\\(peer, db_id, shard\\)\\.await"
       }
     }
   ]

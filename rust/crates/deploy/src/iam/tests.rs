@@ -73,6 +73,16 @@ fn ingress_reads_only_advisory_seat_hints_and_nodes_write_only_their_own_pool() 
 }
 
 #[test]
+fn r88_seat_discovery_lists_pool_names_and_mirrors_within_the_storage_domain() {
+    let family = ControlFamily::DomainSeatHint.declaration();
+    assert_eq!(family.scope_kind(), ScopeKind::Domain);
+    assert_eq!(family.write_discipline(), WriteDiscipline::CreateThenDelete);
+    assert_eq!(grant(Principal::Node, family.grant_class()).write, Some((Write::Conditional, Reach::Scope)));
+    assert_eq!(grant(Principal::Ingress, family.grant_class()).read, None);
+    assert!(terraform_template(Root::Pool).contains("NodeShardPoolDiscovery"));
+}
+
+#[test]
 fn every_control_family_class_is_rendered_under_its_own_scope_kind() {
     for family in ControlFamily::ALL {
         let declaration = family.declaration();

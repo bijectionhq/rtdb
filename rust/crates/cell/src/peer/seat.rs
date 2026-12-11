@@ -6,6 +6,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::transaction::AnchoredRequest;
 use rtdb_identity::{Certified, PoolAddress, PoolRole};
 use rtdb_net::{NetStream, timeout};
+use rtdb_store::register::Pool;
 use rtdb_tx::transact::{Receipt, peer as codec};
 use rtdb_value::{
     coord::DatabaseId,
@@ -47,19 +48,19 @@ pub(crate) enum SeatAnswer {
 }
 
 pub(super) fn admits(own: &PoolAddress, peer: &Certified) -> bool {
-    peer.role == PoolRole::Member && !own.is_control() && peer.scope.same_pool(own)
+    peer.role == PoolRole::Member && !own.is_control() && !peer.scope.is_control() && peer.scope.cell == own.cell
 }
 
 impl Dialer {
     /// Certifies the exact member before disclosing the already admitted request or its authority.
     pub async fn forward_seat(
-        &self, member: &Candidate, database: DatabaseId, seat: ForwardedSeat, place: Place,
+        &self, pool: &Pool, member: &Candidate, database: DatabaseId, seat: ForwardedSeat, place: Place,
         request: &AnchoredRequest, memory: &Arc<MemoryBudget>,
     ) -> Result<SeatReply<Receipt>> {
         let addr = member.record.addr();
         let (mut stream, peer) = self.dial_alpn(addr, ALPN).await?;
         if peer.role != PoolRole::Member
-            || !peer.scope.same_pool(&self.identity().scope())
+            || peer.scope.pool() != pool.as_str()
             || peer.node.to_string() != member.record.node.as_str()
             || member.record.writer_key() != Some(peer.key)
         {

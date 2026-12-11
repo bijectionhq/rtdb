@@ -589,3 +589,9 @@ entity AnchorAtCut {
 -- R84 RC7: ShardSuccession max-joins the surviving home's fence register and the recovered owner's head register.
 -- A composed D′ birth max-joins surviving root registers, including roots whose row ownership lies outside C.
 -- In both paths the new incarnation starts unconfirmed, while the D′ birth also owes enrollment.
+
+-- A hosted split ranks live undrained nodes from Open pools in the source pool’s class and PoolDomain.
+-- The selected pool is durable in home’s exact seat intent and in the destination’s domain journal before the Place commits.
+-- The selected node uses its authenticated pool to install the receiver head, continuing the bootstrap database through Logkeeper’s live move when the pools differ.
+-- A restarted receiver resumes the recorded live move and only begins serving after it adopts the Place.
+-- A peer speaking for the placed shard presents a current member certificate from the pool of the installed owner head.

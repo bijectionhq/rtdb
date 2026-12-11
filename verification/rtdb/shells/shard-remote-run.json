@@ -98,7 +98,7 @@
       ],
       "require": {
         "the receiving seat checks the anchor owner node and epoch before admitting": "if owner\\.shard == self\\.shard && owner\\.epoch == Some\\(self\\.seat_epoch\\) && placement\\.is_seated\\(self\\.shard, node\\.as_str\\(\\)\\)",
-        "the edge redirects from an explicit Moved using its placement": "let SeatReply::Moved \\{ placement \\} = first else \\{ return Ok\\(first\\); \\};\\s*let owner = placement\\.owner\\(cell\\);"
+        "the edge redirects from an explicit Moved using its placement": "let SeatReply::Moved \\{ placement \\} = first else \\{ return Ok\\(first\\) \\};\\s*let owner = placement\\.owner\\(cell\\);\\s*if let \\(Some\\(node\\), Some\\(seat_epoch\\)\\) = \\(placement\\.seat_of\\(owner\\.shard\\), owner\\.epoch\\)"
       }
     },
     {
@@ -115,7 +115,7 @@
         "rust/crates/host/src/shard_front.rs"
       ],
       "require": {
-        "a shard writer re-resolves the node that writes its database at every dial and wakes none": "home_route\\(self\\.db_id\\)"
+        "a shard writer re-resolves the node that writes its database at every dial and wakes none": "impl Dial for RoutedDial[\\s\\S]*?self\\.route\\.addr_of\\(self\\.db_id\\)\\.await[^;]+;\\s*PeerDial::new\\(self\\.dialer\\.clone\\(\\), addr, pool, self\\.db_id, Some\\(self\\.shard\\)\\)\\.dial\\(\\)\\.await"
       }
     },
     {
@@ -157,7 +157,7 @@
       ],
       "require": {
         "a node forwarded a request by hint answers Moved with placement unless placement and its running writer both hold the hinted seat": "SeatReply::Answered\\(\\(\\)\\)\\s*if\\s*running\\s*=>\\s*SeatReply::Answered\\(\\(\\)\\),\\s*SeatReply::Answered\\(\\(\\)\\)\\s*=>\\s*SeatReply::Moved\\s*\\{\\s*placement:\\s*Box::new\\(placement\\)\\s*\\}",
-        "the seat journal records the exact intent through the pool's route journal": "self\\.routes\\.record_seat_hint\\(&self\\.pool,\\s*&hint\\)\\.await"
+        "the seat journal records the exact intent through the pool's route journal": "routes\\.record_seat_hint\\(&self\\.pool,\\s*&hint\\)\\.await\\?"
       }
     },
     {
@@ -173,7 +173,7 @@
         "rust/crates/host/src/seat_requests.rs"
       ],
       "require": {
-        "request-aware ingress uses the seat router and the authenticated dial": "self\\.ingress\\.forward_by_hint\\(pool, database, place\\.anchor_cell\\(\\),[\\s\\S]*?self\\.dialer\\.forward_seat\\(&member, database, seat, place, request,"
+        "request-aware ingress uses the seat router and the authenticated dial": "self\\.ingress\\.forward_by_hint\\(pool, database, place\\.anchor_cell\\(\\),[\\s\\S]*?self\\.dialer\\.forward_seat\\(&route\\.pool, &member, database, seat, place, request,"
       }
     }
   ]

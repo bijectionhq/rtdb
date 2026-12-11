@@ -599,10 +599,11 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
                 ports.plane = Some(Arc::new(rtdb_shard::ShardPlane {
                     node: Some(node_id.as_str().to_owned()),
                     serving: Some(Arc::clone(front) as Arc<dyn rtdb_shard::ShardServing>),
-                    seat_intents: Some(rtdb_cell::shard_node::PoolSeatIntents::new(settings.registers.control_records().seat_routes(), pool.clone())
+                    seat_intents: Some(rtdb_cell::shard_node::PoolSeatIntents::new(settings.registers.control_records(), rtdb_cell::peer::own_cell(&settings.identity.scope()), pool.clone())
                         as Arc<dyn rtdb_shard::SeatIntents>),
                     seat_candidates: Some(rtdb_cell::shard_node::PoolSeatCandidates::new(
-                        Arc::clone(&membership), pool.clone(), Arc::clone(effects.wall()),
+                        Arc::clone(&membership), settings.registers.control_records(),
+                        rtdb_cell::peer::own_cell(&settings.identity.scope()), pool.clone(), Arc::clone(effects.wall()),
                     ) as Arc<dyn rtdb_shard::SeatCandidates>),
                 }));
             }
@@ -619,18 +620,18 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         let databases = rtdb_cell::databases::writer_databases(opener, collection, jobs, Arc::clone(&membership));
         // SHARD-v2 ix-interface 2: this node's followed handles of a database with placed shards hold a port to its home, dialed as a
         // pool member naming no shard, which home serves the follower calls alone. Only a node that serves remote shards has one.
+        let home_route = Arc::new(rtdb_cell::pool_reads::HomeRoute::new(
+            pool.clone(), own_log, settings.registers.control_records(), Arc::clone(effects.wall()),
+        ));
         let follower_home: Option<Arc<dyn rtdb_cell::pool_reads::FollowerHome>> = match &shard_front {
             Some(_) => {
-                let route = Arc::new(rtdb_cell::pool_reads::HomeRoute::new(
-                    pool.clone(), own_log.clone(), settings.registers.control_records(), Arc::clone(effects.wall()),
-                ));
                 let dialer = rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), SHARD_DIAL_WITHIN, Arc::clone(effects.wall()))?;
-                Some(Arc::new(crate::shard_front::FollowerPorts::new(route, dialer)))
+                Some(Arc::new(crate::shard_front::FollowerPorts::new(Arc::clone(&home_route), dialer)))
             }
             None => None,
         };
         let seated = shard_front.as_ref().map(|_| rtdb_cell::shard_node::SeatedFollowers::new(
-            pool.clone(), own_log, databases.opener().clone(), settings.registers.control_records().seat_routes(), settings.heads.access().seat_view(),
+            pool.clone(), home_route, databases.opener().clone(), settings.registers.control_records(), settings.heads.access().seat_view(),
             follower_home.clone(),
         ));
         settings.heads.attach_sealed_changes_reader(rtdb_cell::head_access::SealedChangesReader::new(
@@ -761,7 +762,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let shard_node = match seated {
         Some(followers) => {
             let dialer = rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), SHARD_DIAL_WITHIN, Arc::clone(effects.wall()))?;
-            let home = Arc::new(crate::shard_front::PeerHome::new(Arc::downgrade(&agent), dialer));
+            let home = Arc::new(crate::shard_front::PeerHome::new(Arc::clone(followers.home_route()), dialer));
             let host = Arc::new(rtdb_cell::shard_node::NodeSeatedHost::new(Arc::clone(&followers), home));
             let node = rtdb_cell::shard_node::NodeShards::new(settings.identity.node().to_string(), host, followers);
             let (running, monotonic, cancellation) = (Arc::clone(&node), Arc::clone(effects.monotonic()), cancellation.clone());
@@ -774,7 +775,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let seated_requests = shard_node.as_ref().map(|node| rtdb_cell::shard_node::forwarded::SeatedRequests::new(
         Arc::clone(node), shard_buffers, Arc::clone(&settings.memory), Arc::clone(effects.monotonic()),
     ));
-    let handler = Arc::new(NodeHandler { node: agent.clone(), shard_ports, seated_requests, flight: flight.map(|flight| flight as Arc<dyn AdapterIngress>), roots_rotated, membership });
+    let handler = Arc::new(NodeHandler { node: agent.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()), shard_ports, seated_requests, flight: flight.map(|flight| flight as Arc<dyn AdapterIngress>), roots_rotated, membership });
     driver.spawn(rtdb_cell::peer::serve(peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     {
         let agent = Arc::clone(&agent);

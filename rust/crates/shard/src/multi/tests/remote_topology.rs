@@ -252,7 +252,9 @@ impl Journal {
 
 #[async_trait::async_trait]
 impl crate::SeatIntents for Journal {
-    async fn record(&self, database: Uuid, shard: ShardId, places: Vec<rtdb_fold_persisted::history::PlacedRange>, node: &str, seat_epoch: u64) -> Result<()> {
+    async fn split_receiver(&self, _: Uuid, _: ShardId) -> Result<Option<crate::SeatCandidate>> { Ok(None) }
+
+    async fn record(&self, database: Uuid, shard: ShardId, places: Vec<rtdb_fold_persisted::history::PlacedRange>, node: &str, seat_epoch: u64, _pool: Option<&rtdb_store::register::Pool>) -> Result<()> {
         if self.refuse.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "the journal refuses".to_owned()));
         }
@@ -271,7 +273,7 @@ async fn a_remote_split_records_the_seat_intent_before_its_place() {
     let (giver, receiver) = (ShardId(1), ShardId(2));
     prepare_own(&loopback.database.home, receiver, &*loopback.shards(), HOME_DATABASE).await.unwrap();
     let journal = Journal::new(&loopback.database.home);
-    let seating = || Some(crate::Seating { intents: &*journal as &dyn crate::SeatIntents, database: HOME_DATABASE });
+    let seating = || Some(crate::Seating { intents: &*journal as &dyn crate::SeatIntents, database: HOME_DATABASE, pool: None });
     let log = loopback.database.log.as_ref();
 
     journal.refuse.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -303,7 +305,7 @@ async fn a_remote_failover_records_the_successor_seat_intent_before_its_fence() 
     one.transact(&[delete(b"a", ONE)]).await;
     let nodes = vec!["a".to_owned(), "b".to_owned()];
     let journal = Journal::new(&loopback.database.home);
-    let seating = || Some(crate::Seating { intents: &*journal as &dyn crate::SeatIntents, database: HOME_DATABASE });
+    let seating = || Some(crate::Seating { intents: &*journal as &dyn crate::SeatIntents, database: HOME_DATABASE, pool: None });
 
     journal.refuse.store(true, std::sync::atomic::Ordering::SeqCst);
     assert!(fail_over_remote(&loopback.database.home, &*loopback.shards(), loopback.database_of(1), shard, 1, &nodes, "a", seating()).await.is_err());
@@ -691,7 +693,7 @@ async fn the_failed_node_is_never_chosen_and_no_candidate_fails_nothing_over() {
     let mut one = loopback.database.writer_on(shard, 1, Arc::clone(&ports[&shard]) as Arc<dyn ShardPort>).await;
     one.transact(&[delete(b"a", ONE)]).await;
     let journal = Journal::new(&loopback.database.home);
-    let seating = || Some(crate::Seating { intents: &*journal as &dyn crate::SeatIntents, database: HOME_DATABASE });
+    let seating = || Some(crate::Seating { intents: &*journal as &dyn crate::SeatIntents, database: HOME_DATABASE, pool: None });
     for alone in [Vec::new(), vec!["a".to_owned()]] {
         let refused = fail_over_remote(&loopback.database.home, &*loopback.shards(), loopback.database_of(1), shard, 1, &alone, "a", seating())
             .await.unwrap_err();

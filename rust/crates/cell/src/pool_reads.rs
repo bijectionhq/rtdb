@@ -17,6 +17,7 @@ use std::sync::{Arc, OnceLock};
 
 use rtdb_database::{DatabaseHandle, ReplicaRead};
 use crate::followers::Followers;
+use crate::membership::{MemberStatus, Membership};
 use rtdb_database::attached::TenantAccess;
 use crate::records::{NameRecord};
 use crate::registers::Registers;
@@ -141,13 +142,36 @@ impl HomeRoute {
         Self { pool, log, records, wall }
     }
 
-    /// The peer address of the node that writes `db_id` now, `None` where no live node advertises it.
-    pub async fn addr_of(&self, db_id: DatabaseId) -> Result<Option<String>> {
-        let head = self.log.database(db_id.uuid()).head().await.map_err(log_error)?;
+    /// The physical address of home, read through this node’s own authenticated Logkeeper client.
+    pub(crate) async fn address_of(&self, db_id: DatabaseId) -> Result<(Pool, PoolLog)> {
+        let cell = Cell::new(self.log.scope.cell.as_str());
+        let pool = self.records.read_route(&cell, Db(db_id.uuid())).await?
+            .map_or_else(|| self.pool.clone(), |route| route.value.pool);
+        if !self.records.same_shard_scope(&self.pool, &pool).await? {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "Home lies outside the shard seat's class or storage domain"));
+        }
+        let mut log = self.log.clone();
+        log.scope.pool = logkeeper_contract::PoolId::new(pool.as_str()).ok_or_else(||
+            Anomaly::from_code(crate::errors::POOL, "The home route has an invalid pool name"))?;
+        Ok((pool, log))
+    }
+
+    /// The peer address and pool of the node that writes `db_id` now.
+    pub async fn addr_of(&self, db_id: DatabaseId) -> Result<Option<(Pool, String)>> {
+        let (pool, log) = self.address_of(db_id).await?;
+        let head = log.database(db_id.uuid()).head().await.map_err(log_error)?;
         let logkeeper_contract::Head::Hot { writer, .. } = head.value else { return Ok(None) };
         let now = crate::wall_millis(self.wall.as_ref());
-        let record = self.records.member_by_writer(&self.pool, writer, now).await?;
-        Ok(record.filter(|record| record.is_node()).map(|record| record.addr().to_owned()))
+        let record = if pool == self.pool {
+            self.records.member_by_writer(&pool, writer, now).await?
+        } else {
+            let Some(view) = Membership::published(&self.records, &pool).await? else { return Ok(None) };
+            match view.by_writer_key(writer, now) {
+                MemberStatus::Live(record) => Some(record),
+                _ => None,
+            }
+        };
+        Ok(record.filter(|record| record.is_node()).map(|record| (pool, record.addr().to_owned())))
     }
 }
 
