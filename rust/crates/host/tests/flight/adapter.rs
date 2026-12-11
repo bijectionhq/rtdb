@@ -1753,7 +1753,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let definition = definition();
         let mut mutations = vec![proto::mutation::Op::Define(rtdb_adapter_api::typed::definition_to_wire(&definition, None))];
         mutations.extend((0..rows.len()).map(|index| proto::mutation::Op::Put(proto::Put {
-            table: Some(table()), row: u32::try_from(index).unwrap(), terms: vec![],
+            table: Some(table()), row: u32::try_from(index).unwrap(), terms: vec![], generation_unit: None,
         })));
         let encoded = typed_rows::encode(&definition, rows, None).unwrap();
         submit(retry, mutations, vec![proto::TableRows { table: Some(table()), arrow_ipc: encoded }])
@@ -1761,7 +1761,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
     fn erase(retry: u8, units: &[&[u8]]) -> proto::SubmitRequest {
         submit(retry, vec![proto::mutation::Op::Erase(proto::EraseUnits {
-            units: units.iter().map(|unit| Bytes::copy_from_slice(unit)).collect(),
+            generation_units: vec![], units: units.iter().map(|unit| Bytes::copy_from_slice(unit)).collect(),
             permit_digest: vec![7; 32].into(),
             hold: None,
         })], vec![])
@@ -1930,7 +1930,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let def = definition();
         let row_at = |place: &[u8], id: &[u8]| Row { place: place.to_vec(), units: Default::default(), ..row(id, b"") };
         let puts = |retry, rows: &[Row]| submit(retry, (0..rows.len()).map(|row| proto::mutation::Op::Put(proto::Put {
-            table: Some(table()), row: row as u32, terms: vec![],
+            table: Some(table()), row: row as u32, terms: vec![], generation_unit: None,
         })).collect(), vec![proto::TableRows { table: Some(table()), arrow_ipc: typed_rows::encode(&def, rows, None).unwrap() }]);
         assert!(matches!(send(&mut client, define_and_put(1, &[row_at(b"a", b"old"), row_at(b"b", b"live")])).await,
             submit_reply::Outcome::Applied(_)));
@@ -2027,7 +2027,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             lease_until_micros: None,
             part: Some(proto::PublicationPart {
                 mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Put(proto::Put {
-                    table: Some(table()), row: 0, terms: vec![],
+                    table: Some(table()), row: 0, terms: vec![], generation_unit: None,
                 })) }],
                 rows: vec![proto::TableRows { table: Some(table()), arrow_ipc: typed_rows::encode(&definition(), &[row], None).unwrap() }],
                 ..Default::default()

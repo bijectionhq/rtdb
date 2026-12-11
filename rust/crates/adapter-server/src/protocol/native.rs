@@ -550,6 +550,12 @@ fn permit(digest: &[u8]) -> Result<[u8; 32], Status> {
     digest.try_into().map_err(|_| invalid_request_status("adapter permit digest must be 32 bytes"))
 }
 
+fn generation_unit(unit: &proto::GenerationUnit) -> Result<Vec<u8>, Status> {
+    let protection = unit.protection.as_ref().try_into()
+        .map_err(|_| invalid_request_status("a generation unit's protection identity must be 32 bytes"))?;
+    Ok(rtdb_value::unit_digest::GenerationUnit { protection, generation: unit.generation }.to_unit())
+}
+
 /// The put of the row at `put.row` of its table's rows, its commit terms over the row's own values.
 fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, Vec<SubmitRow>>) -> Result<tx::Mutation, Status> {
     use proto::commit_term::Term;
@@ -559,6 +565,9 @@ fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, Vec<SubmitRow>>) -> Re
     let row = rows.get(&table).and_then(|rows| rows.get(put.row as usize))
         .ok_or_else(|| invalid_request_status("a put names a missing typed row"))?;
     let mut put_row = row.put();
+    if let Some(unit) = &put.generation_unit {
+        put_row.units.insert(generation_unit(unit)?);
+    }
     for term in &put.terms {
         let plus = match term.term.as_ref().ok_or_else(|| invalid_request_status("missing commit term"))? {
             Term::CommitTimePlusMicros(plus) => Some(*plus),
@@ -661,7 +670,8 @@ fn lower_mutations(
             Some(Op::Retract(retract)) => Ok(lower_retract(retract)?),
             Some(Op::Add(add)) => Ok(tx::Mutation::Add(lower_add(add)?)),
             Some(Op::Erase(erase)) => Ok(tx::Mutation::Erase(tx::EraseUnits {
-                units: erase.units.iter().map(|unit| unit.to_vec()).collect(),
+                units: erase.units.iter().map(|unit| Ok(unit.to_vec()))
+                    .chain(erase.generation_units.iter().map(generation_unit)).collect::<Result<_, Status>>()?,
                 permit: permit(&erase.permit_digest)?,
                 hold: erase.hold.as_ref().map(lower_hold).transpose()?,
             })),
@@ -752,7 +762,7 @@ mod tests {
             reservation_ticket: Some(proto::ReservationTicket { database_id: to_wire(database), sequence: 3, lapse_micros: Some(7) }),
             reader_scope_token: Some(Bytes::from_static(&[11; 32])),
             mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
-                units: vec![Bytes::from_static(b"tenant")], permit_digest: Bytes::from_static(&[9; 32]), hold: None,
+                generation_units: vec![], units: vec![Bytes::from_static(b"tenant")], permit_digest: Bytes::from_static(&[9; 32]), hold: None,
             })) }],
             ..Default::default()
         };
@@ -796,10 +806,11 @@ mod tests {
         let def = TableDef {
             table: table.clone(), columns: vec![], indexes: vec![], valid_time: true, expires: true, place_by: None,
         };
+        let generation = rtdb_value::unit_digest::GenerationUnit { protection: [8; 32], generation: 2 };
         let make_put = |table: &TableName, id: &[u8], data, valid_from, valid_to| tx::Mutation::Put {
             table: table.clone(),
             row: tx::PutRow {
-                id: id.to_vec(), place: b"home".to_vec(), units: [b"unit".to_vec()].into(),
+                id: id.to_vec(), place: b"home".to_vec(), units: [b"unit".to_vec(), generation.to_unit()].into(),
                 valid_from, valid_to,
                 expires: Some(tx::Instant::CommitTime { plus_micros: 5 }),
                 columns: [
@@ -843,6 +854,7 @@ mod tests {
                         lease: StageLease { owner: b"builder".to_vec(), expires_at_micros: 120 },
                     },
                     tx::Mutation::Add(bounded.clone()),
+                    tx::Mutation::Erase(tx::EraseUnits { units: [generation.to_unit()].into(), permit: [9; 32], hold: None }),
                 ],
                 alternative: Some(tx::Alternative {
                     condition,

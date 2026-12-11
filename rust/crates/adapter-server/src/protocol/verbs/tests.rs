@@ -898,7 +898,7 @@ fn unchanged(place: &'static [u8], since: u64) -> proto::Guard {
 
 fn items_put(row: u32) -> proto::Mutation {
     proto::Mutation {
-        op: Some(proto::mutation::Op::Put(proto::Put { table: Some(items()), row, terms: vec![] })),
+        op: Some(proto::mutation::Op::Put(proto::Put { table: Some(items()), row, terms: vec![], generation_unit: None })),
     }
 }
 
@@ -2057,7 +2057,7 @@ fn submit_with_rows(bodies: &[usize]) -> proto::SubmitRequest {
 fn app_items_put(row: u32) -> proto::Mutation {
     proto::Mutation {
         op: Some(proto::mutation::Op::Put(proto::Put {
-            table: Some(proto::Table { schema: "app".into(), name: "items".into() }), row, terms: vec![],
+            table: Some(proto::Table { schema: "app".into(), name: "items".into() }), row, terms: vec![], generation_unit: None,
         })),
     }
 }
@@ -3344,7 +3344,7 @@ fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker() {
 fn a_submit_erases_only_iff_its_lowered_branches_have_a_mutation_every_one_an_erase_and_its_condition_adds_nothing() {
     let erase = || proto::Mutation {
         op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
-            units: vec![Bytes::from_static(b"subject")], permit_digest: Bytes::from_static(&[7; 32]), hold: None,
+            generation_units: vec![], units: vec![Bytes::from_static(b"subject")], permit_digest: Bytes::from_static(&[7; 32]), hold: None,
         })),
     };
     let delete = || proto::Mutation {

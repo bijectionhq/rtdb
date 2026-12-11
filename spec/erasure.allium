@@ -264,6 +264,10 @@ rule ErasedUnitsStayClosed {
     -- reserved xt.erased_units table keyed by a domain-separated SHA-256 digest of the unit, so no plaintext unit is
     -- stored.
     -- No transaction writes the xt schema, so only an erase by unit closes a unit.
+    -- A put may attach one protection generation in addition to its 64 ordinary units.
+    -- Its exact unit is the fixed tag, 32-byte protection identity and big-endian generation concatenated, so two generations of one protection identity have unequal unit bytes.
+    -- Resealing writes a whole replacement row with the successor attachment, and an erase of the old attachment leaves that successor live unless another one of its units is closed.
+    -- A fork and a restore keep the version's original attachment and inherit the family mask.
     -- Every decision that lands a row reads, for each unit the row's units cell names, that unit's marker at the head it
     -- decides at, its own writes included: one point read per unit, never a scan.
     -- A unit whose marker holds a version there is closed, and the write is refused Erased naming the unit: a typed

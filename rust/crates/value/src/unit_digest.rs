@@ -3,6 +3,28 @@ use std::collections::BTreeSet;
 use crate::id::EntityId;
 use sha2::{Digest, Sha256};
 
+/// One generation of a caller-assigned protection identity.
+/// The byte representation is injective and travels in the ordinary row unit set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GenerationUnit {
+    pub protection: [u8; 32],
+    pub generation: u64,
+}
+
+impl GenerationUnit {
+    const DOMAIN: &[u8] = b"rtdb.generation-unit.v1\0";
+
+    pub fn to_unit(self) -> Vec<u8> {
+        [Self::DOMAIN, &self.protection, &self.generation.to_be_bytes()].concat()
+    }
+
+    pub fn from_unit(unit: &[u8]) -> Option<Self> {
+        let body: &[u8; 40] = unit.strip_prefix(Self::DOMAIN)?.try_into().ok()?;
+        let (protection, generation) = body.split_at(32);
+        Some(Self { protection: protection.try_into().ok()?, generation: u64::from_be_bytes(generation.try_into().ok()?) })
+    }
+}
+
 /// The domain-separated SHA-256 of an erased unit: what the marker row, the erase's global record and every shard's
 /// ledger name a closed unit by, so no store keeps a plaintext unit once the erase is purged. One shape for every
 /// carrier of an erased-unit list.
@@ -48,6 +70,17 @@ impl ProtectedUnits {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_generation_unit_keeps_the_protection_identity_and_generation_distinct() {
+        let old = GenerationUnit { protection: [9; 32], generation: 1 };
+        let successor = GenerationUnit { generation: 2, ..old };
+        let different_protection = GenerationUnit { protection: [8; 32], ..old };
+        assert_eq!(GenerationUnit::from_unit(&old.to_unit()), Some(old));
+        assert_ne!(old.to_unit(), successor.to_unit());
+        assert_ne!(old.to_unit(), different_protection.to_unit());
+        assert_eq!(GenerationUnit::from_unit(&old.to_unit()[..40]), None);
+    }
 
     #[test]
     fn protected_units_are_never_empty_and_intersect_only_their_own() {

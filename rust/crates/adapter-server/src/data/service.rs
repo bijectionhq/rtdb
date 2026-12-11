@@ -1524,7 +1524,7 @@ mod tests {
             retry_key: bytes::Bytes::from_static(&[5; 16]),
             mutations: vec![proto::Mutation {
                 op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
-                    units: vec![bytes::Bytes::from_static(b"subject")],
+                    generation_units: vec![], units: vec![bytes::Bytes::from_static(b"subject")],
                     permit_digest: bytes::Bytes::from_static(&[7; 32]),
                     hold: None,
                 })),

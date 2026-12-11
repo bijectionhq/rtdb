@@ -8,7 +8,7 @@ use rtdb_typed::{
     submit::{BoundedAdd, Condition, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
 };
 use rtdb_typed::submit::reaction::{KeyHashRange, ReactionInterest, ReactionMutation, reaction_id};
-use rtdb_value::{coord::{DatabaseId, LogId, Version}, place::Selector};
+use rtdb_value::{coord::{DatabaseId, LogId, Version}, place::Selector, unit_digest::GenerationUnit};
 use tonic::Status;
 
 use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, SpeculativeGeneration, speculative_generation_to_wire, stage_to_wire, table_to_wire};
@@ -153,6 +153,10 @@ pub fn submit_to_wire(
     })
 }
 
+fn generation_unit_to_wire(unit: GenerationUnit) -> proto::GenerationUnit {
+    proto::GenerationUnit { protection: Bytes::copy_from_slice(&unit.protection), generation: unit.generation }
+}
+
 fn mutations_to_wire<'a>(
     mutations: &'a [Mutation], puts: &mut BTreeMap<&'a TableName, Vec<rows::SubmitRow>>,
 ) -> Result<Vec<proto::Mutation>, Status> {
@@ -173,14 +177,22 @@ fn mutations_to_wire<'a>(
             Mutation::Put { table, row } => {
                 let rows = puts.entry(table).or_default();
                 let ordinal = u32::try_from(rows.len()).map_err(|_| invalid("a submit has too many puts in one table"))?;
+                let mut generations = row.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit));
+                let generation_unit = generations.next().map(generation_unit_to_wire);
+                if generations.next().is_some() {
+                    return Err(invalid("a put admits one generation unit"));
+                }
                 let (row, terms) = put_image(row)?;
                 rows.push(row);
-                Op::Put(proto::Put { table: Some(table_to_wire(table)), row: ordinal, terms })
+                Op::Put(proto::Put { table: Some(table_to_wire(table)), row: ordinal, terms, generation_unit })
             }
             Mutation::Delete { table, place, id } => Op::Delete(row_id(table, place, id)),
             Mutation::Add(add) => Op::Add(add_to_wire(add)),
             Mutation::Erase(erase) => Op::Erase(proto::EraseUnits {
-                units: erase.units.iter().map(|unit| Bytes::copy_from_slice(unit)).collect(),
+                units: erase.units.iter().filter(|unit| GenerationUnit::from_unit(unit).is_none())
+                    .map(|unit| Bytes::copy_from_slice(unit)).collect(),
+                generation_units: erase.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit))
+                    .map(generation_unit_to_wire).collect(),
                 permit_digest: Bytes::copy_from_slice(&erase.permit),
                 hold: erase.hold.as_ref().map(|hold| {
                     let (place, source_place) = match &hold.at {
@@ -298,7 +310,8 @@ fn put_image(row: &PutRow) -> Result<(rows::SubmitRow, Vec<proto::CommitTerm>), 
         to: literal(model::VALID_TO, row.valid_to),
     };
     let expires = literal(model::EXPIRES, row.expires);
-    let image = Row { id: row.id.clone(), place: row.place.clone(), units: row.units.clone(), valid, expires, columns };
+    let units = row.units.iter().filter(|unit| GenerationUnit::from_unit(unit).is_none()).cloned().collect();
+    let image = Row { id: row.id.clone(), place: row.place.clone(), units, valid, expires, columns };
     Ok((rows::SubmitRow { row: image, valid_from }, terms))
 }
 

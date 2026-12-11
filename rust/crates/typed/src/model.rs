@@ -780,7 +780,7 @@ impl Row {
     /// Whether the row satisfies `def`: known columns of their types, and every non-nullable column present.
     pub fn conforms(&self, def: &TableDef) -> Result<(), String> {
         if self.id.is_empty() || self.id.len() > MAX_KEY_BYTES || self.place.is_empty() || self.place.len() > MAX_KEY_BYTES
-            || self.units.len() > MAX_ROW_UNITS
+            || !admitted_row_units(&self.units)
             || self.units.iter().any(|unit| unit.is_empty() || unit.len() > MAX_KEY_BYTES)
         {
             return Err(format!("A row of {} has an invalid id, place or unit", def.table));
@@ -806,6 +806,12 @@ impl Row {
         }
         Ok(())
     }
+}
+
+/// The ordinary unit limit and the row's single additional generation attachment.
+pub(crate) fn admitted_row_units(units: &BTreeSet<Vec<u8>>) -> bool {
+    let generations = units.iter().filter(|unit| rtdb_value::unit_digest::GenerationUnit::from_unit(unit).is_some()).count();
+    generations <= 1 && units.len() - generations <= MAX_ROW_UNITS
 }
 
 /// The unit every held copy of an erase under `hold` carries: erasing it lifts the hold's copies.

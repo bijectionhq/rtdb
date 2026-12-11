@@ -498,6 +498,16 @@ message Put {
   Table table = 1;
   uint32 row = 2;
   repeated CommitTerm terms = 3;
+  // One extra erasure attachment, even when the row carries 64 ordinary units.
+  // A reseal writes the successor generation on the replacement row.
+  GenerationUnit generation_unit = 4;
+}
+
+// An exact generation of a caller-assigned protection identity.
+// RTDB carries this unit unchanged through copies and inherited history.
+message GenerationUnit {
+  bytes protection = 1; // 32 bytes.
+  uint64 generation = 2;
 }
 
 // A row is its table, place and id: the same id at two places names two rows.
@@ -572,6 +582,8 @@ message EraseUnits {
   // 32 bytes. Stored in the erase record for audit; RTDB does not judge it.
   bytes permit_digest = 2;
   Hold hold = 3;
+  // Close these exact generations through the same family mask as units.
+  repeated GenerationUnit generation_units = 4;
 }
 
 message TableRows {

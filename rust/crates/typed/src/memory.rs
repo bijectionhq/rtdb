@@ -1618,6 +1618,36 @@ mod tests {
     }
 
     #[test]
+    fn closing_a_protection_generation_preserves_its_resealed_successor_at_the_unit_cap() {
+        use crate::filter::{Column, Filter};
+        use rtdb_value::unit_digest::GenerationUnit;
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let old = GenerationUnit { protection: [3; 32], generation: 8 };
+        let successor = GenerationUnit { generation: 9, ..old };
+        let put_generation = |generation: GenerationUnit| {
+            let Mutation::Put { table, mut row } = put(1, "protected", b"subject") else { unreachable!() };
+            row.units = (0..crate::model::MAX_ROW_UNITS).map(|id| vec![id as u8]).collect();
+            row.units.insert(generation.to_unit());
+            Mutation::Put { table, row }
+        };
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put_generation(old)]);
+        apply(&mut db, 3, vec![put_generation(successor)]);
+        apply(&mut db, 4, vec![Mutation::Erase(EraseUnits {
+            units: [old.to_unit()].into(), permit: [1; 32], hold: None,
+        })]);
+        let read = |generation: GenerationUnit, at| {
+            let mut query = Query { shape: Shape::Count, ..text() };
+            query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(generation.to_unit()) });
+            complete(db.read(&[query], at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(4), None))
+                .unwrap().result.answers.remove(0).answer
+        };
+        assert_eq!(read(old, Some(2)), Answer::Count(0));
+        assert_eq!(read(successor, None), Answer::Count(1));
+    }
+
+    #[test]
     fn held_unit_postings_name_the_image_units_until_the_hold_is_erased() {
         use crate::{filter::{Column, Filter}, submit::{Hold, HoldAt}};
 
