@@ -133,10 +133,7 @@ impl SealedFrame {
     /// Verifies the seal under the genesis and the frame's inclusion at its position, and opens what it names.
     pub fn open(&self) -> Result<OpenedFrame, Invalid> {
         let at = self.seal.previous_last.0.checked_add(1).and_then(|first| first.checked_add(self.path.index)).ok_or(Invalid::Seal)?;
-        let commit = self.opening.commitment().map_err(|_| Invalid::Malformed)?;
-        if !self.genesis.well_formed()
-            || !self.seal.verifies_plain_commitment(&self.genesis.header(), Lsn(at), &commit, &self.path)
-        {
+        if !self.opening.matches_seal(&self.genesis, &self.seal, Lsn(at), &self.path).map_err(|_| Invalid::Malformed)? {
             return Err(Invalid::Seal);
         }
         let header = self.opening.header.clone();

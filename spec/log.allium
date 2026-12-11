@@ -106,6 +106,7 @@ entity LogTier {
 rule SeatWriterAppendsFrame {
     -- A writer appends only while its epoch matches the active segment, the log is not terminal or quarantined, and positions advance contiguously.
     -- The batch binds each canonical frame header under the RTDB plain-header domain before combining its digest with the record leaf.
+    -- Frame and transaction certificate readers verify the same opening against the segment genesis, writer seal, path, and claimed log position.
     -- The rolling append may resend only after a definite Expired refusal, whether returned by send or by the pending outcome.
     -- Once the seat rolls, it resends the same batch at the original position once and returns the resend's outcome.
     when: AppendRequested(seat, frame, seal)

@@ -42,8 +42,7 @@ impl FrameProof {
 
     pub fn verify(&self, witness: &WriterSeal, at: Lsn) -> Result<()> {
         let seal = witness.seal.as_ref().ok_or_else(malformed)?;
-        let commit = self.opening.commitment()?;
-        if !seal.verifies_plain_commitment(&witness.genesis.header(), at, &commit, &self.path) {
+        if !self.opening.matches_seal(&witness.genesis, seal, at, &self.path)? {
             return Err(malformed());
         }
         Ok(())

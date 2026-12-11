@@ -1,7 +1,7 @@
 //! Public metadata authenticated by the log writer's batch seal.
 
 use sha2::{Digest as _, Sha256};
-use logkeeper_contract::Lsn;
+use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis};
 use crate::lineage::Birth;
 use crate::fork_filter::ForkFilter;
 use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Version}, timestamp::Timestamp};
@@ -680,6 +680,12 @@ impl FrameOpening {
 
     pub fn commitment(&self) -> Result<[u8; 32]> {
         self.header.commitment(&self.record_leaf)
+    }
+
+    /// Checks the writer's seal and this opening at the supplied position in the named segment.
+    pub fn matches_seal(&self, genesis: &SegmentGenesis, seal: &BatchSeal, at: Lsn, path: &PlainCommitmentPath) -> Result<bool> {
+        let commitment = self.commitment()?;
+        Ok(genesis.well_formed() && seal.verifies_plain_commitment(&genesis.header(), at, &commitment, path))
     }
 }
 
