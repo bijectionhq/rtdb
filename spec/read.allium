@@ -431,6 +431,8 @@ entity TypedFeedPage {
     -- Retained-history projection starts at the boundary's writer receipt before materializing its images.
     -- The boundary receipt stays eligible there because higher interest ids can still need that same event.
     -- For a positioned placed feed, each signed owner page bounds the candidate window inside its final commit.
+    -- A placed feed reads each row touch from its original cell owner or, once that owner retires and its history is carried, from the cell's current owner at the touch's original position.
+    -- A position inside the page can use a signed address adopted after the page's upper bound.
     -- The merged page uses the earliest incomplete receipt across owners, tables and scopes.
     -- When there is no event to deliver at a partial frontier, the hosted feed resumes internally.
     -- A public intra-commit cursor always names the last delivered event and interest.

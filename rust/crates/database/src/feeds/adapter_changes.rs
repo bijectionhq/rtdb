@@ -190,7 +190,7 @@ async fn line_time(source: &ShardSections, owners: &[OwnerFeed<'_>], line: Optio
 /// some owners only, whose window ends may lie on a stream it does not read.
 ///
 /// - One version line: each owner's touches are read in the one window (its ends' times are the line's, not a stream's), kept
-///   only where `owns` says the stream owned the key's place at the touch's version, and merged by version. A touch two streams
+///   only where `owns` admits the original owner or the custodian of carried history, and merged by version. A touch two streams
 ///   both hold (a receiver's adopted tail, a copy home took back after a merge) is emitted once.
 /// - Restores, the floor and the window's end are home's (its head carries the global records).
 ///   Positioned feeds also stop at the owner scans' common receipt frontier.
@@ -332,7 +332,9 @@ fn scan_routed_addresses<'a>(
                 }
             })
         });
-        scan_historical_change_owner(placement, shard, through, events, None, limits, &ReaderScope::Unrestricted)
+        // The page bounds the events' commits. A later adoption can supply the receipts for those commits.
+        let custody = through.max(Version(placement.version()));
+        scan_historical_change_owner(placement, shard, custody, events, None, limits, &ReaderScope::Unrestricted)
     }).collect::<Result<Vec<_>>>()?;
     let common = pages.iter().filter(|page| !page.exhausted).filter_map(|page| page.through).min();
     let mut merged = merge_change_pages(pages, limits);

@@ -206,6 +206,8 @@ For a database of shards, the writer records the same opaque receipt beside each
 For a single owner, it signs only the table and receipt at the event's commit.
 Only a whole-table interest whose scope can read the original table's visibility may see the slot once the row history is gone.
 Positioned Changes reads a bounded receipt prefix from each historical owner's retained address register.
+When an original cell owner has retired and the placement proves its history was carried, the cell's current owner supplies its row touches at their original positions.
+This includes addresses and touches adopted after the upper bound of a page.
 The minimum incomplete receipt bounds the merged candidate window before projection, including the erase and repair events in the last commit.
 The adapter applies the encoded byte and delivery count limits after expanding receipts to interests.
 An internal partial scan with no authorized delivery resumes on the server.

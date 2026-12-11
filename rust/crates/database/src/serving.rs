@@ -697,8 +697,8 @@ impl PlacedDatabase {
     }
 
     /// The typed change feed of a table placed across shards (SHARD-v2): every shard's stream read complete through one
-    /// version (home's Mark, V5'), each owner's touches kept where it owned the key's place at the touch's version, merged by
-    /// version into one line with each version emitted once, and the placement changes of the window beside them.
+    /// version (home's Mark, V5'), with touches read from their original owners or from the current custodians of carried
+    /// history, merged by version, and the placement changes of the window beside them.
     async fn merged_adapter_changes(&self, request: &crate::feeds::AdapterChangesRequest, home: &CapturedHead) -> Result<crate::feeds::AdapterChanges> {
         use rtdb_format::log_record::shard::ShardId;
         let reads = self.handle.shard_reads().await?.ok_or_else(|| Anomaly::from_code(
@@ -716,11 +716,14 @@ impl PlacedDatabase {
         let after = rtdb_value::coord::Version(request.after);
         let window_end = rtdb_value::coord::Version(reads.placement.version().max(request.after));
         let mut scope = reads.owners_of_places(selected.as_ref(), after, window_end)?;
-        if request.scan_events.is_some() && selected.is_none() {
+        if selected.is_none() {
             for change in reads.placement.changes(after.0, window_end.0) {
                 scope.extend(change.from);
             }
         }
+        let carried: BTreeSet<_> = scope.iter().copied()
+            .filter(|giver| !reads.readers.contains_key(giver) && reads.history_carried(*giver))
+            .collect();
         let scoped = scope != reads.every_shard();
         let basis = if scoped { reads.placement.mark_w().map(rtdb_value::coord::Version) } else { None };
         let through_all = reads.fresh(&scope, basis).await?;
@@ -741,12 +744,19 @@ impl PlacedDatabase {
         let owns = |shard: ShardId, touch: &crate::feeds::AdapterTouch| -> Result<bool> {
             // A touch of no place (a range erase named by no key) is home's alone.
             let Some((name, _)) = rtdb_value::place::split_key(&touch.key) else { return Ok(shard == ShardId::HOME) };
-            // Row-scoped (SHARD-v2 R57): the touch's row lies at its own cell, which one owner holds at the touch's version.
+            // Row-scoped (SHARD-v2 R57): the touch belongs to one cell. When its original owner retired, the current
+            // owner serves the adopted copy at the original position, even on a page ending before the handoff.
             let locality = rtdb_value::id::EntityId::Binary(name.to_vec());
             let cell = row_iids.cell(&rtdb_value::id::EntityId::Binary(touch.key.clone()), Some(&locality)).ok_or_else(|| {
                 Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "A touch of a placed table names no row place")
             })?;
-            Ok(reads.owner_at(cell, rtdb_value::coord::Version(touch.at))?.shard == shard)
+            let original = reads.owner_at(cell, rtdb_value::coord::Version(touch.at))?.shard;
+            let owner = if carried.contains(&original) {
+                reads.owner_at(cell, window_end)?.shard
+            } else {
+                original
+            };
+            Ok(owner == shard)
         };
         let page = crate::feeds::read_adapter_changes_merged(
             &home_head, &owners, scoped.then_some(&line as &dyn crate::feeds::LineClock), &self.storage, request, through_all.version.0, owns,

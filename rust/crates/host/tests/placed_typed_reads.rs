@@ -263,3 +263,72 @@ async fn the_typed_feed_merges_two_owners_by_version_each_once_across_a_split() 
     assert_eq!(puts.iter().map(|touch| touch.key.clone()).collect::<BTreeSet<_>>().len(), usize::from(ROWS));
     assert_eq!(placements.len(), 1, "the split is one placement-change event at its version");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_typed_feed_delivers_a_retired_owners_touch_at_its_original_position() {
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(0x504c_4143_4544_0004);
+    cell.create(id).await;
+    let writer = Arc::new(cell.writer(id, 1).await);
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let submit = |retry, op| writer.adapter_submit(
+        epoch, [4; 32],
+        adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops: vec![op], alternative: None, within: None },
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    );
+    clock.store(105, Ordering::SeqCst);
+    let (definition, _) = submit(1, definition()).await.unwrap();
+    let from = definition.basis.position();
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
+        start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
+    }]).await.unwrap();
+    writer.hold_feed("catch-up", from, Timestamp(2_000_000_000)).await.unwrap();
+
+    let table = placed().table_ref();
+    let head = writer.confirmed_head().await.unwrap();
+    let reads = writer.shard_reads().await.unwrap().unwrap();
+    let index = (0..=u8::MAX).find(|index| {
+        let name = format!("place-{index}");
+        let place = rtdb_tx::typed::placer::declared_place(&head, &table, name.as_bytes());
+        reads.placement.owner_shards_at(place, reads.placement.version()).unwrap() == BTreeSet::from([ShardId(1)])
+    }).unwrap();
+    clock.store(110, Ordering::SeqCst);
+    let (written, _) = submit(2, put(index)).await.unwrap();
+    let at = written.basis.position();
+    let name = format!("place-{index}");
+    let request = AdapterChangesRequest {
+        table, ranges: vec![rtdb_value::place::place_key_range(name.as_bytes()).unwrap()],
+        after: from, through: Some(at), after_event: None, scan_events: None, scope: ReaderScope::Unrestricted,
+    };
+    writer.flush().await.unwrap();
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
+    let cancellation = CancellationToken::new();
+    let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(request.clone(), &cancellation).await.unwrap() else {
+        panic!("expected the original owner's touches");
+    };
+    let [original] = touches.as_slice() else { panic!("expected exactly one touch: {touches:?}") };
+    assert_eq!(original.at, at);
+    assert!(matches!(original.change, AdapterChange::Put { .. }));
+
+    writer.merge_shard(ShardId(1)).await.unwrap();
+    writer.flush().await.unwrap();
+    assert!(writer.shard_reads().await.unwrap().unwrap().history_carried(ShardId(1)));
+    for ranges in [request.ranges.clone(), Vec::new()] {
+        for scan_events in [None, Some(1)] {
+            let request = AdapterChangesRequest { ranges: ranges.clone(), scan_events, ..request.clone() };
+            let AdapterChanges::Touches { touches, markers, .. } = driver.adapter_changes(request, &cancellation).await.unwrap() else {
+                panic!("expected the receiver's adopted touches");
+            };
+            let [adopted] = touches.as_slice() else { panic!("expected exactly one touch: {touches:?}") };
+            assert_eq!((adopted.at, adopted.event_key, &adopted.key), (original.at, original.event_key, &original.key));
+            assert!(matches!(adopted.change, AdapterChange::Put { .. }));
+            assert!(markers.is_empty());
+        }
+    }
+}
