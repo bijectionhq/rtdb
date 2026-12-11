@@ -29,7 +29,7 @@ async fn cas_env<T: Serialize>(
 
 const DUE_FORMAT: u32 = 6;
 const SHARD_MAP_FORMAT: u32 = 2;
-const SUMMARY_FORMAT: u32 = 4;
+const SUMMARY_FORMAT: u32 = 5;
 pub(crate) const CAPPED_ATTEMPT: u8 = 10;
 const ROOT_BITS: usize = 4;
 const MAX_SHARD_BITS: usize = 32;
@@ -570,12 +570,19 @@ pub(super) type ShardMaps = Mutex<BTreeMap<Pool, Arc<Tagged<ShardMap>>>>;
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ShardSummary {
+    revision: u64,
     closed_through: Option<u64>,
     next_due: Option<Millis>,
     publishing: BTreeMap<String, Millis>,
 }
 
 impl ShardSummary {
+    fn advance(&mut self) -> Result<()> {
+        self.revision = self.revision.checked_add(1)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_GENERATION, "Timer summary revisions exhausted"))?;
+        Ok(())
+    }
+
     fn empty(&self) -> bool { self.next_due.is_none() && self.publishing.is_empty() }
 
     fn due(&self, now: Millis) -> bool {
@@ -780,6 +787,7 @@ impl DueRegisters<'_> {
             let observed = read_env(self.store, key, SUMMARY_FORMAT).await?;
             let (mut value, tag) = observed.map_or_else(|| (ShardSummary::default(), None), |prior| (prior.value, Some(prior.tag)));
             if !change(&mut value) { return Ok(false); }
+            value.advance()?;
             if cas_env(self.store, key, tag.as_ref(), &value, SUMMARY_FORMAT).await?.applied().is_some() {
                 return Ok(true);
             }
@@ -842,6 +850,19 @@ impl DueRegisters<'_> {
     pub async fn shards(&self, pool: &Pool) -> Result<Vec<(DueShard, bool)>> {
         let map = self.shard_map(pool).await?;
         Ok(map.as_ref().map_or_else(|| ShardMap::default().shards(), |map| map.value.shards()))
+    }
+
+    /// The durable revision of the shard's invitation range, visible across processes.
+    pub(crate) async fn summary_tag(&self, pool: &Pool, shard: &DueShard, known: Option<&Tag>) -> Result<Option<Tag>> {
+        let key = summary_key(pool, shard);
+        let Some(known) = known else {
+            return Ok(self.store.get_tagged(&key).await?.map(|(_, tag)| tag));
+        };
+        match self.store.read_tagged(&key, known).await? {
+            TaggedRead::Missing => Ok(None),
+            TaggedRead::Unchanged => Ok(Some(known.clone())),
+            TaggedRead::Changed(_, tag) => Ok(Some(tag)),
+        }
     }
 
     pub(crate) async fn rebuild(&self, pool: &Pool, shard: &DueShard) -> Result<Vec<DueWork>> {
@@ -980,7 +1001,10 @@ impl DueRegisters<'_> {
         let Some(mut observed) = read_env::<ShardSummary>(self.store, &key, SUMMARY_FORMAT).await? else { return Ok(()); };
         if removed.is_some() && removed != observed.value.next_due { return Ok(()); }
         let queue = self.store.list(&queue_prefix(pool, shard), None, 1).await?;
-        observed.value.next_due = queue.first().map(|key| DueWork::parse(pool, shard, key)).transpose()?.map(|work| work.marker.at);
+        let next_due = queue.first().map(|key| DueWork::parse(pool, shard, key)).transpose()?.map(|work| work.marker.at);
+        if observed.value.next_due == next_due { return Ok(()); }
+        observed.value.next_due = next_due;
+        observed.value.advance()?;
         // A concurrent publication has already left an earlier bound in the summary.
         cas_env(self.store, &key, Some(&observed.tag), &observed.value, SUMMARY_FORMAT).await?;
         Ok(())
@@ -1484,6 +1508,25 @@ mod tests {
         let previous = serde_json::json!({"next_due": null, "publishing": {}});
         timers.store.create(&summary_key(&pool, &shard), encode_envelope(3, &previous).unwrap()).await.unwrap();
         assert_eq!(timers.due(&pool, &shard, 20, 1).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
+    }
+
+    #[tokio::test]
+    async fn a_later_invitation_changes_the_durable_range_revision_without_listing() {
+        let (opened, _) = MemoryBlobStore::new("ns-due-queue")
+            .open_decorated(&StorageRoot::root(), |inner| Arc::new(NoList(inner))).unwrap();
+        let registers = Registers::new(opened.registers);
+        let timers = registers.timers();
+        let pool = Pool::new("p");
+        let first = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
+        let shard = first.prefix();
+        let later = (2..=128).map(|id| DueMarker::of_db(pool.clone(), 30, DueKind::Fork, db(id)))
+            .find(|later| later.prefix() == shard).unwrap();
+        timers.arm(&first, "writer").await.unwrap();
+        let seen = timers.summary_tag(&pool, &shard, None).await.unwrap();
+        assert!(seen.is_some());
+        assert_eq!(timers.summary_tag(&pool, &shard, seen.as_ref()).await.unwrap(), seen);
+        timers.arm(&later, "writer").await.unwrap();
+        assert_ne!(timers.summary_tag(&pool, &shard, seen.as_ref()).await.unwrap(), seen);
     }
 
     #[tokio::test]

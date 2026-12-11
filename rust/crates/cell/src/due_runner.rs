@@ -36,7 +36,7 @@ use parking_lot::Mutex;
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_store::register::{Db, Millis, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
-use tokio::sync::{Notify, Semaphore, broadcast};
+use tokio::sync::{Notify, Semaphore, broadcast, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -778,6 +778,7 @@ impl DueRunner {
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
         let mut review = tokio::time::interval(SHARD_REVIEW_EVERY);
         review.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let (review_ranges, _) = watch::channel(());
         let mut held: BTreeMap<DueShard, HeldShard> = BTreeMap::new();
         let mut tenures: JoinSet<(DueShard, u64)> = JoinSet::new();
         let mut next_tenure = 0_u64;
@@ -797,10 +798,11 @@ impl DueRunner {
                     let _ = self.run_in_memory_due(now).await;
                 }
                 _ = self.registers.timer_notices().topology().notified() => {
-                    self.review_shards(&mut held, &mut tenures, &mut next_tenure, &cancellation).await;
+                    self.review_shards(&mut held, &mut tenures, &mut next_tenure, &review_ranges, &cancellation).await;
                 }
                 _ = review.tick() => {
-                    self.review_shards(&mut held, &mut tenures, &mut next_tenure, &cancellation).await;
+                    review_ranges.send_replace(());
+                    self.review_shards(&mut held, &mut tenures, &mut next_tenure, &review_ranges, &cancellation).await;
                     if let Err(error) = self.registers.fired_dues().backfill_family_page(&self.pool, &mut family_backfill).await {
                         tracing::warn!(code = %error.code.name, "Could not populate the fired deadline family index");
                     }
@@ -836,6 +838,7 @@ impl DueRunner {
         held: &mut BTreeMap<DueShard, HeldShard>,
         tenures: &mut JoinSet<(DueShard, u64)>,
         next_tenure: &mut u64,
+        review_ranges: &watch::Sender<()>,
         cancellation: &CancellationToken,
     ) {
         let shards = match self.registers.timers().shards(&self.pool).await {
@@ -865,8 +868,9 @@ impl DueRunner {
             let tenure = *next_tenure;
             let stop = cancellation.child_token();
             let (runner, stopping, owned_shard) = (Arc::clone(self), stop.clone(), shard.clone());
+            let review_range = review_ranges.subscribe();
             tenures.spawn(async move {
-                runner.run_shard(owned_shard.clone(), split, stopping).await;
+                runner.run_shard(owned_shard.clone(), split, stopping, review_range).await;
                 (owned_shard, tenure)
             });
             held.insert(shard, HeldShard { split, tenure, stop });
@@ -879,18 +883,27 @@ impl DueRunner {
     /// at cancellation. Whatever it has not fired is still queued, so the next owner fires it.
     ///
     /// [`DueRegisters::rebuild`]: crate::due_queue::DueRegisters::rebuild
-    async fn run_shard(self: Arc<Self>, shard: DueShard, mut split: bool, stop: CancellationToken) {
+    async fn run_shard(
+        self: Arc<Self>, shard: DueShard, mut split: bool, stop: CancellationToken, mut review_range: watch::Receiver<()>,
+    ) {
         let timers = self.registers.timers();
         let notices = self.registers.timer_notices();
         let mut invitations = notices.subscribe(&self.pool, &shard);
         let rank_key = shard.rank_key(&self.pool);
         let mut deadlines: BTreeMap<String, DueWork> = BTreeMap::new();
-        match timers.rebuild(&self.pool, &shard).await {
-            Ok(work) => deadlines.extend(work.into_iter().map(|work| (work.key(), work))),
-            Err(error) => tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile an acquired due shard"),
+        let mut seen = None;
+        let mut repair = true;
+        match timers.summary_tag(&self.pool, &shard, None).await {
+            Ok(tag) => match timers.rebuild(&self.pool, &shard).await {
+                Ok(work) => {
+                    seen = tag;
+                    deadlines.extend(work.into_iter().map(|work| (work.key(), work)));
+                    repair = false;
+                }
+                Err(error) => tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile an acquired due shard"),
+            },
+            Err(error) => tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not read the acquired due shard's summary"),
         }
-        let mut repair = tokio::time::interval_at(self.monotonic.now().into_tokio() + SHARD_REVIEW_EVERY, SHARD_REVIEW_EVERY);
-        repair.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut cursor = None;
         loop {
             let next = deadlines.first_key_value().map(|(_, work)| work.marker.at);
@@ -944,21 +957,37 @@ impl DueRunner {
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => {
                         cursor = None;
-                        repair.reset_immediately();
+                        repair = true;
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
                 },
-                _ = repair.tick() => match timers.repair_page(&self.pool, &shard, cursor.take(), next).await {
-                    Ok(page) => {
-                        if split && page.after.is_none() && page.work.is_empty()
-                            && let Err(error) = timers.merge_if_empty(&self.pool, &shard).await
-                        {
-                            tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not merge an empty due shard");
+                changed = review_range.changed() => {
+                    if changed.is_err() { break; }
+                    if !repair {
+                        match timers.summary_tag(&self.pool, &shard, seen.as_ref()).await {
+                            Ok(observed) if observed != seen => {
+                                seen = observed;
+                                repair = true;
+                            }
+                            Ok(_) => {}
+                            Err(error) => tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not read the due shard's revision"),
                         }
-                        cursor = page.through.clone();
-                        apply_repair_page(&mut deadlines, page);
                     }
-                    Err(error) => tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not page a due shard"),
+                    if repair {
+                        match timers.repair_page(&self.pool, &shard, cursor.clone(), next).await {
+                            Ok(page) => {
+                                cursor = page.through.clone();
+                                repair = cursor.is_some();
+                                apply_repair_page(&mut deadlines, page);
+                            }
+                            Err(error) => tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile a due shard range"),
+                        }
+                    }
+                    if split && deadlines.is_empty()
+                        && let Err(error) = timers.merge_if_empty(&self.pool, &shard).await
+                    {
+                        tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not merge an empty due shard");
+                    }
                 },
             }
         }
@@ -2082,7 +2111,8 @@ mod tests {
         registers.timers().arm(&second, "n").await.unwrap();
 
         let gate = exec.gate.acquire().await.unwrap();
-        let tenure = tokio::spawn(Arc::clone(&runner).run_shard(first.prefix(), false, CancellationToken::new()));
+        let (_review_ranges, review_range) = watch::channel(());
+        let tenure = tokio::spawn(Arc::clone(&runner).run_shard(first.prefix(), false, CancellationToken::new(), review_range));
         tokio::time::timeout(Duration::from_secs(5), async {
             while exec.purposes.lock().is_empty() { tokio::time::sleep(Duration::from_millis(5)).await; }
         }).await.expect("the batch's first item fires");
