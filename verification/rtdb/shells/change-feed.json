@@ -155,7 +155,7 @@
         "rust/crates/writer/src/multi/backup.rs"
       ],
       "require": {
-        "a later feed hold deadline is passed to the pin append": "(?s)pub async fn hold_feed\\b.*?Some\\(held\\) => \\{\\s*if let Some\\(until\\) = feed_renewal\\(name, held, after, until\\)\\? \\{\\s*self\\.pin_from\\(name, held\\.time, until, Some\\(after\\)\\)\\.await\\?;"
+        "a later feed hold deadline is passed to the pin append": "(?s)pub async fn pin_feed\\b.*?Some\\(held\\) => \\{\\s*if let Some\\(until\\) = feed_renewal\\(name, held, after, until\\)\\? \\{\\s*self\\.pin_from\\(name, held\\.time, until, Some\\(after\\)\\)\\.await\\?;"
       }
     },
     {

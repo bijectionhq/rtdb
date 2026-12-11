@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/multi/writer/append.rs"
       ],
       "require": {
         "the append upper bound comes from the keepers or fails closed": "let\\s+\\(head,\\s*witnessed\\)\\s+=\\s+match\\s+pending\\.await\\s*\\{\\s*Ok\\(landed\\)\\s*=>\\s*landed,(?s:.*?)\\};\\s*let\\ upper\\ =\\ witnessed\\.map_or\\(Timestamp::MAX,\\ \\|witness\\|\\ Timestamp\\(witness\\.hi\\)\\);\\s*batch\\.acknowledge\\(head,\\ upper\\)"
