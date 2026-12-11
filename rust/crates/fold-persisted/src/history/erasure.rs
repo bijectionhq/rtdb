@@ -94,9 +94,31 @@ pub struct MaskedRow {
     pub deadline: Option<i64>,
     /// The identity of each kept-total projection section counting the row.
     pub projections: Vec<[u8; 32]>,
+    /// The payload-free group of each grouped projection among `projections` (SHARD-v2 R44): what the row contributes to its
+    /// group and sums, derived at its owner from the fields its table's birth declaration leaves uncovered. A count-only
+    /// projection has none. Distinct projections, in their order.
+    pub groups: Vec<MaskedGroup>,
+}
+
+/// The payload-free contribution of a masked row to one grouped kept-total projection (SHARD-v2 R44): its ordered place and
+/// group and its exact coefficients, no other field.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MaskedGroup {
+    /// The projection section counting the row.
+    pub projection: [u8; 32],
+    /// Whether the projection folds the row's contribution when it expires: a row the mask finds expired transfers its
+    /// contribution to the expiry residue, never to the erase's.
+    pub expiry_folded: bool,
+    /// The ordered place and group, and the exact signed coefficients.
+    pub group: rtdb_index::kept_total::KeptGroup,
 }
 
 impl MaskedRow {
+    /// The group of the grouped projection `projection`, `None` where it counts the row alone.
+    pub fn group(&self, projection: &[u8; 32]) -> Option<&MaskedGroup> {
+        self.groups.iter().find(|group| group.projection == *projection)
+    }
+
     /// The counted event of this row for `projection`, ended by the record at `ended_at` of `database`, owned by `owner`.
     pub fn event(&self, database: [u8; 16], ended_at: u64, owner: u32, projection: [u8; 32]) -> rtdb_index::kept_total::KeptEvent {
         rtdb_index::kept_total::KeptEvent {
@@ -611,7 +633,7 @@ mod tests {
         iid[..8].copy_from_slice(&cell.to_be_bytes());
         let row = MaskedRow {
             table: table.clone(), generation, place: b"one".to_vec(), cell: Cell::At(cell), row: iid,
-            version: (80, 2), deadline: Some(100), projections: vec![folded, drops_expiry],
+            version: (80, 2), deadline: Some(100), projections: vec![folded, drops_expiry], groups: Vec::new(),
         };
         let count = |head: &DbHead, identity| head.kept_erased_total(
             &SectionKey { table: table.clone(), generation, identity }, &row.place, Timestamp::MAX, Timestamp::MAX,

@@ -393,6 +393,21 @@ impl rtdb_tx::transact::OwnerKept for OwnerPartials {
         }
         Ok(merged.into_iter().collect())
     }
+
+    /// Each owner's grouped residue of the place, own and absorbed, combined before overflow (SHARD-v2 R44, R57 §3.1): only the
+    /// owners of the place at the pinned predecessor contribute, each read at its own cut through `cut`'s time and version.
+    fn grouped(
+        &self, section: &rtdb_index::section::SectionKey, place: &[u8], prefix: &[u8], cut: rtdb_value::coord::TimedCut,
+        valid_until: Timestamp, width: usize,
+    ) -> Result<rtdb_index::section::WideSummary> {
+        let owners = self.placement.owner_shards_at(self.locator.place(&section.table, place), self.before.0)?;
+        let mut total = rtdb_index::section::WideSummary::zero(width);
+        for (_, head) in self.heads.iter().filter(|(shard, _)| owners.contains(shard)) {
+            let (partial, _) = head.meta.grouped_carries_at(section, prefix, cut, valid_until, width)?;
+            total = total.add_expiry(&partial)?;
+        }
+        Ok(total)
+    }
 }
 
 /// Every owner's exact unique-key claims of `keys` (each a table and the place its key lies at) at the pinned predecessor `before`

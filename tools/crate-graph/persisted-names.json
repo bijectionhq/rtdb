@@ -3,7 +3,7 @@
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
-   "schema_id": "proto:17272ca4a75ace0e6de3b6b3c1d18e0e5f87b1675e8e3c6f113eef1d2dddf63f",
+   "schema_id": "proto:8e700be28dbf81c6d2cda4372df0c841bd55494b30f9268fb29e7249ed0277f7",
    "ancestors": [
     "expr:crate::schemas::NAMED_CATALOG_HEAD_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_CATALOG_HEAD_SNAPSHOT_ID"
@@ -41,7 +41,7 @@
   "rtdb.fold.DefinitionsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
-   "schema_id": "proto:17272ca4a75ace0e6de3b6b3c1d18e0e5f87b1675e8e3c6f113eef1d2dddf63f",
+   "schema_id": "proto:8e700be28dbf81c6d2cda4372df0c841bd55494b30f9268fb29e7249ed0277f7",
    "ancestors": [
     "expr:crate::schemas::NAMED_DEFINITIONS_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_DEFINITIONS_SNAPSHOT_ID"
@@ -51,7 +51,7 @@
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
-   "schema_id": "proto:17272ca4a75ace0e6de3b6b3c1d18e0e5f87b1675e8e3c6f113eef1d2dddf63f",
+   "schema_id": "proto:8e700be28dbf81c6d2cda4372df0c841bd55494b30f9268fb29e7249ed0277f7",
    "ancestors": [
     "expr:crate::schemas::NAMED_ERASURE_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_ERASURE_SNAPSHOT_ID"
@@ -75,7 +75,7 @@
   "rtdb.fold.HeadCutSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
-   "schema_id": "proto:17272ca4a75ace0e6de3b6b3c1d18e0e5f87b1675e8e3c6f113eef1d2dddf63f",
+   "schema_id": "proto:8e700be28dbf81c6d2cda4372df0c841bd55494b30f9268fb29e7249ed0277f7",
    "ancestors": [
     "expr:crate::schemas::NAMED_HEAD_CUT_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_HEAD_CUT_SNAPSHOT_ID"
@@ -85,7 +85,7 @@
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
-   "schema_id": "proto:17272ca4a75ace0e6de3b6b3c1d18e0e5f87b1675e8e3c6f113eef1d2dddf63f",
+   "schema_id": "proto:8e700be28dbf81c6d2cda4372df0c841bd55494b30f9268fb29e7249ed0277f7",
    "ancestors": [
     "expr:crate::schemas::NAMED_HEAD_WITNESS_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_HEAD_WITNESS_SNAPSHOT_ID"
@@ -131,14 +131,14 @@
   "rtdb.fold.LineageMask": {
    "crate": "rtdb-fold-persisted",
    "type": "LineageMask",
-   "schema_id": "proto:09ca9aa6feafd5b75812713d5533ffbbbcd24f917972c73381f3659f6afe7e97",
+   "schema_id": "proto:d0893d00d8f83ddede040fc89a648cba1889552317b01713cb221db354bae1db",
    "ancestors": [],
    "proto_scope": "rtdb.fold.LineageMask"
   },
   "rtdb.fold.LineageSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
-   "schema_id": "proto:17272ca4a75ace0e6de3b6b3c1d18e0e5f87b1675e8e3c6f113eef1d2dddf63f",
+   "schema_id": "proto:8e700be28dbf81c6d2cda4372df0c841bd55494b30f9268fb29e7249ed0277f7",
    "ancestors": [
     "expr:crate::schemas::NAMED_LINEAGE_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_LINEAGE_SNAPSHOT_ID"
@@ -155,7 +155,7 @@
   "rtdb.fold.Punctured": {
    "crate": "rtdb-fold-persisted",
    "type": "Punctured",
-   "schema_id": "proto:09ca9aa6feafd5b75812713d5533ffbbbcd24f917972c73381f3659f6afe7e97",
+   "schema_id": "proto:d0893d00d8f83ddede040fc89a648cba1889552317b01713cb221db354bae1db",
    "ancestors": [],
    "proto_scope": "rtdb.fold.Punctured"
   },
@@ -169,7 +169,7 @@
   "rtdb.fold.RetentionSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
-   "schema_id": "proto:17272ca4a75ace0e6de3b6b3c1d18e0e5f87b1675e8e3c6f113eef1d2dddf63f",
+   "schema_id": "proto:8e700be28dbf81c6d2cda4372df0c841bd55494b30f9268fb29e7249ed0277f7",
    "ancestors": [
     "expr:crate::schemas::NAMED_RETENTION_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_RETENTION_SNAPSHOT_ID"
@@ -205,7 +205,7 @@
   "rtdb.fold.ScopedHoldEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "ScopedHoldEdit",
-   "schema_id": "proto:2ef0cf7f7ec4e7904ae6e68a228c472a9ecc8672badb69c908fc8a14587ae3e6",
+   "schema_id": "proto:9891a04e7e795fa16a7571f3b143376863dfd3f6a6045049788a74b9b0b20e55",
    "ancestors": [
     "expr:crate::schemas::UNSETTLED_SCOPED_HOLD_EDIT_ID"
    ],
@@ -253,7 +253,7 @@
   "rtdb.fold.TableDefinitions": {
    "crate": "rtdb-fold-persisted",
    "type": "TableDefinitions",
-   "schema_id": "proto:2ef0cf7f7ec4e7904ae6e68a228c472a9ecc8672badb69c908fc8a14587ae3e6",
+   "schema_id": "proto:9891a04e7e795fa16a7571f3b143376863dfd3f6a6045049788a74b9b0b20e55",
    "ancestors": [
     "expr:crate::schemas::UNSETTLED_TABLE_DEFINITIONS_ID"
    ],
@@ -4451,9 +4451,14 @@
    "rtdb.fold.LogicalTypeEntry.scalar=3",
    "rtdb.fold.LogicalTypeEntry.struct=5",
    "rtdb.fold.LogicalTypeEntry.union=7",
+   "rtdb.fold.MaskedGroupEntry.expiry_folded=2",
+   "rtdb.fold.MaskedGroupEntry.ordered_group=3",
+   "rtdb.fold.MaskedGroupEntry.projection=1",
+   "rtdb.fold.MaskedGroupEntry.sums_i128=4",
    "rtdb.fold.MaskedRowEntry.cell=5",
    "rtdb.fold.MaskedRowEntry.deadline=9",
    "rtdb.fold.MaskedRowEntry.generation=3",
+   "rtdb.fold.MaskedRowEntry.groups=11",
    "rtdb.fold.MaskedRowEntry.place=4",
    "rtdb.fold.MaskedRowEntry.projections=10",
    "rtdb.fold.MaskedRowEntry.row=6",
@@ -6737,6 +6742,7 @@
    "rtdb.fold.LogicalField",
    "rtdb.fold.LogicalFields",
    "rtdb.fold.LogicalTypeEntry",
+   "rtdb.fold.MaskedGroupEntry",
    "rtdb.fold.MaskedRowEntry",
    "rtdb.fold.MaskedSubjectEntry",
    "rtdb.fold.MaskedVersionMark",

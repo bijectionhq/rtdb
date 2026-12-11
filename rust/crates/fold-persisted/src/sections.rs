@@ -294,6 +294,11 @@ fn masked_row_to_proto(row: &crate::history::MaskedRow) -> proto::MaskedRowEntry
         cell: match row.cell { rtdb_value::cell::Cell::Home => None, rtdb_value::cell::Cell::At(cell) => Some(cell) },
         row: Some(row.row.to_vec()), version_time: Some(row.version.0), version_ordinal: Some(row.version.1), deadline: row.deadline,
         projections: row.projections.iter().map(|projection| projection.to_vec()).collect(),
+        groups: row.groups.iter().map(|group| proto::MaskedGroupEntry {
+            projection: Some(group.projection.to_vec()), expiry_folded: Some(group.expiry_folded),
+            ordered_group: Some(group.group.key().to_vec()),
+            sums_i128: group.group.sums().iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
+        }).collect(),
     }
 }
 
@@ -329,15 +334,33 @@ fn masked_subject_of_proto(
 
 fn masked_row_of_proto(row: proto::MaskedRowEntry) -> Result<crate::history::MaskedRow> {
     let missing = || invalid("A lineage mask row requires every field of its evidence");
+    let place = row.place.ok_or_else(missing)?;
+    let projections = row.projections.into_iter().map(|bytes| bytes.try_into().map_err(|_| missing())).collect::<Result<Vec<[u8; 32]>>>()?;
+    let mut groups: Vec<crate::history::MaskedGroup> = Vec::with_capacity(row.groups.len());
+    for entry in row.groups {
+        let projection: [u8; 32] = entry.projection.and_then(|bytes| bytes.try_into().ok()).ok_or_else(missing)?;
+        let sums = entry.sums_i128.into_iter()
+            .map(|sum| <[u8; 16]>::try_from(sum).map(i128::from_be_bytes).map_err(|_| missing()))
+            .collect::<Result<Vec<_>>>()?;
+        let group = rtdb_index::kept_total::KeptGroup::new(entry.ordered_group.ok_or_else(missing)?, sums).ok_or_else(missing)?;
+        // A group is one of the row's own projections, once, at the row's own place.
+        if !projections.contains(&projection) || groups.iter().any(|held| held.projection == projection)
+            || !rtdb_value::index_key::split_ordered_place(group.key()).is_some_and(|(at, _)| at == place.as_slice())
+        {
+            return Err(invalid("A lineage mask row's group must be one of its projections, once, at its place"));
+        }
+        groups.push(crate::history::MaskedGroup { projection, expiry_folded: entry.expiry_folded.ok_or_else(missing)?, group });
+    }
     Ok(crate::history::MaskedRow {
         table: rtdb_value::id::TableRef::new(row.schema.ok_or_else(missing)?, row.table.ok_or_else(missing)?),
         generation: row.generation.ok_or_else(missing)?,
-        place: row.place.ok_or_else(missing)?,
+        place,
         cell: row.cell.map_or(rtdb_value::cell::Cell::Home, rtdb_value::cell::Cell::At),
         row: row.row.and_then(|bytes| bytes.try_into().ok()).ok_or_else(missing)?,
         version: (row.version_time.ok_or_else(missing)?, row.version_ordinal.ok_or_else(missing)?),
         deadline: row.deadline,
-        projections: row.projections.into_iter().map(|bytes| bytes.try_into().map_err(|_| missing())).collect::<Result<Vec<_>>>()?,
+        projections,
+        groups,
     })
 }
 
@@ -570,7 +593,11 @@ mod tests {
             erases: vec![(DatabaseId([1; 16]), Version(5)), (DatabaseId([2; 16]), Version(9))],
             rows: vec![crate::history::MaskedRow {
                 table: rtdb_value::id::TableRef::new("app", "rows"), generation: 2, place: b"eu".to_vec(), cell: rtdb_value::cell::Cell::At(7),
-                row: [3; 16], version: (90, 1), deadline: Some(500), projections: vec![[7; 32]],
+                row: [3; 16], version: (90, 1), deadline: Some(500), projections: vec![[7; 32], [8; 32]],
+                groups: vec![crate::history::MaskedGroup {
+                    projection: [8; 32], expiry_folded: true,
+                    group: rtdb_index::kept_total::KeptGroup::new(rtdb_value::index_key::ordered_place(b"eu"), vec![i128::MIN, 5]).unwrap(),
+                }],
             }],
             subjects: crate::history::MaskedTextSubjects::from([
                 ((rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::id::Iid([3; 16])), crate::history::InheritedEraseMarks {
@@ -595,6 +622,18 @@ mod tests {
         let mut twice = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
         twice.subjects.push(twice.subjects[0].clone());
         assert!(LineageMask::try_decode(&twice.encode_to_vec()).is_err());
+        // SHARD-v2 R44: a group names one of its row's projections, once, at the row's own place.
+        let regroup = |edit: &dyn Fn(&mut proto::MaskedGroupEntry)| {
+            let mut frame = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
+            edit(&mut frame.rows[0].groups[0]);
+            LineageMask::try_decode(&frame.encode_to_vec())
+        };
+        assert!(regroup(&|group| group.projection = Some(vec![9; 32])).is_err(), "a group of no projection of the row");
+        assert!(regroup(&|group| group.ordered_group = Some(rtdb_value::index_key::ordered_place(b"us"))).is_err(), "a group at another place");
+        assert!(regroup(&|group| { group.sums_i128[0].pop(); }).is_err(), "a coefficient of another width");
+        let mut doubled = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
+        doubled.rows[0].groups.push(doubled.rows[0].groups[0].clone());
+        assert!(LineageMask::try_decode(&doubled.encode_to_vec()).is_err(), "one projection grouped twice");
 
         let register = rtdb_format::census::CensusRegister::with_counters(
             2,

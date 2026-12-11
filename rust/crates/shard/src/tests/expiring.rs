@@ -122,7 +122,8 @@ async fn an_absent_guard_on_a_shard_sees_a_row_expired_at_the_granted_time_as_ab
 }
 
 /// SHARD-v2 R44: `HeadState::row_lookup` answers what a head holds of one row and nothing of its content: the visible version
-/// (the census's own), its cell, its place, its admitted deadline, and the kept-total sections counting it. A row of a table
+/// (the census's own), its cell, its place, its admitted deadline, and the kept-total sections counting it, with the
+/// payload-free group of a grouped one whose field the table's birth declaration leaves uncovered (R44). A row of a table
 /// that keeps no erased total has no membership, a row never written is `None`, and so is a row of a table never defined.
 /// The answer is a [`RowLookup`](rtdb_fold_persisted::head::RowLookup), a value with no cell content to return. GUESSED fixture
 /// (unrun): the head's census and files serve the row right after its commit, as the decisions above read it.
@@ -148,7 +149,10 @@ async fn a_row_lookup_answers_version_cell_place_deadline_and_kept_membership_an
 
     let database = Database::new();
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
-    let define = typed(&home, 1, Vec::new(), vec![adapter::Mutation::Define(counted.clone()), adapter::Mutation::Define(uncounted.clone())]);
+    let define = typed(&home, 1, Vec::new(), vec![
+        adapter::Mutation::DefineWithCoverage { def: counted.clone(), visibility: None, uncovered_fields: ["owner".to_owned()].into() },
+        adapter::Mutation::Define(uncounted.clone()),
+    ]);
     assert!(applied(&judged(&mut home, define).await));
     let write = typed(&home, 2, Vec::new(), vec![
         put(&counted, b"r1", Some(Instant::CommitTime { plus_micros: 1_000_000_000 })),
@@ -166,7 +170,7 @@ async fn a_row_lookup_answers_version_cell_place_deadline_and_kept_membership_an
     };
 
     let (table, iid) = locate(&counted, b"r1");
-    let row = head.row_lookup(&storage, &table, iid).await.unwrap().expect("a counted row the head holds is found");
+    let row = head.row_lookup(&storage, &table, iid, &rtdb_tx::typed::cells::StoredGroups).await.unwrap().expect("a counted row the head holds is found");
     let table_id = rtdb_fold_persisted::census::table_id(head.snapshot().lineage_keys(), &table);
     let (from, ordinal) = head.meta.census_fold().visible_version(table_id, iid).expect("the census holds its visible version");
     assert_eq!(row.version, (from.0, ordinal), "the version is the census's own");
@@ -174,21 +178,27 @@ async fn a_row_lookup_answers_version_cell_place_deadline_and_kept_membership_an
     assert_eq!(row.place, b"home".to_vec());
     assert!(row.deadline.is_some_and(|deadline| deadline > from.0), "the admitted deadline is the row's expiry, after its version");
     assert_eq!(row.projections.len(), 1, "the one kept total counts the row");
+    let [group] = row.groups.as_slice() else { panic!("the grouped total carries the row's group: {:?}", row.groups) };
+    assert_eq!(group.projection, row.projections[0]);
+    assert!(!group.expiry_folded, "a total kept on erase that folds nothing on expiry");
+    let mut owner = rtdb_value::index_key::ordered_place(b"home");
+    assert!(rtdb_value::index_key::ordered_field(&rtdb_value::index_key::FieldValue::Utf8("ada"), &mut owner));
+    assert_eq!(group.group.key(), owner.as_slice(), "the group is the uncovered field's ordered value at the row's place, no other field");
 
     let (table, iid) = locate(&counted, b"r2");
-    let row = head.row_lookup(&storage, &table, iid).await.unwrap().unwrap();
+    let row = head.row_lookup(&storage, &table, iid, &rtdb_tx::typed::cells::StoredGroups).await.unwrap().unwrap();
     assert_eq!(row.deadline, None, "a row with no expiry has no deadline");
     assert_eq!(row.projections.len(), 1);
 
     let (table, iid) = locate(&uncounted, b"r1");
-    let row = head.row_lookup(&storage, &table, iid).await.unwrap().unwrap();
-    assert!(row.projections.is_empty(), "a table that keeps no erased total has no membership");
+    let row = head.row_lookup(&storage, &table, iid, &rtdb_tx::typed::cells::StoredGroups).await.unwrap().unwrap();
+    assert!(row.projections.is_empty() && row.groups.is_empty(), "a table that keeps no erased total has no membership");
 
     let (table, iid) = locate(&counted, b"never written");
-    assert_eq!(head.row_lookup(&storage, &table, iid).await.unwrap(), None, "a row never written is not found");
+    assert_eq!(head.row_lookup(&storage, &table, iid, &rtdb_tx::typed::cells::StoredGroups).await.unwrap(), None, "a row never written is not found");
     let undefined = TableDef { table: TableName::new("app", "undefined").unwrap(), ..lasting_definition() };
     let (table, iid) = locate(&undefined, b"r1");
-    assert_eq!(head.row_lookup(&storage, &table, iid).await.unwrap(), None, "a table never defined is not found");
+    assert_eq!(head.row_lookup(&storage, &table, iid, &rtdb_tx::typed::cells::StoredGroups).await.unwrap(), None, "a table never defined is not found");
 }
 
 /// SHARD-v2 R40 (wr-order handoff, Publish's `reserve_on_conflict`): the deciding guard of an unrecorded conflict reaches the adapter

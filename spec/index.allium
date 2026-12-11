@@ -251,7 +251,9 @@ rule ReadTotal {
 -- Define can name the existing application fields that lie outside unit coverage for grouped carries.
 -- Only a fresh table generation may establish this declaration.
 -- Evolving definitions and stages use the committed declaration, and a redefine with a different declaration refuses.
--- Grouped carries currently use a Home table, structural place visibility where governed, and a total with no capacity bound.
+-- Grouped carries use structural place visibility where governed and a total with no capacity bound, on a Home or a placed table.
+-- On a placed table each owner holds the grouped residue of the places whose cells it owns: an owner settles a transfer once per (event, place), a handoff moves the residue of a place with its last cell (absorbed under the giver and Place version where the receiver holds other cells) together with the settle-once ledger, and a read or answer guard combines every owner's partial at one pinned cut before overflow applies.
+-- An inherited mask's record carries each grouped row's payload-free group and coefficients, captured at its owner before the mask applies, and the owner of the row's cell at the record's cut settles it: into the erase residue while unexpired, into the expiry residue of an expiry-folding total once expired.
 -- The admitted carry has no row identifier, source version, filter payload or unit.
 -- An exact unit erase moves the current unexpired contribution to the signed erasure summary of the projection and logical place at the erase cut.
 -- The carry contributes for valid selectors intersecting its interval from the erase time onward.

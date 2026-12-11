@@ -28,7 +28,7 @@ mod unit_scope;
 
 pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};
 pub use retention::RaisedFloor;
-pub use erasure::{KeptCarries, MaskedRow, SettledEvents};
+pub use erasure::{KeptCarries, MaskedGroup, MaskedRow, SettledEvents};
 pub use source::Source;
 pub use staging::{StagedFoldSet, StagedUnchangedPrefix, StagingAbandonReceipt, StagingPageReader, StagingPartRef, StagingRoot, StagingRootEdit, unit_custody_key};
 pub use text_epochs::{
@@ -42,6 +42,7 @@ pub use unit_scope::{
 pub(crate) use text_epochs::TextEpochs;
 pub(crate) use address_history::RowAddressHistory;
 pub(crate) use expiry_carries::GroupedExpiryCarries;
+pub use expiry_carries::{GroupedCarries, GroupedOrigin};
 pub use edits::{HoldChange, ScopedHoldEdit, TableDefinitions};
 pub use addresses::Addresses;
 pub use fork_child::fork_depth_overflow;

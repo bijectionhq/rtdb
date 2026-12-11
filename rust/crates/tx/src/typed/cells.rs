@@ -196,7 +196,21 @@ pub fn row(defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<
     Ok(Row { id: id.to_vec(), place, units, valid, expires: expires.filter(|_| def.expires), columns })
 }
 
-/// The parts of `[lo, hi)` that `covered`, sorted and disjoint, leaves uncovered.
+/// The stored typed row encoding's payload-free kept groups (SHARD-v2 R44): the version is read as a typed row under its
+/// definition, and only the fields a grouped kept total's admission leaves uncovered reach its group
+/// ([`rtdb_typed::index_projection::kept_group`]). What an inherited mask's evidence carries of a grouped total.
+pub struct StoredGroups;
+
+impl rtdb_fold_persisted::head::StoredKeptGroups for StoredGroups {
+    fn group(
+        &self, defined: &Defined, projection: &rtdb_index::projection::Projection, key: &[u8], valid: Interval,
+        version: rtdb_index::projection::VersionId, cells: &StructFields<Stored>,
+    ) -> Result<Option<rtdb_index::kept_total::KeptGroup>> {
+        use rtdb_index::derive::ProjectableImage;
+        let image = rtdb_typed::index_projection::Image { row: row(defined, key, valid, cells)?, version };
+        rtdb_typed::index_projection::kept_group(defined, projection, &image.project(&[]))
+    }
+}
 
 /// The versions of one row visible at the head of system time, newest first: each version's valid interval less what
 /// newer versions cover, a delete covering without showing, and nothing before the newest erase.

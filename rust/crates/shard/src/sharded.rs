@@ -1528,7 +1528,7 @@ impl ShardedCore for WriterCore {
         // carried in its record. Each shard folds the record and settles the rows it owns once ([`crate::settle_masked_rows`]).
         let mut captured = std::collections::BTreeSet::new();
         for (&shard, writer) in &sharded.writers {
-            captured.extend(writer.head().capture_masked_rows(&buffers, masks).await?);
+            captured.extend(writer.head().capture_masked_rows(&buffers, masks, &rtdb_tx::typed::cells::StoredGroups).await?);
             folded.push((shard, writer.head().census_for_lineage_masks(time, masks)?));
         }
         let rows: Vec<_> = captured.into_iter().collect();

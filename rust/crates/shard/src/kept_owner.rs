@@ -99,9 +99,12 @@ pub fn settle_inherited(
 /// ([`rtdb_fold_persisted::sections::LineageMask::rows`]). Each row's owner is read from the durable placement at the cut
 /// ([`CellOwnerEvidence::at_cut`]), and each counted event, one per kept-total projection counting the row, settles through
 /// [`settle_inherited`] and so the (event, place) settle-once ledger: a row another shard owns settles there, a row of another
-/// table generation is no section's here, a row expired at the mask's time is the expiry fold's and counts nothing, and
-/// applied again (a replay, a repeated mask, a handoff's carry) it settles nothing. A record that carries no rows, as one at a
-/// database of one shard, leaves the head as it was.
+/// table generation is no section's here, and applied again (a replay, a repeated mask, a handoff's carry) it settles nothing.
+/// A grouped projection settles the row's payload-free group and coefficients the evidence carries
+/// ([`rtdb_fold_persisted::history::MaskedGroup`]) into the owner's grouped residue under the same ledger. A row the mask finds
+/// expired is no erase's to count: its expiry-folding projections transfer its expiry contribution once, and the event identity
+/// is the expiry sweep's own, so a sweep that already folded it settles nothing again. A record that carries no rows, as one at
+/// a database of one shard, leaves the head as it was.
 pub fn settle_masked_rows(head: HeadState, shard: ShardId, at: u64, rows: &[MaskedRow]) -> Result<HeadState> {
     if rows.is_empty() {
         return Ok(head);
@@ -124,16 +127,31 @@ pub fn settle_masked_meta(
             continue;
         }
         let evidence = CellOwnerEvidence::at_cut(meta.shard_placement(), database, row.cell, at)?;
+        if shard != evidence.owner {
+            continue;
+        }
         for projection in &row.projections {
             let event = row.event(database, at, evidence.owner.0, *projection);
-            let unexpired = event.unexpired_at(time.0);
-            if !unexpired {
-                continue;
-            }
-            if let InheritedSettlement::Settled(settled) = settle_inherited(&meta, shard, &evidence, &event, time, floor)? {
-                meta = settled;
+            match row.group(projection) {
+                Some(grouped) if event.unexpired_at(time.0) => {
+                    evidence.authenticates_at(&event, time)?;
+                    meta = meta.settle_erased_contribution(&event, &grouped.group.contribution(*projection, false), floor)?;
+                }
+                Some(grouped) if grouped.expiry_folded => {
+                    evidence.authenticates(&event)?;
+                    meta = meta.settle_expiry_contribution(&event, &grouped.group.contribution(*projection, true), time, floor)?;
+                }
+                Some(_) => {}
+                None if event.unexpired_at(time.0) => {
+                    if let InheritedSettlement::Settled(settled) = settle_inherited(&meta, shard, &evidence, &event, time, floor)? {
+                        meta = settled;
+                    }
+                }
+                None => {}
             }
         }
+        // The count-only expiry folds of a row the mask finds expired (R44): settled once at the owner of its cell.
+        meta = meta.settle_inherited_expiry(shard, at, time, row, floor)?;
     }
     Ok(meta)
 }
@@ -192,7 +210,7 @@ mod tests {
         ).unwrap().count;
         let row = |id: u8, deadline: Option<i64>, generation: u64| MaskedRow {
             table: table.clone(), generation, place: b"eu".to_vec(), cell: Cell::Home, row: [id; 16], version: (90, 1), deadline,
-            projections: vec![[7; 32], [8; 32]],
+            projections: vec![[7; 32], [8; 32]], groups: Vec::new(),
         };
         // The evidence is owned values: no image, no cell content.
         let evidence = vec![row(1, None, generation), row(2, Some(500), generation), row(3, Some(50), generation), row(4, None, generation + 1)];
@@ -237,7 +255,7 @@ mod tests {
         ).unwrap().count;
         let row = |id: u8, cell: Cell| MaskedRow {
             table: table.clone(), generation, place: b"eu".to_vec(), cell, row: [id; 16], version: (90, 1), deadline: None,
-            projections: vec![[7; 32]],
+            projections: vec![[7; 32]], groups: Vec::new(),
         };
         let cell = |number: u32, coordinate: u32| Cell::in_place(rtdb_value::id::Place::At(number.to_be_bytes()), coordinate);
         // One row at home, two at shard 1, one at shard 2 and three at shard 3.
@@ -256,5 +274,60 @@ mod tests {
         }
         let none = settle_masked_meta(&base, ShardId(4), [1; 16], 12, Timestamp(100), Timestamp::MIN, &evidence).unwrap();
         assert_eq!(total(&none), 0, "a shard that owns none of the cells settles none");
+    }
+
+    /// SHARD-v2 R44, R57 §2 (unrun): an inherited mask's grouped evidence settles at the owner of the row's cell, once. An
+    /// unexpired row's payload-free group and coefficients join the owner's live-erase residue, a row the mask finds expired
+    /// joins the expiry residue of an expiry-folding total, a shard that does not own the cell settles nothing, and folding the
+    /// record again settles nothing. GUESSED fixture (unrun): `Place` at 10 moves place 1's cells to shard 1, the mask's record
+    /// is at 12, the mask takes effect at 100.
+    #[test]
+    fn an_inherited_masks_grouped_rows_settle_their_groups_once_at_the_cell_owner() {
+        use rtdb_fold_persisted::{history::MaskedGroup, meta::BranchTable};
+        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+        use rtdb_index::{kept_total::KeptGroup, section::SectionKey};
+        use rtdb_value::index_key::{FieldValue, ordered_field, ordered_place};
+        let table = rtdb_value::id::TableRef::new("app", "rows");
+        let base = DbHead::genesis([1; 16])
+            .advance(rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 5), system_time: Timestamp(100) }).unwrap()
+            .record_erase(rtdb_history::erasure_time::legal_erase_by(Timestamp(100))).unwrap()
+            .define(table.clone(), BranchTable::default(), Timestamp::MIN).unwrap()
+            .fold_shard_record(&ShardRecord::Place {
+                places: vec![PlaceRange::Cells { start: (1u64 << 32).to_be_bytes(), end: Some((2u64 << 32).to_be_bytes()) }],
+                shard: ShardId(1), epoch: 1, seat: None,
+            }, 10).unwrap();
+        let generation = base.table(&table).unwrap().generation;
+        let (kept, folded) = ([7; 32], [9; 32]);
+        let group = |amount: i128| {
+            let mut key = ordered_place(b"eu");
+            assert!(ordered_field(&FieldValue::Int64(3), &mut key));
+            KeptGroup::new(key, vec![amount]).unwrap()
+        };
+        let cell = Cell::in_place(rtdb_value::id::Place::At(1u32.to_be_bytes()), 1);
+        let row = |id: u8, deadline: Option<i64>, amount: i128| MaskedRow {
+            table: table.clone(), generation, place: b"eu".to_vec(), cell, row: [id; 16], version: (90, 1), deadline,
+            projections: vec![kept, folded],
+            groups: vec![
+                MaskedGroup { projection: kept, expiry_folded: false, group: group(amount) },
+                MaskedGroup { projection: folded, expiry_folded: true, group: group(amount) },
+            ],
+        };
+        // Row 1 is live at the mask, row 2 expired at 50, before it.
+        let evidence = vec![row(1, None, 5), row(2, Some(50), 11)];
+        let read = |head: &DbHead, identity: [u8; 32]| head.grouped_carries_at(
+            &SectionKey { table: table.clone(), generation, identity }, &group(0).key()[..], head.head(), Timestamp::MAX, 1,
+        ).unwrap().0;
+        let settle = |head: &DbHead, shard: u32| settle_masked_meta(head, ShardId(shard), [1; 16], 12, Timestamp(100), Timestamp::MIN, &evidence).unwrap();
+
+        let owner = settle(&base, 1);
+        let wide = |rows: i64, sum: i128| rtdb_index::section::Summary { rows, length: 0, sums: vec![sum] }.widen();
+        assert_eq!(read(&owner, kept), wide(1, 5),
+            "the live row's group joins the kept total's erase residue; the expired one is no erase's");
+        assert_eq!(read(&owner, folded), wide(2, 16),
+            "the folding total keeps the live row's erase and the expired row's expiry, each once");
+        let again = settle(&owner, 1);
+        assert_eq!((read(&again, kept), read(&again, folded)), (read(&owner, kept), read(&owner, folded)), "a replay settles nothing");
+        let home = settle(&base, 0);
+        assert_eq!((read(&home, kept).rows, read(&home, folded).rows), (0, 0), "a shard that does not own the cell settles nothing");
     }
 }

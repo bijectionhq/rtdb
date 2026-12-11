@@ -160,6 +160,13 @@ pub trait OwnerKept: Send + Sync {
     /// The kept counts of `place` at or before `through`, by admission time, summed over the owners of the place.
     /// Refused where the owners of the place at the pinned predecessor cannot be named: a partial is never left out.
     fn timeline(&self, section: &rtdb_index::section::SectionKey, place: &[u8], through: Timestamp) -> rtdb_value::error::Result<Vec<(Timestamp, u64)>>;
+    /// The grouped residue under the ordered `prefix` of `place` (its place and group fields) of `section` at `cut`, admitted
+    /// before `valid_until`, summed over the owners of the place at the pinned predecessor before any overflow applies
+    /// (SHARD-v2 R44, R57 §3.1). Refused where the owners of the place cannot be named: a partial is never left out.
+    fn grouped(
+        &self, section: &rtdb_index::section::SectionKey, place: &[u8], prefix: &[u8], cut: rtdb_value::coord::TimedCut,
+        valid_until: Timestamp, width: usize,
+    ) -> rtdb_value::error::Result<rtdb_index::section::WideSummary>;
 }
 
 /// The refusal of the ordering owner's reservation `refusal` (SHARD-v2 R40, K1), as a typed error: a lapsed turn ends

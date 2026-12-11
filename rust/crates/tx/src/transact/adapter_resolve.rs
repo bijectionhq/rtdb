@@ -793,7 +793,12 @@ fn answer_changed(
             places.into_iter().filter(|place| admits_carry(place)).try_fold(
                 rtdb_index::section::WideSummary::zero(width), |total, place| {
                     let (prefix, _) = index::ordered_prefix(&place, group).ok_or_else(invalid_record)?;
-                    let (carry, _) = view.meta().grouped_carries_at(section, &prefix, view.cut, valid_until, width)?;
+                    // A placed database's grouped residue is every owner's partial of the place at the one pinned predecessor,
+                    // combined before overflow (SHARD-v2 R44, R57 §3.1), never the deciding head's alone.
+                    let carry = match owner_kept {
+                        Some(owners) => owners.grouped(section, &place, &prefix, view.cut, valid_until, width)?,
+                        None => view.meta().grouped_carries_at(section, &prefix, view.cut, valid_until, width)?.0,
+                    };
                     total.add_expiry(&carry)
                 },
             )

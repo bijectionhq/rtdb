@@ -459,7 +459,9 @@ impl ShardWriter {
     /// Carries the kept-total counts of the places a handoff moves, as the giver's partial of each (SHARD-v2 R57 §3.1): a
     /// giver's partial moves only with its last cell of the place. A receiver that held no cell of the place takes it as its
     /// own; one that did absorbs it beside its own under (giver shard, `Place` version), so a replayed handoff sets the same
-    /// entries and a later handoff of the same shards never overwrites this one.
+    /// entries and a later handoff of the same shards never overwrites this one. The grouped residues of a placed table (R44:
+    /// each projection's ordered group, admission coordinate and wide coefficients) travel the same way with the scalar
+    /// counts, and the settle-once ledger with both.
     fn carry_kept_counts(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
         if self.adopted(place) {
             return Ok(false);
@@ -474,20 +476,27 @@ impl ShardWriter {
         let both = |table: &rtdb_value::id::TableRef, at: &[u8]| handoff.replaces(table, at) || handoff.absorbs(table, at);
         let replaced = giver.meta.moved_carries(replace);
         let absorbed = giver.meta.moved_carries(absorb);
+        let grouped_replaced = giver.meta.moved_grouped_carries(replace)?;
+        let grouped_absorbed = giver.meta.moved_grouped_carries(absorb)?;
         handoff.finish()?;
         // The settle-once ledger of every place the handoff touches moves with it (SHARD-v2 R44), joined to the receiver's: an
         // event the giver settled is settled at the place, so the receiver, now owning its row's cell, never settles it again,
         // whether or not the giver's partial moves with it.
         let touched = |table: &rtdb_value::id::TableRef, at: &[u8]| moved.touches_place(table, at);
         let settled = giver.meta.moved_settlements(touched);
-        let carried = !replaced.is_empty() || !absorbed.is_empty() || !settled.is_empty();
+        let carried = !replaced.is_empty() || !absorbed.is_empty() || !settled.is_empty()
+            || !grouped_replaced.is_empty() || !grouped_absorbed.is_empty();
         let mut meta = head.meta.with_handed_carries(replace, &replaced)?;
+        meta = meta.with_handed_grouped_carries(replace, &grouped_replaced)?;
         if let Some(origin) = handoff.origin() {
             meta = meta.with_absorbed_carries(absorb, origin, &absorbed);
+            meta = meta.with_absorbed_grouped_carries(absorb, origin, &grouped_absorbed);
         }
         meta = meta.with_carried_settlements(touched, &settled);
         handoff.finish()?;
-        if meta.moved_carries(both) == head.meta.moved_carries(both) && meta.moved_settlements(touched) == head.meta.moved_settlements(touched) {
+        if meta.moved_carries(both) == head.meta.moved_carries(both) && meta.moved_settlements(touched) == head.meta.moved_settlements(touched)
+            && meta.moved_grouped_carries(both)? == head.meta.moved_grouped_carries(both)?
+        {
             return Ok(carried);
         }
         self.rebase(head.with_meta(Arc::new(meta)))?;

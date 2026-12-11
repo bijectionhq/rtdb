@@ -639,10 +639,10 @@ impl TableDef {
                     if *on_expire == OnExpire::Fold && (!self.expires || self.valid_time) {
                         return Err(format!("A folding total of {} requires event expiry without valid-time slices", self.table));
                     }
-                    if (*keeps_erased || *on_expire == OnExpire::Fold) && (!group_by.is_empty() || !sums.is_empty())
-                        && (self.place_by.is_some() || bound.is_some())
-                    {
-                        return Err(format!("A grouped kept total of {} requires a Home table and has no capacity bound", self.table));
+                    // SHARD-v2 R44: a placed table's grouped residues are each owner's partial, handed off with their places
+                    // and their settle-once ledger and merged at one pinned cut, so placement admits them; an escrowed bound does not.
+                    if (*keeps_erased || *on_expire == OnExpire::Fold) && (!group_by.is_empty() || !sums.is_empty()) && bound.is_some() {
+                        return Err(format!("A grouped kept total of {} has no capacity bound", self.table));
                     }
                     bound.as_ref().is_none_or(|bound| bound.fits(group_by, sums, |name| self.column(name).map(|column| column.ty.clone())))
                         && group_by.iter().collect::<BTreeSet<_>>().len() == group_by.len()
@@ -987,6 +987,20 @@ mod tests {
 
     fn bound(sum: &str, max: u64, scope: &[&str]) -> Option<TotalBound> {
         Some(TotalBound::new(sum.to_owned(), max, scope.iter().map(|column| (*column).to_owned()).collect()))
+    }
+
+    /// SHARD-v2 R44 (unrun): a grouped kept total is admitted on a placed table as on a Home one, and never under a bound.
+    #[test]
+    fn a_grouped_kept_total_is_admitted_placed_or_at_home_and_never_bounded() {
+        let grouped = |place_by: Option<PlaceBy>, bound: Option<TotalBound>| {
+            let mut def = bounded(&["count"], bound);
+            def.place_by = place_by;
+            if let IndexKind::Total { keeps_erased, .. } = &mut def.indexes[0].kind { *keeps_erased = true; }
+            def
+        };
+        assert!(grouped(None, None).validate().is_ok(), "a Home table");
+        assert!(grouped(Some(PlaceBy::place()), None).validate().is_ok(), "a placed table");
+        assert!(grouped(Some(PlaceBy::place()), bound("count", 100, &[])).validate().is_err(), "a bounded grouped kept total");
     }
 
     #[test]

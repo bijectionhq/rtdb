@@ -162,7 +162,8 @@ It nets that read's transaction-local events with the retained sections and appl
   Whole-row unit coverage permits an ungrouped count per logical place.
   A fresh typed definition can declare which application fields are outside unit coverage for grouped carries via `TableDef.uncovered_fields`.
   The ordered judge fixes that set for the table generation and preserves it across stages and evolving definitions.
-  Expiry folding and live `keeps_erased` can group and sum these fields on Home tables without an escrowed bound.
+  Expiry folding and live `keeps_erased` can group and sum these fields on Home and placed tables without an escrowed bound.
+  On a placed table each owner keeps the grouped residue of its cells' places; a handoff carries it with the place and the settle-once ledger, an inherited mask carries each row's payload-free group in its record for the cell owner to settle, and reads and answer guards combine every owner's partial at one pinned cut before overflow.
   The writer authenticates the exact ended row version, elapsed deadline and admitted group transfer before sealing its effect.
   The reader combines the retained prefix and signed row partials at the captured cut before applying overflow.
   The live matcher nets a grouped transfer only with the retraction of its settled source at that same cut.

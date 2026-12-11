@@ -67,12 +67,12 @@ async fn an_inherited_exact_mask_captures_the_source_deadline_and_projection() {
     let head = writer.head();
     let table = definition.table.table_ref();
     let iid = head.snapshot().row_iid(&table, &EntityId::Binary(adapter_key(b"source")), None).unwrap();
-    let row = head.row_lookup(&writer.buffers(), &table, iid).await.unwrap().unwrap();
+    let row = head.row_lookup(&writer.buffers(), &table, iid, &rtdb_tx::typed::cells::StoredGroups).await.unwrap().unwrap();
     let mut parent = LineageErasures::default();
     parent.erase_version(&table, iid, EraseMark { time: Timestamp(row.version.0), ordinal: row.version.1 }, Timestamp(2_000));
     let mut masks = LineageErasures::default();
     masks.extend_inherited(&parent);
-    let evidence = head.capture_masked_rows(&writer.buffers(), &masks).await.unwrap();
+    let evidence = head.capture_masked_rows(&writer.buffers(), &masks, &rtdb_tx::typed::cells::StoredGroups).await.unwrap();
     let [ended] = evidence.as_slice() else { panic!("expected one ending, got {evidence:?}"); };
     assert_eq!((ended.row, ended.version, ended.deadline), (iid.0, row.version, Some(2_000)));
     let generation = head.meta.table(&table).unwrap().generation;

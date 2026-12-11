@@ -97,7 +97,7 @@
         "an inherited mask's rows settle each counted event through the one settle-once path, settle_inherited, once per (event, place) (SHARD-v2 R44)": "if\\s*let\\s*InheritedSettlement::Settled\\(settled\\)\\s*=\\s*settle_inherited\\(\\&meta,\\s*shard,\\s*\\&evidence,\\s*\\&event,\\s*time,\\s*floor\\)\\?\\s*\\{",
         "an inherited mask's rows settle one counted event per kept-total projection counting the row (SHARD-v2 R44)": "for\\s*projection\\s*in\\s*\\&row\\.projections\\s*\\{",
         "the owner of a masked row is read from the durable placement at the mask record's cut, by the row's own cell (SHARD-v2 R44)": "let\\s*evidence\\s*=\\s*CellOwnerEvidence::at_cut\\(meta\\.shard_placement\\(\\),\\s*database,\\s*row\\.cell,\\s*at\\)\\?;",
-        "a row the original mask found expired is the expiry fold's and is not counted by the mask (SHARD-v2 R44)": "let\\s*unexpired\\s*=\\s*event\\.unexpired_at\\(time\\.0\\);",
+        "a row the original mask found expired is the expiry fold's and is not counted by the mask (SHARD-v2 R44)": "None if event\\.unexpired_at\\(time\\.0\\) => \\{",
         "a row of another table generation than the head's is counted by no section (SHARD-v2 R44)": "if\\s*meta\\.table\\(\\&row\\.table\\)\\.map\\(\\|definition\\|\\s*definition\\.generation\\)\\s*!=\\s*Some\\(row\\.generation\\)\\s*\\{",
         "a record that carries no masked rows leaves the head as it was: inert at one shard (SHARD-v2 R44)": "if\\s*rows\\.is_empty\\(\\)\\s*\\{\\s*return\\s*Ok\\(head\\);\\s*\\}"
       }
@@ -131,7 +131,7 @@
         "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
-        "the evidence of the rows a mask ends is captured BEFORE the mask applies to a shard's census (SHARD-v2 R44)": "captured\\.extend\\(writer\\.head\\(\\)\\.capture_masked_rows\\(\\&buffers,\\s*masks\\)\\.await\\?\\);\\s*folded\\.push\\(\\(shard,\\s*writer\\.head\\(\\)\\.census_for_lineage_masks\\(time,\\s*masks\\)\\?\\)\\);",
+        "the evidence of the rows a mask ends is captured BEFORE the mask applies to a shard's census (SHARD-v2 R44)": "captured\\.extend\\(writer\\.head\\(\\)\\.capture_masked_rows\\(\\&buffers,\\s*masks,\\s*\\&rtdb_tx::typed::cells::StoredGroups\\)\\.await\\?\\);\\s*folded\\.push\\(\\(shard,\\s*writer\\.head\\(\\)\\.census_for_lineage_masks\\(time,\\s*masks\\)\\?\\)\\);",
         "the captured evidence rides in the lineage mask record (SHARD-v2 R44)": "rows, subjects,\\s*\\}\\)\\?\\.into_untyped\\(\\);"
       }
     },
@@ -142,6 +142,66 @@
       "require": {
         "the payload-free row lookup reads the head under no lineage mask, so the evidence of a row the mask will end is still found (SHARD-v2 R44)": "let\\s*open\\s*=\\s*self\\.clone\\(\\)\\.with_snapshot\\(self\\.snapshot\\(\\)\\.clone\\(\\)\\.with_lineage_erasures\\(unmasked\\)\\);",
         "inherited masks capture exact version erases and require the mask to end the selected source version": "(?s)erased\\.marks\\(\\)\\.map\\(\\|\\(iid, _\\)\\| iid\\)\\s*\\.chain\\(erased\\.exact\\(\\)\\.map\\(\\|\\(iid, _, _\\)\\| iid\\)\\)\\.collect\\(\\);.*?if !erased\\.erases\\(iid, from, ordinal\\) \\{ continue; \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/kept_owner.rs"
+      ],
+      "require": {
+        "an inherited mask's rows settle only at the owner of their cell at the record's cut (SHARD-v2 R44, R57 §2)": "if shard != evidence\\.owner \\{\\s*continue;\\s*\\}",
+        "an inherited mask's grouped row settles its payload-free group into the owner's erase residue only while unexpired, authenticated first (SHARD-v2 R44)": "Some\\(grouped\\) if event\\.unexpired_at\\(time\\.0\\) => \\{\\s*evidence\\.authenticates_at\\(&event, time\\)\\?;\\s*meta = meta\\.settle_erased_contribution\\(&event, &grouped\\.group\\.contribution\\(\\*projection, false\\), floor\\)\\?;",
+        "a grouped row the mask finds expired transfers its group to the expiry residue, only of an expiry-folding total (SHARD-v2 R44)": "Some\\(grouped\\) if grouped\\.expiry_folded => \\{\\s*evidence\\.authenticates\\(&event\\)\\?;\\s*meta = meta\\.settle_expiry_contribution\\(&event, &grouped\\.group\\.contribution\\(\\*projection, true\\), time, floor\\)\\?;",
+        "a counted row the mask finds expired transfers its count-only expiry fold once at its cell owner (SHARD-v2 R44)": "meta = meta\\.settle_inherited_expiry\\(shard, at, time, row, floor\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head/row_lookup.rs"
+      ],
+      "require": {
+        "the masked row's evidence carries each grouped projection's payload-free group, derived from the stored version under the table's birth coverage (SHARD-v2 R44)": "(?s)keeps_on_erase\\(projection\\) && KeptTotal::admit\\(projection, ErasedColumns::Except\\(&defined\\.uncovered_fields\\)\\)\\.is_ok\\(\\).*?if let Some\\(group\\) = groups\\.group\\(&defined, projection, key, valid, stored, cells\\)\\? \\{\\s*let expiry_folded = matches!\\(projection\\.kind, Kind::Ordered\\(Ordered::ExpiryFoldedTotal \\{ \\.\\. \\}\\)\\);\\s*grouped\\.push\\(MaskedGroup \\{ projection: section\\.identity, expiry_folded, group \\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/sections.rs"
+      ],
+      "require": {
+        "a masked row's group is one of its own projections, once, at the row's own place (SHARD-v2 R44)": "if !projections\\.contains\\(&projection\\) \\|\\| groups\\.iter\\(\\)\\.any\\(\\|held\\| held\\.projection == projection\\)\\s*\\|\\| !rtdb_value::index_key::split_ordered_place\\(group\\.key\\(\\)\\)\\.is_some_and\\(\\|\\(at, _\\)\\| at == place\\.as_slice\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/adoption.rs"
+      ],
+      "require": {
+        "a handoff carries the grouped residues of the places it moves, whole to a new owner and absorbed under (giver, Place version) beside an existing one (SHARD-v2 R44, R57 §3.1)": "(?s)let grouped_replaced = giver\\.meta\\.moved_grouped_carries\\(replace\\)\\?;\\s*let grouped_absorbed = giver\\.meta\\.moved_grouped_carries\\(absorb\\)\\?;.*?meta = meta\\.with_handed_grouped_carries\\(replace, &grouped_replaced\\)\\?;.*?meta = meta\\.with_absorbed_grouped_carries\\(absorb, origin, &grouped_absorbed\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/expiry_carries.rs"
+      ],
+      "require": {
+        "an absorbed grouped partial is set under its own (giver, Place version) and never overwrites the owner's own or another absorption (SHARD-v2 R44, R57 §3.1)": "held\\.drop_at\\(&keep, \\|held\\| held == Some\\(origin\\)\\);\\s*held\\.install\\(&keep, Some\\(origin\\), &carries\\);",
+        "a grouped read sums the owner's own and absorbed partials of the place (SHARD-v2 R44, R57 §3.1)": "let start = \\(section\\.clone\\(\\), prefix\\.to_vec\\(\\), \\(Timestamp::MIN, Version\\(0\\)\\), false, None\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "a placed database's grouped residue in an answer guard is every owner's partial at the pinned predecessor, never the deciding head's alone (SHARD-v2 R44, R57 §3.1)": "Some\\(owners\\) => owners\\.grouped\\(section, &place, &prefix, view\\.cut, valid_until, width\\)\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/cross.rs"
+      ],
+      "require": {
+        "only the owners of the place at the pinned predecessor contribute a grouped partial, each one combined before overflow (SHARD-v2 R44)": "(?s)fn grouped\\(.*?let owners = self\\.placement\\.owner_shards_at\\(self\\.locator\\.place\\(&section\\.table, place\\), self\\.before\\.0\\)\\?;.*?for \\(_, head\\) in self\\.heads\\.iter\\(\\)\\.filter\\(\\|\\(shard, _\\)\\| owners\\.contains\\(shard\\)\\) \\{\\s*let \\(partial, _\\) = head\\.meta\\.grouped_carries_at\\(section, prefix, cut, valid_until, width\\)\\?;\\s*total = total\\.add_expiry\\(&partial\\)\\?;"
       }
     }
   ]

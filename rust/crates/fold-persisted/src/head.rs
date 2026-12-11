@@ -20,7 +20,7 @@ use crate::history::RestoreRecord;
 mod row_lookup;
 mod sketches;
 
-pub use row_lookup::RowLookup;
+pub use row_lookup::{RowLookup, StoredKeptGroups};
 
 use sketches::PublishedSketches;
 
