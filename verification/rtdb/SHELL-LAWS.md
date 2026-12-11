@@ -251,3 +251,7 @@ Rebound in place (same law, new code): `first-split.json` (the node's and each s
 | `erased-units` | Each ledger contributes masks and closures, while only this database's own ledger resolves its obligation | MOVED | The common merge now preserves the issuer of each boundary. The original dropped-closure and dropped-own-resolution controls remain. |
 | `version-time` | Exact repair and text epoch admission read only the ordered erasure cut | MOVED | Both paths project the issuer position through the receiving history. Mutants remove the position from a repair or use the issuer's numeric version without projecting it. |
 | `change-feed` | The routed page frontier bounds image materialization on all owner parts | MOVED | The same frontier reaches each owner with the shared line clock and order. The existing dropped-frontier mutant remains. |
+
+| Shell | Rebound law | Disposition | Binding and mutants |
+| --- | --- | --- | --- |
+| `terminal-successor` | Persist the child's birth before indexing it, and distinguish a different birth from a missing child manifest | MOVED | The child edit binds the entire parent record, including the inherited source cut. New mutants omit link publication or collapse a missing manifest into a different birth. |

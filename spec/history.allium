@@ -374,6 +374,8 @@ rule RecordInPlaceRestore {
     -- A restore requested by time selects the last surviving version at or before that time.
     -- At the inherited floor's time a later surviving version wins over the inherited cut.
     -- Forks and restores retain versions through their selected cut, ordered by system time then version.
+    -- The lineage birth records each shared prefix by version, including at a declared-loss succession.
+    -- An unflushed loss successor of a fork inherits the original fork cut even when its checkpoint extends past that cut.
     -- A fork inherits the parent's raised version floor along its inherited version line.
     -- The definition fold, file reads, signed sections and compaction preserve that cut.
     -- Census reconstruction selects each table definition at the rebuilt version.

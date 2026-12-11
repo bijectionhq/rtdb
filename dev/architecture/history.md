@@ -22,6 +22,8 @@ The installed `HeadState` holds the rows it reads (`IndexRows`: the live index o
 
 At a fork, `rtdb-fold-persisted` records the inherited catalog boundary in `catalog::publish::ForkEdge`, carrying the predecessor's space, version and evidence digest.
 `rtdb-unit-store` records the pending or opened fork's collection pins in `crypt::lineage::ForkEdge`, keyed by child name in the parent's lineage manifest.
+The child's lineage manifest records the inherited version through which its source history agrees with the parent.
+For a declared-loss successor of an unflushed fork, it records the lost fork's selected cut even when the pinned checkpoint extends further.
 
 ## Recovery and restore
 

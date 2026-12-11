@@ -24,7 +24,7 @@ use uuid::Uuid;
 /// successor that never wakes beside the one a later declaration made.
 pub type LossLinks = BTreeSet<(Uuid, Uuid)>;
 
-const FORMAT: u8 = 4;
+const FORMAT: u8 = 5;
 const CHILDREN: &str = "children";
 const LOSSES: &str = "losses";
 
@@ -62,6 +62,8 @@ pub enum Birth {
 pub struct Parent {
     pub database: Uuid,
     pub birth: Birth,
+    /// The last version inherited from this parent, kept with the birth after either root retires.
+    pub source_through: u64,
 }
 
 /// One database's manifest.
@@ -91,7 +93,7 @@ struct ChildEdit {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-enum ChildChange { Link(Birth), Unlink }
+enum ChildChange { Link(Parent), Unlink }
 
 fn manifest(database: Uuid) -> Manifest {
     Manifest { database }
@@ -318,10 +320,21 @@ pub async fn live_birth_catalogs(store: &UnitStore, parent: Uuid) -> Result<Vec<
 
 /// Publishes the child's birth before making it visible in the parent's child index.
 pub async fn record_child(store: &UnitStore, parent: Uuid, child: Uuid, birth: Birth) -> Result<()> {
-    if child == parent {
+    let Birth::Fork { at, .. } = birth else {
+        return Err(Anomaly::from_code(crate::errors::FORK_PARENT_CONFLICT, "A declared-loss birth requires its inherited cut"));
+    };
+    record_parent(store, child, Parent { database: parent, birth, source_through: at }).await
+}
+
+/// Publishes a declared-loss birth at the inherited version before indexing the successor.
+pub async fn record_loss(store: &UnitStore, lost: Uuid, successor: Uuid, source_through: u64) -> Result<()> {
+    record_parent(store, successor, Parent { database: lost, birth: Birth::DeclaredLoss, source_through }).await
+}
+
+async fn record_parent(store: &UnitStore, child: Uuid, born: Parent) -> Result<()> {
+    if child == born.database {
         return Err(Anomaly::from_code(crate::errors::FORK_PARENT_CONFLICT, "A fork child needs a distinct parent"));
     }
-    let born = Parent { database: parent, birth };
     edit(store, child, |lineage| {
         if lineage.unlinked { return Err(unlinked()); }
         match lineage.born_of {
@@ -330,7 +343,7 @@ pub async fn record_child(store: &UnitStore, parent: Uuid, child: Uuid, birth: B
             None => { lineage.born_of = Some(born); Ok(true) }
         }
     }).await?;
-    change_child(store, parent, child, ChildChange::Link(birth)).await
+    change_child(store, born.database, child, ChildChange::Link(born)).await
 }
 
 fn unlinked() -> Anomaly {
@@ -354,8 +367,8 @@ async fn change_child(store: &UnitStore, parent: Uuid, child: Uuid, change: Chil
         let present = contains(store, &child_entry(parent, CHILDREN, child)?).await?;
         let recorded = lineage(store, child).await?;
         let settled = match change {
-            ChildChange::Link(birth) => {
-                if recorded.unlinked || recorded.born_of != Some(Parent { database: parent, birth }) { return Err(unlinked()); }
+            ChildChange::Link(born) => {
+                if recorded.unlinked || born.database != parent || recorded.born_of != Some(born) { return Err(unlinked()); }
                 if !present {
                     current.live_children = current.live_children.checked_add(1).ok_or_else(malformed)?;
                 }
@@ -390,14 +403,14 @@ async fn finish_child_edit(store: &UnitStore, parent: Uuid, pending: ChildEdit) 
         let mut current = decode(observed.bytes.as_ref())?;
         if current.child_edit != Some(pending) { return Ok(()); }
         match pending.change {
-            ChildChange::Link(birth) => {
-                let expected = Some(Parent { database: parent, birth });
+            ChildChange::Link(born) => {
+                let expected = Some(born);
                 let recorded = lineage(store, child).await?;
-                if recorded.unlinked || recorded.born_of != expected {
+                if recorded.unlinked || born.database != parent || recorded.born_of != expected {
                     if lineage(store, parent).await?.child_edit != Some(pending) { return Ok(()); }
                     return Err(unlinked());
                 }
-                if birth == Birth::DeclaredLoss { loss.write(store, framed(FORMAT, b"")).await?; }
+                if born.birth == Birth::DeclaredLoss { loss.write(store, framed(FORMAT, b"")).await?; }
                 entry.write(store, framed(FORMAT, b"")).await?;
                 // A concurrent helper may have completed the link and let disposal finish during the writes above.
                 let recorded = lineage(store, child).await?;
@@ -456,7 +469,7 @@ pub async fn child_birth(store: &UnitStore, parent: Uuid, child: Uuid) -> Result
     let child = lineage(store, child).await?;
     if child.unlinked { return Ok(ChildBirth::NotForked); }
     Ok(match child.born_of {
-        Some(Parent { database, birth: Birth::Fork { at, as_of } }) if database == parent => ChildBirth::Forked { at, as_of },
+        Some(Parent { database, birth: Birth::Fork { at, as_of }, .. }) if database == parent => ChildBirth::Forked { at, as_of },
         Some(_) => ChildBirth::NotForked,
         None => ChildBirth::Unrecorded,
     })
@@ -494,9 +507,10 @@ pub async fn loss_links(store: &UnitStore, seeds: impl IntoIterator<Item = Uuid>
     let mut pending: Vec<Uuid> = seeds.into_iter().collect();
     while let Some(from) = pending.pop() {
         if !seen.insert(from) { continue; }
-        let lost = Parent { database: from, birth: Birth::DeclaredLoss };
         for child in indexed(store, from, LOSSES).await? {
-            if has_child(store, from, child).await? && lineage(store, child).await?.born_of == Some(lost) {
+            if has_child(store, from, child).await?
+                && matches!(lineage(store, child).await?.born_of, Some(Parent { database, birth: Birth::DeclaredLoss, .. }) if database == from)
+            {
                 links.insert((from, child));
                 pending.push(child);
             }
@@ -592,7 +606,7 @@ mod tests {
     async fn an_interrupted_unlink_keeps_the_parent_until_the_count_is_settled() {
         let store = crate::memory::units();
         let [parent, child] = [1, 2].map(Uuid::from_u128);
-        record_child(&store, parent, child, Birth::DeclaredLoss).await.unwrap();
+        record_loss(&store, parent, child, 7).await.unwrap();
         edit(&store, parent, |manifest| {
             manifest.child_edit = Some(ChildEdit { id: Uuid::new_v4(), child, change: ChildChange::Unlink });
             Ok(true)
@@ -611,13 +625,14 @@ mod tests {
     async fn a_child_mutation_finishes_an_interrupted_birth_before_it_updates_the_count() {
         let store = crate::memory::units();
         let [parent, first, second] = [1, 2, 3].map(Uuid::from_u128);
+        let born = Parent { database: parent, birth: FORK, source_through: 7 };
         edit(&store, first, |manifest| {
-            manifest.born_of = Some(Parent { database: parent, birth: FORK });
+            manifest.born_of = Some(born);
             Ok(true)
         }).await.unwrap();
         edit(&store, parent, |manifest| {
             manifest.live_children = 1;
-            manifest.child_edit = Some(ChildEdit { id: Uuid::new_v4(), child: first, change: ChildChange::Link(FORK) });
+            manifest.child_edit = Some(ChildEdit { id: Uuid::new_v4(), child: first, change: ChildChange::Link(born) });
             Ok(true)
         }).await.unwrap();
         let (retry, other) = tokio::join!(record_child(&store, parent, first, FORK), record_child(&store, parent, second, FORK));
@@ -698,7 +713,7 @@ mod tests {
         let [parent, forked, as_of, successor, stranger, unrecorded] = [1, 2, 3, 4, 5, 6].map(Uuid::from_u128);
         record_child(store.as_ref(), parent, forked, Birth::Fork { at: 7, as_of: None }).await.unwrap();
         record_child(store.as_ref(), parent, as_of, Birth::Fork { at: 7, as_of: Some(650) }).await.unwrap();
-        record_child(store.as_ref(), parent, successor, Birth::DeclaredLoss).await.unwrap();
+        record_loss(store.as_ref(), parent, successor, 5).await.unwrap();
         record_child(store.as_ref(), stranger, Uuid::from_u128(7), FORK).await.unwrap();
         record_child(store.as_ref(), parent, unrecorded, FORK).await.unwrap();
         remove(store.as_ref(), unrecorded).await.unwrap();
@@ -710,5 +725,18 @@ mod tests {
         assert_eq!(birth(stranger).await.unwrap(), ChildBirth::NotForked, "a database the parent does not list");
         assert_eq!(birth(Uuid::from_u128(7)).await.unwrap(), ChildBirth::NotForked, "another parent's child");
         assert_eq!(birth(unrecorded).await.unwrap(), ChildBirth::Unrecorded, "listed, with no manifest of its own here");
+    }
+
+    #[tokio::test]
+    async fn a_loss_successor_retains_exactly_the_source_cut_it_inherited() {
+        let store = crate::memory::units();
+        let [lost, successor] = [1, 2].map(Uuid::from_u128);
+        record_loss(&store, lost, successor, 7).await.unwrap();
+        record_loss(&store, lost, successor, 7).await.unwrap();
+        let refused = record_loss(&store, lost, successor, 8).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::FORK_PARENT_CONFLICT);
+        let birth = lineage(&store, successor).await.unwrap().born_of.unwrap();
+        assert_eq!((birth.database, birth.birth, birth.source_through), (lost, Birth::DeclaredLoss, 7));
+        assert_eq!(loss_links(&store, [lost]).await.unwrap(), BTreeSet::from([(lost, successor)]));
     }
 }

@@ -10256,6 +10256,12 @@ class ShellTests(unittest.TestCase):
             ("terminal-successor", "the manifest records the birth cut before publishing the birth root",
              "(None, ForkCut::Exact { position, time, .. }) => (position, Some(time.0)),",
              "(None, ForkCut::Exact { time, .. }) => (fork.at, Some(time.0)),"),
+            ("terminal-successor", "the child’s manifest precedes its entry in the parent’s child index",
+             "change_child(store, born.database, child, ChildChange::Link(born)).await", "Ok(())"),
+            ("terminal-successor", "the successor lookup distinguishes a fork a different birth and a missing manifest",
+             "None => ChildBirth::Unrecorded,", "None => ChildBirth::NotForked,"),
+            ("terminal-successor", "a declared-loss birth records the inherited prefix before publishing its root",
+             ".born_of.map(|parent| parent.source_through)", ".born_of.map(|_| u64::MAX)"),
         ):
             self.check_rejected_replacements(name, law, original, (mutant,))
         for law, original, mutant in (
