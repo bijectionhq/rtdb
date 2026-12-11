@@ -407,6 +407,10 @@ An enrollment starts at its applied version and observes later matching commits.
 A withdrawal ends its pending or armed slots and returns its stock in the same root.
 A cursor advance names its member and pending event id and settles alongside the handler's guarded writes.
 A stale event refuses the append before any of those writes can land.
+A reaction decision records its immutable slot root at its exact version as part of the same append reservation.
+Pool moves carry the roots those checkpoints name, copying shared pages once.
+Restore seeks the last reaction checkpoint through the selected version and reinstalls its enrollments, stock and outstanding wakes.
+A firing that survives the target cut stays pending, and a wake undone above the cut is eligible again under the restore-derived event id.
 An enrolled member selector uses explicit places or a place family.
 An optional half-open hash range uses the typed storage key's existing, lineage-keyed placement coordinate.
 The matcher sweeps sorted changed hashes and enrolled range starts, visiting each candidate interest once per affected place and emitting at most one observation.

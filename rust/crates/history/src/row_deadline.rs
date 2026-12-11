@@ -180,6 +180,27 @@ impl Slots {
         Ok(Some(armed))
     }
 
+    /// Rebuilds the archived reaction generation at a restore cap using the same R63 event identity rules.
+    /// A current firing of that generation is usable only if the cap contains its firing.
+    pub fn rewind_reaction(&self, current: Option<&Self>, cap: Timestamp, marker: u64, position: u64) -> Self {
+        let Some(IndexedSlot::Reaction { slot, observed_through }) = self.0.get(REACTION_PURPOSE).copied() else {
+            return Self::default();
+        };
+        let armed = slot.schedule();
+        let same_generation = current.and_then(|slots| slots.get(REACTION_PURPOSE))
+            .filter(|current| current.schedule() == armed);
+        let at_cap = match (slot, same_generation) {
+            (Slot::FiredPending(fired), _) if fired.fired_at_micros <= cap.0 => slot,
+            (_, Some(Slot::FiredPending(fired))) if fired.fired_at_micros <= cap.0 => Slot::FiredPending(fired),
+            (Slot::Armed(_), Some(Slot::Armed(_))) => slot,
+            _ => Slot::Armed(Armed {
+                event_id: restored_deadline_event_id(armed.event_id, marker, position),
+                ..armed
+            }),
+        };
+        Self(BTreeMap::from([(REACTION_PURPOSE.to_owned(), IndexedSlot::Reaction { slot: at_cap, observed_through })]))
+    }
+
     /// Apply one matching commit at the reaction's custody address. Once a wake is owed, only its
     /// observed position changes, including while its original firing is pending.
     pub fn observe_reaction(

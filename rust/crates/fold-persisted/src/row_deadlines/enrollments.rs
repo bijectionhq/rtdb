@@ -138,6 +138,27 @@ impl RowDeadlineIndex<'_> {
         Ok(slots)
     }
 
+    pub(super) async fn stage_reaction_registry(&self, roots: RowDeadlineRoots, historical: RowDeadlineRoots) -> Result<RowDeadlineRoots> {
+        let base = self.pages.root(roots.slots).await?;
+        let at = self.pages.root(historical.slots).await?;
+        let stock_range = vec![BY_ID]..vec![DATABASE_STOCK + 1];
+        let mut edits = BTreeMap::new();
+        if let Some(base) = &base {
+            cow_tree::visit(&self.pages, base, stock_range.clone(), &|_| true, self.memory, |row| {
+                edits.insert(row.key, None);
+                Ok(true)
+            }).await?;
+        }
+        if let Some(at) = &at {
+            cow_tree::visit(&self.pages, at, stock_range, &|_| true, self.memory, |row| {
+                edits.insert(row.key, Some(row.value));
+                Ok(true)
+            }).await?;
+        }
+        let slots = self.apply(roots.slots, base.as_ref(), edits).await?;
+        Ok(RowDeadlineRoots { slots, ..roots })
+    }
+
     async fn enrollment_at(&self, root: Option<&RootRef>, id: Uuid) -> Result<Option<ReactionEnrollment>> {
         let enrollment: Option<ReactionEnrollment> = self.reaction_value(root, id_key(id)).await?;
         if enrollment.as_ref().is_some_and(|entry| entry.interest.id != id) {

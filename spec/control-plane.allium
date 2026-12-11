@@ -1239,6 +1239,8 @@ value ReactionSlotTransition {
     -- A stale event ends the decision before the handler's writes are appended.
     -- If its position does not cover the greatest observed change position, the replacement is immediately eligible to fire.
     -- The ordinary fired index and slot handoff carry the same event, including its observed position.
+    -- A checkpoint at the deciding version authenticates the slot and the enrollment stock under that same reserved root.
+    -- Restore selects the latest checkpoint no later than its exact retained version.
     changed_at: Integer
     observed_before: Integer
     observed_after: Integer

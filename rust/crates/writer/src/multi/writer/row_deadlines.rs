@@ -31,6 +31,7 @@ pub struct DeadlineEdits {
     transition: DeadlineTransition,
     automatic: AutomaticExpiryEdits,
     reactions: Option<ReactionDecision>,
+    rewind: Option<ReactionRewind>,
     /// The shard whose frame decided them, which a deadline they arm names as its hint (SHARD-v2 R4); `Unsharded` for a
     /// database of one shard.
     target: DueTarget,
@@ -39,10 +40,19 @@ pub struct DeadlineEdits {
 impl DeadlineEdits {
     /// Every transaction's removals count, however it was decided: a typed or SQL delete, erase or drop, the expired-row
     /// sweep, or an erase resolution ([`rtdb_tx::transact::db_writer::row_removals`]).
-    fn from_append(write: &Append, restore: u64, reactions: Option<&OwnerReactions>) -> Result<Option<Self>> {
+    fn from_append(write: &Append, restore: u64, reactions: Option<&OwnerReactions>, has_index: bool) -> Result<Option<Self>> {
         let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&write.entry.sections)? else {
-            return Ok((!write.head_removals.is_empty())
-                .then(|| Self { removals: write.head_removals.clone(), transition: DeadlineTransition::LineageMask, ..Self::transaction(RowRemovals::default(), Vec::new()) }));
+            let rewind = if has_index {
+                write.entry.sections.decode_section::<rtdb_history::lineage::Restored>()?.map(|restore| ReactionRewind {
+                    at: write.version, position: restore.position, cap: Timestamp(restore.cap),
+                })
+            } else {
+                None
+            };
+            return Ok((rewind.is_some() || !write.head_removals.is_empty()).then(|| Self {
+                removals: write.head_removals.clone(), transition: DeadlineTransition::LineageMask, rewind,
+                ..Self::transaction(RowRemovals::default(), Vec::new())
+            }));
         };
         let mut application = Self::of_transaction(&tx)?;
         if let Some(owner) = reactions {
@@ -61,7 +71,7 @@ impl DeadlineEdits {
     }
 
     fn transaction(removals: RowRemovals, edits: Vec<(RowDeadlineEdit, RowDeadlineEdited)>) -> Self {
-        Self { removals, edits, transition: DeadlineTransition::Transaction, automatic: AutomaticExpiryEdits::default(), reactions: None, target: DueTarget::Unsharded }
+        Self { removals, edits, transition: DeadlineTransition::Transaction, automatic: AutomaticExpiryEdits::default(), reactions: None, rewind: None, target: DueTarget::Unsharded }
     }
 
     /// Add the reactions the owner judged for this exact frame, even when it has no ordinary
@@ -167,6 +177,12 @@ impl ReactionDecision {
     }
 }
 
+struct ReactionRewind {
+    at: Version,
+    position: Version,
+    cap: Timestamp,
+}
+
 #[derive(Default)]
 struct AutomaticExpiryEdits {
     removals: RowRemovals,
@@ -213,7 +229,7 @@ impl DeadlineBatch {
     pub(super) fn from_writes(
         writes: &mut [Append], objects: Option<&RegisterStore>, restore: u64, reactions: Option<&OwnerReactions>,
     ) -> Result<Option<Self>> {
-        let edits = writes.iter().map(|write| DeadlineEdits::from_append(write, restore, reactions)).collect::<Result<Vec<_>>>()?;
+        let edits = writes.iter().map(|write| DeadlineEdits::from_append(write, restore, reactions, objects.is_some())).collect::<Result<Vec<_>>>()?;
         if objects.is_none() {
             if edits.iter().flatten().any(|edits| !edits.edits.is_empty() || !edits.automatic.entries.is_empty() || edits.reactions.is_some()) {
                 return Err(timer_unavailable());
@@ -502,7 +518,16 @@ impl DeadlineEdits {
     async fn stage(
         &self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, timers: &mut Timers, ended: &mut Vec<RowDeadlineDue>,
     ) -> Result<RowDeadlineRoots> {
+        let predecessor = roots;
         let mut roots = roots;
+        if let Some(rewind) = &self.rewind {
+            let (next, rearmed) = index.stage_reaction_rewind(roots, rewind.position, rewind.cap, rewind.at).await?;
+            for arm in rtdb_fold_persisted::row_deadlines::armed_timers(&rearmed) {
+                let row = RowAddress { table: arm.table.clone(), row_key: arm.row_key.clone() };
+                timers.insert((row, arm.role.clone()), RowDeadlineDue::from(&arm));
+            }
+            roots = next;
+        }
         let (mut rows, mut cancelled) = index.removed(roots, &self.removals).await?;
         if let Some(reactions) = &self.reactions {
             for edit in &reactions.enrollments {
@@ -588,6 +613,11 @@ impl DeadlineEdits {
             table: fired.row.table, row_key: fired.row.row_key, role: fired.role,
             at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
         }).chain(cancelled.iter().map(RowDeadlineDue::from)));
+        let next = if let Some(reactions) = &self.reactions && next != predecessor {
+            index.record_reaction_cut(next, reactions.version).await?
+        } else {
+            next
+        };
         let next = index.stage_automatic_expiry(next, &self.automatic.removals, self.automatic.entries.clone()).await?;
         if self.automatic.entries.values().any(|armed| *armed) && index.automatic_expiry_coverage(next).await?.is_none() {
             return index.cover_automatic_expiry(next, self.automatic.restore).await;

@@ -2158,6 +2158,11 @@ class ShellTests(unittest.TestCase):
             ("[roots.fired].into_iter().flatten()", "[roots.slots].into_iter().flatten()"),
         )
         self.check_rejected_replacements(
+            "row-deadline-move", "the copy walks the pages of the slot and fired roots",
+            "source.reaction_cut_roots(roots).await?",
+            ("BTreeSet::new()",),
+        )
+        self.check_rejected_replacements(
             "row-deadline-move", "the destination stages the moved head's roots and invitations before adopting it",
             "self.registers.fired_dues().stage_database_move(from, &self.pool, member).await?;",
             ("let _ = member;",),
@@ -17105,6 +17110,15 @@ class ShellTests(unittest.TestCase):
             ("let ops = submit.selected_ops(*branch)", ("let ops = submit.selected_ops(rtdb_typed::submit::Branch::Primary)",)),
             ("if entry.principal != *principal {", ("if false {",)),
             ("decision.consume(address, *event, *through)?;", ("",)),
+        ):
+            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
+
+    def test_a_reaction_restore_and_its_checkpoint_use_the_deciding_slot_root(self):
+        law = "the reaction checkpoint is reserved with its decided frame and the restore reuses the slot tree (R73)"
+        for original, mutants in (
+            ("index.stage_reaction_rewind(roots, rewind.position, rewind.cap, rewind.at).await?",
+             ("(roots, BTreeMap::new())",)),
+            ("index.record_reaction_cut(next, reactions.version).await?", ("next",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 

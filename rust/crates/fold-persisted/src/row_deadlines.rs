@@ -1,4 +1,5 @@
 pub mod enrollments;
+mod reaction_cuts;
 
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
@@ -352,17 +353,24 @@ impl<'a> RowDeadlineIndex<'a> {
     }
 
     pub async fn copy_from(&self, source: &Self, roots: RowDeadlineRoots) -> Result<()> {
-        for root in [roots.slots, roots.fired].into_iter().flatten() {
-            let root = PageDigest(root);
-            let (reference, root_bytes) = source.pages.root_at(root).await?;
-            for page in cow_tree::reachable(&source.pages, &reference).await? {
-                let bytes = source.pages.get_page(&page).await?;
-                if digest(&bytes) != page.digest {
-                    return Err(invalid("The deadline index page differs from its address"));
-                }
-                self.pages.put_copied(&page, bytes).await?;
+        let mut root_ids = source.reaction_cut_roots(roots).await?;
+        root_ids.extend([roots.slots, roots.fired].into_iter().flatten());
+        let mut references = Vec::new();
+        let mut descriptors = Vec::new();
+        for root in root_ids.into_iter().map(PageDigest) {
+            let (reference, bytes) = source.pages.root_at(root).await?;
+            references.push(reference);
+            descriptors.push((root, bytes));
+        }
+        for page in cow_tree::reachable_many(&source.pages, references).await? {
+            let bytes = source.pages.get_page(&page).await?;
+            if digest(&bytes) != page.digest {
+                return Err(invalid("The deadline index page differs from its address"));
             }
-            self.pages.create(&self.pages.key(root, "roots"), root_bytes).await?;
+            self.pages.put_copied(&page, bytes).await?;
+        }
+        for (root, bytes) in descriptors {
+            self.pages.create(&self.pages.key(root, "roots"), bytes).await?;
         }
         Ok(())
     }
@@ -566,8 +574,13 @@ impl<'a> RowDeadlineIndex<'a> {
                 for role in ended { roles.remove(&role); }
             }
         }
+        let (roots, _) = self.stage_reaction_rewind(
+            roots, cut.basis.version(), cut.system_time, rtdb_value::coord::Version(marker),
+        ).await?;
         let before = self.all_slots(roots).await?;
-        let restored = reconcile_restored_slots(folded, &before, cut.system_time, marker, cut.basis.position(), witnessed_upper);
+        let mut restored = reconcile_restored_slots(folded, &before, cut.system_time, marker, cut.basis.position(), witnessed_upper);
+        restored.extend(before.iter().filter(|(row, _)| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_some())
+            .map(|(row, slots)| (row.clone(), slots.clone())));
         let mut changes: BTreeMap<_, _> = before.into_keys().map(|row| (row, Slots::default())).collect();
         changes.extend(restored.clone());
         Ok((self.stage_rows(roots, changes).await?, restored))
