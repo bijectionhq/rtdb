@@ -77,7 +77,7 @@ pub(crate) async fn ordered_witness_part(
 /// tile its cell space ([`ShardReads::require_cut_tiles`]). Asked of a row's key as well, whether it owns the row's cell there, so
 /// each owner reports only its own rows. A place whose owners cannot be named (below the placement trail) is kept by the part
 /// and recorded in `refused`, so a part never silently drops a place and the read is refused after the parts.
-fn owns_at<'a>(
+pub(crate) fn owns_at<'a>(
     placement: &'a ShardPlacement, shard: ShardId, head: &'a HeadState, version: Version, locate: Locate<'a>,
     refused: &'a Mutex<Option<Anomaly>>,
 ) -> impl Fn(&TableRef, &[u8], Option<&[u8]>) -> bool + Send + Sync + 'a {

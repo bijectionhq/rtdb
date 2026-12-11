@@ -20246,9 +20246,44 @@ class ShellTests(unittest.TestCase):
             ("indexed guards replay scoped registry histories at their retained basis and require the owning topology",
              "else { view.reads.range(&table, &lo, &hi)? };", "else { view.reads.seek(&table, &lo, &hi)? };"),
             ("indexed guards replay scoped registry histories at their retained basis and require the owning topology",
-             "if !view.meta().shard_placement().is_absent() { return Ok(Err(History(ChangeError::Unavailable))); }", ""),
+             "return Ok(owners.cloned().unwrap_or(Err(History(ChangeError::Unavailable))));",
+             "return Ok(owners.cloned().unwrap_or(Ok(IndexedGuardSelection { data: None, registry_changed: None })));"),
+            ("indexed guards replay scoped registry histories at their retained basis and require the owning topology",
+             "if owns.is_some_and(|owns| !owns(&table, registry.place.as_slice(), Some(id.as_slice()))) { continue; }", ""),
             ("embedded indexed guards capture the same retained registry basis and judge its ordered dependency",
              "let at = since.map_or(db.head, |version| version.0);", "let at = db.head;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_placed_indexed_guards_select_over_every_owner(self):
+        shell = "adapter-judge-step"
+        part = "an owner's part of a placed indexed guard refuses a basis it no longer retains and replays only the registry cells it owns"
+        union = ("a placed indexed guard unions every owner's registry part by cell at the ordered predecessor and refuses an "
+                 "unnamed cell (SHARD-v2 R43, R57 §3)")
+        judged = ("a placed indexed Unchanged guard judges the registry once over every owner's part, and missing evidence is "
+                  "unavailable (SHARD-v2 R43)")
+        collected = ("every indexed guard of a placed request is selected over the owners the writer collected at the one pin "
+                     "before the branch (SHARD-v2 R43)")
+        line = ("a placed indexed guard's basis takes the version line's one time, Home's where held, else the greatest any "
+                "owner records (SHARD-v2 R36)")
+        absorb = "the owners' parts of one indexed guard fold into one deduplicated destination set (SHARD-v2 R43)"
+        for law, original, replacement in (
+            (part, "indexed_guard_basis(view, &definitions, predicate, cut, scope, Some(owns))",
+             "indexed_guard_basis(view, &definitions, predicate, cut, scope, None)"),
+            (part, "if rtdb_typed::judge::judge_step::retired_basis(since.0, cut.system_time.0, view.cut.system_time.0, window) {",
+             "if false {"),
+            (union, "selected.absorb(part);", ""),
+            (union, "let owns = super::super::witness::owns_at(placement, *shard, owner_head, before, locate, &refused);",
+             "let owns = super::super::witness::owns_at(placement, ShardId::HOME, owner_head, before, locate, &refused);"),
+            (union, "if let Some(error) = refused.into_inner().expect(\"the refusal lock is not poisoned\") {",
+             "if let Some(error) = None::<Anomaly> {"),
+            (judged, "match rtdb_tx::transact::judge_unchanged_witness_parts(&selected.registry, parts, before) {",
+             "match Ok::<_, Anomaly>(None) {"),
+            (collected, "if witnessed.is_empty() && answered.is_empty() && indexed.is_empty() {",
+             "if witnessed.is_empty() && answered.is_empty() {"),
+            (collected, "let basis = since.unwrap_or(before);", "let basis = before;"),
+            (line, "time = time.max(recorded.unwrap_or(Timestamp::MIN));", "time = recorded.unwrap_or(Timestamp::MIN);"),
+            (absorb, "(Some(data), Some(more)) => data.places.extend(more.places),", "(Some(data), Some(more)) => data.places = more.places,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 mod adapter_resolve;
 pub mod answer_replay;
 pub use adapter_resolve::{
-    ADAPTER_RECEIPT_RETENTION, OwnsTablePlace, WitnessPart, adapter_receipt_retention, judge_unchanged_witness_parts,
+    ADAPTER_RECEIPT_RETENTION, OwnsTablePlace, WitnessPart, adapter_receipt_retention, indexed_guard_part, judge_unchanged_witness_parts,
     judge_witness_parts, live_witness, witness_part, witness_part_for_tables,
 };
 pub use rtdb_index::footprint::Use;
@@ -108,6 +108,14 @@ pub struct AdapterSubmission {
     /// Witnessed guards already judged over every owner's part at the ordered predecessor (SHARD-v2 R43), which the
     /// decision takes in place of evaluating the witness at its own head. Request-local, excluded from canonical bytes.
     pub(crate) owner_judgments: std::collections::BTreeMap<Vec<u8>, OwnerJudgment>,
+    /// Each indexed Absent or Unchanged guard of a placed database, keyed by its predicate and basis, as the shard writer selected
+    /// it over every registry and data-cell owner at the ordered predecessor (SHARD-v2 R43): the deduplicated destinations and
+    /// the registry's first change since the basis. Request-local, excluded from canonical bytes. Empty at N = 1, where the
+    /// decision selects at its own head.
+    pub(crate) owner_indexed_guards: std::collections::BTreeMap<
+        (rtdb_typed::filter::Predicate, Option<rtdb_value::coord::Version>),
+        std::result::Result<rtdb_typed::submit::IndexedGuardSelection, rtdb_typed::submit::IndexedGuardError>,
+    >,
     /// The signed kept-count partials of every owner of a placed database at the ordered predecessor (SHARD-v2 R38, R45), which
     /// an answer guard's exact re-evaluation sums in place of the deciding head's own partial. Request-local, excluded from
     /// canonical bytes. `None` at N = 1: the head's partial is the whole.
@@ -466,7 +474,7 @@ impl GuardedWrite {
                 principal, submit, work: None, publication_manifest, publication_intent, publication_settlement: None,
                 publication_live_until: None, owner_settlements: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
-                witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_kept: None,
+                witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,
                 turn: Default::default(), unique_claims: None, closed_ancestors: false,
             }),
             request_digest: None,
@@ -523,6 +531,24 @@ impl GuardedWrite {
     pub fn opened_witnesses(&self) -> impl Iterator<Item = (&[u8], &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>)> {
         self.adapter.iter().flat_map(|adapter| adapter.witnesses.iter())
             .filter_map(|(sealed, opened)| opened.as_ref().ok().map(|witness| (sealed.as_slice(), witness)))
+    }
+
+    /// The indexed Absent and Unchanged guards of this request, ordinary, conditional and staged alike, by predicate and basis:
+    /// the guards a placed database's owners each supply registry members and data-cell evidence for (SHARD-v2 R43).
+    pub fn indexed_guards(&self) -> impl Iterator<Item = (&rtdb_typed::filter::Predicate, Option<rtdb_value::coord::Version>)> {
+        self.adapter.iter().flat_map(|adapter| adapter.submit.all_guards()).filter_map(rtdb_typed::submit::Guard::indexed_basis)
+    }
+
+    /// Records the owners' selection of the indexed guard `predicate` at basis `since`, which the decision takes in place of
+    /// selecting at its own head (SHARD-v2 R43).
+    pub fn with_owner_indexed_guard(
+        mut self, predicate: rtdb_typed::filter::Predicate, since: Option<rtdb_value::coord::Version>,
+        selection: std::result::Result<rtdb_typed::submit::IndexedGuardSelection, rtdb_typed::submit::IndexedGuardError>,
+    ) -> Self {
+        if let Some(adapter) = &mut self.adapter {
+            adapter.owner_indexed_guards.insert((predicate, since), selection);
+        }
+        self
     }
 
     /// The reader scope the request's decision reads under, `None` for a request with no adapter submission.

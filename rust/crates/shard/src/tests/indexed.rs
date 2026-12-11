@@ -1435,3 +1435,114 @@ async fn a_held_range_witness_is_judged_over_every_owner_and_only_in_its_passed_
     let judged = judge_range(holding(&home, &one), &database, &family, &stale, &stale_page, inside).await;
     assert!(matches!(judged, OwnerJudgment::Invalid), "another erasure state judges nothing");
 }
+
+// ---- ix-placeset SHARD handoff (needs-batch-i): placed indexed Submit and Publish guards ----
+//
+// Unrun, GUESSED fixtures: the registry `app.grants` is a valid-time table ordered by `rank, member` (as the typed place-set test
+// declares it), its rows lie at place `registry`, and the destinations `team\0a` and `team\0b` are compound places of family `team`.
+// Which owner holds which cell is left to the placement: the assertions hold wherever the cells lie, because every owner is asked.
+
+fn grants_table() -> TableName { TableName::new("app", "grants").unwrap() }
+
+fn grants_definition() -> TableDef {
+    TableDef {
+        table: grants_table(),
+        columns: vec![
+            ColumnDef { name: "rank".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: None },
+            ColumnDef { name: "member".to_owned(), ty: ColumnType::Id, nullable: false, backfill: None },
+        ],
+        indexes: vec![IndexDef { name: "by_rank".to_owned(), kind: IndexKind::Ordered { columns: vec!["rank".to_owned(), "member".to_owned()] } }],
+        valid_time: true,
+        expires: false,
+        place_by: None,
+    }
+}
+
+fn grant(id: u8, member: &[u8], rank: i64) -> adapter::Mutation {
+    adapter::Mutation::Put {
+        table: grants_table(),
+        row: adapter::PutRow {
+            id: vec![id],
+            place: b"registry".to_vec(),
+            units: Default::default(),
+            valid_from: Some(adapter::Instant::At(0)),
+            valid_to: None,
+            expires: None,
+            columns: [
+                ("rank".to_owned(), adapter::Term::Value(Value::Int64(rank))),
+                ("member".to_owned(), adapter::Term::Value(Value::Id(member.to_vec()))),
+            ].into(),
+        },
+    }
+}
+
+/// The parts at the places the registry's ranks 1 to 5 of family `team` name, under the registry's own valid instant.
+fn granted_parts() -> rtdb_typed::filter::Predicate {
+    use rtdb_typed::filter::{Filter, MembershipInterval, MembershipIntervalSet, MembershipRegistry, PlaceSetSelector, PlaceSetUnion, ValidSelect};
+    let selector = PlaceSetSelector::IndexedIntervals {
+        registry: MembershipRegistry {
+            table: grants_table(), index: "by_rank".into(), place: b"registry".to_vec(), valid: Some(ValidSelect::At(1)),
+            member_column: "member".into(),
+        },
+        intervals: MembershipIntervalSet::new(vec![MembershipInterval {
+            family: b"team".to_vec(), lower: Some(vec![Value::Int64(1)]), upper: Some(vec![Value::Int64(5)]),
+        }]).unwrap(),
+    };
+    rtdb_typed::filter::Predicate {
+        table: parts_table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
+        filter: Some(Filter::PlaceSetUnion { union: PlaceSetUnion::new([selector]).unwrap(), residual: None }),
+    }
+}
+
+/// ix-placeset SHARD handoff (R43, R57 §3): a placed indexed guard is selected over every owner at the ordered predecessor. Absent
+/// takes the registry at the predecessor itself; each owner replays only the registry cells it owns, and the destinations are one
+/// deduplicated union. Unchanged judges the registry once over every owner's part and names the first grant written since its
+/// basis; a basis the owners cannot judge is never read as an unchanged registry.
+#[tokio::test]
+async fn a_placed_indexed_guard_unions_every_registry_owner_and_judges_the_registry_once() {
+    use rtdb_value::labels::ReaderScope;
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let define = typed(&home, 1, vec![adapter::Mutation::Define(parts_definition()), adapter::Mutation::Define(grants_definition())]);
+    let granted = typed(&home, 2, vec![
+        put_at(b"team\0a", b"r1", b"a"), put_at(b"team\0b", b"r2", b"b"),
+        grant(1, b"team\0a", 1), grant(2, b"team\0b", 2), grant(3, b"team\0a", 3),
+    ]);
+    let mut minted = Version(0);
+    for request in [define, granted] {
+        let reply = home.run(std::slice::from_ref(&request)).await;
+        minted = Version(version(&reply[0]));
+    }
+    let mut one = database.writer(ShardId(1), 1).await;
+    one.catch_up().await.unwrap();
+    let buffers = buffers_of(&database);
+    let placement = database.home.placement();
+    let scope = ReaderScope::Unrestricted;
+    let heads = |home: &ShardWriter, one: &ShardWriter| vec![(ShardId::HOME, home.head().clone()), (ShardId(1), one.head().clone())];
+    let basis = |at: Version, home: &ShardWriter| rtdb_value::coord::TimedCut {
+        basis: rtdb_value::coord::Cut::new(home.head().cut().basis.database_id(), at.0), system_time: home.head().cut().system_time,
+    };
+    let predicate = granted_parts();
+
+    let absent = crate::writer::select_indexed_guard(&predicate, None, basis(minted, &home), &heads(&home, &one), &placement, &buffers,
+        &scope, minted, &ranked_places).await.unwrap().ok().expect("every owner answers at the predecessor");
+    assert_eq!(absent.data.expect("the registry names destinations").places,
+        BTreeSet::from([b"team\0a".to_vec(), b"team\0b".to_vec()]), "two grants of one member are one destination");
+    assert_eq!(absent.registry_changed, None, "Absent judges no registry history");
+
+    let request = typed(&home, 3, vec![grant(4, b"team\0c", 4)]);
+    let reply = home.run(std::slice::from_ref(&request)).await;
+    let regranted = Version(version(&reply[0]));
+    one.catch_up().await.unwrap();
+    let unchanged = crate::writer::select_indexed_guard(&predicate, Some(minted), basis(minted, &home), &heads(&home, &one), &placement,
+        &buffers, &scope, regranted, &ranked_places).await.unwrap().ok().expect("the basis is retained");
+    assert_eq!(unchanged.registry_changed, Some(regranted), "a new grant since the basis is the guard's first registry change");
+    assert_eq!(unchanged.data.expect("the basis names destinations").places.len(), 2, "the destinations are the basis's, not the head's");
+
+    // A basis before the registry was defined is never judged unchanged: it refuses or names a change.
+    let early = crate::writer::select_indexed_guard(&predicate, Some(Version(0)), basis(Version(0), &home), &heads(&home, &one),
+        &placement, &buffers, &scope, regranted, &ranked_places).await.unwrap();
+    assert!(!matches!(early, Ok(ref selection) if selection.registry_changed.is_none()),
+        "a basis before the registry existed never reads as an unchanged registry");
+}

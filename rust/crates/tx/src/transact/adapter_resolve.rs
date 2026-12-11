@@ -336,6 +336,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 if let std::collections::btree_map::Entry::Vacant(slot) = predecessor.indexed_guards.entry(key.clone()) {
                     slot.insert(indexed_guard_selection(
                         view, &predecessor.definitions, predicate, since, request.visibility.read_scope(),
+                        request.owner_indexed_guards.get(&key),
                     )?);
                 }
                 let Some(data) = predecessor.indexed_guards[&key].as_ref().ok().and_then(|selection| selection.data.as_ref()) else { continue; };
@@ -704,12 +705,16 @@ fn witnessed_changes(
 fn indexed_guard_selection(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, since: Option<Version>,
     scope: &rtdb_value::labels::ReaderScope,
+    owners: Option<&std::result::Result<IndexedGuardSelection, IndexedGuardError>>,
 ) -> Result<std::result::Result<IndexedGuardSelection, IndexedGuardError>> {
-    use rtdb_typed::read::{membership_dependency, replay_members, unknown_table};
-    use IndexedGuardError::{History, InvalidPredicate};
+    use IndexedGuardError::History;
 
-    // At N > 1 the topology must supply the pinned owner parts for registry discovery and ordered data judgment.
-    if !view.meta().shard_placement().is_absent() { return Ok(Err(History(ChangeError::Unavailable))); }
+    // At N > 1 the shard writer that collected every registry and data-cell owner at the ordered predecessor supplies the
+    // selection (SHARD-v2 R43): Home's one cut, the members each registry owner holds by cell, deduplicated, and the registry
+    // judgment over every owner's part. A placed guard without that evidence refuses; it never reads one owner's rows as the whole.
+    if !view.meta().shard_placement().is_absent() {
+        return Ok(owners.cloned().unwrap_or(Err(History(ChangeError::Unavailable))));
+    }
     let cut = if let Some(since) = since {
         if let Some(floor) = view.meta().raised_floor().filter(|floor| since.0 < floor.position) {
             return Ok(Err(History(ChangeError::Retired { floor: Version(floor.position) })));
@@ -722,6 +727,28 @@ fn indexed_guard_selection(
     } else { view.cut };
     let at_basis = if cut != view.cut { Some(definitions_at(view, cut)?) } else { None };
     let basis_definitions = at_basis.as_ref().unwrap_or(definitions);
+    let basis = match indexed_guard_basis(view, basis_definitions, predicate, cut, scope, None)? {
+        Ok(basis) => basis,
+        Err(error) => return Ok(Err(error)),
+    };
+    let registry_changed = if since.is_some() {
+        match witnessed_changes(view, definitions, &basis.registry, scope, false)? {
+            WitnessCheck::Checked { first, .. } => first,
+            WitnessCheck::Invalid => return Ok(Err(History(ChangeError::Unavailable))),
+        }
+    } else { None };
+    Ok(Ok(IndexedGuardSelection { data: basis.data, registry_changed }))
+}
+
+/// The members of an indexed guard's registry at its basis `cut`, replayed under the registry's own visibility, generation and
+/// the head's family mask. With `owns`, only the registry rows whose cell the owner holds are replayed (SHARD-v2 R43, R57 §3):
+/// each owner of the database answers for its own cells, and the writer unions the parts.
+fn indexed_guard_basis(
+    view: &View<'_>, basis_definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, cut: Cut,
+    scope: &rtdb_value::labels::ReaderScope, owns: Option<OwnsTablePlace<'_>>,
+) -> Result<std::result::Result<IndexedGuardBasis, IndexedGuardError>> {
+    use rtdb_typed::read::{membership_dependency, replay_members, unknown_table};
+
     let registry_places: BTreeSet<_> = predicate.memberships().map(|(_, operand)| {
         (&operand.registry.table, &operand.registry.place)
     }).collect();
@@ -749,6 +776,8 @@ fn indexed_guard_selection(
             std::collections::btree_map::Entry::Vacant(slot) => {
                 let mut visible = Vec::new();
                 for (id, events) in histories[&key] {
+                    // A registry row on a cell another owner holds is that owner's to replay: never dropped, never counted twice.
+                    if owns.is_some_and(|owns| !owns(&table, registry.place.as_slice(), Some(id.as_slice()))) { continue; }
                     let history = unmasked_generation(view, &table, generation, events);
                     visible.extend(cells::visible_rows(defined, id, history.iter().filter(|event| cut == view.cut || !event_after(event, cut)))?);
                 }
@@ -758,18 +787,47 @@ fn indexed_guard_selection(
         let members = replay_members(&defined.def, generation, &dependency, rows.iter(), access, label)?;
         Ok((members, dependency))
     });
-    let basis = match captured {
-        Ok(basis) => basis,
-        Err(error) if error.code == rtdb_typed::errors::INVALID_PREDICATE || error.code == rtdb_typed::errors::UNKNOWN_TABLE => return Ok(Err(InvalidPredicate)),
-        Err(error) => return Err(error),
-    };
-    let registry_changed = if since.is_some() {
-        match witnessed_changes(view, definitions, &basis.registry, scope, false)? {
-            WitnessCheck::Checked { first, .. } => first,
-            WitnessCheck::Invalid => return Ok(Err(History(ChangeError::Unavailable))),
-        }
-    } else { None };
-    Ok(Ok(IndexedGuardSelection { data: basis.data, registry_changed }))
+    match captured {
+        Ok(basis) => Ok(Ok(basis)),
+        Err(error) if error.code == rtdb_typed::errors::INVALID_PREDICATE || error.code == rtdb_typed::errors::UNKNOWN_TABLE =>
+            Ok(Err(IndexedGuardError::InvalidPredicate)),
+        Err(error) => Err(error),
+    }
+}
+
+/// One owner's part of an indexed Absent or Unchanged guard of a placed database (SHARD-v2 R43, R57 §3): the registry members
+/// of the cells `owns` admits at the decision's ordered predecessor, replayed at the guard's basis `cut` on `head`, the owner's
+/// state at that predecessor. Home's version line fixes `cut` once for every owner, so every part reads the one basis. A cell
+/// that moved since the basis is answered by its owner at the predecessor, which holds the history it adopted. A basis below the
+/// owner's retention floor or outside its readable window refuses as retired: missing history never reads as no member.
+pub async fn indexed_guard_part(
+    head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, predicate: &Predicate, since: Option<Version>, cut: Cut,
+    scope: &rtdb_value::labels::ReaderScope, owns: OwnsTablePlace<'_>,
+) -> Result<std::result::Result<IndexedGuardBasis, IndexedGuardError>> {
+    use IndexedGuardError::History;
+
+    let mut admission = rtdb_fold_persisted::catalog::Admission::read(buffers.read_memory())?;
+    let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
+        super::receipts::lookup_view(set, head, |view| {
+            if let Some(since) = since {
+                if let Some(floor) = view.meta().raised_floor().filter(|floor| since.0 < floor.position) {
+                    return Ok(Err(History(ChangeError::Retired { floor: Version(floor.position) })));
+                }
+                let window = i64::try_from(view.meta().readable_window().as_micros()).unwrap_or(i64::MAX);
+                if rtdb_typed::judge::judge_step::retired_basis(since.0, cut.system_time.0, view.cut.system_time.0, window) {
+                    return Ok(Err(History(ChangeError::Retired { floor: Version(view.cut.basis.position()) })));
+                }
+            }
+            // An owner's own stream need hold no batch at the basis: the version line's cut is Home's, and the owner's state at the
+            // ordered predecessor is complete through it (V5), so its head may stand below the basis without missing a write.
+            if cut.basis.database_id() != view.cut.basis.database_id() {
+                return Ok(Err(History(ChangeError::Unavailable)));
+            }
+            let definitions = definitions_at(view, cut)?;
+            indexed_guard_basis(view, &definitions, predicate, cut, scope, Some(owns))
+        })
+    }).await?;
+    Ok(part)
 }
 
 fn answer_changed(

@@ -306,6 +306,11 @@ pub(in crate) fn require_every_owner(round: &ReadSet, owed: &BTreeMap<ReadKey, u
 /// no change. The judgments are carried on a copy of the request, which the decision takes as the guard's answer in place of
 /// evaluating the witness at its own head, so it neither judges owners separately nor advances the observed version line through
 /// the data owners alone.
+///
+/// An indexed Absent or Unchanged guard (a place set resolved through a registry) is selected over the same owners at the same
+/// pin ([`select_indexed_guards`]): Home's version line fixes its one basis cut, each owner replays the registry members of the
+/// cells it owns, the destinations are deduplicated, and for Unchanged the registry's first change is judged once over every
+/// owner's part. The data-cell owners stay among the collected heads, so the decision's reads at `v − 1` judge the destinations.
 pub(super) async fn judge_witnessed(
     pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<&PeerContext<'_>>, own: ShardId, request: &GuardedWrite,
     typed_places: rtdb_tx::typed::placer::TypedPlaces,
@@ -313,7 +318,9 @@ pub(super) async fn judge_witnessed(
     use rtdb_tx::transact::{OwnerJudgment, OwnerKeptPartials, judge_unchanged_witness_parts};
     let witnessed: Vec<_> = request.opened_witnesses().collect();
     let answered: Vec<_> = request.opened_answers().collect();
-    if witnessed.is_empty() && answered.is_empty() {
+    let indexed: BTreeSet<(rtdb_typed::filter::Predicate, Option<Version>)> =
+        request.indexed_guards().map(|(predicate, since)| (predicate.clone(), since)).collect();
+    if witnessed.is_empty() && answered.is_empty() && indexed.is_empty() {
         return Ok(None);
     }
     let head = pipeline.read_head(request)?;
@@ -380,6 +387,9 @@ pub(super) async fn judge_witnessed(
         };
         judged = judged.with_owner_judgment(sealed.to_vec(), judgment);
     }
+    if !indexed.is_empty() {
+        judged = select_indexed_guards(judged, &indexed, &heads, &placement, buffers, peers, scope, before, &locate).await?;
+    }
     if !answered.is_empty() {
         // The signed kept-count partials of the same owners at the same pin: an answer a changed witness flags is re-evaluated
         // over their sum (SHARD-v2 R57 §3.1), with the rows read across the owners at `v - 1` by the decision's read rounds.
@@ -387,6 +397,112 @@ pub(super) async fn judge_witnessed(
         judged = judged.with_owner_kept(OwnerKeptPartials(Arc::new(partials)));
     }
     Ok(Some(judged))
+}
+
+/// Selects each indexed guard of a placed database's request over every owner collected at the ordered predecessor `before`
+/// (SHARD-v2 R43, R57 §3), and records the selection on `judged`. The basis is one cut of Home's version line: `before` for
+/// Absent, the guard's `since` for Unchanged, timed once by the line ([`line_time`]) so every owner replays the same instant.
+#[allow(clippy::too_many_arguments)]
+async fn select_indexed_guards(
+    mut judged: GuardedWrite, indexed: &BTreeSet<(rtdb_typed::filter::Predicate, Option<Version>)>, heads: &[(ShardId, HeadState)],
+    placement: &rtdb_fold_persisted::history::ShardPlacement, buffers: &Arc<BufferPool>, peers: Option<&PeerContext<'_>>,
+    scope: &rtdb_value::labels::ReaderScope, before: Version, locate: super::super::witness::Locate<'_>,
+) -> Result<GuardedWrite> {
+    let Some((_, deciding)) = heads.first() else { return Ok(judged) };
+    let database = deciding.cut().basis.database_id();
+    for (predicate, since) in indexed {
+        let basis = since.unwrap_or(before);
+        let cut = Cut { basis: Basis::new(database, basis.0), system_time: line_time(peers, heads, buffers, basis).await? };
+        let selection = select_indexed_guard(predicate, *since, cut, heads, placement, buffers, scope, before, locate).await?;
+        judged = judged.with_owner_indexed_guard(predicate.clone(), *since, selection);
+    }
+    Ok(judged)
+}
+
+/// One indexed guard's selection over every owner (SHARD-v2 R43):
+///
+/// - **Registry owners by cell.** Each collected owner replays, at the basis cut, only the registry rows whose cell it owns at
+///   `before`, under the request's reader scope (R18) and the family mask every owner folds at Home's versions (R52). A cell that
+///   moved since the basis is replayed by its owner at `before`, which holds the history it adopted; a cell no owner can be named
+///   for refuses the decision rather than dropping its members.
+/// - **Deduplicated destinations.** The owners' members are one union ([`rtdb_typed::submit::IndexedGuardBasis::absorb`]).
+/// - **One registry judgment.** For Unchanged, the registry evidence is judged once over every owner's part at `before`
+///   ([`rtdb_tx::transact::judge_unchanged_witness_parts`]); evidence an owner no longer retains, or that an erase (R53) purged,
+///   is unavailable, never unchanged.
+/// - **Data-cell owners retained.** The destinations' owners are among `heads`, which the decision's reads at `v − 1` judge.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn select_indexed_guard(
+    predicate: &rtdb_typed::filter::Predicate, since: Option<Version>, cut: Cut, heads: &[(ShardId, HeadState)],
+    placement: &rtdb_fold_persisted::history::ShardPlacement, buffers: &Arc<BufferPool>, scope: &rtdb_value::labels::ReaderScope,
+    before: Version, locate: super::super::witness::Locate<'_>,
+) -> Result<std::result::Result<rtdb_typed::submit::IndexedGuardSelection, rtdb_typed::submit::IndexedGuardError>> {
+    use rtdb_typed::submit::{ChangeError, IndexedGuardBasis, IndexedGuardError, IndexedGuardSelection};
+    let unavailable = IndexedGuardError::History(ChangeError::Unavailable);
+    let invalid = rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness);
+    let mut selected: Option<IndexedGuardBasis> = None;
+    for (shard, owner_head) in heads {
+        let refused = std::sync::Mutex::new(None);
+        let owns = super::super::witness::owns_at(placement, *shard, owner_head, before, locate, &refused);
+        let part = rtdb_tx::transact::indexed_guard_part(owner_head, buffers, predicate, since, cut, scope, &owns).await?;
+        drop(owns);
+        if let Some(error) = refused.into_inner().expect("the refusal lock is not poisoned") {
+            return Err(error);
+        }
+        let part = match part {
+            Ok(part) => part,
+            Err(error) => return Ok(Err(error)),
+        };
+        if let Some(selected) = selected.as_mut() {
+            selected.absorb(part);
+        } else {
+            selected = Some(part);
+        }
+    }
+    let Some(selected) = selected else { return Ok(Err(unavailable)) };
+    let registry_changed = if since.is_some() {
+        let mut parts = Vec::with_capacity(heads.len());
+        for (shard, owner_head) in heads {
+            match super::super::witness::ordered_witness_part(placement, *shard, owner_head, buffers, &selected.registry, scope, before, locate).await {
+                Ok(part) => parts.push(part),
+                Err(error) if error.is(&invalid) => return Ok(Err(unavailable)),
+                Err(error) => return Err(error),
+            }
+        }
+        match rtdb_tx::transact::judge_unchanged_witness_parts(&selected.registry, parts, before) {
+            Ok(first) => first,
+            Err(error) if error.is(&invalid) => return Ok(Err(unavailable)),
+            Err(error) => return Err(error),
+        }
+    } else {
+        None
+    };
+    Ok(Ok(IndexedGuardSelection { data: selected.data, registry_changed }))
+}
+
+/// The system time of the one version line at `version` (SHARD-v2 ix-cut, R36): Home's, where its port holds it, else the greatest
+/// batch time any collected owner records there. Never one owner's own time alone, which need not hold a batch at the version.
+async fn line_time(
+    peers: Option<&PeerContext<'_>>, heads: &[(ShardId, HeadState)], buffers: &Arc<BufferPool>, version: Version,
+) -> Result<Timestamp> {
+    if version.0 == 0 {
+        return Ok(Timestamp::MIN);
+    }
+    if let Some(peers) = peers
+        && let Some(time) = peers.port.cut_time(version).await?
+    {
+        return Ok(time);
+    }
+    let mut time = Timestamp::MIN;
+    for (_, head) in heads {
+        let current = head.cut();
+        let recorded = if current.basis.position() == version.0 {
+            Some(current.system_time)
+        } else {
+            rtdb_fold_persisted::persisted::recorded_time(head, buffers, version.0).await?
+        };
+        time = time.max(recorded.unwrap_or(Timestamp::MIN));
+    }
+    Ok(time)
 }
 
 /// Every owner's signed kept-count partials at the ordered predecessor `before` (SHARD-v2 R57 §3.1, R38, R45): the heads the

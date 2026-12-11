@@ -76,6 +76,8 @@ mod turns;
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
 pub(crate) use adoption::MergeRoot;
 pub use cross::{PeerReads, SLOT_WINDOW_MAX, assemble_unique_claims};
+#[cfg(test)]
+pub(crate) use cross::select_indexed_guard;
 pub use first_split::{FileScan, FirstSplitFiles, FirstSplitScan, HomeFiles, REGISTRATION_BATCH, STAGED_PAGE};
 pub use scope_jobs::{FREEZE_CLEAR_AFTER, JobsReport, PurgeReceipts, ScopeDues, ScopeJobs};
 #[cfg(test)]

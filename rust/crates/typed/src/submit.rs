@@ -229,14 +229,24 @@ impl IndexedGuardBasis {
         });
         Ok(Self { data, registry })
     }
+
+    /// Folds another owner's part of the same guard at the same basis (SHARD-v2 R43, R57 §3): the destinations are the
+    /// deduplicated union of every registry owner's members, and the registry evidence stays this (the deciding owner's) one.
+    pub fn absorb(&mut self, part: Self) {
+        match (&mut self.data, part.data) {
+            (Some(data), Some(more)) => data.places.extend(more.places),
+            (slot, more) => if slot.is_none() { *slot = more; },
+        }
+    }
 }
 
+#[derive(Clone, Debug)]
 pub struct IndexedGuardSelection {
     pub data: Option<Predicate>,
     pub registry_changed: Option<Version>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum IndexedGuardError {
     InvalidPredicate,
     History(ChangeError),
@@ -1391,5 +1401,36 @@ mod tests {
         assert!(!erases_only(&[erase()], Some(&guarded(vec![delete()]))), "the alternative deletes");
         assert!(!erases_only(&[], Some(&guarded(vec![delete()]))), "an alternative that deletes, with no primary operation");
         assert!(!erases_only(&[erase()], Some(&adds(vec![erase()]))), "a condition that adds");
+    }
+
+    /// ix-placeset SHARD handoff (R43, R57 §3): the owners' parts of one indexed guard fold into one deduplicated destination set,
+    /// an owner with no member adds none, and the registry evidence stays the deciding owner's.
+    #[test]
+    fn owner_parts_of_an_indexed_guard_union_their_destinations_once() {
+        use crate::filter::{Filter, PlaceSetSelector, PlaceSetUnion, ValidSelect};
+
+        let cut = TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 3), system_time: Timestamp(30) };
+        let guard = |destinations: &[&[u8]]| Predicate {
+            table: TableName { schema: "public".into(), name: "notes".into() },
+            places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
+            filter: Some(Filter::PlaceSetUnion {
+                union: PlaceSetUnion::new(destinations.iter().map(|place| PlaceSetSelector::ExactDestination(place.to_vec()))).unwrap(),
+                residual: None,
+            }),
+        };
+        let part = |destinations: &[&[u8]]| IndexedGuardBasis::capture(
+            &guard(destinations), cut, 1, &ReaderScope::Unrestricted,
+            |_, _| unreachable!("an exact destination reads no registry"),
+        ).unwrap();
+        let mut deciding = part(&[b"a", b"b"]);
+        let evidence = deciding.registry.cut();
+        deciding.absorb(part(&[b"b", b"c"]));
+        deciding.absorb(IndexedGuardBasis { data: None, ..part(&[b"z"]) });
+        assert_eq!(deciding.data.as_ref().unwrap().places, BTreeSet::from([b"a".to_vec(), b"b".to_vec(), b"c".to_vec()]));
+        assert_eq!(deciding.registry.cut(), evidence);
+
+        let mut empty = IndexedGuardBasis { data: None, ..part(&[b"z"]) };
+        empty.absorb(part(&[b"c"]));
+        assert_eq!(empty.data.unwrap().places, BTreeSet::from([b"c".to_vec()]), "an owner with no member takes the next owner's");
     }
 }
