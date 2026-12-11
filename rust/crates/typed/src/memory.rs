@@ -33,7 +33,7 @@ use crate::{
     read::{self, AdapterOrigin, ReadResult},
     reservation::{self, AfterConflict, Requirement, Standing},
     submit::{
-        ChangeError, Evidence, ExpiryEntry, Guard, Head, HeldDeadline, Mutation, Predecessor, Refusal, RetainedReceipt,
+        ChangeError, Evidence, ExpiryEntry, FamilyHoldVersion, Guard, Head, HeldDeadline, Mutation, Predecessor, Refusal, RetainedReceipt,
         Submit, TableChanges, UnitVersion, Write, SWEEP_PAGE_SIZE,
         reaction::{ReactionRegistry, require_read_scope},
     },
@@ -113,7 +113,7 @@ pub struct MemoryDatabase {
     erasures: Arc<Mutex<purge::Family>>,
     masked_armings: BTreeSet<uuid::Uuid>,
     answers: Mutex<BTreeMap<AnswerHandle, HeldAnswer>>,
-    member: Option<Arc<()>>,
+    member: Option<Arc<purge::MemberHistory>>,
 }
 
 struct HeldAnswer {
@@ -213,11 +213,12 @@ impl MemoryDatabase {
 
     fn born(
         id: [u8; 16], key: [u8; 32], row_iids: Arc<RowIidKey>, birth: u64, state: Arc<State>,
-        erasures: Arc<Mutex<purge::Family>>, member: Arc<()>,
+        erasures: Arc<Mutex<purge::Family>>, member: Arc<purge::MemberHistory>,
     ) -> Self {
         let history = BTreeMap::from([(birth, Entry {
             state: Arc::clone(&state), delta: IndexDelta::new(), expiry_transfers: BTreeSet::new(), changes: BTreeMap::new(), feed: Vec::new(),
         })]);
+        member.remember(birth, &state);
         Self {
             id, key, row_iids, head: birth, retention: retention::Retention::at(birth), state, history, erasures,
             receipts: BTreeMap::new(), reservations: reservation::Book::default(), reservation_limits: None,
@@ -313,6 +314,9 @@ impl MemoryDatabase {
             wholesale: Some(Version(marker)), ..TableChanges::default()
         })).collect();
         self.restores.push((cap, marker));
+        if let Some(member) = &self.member {
+            member.forget_undone(cap);
+        }
         self.answers.get_mut().expect("memory answer holds").clear();
         self.reservations.clear();
         self.publish(marker, state, Effects { changes, ..Effects::default() });
@@ -327,6 +331,8 @@ impl MemoryDatabase {
     }
 
     pub fn drop_database(&mut self) {
+        let family = Arc::clone(&self.erasures);
+        let _family = family.lock().expect("memory erase ledger");
         self.state = Arc::default();
         self.history.clear();
         self.answers.get_mut().expect("memory answer holds").clear();
@@ -523,7 +529,7 @@ impl MemoryDatabase {
         if !family.open(id) { return Err(Refusal::EvidenceUnavailable); }
         let erased = family.closed_units(id);
         let reflected = family.reflect(id, &self.state).map_err(|_| Refusal::EvidenceUnavailable)?;
-        let view = PredecessorView::new(self, &reflected, request, &erased, family.has_open_ancestor(id), visibility.read_scope());
+        let view = PredecessorView::new(self, &reflected, request, &erased, &family, visibility.read_scope());
         let resolution = SubmitJudge::judge_at(&view, visibility, principal, request, time, fingerprint, |previous| {
             if let Some(previous) = previous && time.0 <= previous {
                 return Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(previous) });
@@ -602,6 +608,13 @@ impl MemoryDatabase {
         self.head = position;
         self.state = Arc::new(state);
         self.history.insert(position, Entry { state: Arc::clone(&self.state), delta, expiry_transfers, changes, feed });
+        self.remember_cut(position);
+    }
+
+    fn remember_cut(&self, position: u64) {
+        if let Some(member) = &self.member {
+            member.remember(position, &self.history[&position].state);
+        }
     }
 
     /// Selected images after the exclusive cursor, bounded even inside one commit.
@@ -1311,7 +1324,7 @@ impl UnitVersion {
 struct PredecessorView<'a> {
     db: &'a MemoryDatabase,
     reflected: &'a CarryBook,
-    has_open_ancestor: bool,
+    family: &'a purge::Family,
     erased: &'a BTreeSet<UnitDigest>,
     scope: &'a ReaderScope,
     rows: BTreeMap<RowKey, Vec<Row>>,
@@ -1338,7 +1351,10 @@ impl<'a> PredecessorView<'a> {
         }
     }
 
-    fn new(db: &'a MemoryDatabase, reflected: &'a CarryBook, submit: &Submit, erased: &'a BTreeSet<UnitDigest>, has_open_ancestor: bool, scope: &'a ReaderScope) -> Self {
+    fn new(
+        db: &'a MemoryDatabase, reflected: &'a CarryBook, submit: &Submit,
+        erased: &'a BTreeSet<UnitDigest>, family: &'a purge::Family, scope: &'a ReaderScope,
+    ) -> Self {
         let mut rows = BTreeMap::new();
         let mut units = Vec::new();
         let requested = submit.erased_units();
@@ -1367,7 +1383,7 @@ impl<'a> PredecessorView<'a> {
             }
             Some((predicate.clone(), Version(*since), changes))
         }).collect();
-        Self { db, reflected, has_open_ancestor, erased, scope, rows, changes, units }
+        Self { db, reflected, family, erased, scope, rows, changes, units }
     }
 }
 
@@ -1542,7 +1558,10 @@ impl Predecessor for PredecessorView<'_> {
         Ok(if agrees { None } else { conflict() })
     }
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.units) }
-    fn has_open_ancestor(&self) -> bool { self.has_open_ancestor }
+    fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> Vec<FamilyHoldVersion> {
+        self.family.hold_versions(DatabaseId(self.db.id), &self.db.state, units)
+    }
+    fn has_open_ancestor(&self) -> bool { self.family.has_open_ancestor(DatabaseId(self.db.id)) }
     fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> Result<SectionCoverage, Refusal> {
         let table = self.db.state.tables.get(table).ok_or(Refusal::EvidenceUnavailable)?;
         Ok(table.coverage(identity, self.db.cut().system_time.0))
@@ -1864,6 +1883,97 @@ mod tests {
         });
         complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None))
             .unwrap().result.answers.remove(0).answer
+    }
+
+    #[test]
+    fn a_held_erase_captures_distinct_fork_versions_and_a_dropped_tables_retained_version() {
+        use crate::filter::{Column, Filter};
+        use crate::submit::{Hold, HoldAt};
+        use rtdb_value::labels::LabelScope;
+
+        let mut issuer = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut issuer, 1, vec![definition()]);
+        apply(&mut issuer, 2, vec![put(1, "inherited", b"subject")]);
+        let mut left = issuer.fork([2; 16], issuer.head, [8; 32], None).unwrap();
+        let mut right = issuer.fork([3; 16], issuer.head, [7; 32], None).unwrap();
+        apply(&mut left, 3, vec![put(2, "left", b"subject")]);
+        apply(&mut right, 3, vec![put(2, "right", b"subject")]);
+        let left_birth = left.fork([4; 16], left.head, [6; 32], None).unwrap();
+        apply(&mut left, 4, vec![put(3, "dropped", b"subject")]);
+        let before_drop = left.head;
+        let images = [&issuer, &left, &right].into_iter().zip([issuer.head, before_drop, right.head])
+            .flat_map(|(db, at)| db.history[&at].state.tables[&table()].rows.values().flatten())
+            .filter_map(|event| event.row.as_ref())
+            .map(|row| Value::Binary(crate::erase::held_image(row)))
+            .collect::<BTreeSet<_>>();
+        assert_eq!(images.len(), 4);
+        apply(&mut left, 5, vec![Mutation::DropTable { table: table(), permit: [1; 32] }]);
+
+        apply(&mut issuer, 6, vec![Mutation::Erase(EraseUnits {
+            units: [b"subject".to_vec()].into(),
+            permit: [2; 32],
+            hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+        })]);
+        for (db, at) in [(&left, before_drop), (&right, right.head), (&left_birth, left_birth.head)] {
+            let query = Query { shape: Shape::Count, ..text() };
+            let answer = complete(db.read(&[query], Some(at), &ReaderScope::Unrestricted, 1 << 20, Timestamp(6), None))
+                .unwrap().result.answers.remove(0).answer;
+            assert_eq!(answer, Answer::Count(0));
+        }
+
+        let hold_unit = crate::erase::hold_unit(b"legal");
+        let mut held = Query { shape: Shape::UnitRows { project: Projection::All, limit: 10, after: None }, ..text() };
+        held.predicate.table = held_table().table;
+        held.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(hold_unit.clone()) });
+        let read = |scope: &ReaderScope| {
+            let answer = complete(issuer.read(std::slice::from_ref(&held), None, scope, 1 << 20, Timestamp(6), None))
+                .unwrap().result.answers.remove(0).answer;
+            let Answer::Rows { rows, resume: None } = answer else { panic!("held rows") };
+            rows
+        };
+        assert!(read(&ReaderScope::PublicOnly).is_empty());
+        let scope = ReaderScope::scoped(LabelScope { read: [b"legal".to_vec()].into(), ..Default::default() });
+        let rows = read(&scope);
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows.iter().map(|(row, _)| row.columns[crate::erase::HELD_IMAGE].clone()).collect::<BTreeSet<_>>(), images);
+        for (row, _) in rows {
+            assert_eq!(row.place.as_slice(), b"one");
+            assert_eq!(row.units, BTreeSet::from([hold_unit.clone()]));
+        }
+    }
+
+    #[test]
+    fn a_held_erase_checks_a_fork_versions_source_label_before_closing_the_unit() {
+        use crate::submit::{Hold, HoldAt};
+        use rtdb_value::labels::LabelScope;
+
+        let mut issuer = MemoryDatabase::create([1; 16], [9; 32]);
+        let mut child = issuer.fork([2; 16], issuer.head, [8; 32], None).unwrap();
+        let Mutation::Define(def) = definition() else { unreachable!() };
+        apply(&mut child, 1, vec![
+            Mutation::DefineGoverned { def, visibility: Visibility { column: crate::model::PLACE.into() } },
+            put(1, "fork", b"subject"),
+        ]);
+        let request = Submit {
+            database_id: LogId::of(DatabaseId(issuer.id)).bytes(),
+            retry_key: vec![2; 16],
+            guards: Vec::new(),
+            alternative: None,
+            within: None,
+            ops: vec![Mutation::Erase(EraseUnits {
+                units: [b"subject".to_vec()].into(),
+                permit: [1; 32],
+                hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+            })],
+        };
+        let scope = ReaderScope::scoped(LabelScope { read: [b"legal".to_vec()].into(), ..Default::default() });
+        assert_eq!(issuer.submit(&request, [4; 32], &scope.for_decision(), Timestamp(2)), Err(Refusal::ProtectedRowUnreadable));
+        assert_eq!(issuer.head, 0);
+        assert_eq!(held_count(&issuer), Answer::Count(0));
+        let query = Query { shape: Shape::Count, ..text() };
+        let answer = complete(child.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None))
+            .unwrap().result.answers.remove(0).answer;
+        assert_eq!(answer, Answer::Count(1));
     }
 
     #[test]

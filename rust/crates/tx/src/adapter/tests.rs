@@ -79,6 +79,7 @@ impl Predecessor for View {
     fn answer_conflict(&self, _: &[u8], _: &[u8], _: Timestamp) -> Result<Option<Version>, Refusal> { Err(Refusal::InvalidReadWitness) }
 
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.unit_versions) }
+    fn family_hold_versions(&self, _: &BTreeSet<Vec<u8>>) -> Vec<rtdb_typed::submit::FamilyHoldVersion> { Vec::new() }
 
     fn has_open_ancestor(&self) -> bool { self.forked }
 
@@ -1007,6 +1008,9 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> { self.0.witness_conflict(sealed, time) }
         fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> { self.0.answer_conflict(sealed, recipe, time) }
         fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { self.0.unit_versions() }
+        fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> Vec<rtdb_typed::submit::FamilyHoldVersion> {
+            self.0.family_hold_versions(units)
+        }
         fn has_open_ancestor(&self) -> bool { self.0.has_open_ancestor() }
         fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> Result<SectionCoverage, Refusal> { self.0.coverage(table, identity) }
         fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<rtdb_typed::submit::HeldDeadline>, Refusal> {

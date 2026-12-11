@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_index::total::Overflow;
-use rtdb_value::{id::TableRef, timestamp::Timestamp, coord::{Version, LogCut, LogId}, hash::Digest};
+use rtdb_value::{id::TableRef, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId}, hash::Digest};
 
 use crate::{filter::Predicate, model::{Defined, Row, SectionCoverage, StageLease, TableDef, TableName, Value as TypedValue}};
 use rtdb_value::place::row_key;
@@ -1021,6 +1021,14 @@ pub struct UnitVersion {
     pub origin: u64,
 }
 
+/// A version reached by the family mask outside the issuer's current rows.
+pub struct FamilyHoldVersion {
+    pub source: UnitVersion,
+    /// The writer of this version, which stays the same when its image is inherited.
+    pub database: DatabaseId,
+    pub label_column: Option<String>,
+}
+
 /// What changed at a guard's places after its basis: the before- and after-images of every version written, deleted
 /// or erased there since, and whether the table changed as a whole (a restore or a schema change).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -1073,6 +1081,8 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// Every stored version, in every typed table, that carries one of the submission's erased units, sought through
     /// each table's unit index.
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal>;
+    /// Additional versions the selected erase must capture under a hold.
+    fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> Vec<FamilyHoldVersion>;
     /// Whether any ancestor can still accept writes, which prevents this database from issuing an erase.
     fn has_open_ancestor(&self) -> bool;
     /// Section coverage for a projection of the table's generation at the decision cut.

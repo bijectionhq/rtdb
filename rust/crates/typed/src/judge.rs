@@ -542,7 +542,10 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
 }
 
 /// The `sys.held` copy of one erased version under `hold`, keyed by the hold, the source row and the version.
-fn held_copy(hold: &crate::submit::Hold, source: &crate::submit::UnitVersion, closing: &BTreeSet<Vec<u8>>) -> Row {
+fn held_copy(
+    hold: &crate::submit::Hold, source: &crate::submit::UnitVersion, closing: &BTreeSet<Vec<u8>>,
+    source_database: Option<rtdb_value::coord::DatabaseId>,
+) -> Row {
     use rtdb_value::unit_digest::GenerationUnit;
     let mut digest = Sha256::new();
     digest.update(b"rtdb.typed.v1/held\0");
@@ -553,6 +556,9 @@ fn held_copy(hold: &crate::submit::Hold, source: &crate::submit::UnitVersion, cl
     digest.update(source.version.system_from.0.to_be_bytes());
     digest.update(source.version.version.to_be_bytes());
     digest.update(source.version.ordinal.to_be_bytes());
+    if let Some(database) = source_database {
+        digest.update(database.0);
+    }
     let id: Digest = digest.finalize().into();
     // A generation closed in this decision stays in the source image, while the hold takes custody of the copy.
     let mut units: BTreeSet<_> = source.row.units.difference(closing)
@@ -906,12 +912,20 @@ fn materialize<'v, V: Predecessor>(
                 for source in view.unit_versions()?.iter().filter(|version| !version.row.units.is_disjoint(&erase.units)) {
                     if let Some(hold) = &erase.hold && !source.table.is_held() {
                         judged.require_visible(&source.table, &source.row)?;
-                        let copy = held_copy(hold, source, &closing);
+                        let copy = held_copy(hold, source, &closing, None);
                         emitted.push(Write::Put { table: held_table().table, row: copy });
                     }
                     let (versions, units) = rows.entry((source.table.clone(), source.row.key())).or_default();
                     versions.insert(source.version);
                     units.extend(source.row.units.intersection(&erase.units).cloned());
+                }
+                if let Some(hold) = &erase.hold {
+                    for version in view.family_hold_versions(&erase.units) {
+                        let source = &version.source;
+                        judged.require_label(version.label_column.as_deref(), &source.row)?;
+                        let copy = held_copy(hold, source, &closing, Some(version.database));
+                        emitted.push(Write::Put { table: held_table().table, row: copy });
+                    }
                 }
                 for ((table, key), (versions, units)) in rows {
                     let current = overlay.stored(&table, &key)?;

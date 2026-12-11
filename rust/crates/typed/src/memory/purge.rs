@@ -3,7 +3,7 @@
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
-    sync::{Arc, Weak},
+    sync::{Arc, Mutex, Weak},
 };
 
 use rtdb_history::erasure_time::{legal_erase_by, purge_target};
@@ -18,11 +18,11 @@ use crate::{
     changes::{ChangeAction, RowChange},
     index_projection::{keeps_on_erase, kept_group, maintained_keys},
     purge::{ErasureState, PurgeFacts},
-    submit::{TableChanges, erasure_of},
+    submit::{FamilyHoldVersion, TableChanges, UnitVersion, erasure_of},
 };
 use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity, projection::{Kind as ProjectionKind, Ordered}};
 
-use super::{CarryBook, Effects, MemoryDatabase, Result, State, StoredChange, row_erased};
+use super::{CarryBook, Effects, Event, MemoryDatabase, Result, State, StoredChange, Table, row_erased};
 
 #[derive(Default)]
 pub(super) struct Family {
@@ -32,9 +32,38 @@ pub(super) struct Family {
 
 struct Member {
     parent: Option<DatabaseId>,
-    lease: Weak<()>,
+    lease: Weak<MemberHistory>,
     terminal: bool,
     closed_units: BTreeSet<UnitDigest>,
+}
+
+/// Weak access to the retained cuts while their database is alive.
+#[derive(Default)]
+pub(super) struct MemberHistory(Mutex<BTreeMap<u64, Weak<State>>>);
+
+impl MemberHistory {
+    pub(super) fn remember(&self, position: u64, state: &Arc<State>) {
+        self.0.lock().expect("memory member history").insert(position, Arc::downgrade(state));
+    }
+
+    fn replace(&self, position: u64, state: &Arc<State>) {
+        if let Some(cut) = self.0.lock().expect("memory member history").get_mut(&position) {
+            *cut = Arc::downgrade(state);
+        }
+    }
+
+    pub(super) fn forget_undone(&self, cap: u64) {
+        self.0.lock().expect("memory member history").retain(|position, _| *position <= cap);
+    }
+
+    pub(super) fn forget_before(&self, floor: u64) {
+        let mut cuts = self.0.lock().expect("memory member history");
+        *cuts = cuts.split_off(&floor);
+    }
+
+    fn newest_first(&self) -> Vec<Arc<State>> {
+        self.0.lock().expect("memory member history").values().rev().filter_map(Weak::upgrade).collect()
+    }
 }
 
 impl Member {
@@ -54,7 +83,7 @@ struct CommittedErase {
 }
 
 enum MemberPurge {
-    Awaiting(Weak<()>),
+    Awaiting(Weak<MemberHistory>),
     Settled { observed: Timestamp, work: PurgeWork },
 }
 
@@ -65,12 +94,12 @@ pub(super) struct PurgeWork {
 }
 
 impl Family {
-    pub(super) fn join(&mut self, id: DatabaseId, parent: Option<DatabaseId>) -> Result<Arc<()>> {
+    pub(super) fn join(&mut self, id: DatabaseId, parent: Option<DatabaseId>) -> Result<Arc<MemberHistory>> {
         if self.members.contains_key(&id) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A fork requires a distinct database identity"));
         }
-        let member = Arc::new(());
+        let member = Arc::new(MemberHistory::default());
         self.members.insert(id, Member { parent, lease: Arc::downgrade(&member), terminal: false, closed_units: BTreeSet::new() });
         Ok(member)
     }
@@ -109,6 +138,45 @@ impl Family {
         self.lineage(id).skip(1).any(|(_, ancestor)| ancestor.open())
     }
 
+    pub(super) fn hold_versions(
+        &self, issuer: DatabaseId, head: &State, units: &BTreeSet<Vec<u8>>,
+    ) -> Vec<FamilyHoldVersion> {
+        if units.is_empty() { return Vec::new(); }
+        let digests = units.iter().map(|unit| UnitDigest::of(unit)).collect();
+        let closed = self.closed_units(issuer);
+        let holds = |event: &Event| event.row.as_ref().is_some_and(|row| !row.units.is_disjoint(units));
+        let mut seen: BTreeSet<_> = head.tables.values().flat_map(|table| table.unit_events(&digests))
+            .filter(|event| holds(event) && !event.erased(&closed)).map(|event| event.version).collect();
+        let mut copies = Vec::new();
+        let descendants = self.members.keys().copied().filter(|id| {
+            *id != issuer && self.lineage(*id).any(|(ancestor, _)| ancestor == issuer)
+        });
+        for id in std::iter::once(issuer).chain(descendants) {
+            let Some(member) = self.members[&id].lease.upgrade() else { continue };
+            let closed = self.closed_units(id);
+            let mut incarnations = BTreeSet::new();
+            // The newest admitted cut of an incarnation contains its earlier versions.
+            for state in member.newest_first() {
+                for (name, table) in &state.tables {
+                    if name.is_held() || !incarnations.insert((name.clone(), table.generation)) {
+                        continue;
+                    }
+                    for event in table.unit_events(&digests)
+                        .filter(|event| holds(event) && !event.erased(&closed) && seen.insert(event.version))
+                    {
+                        let Some(row) = event.stored_row(&table.def) else { continue };
+                        copies.push(FamilyHoldVersion {
+                            source: UnitVersion { table: name.clone(), version: UnitVersion::at(event.version), row, origin: event.at },
+                            database: DatabaseId(event.owner),
+                            label_column: table.visibility.as_ref().map(|visibility| visibility.column.clone()),
+                        });
+                    }
+                }
+            }
+        }
+        copies
+    }
+
     pub(super) fn seal(&mut self, id: DatabaseId) {
         self.members.get_mut(&id).expect("a memory database is registered").terminal = true;
     }
@@ -130,6 +198,16 @@ impl Family {
             target: purge_target(erased.system_time), erase_by: legal_erase_by(erased.system_time),
         };
         self.erases.insert((issuer, Version(erased.basis.position())), receipt);
+    }
+}
+
+impl Table {
+    fn unit_events<'a>(&'a self, units: &BTreeSet<UnitDigest>) -> impl Iterator<Item = &'a Event> {
+        let keys: BTreeSet<_> = units.iter().flat_map(|unit| {
+            self.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))
+                .filter_map(|key| crate::seek::unit_row(key))
+        }).collect();
+        keys.into_iter().filter_map(move |key| self.rows.get(&key)).flatten()
     }
 }
 
@@ -238,6 +316,9 @@ impl MemoryDatabase {
         for (position, carries) in replacements {
             let entry = self.history.get_mut(&position).expect("a reflected cut exists");
             Arc::make_mut(&mut entry.state).carries = carries;
+            if let Some(member) = &self.member {
+                member.replace(position, &entry.state);
+            }
         }
         self.state = Arc::clone(&self.history[&self.head].state);
         Ok(())
@@ -279,7 +360,7 @@ impl MemoryDatabase {
         let versions: BTreeSet<_> = self.history.values().flat_map(|entry| entry.state.erased_events(units)).map(|event| event.version).collect();
         let mut work = PurgeWork::default();
         let masked = &self.masked_armings;
-        for entry in self.history.values_mut() {
+        for (position, entry) in &mut self.history {
             let removed_rows = entry.state.events().any(|event| versions.contains(&event.version));
             let ended_armings = entry.state.deadlines.values().any(|slots| slots.arming_events().any(|event| masked.contains(&event)));
             if removed_rows || ended_armings {
@@ -300,6 +381,9 @@ impl MemoryDatabase {
                     }
                 }
                 work.snapshots += 1;
+                if let Some(member) = &self.member {
+                    member.replace(*position, &entry.state);
+                }
             }
             for entries in entry.delta.values_mut() { entries.retain(|signed| !versions.contains(&signed.version)); }
             entry.expiry_transfers.retain(|(_, version)| !versions.contains(version));

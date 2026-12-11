@@ -249,6 +249,10 @@ rule EraseByUnit {
     -- The erase ledger entry it owes hides the declared ordered index entries of every version it erases, assertions and
     -- retractions alike, from its cut on (index EraseLogically); no other version loses its entry.
     -- With a hold, the erase materializes each selected non-held version in sys.held before recording its source mask, and commits both in the same decision.
+    -- In the embedded plane, this also captures every non-held version newly hidden in an admitted retained cut of the issuer or a descendant.
+    -- The embedded decision holds the family lock from reading those cuts through publishing the held rows and closing the units.
+    -- An inherited version shared across several cuts or forks contributes one copy, and versions written independently on sibling forks retain distinct identities.
+    -- Capture requires read authority under the version's source table visibility rule.
     -- The canonical image preserves the original row, including all its units.
     -- A source-place hold places each copy at that version's own place in the history selected by the erase, including the restored cut when the erase is replayed after restore.
     -- The held row's stored attachments are its hold unit and the source version's exact generations that this decision leaves open.

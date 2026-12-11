@@ -605,6 +605,8 @@ impl Predecessor for ViewPredecessor {
         Ok(&self.unit_versions)
     }
 
+    fn family_hold_versions(&self, _: &BTreeSet<Vec<u8>>) -> Vec<adapter::FamilyHoldVersion> { Vec::new() }
+
     fn has_open_ancestor(&self) -> bool { self.has_open_ancestor }
 
     fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> std::result::Result<SectionCoverage, Refusal> {

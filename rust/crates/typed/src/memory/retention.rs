@@ -218,9 +218,14 @@ impl MemoryDatabase {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A history floor is raised to a batch at or below the head"));
         }
+        let family = Arc::clone(&self.erasures);
+        let _family = family.lock().expect("memory erase ledger");
         let raised_to = self.retention.oldest().map_or(requested.0, |held| held.min(requested.0));
         self.retention.floor = self.retention.floor.max(raised_to);
         self.history = self.history.split_off(&self.retention.floor);
+        if let Some(member) = &self.member {
+            member.forget_before(self.retention.floor);
+        }
         self.answers.get_mut().expect("memory answer holds").retain(|handle, _| handle.position >= self.retention.floor);
         let floor = self.retention.floor;
         Ok(self.timed_cut(floor, &self.history[&floor].state))
