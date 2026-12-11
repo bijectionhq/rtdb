@@ -27,6 +27,38 @@
         "an exact, as-of or head read across shards is refused CutRetired below the floor in force before it opens its cuts (SHARD-v2 R1)": "reads\\.require_not_retired\\(rtdb_value::coord::Version\\(version\\)\\)\\?;\\s+let\\s+mut\\s+cuts\\s+=\\s+cuts_at\\(heads,\\s+storage,\\s+version,\\s+version,\\s+selector\\)",
         "a follower's read across shards is refused CutRetired below the floor in force now, taken from the one replica-read admission and not from what the follower folded (SHARD-v2 R1)": "admission\\.require_cut\\(version\\)\\?;\\s+let heads = heads\\.into_iter\\(\\)\\.map\\(\\|\\(shard, head\\)\\| \\(shard, admission\\.admit_owner\\(&head\\)\\)\\)\\.collect\\(\\);\\s+cuts_at\\(heads,\\s+storage,\\s+version,\\s+complete,\\s+selector\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/retention.rs"
+      ],
+      "require": {
+        "the exact version floor keeps equality and refuses an earlier tied version (history.allium RaisedFloor)": "self\\.raised_floor\\(\\)\\.filter\\(\\|floor\\| version\\.0 < floor\\.position\\) \\{\\s+return Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/read.rs"
+      ],
+      "require": {
+        "a persisted read checks both floors before it captures the snapshot (history.allium RaisedFloor)": "within_floor\\(cut, floor\\)\\?;\\s+root\\.meta\\.check_retained_version\\(cut\\.basis\\.version\\(\\)\\)\\?;\\s+let snapshot"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/read/capture.rs"
+      ],
+      "require": {
+        "a staged read admits its resolved version only at or above the raised floor (history.allium RaisedFloor)": "within_floor\\(cut, floor\\)\\?;\\s+head\\.meta\\.check_retained_version\\(cut\\.basis\\.version\\(\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
+      ],
+      "require": {
+        "a capped fork checks the parent version floor before folding the child (history.allium RaisedFloor)": "if let Some\\(cut\\) = cut \\{\\s+parent\\.check_retained_version\\(cut\\.basis\\.version\\(\\)\\)\\?;\\s+\\}"
+      }
     }
   ]
 }

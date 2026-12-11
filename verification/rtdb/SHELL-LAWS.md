@@ -199,3 +199,9 @@ The post-purge compaction writes the owner's next root before it answers whereve
 | `scoped-erase.json` | `fold-persisted/src/history/unit_scope.rs` | `a retained version of the anchor table is rewritten to the tombstone of each purged unit` | **MOVED** | `anchor-table-compaction.json`, `a root records its head's anchor table on a page of its own whenever it records the head` and `an install restores the head's anchors from the anchor-table page its root names` + mutants: a root's page is written from the compacted live rows. |
 
 Rebound in place (same law, new code): `first-split.json` (the node's and each seat's scoped-erase jobs, now over the ledger receipts alone in `due_runner/node_executor.rs` and `shard_node.rs`: no node ground is installed), `scope-remote.json` [delivery] (`deliver_scope` takes the seat's flush).
+
+## Raised history floor at a tied time (R70)
+
+| Shell | Path | Law | Disposition | Enforcing rule and mutant |
+| --- | --- | --- | --- | --- |
+| `view-cache.json` | `fold-persisted/src/read.rs` | The index read applies the captured head history floor | **MOVED** | The same rule requires both floor checks before applying the time floor to the snapshot. Its dropped-witness mutant and the version predicate mutant in `floor-reads.json` keep the time floor and the inclusive version bound mounted. |

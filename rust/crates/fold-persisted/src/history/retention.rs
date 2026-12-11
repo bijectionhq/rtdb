@@ -3,13 +3,13 @@
 
 use std::time::Duration;
 
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 
 use rtdb_history::history_pin::{HeldPin, MAX_HISTORY_WINDOW};
 
 use crate::meta::{DEFAULT_HISTORY_WINDOW, Map};
 
-use super::HeldScope;
+use super::{DbHead, HeldScope};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Retention {
@@ -23,11 +23,22 @@ pub(crate) struct Retention {
 }
 
 /// A history floor raised by a `HistoryFloorRaised` record: the batch at `position`, whose system time is `time`.
-/// Reads below `time` are refused, and history below `position` is collectable (spec/history.allium `RaiseFloor`).
+/// Exact cuts below `position` are refused even at `time`; history below `position` is collectable (spec/history.allium `RaiseFloor`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RaisedFloor {
     pub position: u64,
     pub time: Timestamp,
+}
+
+impl DbHead {
+    /// An exact cut at the raised version or above it can pass the version floor.
+    pub fn check_retained_version(&self, version: Version) -> Result<()> {
+        if let Some(floor) = self.raised_floor().filter(|floor| version.0 < floor.position) {
+            return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The read cut is below the raised history floor")
+                .with_context("position", version.0.into()).with_context("floor", floor.position.into()));
+        }
+        Ok(())
+    }
 }
 
 impl Retention {

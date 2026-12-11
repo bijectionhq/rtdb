@@ -191,6 +191,7 @@ pub async fn adapter_read_cut(head: &CapturedHead, storage: &DatabaseFiles, at: 
         None => current,
         Some(position) => {
             head.check_not_undone(position)?;
+            head.fold().meta.check_retained_version(rtdb_value::coord::Version(position))?;
             if position == current.basis.position() {
                 current
             } else if position > current.basis.position().max(head.fold().catalog().at().0) {

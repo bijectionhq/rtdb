@@ -18,6 +18,7 @@ pub const CORRUPT_PAGE: Code = Code::new("rtdb.catalog/corrupt-page", Kind::Faul
 pub const COW_TREE_ERROR: Code = Code::new(rtdb_format::cow_page::COW_TREE_ERROR, Kind::Fault(FaultKind::Internal));
 pub const CROSS_SHARD: Code = Code::new("rtdb.shard/cross-shard", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const CUT_REGRESSED: Code = Code::new("rtdb.census/cut-regressed", Kind::Fault(FaultKind::Internal));
+pub const CUT_RETIRED: Code = Code::new(rtdb_value::error::CUT_RETIRED, Kind::NotFound(NotFoundKind::CutRetired));
 pub const DEFINITION_HISTORY_FULL: Code = Code::new("rtdb/definition-history-full", Kind::Busy(BusyKind::Busy));
 pub const DELTA: Code = Code::new("rtdb.catalog/delta", Kind::Fault(FaultKind::Internal));
 pub const DELTA_BASE: Code = Code::new("rtdb.catalog/delta-base", Kind::Incorrect(IncorrectKind::Invalid));

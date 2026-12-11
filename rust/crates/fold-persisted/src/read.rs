@@ -3,8 +3,8 @@
 //!
 //! The filters apply in this order:
 //!
-//! 1. the floor: a cut below the history floor refuses `rtdb/history-window`, and so does every later lowering of
-//!    the read's system-time cap, since the snapshot carries the floor;
+//! 1. the floor: a cut or system-time cap below the time floor refuses `rtdb/history-window`.
+//!    An exact version below the raised version floor refuses `rtdb/cut-retired`;
 //! 2. definitions, resolved as of the cut;
 //! 3. the fork and restore caps, which the root's file view carries per file;
 //! 4. lineage erasures;
@@ -60,6 +60,7 @@ pub struct Read {
 pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Read> {
     let floor = root.catalog().fold().read_floor();
     within_floor(cut, floor)?;
+    root.meta.check_retained_version(cut.basis.version())?;
     let snapshot = root.snapshot().clone().with_read_floor(floor);
     if suffix.is_none() && cut != root.cut() {
         root.meta.check_not_undone(cut.basis.position())?;
@@ -327,6 +328,25 @@ mod tests {
         let refused = within_floor(cut(499), Timestamp(500)).unwrap_err();
         assert_eq!(refused.code.name, HISTORY_WINDOW);
         assert_eq!(refused.context["earliest-system-time"], 500);
+    }
+
+    #[test]
+    fn a_raised_floor_refuses_an_earlier_exact_version_at_the_same_time() -> Result<()> {
+        use crate::sections::HistoryFloorRaised;
+        use rtdb_value::{coord::Version, schema::Framed};
+
+        let timed = |position| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(100) };
+        let raise = Framed::encode(&HistoryFloorRaised { position: Version(2), time: 100 })?.into_untyped();
+        let meta = DbHead::genesis([7; 16]).advance(timed(1))?.advance(timed(2))?.fold_control(&raise, 3)?;
+        let root = head();
+        let catalog = Arc::new(root.catalog().with_floor_raised(Timestamp(100)));
+        let root = root.with_meta(Arc::new(meta)).with_catalog(catalog);
+
+        assert_eq!(read(&root, None, timed(1)).unwrap_err().code, crate::errors::CUT_RETIRED);
+        assert_eq!(AdmittedCut::from_head(root.clone(), timed(1), None).unwrap_err().code, crate::errors::CUT_RETIRED);
+        assert!(read(&root, None, timed(2)).is_ok());
+        assert!(AdmittedCut::from_head(root, timed(2), None).is_ok());
+        Ok(())
     }
 
     #[test]

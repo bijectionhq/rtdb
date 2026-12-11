@@ -632,6 +632,10 @@ impl Forks<'_> {
     /// Resolve a past position to an exact cut even when it shares its timestamp with the head.
     async fn fork_cut(&self, from: ForkFrom) -> Result<(Option<Timestamp>, Option<(u64, Timestamp)>)> {
         let head = self.database.state().transactions.head();
+        if let ForkFrom::Position(position) | ForkFrom::Exact { position, .. } = from {
+            head.meta.check_not_undone(position)?;
+            head.meta.check_retained_version(rtdb_value::coord::Version(position))?;
+        }
         let from = match from {
             ForkFrom::Position(position) if position < head.cut().basis.position() => {
                 let time = rtdb_fold_persisted::persisted::batch_time(head, &self.database.buffers, position).await?;

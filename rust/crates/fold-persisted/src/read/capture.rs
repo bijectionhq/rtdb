@@ -329,6 +329,7 @@ impl AdmittedCut {
     pub fn from_head(head: HeadState, cut: Cut, cap: Option<Timestamp>) -> Result<Self> {
         let floor = head.catalog().fold().read_floor();
         within_floor(cut, floor)?;
+        head.meta.check_retained_version(cut.basis.version())?;
         if cut != head.cut() {
             head.meta.check_not_undone(cut.basis.position())?;
         }

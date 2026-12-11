@@ -381,6 +381,7 @@ pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -
     let current = head.cut();
     require_database_id(current, basis)?;
     head.check_not_undone(basis.position())?;
+    head.fold().meta.check_retained_version(basis.version())?;
     if basis > current.basis {
         if head.fold().meta.restores().iter().any(|restore| restore.at == basis.position())
             && basis.position() <= head.fold().catalog().at().0

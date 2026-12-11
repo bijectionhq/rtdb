@@ -100,6 +100,9 @@ impl DbHead {
         {
             return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "A fork's cut must be the parent's, at or below its basis root"));
         }
+        if let Some(cut) = cut {
+            parent.check_retained_version(cut.basis.version())?;
+        }
         // A cut at the root's own head caps nothing.
         let cap = cut.filter(|cut| (cut.system_time, cut.basis.position()) < (head.system_time, head.basis.position()))
             .map(|cut| ForkCap { at, position: cut.basis.position(), system_time: cut.system_time });
@@ -315,6 +318,17 @@ mod tests {
         assert_eq!(child.table(&table).map(|row| row.generation), Some(1));
         assert_eq!(child.lineage().inherited_cap(Version(2)),
             Some(ForkCap { at: 2, position: 1, system_time: Timestamp(100) }));
+        Ok(())
+    }
+
+    #[test]
+    fn a_fork_cannot_inherit_an_exact_version_retired_at_the_same_time() -> Result<()> {
+        let raise = crate::history::control_section(&crate::sections::HistoryFloorRaised { position: Version(2), time: 100 });
+        let parent = DbHead::genesis(PARENT)
+            .advance(timed(1, 100))?.advance(timed(2, 100))?.fold_control(&raise, 3)?;
+        let fork = |position| DbHead::fork_child(&parent, PARENT, CHILD, 2, Some(timed(position, 100)), lineage(2), HeadLimits::default());
+        assert_eq!(fork(1).unwrap_err().code, crate::errors::CUT_RETIRED);
+        assert!(fork(2).is_ok());
         Ok(())
     }
 
