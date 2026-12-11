@@ -13,6 +13,9 @@ pub enum FloorHolder {
     PinnedCut,
     /// A fork child's birth cut, its own or a pending fork's, which a restore may promote in its place.
     ForkBirth,
+    /// An owner's durable root at N > 1 (SHARD-v2 R60 RC5): a declared loss of that owner may cut the database back to it, so
+    /// the history above it stays restorable until the owner's next root covers the raise.
+    OwnerRoot,
 }
 
 /// The lowest cut a holder keeps readable, which a raise clamps to.

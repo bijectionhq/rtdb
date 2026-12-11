@@ -343,3 +343,30 @@ async fn a_raise_retires_the_held_answers_of_home_and_every_owner_below_it() {
         assert_eq!(held.get(at).await.unwrap().as_ref(), b"at", "a hold at the floor is retained at {database}");
     }
 }
+
+/// SHARD-v2 R60 RC5 (unrun; GUESS: shard 1 split in this process over its own database): a raise at N > 1 goes no higher than an
+/// owner's durable root, since a declared loss of that owner may cut back to it. An owner whose writer runs here is flushed
+/// first, so its root covers the raise and holds nothing back; the clamp an owner's root sets names `OwnerRoot`.
+#[tokio::test]
+async fn a_raise_at_more_than_one_shard_flushes_the_owners_it_runs_and_passes_no_owner_s_durable_root() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
+    let write = |key: u8, place: Place| rtdb_tx::transact::GuardedWrite { anchor: place, ..put(key, i64::from(key), "rooted") };
+    cell.at(1_000_000);
+    writer.shard_transact(&write(1, Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    let high = writer.shard_transact(&write(2, Place::Home)).await.unwrap();
+    let requested = high.basis.position();
+    let raised = writer.raise_floor(requested).await.unwrap();
+    assert_eq!(raised.raised_to, requested, "the owners this process runs were flushed before the raise");
+    assert!(raised.clamp.is_none_or(|clamp| clamp.holder != FloorHolder::OwnerRoot));
+    let home = writer.sharded().unwrap().home();
+    assert!(home.root_covers(ShardId(1), rtdb_value::coord::Version(requested)), "shard 1's durable root covers the raise");
+    assert!(home.flushes_owed().is_empty(), "no owner is left owing the flush");
+}
+

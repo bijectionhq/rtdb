@@ -452,6 +452,12 @@ pub(crate) async fn raise_floor_sharded(core: &mut WriterCore, requested: u64) -
             clamp = Some(FloorClamp { holder: FloorHolder::PinnedCut, at: at.0, shard: Some(shard.0) });
         }
     }
+    // SHARD-v2 R60 RC5: no raise passes an owner's durable root, which a declared loss of that owner may cut back to.
+    if let Some((shard, at)) = core.sharded_or_refuse()?.owner_root_floor(Version(requested)).await?
+        && clamp.is_none_or(|held| at.0 < held.at)
+    {
+        clamp = Some(FloorClamp { holder: FloorHolder::OwnerRoot, at: at.0, shard: (shard != ShardId::HOME).then_some(shard.0) });
+    }
     let clamp = clamp.filter(|clamp| clamp.at < requested);
     let raised_to = clamp.map_or(requested, |clamp| clamp.at);
     let in_force = rtdb_writer::flush::history_floor_in_force(&core.segment_log().seat().ok_or_else(no_writer)?.log).await?;

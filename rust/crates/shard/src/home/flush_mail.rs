@@ -156,6 +156,9 @@ impl Home {
         self.flush_mail.all().into_iter().filter_map(|(shard, _)| self.flush_owed(shard).map(|through| (shard, through))).collect()
     }
 
+    /// The frontier of the root of `shard` home's durable root of roots lists, `None` where it lists none.
+    pub fn listed_frontier(&self, shard: ShardId) -> Option<Version> { self.lock().own.listed.get(&shard).map(|(frontier, _)| *frontier) }
+
     /// Whether home's root of roots lists a root of `shard` that covers `through` (see the module).
     pub fn root_covers(&self, shard: ShardId, through: Version) -> bool { self.lock().root_covers(shard, through) }
 

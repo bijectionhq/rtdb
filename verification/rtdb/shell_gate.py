@@ -19658,7 +19658,8 @@ class ShellTests(unittest.TestCase):
              "            if !due.contains(&shard) && self.unrooted(shard) {\n                due.push(shard);\n            }\n",
              ("            let _ = shard;\n",)),
             ("home's own root, durable once the pipeline published it, answers a flush home owes itself (SHARD-v2 R60 S3)",
-             "        self.home.roots_listed(std::slice::from_ref(&root));\n", ("",)),
+             "answers a flush home owes itself (SHARD-v2 R60 S3).\n        self.home.roots_listed(std::slice::from_ref(&root));\n",
+             ("answers a flush home owes itself (SHARD-v2 R60 S3).\n",)),
             ("home's durable root of roots seeds what it lists at the runtime's start (SHARD-v2 R60 S3)",
              "        home.roots_listed(home_head.catalog().shard_roots());\n", ("",)),
             ("only a shard's own writer pulls its flush over the wire (SHARD-v2 R60 S3)",
@@ -19729,6 +19730,24 @@ class ShellTests(unittest.TestCase):
              'placement.issued(shard).is_some_and(|bound| Version(bound) > frontier)', ('placement.last_grant(shard).is_some_and(|bound| Version(bound) > frontier)',)),
             ('a lagging owner owes FlushThrough of the previous full Mark (SHARD-v2 R60 F2)',
              'self.flush_through(shard, w_prev);', ('let _ = (shard, w_prev);',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_a_floor_raise_passes_no_owner_s_durable_root(self):
+        # SHARD-v2 R60 RC5: the N > 1 history floor raise is clamped to the minimum over owners of their durable root frontier,
+        # since a declared loss of an owner may cut the database back to its root.
+        shell = "owner-root-floor"
+        for law, original, mutants in (
+            ('a history floor raise at N > 1 is clamped to the lowest durable root among the owners whose root does not cover it (SHARD-v2 R60 RC5)',
+             'core.sharded_or_refuse()?.owner_root_floor(Version(requested)).await?', ('None::<(ShardId, Version)>',)),
+            ('only an owner whose listed root does not cover the raise holds it back (SHARD-v2 R60 RC5)',
+             'for shard in owners.into_iter().filter(|shard| !self.home.root_covers(*shard, requested)) {', ('for shard in owners.into_iter().filter(|_| false) {',)),
+            ('an owner holding a raise back holds it at its listed root, at version 0 where none is listed (SHARD-v2 R60 RC5)',
+             'let at = self.home.listed_frontier(shard).unwrap_or(Version(0));', ('let at = self.home.listed_frontier(shard).unwrap_or(requested);',)),
+            ('an owner holding a raise back is posted the flush that lifts the hold (SHARD-v2 R60 RC5, S3)',
+             'self.home.flush_through(shard, requested);', ('',)),
+            ('the owners this process runs are flushed before the raise is clamped, so only a seated owner holds it back (SHARD-v2 R60 RC5)',
+             '!self.home.root_covers(*shard, requested)) {\n            let root = self.flush_all().await?;', ('!self.home.root_covers(*shard, requested)) {\n            let root = self.roots().into_iter().next().ok_or_else(|| invalid("no root"))?;',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

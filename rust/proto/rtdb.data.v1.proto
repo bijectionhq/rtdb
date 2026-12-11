@@ -2726,6 +2726,9 @@ enum FloorHolder {
   FLOOR_HOLDER_PINNED_CUT = 3;
   // A fork child's birth cut, pending or linked.
   FLOOR_HOLDER_FORK_BIRTH = 4;
+  // SHARD-v2 R60 RC5, additive: an owner's durable root at more than one shard, which a declared loss of that owner may cut
+  // back to; the clamp names the shard, or none for home.
+  FLOOR_HOLDER_OWNER_ROOT = 5;
 }
 
 // What held a raise below the cut it asked for.

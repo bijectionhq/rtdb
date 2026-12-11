@@ -1256,6 +1256,30 @@ impl Sharded {
         }
     }
 
+    /// The lowest durable root among the owners whose listed root does not cover `requested` (SHARD-v2 R60 RC5): a history floor
+    /// raise goes no higher, since a declared loss of that owner may cut the database back to its root. An owner whose writer runs
+    /// here and lags is flushed first, so only an owner seated on another node holds a raise back; it is posted the flush that
+    /// lifts the hold. Home and every owner writing its own database count; a shard whose stream is in home's log is home's
+    /// history. `None` where every owner's root covers `requested`.
+    pub(crate) async fn owner_root_floor(&mut self, requested: Version) -> Result<Option<(ShardId, Version)>> {
+        let placement = self.home.placement();
+        let owners: Vec<ShardId> = placement.own_streams().map(|(shard, _)| shard)
+            .filter(|shard| !placement.ranges_of(*shard).is_empty()).chain([ShardId::HOME]).collect();
+        if owners.iter().any(|shard| self.writers.contains_key(shard) && !self.home.root_covers(*shard, requested)) {
+            let root = self.flush_all().await?;
+            self.home.roots_listed(std::slice::from_ref(&root));
+        }
+        let mut floor: Option<(ShardId, Version)> = None;
+        for shard in owners.into_iter().filter(|shard| !self.home.root_covers(*shard, requested)) {
+            self.home.flush_through(shard, requested);
+            let at = self.home.listed_frontier(shard).unwrap_or(Version(0));
+            if floor.is_none_or(|(_, held)| at < held) {
+                floor = Some((shard, at));
+            }
+        }
+        Ok(floor)
+    }
+
     /// Flushes every shard into its own catalog and publishes the root of roots listing them (SHARD-v1 §8 "Flush").
     /// Returns home's entry: the log position of the `RootPublish` is one past its `through`.
     pub async fn flush_all(&mut self) -> Result<ShardRoot> {

@@ -1,0 +1,44 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/plane.rs"
+      ],
+      "require": {
+        "a history floor raise at N > 1 is clamped to the lowest durable root among the owners whose root does not cover it (SHARD-v2 R60 RC5)": "core\\.sharded_or_refuse\\(\\)\\?\\.owner_root_floor\\(Version\\(requested\\)\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "only an owner whose listed root does not cover the raise holds it back (SHARD-v2 R60 RC5)": "for\\s*shard\\s*in\\s*owners\\.into_iter\\(\\)\\.filter\\(\\|shard\\|\\s*!self\\.home\\.root_covers\\(\\*shard,\\s*requested\\)\\)\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "an owner holding a raise back holds it at its listed root, at version 0 where none is listed (SHARD-v2 R60 RC5)": "let\\s*at\\s*=\\s*self\\.home\\.listed_frontier\\(shard\\)\\.unwrap_or\\(Version\\(0\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "an owner holding a raise back is posted the flush that lifts the hold (SHARD-v2 R60 RC5, S3)": "self\\.home\\.flush_through\\(shard,\\s*requested\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "the owners this process runs are flushed before the raise is clamped, so only a seated owner holds it back (SHARD-v2 R60 RC5)": "!self\\.home\\.root_covers\\(\\*shard,\\s*requested\\)\\)\\s*\\{\\s*let\\s*root\\s*=\\s*self\\.flush_all\\(\\)\\.await\\?;"
+      }
+    }
+  ]
+}
