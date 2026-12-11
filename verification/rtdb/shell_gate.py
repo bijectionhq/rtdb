@@ -827,9 +827,6 @@ class ShellTests(unittest.TestCase):
             ("every embedded retained put contributes an occupancy posting inside the commit delta (R77)",
              "let units = &row.units;\n            self.unit_keys.extend",
              ("let units = &BTreeSet::<Vec<u8>>::new();\n            self.unit_keys.extend",)),
-            ("the embedded Submit judge recognizes the authenticated place census premise (R77)",
-             "return self.judge_place_census(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);",
-             ("return Ok(None);",)),
             ("the embedded page uses the shared census at the retained cut (R77)",
              "let occupancy = state.occupancy_at(&request.table.table_ref(), window.range(), at, &erased)?;",
              ("let occupancy = self.state.occupancy_at(&request.table.table_ref(), window.range(), self.head, &erased)?;",)),
@@ -20799,6 +20796,27 @@ class ShellTests(unittest.TestCase):
             "ordered Submit and Publish lower a literal union before seeking or judging the guard",
             "submit.resolve_literal_unions();", ("",))
 
+    def test_embedded_indexed_guard_uses_the_retained_registry_dependency(self):
+        law = "embedded indexed guards capture the same retained registry basis and judge its ordered dependency"
+        for original, mutant in (
+            ("let at = since.map_or(db.head, |version| version.0);", "let at = db.head;"),
+            ("if at < db.retention.floor {", "if false {"),
+            ("table.rows.range(lo..hi).flat_map(|(_, events)| table.visible(events, |event| event.erased(erased)))",
+             "table.rows.range(lo..hi).flat_map(|(_, events)| table.visible(events, |_| false))"),
+            ("db.match_witness(&basis.registry, Use::Unchanged, scope, cut.system_time, false)",
+             "Ok(None)"),
+        ):
+            self.check_rejected_replacements("adapter-judge-step", law, original, (mutant,))
+
+    def test_embedded_submit_dispatches_authenticated_census_premises(self):
+        law = "the embedded Submit judge recognizes the authenticated place census premise (R77)"
+        for original in (
+            "witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| Refusal::InvalidReadWitness)?;",
+            "return self.judge_place_census(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);",
+            "return self.judge_place_census_range(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);",
+        ):
+            self.check_rejected_replacements("place-census", law, original, ("return Ok(None);",))
+
     def test_indexed_guards_use_one_retained_selection(self):
         shell = "adapter-judge-step"
         for law, original, replacement in (
@@ -20816,8 +20834,6 @@ class ShellTests(unittest.TestCase):
              "return Ok(owners.cloned().unwrap_or(Ok(IndexedGuardSelection { data: None, registry_changed: None })));"),
             ("indexed guards replay scoped registry histories at their retained basis and require the owning topology",
              "if owns.is_some_and(|owns| !owns(&table, registry.place.as_slice(), Some(id.as_slice()))) { continue; }", ""),
-            ("embedded indexed guards capture the same retained registry basis and judge its ordered dependency",
-             "let at = since.map_or(db.head, |version| version.0);", "let at = db.head;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

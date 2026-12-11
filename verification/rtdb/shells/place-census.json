@@ -48,8 +48,15 @@
         "rust/crates/embedded/src/memory.rs"
       ],
       "require": {
-        "every embedded retained put contributes an occupancy posting inside the commit delta (R77)": "(?s)if let Some\\(row\\) = &event\\.row \\{\\s*let table = &self\\.def\\.def\\.table;\\s*let units = &row\\.units;\\s*self\\.unit_keys\\.extend\\(units\\.iter\\(\\)\\.map\\(\\|unit\\| rtdb_typed::seek::units_key\\(unit, &key\\)\\)\\);\\s*let posting = rtdb_index::occupancy::posting\\(&row\\.place, event\\.version, event\\.at, units\\.iter\\(\\)\\.map\\(\\|unit\\| UnitDigest::of\\(unit\\)\\)\\);\\s*delta\\.entry\\(rtdb_index::occupancy::key\\(table\\.table_ref\\(\\)\\)\\)\\.or_default\\(\\)\\.push\\(posting\\);",
-        "the embedded Submit judge recognizes the authenticated place census premise (R77)": "(?s)fn witness_conflict\\(&self, sealed: &\\[u8\\], time: Timestamp\\).*?self\\.db\\.open_witness\\(sealed\\).*?witness\\.check_context\\(self\\.db\\.id, self\\.db\\.state\\.incarnation, self\\.scope\\).*?if let Some\\(premise\\) = witness\\.footprint\\(\\)\\.place_census_premise\\(\\) \\{\\s*return self\\.judge_place_census\\(&witness, premise\\)"
+        "every embedded retained put contributes an occupancy posting inside the commit delta (R77)": "(?s)if let Some\\(row\\) = &event\\.row \\{\\s*let table = &self\\.def\\.def\\.table;\\s*let units = &row\\.units;\\s*self\\.unit_keys\\.extend\\(units\\.iter\\(\\)\\.map\\(\\|unit\\| rtdb_typed::seek::units_key\\(unit, &key\\)\\)\\);\\s*let posting = rtdb_index::occupancy::posting\\(&row\\.place, event\\.version, event\\.at, units\\.iter\\(\\)\\.map\\(\\|unit\\| UnitDigest::of\\(unit\\)\\)\\);\\s*delta\\.entry\\(rtdb_index::occupancy::key\\(table\\.table_ref\\(\\)\\)\\)\\.or_default\\(\\)\\.push\\(posting\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/embedded/src/memory/predecessor.rs"
+      ],
+      "require": {
+        "the embedded Submit judge recognizes the authenticated place census premise (R77)": "(?s)fn witness_conflict\\(&self, sealed: &\\[u8\\], time: Timestamp\\).*?let witness = self\\.db\\.open_witness\\(sealed\\)\\.map_err\\(\\|_\\| Refusal::InvalidReadWitness\\)\\?;\\s*witness\\.check_context\\(self\\.db\\.id, self\\.db\\.state\\.incarnation, self\\.scope\\)\\.map_err\\(\\|_\\| Refusal::InvalidReadWitness\\)\\?;.*?if let Some\\(premise\\) = witness\\.footprint\\(\\)\\.place_census_premise\\(\\) \\{\\s*return self\\.judge_place_census\\(&witness, premise\\)\\.map_err\\(\\|_\\| Refusal::InvalidReadWitness\\);\\s*\\}\\s*if let Some\\(premise\\) = witness\\.footprint\\(\\)\\.place_census_range_premise\\(\\) \\{\\s*return self\\.judge_place_census_range\\(&witness, premise\\)\\.map_err\\(\\|_\\| Refusal::InvalidReadWitness\\);"
       }
     },
     {

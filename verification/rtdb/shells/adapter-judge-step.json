@@ -26,10 +26,10 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory.rs"
+        "rust/crates/embedded/src/memory/predecessor.rs"
       ],
       "require": {
-        "embedded indexed guards capture the same retained registry basis and judge its ordered dependency": "(?s)fn indexed_guard\\(.*?let at = since\\.map_or\\(db\\.head, \\|version\\| version\\.0\\);.*?db\\.retained\\(at\\).*?IndexedGuardBasis::capture\\(predicate, cut, db\\.state\\.incarnation, scope,.*?table\\.visible\\(events, \\|event\\| event\\.erased\\(erased\\)\\).*?read::replay_members\\(&table\\.def\\.def, table\\.generation, &dependency, rows\\.iter\\(\\), access, label\\)\\?;.*?db\\.match_witness\\(&basis\\.registry, Use::Unchanged, scope, cut\\.system_time, false\\)"
+        "embedded indexed guards capture the same retained registry basis and judge its ordered dependency": "(?s)fn indexed_guard\\(.*?let at = since\\.map_or\\(db\\.head, \\|version\\| version\\.0\\);\\s*if at < db\\.retention\\.floor \\{.*?db\\.retained\\(at\\).*?IndexedGuardBasis::capture\\(predicate, cut, db\\.state\\.incarnation, scope,.*?table\\.visible\\(events, \\|event\\| event\\.erased\\(erased\\)\\).*?read::replay_members\\(&table\\.def\\.def, table\\.generation, &dependency, rows\\.iter\\(\\), access, label\\)\\?;.*?let registry_changed = if since\\.is_some\\(\\) \\{\\s*db\\.match_witness\\(&basis\\.registry, Use::Unchanged, scope, cut\\.system_time, false\\)"
       }
     },
     {
