@@ -239,6 +239,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_the_legal_hold_table_has_a_builtin_hold_label() {
+        use crate::id::TableRef;
+
+        assert_eq!(Visibility::builtin(&TableRef::new("sys", "held")).unwrap().column, "hold");
+        for (schema, table) in [("app", "held"), ("sys", "held_index"), ("sys", "HELD")] {
+            assert!(Visibility::builtin(&TableRef::new(schema, table)).is_none());
+        }
+    }
+
+    #[test]
     fn write_labels_do_not_grant_protected_reads() {
         let label = b"singleton";
         let decision = ReaderScope::PublicOnly.for_decision()

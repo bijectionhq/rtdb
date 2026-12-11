@@ -95,7 +95,7 @@
         "rust/crates/value/src/labels.rs"
       ],
       "require": {
-        "held reads are governed by hold ID": "static HELD:[\\s\\S]*?Visibility \\{ column: \\\"hold\\\"\\.into\\(\\) \\}[\\s\\S]*?table\\.schema == \\\"sys\\\" && table\\.table == \\\"held\\\""
+        "held reads are governed by hold ID": "pub fn builtin\\(table: &crate::id::TableRef\\) -> Option<&'static Self> \\{\\s*static HELD:[^\\n]*?Visibility \\{ column: \"hold\"\\.into\\(\\) \\}\\);\\s*table\\.is_legal_hold\\(\\)\\.then\\(\\|\\| &\\*HELD\\)"
       }
     }
   ]

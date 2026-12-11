@@ -320,6 +320,7 @@ rule EraseByUnit {
     -- Routing recognizes an index by its base table, while copy registration and the first split recognize the exact held table.
     -- The image alone and the copy's digest-only postings add no anchor registrations.
     -- A scoped reader of sys.held must have the copy's hold ID in its admitted read labels.
+    -- Built-in hold visibility applies to the exact held table identity and uses its hold column.
     -- The image is a versioned encoding of the exact typed source row and is validated before admission.
     -- An explicit typed put to sys.held supplies the destination hold unit and may attach exact generations present in the image.
     -- Every put to sys.held, including one emitted by a mutation or a condition, requires its hold unit and admits only exact generation attachments from its image alongside it.
