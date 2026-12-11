@@ -1073,4 +1073,9 @@ surface ReadSurface {
 -- An omitted total frame uses the cut's system time as its evaluation time.
 -- A moving valid instant advances by the elapsed frame time and preserves its offset from that frame.
 -- A total's authenticated witness binds its frame.
+-- A complete signed Total or Groups witness authenticates the value and the 32-byte digest of admitted version slices.
+-- The live interest compares both observations after all signs at one commit or clock boundary have been applied.
+-- A replacement with equal values and different admitted occurrences invalidates the interest.
+-- Kept count residue has arithmetic weight and carries no originating occurrence.
+-- The ordered Answer guard still compares the recorded value.
 -- Each clock comparison folds the selected signed evidence at the projected valid boundary, even when the recorded cut is unchanged.

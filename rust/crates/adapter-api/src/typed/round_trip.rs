@@ -511,12 +511,31 @@ fn a_count_contributor_digest_round_trips_with_its_derived_witness() {
         table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(),
         derived: Some(Bytes::from_static(b"sealed count witness")), text_statistics_partition_limit: false,
         count_contributor_digest: Some([9; 32]),
+        aggregate_contributor_digest: None,
     };
     let reply = DecodedAnswer { answer: Answer::Count(3), section_footprint: Some(footprint), recorded_answer: None, answer_recipe: Bytes::new(), count_contributors: None };
     let mut wire = protobuf(answer_to_wire(&def, &reply).unwrap());
     assert_eq!(answer(&def, &wire).unwrap(), reply);
     wire.summary_footprint.as_mut().unwrap().count_contributor_digest = Some(Bytes::from_static(b"short"));
     assert!(answer(&def, &wire).is_err());
+}
+
+#[test]
+fn aggregate_contributor_evidence_requires_a_complete_value_witness() {
+    let def = schema();
+    for value in [Answer::Groups(Vec::new()), Answer::Total { count: 0, sums: Vec::new() }] {
+        let footprint = ReadFootprint {
+            table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(),
+            derived: Some(Bytes::from_static(b"sealed aggregate witness")), text_statistics_partition_limit: false,
+            count_contributor_digest: None, aggregate_contributor_digest: Some([9; 32]),
+        };
+        let reply = DecodedAnswer { answer: value, section_footprint: Some(footprint), recorded_answer: None,
+            answer_recipe: Bytes::new(), count_contributors: None };
+        let mut wire = protobuf(answer_to_wire(&def, &reply).unwrap());
+        assert_eq!(answer(&def, &wire).unwrap(), reply);
+        wire.summary_footprint.as_mut().unwrap().aggregate_contributor_digest = Some(Bytes::from_static(b"short"));
+        assert!(answer(&def, &wire).is_err());
+    }
 }
 
 #[test]
@@ -536,6 +555,7 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
         derived: Some(Bytes::from_static(b"the original R26 witness")),
         text_statistics_partition_limit: true,
         count_contributor_digest: None,
+        aggregate_contributor_digest: None,
     };
     let page = RankedPage {
         rows: vec![(row.clone(), F64(0.5))],

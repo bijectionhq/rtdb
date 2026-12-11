@@ -260,9 +260,11 @@ pub fn router_target<'a>(defined: &'a Defined, router: &'a CommittedRouter, now_
 }
 
 /// Seed a live summary's clock with one visible slice from its captured cut.
-pub fn summary_slice(target: &IndexTarget<'_, ColumnDef>, row: Row, cut: rtdb_value::coord::TimedCut, entries: &mut Vec<SignedEntry>) {
+pub fn summary_slice(
+    target: &IndexTarget<'_, ColumnDef>, row: Row, version: VersionId, cut: rtdb_value::coord::TimedCut, entries: &mut Vec<SignedEntry>,
+) {
     let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
     let time = cut.system_time.0;
-    let image = Image { row, version: VersionId { iid: [0; 16], system_from: time, version: 0, ordinal: 0 } };
+    let image = Image { row, version };
     signed(target, (cut.basis.position(), time), &image, Sign::Plus, &[slice], true, entries);
 }

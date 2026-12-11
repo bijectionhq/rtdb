@@ -1069,23 +1069,15 @@ fn aggregate_page(
     };
     let mut count = 0u64;
     let mut contributors = rtdb_index::section::ContributorDigest::default();
-    let count_page = groups.is_none();
     let complete = matches!(query.shape, Shape::CompleteCount);
     let mut resume = None;
     let mut group_inputs = GroupInputs::new();
     if let Some(read) = read {
         let window = ordered_slices(def).then(|| (query.predicate.valid.section_window(), cut.system_time.0));
         let mut rows_in = |range: &KeyRange| {
-            if count_page {
-                let (rows, selected) = read.count(range, window);
-                contributors = contributors.combine(selected);
-                rows
-            } else {
-                match window {
-                    Some((valid, now)) => read.summary_slices(range, valid, now, 0).rows,
-                    None => read.summary(range, 0).rows,
-                }
-            }
+            let (rows, selected) = read.count(range, window);
+            contributors = contributors.combine(selected);
+            rows
         };
         let invalid_count = || Anomaly::from_code(crate::errors::ORDERED_SUMMARY, "The ordered sections have an invalid row count");
         if groups.is_none() && plan.predicate_in_ranges {
@@ -1143,6 +1135,7 @@ fn aggregate_page(
     let residual = if plan.predicate_in_ranges { None } else { query.predicate.row_filter().cloned() };
     let covered = || CoveredInputs::new(plan.fields(), residual);
     let mut count_contributor_digest = None;
+    let mut aggregate_contributor_digest = None;
     let (answer, dependency) = if query.section_after.is_some() || resume.is_some() {
         let fragment = match groups {
             Some(groups) => AggregateFragment::Groups(groups.finish_fragment()),
@@ -1151,9 +1144,12 @@ fn aggregate_page(
         (Answer::SectionAggregate { fragment, resume }, DerivedFootprint::ranges(key, ranges))
     } else {
         let (answer, summary) = match (&query.shape, groups) {
-            (Shape::Aggregate { group_by, measures }, Some(groups)) => (Answer::Groups(groups.finish()), SummaryWitness::Groups {
-                covered: covered(), keys: group_by.clone(), measures: measures.clone(), inputs: group_inputs,
-            }),
+            (Shape::Aggregate { group_by, measures }, Some(groups)) => {
+                aggregate_contributor_digest = Some(contributors.bytes());
+                (Answer::Groups(groups.finish()), SummaryWitness::Groups {
+                    covered: covered(), keys: group_by.clone(), measures: measures.clone(), inputs: group_inputs, contributors,
+                })
+            }
             (Shape::Count | Shape::CompleteCount, None) => {
                 count_contributor_digest = Some(contributors.bytes());
                 (Answer::Count(count), SummaryWitness::Count {
@@ -1164,7 +1160,7 @@ fn aggregate_page(
         };
         (answer, DerivedFootprint::summary(key, ranges, summary))
     };
-    Ok((answer, ReadFootprint { derived: Some(dependency), count_contributor_digest, ..(&query.predicate).into() }))
+    Ok((answer, ReadFootprint { derived: Some(dependency), count_contributor_digest, aggregate_contributor_digest, ..(&query.predicate).into() }))
 }
 
 /// A recorded aggregate page's normal signed read, reopened at its ordered predecessor.
@@ -1948,14 +1944,16 @@ async fn total_answer<S: SectionSource>(
         }
         ranges.sort_unstable();
     }
-    let footprint = |key, ranges, recheck_at, summary| ReadFootprint {
+    let footprint = |key, ranges, recheck_at, summary, contributors: rtdb_index::section::ContributorDigest| ReadFootprint {
         derived: Some(DerivedFootprint::summary(key, ranges, summary).with_total_time(TotalTime { frame, recheck_at })),
+        aggregate_contributor_digest: Some(contributors.bytes()),
         ..predicate.into()
     };
     let Some((first, last)) = ranges.first().zip(ranges.last()) else {
         let total = rtdb_index::section::WideSummary::zero(sums.len());
-        let summary = SummaryWitness::total(&total, *overflow);
-        return Ok((Answer::Total { count: 0, sums: vec![0; sums.len()] }, footprint(key, ranges, None, summary)));
+        let contributors = rtdb_index::section::ContributorDigest::default();
+        let summary = SummaryWitness::total(&total, *overflow, contributors);
+        return Ok((Answer::Total { count: 0, sums: vec![0; sums.len()] }, footprint(key, ranges, None, summary, contributors)));
     };
     let owned = captured.owner_sections(&key, &(first.0.clone(), last.1.clone()), budget).await?;
     let reads: Vec<_> = owned.iter().map(ReadSections::read).collect();
@@ -1970,23 +1968,25 @@ async fn total_answer<S: SectionSource>(
         None
     };
     // Each owner's wide partial, combined exactly; the overflow policy acts once, on the combination (SHARD-v2 R35).
+    let mut contributors = rtdb_index::section::ContributorDigest::default();
     let partials: Vec<_> = reads.into_iter().map(|read| {
         let read = read.with_admitted_versions(admitted.as_ref());
         let next = ranges.iter().filter_map(|range| read.total_boundary(range, window, frame.live_at.0, frame.moving_valid_time))
             .min().map(Timestamp);
         recheck_at = recheck_at.into_iter().chain(next).min();
-        let partial = rtdb_index::total::partial(&read, &ranges, window, frame.live_at.0, sums.len());
+        let (partial, selected) = rtdb_index::total::partial_with_contributors(&read, &ranges, window, frame.live_at.0, sums.len());
+        contributors = contributors.combine(selected);
         if let Some(work) = &mut work { work.section(partial.rows > 0); }
         partial
     }).collect();
     let total = rtdb_index::total::combine(&partials, sums.len()).add(&grouped);
-    let summary = SummaryWitness::total(&total, *overflow);
+    let summary = SummaryWitness::total(&total, *overflow, contributors);
     if let Some(work) = work && let Ok(count) = u64::try_from(total.rows) {
         work.examined(count, true);
     }
     let summed = rtdb_index::total::finish(total, *overflow)?;
     let count = rtdb_index::total::add_kept(summed.count, kept)?;
-    Ok((Answer::Total { count, sums: summed.sums }, footprint(key, ranges, recheck_at, summary)))
+    Ok((Answer::Total { count, sums: summed.sums }, footprint(key, ranges, recheck_at, summary, contributors)))
 }
 
 /// Resolves only the rows named by the selected index ranges, using the same visibility as a typed row read.

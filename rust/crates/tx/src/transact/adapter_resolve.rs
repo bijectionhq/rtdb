@@ -1203,7 +1203,8 @@ fn witness_part_at(
                 let ranges = places.iter().map(|place| index::place_rows(place));
                 for (id, events) in seeks(view, &table, ranges)?.into_iter().flatten() {
                     let history = unmasked(view, &table, events);
-                    rows.extend(cells::visible_rows(defined, id, history.iter().filter(|event| !event_after(event, at)))?);
+                    rows.extend(cells::visible_versions(defined, id, history.iter().filter(|event| !event_after(event, at)), |_| true)?
+                        .into_iter().map(|(event, row)| (rtdb_fold_persisted::index::derive::version_of(event), row)));
                 }
                 rows
             } else if defined.def.expires {
@@ -1211,9 +1212,11 @@ fn witness_part_at(
             } else {
                 Vec::new()
             };
-            for row in rows {
-                if owned(&row.place) && access.admits(label.and_then(|column| row.visibility_label(column))) {
-                    rtdb_typed::index_projection::summary_slice(&target, row, at, &mut summary_slices);
+            for (version, row) in rows {
+                if owned(&row.place) && owned_row(&rtdb_value::place::row_key(&row.place, &row.id))
+                    && access.admits(label.and_then(|column| row.visibility_label(column)))
+                {
+                    rtdb_typed::index_projection::summary_slice(&target, row, version, at, &mut summary_slices);
                 }
             }
             if moving {
@@ -1229,7 +1232,7 @@ fn witness_part_at(
     } else if let Some(time) = witness.footprint().total_time() {
         time.recheck_at
     } else if !data_empty && defined.def.expires {
-        expiring_rows(view, defined, admitted_places, at, at.system_time)?.into_iter().filter_map(|row| {
+        expiring_rows(view, defined, admitted_places, at, at.system_time)?.into_iter().filter_map(|(_, row)| {
             if !owned(&row.place) { return None; }
             let label = label.and_then(|column| row.visibility_label(column));
             let expiry = row.expires?;
@@ -1932,7 +1935,7 @@ fn place_changes_after(
         changes.images.extend(before.into_iter().filter(|row| row.live_at(after.0)).map(|row| (first, row)));
     }
     if def.expires {
-        changes.expiring = expiring_rows(view, defined, predicate, basis, after)?;
+        changes.expiring = expiring_rows(view, defined, predicate, basis, after)?.into_iter().map(|(_, row)| row).collect();
     }
     let restored = view.meta().restores().iter().any(|restore| restore.at > since.0);
     let regenerated = view.meta().table(&table).is_some_and(|definition| definition.generation > since.0);
@@ -1947,7 +1950,9 @@ fn place_changes_after(
 }
 
 /// Versions visible at a predicate's places at `basis` with an expiration after the read's evaluation time.
-fn expiring_rows(view: &View<'_>, defined: &Defined, predicate: &Predicate, basis: Cut, live_at: Timestamp) -> Result<Vec<typed::Row>> {
+fn expiring_rows(
+    view: &View<'_>, defined: &Defined, predicate: &Predicate, basis: Cut, live_at: Timestamp,
+) -> Result<Vec<(rtdb_index::projection::VersionId, typed::Row)>> {
     let def = &defined.def;
     let table = def.table.table_ref();
     let keys = seeks(view, &Index::Expires.of(&def.table), PlaceSeeks::of(predicate).expiry_ranges())?.into_iter().flatten()
@@ -1955,8 +1960,9 @@ fn expiring_rows(view: &View<'_>, defined: &Defined, predicate: &Predicate, basi
     let mut rows = Vec::new();
     for (id, events) in points(view, &table, keys)? {
         let at_basis: Vec<StoredEvent> = unmasked(view, &table, events).into_iter().filter(|event| !event_after(event, basis)).collect();
-        rows.extend(cells::visible_rows(defined, &id, at_basis.iter())?.into_iter()
-            .filter(|row| predicate.admits_place(&row.place) && row.expires.is_some() && row.live_at(live_at.0)));
+        rows.extend(cells::visible_versions(defined, &id, at_basis.iter(), |_| true)?.into_iter()
+            .filter(|(_, row)| predicate.admits_place(&row.place) && row.expires.is_some() && row.live_at(live_at.0))
+            .map(|(event, row)| (rtdb_fold_persisted::index::derive::version_of(event), row)));
     }
     Ok(rows)
 }

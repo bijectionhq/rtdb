@@ -32,13 +32,15 @@ impl CoveredInputs {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SummaryWitness {
     Count { covered: Option<CoveredInputs>, count: u64, contributors: ContributorDigest },
-    Groups { covered: CoveredInputs, keys: Vec<String>, measures: Vec<Measure>, inputs: GroupInputs },
+    Groups {
+        covered: CoveredInputs, keys: Vec<String>, measures: Vec<Measure>, inputs: GroupInputs, contributors: ContributorDigest,
+    },
     Total(TotalWitness),
 }
 
 impl SummaryWitness {
-    pub(crate) fn total(total: &WideSummary, overflow: Overflow) -> Self {
-        Self::Total(TotalWitness::new(total, overflow))
+    pub(crate) fn total(total: &WideSummary, overflow: Overflow, contributors: ContributorDigest) -> Self {
+        Self::Total(TotalWitness::new(total, overflow, contributors))
     }
 }
 
@@ -60,15 +62,19 @@ impl SummaryMatch for SummaryWitness {
                 }
                 (i128::from(*count) + delta, after) != (i128::from(*count), *contributors)
             }
-            Self::Groups { covered, keys, measures, inputs } => {
+            Self::Groups { covered, keys, measures, inputs, contributors } => {
                 let mut deltas = GroupInputs::new();
+                let mut after = *contributors;
                 for entry in entries {
                     let Some(prefix) = covered.fields.prefix(&entry.key) else { return Effect::Recheck; };
                     if covered.residual.as_ref().is_some_and(|filter| !prefix.matches(filter)) { continue; }
                     *deltas.entry(prefix.fields).or_default() += entry.signed_summary().rows;
+                    after = after.combine(ContributorDigest::signed(entry));
                 }
                 deltas.retain(|_, rows| *rows != 0);
-                if deltas.is_empty() { return Effect::Stable; }
+                if deltas.is_empty() {
+                    return if after == *contributors { Effect::Stable } else { Effect::Recheck };
+                }
                 let answer = |inputs: &GroupInputs| {
                     let mut aggregate = AggregateFold::covered(keys, measures);
                     for (fields, rows) in inputs { aggregate.push_repeated(fields, *rows); }
@@ -81,7 +87,7 @@ impl SummaryMatch for SummaryWitness {
                     if *rows < 0 { return Effect::Recheck; }
                 }
                 inputs.retain(|_, rows| *rows > 0);
-                answer(inputs) != before
+                answer(inputs) != before || after != *contributors
             }
             Self::Total(total) => return total.commit(entries),
         };
@@ -99,7 +105,7 @@ mod tests {
     fn total_witness_preserves_the_positional_encoding() {
         let sums = vec![[0xff_u8; 32]];
         let overflow = Overflow::Clamp;
-        let sealed_body = witness_encoding().serialize(&(2u32, &sums, overflow)).unwrap();
+        let sealed_body = witness_encoding().serialize(&(2u32, &sums, overflow, ContributorDigest::default())).unwrap();
         let summary: SummaryWitness = witness_encoding().deserialize(&sealed_body).unwrap();
         assert!(matches!(summary, SummaryWitness::Total(_)));
         assert_eq!(witness_encoding().serialize(&summary).unwrap(), sealed_body);

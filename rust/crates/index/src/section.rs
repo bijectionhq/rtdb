@@ -125,7 +125,7 @@ impl SignedEntry {
     fn order(&self) -> (&[u8], VersionId, u64, Sign) { (&self.key, self.version, self.at, self.sign) }
 }
 
-/// A fixed-width, additive fingerprint of the admitted count occurrences.
+/// A fixed-width, additive fingerprint of the admitted summary occurrences.
 /// The immutable version identifies the write, including its release and unit attachments.
 /// Retractions name the original version and subtract its contribution.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -724,8 +724,14 @@ impl<'a> IndexRead<'a> {
 
     /// Count and contributor evidence use the same cut, validity and erase admission.
     pub fn count(&self, range: &KeyRange, window: Option<(ValidSlice, i64)>) -> (i64, ContributorDigest) {
-        let summary = self.summarize(range, 0, window);
-        (summary.values.rows, summary.contributors)
+        let (values, contributors) = self.summary_evidence(range, window, 0);
+        (values.rows, contributors)
+    }
+
+    /// The value and occurrences from a single admitted signed fold.
+    pub fn summary_evidence(&self, range: &KeyRange, window: Option<(ValidSlice, i64)>, sums: usize) -> (WideSummary, ContributorDigest) {
+        let summary = self.summarize(range, sums, window);
+        (summary.values, summary.contributors)
     }
 
     fn summarize(&self, range: &KeyRange, sums: usize, window: Option<(ValidSlice, i64)>) -> SectionSummary {

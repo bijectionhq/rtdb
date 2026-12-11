@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use arrow_buffer::i256;
-use crate::section::{IndexRead, ValidSlice, WideSummary};
+use crate::section::{ContributorDigest, IndexRead, ValidSlice, WideSummary};
 use rtdb_value::index_key::KeyRange;
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, labels::RowAccess, timestamp::Timestamp};
 
@@ -78,8 +78,15 @@ pub fn group_rows(
 /// One owner's wide contribution to a total over `ranges`: counts and signed sums before any overflow policy. Nothing
 /// here refuses or clamps, so a partial that passes the i128 boundary is still exact (SHARD-v2 R35).
 pub fn partial(read: &IndexRead<'_>, ranges: &[KeyRange], window: ValidSlice, now: i64, sums: usize) -> WideSummary {
-    ranges.iter().fold(WideSummary::zero(sums), |total, range| {
-        total.add(&read.summary_slices(range, window, now, sums))
+    partial_with_contributors(read, ranges, window, now, sums).0
+}
+
+pub fn partial_with_contributors(
+    read: &IndexRead<'_>, ranges: &[KeyRange], window: ValidSlice, now: i64, sums: usize,
+) -> (WideSummary, ContributorDigest) {
+    ranges.iter().fold((WideSummary::zero(sums), ContributorDigest::default()), |(total, contributors), range| {
+        let (values, selected) = read.summary_evidence(range, Some((window, now)), sums);
+        (total.add(&values), contributors.combine(selected))
     })
 }
 

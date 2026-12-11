@@ -965,9 +965,9 @@ impl MemoryDatabase {
         };
         for key in keys {
             let Some(events) = table.rows.get(key) else { continue; };
-            for (row, _) in table.visible(events, |event| event.erased(&erased)) {
+            for (row, event) in table.visible(events, |event| event.erased(&erased)) {
                 if row.live_at(start.0) && access.admits(label.and_then(|column| row.visibility_label(column))) {
-                    crate::index_projection::summary_slice(&target, row, cut, &mut slices);
+                    crate::index_projection::summary_slice(&target, row, event.version, cut, &mut slices);
                 }
             }
         }
@@ -4252,10 +4252,10 @@ mod tests {
                 ops: Vec::new(), alternative: None, within: None };
             db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
         };
-        assert_eq!(db.witness_changes(&registration, &scope, Timestamp(10)).unwrap(), None);
+        assert_eq!(db.witness_changes(&registration, &scope, Timestamp(10)).unwrap(), Some(before.cut.basis.version()));
         assert!(matches!(check(&mut db, 0, 10, 10), Ok(Evidence::Validated { .. })));
         apply(&mut db, 14, vec![slice(3, 12, 16)]);
-        assert_eq!(db.witness_changes(&registration, &scope, Timestamp(14)).unwrap(), None);
+        assert!(db.witness_changes(&registration, &scope, Timestamp(14)).unwrap().is_some());
         let handoff = check(&mut db, 0, 15, 11);
         assert!(matches!(handoff, Ok(Evidence::Validated { .. })), "{handoff:?}");
         assert_eq!(db.witness_changes(&registration, &scope, Timestamp(18)).unwrap(), Some(db.cut().basis.version()));
@@ -4679,7 +4679,7 @@ mod tests {
     }
 
     #[test]
-    fn signed_replacements_wake_the_count_when_its_contributors_change() {
+    fn complete_summaries_keep_quiet_until_values_or_contributors_change() {
         use crate::query::Measure;
 
         let scope = ReaderScope::Unrestricted;
@@ -4705,22 +4705,31 @@ mod tests {
         ].map(|shape| Query { shape, ..text() });
         let read = complete(db.read(&queries, None, &scope, 1 << 20, Timestamp(2), None)).unwrap();
         let [count, total, groups] = read.witnesses.as_slice() else { panic!("three witnesses") };
-        let register = |sealed: &Option<Vec<u8>>| db.register_witness(sealed.as_ref().unwrap(), &scope).unwrap();
-        let [count, total, groups] = [count, total, groups].map(register);
+        let register = |db: &MemoryDatabase, sealed: &Option<Vec<u8>>| db.register_witness(sealed.as_ref().unwrap(), &scope).unwrap();
+        let registrations = [count, total, groups].map(|sealed| register(&db, sealed));
 
-        apply(&mut db, 3, vec![put_n(2, 5, b"new unit")]);
-        assert_eq!(db.witness_changes(&count, &scope, Timestamp(3)).unwrap(), Some(db.cut().basis.version()));
-        let reread = complete(db.read(&queries, None, &scope, 1 << 20, Timestamp(3), None)).unwrap();
-        let contributor_digest = |read: &MemoryRead| read.result.answers[0].read_footprint().unwrap().count_contributor_digest.unwrap();
-        assert_eq!(read.result.answers[0].answer, Answer::Count(3));
-        assert_eq!(reread.result.answers[0].answer, Answer::Count(3));
-        assert_ne!(contributor_digest(&read), contributor_digest(&reread));
-        let renewed_count = db.register_witness(reread.witnesses[0].as_ref().unwrap(), &scope).unwrap();
-        apply(&mut db, 4, vec![put_n(2, 6, b"new unit"), put_n(3, 9, b"one")]);
-        assert_eq!(db.witness_changes(&renewed_count, &scope, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
-        for held in [&total, &groups] {
-            assert_eq!(db.witness_changes(held, &scope, Timestamp(4)).unwrap(), None);
+        let Mutation::Put { table, mut row } = put_n(4, 8, b"one") else { unreachable!() };
+        row.place = b"outside".to_vec();
+        apply(&mut db, 3, vec![Mutation::Put { table, row }]);
+        for held in &registrations {
+            assert_eq!(db.witness_changes(held, &scope, Timestamp(3)).unwrap(), None);
         }
+        apply(&mut db, 4, vec![put_n(2, 5, b"new unit")]);
+        for held in &registrations {
+            assert_eq!(db.witness_changes(held, &scope, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
+        }
+        let reread = complete(db.read(&queries, None, &scope, 1 << 20, Timestamp(4), None)).unwrap();
+        for (number, (before, after)) in read.result.answers.iter().zip(&reread.result.answers).enumerate() {
+            assert_eq!(before.answer, after.answer);
+            let digest = |answer: &read::TypedAnswer| {
+                let footprint = answer.read_footprint().unwrap();
+                footprint.count_contributor_digest.or(footprint.aggregate_contributor_digest).unwrap()
+            };
+            assert_ne!(digest(before), digest(after));
+            assert!(reread.witnesses[number].is_some());
+        }
+        let total = register(&db, &reread.witnesses[1]);
+        let groups = register(&db, &reread.witnesses[2]);
         apply(&mut db, 5, vec![put_n(1, 2, b"one")]);
         let changed = Some(db.cut().basis.version());
         assert_eq!(db.witness_changes(&total, &scope, Timestamp(5)).unwrap(), changed);
@@ -4751,15 +4760,15 @@ mod tests {
         }, ..text() };
         let read = complete(db.read(&[query], None, &scope, 1 << 20, Timestamp(2), None)).unwrap();
         let watch = db.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
-        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(5)).unwrap(), None);
-        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(7)).unwrap(), None);
-        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(8)).unwrap(), Some(db.cut().basis.version()));
+        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(4)).unwrap(), None);
+        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(5)).unwrap(), Some(db.cut().basis.version()));
 
+        let before_handoff = complete(db.read(&[Query { shape: Shape::Aggregate {
+            group_by: vec!["body".into()], measures: vec![Measure::Min("n".into())],
+        }, ..text() }], None, &scope, 1 << 20, Timestamp(7), None)).unwrap();
+        let watch = db.register_witness(before_handoff.witnesses[0].as_ref().unwrap(), &scope).unwrap();
         apply(&mut db, 8, vec![expiring(5, 1, 12)]);
-        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(8)).unwrap(), None);
-        apply(&mut db, 10, vec![expiring(5, 1, 16)]);
-        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(12)).unwrap(), None);
-        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(16)).unwrap(), Some(db.cut().basis.version()));
+        assert!(db.witness_changes(&watch, &scope, Timestamp(8)).unwrap().is_some());
     }
 
     #[test]

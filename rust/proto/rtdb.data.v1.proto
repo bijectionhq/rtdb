@@ -1792,6 +1792,8 @@ message ReadFootprint {
   bool text_statistics_partition_limit = 6;
   // The fixed 32-byte contributor digest authenticated by a complete signed Count's derived witness.
   optional bytes count_contributor_digest = 7;
+  // The fixed 32-byte signed contributor digest authenticated by a complete Groups or Total witness.
+  optional bytes aggregate_contributor_digest = 8;
 }
 
 message VectorServed {

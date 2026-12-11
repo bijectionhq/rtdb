@@ -487,7 +487,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_derived_read_token_refuses_tampering_and_a_foreign_database() {
-        use rtdb_index::{section::{SectionKey, WideSummary}, total::Overflow, witness::{DerivedFootprint, TotalWitness}};
+        use rtdb_index::{section::{ContributorDigest, SectionKey, WideSummary}, total::Overflow, witness::{DerivedFootprint, TotalWitness}};
         use rtdb_value::{coord::TimedCut, id::TableRef, index_key::{ordered_place, prefix_range}, labels::ReaderScope};
 
         let database = Uuid::from_u128(42);
@@ -498,7 +498,7 @@ mod tests {
         let cut = TimedCut { basis, system_time: Timestamp(13) };
         let section = SectionKey { table: TableRef::new("app", "events"), identity: [1; 32], generation: 1 };
         let ranges = (0..440).map(|member| prefix_range(ordered_place(format!("member{member:04}").as_bytes()))).collect();
-        let summary = TotalWitness::new(&WideSummary::zero(0), Overflow::Refuse);
+        let summary = TotalWitness::new(&WideSummary::zero(0), Overflow::Refuse, ContributorDigest::default());
         let witness = WitnessEvidence::new(cut, 0, &ReaderScope::Unrestricted, (),
             DerivedFootprint::summary(section, ranges, summary), Timestamp(13));
         let proof = issuer(database, Arc::clone(&ring)).await.unwrap()

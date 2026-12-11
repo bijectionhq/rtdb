@@ -369,6 +369,11 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
     {
         return Err(invalid("a contributor digest belongs to a complete count"));
     }
+    if !matches!(&answer, Answer::Groups(_) | Answer::Total { .. })
+        && section_footprint.as_ref().is_some_and(|footprint| footprint.aggregate_contributor_digest.is_some())
+    {
+        return Err(invalid("an aggregate contributor digest belongs to complete Groups or Total"));
+    }
     if wire.count_contributors.is_some()
         && !matches!(&answer, Answer::Count(_) | Answer::SectionAggregate { fragment: AggregateFragment::Count(_), .. })
     {
@@ -490,7 +495,11 @@ fn ranked_page(
 fn ranked_footprint(
     footprint: Option<&proto::ReadFootprint>,
 ) -> Result<ReadFootprint<Bytes>, Status> {
-    footprint_from_wire(footprint.ok_or_else(|| invalid("a ranked answer requires a footprint"))?)
+    let footprint = footprint_from_wire(footprint.ok_or_else(|| invalid("a ranked answer requires a footprint"))?)?;
+    if footprint.aggregate_contributor_digest.is_some() {
+        return Err(invalid("a ranked footprint cannot carry an aggregate contributor digest"));
+    }
+    Ok(footprint)
 }
 
 fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootprint<Bytes>, Status> {
@@ -505,6 +514,12 @@ fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootprint
             return Err(invalid("a count contributor digest requires an authenticated dependency"));
         }
         digest.try_into().map_err(|_| invalid("a count contributor digest must have 32 bytes"))
+    }).transpose()?;
+    let aggregate_contributor_digest = footprint.aggregate_contributor_digest.as_deref().map(|digest| {
+        if derived.is_none() {
+            return Err(invalid("an aggregate contributor digest requires an authenticated dependency"));
+        }
+        digest.try_into().map_err(|_| invalid("an aggregate contributor digest must have 32 bytes"))
     }).transpose()?;
     Ok(ReadFootprint {
         table: typed_wire::table(footprint.table.as_ref())?,
@@ -521,6 +536,7 @@ fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootprint
         derived,
         text_statistics_partition_limit: footprint.text_statistics_partition_limit,
         count_contributor_digest,
+        aggregate_contributor_digest,
     })
 }
 
@@ -651,6 +667,7 @@ mod tests {
                         derived: None,
                         text_statistics_partition_limit: false,
                         count_contributor_digest: None,
+                        aggregate_contributor_digest: None,
                     },
                 },
                 served: VectorServed {
@@ -761,6 +778,7 @@ mod tests {
                 derived: None,
                 text_statistics_partition_limit: false,
                 count_contributor_digest: None,
+                aggregate_contributor_digest: None,
             },
         };
         let ipc = fused_ipc(&def, &page).unwrap();

@@ -3,7 +3,7 @@
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bincode::Options;
-use crate::{footprint::{Effect, Footprint, Matcher, Use}, section::{IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, Summary, ValidSlice, WideSummary}};
+use crate::{footprint::{Effect, Footprint, Matcher, Use}, section::{ContributorDigest, IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, Summary, ValidSlice, WideSummary}};
 use rtdb_value::index_key::{KeyRange, OrderedField, ordered_place, prefix_range, skip_ordered_field, split_ordered_field, split_ordered_place};
 use crate::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_value::{coord::{TimedCut, Version}, error::Result, labels::ReaderScope, timestamp::Timestamp};
@@ -24,10 +24,10 @@ pub struct WitnessEvidence<S, A> {
 }
 
 impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + DeserializeOwned> WitnessEvidence<S, A> {
-    const ENCODING: &'static [u8] = b"rtdb.witness\x06";
-    const COMPACT_ENCODING: &'static [u8] = b"rtdb.witness.compact\x02";
-    const MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership\x03";
-    const COMPACT_MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership.compact\x03";
+    const ENCODING: &'static [u8] = b"rtdb.witness\x07";
+    const COMPACT_ENCODING: &'static [u8] = b"rtdb.witness.compact\x03";
+    const MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership\x04";
+    const COMPACT_MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership.compact\x04";
 
     pub fn new(
         cut: TimedCut, incarnation: u64, scope: &ReaderScope, selection: S,
@@ -256,11 +256,12 @@ pub trait SummaryMatch: Clone {
 pub struct TotalWitness {
     sums: Vec<[u8; 32]>,
     overflow: Overflow,
+    contributors: ContributorDigest,
 }
 
 impl TotalWitness {
-    pub fn new(total: &WideSummary, overflow: Overflow) -> Self {
-        Self { sums: total.sums.iter().map(|sum| sum.to_le_bytes()).collect(), overflow }
+    pub fn new(total: &WideSummary, overflow: Overflow, contributors: ContributorDigest) -> Self {
+        Self { sums: total.sums.iter().map(|sum| sum.to_le_bytes()).collect(), overflow, contributors }
     }
 }
 
@@ -268,10 +269,18 @@ impl SummaryMatch for TotalWitness {
     fn receives_kept_counts(&self) -> bool { true }
 
     fn commit<'a>(&mut self, entries: impl Iterator<Item = &'a SignedEntry>) -> Effect {
-        let Self { sums, overflow } = self;
+        let Self { sums, overflow, contributors } = self;
         use arrow_buffer::i256;
-        let delta = entries.fold(WideSummary::zero(sums.len()), |delta, entry| delta.add(&entry.signed_summary()));
-        let mut changed = delta.rows != 0;
+        let mut delta = WideSummary::zero(sums.len());
+        let mut after_contributors = *contributors;
+        for entry in entries {
+            delta = delta.add(&entry.signed_summary());
+            // A retained count has a place prefix alone. It carries no row occurrence.
+            if split_ordered_place(&entry.key).is_some_and(|(_, rest)| !rest.is_empty()) {
+                after_contributors = after_contributors.combine(ContributorDigest::signed(entry));
+            }
+        }
+        let mut changed = delta.rows != 0 || after_contributors != *contributors;
         for (sum, delta) in sums.iter_mut().zip(delta.sums) {
             let before = i256::from_le_bytes(*sum);
             let after = before + delta;
@@ -834,7 +843,7 @@ mod tests {
         use arrow_buffer::i256;
 
         let max = i256::from_i128(i128::MAX);
-        let mut held = TotalWitness::new(&WideSummary { rows: 1, length: 0, sums: vec![max] }, Overflow::Clamp);
+        let mut held = TotalWitness::new(&WideSummary { rows: 1, length: 0, sums: vec![max] }, Overflow::Clamp, ContributorDigest::default());
         let signed = |sum| SignedEntry {
             key: Vec::new(), version: VersionId { iid: [1; 16], system_from: 1, version: 0, ordinal: 0 },
             at: 2, time: 2, sign: Sign::Plus, payload: vec![], summary: Summary { rows: 0, length: 0, sums: vec![sum] },
@@ -845,11 +854,33 @@ mod tests {
     }
 
     #[test]
+    fn a_total_witness_compares_net_value_and_contributors() {
+        let sum = arrow_buffer::i256::from_i128(10);
+        let mut key = ordered_place(b"place");
+        key.extend_from_slice(&ordered_place(b"row"));
+        let asserted = SignedEntry {
+            key, version: VersionId { iid: [1; 16], system_from: 1, version: 1, ordinal: 0 },
+            at: 1, time: 1, sign: Sign::Plus, payload: vec![], summary: Summary { rows: 1, length: 0, sums: vec![sum] },
+        };
+        let mut retracted = asserted.clone();
+        retracted.at = 2;
+        retracted.sign = Sign::Minus;
+        let mut held = TotalWitness::new(&asserted.signed_summary(), Overflow::Refuse, ContributorDigest::signed(&asserted));
+        assert_eq!(held.commit([&retracted, &asserted].into_iter()), Effect::Stable);
+        let mut replacement = asserted.clone();
+        replacement.version.system_from = 2;
+        assert_eq!(held.commit([&retracted, &replacement].into_iter()), Effect::Recheck);
+        let mut changed_sum = asserted.clone();
+        changed_sum.summary.sums[0] += sum;
+        assert_eq!(held.commit([&retracted, &changed_sum].into_iter()), Effect::Recheck);
+    }
+
+    #[test]
     fn a_kept_count_joins_its_retractions_once_and_only_in_the_admitted_window() {
         let section = SectionKey { table: TableRef::new("app", "events"), identity: [1; 32], generation: 1 };
         let key = ordered_place(b"selected");
         let footprint = DerivedFootprint::summary(section.clone(), vec![prefix_range(key.clone())],
-            TotalWitness::new(&WideSummary::zero(0), Overflow::Refuse));
+            TotalWitness::new(&WideSummary::zero(0), Overflow::Refuse, ContributorDigest::default()));
         let minus = |ordinal| SignedEntry {
             key: key.clone(), version: VersionId { iid: [1; 16], system_from: 1, version: 0, ordinal },
             at: 2, time: 20, sign: Sign::Minus, payload: vec![], summary: Summary { rows: 1, ..Summary::default() },
@@ -978,7 +1009,7 @@ mod tests {
 
         let section = SectionKey { table: TableRef::new("app", "events"), identity: [1; 32], generation: 1 };
         let ranges = (0..440).map(|member| prefix_range(ordered_place(format!("member{member:04}").as_bytes()))).collect();
-        let total = TotalWitness::new(&WideSummary::zero(0), Overflow::Refuse);
+        let total = TotalWitness::new(&WideSummary::zero(0), Overflow::Refuse, ContributorDigest::default());
         let cut = TimedCut { basis: Cut::new([1; 16], 42), system_time: Timestamp(45) };
         let witness = WitnessEvidence::new(cut, 41, &ReaderScope::Unrestricted, (),
             DerivedFootprint::summary(section, ranges, total), Timestamp(50));

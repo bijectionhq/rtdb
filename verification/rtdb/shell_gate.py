@@ -1785,11 +1785,26 @@ class ShellTests(unittest.TestCase):
             (live, "(Sections::Summary(_, summary), Use::Live)", ("(Sections::Summary(_, summary), Use::Unchanged)",)),
             (live, "keys.contains_candidate(&entry.key) && residual(entry)", ("residual(entry)",)),
             (count, "delta += i128::from(entry.signed_summary().rows);", ("delta += i128::from(entry.summary.rows);",)),
-            (count, "after = after.combine(ContributorDigest::signed(entry));", ("after = *contributors;",)),
+            (count, "delta += i128::from(entry.signed_summary().rows);\n                    after = after.combine(ContributorDigest::signed(entry));",
+             ("delta += i128::from(entry.signed_summary().rows);\n                    after = *contributors;",)),
             (count, "(i128::from(*count) + delta, after) != (i128::from(*count), *contributors)", ("delta != 0", "after != *contributors")),
             (groups, "answer(inputs) != before", ("true",)),
             (groups, "Self::Total(total) => return total.commit(entries)", ("Self::Total(_) => return Effect::Stable",)),
             (totals, "crate::total::observed_sum(before, *overflow) != crate::total::observed_sum(after, *overflow)", ("before != after",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
+    def test_live_aggregate_contributor_witnesses(self):
+        groups = "group witnesses compare the admitted contributor digest even when all group deltas net to zero"
+        totals = "total witnesses compare both value and contributor changes after netting all signs"
+        seed = "summary clock seeds preserve the originating version when deriving each slice"
+        for law, original, mutants in (
+            (groups, "return if after == *contributors { Effect::Stable } else { Effect::Recheck };",
+             ("return Effect::Stable;", "return Effect::Recheck;")),
+            (groups, "answer(inputs) != before || after != *contributors", ("answer(inputs) != before",)),
+            (totals, "let mut changed = delta.rows != 0 || after_contributors != *contributors;",
+             ("let mut changed = true;", "let mut changed = delta.rows != 0;")),
+            (seed, "let image = Image { row, version };", ("let image = Image { row, version: synthetic };",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
@@ -1802,7 +1817,8 @@ class ShellTests(unittest.TestCase):
             (identity, "digest.update(entry.version.ordinal.to_be_bytes());", ("digest.update(0u64.to_be_bytes());",)),
             (identity, "Sign::Minus => i256::ZERO.wrapping_sub(contribution)", ("Sign::Minus => contribution",)),
             (capture, "let (rows, selected) = read.count(range, window);", ("let (rows, selected) = read.count(range, None);",)),
-            (capture, "contributors = contributors.combine(selected);", ("contributors = selected;",)),
+            (capture, "let (rows, selected) = read.count(range, window);\n            contributors = contributors.combine(selected);",
+             ("let (rows, selected) = read.count(range, window);\n            contributors = selected;",)),
             ("a complete count crosses every ordinary section frontier in its signed fold",
              "if !complete && examined == SECTION_PAGE_WORK {", ("if examined == SECTION_PAGE_WORK {", "if false {")),
             (capture, "count, contributors,", ("count, contributors: Default::default(),",)),
@@ -13165,7 +13181,7 @@ class ShellTests(unittest.TestCase):
             ("an add whose row would be expired at the commit refuses Expired",
              "if !expiry_live_at(expires, identity.time.0) { return Err(Refusal::Expired { mutation }); }", ""),
             ("an unchanged guard's changes carry the rows live with an expiry at its basis",
-             "changes.expiring = expiring_rows(view, defined, predicate, basis, after)?;", ""),
+             "changes.expiring = expiring_rows(view, defined, predicate, basis, after)?.into_iter().map(|(_, row)| row).collect();", ""),
             ("an unchanged guard's changes carry the rows live with an expiry at its basis",
              "row.expires.is_some() && row.live_at(live_at.0)", "row.expires.is_some()"),
             ("an unchanged guard's changes carry the rows live with an expiry at its basis",
@@ -13883,9 +13899,9 @@ class ShellTests(unittest.TestCase):
              "    pub fn published_statistics(",
              ("    pub fn total_partials(", "    pub fn total<R>(")),
             ("a wide partial applies no overflow policy; only the final boundary does (SHARD-v2 ix-stats, R35)",
-             "    ranges.iter().fold(WideSummary::zero(sums), |total, range| {",
-             ("    let _ = i256::ZERO.to_i128();\n    ranges.iter().fold(WideSummary::zero(sums), |total, range| {",
-              "    let _ = Overflow::Clamp;\n    ranges.iter().fold(WideSummary::zero(sums), |total, range| {")),
+             "    ranges.iter().fold((WideSummary::zero(sums), ContributorDigest::default()), |(total, contributors), range| {",
+             ("    let _ = i256::ZERO.to_i128();\n    ranges.iter().fold((WideSummary::zero(sums), ContributorDigest::default()), |(total, contributors), range| {",
+              "    let _ = Overflow::Clamp;\n    ranges.iter().fold((WideSummary::zero(sums), ContributorDigest::default()), |(total, contributors), range| {")),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
 

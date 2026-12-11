@@ -360,12 +360,17 @@ The projection is reconstructed from retained, scoped, erasure-masked reads, whi
 An invalidated custody token or retired cut uses the existing InvalidReadWitness refusal.
 R77 occupancy describes retained puts, which can include superseded versions, so it cannot enumerate a live count's contributors.
 Totals compare the returned count and sums under the declared overflow policy, and grouped summaries fold signed multiplicities of covered inputs through the query's aggregate evaluator.
+Both reuse the complete Count's contributor digest for the live admitted occurrences.
+`ReadFootprint.aggregate_contributor_digest` carries the 32-byte digest alongside the authenticated Groups or Total witness under `typed.aggregate-contributor-witness`.
+Keeps may contribute arithmetic residue without an originating occurrence.
+The signed fold seeds clock transitions with originating versions and effective slices, so an opposite sign cancels the same contributor.
+An equal aggregate with different admitted contributors invalidates the live witness, while the recorded-answer guard still compares the value.
 When expiry removal transfers an event into a kept count, the live total judges the admitted count and its signed retractions in the same commit.
 For a fixed valid window, the live evaluator starts with the admitted expirations at the sealed cut and updates those boundaries as signed commits replace their contributions.
 A moving total also seeds admissions and removals from the selected version slices and kept counts at the sealed cut.
 It projects the valid boundaries through the frame's clock offset and cancels future transitions when signed writes retract their contributions.
 Every boundary at an instant joins the writes at that instant before the comparison.
-The feed can check a clock boundary that leaves the value equal and keep the interest registered.
+The feed keeps the interest registered when a clock boundary leaves the value and contributor digest equal.
 The summary arithmetic uses its exact captured ranges, while partial aggregate pages keep their page frontier dependency.
 `WitnessInvalidated` names the observation cut and consumes the interest, allowing the client to read again and register a replacement under the same id.
 The invalidation carries no row data.

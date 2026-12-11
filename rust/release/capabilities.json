@@ -16,6 +16,7 @@
     "pool.follower-autoscaling",
     "pool.read-followers",
     "route.moved",
+    "typed.aggregate-contributor-witness",
     "typed.answer-guards",
     "typed.bound-first-crossing",
     "typed.bound-fit-condition",

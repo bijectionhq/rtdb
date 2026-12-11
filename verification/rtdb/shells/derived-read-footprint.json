@@ -2,11 +2,35 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/typed/src/summary_witness.rs"
+      ],
+      "require": {
+        "group witnesses compare the admitted contributor digest even when all group deltas net to zero": "(?s)Self::Groups \\{ covered, keys, measures, inputs, contributors \\}.*?if covered\\.residual\\.as_ref\\(\\)\\.is_some_and\\(\\|filter\\| !prefix\\.matches\\(filter\\)\\) \\{ continue; \\}.*?after = after\\.combine\\(ContributorDigest::signed\\(entry\\)\\);.*?if deltas\\.is_empty\\(\\) \\{\\s*return if after == \\*contributors \\{ Effect::Stable \\} else \\{ Effect::Recheck \\};.*?answer\\(inputs\\) != before \\|\\| after != \\*contributors"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index/src/witness.rs"
+      ],
+      "require": {
+        "total witnesses compare both value and contributor changes after netting all signs": "(?s)let mut after_contributors = \\*contributors;\\s*for entry in entries \\{.*?after_contributors = after_contributors\\.combine\\(ContributorDigest::signed\\(entry\\)\\);.*?let mut changed = delta\\.rows != 0 \\|\\| after_contributors != \\*contributors;.*?if changed \\{ Effect::Recheck \\} else \\{ Effect::Stable \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/index_projection.rs"
+      ],
+      "require": {
+        "summary clock seeds preserve the originating version when deriving each slice": "(?s)pub fn summary_slice\\(.*?row: Row, version: VersionId,.*?let image = Image \\{ row, version \\};\\s*signed\\(target, \\(cut\\.basis\\.position\\(\\), time\\), &image, Sign::Plus, &\\[slice\\], true, entries\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/index/src/witness.rs"
       ],
       "require": {
         "live summaries use the signed answer matcher on their exact candidate ranges": "(?s)\\(Sections::Summary\\(_, summary\\), Use::Live\\) => MatchRule::Summary.*?Self::Summary\\(keys, summary\\) => summary\\.commit\\(entries\\.filter\\(\\|entry\\| keys\\.contains_candidate\\(&entry\\.key\\) && residual\\(entry\\)\\)\\)",
-        "totals compare the value after the complete commit": "(?s)let delta = entries\\.fold\\(WideSummary::zero\\(sums\\.len\\(\\)\\), \\|delta, entry\\| delta\\.add\\(&entry\\.signed_summary\\(\\)\\)\\);.*?observed_sum\\(before, \\*overflow\\) != crate::total::observed_sum\\(after, \\*overflow\\)"
+        "totals compare the value after the complete commit": "(?s)for entry in entries \\{\\s*delta = delta\\.add\\(&entry\\.signed_summary\\(\\)\\);.*?observed_sum\\(before, \\*overflow\\) != crate::total::observed_sum\\(after, \\*overflow\\)"
       }
     },
     {
@@ -122,7 +146,7 @@
       "require": {
         "the live evaluator consumes the same ordered evidence with the live matcher": "(?s)witness_part_at\\(view, &definitions\\(view\\)\\?, witness, scope, Use::Live, None, false\\).*?judge_witness_parts\\(witness, vec!\\[part\\], head\\.cut\\(\\)\\.basis\\.version\\(\\), now\\)",
         "all owners' summary expirations and commits reach the same live clock fold": "(?s)summary_slices\\.extend\\(part\\.summary_slices\\);.*?WitnessPart \\{ commits: merged, router, epoch, expiry, summary_slices, conflict \\} = merge_witness_parts\\(parts, through\\);.*?\\.summary_clock\\(witness\\.cut\\(\\), witness\\.selection\\(\\)\\.valid\\.section_window\\(\\), summary_slices\\).*?clock\\.commit\\(time, writes, new_member, &mut matcher\\) == Matched::Recheck.*?clock\\.advance\\(now, &mut matcher\\) == Matched::Recheck",
-        "moving totals seed only owned visible slices and retained kept counts at their captured cut": "(?s)summary_places\\(\\)\\.filter\\(\\|place\\| owned\\(place\\)\\).*?!event_after\\(event, at\\).*?access\\.admits\\(label\\.and_then\\(\\|column\\| row\\.visibility_label\\(column\\)\\)\\).*?summary_slice\\(&target, row, at, &mut summary_slices\\);.*?meta\\.kept_count_timeline\\(section, place, \\(at\\.system_time, at\\.basis\\.position\\(\\)\\)\\).*?summary_slices\\.extend\\(witness\\.footprint\\(\\)\\.kept_summary_entries\\(place, at\\.basis\\.version\\(\\), time, count\\)\\);"
+        "moving totals seed only owned visible slices and retained kept counts at their captured cut": "(?s)summary_places\\(\\)\\.filter\\(\\|place\\| owned\\(place\\)\\).*?!event_after\\(event, at\\).*?access\\.admits\\(label\\.and_then\\(\\|column\\| row\\.visibility_label\\(column\\)\\)\\).*?summary_slice\\(&target, row, version, at, &mut summary_slices\\);.*?meta\\.kept_count_timeline\\(section, place, \\(at\\.system_time, at\\.basis\\.position\\(\\)\\)\\).*?summary_slices\\.extend\\(witness\\.footprint\\(\\)\\.kept_summary_entries\\(place, at\\.basis\\.version\\(\\), time, count\\)\\);"
       }
     },
     {

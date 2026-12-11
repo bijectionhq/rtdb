@@ -665,6 +665,7 @@ pub fn footprint_to_wire<D>(footprint: &ReadFootprint<D>, witness: Option<&[u8]>
         dependency: Some(dependency),
         text_statistics_partition_limit: footprint.text_statistics_partition_limit,
         count_contributor_digest: witness.and(footprint.count_contributor_digest).map(|digest| Bytes::copy_from_slice(&digest)),
+        aggregate_contributor_digest: witness.and(footprint.aggregate_contributor_digest).map(|digest| Bytes::copy_from_slice(&digest)),
     }
 }
 
