@@ -201,26 +201,38 @@ impl DbHead {
     pub fn settle_expiry_contribution(
         &self, event: &KeptEvent, carry: &KeptContribution, ended_at: Timestamp, floor: Timestamp,
     ) -> Result<Self> {
-        let at = self.head().system_time;
+        self.settle_expiry_contribution_at(event, carry, ended_at, self.head(), floor)
+    }
+
+    /// [`Self::settle_expiry_contribution`] admitted at `applying`, the coordinate the ending applies at, which an idle owner's
+    /// data head can lie below (SHARD-v2 V11, R70): the carry is judged against it and keyed at it.
+    pub fn settle_expiry_contribution_at(
+        &self, event: &KeptEvent, carry: &KeptContribution, ended_at: Timestamp, applying: TimedCut, floor: Timestamp,
+    ) -> Result<Self> {
+        let at = applying.system_time;
         if ended_at > at || (event.version.0, event.version.1) >= (ended_at.0, event.ended_at) || event.unexpired_at(ended_at.0)
             || !carry.expiry_folded()
             || Projection::is_expiry_folded_count(&event.projection)
         {
             return Err(invalid("An expiry carry must name an elapsed predecessor and a grouped expiry projection"));
         }
-        self.settle_grouped_contribution(event, carry, floor, false)
+        self.settle_grouped_contribution(event, carry, applying, floor, false)
     }
 
     pub fn settle_erased_contribution(&self, event: &KeptEvent, carry: &KeptContribution, floor: Timestamp) -> Result<Self> {
-        let at = self.head();
+        self.settle_erased_contribution_at(event, carry, self.head(), floor)
+    }
+
+    /// [`Self::settle_erased_contribution`] judged and admitted at `at`, the coordinate the erase applies at (SHARD-v2 V11, R70).
+    pub fn settle_erased_contribution_at(&self, event: &KeptEvent, carry: &KeptContribution, at: TimedCut, floor: Timestamp) -> Result<Self> {
         if (event.version.0, event.version.1) >= (at.system_time.0, event.ended_at) || !event.unexpired_at(at.system_time.0) || carry.expiry_folded() {
             return Err(invalid("A live erase carry must name an unexpired predecessor"));
         }
-        self.settle_grouped_contribution(event, carry, floor, true)
+        self.settle_grouped_contribution(event, carry, at, floor, true)
     }
 
     fn settle_grouped_contribution(
-        &self, event: &KeptEvent, carry: &KeptContribution, floor: Timestamp, live_erase: bool,
+        &self, event: &KeptEvent, carry: &KeptContribution, at: TimedCut, floor: Timestamp, live_erase: bool,
     ) -> Result<Self> {
         if carry.projection() != event.projection
             || !split_ordered_place(carry.group()).is_some_and(|(place, _)| place == event.place)
@@ -228,8 +240,7 @@ impl DbHead {
         {
             return Err(invalid("A grouped carry does not match its event's admitted section and place"));
         }
-        let at = self.head();
-        self.settle_kept(event, floor, |section| {
+        self.settle_kept(event, at, floor, |section| {
             let mut next = self.clone();
             next.index_mut().grouped_expiry_carries.admit(section.clone(), carry, at, live_erase)?;
             Ok(next)

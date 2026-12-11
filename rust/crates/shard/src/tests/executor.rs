@@ -1102,12 +1102,46 @@ async fn a_cross_shard_decision_reading_below_the_floor_is_refused_and_one_at_it
     let port = database.port(ShardId(1)).await;
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic()));
     let decision = |before: u64| PeerContext {
-        own: ShardId(1), peers: &peers, port: &port, before: Version(before), time: Some(Timestamp(time.0 + 1)),
+        own: ShardId(1), peers: &peers, port: &port, before: Version(before),
         memory: MemoryBudget::new(1 << 20), local: std::collections::BTreeSet::from([ShardId(1)]),
     };
     let refused = decision(below).state_at(ShardId::HOME, &buffers).await.err().expect("a read of retired history is refused");
     assert_eq!(refused.code.name, rtdb_writer::errors::CUT_RETIRED.name);
     decision(floor).state_at(ShardId::HOME, &buffers).await.unwrap_or_else(|error| panic!("a read at the floor is answered: {error:?}"));
+}
+
+/// SHARD-v2 V11 (R70): a cross-shard decision reading a peer whose head lies above its predecessor reads it at the time of the
+/// version line at that predecessor, by version: home's granted time there, and, home's ledger lost, the time the peer's own
+/// durable stream records at it. Never the decision's grant time less a microsecond, which under a non-decreasing clock can
+/// fall below a predecessor sharing the grant's instant. GUESSED: home's writer publishes its head after each transaction, so
+/// the second write leaves it above the first's version.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_peer_read_below_the_peer_s_head_takes_the_line_time_at_the_predecessor_by_version() {
+    use crate::writer::PeerContext;
+
+    let (database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
+    let registry = Arc::new(Registry::default());
+    for writer in &writers {
+        registry.0.lock().unwrap().insert(writer.shard(), writer.reader());
+    }
+    let first = writers[0].transact(&[delete(b"one", Place::Home)]).await.remove(0).unwrap();
+    let second = writers[0].transact(&[delete(b"two", Place::Home)]).await.remove(0).unwrap();
+    assert!(first.basis.position() < second.basis.position());
+
+    let peers = registry as Arc<dyn PeerReads>;
+    let port = database.port(ShardId(1)).await;
+    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic()));
+    let context = PeerContext {
+        own: ShardId(1), peers: &peers, port: &port, before: Version(first.basis.position()),
+        memory: MemoryBudget::new(1 << 20), local: std::collections::BTreeSet::from([ShardId(1)]),
+    };
+    let (_, cut) = context.state_at(ShardId::HOME, &buffers).await.unwrap();
+    assert_eq!(cut.basis.position(), first.basis.position(), "the peer is read at the decision's predecessor");
+    assert_eq!(cut.system_time, first.system_time, "at the version line's time there, home's granted time");
+
+    database.home.forget_times();
+    let (_, durable) = context.state_at(ShardId::HOME, &buffers).await.unwrap();
+    assert_eq!(durable.system_time, first.system_time, "home's ledger lost, the time the peer's durable stream records at the version");
 }
 
 /// SHARD-v2 R52, §5.1 K12: no member resolves a family erase through home's stream, and no shard waits for one. A shard whose

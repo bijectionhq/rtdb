@@ -8607,7 +8607,7 @@ class ShellTests(unittest.TestCase):
         for law, original, mutants in (
             ("an inherited mask's rows settle each counted event through the one settle-once path, settle_inherited, once per (event, place) (SHARD-v2 R44)",
              'if let InheritedSettlement::Settled(settled) = settle_inherited(&meta, shard, &evidence, &event, time, floor)? {',
-             ('if let InheritedSettlement::Settled(settled) = InheritedSettlement::Settled(meta.settle_kept_event(&event, floor)?) {',)),
+             ('if let InheritedSettlement::Settled(settled) = InheritedSettlement::Settled(meta.settle_kept_event_at(&event, evidence.applying(time), floor)?) {',)),
             ("an inherited mask's rows settle one counted event per kept-total projection counting the row (SHARD-v2 R44)",
              'for projection in &row.projections {',
              ('for projection in row.projections.iter().take(1) {',)),
@@ -8648,8 +8648,8 @@ class ShellTests(unittest.TestCase):
              "if self.index.erasure.settled_events.contains_key(&key) {\n            return Ok(self.clone());\n        }",
              ("", "if false {\n            return Ok(self.clone());\n        }")),
             ("a settled event is recorded in the ledger with its count",
-             "erasure.settled_events.insert(key, (cut.system_time, cut.basis.position()));\n        erasure.compact_settlements(floor);",
-             ("let _ = (key, time);\n        erasure.compact_settlements(floor);", "erasure.settled_events.insert(key, (cut.system_time, cut.basis.position()));")),
+             "erasure.settled_events.insert(key, (at.system_time, at.basis.position()));\n        erasure.compact_settlements(floor);",
+             ("let _ = (key, time);\n        erasure.compact_settlements(floor);", "erasure.settled_events.insert(key, (at.system_time, at.basis.position()));")),
             ("every kept event is authenticated against its sealed record and the applying head before anything settles (SHARD-v2 R44)",
              "authenticate_kept_event(base, &meta, cut, &erased, count, event)?;",
              ("let _ = authenticate_kept_event(base, &meta, cut, &erased, count, event);",)),
@@ -10396,7 +10396,7 @@ class ShellTests(unittest.TestCase):
              "now.cut() != head.cut()", "false"),
             ("a peer's forwarded frames are folded through the version below only under the head they were read above",
              "&forwarded.frames, &[], self.before, shard", "&forwarded.frames, &[], Version(u64::MAX), shard"),
-            ("a peer whose head lies above the version below is read by MVCC there under the decision's time",
+            ("a peer whose head lies above the version below is read by MVCC there at the version line's time at that version (SHARD-v2 V11, R70)",
              "return Ok((state, at));", "return Ok((state, cut));"),
             ("a coordinator's peer read waits on completeness and published heads only, never on a writer's grant",
              "let reader = self.peers.peer(shard).ok_or_else(|| not_running(shard))?;",
@@ -19917,9 +19917,9 @@ class ShellTests(unittest.TestCase):
              ("ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. } if placed(table) => vec![own],",
               "ReadKey::Range { table, .. } | ReadKey::Count { table, .. } if placed(table) => every.iter().copied().collect(),")),
             ("a single shard's decision reads every other owner's clearance rows through its peers at the one predecessor of its grant (SHARD-v2 R64)",
-             "let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory, BTreeSet::from([self.shard]));",
+             "let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, memory, BTreeSet::from([self.shard]));",
              ("let peers = None;",
-              "let peers = cross::peer_context(None, &self.port, self.shard, grant.version, grant.time.ok(), memory, BTreeSet::from([self.shard]));")),
+              "let peers = cross::peer_context(None, &self.port, self.shard, grant.version, memory, BTreeSet::from([self.shard]));")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -19992,7 +19992,7 @@ class ShellTests(unittest.TestCase):
             ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
              "is_some_and(|(place, _)| place == event.place)", "is_some_and(|_| true)"),
             ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
-             "self.settle_kept(event, floor, |section|", "self.admit_without_settlement(event, floor, |section|"),
+             "self.settle_kept(event, at, floor, |section|", "self.admit_without_settlement(event, at, floor, |section|"),
             ("a grouped history compacts a whole ordered group strictly below the floor",
              "!live_erase && at.0 < floor) {",
              "!live_erase && at.0 <= floor) {"),
@@ -20038,8 +20038,8 @@ class ShellTests(unittest.TestCase):
              "Some(grouped) if grouped.expiry_folded => {",
              ("Some(grouped) if true => {",)),
             ("a counted row the mask finds expired transfers its count-only expiry fold once at its cell owner (SHARD-v2 R44)",
-             "meta = meta.settle_inherited_expiry(shard, at, time, row, floor)?;",
-             ("",)),
+             "meta = meta.settle_inherited_expiry(shard, at, time, row, TimedCut { basis: Cut::new(database, at), system_time: time }, floor)?;",
+             ("", "meta = meta.settle_inherited_expiry(shard, at, time, row, meta.head(), floor)?;")),
             ("the masked row's evidence carries each grouped projection's payload-free group, derived from the stored version under the table's birth coverage (SHARD-v2 R44)",
              "if let Some(group) = groups.group(&defined, projection, key, valid, stored, cells)? {",
              ("if let Some(group) = None::<rtdb_index::kept_total::KeptGroup> {",)),
@@ -20073,13 +20073,38 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_an_inherited_settlement_and_a_peer_predecessor_go_by_the_applying_version(self):
+        for shell, law, original, mutants in (
+            ("kept-settlement", "an inherited settlement is admitted at the mask's applying global coordinate, never at an idle owner's data head (SHARD-v2 V11, R70)",
+             "TimedCut { basis: Cut::new(self.database, self.at), system_time: time }",
+             ("TimedCut { basis: Cut::new(self.database, self.at.saturating_sub(1)), system_time: time }",)),
+            ("kept-settlement", "the settle-once ledger and the kept count name the coordinate the ending applies at (SHARD-v2 V11, R70)",
+             "erasure.settled_events.insert(key, (at.system_time, at.basis.position()));",
+             ("erasure.settled_events.insert(key, (next.head().system_time, next.head().basis.position()));",)),
+            ("kept-settlement", "the settle-once ledger and the kept count name the coordinate the ending applies at (SHARD-v2 V11, R70)",
+             "self.keep_total_count_at(&event.table, &event.place, event.projection, 1, at, floor)",
+             ("self.keep_total_count(&event.table, &event.place, event.projection, 1, floor)",)),
+            ("owner-mask-fence", "an event another shard owns settles nothing here, and one the ledger holds settles nothing again (SHARD-v2 R44, R53)",
+             "meta.settle_kept_event_at(event, evidence.applying(time), floor).map(InheritedSettlement::Settled)",
+             ("meta.settle_kept_event(event, floor).map(InheritedSettlement::Settled)",)),
+            ("time-window", "a peer read below an owner's head takes the version line's time at its predecessor by version, never the grant's time less one microsecond (SHARD-v2 V11, R70)",
+             "if let Some(time) = self.port.cut_time(self.before).await? {",
+             ("if let Some(time) = self.port.cut_time(Version(self.before.0 + 1)).await? {",)),
+            ("time-window", "a peer read below an owner's head takes the version line's time at its predecessor by version, never the grant's time less one microsecond (SHARD-v2 V11, R70)",
+             "Ok(rtdb_fold_persisted::persisted::recorded_time(state.head(), buffers, self.before.0).await?.unwrap_or(Timestamp::MIN))",
+             ("Ok(Timestamp(state.cut().system_time.0.saturating_sub(1)))",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_inherited_expiry_counts_use_the_authenticated_cut_and_source(self):
         shell = "kept-settlement"
         for law, original, replacement in (
             ("an inherited expiry carry uses the original erase time and settles an expiry projection at its cell owner once",
              "deadline > erased_at.0", "deadline > self.head().system_time.0"),
             ("an inherited expiry carry uses the original erase time and settles an expiry projection at its cell owner once",
-             "next = next.settle_kept_event(&event, floor)?;", "next = next.clone();"),
+             "next = next.settle_kept_event_at(&event, applying, floor)?;", "next = next.clone();"),
+            ("an inherited expiry carry uses the original erase time and settles an expiry projection at its cell owner once",
+             "next = next.settle_kept_event_at(&event, applying, floor)?;", "next = next.settle_kept_event(&event, floor)?;"),
             ("inherited masks capture exact version erases and require the mask to end the selected source version",
              ".chain(erased.exact().map(|(iid, _, _)| iid))", ""),
             ("inherited masks capture exact version erases and require the mask to end the selected source version",

@@ -96,8 +96,6 @@ pub(in crate) struct PeerContext<'a> {
     pub(in crate) peers: &'a Arc<dyn PeerReads>,
     pub(in crate) port: &'a Arc<dyn ShardPort>,
     pub(in crate) before: Version,
-    /// The decision's granted time: every version at or below `before` took an earlier one (V1).
-    pub(in crate) time: Option<Timestamp>,
     pub(in crate) memory: Arc<MemoryBudget>,
     /// The shards whose shard-local rows the decision reads: this one alone for a single shard's write, every participant for a
     /// cross-shard transaction (SHARD-v2 R59: an escrowed bound's blocks, which no placement routes).
@@ -107,8 +105,11 @@ pub(in crate) struct PeerContext<'a> {
 impl PeerContext<'_> {
     /// `shard`'s state exactly at `before`, and the cut to read it at (§6.2): once the shard is complete through
     /// `before` (V5), its writer's published head plus the frames of its stream home forwards above that head, a share
-    /// folding at its slot. Where the head lies above `before`, it is read by MVCC at `before`, under the decision's
-    /// time. The writer's own grant requests are not waited on: a participant's writer may be waiting on this very slot.
+    /// folding at its slot. Where the head lies above `before`, it is read by MVCC at `before`, at the time of the version
+    /// line there, by version (SHARD-v2 V11, R70): home's time of its last timed grant at or below `before`, else, where home's
+    /// ledger no longer reaches it, the batch time the shard's own durable stream records at `before`. Never a time derived
+    /// from the decision's own grant: under a non-decreasing clock the predecessor may share the grant's instant, and a row or
+    /// deadline at that instant is judged there. The writer's own grant requests are not waited on: a participant's writer may be waiting on this very slot.
     ///
     /// **A shard that only reads takes no hold (SHARD-v2 R56).** Its read at `v − 1` waits for home's completeness answer
     /// ([`super::super::remote_peers::answers`]): every grant to it below `v` is framed and durable or voided, so what the
@@ -154,23 +155,32 @@ impl PeerContext<'_> {
             let at = if cut.basis.position() <= self.before.0 {
                 cut
             } else {
-                let time = self.time.ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision reading a later head has its granted time"))?;
-                Cut { basis: Basis::new(cut.basis.database_id(), self.before.0), system_time: Timestamp(time.0.saturating_sub(1)) }
+                Cut { basis: Basis::new(cut.basis.database_id(), self.before.0), system_time: self.predecessor_time(&state, buffers).await? }
             };
             return Ok((state, at));
         }
         Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "A shard's head kept moving while a cross-shard decision read it")
             .with_context("shard", shard.0.into()))
     }
+
+    /// The time of the version line at `before`, by version (SHARD-v2 V11, R70, ix-interface 2): home's, where its ledger holds
+    /// the predecessor; otherwise the batch time `state`, the shard's head, durably records at `before`, as a pinned read's
+    /// durable fallback takes it ([`crate::index_read`]). `Timestamp::MIN` where nothing at or below `before` is recorded.
+    async fn predecessor_time(&self, state: &TransactState, buffers: &Arc<BufferPool>) -> Result<Timestamp> {
+        if let Some(time) = self.port.cut_time(self.before).await? {
+            return Ok(time);
+        }
+        Ok(rtdb_fold_persisted::persisted::recorded_time(state.head(), buffers, self.before.0).await?.unwrap_or(Timestamp::MIN))
+    }
 }
 
 /// The peer reads of shard `own`'s decision granted `version` at `time`, `None` without peers: it borrows the writer's
 /// peers and port beside its pipeline, which the decision takes mutably.
 pub(super) fn peer_context<'a>(
-    peers: Option<&'a Arc<dyn PeerReads>>, port: &'a Arc<dyn ShardPort>, own: ShardId, version: Version, time: Option<Timestamp>,
+    peers: Option<&'a Arc<dyn PeerReads>>, port: &'a Arc<dyn ShardPort>, own: ShardId, version: Version,
     memory: Arc<MemoryBudget>, local: BTreeSet<ShardId>,
 ) -> Option<PeerContext<'a>> {
-    Some(PeerContext { own, peers: peers?, port, before: Version(version.0.saturating_sub(1)), time, memory, local })
+    Some(PeerContext { own, peers: peers?, port, before: Version(version.0.saturating_sub(1)), memory, local })
 }
 
 fn not_running(shard: ShardId) -> Anomaly {
@@ -1306,7 +1316,7 @@ impl ShardWriter {
         let buffers = Arc::clone(&self.buffers);
         let claims: &dyn ClaimVerifier = opened;
         let memory = Arc::clone(self.pipeline.durable().memory());
-        let peers = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory, participants.clone());
+        let peers = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, memory, participants.clone());
         // SHARD-v2 R43: a witnessed guard is judged once over every owner's part at the ordered predecessor, a read-only membership
         // owner's included, before the decision picks a branch.
         let judged = match judge_witnessed(&mut self.pipeline, &buffers, peers.as_ref(), self.shard, request, self.typed_places).await {
@@ -1386,7 +1396,7 @@ impl ShardWriter {
         // A denied Publish installs no owner's staging settlement (R65): its parts stay staged for the retry.
         let settlements = if recorded { Default::default() } else { request.owner_settlements().cloned().unwrap_or_default() };
         if !settlements.is_empty() {
-            let owners = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), Arc::clone(self.pipeline.durable().memory()), participants.clone());
+            let owners = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, Arc::clone(self.pipeline.durable().memory()), participants.clone());
             if let Err(error) = self.judge_settlements(&settlements, request, owners.as_ref(), &buffers).await {
                 return Ok(Decided::Answered(Err(error)));
             }
@@ -1402,7 +1412,7 @@ impl ShardWriter {
                 share.with_owner_staging(settlements.get(&shard).map(|settlement| settlement.edit.clone()))
             }))
             .collect();
-        let owners = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), Arc::clone(self.pipeline.durable().memory()), participants.clone());
+        let owners = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, Arc::clone(self.pipeline.durable().memory()), participants.clone());
         let shares = self.with_owner_corrections(shares, owners.as_ref(), &buffers).await?;
         Self::encoded(shares, &tx)
     }
@@ -1422,7 +1432,7 @@ impl ShardWriter {
         // another shard's at `v − 1`. An anchor change reads each anchor at its owner at `v − 1` (SHARD-v2 §5.1 K4).
         let memory = Arc::clone(self.pipeline.durable().memory());
         let anchors = matches!(kernel, Request::Anchors(_) | Request::Resolve(_))
-            .then(|| peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory, participants.clone()))
+            .then(|| peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, memory, participants.clone()))
             .flatten();
         let decided = resolve_kernel_across(&mut self.pipeline, &buffers, anchors, self.shard, kernel, admission,
             |pipeline, reads: &ReadSet| rtdb_writer::writer::into_tx_decision(pipeline.decide_kernel(kernel, reads, context)?)).await;

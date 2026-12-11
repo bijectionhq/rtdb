@@ -25,7 +25,7 @@
         "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {
-        "an inherited expiry carry uses the original erase time and settles an expiry projection at its cell owner once": "(?s)pub fn settle_inherited_expiry\\(.*?row\\.deadline\\.is_none_or\\(\\|deadline\\| deadline > erased_at\\.0\\).*?owner_at\\(row\\.cell, ending\\)\\?\\.shard.*?if owner != shard.*?Projection::is_expiry_folded_count\\(projection\\).*?next = next\\.settle_kept_event\\(&event, floor\\)\\?;"
+        "an inherited expiry carry uses the original erase time and settles an expiry projection at its cell owner once": "(?s)pub fn settle_inherited_expiry\\(.*?row\\.deadline\\.is_none_or\\(\\|deadline\\| deadline > erased_at\\.0\\).*?owner_at\\(row\\.cell, ending\\)\\?\\.shard.*?if owner != shard.*?Projection::is_expiry_folded_count\\(projection\\).*?next = next\\.settle_kept_event_at\\(&event, applying, floor\\)\\?;"
       }
     },
     {
@@ -35,7 +35,7 @@
       "require": {
         "a kept event settles once per (event, place): the settle-once ledger is keyed by the place and the event's identity (SHARD-v2 R44)": "let key = \\(section, event\\.place\\.clone\\(\\), event\\.id\\(\\)\\);",
         "an event the ledger holds settles nothing, so applying it again is a no-op": "if self\\.index\\.erasure\\.settled_events\\.contains_key\\(&key\\) \\{\\s*return Ok\\(self\\.clone\\(\\)\\);\\s*\\}",
-        "a settled event is recorded in the ledger with its count": "erasure\\.settled_events\\.insert\\(key, \\(cut\\.system_time, cut\\.basis\\.position\\(\\)\\)\\);\\s*erasure\\.compact_settlements\\(floor\\);",
+        "a settled event is recorded in the ledger with its count": "erasure\\.settled_events\\.insert\\(key, \\(at\\.system_time, at\\.basis\\.position\\(\\)\\)\\);\\s*erasure\\.compact_settlements\\(floor\\);",
         "an owner's corrections settle once per (decision version, owner) (SHARD-v2 R51)": "let key = \\(evidence\\.cut\\(\\)\\.basis\\.position\\(\\), owner\\);\\s*if self\\.index\\.erasure\\.settled_corrections\\.contains_key\\(&key\\) \\{\\s*return Ok\\(self\\.clone\\(\\)\\);\\s*\\}",
         "applied corrections are recorded in the ledger": "erasure\\.settled_corrections\\.insert\\(key, time\\);\\s*erasure\\.compact_settlements\\(floor\\);",
         "compaction only below the floor: the settled-event ledger drops exactly the entries settled below the history floor, since a cut below it is retired and never re-applied (SHARD-v2 R44)": "self\\.settled_events = std::mem::take\\(&mut self\\.settled_events\\)\\.into_iter\\(\\)\\.filter\\(\\|\\(_, \\(time, _\\)\\)\\| \\*time >= floor\\)\\.collect\\(\\);",
@@ -156,9 +156,9 @@
       ],
       "require": {
         "an inherited mask's rows settle only at the owner of their cell at the record's cut (SHARD-v2 R44, R57 §2)": "if shard != evidence\\.owner \\{\\s*continue;\\s*\\}",
-        "an inherited mask's grouped row settles its payload-free group into the owner's erase residue only while unexpired, authenticated first (SHARD-v2 R44)": "Some\\(grouped\\) if event\\.unexpired_at\\(time\\.0\\) => \\{\\s*evidence\\.authenticates_at\\(&event, time\\)\\?;\\s*meta = meta\\.settle_erased_contribution\\(&event, &grouped\\.group\\.contribution\\(\\*projection, false\\), floor\\)\\?;",
-        "a grouped row the mask finds expired transfers its group to the expiry residue, only of an expiry-folding total (SHARD-v2 R44)": "Some\\(grouped\\) if grouped\\.expiry_folded => \\{\\s*evidence\\.authenticates\\(&event\\)\\?;\\s*meta = meta\\.settle_expiry_contribution\\(&event, &grouped\\.group\\.contribution\\(\\*projection, true\\), time, floor\\)\\?;",
-        "a counted row the mask finds expired transfers its count-only expiry fold once at its cell owner (SHARD-v2 R44)": "meta = meta\\.settle_inherited_expiry\\(shard, at, time, row, floor\\)\\?;"
+        "an inherited mask's grouped row settles its payload-free group into the owner's erase residue only while unexpired, authenticated first (SHARD-v2 R44)": "Some\\(grouped\\) if event\\.unexpired_at\\(time\\.0\\) => \\{\\s*evidence\\.authenticates_at\\(&event, time\\)\\?;\\s*meta = meta\\.settle_erased_contribution_at\\(&event, &grouped\\.group\\.contribution\\(\\*projection, false\\), evidence\\.applying\\(time\\), floor\\)\\?;",
+        "a grouped row the mask finds expired transfers its group to the expiry residue, only of an expiry-folding total (SHARD-v2 R44)": "Some\\(grouped\\) if grouped\\.expiry_folded => \\{\\s*evidence\\.authenticates\\(&event\\)\\?;\\s*meta = meta\\.settle_expiry_contribution_at\\(\\s*&event, &grouped\\.group\\.contribution\\(\\*projection, true\\), time, evidence\\.applying\\(time\\), floor,\\s*\\)\\?;",
+        "a counted row the mask finds expired transfers its count-only expiry fold once at its cell owner (SHARD-v2 R44)": "meta = meta\\.settle_inherited_expiry\\(shard, at, time, row, TimedCut \\{ basis: Cut::new\\(database, at\\), system_time: time \\}, floor\\)\\?;"
       }
     },
     {
@@ -208,6 +208,22 @@
       ],
       "require": {
         "only the owners of the place at the pinned predecessor contribute a grouped partial, each one combined before overflow (SHARD-v2 R44)": "(?s)fn grouped\\(.*?let owners = self\\.placement\\.owner_shards_at\\(self\\.locator\\.place\\(&section\\.table, place\\), self\\.before\\.0\\)\\?;.*?for \\(_, head\\) in self\\.heads\\.iter\\(\\)\\.filter\\(\\|\\(shard, _\\)\\| owners\\.contains\\(shard\\)\\) \\{\\s*let \\(partial, _\\) = head\\.meta\\.grouped_carries_at\\(section, prefix, cut, valid_until, width\\)\\?;\\s*total = total\\.add_expiry\\(&partial\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/kept_owner.rs"
+      ],
+      "require": {
+        "an inherited settlement is admitted at the mask's applying global coordinate, never at an idle owner's data head (SHARD-v2 V11, R70)": "pub fn applying\\(&self, time: Timestamp\\) -> TimedCut \\{\\s*TimedCut \\{ basis: Cut::new\\(self\\.database, self\\.at\\), system_time: time \\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/erasure.rs"
+      ],
+      "require": {
+        "the settle-once ledger and the kept count name the coordinate the ending applies at (SHARD-v2 V11, R70)": "self\\.settle_kept\\(event, at, floor, \\|_\\| self\\.keep_total_count_at\\(&event\\.table, &event\\.place, event\\.projection, 1, at, floor\\)\\)[\\s\\S]*?erasure\\.settled_events\\.insert\\(key, \\(at\\.system_time, at\\.basis\\.position\\(\\)\\)\\);"
       }
     }
   ]

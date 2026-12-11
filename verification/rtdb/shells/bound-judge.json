@@ -107,7 +107,7 @@
         "a shard without peers never reads a bound's parent, which lies at home's owner, as absent (SHARD-v2 R59)": "\\|\\|\\s+\\*table\\s+==\\s+deadlines\\s+\\|\\|\\s+\\*table\\s+==\\s+parents;",
         "a reclaim that reads an owner outside the transaction is a miss, and the retry names every shard (SHARD-v2 R59)": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+&decided\\s+&&\\s+error\\.code\\s+==\\s+rtdb_tx::errors::BOUND_ELSEWHERE\\s+\\{[\\s\\S]*?return\\s+Ok\\(Decided::Missed\\(owners\\)\\);",
         "a bound group's clearance rows, as every seek of a placed table, are read at every owner, so a split group's clearance is judged on all of its committed rows (SHARD-v2 R64)": "ReadKey::Range\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+\\|\\s+ReadKey::Seek\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+\\|\\s+ReadKey::Count\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+if\\s+placed\\(table\\)\\s+=>\\s+every\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),",
-        "a single shard's decision reads every other owner's clearance rows through its peers at the one predecessor of its grant (SHARD-v2 R64)": "let\\s+peers\\s+=\\s+cross::peer_context\\(self\\.peers\\.as_ref\\(\\),\\s+&self\\.port,\\s+self\\.shard,\\s+grant\\.version,\\s+grant\\.time\\.ok\\(\\),\\s+memory,\\s+BTreeSet::from\\(\\[self\\.shard\\]\\)\\);"
+        "a single shard's decision reads every other owner's clearance rows through its peers at the one predecessor of its grant (SHARD-v2 R64)": "let\\s+peers\\s+=\\s+cross::peer_context\\(self\\.peers\\.as_ref\\(\\),\\s+&self\\.port,\\s+self\\.shard,\\s+grant\\.version,\\s+memory,\\s+BTreeSet::from\\(\\[self\\.shard\\]\\)\\);"
       }
     },
     {

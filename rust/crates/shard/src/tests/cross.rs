@@ -359,7 +359,9 @@ async fn a_window_is_filled_at_grant_and_an_impossible_one_is_refused_by_kind() 
     assert_eq!(fits, vec![WindowFit::Inside, WindowFit::Late, WindowFit::Early, WindowFit::Inside]);
     assert!(granted.grants.iter().all(|grant| grant.time.is_ok()), "the line's instant is assigned either way: V11 and V1 keep their slot");
     let times: Vec<_> = granted.grants.iter().map(|grant| grant.time.unwrap()).collect();
-    assert!(times.windows(2).all(|pair| pair[0] < pair[1]), "the instants stay strictly increasing in version order");
+    // SHARD-v2 V11 (R70): the line's instants never fall in version order; two versions may share one, so the law is
+    // non-decreasing, and no reader may rely on an increment between them.
+    assert!(times.windows(2).all(|pair| pair[0] <= pair[1]), "the instants never decrease in version order");
 }
 
 /// SHARD-v2 R56: a participant whose share only reads is validated at the granted version (it answered the coordinator's

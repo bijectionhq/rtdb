@@ -131,9 +131,12 @@ impl MaskedRow {
 impl DbHead {
     /// Settles the expiry part of a payload-free inherited mask at the owner of the source cell.
     /// `erased_at` is the original admission time of the ancestor erase that reached this version.
-    /// The caller already authenticated `row` as the evidence of the reflected `ending` record.
+    /// The caller already authenticated `row` as the evidence of the reflected `ending` record. The settlement is admitted at
+    /// `applying`, the global coordinate the mask applies at, never at this owner's data head, which an idle owner leaves
+    /// below it (SHARD-v2 V11, R70).
     pub fn settle_inherited_expiry(
-        &self, shard: rtdb_format::log_record::shard::ShardId, ending: u64, erased_at: Timestamp, row: &MaskedRow, floor: Timestamp,
+        &self, shard: rtdb_format::log_record::shard::ShardId, ending: u64, erased_at: Timestamp, row: &MaskedRow, applying: Cut,
+        floor: Timestamp,
     ) -> Result<Self> {
         if row.deadline.is_none_or(|deadline| deadline > erased_at.0)
             || self.table(&row.table).map(|definition| definition.generation) != Some(row.generation)
@@ -147,7 +150,7 @@ impl DbHead {
         let mut next = self.clone();
         for &projection in row.projections.iter().filter(|projection| Projection::is_expiry_folded_count(projection)) {
             let event = row.event(database, ending, owner.0, projection);
-            next = next.settle_kept_event(&event, floor)?;
+            next = next.settle_kept_event_at(&event, applying, floor)?;
         }
         Ok(next)
     }
@@ -179,11 +182,18 @@ impl DbHead {
     /// cut, and the event recorded in the settle-once ledger, keyed by (event, place). An event the ledger holds settles
     /// nothing, so applying it again is a no-op. The caller authenticated the event against the record ending it.
     pub fn settle_kept_event(&self, event: &rtdb_index::kept_total::KeptEvent, floor: Timestamp) -> Result<Self> {
-        self.settle_kept(event, floor, |_| self.keep_total_count(&event.table, &event.place, event.projection, 1, floor))
+        self.settle_kept_event_at(event, self.head(), floor)
+    }
+
+    /// [`Self::settle_kept_event`] admitted at `at`, the coordinate the ending applies at (SHARD-v2 V11, R70): an inherited mask
+    /// applies at its global record's version and time, which an idle owner's data head can lie below. Both the kept count and
+    /// the settle-once ledger entry name `at`, so a read at a cut between the data head and the mask sees neither.
+    pub fn settle_kept_event_at(&self, event: &rtdb_index::kept_total::KeptEvent, at: Cut, floor: Timestamp) -> Result<Self> {
+        self.settle_kept(event, at, floor, |_| self.keep_total_count_at(&event.table, &event.place, event.projection, 1, at, floor))
     }
 
     pub(super) fn settle_kept(
-        &self, event: &rtdb_index::kept_total::KeptEvent, floor: Timestamp,
+        &self, event: &rtdb_index::kept_total::KeptEvent, at: Cut, floor: Timestamp,
         admit: impl FnOnce(&SectionKey) -> Result<Self>,
     ) -> Result<Self> {
         let section = SectionKey { table: event.table.clone(), identity: event.projection, generation: event.generation };
@@ -192,9 +202,8 @@ impl DbHead {
             return Ok(self.clone());
         }
         let mut next = admit(&key.0)?;
-        let cut = next.head();
         let erasure = &mut next.index_mut().erasure;
-        erasure.settled_events.insert(key, (cut.system_time, cut.basis.position()));
+        erasure.settled_events.insert(key, (at.system_time, at.basis.position()));
         erasure.compact_settlements(floor);
         Ok(next)
     }
@@ -238,11 +247,17 @@ impl DbHead {
 
     /// The record's removal and its payload-free summary take effect at one cut.
     pub fn keep_total_count(&self, table: &TableRef, place: &[u8], projection: [u8; 32], count: u64, floor: Timestamp) -> Result<Self> {
+        self.keep_total_count_at(table, place, projection, count, self.head(), floor)
+    }
+
+    /// [`Self::keep_total_count`] admitted at `cut`, the coordinate the count's ending applies at (SHARD-v2 V11, R70).
+    pub fn keep_total_count_at(
+        &self, table: &TableRef, place: &[u8], projection: [u8; 32], count: u64, cut: Cut, floor: Timestamp,
+    ) -> Result<Self> {
         let definition = self.table(table).ok_or_else(|| Anomaly::from_code(
             rtdb_index::errors::CORRUPT_SECTION, "A kept count names no table generation",
         ))?;
         let section = SectionKey { table: table.clone(), identity: projection, generation: definition.generation };
-        let cut = self.head();
         let key = (section, place.to_vec(), (cut.system_time, cut.basis.position()));
         let mut next = self.clone();
         let kept = &mut next.index_mut().erasure.kept_counts;
@@ -687,15 +702,23 @@ mod tests {
         let count = |head: &DbHead, identity| head.kept_erased_total(
             &SectionKey { table: table.clone(), generation, identity }, &row.place, (Timestamp::MAX, u64::MAX), Timestamp::MAX,
         ).unwrap().count;
-        let early = meta.settle_inherited_expiry(ShardId(1), 7, Timestamp(99), &row, Timestamp::MIN).unwrap();
+        // SHARD-v2 R70: the mask applies at its global record (version 7, time 130), above this idle owner's data head (6, 120).
+        let applying = Cut { basis: Basis::new(INC, 7), system_time: Timestamp(130) };
+        let early = meta.settle_inherited_expiry(ShardId(1), 7, Timestamp(99), &row, applying, Timestamp::MIN).unwrap();
         assert_eq!(count(&early, folded), 0);
-        let foreign = meta.settle_inherited_expiry(ShardId::HOME, 7, Timestamp(100), &row, Timestamp::MIN).unwrap();
+        let foreign = meta.settle_inherited_expiry(ShardId::HOME, 7, Timestamp(100), &row, applying, Timestamp::MIN).unwrap();
         assert_eq!(count(&foreign, folded), 0);
-        let settled = meta.settle_inherited_expiry(ShardId(1), 7, Timestamp(100), &row, Timestamp::MIN).unwrap();
+        let settled = meta.settle_inherited_expiry(ShardId(1), 7, Timestamp(100), &row, applying, Timestamp::MIN).unwrap();
         assert_eq!(count(&settled, folded), 1);
         assert_eq!(count(&settled, drops_expiry), 0);
-        let replayed = settled.settle_inherited_expiry(ShardId(1), 7, Timestamp(100), &row, Timestamp::MIN).unwrap();
+        let replayed = settled.settle_inherited_expiry(ShardId(1), 7, Timestamp(100), &row, applying, Timestamp::MIN).unwrap();
         assert_eq!(count(&replayed, folded), 1);
+        let section = SectionKey { table: table.clone(), generation, identity: folded };
+        let at = |head: &DbHead, through: (Timestamp, u64)| head.kept_erased_total(&section, &row.place, through, Timestamp::MAX).unwrap().count;
+        assert_eq!(at(&settled, (Timestamp(120), 6)), 0, "a read at the owner's data head, below the mask, sees no settlement");
+        assert_eq!(at(&settled, (Timestamp(130), 7)), 1, "a read at the mask's applying coordinate sees it");
+        assert_eq!(settled.kept_event_admitted_at(&row.event(INC, 7, 1, folded)), Some((Timestamp(130), 7)),
+            "the settle-once ledger names the applying coordinate, not the data head's");
     }
 
     #[test]

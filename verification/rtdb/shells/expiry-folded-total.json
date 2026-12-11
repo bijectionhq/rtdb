@@ -1,10 +1,45 @@
 {
   "checks": [
-    {"paths": ["rust/crates/typed/src/judge.rs"], "require": {"uncovered fields are fixed at the birth of their table generation": "(?s)let uncovered_fields = match \\(op, committed\\) \\{.*?if uncovered_fields != &current\\.uncovered_fields => return Err\\(incompatible\\(\\)\\),.*?\\(_, Some\\(current\\)\\) => current\\.uncovered_fields\\.clone\\(\\).*?if uncovered_fields\\.iter\\(\\)\\.any\\(\\|field\\| def\\.column\\(field\\)\\.is_none\\(\\)\\) \\{ return Err\\(invalid\\(\\)\\); \\}"}},
-    {"paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"], "require": {"the replayed definition row carries the coverage named by the ordered write": "(?s)Write::Define \\{ def, uncovered_fields, \\.\\. \\} = write.*?definition_id\\(&def\\.table\\).*?decode_definition\\(ground\\)\\?\\.uncovered_fields != uncovered_fields \\{ return Err\\(invalid_record\\(\\)\\); \\}"}},
-    {"paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"], "require": {"an expiry transfer authenticates its group as well as its source version and deadline": "(?s)fn verify_expiry_transfers.*?let Some\\(defined\\) = definitions\\(view\\)\\?\\.remove\\(table\\).*?let Some\\(mut event\\) = expired_put\\(key, ended, at\\)\\?.*?event\\.group = expiry_group\\(&defined, projection, at, ended, &event\\)\\?;\\s*if &event != claim \\{ return Ok\\(false\\); \\}"}},
-    {"paths": ["rust/crates/typed/src/read.rs"], "require": {"an expiry prefix merges admitted grouped residue before narrowing its sums": "(?s)if grouped_carry && admits_carry\\(&place\\) \\{\\s*let \\(carry, boundary\\) = captured\\.grouped_carries\\(&key, &range\\.0, Timestamp\\(window\\.to\\), sums\\.len\\(\\)\\)\\?;\\s*grouped = grouped\\.add_expiry\\(&carry\\)\\?;.*?let total = rtdb_index::total::combine\\(&partials, sums\\.len\\(\\)\\)\\.add\\(&grouped\\);.*?rtdb_index::total::finish\\(total, \\*overflow\\)\\?;"}},
-    {"paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"], "require": {"live matching cancels an expiry retraction only at its authenticated transfer cut": "(?s)let folded_group = \\(use_as == Use::Live\\).*?if entry\\.sign != rtdb_index::section::Sign::Minus \\{ return None; \\}.*?let deadline = \\*deadlines\\.get\\(&entry\\.version\\)\\?;.*?meta\\.kept_event_admitted_at\\(&identity\\) == Some\\(\\(Timestamp\\(entry\\.time\\), entry\\.at\\)\\).*?carry\\.sign = rtdb_index::section::Sign::Plus;.*?entries\\.extend\\(transfers\\);"}},
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "uncovered fields are fixed at the birth of their table generation": "(?s)let uncovered_fields = match \\(op, committed\\) \\{.*?if uncovered_fields != &current\\.uncovered_fields => return Err\\(incompatible\\(\\)\\),.*?\\(_, Some\\(current\\)\\) => current\\.uncovered_fields\\.clone\\(\\).*?if uncovered_fields\\.iter\\(\\)\\.any\\(\\|field\\| def\\.column\\(field\\)\\.is_none\\(\\)\\) \\{ return Err\\(invalid\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "the replayed definition row carries the coverage named by the ordered write": "(?s)Write::Define \\{ def, uncovered_fields, \\.\\. \\} = write.*?definition_id\\(&def\\.table\\).*?decode_definition\\(ground\\)\\?\\.uncovered_fields != uncovered_fields \\{ return Err\\(invalid_record\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "an expiry transfer authenticates its group as well as its source version and deadline": "(?s)fn verify_expiry_transfers.*?let Some\\(defined\\) = definitions\\(view\\)\\?\\.remove\\(table\\).*?let Some\\(mut event\\) = expired_put\\(key, ended, at\\)\\?.*?event\\.group = expiry_group\\(&defined, projection, at, ended, &event\\)\\?;\\s*if &event != claim \\{ return Ok\\(false\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/read.rs"
+      ],
+      "require": {
+        "an expiry prefix merges admitted grouped residue before narrowing its sums": "(?s)if grouped_carry && admits_carry\\(&place\\) \\{\\s*let \\(carry, boundary\\) = captured\\.grouped_carries\\(&key, &range\\.0, Timestamp\\(window\\.to\\), sums\\.len\\(\\)\\)\\?;\\s*grouped = grouped\\.add_expiry\\(&carry\\)\\?;.*?let total = rtdb_index::total::combine\\(&partials, sums\\.len\\(\\)\\)\\.add\\(&grouped\\);.*?rtdb_index::total::finish\\(total, \\*overflow\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "live matching cancels an expiry retraction only at its authenticated transfer cut": "(?s)let folded_group = \\(use_as == Use::Live\\).*?if entry\\.sign != rtdb_index::section::Sign::Minus \\{ return None; \\}.*?let deadline = \\*deadlines\\.get\\(&entry\\.version\\)\\?;.*?meta\\.kept_event_admitted_at\\(&identity\\) == Some\\(\\(Timestamp\\(entry\\.time\\), entry\\.at\\)\\).*?carry\\.sign = rtdb_index::section::Sign::Plus;.*?entries\\.extend\\(transfers\\);"
+      }
+    },
     {
       "paths": [
         "rust/crates/index/src/derive.rs"
@@ -84,7 +119,7 @@
         "rust/crates/fold-persisted/src/history/expiry_carries.rs"
       ],
       "require": {
-        "a grouped residue checks original expiry and its admitted projection and place before it settles once": "(?s)if ended_at > at \\|\\| \\(event\\.version\\.0, event\\.version\\.1\\) >= \\(ended_at\\.0, event\\.ended_at\\) \\|\\| event\\.unexpired_at\\(ended_at\\.0\\).*?!carry\\.expiry_folded\\(\\).*?self\\.settle_grouped_contribution\\(event, carry, floor, false\\).*?if carry\\.projection\\(\\) != event\\.projection.*?!split_ordered_place\\(carry\\.group\\(\\)\\)\\.is_some_and\\(\\|\\(place, _\\)\\| place == event\\.place\\).*?self\\.settle_kept\\(event, floor, \\|section\\|",
+        "a grouped residue checks original expiry and its admitted projection and place before it settles once": "(?s)if ended_at > at \\|\\| \\(event\\.version\\.0, event\\.version\\.1\\) >= \\(ended_at\\.0, event\\.ended_at\\) \\|\\| event\\.unexpired_at\\(ended_at\\.0\\).*?!carry\\.expiry_folded\\(\\).*?self\\.settle_grouped_contribution\\(event, carry, applying, floor, false\\).*?if carry\\.projection\\(\\) != event\\.projection.*?!split_ordered_place\\(carry\\.group\\(\\)\\)\\.is_some_and\\(\\|\\(place, _\\)\\| place == event\\.place\\).*?self\\.settle_kept\\(event, at, floor, \\|section\\|",
         "a grouped history compacts a whole ordered group strictly below the floor": "(?s)for \\(key, _\\) in self\\.0\\.iter\\(\\)\\.filter\\(\\|\\(\\(_, _, at, live_erase, _\\), _\\)\\| !live_erase && at\\.0 < floor\\) \\{\\s*runs\\.entry\\(\\(key\\.0\\.clone\\(\\), key\\.1\\.clone\\(\\), key\\.4\\)\\)\\.or_default\\(\\)\\.push\\(key\\.clone\\(\\)\\);.*?total\\.add_expiry\\(&self\\.0\\[key\\]\\).*?self\\.0\\.insert\\(newest, summary\\);",
         "grouped expiry checkpoints preserve signed wide coefficients": "(?s)sums: summary\\.sums\\.iter\\(\\)\\.map\\(\\|sum\\| sum\\.to_be_bytes\\(\\)\\.to_vec\\(\\)\\).*?i256::from_be_bytes\\(sum\\.try_into\\(\\)",
         "a grouped prefix reads admissions only through its pinned cut": "(?s)let through = \\(cut\\.system_time, cut\\.basis\\.version\\(\\)\\);.*?group\\.starts_with\\(prefix\\)\\)\\s*\\.filter\\(\\|\\(\\(_, _, at, _, _\\), _\\)\\| \\*at <= through\\)\\s*\\.try_fold.*?if at\\.0 < valid_until"

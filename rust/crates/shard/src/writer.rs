@@ -1065,7 +1065,7 @@ impl ShardWriter {
                 continue;
             }
             let memory = Arc::clone(self.pipeline.durable().memory());
-            let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory, BTreeSet::from([self.shard]));
+            let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, memory, BTreeSet::from([self.shard]));
             // SHARD-v2 R43: a witnessed guard is judged once over every owner's part at the ordered predecessor before the branch.
             let judged = match cross::judge_witnessed(&mut self.pipeline, &buffers, peers.as_ref(), self.shard, request, self.typed_places).await {
                 Ok(judged) => judged,

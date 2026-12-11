@@ -13,7 +13,7 @@
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{head::HeadState, history::{DbHead, MaskedRow, ShardPlacement}};
 use rtdb_index::kept_total::KeptEvent;
-use rtdb_value::{cell::Cell, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{cell::Cell, coord::{Cut, TimedCut}, error::{Anomaly, Result}, timestamp::Timestamp};
 
 /// Who owns a cell at an erase's cut, and who owned it just before (SHARD-v2 R57 §2, R52): the evidence an inherited mask's
 /// kept events settle under. A cell is never owned by two shards at one cut, so the evidence names one owner.
@@ -41,6 +41,12 @@ impl CellOwnerEvidence {
             None => None,
         };
         Ok(Self { database, at, owner, predecessor })
+    }
+
+    /// The global coordinate the ending applies at, `time` its instant: the version and time every settlement under this
+    /// evidence is admitted at (SHARD-v2 V11, R70), whatever the settling owner's own data head.
+    pub fn applying(&self, time: Timestamp) -> TimedCut {
+        TimedCut { basis: Cut::new(self.database, self.at), system_time: time }
     }
 
     /// [`Self::authenticates`], and the event's expiry evidence must show the row unexpired at the cut's time `time`: a row
@@ -91,7 +97,8 @@ pub fn settle_inherited(
     if meta.kept_event_settled(event) {
         return Ok(InheritedSettlement::Held);
     }
-    meta.settle_kept_event(event, floor).map(InheritedSettlement::Settled)
+    // Admitted at the ending's own global coordinate (SHARD-v2 V11, R70): an idle owner's data head can lie below it.
+    meta.settle_kept_event_at(event, evidence.applying(time), floor).map(InheritedSettlement::Settled)
 }
 
 /// Settles the counted rows an inherited mask's record at the version `at` ends into `shard`'s head (SHARD-v2 R44, R52, R53),
@@ -135,11 +142,13 @@ pub fn settle_masked_meta(
             match row.group(projection) {
                 Some(grouped) if event.unexpired_at(time.0) => {
                     evidence.authenticates_at(&event, time)?;
-                    meta = meta.settle_erased_contribution(&event, &grouped.group.contribution(*projection, false), floor)?;
+                    meta = meta.settle_erased_contribution_at(&event, &grouped.group.contribution(*projection, false), evidence.applying(time), floor)?;
                 }
                 Some(grouped) if grouped.expiry_folded => {
                     evidence.authenticates(&event)?;
-                    meta = meta.settle_expiry_contribution(&event, &grouped.group.contribution(*projection, true), time, floor)?;
+                    meta = meta.settle_expiry_contribution_at(
+                        &event, &grouped.group.contribution(*projection, true), time, evidence.applying(time), floor,
+                    )?;
                 }
                 Some(_) => {}
                 None if event.unexpired_at(time.0) => {
@@ -151,7 +160,7 @@ pub fn settle_masked_meta(
             }
         }
         // The count-only expiry folds of a row the mask finds expired (R44): settled once at the owner of its cell.
-        meta = meta.settle_inherited_expiry(shard, at, time, row, floor)?;
+        meta = meta.settle_inherited_expiry(shard, at, time, row, TimedCut { basis: Cut::new(database, at), system_time: time }, floor)?;
     }
     Ok(meta)
 }
