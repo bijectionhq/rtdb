@@ -18,7 +18,7 @@ use logkeeper_keeper::{Held, KeeperIdentity, SegmentStore, StoreSettings};
 use logkeeper_proto::{SegReply, SegRequest};
 use logkeeper_testkit::TestIdentities;
 use parking_lot::Mutex;
-use rtdb_effects::{Skew, Skewed, WallClock};
+use rtdb_effects::{Skew, Skewed, WallClock, WallTime};
 use rtdb_value::error::{Anomaly, Result};
 use tempfile::TempDir;
 
@@ -399,6 +399,7 @@ impl KeeperCell {
         });
         let mut config = logkeeper::LogConfig::new(self.shared.quiet);
         config.witness_reuse = std::time::Duration::ZERO;
+        let wall = Arc::clone(&self.shared.wall);
         logkeeper::Log::new(
             port,
             Arc::clone(&self.shared.registers) as Arc<dyn logkeeper::RegisterStore>,
@@ -411,6 +412,10 @@ impl KeeperCell {
             roots,
         )
         .expect("the keeper cell's log configuration is valid")
+        .with_wall_clock(move || {
+            let micros = wall.load(std::sync::atomic::Ordering::SeqCst);
+            WallTime::from_micros(micros).to_system_time().expect("keeper cell time fits the system clock")
+        })
     }
 
     /// Stops `writer`'s calls on `segment` reaching the keepers, and waits until the keepers judge it silent, so any
@@ -519,12 +524,27 @@ impl KeeperPort for Silenceable {
 mod keeper_cell_tests {
     use std::time::Duration;
 
-    use logkeeper_contract::{Clock, NoRoots};
+    use logkeeper_contract::{Birth, Clock, DbId, DbRef, Head, Heads, Next, NoRoots};
 
     use super::*;
 
     fn cell() -> KeeperCell {
         KeeperCell::new(Duration::from_millis(100)).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_seat_uses_the_keeper_cells_clock_for_segment_genesis() {
+        let cell = cell();
+        let log = cell.handle(1, Arc::new(NoRoots));
+        let Scope { cell: name, pool } = cell.scope();
+        for (database, micros, issued_ms) in [(1, 0, 1), (2, 5_000, 5)] {
+            cell.set_time(micros);
+            let db = DbRef { cell: name.clone(), pool: pool.clone(), db: DbId(database) };
+            let born = log.birth(&db, Birth::empty(db.db, bytes::Bytes::from_static(b"empty"))).await.unwrap();
+            let head = log.seal(&db, born.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
+            let Head::Hot { genesis, .. } = head.value else { panic!("expected a hot head") };
+            assert_eq!(genesis.nonce >> 64, issued_ms);
+        }
     }
 
     #[tokio::test]
