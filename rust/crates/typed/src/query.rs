@@ -77,6 +77,8 @@ pub enum Shape {
     Total { index: String, group: Vec<Value>, frame: Option<TotalFrame> },
     Fuse { text: TextProbe, vector: VectorProbe, project: Projection, limit: u32, after: Option<RankedCursor> },
     Describe,
+    /// A page of row identities in the member unit index's key order.
+    UnitRows { project: Projection, limit: u32, after: Option<Keyset> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,6 +155,13 @@ pub fn effective_limit(limit: u32) -> usize {
     }
 }
 
+pub(super) fn unit_page_key(cursor: &Keyset) -> Option<&[u8]> {
+    match cursor.0.as_slice() {
+        [Value::Binary(key)] => Some(key),
+        _ => None,
+    }
+}
+
 impl Query {
     pub fn is_describe(&self) -> bool { matches!(self.shape, Shape::Describe) }
 
@@ -192,6 +201,25 @@ impl Query {
                     Some(_) => Err("A row cursor holds the order values and id, optionally followed by the place and valid start".to_owned()),
                     _ => Ok(()),
                 }
+            }
+            Shape::UnitRows { project: projection, after, .. } => {
+                project(projection)?;
+                if crate::read::query_unit(self).is_none() {
+                    return Err("A unit page requires a binary unit in the predicate".into());
+                }
+                if !self.staged.is_empty() || self.section_after.is_some() {
+                    return Err("A unit page requires a committed view and a row-key continuation".into());
+                }
+                if let Some(after) = after {
+                    let Some(key) = unit_page_key(after) else { return Err("A unit cursor holds one binary row key".into()); };
+                    let Some((place, id)) = rtdb_value::place::split_key(key) else { return Err("Invalid unit cursor row key".into()); };
+                    if !(1..=crate::model::MAX_KEY_BYTES).contains(&place.len())
+                        || !(1..=crate::model::MAX_KEY_BYTES).contains(&id.len()) || !self.predicate.admits_place(place)
+                    {
+                        return Err("The unit cursor must name a row key in the selected places".into());
+                    }
+                }
+                Ok(())
             }
             Shape::Count => Ok(()),
             Shape::Aggregate { group_by, measures } => {

@@ -1266,6 +1266,17 @@ message Query {
     // Resume strictly after this position of order.
     Keyset after = 4;
   }
+  // One committed page in unit-index key order. The predicate must require
+  // Contains{_units, binary unit}. Each selected key contributes all its
+  // admitted valid-time slices, in valid-start order.
+  message UnitRows {
+    Projection project = 1;
+    // Number of row identities. Zero selects the server default; at most 4096.
+    uint32 limit = 2;
+    // Echo Answer.Rows.resume (one binary storage key), exclusive. It carries
+    // no cut. Omit ReadRequest.at to choose a fresh cut for each page.
+    Keyset after = 3;
+  }
   message Aggregate {
     repeated string group_by = 1;
     repeated Measure measures = 2;
@@ -1382,6 +1393,7 @@ message Query {
     Total total = 20;
     Fuse fuse = 21;
     Describe describe = 23;
+    UnitRows unit_rows = 24;
   }
   Staged staged = 8;
   SectionCursor section_after = 22;
@@ -1618,7 +1630,8 @@ message Answer {
     // BM25 sorts descending. Spatial distance sorts ascending in metres.
     // Spatial containment and intersection matches have score zero.
     bytes arrow_ipc = 1;
-    // The last row's position when more rows follow.
+    // The last row's position when more rows follow. For Query.UnitRows this
+    // is one binary storage key independent of the page's cut.
     Keyset resume = 2;
     // The last hit's position when more ranked matches follow.
     RankedCursor ranked_resume = 3;

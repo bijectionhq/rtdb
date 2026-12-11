@@ -1542,7 +1542,7 @@ mod tests {
         let source = source::MemorySections::new(db.id, db.timed_cut(basis, state), &ReaderScope::Unrestricted, state, &state.carries, &erased);
         let mut budget = source::Budget::new(1024);
         let range = crate::seek::unit_entries(b"subject");
-        let keys = complete(read::SectionSource::keys(&source, read::KeyIndex::Units, &table(), vec![range], &mut budget)).unwrap();
+        let keys = complete(read::SectionSource::keys(&source, read::KeyIndex::Units, &table(), vec![range], None, &mut budget)).unwrap();
         assert_eq!(keys, vec![crate::seek::units_key(b"subject", &rtdb_value::place::row_key(b"one", &[1]))]);
         let rows = complete(read::SectionSource::rows(
             &source, &state.tables[&table()].def,
@@ -1601,6 +1601,34 @@ mod tests {
         assert_eq!(read(&db, &hold_unit), Answer::Count(1));
         apply(&mut db, 4, vec![Mutation::Erase(EraseUnits { units: [hold_unit].into(), permit: [2; 32], hold: None })]);
         assert_eq!(read(&db, b"subject"), Answer::Count(0));
+    }
+
+    #[test]
+    fn a_unit_page_resumes_exclusively_at_a_new_cut() {
+        use crate::filter::{Column, Filter};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "first", b"subject"), put(3, "third", b"subject"), put(4, "other", b"other")]);
+        let mut query = Query { shape: Shape::UnitRows { project: Projection::All, limit: 1, after: None }, ..text() };
+        query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"subject".to_vec()) });
+        let read = |db: &MemoryDatabase, query: &Query| {
+            let mut read = complete(db.read(std::slice::from_ref(query), None, &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
+            let Answer::Rows { rows, resume } = read.result.answers.remove(0).answer else { panic!("unit rows") };
+            (read.cut.basis.position(), rows.into_iter().map(|(row, _)| row.id).collect::<Vec<_>>(), resume)
+        };
+        let (first_cut, ids, resume) = read(&db, &query);
+        assert_eq!(ids, vec![vec![1]]);
+        assert!(resume.is_some());
+        apply(&mut db, 3, vec![put(0, "before the cursor", b"subject"), put(2, "second", b"subject")]);
+        let Shape::UnitRows { after, .. } = &mut query.shape else { unreachable!() };
+        *after = resume;
+        let (next_cut, ids, resume) = read(&db, &query);
+        assert!(next_cut > first_cut);
+        assert_eq!(ids, vec![vec![2]]);
+        let Shape::UnitRows { after, .. } = &mut query.shape else { unreachable!() };
+        *after = resume;
+        assert_eq!(read(&db, &query), (next_cut, vec![vec![3]], None));
     }
 
     #[test]

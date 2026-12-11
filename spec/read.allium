@@ -282,6 +282,10 @@ entity TypedRead {
     -- In sys.held, postings include the units in the held image.
     -- These postings are carried with the held copy at the source row's owner.
     -- The hold's own unit still governs erasure of the copy and its postings.
+    -- UnitRows walks the nominated unit's postings in ascending storage-key order.
+    -- Its continuation is exclusive, names only an admitted row key, and holds no cut or history pin.
+    -- A page includes all admitted valid-time slices of each returned key.
+    -- A subsequent request admits its own cut, and a refused page can be retried from the same key.
     -- A total names a declared summarized ordered projection and one group tuple.
     -- The predicate selects places and valid time, and the total reads only those groups' signed index summaries.
     -- Its exact result is the count of live valid slices and one signed integer sum per declared column.

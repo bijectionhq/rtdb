@@ -52,7 +52,8 @@ fn put(index: u8) -> Mutation {
     Mutation::Put {
         table: placed(),
         row: PutRow {
-            id: format!("n-{index:02}").into_bytes(), place: format!("place-{index}").into_bytes(), units: BTreeSet::new(),
+            id: format!("n-{index:02}").into_bytes(), place: format!("place-{index}").into_bytes(),
+            units: if index % 8 == 0 { BTreeSet::from([b"indexed".to_vec()]) } else { BTreeSet::new() },
             valid_from: None, valid_to: None, expires: None,
             columns: [("text".to_owned(), text(format!("v-{index:02}"))), ("tag".to_owned(), text("fox".to_owned()))].into(),
         },
@@ -108,6 +109,28 @@ async fn a_total_over_two_owners_counts_the_rows_of_both() {
     let total = query(Shape::Total { frame: None, index: "by_tag".into(), group: vec![Value::Utf8("fox".into())] });
     let (read, _) = driver.adapter_read(vec![total], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
     assert_eq!(read.answers[0].answer, Answer::Total { count: u64::from(ROWS), sums: Vec::new() });
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unit_pages_merge_matching_keys_across_owners() {
+    let (driver, _cell) = two_owners().await;
+    let mut query = query(Shape::UnitRows { project: Projection::All, limit: 2, after: None });
+    query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"indexed".to_vec()) });
+    let mut found = Vec::new();
+    for stop in [false, false, true] {
+        let (mut read, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
+        let Answer::Rows { rows, resume } = read.answers.remove(0).answer else { panic!("unit page") };
+        assert_eq!(rows.len(), 2);
+        assert_eq!(resume.is_none(), stop);
+        found.extend(rows.into_iter().map(|(row, _)| row.key()));
+        let Shape::UnitRows { after, .. } = &mut query.shape else { unreachable!() };
+        *after = resume;
+    }
+    let mut expected = (0..ROWS).step_by(8).map(|id| {
+        rtdb_value::place::row_key(format!("place-{id}").as_bytes(), format!("n-{id:02}").as_bytes())
+    }).collect::<Vec<_>>();
+    expected.sort();
+    assert_eq!(found, expected);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

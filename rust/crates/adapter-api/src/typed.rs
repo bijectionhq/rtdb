@@ -729,6 +729,11 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
             limit: rows.limit,
             after: rows.after.as_ref().map(keyset).transpose()?,
         },
+        Wire::UnitRows(rows) => Shape::UnitRows {
+            project: projection(rows.project.as_ref()),
+            limit: rows.limit,
+            after: rows.after.as_ref().map(keyset).transpose()?,
+        },
         Wire::Count(_) => Shape::Count,
         Wire::Aggregate(aggregate) => Shape::Aggregate {
             group_by: aggregate.group_by.clone(),
@@ -912,7 +917,7 @@ pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>
             Some(Shape::Vector(vector)) => vector.after.as_ref(),
             Some(Shape::Spatial(spatial)) => spatial.after.as_ref(),
             Some(Shape::Fuse(fuse)) => fuse.after.as_ref(),
-            Some(Shape::Rows(_) | Shape::Count(_) | Shape::Aggregate(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
+            Some(Shape::Rows(_) | Shape::UnitRows(_) | Shape::Count(_) | Shape::Aggregate(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
         };
         let cut = match (ranked, &query.section_after) {
             (Some(after), None) => ranked_cursor(after)?.cut,

@@ -98,8 +98,14 @@ fn byte_range((lo, hi): KeyRange) -> Result<TypedRange> {
 async fn seek_ranges(
     captured: &OrderedRanges<'_>, table: &TableRef, ranges: Vec<KeyRange>, admission: &mut ReadBudget,
 ) -> Result<Vec<Vec<(EntityId, Vec<StoredEvent>)>>> {
+    seek_limited_ranges(captured, table, ranges, None, admission).await
+}
+
+async fn seek_limited_ranges(
+    captured: &OrderedRanges<'_>, table: &TableRef, ranges: Vec<KeyRange>, wanted: Option<usize>, admission: &mut ReadBudget,
+) -> Result<Vec<Vec<(EntityId, Vec<StoredEvent>)>>> {
     let ranges = ranges.into_iter().map(byte_range).collect::<Result<Vec<_>>>()?;
-    let seeks: Vec<_> = ranges.iter().map(|range| OrderedSeek { range, reverse: false, wanted: None }).collect();
+    let seeks: Vec<_> = ranges.iter().map(|range| OrderedSeek { range, reverse: false, wanted }).collect();
     captured.seek(table, &seeks, admission).await
 }
 
@@ -580,7 +586,7 @@ impl SectionSource for DurableSections<'_> {
         Ok(())
     }
 
-    async fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, budget: &mut ReadBudget)
+    async fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, wanted: Option<usize>, budget: &mut ReadBudget)
         -> Result<Vec<Vec<u8>>>
     {
         let table = index.table(table);
@@ -590,8 +596,15 @@ impl SectionSource for DurableSections<'_> {
             let mut found = Vec::new();
             for (owner, head) in &placed.heads {
                 let captured = OrderedRanges::open(head, self.storage, at_owner(head, self.cut), &tables).await?;
-                let seek = seek_ranges(&captured, &table, ranges.clone(), budget).await?;
+                let seek = seek_limited_ranges(&captured, &table, ranges.clone(), wanted, budget).await?;
                 for (id, history) in seek.into_iter().flatten() {
+                    if wanted.is_some() && index == KeyIndex::Units {
+                        // Keep the owner's full key prefix. Row hydration checks current cell ownership before delivery.
+                        if captured.visible(&table, &history).is_some() && let EntityId::Binary(bytes) = id {
+                            found.push(bytes);
+                        }
+                        continue;
+                    }
                     if rtdb_typed::seek::is_held_units(&table) {
                         let Some(event) = captured.visible(&table, &history) else { continue; };
                         let StoredOperation::Put(cells) = &event.operation else { continue; };
@@ -617,7 +630,7 @@ impl SectionSource for DurableSections<'_> {
             KeyIndex::Places => &self.range,
             KeyIndex::Units => self.units.as_ref().expect("the typed reader opens the unit indexes it seeks"),
         };
-        let found = seek_ranges(captured, &table, ranges, budget).await?;
+        let found = seek_limited_ranges(captured, &table, ranges, wanted, budget).await?;
         let entries = found.into_iter().flatten()
             .filter(|(_, history)| index == KeyIndex::Places || captured.visible(&table, history).is_some())
             .filter_map(|(id, _)| match id { EntityId::Binary(bytes) => Some(bytes), _ => None })

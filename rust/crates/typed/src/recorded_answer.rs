@@ -228,7 +228,7 @@ impl RecordedAnswer {
                         let mut places = predicate.places.clone();
                         if !predicate.families.is_empty() {
                             let ranges = predicate.families.iter().map(|family| seek::family_entries(family)).collect();
-                            let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, budget).await?;
+                            let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, None, budget).await?;
                             places.extend(keys.iter().filter_map(|key| rtdb_value::index_key::split_ordered_place(key)
                                 .map(|(place, _)| place)).filter(|place| predicate.admits_place(place)));
                         }

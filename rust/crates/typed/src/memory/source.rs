@@ -121,7 +121,7 @@ impl SectionSource for MemorySections<'_> {
 
     async fn prepare_units(&mut self, _: &BTreeSet<TableRef>) -> Result<()> { Ok(()) }
 
-    async fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, budget: &mut Budget) -> Result<Vec<Vec<u8>>> {
+    async fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, wanted: Option<usize>, budget: &mut Budget) -> Result<Vec<Vec<u8>>> {
         let table = &self.state.tables[table];
         let mut entries = BTreeSet::new();
         match index {
@@ -136,7 +136,7 @@ impl SectionSource for MemorySections<'_> {
             KeyIndex::Units => {
                 for range in &ranges {
                     entries.extend(table.unit_keys.range(range.0.clone()..)
-                        .take_while(|key| inside(range, key)).cloned());
+                        .take_while(|key| inside(range, key)).take(wanted.unwrap_or(usize::MAX)).cloned());
                 }
             }
         }

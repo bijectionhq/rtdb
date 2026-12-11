@@ -17977,10 +17977,14 @@ class ShellTests(unittest.TestCase):
     def test_unit_reads_never_fall_back_to_table_rows(self):
         for law, original, replacement in (
             ("typed Contains Units is answered by index postings and row points outside the general row seek (R75)",
-             "let ranges = keys.iter().map(|key| index::row_point(key)).collect();", "let ranges = vec![index::whole_range()];"),
+             "let ranges = keys.map(|key| index::row_point(&key)).collect();", "let ranges = vec![index::whole_range()];"),
             ("typed Contains Units is answered by index postings and row points outside the general row seek (R75)",
              "!units.contains_key(number) && !ordered_queries.contains_key(number) && !is_section_query(query)",
              "!ordered_queries.contains_key(number) && !is_section_query(query)"),
+            ("unit pages resume past the row key with a bounded index seek and point hydration (R75)",
+             "lower = index::row_point(&index::units_key(unit, after)).1;", "lower = index::units_key(unit, after);"),
+            ("unit pages resume past the row key with a bounded index seek and point hydration (R75)",
+             "vec![(lower, upper.clone())], Some(wanted), budget", "vec![(lower, upper.clone())], None, budget"),
             ("embedded unit postings seek the retained unit index without enumerating rows (R75)",
              "entries.extend(table.unit_keys.range(range.0.clone()..)", "entries.extend(table.rows.keys()"),
             ("recorded unit answers gather their erasure dependencies by the same unit seek (R75)",

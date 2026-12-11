@@ -262,6 +262,11 @@ fn codec_round_trips_every_typed_query_shape() {
             limit: 3,
             after: Some(Keyset(vec![Value::Timestamp(-9), Value::Id(vec![7])])),
         },
+        Shape::UnitRows {
+            project: project.clone(),
+            limit: 3,
+            after: Some(Keyset(vec![Value::Binary(rtdb_value::place::row_key(b"place", b"row"))])),
+        },
         Shape::Count,
         Shape::Aggregate {
             group_by: vec!["name".into()],
