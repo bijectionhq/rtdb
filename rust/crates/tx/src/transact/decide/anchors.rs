@@ -80,7 +80,7 @@ pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Fram
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), at.0), system_time: time };
     let receipt = Receipt {
         key: key.key, basis: cut.basis, system_time: time, outcome: Outcome::Then, replayed: false,
-        erasure: None, adapter: None, cancelled_deadlines: Vec::new(), not_after: None,
+        erasure: None, adapter: None, reservation_guard: None, cancelled_deadlines: Vec::new(), not_after: None,
     };
     let tx = ResolvedTransact {
         fingerprint, receipt, metadata: Metadata::default(), effects, receipt_namespace: Some(anchor_namespace()),

@@ -60,6 +60,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         replayed: false,
         erasure: Some(rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),
         adapter: None,
+        reservation_guard: None,
         cancelled_deadlines: Vec::new(),
         not_after: None,
     };

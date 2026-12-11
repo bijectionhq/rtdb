@@ -860,6 +860,9 @@ pub struct Receipt {
     /// An adapter submission's outcome beyond its cut; its record restores it from the submit frame it carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adapter: Option<rtdb_typed::submit::Evidence>,
+    /// Request-local evidence of the common guard that refused an adapter submission.
+    #[serde(skip)]
+    pub reservation_guard: Option<rtdb_typed::submit::Guard>,
     /// The deadlines ended by this ordinary or internal transaction's removal effects.
     #[serde(default)]
     pub cancelled_deadlines: Vec<rtdb_typed::submit::CancelledDeadline>,

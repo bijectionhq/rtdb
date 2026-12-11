@@ -927,6 +927,8 @@ message PublishRequest {
   ReservationTicket reservation_ticket = 7;
   // The opaque 32-byte reservation classes this publication yields to. Tokens compare for equality at ordering.
   repeated bytes yields_to = 8;
+  // On a deciding guard conflict, request a durable ticket for the next attempt.
+  ReserveOnConflict reserve_on_conflict = 9;
 }
 
 // Commitment to the canonical SubmitReply, including its original frame and cut evidence.

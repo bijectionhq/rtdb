@@ -1091,6 +1091,7 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
             basis: Cut::new(BOUND.0, 7),
             system_time: Timestamp(10),
             adapter: Some(Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 }.at(site))),
+            reservation_guard: None,
         };
         let request = submit(52);
         let decoded = crate::protocol::native::DecodedSubmit::decode(&request, 128).unwrap();

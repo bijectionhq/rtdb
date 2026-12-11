@@ -251,7 +251,8 @@ rule CommitTransaction {
 -- The seal binds the database, caller, read scope, incarnation, predecessor and conflicting attempt, and hides the footprint from callers.
 -- The reservation decoder authenticates its original scope and principal against the current incarnation and retained predecessor before yielding a conflict identity.
 -- The reservation journal consumes that identity in the same record as the ordered grant and its charged lease.
--- Submit.reserve_on_conflict supplies the opaque class token and deadline for a new reservation.
+-- Submit.reserve_on_conflict and Publish.reserve_on_conflict supply the opaque class token and deadline for a new reservation.
+-- A failed publication uses the guard from the exact assembled manifest it judged, including a common guard from a staged part.
 -- A deciding AssertFailed with a successful reservation returns the opaque conflict evidence together with the durable ticket.
 -- The client passes the ticket unchanged in the next Submit, and the reported charge is identified by its ticket.
 -- The lease is also bounded by an earlier submission deadline or workload grant expiry.

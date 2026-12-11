@@ -127,7 +127,7 @@ impl DatabaseHandle {
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let (receipt, seal) = self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, speculation).await?;
         Ok((AdapterReceipt {
-            basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter,
+            basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter, reservation_guard: receipt.reservation_guard,
         }, seal))
     }
 
@@ -154,7 +154,7 @@ impl DatabaseHandle {
     ) -> Result<(AdapterReceipt, Option<SealedFrame>)> {
         let (receipt, seal) = self.writes.publish_publication_ordered(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn).await?;
         Ok((AdapterReceipt {
-            basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter,
+            basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter, reservation_guard: receipt.reservation_guard,
         }, seal))
     }
 

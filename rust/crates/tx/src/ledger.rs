@@ -340,6 +340,7 @@ mod tests {
             replayed: false,
             erasure: None,
             adapter: None,
+            reservation_guard: None,
             cancelled_deadlines: Vec::new(),
             not_after,
         }

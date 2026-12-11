@@ -3552,6 +3552,7 @@
    "rtdb.data.v1.PublishRequest.manifest=2",
    "rtdb.data.v1.PublishRequest.reader_scope_token=5",
    "rtdb.data.v1.PublishRequest.reservation_ticket=7",
+   "rtdb.data.v1.PublishRequest.reserve_on_conflict=9",
    "rtdb.data.v1.PublishRequest.seal_evidence=4",
    "rtdb.data.v1.PublishRequest.target=1",
    "rtdb.data.v1.PublishRequest.terminal=6",

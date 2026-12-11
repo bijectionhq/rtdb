@@ -2,6 +2,30 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "Submit redeems its deciding conflict through the common hosted path": "self\\.add_conflict_reservation\\(epoch, &retry_key, &receipt, within, reserve_on_conflict, &mut reply\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/publication.rs"
+      ],
+      "require": {
+        "Publish redeems the assembled conflict through the same path as Submit": "(?s)let reserve_on_conflict = request\\.reserve_on_conflict\\.as_ref\\(\\)\\.map\\(ConflictReservation::decode\\)\\.transpose\\(\\)\\?;.*?let retry_key = rtdb_tx::publication::receipt_key\\(&id\\.principal, &id\\.key\\);.*?\\.adapter_publish\\(.*?let mut result = self\\.submit_receipt\\(writer\\.database, &receipt, exact, kind\\)\\.await.*?self\\.add_conflict_reservation\\(writer\\.epoch\\.0, &retry_key, &receipt, within, reserve_on_conflict, &mut result\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "the deciding frame supplies only the failed common guard of its exact submission": "(?s)let reservation_guard = match &refusal \\{\\s*Refusal::AssertFailed \\{ guard \\} => submit\\.guards\\.get\\(\\*guard\\)\\.cloned\\(\\),\\s*_ => None,\\s*\\};\\s*let receipt = answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(refusal\\)\\);\\s*return Ok\\(Decision::Answer\\(Receipt \\{ reservation_guard, \\.\\.receipt \\}\\)\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
@@ -125,7 +149,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "hosted conflict evidence comes only from the actual unrecorded refusal and its deciding guard": "(?s)SubmitResult::Refused \\{ reason: Reason::AssertFailed\\(failed\\), \\.\\. \\}.*?seal_failed_guard\\(principal, &retry_key, &guards, &receipt\\)\\.await.*?failed\\.reservation_conflict = conflict\\.into\\(\\).*?Some\\(Evidence::Unrecorded\\(Refusal::AssertFailed \\{ guard \\}\\)\\) = &receipt\\.adapter.*?guards\\.get\\(\\*guard\\)\\?.*?reservation_incarnation\\(receipt\\.basis\\)\\?.*?seal_reservation_conflict\\(evidence, failed, &scope\\)",
+        "hosted conflict evidence comes only from the actual unrecorded refusal and its deciding guard": "(?s)SubmitResult::Refused \\{ reason: Reason::AssertFailed\\(failed\\), \\.\\. \\}.*?seal_failed_guard\\(principal, retry_key, receipt\\)\\.await.*?failed\\.reservation_conflict = conflict\\.into\\(\\).*?Some\\(Evidence::Unrecorded\\(Refusal::AssertFailed \\{ guard \\}\\)\\) = &receipt\\.adapter.*?receipt\\.reservation_guard\\.as_ref\\(\\)\\?.*?reservation_incarnation\\(receipt\\.basis\\)\\?.*?seal_reservation_conflict\\(evidence, failed, &scope\\)",
         "the hosted conflict returns a ticket only from a durable redemption": "(?s)if let Some\\(offer\\) = reserve_on_conflict \\{.*?open_reservation_conflict\\(\\s*&conflict, principal, &scope, incarnation, position\\.\\.=position,\\s*\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;.*?redeem_adapter_conflict\\(epoch, evidence, offer\\.class, deadline, &self\\.cancellation\\)\\s*\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*failed\\.reservation = Some\\(proto::ReservationGrant \\{\\s*ticket: Some\\(typed_wire::reservation_ticket_to_wire\\(&reservation\\.ticket\\)\\),\\s*count: reservation\\.count,\\s*lease_micros: reservation\\.lease_micros,"
       }
     },

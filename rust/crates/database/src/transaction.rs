@@ -30,7 +30,7 @@ pub struct OrderedReceipt {
 
 impl From<Receipt> for OrderedReceipt {
     fn from(receipt: Receipt) -> Self {
-        let Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, cancelled_deadlines, not_after } = receipt;
+        let Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, cancelled_deadlines, not_after, .. } = receipt;
         Self { key, basis, system_time, outcome, replayed, erasure, adapter, cancelled_deadlines, not_after }
     }
 }
@@ -38,7 +38,7 @@ impl From<Receipt> for OrderedReceipt {
 impl OrderedReceipt {
     pub fn into_kernel_receipt(self) -> Receipt {
         let Self { key, basis, system_time, outcome, replayed, erasure, adapter, cancelled_deadlines, not_after } = self;
-        Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, cancelled_deadlines, not_after }
+        Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, cancelled_deadlines, not_after }
     }
 }
 

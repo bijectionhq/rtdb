@@ -1869,10 +1869,17 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
     #[tokio::test]
     async fn staged_publication_stays_invisible_and_retries_publish_and_abandon_over_grpc() {
+        use std::num::{NonZeroU32, NonZeroU64};
+        use rtdb_typed::reservation::{ChargingLimits, StockLimit};
+
         let running = start().await;
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
-        let seat = Seat::new(cell.writer(DATABASE, 1).await);
+        let stock = StockLimit { count: NonZeroU32::new(2).unwrap(), lease_micros: NonZeroU64::new(100_000).unwrap() };
+        let logs = cell.logs().with_storage(cell.storage().clone().with_reservation_limits(ChargingLimits {
+            attempt_lease_micros: stock.lease_micros, holder: stock, tier: stock,
+        }));
+        let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
         let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
         let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
@@ -1980,6 +1987,40 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(released.released_bytes > 0);
         assert_eq!(client.client.abandon(request).await.unwrap().into_inner(), released);
         assert_eq!(count(&mut client, None).await, 3);
+
+        let mut guarded = stage(5, b"e", unprotected(b"e"));
+        guarded.part.as_mut().unwrap().guards = vec![proto::Guard {
+            guard: Some(proto::guard::Guard::Absent(proto::Predicate {
+                table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default()
+            })), ..Default::default()
+        }];
+        let request = client.request(guarded);
+        let staged = client.client.stage(request).await.unwrap().into_inner();
+        let offered = proto::PublishRequest {
+            target: Some(target(5)), manifest: staged.manifest,
+            reserve_on_conflict: Some(proto::ReserveOnConflict { class_token: vec![5; 32].into(), deadline_micros: Some(200_000) }),
+            ..Default::default()
+        };
+        let request = client.request(offered);
+        let reply = client.client.publish(request).await.unwrap().into_inner();
+        let Some(submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::AssertFailed(failed)), .. })) = reply.outcome else {
+            panic!("the first publish conflicts on its staged guard");
+        };
+        assert!(!failed.reservation_conflict.is_empty());
+        let grant = failed.reservation.unwrap();
+        assert_eq!(grant.count, 1);
+        assert!(grant.lease_micros > 0);
+        assert_eq!(count(&mut client, None).await, 3);
+
+        let replacement = proto::StageRequest { expected_part: Some(staged.part_digest), ..stage(5, b"e", unprotected(b"e")) };
+        let request = client.request(replacement);
+        let staged = client.client.stage(request).await.unwrap().into_inner();
+        let request = client.request(proto::PublishRequest {
+            target: Some(target(5)), manifest: staged.manifest, reservation_ticket: grant.ticket, ..Default::default()
+        });
+        let reply = client.client.publish(request).await.unwrap().into_inner();
+        assert!(matches!(reply.outcome, Some(submit_reply::Outcome::Applied(_))));
+        assert_eq!(count(&mut client, None).await, 4);
         running.stop().await;
     }
 

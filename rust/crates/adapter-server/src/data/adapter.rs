@@ -24,7 +24,7 @@ use crate::protocol::pages::{
     typed_read_page,
 };
 use crate::protocol::{
-    ChangeFeedPort, DataSubmitError, database::to_wire, verbs, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
+    ChangeFeedPort, ConflictReservation, DataSubmitError, database::to_wire, verbs, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
     RowChangeResponse, SubmitOrder, SubmitResult, WriterBinding, anomaly_refusal,
     proto::{self, refusal::Reason},
     receipt_submit,
@@ -949,7 +949,6 @@ impl WriteCall {
         self.admit_every_place(submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))?;
         let principal = self.receipt_principal();
         let retry_key = submit.retry_key.clone();
-        let guards = submit.guards.clone();
         let kind = order.seal;
         let seal = match kind {
             proto::SealKind::Covering => rtdb_typed::submit::SubmitSeal::ReceiptOnly,
@@ -962,12 +961,21 @@ impl WriteCall {
             ).await
             .map_err(|error| refusal_of(&error))?;
         let mut reply = self.submit_receipt(writer.database, &receipt, exact, kind).await?;
-        if let SubmitResult::Refused { reason: Reason::AssertFailed(failed), .. } = &mut reply {
-            let Some((conflict, incarnation)) = self.seal_failed_guard(principal, &retry_key, &guards, &receipt).await else {
+        self.add_conflict_reservation(epoch, &retry_key, &receipt, within, reserve_on_conflict, &mut reply).await?;
+        Ok(reply)
+    }
+
+    async fn add_conflict_reservation(
+        &self, epoch: u64, retry_key: &[u8], receipt: &rtdb_typed::submit::AdapterReceipt,
+        within: Option<rtdb_typed::submit::HistoryWindow>, reserve_on_conflict: Option<ConflictReservation>, reply: &mut SubmitResult,
+    ) -> Outcome<()> {
+        let principal = self.receipt_principal();
+        if let SubmitResult::Refused { reason: Reason::AssertFailed(failed), .. } = reply {
+            let Some((conflict, incarnation)) = self.seal_failed_guard(principal, retry_key, receipt).await else {
                 if reserve_on_conflict.is_some() {
                     return Err(Reason::IncompleteHistory(proto::Empty {}));
                 }
-                return Ok(reply);
+                return Ok(());
             };
             if let Some(offer) = reserve_on_conflict {
                 let position = receipt.basis.position();
@@ -981,7 +989,7 @@ impl WriteCall {
                         offer.deadline.min(before),
                     _ => offer.deadline,
                 };
-                let deadline = grant.map_or(deadline, |grant| deadline.min(grant.expiry));
+                let deadline = submit_grant(&self.principal).map_or(deadline, |grant| deadline.min(grant.expiry));
                 let reservation = attachment.redeem_adapter_conflict(epoch, evidence, offer.class, deadline, &self.cancellation)
                     .await.map_err(|error| refusal_of(&error))?;
                 failed.reservation = Some(proto::ReservationGrant {
@@ -992,17 +1000,17 @@ impl WriteCall {
             }
             failed.reservation_conflict = conflict.into();
         }
-        Ok(reply)
+        Ok(())
     }
 
     async fn seal_failed_guard(
-        &self, principal: [u8; 32], retry_key: &[u8], guards: &[rtdb_typed::submit::Guard], receipt: &rtdb_typed::submit::AdapterReceipt,
+        &self, principal: [u8; 32], retry_key: &[u8], receipt: &rtdb_typed::submit::AdapterReceipt,
     ) -> Option<(Vec<u8>, u64)> {
         use rtdb_typed::{reservation::DecidingConflict, submit::{Evidence, Refusal}};
         use sha2::{Digest, Sha256};
 
         let Some(Evidence::Unrecorded(Refusal::AssertFailed { guard })) = &receipt.adapter else { return None; };
-        let failed = guards.get(*guard)?;
+        let failed = receipt.reservation_guard.as_ref()?;
         let attachment = self.attachment();
         let head = attachment.adapter_witness_head().await.ok()?;
         let incarnation = head.reservation_incarnation(receipt.basis)?;

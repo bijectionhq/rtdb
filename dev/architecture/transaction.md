@@ -115,6 +115,8 @@ A duplicate redemption record cannot add a second turn or resurrect the first tu
 The writer compares the set against the tokens of live turns at ordering.
 A hosted `SubmitRequest.reserve_on_conflict` supplies the class token and deadline the writer uses if a common guard conflicts.
 The returned `AssertFailed` carries both the opaque deciding evidence and the issued `ReservationGrant`.
+`PublishRequest.reserve_on_conflict` also requests this grant, using the failed common guard of the exact assembled publication.
+Unary and paged Publish use the same path to seal the guard and redeem it as Submit.
 The next attempt supplies its ticket in `SubmitRequest.reservation_ticket`.
 The grant reports count and lease microseconds under that ticket so repeated delivery can be charged once.
 A dominating writer may wait up to the number of reservations queued on its footprint times the attempt lease.

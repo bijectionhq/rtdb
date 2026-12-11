@@ -1744,7 +1744,7 @@ pub(super) fn answer(key: &[u8], cut: Cut, evidence: Evidence) -> Receipt {
     };
     Receipt {
         key: key.to_vec(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
-        erasure: None, adapter: Some(evidence), cancelled_deadlines: Vec::new(), not_after: None,
+        erasure: None, adapter: Some(evidence), reservation_guard: None, cancelled_deadlines: Vec::new(), not_after: None,
     }
 }
 
@@ -1830,7 +1830,14 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     let resolution = match resolved {
         Ok(resolution) => resolution,
         Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),
-        Err(refusal) => return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal)))),
+        Err(refusal) => {
+            let reservation_guard = match &refusal {
+                Refusal::AssertFailed { guard } => submit.guards.get(*guard).cloned(),
+                _ => None,
+            };
+            let receipt = answer(&request.key, view.cut, Evidence::Unrecorded(refusal));
+            return Ok(Decision::Answer(Receipt { reservation_guard, ..receipt }));
+        }
     };
     let batch = match resolution {
         Resolution::Replay(_) => {
@@ -1889,7 +1896,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     };
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
-        erasure: None, adapter: Some(evidence), cancelled_deadlines: Vec::new(), not_after: None,
+        erasure: None, adapter: Some(evidence), reservation_guard: None, cancelled_deadlines: Vec::new(), not_after: None,
     };
     let commit_ts = commit_ts.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     Ok(Decision::Append {

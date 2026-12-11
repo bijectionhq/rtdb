@@ -51,6 +51,8 @@ pub struct AdapterReceipt {
     pub basis: rtdb_value::coord::Cut,
     pub system_time: Timestamp,
     pub adapter: Option<Evidence>,
+    /// The common guard judged in an unrecorded caller conflict.
+    pub reservation_guard: Option<Guard>,
 }
 
 /// The writer an adapter exchange binds to at admission: the log it appends to and its writer epoch.

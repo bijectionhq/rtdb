@@ -308,7 +308,7 @@ pub(crate) struct ConflictReservation {
 }
 
 impl ConflictReservation {
-    fn decode(wire: &proto::ReserveOnConflict) -> Result<Self, Status> {
+    pub(crate) fn decode(wire: &proto::ReserveOnConflict) -> Result<Self, Status> {
         let invalid = || invalid_request_status("a conflict reservation needs a class token and a deadline");
         Ok(Self {
             class: ClassToken(wire.class_token.as_ref().try_into().map_err(|_| invalid())?),

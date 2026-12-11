@@ -15,7 +15,7 @@ use tonic::Status;
 use super::{WriteCall, refusal_of, submit_grant};
 use crate::data::decode::database;
 use crate::protocol::{
-    DataSubmitError, RefusalEffect, SubmitResult, Verb, WriterBinding,
+    ConflictReservation, DataSubmitError, RefusalEffect, SubmitResult, Verb, WriterBinding,
     database::{rebound, to_wire}, lower_publication_part,
     proto::{self, refusal::Reason, submit_reply},
     status::{RefusalVerbExt as _, effect_for, reason_for_anomaly, status_after_handoff, status_from_anomaly, status_from_refusal, unsupported_status},
@@ -147,7 +147,9 @@ impl WriteCall {
         // SHARD-v2 R40: the reservation turn the assembled decision is ordered by, decoded as Submit's is.
         let turn = crate::protocol::reservation_turn(request.reservation_ticket.as_ref(), &request.yields_to)
             .map_err(|reason| refusal(Verb::Publish, reason, false))?;
+        let reserve_on_conflict = request.reserve_on_conflict.as_ref().map(ConflictReservation::decode).transpose()?;
         let (writer, id) = self.publication_binding(Verb::Publish, &target).await?;
+        let retry_key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
         let asserted = request.reader_scope_token.as_deref().map(rtdb_adapter_api::typed::reader_scope_token).transpose()?;
         let visibility = self.principal.decision_visibility(self.database.name(), asserted);
         let wire_bytes = request.encoded_len();
@@ -163,7 +165,9 @@ impl WriteCall {
             id, manifest, terminal.as_ref(), within, visibility, seal, turn, &self.cancellation,
         )
             .await.map_err(|error| writer_refusal(Verb::Publish, error))?;
-        let result = self.submit_receipt(writer.database, &receipt, exact, kind).await
+        let mut result = self.submit_receipt(writer.database, &receipt, exact, kind).await
+            .map_err(|reason| refusal(Verb::Publish, reason, true))?;
+        self.add_conflict_reservation(writer.epoch.0, &retry_key, &receipt, within, reserve_on_conflict, &mut result).await
             .map_err(|reason| refusal(Verb::Publish, reason, true))?;
         publish_reply(to_wire(target.database), result, kind)
             .map_err(|error| status_after_handoff(Verb::Publish, error))
