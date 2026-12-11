@@ -376,7 +376,7 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                     assert!(
                         matches!(
                             (&query.shape, &read.answer),
-                            (Shape::Rows { .. }, ReadAnswer::Rows(_))
+                            (Shape::Rows { .. } | Shape::PrimaryRows { .. }, ReadAnswer::Rows(_))
                                 | (
                                     Shape::Text { .. } | Shape::Spatial { .. },
                                     ReadAnswer::Ranked(_)
@@ -384,8 +384,8 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                                 | (Shape::Vector { .. }, ReadAnswer::Nearest(_))
                                 | (Shape::Fuse { .. }, ReadAnswer::Fused(_))
                         ),
-                        "wrong answer shape: {:?}",
-                        read.answer
+                        "{}: wrong answer shape: {:?}",
+                        vector.name, read.answer
                     );
                 }
                 observed.answer(read.answer, expected);

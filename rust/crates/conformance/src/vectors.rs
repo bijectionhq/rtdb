@@ -7,10 +7,10 @@ use rtdb_typed::{
     filter::{Predicate, ValidSelect},
     interest::Selection,
     model::{
-        ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PlaceBy, StageLease,
-        TableDef, TableName, Value,
+        ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PlaceBy, Row, StageLease,
+        TableDef, TableName, ValidTime, Value,
     },
-    query::{Group, Measure, Projection, Query, Shape, SpatialArea, TextProbe, VectorProbe},
+    query::{Group, Measure, Projection, Query, Shape, SpatialArea, Staged, TextProbe, VectorProbe},
     submit::{
         BoundedAdd, EraseUnits, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal,
         RowDeadlineAddress, RowDeadlineEdit, Term, WindowSide,
@@ -37,9 +37,11 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.extend(f.lifecycle());
     vectors.push(f.activation());
     vectors.push(f.place_closure());
+    vectors.push(f.primary_and_speculative_rows());
     vectors.push(f.ranked_place_closure());
     vectors.push(f.bounded_add());
     vectors.push(f.answer_guard());
+    vectors.push(f.complete_summary_witnesses());
     vectors.extend(f.total_frames());
     vectors.extend(f.refusals());
     vectors.push(f.retention());
@@ -503,7 +505,7 @@ impl Fixture {
         by_family.predicate.families.insert(b"tenant".to_vec());
         Vector {
             name: "C4 place closure of rows, ranking, aggregates, change images and row dues",
-            features: &["typed.family-admission"],
+            features: &["typed.family-admission", "typed.reaction-dues"],
             setup: vec![],
             operation: vec![
                 applied(
@@ -573,6 +575,60 @@ impl Fixture {
                         role: "run".into(),
                     }]),
                 },
+            ],
+        }
+    }
+
+    fn primary_and_speculative_rows(&self) -> Vector {
+        let def = self.def("primary_and_speculative");
+        let primary = shape(
+            &def,
+            Shape::PrimaryRows {
+                project: Projection::All,
+                limit: 32,
+                after: None,
+            },
+        );
+        let mut unbounded = primary.clone();
+        unbounded.predicate.places.clear();
+        unbounded.predicate.families.insert(b"tenant".to_vec());
+        let mut speculative = rows(&def);
+        speculative.staged = Staged::new(
+            vec![Row {
+                id: vec![2],
+                place: HERE.to_vec(),
+                units: BTreeSet::from([def.table.name.as_bytes().to_vec()]),
+                valid: ValidTime::ALWAYS,
+                expires: None,
+                columns: BTreeMap::from([("body".into(), Value::Utf8("staged".into()))]),
+            }],
+            vec![(HERE.to_vec(), vec![1])],
+        )
+        .expect("valid speculative edits");
+        let committed = || cells(HERE, 1, [("body", Value::Utf8("committed".into()))]);
+        Vector {
+            name: "Primary pages and speculative row edits preserve the committed cut",
+            features: &["typed.primary-rows", "typed.speculative-read"],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation: vec![
+                applied(
+                    self.batch(
+                        2,
+                        vec![
+                            put(&def, row(HERE, 1, "committed")),
+                            put(&def, row(THERE, 1, "outside the family")),
+                        ],
+                    ),
+                    "committed",
+                ),
+                read(Some("committed"), primary, committed()),
+                read(Some("committed"), unbounded, Expected::Read(ReadAnswer::InvalidQuery)),
+                read(
+                    Some("committed"),
+                    speculative,
+                    cells(HERE, 2, [("body", Value::Utf8("staged".into()))]),
+                ),
+                read(Some("committed"), rows(&def), committed()),
             ],
         }
     }
@@ -762,6 +818,47 @@ impl Fixture {
                     operation: Operation::AnswerGuard {
                         query,
                         intervening: self.batch(4, vec![put(&def, another)]),
+                        check: self.batch(5, vec![]),
+                    },
+                    expected: Expected::Refused(Refusal::AssertFailed { guard: 0 }),
+                },
+            ],
+        }
+    }
+
+    fn complete_summary_witnesses(&self) -> Vector {
+        let mut def = self.def("complete_summary_witnesses");
+        def.indexes.push(IndexDef {
+            name: "ordered_body".into(),
+            kind: IndexKind::Ordered { columns: vec!["body".into()] },
+        });
+        let count_query = shape(&def, Shape::CompleteCount);
+        let groups = shape(&def, Shape::CompleteGroups {
+            group_by: vec!["body".into()],
+            measures: vec![Measure::Count],
+        });
+        Vector {
+            name: "Complete count and group witnesses hold their own admitted summaries",
+            features: &["typed.complete-count-witness", "typed.complete-group-witness", "typed.held-answer"],
+            setup: vec![self.batch(1, vec![define(&def), put(&def, row(HERE, 1, "old"))])],
+            operation: vec![
+                read(None, count_query.clone(), Expected::Read(ReadAnswer::Count(1))),
+                Check {
+                    operation: Operation::AnswerGuard {
+                        query: count_query,
+                        intervening: self.batch(2, vec![put(&def, row(HERE, 1, "changed"))]),
+                        check: self.batch(3, vec![]),
+                    },
+                    expected: Expected::Validated,
+                },
+                read(None, groups.clone(), Expected::Read(ReadAnswer::Groups(vec![Group {
+                    key: vec![Value::Utf8("changed".into())],
+                    measures: vec![Value::Int64(1)],
+                }]))),
+                Check {
+                    operation: Operation::AnswerGuard {
+                        query: groups,
+                        intervening: self.batch(4, vec![put(&def, row(HERE, 1, "another group"))]),
                         check: self.batch(5, vec![]),
                     },
                     expected: Expected::Refused(Refusal::AssertFailed { guard: 0 }),
