@@ -311,6 +311,9 @@
     "expr:WITH_EMBEDDED_PART_DESCRIPTOR",
     "expr:WITH_ESCROWED_BOUND",
     "expr:WITH_PUBLICATION_INTENT",
+    "expr:crate::schemas::BEFORE_REACTION_TX_BATCH_ID",
+    "expr:crate::schemas::EXPIRY_ONLY_TX_BATCH_ID",
+    "expr:crate::schemas::SCALAR_EXPIRY_TX_BATCH_ID",
     "expr:crate::schemas::SINGLE_UNIQUE_TX_BATCH_ID",
     "expr:crate::schemas::UNSETTLED_TX_BATCH_ID"
    ],
@@ -2381,7 +2384,6 @@
    "Record#58=oneof=\"Kind\"",
    "Record#59=oneof=\"Kind\"",
    "Record#60=oneof=\"Kind\"",
-   "Record#61=oneof=\"Kind\"",
    "Reservation#1=uint64",
    "Reservation#2=oneof=\"WireReservation\"",
    "Reservation#3=oneof=\"WireReservation\"",
@@ -13106,6 +13108,12 @@
     "proto.message rtdb.fold.UnitAnchorEntry"
    ],
    "reason": "SHARD-v2 \u00a75.1 R56: the anchor table leaves the placement snapshot for a catalog anchor-table page the root names; UnitAnchorEntry is deleted (hard cutover, no production data) and ShardPlacementSnapshot.anchors = 17 is reserved"
+  },
+  {
+   "names": [
+    "prost.tag Record#61=oneof=\"Kind\""
+   ],
+   "reason": "Record tag 61 (ScopeSwitch) retired: SHARD-v2 \u00a75.1 R56 makes a database scoped from its first Place and deletes the switch-over (f727688379); the tag stays reserved in format/src/log_record/wire.rs"
   }
  ]
 }
