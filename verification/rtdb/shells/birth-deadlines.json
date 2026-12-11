@@ -1,0 +1,34 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/read.rs"
+      ],
+      "require": {
+        "a birth judges a deadline's custody at its version u, never at the map's head (SHARD-v2 R60 P1 §4 D-a)": "let\\ custody\\ =\\ placement\\.custody_at\\(cell,\\ u\\.0,\\ \\&at_u\\)\\?;",
+        "at a birth's u only a root of the owner at or below u proves its adoption (SHARD-v2 R60 P1 §4 D-a)": "roots\\.iter\\(\\)\\.filter\\(\\|root\\|\\ root\\.frontier\\ <=\\ u\\)\\.cloned\\(\\)\\.collect\\(\\);",
+        "a birth's reaction custodians are the member place's owners at u (SHARD-v2 R60 P1 §4 D-a)": "let\\ runs\\ =\\ placement\\.owners_at\\(place,\\ u\\.0\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines.rs"
+      ],
+      "require": {
+        "a row at Home is taken from home's listing alone (SHARD-v2 R60 P1 §4)": "rtdb_value::cell::Cell::Home\\ =>\\ \\*home,",
+        "a birth takes from each listing only the ordinary rows its share selects (SHARD-v2 R60 P1 §4)": "let\\ ordinary\\ =\\ \\|row:\\ \\&RowAddress\\|\\ rtdb_typed::submit::reaction::ReactionAddress::parts\\(\\&row\\.row_key\\)\\.is_none\\(\\)\\ \\&\\&\\ selector\\.selects\\(row\\);",
+        "a birth rewinds each listing's rows to exactly the cut, an arming a lineage mask ended staying ended (SHARD-v2 R60 P1 §4)": "folded\\.retain\\(\\|row,\\ _\\|\\ ordinary\\(row\\)\\);\\s*parent\\.drop_masked_armings\\(roots,\\s*&mut\\s+folded\\)\\.await\\?;[\\s\\S]*?reconcile_restored_slots\\(folded,\\ \\&before,\\ cut\\.system_time,\\ marker,\\ cut\\.basis\\.position\\(\\),\\ witnessed_upper\\);\\s*if\\s+restored\\.is_empty\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines/reaction_cuts.rs"
+      ],
+      "require": {
+        "a custody slot several holders held at u is joined by the handoff's rule (SHARD-v2 R60 P1 §4)": "Some\\(_\\)\\ =>\\ forked\\.reconcile_reaction\\(\\&self\\.slots\\(child,\\ \\&row\\)\\.await\\?\\)\\.0,",
+        "a listing's custody slot is taken only where the birth's selector names it (SHARD-v2 R60 P1 §4)": "ReactionAddress::place_selected\\(filter,\\ \\&table,\\ place\\)\\)\\ \\&\\&\\ selector\\.selects\\(\\&row\\)\\ \\{",
+        "a birth records one reaction cut, once every listing is folded (SHARD-v2 R60 P1 §4)": "if\\s+child\\.slots\\.is_none\\(\\)\\s*\\{\\s*return\\s+Ok\\(child\\);\\s*\\}\\s*self\\.stage_rows\\(child,\\s*slots\\)\\.await\\s*\\}"
+      }
+    }
+  ]
+}

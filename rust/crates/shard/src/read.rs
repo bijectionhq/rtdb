@@ -615,6 +615,75 @@ pub fn deadline_owner_in(
     Ok(DeadlineOwner { shard: owner.shard, database, place: custody.place.map(Version), epoch: owner.epoch })
 }
 
+/// [`deadline_owner_in`] as of the version `u` of a birth (SHARD-v2 R60 P1 §4, D-a): the owner of `cell` at `u`
+/// (`owner_at(cell, u)`, never the map's head), the `Place` at or below `u` that gave it the cell and its epoch under it,
+/// answered only where the owner adopted that `Place` at or below `u`: home recorded its `Adopted` at a version at or below
+/// `u`, or one of `roots` of the owner's own reaches past the `Place` with a frontier at or below `u`. A root whose frontier
+/// lies above `u` proves no adoption at `u`, and no live stream is consulted, since a birth's `u` is fixed. Where the owner had
+/// not adopted at `u` the giver's slot was the exact one there, and the birth is refused retryably
+/// ([`DEADLINE_HOLDER_UNADOPTED`](crate::errors::DEADLINE_HOLDER_UNADOPTED)), as a live read is: a fork re-cut later finds it
+/// adopted. The database is the one that holds the owner's stream now, whose roots the birth lists. At N = 1 no `Place` exists
+/// and every cell is home's at every `u`.
+pub fn deadline_owner_in_at(
+    placement: &rtdb_fold_persisted::history::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
+    cell: rtdb_value::cell::Cell, u: Version,
+) -> Result<DeadlineOwner> {
+    let at_u: Vec<rtdb_fold_persisted::catalog::ShardRoot> = roots.iter().filter(|root| root.frontier <= u).cloned().collect();
+    let custody = placement.custody_at(cell, u.0, &at_u)?;
+    let owner = custody.owner;
+    if let Some(place) = custody.place.filter(|_| !custody.adopted && owner.shard != ShardId::HOME) {
+        let unadopted = Anomaly::from_code(crate::errors::DEADLINE_HOLDER_UNADOPTED,
+            "At the birth's version the shard that owned the row's place had not adopted the Place that gave it the place");
+        return Err(unadopted.with_context("shard", owner.shard.0.into()).with_context("place", place.into()).with_context("at", u.0.into()));
+    }
+    let database = placement.stream_of(owner.shard).map_or(home, |own| own.database());
+    Ok(DeadlineOwner { shard: owner.shard, database, place: custody.place.map(Version), epoch: owner.epoch })
+}
+
+/// [`reaction_holders_in`] as of the version `u` of a birth (SHARD-v2 R60 P1 §4, D-a): the owners of `place` at `u`
+/// (`owners_at(place, u)`), each resolved by [`deadline_owner_in_at`] at `u`. A place one shard held whole at `u` has that
+/// shard as its one holder, judged on the place's anchor cell; a place several shards held at `u` names each as a custodian,
+/// judged on the first cell it held of the place, and a birth joins their custody slots of the cursor by the rule a handoff
+/// joins them (`Slots::reconcile_reaction`). An owner change after `u` changes nothing here.
+pub fn reaction_holders_in_at(
+    placement: &rtdb_fold_persisted::history::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
+    place: rtdb_value::id::Place, u: Version,
+) -> Result<DeadlineHolders> {
+    let runs = placement.owners_at(place, u.0)?;
+    let mut first_cells: BTreeMap<ShardId, rtdb_value::cell::Cell> = BTreeMap::new();
+    for (range, owner) in &runs {
+        first_cells.entry(owner.shard).or_insert_with(|| rtdb_value::cell::Cell::At(range.start));
+    }
+    if first_cells.len() < 2 {
+        return deadline_owner_in_at(placement, roots, home, place.anchor_cell(), u).map(DeadlineHolders::One);
+    }
+    first_cells.into_values().map(|cell| deadline_owner_in_at(placement, roots, home, cell, u)).collect::<Result<Vec<_>>>()
+        .map(DeadlineHolders::Custodians)
+}
+
+/// The cell a birth's deadline selector reads a row's slots at (SHARD-v2 R60 P1 §4): `row_cell_by` over the
+/// child's typed `locator`, whose lineage keys are the parent's, so the child's cells are the parent's. In a debug build it
+/// checks that a placed typed row's cell is its iid's first eight bytes, the cell the catalog's `PartitionShare` reads it at.
+pub fn birth_cell_of(locator: &rtdb_tx::typed::placer::Locator, head: &HeadState) -> BirthCellOf {
+    let locator = locator.clone();
+    let head = head.clone();
+    Arc::new(move |row: &rtdb_history::row_deadline::RowAddress| {
+        let cell = super::writer::row_cell_by(&locator, &row.table, &row.row_key);
+        if cfg!(debug_assertions)
+            && let rtdb_value::cell::Cell::At(_) = cell
+            && rtdb_typed::model::typed_table(&row.table.schema, &row.table.table)
+            && let Ok(iid) = rtdb_tx::typed::placer::row_iid(
+                head.snapshot().lineage_keys(), head.snapshot().placement(&row.table), &row.table, &row.row_key)
+        {
+            debug_assert_eq!(cell, rtdb_value::cell::Cell::At(iid.cell()), "a placed row's cell is its iid's first eight bytes");
+        }
+        cell
+    })
+}
+
+/// The cell function of a birth's deadline selector ([`birth_cell_of`]).
+pub type BirthCellOf = Arc<dyn Fn(&rtdb_history::row_deadline::RowAddress) -> rtdb_value::cell::Cell + Send + Sync>;
+
 impl ShardReads {
     /// The holders of the slots stored at `row_key` of `table`, resolved from this placement map at its head
     /// (`owner_at(cell, head)`): the shard a due armed under `home` reaches when it fires, whichever shard armed it. A

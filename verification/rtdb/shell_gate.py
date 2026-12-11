@@ -12009,6 +12009,31 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, "the masked-format predicate is the encoder's own choice (SHARD-v2 R60 P1 §8)",
             "Ok(MaskedTail::of(&self.root.merges, self.tables.masked(&self.schema)?).is_some())", ("Ok(false)",))
 
+    def test_a_birth_takes_each_deadline_slot_from_its_holder_at_u_rewound_to_the_cut(self):
+        """SHARD-v2 R60 P1 §4 seam D: per-share deadline selection, holders at u, one reaction cut, custodians joined."""
+        shell = "birth-deadlines"
+        for law, original, replacement in (
+            ("a birth judges a deadline's custody at its version u, never at the map's head (SHARD-v2 R60 P1 §4 D-a)",
+             'let custody = placement.custody_at(cell, u.0, &at_u)?;', 'let custody = placement.custody_at(cell, placement.version(), &at_u)?;'),
+            ("at a birth's u only a root of the owner at or below u proves its adoption (SHARD-v2 R60 P1 §4 D-a)",
+             'roots.iter().filter(|root| root.frontier <= u).cloned().collect();', 'roots.iter().cloned().collect();'),
+            ("a birth's reaction custodians are the member place's owners at u (SHARD-v2 R60 P1 §4 D-a)",
+             'let runs = placement.owners_at(place, u.0)?;', 'let runs = placement.owners_at(place, placement.version())?;'),
+            ("a row at Home is taken from home's listing alone (SHARD-v2 R60 P1 §4)",
+             'rtdb_value::cell::Cell::Home => *home,', 'rtdb_value::cell::Cell::Home => true,'),
+            ('a birth takes from each listing only the ordinary rows its share selects (SHARD-v2 R60 P1 §4)',
+             'let ordinary = |row: &RowAddress| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none() && selector.selects(row);', 'let ordinary = |row: &RowAddress| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none();'),
+            ("a birth rewinds each listing's rows to exactly the cut, an arming a lineage mask ended staying ended (SHARD-v2 R60 P1 §4)",
+             '        parent.drop_masked_armings(roots, &mut folded).await?;\n', ''),
+            ("a custody slot several holders held at u is joined by the handoff's rule (SHARD-v2 R60 P1 §4)",
+             'Some(_) => forked.reconcile_reaction(&self.slots(child, &row).await?).0,', 'Some(_) => forked,'),
+            ("a listing's custody slot is taken only where the birth's selector names it (SHARD-v2 R60 P1 §4)",
+             'ReactionAddress::place_selected(filter, &table, place)) && selector.selects(&row) {', 'ReactionAddress::place_selected(filter, &table, place)) {'),
+            ('a birth records one reaction cut, once every listing is folded (SHARD-v2 R60 P1 §4)',
+             '        self.stage_rows(child, slots).await\n    }\n\n    /// The one reaction cut', '        self.record_reaction_cut(self.stage_rows(child, slots).await?, position).await\n    }\n\n    /// The one reaction cut'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_place_folds_into_the_placement_map(self):
         shell = "shard-placement"
         ranges = "each range of a Place is skipped for home, refused as Home for another shard or empty, carved out and given to the shard"

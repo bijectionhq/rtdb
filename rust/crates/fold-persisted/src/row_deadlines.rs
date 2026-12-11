@@ -2,6 +2,36 @@ pub mod enrollments;
 mod reaction_cuts;
 pub use reaction_cuts::ReactionBasis;
 
+/// Which rows of one listing a birth takes its deadline slots from (SHARD-v2 R60 P1 §4, seam D). A child born from one parent
+/// root at N = 1 takes every row ([`RowSelector::All`]); a child born from several owners' roots at one version `u` takes each
+/// row from exactly the listing whose share holds the row's cell, so no slot is lost, doubled or brought back.
+#[derive(Clone, Copy)]
+pub enum RowSelector<'a> {
+    /// Every row of the listing.
+    All,
+    /// The rows whose cell lies in `ranges`, the listing's share at `u`; with `home`, also the rows at `Cell::Home` (keys
+    /// naming no place, and tables placed at `Home`), which home's listing alone holds. `cell_of` is the one placer's cell of
+    /// a row (shard's `birth_cell_of` over the child's typed locator, whose lineage keys are the parent's).
+    Cells { ranges: &'a rtdb_value::cell::CellMask, home: bool, cell_of: &'a (dyn Fn(&RowAddress) -> rtdb_value::cell::Cell + Sync) },
+    /// The rows a predicate holds: a reaction custody address is taken from each holder of its member place at `u`
+    /// (`reaction_holders_in_at`), never by a row's cell, since it names no row.
+    Rows(&'a (dyn Fn(&RowAddress) -> bool + Sync)),
+}
+
+impl RowSelector<'_> {
+    /// Whether the listing this selector belongs to holds `row`'s slots at the birth's version.
+    pub fn selects(&self, row: &RowAddress) -> bool {
+        match self {
+            Self::All => true,
+            Self::Cells { ranges, home, cell_of } => match cell_of(row) {
+                rtdb_value::cell::Cell::Home => *home,
+                cell => ranges.holds(cell),
+            },
+            Self::Rows(holds) => holds(row),
+        }
+    }
+}
+
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
 use bytes::Bytes;
@@ -570,17 +600,7 @@ impl<'a> RowDeadlineIndex<'a> {
         &self, roots: RowDeadlineRoots, mut folded: BTreeMap<RowAddress, BTreeMap<String, Armed>>,
         cut: rtdb_value::coord::TimedCut, marker: u64, witnessed_upper: Timestamp,
     ) -> Result<(RowDeadlineRoots, BTreeMap<RowAddress, Slots>)> {
-        if let Some(root) = self.pages.root(roots.slots).await? {
-            for roles in folded.values_mut() {
-                let mut ended = Vec::new();
-                for (role, armed) in roles.iter() {
-                    let key = masked_arming_key(armed.event_id);
-                    let matches = cow_tree::scan(&self.pages, &root, key.clone()..strictly_after(key), self.memory).await?;
-                    if !matches.is_empty() { ended.push(role.clone()); }
-                }
-                for role in ended { roles.remove(&role); }
-            }
-        }
+        self.drop_masked_armings(roots, &mut folded).await?;
         let (roots, _) = self.stage_reaction_rewind(
             roots, cut.basis.version(), cut.system_time, rtdb_value::coord::Version(marker),
         ).await?;
@@ -591,6 +611,53 @@ impl<'a> RowDeadlineIndex<'a> {
         let mut changes: BTreeMap<_, _> = before.into_keys().map(|row| (row, Slots::default())).collect();
         changes.extend(restored.clone());
         Ok((self.stage_rows(roots, changes).await?, restored))
+    }
+
+    /// Removes from `folded` every arming whose event an inherited lineage mask ended in `roots`: it stays ended across a rewind
+    /// and a birth alike.
+    async fn drop_masked_armings(&self, roots: RowDeadlineRoots, folded: &mut BTreeMap<RowAddress, BTreeMap<String, Armed>>) -> Result<()> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(()) };
+        for roles in folded.values_mut() {
+            let mut ended = Vec::new();
+            for (role, armed) in roles.iter() {
+                let key = masked_arming_key(armed.event_id);
+                let matches = cow_tree::scan(&self.pages, &root, key.clone()..strictly_after(key), self.memory).await?;
+                if !matches.is_empty() { ended.push(role.clone()); }
+            }
+            for role in ended { roles.remove(&role); }
+        }
+        Ok(())
+    }
+
+    /// A fork child's ordinary deadline slots from one parent listing, rewound to exactly the birth's cut (SHARD-v2 R60 P1 §4):
+    /// [`Self::stage_fork_row_deadlines_into`] over an empty child root, taking every row, as a birth from one root does.
+    pub async fn stage_fork_row_deadlines(
+        &self, parent: &Self, roots: RowDeadlineRoots, folded: BTreeMap<RowAddress, BTreeMap<String, Armed>>,
+        cut: rtdb_value::coord::TimedCut, marker: u64, witnessed_upper: Timestamp,
+    ) -> Result<RowDeadlineRoots> {
+        self.stage_fork_row_deadlines_into(RowDeadlineRoots::default(), parent, roots, folded, cut, marker, witnessed_upper, &RowSelector::All).await
+    }
+
+    /// Folds one listing's ordinary deadline slots into `acc`, the child's root a birth accumulates (SHARD-v2 R60 P1 §4, seam D):
+    /// the rows `selector` gives this listing, every other row being another listing's. `parent` is the listing's index and
+    /// `roots` its slot roots; `folded` is the child's folded deadline rows at the cut (any listing's rows, filtered here). Each
+    /// selected row is rewound to exactly `cut` by the restore rules ([`reconcile_restored_slots`], marker `marker`) against the
+    /// listing's slots, and arming events a lineage mask ended in the listing stay ended. Reaction custody addresses are not
+    /// ordinary rows: [`Self::stage_fork_reactions_into`] takes them. Rows of two listings never meet, since each cell lies in
+    /// one share at `u`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn stage_fork_row_deadlines_into(
+        &self, acc: RowDeadlineRoots, parent: &Self, roots: RowDeadlineRoots, mut folded: BTreeMap<RowAddress, BTreeMap<String, Armed>>,
+        cut: rtdb_value::coord::TimedCut, marker: u64, witnessed_upper: Timestamp, selector: &RowSelector<'_>,
+    ) -> Result<RowDeadlineRoots> {
+        let ordinary = |row: &RowAddress| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none() && selector.selects(row);
+        folded.retain(|row, _| ordinary(row));
+        parent.drop_masked_armings(roots, &mut folded).await?;
+        let mut before = parent.all_slots(roots).await?;
+        before.retain(|row, _| ordinary(row));
+        let restored = reconcile_restored_slots(folded, &before, cut.system_time, marker, cut.basis.position(), witnessed_upper);
+        if restored.is_empty() { return Ok(acc); }
+        self.stage_rows(acc, restored).await
     }
 
     pub async fn stage_fire(&self, roots: RowDeadlineRoots, row: RowAddress, role: &str, event_id: Uuid, witnessed_micros: i64)
@@ -1256,5 +1323,72 @@ mod tests {
         assert_eq!(restored[&row].get("later"), Some(Slot::Armed(later)));
         let (_, restored_again) = destination.stage_rewind(rewound, folded, cut, 9, Timestamp(50)).await.unwrap();
         assert_eq!(restored_again, restored);
+    }
+
+    /// SHARD-v2 R60 P1 §4, seam D: a birth from several listings takes each ordinary row's slots from exactly the listing whose
+    /// share holds the row's cell at `u`, the rows at `Cell::Home` from home's listing alone, every row rewound to exactly the
+    /// cut. GUESSED fixture: the cell of a row is read off a map the test builds, standing in for the child's typed locator.
+    #[tokio::test]
+    async fn a_birth_takes_each_row_s_slots_from_the_listing_whose_share_holds_its_cell() {
+        use rtdb_value::cell::{Cell, CellMask, CellRange};
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 20);
+        let pool = Pool::new("pool");
+        let home = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(1)));
+        let shard = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(2)));
+        let child = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(3)));
+        let (low, high, unplaced) = (row(b"low"), row(b"high"), row(b"unplaced"));
+        let cells = BTreeMap::from([(low.clone(), Cell::At(5)), (high.clone(), Cell::At(1 << 63)), (unplaced.clone(), Cell::Home)]);
+        let cell_of = |row: &RowAddress| cells.get(row).copied().unwrap_or(Cell::Home);
+        let armed = |event: u128| Armed { at_micros: 1_000_000, event_id: Uuid::from_u128(event) };
+        let slots = |event: u128| {
+            let mut slots = Slots::default();
+            slots.edit("expire", Edit::Set { at_micros: 1_000_000 }, || Uuid::from_u128(event)).unwrap();
+            slots
+        };
+        // Both listings hold a slot of every row: a giver keeps stale slots of the cells it gave away.
+        let stale = BTreeMap::from([(low.clone(), slots(1)), (high.clone(), slots(2)), (unplaced.clone(), slots(3))]);
+        let home_roots = home.stage_rows(RowDeadlineRoots::default(), stale.clone()).await.unwrap();
+        let shard_roots = shard.stage_rows(RowDeadlineRoots::default(), stale).await.unwrap();
+        let folded = BTreeMap::from([
+            (low.clone(), BTreeMap::from([("expire".to_owned(), armed(1))])),
+            (high.clone(), BTreeMap::from([("expire".to_owned(), armed(2))])),
+            (unplaced.clone(), BTreeMap::from([("expire".to_owned(), armed(3))])),
+        ]);
+        let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([3; 16], 7), system_time: Timestamp(10) };
+        let upper = CellMask::of([CellRange::new(1 << 63, None).unwrap()]);
+        let lower = CellMask::all().minus(&upper);
+        let home_share = RowSelector::Cells { ranges: &lower, home: true, cell_of: &cell_of };
+        let shard_share = RowSelector::Cells { ranges: &upper, home: false, cell_of: &cell_of };
+        assert!(home_share.selects(&low) && home_share.selects(&unplaced) && !home_share.selects(&high));
+        assert!(shard_share.selects(&high) && !shard_share.selects(&unplaced), "a row at Home is home's alone");
+
+        let acc = child.stage_fork_row_deadlines_into(
+            RowDeadlineRoots::default(), &home, home_roots, folded.clone(), cut, 9, Timestamp(0), &home_share,
+        ).await.unwrap();
+        let acc = child.stage_fork_row_deadlines_into(acc, &shard, shard_roots, folded, cut, 9, Timestamp(0), &shard_share).await.unwrap();
+        let inherited = child.all_slots(acc).await.unwrap();
+        assert_eq!(inherited.keys().cloned().collect::<BTreeSet<_>>(), [low.clone(), high.clone(), unplaced.clone()].into(),
+            "every row's slots are inherited once");
+        for (row, event) in [(&low, 1), (&high, 2), (&unplaced, 3)] {
+            assert_eq!(inherited[row].get("expire"), Some(Slot::Armed(armed(event))), "{row:?} is as it stood at the cut");
+        }
+    }
+
+    /// SHARD-v2 R60 P1 §4: a row armed above the cut is in no folded state at the cut, so the birth drops its slot, whichever
+    /// listing held it.
+    #[tokio::test]
+    async fn a_birth_rewinds_a_listing_s_slots_to_the_cut() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 20);
+        let pool = Pool::new("pool");
+        let parent = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(1)));
+        let child = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(2)));
+        let mut late = Slots::default();
+        late.edit("expire", Edit::Set { at_micros: 50 }, || Uuid::from_u128(1)).unwrap();
+        let roots = parent.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row(b"late"), late)])).await.unwrap();
+        let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([2; 16], 4), system_time: Timestamp(10) };
+        let born = child.stage_fork_row_deadlines(&parent, roots, BTreeMap::new(), cut, 9, Timestamp(0)).await.unwrap();
+        assert!(child.all_slots(born).await.unwrap().is_empty(), "a deadline armed above the cut is not inherited");
     }
 }

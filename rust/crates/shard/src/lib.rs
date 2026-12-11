@@ -140,7 +140,7 @@ pub use fork::{FORK_UNFLUSHED, child_catalog, restore, roots_for_fork, shards_to
 pub use home_loss::{CarriedHold, HomeLossPlan, Survivor};
 pub use read::{
     FreshRead, GrantRequested, HomeRegistration, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardHead, ShardProgress, ShardReader, ShardReads, DeadlineHolders, DeadlineOwner,
-    deadline_owner_in, fresh_across, reaction_holders_in, retired_below,
+    BirthCellOf, birth_cell_of, deadline_owner_in, deadline_owner_in_at, fresh_across, reaction_holders_in, reaction_holders_in_at, retired_below,
 };
 pub use certified::CertifiedRounds;
 pub use change_scan::{Access, AddressEvents, EventAddress, Marker, address_events, admits_historical, admits_reader, EventPosition, MergedPage, OwnerPage, PageLimits, ScanEvent, historical_owners, merge as merge_change_pages, scan_historical_owner as scan_historical_change_owner, scan_owner as scan_change_owner};
