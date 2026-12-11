@@ -95,7 +95,7 @@
         "a job that removes closed units ranks as an erasure, ahead of compaction (K11)": "if\\ self\\.absorbs_erase\\.is_some\\(\\)\\ \\|\\|\\ self\\.purge\\.is_some\\(\\)\\ \\{\\ JobRank::Erasure\\ \\}",
         "removal jobs are offered earliest rewrite deadline first (K11)": "jobs\\.sort_by_key\\(\\|job\\|\\ \\(job\\.rank\\(indexed\\.contains\\(\\&job\\.table\\)\\),\\ job\\.purge\\)\\);",
         "a reprioritized removal offers only its own jobs (K11)": "if\\ exclusive\\ \\&\\&\\ jobs\\.iter\\(\\)\\.any\\(\\|job\\|\\ job\\.purge\\.is_some\\(\\)\\)\\ \\{",
-        "a tainted file is rewritten for its closed units only under the erase witness (K11)": "\\(witness\\.is_some\\(\\)\\ \\|\\|\\ !\\*tainted\\)",
+        "a tainted file is rewritten for its closed units only under the erase witness (K11)": "\\(witness\\.is_some\\(\\)\\ \\|\\|\\ !file\\.tainted\\)",
         "a file in a compaction job inherits that job's removal deadline instead of a rewrite of its own (K11)": "let\\ taken:\\ BTreeSet<ObjectName>\\ =\\ jobs\\[planned\\.\\.\\]\\.iter\\(\\)\\.flat_map\\(CompactionJob::names\\)\\.collect\\(\\);"
       }
     },

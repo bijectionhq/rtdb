@@ -14,7 +14,7 @@
         "rust/crates/maintenance/src/jobs/dispatch.rs"
       ],
       "require": {
-        "a job pass plans at every shard root running under the writer, after home's (SHARD-v2 §2, §5.1 K11)": "let mut decisions = self\\.pass_at\\(db_id, db_writer, root, cancellation\\)\\.await\\?;\\s*for owned in db_writer\\.owner_roots\\(\\)\\.await \\{",
+        "a job pass plans at every shard root running under the writer, after home's (SHARD-v2 §2, §5.1 K11)": "let mut decisions = self\\.pass_at\\(db_id, db_writer, root, cancellation\\)\\.await\\?;\\s*for owned in db_writer\\.owner_roots\\(\\)\\.await\\? \\{\\s*if cancellation\\.is_cancelled\\(\\) \\{ break; \\}\\s*match self\\.pass_at\\(db_id, db_writer, owned, cancellation\\)\\.await",
         "a built job is published against the root it was planned at (SHARD-v2 §2)": "db_writer\\.publish_job\\(&request\\.root, record, request\\.ledger\\.clone\\(\\)\\)"
       }
     },
