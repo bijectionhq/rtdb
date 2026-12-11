@@ -271,7 +271,24 @@ mod restore_tests {
         let expected = prost::encoding::message::encoded_len(3, &scope) + prost::encoding::message::encoded_len(4, &scope);
         assert_eq!(done.encoded_len(), expected);
         let read = proto::RestoreDone::decode(done.encode_to_vec().as_slice()).unwrap();
-        assert!(read.cut.is_none() && read.undone.is_none() && read.cause.is_empty());
+        assert!(read.cut.is_none() && read.undone.is_none() && read.cause.is_empty() && read.marker_home_lsn.is_none());
+    }
+
+    #[test]
+    fn a_sharded_restore_receipt_carries_a_version_cut_and_a_home_lsn() {
+        use prost::Message as _;
+
+        let cut = proto::Cut { database_id: vec![1; 16].into(), position: 40, time_micros: Some(12) };
+        let done = proto::RestoreDone {
+            cut: Some(cut.clone()),
+            undone: Some(proto::RestoreUndone { after: 40, through: 52, owners: vec![0, 2] }),
+            marker_home_lsn: Some(15),
+            ..Default::default()
+        };
+        let read = proto::RestoreDone::decode(done.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(read.cut, Some(cut));
+        assert_eq!(read.marker_home_lsn, Some(15));
+        assert_eq!(read.undone.unwrap().through, 52);
     }
 
     #[test]

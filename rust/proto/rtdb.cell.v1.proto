@@ -1134,6 +1134,8 @@ message RestoreDone {
   RestoreUndone undone = 8;
   // Every cause of the one procedure that fixed the cut, in the order they joined it.
   repeated RestoreCause cause = 9;
+  // The committed marker's physical home LSN. Present with the sharded cut and undone interval.
+  optional uint64 marker_home_lsn = 10;
 }
 
 // The versions (after, through] of the line a restore in place undid, and the shards whose stream held one of them.

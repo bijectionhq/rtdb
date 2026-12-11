@@ -563,6 +563,9 @@ pub struct RestoreReceipt {
     /// durable frontier and successor. Empty, and absent, at one shard.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cause: Vec<rtdb_history::lineage::Cause>,
+    /// Physical LSN of the committed home marker of a restore of shards.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marker_home_lsn: Option<rtdb_value::coord::Lsn>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2258,7 +2261,7 @@ mod tests {
             pool: Pool::new("p1"),
             cell: Cell::new("c1"),
         };
-        RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None, cut: None, undone: None, cause: Vec::new() }
+        RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None, cut: None, undone: None, cause: Vec::new(), marker_home_lsn: None }
     }
 
     #[test]
@@ -2276,6 +2279,7 @@ mod tests {
     fn a_receipt_of_a_restore_of_shards_names_its_cut_its_undone_interval_and_every_cause() {
         let receipt = RestoreReceipt {
             cut: Some(LossCut { version: 40, time_micros: Some(7) }),
+            marker_home_lsn: Some(rtdb_value::coord::Lsn(15)),
             undone: Some(UndoneInterval { after: 40, through: 52, owners: vec![0, 2] }),
             cause: vec![rtdb_history::lineage::Cause::OwnerLost {
                 shard: 2, lost: Uuid::from_u128(5), successor: Uuid::from_u128(6), frontier: 40,

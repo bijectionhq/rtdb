@@ -2969,6 +2969,7 @@
    "rtdb.cell.v1.RestoreDone.cut_evidence=5",
    "rtdb.cell.v1.RestoreDone.kept_database_id=2",
    "rtdb.cell.v1.RestoreDone.marker_evidence=6",
+   "rtdb.cell.v1.RestoreDone.marker_home_lsn=10",
    "rtdb.cell.v1.RestoreDone.predecessor=3",
    "rtdb.cell.v1.RestoreDone.restored=1",
    "rtdb.cell.v1.RestoreDone.successor=4",

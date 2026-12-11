@@ -6,6 +6,8 @@
 -- The history kernel supplies fork selection, feed pin policy and physical erasure time bounds to both the durable fold and the portable typed engine.
 -- Exact evidence for a surviving restore cut opens a frame at its signed batch position.
 -- Its authenticated frame coordinates yield the cut version, and its hiding digest matches the receipt's digest.
+-- A sharded restore receipt publishes the selected version cut and the physical home log position of its committed marker.
+-- Its undone interval uses versions at both ends.
 -- It also supplies their shared row-deadline slot transitions, restore reconciliation and fired-index keys.
 -- Reconstructing slots orders their arms and removals by commit version when system times tie.
 -- A removal within the arming commit takes effect before that commit's arms.

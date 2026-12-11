@@ -527,6 +527,7 @@ impl LifecycleApi {
                     cut_evidence,
                     marker_evidence,
                     kept_database_id: kept.map(wire),
+                    marker_home_lsn: receipt.marker_home_lsn.map(|at| at.0),
                     predecessor: Some(scope_proto(&receipt.predecessor)),
                     successor: Some(scope_proto(&receipt.successor)),
                     cut,

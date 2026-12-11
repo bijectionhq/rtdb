@@ -83,6 +83,7 @@ impl LifecycleActs {
             cut: restored.cut.map(|(cut, time)| crate::records::LossCut { version: cut.0, time_micros: Some(time.0) }),
             undone: restored.undone.map(|(after, through, owners)| crate::records::UndoneInterval { after: after.0, through: through.0, owners }),
             cause: restored.causes,
+            marker_home_lsn: restored.marker.map(|marker| rtdb_value::coord::Lsn(marker.0)),
         };
         Ok(LifecycleOutcome::Restored {
             database: db,

@@ -149,6 +149,7 @@ impl HeadAuthority for FakeHeads {
                     cut: None,
                     undone: None,
                     cause: Vec::new(),
+                    marker_home_lsn: None,
                 };
                 self.restores.lock().insert((db, retry_digest), (kept, receipt));
             }

@@ -46,6 +46,8 @@ Restore links and undone intervals use versions.
 Each signed marker frame binds its version to its home LSN, which identifies the opened incarnation in named Heads and the floor inventory.
 The retained restore index resolves the previous marker version to an LSN, where the reader verifies the predecessor's signed opening against both coordinates.
 The index outlives the floor so the first retired incarnation in retained history still has a physical identity when its opening precedes the floor.
+`RestoreDone.cut` names the selected version of a sharded rewind, and `RestoreDone.marker_home_lsn` names its committed frame.
+`RestoreDone.undone` stays in version coordinates.
 A restore by time selects the last surviving version at or before the requested time, including versions that share the inherited floor's timestamp.
 For a scoped rewind to an Exact cut, the restore proof carries the signed batch and a position-bound frame opening.
 Replay and the cell wire verifier authenticate the opening, derive the cut version from the signed frame coordinates and check its hiding digest.
