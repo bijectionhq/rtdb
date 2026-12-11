@@ -21,7 +21,7 @@
         "rust/crates/adapter-api/src/typed.rs"
       ],
       "require": {
-        "a sliced declaration cannot fall through to ordinary typed placement (tenancy \u00a7A.1)": "pub fn definition\\(def: &proto::TableDef\\)[^\\n]*\\n[^\\n]*\\n\\s*if def\\.place_by\\.as_ref\\(\\)\\.is_some_and\\(\\|placement\\| \\{\\s*placement\\.slice != proto::table_def::place_by::Slice::Row as i32 \\|\\| placement\\.tenancy_namespace\\.is_some\\(\\)\\s*\\}\\) \\{\\s*return Err\\(invalid\\(\"Sliced placement requires durable sliced table declarations\"\\)\\);"
+        "a sliced declaration cannot fall through to ordinary typed placement (tenancy §A.1)": "pub fn definition\\(def: &proto::TableDef\\)[^\\n]*\\n[^\\n]*\\n\\s*if def\\.place_by\\.as_ref\\(\\)\\.is_some_and\\(\\|placement\\| \\{\\s*placement\\.slice != proto::table_def::place_by::Slice::Row as i32 \\|\\| placement\\.tenancy_namespace\\.is_some\\(\\)\\s*\\}\\) \\{\\s*return Err\\(invalid\\(\"Sliced placement requires durable sliced table declarations\"\\)\\);"
       }
     },
     {
@@ -130,6 +130,22 @@
       ],
       "require": {
         "SL3 compaction declares digest remainders in its spill and final layout": "if self\\.include_key_checks \\{ fields\\.push\\(Arc::new\\(key_check_field\\(\\)\\)\\); \\}[\\s\\S]*?let include_key_checks = inputs\\.iter\\(\\)\\.any\\(\\|input\\| input\\.data\\.reader\\.schema\\(\\)\\.index_of\\(KEY_CHECK_FIELD\\)\\.is_ok\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "SL3 the ordered lookup reads retained tombstones before visibility masking": "async fn point_key_check\\([^\\n]*\\n\\s*let mut latest = None;\\s*let mut consider = \\|event: StoredEvent\\| \\{\\s*if self\\.admits\\(&event\\) \\{\\s*note_key_check\\(&mut latest, event\\.header\\(\\), event\\.key_check\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "SL3 the retained check rejects a different digest and distinguishes an unchecked row from vacancy": "Self::Vacant => Ok\\(\\(\\)\\),\\s*Self::Checked\\(held\\) if held == proposed => Ok\\(\\(\\)\\),\\s*Self::Checked\\(_\\) => Err\\(Anomaly::from_code\\(crate::errors::IID_COLLISION,[\\s\\S]*?Self::Unchecked => Err\\("
       }
     }
   ]

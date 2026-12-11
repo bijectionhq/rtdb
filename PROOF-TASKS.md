@@ -3990,6 +3990,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: §5.0, SHARD-v2 R60 P1 §4 and RV2, R87 X0 CUT-T, `spec/shard.allium` and `spec/history.allium`.
 - mutation-controls: `birth-root-coordinates` rejects both log-position bounds, home's head time, a listings-only maximum and a misaligned single-root delegation.
 
+## Custody tenancy SL3 ordered identity lookup
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/persisted/read_set.rs`, `rust/crates/shard/src/owner/writer/cross.rs`, `spec/shard.allium`.
+- obligation: Route the check to the IID owner at the predecessor and compare the retained digest independently of the visible row operation.
+- maps-to: NOTE-rev3 §A.1 and §R4.2, SL3.
+- mutation-controls: check puts only, or accept a digest different from the one at the retained IID.
+
 ## Custody tenancy lazy sections and retained editions
 
 - status: todo

@@ -97,7 +97,7 @@ pub(in crate) fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: Shar
     for key in keys {
         let shards: Vec<ShardId> = match &key {
             // Row-scoped (SHARD-v2 R57 §3): a point lies at its iid's cell, which one owner holds.
-            ReadKey::Point { table, iid } if placed(table) => vec![placement.owner(rtdb_value::cell::Cell::At(iid.cell())).shard],
+            ReadKey::Point { table, iid } | ReadKey::PointKeyCheck { table, iid } if placed(table) => vec![placement.owner(rtdb_value::cell::Cell::At(iid.cell())).shard],
             // An escrowed bound's block lies at the shard its key names, routed by no placement (SHARD-v2 R59): it is read at this
             // shard and, in a cross-shard transaction, at every participant, each answering its own.
             ReadKey::Point { table, .. } if *table == blocks => local.iter().copied().chain([own]).collect(),
@@ -120,7 +120,7 @@ pub(in crate) fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: Shar
             ReadKey::Marker { cell, .. } => vec![placement.owner(*cell).shard],
             ReadKey::CutTime { .. } => every.iter().copied().collect(),
             ReadKey::BatchTime { .. } => vec![own],
-            ReadKey::Point { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. } | ReadKey::Count { .. } | ReadKey::Coverage { .. } =>
+            ReadKey::Point { .. } | ReadKey::PointKeyCheck { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. } | ReadKey::Count { .. } | ReadKey::Coverage { .. } =>
                 vec![placement.owner(rtdb_value::cell::Cell::Home).shard],
         };
         for shard in shards {
@@ -138,7 +138,7 @@ pub(in crate) fn require_peers_for(head: &HeadState, keys: &BTreeSet<ReadKey>, o
     let deadlines = rtdb_fold_persisted::row_deadlines::row_deadlines_table();
     let placed = |table: &rtdb_value::id::TableRef| !head.snapshot().placement(table).is_home() || *table == deadlines;
     let reaches_placed = |key: &ReadKey| match key {
-        ReadKey::Point { table, .. } | ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. }
+        ReadKey::Point { table, .. } | ReadKey::PointKeyCheck { table, .. } | ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. }
         | ReadKey::Coverage { table, .. } => placed(table),
         ReadKey::Receipt { anchor, .. } => !matches!(anchor, rtdb_value::id::Place::Home),
         ReadKey::CutTime { .. } => true,

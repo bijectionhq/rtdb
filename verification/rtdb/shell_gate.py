@@ -16370,6 +16370,15 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("tenancy", law, original, mutants)
 
+    def test_sliced_key_check_uses_retained_events_including_tombstones(self):
+        for law, original, mutant in (
+            ('SL3 the ordered lookup reads retained tombstones before visibility masking',
+             'if self.admits(&event) {\n                note_key_check(&mut latest, event.header(), event.key_check)?;', 'if self.admits(&event) && matches!(event.operation, StoredOperation::Put(_)) {\n                note_key_check(&mut latest, event.header(), event.key_check)?;'),
+            ('SL3 the retained check rejects a different digest and distinguishes an unchecked row from vacancy',
+             'Self::Checked(held) if held == proposed => Ok(()),', 'Self::Checked(_) => Ok(()),'),
+        ):
+            self.check_rejected_replacements("sliced-places", law, original, (mutant,))
+
     def test_sliced_event_rebuilds_keep_key_checks(self):
         for law, original, mutant in (
             ('SL3 rebuilds every checked event with its original digest remainder',

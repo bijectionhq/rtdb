@@ -29,6 +29,8 @@ use tokio_util::sync::CancellationToken;
 pub enum ReadKey {
     /// Every version of one entity.
     Point { table: TableRef, iid: Iid },
+    /// The newest retained event's sliced row check, independent of visibility or event operation.
+    PointKeyCheck { table: TableRef, iid: Iid },
     /// Every version of the entities whose `_id` key lies in `lo..hi`; an empty `hi` leaves the range unbounded above.
     Range { table: TableRef, lo: Vec<u8>, hi: Vec<u8> },
     /// The visible versions of the entities whose binary `_id` key lies in `lo..hi`, walked through the ordered key
@@ -62,7 +64,7 @@ impl ReadKey {
     /// The table whose files the key reads; `None` for an anchor or a marker, which read the owner's fold state alone.
     pub fn table(&self) -> Option<TableRef> {
         match self {
-            Self::Point { table, .. } | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. } | Self::Coverage { table, .. } => Some(table.clone()),
+            Self::Point { table, .. } | Self::PointKeyCheck { table, .. } | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. } | Self::Coverage { table, .. } => Some(table.clone()),
             Self::Receipt { .. } => Some(receipts_table()),
             Self::BatchTime { .. } | Self::CutTime { .. } => Some(batches_table()),
             Self::Anchor { .. } | Self::Marker { .. } => None,
@@ -138,11 +140,33 @@ impl ReceiptRead {
     fn visible(&self) -> Option<&StructFields<Value>> { visible_at(&self.events, self.at) }
 }
 
+/// The physical identity at a sliced IID. A missing check on a retained event is distinct from vacancy.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RetainedKeyCheck {
+    Vacant,
+    Checked([u8; rtdb_format::event::KEY_CHECK_WIDTH]),
+    Unchecked,
+}
+
+impl RetainedKeyCheck {
+    pub fn require(self, proposed: [u8; rtdb_format::event::KEY_CHECK_WIDTH]) -> Result<()> {
+        match self {
+            Self::Vacant => Ok(()),
+            Self::Checked(held) if held == proposed => Ok(()),
+            Self::Checked(_) => Err(Anomaly::from_code(crate::errors::IID_COLLISION,
+                "A retained version at the sliced IID has a different keyed digest")),
+            Self::Unchecked => Err(Anomaly::from_code(crate::errors::INVALID_SLICED_KEY_CHECK,
+                "A retained sliced row has no keyed digest remainder")),
+        }
+    }
+}
+
 /// What a resolve reads, fetched at one cut and charged to the batch's admission until it is applied.
 #[derive(Clone, Debug)]
 pub struct ReadSet {
     cut: Cut,
     points: BTreeMap<(TableRef, Iid), Vec<StoredEvent>>,
+    key_checks: BTreeMap<(TableRef, Iid), RetainedKeyCheck>,
     ranges: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
     seeks: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
     counts: BTreeMap<(TableRef, CountRange), u64>,
@@ -166,7 +190,7 @@ pub struct ReadSet {
 
 impl ReadSet {
     fn new(cut: Cut) -> Self {
-        Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), receipts: BTreeMap::new(),
+        Self { cut, points: BTreeMap::new(), key_checks: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), receipts: BTreeMap::new(),
             batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), coverages: BTreeMap::new(), anchors: BTreeMap::new(),
             markers: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, across: None, bytes: 0,
             clearance: BTreeMap::new(), clearance_seeds: BTreeMap::new() }
@@ -258,6 +282,7 @@ impl ReadSet {
     pub fn contains(&self, key: &ReadKey) -> bool {
         match key {
             ReadKey::Point { table, iid } => self.points.contains_key(&(table.clone(), *iid)),
+            ReadKey::PointKeyCheck { table, iid } => self.key_checks.contains_key(&(table.clone(), *iid)),
             ReadKey::Range { table, lo, hi } => self.ranges.contains_key(&(table.clone(), lo.clone(), hi.clone())),
             ReadKey::Seek { table, lo, hi } => self.seeks.contains_key(&(table.clone(), lo.clone(), hi.clone())),
             ReadKey::Count { table, range } => {
@@ -293,6 +318,7 @@ impl ReadSet {
             return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "A read round was fetched at a different cut"));
         }
         self.points.extend(other.points);
+        self.key_checks.extend(other.key_checks);
         self.ranges.extend(other.ranges);
         self.seeks.extend(other.seeks);
         self.counts.extend(other.counts);
@@ -316,6 +342,12 @@ impl ReadSet {
     /// largest group cannot be summed shard by shard, so a second shard's is refused. A cut time is each shard's newest
     /// batch at or below the position, and the database's is the newest of them (V1: a later version took a later time).
     pub fn adopt(&mut self, other: ReadSet) -> Result<()> {
+        for (key, check) in other.key_checks {
+            if self.key_checks.get(&key).is_some_and(|held| *held != check) {
+                return Err(Anomaly::from_code(crate::errors::INVALID_SLICED_KEY_CHECK, "Owners disagreed on a retained row check at the ordered cut"));
+            }
+            self.key_checks.insert(key, check);
+        }
         for (key, events) in other.points {
             let kept = self.points.entry(key).or_default();
             if kept.is_empty() { *kept = events; }
@@ -420,6 +452,10 @@ impl ReadSet {
     }
 
     /// Every event of the entity `iid` in `table`, newest first.
+    pub fn retained_key_check(&self, table: &TableRef, iid: Iid) -> Result<RetainedKeyCheck> {
+        self.key_checks.get(&(table.clone(), iid)).copied().ok_or_else(miss)
+    }
+
     pub fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
         self.points.get(&(table.clone(), iid)).map(Vec::as_slice).ok_or_else(miss)
     }
@@ -550,6 +586,11 @@ impl ReadSet {
                 touched.insert(ReadKey::Point { table: table.clone(), iid: *iid });
             }
         }
+        for (table, iid) in self.key_checks.keys() {
+            if written.iter().any(|write| write.meets_row(table, *iid)) {
+                touched.insert(ReadKey::PointKeyCheck { table: table.clone(), iid: *iid });
+            }
+        }
         for ((table, lo, hi), held) in &self.ranges {
             if written.iter().any(|write| write.meets_range(table, lo, hi, held)) {
                 touched.insert(ReadKey::Range { table: table.clone(), lo: lo.clone(), hi: hi.clone() });
@@ -603,7 +644,7 @@ impl ReadSet {
             ReadKey::Point { table, .. } | ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } => Some(table.clone()),
             ReadKey::Receipt { .. } => Some(receipts_table()),
             ReadKey::Count { .. } | ReadKey::Coverage { .. } | ReadKey::BatchTime { .. } | ReadKey::CutTime { .. }
-            | ReadKey::Anchor { .. } | ReadKey::Marker { .. } => None,
+            | ReadKey::PointKeyCheck { .. } | ReadKey::Anchor { .. } | ReadKey::Marker { .. } => None,
         }).collect();
         let mut events = BTreeMap::<TableRef, Option<Vec<StoredEvent>>>::new();
         for table in named {
@@ -680,7 +721,7 @@ impl ReadSet {
                     residual.insert(key);
                 }
                 // The owner's fold state at the new head: read again (SHARD-v2 §5.1).
-                ReadKey::Anchor { .. } | ReadKey::Marker { .. } => {
+                ReadKey::PointKeyCheck { .. } | ReadKey::Anchor { .. } | ReadKey::Marker { .. } => {
                     residual.insert(key);
                 }
             }
@@ -702,6 +743,7 @@ impl ReadSet {
         }
         self.cut = at;
         self.points.extend(fresh.points);
+        self.key_checks.extend(fresh.key_checks);
         self.ranges.extend(fresh.ranges);
         self.seeks.extend(fresh.seeks);
         self.counts.extend(fresh.counts);
@@ -811,6 +853,11 @@ pub async fn prefetch(
                 for (iid, events) in iids.into_iter().zip(histories) {
                     set.points.insert((table.clone(), iid), events);
                 }
+            }
+            ReadKey::PointKeyCheck { table, iid } => {
+                let check = reader.point_key_check(table, *iid).await?;
+                charge.hold(std::mem::size_of::<(TableRef, Iid, RetainedKeyCheck)>() + table.schema.len() + table.table.len())?;
+                set.key_checks.insert((table.clone(), *iid), check);
             }
             ReadKey::Range { table, lo, hi } => {
                 // Range keys are ordered by table, so one identity scan can
@@ -1737,6 +1784,33 @@ impl<'a> Reader<'a> {
         Ok(events)
     }
 
+    /// Reads the newest exposed physical event at the IID. Visibility masking must never turn it into a vacant IID.
+    async fn point_key_check(&self, table: &TableRef, iid: Iid) -> Result<RetainedKeyCheck> {
+        let mut latest = None;
+        let mut consider = |event: StoredEvent| {
+            if self.admits(&event) {
+                note_key_check(&mut latest, event.header(), event.key_check)?;
+            }
+            Ok(())
+        };
+        for segment in self.snapshot.iter_segments(table) {
+            for source in segment.iid_sources(iid, &self.memory)? {
+                let (_, row) = source?;
+                consider(row.batch.view().read_event_with_put_columns(row.row, Some(&[]))?)?;
+            }
+        }
+        if let Some(entry) = self.snapshot.table_entry(table) {
+            for trie in self.files(table, Some(iid)) {
+                let mut uncapped = |event: StoredEvent| if trie.hides(&event.header()) { Ok(()) } else { consider(event) };
+                super::page_reader::trie_events_in(
+                    self.storage, &self.memory, &self.cancellation, &entry.slug, trie, EventSelection::Span(iid, iid),
+                    Some(&[]), &mut uncapped,
+                ).await?;
+            }
+        }
+        Ok(latest.map_or(RetainedKeyCheck::Vacant, |(_, check)| check))
+    }
+
     /// Multiple point reads of one table share a trie walk and page decoding.
     async fn point_histories(
         &self, table: &TableRef, iids: &[Iid], charge: &mut ChargeEvent<'_>,
@@ -2145,6 +2219,22 @@ fn grow(reservation: &mut Arc<MemoryReservation>, bytes: usize) -> Result<()> {
     Ok(())
 }
 
+fn note_key_check(
+    latest: &mut Option<((Timestamp, i128), RetainedKeyCheck)>, header: rtdb_value::time::EventHeader,
+    key_check: Option<[u8; rtdb_format::event::KEY_CHECK_WIDTH]>,
+) -> Result<()> {
+    let order = header.precedence();
+    let check = key_check.map_or(RetainedKeyCheck::Unchecked, RetainedKeyCheck::Checked);
+    if latest.is_some_and(|(previous, held)| order == previous && check != held) {
+        return Err(Anomaly::from_code(crate::errors::INVALID_SLICED_KEY_CHECK,
+            "Copies of one sliced row version carry different keyed digest remainders"));
+    }
+    if latest.is_none_or(|(previous, _)| order > previous) {
+        *latest = Some((order, check));
+    }
+    Ok(())
+}
+
 fn newest_first(events: &mut [StoredEvent]) {
     let order = |event: &StoredEvent| visible::recency(event.system_from, event.position);
     events.sort_by(|left, right| order(right).cmp(&order(left)));
@@ -2308,6 +2398,28 @@ mod tests {
             system_from: Timestamp(system_from), valid_time: rtdb_value::time::Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(),
             operation: StoredOperation::Put(cells), recency: None,
         }
+    }
+
+    #[test]
+    fn sliced_key_check_compares_the_newest_tombstone_and_erase() -> Result<()> {
+        use rtdb_value::time::EventOp;
+
+        let old = put(1, 10, (0, i64::MAX), StructFields::new()).header();
+        let delete = rtdb_value::time::EventHeader { op: EventOp::Delete, system_from: Timestamp(11), ..old };
+        let erase = rtdb_value::time::EventHeader { op: EventOp::Erase, system_from: Timestamp(12), ..old };
+
+        let mut latest = None;
+        for (header, check) in [(delete, Some([2; 24])), (old, Some([1; 24]))] {
+            note_key_check(&mut latest, header, check)?;
+        }
+        let (_, deletion) = latest.unwrap();
+        assert_eq!(deletion.require([1; 24]).unwrap_err().code, crate::errors::IID_COLLISION);
+        deletion.require([2; 24])?;
+
+        note_key_check(&mut latest, erase, None)?;
+        assert_eq!(latest.unwrap().1.require([2; 24]).unwrap_err().code, crate::errors::INVALID_SLICED_KEY_CHECK);
+        assert!(note_key_check(&mut latest, erase, Some([3; 24])).is_err());
+        Ok(())
     }
 
     #[test]
