@@ -4292,8 +4292,12 @@ class ShellTests(unittest.TestCase):
              ('            self.database.refresh().await?;\n            let writer_epoch',)),
             ("a declared-loss successor of a running database of shards is refused before any read",
              '            if self.database.is_sharded() { self.refuse_sharded("A declared-loss successor")?; }\n', ("",)),
-            ("a parked database's fork and loss successor refuse once its root is loaded and close the opened edge",
-             "        if let Err(refused) = self.refuse_sharded(", ("        if let Ok(()) = self.refuse_sharded(",)),
+            ("a parked database's fork and loss successor are judged once its root is loaded, and a refusal closes the opened edge",
+             "        if let Err(refused) = admit(self) {", ("        if let Ok(()) = admit(self) {",)),
+            ("a parked database's fork refuses a root placing a cell outside home, and its loss successor any database of shards (SHARD-v2 R60 P1 §8)",
+             '|forks| forks.refuse_sharded("A declared-loss successor")', ("|forks| forks.refuse_placed_owners()", "|_| Ok(())")),
+            ("a parked database's fork refuses a root placing a cell outside home, and its loss successor any database of shards (SHARD-v2 R60 P1 §8)",
+             "self.fork_over(root, child, from, |forks| forks.refuse_placed_owners())", ("self.fork_over(root, child, from, |_| Ok(()))",)),
             ("an awake restore of a running database of shards goes through the shard runtime's restore, and one loaded with a placement is refused, before it reads the head (SHARD-v2 R60 §4)",
              "        if self.database.is_sharded() {\n            let plane = self.database.plane();",
              ("        if false {\n            let plane = self.database.plane();",)),
@@ -4493,30 +4497,66 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
-    def test_a_fork_child_lists_each_root_filtered_by_the_placement_and_reaching_the_fork(self):
-        """R60 P1, §8: the child's catalog lists each root over the ranges its shard holds in P*, every placed shard reaches c."""
+    def test_a_fork_child_composes_every_owner_s_root_at_its_share(self):
+        """R60 P1 §4, §8: the child's catalog composes home's image with every P* owner's root at its cells at u = w; N = 1 is today's."""
         shell = "shard-fork-child"
         for law, original, replacements in (
-            ("R60 P1: a fork child lists each root only over the ranges its shard holds in P*, and a root of a shard P* does not place is not listed",
-             ".filter_map(|root| placed.get(&root.shard).and_then(|held| filtered_root(root, held)))",
-             (".cloned()", ".filter_map(|root| placed.get(&root.shard).map(|_| root.clone()))")),
-            ("R60 P1: each place of a listed root is cut to its overlap with a range its shard holds",
-             "let (from, to) = (start.max(held_start), end.min(held_end));",
-             ("let (from, to) = (start, end);", "let (from, to) = (start.min(held_start), end.max(held_end));")),
-            ("R60 P1: every shard P* places lists a root at or above the fork's version, or the fork is refused",
-             "find(|&&shard| !listed.iter().any(|root| root.shard == shard && root.frontier >= c))",
-             ("find(|&&shard| !listed.iter().any(|root| root.shard == shard))", "find(|&&shard| !listed.iter().any(|root| root.frontier >= c))")),
-            ("R60 P1: every shard P* places lists a root at or above the fork's version, or the fork is refused",
-             "return Err(Anomaly::from_code(crate::errors::FORK_UNFLUSHED,", ("return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,",)),
-            ("R60 §8: with no root to list and nothing placed, the child's catalog is the parent's image byte for byte",
-             "if roots.is_empty() && placed.is_empty() && parent.places().is_none() && parent.shard_roots().is_empty() {",
-             ("if false {", "if roots.is_empty() && placed.is_empty() {")),
-            ("R60 P1: the child is born at one shard, owning every place",
-             "parent.with_places(None)?.with_shard_roots(listed)", ("parent.with_shard_roots(listed)", "parent.with_places(None)?.with_shard_roots(roots)")),
-            ("R60 P1: a fork's P* names every shard other than home that holds a range in the current placement",
-             ".filter(|(_, ranges)| !ranges.is_empty())", ("",)),
-            ("R60 P1: an awake fork's child catalog is filtered by the current placement at the fork's version",
-             "&placed_ranges(&self.home.placement()), c)", ("&BTreeMap::new(), c)", "&placed_ranges(&self.home.placement()), Version(0))")),
+            ("R60 P1 §4: the child's catalog composes home's image with every P* owner's root at its share, by owned-cells masks",
+             ".map(|owner| (owner.head.catalog().as_ref(), owner.share.clone()))",
+             (".map(|owner| (owner.head.catalog().as_ref(), CellMask::all()))",)),
+            ("R60 P1 §4: an owner's share is the cells it owns at u = w, the current placement's version",
+             "    let u = placement.version();\n    let mut listings", ("    let u = c.0;\n    let mut listings",)),
+            ("R60 P1 §4: P* names every owner other than home that holds a cell at u",
+             "for shard in placement.shards().filter(|&shard| shard != ShardId::HOME) {", ("for shard in placement.shards() {",)),
+            ("R60 P1 §4: P* names every owner other than home that holds a cell at u",
+             "        if share.is_empty() {\n            continue;\n        }\n", ("",)),
+            ("R60 P1 §4: every P* owner lists a root at or above its fork frontier, or the fork is refused",
+             "root.shard == shard && root.frontier >= needed)", ("root.shard == shard)", "root.frontier >= needed)")),
+            ("R60 P1 §4: every P* owner lists a root at or above its fork frontier, or the fork is refused",
+             ".ok_or_else(|| Anomaly::from_code(crate::errors::FORK_UNFLUSHED,", (".ok_or_else(|| Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,",)),
+            ("R60 §8: with no owner, no place and no listed root, the child's catalog is the parent's image byte for byte",
+             "if owners.is_empty() && parent.places().is_none() && parent.shard_roots().is_empty() {", ("if false {", "if owners.is_empty() {")),
+            ("R60 P1 §4: an awake fork composes home's head with every P* owner's listed root at one u = w",
+             "birth_listings(&home_head, &self.roots(), &placement, position)", ("birth_listings(&home_head, &[], &placement, position)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
+    def test_a_birth_s_head_meta_is_every_listing_s_at_its_share(self):
+        """SHARD-v2 R60 P1 §4, §6, §8: cap, K-b holder filter, kept counts as of u, grouped residues, purge frontiers, references."""
+        shell = "r60-birth"
+        for law, original, replacements in (
+            ("a birth's composed files all lie under the root it is born on, or the fork is refused (SHARD-v2 R60 P1 §4)",
+             "if composed.cap_floor > at {", ("if false {",)),
+            ("a birth reads every composed file under its cut's cap at the root's position (SHARD-v2 R60 P1 §4)",
+             "base.with_birth_cap(cap)", ("base",)),
+            ("a birth reads every composed file under its cut's cap at the root's position (SHARD-v2 R60 P1 §4)",
+             "let cap = ForkCap { at: at.0,", ("let cap = ForkCap { at: composed.cap_floor.0,",)),
+            ("a listing's kept counts and grouped residues of a place are taken only where it held a cell of the place at u (SHARD-v2 R60 P1 §4, K-b)",
+             "placement.owner_shards(locator.place(table, name)).contains(&shard)", ("true",)),
+            ("a birth's kept counts are every listing's as of u through the cut, its grouped residues start from none and fold every listing's (SHARD-v2 R60 P1 §4, K2)",
+             ".with_birth_kept_counts(&kept, u, through).without_grouped_carries();", (".with_birth_kept_counts(&kept, u, through);",)),
+            ("a birth's kept counts are every listing's as of u through the cut, its grouped residues start from none and fold every listing's (SHARD-v2 R60 P1 §4, K2)",
+             "    for (listing, holds) in &kept {", ("    for (listing, holds) in kept.iter().take(1) {",)),
+            ("a birth's purge frontiers are the lowest of every listing's (SHARD-v2 R60 P1 §4, RE5(b))",
+             "let frontiers: Vec<&DbHead> = kept.iter().map(|(listing, _)| *listing).collect();",
+             ("let frontiers: Vec<&DbHead> = vec![home.meta.as_ref()];",)),
+            ("a birth references every owner database of the parent, current and retired (SHARD-v2 R60 P1 §6)",
+             "owners.current.into_iter().chain(owners.retired).collect()", ("owners.current.into_iter().collect()",)),
+            ("a birth's kept counts sum each listing's partial as of u, never its head view (SHARD-v2 R60 P1 §4, K2)",
+             "listing.kept_carries_as_of(u, through, |table, place| holds(table, place))",
+             ("listing.moved_carries(|table, place| holds(table, place))",)),
+            ("a composed child references every owner database before its catalog is durable (SHARD-v2 R60 P1 §6)",
+             "        rtdb_unit_store::crypt::lineage::reference_owners(store.as_ref(), child, owners).await?;\n", ("",)),
+            ("a composed child is born on its own root at the cut, never on home's root of roots (SHARD-v2 R60 P1 §4)",
+             "shared: Some(CappedFork { owner: child, digest: written.digest, time }),", ("shared: None,",)),
+            ("a parked database forks only once its root places no cell outside home and lists no other owner's root (SHARD-v2 R60 P1 §8)",
+             " || !head.catalog().shard_roots().is_empty() {", (" {",)),
+            ("a parked database forks only once its root places no cell outside home and lists no other owner's root (SHARD-v2 R60 P1 §8)",
+             "shard != rtdb_format::log_record::shard::ShardId::HOME && !placement.ranges_of(shard).is_empty()",
+             ("shard != rtdb_format::log_record::shard::ShardId::HOME",)),
+            ("a fork of a parked database references every owner database its trail names before its child's catalog is durable (SHARD-v2 R60 P1 §6, §8)",
+             "self.database.store.as_ref(), child, owners.current.into_iter().chain(owners.retired),",
+             ("self.database.store.as_ref(), child, owners.current.into_iter(),",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 

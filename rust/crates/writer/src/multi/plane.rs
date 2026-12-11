@@ -277,6 +277,14 @@ pub trait Plane: Send + Sync + 'static {
     /// are in files. Never called at N = 1, where the writer restores its own log.
     async fn restore(&self, core: &mut WriterCore, time: Timestamp, keep_undone: Option<String>) -> Result<super::restore::Restored>;
 
+    /// Composes the birth of the fork child `child` of a database of more than one shard at `from` (SHARD-v2 R60 P1 §4, u = w):
+    /// every owner flushed to its root at or above the cut and its last adopted `Place`, home's root of roots published listing
+    /// them, and the child's head composed from home's image and every owner's root at its share, which
+    /// [`crate::Forks::composed_birth`] writes as the child's own root. Never called at N = 1, where the writer forks its own root.
+    async fn compose_fork(
+        &self, core: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom,
+    ) -> Result<crate::multi::fork::ComposedChild>;
+
     /// A request of the runtime's handle, run between two of the writer's own requests.
     async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer>;
 }
@@ -338,6 +346,9 @@ impl Plane for NoPlane {
         _: Timestamp,
     ) -> Result<rtdb_fold_persisted::catalog::Decision> { Err(unsupported()) }
     async fn restore(&self, _: &mut WriterCore, _: Timestamp, _: Option<String>) -> Result<super::restore::Restored> { Err(unsupported()) }
+    async fn compose_fork(
+        &self, _: &mut WriterCore, _: Uuid, _: rtdb_fold_persisted::persisted::history::ForkFrom,
+    ) -> Result<crate::multi::fork::ComposedChild> { Err(unsupported()) }
     async fn call(&self, _: &mut WriterCore, _: PlaneRequest) -> Result<PlaneAnswer> { Err(unsupported()) }
 }
 

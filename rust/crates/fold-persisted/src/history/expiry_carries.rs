@@ -289,6 +289,15 @@ impl DbHead {
         Ok(next)
     }
 
+    /// This head with no grouped residue: a birth's child at N > 1 (SHARD-v2 R60 P1 §4) starts from none, then folds every
+    /// listing's share in turn ([`Self::with_birth_grouped_carries`]), since its base, home's fork child, holds home's residues of
+    /// every place.
+    pub fn without_grouped_carries(&self) -> Self {
+        let mut next = self.clone();
+        next.index_mut().grouped_expiry_carries = GroupedExpiryCarries::default();
+        next
+    }
+
     /// This head, a birth's child (SHARD-v2 R60 P1 §4, "Other head-meta at birth"), with `listing`'s grouped residues at the
     /// logical places `keep` holds, its share, through `through`, the birth's cut, joined into its own: each admission keeps
     /// its coordinate and origin, and one the child already holds under the same key, another listing's partial of the same

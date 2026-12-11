@@ -9,16 +9,25 @@
 //! - A restore is home's global `Restored` record (V6), which every shard applies before any later version. The procedure that
 //!   leads to it, the pause, the flush, the cut and the census, is [`crate::Sharded`]'s (SHARD-v2 R60 §4).
 //!
-//! - R60 P1: the child lists each root filtered to the ranges its shard holds in `P*`, and every shard `P*` places lists a
-//!   root at or above the fork's version ([`child_catalog`]).
+//! - R60 P1 §4: the child's catalog composes home's image with every `P*` owner's root at one `u = w` by owned-cells masks
+//!   ([`child_catalog`]), lists no shard root, and its head-meta is every listing's at the cut ([`birth_head`]).
 //!
 //! At N = 1 no shard is listed: the child's catalog is home's image as today, and a restore is today's.
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-use rtdb_fold_persisted::{catalog::{BoundedCatalog, ShardRoot}, history::{PlacedRange, PlacementChange, ShardPlacement}};
-use rtdb_value::{error::{Anomaly, Result}, coord::Version};
+use rtdb_format::{log_record::shard::ShardId, trie::TrieConfig};
+use rtdb_fold_persisted::{
+    catalog::{BoundedCatalog, ComposedBirth, ShardRoot, database_id, publish::ForkEdge},
+    head::HeadState,
+    history::{DbHead, PlacementChange, ShardPlacement},
+    live::LiveIndex,
+    meta::{ForkCap, HeadLimits},
+};
+use rtdb_tx::typed::placer::Locator;
+use rtdb_value::{
+    cell::CellMask, coord::{SpaceId, TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, position::{TransactionKey, TxId},
+};
 
 use super::{Bound, Home, ShardFlush, ShardWriter};
 
@@ -69,56 +78,125 @@ pub async fn roots_for_fork(
     Ok(roots)
 }
 
-/// The ranges each shard other than home holds in `placement`: the `P*` a fork at the current placement filters its listed
-/// roots by (R60 P1). Home, and a shard that holds nothing, are not named.
-pub fn placed_ranges(placement: &ShardPlacement) -> BTreeMap<ShardId, Vec<PlacedRange>> {
-    placement.shards()
-        .filter(|&shard| shard != ShardId::HOME)
-        .map(|shard| (shard, placement.ranges_of(shard)))
-        .filter(|(_, ranges)| !ranges.is_empty())
-        .collect()
+/// One listing of a birth at N > 1 other than home's image (SHARD-v2 R60 P1 §4): the root of `shard`, an owner at the birth's
+/// one `u`, installed as its head, and its share, the cells it owns at `u`.
+#[derive(Clone)]
+pub struct OwnerListing {
+    pub shard: ShardId,
+    pub root: ShardRoot,
+    pub head: HeadState,
+    pub share: CellMask,
 }
 
-/// `root` read only over the cells its shard holds in `held` (R60 P1): each of its places cut to its overlap with a range
-/// of `held`, coalesced. `None` where nothing is left, so the root is not listed.
-fn filtered_root(root: &ShardRoot, held: &[PlacedRange]) -> Option<ShardRoot> {
-    let mut cells = Vec::new();
-    for place in &root.places {
-        let Some((start, end)) = place.cell_bounds() else { continue };
-        for range in held {
-            let Some((held_start, held_end)) = range.bounds() else { continue };
-            let (from, to) = (start.max(held_start), end.min(held_end));
-            if u128::from(from) < to {
-                cells.push(PlacedRange::of_cells(from, to));
-            }
+/// The listings of a fork at `c` other than home's image (SHARD-v2 R60 P1 §4, u = w): every owner other than home that holds a
+/// cell at `u`, the version of `placement`, the current one, with the newest of `roots` that reaches its [`fork_frontier`],
+/// installed through `home`, home's head at rest, and its cells at `u` as its share. Refused [`FORK_UNFLUSHED`] where such an owner
+/// lists no root reaching it: a child born short of one would miss that owner's rows below `c`. None at N = 1.
+pub async fn birth_listings(home: &HeadState, roots: &[ShardRoot], placement: &ShardPlacement, c: Version) -> Result<Vec<OwnerListing>> {
+    let u = placement.version();
+    let mut listings = Vec::new();
+    for shard in placement.shards().filter(|&shard| shard != ShardId::HOME) {
+        let share = CellMask::of(placement.cells_of_at(shard, u)?);
+        if share.is_empty() {
+            continue;
         }
+        let needed = fork_frontier(placement, shard, c);
+        let root = roots.iter().filter(|root| root.shard == shard && root.frontier >= needed)
+            .max_by_key(|root| (root.frontier, root.through)).cloned()
+            .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_UNFLUSHED,
+                format!("Shard {} lists no root reaching the fork's version; flush it and fork again", shard.0)))?;
+        let head = home.shard_root_head(&root).await?;
+        listings.push(OwnerListing { shard, root, head, share });
     }
-    let places: Vec<PlaceRange> = PlacedRange::coalesced(&cells).iter()
-        .filter_map(|range| range.bounds().map(|(start, end)| PlaceRange::of_cells(start, end)))
-        .collect();
-    (!places.is_empty()).then(|| ShardRoot { places, ..root.clone() })
+    Ok(listings)
 }
 
-/// The fork child's catalog from `parent`, home's image at the fork's root (R60 P1): born at one shard, owning every
-/// place, and listing each of `roots` filtered to the ranges its shard holds in `placed` (`P*`: [`placed_ranges`] of the
-/// current placement for a fork, the placement at the cut for a loss successor of home). A root whose shard holds nothing
-/// in `P*` is not listed. Every shard `P*` places lists a root at a frontier at or above `c`, or the fork is refused
-/// [`FORK_UNFLUSHED`]: a child born short of one would miss that shard's rows below `c`. With no root to list and nothing
-/// placed, the parent's image as today (N = 1, byte for byte).
-pub fn child_catalog(
-    parent: &BoundedCatalog, roots: Vec<ShardRoot>, placed: &BTreeMap<ShardId, Vec<PlacedRange>>, c: Version,
-) -> Result<BoundedCatalog> {
-    if roots.is_empty() && placed.is_empty() && parent.places().is_none() && parent.shard_roots().is_empty() {
-        return Ok(parent.clone());
+/// The fork child's catalog (SHARD-v2 R60 P1 §4, `compose(Birth)` at one u): `parent`, home's image at the birth's root, composed
+/// with every `P*` owner's root of `owners` at its share ([`BoundedCatalog::compose_birth`]) under the child's id `child` at
+/// `basis`, the root's position. Each file is read at the union of its listings' masks within their shares; the result lists no
+/// shard root, no place and no anchor, and its `cap_floor` is the highest data-through of every file composed. With no owner, no
+/// place and no listed root (N = 1, a parent never placed), the parent's image as today, byte for byte, whose open
+/// re-identifies it as a fork's always does.
+pub async fn child_catalog(parent: &BoundedCatalog, owners: &[OwnerListing], child: SpaceId, basis: Version) -> Result<ComposedBirth> {
+    if owners.is_empty() && parent.places().is_none() && parent.shard_roots().is_empty() {
+        return Ok(ComposedBirth { catalog: parent.clone(), cap_floor: Version(0) });
     }
-    let listed: Vec<ShardRoot> = roots.iter()
-        .filter_map(|root| placed.get(&root.shard).and_then(|held| filtered_root(root, held)))
+    let listed: Vec<(&BoundedCatalog, CellMask)> = owners.iter()
+        .map(|owner| (owner.head.catalog().as_ref(), owner.share.clone()))
         .collect();
-    if let Some(short) = placed.keys().find(|&&shard| !listed.iter().any(|root| root.shard == shard && root.frontier >= c)) {
+    parent.compose_birth(child, basis, &listed).await
+}
+
+/// Whether the listing of `shard` held a cell of the logical place `name` of `table` at `u = w` (SHARD-v2 R60 P1 §4, K-b): one of
+/// the place's owners in `placement`, the current map, located by `locator`. A place at `Home` is home's.
+fn holds_place(placement: &ShardPlacement, locator: &Locator, shard: ShardId, table: &TableRef, name: &[u8]) -> bool {
+    placement.owner_shards(locator.place(table, name)).contains(&shard)
+}
+
+/// What a birth at N > 1 names of its parent (SHARD-v2 R60 P1 §4): the parent database, its root of roots the child is born on, at
+/// `at` with top-page digest `root`, and the cut the child reads it at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BirthPoint {
+    pub parent: uuid::Uuid,
+    pub at: Version,
+    pub root: [u8; 32],
+    pub cut: TimedCut,
+}
+
+/// The fork child's head at birth (SHARD-v2 R60 P1 §4, u = w): the composed catalog [`child_catalog`] answered, re-stamped for
+/// the child as a fork's open stamps home's image, and fold metadata from home's at the cut ([`DbHead::fork_child`]) with:
+///
+/// - the cut's cap at the root's position, which every composed file lies under: `cap_floor` above the root is refused
+///   [`FORK_UNFLUSHED`], since the child's own versions start there and a cap above them would cap the child's own files;
+/// - its kept counts the sum of every listing's partial as of `u` through the cut, each read only at the places it held a
+///   cell of at `u` (K-b); at `u = w` no carry lies above `u`, so the as-of view is the head view;
+/// - its grouped expiry residues every listing's, through the cut, at the places it held at `u`;
+/// - its purge frontiers the lowest each listing records (RE5(b)), which the child's re-purge reads before it serves;
+/// - text epochs, unit scopes, staging and held answers not inherited, as a fork child of one root.
+///
+/// The census is not composed here: the child's census at the cut is rebuilt over this head, reading each file through its
+/// mask, as a capped shared birth rebuilds its own ([`rtdb_writer::Forks::composed_birth`]).
+#[allow(clippy::too_many_arguments)]
+pub fn birth_head(
+    home: &HeadState, owners: &[OwnerListing], composed: ComposedBirth, placement: &ShardPlacement, locator: &Locator,
+    point: BirthPoint, child: uuid::Uuid, limits: HeadLimits,
+) -> Result<HeadState> {
+    let BirthPoint { parent, at, root, cut } = point;
+    if composed.cap_floor > at {
         return Err(Anomaly::from_code(crate::errors::FORK_UNFLUSHED,
-            format!("Shard {} lists no root reaching the fork's version; flush it and fork again", short.0)));
+            "An owner's root holds rows above the parent's root of roots; publish it and fork again"));
     }
-    parent.with_places(None)?.with_shard_roots(listed)
+    let u = Version(placement.version());
+    let edge = ForkEdge { predecessor: database_id(parent), through: at, evidence: root };
+    let base = DbHead::fork_child(&home.meta, *parent.as_bytes(), *child.as_bytes(), at.0, Some(cut), edge, limits)?;
+    let cap = ForkCap { at: at.0, position: cut.basis.position(), system_time: cut.system_time };
+    let through = (cut.system_time, cut.basis.position());
+    let held = |shard: ShardId| move |table: &TableRef, name: &[u8]| holds_place(placement, locator, shard, table, name);
+    let home_holds = held(ShardId::HOME);
+    let owner_holds: Vec<_> = owners.iter().map(|owner| held(owner.shard)).collect();
+    let mut kept: Vec<(&DbHead, &dyn Fn(&TableRef, &[u8]) -> bool)> = Vec::with_capacity(owners.len() + 1);
+    kept.push((home.meta.as_ref(), &home_holds));
+    for (owner, holds) in owners.iter().zip(&owner_holds) {
+        kept.push((owner.head.meta.as_ref(), holds));
+    }
+    let mut meta = base.with_birth_cap(cap).with_birth_kept_counts(&kept, u, through).without_grouped_carries();
+    for (listing, holds) in &kept {
+        meta = meta.with_birth_grouped_carries(listing, |table, name| holds(table, name), cut, u)?;
+    }
+    let frontiers: Vec<&DbHead> = kept.iter().map(|(listing, _)| *listing).collect();
+    let meta = meta.with_birth_purge_frontiers(&frontiers);
+    let catalog = composed.catalog.with_published(home.meta.head().system_time, home.meta.readable_window(), None);
+    let tx_id = i64::try_from(at.0).map(TxId)
+        .map_err(|_| Anomaly::from_code(crate::errors::FORK_UNFLUSHED, "The fork position exceeds the transaction id range"))?;
+    let live = LiveIndex::new(Some(TransactionKey { tx_id, system_time: meta.head().system_time }), TrieConfig::default());
+    HeadState::from_parts(catalog, Arc::new(meta), live, home.snapshot().lineage_keys().clone())
+}
+
+/// The owner databases a birth at N > 1 references (SHARD-v2 R60 P1 §6): every database whose own stream an owner of the parent
+/// writes now and every one that held one and is not yet collected, since a composed file lies in any of them by reference.
+pub fn birth_owner_databases(placement: &ShardPlacement) -> std::collections::BTreeSet<uuid::Uuid> {
+    let owners = placement.owner_databases();
+    owners.current.into_iter().chain(owners.retired).collect()
 }
 
 /// Judges every custody root's reaction state at `cut` before a restore of shards begins its record (SHARD-v2 R73 at N > 1, R60 §4),

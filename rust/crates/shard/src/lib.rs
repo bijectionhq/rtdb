@@ -136,7 +136,10 @@ pub use family::{FamilyClosure, MaskFence, admit_owner};
 pub use kept_owner::{CellOwnerEvidence, InheritedSettlement, settle_inherited, settle_masked_rows};
 pub use exact::{SHARD_EXACT_ROOT_MISSING, fold_exact};
 pub use flush::{ShardFlush, Unpublished, UnpublishedGate};
-pub use fork::{FORK_UNFLUSHED, child_catalog, fork_frontier, restore, roots_for_fork, shards_to_flush};
+pub use fork::{
+    BirthPoint, FORK_UNFLUSHED, OwnerListing, birth_head, birth_listings, birth_owner_databases, child_catalog, fork_frontier, restore,
+    roots_for_fork, shards_to_flush,
+};
 pub use home_loss::{CarriedHold, HomeLossPlan, Survivor};
 pub use read::{
     FreshRead, GrantRequested, HomeRegistration, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardHead, ShardProgress, ShardReader, ShardReads, DeadlineHolders, DeadlineOwner,

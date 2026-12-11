@@ -299,6 +299,12 @@ impl Plane for ShardPlane {
         core.restore_shards(time, keep_undone).await
     }
 
+    async fn compose_fork(
+        &self, core: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom,
+    ) -> Result<rtdb_writer::ComposedChild> {
+        core.shard_fork_birth(child, from).await
+    }
+
     async fn publish_owner_job(
         &self, core: &mut WriterCore, owner: ShardId, request: rtdb_fold_persisted::catalog::PublicationRequest, horizon: Timestamp,
     ) -> Result<rtdb_fold_persisted::catalog::Decision> {

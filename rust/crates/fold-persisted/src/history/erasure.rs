@@ -380,6 +380,24 @@ impl DbHead {
         self.carries_as_of(u.0, Some(through), holds)
     }
 
+    /// A birth's child (SHARD-v2 R60 P1 §4, K2) with its kept counts made the sum over `listings` of each listing's partial as of
+    /// `u` through `through` ([`Self::kept_carries_as_of`]), each listing read only at the places its holder filter names (K-b):
+    /// home's image and every `P*` owner's root, each with whether it held a cell of the place at `u`. The child holds the sum as
+    /// its own, nothing absorbed and nothing superseded, as a fork child of one root holds its parent's as-of view.
+    pub fn with_birth_kept_counts(
+        &self, listings: &[(&DbHead, &dyn Fn(&TableRef, &[u8]) -> bool)], u: Version, through: (Timestamp, u64),
+    ) -> Self {
+        let mut counts = KeptCarries::new();
+        for (listing, holds) in listings {
+            for (key, rows) in listing.kept_carries_as_of(u, through, |table, place| holds(table, place)) {
+                *counts.entry(key).or_default() += rows;
+            }
+        }
+        let mut next = self.clone();
+        next.index_mut().erasure.kept_counts = counts.into_iter().collect();
+        next
+    }
+
     fn carries_as_of(&self, u: u64, through: Option<(Timestamp, u64)>, holds: impl Fn(&TableRef, &[u8]) -> bool) -> KeptCarries {
         let within = |at: &(Timestamp, u64)| through.is_none_or(|through| *at <= through);
         let mut carries: KeptCarries = self.index.erasure.kept_counts.iter()
@@ -752,6 +770,30 @@ mod tests {
         assert_eq!(restored.absorbed_counts, absorbed.erasure().absorbed_counts, "an absorbed partial is durable with its origin");
         assert_eq!(absorbed.moved_carries(everywhere), KeptCarries::from([(at(b"home", 100), 5), (at(b"home", 150), 1)]),
             "a head's carries of a place are its partial, absorbed included");
+    }
+
+    /// SHARD-v2 R60 P1 §4, K2, K-b (unrun; guessed fixture: kept-count entries inserted directly, as the test above does): a birth's
+    /// child holds the sum of every listing's partial as of u, each listing read only at the places its holder filter names, so a
+    /// giver's stale entry of a place it handed away is not counted.
+    #[test]
+    fn a_birth_sums_each_listing_s_partial_at_the_places_it_held() {
+        let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
+        let at = |place: &[u8], time: i64, position: u64| (key.clone(), place.to_vec(), (Timestamp(time), position));
+        let mut home = erase(&DbHead::genesis(INC), 5, 100);
+        home.index_mut().erasure.kept_counts.insert(at(b"p", 100, 0), 2);
+        home.index_mut().erasure.kept_counts.insert(at(b"q", 100, 0), 9);
+        let mut owner = DbHead::genesis(INC);
+        owner.index_mut().erasure.kept_counts.insert(at(b"p", 100, 0), 3);
+        let everywhere = |_: &TableRef, _: &[u8]| true;
+        let only_p = |_: &TableRef, place: &[u8]| place == b"p";
+        let through = (Timestamp::MAX, u64::MAX);
+        let (all, p): (&dyn Fn(&TableRef, &[u8]) -> bool, &dyn Fn(&TableRef, &[u8]) -> bool) = (&everywhere, &only_p);
+        let child = DbHead::genesis(INC).with_birth_kept_counts(&[(&home, all), (&owner, p)], Version(5), through);
+        assert_eq!(child.moved_carries(everywhere), KeptCarries::from([(at(b"p", 100, 0), 5), (at(b"q", 100, 0), 9)]),
+            "a place two listings held sums their partials");
+        let filtered = DbHead::genesis(INC).with_birth_kept_counts(&[(&home, p), (&owner, p)], Version(5), through);
+        assert_eq!(filtered.moved_carries(everywhere), KeptCarries::from([(at(b"p", 100, 0), 5)]),
+            "a listing's entries of a place it did not hold at u are not counted (K-b)");
     }
 
     /// SHARD-v2 R60 P1 K2 (unrun): a receiver that held no cell of the place takes the giver's partial as its own in the head

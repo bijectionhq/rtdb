@@ -1,13 +1,14 @@
 //! SHARD-v2 R60 guard, lifted path by path (UNRUN; the fixtures follow `shard_erase.rs` and are guesses where marked): fork, restore and
 //! declared loss of a database of more than one shard are refused, finally, with `rtdb.shard/restore-unsupported-sharded`,
-//! until R60 wires the real path. At N = 1 the same calls are unchanged.
+//! until R60 wires the real path. At N = 1 the same calls are unchanged. Lifted: the restore in place (R60 §4), an owner's
+//! declared loss (S4), and a fork's birth, composed at one u = w through the shard runtime (R60 P1 §4).
 #![cfg(feature = "hosted")]
 
 mod fixtures;
 
 use std::{num::NonZeroU32, sync::{Arc, atomic::{AtomicI64, Ordering}}};
 
-use rtdb_fold_persisted::persisted::history::ForkFrom;
+use rtdb_fold_persisted::{persisted::history::ForkFrom, placed_roots::{ColdRoot, ForkCut}};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_shard::WriterShards as _;
 use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, PlaceBy, TableDef, TableName}};
@@ -19,6 +20,22 @@ use fixtures::placed_cell::PlacedCell;
 const DATABASE: Uuid = Uuid::from_u128(0x5348_4152_4452_3630);
 const CHILD: Uuid = Uuid::from_u128(0x5348_4152_4452_3631);
 const REFUSED: &str = "rtdb.shard/restore-unsupported-sharded";
+const WINDOW: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// The places shard 1 takes at the split: the second quarter of the cell space.
+fn second_quarter() -> Vec<PlaceRange> {
+    vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]
+}
+
+/// The child's birth root of a fork of a database of shards (SHARD-v2 R60 P1 §4): a capped shared fork at an exact cut, naming a
+/// catalog the child owns, so the child never reads home's root of roots.
+fn assert_composed(image: &rtdb_fold_persisted::placed_roots::ColdImage, child: Uuid) {
+    let ColdRoot::Fork(fork) = image.decode().unwrap() else { panic!("a fork's birth root is a fork root") };
+    assert_eq!(fork.parent, DATABASE);
+    assert!(matches!(fork.cut, ForkCut::Exact { .. }), "a composed birth reads its parent at one exact cut");
+    assert!(fork.filtered.is_none());
+    assert_eq!(fork.shared.as_ref().map(|shared| shared.owner), Some(child), "the child owns the composed catalog it is born on");
+}
 
 fn define() -> adapter::Mutation {
     adapter::Mutation::Define(TableDef {
@@ -70,10 +87,12 @@ async fn fork_restore_and_declared_loss_of_a_database_of_shards_are_refused() {
     writer.refuse_sharded_since(logkeeper_contract::Lsn(durable.through.0)).await.expect("N = 1 has no shard record in its tail");
 
     writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
-    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
-        start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
-    }]).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), second_quarter()).await.unwrap();
 
+    // SHARD-v2 R60 P1 §4: a fork's birth is lifted; it composes at one u = w through the shard runtime. A filtered fork, the
+    // bare fork root, the fork point, the pin and the retained root still read home's root of roots alone, and stay refused.
+    let image = writer.fork_image(CHILD, ForkFrom::Head, None, WINDOW, None, None).await.expect("a fork of a database of shards composes its birth");
+    assert_composed(&image, CHILD);
     refused(writer.fork_root(CHILD, ForkFrom::Head).await);
     refused(writer.fork_point(defined).await);
     // SHARD-v2 R60 §4: a restore in place now runs across every owner. Nothing is later than the definition, so it undoes nothing
@@ -164,4 +183,37 @@ async fn a_declared_owner_loss_restores_the_database_in_place_and_advances_the_i
     assert!(matches!(restored.causes.as_slice(), [rtdb_history::lineage::Cause::OwnerLost { shard: 1, successor: named, .. }] if *named == successor));
     let after = last_marker(&cell).await.expect("the loss's restore publishes its marker");
     assert!(before.is_none_or(|before| after > before), "the incarnation's low word advances");
+}
+
+/// SHARD-v2 R60 P1 §4, §11 "a fork after split, merge and re-split" (UNRUN; fixtures guessed: the split and merge take no write, and
+/// a merged shard's id may be split to again): each birth composes at the current placement, the child born on its own root at an
+/// exact cut, and a repeat at a later placement composes again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fork_after_a_split_a_merge_and_a_re_split_composes_every_owner_at_the_current_placement() {
+    let clock = Arc::new(AtomicI64::new(100));
+    let (_cell, writer, defined) = flushed(&clock).await;
+    writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), second_quarter()).await.unwrap();
+    let split = Uuid::from_u128(0x5348_4152_4452_3640);
+    assert_composed(&writer.fork_image(split, ForkFrom::Head, None, WINDOW, None, None).await.unwrap(), split);
+
+    writer.merge_shard(ShardId(1)).await.unwrap();
+    let merged = Uuid::from_u128(0x5348_4152_4452_3641);
+    assert_composed(&writer.fork_image(merged, ForkFrom::Head, None, WINDOW, None, None).await.unwrap(), merged);
+
+    writer.split_shard(ShardId::HOME, ShardId(2), second_quarter()).await.unwrap();
+    let again = Uuid::from_u128(0x5348_4152_4452_3642);
+    assert_composed(&writer.fork_image(again, ForkFrom::Head, None, WINDOW, None, None).await.unwrap(), again);
+
+    // A cursor at p in [ρ, c]: a fork at the definition's exact time reads it as of that cut, under the cap the composed files lie in.
+    let past = Uuid::from_u128(0x5348_4152_4452_3643);
+    let image = writer.fork_image(past, ForkFrom::AsOf(defined), None, WINDOW, None, None).await.unwrap();
+    let ColdRoot::Fork(fork) = image.decode().unwrap() else { panic!("a fork root") };
+    assert!(matches!(fork.cut, ForkCut::Exact { time, .. } if time <= defined), "the child reads its parent at or below the time asked");
+
+    // A filtered fork of a database of shards reads home's root of roots alone: still refused.
+    let filtered = Uuid::from_u128(0x5348_4152_4452_3644);
+    let filter = rtdb_history::fork_filter::ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), &[1]).unwrap();
+    let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(*DATABASE.as_bytes(), fork.at), system_time: defined };
+    refused(writer.fork_image(filtered, ForkFrom::Head, None, WINDOW, Some((filter, cut)), None).await);
 }

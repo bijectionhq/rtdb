@@ -6,7 +6,32 @@
       ],
       "require": {
         "a fork needs each owner's root at the fork's version or the owner's last adopted Place, whichever is later (SHARD-v2 R60 P1 §4)": "Version\\(placement\\.adopted_places\\(shard\\)\\.max\\(\\)\\.unwrap_or\\(0\\)\\.max\\(c\\.0\\)\\)",
-        "a fork flushes every owner whose listed root is below that frontier, and refuses a flush that falls short of it (SHARD-v2 R60 P1 §4)": "\\.filter\\(\\|\\&shard\\|\\s*!listed\\.iter\\(\\)\\.any\\(\\|root\\|\\s*root\\.shard\\s*==\\s*shard\\s*\\&\\&\\s*root\\.frontier\\s*>=\\s*fork_frontier\\(placement,\\s*shard,\\s*c\\)\\)\\)[\\s\\S]*?let\\s*needed\\s*=\\s*fork_frontier\\(placement,\\s*shard,\\s*c\\);\\s*let\\s*root\\s*=\\s*flush\\.flush\\(writer,\\s*needed\\)\\.await\\?;\\s*if\\s*root\\.shard\\s*!=\\s*shard\\s*\\|\\|\\s*root\\.frontier\\s*<\\s*needed\\s*\\{"
+        "a fork flushes every owner whose listed root is below that frontier, and refuses a flush that falls short of it (SHARD-v2 R60 P1 §4)": "\\.filter\\(\\|\\&shard\\|\\s*!listed\\.iter\\(\\)\\.any\\(\\|root\\|\\s*root\\.shard\\s*==\\s*shard\\s*\\&\\&\\s*root\\.frontier\\s*>=\\s*fork_frontier\\(placement,\\s*shard,\\s*c\\)\\)\\)[\\s\\S]*?let\\s*needed\\s*=\\s*fork_frontier\\(placement,\\s*shard,\\s*c\\);\\s*let\\s*root\\s*=\\s*flush\\.flush\\(writer,\\s*needed\\)\\.await\\?;\\s*if\\s*root\\.shard\\s*!=\\s*shard\\s*\\|\\|\\s*root\\.frontier\\s*<\\s*needed\\s*\\{",
+        "a birth's composed files all lie under the root it is born on, or the fork is refused (SHARD-v2 R60 P1 §4)": "if\\s*composed\\.cap_floor\\s*>\\s*at\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::FORK_UNFLUSHED,",
+        "a birth reads every composed file under its cut's cap at the root's position (SHARD-v2 R60 P1 §4)": "let\\s*cap\\s*=\\s*ForkCap\\s*\\{\\s*at:\\s*at\\.0,\\s*position:\\s*cut\\.basis\\.position\\(\\),\\s*system_time:\\s*cut\\.system_time\\s*\\};[\\s\\S]*?base\\.with_birth_cap\\(cap\\)",
+        "a listing's kept counts and grouped residues of a place are taken only where it held a cell of the place at u (SHARD-v2 R60 P1 §4, K-b)": "fn\\s*holds_place\\(placement:\\s*\\&ShardPlacement,\\s*locator:\\s*\\&Locator,\\s*shard:\\s*ShardId,\\s*table:\\s*\\&TableRef,\\s*name:\\s*\\&\\[u8\\]\\)\\s*\\->\\s*bool\\s*\\{\\s*placement\\.owner_shards\\(locator\\.place\\(table,\\s*name\\)\\)\\.contains\\(\\&shard\\)",
+        "a birth's kept counts are every listing's as of u through the cut, its grouped residues start from none and fold every listing's (SHARD-v2 R60 P1 §4, K2)": "\\.with_birth_kept_counts\\(\\&kept,\\s*u,\\s*through\\)\\.without_grouped_carries\\(\\);\\s*for\\s*\\(listing,\\s*holds\\)\\s*in\\s*\\&kept\\s*\\{\\s*meta\\s*=\\s*meta\\.with_birth_grouped_carries\\(listing,\\s*\\|table,\\s*name\\|\\s*holds\\(table,\\s*name\\),\\s*cut,\\s*u\\)\\?;",
+        "a birth's purge frontiers are the lowest of every listing's (SHARD-v2 R60 P1 §4, RE5(b))": "let\\s*frontiers:\\s*Vec<\\&DbHead>\\s*=\\s*kept\\.iter\\(\\)\\.map\\(\\|\\(listing,\\s*_\\)\\|\\s*\\*listing\\)\\.collect\\(\\);\\s*let\\s*meta\\s*=\\s*meta\\.with_birth_purge_frontiers\\(\\&frontiers\\);",
+        "a birth references every owner database of the parent, current and retired (SHARD-v2 R60 P1 §6)": "owners\\.current\\.into_iter\\(\\)\\.chain\\(owners\\.retired\\)\\.collect\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/erasure.rs"
+      ],
+      "require": {
+        "a birth's kept counts sum each listing's partial as of u, never its head view (SHARD-v2 R60 P1 §4, K2)": "for\\s*\\(key,\\s*rows\\)\\s*in\\s*listing\\.kept_carries_as_of\\(u,\\s*through,\\s*\\|table,\\s*place\\|\\s*holds\\(table,\\s*place\\)\\)\\s*\\{\\s*\\*counts\\.entry\\(key\\)\\.or_default\\(\\)\\s*\\+=\\s*rows;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/fork.rs"
+      ],
+      "require": {
+        "a composed child references every owner database before its catalog is durable (SHARD-v2 R60 P1 §6)": "rtdb_unit_store::crypt::lineage::reference_owners\\(store\\.as_ref\\(\\),\\s*child,\\s*owners\\)\\.await\\?;[\\s\\S]*?let\\s*\\(written,\\s*_\\)\\s*=\\s*write_root\\(\\&head\\.image\\(\\)\\?,\\s*head\\.catalog\\(\\),\\s*rtdb_value::coord::Lsn\\(at\\),\\s*\\&output\\)\\.await\\?;",
+        "a composed child is born on its own root at the cut, never on home's root of roots (SHARD-v2 R60 P1 §4)": "cut:\\s*ForkCut::Exact\\s*\\{\\s*position,\\s*time,\\s*cap:\\s*Some\\(time\\)\\s*\\}[\\s\\S]*?shared:\\s*Some\\(CappedFork\\s*\\{\\s*owner:\\s*child,\\s*digest:\\s*written\\.digest,\\s*time\\s*\\}\\),",
+        "a parked database forks only once its root places no cell outside home and lists no other owner's root (SHARD-v2 R60 P1 §8)": "let\\s*placed\\s*=\\s*placement\\.shards\\(\\)\\.any\\(\\|shard\\|\\s*shard\\s*!=\\s*rtdb_format::log_record::shard::ShardId::HOME\\s*\\&\\&\\s*!placement\\.ranges_of\\(shard\\)\\.is_empty\\(\\)\\);\\s*if\\s*self\\.database\\.is_sharded\\(\\)\\s*\\|\\|\\s*placed\\s*\\|\\|\\s*!head\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\)\\s*\\{",
+        "a fork of a parked database references every owner database its trail names before its child's catalog is durable (SHARD-v2 R60 P1 §6, §8)": "let\\s*owners\\s*=\\s*self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.owner_databases\\(\\);\\s*rtdb_unit_store::crypt::lineage::reference_owners\\(\\s*self\\.database\\.store\\.as_ref\\(\\),\\s*child,\\s*owners\\.current\\.into_iter\\(\\)\\.chain\\(owners\\.retired\\),\\s*\\)\\.await\\?;\\s*if\\s*matches!\\(fork\\.cut,\\s*ForkCut::Head\\)\\s*\\{"
       }
     }
   ]

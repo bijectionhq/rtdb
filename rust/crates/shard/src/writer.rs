@@ -822,6 +822,10 @@ impl ShardWriter {
         self.publish_text_record(&record).await
     }
 
+    /// The locator of this shard's typed places over its head: the place a logical place of a table lies at, as its handoffs
+    /// and a birth's holder filter (SHARD-v2 R60 P1 §4, K-b) locate it.
+    pub fn locator(&self) -> rtdb_tx::typed::placer::Locator { rtdb_tx::typed::placer::Locator::new(self.head(), self.typed_places) }
+
     /// The places this shard is the anchor of and holds a published history of (SHARD-v2 R57 §3.1): the places its sampling
     /// tick walks, with the [`Place`](rtdb_value::id::Place) each lies at. A place that came to one owner again keeps its history
     /// and its partial, and is sampled as before: its statistics advance by the sum, never by a recount. A history this shard

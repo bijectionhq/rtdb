@@ -27,6 +27,18 @@ impl DbHead {
         next
     }
 
+    /// This child with `cap` among its fork caps (SHARD-v2 R60 P1 §4): a birth at N > 1 reads every composed file under the cap of its
+    /// cut, since an owner's root holds rows above the cut even where home's image stands at it, which [`Self::fork_child`] alone
+    /// would leave uncapped. A cap already held changes nothing.
+    pub fn with_birth_cap(&self, cap: ForkCap) -> Self {
+        if self.index.lineage.caps.contains(&cap) {
+            return self.clone();
+        }
+        let mut next = self.clone();
+        next.index_mut().lineage.caps.push(cap);
+        next
+    }
+
     /// A fork child's fold metadata at the pinned position `at`, from `parent`'s at the pinned root, as of `cut`: the
     /// parent's cut the child forks at, at or below `at`, or the root itself when `None`.
     ///
@@ -249,6 +261,20 @@ mod tests {
             }).unwrap_err().code.name,
             "rtdb/source-not-running"
         );
+        Ok(())
+    }
+
+    /// SHARD-v2 R60 P1 §4 (unrun): a composed birth caps every composed file at its cut even where home's image stands at the cut,
+    /// which `fork_child` leaves uncapped; the cap is added once.
+    #[test]
+    fn a_birth_cap_is_added_once_where_the_fork_child_left_none() -> Result<()> {
+        let parent = parent()?;
+        let child = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;
+        let cap = ForkCap { at: 3, position: 3, system_time: Timestamp(300) };
+        assert!(!child.fork_caps().contains(&cap), "a fork at the root's own head caps nothing");
+        let capped = child.with_birth_cap(cap);
+        assert_eq!(capped.fork_caps().iter().filter(|held| **held == cap).count(), 1);
+        assert_eq!(capped.with_birth_cap(cap).fork_caps(), capped.fork_caps(), "a cap already held changes nothing");
         Ok(())
     }
 
