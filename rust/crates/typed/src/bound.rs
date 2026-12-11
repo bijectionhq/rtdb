@@ -21,7 +21,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_budget::escrow::bound::{BlockRow, BoundRow, decode_blocks, decode_owners, encode_blocks, encode_owners};
-use rtdb_value::{labels::{DecisionVisibility, ReaderScopeToken}, place::row_key};
+use rtdb_value::{labels::{DecisionVisibility, ReaderScopeToken}, place::row_key, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
@@ -140,23 +140,15 @@ pub fn bounded(def: &TableDef) -> impl Iterator<Item = (&str, &TotalBound)> {
     })
 }
 
-/// Complete committed clearance evidence uses the typed row seek, outside the user's guard predicates.
-pub fn clearance_rows(table: &TableName) -> Predicate {
-    Predicate { table: table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None }
-}
-
-/// Clearance is established by all live committed rows of the exact bound group.
+/// Clearance is established by the admitted scope set of the exact committed bound group.
 pub(crate) fn clears_group<V: Predecessor>(
     view: &V, key: &BoundKey, bound: &TotalBound, token: Option<ReaderScopeToken>, time: i64,
 ) -> Result<bool, Refusal> {
     let Some(token) = token else { return Ok(false) };
     if bound.cleared_reader_scope_column.is_none() {
-        return Ok(bound.clears(None, Some(token)));
+        return Ok(bound.clears(Some(token)));
     }
-    let rows = view.bound_clearance_rows(&key.table)?;
-    let mut group = rows.into_iter().filter(|row| row.live_at(time) && BoundKey::of(&key.table, &key.index, bound, row) == *key);
-    Ok(group.next().is_some_and(|row| bound.clears(Some(row), Some(token)))
-        && group.all(|row| bound.clears(Some(row), Some(token))))
+    view.bound_group_clears(key, token, Timestamp(time))
 }
 
 /// Admit a fresh fit condition before reading any bound balance.
@@ -280,7 +272,7 @@ pub fn block_owner_of_key(key: &[u8]) -> Option<u64> {
 }
 
 /// The scope group's bytes: the scope columns' values in declared order.
-fn scope_bytes(values: &[Value]) -> Vec<u8> { serde_json::to_vec(values).expect("a typed value encodes") }
+pub(crate) fn scope_bytes(values: &[Value]) -> Vec<u8> { serde_json::to_vec(values).expect("a typed value encodes") }
 
 fn int(value: u64) -> Value { Value::Int64(i64::try_from(value).unwrap_or(i64::MAX)) }
 

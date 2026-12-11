@@ -55,6 +55,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- wr-clearance R85 Total group clearance (unrun from the RTDB root): `cargo test --locked -p rtdb-tx --lib adapter::tests::bounds`; `cargo test --locked -p rtdb-typed --lib embedded_bound_clearance_follows_the_committed_total_entry_after_replacement`; `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh`. After the SHARD fixture cutover, run `cargo test --locked -p rtdb-shard --lib tests::bounds` with split/capped/replayed coverage.
+
 - wr-clearance R85 block-funded cleared debit (unrun from the RTDB root): `cargo test --locked -p rtdb-tx --lib adapter::tests::bounds`; `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh`.
 
 - wr-clearance R59 zero maximum (unrun from the RTDB root): `cargo test --locked -p rtdb-typed --lib a_bound_fits_an_int64_sum_or_the_count_and_a_scope_inside_the_group`, `cargo test --locked -p rtdb-adapter-api --lib a_totals_bound_round_trips_through_its_declaration`, `cargo test --locked -p rtdb-budget --lib a_zero_maximum_accepts_a_zero_lend_without_registering_a_block`, `cargo test --locked -p rtdb-tx --lib a_zero_maximum`, `cargo test --locked -p rtdb-tx --lib lowering_to_zero_invalidates_a_live_lease_and_refunds_still_fit`, and `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh` (invokes Cargo).

@@ -13,7 +13,7 @@
         "rust/crates/typed/src/judge/bounds.rs"
       ],
       "require": {
-        "only positive net changes by a cleared submit collect sources": "if\\s+entry\\.cleared\\s+\\&\\&\\s+delta\\s+>\\s+0\\s+\\{"
+        "only positive net changes that may clear collect sources": "if\\s+entry\\.may_clear\\(\\)\\s+\\&\\&\\s+delta\\s+>\\s+0\\s+\\{"
       }
     },
     {
@@ -30,7 +30,7 @@
       ],
       "require": {
         "first crossing uses the signed prefix after each submitted mutation and only the first excess (R65)": "\\bfor \\(slot, end\\) in std::iter::once\\(self\\.initial\\)\\.chain\\(self\\.mutation_ends\\.iter\\(\\)\\.copied\\(\\)\\)\\.enumerate\\(\\)[\\s\\S]*?prefix \\+= contribution\\(replay\\.stored\\(table, &row_key\\)\\?\\) - before;[\\s\\S]*?if slot > 0 \\{\\s*prefixes\\.push\\(prefix\\);[\\s\\S]*?prefixes\\.iter\\(\\)\\.position\\(\\|prefix\\| \\*prefix > i128::from\\(headroom\\)\\)",
-        "crossing uses the cleared group's room before the batch, subtracting every listed owner's committed spend (R65)": "for owner in parent\\.owners\\(\\) \\{\\s*match self\\.block\\(view, key, owner, true\\) \\{\\s*Ok\\(block\\) => spent = spent\\.saturating_add\\(block\\.spent\\),[\\s\\S]*?Ok\\(self\\.max\\.saturating_sub\\(spent\\)\\)[\\s\\S]*?if state\\.cleared \\{\\s*let prefixes = ordered\\.prefixes\\(overlay, changes, key\\)\\?;[\\s\\S]*?let headroom = state\\.headroom\\(view, key\\)\\?;",
+        "crossing uses the cleared group's room before the batch, subtracting every listed owner's committed spend (R65)": "for owner in parent\\.owners\\(\\) \\{\\s*match self\\.block\\(view, key, owner, true\\) \\{\\s*Ok\\(block\\) => spent = spent\\.saturating_add\\(block\\.spent\\),[\\s\\S]*?Ok\\(self\\.max\\.saturating_sub\\(spent\\)\\)[\\s\\S]*?if state\\.may_clear\\(\\) \\{\\s*let prefixes = ordered\\.prefixes\\(overlay, changes, key\\)\\?;[\\s\\S]*?&& state\\.clear_group\\(view, key\\)\\? \\{\\s*let headroom = state\\.headroom\\(view, key\\)\\?;",
         "a prefix crossing denies before net settlement and the earliest crossing wins across all groups (R65)": "return Ok\\(Some\\(Denial \\{ full: headroom == 0, crossing: Some\\(BoundCrossing \\{ mutation_index, headroom \\}\\) \\}\\)\\);[\\s\\S]*?Ok\\(judge_bound\\(view, key, state\\)\\?\\.map[\\s\\S]*?let order = \\|denial: Denial\\| \\(denial\\.order\\(\\)\\.is_none\\(\\), denial\\.order\\(\\)\\);\\s*if denied\\.is_none_or\\(\\|\\(_, _, previous\\)\\| order\\(denial\\) < order\\(previous\\)\\) \\{\\s*denied = Some\\(\\(key, state, denial\\)\\);[\\s\\S]*?if !unread\\.is_empty\\(\\) \\{\\s*return Err\\(Refusal::BoundUnread \\{ keys: unread \\}\\);",
         "every live group in the surviving generation participates in prefix judgement even without a net row change (R65)": "for write in self\\.writes\\[\\.\\.end\\]\\.iter\\(\\)\\.rev\\(\\) \\{\\s*match write \\{\\s*Write::Drop\\(table\\) \\| Write::Define \\{ def: TableDef \\{ table, \\.\\. \\}, lineage: Lineage::Fresh, \\.\\. \\} => \\{\\s*earlier_generations\\.insert\\(table\\.clone\\(\\)\\);\\s*\\}\\s*Write::Put \\{ table, row \\} if row\\.valid\\.contains\\(view\\.time\\) && !earlier_generations\\.contains\\(table\\) => \\{[\\s\\S]*?let group = BoundKey::of\\(table, total\\.index, total\\.bound, row\\);[\\s\\S]*?Held::for_group\\(view, entry\\.key\\(\\), &total, row, fresh\\)\\?;\\s*entry\\.insert\\(state\\);[\\s\\S]*?ordered\\.include_prefix_groups\\(view, overlay, &mut held\\)\\?;\\s*let mut tested"
       }

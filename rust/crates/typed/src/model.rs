@@ -387,16 +387,9 @@ impl TotalBound {
         Self { sum, max, scope, cleared_reader_scopes: BTreeSet::new(), cleared_reader_scope_column: None }
     }
 
-    /// Whether the admitted token belongs to the static set or to the committed row's clearance value.
-    pub(crate) fn clears(&self, row: Option<&Row>, token: Option<ReaderScopeToken>) -> bool {
-        let Some(token) = token else { return false };
-        let Some(column) = &self.cleared_reader_scope_column else {
-            return self.cleared_reader_scopes.contains(&token);
-        };
-        let value = row.filter(|_| !self.scope.contains(column)).and_then(|row| row.columns.get(column));
-        let Some(Value::Binary(tokens)) = value else { return false };
-        let mut chunks = tokens.chunks_exact(token.0.len());
-        chunks.remainder().is_empty() && chunks.any(|entry| entry == token.0.as_slice())
+    /// Whether the admitted token belongs to the declaration's static set.
+    pub(crate) fn clears(&self, token: Option<ReaderScopeToken>) -> bool {
+        token.is_some_and(|token| self.cleared_reader_scopes.contains(&token))
     }
 
     /// Whether the bound fits the total it is declared on: its sum is one of `sums` with an `Int64` type (or the row count), its scope

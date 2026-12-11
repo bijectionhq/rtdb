@@ -1162,10 +1162,8 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// Every version visible at the head that a guard's predicate may match, sought at the predicate's places alone.
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal>;
     fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&IndexedGuardSelection, IndexedGuardError>;
-    /// Complete committed row evidence for a bound's clearance, independent of user guard visibility.
-    fn bound_clearance_rows(&self, table: &TableName) -> Result<Vec<&Row>, Refusal> {
-        self.visible(table, &crate::bound::clearance_rows(table))
-    }
+    /// The bounded Total's committed token set for this exact group, independent of user guard visibility.
+    fn bound_group_clears(&self, key: &crate::bound::BoundKey, token: rtdb_value::labels::ReaderScopeToken, at: Timestamp) -> Result<bool, Refusal>;
     /// What changed at the predicate's places after `after`, read from its table's change index.
     fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError>;
     /// First conflicting commit or expiry for this authenticated derived read.

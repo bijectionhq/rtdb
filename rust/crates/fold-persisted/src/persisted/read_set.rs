@@ -79,6 +79,8 @@ pub enum CountRange {
     LargestGroup { column: String, prefix_bytes: Option<u32>, equals: BTreeMap<String, Vec<u8>>, valid_at: Option<Timestamp> },
     /// Live holders of one complete logical key prefix in a signed ordered section.
     OrderedPrefix { identity: [u8; 32], generation: u64, prefix: Vec<u8>, at: Timestamp, sliced: bool },
+    /// One exact group membership slot of a bounded Total's signed clearance section.
+    TotalClearance { identity: [u8; 32], generation: u64, scope: Vec<u8>, token: Option<[u8; 32]>, at: Timestamp },
     /// Places whose first retained put in this table generation follows the census cut.
     NewlyOccupiedPlaces { generation: u64, since: u64 },
     /// A bounded existence check over the range passed by one held census page.
@@ -89,7 +91,7 @@ impl CountRange {
     fn valid_at(&self) -> Option<Timestamp> {
         match self {
             Self::Keys { valid_at, .. } | Self::Present { valid_at, .. } | Self::LargestGroup { valid_at, .. } => *valid_at,
-            Self::OrderedPrefix { at, .. } => Some(*at),
+            Self::OrderedPrefix { at, .. } | Self::TotalClearance { at, .. } => Some(*at),
             Self::NewlyOccupiedPlaces { .. } | Self::CensusPage { .. } => None,
         }
     }
@@ -105,7 +107,7 @@ impl CountRange {
             Self::LargestGroup { equals, .. } => equals.iter().all(|(column, expected)| {
                 binary_cell(cells.get(column)) == Some(expected.as_slice())
             }),
-            Self::OrderedPrefix { .. } | Self::NewlyOccupiedPlaces { .. } | Self::CensusPage { .. } => {
+            Self::OrderedPrefix { .. } | Self::TotalClearance { .. } | Self::NewlyOccupiedPlaces { .. } | Self::CensusPage { .. } => {
                 unreachable!("this count uses signed sections")
             }
         }
@@ -1958,6 +1960,11 @@ impl<'a> Reader<'a> {
 
     /// Counts without retaining rows: one pass nominates the entities with a matching version, a point read per entity decides it.
     async fn count(&self, table: &TableRef, range: &CountRange) -> Result<u64> {
+        if let CountRange::TotalClearance { identity, generation, scope, token, at } = range {
+            let key = SectionKey { table: table.clone(), identity: *identity, generation: *generation };
+            let range = rtdb_index::total::clearance_range(scope, token.map(rtdb_value::labels::ReaderScopeToken));
+            return crate::index::clearance_count(&self.snapshot, self.storage, &key, &range, self.cut.basis.position(), *at, &self.memory).await;
+        }
         if let CountRange::CensusPage { generation, since, range } = range {
             let mut frontier = rtdb_index::occupancy::Frontier::for_guard();
             crate::index::visit_occupancy_runs(

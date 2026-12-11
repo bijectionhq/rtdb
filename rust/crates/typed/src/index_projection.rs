@@ -23,6 +23,32 @@ pub fn staged_projection(def: &TableDef, stage: &StagedIndex) -> Option<Projecti
     project(def, &stage.index, &stage.added_columns, def.valid_time || stage.target_expires)
 }
 
+fn clearance_projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Option<Projection> {
+    let IndexKind::Total { bound: Some(bound), .. } = &index.kind else { return None };
+    let column = bound.cleared_reader_scope_column.as_ref()?;
+    let field = |name: &str| def.column(name).or_else(|| added.iter().find(|column| column.name == name));
+    let fields = bound.scope.iter().chain([column]).map(String::as_str);
+    Some(Projection {
+        kind: Kind::Ordered(Ordered::TotalClearance { scope: bound.scope.clone(), column: column.clone() }),
+        filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(), backfills: backfills(fields, field),
+    })
+}
+
+fn backfills<'value, 'name>(fields: impl Iterator<Item = &'name str>, field: impl Fn(&str) -> Option<&'value ColumnDef>) -> Option<[u8; 32]> {
+    let values: Vec<_> = fields.filter_map(|name| {
+        let value = field(name)?.backfill.as_ref()?;
+        (*value != Value::Null).then_some((name, value))
+    }).collect();
+    (!values.is_empty()).then(|| {
+        let canonical = bincode::serialize(&values).expect("a typed backfill has a fixed serialization");
+        Sha256::new_with_prefix(b"rtdb.index.v1/typed-backfills\0").chain_update(canonical).finalize().into()
+    })
+}
+
+pub fn staged_projections(def: &TableDef, stage: &StagedIndex) -> impl Iterator<Item = Projection> {
+    staged_projection(def, stage).into_iter().chain(clearance_projection(def, &stage.index, &stage.added_columns))
+}
+
 fn project(def: &TableDef, index: &IndexDef, added: &[ColumnDef], sliced: bool) -> Option<Projection> {
     let field = |name: &str| def.column(name).or_else(|| added.iter().find(|column| column.name == name));
     let (kind, filters, partitions, sums) = match &index.kind {
@@ -55,14 +81,7 @@ fn project(def: &TableDef, index: &IndexDef, added: &[ColumnDef], sliced: bool) 
         IndexKind::Spatial { column, partition_fields } =>
             (Kind::Spatial { column: column.clone() }, Vec::new(), partition_fields.clone(), Vec::new()),
     };
-    let backfills: Vec<_> = index.fields().filter_map(|name| {
-        let value = field(name)?.backfill.as_ref()?;
-        (*value != Value::Null).then_some((name, value))
-    }).collect();
-    let backfills = (!backfills.is_empty()).then(|| {
-        let canonical = bincode::serialize(&backfills).expect("a typed backfill has a fixed serialization");
-        Sha256::new_with_prefix(b"rtdb.index.v1/typed-backfills\0").chain_update(canonical).finalize().into()
-    });
+    let backfills = backfills(index.fields(), field);
     Some(Projection { kind, filters, partitions, sums, backfills })
 }
 
@@ -88,25 +107,36 @@ pub fn section_keys(def: &TableDef, generation: u64) -> impl Iterator<Item = (&s
     })
 }
 
+/// Internal clearance is maintained with the Total, outside its public count, sums and row enumeration.
+pub fn clearance_identity(def: &TableDef, name: &str) -> Option<[u8; 32]> {
+    let index = def.indexes.iter().find(|index| index.name == name)?;
+    Some(clearance_projection(def, index, &[])?.identity())
+}
+
+fn projections<'a>(def: &'a TableDef, index: &'a IndexDef) -> impl Iterator<Item = Projection> + 'a {
+    projection(def, index, &[]).into_iter().chain(clearance_projection(def, index, &[]))
+}
+
 /// Active and live staged indexes at `now_micros`, with one section key per projection.
 pub fn maintained_keys(defined: &Defined, generation: u64, now_micros: i64) -> impl Iterator<Item = (&str, Projection, &[ColumnDef], SectionKey)> + '_ {
-    let active = section_keys(&defined.def, generation).map(|(name, projection, key)| (name, projection, &[][..], key));
-    let staged = defined.live_staged(now_micros).filter_map(move |stage| {
-        let projection = staged_projection(&defined.def, stage)?;
+    let active = defined.def.indexes.iter().flat_map(move |index| projections(&defined.def, index).map(move |projection| {
         let key = SectionKey { table: defined.def.table.table_ref(), identity: projection.identity(), generation };
-        Some((stage.index.name.as_str(), projection, stage.added_columns.as_slice(), key))
-    });
+        (index.name.as_str(), projection, &[][..], key)
+    }));
+    let staged = defined.live_staged(now_micros).flat_map(move |stage| staged_projections(&defined.def, stage).map(move |projection| {
+        let key = SectionKey { table: defined.def.table.table_ref(), identity: projection.identity(), generation };
+        (stage.index.name.as_str(), projection, stage.added_columns.as_slice(), key)
+    }));
     let mut seen = std::collections::BTreeSet::new();
     active.chain(staged).filter(move |(.., key)| seen.insert(key.identity))
 }
 
 /// The projections the target declares that the committed definition does not maintain.
 pub fn unmaintained<'a>(next: &'a TableDef, current: &TableDef) -> impl Iterator<Item = (&'a IndexDef, [u8; 32])> {
-    let held = section_keys(current, 0).map(|(_, projection, _)| projection.identity()).collect::<std::collections::BTreeSet<_>>();
-    next.indexes.iter().filter_map(move |index| {
-        let identity = projection(next, index, &[])?.identity();
-        (!held.contains(&identity)).then_some((index, identity))
-    })
+    let held: BTreeSet<_> = current.indexes.iter().flat_map(|index| projections(current, index))
+        .map(|projection| projection.identity()).collect();
+    next.indexes.iter().flat_map(move |index| projections(next, index).map(move |projection| (index, projection.identity())))
+        .filter(move |(_, identity)| !held.contains(identity))
 }
 
 /// Projections whose signed count transfers to a payload-free carry when an expired event ends.
@@ -244,6 +274,22 @@ impl RowImage for IndexImage<'_> {
         self.image.row.columns.get(column)
             .or_else(|| self.added.iter().find(|added| added.name == column)?.backfill.as_ref())
             .map_or(FieldValue::Null, |value| value.field())
+    }
+
+    fn bound_scope(&self, columns: &[String]) -> Option<Vec<u8>> {
+        let values: Vec<_> = columns.iter().map(|column| match column.as_str() {
+            crate::model::PLACE => Value::Binary(self.place().to_vec()),
+            _ => self.image.row.columns.get(column)
+                .or_else(|| self.added.iter().find(|added| &added.name == column)?.backfill.as_ref())
+                .cloned().unwrap_or(Value::Null),
+        }).collect();
+        Some(crate::bound::scope_bytes(&values))
+    }
+
+    fn append_unit_digests(&self, payload: &mut Vec<u8>) {
+        for unit in &self.image.row.units {
+            payload.extend_from_slice(&rtdb_value::unit_digest::UnitDigest::of(unit).0);
+        }
     }
 }
 

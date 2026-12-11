@@ -149,7 +149,7 @@ pub fn carries_valid_slices(projection: &Projection) -> bool {
 
 pub fn whole_slices(projection: &Projection) -> bool {
     matches!(projection.kind, Kind::Ordered(Ordered::Total { .. } | Ordered::KeptTotal { .. }
-        | Ordered::ExpiryFoldedTotal { .. } | Ordered::SlicedRows { .. } | Ordered::SqlRows { .. }))
+        | Ordered::ExpiryFoldedTotal { .. } | Ordered::TotalClearance { .. } | Ordered::SlicedRows { .. } | Ordered::SqlRows { .. }))
 }
 
 /// Apply an event over the same timeline for write, history replay and file repair.

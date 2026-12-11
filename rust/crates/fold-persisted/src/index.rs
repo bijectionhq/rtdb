@@ -193,7 +193,7 @@ impl Maintained {
         mut self, head: &HeadState, storage: &Arc<BufferPool>, now_micros: i64,
     ) -> Result<Self> {
         use rtdb_format::event::StoredOperation;
-        use rtdb_typed::{index_projection::{maintained_keys, staged_projection}, model::Defined};
+        use rtdb_typed::{index_projection::{maintained_keys, staged_projection, staged_projections}, model::Defined};
         use rtdb_value::value::Value;
         use crate::persisted::{ReadKey, read_with_limit};
 
@@ -217,9 +217,11 @@ impl Maintained {
             let retained = maintained_keys(&defined, generation, now_micros)
                 .map(|(.., key)| key).collect::<std::collections::BTreeSet<_>>();
             for stage in defined.live_staged(cut.system_time.0).filter(|stage| stage.expires_at_micros <= now_micros) {
-                let projection = staged_projection(&defined.def, stage).ok_or_else(invalid)?;
-                let key = SectionKey { table: table.clone(), identity: projection.identity(), generation };
-                if !retained.contains(&key) { expired.insert(key); }
+                staged_projection(&defined.def, stage).ok_or_else(invalid)?;
+                for projection in staged_projections(&defined.def, stage) {
+                    let key = SectionKey { table: table.clone(), identity: projection.identity(), generation };
+                    if !retained.contains(&key) { expired.insert(key); }
+                }
             }
         }
         self.keys.retain(|key| !expired.contains(key));
@@ -441,7 +443,7 @@ pub async fn visit_occupancy_runs(
             LiveSectionRead::Missing(_) => return Err(uncovered()),
         }
     }
-    for overlay in snapshot.occupancy_overlays(&key) {
+    for overlay in snapshot.index_overlays(&key) {
         let section = Section::new(overlay.ok_or_else(uncovered)?.to_vec());
         run(section.in_range(range).iter(), admitted, &mut visit)?;
     }
@@ -459,6 +461,55 @@ pub async fn visit_occupancy_runs(
         }
     }
     Ok(())
+}
+
+/// Answer from the bounded Total's committed group support only. Missing runs delay the decision until maintenance
+/// supplies coverage; no repair here can open the user's data rows.
+pub(crate) async fn clearance_count(
+    snapshot: &Snapshot, storage: &BufferPool, key: &SectionKey, range: &KeyRange, cut: u64, at: Timestamp,
+    budget: &Arc<MemoryBudget>,
+) -> Result<u64> {
+    use rtdb_index::total;
+
+    let erased = snapshot.lineage_erasures();
+    let mut count = 0i128;
+    let mut add = |entries: &mut dyn Iterator<Item = &SignedEntry>| -> Result<()> {
+        for entry in entries {
+            if entry.at > cut || !snapshot.admits_index_version(entry.at, Timestamp(entry.time))
+                || hidden(erased, &key.table, &entry.version) || total::clearance_unit_closed(entry, |unit| erased.closes(unit))?
+            {
+                continue;
+            }
+            let Some(expiry) = entry.payload.last_chunk::<8>() else { return Err(section_missing(&key.table)) };
+            if at.0 < i64::from_be_bytes(*expiry) {
+                let rows = i128::from(entry.summary.rows);
+                count += match entry.sign { Sign::Plus => rows, Sign::Minus => -rows };
+            }
+        }
+        Ok(())
+    };
+    for source in snapshot.live().sections_at(key, cut) {
+        match source {
+            LiveSectionRead::Held(head) => add(&mut head.entries_in(range))?,
+            LiveSectionRead::Missing(_) => return Err(section_missing(&key.table)),
+        }
+    }
+    for overlay in snapshot.index_overlays(key) {
+        let section = Section::new(overlay.ok_or_else(|| section_missing(&key.table))?.to_vec());
+        add(&mut section.in_range(range).iter())?;
+    }
+    for trie in snapshot.trie_entries(&key.table) {
+        match section_object(trie, key) {
+            Beside::Predates => {}
+            Beside::Missing => return Err(section_missing(&key.table)),
+            Beside::Held(held) => for run in held.runs(key) {
+                let section = read_section(storage.object_store(), run, trie.fork_cap, trie.owned.as_deref(), budget).await?
+                    .ok_or_else(|| section_missing(&key.table))?;
+                add(&mut section.in_range(range).iter())?;
+            },
+        }
+    }
+    u64::try_from(count).map_err(|_| Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Negative bounded Total clearance support"))
 }
 
 /// The sections of `key` a read at log position `cut` reads within `range`: each live segment's head section of

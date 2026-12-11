@@ -623,13 +623,19 @@ fn stage(
     committed: &Defined, target: &TableDef, lease: &StageLease, time: i64, mutation: usize,
 ) -> Result<Write, Refusal> {
     let mut staged = committed.staged.clone();
+    let mut names = BTreeSet::new();
     for (index, _) in crate::index_projection::unmaintained(target, &committed.def) {
+        if !names.insert(&index.name) { continue; }
         if let Some(held) = committed.live_staged(time).find(|held| held.index.name == index.name)
             && held.owner != lease.owner
         {
             return Err(Refusal::StageHeld { mutation, owner: held.owner.clone() });
         }
-        let fields: BTreeSet<_> = index.fields().collect();
+        let clearance = match &index.kind {
+            crate::model::IndexKind::Total { bound: Some(bound), .. } => bound.cleared_reader_scope_column.as_deref(),
+            _ => None,
+        };
+        let fields: BTreeSet<_> = index.fields().chain(clearance).collect();
         let added_columns = target.columns.iter().filter(|column| {
             fields.contains(column.name.as_str()) && committed.def.column(&column.name).is_none()
         }).cloned().collect();
@@ -857,8 +863,8 @@ fn materialize<'v, V: Predecessor>(
                         for (index, projection) in crate::index_projection::unmaintained(&next, current) {
                             let coverage = view.coverage(&def.table, &projection)?;
                             let live = committed.live_staged(identity.time.0).any(|stage| {
-                                stage.index.name == index.name && crate::index_projection::staged_projection(current, stage)
-                                    .is_some_and(|held| held.identity() == projection)
+                                stage.index.name == index.name && crate::index_projection::staged_projections(current, stage)
+                                    .any(|held| held.identity() == projection)
                             });
                             if !live || !coverage.complete() {
                                 return Err(Refusal::IndexBuilding { mutation, coverage });

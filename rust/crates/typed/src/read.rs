@@ -532,8 +532,17 @@ async fn describe<S: SectionSource>(captured: &S, defined: &Defined, time: Times
         let identity = crate::index_projection::staged_projection(&defined.def, stage)
             .ok_or_else(|| Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A staged index has no projection"))?
             .identity();
-        let StageProgress { coverage, stall_code } =
+        let StageProgress { mut coverage, mut stall_code } =
             captured.stage_progress(&SectionKey { table: table.clone(), identity, generation }).await?;
+        for projection in crate::index_projection::staged_projections(&defined.def, stage) {
+            let companion = projection.identity();
+            if companion == identity { continue; }
+            let next = captured.stage_progress(&SectionKey { table: table.clone(), identity: companion, generation }).await?;
+            coverage.held = coverage.held.saturating_add(next.coverage.held);
+            coverage.missing = coverage.missing.saturating_add(next.coverage.missing);
+            coverage.owners = coverage.owners.min(next.coverage.owners);
+            stall_code = stall_code.or(next.stall_code);
+        }
         staged.push(DescribedStage {
             name: stage.index.name.clone(), identity, owner: stage.owner.clone(),
             expires_at_micros: stage.expires_at_micros, coverage, stall_code,

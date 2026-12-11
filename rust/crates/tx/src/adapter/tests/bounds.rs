@@ -219,11 +219,27 @@ fn group_clearance_definition() -> TableDef {
     def
 }
 
+fn index_group_clearance(view: &mut View) {
+    use rtdb_index::{derive::signed, projection::VersionId, section::{Section, Sign}};
+    use rtdb_typed::index_projection::{Image, clearance_identity, index_targets};
+
+    let defined = &view.definitions[&seats()];
+    let identity = clearance_identity(&defined.def, "charges").unwrap();
+    let target = index_targets(defined, 1, NOW).find(|target| target.key.identity == identity).unwrap();
+    let mut entries = Vec::new();
+    for (ordinal, row) in view.rows.iter().filter(|((table, _), _)| *table == seats()).flat_map(|(_, rows)| rows).enumerate() {
+        let range = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
+        let version = VersionId { iid: [0; 16], system_from: 100, version: 5, ordinal: ordinal as u64 };
+        signed(&target, (5, 100), &Image { row: row.clone(), version }, Sign::Plus, &[range], true, &mut entries);
+    }
+    view.bound_sections.insert(target.key, Section::new(entries));
+}
+
 #[test]
 fn the_same_token_refuses_one_bound_group_and_owes_debt_in_another() {
     let def = group_clearance_definition();
     let IndexKind::Total { bound: Some(declared), .. } = &def.indexes[0].kind else { unreachable!() };
-    let matched = [[42; 32], CLEARED.0].concat();
+    let matched = [[42; 32], CLEARED.0, CLEARED.0].concat();
     let mut source = seat(b"clearance", 0);
     source.columns.insert("scopes".into(), Value::Binary(matched));
     let key = BoundKey::of(&seats(), "charges", declared, &source);
@@ -232,19 +248,26 @@ fn the_same_token_refuses_one_bound_group_and_owes_debt_in_another() {
     let mut ambiguous = source.clone();
     ambiguous.id = b"ambiguous".to_vec();
     ambiguous.columns.insert("scopes".into(), Value::Null);
+    let mut malformed = source.clone();
+    malformed.id = b"malformed".to_vec();
+    malformed.columns.insert("scopes".into(), Value::Binary([CLEARED.0.as_slice(), &[0]].concat()));
     assert_eq!(BoundKey::of(&seats(), "charges", declared, &revoked), key);
 
-    let held = |rows: &[Row]| View {
-        definitions: [(seats(), Defined::fresh(def.clone()))].into(),
-        rows: rows.iter().map(|row| ((seats(), row.key()), vec![row.clone()])).collect(),
-        ..View::default()
+    let held = |rows: &[Row]| {
+        let mut view = View {
+            definitions: [(seats(), Defined::fresh(def.clone()))].into(),
+            rows: rows.iter().map(|row| ((seats(), row.key()), vec![row.clone()])).collect(),
+            ..View::default()
+        };
+        index_group_clearance(&mut view);
+        view
     };
     let mut debit = put_seat(b"debit", 3);
     let Mutation::Put { row, .. } = &mut debit else { unreachable!() };
     row.columns.insert("scopes".into(), Term::Value(Value::Binary(CLEARED.0.to_vec())));
     let cause = denied(decide(&held(&[source.clone()]), &submit(vec![debit.clone()])));
     assert_eq!(cause, capacity(false, &[0], (0, 2)).at(SubmitSite::Primary));
-    for rows in [vec![revoked], vec![source, ambiguous], Vec::new()] {
+    for rows in [vec![revoked], vec![source.clone(), ambiguous], vec![source, malformed], Vec::new()] {
         let (parent, _) = moved(&writes(&held(&rows), vec![debit.clone()]));
         assert_eq!(parent.unwrap().debt, 1);
     }
@@ -261,6 +284,7 @@ fn a_bound_key_and_proposed_row_cannot_supply_group_clearance() {
     committed.columns.insert("label".into(), token_bytes.clone());
     let mut held = view(2, "amount", &[committed]);
     held.definitions.insert(seats(), Defined::fresh(def));
+    index_group_clearance(&mut held);
 
     let mut debit = put_seat(b"debit", 3);
     let Mutation::Put { row, .. } = &mut debit else { unreachable!() };
@@ -303,10 +327,29 @@ fn a_cleared_cross_label_debit_spends_its_live_block_without_a_total_guard() {
     assert_eq!(parent, None);
     assert_eq!(blocks, [(7, BlockRow { spent: 2, headroom: 0, lease_until: ALIVE, lent_under: 2 })].into());
 
+    index_group_clearance(&mut held);
     let exceeds_block_before_refund = submit(vec![put_seat(b"debit", 3), put_seat(b"debit", 2)]);
     assert_eq!(decide(&held, &exceeds_block_before_refund).unwrap_err(), Refusal::BoundUnread {
         keys: vec![(bound::bounds_table().table, key.parent_key())],
     });
+}
+
+#[test]
+fn expired_and_unrelated_index_entries_cannot_revoke_a_bound_groups_clearance() {
+    let mut def = group_clearance_definition();
+    def.expires = true;
+    let mut admitted = seat(b"admitted", 0);
+    admitted.columns.insert("scopes".into(), Value::Binary(CLEARED.0.to_vec()));
+    let mut expires = seat(b"expires", 0);
+    expires.expires = Some(NOW);
+    let mut unrelated = seat(b"unrelated", 0);
+    unrelated.columns.insert("label".into(), Value::Utf8("another-group".into()));
+    let mut held = view(2, "amount", &[admitted, expires, unrelated]);
+    held.definitions.insert(seats(), Defined::fresh(def));
+    index_group_clearance(&mut held);
+
+    assert_eq!(denied(decide(&held, &submit(vec![put_seat(b"debit", 3)]))),
+        capacity(false, &[0], (0, 2)).at(SubmitSite::Primary));
 }
 
 #[test]
@@ -729,12 +772,13 @@ fn a_fit_condition_without_clearance_for_its_group_refuses_before_reading_capaci
     let mut row = seat(b"counter", 0);
     row.columns.insert("scopes".into(), Value::Binary(other.0.to_vec()));
     let key = BoundKey::of(&seats(), "charges", declared, &row);
-    let view = View {
+    let mut view = View {
         definitions: [(seats(), Defined::fresh(def))].into(),
         rows: [((seats(), row.key()), vec![row])].into(),
         bounds_unread: [key.parent_key(), key.block_key(0)].into(),
         ..View::default()
     };
+    index_group_clearance(&mut view);
     let request = Submit {
         alternative: Some(Alternative {
             condition: Condition::FitsBound(FitCondition {

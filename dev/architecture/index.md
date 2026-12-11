@@ -129,6 +129,10 @@ It nets that read's transaction-local events with the retained sections and appl
   A release activates a placed declaration once signed-section coverage is complete across its owners.
 - Applying a write adds its entries to the active live segment's `HeadSection`; freezing a segment freezes its head sections with its rows, and erase masking applies to both.
 - A declared total (wave 46 I6, round-27 E7) is an ordered projection keyed by place and group values, with one count and the declared Int64 or Decimal sums.
+  A bounded total with column-based clearance maintains a private signed section keyed by its escrow scope tuple and by opaque token.
+  Every visible slice asserts group presence and at most one unit of support for each well-formed token in its declared column.
+  A replacement retracts the previous slices and asserts the surviving slices, and expiry and unit masks apply at the deciding cut.
+  The judge requests only the group presence and asserted token's support, with coverage at the same predecessor, and opens no data rows for clearance.
   A Decimal input has precision from 1 to 38 digits and scale from zero through precision.
   A non-null value contributes its signed coefficient at the declared scale, and null contributes zero.
   Definition admission refuses unsupported measure types, including Float64.

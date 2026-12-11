@@ -1519,6 +1519,35 @@ impl Predecessor for PredecessorView<'_> {
         Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows)
             .filter(|row| predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid)).collect())
     }
+    fn bound_group_clears(
+        &self, group: &crate::bound::BoundKey, token: rtdb_value::labels::ReaderScopeToken, at: Timestamp,
+    ) -> Result<bool, Refusal> {
+        use rtdb_index::{section::{EraseMask, IndexRead}, total};
+
+        let data = self.db.state.tables.get(&group.table).ok_or(Refusal::EvidenceUnavailable)?;
+        let identity = crate::index_projection::clearance_identity(&data.def.def, &group.index)
+            .ok_or(Refusal::EvidenceUnavailable)?;
+        let key = SectionKey { table: group.table.table_ref(), identity, generation: data.generation };
+        let Some(section) = self.db.state.sections.get(&key) else { return Ok(false) };
+        let count = |token| {
+            let range = total::clearance_range(&group.scope, token);
+            let mut hidden = Vec::new();
+            if !self.erased.is_empty() {
+                for entry in section.in_range(&range) {
+                    if total::clearance_unit_closed(entry, |unit| self.erased.contains(&UnitDigest(*unit)))
+                        .map_err(|_| Refusal::EvidenceUnavailable)?
+                    {
+                        hidden.push(entry.version);
+                    }
+                }
+            }
+            let mask = EraseMask::new(hidden);
+            let read = IndexRead::new(std::slice::from_ref(section), self.db.head, &mask);
+            total::clearance_count(&read, &range, at).map_err(|_| Refusal::EvidenceUnavailable)
+        };
+        let total = count(None)?;
+        Ok(total > 0 && count(Some(token))? == total)
+    }
     fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&IndexedGuardSelection, IndexedGuardError> {
         self.indexed_guards.get(&(predicate.clone(), since)).ok_or(IndexedGuardError::History(ChangeError::Unavailable))?
             .as_ref().map_err(|error| *error)
@@ -1708,6 +1737,53 @@ mod tests {
             guards: Vec::new(), alternative: None, within: None, ops,
         };
         db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time))).unwrap()
+    }
+
+    #[test]
+    fn embedded_bound_clearance_follows_the_committed_total_entry_after_replacement() {
+        use crate::model::TotalBound;
+        use rtdb_value::labels::ReaderScopeToken;
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.columns.extend([
+            ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
+            ColumnDef { name: "scopes".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
+        ]);
+        def.indexes = vec![IndexDef {
+            name: "charges".into(),
+            kind: IndexKind::Total {
+                group_by: Vec::new(), sums: vec!["amount".into()], keeps_erased: false,
+                overflow: Default::default(), on_expire: Default::default(),
+                bound: Some(TotalBound {
+                    cleared_reader_scope_column: Some("scopes".into()), ..TotalBound::new("amount".into(), 0, Vec::new())
+                }),
+            },
+        }];
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let old = ReaderScopeToken([1; 32]);
+        let new = ReaderScopeToken([2; 32]);
+        let charge = |id, amount, token: ReaderScopeToken| {
+            let Mutation::Put { table, mut row } = put(id, "escrow", b"u") else { unreachable!() };
+            row.columns.insert("amount".into(), Term::Value(Value::Int64(amount)));
+            row.columns.insert("scopes".into(), Term::Value(Value::Binary(token.0.to_vec())));
+            Mutation::Put { table, row }
+        };
+        let database_id = LogId::of(DatabaseId(db.id)).bytes();
+        let debit = |db: &mut MemoryDatabase, time, token| {
+            let request = Submit {
+                database_id, retry_key: vec![time; 16], guards: Vec::new(), ops: vec![charge(time, 1, token)],
+                alternative: None, within: None,
+            };
+            let visibility = DecisionVisibility::unrestricted().with_reader_scope_token(Some(token));
+            db.submit(&request, [4; 32], &visibility, Timestamp(i64::from(time))).unwrap()
+        };
+
+        apply(&mut db, 2, vec![charge(1, 0, old)]);
+        assert!(matches!(debit(&mut db, 3, old), Evidence::Refused(cause) if cause.bound_denial().is_some()));
+        apply(&mut db, 4, vec![charge(1, 0, new)]);
+        assert!(matches!(debit(&mut db, 5, new), Evidence::Refused(cause) if cause.bound_denial().is_some()));
+        assert!(matches!(debit(&mut db, 6, old), Evidence::Applied { .. }));
     }
 
     fn definition() -> Mutation {

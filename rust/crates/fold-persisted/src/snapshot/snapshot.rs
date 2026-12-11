@@ -317,10 +317,12 @@ impl Snapshot {
         self.visible.layers(table).map(|layer| layer.rows.as_ref()).filter(|segment| segment.row_count() > 0)
     }
 
-    pub(crate) fn occupancy_overlays<'a>(&'a self, key: &'a rtdb_index::section::SectionKey)
+    pub(crate) fn index_overlays<'a>(&'a self, key: &'a rtdb_index::section::SectionKey)
         -> impl Iterator<Item = Option<&'a [rtdb_index::section::SignedEntry]>> + 'a
     {
-        self.visible.layers(&key.table).filter(|layer| layer.rows.row_count() > 0)
+        self.visible.layers(&key.table).filter(|layer| layer.rows.row_count() > 0 && !layer.write.as_ref().is_some_and(|write| {
+            u64::try_from(write.tx_key().tx_id.0).is_ok_and(|at| at < key.generation)
+        }))
             .map(|layer| layer.write.as_ref().and_then(|write| write.index().get(key)).map(Vec::as_slice))
     }
 

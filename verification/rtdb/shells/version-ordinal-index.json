@@ -24,7 +24,7 @@
         "rust/crates/typed/src/index_projection.rs"
       ],
       "require": {
-        "index images are projected for active and live staged indexes (SHARD-v2 R60)": "(?s)pub fn maintained_keys\\(.*?let active = section_keys\\(&defined\\.def, generation\\).*?let staged = defined\\.live_staged\\(now_micros\\)\\.filter_map\\(.*?let projection = staged_projection\\(&defined\\.def, stage\\)\\?;.*?active\\.chain\\(staged\\)\\.filter\\(.*?pub fn index_targets\\(.*?maintained_keys\\(defined, generation, now_micros\\)\\.map\\("
+        "index images are projected for active and live staged indexes (SHARD-v2 R60)": "(?s)pub fn maintained_keys\\(.*?let active = defined\\.def\\.indexes\\.iter\\(\\)\\.flat_map\\(move \\|index\\| projections\\(&defined\\.def, index\\)\\.map\\(.*?let staged = defined\\.live_staged\\(now_micros\\)\\.flat_map\\(move \\|stage\\| staged_projections\\(&defined\\.def, stage\\)\\.map\\(.*?active\\.chain\\(staged\\)\\.filter\\(.*?pub fn index_targets\\(.*?maintained_keys\\(defined, generation, now_micros\\)\\.map\\("
       }
     },
     {

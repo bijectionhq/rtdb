@@ -99,6 +99,8 @@ struct Held {
     scope: Vec<Value>,
     /// The submit scope is cleared for the bound's domain: a spend that does not fit is refused, else owed as debt.
     cleared: bool,
+    /// A column-governed group can defer its evidence until the decision could disclose fit.
+    pending_clearance: Option<rtdb_value::labels::ReaderScopeToken>,
     /// The batch drops or defines its table anew: every bound starts unlent, and no row of the table's earlier generation is read.
     fresh: bool,
     /// Each owner's signed net change of the bound in this batch.
@@ -113,7 +115,7 @@ struct Held {
 impl Held {
     fn new(max: u64, scope: Vec<Value>, cleared: bool, fresh: bool) -> Self {
         Self {
-            max, scope, cleared, fresh, spends: BTreeMap::new(), contributors: BTreeMap::new(),
+            max, scope, cleared, pending_clearance: None, fresh, spends: BTreeMap::new(), contributors: BTreeMap::new(),
             parent: None, blocks: BTreeMap::new(), moved_parent: false,
             moved: BTreeSet::new(),
         }
@@ -124,17 +126,25 @@ impl Held {
     ) -> Result<Self, Refusal> {
         let scope = bound::scope_values(total.bound, row);
         let token = view.visibility.reader_scope_token();
-        let cleared = if total.bound.cleared_reader_scope_column.is_none() {
-            total.bound.clears(None, token)
-        } else if fresh || !view.definition(&key.table)?.is_some_and(|defined| {
+        let declared = total.bound.cleared_reader_scope_column.is_none();
+        let mut state = Self::new(total.bound.max, scope, declared && total.bound.clears(token), fresh);
+        if !declared && let Some(token) = token && !fresh && view.definition(&key.table)?.is_some_and(|defined| {
             bound::bounded(&defined.def).any(|(name, prior)| name == total.index && prior.evolves_to(total.bound)
                 && prior.cleared_reader_scope_column == total.bound.cleared_reader_scope_column)
         }) {
-            false
-        } else {
-            bound::clears_group(view.view, key, total.bound, token, view.time)?
-        };
-        Ok(Self::new(total.bound.max, scope, cleared, fresh))
+            state.pending_clearance = Some(token);
+        }
+        Ok(state)
+    }
+
+    fn may_clear(&self) -> bool { self.cleared || self.pending_clearance.is_some() }
+
+    fn clear_group<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey) -> Result<bool, Refusal> {
+        if let Some(token) = self.pending_clearance {
+            self.cleared = view.view.bound_group_clears(key, token, rtdb_value::timestamp::Timestamp(view.time))?;
+            self.pending_clearance = None;
+        }
+        Ok(self.cleared)
     }
 
     /// What a spend of this bound that does not fit after the reclaim does: the writer's clearance decides (R45).
@@ -419,7 +429,7 @@ fn judge_group<V: Predecessor>(
     view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, changes: &Changes<'_>, ordered: &OrderedWrites<'_>,
     key: &BoundKey, state: &mut Held,
 ) -> Result<Option<Denial>, Unread> {
-    if state.cleared {
+    if state.may_clear() {
         let prefixes = ordered.prefixes(overlay, changes, key)?;
         let peak = prefixes.iter().copied().max().unwrap_or(0);
         if peak > 0 {
@@ -437,7 +447,7 @@ fn judge_group<V: Predecessor>(
             } else {
                 0
             };
-            if peak > i128::from(local) {
+            if peak > i128::from(local) && state.clear_group(view, key)? {
                 let headroom = state.headroom(view, key)?;
                 if let Some(first) = prefixes.iter().position(|prefix| *prefix > i128::from(headroom)) {
                     let mutation_index = u32::try_from(first).expect("submitted mutation ordinal");
@@ -445,6 +455,9 @@ fn judge_group<V: Predecessor>(
                 }
             }
         }
+    }
+    if state.spends.values().any(|net| *net > 0) {
+        state.clear_group(view, key)?;
     }
     Ok(judge_bound(view, key, state)?.map(|refused| Denial { full: refused.full(), crossing: None }))
 }
@@ -491,7 +504,7 @@ pub(super) fn spend<V: Predecessor>(
                 let delta = after_in_scope.map_or(0, |row| quantity(total.bound, row))
                     - before_in_scope.map_or(0, |row| quantity(total.bound, row));
                 *entry.spends.entry(owner).or_insert(0) += delta;
-                if entry.cleared && delta > 0 {
+                if entry.may_clear() && delta > 0 {
                     changed.attribute(total.bound, delta, before_in_scope.is_some(), after_in_scope.is_some(),
                         before.as_ref(), after.as_ref(), entry.contributors.entry(owner).or_default());
                 }
@@ -505,7 +518,7 @@ pub(super) fn spend<V: Predecessor>(
     for group in fit.into_iter().flat_map(FitCondition::groups) {
         let key = group.bound_key();
         if let Some(state) = held.get_mut(&key) {
-            if !state.cleared {
+            if !state.clear_group(view, &key)? {
                 return Err(Refusal::ConstraintAboveWriter.at(crate::submit::SubmitSite::Condition));
             }
             match judge_group(view, overlay, changes, ordered, &key, state) {

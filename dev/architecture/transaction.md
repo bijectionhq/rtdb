@@ -55,22 +55,23 @@ A typed table is an ordinary table keyed by `_id`; its definition is a row of `s
 A declared total bound can clear opaque 32-byte tokens for every group with `cleared_reader_scopes`, or for each group with `cleared_reader_scope_column`.
 The designated Binary column is outside both the total grouping key and the bound scope key.
 Its value holds a sequence of concatenated 32-byte tokens.
-The bound key locates the group, and the admitted submit token is the candidate for membership in the designated column.
-Membership uses equality and must hold in every live committed row of the exact group at the assigned instant.
+The bound key locates a private clearance entry of the Total index at the ordered predecessor.
+Group presence and support for the admitted token are independent slots, maintained by the same signed puts and retractions as the Total.
+Their counts must agree and be nonzero at the assigned instant, after applying expiry and erasure masks across the owners.
 Empty groups and missing, null, empty or malformed values confer least clearance.
 A token update first influences subsequent decisions and leaves the escrow identity intact.
 Submit, Stage and Publish carry an optional `reader_scope_token` under the database's explicit `assert-reader-scope` right.
 An absent assertion, a principal without that right, or a token outside the declared set receives least bound clearance.
 An uncleared debit that exceeds the bound commits using escrow debt and discloses no fit bit.
 A cleared debit can settle against one owner's live escrow block without an application guard on the Total.
-The fast path checks the selected arm's peak prefix and applies its net debit to the block without a parent read.
+The fast path checks the selected arm's peak prefix and applies its net debit to the block without reading clearance evidence or the parent row.
 An uncovered peak still uses the bound's common-cut headroom for first-crossing judgement.
 A total can declare `IndexDef.Total.Bound.max = 0`, which gives its groups zero reclaimable headroom.
 A positive spend then fails fit, a nonpositive spend fits, and a cleared refusal records zero headroom at the first positive prefix.
 The judge uses the ordinary clearance, escrow and arm selection rules at zero, including if a redefine lowered the maximum to zero.
 `Alternative.fits_bound` selects the primary arm only when every named bound group fits at the ordered cut.
 Each target names the table, index and exact scope tuple.
-Because the arm reveals fit, admission checks every target's clearance from committed definitions and row evidence before evaluating guards or reading balances.
+Because the arm reveals fit, admission checks every target's clearance from committed definitions and the Total index before evaluating guards or reading balances.
 An uncleared target causes the unrecorded `ConstraintAboveWriter` refusal at the condition site.
 The primary arm preserves each tested declaration and table generation.
 The judge collects all target verdicts at the normal ordering cut before choosing an arm.

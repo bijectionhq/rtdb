@@ -35,6 +35,7 @@ struct View {
     owners: BTreeMap<Vec<u8>, u64>,
     /// Bound rows (by storage key) this view has not read: the judge asks for them (SHARD-v2 R59).
     bounds_unread: BTreeSet<Vec<u8>>,
+    bound_sections: BTreeMap<rtdb_index::section::SectionKey, rtdb_index::section::Section>,
 }
 
 impl rtdb_typed::erase::ErasedUnits for View {
@@ -70,7 +71,24 @@ impl Predecessor for View {
     fn unique_holders(&self, _: &rtdb_typed::submit::UniqueRead) -> Result<u64, Refusal> { Err(Refusal::EvidenceUnavailable) }
 
     fn visible(&self, table: &TableName, _: &rtdb_typed::filter::Predicate) -> Result<Vec<&Row>, Refusal> {
+        assert!(self.bound_sections.keys().all(|section| section.table != table.table_ref()));
         Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows).collect())
+    }
+
+    fn bound_group_clears(&self, group: &rtdb_typed::bound::BoundKey, token: rtdb_value::labels::ReaderScopeToken, at: Timestamp) -> Result<bool, Refusal> {
+        use rtdb_index::{section::{EraseMask, IndexRead, SectionKey}, total};
+
+        let defined = self.definitions.get(&group.table).ok_or(Refusal::EvidenceUnavailable)?;
+        let identity = rtdb_typed::index_projection::clearance_identity(&defined.def, &group.index)
+            .ok_or(Refusal::EvidenceUnavailable)?;
+        let key = SectionKey { table: group.table.table_ref(), identity, generation: 1 };
+        let section = self.bound_sections.get(&key).ok_or(Refusal::EvidenceUnavailable)?;
+        let mask = EraseMask::default();
+        let read = IndexRead::new(std::slice::from_ref(section), self.head().cut.through.0, &mask);
+        let count = |token| total::clearance_count(&read, &total::clearance_range(&group.scope, token), at)
+            .map_err(|_| Refusal::EvidenceUnavailable);
+        let present = count(None)?;
+        Ok(present > 0 && count(Some(token))? == present)
     }
 
     fn indexed_guard_selection(&self, _: &Predicate, _: Option<Version>) -> Result<&rtdb_typed::submit::IndexedGuardSelection, rtdb_typed::submit::IndexedGuardError> {
@@ -1011,6 +1029,9 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         }
         fn unique_holders(&self, read: &rtdb_typed::submit::UniqueRead) -> Result<u64, Refusal> { self.0.unique_holders(read) }
         fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal> { self.0.visible(table, predicate) }
+        fn bound_group_clears(&self, key: &rtdb_typed::bound::BoundKey, token: rtdb_value::labels::ReaderScopeToken, at: Timestamp) -> Result<bool, Refusal> {
+            self.0.bound_group_clears(key, token, at)
+        }
         fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&rtdb_typed::submit::IndexedGuardSelection, rtdb_typed::submit::IndexedGuardError> {
             self.0.indexed_guard_selection(predicate, since)
         }
