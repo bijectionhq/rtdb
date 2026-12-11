@@ -236,9 +236,9 @@ message IndexDef {
       repeated string scope = 3;
       // The opaque 32-byte reader scopes cleared for every group of this bound.
       repeated bytes cleared_reader_scopes = 4;
-      // A declared Binary column in scope. Each group's value is a sequence of
-      // opaque 32-byte tokens, compared for equality only. Null, empty and
-      // malformed values clear no scopes. Mutually exclusive with field 4.
+      // A declared Binary column outside group_by and scope. Every live
+      // committed row in the group must contain the admitted opaque 32-byte
+      // token to clear it. Mutually exclusive with field 4.
       optional string cleared_reader_scope_column = 5;
     }
   }

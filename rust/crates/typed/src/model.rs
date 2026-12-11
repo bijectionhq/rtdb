@@ -378,7 +378,7 @@ pub struct TotalBound {
     /// Opaque admitted scopes that may observe a fit refusal in every group.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub cleared_reader_scopes: BTreeSet<ReaderScopeToken>,
-    /// A declared Binary scope column holding each group's concatenated 32-byte tokens.
+    /// A declared non-key Binary column holding each group's concatenated 32-byte tokens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleared_reader_scope_column: Option<String>,
 }
@@ -388,13 +388,13 @@ impl TotalBound {
         Self { sum, max, scope, cleared_reader_scopes: BTreeSet::new(), cleared_reader_scope_column: None }
     }
 
-    /// Whether the admitted token has clearance for these scope values, in declared order.
-    pub fn clears(&self, scope: &[Value], token: Option<ReaderScopeToken>) -> bool {
+    /// Whether the admitted token belongs to the static set or to the committed row's clearance value.
+    pub(crate) fn clears(&self, row: Option<&Row>, token: Option<ReaderScopeToken>) -> bool {
         let Some(token) = token else { return false };
         let Some(column) = &self.cleared_reader_scope_column else {
             return self.cleared_reader_scopes.contains(&token);
         };
-        let value = self.scope.iter().position(|name| name == column).and_then(|index| scope.get(index));
+        let value = row.filter(|_| !self.scope.contains(column)).and_then(|row| row.columns.get(column));
         let Some(Value::Binary(tokens)) = value else { return false };
         let mut chunks = tokens.chunks_exact(token.0.len());
         chunks.remainder().is_empty() && chunks.any(|entry| entry == token.0.as_slice())
@@ -409,7 +409,8 @@ impl TotalBound {
             && self.scope.iter().collect::<BTreeSet<_>>().len() == self.scope.len()
             && self.scope.iter().all(|scoped| group_by.contains(scoped))
             && self.cleared_reader_scope_column.as_ref().is_none_or(|name| {
-                self.cleared_reader_scopes.is_empty() && self.scope.contains(name) && column(name) == Some(ColumnType::Binary)
+                self.cleared_reader_scopes.is_empty() && !self.scope.contains(name) && !group_by.contains(name)
+                    && name != PLACE && column(name) == Some(ColumnType::Binary)
             })
     }
 

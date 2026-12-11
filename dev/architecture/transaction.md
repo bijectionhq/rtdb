@@ -39,14 +39,16 @@ The mutation columns stay in their original order when the resolver projects off
 A typed table is an ordinary table keyed by `_id`; its definition is a row of `sys._tables`, and a replacing definition drops the table to a new generation.
 `rtdb_typed::judge::SubmitJudge` judges a typed submission at one ordered predecessor: predicate guards, puts with commit terms, deletes, bounded adds that refuse or clamp, and erases by unit.
 A declared total bound can clear opaque 32-byte tokens for every group with `cleared_reader_scopes`, or for each group with `cleared_reader_scope_column`.
-The designated column is a declared Binary column in the bound's scope key.
+The designated Binary column is outside both the total grouping key and the bound scope key.
 Its value holds a sequence of concatenated 32-byte tokens.
-Membership uses equality, and null, empty and malformed values give the group least clearance.
+Membership uses equality and must hold in every live committed row of the exact group at the assigned instant.
+Empty groups and missing, null, empty or malformed values confer least clearance.
+A token update first influences subsequent decisions and leaves the escrow identity intact.
 Submit, Stage and Publish carry an optional `reader_scope_token` under the database's explicit `assert-reader-scope` right.
 An absent assertion, a principal without that right, or a token outside the declared set receives least bound clearance.
 An uncleared debit that exceeds the bound commits using escrow debt and discloses no fit bit.
 `Alternative.fits_bound` selects on whether the primary arm's net spend fits the declared group named by the table, index and exact scope tuple.
-Because the selected arm reveals fit, admission checks that group's clearance from the committed definition before evaluating guards or reading balances.
+Because the selected arm reveals fit, admission checks that group's clearance from the committed definition and row evidence before evaluating guards or reading balances.
 An uncleared condition gets the unrecorded `ConstraintAboveWriter` refusal at the condition site.
 The primary arm preserves the targeted bound declaration and table generation.
 The judge tests the target group's spend first at the normal ordering cut.

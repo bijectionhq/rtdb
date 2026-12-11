@@ -417,11 +417,24 @@ pub(super) fn spend<V: Predecessor>(
             if let Some(row) = after.as_ref() { groups.entry(bound_key(row)).or_insert((None, None)).1 = Some(row); }
             for (group, (before_in_scope, after_in_scope)) in groups {
                 let row = after_in_scope.or(before_in_scope).expect("a scoped row");
-                let entry = held.entry(group).or_insert_with(|| {
-                    let scope = bound::scope_values(total.bound, row);
-                    let cleared = total.bound.clears(&scope, view.visibility.reader_scope_token());
-                    Held::new(total.bound.max, scope, cleared, fresh)
-                });
+                let entry = match held.entry(group) {
+                    std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(entry) => {
+                        let scope = bound::scope_values(total.bound, row);
+                        let token = view.visibility.reader_scope_token();
+                        let cleared = if total.bound.cleared_reader_scope_column.is_none() {
+                            total.bound.clears(None, token)
+                        } else if fresh || !view.definition(table)?.is_some_and(|defined| {
+                            bound::bounded(&defined.def).any(|(name, prior)| name == total.index && prior.evolves_to(total.bound)
+                                && prior.cleared_reader_scope_column == total.bound.cleared_reader_scope_column)
+                        }) {
+                            false
+                        } else {
+                            bound::clears_group(view.view, entry.key(), total.bound, token, time)?
+                        };
+                        entry.insert(Held::new(total.bound.max, scope, cleared, fresh))
+                    }
+                };
                 let delta = after_in_scope.map_or(0, |row| quantity(total.bound, row))
                     - before_in_scope.map_or(0, |row| quantity(total.bound, row));
                 *entry.spends.entry(owner).or_insert(0) += delta;

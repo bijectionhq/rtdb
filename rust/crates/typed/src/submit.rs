@@ -972,6 +972,10 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn unique_holders(&self, read: &UniqueRead) -> Result<u64, Refusal>;
     /// Every version visible at the head that a guard's predicate may match, sought at the predicate's places alone.
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal>;
+    /// Complete committed row evidence for a bound's clearance, independent of user guard visibility.
+    fn bound_clearance_rows(&self, table: &TableName) -> Result<Vec<&Row>, Refusal> {
+        self.visible(table, &crate::bound::clearance_rows(table))
+    }
     /// What changed at the predicate's places after `after`, read from its table's change index.
     fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError>;
     /// First conflicting commit or expiry for this authenticated derived read.

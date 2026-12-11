@@ -1144,12 +1144,12 @@ impl SubmitJudge {
             judge_step::ReceiptStep::KeyExpired => return Err(Refusal::KeyExpired),
             judge_step::ReceiptStep::KeyConflict => return Err(Refusal::KeyConflict),
         }
-        crate::bound::require_fit_clearance(submit, visibility, |table| Ok(view.definition(table)?.map(|defined| &defined.def)))?;
         let position = judge_step::next_position(head.cut.through.0, head.time.map(|time| time.0))
             .map(Version)
             .ok_or(Refusal::EvidenceUnavailable)?;
         let previous = head.time.map(|time| time.0);
         let time = assign_time(previous)?;
+        crate::bound::require_fit_clearance(submit, visibility, view, time.0)?;
         let fingerprint = fingerprint(submit)?;
         if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(
             submit

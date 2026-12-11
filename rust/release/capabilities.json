@@ -20,6 +20,7 @@
     "typed.bound-first-crossing",
     "typed.bound-fit-condition",
     "typed.bound-group-clearance",
+    "typed.bound-non-key-clearance",
     "typed.bound-prefix-judgement",
     "typed.change-cursor-pin",
     "typed.change-erased-address",

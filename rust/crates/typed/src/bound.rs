@@ -21,13 +21,13 @@
 use std::collections::BTreeSet;
 
 use rtdb_budget::escrow::bound::{BlockRow, BoundRow, decode_blocks, decode_owners, encode_blocks, encode_owners};
-use rtdb_value::{labels::DecisionVisibility, place::row_key};
+use rtdb_value::{labels::{DecisionVisibility, ReaderScopeToken}, place::row_key};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
     filter::{Column, Filter, Predicate, ValidSelect},
     model::{ColumnDef, ColumnType, IndexKind, PLACE, Row, TableDef, TableName, TotalBound, ValidTime, Value},
-    submit::{FitCondition, Mutation, Refusal, Submit, SubmitSite},
+    submit::{FitCondition, Mutation, Predecessor, Refusal, Submit, SubmitSite},
 };
 
 /// The logical place both tables key their rows at.
@@ -140,24 +140,42 @@ pub fn bounded(def: &TableDef) -> impl Iterator<Item = (&str, &TotalBound)> {
     })
 }
 
-/// Admit a fresh fit condition from the committed definition alone, before reading any bound balance.
-pub fn require_fit_clearance<'d>(
-    submit: &Submit, visibility: &DecisionVisibility,
-    definition: impl FnOnce(&TableName) -> Result<Option<&'d TableDef>, Refusal>,
+/// Complete committed clearance evidence uses the typed row seek, outside the user's guard predicates.
+pub fn clearance_rows(table: &TableName) -> Predicate {
+    Predicate { table: table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None }
+}
+
+/// Clearance is established by all live committed rows of the exact bound group.
+pub(crate) fn clears_group<V: Predecessor>(
+    view: &V, key: &BoundKey, bound: &TotalBound, token: Option<ReaderScopeToken>, time: i64,
+) -> Result<bool, Refusal> {
+    let Some(token) = token else { return Ok(false) };
+    if bound.cleared_reader_scope_column.is_none() {
+        return Ok(bound.clears(None, Some(token)));
+    }
+    let rows = view.bound_clearance_rows(&key.table)?;
+    let mut group = rows.into_iter().filter(|row| row.live_at(time) && BoundKey::of(&key.table, &key.index, bound, row) == *key);
+    Ok(group.next().is_some_and(|row| bound.clears(Some(row), Some(token)))
+        && group.all(|row| bound.clears(Some(row), Some(token))))
+}
+
+/// Admit a fresh fit condition before reading any bound balance.
+pub fn require_fit_clearance<V: Predecessor>(
+    submit: &Submit, visibility: &DecisionVisibility, view: &V, time: i64,
 ) -> Result<(), Refusal> {
     let Some(condition) = submit.fit_condition() else { return Ok(()) };
     let above = || Refusal::ConstraintAboveWriter.at(SubmitSite::Condition);
     let invalid = || Refusal::InvalidMutation { mutation: 0 }.at(SubmitSite::Condition);
     let token = visibility.reader_scope_token().ok_or_else(above)?;
-    let def = definition(&condition.table)?.ok_or_else(invalid)?;
+    let def = &view.definition(&condition.table)?.ok_or_else(invalid)?.def;
     let bound = bounded(def).find_map(|(name, bound)| (name == condition.index).then_some(bound)).ok_or_else(invalid)?;
-    if !bound.clears(&condition.scope, Some(token)) {
-        return Err(above());
-    }
     if condition.scope.len() != bound.scope.len() || !bound.scope.iter().zip(&condition.scope).all(|(name, value)| {
         def.column(name).is_some_and(|column| column.ty.admits(value) || column.nullable && value.is_null())
     }) {
         return Err(invalid());
+    }
+    if !clears_group(view, &condition.bound_key(), bound, Some(token), time)? {
+        return Err(above());
     }
     for op in &submit.ops {
         match op {

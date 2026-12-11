@@ -1323,7 +1323,7 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
 
 #[tokio::test]
 async fn an_admitted_fit_condition_commits_and_replays_its_recorded_denial_arm() {
-    use rtdb_typed::model::{IndexDef, IndexKind, TotalBound};
+    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TotalBound, Value};
     use rtdb_value::labels::ReaderScopeToken;
 
     let cell = Cell::new();
@@ -1333,23 +1333,29 @@ async fn an_admitted_fit_condition_commits_and_replays_its_recorded_denial_arm()
     let token = ReaderScopeToken([8; 32]);
     let read_scope = || DecisionVisibility::unrestricted().with_reader_scope_token(Some(token));
     let mut definition = adapter_definition();
+    definition.columns.push(ColumnDef { name: "scopes".into(), ty: ColumnType::Binary, nullable: true, backfill: None });
+    let budget_row = |id| {
+        let adapter::Mutation::Put { table, mut row } = put_value(id, b"budget") else { unreachable!() };
+        row.columns.insert("scopes".into(), adapter::Term::Value(Value::Binary(token.0.to_vec())));
+        adapter::Mutation::Put { table, row }
+    };
     definition.indexes.push(IndexDef { name: "budget".into(), kind: IndexKind::Total {
         group_by: vec!["value".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
         bound: Some(TotalBound {
-            cleared_reader_scope_column: Some("value".into()),
+            cleared_reader_scope_column: Some("scopes".into()),
             ..TotalBound::new(String::new(), 1, vec!["value".into()])
         }),
     } });
     cell.at(1_000);
-    let setup = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition), put_value(b"first", &token.0)]);
+    let setup = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition), budget_row(b"first")]);
     let setup = writer.writes().adapter_submit(epoch, PRINCIPAL, setup, read_scope()).await.unwrap();
     assert!(matches!(setup.adapter, Some(Evidence::Applied { .. })));
 
     cell.at(2_000);
-    let mut request = submission(&cell, &writer, 2, vec![], vec![put_value(b"over-budget", &token.0)]);
+    let mut request = submission(&cell, &writer, 2, vec![], vec![budget_row(b"over-budget")]);
     request.alternative = Some(adapter::Alternative {
         condition: adapter::Condition::FitsBound(adapter::FitCondition {
-            table: adapter_table(), index: "budget".into(), scope: vec![rtdb_typed::model::Value::Binary(token.0.to_vec())],
+            table: adapter_table(), index: "budget".into(), scope: vec![Value::Binary(b"budget".to_vec())],
         }),
         on_false: vec![put_value(b"denial", b"denied")],
     });

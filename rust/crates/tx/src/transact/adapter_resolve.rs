@@ -216,6 +216,7 @@ struct ViewPredecessor {
     expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
     unique_counts: BTreeMap<UniqueRead, u64>,
     sought: BTreeMap<Predicate, Vec<typed::Row>>,
+    bound_clearance: BTreeMap<TableName, Vec<typed::Row>>,
     changes: BTreeMap<(Predicate, Version), std::result::Result<TableChanges, ChangeError>>,
     witnesses: BTreeMap<Vec<u8>, WitnessCheck>,
     answers: BTreeMap<(Vec<u8>, [u8; 32]), WitnessCheck>,
@@ -257,7 +258,7 @@ impl ViewPredecessor {
         let mut predecessor = Self {
             head, key, publication_manifest: request.publication_manifest, receipt,
             definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
-            unique_counts: BTreeMap::new(), sought: BTreeMap::new(),
+            unique_counts: BTreeMap::new(), sought: BTreeMap::new(), bound_clearance: BTreeMap::new(),
             changes: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
             coverage: BTreeMap::new(), deadlines: BTreeMap::new(),
             has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors,
@@ -270,11 +271,16 @@ impl ViewPredecessor {
             return Ok(predecessor);
         }
         predecessor.definitions = definitions(view)?;
-        if rtdb_typed::bound::require_fit_clearance(submit, &request.visibility, |table| {
-            Ok(predecessor.definitions.get(table).map(|defined| &defined.def))
-        }).is_err() {
-            return Ok(predecessor);
+        let Some(assigned) = assigned else { return Ok(predecessor) };
+        if let Some(condition) = submit.fit_condition() {
+            if request.visibility.reader_scope_token().is_some() {
+                predecessor.read_bound_clearance(view, [condition.table.clone()])?;
+            }
+            if rtdb_typed::bound::require_fit_clearance(submit, &request.visibility, &predecessor, assigned.0).is_err() {
+                return Ok(predecessor);
+            }
         }
+        let assigned = Some(assigned).filter(|time| submit.within.is_none_or(|within| within.judge(*time).is_ok()));
         predecessor.label_columns = predecessor.definitions.keys().filter_map(|table| {
             let visibility = view.meta().visibility(&table.table_ref())?;
             Some((table.clone(), visibility.column.clone()))
@@ -380,6 +386,11 @@ impl ViewPredecessor {
                 }
             }
         }
+        if request.visibility.reader_scope_token().is_some() {
+            let tables: BTreeSet<_> = submit.tables().into_iter()
+                .chain(predecessor.unit_versions.iter().map(|version| version.table.clone())).collect();
+            predecessor.read_bound_clearance(view, tables)?;
+        }
         let erased_rows = predecessor.unit_versions.iter().map(|version| (version.table.clone(), Some(version.row.key())));
         let removable: BTreeSet<_> = submit.removable().into_iter().chain(erased_rows)
             .filter(|(table, _)| predecessor.definitions.contains_key(table)).collect();
@@ -396,6 +407,20 @@ impl ViewPredecessor {
             }
         }
         Ok(predecessor)
+    }
+
+    fn read_bound_clearance(&mut self, view: &View<'_>, tables: impl IntoIterator<Item = TableName>) -> Result<()> {
+        let missing = tables.into_iter().filter_map(|table| {
+            let defined = self.definitions.get(&table)?;
+            let uses_group_rows = rtdb_typed::bound::bounded(&defined.def).any(|(_, bound)| bound.cleared_reader_scope_column.is_some());
+            (uses_group_rows && !self.bound_clearance.contains_key(&table)).then_some((table, defined))
+        });
+        let rows = all_read(missing.map(|(table, defined)| {
+            let rows = sought_rows(view, defined, &rtdb_typed::bound::clearance_rows(&table))?;
+            Ok((table, rows))
+        }))?;
+        self.bound_clearance.extend(rows);
+        Ok(())
     }
 
     fn now(&self) -> i64 { self.head.time.map_or(i64::MIN, |time| time.0) }
@@ -542,6 +567,10 @@ impl Predecessor for ViewPredecessor {
             }
             None => self.sought.get(predicate).map(|rows| rows.iter().collect()).ok_or(Refusal::EvidenceUnavailable),
         }
+    }
+
+    fn bound_clearance_rows(&self, table: &TableName) -> std::result::Result<Vec<&typed::Row>, Refusal> {
+        self.bound_clearance.get(table).map(|rows| rows.iter().collect()).ok_or(Refusal::EvidenceUnavailable)
     }
 
     fn changes(&self, predicate: &Predicate, after: Version) -> std::result::Result<&TableChanges, ChangeError> {
@@ -1764,8 +1793,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             .map(Timestamp)
             .map_err(Refusal::from),
     };
-    let assigned = assign(head(view).time.map(|time| time.0)).ok()
-        .filter(|assigned| submit.within.is_none_or(|within| within.judge(*assigned).is_ok()));
+    let assigned = assign(head(view).time.map(|time| time.0)).ok();
     let mut predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, assigned, typed_places, answer_replays)?;
     let fingerprint = |submit: &adapter::Submit| crate::adapter::submission_fingerprint(submit, adapter.publication_manifest, adapter.publication_intent);
     // A batch whose bounds need rows the judge has not read re-plans at the same view (SHARD-v2 R59): the block, then the parent,

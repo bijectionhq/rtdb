@@ -147,27 +147,44 @@ fn writes(view: &View, ops: Vec<Mutation>) -> Vec<Write> {
     writes
 }
 
-#[test]
-fn the_same_token_refuses_one_bound_group_and_owes_debt_in_another() {
+fn group_clearance_definition() -> TableDef {
     let mut def = bounded(2, "amount");
-    def.columns[0].ty = ColumnType::Binary;
+    def.columns.push(ColumnDef { name: "scopes".into(), ty: ColumnType::Binary, nullable: true, backfill: None });
     let IndexKind::Total { bound, .. } = &mut def.indexes[0].kind else { unreachable!() };
     let bound = bound.as_mut().unwrap();
     bound.cleared_reader_scopes.clear();
-    bound.cleared_reader_scope_column = Some("label".into());
+    bound.cleared_reader_scope_column = Some("scopes".into());
     def.validate().unwrap();
-    let view = View { definitions: [(seats(), Defined::fresh(def))].into(), ..View::default() };
-    let put = |bytes| {
-        let mut op = put_seat(b"a", 3);
-        let Mutation::Put { row, .. } = &mut op else { unreachable!() };
-        row.columns.insert("label".into(), Term::Value(Value::Binary(bytes)));
-        op
-    };
+    def
+}
+
+#[test]
+fn the_same_token_refuses_one_bound_group_and_owes_debt_in_another() {
+    let def = group_clearance_definition();
+    let IndexKind::Total { bound: Some(declared), .. } = &def.indexes[0].kind else { unreachable!() };
     let matched = [[42; 32], CLEARED.0].concat();
-    let BatchOutcome::Refused(cause) = outcome(&view, &submit(vec![put(matched.clone())])) else { panic!("refusal") };
-    assert_eq!(cause, capacity_in(vec![Value::Binary(matched.clone())], false, &[0], &[], (0, 2)).at(SubmitSite::Primary));
-    for tokens in [[42; 32].to_vec(), [matched.as_slice(), &[0]].concat(), Vec::new()] {
-        let (parent, _) = moved(&writes(&view, vec![put(tokens)]));
+    let mut source = seat(b"clearance", 0);
+    source.columns.insert("scopes".into(), Value::Binary(matched));
+    let key = BoundKey::of(&seats(), "charges", declared, &source);
+    let mut revoked = source.clone();
+    revoked.columns.insert("scopes".into(), Value::Binary(vec![42; 32]));
+    let mut ambiguous = source.clone();
+    ambiguous.id = b"ambiguous".to_vec();
+    ambiguous.columns.insert("scopes".into(), Value::Null);
+    assert_eq!(BoundKey::of(&seats(), "charges", declared, &revoked), key);
+
+    let held = |rows: &[Row]| View {
+        definitions: [(seats(), Defined::fresh(def.clone()))].into(),
+        rows: rows.iter().map(|row| ((seats(), row.key()), vec![row.clone()])).collect(),
+        ..View::default()
+    };
+    let mut debit = put_seat(b"debit", 3);
+    let Mutation::Put { row, .. } = &mut debit else { unreachable!() };
+    row.columns.insert("scopes".into(), Term::Value(Value::Binary(CLEARED.0.to_vec())));
+    let cause = denied(decide(&held(&[source.clone()]), &submit(vec![debit.clone()])));
+    assert_eq!(cause, capacity(false, &[0], (0, 2)).at(SubmitSite::Primary));
+    for rows in [vec![revoked], vec![source, ambiguous], Vec::new()] {
+        let (parent, _) = moved(&writes(&held(&rows), vec![debit.clone()]));
         assert_eq!(parent.unwrap().debt, 1);
     }
 }
@@ -537,30 +554,24 @@ fn a_fit_condition_spends_or_records_the_denial_arm_at_the_same_cut() {
 
 #[test]
 fn a_fit_condition_without_clearance_for_its_group_refuses_before_reading_capacity() {
-    let mut def = bounded(2, "amount");
-    def.columns[0].ty = ColumnType::Binary;
-    let IndexKind::Total { bound, .. } = &mut def.indexes[0].kind else { unreachable!() };
-    let bound = bound.as_mut().unwrap();
-    bound.cleared_reader_scopes.clear();
-    bound.cleared_reader_scope_column = Some("label".into());
+    let def = group_clearance_definition();
+    let IndexKind::Total { bound: Some(declared), .. } = &def.indexes[0].kind else { unreachable!() };
     let other = ReaderScopeToken([42; 32]);
     let mut row = seat(b"counter", 0);
-    row.columns.insert("label".into(), Value::Binary(other.0.to_vec()));
-    let key = BoundKey::of(&seats(), "charges", bound, &row);
+    row.columns.insert("scopes".into(), Value::Binary(other.0.to_vec()));
+    let key = BoundKey::of(&seats(), "charges", declared, &row);
     let view = View {
         definitions: [(seats(), Defined::fresh(def))].into(),
+        rows: [((seats(), row.key()), vec![row])].into(),
         bounds_unread: [key.parent_key(), key.block_key(0)].into(),
         ..View::default()
     };
-    let mut put = put_seat(b"debit", 4);
-    let Mutation::Put { row, .. } = &mut put else { unreachable!() };
-    row.columns.insert("label".into(), Term::Value(Value::Binary(other.0.to_vec())));
     let request = Submit {
         alternative: Some(Alternative {
-            condition: Condition::FitsBound(FitCondition { table: seats(), index: "charges".into(), scope: vec![Value::Binary(other.0.to_vec())] }),
+            condition: Condition::FitsBound(FitCondition { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] }),
             on_false: vec![put_seat(b"invalid-arm", 0)],
         }),
-        ..submit(vec![put])
+        ..submit(vec![put_seat(b"debit", 4)])
     };
     let at = rtdb_value::timestamp::Timestamp(NOW);
     for token in [None, Some(CLEARED), Some(other)] {

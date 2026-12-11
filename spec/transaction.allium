@@ -212,9 +212,13 @@ rule CommitTransaction {
 -- A denied Publish retains its staged parts for Abandon, and an exact retry returns the recorded denial even after those parts are released.
 -- A bound row the judge has not read re-plans the batch at the same view, so a commit-time refusal is the serial one.
 -- The bound rows (sys.bounds, sys.bound_blocks) are written by the commit judge alone; no submission defines, drops or writes them.
--- Each declared total bound may name opaque reader-scope tokens cleared for every group, or designate a declared Binary column in the bound's scope key (R64).
+-- Each declared total bound may name opaque reader-scope tokens cleared for every group, or designate a declared Binary column outside both the total and bound keys (R64).
 -- The designated column holds the concatenated 32-byte tokens cleared for that group.
--- A null, empty or malformed group value clears no tokens.
+-- The judge takes clearance from live committed rows of the exact group at the assigned instant.
+-- Group clearance requires at least one such row and token membership on every such row.
+-- Missing, null, empty or malformed values grant no clearance.
+-- Prospective rows confer no clearance on the submission that writes them.
+-- Updating the clearance attribute changes future decisions without re-keying the group or its escrow.
 -- Direct, staged and embedded submissions admit their token only under the explicit assertion right.
 -- An absent or unauthorized assertion is least clearance, as is a Publish without the same admitted scope on every staged part.
 -- The scope token does not change the principal's row-read authority.

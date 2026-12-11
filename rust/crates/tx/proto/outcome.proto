@@ -711,6 +711,7 @@ message TypedIndexDef {
       uint64 max = 2;
       repeated string scope = 3;
       repeated bytes cleared_reader_scopes = 4;
+      // A declared Binary clearance attribute outside the total and bound keys.
       optional string cleared_reader_scope_column = 5;
     }
   }
