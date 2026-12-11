@@ -26,7 +26,7 @@ use rtdb_value::timestamp::Timestamp;
 use super::Seats;
 use crate::decide::{self, Place};
 use crate::due_queue::{DueKind, DueMarker};
-use crate::lifecycle::acts::{Born, PreparedFork};
+use crate::lifecycle::acts::{Born, ForkParentEvidence, PreparedFork};
 use crate::records::ParkedSeal;
 
 /// How long a fork edge stays open before its due item closes it if the preparer crashes after adopting.
@@ -34,6 +34,18 @@ const FORK_EDGE_BOUND: Duration = Duration::from_secs(300);
 
 fn evidence_mismatch() -> Anomaly {
     Anomaly::from_code(crate::errors::FORK_EVIDENCE, "The evidence does not anchor the parent's exact cut")
+}
+
+fn require_incarnation(
+    certificate: Option<&rtdb_history::certificate::Certificate>, cut: Version,
+    incarnation: Option<rtdb_value::coord::Lsn>,
+) -> Result<()> {
+    match (certificate, incarnation) {
+        (None, None) => Ok(()),
+        (Some(certificate), Some(expected)) if Version(certificate.version) == cut
+            && rtdb_value::coord::Lsn(certificate.judge.fold.incarnation.marker_lsn) == expected => Ok(()),
+        _ => Err(evidence_mismatch()),
+    }
 }
 
 fn unreadable_stream() -> Anomaly {
@@ -80,6 +92,17 @@ impl Seats {
         if parent == child {
             return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
         }
+        let version = Version(fork.cut.position);
+        let certified = match &fork.evidence {
+            ForkParentEvidence::LogSeal(_) => None,
+            ForkParentEvidence::Certified(proof) => {
+                if proof.basis() != Cut::new(*parent.0.as_bytes(), version.0) || fork.cut.time_micros.is_none() {
+                    return Err(evidence_mismatch());
+                }
+                Some(proof)
+            }
+        };
+        let incarnation = certified.map(|proof| proof.incarnation_lsn());
         let selection = fork
             .filter
             .as_ref()
@@ -97,23 +120,16 @@ impl Seats {
                 return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{child} ended; no database is born under it again")));
             }
             if self.matches_existing_fork(parent, child, fork.cut, selection.as_ref(), &existing.head.value).await? {
+                match &fork.evidence {
+                    ForkParentEvidence::LogSeal(seal) => self.verify_fork_log_cut(parent, fork.cut, seal).await?,
+                    ForkParentEvidence::Certified(_) => {
+                        let held = existing.parent_certificate(&self.log(child).db).map_err(log_error)?;
+                        require_incarnation(held.as_ref(), version, incarnation)?;
+                    }
+                }
                 return self.born(child, existing).await;
             }
             return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"));
-        }
-
-        if let Some((filter, position, time_micros)) = &selection
-            && let Some((root, basis)) = self.prepared_filtered_fork(parent, child, filter, *position, *time_micros).await?
-        {
-            self.adopt_fork_head(parent, child, Version(fork.cut.position), root, basis).await?;
-            if let Err(error) = self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await {
-                tracing::warn!(target: "rtdb_multi::cell", %child, code = %error.code.name, "A settled fork's edge stays open until its timer");
-            }
-            let adopted = self.observe(child).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-            if matches!(adopted.head.value, Head::End { .. }) {
-                return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{child} ended")));
-            }
-            return self.born(child, adopted).await;
         }
 
         let parent_log = self.log(parent);
@@ -124,7 +140,7 @@ impl Seats {
         let place = decide::place(&current, self.me);
         match &place {
             Place::Ended { .. } => {
-                if !self.retained_terminal_cut(parent, &current, fork.cut).await? {
+                if !self.retained_terminal_cut(parent, &current, version).await? {
                     return Err(Anomaly::gone(format!("{parent} has ended")));
                 }
             }
@@ -138,34 +154,23 @@ impl Seats {
             return Err(Anomaly::cut_undone(*parent.0.as_bytes(), mark.at, mark.position, cap_time));
         }
 
-        let asked = WriterSeal::decode(&fork.evidence).ok_or_else(evidence_mismatch)?;
-        let at = self.parent_cut_lsn(parent, &current.value, fork.cut.position).await?;
-        let exact = if matches!(place, Place::Ended { .. }) {
-            match self.kept_fork_seal(parent, at).await? {
-                Some(exact) => exact,
-                None if at == current.value.recorded() => {
-                    self.parked_seal_at(parent, &current.value, at).await?.ok_or_else(evidence_mismatch)?
-                }
-                None => return Err(evidence_mismatch()),
-            }
-        } else {
-            match self.cut_seal_for(parent, at).await? {
-                Some(exact) => exact,
-                None => self.kept_fork_seal(parent, at).await?.ok_or_else(evidence_mismatch)?,
-            }
-        };
-        let header = exact.genesis.header();
-        if exact.genesis != asked.genesis
-            || !matches!((exact.seal, asked.seal), (Some(exact), Some(asked))
-                if exact.holds(at)
-                    && asked.verifies_batch(&header)
-                    && exact.reseals(&asked))
-        {
-            return Err(evidence_mismatch());
+        if let ForkParentEvidence::LogSeal(seal) = &fork.evidence {
+            self.verify_fork_log_cut_at(parent, &observed, fork.cut, seal).await?;
         }
-        let time = self.cut_time(parent, fork.cut.position).await?;
-        if time != fork.cut.time_micros {
-            return Err(evidence_mismatch());
+
+        if certified.is_none()
+            && let Some((filter, position, time_micros)) = &selection
+            && let Some((root, basis)) = self.prepared_filtered_fork(parent, child, filter, *position, *time_micros).await?
+        {
+            self.adopt_fork_head(parent, child, version, root, basis, incarnation).await?;
+            if let Err(error) = self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await {
+                tracing::warn!(target: "rtdb_multi::cell", %child, code = %error.code.name, "A settled fork's edge stays open until its timer");
+            }
+            let adopted = self.observe(child).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+            if matches!(adopted.head.value, Head::End { .. }) {
+                return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{child} ended")));
+            }
+            return self.born(child, adopted).await;
         }
 
         let expiry = DueMarker::of_db(self.pool.clone(), fork.expires_at, DueKind::Fork, child);
@@ -190,27 +195,41 @@ impl Seats {
         });
         let (root, basis) = self
             .write_fork_staging(child, |staging| async move {
-                let cold = match self.held(parent) {
-                    Some(serving) => {
-                        serving
-                            .writer()
-                            .fork_image(child.0, from, Some(fork.window), fork.window, filter_arg, Some(staging.clone()))
-                            .await?
-                    }
-                    None => {
-                        let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
-                        let birth_time = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
-                            .witness(rtdb_log::time::fresh_nonce())
-                            .await?
-                            .upper();
-                        let origin = database.cold_fork_point(child.0, from).await?.with_birth_time(birth_time);
-                        match &filter_arg {
-                            Some((filter, cut)) => {
-                                database
-                                    .filtered_birth(child.0, &origin, fork.window, filter, *cut, Some(staging.clone()))
-                                    .await?
+                let cold = if let Some(proof) = certified {
+                    let time = Timestamp(fork.cut.time_micros.ok_or_else(evidence_mismatch)?);
+                    let serving = self.held(parent);
+                    let reader;
+                    let writer = if let Some(serving) = &serving {
+                        serving.writer()
+                    } else {
+                        reader = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
+                        reader.load_newest_root().await?;
+                        &reader
+                    };
+                    writer.certified_fork_image(child.0, proof.clone(), time, fork.window, fork.filter.clone(), staging.clone()).await?
+                } else {
+                    match self.held(parent) {
+                        Some(serving) => {
+                            serving
+                                .writer()
+                                .fork_image(child.0, from, Some(fork.window), fork.window, filter_arg, Some(staging.clone()))
+                                .await?
+                        }
+                        None => {
+                            let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
+                            let birth_time = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
+                                .witness(rtdb_log::time::fresh_nonce())
+                                .await?
+                                .upper();
+                            let origin = database.cold_fork_point(child.0, from).await?.with_birth_time(birth_time);
+                            match &filter_arg {
+                                Some((filter, cut)) => {
+                                    database
+                                        .filtered_birth(child.0, &origin, fork.window, filter, *cut, Some(staging.clone()))
+                                        .await?
+                                }
+                                None => database.shared_birth(child.0, &origin, fork.window, Some(staging.clone())).await?,
                             }
-                            None => database.shared_birth(child.0, &origin, fork.window, Some(staging.clone())).await?,
                         }
                     }
                 };
@@ -218,7 +237,7 @@ impl Seats {
             })
             .await?;
 
-        self.adopt_fork_head(parent, child, Version(fork.cut.position), root, basis).await?;
+        self.adopt_fork_head(parent, child, version, root, basis, incarnation).await?;
         if self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await.is_ok() {
             let _ = self.registers.timers().clear(&edge).await;
         }
@@ -229,10 +248,14 @@ impl Seats {
         self.born(child, adopted).await
     }
 
-    async fn adopt_fork_head(&self, parent: Db, child: Db, cut: Version, root: Bytes, basis: RootBasis) -> Result<()> {
+    async fn adopt_fork_head(
+        &self, parent: Db, child: Db, cut: Version, root: Bytes, basis: RootBasis,
+        incarnation: Option<rtdb_value::coord::Lsn>,
+    ) -> Result<()> {
         let log = self.log(child);
         let roots = self.fork_reaction_roots(child, &root, None).await?;
         let certificate = self.parent_certificate(parent, cut).await?;
+        require_incarnation(certificate.as_deref(), cut, incarnation)?;
         match log.adopt_fork_with_evidence(root.clone(), basis.clone(), roots, certificate.as_deref()).await {
             Ok(_) => Ok(()),
             Err(error @ WriteError::Unknown(_)) => {
@@ -569,14 +592,64 @@ impl Seats {
         }
     }
 
+    pub(crate) async fn verify_fork_log_cut(&self, parent: Db, cut: TerminalCut, seal: &[u8]) -> Result<()> {
+        let observed = self.observe(parent).await?.ok_or_else(evidence_mismatch)?;
+        self.verify_fork_log_cut_at(parent, &observed, cut, seal).await
+    }
+
+    async fn verify_fork_log_cut_at(
+        &self, parent: Db, observed: &rtdb_log::scoped_head::HeadObservation, cut: TerminalCut, seal: &[u8],
+    ) -> Result<()> {
+        let log = self.log(parent);
+        let head = &observed.head.value;
+        if observed.placement_mark(&log.db).map_err(log_error)?.is_some_and(|mark| Version(mark.fold.placed_from) <= Version(cut.position)) {
+            return Err(evidence_mismatch());
+        }
+        let asked = WriterSeal::decode(seal).ok_or_else(evidence_mismatch)?;
+        let at = self.parent_cut_lsn(parent, head, cut.position).await?;
+        let exact = if let Head::End { end, .. } = head {
+            if at > *end {
+                return Err(Anomaly::from_code(rtdb_writer::errors::CUT_UNSEALABLE, "The fork cut is past the parent's terminal end"));
+            }
+            match self.kept_fork_seal(parent, at).await? {
+                Some(exact) => exact,
+                None if at == head.recorded() => {
+                    self.parked_seal_at(parent, head, at).await?.ok_or_else(evidence_mismatch)?
+                }
+                None => return Err(evidence_mismatch()),
+            }
+        } else {
+            match self.cut_seal_for(parent, at).await? {
+                Some(exact) => exact,
+                None => self.kept_fork_seal(parent, at).await?.ok_or_else(evidence_mismatch)?,
+            }
+        };
+        let header = exact.genesis.header();
+        if exact.genesis != asked.genesis
+            || !matches!((exact.seal, asked.seal), (Some(exact), Some(asked))
+                if exact.holds(at)
+                    && asked.verifies_batch(&header)
+                    && asked.commit >= asked.last
+                    && exact.reseals(&asked))
+        {
+            return Err(evidence_mismatch());
+        }
+        let time = self.cut_time(parent, cut.position).await?;
+        if time != cut.time_micros {
+            return Err(evidence_mismatch());
+        }
+
+        Ok(())
+    }
+
     /// Whether an ended parent head is still retained for forks at `cut`.
     async fn retained_terminal_cut(
         &self,
         parent: Db,
         head: &logkeeper_contract::Versioned<Head>,
-        cut: TerminalCut,
+        cut: Version,
     ) -> Result<bool> {
-        let Head::End { end, .. } = &head.value else { return Ok(false) };
+        let Head::End { .. } = &head.value else { return Ok(false) };
         let terminals = self.registers.shared().terminals();
         let Some(record) = terminals.terminal(&self.cell, parent).await?.map(|record| record.value) else {
             return Ok(false);
@@ -602,13 +675,9 @@ impl Seats {
         if upper >= until.0 {
             return Err(Anomaly::from_code(crate::errors::TERMINAL_RETENTION_OVERLAP, "Keeper time overlaps the parent's terminal retention deadline; retry the fork"));
         }
-        let at = self.parent_cut_lsn(parent, &head.value, cut.position).await?;
         let floor = RestorableFloor::from_head(head).map_err(log_error)?;
-        if cut.position < floor.position {
+        if cut < Version(floor.position) {
             return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The fork cut is below the sealed parent's restorable floor"));
-        }
-        if at > *end {
-            return Err(Anomaly::from_code(rtdb_writer::errors::CUT_UNSEALABLE, "The fork cut is past the parent's terminal end"));
         }
         Ok(true)
     }

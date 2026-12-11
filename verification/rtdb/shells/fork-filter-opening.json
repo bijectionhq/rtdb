@@ -118,7 +118,7 @@
         "rust/crates/adapter-server/src/protocol/verbs.rs"
       ],
       "require": {
-        "fork dispatches the decoded filter and renders only the checked public birth": "let decoded = DecodedFork::try_from\\(&request\\)\\?;\\s*let \\(child, parent, cut, filtered\\) = \\(decoded\\.child, decoded\\.parent, decoded\\.cut, decoded\\.filter\\.is_some\\(\\)\\);\\s*let outcome = match backend\\.fork\\(decoded\\)\\.await \\{\\s*Ok\\(forked\\) => \\{\\s*lifecycle::forked\\(&forked, child, parent, cut, filtered\\)\\.map_err\\(post\\)\\?;\\s*Outcome::Forked\\(proto::Forked\\s*\\{\\s*database_id:\\s*request\\.child_database_id\\.clone\\(\\),\\s*at:\\s*request\\.parent_cut,\\s*sealed:\\s*request\\.parent_seal,\\s*scope:\\s*Some\\(forked\\.scope\\),\\s*birth:\\s*Some\\(forked\\.birth\\),\\s*\\}\\)"
+        "fork dispatches the decoded filter and renders only the checked public birth": "let decoded = DecodedFork::try_from\\(&request\\)\\?;\\s*let \\(child, parent, cut, filtered\\) = \\(decoded\\.child, decoded\\.parent, decoded\\.cut, decoded\\.filter\\.is_some\\(\\)\\);[\\s\\S]*?let outcome = match backend\\.fork\\(decoded\\)\\.await \\{\\s*Ok\\(forked\\) => \\{\\s*lifecycle::forked\\(&forked, child, parent, cut, filtered, certified_incarnation\\)\\.map_err\\(post\\)\\?;\\s*Outcome::Forked\\(proto::Forked\\s*\\{\\s*database_id:\\s*request\\.child_database_id\\.clone\\(\\),\\s*at:\\s*request\\.parent_cut,\\s*sealed:\\s*request\\.parent_seal,\\s*scope:\\s*Some\\(forked\\.scope\\),\\s*birth:\\s*Some\\(forked\\.birth\\),\\s*\\}\\)"
       }
     },
     {

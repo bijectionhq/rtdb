@@ -1489,9 +1489,13 @@ pub async fn fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Resu
     let post = |error| status_after_handoff(verb, error);
     let decoded = DecodedFork::try_from(&request)?;
     let (child, parent, cut, filtered) = (decoded.child, decoded.parent, decoded.cut, decoded.filter.is_some());
+    let certified_incarnation = match &decoded.evidence {
+        rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(_) => None,
+        rtdb_cell::lifecycle::acts::ForkParentEvidence::Certified(cut) => Some(cut.incarnation_lsn()),
+    };
     let outcome = match backend.fork(decoded).await {
         Ok(forked) => {
-            lifecycle::forked(&forked, child, parent, cut, filtered).map_err(post)?;
+            lifecycle::forked(&forked, child, parent, cut, filtered, certified_incarnation).map_err(post)?;
             Outcome::Forked(proto::Forked {
                 database_id: request.child_database_id.clone(),
                 at: request.parent_cut,

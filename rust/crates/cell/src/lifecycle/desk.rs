@@ -160,7 +160,7 @@ pub enum LifecycleRequest {
         child: Db,
         pool: Pool,
         cut: TerminalCut,
-        evidence: Vec<u8>,
+        evidence: super::acts::ForkParentEvidence,
         filter: Option<ForkFilter>,
         feed_key: Vec<u8>,
         history_window: Option<Duration>,
@@ -540,8 +540,16 @@ impl LifecycleRequest {
                 h.update(parent_db.0.as_bytes());
                 h.update(child.0.as_bytes());
                 json(&mut h, cut)?;
-                h.update((evidence.len() as u64).to_be_bytes());
-                h.update(evidence);
+                match evidence {
+                    super::acts::ForkParentEvidence::LogSeal(seal) => {
+                        h.update((seal.len() as u64).to_be_bytes());
+                        h.update(seal);
+                    }
+                    super::acts::ForkParentEvidence::Certified(cut) => {
+                        h.update(u64::MAX.to_be_bytes());
+                        json(&mut h, cut)?;
+                    }
+                }
                 json(&mut h, filter)?;
                 h.update((feed_key.len() as u64).to_be_bytes());
                 h.update(feed_key);
@@ -586,7 +594,7 @@ pub enum LifecycleAct {
         parent: Db,
         child: Db,
         cut: TerminalCut,
-        evidence: Vec<u8>,
+        evidence: super::acts::ForkParentEvidence,
         filter: Option<ForkFilter>,
         feed_key: Vec<u8>,
         window: Duration,
@@ -680,7 +688,11 @@ pub enum LifecycleRead {
     /// The readable floor and restorable range.
     RestorePoints { db: Db },
     /// The signed birth a fork child's head carries, once it has one.
-    ForkBirth { child: Db },
+    ForkBirth {
+        child: Db,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        log_cut: Option<(Db, TerminalCut, Vec<u8>)>,
+    },
     /// The keepers' witnessed time, which a fork's evidence expires by.
     ForkTime,
     /// The exact cut `db` restores to as of `as_of_micros`, and the writer epoch of the head it read.
@@ -710,7 +722,7 @@ impl LifecycleRead {
         match self {
             Self::Head { db } | Self::RestorePoints { db } | Self::RestoreTime { db, .. }
             | Self::ReplayTerminal { db } => Some(db),
-            Self::ForkBirth { child } => Some(child),
+            Self::ForkBirth { child, .. } => Some(child),
             Self::ForkTime => None,
         }
     }

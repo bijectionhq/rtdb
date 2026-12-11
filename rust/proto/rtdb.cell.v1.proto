@@ -974,7 +974,7 @@ message ForkRequest {
   bytes retry_key = 2;
   LifecycleMode mode = 5;
   rtdb.data.v1.Cut parent_cut = 6;
-  // Exact writer seal of parent_cut, with its segment genesis inline.
+  // Exact writer seal of an unplaced parent cut, with its segment genesis inline.
   rtdb.data.v1.SealEvidence parent_seal = 7;
   bytes child_database_id = 8;
   // Immutable byte key of the child. Empty selects the child database id.
@@ -987,6 +987,9 @@ message ForkRequest {
   // one table with different selectors must admit no common place.
   // Empty inherits the whole database.
   repeated ForkFilterEntry filter = 13;
+  // Full-coverage proof of the parent's database version in parent_cut.
+  // Set exactly one of parent_seal and parent_certificate.
+  rtdb.data.v1.CutCertificate parent_certificate = 14;
 }
 
 // The rows of one table at the places a selector admits, with ids in an
@@ -1004,7 +1007,7 @@ message Forked {
   reserved "key_prefix", "key_range";
   bytes database_id = 1;
   rtdb.data.v1.Cut at = 2;
-  // The Exact seal of at, with its segment genesis inline on every answer.
+  // The Exact seal of an unplaced cut. A certified version cut uses birth.parent_certificate.
   rtdb.data.v1.SealEvidence sealed = 3;
   rtdb.data.v1.ServingScope scope = 4;
   // The signed birth header carries the salted filter digest for a filtered fork.

@@ -345,6 +345,15 @@ pub trait Plane: Send + Sync + 'static {
         &self, core: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom,
     ) -> Result<crate::multi::fork::ComposedChild>;
 
+    /// Composes a placed fork over the writer's live owners or the retained root-of-roots listings.
+    /// Before composing, authenticate the certificate's judging Mark in the parent's Control log, check the
+    /// current incarnation and every owner's floor, and resolve the time at the certified version.
+    async fn compose_certified_fork(
+        &self, _: &mut WriterCore, _: Uuid, _: &rtdb_history::certificate::CertifiedVersionCut,
+    ) -> Result<crate::multi::fork::ComposedChild> {
+        Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "The shard plane does not serve certified fork composition"))
+    }
+
     /// The fork point of a database of more than one shard at `from` (SHARD-v2 R60 S1, P1 §4): every owner flushed to its root at or
     /// above the cut on the version line and its last adopted `Place`, and home's root of roots published listing them, its root
     /// object written on its checkpoint. What a retained root, a fork point and a fork root read at N > 1, where home's writer is the

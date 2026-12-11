@@ -15,7 +15,13 @@ impl LifecycleActs {
         Ok(match read {
             LifecycleRead::Head { db } => LifecycleReadAnswer::Head(self.heads.head_view(db).await?),
             LifecycleRead::RestorePoints { db } => LifecycleReadAnswer::RestorePoints(self.restore_points(db).await?),
-            LifecycleRead::ForkBirth { child } => LifecycleReadAnswer::ForkBirth(self.heads.fork_birth(child).await?),
+            LifecycleRead::ForkBirth { child, log_cut } => {
+                let birth = self.heads.fork_birth(child).await?;
+                if birth.is_some() && let Some((parent, cut, seal)) = log_cut {
+                    self.heads.verify_fork_log_cut(parent, cut, &seal).await?;
+                }
+                LifecycleReadAnswer::ForkBirth(birth)
+            }
             LifecycleRead::ForkTime => {
                 let (lo_micros, hi_micros) = self.heads.fork_time().await?;
                 LifecycleReadAnswer::ForkTime { lo_micros, hi_micros }

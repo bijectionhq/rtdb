@@ -573,14 +573,15 @@ pub(crate) struct DecodedFork {
     pub(crate) mode: Option<proto::LifecycleMode>,
     pub(super) feed_key: Vec<u8>,
     pub(super) retry_key: ForkRetryKey,
-    pub(super) seal: Vec<u8>,
+    pub(crate) evidence: rtdb_cell::lifecycle::acts::ForkParentEvidence,
 }
 
 impl TryFrom<&proto::ForkRequest> for DecodedFork {
     type Error = Status;
 
     fn try_from(request: &proto::ForkRequest) -> Result<Self, Status> {
-        use crate::protocol::verbs::lifecycle::{exact_custody_seal, reserved_uuid};
+        use crate::protocol::verbs::lifecycle::{exact_writer_seal, reserved_uuid};
+        use rtdb_cell::lifecycle::acts::ForkParentEvidence;
         let child = reserved_uuid(&request.child_database_id)?;
         let bound = rtdb_log::feed_key::MAX_FEED_KEY;
         require_limit(request.feed_key.len() <= bound, proto::refusal::LimitKind::FeedKeyBytes,
@@ -590,12 +591,23 @@ impl TryFrom<&proto::ForkRequest> for DecodedFork {
         let cut = request.parent_cut.as_ref().ok_or_else(|| invalid_request_status("adapter fork requires a parent cut"))?;
         let parent = Db(uuid::Uuid::from_bytes(decode_database_id(&cut.database_id)?.0));
         require(parent != child, "adapter fork requires a distinct child")?;
-        let evidence = request.parent_seal.as_ref().filter(|_| cut.time_micros.is_some())
-            .ok_or_else(|| invalid_request_status("adapter fork requires an exact cut and its writer seal"))?;
+        require(cut.position > 0 && cut.time_micros.is_some(), "adapter fork requires an exact timed parent cut")?;
         let filter = decode_fork_filter(&request.filter)?;
-        let invalid_seal = || invalid_request_status("adapter fork requires an Exact seal with inline genesis");
-        let seal = exact_custody_seal(evidence, cut.position).map_err(|_| invalid_seal())?
-            .bytes().ok_or_else(invalid_seal)?;
+        let evidence = match (&request.parent_seal, &request.parent_certificate) {
+            (Some(seal), None) => {
+                let invalid = || invalid_request_status("adapter fork requires the parent's committed Exact seal with inline genesis");
+                let writer = exact_writer_seal(seal).map_err(|_| invalid())?;
+                if writer.genesis.db.db.0.to_be_bytes() != *parent.0.as_bytes() {
+                    return Err(invalid());
+                }
+                ForkParentEvidence::LogSeal(writer.bytes().ok_or_else(invalid)?)
+            }
+            (None, Some(certificate)) => ForkParentEvidence::Certified(
+                rtdb_adapter_api::evidence::certificate::certified_version_cut(cut, certificate)
+                    .map_err(|_| invalid_request_status("adapter fork requires a full certificate for the requested parent version"))?,
+            ),
+            _ => return Err(invalid_request_status("adapter fork requires exactly one parent cut proof")),
+        };
         Ok(Self {
             child,
             parent,
@@ -604,7 +616,7 @@ impl TryFrom<&proto::ForkRequest> for DecodedFork {
             mode: proto::LifecycleMode::try_from(request.mode).ok(),
             feed_key: request.feed_key.to_vec(),
             retry_key,
-            seal,
+            evidence,
         })
     }
 }
@@ -969,6 +981,7 @@ mod tests {
                 time_micros: Some(23),
             }),
             parent_seal: Some(seal_evidence(&genesis, Some(&batch), proto::SealKind::Exact)),
+            parent_certificate: None,
             retry_key: Bytes::from_static(&[5; 32]),
             feed_key: Bytes::from_static(b"fork-feed"),
             mode: proto::LifecycleMode::ReplayOnly.into(),
@@ -986,11 +999,12 @@ mod tests {
         assert_eq!(decoded.retry_key.wire_bytes().as_slice(), request.retry_key.as_ref());
         assert_eq!(decoded.feed_key, b"fork-feed");
         assert_eq!(decoded.filter.unwrap().entries().len(), 1);
-        assert_eq!(rtdb_log::writer_seal::WriterSeal::decode(&decoded.seal).unwrap().seal, Some(batch));
+        let rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(seal) = decoded.evidence else { panic!("log seal") };
+        assert_eq!(rtdb_log::writer_seal::WriterSeal::decode(&seal).unwrap().seal, Some(batch));
 
-        request.parent_cut.as_mut().unwrap().position = 4;
+        request.parent_cut.as_mut().unwrap().database_id = vec![3; 16].into();
         assert!(DecodedFork::try_from(&request).is_err_and(|error| error.code() == tonic::Code::InvalidArgument));
-        request.parent_cut.as_mut().unwrap().position = 2;
+        request.parent_cut.as_mut().unwrap().database_id = Bytes::copy_from_slice(&7_u128.to_be_bytes());
         request.filter.resize(rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES + 1, request.filter[0].clone());
         let error = DecodedFork::try_from(&request).unwrap_err();
         assert_eq!(error.code(), tonic::Code::InvalidArgument);

@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/decode.rs"
+      ],
+      "require": {
+        "the fork wire admits exactly one parent proof and opens a certificate at its version": "match \\(&request\\.parent_seal, &request\\.parent_certificate\\) \\{[\\s\\S]*?\\(Some\\(seal\\), None\\)[\\s\\S]*?\\(None, Some\\(certificate\\)\\)[\\s\\S]*?certified_version_cut\\(cut, certificate\\)[\\s\\S]*?_ => return Err\\(invalid_request_status\\(\"adapter fork requires exactly one parent cut proof\"\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+      ],
+      "require": {
+        "the unplaced fork compares the batch with an LSN from the parent stream map": "let at = self\\.parent_cut_lsn\\(parent, head, cut\\.position\\)\\.await\\?;\\s*let exact = if let Head::End \\{ end, \\.\\. \\} = head \\{\\s*if at > \\*end \\{[\\s\\S]*?if exact\\.holds\\(at\\)[\\s\\S]*?exact\\.reseals\\(&asked\\)",
+        "the adoption certificate agrees with the request's incarnation and version": "let certificate = self\\.parent_certificate\\(parent, cut\\)\\.await\\?;\\s*require_incarnation\\(certificate\\.as_deref\\(\\), cut, incarnation\\)\\?;\\s*match log\\.adopt_fork_with_evidence"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/ports.rs"
+      ],
+      "require": {
+        "the placed fork shares the writer's staging path and composes at the certified cut": "ForkImageCut::Certified \\{ proof, time \\} => \\{\\s*let composed = plane\\.compose_certified_fork\\(db, child, &proof\\)\\.await\\?;\\s*if composed\\.cut\\.basis != proof\\.basis\\(\\) \\|\\| composed\\.cut\\.system_time != time[\\s\\S]*?db\\.forks\\(\\)\\.composed_birth"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs/lifecycle.rs"
+      ],
+      "require": {
+        "the fork reply binds the signed parent version and incarnation": "point\\.cut\\.basis\\.version\\(\\) != Version\\(cut\\.position\\)[\\s\\S]*?if birth_incarnation != certified_incarnation \\{"
+      }
+    }
+  ]
+}

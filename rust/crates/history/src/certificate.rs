@@ -542,6 +542,32 @@ pub struct Verified {
     pub owners: Vec<u32>,
 }
 
+/// A full-coverage certificate naming a database version independently of every owner log position.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CertifiedVersionCut {
+    basis: rtdb_value::coord::Cut,
+    certificate: Box<Certificate>,
+}
+
+impl CertifiedVersionCut {
+    /// Checks the proof in its stated incarnation. An operation must still authenticate the Mark against
+    /// the parent's log and check the cut in the parent's current incarnation before acting on it.
+    pub fn admit(basis: rtdb_value::coord::Cut, certificate: Certificate) -> Result<Self, Invalid> {
+        let selection = Selection { tables: Vec::new(), windows: vec![CellRange::ALL] };
+        let mut state = ClientState { incarnation_lsn: certificate.judge.fold.incarnation.marker_lsn, ..Default::default() };
+        verify(&certificate, basis.database_id(), basis.version().0, &selection, &ReadKind::Coverage, &mut state)?;
+        Ok(Self { basis, certificate: Box::new(certificate) })
+    }
+
+    pub fn basis(&self) -> rtdb_value::coord::Cut { self.basis }
+
+    pub fn certificate(&self) -> &Certificate { &self.certificate }
+
+    pub fn incarnation_lsn(&self) -> rtdb_value::coord::Lsn {
+        rtdb_value::coord::Lsn(self.certificate.judge.fold.incarnation.marker_lsn)
+    }
+}
+
 /// The evidence a reply carries of its cut.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CutEvidence {

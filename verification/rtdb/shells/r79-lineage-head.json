@@ -27,7 +27,7 @@
     {
       "paths": ["rust/crates/cell/src/lifecycle/seats/fork.rs"],
       "require": {
-        "a fork adopts the birth root together with its authenticated parent cut (R79 §6)": "let certificate = self\\.parent_certificate\\(parent, cut\\)\\.await\\?;\\s*match log\\.adopt_fork_with_evidence\\(root\\.clone\\(\\), basis\\.clone\\(\\), roots, certificate\\.as_deref\\(\\)\\)\\.await"
+        "a fork adopts the birth root together with its authenticated parent cut (R79 §6)": "let certificate = self\\.parent_certificate\\(parent, cut\\)\\.await\\?;\\s*require_incarnation\\(certificate\\.as_deref\\(\\), cut, incarnation\\)\\?;\\s*match log\\.adopt_fork_with_evidence\\(root\\.clone\\(\\), basis\\.clone\\(\\), roots, certificate\\.as_deref\\(\\)\\)\\.await"
       }
     },
     {

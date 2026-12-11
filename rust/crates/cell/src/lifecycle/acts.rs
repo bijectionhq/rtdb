@@ -139,13 +139,21 @@ pub enum WriterSeat {
     Transient,
 }
 
+/// The evidence selected by a fork order. A placed proof has a version and no cut anchor in the home log.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum ForkParentEvidence {
+    LogSeal(Vec<u8>),
+    Certified(rtdb_history::certificate::CertifiedVersionCut),
+}
+
 /// A two-phase fork preparation: signed parent cut evidence, optional key-range filter, birth feed key,
 /// child history window and reservation expiry (Pass C §3.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreparedFork {
     pub parent: Db,
     pub cut: TerminalCut,
-    pub evidence: Vec<u8>,
+    pub evidence: ForkParentEvidence,
     pub filter: Option<ForkFilter>,
     pub feed_key: Vec<u8>,
     pub window: Duration,
@@ -252,6 +260,9 @@ pub trait HeadAuthority: Send + Sync {
     /// The committed head of `db` and the `Standing` it carries; `None` before its birth.
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>>;
     /// The signed birth `child`'s head carries, once it has one.
+    /// Checks the original Exact batch at the physical position obtained from the parent's version map.
+    async fn verify_fork_log_cut(&self, parent: Db, cut: TerminalCut, seal: &[u8]) -> Result<()>;
+
     async fn fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>>;
     /// The keepers' witnessed time, checked, as its lower and upper bounds in micros.
     async fn fork_time(&self) -> Result<(i64, i64)>;
@@ -825,6 +836,8 @@ mod tests {
             let (version, position, standing) = self.standing.lock().clone();
             Ok(Some(HeadView { version, position, writer_epoch: *self.writer_epoch_seen.lock(), standing }))
         }
+
+        async fn verify_fork_log_cut(&self, _: Db, _: TerminalCut, _: &[u8]) -> Result<()> { Ok(()) }
 
         async fn fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>> {
             Ok(self.births.lock().iter().any(|(born, _)| *born == child).then(|| child.0.as_bytes().to_vec()))
@@ -1647,7 +1660,7 @@ mod tests {
         };
         assert_eq!((view.version, view.position, view.writer_epoch, view.standing), (4, 10, 3, Standing::default()));
         assert_eq!(acts.read(LifecycleRead::ForkTime).await.unwrap(), LifecycleReadAnswer::ForkTime { lo_micros: 100, hi_micros: 200 });
-        assert_eq!(acts.read(LifecycleRead::ForkBirth { child: db }).await.unwrap(), LifecycleReadAnswer::ForkBirth(None));
+        assert_eq!(acts.read(LifecycleRead::ForkBirth { child: db, log_cut: None }).await.unwrap(), LifecycleReadAnswer::ForkBirth(None));
         assert_eq!(
             acts.read(LifecycleRead::RestoreTime { db, as_of_micros: 55 }).await.unwrap(),
             LifecycleReadAnswer::RestoreTime { writer_epoch: 3, cut: TerminalCut { position: 7, time_micros: Some(55) } }

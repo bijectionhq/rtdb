@@ -17872,7 +17872,7 @@ class ShellTests(unittest.TestCase):
              "Done::Forked(ForkedChild { child: *child, scope: scope_proto(&scope), birth })",
              "Done::Forked(ForkedChild { child: *child, scope: scope_proto(&scope), birth: Default::default() })"),
             ("fork dispatches the decoded filter and renders only the checked public birth",
-             "lifecycle::forked(&forked, child, parent, cut, filtered).map_err(post)?;", ""),
+             "lifecycle::forked(&forked, child, parent, cut, filtered, certified_incarnation).map_err(post)?;", ""),
             ("fork dispatches the decoded filter and renders only the checked public birth",
              "birth: Some(forked.birth),", "birth: None,"),
         ):
@@ -18011,6 +18011,27 @@ class ShellTests(unittest.TestCase):
              "Some(wire) => verify_wire(wire, database, cut.position, &coverage(), &ReadKind::Coverage, state).map(Some),", ("Some(_) => Ok(None),",)),
         ):
             self.check_rejected_replacements("r79-lineage-head", law, original, mutants)
+
+    def test_a_fork_uses_only_the_coordinate_authenticated_by_its_parent_evidence(self):
+        for law, original, mutants in (
+            ("the fork wire admits exactly one parent proof and opens a certificate at its version",
+             "certified_version_cut(cut, certificate)", ("certified_version_cut(&proto::Cut { position: 0, ..cut.clone() }, certificate)",)),
+            ("the unplaced fork compares the batch with an LSN from the parent stream map",
+             "self.parent_cut_lsn(parent, head, cut.position).await?", ("Lsn(cut.position)",)),
+            ("the unplaced fork compares the batch with an LSN from the parent stream map",
+             "if at > *end {", ("if cut.position > end.0 {",)),
+            ("the placed fork shares the writer's staging path and composes at the certified cut",
+             "plane.compose_certified_fork(db, child, &proof).await?", ("plane.compose_fork(db, child, ForkFrom::Position(proof.basis().position())).await?",)),
+            ("the placed fork shares the writer's staging path and composes at the certified cut",
+             "composed.cut.basis != proof.basis()", ("composed.at != proof.basis().position()",)),
+            ("the adoption certificate agrees with the request's incarnation and version",
+             "require_incarnation(certificate.as_deref(), cut, incarnation)?;", ("",)),
+            ("the fork reply binds the signed parent version and incarnation",
+             "point.cut.basis.version() != Version(cut.position)", ("false",)),
+            ("the fork reply binds the signed parent version and incarnation",
+             "if birth_incarnation != certified_incarnation {", ("if false {",)),
+        ):
+            self.check_rejected_replacements("r79-certified-fork", law, original, mutants)
 
     def test_r79_restore_proves_the_surviving_cut_and_committed_incarnation(self):
         for law, original, mutants in (
@@ -19311,8 +19332,8 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_terminal_disposal_cannot_renew_a_parents_hold_for_a_child(self):
-        result = ('            return Err(Anomaly::from_code(rtdb_writer::errors::CUT_UNSEALABLE, '
-                  '"The fork cut is past the parent\'s terminal end"));\n'
+        result = ('            return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, '
+                  '"The fork cut is below the sealed parent\'s restorable floor"));\n'
                   '        }\n'
                   '        Ok(true)')
         self.check_rejected_replacements(

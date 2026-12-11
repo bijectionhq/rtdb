@@ -184,6 +184,13 @@ pub fn verify_loss(
     }
 }
 
+/// Opens a full-coverage certificate at the cut's logical coordinate, without requiring an anchor frame at the cut.
+pub fn certified_version_cut(cut: &proto::Cut, wire: &proto::CutCertificate) -> Result<core::CertifiedVersionCut> {
+    let database = cut.database_id.as_ref().try_into().map_err(|_| Invalid::Identity.anomaly())?;
+    core::CertifiedVersionCut::admit(rtdb_value::coord::Cut::new(database, cut.position), decode(wire)?)
+        .map_err(Invalid::anomaly)
+}
+
 /// Verifies a sharded restore's full surviving cut and the new incarnation named by the signed Mark.
 pub fn verify_restore(
     done: &crate::cell::v1::RestoreDone, database: [u8; 16], state: &mut ClientState,

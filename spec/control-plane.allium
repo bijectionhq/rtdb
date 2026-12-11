@@ -804,7 +804,11 @@ rule RouteIsTheAuthorityForAPool {
 }
 
 rule AttachPublishesAReservedFork {
-    -- Cell.Fork and Cell.DiscardFork decode the child, exact parent cut and verified seal, bounded filter, feed key, and retry key before lifecycle dispatch.
+    -- Cell.Fork and Cell.DiscardFork decode the child, exact parent cut and its verified evidence, bounded filter, feed key, and retry key before lifecycle dispatch.
+    -- An unplaced parent cut uses an Exact batch seal checked at the physical position obtained from the parent's version map.
+    -- A placed parent cut uses a full R79 certificate over the database version and enters the Home composition port.
+    -- Home judges the request in its current incarnation and resolves the cut's time over every owner.
+    -- A placed child birth retains a certificate for the same parent version and incarnation as the request.
     -- The fork retry identity is a nonnegative big-endian Unix millisecond timestamp followed by a 24-byte nonce.
     -- DiscardFork takes the original order, and a Fork reply binds its signed child birth to the admitted parent cut and filter presence.
     -- Cell.Attach decodes the reserved child, original fork retry key, optional name, and grants before dispatch.

@@ -76,15 +76,28 @@ pub(crate) fn custody_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> Res
 }
 
 pub(crate) fn exact_custody_seal(sealed: &proto::SealEvidence, at: u64) -> Result<WriterSeal, Status> {
+    let (writer, verified) = verified_exact_seal(sealed)?;
+    if !verified.holds(Lsn(at)) {
+        return Err(internal("adapter receipt seal is not an exact seal of its cut"));
+    }
+    Ok(writer)
+}
+
+pub(crate) fn exact_writer_seal(sealed: &proto::SealEvidence) -> Result<WriterSeal, Status> {
+    let (writer, verified) = verified_exact_seal(sealed)?;
+    if !verified.committed() {
+        return Err(internal("adapter fork seal does not certify a committed batch"));
+    }
+    Ok(writer)
+}
+
+fn verified_exact_seal(sealed: &proto::SealEvidence) -> Result<(WriterSeal, VerifiedSeal), Status> {
     seal_kind(Some(sealed), proto::SealKind::Exact)?;
     let invalid = || internal("adapter receipt seal is not an exact seal of its cut");
-    let (genesis, seal) = crate::protocol::seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
+    let (genesis, seal) = seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
     let seal = seal.ok_or_else(invalid)?;
     let verified = VerifiedSeal::verify(&genesis, &seal).map_err(|_| invalid())?;
-    if !verified.holds(Lsn(at)) {
-        return Err(invalid());
-    }
-    Ok(WriterSeal { genesis, seal: Some(seal) })
+    Ok((WriterSeal { genesis, seal: Some(seal) }, verified))
 }
 
 pub(crate) fn reserved_uuid(bytes: &[u8]) -> Result<Db, Status> {
@@ -100,6 +113,7 @@ pub(crate) fn forked(
     parent: Db,
     cut: rtdb_value::coord::TerminalCut,
     filtered: bool,
+    certified_incarnation: Option<rtdb_value::coord::Lsn>,
 ) -> Result<(), Status> {
     serving_scope_reply(Some(&forked.scope), child.0.as_bytes())?;
     if forked.child != child {
@@ -108,10 +122,17 @@ pub(crate) fn forked(
     let birth = seal_evidence::verify_fork_birth(&forked.birth).map_err(|_| internal("adapter fork has invalid birth evidence"))?;
     let point = birth.branch().ok_or_else(|| internal("adapter fork birth evidence has no branch point"))?;
     if birth.child().0 != *child.0.as_bytes()
-        || point.cut.basis.database.0 != *parent.0.as_bytes() || point.cut.basis.version.0 != cut.position
+        || point.cut.basis.database.0 != *parent.0.as_bytes() || point.cut.basis.version() != Version(cut.position)
         || point.time_micros() != cut.time_micros || point.filter.is_some() != filtered
     {
         return Err(internal("adapter fork birth evidence names another decision"));
+    }
+    let birth_incarnation = forked.birth.parent_certificate.as_ref()
+        .map(rtdb_adapter_api::evidence::certificate::decode).transpose()
+        .map_err(|_| internal("adapter fork has invalid parent certificate"))?
+        .map(|certificate| rtdb_value::coord::Lsn(certificate.judge.fold.incarnation.marker_lsn));
+    if birth_incarnation != certified_incarnation {
+        return Err(internal("adapter fork answered with evidence of a different parent incarnation"));
     }
     Ok(())
 }
@@ -570,7 +591,7 @@ mod seal_terminal_tests {
 
         let fork = |position, parent_seal| proto::ForkRequest {
             child_database_id: vec![3; 16].into(),
-            parent_cut: Some(proto::Cut { database_id: asked.database_id.clone(), position, time_micros: Some(10) }),
+            parent_cut: Some(proto::Cut { database_id: segment.db.db.0.to_be_bytes().to_vec().into(), position, time_micros: Some(10) }),
             parent_seal: Some(parent_seal),
             retry_key: vec![9; 32].into(),
             filter: vec![proto::ForkFilterEntry {
@@ -592,10 +613,55 @@ mod seal_terminal_tests {
         let requested = fork(3, exact.clone());
         let receipt = reply(&requested);
         let decoded = DecodedFork::try_from(&requested).unwrap();
-        assert!(forked(&receipt, decoded.child, decoded.parent, decoded.cut, true).is_ok());
-        assert!(forked(&receipt, decoded.child, decoded.parent, decoded.cut, false).is_err());
-        assert!(DecodedFork::try_from(&fork(3, other_batch)).is_err(), "the seal is of the batch holding the fork's cut");
-        assert!(DecodedFork::try_from(&fork(5, exact)).is_ok(), "a cut at the batch's end is held by it");
+        assert!(forked(&receipt, decoded.child, decoded.parent, decoded.cut, true, None).is_ok());
+        assert!(forked(&receipt, decoded.child, decoded.parent, decoded.cut, false, None).is_err());
+        assert!(DecodedFork::try_from(&fork(3, other_batch)).is_ok());
+        assert!(DecodedFork::try_from(&fork(5, exact)).is_ok());
+    }
+
+    #[test]
+    fn a_placed_fork_admits_the_certified_version_without_a_home_cut_anchor() {
+        use rtdb_cell::lifecycle::acts::ForkParentEvidence;
+        use rtdb_history::mark_fold::Incarnation;
+        use rtdb_value::coord::Lsn as HistoryLsn;
+        use seal_evidence::tests::{birth_evidence, placed_cut_certificate};
+
+        let parent = [1; 16];
+        let child = [3; 16];
+        let certificate = placed_cut_certificate(parent, 40, Incarnation::default());
+        let mut request = proto::ForkRequest {
+            parent_cut: Some(proto::Cut { database_id: parent.to_vec().into(), position: 40, time_micros: Some(12) }),
+            child_database_id: child.to_vec().into(),
+            retry_key: vec![1; 32].into(),
+            parent_certificate: Some(certificate.clone()),
+            ..Default::default()
+        };
+        let decoded = DecodedFork::try_from(&request).unwrap();
+        let ForkParentEvidence::Certified(proof) = &decoded.evidence else { panic!("a certified version") };
+        assert_eq!(proof.basis().version(), Version(40));
+        assert_eq!(proof.certificate().judge.frame.open().unwrap().at, 21);
+        assert!(request.parent_seal.is_none());
+
+        let mut reply = ForkedChild {
+            child: decoded.child,
+            scope: proto::ServingScope::placed(proto::ScopeRef { database_id: child.to_vec().into(), writer_epoch: 1 }, "p", "c"),
+            birth: birth_evidence(child, parent, 40, Some(12), None),
+        };
+        let verify_reply = |reply: &ForkedChild| forked(reply, decoded.child, decoded.parent, decoded.cut, false, Some(HistoryLsn(0)));
+        assert!(verify_reply(&reply).is_err());
+        reply.birth.parent_certificate = Some(certificate);
+        assert!(verify_reply(&reply).is_ok());
+        reply.birth.parent_certificate = Some(placed_cut_certificate(parent, 40, Incarnation { marker_lsn: 15, cap_version: 40, marker_version: 52 }));
+        assert!(verify_reply(&reply).is_err());
+
+        request.parent_cut.as_mut().unwrap().position = 21;
+        assert!(DecodedFork::try_from(&request).is_err());
+        request.parent_cut.as_mut().unwrap().position = 40;
+        request.parent_seal = Some(Default::default());
+        assert!(DecodedFork::try_from(&request).is_err());
+        request.parent_certificate = None;
+        request.parent_seal = None;
+        assert!(DecodedFork::try_from(&request).is_err());
     }
 
     #[test]
@@ -816,11 +882,12 @@ mod suspension_tests {
             retry_key: [1_i64.to_be_bytes().as_slice(), &[9; 24]].concat().into(),
             mode: proto::LifecycleMode::Order.into(),
             parent_cut: Some(proto::Cut {
-                database_id: 1_u128.to_be_bytes().to_vec().into(),
+                database_id: 7_u128.to_be_bytes().to_vec().into(),
                 position: 3,
                 time_micros: Some(10),
             }),
             parent_seal: Some(parent_seal.clone()),
+            parent_certificate: None,
             child_database_id: vec![3; 16].into(),
             feed_key: Default::default(),
             filter,

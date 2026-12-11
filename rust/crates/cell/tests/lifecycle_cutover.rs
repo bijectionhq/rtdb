@@ -228,6 +228,8 @@ impl HeadAuthority for FakeHeads {
         Ok(view)
     }
 
+    async fn verify_fork_log_cut(&self, _: Db, _: rtdb_value::coord::TerminalCut, _: &[u8]) -> Result<()> { Ok(()) }
+
     async fn fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>> {
         Ok(self.births.lock().get(&child).cloned())
     }
@@ -338,7 +340,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
         child,
         pool: Pool::new("p1"),
         cut: TerminalCut { position: 12, time_micros: None },
-        evidence: b"seal".to_vec(),
+        evidence: rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(b"seal".to_vec()),
         filter: Some(filter.clone()),
         feed_key: b"feed-101".to_vec(),
         history_window: None,
@@ -354,7 +356,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
         child,
         pool: Pool::new("p1"),
         cut: TerminalCut { position: 12, time_micros: Some(500) },
-        evidence: b"seal".to_vec(),
+        evidence: rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(b"seal".to_vec()),
         filter: Some(filter),
         feed_key: b"feed-101".to_vec(),
         history_window: Some(Duration::from_secs(7200)),
@@ -422,7 +424,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     let fork = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "fork".into() };
     let request = LifecycleRequest::PrepareFork {
         parent: DatabaseName::parse("orders").unwrap(), parent_db: parent, child, pool: pool.clone(),
-        cut: TerminalCut { position: 12, time_micros: Some(500) }, evidence: b"seal".to_vec(),
+        cut: TerminalCut { position: 12, time_micros: Some(500) }, evidence: rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(b"seal".to_vec()),
         filter: None, feed_key: b"opaque-birth-key".to_vec(), history_window: None, expires_at: 9_000,
     };
     desk.admit(&caller, &fork, 1_000, request).await.unwrap();
@@ -473,7 +475,7 @@ async fn prepare_fork_refuses_ledger_and_discarded_child_and_attach_unbinds_if_c
         child: Db(Uuid::from_u128(201)),
         pool: Pool::new("p1"),
         cut: TerminalCut { position: 1, time_micros: Some(10) },
-        evidence: b"seal".to_vec(),
+        evidence: rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(b"seal".to_vec()),
         filter: None,
         feed_key: Vec::new(),
         history_window: None,
@@ -758,7 +760,7 @@ async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child()
             child,
             pool: Pool::new("p1"),
             cut,
-            evidence: b"seal".to_vec(),
+            evidence: rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(b"seal".to_vec()),
             filter: None,
             feed_key: b"fk-501".to_vec(),
             history_window: None,

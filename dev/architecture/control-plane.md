@@ -200,7 +200,12 @@ Its high 64 bits come from the name binding, and its low 64 bits are zero before
 The read confirms that the same name generation still binds the database before releasing the head and its writer epoch.
 A prepared fork holds its signed birth and reservation without a route.
 Fork and DiscardFork share a decoder for the reserved child, exact parent evidence, filter, feed key and retry key.
-The adapter verifies the parent seal before dispatch and checks the signed child birth before answering Fork.
+The adapter admits one parent proof and checks the signed child birth before answering Fork.
+For an unplaced cut, Cell checks the Exact seal at the physical position obtained from the parent's version map.
+For a placed cut, `ForkRequest.parent_certificate` proves full coverage of `parent_cut.position` on the version line.
+The Home composition port authenticates the judging Mark in the parent log, checks the current incarnation and every owner's floor, and resolves the time at that version.
+The child's birth binds the parent database, version, time and the certificate for the same incarnation.
+`Forked.at` names that certified version, and `Forked.birth.parent_certificate` carries its proof.
 Attach claims that reservation for its original principal and retry key, then publishes one route for the child.
 Attach installs a name binding only if the caller supplied a name.
 The adapter passes a typed child, fork retry key, optional name and grants to the placement path, and checks that the returned signed fork birth identifies the same child.

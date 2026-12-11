@@ -200,6 +200,10 @@ impl HeadAuthority for NodeHeads {
         }))
     }
 
+    async fn verify_fork_log_cut(&self, parent: Db, cut: rtdb_value::coord::TerminalCut, seal: &[u8]) -> Result<()> {
+        self.seats.verify_fork_log_cut(parent, cut, seal).await
+    }
+
     async fn fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>> {
         self.seats.fork_birth(child).await
     }

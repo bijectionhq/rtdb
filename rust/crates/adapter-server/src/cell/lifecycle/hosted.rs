@@ -202,10 +202,14 @@ impl LifecycleApi {
                 let parent_name = self.resolve_name_for_db(parent_db).await.map_err(|e| refusal(&e))?;
                 let mode = req.mode.ok_or_else(|| Reason::Unsupported(Unsupported { feature: "mode".into() }))?;
                 if mode == proto::LifecycleMode::ReplayOnly {
+                    let log_cut = match req.evidence {
+                        rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(seal) => Some((parent_db, req.cut, seal)),
+                        rtdb_cell::lifecycle::acts::ForkParentEvidence::Certified(_) => None,
+                    };
                     let read_req = LifecycleReadRequest {
                         name: parent_name,
                         pool: self.pool.clone(),
-                        read: LifecycleRead::ForkBirth { child },
+                        read: LifecycleRead::ForkBirth { child, log_cut },
                     };
                     return match self.desk.read(caller, read_req).await {
                         Ok(LifecycleReadAnswer::ForkBirth(Some(bytes))) => {
@@ -233,7 +237,7 @@ impl LifecycleApi {
                     child,
                     pool: self.pool.clone(),
                     cut: req.cut,
-                    evidence: req.seal,
+                    evidence: req.evidence,
                     filter: req.filter,
                     feed_key: req.feed_key,
                     history_window: None,
