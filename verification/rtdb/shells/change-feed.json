@@ -171,7 +171,7 @@
         "rust/crates/history/src/history_pin.rs"
       ],
       "require": {
-        "folding a repeated pin keeps the later expiry": "HeldPin \\{ expires: held\\.expires\\.max\\(pin\\.expires\\), at: held\\.at\\.or\\(pin\\.at\\), \\.\\.pin \\}"
+        "folding a repeated pin keeps the later expiry": "HistoryPinState \\{ expires: held\\.expires\\.max\\(pin\\.expires\\), at: held\\.at\\.or\\(pin\\.at\\), \\.\\.pin \\}"
       }
     },
     {

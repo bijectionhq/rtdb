@@ -3467,6 +3467,10 @@ class ShellTests(unittest.TestCase):
             "change-feed", "folding a repeated pin keeps the later expiry",
             "expires: held.expires.max(pin.expires)", ("expires: held.expires.min(pin.expires)",),
         )
+        self.check_rejected_replacements(
+            "change-feed", "folding a repeated pin keeps the later expiry",
+            "at: held.at.or(pin.at)", ("at: pin.at.or(held.at)",),
+        )
 
     def test_history_pin_stops_holding_at_the_witnessed_expiry(self):
         for shell, law in (
@@ -17265,6 +17269,11 @@ class ShellTests(unittest.TestCase):
             "a HistoryPin section routes only to retention, at the version it was logged at unless it renews an earlier one",
             "self.retention.apply_cursor_pin(record.name, pin, position, self.witness.0, self.limits.pins)?;",
             ("self.retention.apply_pin(record.name, pin, self.witness.0, self.limits.pins)?;",),
+        )
+        self.check_rejected_replacements(
+            "fold-meta",
+            "a HistoryPin section routes only to retention, at the version it was logged at unless it renews an earlier one",
+            "at: Some(original_at.unwrap_or(position))", ("at: Some(position)",),
         )
 
     def test_hosted_change_pages_check_fragment_limits_and_same_commit_progress(self):
