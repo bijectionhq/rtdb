@@ -79,10 +79,15 @@ use rtdb_cell::records::{
 };
 use rtdb_cell::standing::SuspensionId;
 use rtdb_format::census::CensusRegister;
-use rtdb_cell::peer::{Verdict, catalog_name};
+use rtdb_cell::peer::{self, Verdict, catalog_name, node::NodeHandler};
 use rtdb_value::coord::DatabaseId;
 use rtdb_cell::databases::WriterDatabases;
+use rtdb_host::assemble::assemble;
 use rtdb_host::config::NodeConfiguration;
+use rtdb_host::handle::HostHandle;
+use rtdb_host::providers::{Certification, ControlProviders, Observers, Providers};
+use rtdb_host::spec::{ControlSections, ProcessSpec, Role};
+use rtdb_net::Network as _;
 use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle};
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_format::derived::KindId;
@@ -182,6 +187,7 @@ pub struct Cell {
     keepers: MemoryKeepers,
     registers: Registers,
     register_store: rtdb_store::register::RegisterStore,
+    control: tokio::sync::OnceCell<TestControl>,
     authority: Arc<LocalAuthority>,
     /// The storage domain's provider leaf: the S3 bucket every node of the pool opens.
     objects: Arc<rtdb_blob::memory::MemoryBlobStore>,
@@ -194,6 +200,17 @@ pub struct Cell {
     head_cases: Arc<std::sync::Mutex<HeadCases>>,
     /// Every `K_S` any node of the cell asked the key home to create, with the data key it wraps.
     created_keys: Arc<std::sync::Mutex<Vec<SegmentKeyCreation>>>,
+}
+
+struct TestControl {
+    process: HostHandle,
+    _standing: watch::Sender<Standing>,
+}
+
+impl Drop for TestControl {
+    fn drop(&mut self) {
+        self.process.kill();
+    }
 }
 
 /// A temporary directory removed on drop, without a dependency for it.
@@ -224,6 +241,7 @@ impl Cell {
             keepers,
             registers: Registers::new(register_store.space().clone()),
             register_store,
+            control: tokio::sync::OnceCell::new(),
             authority: LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec).expect("a fake cell CA"),
             objects: rtdb_blob::memory::MemoryBlobStore::new("objects"),
             key_files: tempdir::Dir::new(),
@@ -273,6 +291,53 @@ impl Cell {
         (units, spaces, retirement)
     }
 
+    async fn start_control(&self) -> Result<TestControl> {
+        let pool = Pool::new(rtdb_identity::CONTROL_POOL);
+        let node = rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap();
+        let subject = NodeSubject {
+            node,
+            scope: PoolAddress::new(CELL, pool.as_str())?,
+            role: rtdb_identity::PoolRole::Member,
+        };
+        let identity = NodeIdentity::obtain(&self.authority.caller(subject), self.authority.trust(), SystemTime::now()).await?;
+        let (standing, certification) = watch::channel(Standing::Serving { not_after: identity.not_after() });
+        let effects = rtdb_effects::system::effects();
+        let network = Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone()));
+        let spec = ProcessSpec { role: Role::Control(ControlSections {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            advertise_host: None,
+            home_account: None,
+            assignment_root: None,
+            genesis_databases: Vec::new(),
+            legal_erasure_bound: Duration::from_secs(60),
+        }) };
+        let providers = Providers::Control(ControlProviders {
+            effects,
+            identity,
+            certification: Certification::Fixed(certification),
+            registers: self.register_store.space().clone(),
+            network,
+            observers: Observers::logged(),
+        });
+        let (process, driver) = Box::pin(assemble(spec, providers)).await?;
+        let mut lifecycle = process.lifecycle();
+        let control = TestControl { process, _standing: standing };
+        tokio::spawn(driver.run());
+        lifecycle.serving().await?;
+        self.wait_for_member(&pool, &rtdb_store::register::NodeId::new(node.to_string())).await?;
+        Ok(control)
+    }
+
+    async fn wait_for_member(&self, pool: &Pool, node: &rtdb_store::register::NodeId) -> Result<()> {
+        let records = self.registers.control_records();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while records.read_member(pool, node).await?.is_none() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Ok(())
+        }).await.map_err(|_| Anomaly::from_code(CREATE, format!("Test member {node} did not register in {pool}")))?
+    }
+
     /// Starts one node of the pool `POOL`.
     pub async fn start_node(&self) -> Result<Node> { self.start_node_with(NodeOptions::default()).await }
 
@@ -283,6 +348,7 @@ impl Cell {
 
     /// Starts one node as `options` says.
     pub async fn start_node_with(&self, options: NodeOptions) -> Result<Node> {
+        self.control.get_or_try_init(|| Box::pin(self.start_control())).await?;
         let subject = NodeSubject {
             node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
             scope: PoolAddress::new(CELL, options.pool.as_str())?,
@@ -320,6 +386,8 @@ impl Cell {
         let placed = PlacedOptions::default();
         let effects = rtdb_effects::system::effects();
         let network = Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone()));
+        let listener = network.bind("127.0.0.1:0".parse::<std::net::SocketAddr>().unwrap().into()).await?;
+        let addr = peer::advertised(&listener.local_addr(), None)?;
         // The node's source registry, as `start_node` builds it: this build installs no adapter, so it refuses every bind.
         let sources = rtdb_host::source_kinds(&self.source_credentials()?, &effects, configuration.egress.clone(),
             network.clone());
@@ -331,7 +399,7 @@ impl Cell {
         let membership = Arc::default();
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let (opener, collection, jobs, keyrings) = self.domain(&memory, &pool, &node_id, Arc::clone(&parent_roots), incidents.clone()).await?;
-        let databases = Arc::new(DomainDatabases { opener, collection, jobs, membership });
+        let databases = Arc::new(DomainDatabases { opener, collection, jobs, membership: Arc::clone(&membership) });
         let pgwire = server.primary_pgwire().and_then(|listener| listener.address().as_tcp())
             .ok_or_else(|| Anomaly::from_code(PGWIRE, "The node has no TCP pgwire listener"))?;
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
@@ -346,8 +414,7 @@ impl Cell {
             source_dues: Arc::new(rtdb_host::SourceDues(Arc::clone(&sources))),
             sources,
             attachments: Arc::new(server.node().clone()),
-            // No peer listener: a planned move's dial to this address fails, and the database fails over after `q`.
-            addr: "127.0.0.1:9".into(),
+            addr,
             standing,
             read_placement: None,
             options: AgentOptions {
@@ -360,6 +427,15 @@ impl Cell {
         let cancellation = CancellationToken::new();
         let mut tasks = JoinSet::new();
         tasks.spawn(driver.run());
+        let handler = Arc::new(NodeHandler {
+            node: Arc::clone(&agent),
+            shard_ports: None,
+            seated_requests: None,
+            flight: None,
+            roots_rotated: Arc::new(|_| {}),
+            membership,
+        });
+        tasks.spawn(peer::serve(listener, effects.monotonic().clone(), identity.clone(), Arc::clone(effects.wall()), handler, cancellation.clone()));
         {
             let agent = Arc::clone(&agent);
             let cancellation = cancellation.clone();
@@ -367,6 +443,7 @@ impl Cell {
         }
         let heads = rtdb_cell::head_access::HeadAccess::new(self.registers.clone(), logs, None, agent.acts().cell().clone());
         heads.install_deadline_owners(agent.deadline_owners());
+        self.wait_for_member(&pool, &node_id).await?;
         Ok(Node { identity, me, pool: options.pool, databases, keyrings, incidents, agent, heads, server, pgwire, cancellation, tasks, keepers: self.keepers.clone(), _standing })
     }
 
