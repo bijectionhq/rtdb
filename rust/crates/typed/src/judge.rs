@@ -14,6 +14,8 @@ use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
 
 mod bounded_add;
+mod fence;
+pub use fence::judge_fence_claims;
 mod bounds;
 pub mod judge_step;
 
