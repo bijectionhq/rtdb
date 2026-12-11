@@ -36,7 +36,9 @@
         "rust/crates/history/src/row_deadline.rs"
       ],
       "require": {
-        "firing replaces the armed slot with the same event still pending": "let fired = FiredPending \\{ armed, fired_at_micros: witnessed_micros \\};\\s+\\*slot = Slot::FiredPending\\(fired\\);\\s+Some\\(fired\\)"
+        "firing replaces the armed slot with the same event still pending": "let fired = FiredPending \\{ armed, fired_at_micros: witnessed_micros \\};\\s+\\*slot = Slot::FiredPending\\(fired\\);\\s+Some\\(fired\\)",
+        "a matching commit coalesces into one reaction slot at its custody address (R73)": "pub fn observe_reaction\\([\\s\\S]*?match self\\.0\\.entry\\(REACTION_PURPOSE\\.to_owned\\(\\)\\) \\{\\s*Entry::Occupied\\(mut entry\\) => \\{\\s*let IndexedSlot::Reaction \\{ observed_through, \\.\\. \\} = entry\\.get_mut\\(\\) else \\{\\s*return Err\\(Refusal::InvalidRole\\);\\s*\\};\\s*\\*observed_through = \\(\\*observed_through\\)\\.max\\(changed_at\\);\\s*Ok\\(None\\)",
+        "consuming the exact firing re-arms immediately if the cursor is behind (R73)": "pub fn consume_reaction\\([\\s\\S]*?let IndexedSlot::Reaction \\{ slot: Slot::FiredPending\\(fired\\), observed_through \\} = \\*entry\\.get\\(\\)[\\s\\S]*?if fired\\.armed\\.event_id != event_id \\{ return Err\\(Refusal::StaleEvent\\); \\}\\s*if consumed_through >= observed_through \\{\\s*entry\\.remove\\(\\);\\s*return Ok\\(None\\);\\s*\\}\\s*let \\(slot, armed\\) = Self::immediate_reaction\\(observed_through, event_id, new_event\\(\\)\\)\\?;\\s*entry\\.insert\\(slot\\);\\s*Ok\\(Some\\(armed\\)\\)[\\s\\S]*?let armed = Armed \\{ at_micros: 0, event_id \\};"
       }
     },
     {

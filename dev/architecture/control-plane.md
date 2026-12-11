@@ -360,6 +360,7 @@ Pending and selected-row reads consult the custody owner's fired roots even when
 The receiving owner must carry both rows and the slot, including its fired generation, while the family erase resolution reaches only the protected payload row.
 This composes `SubmitRequest.guards = 4`, `.mutations = 5` and `.rows = 10`, `Mutation.put = 3`, `.delete = 4`, `.row_deadline = 8`, `RowDeadlineEdit.set_at_micros = 5`, and the current `Cell.FiredDeadlines` and `Data.PendingRowDues` replies.
 Readers verify each admitted entry against its database's head (`HeadAccess::fired_row_deadlines`): listed while the slot holds that event fired, kept while it holds it armed or the destination head is not adopted yet, and otherwise forgotten, then recorded back if a head CAS made it pending meanwhile.
+
 `rtdb.cell.v1` `FiredDeadlines` pages the pool index by table, purpose and row-key prefix, listing dues only for feeds the caller can read.
 A typed table-name prefix seeks the family projection under purpose, schema and table-name prefix, and uses one cursor ordered by table name, row-key head, database and event.
 Both forms apply the same feed authorization to each due before counting it, verifying it or using its position in a continuation.
@@ -383,6 +384,13 @@ A pending successor has no timestamp until the reader drains its intersecting pr
 A page split at the protocol byte limit carries the old position until all changes for the new position are delivered.
 An idle subscription can publish a new watermark without any head change.
 Under SHARD-v1, `rtdb-cell` manages intra-database shard placement registers, sharded due/timer queues, and pool moves within one storage domain.
+
+### Reaction slot transitions (R73)
+
+A reaction extends the R63 slot with the greatest matching commit position observed while its wake is owed.
+Later matching commits raise that position without replacing the armed or fired event.
+A cursor advance consumes the exact pending generation and schedules a fresh, immediately eligible event if any observed change remains past the cursor.
+The shared row-deadline indexes project the firing to the pool and carry the entire slot across an owner handoff.
 
 ## Due queue
 

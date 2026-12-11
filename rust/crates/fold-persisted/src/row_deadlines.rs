@@ -672,7 +672,7 @@ fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEA
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_history::row_deadline::{Slot, restored_deadline_event_id};
+    use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot, restored_deadline_event_id};
     use rtdb_history::row_deadline::Edit;
 
     fn row(key: &[u8]) -> RowAddress {
@@ -681,6 +681,42 @@ mod tests {
 
     fn every() -> RowRange<'static> {
         RowRange { table: None, start: &[], end: None }
+    }
+
+    #[tokio::test]
+    async fn a_reaction_slot_handoff_preserves_its_firing_and_unconsumed_position() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 20);
+        let pool = Pool::new("pool");
+        let giver = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(1)));
+        let receiver = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(2)));
+        let address = row(b"reaction");
+        let first = Uuid::from_u128(1);
+        let next = Uuid::from_u128(2);
+        let mut slots = Slots::default();
+        slots.observe_reaction(10, || first).unwrap();
+        let roots = giver.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(address.clone(), slots)])).await.unwrap();
+        let (roots, fire) = giver.stage_fire(roots, address.clone(), REACTION_PURPOSE, first, 20).await.unwrap().unwrap();
+        let mut slots = giver.slots(roots, &address).await.unwrap();
+        slots.observe_reaction(15, || unreachable!()).unwrap();
+        let updated = giver.stage_rows(roots, BTreeMap::from([(address.clone(), slots)])).await.unwrap();
+        assert_eq!(updated.fired, roots.fired);
+
+        let moved = |row: &RowAddress| row == &address;
+        let carried = giver.moved_slots(updated, &moved).await.unwrap();
+        let adopted = receiver.stage_handed(RowDeadlineRoots::default(), carried, &moved).await.unwrap();
+        let mut listed = Vec::new();
+        receiver.visit_fired(adopted.fired, every(), None, |row| { listed.push(row); Ok(true) }).await.unwrap();
+        assert_eq!(listed, vec![fire.clone()]);
+
+        let mut slots = receiver.slots(adopted, &address).await.unwrap();
+        assert_eq!(slots.consume_reaction(first, 10, || next).unwrap().unwrap().event_id, next);
+        let (roots, ended) = receiver.stage_rows_ending(
+            adopted, BTreeMap::from([(address.clone(), slots)]), DeadlineTransition::Transaction,
+        ).await.unwrap();
+        assert_eq!(ended, vec![fire]);
+        let (_, rearmed) = receiver.stage_fire(roots, address, REACTION_PURPOSE, next, 20).await.unwrap().unwrap();
+        assert_eq!(rearmed.slot.armed.event_id, next);
     }
 
     #[tokio::test]

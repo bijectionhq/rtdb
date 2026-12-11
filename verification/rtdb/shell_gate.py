@@ -16896,6 +16896,22 @@ class ShellTests(unittest.TestCase):
             ("",),
         )
 
+    def test_a_reaction_slot_coalesces_changes_and_rearms_when_the_cursor_is_behind(self):
+        coalescing = "a matching commit coalesces into one reaction slot at its custody address (R73)"
+        rearm = "consuming the exact firing re-arms immediately if the cursor is behind (R73)"
+        for law, original, mutants in (
+            (coalescing, "match self.0.entry(REACTION_PURPOSE.to_owned())",
+             ("match self.0.entry(changed_at.to_string())",)),
+            (coalescing, "*observed_through = (*observed_through).max(changed_at);",
+             ("*observed_through = changed_at;", "")),
+            (rearm, "if fired.armed.event_id != event_id { return Err(Refusal::StaleEvent); }",
+             ("",)),
+            (rearm, "if consumed_through >= observed_through {", ("if true {", "if false {")),
+            (rearm, "let armed = Armed { at_micros: 0, event_id };",
+             ("let armed = Armed { at_micros: i64::MAX, event_id };",)),
+        ):
+            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
+
     def test_a_custody_duty_keeps_its_wake_separate_from_erasable_payload(self):
         shell = "row-deadline-head"
         placement = "a custody duty's rows use its placed key and have no lifetime (R63)"

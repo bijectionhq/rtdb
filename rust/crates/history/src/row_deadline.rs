@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, ops::Range};
+use std::{collections::{BTreeMap, btree_map::Entry}, ops::Range};
 
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
@@ -14,6 +14,7 @@ pub fn valid_role(role: &str) -> bool {
 pub const MAX_ROW_DEADLINES: usize = 8;
 pub const DEFAULT_FIRED_PAGE_SIZE: usize = 64;
 pub const MAX_FIRED_PAGE_SIZE: u32 = 128;
+pub const REACTION_PURPOSE: &str = "reaction";
 
 pub fn valid_time(at_micros: i64) -> bool { at_micros >= 0 }
 
@@ -65,24 +66,25 @@ pub struct Slots(BTreeMap<String, IndexedSlot>);
 enum IndexedSlot {
     ArmedByWrite(Slot),
     RekeyedByRestore { slot: Slot, arming_event_id: Uuid, marker: u64 },
+    Reaction { slot: Slot, observed_through: u64 },
 }
 
 impl IndexedSlot {
     fn slot(&self) -> Slot {
         match *self {
-            Self::ArmedByWrite(slot) | Self::RekeyedByRestore { slot, .. } => slot,
+            Self::ArmedByWrite(slot) | Self::RekeyedByRestore { slot, .. } | Self::Reaction { slot, .. } => slot,
         }
     }
 
     fn slot_mut(&mut self) -> &mut Slot {
         match self {
-            Self::ArmedByWrite(slot) | Self::RekeyedByRestore { slot, .. } => slot,
+            Self::ArmedByWrite(slot) | Self::RekeyedByRestore { slot, .. } | Self::Reaction { slot, .. } => slot,
         }
     }
 
     fn arming_event_id(&self) -> Uuid {
         match *self {
-            Self::ArmedByWrite(slot) => slot.schedule().event_id,
+            Self::ArmedByWrite(slot) | Self::Reaction { slot, .. } => slot.schedule().event_id,
             Self::RekeyedByRestore { arming_event_id, .. } => arming_event_id,
         }
     }
@@ -123,6 +125,7 @@ impl Slots {
         match *indexed {
             IndexedSlot::ArmedByWrite(_) => Some((slot, None)),
             IndexedSlot::RekeyedByRestore { marker, .. } => (marker <= cap).then_some((slot, Some(marker))),
+            IndexedSlot::Reaction { .. } => None,
         }
     }
 
@@ -153,6 +156,7 @@ impl Slots {
         -> Result<Option<Armed>, Refusal>
     {
         if !valid_role(role) { return Err(Refusal::InvalidRole); }
+        if matches!(self.0.get(role), Some(IndexedSlot::Reaction { .. })) { return Err(Refusal::InvalidRole); }
         let current = self.get(role);
         let at_micros = match edit {
             Edit::Set { at_micros } => at_micros,
@@ -174,6 +178,56 @@ impl Slots {
         }
         self.0.insert(role.to_owned(), IndexedSlot::ArmedByWrite(Slot::Armed(armed)));
         Ok(Some(armed))
+    }
+
+    /// Apply one matching commit at the reaction's custody address. Once a wake is owed, only its
+    /// observed position changes, including while its original firing is pending.
+    pub fn observe_reaction(
+        &mut self, changed_at: u64, new_event: impl FnOnce() -> Uuid,
+    ) -> Result<Option<Armed>, Refusal> {
+        let full = self.0.len() >= MAX_ROW_DEADLINES;
+        match self.0.entry(REACTION_PURPOSE.to_owned()) {
+            Entry::Occupied(mut entry) => {
+                let IndexedSlot::Reaction { observed_through, .. } = entry.get_mut() else {
+                    return Err(Refusal::InvalidRole);
+                };
+                *observed_through = (*observed_through).max(changed_at);
+                Ok(None)
+            }
+            Entry::Vacant(_) if full => Err(Refusal::Limit),
+            Entry::Vacant(entry) => {
+                let (slot, armed) = Self::immediate_reaction(changed_at, Uuid::nil(), new_event())?;
+                entry.insert(slot);
+                Ok(Some(armed))
+            }
+        }
+    }
+
+    /// Consume the exact firing whose handler advances the cursor. An uncovered change produces a
+    /// fresh arming in this same transition, eligible to fire as soon as the cursor commit lands.
+    pub fn consume_reaction(
+        &mut self, event_id: Uuid, consumed_through: u64, new_event: impl FnOnce() -> Uuid,
+    ) -> Result<Option<Armed>, Refusal> {
+        let Entry::Occupied(mut entry) = self.0.entry(REACTION_PURPOSE.to_owned()) else {
+            return Err(Refusal::StaleEvent);
+        };
+        let IndexedSlot::Reaction { slot: Slot::FiredPending(fired), observed_through } = *entry.get() else {
+            return Err(Refusal::StaleEvent);
+        };
+        if fired.armed.event_id != event_id { return Err(Refusal::StaleEvent); }
+        if consumed_through >= observed_through {
+            entry.remove();
+            return Ok(None);
+        }
+        let (slot, armed) = Self::immediate_reaction(observed_through, event_id, new_event())?;
+        entry.insert(slot);
+        Ok(Some(armed))
+    }
+
+    fn immediate_reaction(observed_through: u64, previous: Uuid, event_id: Uuid) -> Result<(IndexedSlot, Armed), Refusal> {
+        if event_id.is_nil() || event_id == previous { return Err(Refusal::StaleEvent); }
+        let armed = Armed { at_micros: 0, event_id };
+        Ok((IndexedSlot::Reaction { slot: Slot::Armed(armed), observed_through }, armed))
     }
 
     pub fn fire(&mut self, role: &str, event_id: Uuid, witnessed_micros: i64) -> Option<FiredPending> {
@@ -378,6 +432,38 @@ impl FiredRow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reaction_slot_coalesces_later_changes_and_rearms_only_for_uncovered_work() {
+        let first = Uuid::from_u128(1);
+        let next = Uuid::from_u128(2);
+        let mut slots = Slots::default();
+        let armed = slots.observe_reaction(10, || first).unwrap().unwrap();
+        assert_eq!(slots.consume_reaction(first, 10, || unreachable!()), Err(Refusal::StaleEvent));
+        assert_eq!(slots.observe_reaction(12, || unreachable!()), Ok(None));
+        let fired = slots.fire(REACTION_PURPOSE, first, 20).unwrap();
+        assert_eq!(fired.armed, armed);
+        assert_eq!(slots.observe_reaction(15, || unreachable!()), Ok(None));
+        assert_eq!(slots.observe_reaction(11, || unreachable!()), Ok(None));
+        assert_eq!(slots.pending().collect::<Vec<_>>(), vec![(REACTION_PURPOSE, fired)]);
+        assert_eq!(slots.consume_reaction(first, 12, || first), Err(Refusal::StaleEvent));
+
+        assert_eq!(slots.consume_reaction(first, 12, || next), Ok(Some(Armed { at_micros: 0, event_id: next })));
+        assert!(slots.fire(REACTION_PURPOSE, next, 20).is_some());
+        assert_eq!(slots.consume_reaction(first, 15, || unreachable!()), Err(Refusal::StaleEvent));
+        assert_eq!(slots.consume_reaction(next, 15, || unreachable!()), Ok(None));
+        assert!(slots.is_empty());
+    }
+
+    #[test]
+    fn an_ordinary_deadline_edit_cannot_replace_or_consume_a_reaction() {
+        let event_id = Uuid::from_u128(1);
+        let mut slots = Slots::default();
+        slots.observe_reaction(10, || event_id).unwrap();
+        assert_eq!(slots.edit(REACTION_PURPOSE, Edit::Cancel { event_id }, || unreachable!()), Err(Refusal::InvalidRole));
+        assert!(slots.fire(REACTION_PURPOSE, event_id, 20).is_some());
+        assert_eq!(slots.edit(REACTION_PURPOSE, Edit::Set { at_micros: 30 }, || Uuid::from_u128(2)), Err(Refusal::InvalidRole));
+    }
 
     #[test]
     fn fired_keys_preserve_the_persisted_encoding() {

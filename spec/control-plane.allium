@@ -1194,6 +1194,39 @@ entity ArmedDeadlinePage {
     }
 }
 
+value ReactionSlotTransition {
+    -- R73 reuses the owner-scoped duty's deadline slot at the custody address of an interest and place or range.
+    -- A matching owner commit while a wake is owed raises the greatest observed change position and preserves the exact event.
+    -- A cursor commit consumes only the exact pending event it names.
+    -- If its position does not cover the greatest observed change position, the replacement is immediately eligible to fire.
+    -- The ordinary fired index and slot handoff carry the same event, including its observed position.
+    changed_at: Integer
+    observed_before: Integer
+    observed_after: Integer
+    pending_before: Boolean
+    preserved_event: Boolean
+    consumed_through: Integer
+    fired_event_matches: Boolean
+    consumed: Boolean
+    replacement_eligible: Boolean
+}
+
+rule AReactionSlotCoalescesMatchingCommits {
+    when: ReactionSlotObserved(transition)
+    ensures:
+        transition.observed_after >= transition.changed_at
+        transition.observed_after >= transition.observed_before
+        if transition.pending_before:
+            transition.preserved_event = true
+}
+
+rule AReactionCursorRearmsForUncoveredWork {
+    when: ReactionSlotConsumed(transition)
+    ensures:
+        transition.consumed = transition.fired_event_matches
+        transition.replacement_eligible = (transition.consumed and transition.consumed_through < transition.observed_before)
+}
+
 value FiredIndexEntry {
     -- One entry of the pool's fired index (wave 46 R7): a fired row deadline named by its database, table, purpose, row key and event.
     -- An owner-scoped duty's database and row key name its custody member and place (R63).

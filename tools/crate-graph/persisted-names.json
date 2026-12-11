@@ -8547,6 +8547,7 @@
    "IndexKind::Total",
    "IndexKind::Vector",
    "IndexedSlot::ArmedByWrite",
+   "IndexedSlot::Reaction",
    "IndexedSlot::RekeyedByRestore",
    "Instant::At",
    "Instant::CommitTime",
