@@ -1,11 +1,10 @@
 use crate::summary_witness::SummaryWitness;
 use std::{cmp::Ordering, collections::{BTreeSet, BinaryHeap}};
 
-use rtdb_value::coord::Cut;
+use rtdb_value::coord::{Cut, Version};
 use serde::{Deserialize, Serialize};
 
 use super::Projection;
-use rtdb_index::projection::VersionId;
 use crate::{filter::Predicate, model::{F64, Row, TableName}};
 
 const MAX_RANKED_HITS: usize = 128;
@@ -15,7 +14,7 @@ pub struct RankedPosition {
     pub score: F64,
     pub id: Vec<u8>,
     pub place: Vec<u8>,
-    pub system_from: i64,
+    pub version: Version,
     pub ordinal: u64,
     pub valid_from: i64,
 }
@@ -89,11 +88,11 @@ impl RankOrder {
         }
     }
 
-    fn compare_suffix(self, system_from: i64, ordinal: u64, valid_from: i64, other: &RankedPosition) -> Ordering {
+    fn compare_suffix(self, version: Version, ordinal: u64, valid_from: i64, other: &RankedPosition) -> Ordering {
         match self {
-            Self::Ascending | Self::Descending => (valid_from, system_from, ordinal)
-                .cmp(&(other.valid_from, other.system_from, other.ordinal)),
-            Self::Spatial => (system_from, ordinal, valid_from).cmp(&(other.system_from, other.ordinal, other.valid_from)),
+            Self::Ascending | Self::Descending => (valid_from, version, ordinal)
+                .cmp(&(other.valid_from, other.version, other.ordinal)),
+            Self::Spatial => (version, ordinal, valid_from).cmp(&(other.version, other.ordinal, other.valid_from)),
             Self::Fused => valid_from.cmp(&other.valid_from),
         }
     }
@@ -110,7 +109,7 @@ impl<R> Ord for Scored<R> {
         let left = &self.position;
         let right = &other.position;
         self.order.compare_prefix(left.score, &left.id, &left.place, right)
-            .then_with(|| self.order.compare_suffix(left.system_from, left.ordinal, left.valid_from, right))
+            .then_with(|| self.order.compare_suffix(left.version, left.ordinal, left.valid_from, right))
     }
 }
 
@@ -204,16 +203,12 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     }
 
     pub fn add(&mut self, row: &Row, extra: &R, score: F64) {
-        self.add_at(row, extra, score, 0, 0);
+        self.add_version(row, extra, score, (Version(0), 0));
     }
 
-    pub fn add_version(&mut self, row: &Row, extra: &R, score: F64, version: VersionId) {
-        self.add_at(row, extra, score, version.system_from, version.ordinal);
-    }
-
-    fn add_at(&mut self, row: &Row, extra: &R, score: F64, system_from: i64, ordinal: u64) {
+    pub(crate) fn add_version(&mut self, row: &Row, extra: &R, score: F64, (version, ordinal): (Version, u64)) {
         let compare = |position: &RankedPosition| self.order.compare_prefix(score, &row.id, &row.place, position)
-            .then_with(|| self.order.compare_suffix(system_from, ordinal, row.valid.from, position));
+            .then_with(|| self.order.compare_suffix(version, ordinal, row.valid.from, position));
         if self.after.as_ref().is_some_and(|after| {
             let order = match after {
                 After::Version(position) => compare(position),
@@ -229,7 +224,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         }
         let scored = Scored {
             order: self.order,
-            position: RankedPosition { score, id: row.id.clone(), place: row.place.clone(), system_from, ordinal, valid_from: row.valid.from },
+            position: RankedPosition { score, id: row.id.clone(), place: row.place.clone(), version, ordinal, valid_from: row.valid.from },
             row: (self.project.apply(row.clone()), extra.clone()),
         };
         if self.best.len() > self.limit {
@@ -311,6 +306,31 @@ mod tests {
             }
         }
         window.finish()
+    }
+
+    #[test]
+    fn a_ranked_cursor_resumes_after_the_row_version_before_the_ordinal() {
+        let project = Projection::All;
+        let row = row("p", "id", 0);
+        let footprint = ReadFootprint {
+            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            derived: None, text_statistics_partition_limit: false,
+        };
+        let page = |after| {
+            let mut window = RankedWindow::new(
+                RankOrder::Ascending, Cut::new([1; 16], 9), GENERATION, RANKING, after, &project, 1, footprint.clone(),
+            ).unwrap();
+            window.add_version(&row, &9, F64(1.0), (Version(9), 2));
+            window.add_version(&row, &8, F64(1.0), (Version(8), 3));
+            window.finish()
+        };
+        let first = page(None);
+        assert_eq!(first.rows[0].0.1, 8);
+        let cursor = first.resume.as_ref().unwrap();
+        assert_eq!((cursor.position.version, cursor.position.ordinal), (Version(8), 3));
+        let next = page(Some(cursor));
+        assert_eq!(next.rows[0].0.1, 9);
+        assert!(next.resume.is_none());
     }
 
     fn named(page: &RankedPage<(Row, ())>) -> Vec<(String, String, i64)> {

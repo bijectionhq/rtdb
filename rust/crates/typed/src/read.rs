@@ -25,7 +25,7 @@ use rtdb_value::timestamp::Timestamp;
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet, BinaryHeap}, future::Future};
 
 use rtdb_value::{
-    coord::TimedCut as Cut,
+    coord::{TimedCut as Cut, Version},
     error::{Anomaly, Result},
     id::TableRef,
     index_key::{KeyRange, split_ordered_place, successor},
@@ -94,6 +94,15 @@ pub enum AdapterOrigin {
     /// The position in this database's log, or the ancestor's log when accompanied by its id.
     Committed { database: Option<[u8; 16]>, position: u64 },
     Staged,
+}
+
+impl AdapterOrigin {
+    fn rank_position(self, ordinal: u64) -> (Version, u64) {
+        match self {
+            Self::Committed { position, .. } => (Version(position), ordinal),
+            Self::Staged => (Version(0), 0),
+        }
+    }
 }
 
 pub type AdapterRow = (Row, AdapterOrigin);
@@ -1169,7 +1178,7 @@ async fn spatial_answer<S: SectionSource>(
                     }
                     if query.predicate.matches(&row) {
                         if !unrestricted { probe.charge_candidate()?; }
-                        window.add_version(&row, &origin, score, version);
+                        window.add_version(&row, &origin, score, origin.rank_position(version.ordinal));
                     }
                 }
             }
@@ -1516,7 +1525,7 @@ async fn score_vector_candidates<S: RankedPageSource>(
         for (version, (row, origin)) in found.into_iter().flatten() {
             if versions.contains(&(version, visible_rank_slice(defined, &row))) {
                 if let Some(work) = &mut work && valid.admits(&row.valid) { work.examined(1, true); }
-                ranking.add(&row, &origin, Some(version))?;
+                ranking.add(&row, &origin, Some(origin.rank_position(version.ordinal)))?;
             }
         }
         if let Some(limit) = flat_limit { ranking.require_flat_place_limit(limit)?; }
@@ -1744,7 +1753,7 @@ async fn text_page<S: RankedPageSource>(
             match hit.document {
                 Document::Stored { partition, version, slice } => {
                     for (row, origin) in passing.remove(&(partition, version, defined.def.valid_time.then_some(slice))).into_iter().flatten() {
-                        window.add_version(&row, &origin, hit.score, version);
+                        window.add_version(&row, &origin, hit.score, origin.rank_position(version.ordinal));
                     }
                 }
                 Document::Staged(row) if query.predicate.matches(row) => window.add(row, &AdapterOrigin::Staged, hit.score),

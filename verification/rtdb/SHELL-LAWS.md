@@ -206,3 +206,9 @@ Rebound in place (same law, new code): `first-split.json` (the node's and each s
 | --- | --- | --- | --- | --- |
 | `view-cache.json` | `fold-persisted/src/read.rs` | The index read applies the captured head history floor | **MOVED** | The same rule requires both floor checks before applying the time floor to the snapshot. Its dropped-witness mutant and the version predicate mutant in `floor-reads.json` keep the time floor and the inclusive version bound mounted. |
 | `view-cache.json`, `floor-reads.json` | `fold-persisted/src/read.rs`, `fold-persisted/src/read/capture.rs` | Read admissions enforce the folded version floor | **MOVED** | The read and staged witnesses require `check_single_log_floor`; its witness checks the placement guard and the call into the version predicate. The existing placed admission witnesses in `floor-reads.json` gate the global cut. Each witness retains its dropped-witness mutant. |
+
+## Ranked continuation coordinate (R70)
+
+| Law | Disposition | Binding and mutants |
+| --- | --- | --- |
+| A signed text or vector continuation compares the valid start before physical row identity, and replay checks the original logical slice. | MOVED | `answer-guard` compares `(valid_from, version, ordinal)`. Its mutants move the valid start behind the physical coordinate, move the ordinal ahead of the version, and omit the replay valid start. |

@@ -1241,10 +1241,13 @@ message RankedCursor {
   double score = 3;
   bytes id = 4;
   bytes place = 5;
-  sint64 system_from_micros = 6;
+  reserved 6;
+  reserved "system_from_micros";
   uint64 ordinal = 7;
   bytes ranking = 8;
   sint64 valid_from_micros = 9;
+  // Required presence. Zero identifies staged hits and logical replay positions.
+  optional uint64 version = 10;
 }
 
 // Continues a bounded section page at the same retained cut.

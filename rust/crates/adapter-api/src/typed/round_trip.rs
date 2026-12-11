@@ -113,7 +113,7 @@ fn ranked() -> RankedCursor {
             score: F64(0.5),
             id: b"id".to_vec(),
             place: b"place".to_vec(),
-            system_from: 7,
+            version: rtdb_value::coord::Version(7),
             ordinal: 8,
             valid_from: -10,
         },

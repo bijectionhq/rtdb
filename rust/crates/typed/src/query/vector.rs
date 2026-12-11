@@ -2,7 +2,7 @@
 
 use rtdb_index::{projection::{vector_cell_prefix, vector_flat_range}, section::{SignedEntry, ValidSlice}};
 use rtdb_value::{index_key::{KeyRange, prefix_range, split_ordered_place}, place::row_key};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use crate::{index_projection::CoveredFilter, filter::Predicate, model::{F32, F64, Row, Value}};
 use rtdb_index::{derive::sliced_entry_key, projection::VersionId, ranked_sections::RankedSectionSource};
@@ -158,7 +158,7 @@ impl<R: Clone> VectorRanking<'_, R> {
         Ok(())
     }
 
-    pub fn add(&mut self, row: &Row, extra: &R, version: Option<VersionId>) -> Result<()> {
+    pub fn add(&mut self, row: &Row, extra: &R, version: Option<(Version, u64)>) -> Result<()> {
         if !self.predicate.matches(row) { return Ok(()); }
         let Some(Value::Vector(stored)) = row.columns.get(self.column) else { return Ok(()) };
         let Some(distance) = cosine_distance(stored.iter().map(|value| value.0), self.components.iter().map(|value| value.0)) else { return Ok(()) };

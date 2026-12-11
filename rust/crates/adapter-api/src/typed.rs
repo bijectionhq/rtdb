@@ -872,7 +872,8 @@ pub fn ranked_cursor(cursor: &proto::RankedCursor) -> Result<RankedCursor, Statu
             score: F64(cursor.score),
             id: cursor.id.to_vec(),
             place: cursor.place.to_vec(),
-            system_from: cursor.system_from_micros,
+            version: rtdb_value::coord::Version(cursor.version
+                .ok_or_else(|| invalid("a ranked cursor must name its row version"))?),
             ordinal: cursor.ordinal,
             valid_from: cursor.valid_from_micros,
         },
@@ -891,7 +892,7 @@ pub fn ranked_cursor_to_wire(cursor: &RankedCursor) -> proto::RankedCursor {
         score: cursor.position.score.0,
         id: Bytes::copy_from_slice(&cursor.position.id),
         place: Bytes::copy_from_slice(&cursor.position.place),
-        system_from_micros: cursor.position.system_from,
+        version: Some(cursor.position.version.0),
         ordinal: cursor.position.ordinal,
         valid_from_micros: cursor.position.valid_from,
     }
@@ -1044,11 +1045,14 @@ mod tests {
             ranking: [3; 32],
             position: RankedPosition {
                 score: F64(0.75), id: b"a".to_vec(), place: b"tenant".to_vec(),
-                system_from: 123, ordinal: 7, valid_from: -10,
+                version: rtdb_value::coord::Version(20), ordinal: 7, valid_from: -10,
             },
         };
         let after = ranked_cursor_to_wire(&cursor);
         assert_eq!(ranked_cursor(&after).unwrap(), cursor);
+        let mut retired = after.clone();
+        retired.version = None;
+        assert!(ranked_cursor(&retired).is_err());
         use proto::query::{Fuse, Shape, Spatial, Text, Vector};
         for shape in [
             Shape::Text(Text { after: Some(after.clone()), ..Default::default() }),

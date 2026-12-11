@@ -194,7 +194,7 @@
     {
       "paths": ["rust/crates/typed/src/query/ranked.rs"],
       "require": {
-        "signed ranked continuations compare the valid start ahead of physical origin": "(?s)Self::Ascending \\| Self::Descending => \\(valid_from, system_from, ordinal\\).*?After::Slice\\(&cursor\\.position\\).*?After::Slice\\(position\\) => self\\.order\\.compare_prefix\\(score, &row\\.id, &row\\.place, position\\)\\s*\\.then_with\\(\\|\\| row\\.valid\\.from\\.cmp\\(&position\\.valid_from\\)\\)"
+        "signed ranked continuations compare the valid start ahead of physical origin": "(?s)Self::Ascending \\| Self::Descending => \\(valid_from, version, ordinal\\).*?After::Slice\\(&cursor\\.position\\).*?After::Slice\\(position\\) => self\\.order\\.compare_prefix\\(score, &row\\.id, &row\\.place, position\\)\\s*\\.then_with\\(\\|\\| row\\.valid\\.from\\.cmp\\(&position\\.valid_from\\)\\)"
       }
     },
     {
