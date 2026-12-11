@@ -50,3 +50,7 @@ Once the erase commits and masks the binding, resolving the subject can mint a f
 The canonical request names the binding premises and the applied batch records the chosen carrier attachments.
 The binding row's owner uses its cell at the deciding cut, including inside a split place.
 A cross-owner append requires the binding owner's authenticated premise and a shared Xact covering the carrier and any binding creation.
+The carrier owner's placement snapshot preserves positive binding premises under the binding cell and a digest of the complete logical binding key.
+The carrier can reuse a premise with a marker for its own carrier place.
+An erase copy removes its unit's premise as it folds the closure, so closure retirement cannot restore liveness.
+Placement carries the premises of the markers it transfers to a receiver.

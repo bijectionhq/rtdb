@@ -29,6 +29,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::log_record::shard::{ScopedErase, ShardId};
+use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
 use rtdb_value::{cell::Cell, error::{Anomaly, Result}, id::Place, unit_digest::UnitAnchorKey};
 use serde::{Deserialize, Serialize};
 
@@ -235,10 +236,44 @@ pub struct CarriedScopes {
     pub anchors: BTreeMap<UnitAnchorKey, UnitAnchor>,
     pub markers: BTreeSet<([u8; 32], Place)>,
     pub closures: BTreeMap<[u8; 32], u64>,
+    binding_premises: BindingPremises,
 }
 
 impl CarriedScopes {
     pub fn is_empty(&self) -> bool { self.anchors.is_empty() && self.markers.is_empty() && self.closures.is_empty() }
+}
+
+/// Positive live bindings authenticated by this owner's fold, indexed for lookup and erasure.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct BindingPremises {
+    by_point: imbl::OrdMap<BindingPoint, BoundUnit>,
+    by_unit: imbl::OrdMap<[u8; 32], BindingPoint>,
+}
+
+impl BindingPremises {
+    pub(super) fn insert(&mut self, point: BindingPoint, unit: BoundUnit) -> bool {
+        let anchor = unit.anchor();
+        let digest = anchor.digest().0;
+        if anchor.cell_number() != point.cell
+            || self.by_point.get(&point).is_some_and(|held| *held != unit)
+            || self.by_unit.get(&digest).is_some_and(|held| *held != point)
+        {
+            return false;
+        }
+        self.by_point.insert(point, unit);
+        self.by_unit.insert(digest, point);
+        true
+    }
+
+    fn remove(&mut self, digest: &[u8; 32]) {
+        if let Some(point) = self.by_unit.remove(digest) {
+            self.by_point.remove(&point);
+        }
+    }
+
+    fn is_empty(&self) -> bool { self.by_point.is_empty() }
+
+    pub(super) fn iter(&self) -> impl Iterator<Item = (&BindingPoint, &BoundUnit)> { self.by_point.iter() }
 }
 
 /// Where a database stands in registering its units (SHARD-v2 §5.1 K1, K3, R56), one way: it never goes back, not even when the
@@ -280,6 +315,8 @@ pub struct UnitScopes {
     markers: BTreeSet<([u8; 32], Place)>,
     #[serde(default)]
     grants: BTreeMap<u64, ScopedGrantEntry>,
+    #[serde(default, skip_serializing_if = "BindingPremises::is_empty")]
+    binding_premises: BindingPremises,
 }
 
 impl UnitScopes {
@@ -287,6 +324,7 @@ impl UnitScopes {
     /// never in it; a root names them on a page of their own (SHARD-v2 §5.1 §2).
     pub(crate) fn snapshot_is_empty(&self) -> bool {
         self.registration == Registration::Never && self.markers.is_empty() && self.grants.is_empty()
+            && self.binding_premises.is_empty()
     }
 
     pub fn registration(&self) -> Registration { self.registration }
@@ -321,6 +359,22 @@ impl UnitScopes {
     pub fn is_marked(&self, unit: &[u8; 32], place: Place) -> bool { self.markers.contains(&(*unit, place)) }
 
     pub fn markers(&self) -> &BTreeSet<([u8; 32], Place)> { &self.markers }
+
+    /// Path R requires both the positive premise and a marker at the carrier place.
+    pub fn binding_at(&self, point: &BindingPoint, carrier: Place) -> Option<BoundUnit> {
+        let unit = *self.binding_premises.by_point.get(point)?;
+        self.is_marked(&unit.anchor().digest().0, carrier).then_some(unit)
+    }
+
+    pub(super) fn binding_premises(&self) -> &BindingPremises { &self.binding_premises }
+
+    pub(super) fn record_binding(&mut self, point: BindingPoint, unit: BoundUnit, carrier: Place) -> bool {
+        self.is_marked(&unit.anchor().digest().0, carrier) && self.binding_premises.insert(point, unit)
+    }
+
+    pub(super) fn erase_binding(&mut self, digest: &[u8; 32]) {
+        self.binding_premises.remove(digest);
+    }
 
     /// The anchor of `unit` with `change` folded ([`UnitAnchor::folded`]); a unit with no row starts from an empty one.
     pub fn fold_anchor(&self, unit: &UnitAnchorKey, change: &AnchorChange) -> Result<Self> {
@@ -371,30 +425,48 @@ impl UnitScopes {
                 moved_cells.iter().any(|&(start, stop)| u128::from(start) < end && stop > u128::from(first))
             }
         };
+        let markers: BTreeSet<_> = self.markers.iter().filter(|(_, place)| meets(*place)).copied().collect();
+        let mut binding_premises = BindingPremises::default();
+        for (digest, _) in &markers {
+            if let Some(point) = self.binding_premises.by_unit.get(digest) {
+                binding_premises.insert(*point, self.binding_premises.by_point[point]);
+            }
+        }
         CarriedScopes {
             anchors: self.anchors.iter().filter(|(unit, _)| holds(unit.cell())).map(|(unit, anchor)| (*unit, anchor.clone())).collect(),
-            markers: self.markers.iter().filter(|(_, place)| meets(*place)).copied().collect(),
+            markers,
             closures: closures.clone(),
+            binding_premises,
         }
     }
 
     /// These scopes with `carried` joined, the receiver's side of a `Place` (K13): a moved anchor replaces the receiver's
     /// row of it (the receiver owned none of its cell before), and the markers join. A carry folded twice changes nothing.
-    pub fn with_carried(&self, carried: &CarriedScopes) -> Self {
+    pub(super) fn with_carried(&self, carried: &CarriedScopes, closed: &BTreeMap<[u8; 32], u64>) -> Self {
         let mut next = self.clone();
         for (unit, anchor) in &carried.anchors {
             next.anchors.insert(*unit, anchor.clone());
         }
         next.markers.extend(carried.markers.iter().copied());
+        for digest in carried.closures.keys() {
+            next.erase_binding(digest);
+        }
+        for (point, unit) in carried.binding_premises.iter() {
+            if !closed.contains_key(&unit.anchor().digest().0) {
+                // The receiver's own positive evidence remains authoritative on a clash.
+                next.binding_premises.insert(*point, *unit);
+            }
+        }
         next
     }
 
     /// The scopes a placement snapshot records, which hold no anchor: an install restores those from the root's anchor-table
     /// page ([`Self::with_anchors`]).
-    pub(crate) fn from_snapshot(
+    pub(super) fn from_snapshot(
         registration: Registration, markers: BTreeSet<([u8; 32], Place)>, grants: BTreeMap<u64, ScopedGrantEntry>,
+        binding_premises: BindingPremises,
     ) -> Self {
-        Self { registration, anchors: BTreeMap::new(), markers, grants }
+        Self { registration, anchors: BTreeMap::new(), markers, grants, binding_premises }
     }
 }
 
@@ -471,7 +543,7 @@ mod tests {
     fn scopes_hold_the_restored_anchors_and_a_snapshot_records_none_of_them() {
         let anchored = UnitScopes::default().fold_anchor(&key(1), &AnchorChange::Register { place: place(7) }).unwrap();
         assert!(!anchored.anchors().is_empty() && anchored.snapshot_is_empty(), "an anchor alone is not in the snapshot");
-        let restored = UnitScopes::from_snapshot(Registration::Never, BTreeSet::new(), BTreeMap::new()).with_anchors(anchored.anchors().clone());
+        let restored = UnitScopes::from_snapshot(Registration::Never, BTreeSet::new(), BTreeMap::new(), BindingPremises::default()).with_anchors(anchored.anchors().clone());
         assert_eq!(restored, anchored);
     }
 
@@ -499,10 +571,10 @@ mod tests {
         let carried = scopes.moved(&[(0x2000_0000_0000_0000, 0x2100_0000_0000_0000)], false, &BTreeMap::new());
         assert_eq!(carried.markers, BTreeSet::from([(hold.digest().0, place(0x20)), (generation.digest().0, place(0x20))]),
             "the copy's units follow its place; the subject's marker at another place stays");
-        let receiver = UnitScopes::default().with_carried(&carried);
+        let receiver = UnitScopes::default().with_carried(&carried, &carried.closures);
         assert!(receiver.is_marked(&hold.digest().0, place(0x20)) && receiver.is_marked(&generation.digest().0, place(0x20)));
         assert!(!receiver.is_marked(&subject, place(0x20)) && !receiver.is_marked(&subject, place(0x70)), "no subject unit is carried for the copy");
-        assert_eq!(receiver.with_carried(&carried), receiver, "a carry folded twice");
+        assert_eq!(receiver.with_carried(&carried, &carried.closures), receiver, "a carry folded twice");
         let away = scopes.moved(&[(0x7000_0000_0000_0000, 0x7100_0000_0000_0000)], false, &BTreeMap::new());
         assert_eq!(away.markers, BTreeSet::from([(subject, place(0x70))]), "a place the copy is not at carries none of its units");
     }
@@ -518,7 +590,7 @@ mod tests {
             .fold_anchor(&hold, &AnchorChange::Register { place: place(0x70) }).unwrap();
         let cell = u128::from(hold.cell_number());
         let moved = scopes.moved(&[(u64::try_from(cell).unwrap(), cell + 1)], false, &BTreeMap::new());
-        let receiver = UnitScopes::default().with_carried(&moved);
+        let receiver = UnitScopes::default().with_carried(&moved, &moved.closures);
         assert_eq!(receiver.anchor(&hold).map(|anchor| anchor.places.clone()), Some(BTreeSet::from([place(0x20), place(0x70)])),
             "the receiver of the anchor's cell holds the hold's whole family");
         let elsewhere = scopes.moved(&[(0, 1)], false, &BTreeMap::new());
@@ -533,7 +605,7 @@ mod tests {
         let (at_cut, hold, generation, _) = held_registered(place(0x20));
         let later = UnitAnchorKey::of(&rtdb_typed::erase::hold_unit(b"later")).unwrap();
         let above = at_cut.fold_anchor(&later, &AnchorChange::Register { place: place(0x20) }).unwrap().fold_marker(&later.digest().0, place(0x20));
-        let installed = UnitScopes::from_snapshot(at_cut.registration(), at_cut.markers().clone(), at_cut.grants().clone())
+        let installed = UnitScopes::from_snapshot(at_cut.registration(), at_cut.markers().clone(), at_cut.grants().clone(), at_cut.binding_premises().clone())
             .with_anchors(at_cut.anchors().clone());
         assert_eq!(installed, at_cut, "the cut's snapshot and anchor page install exactly the cut's scopes");
         assert!(installed.is_marked(&hold.digest().0, place(0x20)) && installed.is_marked(&generation.digest().0, place(0x20)));
@@ -602,8 +674,8 @@ mod tests {
         let whole = scopes.moved(&[(0x1000_0000_0000_0000, 0x1100_0000_0000_0000)], true, &BTreeMap::new());
         assert_eq!(whole.anchors.keys().copied().collect::<Vec<_>>(), vec![low]);
         assert_eq!(whole.markers, BTreeSet::from([(low.digest().0, place(0x10)), (high.digest().0, Place::Home)]));
-        let receiver = UnitScopes::default().with_carried(&whole);
+        let receiver = UnitScopes::default().with_carried(&whole, &whole.closures);
         assert!(receiver.is_marked(&low.digest().0, place(0x10)) && receiver.anchor(&low).is_some());
-        assert_eq!(receiver.with_carried(&whole), receiver, "a carry folded twice");
+        assert_eq!(receiver.with_carried(&whole, &whole.closures), receiver, "a carry folded twice");
     }
 }

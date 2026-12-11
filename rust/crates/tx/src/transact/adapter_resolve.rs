@@ -448,7 +448,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         nonces: &super::BindingNonces,
     ) -> Result<()> {
         use rtdb_format::log_record::shard::ShardId;
-        use rtdb_typed::erase::binding::{self, BindingDecision, BindingEvidence, BindingIntent, BindingPoint, BindingState, BoundUnit};
+        use rtdb_typed::erase::binding::{self, BindingDecision, BindingEvidence, BindingIntent, BindingState, BoundUnit};
         use rtdb_value::{cell::Cell, error::{Kind, UnsupportedKind}};
 
         let table = binding::table();
@@ -465,7 +465,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
 
         let def = self.definitions.get(&table).ok_or_else(invalid_record)?;
         let rows = entity_rows(self.view, def, &key)?;
-        let point = BindingPoint { cell, subject: binding.subject };
+        let point = binding.point(cell);
         let mut active = rows.iter().filter(|row| row.valid.contains(time.0));
         let (unit, nonce) = match (active.next(), active.next()) {
             (None, None) => {

@@ -6206,6 +6206,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
+    def test_binding_premise_is_positive_and_invalidated_by_closure(self):
+        shell = "erased-units"
+        self.check_rejected_replacements(
+            shell, "a carrier binding needs a positive premise and a marker at its place",
+            "let unit = *self.binding_premises.by_point.get(point)?;",
+            ("let unit = unit_if_closure_is_absent(point)?;",),
+        )
+        self.check_rejected_replacements(
+            shell, "a closure deletes the positive binding premise in the same fold",
+            "            next.scopes.erase_binding(digest);",
+            ("            let _ = digest;",),
+        )
+
     def test_a_write_carrying_an_erased_unit_is_refused_on_every_path(self):
         shell = "erased-units"
         for law, original, replacement in (

@@ -19,7 +19,8 @@ use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::Place, t
 use serde::{Deserialize, Serialize};
 
 use crate::{proto, schemas::{SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME}};
-use super::unit_scope::{AnchorChange, CarriedScopes, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes};
+use super::unit_scope::{AnchorChange, BindingPremises, CarriedScopes, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes};
+use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
 
 mod mark_fold;
 pub use mark_fold::{MarkFoldState, MarkOpening, TrailOpening};
@@ -500,6 +501,15 @@ impl ShardPlacement {
         next
     }
 
+    /// Records a binding verdict in the carrier owner's fold, after its marker has folded.
+    pub fn fold_binding_premise(&self, point: BindingPoint, unit: BoundUnit, carrier: Place) -> Result<Self> {
+        let mut next = self.clone();
+        if self.is_unit_erased(&unit.anchor().digest().0) || !next.scopes.record_binding(point, unit, carrier) {
+            return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH, "A binding premise requires a matching live carrier registration"));
+        }
+        Ok(next)
+    }
+
     /// What a `Place` moving `moved` carries of this giver's scopes to its receiver (K13): the anchors of the cells it moves,
     /// the markers of every place it meets, and every closure the giver folded.
     pub fn moved_scopes(&self, moved: &[PlacedRange]) -> CarriedScopes {
@@ -512,10 +522,10 @@ impl ShardPlacement {
     /// already holds here, else the giver's.
     pub fn with_carried_scopes(&self, carried: &CarriedScopes) -> Self {
         let mut next = self.clone();
-        next.scopes = self.scopes.with_carried(carried);
         for (digest, &closed_at) in &carried.closures {
             next.erased_units.entry(*digest).or_insert(closed_at);
         }
+        next.scopes = self.scopes.with_carried(carried, &next.erased_units);
         next
     }
 
@@ -609,6 +619,7 @@ impl ShardPlacement {
         let mut next = self.clone();
         for digest in digests {
             next.erased_units.entry(*digest).or_insert(at);
+            next.scopes.erase_binding(digest);
         }
         next
     }
@@ -1577,6 +1588,9 @@ impl Schema for ShardPlacement {
             markers: self.scopes.markers().iter().map(|(unit, place)| proto::UnitMarkerEntry {
                 unit: Some(unit.to_vec()), place: Some(place_bytes(*place)),
             }).collect(),
+            binding_premises: self.scopes.binding_premises().iter().map(|(point, unit)| proto::BindingPremiseEntry {
+                cell: Some(point.cell), subject: Some(point.subject.to_vec()), unit: Some(unit.bytes()),
+            }).collect(),
             scoped_grants: self.scopes.grants().iter().map(|(&v, grant)| proto::ScopedGrantEntry {
                 v: Some(v), coordinator: Some(grant.coordinator), participants: grant.participants.iter().copied().collect(),
                 units: grant.units.iter().map(|unit| unit.digest().0.to_vec()).collect(),
@@ -1745,6 +1759,8 @@ impl ShardPlacement {
         if mark_fold.time_floor.is_some() && snapshot.mark_w.is_none() {
             return Err(invalid_snapshot("The Mark time floor requires a Mark version"));
         }
+        let erased_units = erased_units(snapshot.erased_units)?;
+        let scopes = unit_scopes(snapshot.registration, snapshot.markers, snapshot.scoped_grants, snapshot.binding_premises, &erased_units)?;
         Ok(Self {
             version: snapshot.version.ok_or_else(|| field("its version"))?,
             ranges,
@@ -1760,8 +1776,8 @@ impl ShardPlacement {
             last_grants: versions_by_shard(snapshot.last_grants.into_iter().map(|entry| (entry.shard, entry.version)), "a last grant")?,
             issued: versions_by_shard(snapshot.issued.into_iter().map(|entry| (entry.shard, entry.version)), "an issued bound")?,
             fences: versions_by_shard(snapshot.fences.into_iter().map(|entry| (entry.shard, entry.version)), "a fence")?,
-            erased_units: erased_units(snapshot.erased_units)?,
-            scopes: unit_scopes(snapshot.registration, snapshot.markers, snapshot.scoped_grants)?,
+            erased_units,
+            scopes,
             reservation_redemptions,
             reservation_fence,
             seats,
@@ -1797,7 +1813,10 @@ fn digest(bytes: Option<Vec<u8>>, what: &str) -> Result<[u8; 32]> {
 
 /// The unit scopes of a snapshot (SHARD-v2 §5.1): a registration of 1 (scanning) or 2 (placed), each grant once, every digest
 /// 32 bytes. The snapshot holds no anchor: an install restores those from the root's anchor-table page (§2).
-fn unit_scopes(registration: Option<u32>, markers: Vec<proto::UnitMarkerEntry>, grants: Vec<proto::ScopedGrantEntry>) -> Result<UnitScopes> {
+fn unit_scopes(
+    registration: Option<u32>, markers: Vec<proto::UnitMarkerEntry>, grants: Vec<proto::ScopedGrantEntry>,
+    premises: Vec<proto::BindingPremiseEntry>, closed: &BTreeMap<[u8; 32], u64>,
+) -> Result<UnitScopes> {
     let registration = Registration::of_code(registration)
         .ok_or_else(|| invalid_snapshot("A registration is scanning or placed"))?;
     let markers = markers.into_iter().map(|entry| Ok((
@@ -1835,7 +1854,25 @@ fn unit_scopes(registration: Option<u32>, markers: Vec<proto::UnitMarkerEntry>, 
             return Err(invalid_snapshot("A scoped grant is owed once, names a unit and counts its coordinator among its participants"));
         }
     }
-    Ok(UnitScopes::from_snapshot(registration, markers, owed))
+    let mut binding_premises = BindingPremises::default();
+    let mut points = BTreeSet::new();
+    for entry in premises {
+        let point = BindingPoint {
+            cell: entry.cell.ok_or_else(|| invalid_snapshot("A binding premise needs its cell"))?,
+            subject: digest(entry.subject, "binding subject")?,
+        };
+        let unit = entry.unit.as_deref().and_then(BoundUnit::from_bytes)
+            .ok_or_else(|| invalid_snapshot("A binding premise needs a store-minted unit"))?;
+        let unit_digest = unit.anchor().digest().0;
+        if closed.contains_key(&unit_digest)
+            || markers.range((unit_digest, Place::Home)..).next().is_none_or(|(digest, _)| *digest != unit_digest)
+            || !points.insert(point)
+            || !binding_premises.insert(point, unit)
+        {
+            return Err(invalid_snapshot("A binding premise must be unique and have a live local marker"));
+        }
+    }
+    Ok(UnitScopes::from_snapshot(registration, markers, owed, binding_premises))
 }
 
 /// The seats of a snapshot: each placed shard's node once, a node name that is not empty.
@@ -2436,6 +2473,36 @@ mod tests {
             .fold_anchor(&UnitAnchorKey::of(&[1; 8]).unwrap(), &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) }).unwrap();
         assert!(<ShardPlacement as Register<crate::history::IndexHead>>::is_absent(&anchored), "its snapshot records nothing");
         assert_eq!(ShardPlacement::default().with_anchors(anchored.unit_scopes().anchors().clone()), anchored);
+    }
+
+    #[test]
+    fn binding_premise_requires_a_marker_and_cannot_reappear_after_closure_retirement() {
+        use rtdb_typed::erase::binding::{BindingDecision, BindingIntent, BindingState};
+        let point = BindingPoint { cell: 0x3000_0000_0000_0000, subject: [9; 32] };
+        let BindingDecision::Create(unit) = point.decide(BindingIntent::ResolveOrCreate, BindingState::Vacant, || [3; 16]).unwrap()
+            else { panic!("a vacant point creates"); };
+        let digest = unit.anchor().digest().0;
+        let carrier = Place::At([0x40, 0, 0, 0]);
+        let prior = ShardPlacement::default();
+        assert!(prior.fold_binding_premise(point, unit, carrier).is_err());
+        let marked = prior.fold_marker(&digest, carrier);
+        assert_eq!(marked.unit_scopes().binding_at(&point, carrier), None);
+        let live = marked.fold_binding_premise(point, unit, carrier).unwrap();
+        let reopened = ShardPlacement::try_decode(&live.encode().unwrap()).unwrap();
+        assert_eq!(reopened.unit_scopes().binding_at(&point, carrier), Some(unit));
+        assert_eq!(reopened.unit_scopes().binding_at(&point, Place::Home), None);
+
+        let moved = [PlacedRange::Prefixes { start: 0x4000_0000, end: Some(0x8000_0000) }];
+        let receiver = prior.with_carried_scopes(&reopened.moved_scopes(&moved));
+        assert_eq!(receiver.unit_scopes().binding_at(&point, carrier), Some(unit));
+        let mut closed = receiver.close_units(&[digest], 7);
+        assert!(closed.fold_binding_premise(point, unit, carrier).is_err());
+        closed.erased_units.remove(&digest);
+        assert_eq!(closed.unit_scopes().binding_at(&point, carrier), None);
+        assert_eq!(ShardPlacement::try_decode(&closed.encode().unwrap()).unwrap(), closed);
+        let erased_giver = reopened.close_units(&[digest], 8);
+        let settled = receiver.with_carried_scopes(&erased_giver.moved_scopes(&moved));
+        assert_eq!(settled.unit_scopes().binding_at(&point, carrier), None);
     }
 
     /// SHARD-v2 §5.1 K13: a `Place` carries the giver's closures with the anchors and markers it moves, and the receiver keeps

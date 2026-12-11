@@ -105,6 +105,13 @@ message UnitMarkerEntry {
   optional bytes place = 2;
 }
 
+// Positive RB1 state at a carrier owner, removed by the copy that closes the unit.
+message BindingPremiseEntry {
+  optional uint64 cell = 1;
+  optional bytes subject = 2;
+  optional bytes unit = 3;
+}
+
 // SHARD-v2 §5.1 K5, R56: a scoped erase's grant home's log recorded and whose ledger entry home still owes.
 message ScopedGrantEntry {
   optional uint64 v = 1;
@@ -154,6 +161,7 @@ message ShardPlacementSnapshot {
   // R79 §3.1, additive: the fold a home Mark commits to (the trail, the tenures, the owner segment index, the placed tables,
   // the incarnation, the undone intervals and the restoring bound), in its canonical encoding. A database never placed writes none.
   optional bytes mark_fold = 24;
+  repeated BindingPremiseEntry binding_premises = 25;
 }
 
 // SHARD-v2 R60 P1 §4 P2′: `database` held `shard`'s stream from the record at `since`; the merge whose `Place` is at `place` gave

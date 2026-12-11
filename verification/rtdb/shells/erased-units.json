@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/history/unit_scope.rs",
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "a carrier binding needs a positive premise and a marker at its place": "let unit = \\*self\\.binding_premises\\.by_point\\.get\\(point\\)\\?;\\s*self\\.is_marked\\(&unit\\.anchor\\(\\)\\.digest\\(\\)\\.0, carrier\\)\\.then_some\\(unit\\)",
+        "a closure deletes the positive binding premise in the same fold": "next\\.erased_units\\.entry\\(\\*digest\\)\\.or_insert\\(at\\);\\s*next\\.scopes\\.erase_binding\\(digest\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/judge.rs",
         "rust/crates/tx/src/transact/adapter_resolve.rs",
         "rust/crates/tx/src/transact.rs"

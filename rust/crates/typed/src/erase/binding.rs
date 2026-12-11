@@ -16,6 +16,12 @@ pub struct BindingRef {
 impl BindingRef {
     pub fn key(&self) -> Vec<u8> { rtdb_value::place::row_key(&self.place, &self.subject) }
 
+    /// The digest scopes the subject by its full logical key, even when two keys share a physical cell.
+    pub fn point(&self, cell: u64) -> BindingPoint {
+        let subject = Sha256::new_with_prefix(b"rtdb.binding-point.v1\0").chain_update(self.key()).finalize().into();
+        BindingPoint { cell, subject }
+    }
+
     pub fn intent(&self) -> BindingIntent {
         self.expected.map_or(BindingIntent::ResolveOrCreate, |digest| BindingIntent::Existing(UnitDigest(digest)))
     }
@@ -74,7 +80,7 @@ impl BindingEvidence {
 }
 
 /// One storage address in an owner's binding index.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
 pub struct BindingPoint {
     pub cell: u64,
     pub subject: Digest,
@@ -88,7 +94,7 @@ pub enum BindingIntent {
 }
 
 /// An opaque unit for one incarnation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BoundUnit {
     cell: u64,
     incarnation: Digest,
@@ -166,6 +172,15 @@ mod tests {
     use rtdb_value::unit_digest::{GenerationUnit, unit_anchor_cell};
 
     const POINT: BindingPoint = BindingPoint { cell: 0x1234_5678_aabb_ccdd, subject: [9; 32] };
+
+    #[test]
+    fn a_binding_point_distinguishes_logical_keys_at_the_same_cell() {
+        let first = BindingRef { place: b"first".to_vec(), subject: [3; 32], expected: None };
+        let second = BindingRef { place: b"second".to_vec(), ..first.clone() };
+        assert_ne!(first.point(POINT.cell), second.point(POINT.cell));
+        let exact = BindingRef { expected: Some([4; 32]), ..first.clone() };
+        assert_eq!(first.point(POINT.cell), exact.point(POINT.cell));
+    }
 
     #[test]
     fn resolve_or_create_reuses_the_committed_incarnation_on_retry() {
