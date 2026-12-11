@@ -99,12 +99,13 @@ pub(crate) async fn page(
         scope,
         erasure: head.erasure_fingerprint(),
     };
+    // R81: the caller's live named hold as home's head records it; a placed database's owners must each keep the same one.
+    let hold = hold_name.map(|name| {
+        let pin = head.fold().meta.pin(&name).filter(|pin| pin.time >= head.history_floor());
+        let floor = head.raised_floor().map_or(Version(0), |floor| Version(floor.position));
+        named_hold(name, pin, floor)
+    }).transpose()?;
     let page = if head.shard_placement().is_absent() {
-        let hold = hold_name.map(|name| {
-            let pin = head.fold().meta.pin(&name).filter(|pin| pin.time >= head.history_floor());
-            let floor = head.raised_floor().map_or(Version(0), |floor| Version(floor.position));
-            named_hold(name, pin, floor)
-        }).transpose()?;
         let open = rtdb_fold_persisted::read::open(head.fold(), cut, std::slice::from_ref(&name)).await?;
         let window = if let Some(hold) = &hold {
             census.held_window(resume.as_ref(), hold, limit)?
@@ -120,24 +121,36 @@ pub(crate) async fn page(
         ).await?;
         window.finish(frontier.extents())?
     } else {
-        if hold_name.is_some() {
-            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,
-                "A held place census requires certified occupancy and range judgment across every owner"));
-        }
         let reads = owners.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
             "No reader of every owner runs on this node for the census of a placed database"))?;
-        let pinned = reads.census_cut(cut.basis.version()).await?;
+        // Each page of a census under a named hold is a fresh cut (R81) at which every owner keeps that hold.
+        let pinned = match &hold {
+            Some(hold) => reads.held_census_cut(cut.basis.version(), hold).await?,
+            None => reads.census_cut(cut.basis.version()).await?,
+        };
         pinned.require_held()?;
         let source = rtdb_shard::SectionSource::new(Arc::clone(files), Arc::clone(files.read_memory()));
         let cut = TimedCut { system_time: pinned.time(&source).await?, ..cut };
         let parts: Vec<(ShardId, HeadState)> = pinned.parts().map(|part| (part.shard(), part.head().clone())).collect();
         let erasure = rtdb_shard::census_erasure(pinned.family(), &parts, pinned.version());
-        let inventory = placed_inventory(reads, &parts, &name, pinned.version().0)?;
-        let window = Census { cut, erasure, ..census }.window(resume.as_ref(), floor, inventory, limit)?;
-        let merged = rtdb_shard::merged_occupancy(
-            &parts, &reads.placement, files, files.read_memory(), &name, window.range(), pinned.version(),
-        ).await?;
-        let page = window.page(&merged.read())?;
+        let page = if let Some(hold) = &hold {
+            // The owners' admitted runs, each filtered to the cells its owner holds at this cut, fill the one bounded frontier of
+            // the held window, which binds no file inventory: a flush or a compaction of any owner leaves the traversal good.
+            let window = Census { cut, erasure, ..census }.held_window(resume.as_ref(), hold, limit)?;
+            let mut frontier = window.frontier();
+            rtdb_shard::offer_owner_occupancy(
+                &mut frontier, definition.generation, &parts, &reads.placement, files, files.read_memory(), &name, window.range(),
+                pinned.version(),
+            ).await?;
+            window.finish(frontier.extents())?
+        } else {
+            let inventory = placed_inventory(reads, &parts, &name, pinned.version().0)?;
+            let window = Census { cut, erasure, ..census }.window(resume.as_ref(), floor, inventory, limit)?;
+            let merged = rtdb_shard::merged_occupancy(
+                &parts, &reads.placement, files, files.read_memory(), &name, window.range(), pinned.version(),
+            ).await?;
+            window.page(&merged.read())?
+        };
         // The lease that held the owners' retention must still hold once every posting was read.
         pinned.require_held()?;
         page

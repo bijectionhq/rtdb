@@ -567,8 +567,9 @@ impl PlacedDatabase {
                         let storage = self.storage.with_read_context(&read_ctx);
                         let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, at).await?;
                         admission.require_cut(cut.basis.position())?;
-                        // R77 at N > 1: a placed database's census is read across every owner under one pinned cut.
-                        let owners = if head.shard_placement().is_absent() || request.hold.is_some() {
+                        // R77 at N > 1: a placed database's census is read across every owner under one pinned cut, each page of a
+                        // census under a named hold (R81) at a fresh one.
+                        let owners = if head.shard_placement().is_absent() {
                             None
                         } else {
                             self.handle.shard_reads().await?

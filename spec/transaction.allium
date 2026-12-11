@@ -8,6 +8,7 @@
 -- Submit and Publish require the same live named hold enrollment and evaluate first surviving puts in that range at the ordered predecessor.
 -- New occupancy in an unpassed range is outside that witness's premise, and new occupancy in its passed range after the page cut fails the assertion.
 -- The caller may use the existing reservation on a conflicting range before re-reading and publishing its changes.
+-- At a placed database the deciding writer judges that range witness once over every owner held at the ordered predecessor: each owner must still keep the same named hold, their cells must tile the whole cell space there, and their postings of the passed range merge by cell custody before first surviving puts are compared.
 -- Transaction subsystem: connection-level begin, buffer, commit, rollback, access mode,
 -- read basis, typed RowEffect and CatalogEffect write resolution, HistoryWindow checks,
 -- generic Guard::{Unchanged, Absent}, keyed retry receipts, and definite apply-status outcomes

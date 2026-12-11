@@ -19,21 +19,43 @@
 //! including owners that could create a place absent from the census, certifies the same inventory there, merges the same
 //! custody-filtered evidence, and judges the premise once: a place whose first surviving put lies above the census cut conflicts.
 //!
+//! A census under a named hold (R81 at N > 1) pages the same merge, one bounded page at a time:
+//!
+//! - **Every owner keeps the hold.** The page's pinned cut is fresh, and each owner's own durable head must keep the named hold
+//!   exactly as home recorded it ([`ShardReads::held_census_cut`], [`certify_holds`]): its enrollment, window and cursor, which R76's
+//!   floor mail gives every owner, so no owner's trim, flush or compaction passes the hold while the traversal lasts. An owner
+//!   that keeps none, or another enrollment of the name, refuses the page [`INCOMPLETE`](rtdb_writer::errors::INCOMPLETE).
+//! - **Runs merged into one frontier.** Each owner's admitted runs are visited one at a time, each filtered to the cells the owner
+//!   holds at the page's cut, and offered to the one shared [`occupancy::Frontier`] ([`offer_owner_occupancy`]); no owner's postings
+//!   are held beside it.
+//! - **Judged over the passed range alone.** The ordered guard of a page's range witness ([`judge_placed_census_range`]) certifies
+//!   that every owner at the predecessor still keeps the same hold, that the owners tile every cell there, and hands the merged range
+//!   to the shared verdict ([`rtdb_typed::place_census::Predecessor::judge_range`]): a place first put above the page's cut inside
+//!   the range conflicts, and one outside it never does.
+//!
 //! At N = 1 none of this runs: the census reads home's head alone, as the unsharded census does.
 
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::{EraseHead, LineageErasures};
-use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement, index::{IndexSections, occupancy_sections_at}};
+use rtdb_fold_persisted::{
+    head::HeadState,
+    history::ShardPlacement,
+    index::{IndexSections, occupancy_sections_at, visit_occupancy_runs},
+};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::{
-    occupancy,
+    occupancy::{self, Frontier},
     section::{EraseMask, IndexRead, ScanDirection, Section, SignedEntry},
-    witness::{PlaceCensusPremise, WitnessEvidence},
+    witness::{PlaceCensusHold, PlaceCensusPremise, PlaceCensusRangePremise, WitnessEvidence},
 };
 use rtdb_tx::transact::OwnerJudgment;
-use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};
+use rtdb_typed::{
+    filter::WitnessSelection,
+    place_census::{Judgment, Predecessor, named_hold},
+    summary_witness::SummaryWitness,
+};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     cell::{Cell, CellRange},
@@ -41,7 +63,7 @@ use rtdb_value::{
     error::{Anomaly, Result},
     id::{Iid, TableRef},
     index_key::KeyRange,
-    labels::{ReaderScope, RowAccess},
+    labels::ReaderScope,
 };
 use sha2::{Digest, Sha256};
 
@@ -60,6 +82,47 @@ impl ShardReads {
         certify_inventory(&self.placement, cut.parts().map(|part| (part.shard(), part.head())), at)?;
         Ok(cut)
     }
+
+    /// The pinned cut one page of a census under the named `hold` reads at `at` (R81): a certified census cut ([`Self::census_cut`])
+    /// whose every owner keeps `hold`, as home recorded it, in its own durable head ([`certify_holds`]).
+    pub async fn held_census_cut(&self, at: Version, hold: &PlaceCensusHold) -> Result<PinnedCut> {
+        let cut = self.census_cut(at).await?;
+        certify_holds(cut.parts().map(|part| (part.shard(), part.head())), hold)?;
+        Ok(cut)
+    }
+}
+
+/// The named hold `name` as the owner's own head keeps it (R76: every owner folds home's holds in its own stream), `None` where it
+/// keeps none, refused [`CUT_RETIRED`](rtdb_writer::errors::CUT_RETIRED) where the history the hold names lies below its floor.
+fn kept_hold(head: &HeadState, name: &str) -> Result<Option<PlaceCensusHold>> {
+    let Some(pin) = head.meta.pin(name).filter(|pin| pin.time >= head.catalog().fold().read_floor()) else { return Ok(None) };
+    let retained = head.meta.raised_floor().map_or(Version(0), |raised| Version(raised.position));
+    named_hold(name.to_owned(), Some(pin), retained).map(Some)
+}
+
+/// Refuses, retryably, an owner among `owners` whose own head does not keep `hold` exactly as home recorded it: no hold, or another
+/// enrollment of its name. Home's floor mail has not reached that owner, so its trim or compaction may pass what the hold names.
+pub(crate) fn certify_holds<'a>(owners: impl Iterator<Item = (ShardId, &'a HeadState)>, hold: &PlaceCensusHold) -> Result<()> {
+    for (shard, head) in owners {
+        if kept_hold(head, &hold.name)?.as_ref() != Some(hold) {
+            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "An owner of a placed census does not keep the named hold as home recorded it")
+                .with_context("shard", shard.0.into()));
+        }
+    }
+    Ok(())
+}
+
+/// The hold every one of `owners` keeps under `name`, `None` where any owner keeps none, keeps one its history has outrun, or keeps
+/// another enrollment: the live hold an ordered range witness is judged under.
+fn common_hold<'a>(owners: impl Iterator<Item = &'a HeadState>, name: &str) -> Option<PlaceCensusHold> {
+    let mut common: Option<PlaceCensusHold> = None;
+    for head in owners {
+        let kept = kept_hold(head, name).ok().flatten()?;
+        if common.get_or_insert_with(|| kept.clone()) != &kept {
+            return None;
+        }
+    }
+    common
 }
 
 /// Refuses, retryably, owners whose named cells at `at`, each by the placement map of its own head, do not tile every cell of the
@@ -135,6 +198,40 @@ pub async fn merged_occupancy(
     Ok(OwnerOccupancy { sections, at: at.0, mask: EraseMask::default(), _held: held })
 }
 
+/// The postings of one admitted sorted run that `shard` holds in custody by `custody`, in the run's order: a posting of a cell another
+/// owner holds is that owner's to offer, and a failed read or custody lookup passes on as the run's error.
+fn custody_run<'a, 'run>(
+    shard: ShardId, entries: &'run mut dyn Iterator<Item = Result<&'a SignedEntry>>,
+    custody: &'run mut impl FnMut(&SignedEntry) -> Result<ShardId>,
+) -> impl Iterator<Item = Result<&'a SignedEntry>> {
+    entries.filter_map(move |entry| match entry {
+        Err(error) => Some(Err(error)),
+        Ok(entry) => match custody(entry) {
+            Ok(owner) => (owner == shard).then_some(Ok(entry)),
+            Err(error) => Some(Err(error)),
+        },
+    })
+}
+
+/// Offers the retained occupancy of `table` within `range` at `at`, every owner's admitted runs visited one at a time
+/// ([`visit_occupancy_runs`]) and each filtered to the cells that owner holds at `at` by `placement`, to the one `frontier` of a
+/// page or a guard (R81): the merge holds the frontier's bounded keys and the run being visited, never the owners' postings together.
+/// An owner whose run is not covered refuses the whole read, as the unplaced census does.
+pub async fn offer_owner_occupancy(
+    frontier: &mut Frontier, generation: u64, owners: &[(ShardId, HeadState)], placement: &ShardPlacement, storage: &BufferPool,
+    budget: &Arc<MemoryBudget>, table: &TableRef, range: &KeyRange, at: Version,
+) -> Result<()> {
+    let by_cell = owners.first().is_some_and(|(_, head)| placed_by_cell(head, table));
+    let mut custody = |entry: &SignedEntry| custodian(placement, by_cell, entry, at);
+    for (shard, head) in owners {
+        visit_occupancy_runs(
+            head.snapshot(), storage, table, range, at.0, budget,
+            |entries| frontier.offer_run(custody_run(*shard, entries, &mut custody), generation),
+        ).await?;
+    }
+    Ok(())
+}
+
 /// The erasure state a placed census is admitted under at `at`: the closed units of the committed family mask `family`, and each
 /// owner's own erases at or below `at`, in shard order. A census page's continuation and its witness carry it; a guard judged
 /// where it differs is an invalid read witness, so a changed erasure state invalidates the evidence before judgment.
@@ -171,6 +268,68 @@ pub(crate) async fn judge_placed_census(
     witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, premise: &PlaceCensusPremise, scope: &ReaderScope,
     family: &Arc<LineageErasures>, before: Version,
 ) -> Result<OwnerJudgment> {
+    let Some(Ordered { owners, table, since, predecessor }) = ordered_owners(heads, witness, scope, family, before)? else {
+        return Ok(OwnerJudgment::Invalid);
+    };
+    if !predecessor.admits(&table, premise) {
+        return Ok(OwnerJudgment::Invalid);
+    }
+    certify_inventory(placement, owners.iter().map(|(shard, head)| (*shard, head)), before)?;
+    let range = occupancy::after(None);
+    let merged = merged_occupancy(&owners, placement, buffers, buffers.read_memory(), &table, &range, before).await?;
+    let new = occupancy::count_new(&merged.read(), &range, premise.generation, since)?;
+    Ok(OwnerJudgment::Checked { first: (new != 0).then_some(before), expiry: None })
+}
+
+/// The ordered guard of one page's range witness at a placed database (R81; SHARD-v2 R43): `heads` holds every owner of the database
+/// at the decision's predecessor `before`, as for [`judge_placed_census`]. Beyond the whole-table checks, every owner at the
+/// predecessor must still keep the named hold the page was issued under, exactly as it recorded it ([`common_hold`]); the owners must
+/// tile every cell there; and the verdict is the shared one ([`Predecessor::judge_range`]) over the merged postings of the page's
+/// passed range alone: a place whose first surviving put lies above the page's cut inside the range conflicts at `before`, one
+/// outside it never does.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn judge_placed_census_range(
+    heads: &[(ShardId, HeadState)], placement: &ShardPlacement, buffers: &Arc<BufferPool>,
+    witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, page: &PlaceCensusRangePremise, scope: &ReaderScope,
+    family: &Arc<LineageErasures>, before: Version,
+) -> Result<OwnerJudgment> {
+    let Some(Ordered { owners, table, since, predecessor }) = ordered_owners(heads, witness, scope, family, before)? else {
+        return Ok(OwnerJudgment::Invalid);
+    };
+    let held = common_hold(owners.iter().map(|(_, head)| head), &page.hold.name);
+    if !predecessor.admits_range(&table, page, since, held.as_ref()) {
+        return Ok(OwnerJudgment::Invalid);
+    }
+    certify_inventory(placement, owners.iter().map(|(shard, head)| (*shard, head)), before)?;
+    let mut frontier = Frontier::for_guard();
+    offer_owner_occupancy(
+        &mut frontier, page.census.generation, &owners, placement, buffers, buffers.read_memory(), &table, &page.range, before,
+    ).await?;
+    let judgment = predecessor.judge_range(&table, page, since, held.as_ref(), |_, _, since| frontier.has_new(since))?;
+    Ok(match judgment {
+        Judgment::Invalid => OwnerJudgment::Invalid,
+        Judgment::Checked { conflict } => OwnerJudgment::Checked { first: conflict, expiry: None },
+    })
+}
+
+/// What a census guard at a placed database reads at the ordered predecessor before it looks at a premise.
+struct Ordered<'a> {
+    /// Every owner's head, admitted under the deciding writer's family mask, in shard order.
+    owners: Vec<(ShardId, HeadState)>,
+    table: TableRef,
+    /// The position of the witness's cut.
+    since: u64,
+    /// The table, erasure and authority evidence at the predecessor.
+    predecessor: Predecessor<'a>,
+}
+
+/// The owners of `heads` admitted under `family`, and the predecessor evidence at `before` read from home's part: `None` where the
+/// witness's context, cut or retention no longer holds, which makes it an invalid read witness. Home's part is required: its absence
+/// refuses [`INCOMPLETE`](rtdb_writer::errors::INCOMPLETE).
+fn ordered_owners<'a>(
+    heads: &[(ShardId, HeadState)], witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, scope: &'a ReaderScope,
+    family: &Arc<LineageErasures>, before: Version,
+) -> Result<Option<Ordered<'a>>> {
     let mut owners: Vec<(ShardId, HeadState)> = heads.iter().map(|(shard, head)| (*shard, super::admit_owner(head, family))).collect();
     owners.sort_by_key(|(shard, _)| *shard);
     owners.dedup_by_key(|(shard, _)| *shard);
@@ -181,25 +340,23 @@ pub(crate) async fn judge_placed_census(
     let minted = witness.cut().basis;
     let since = minted.position();
     let table = witness.selection().table.table_ref();
-    let generation_holds = |definition: Option<&rtdb_fold_persisted::meta::BranchTable>| {
-        definition.is_some_and(|definition| !definition.dropped && definition.generation == premise.generation)
-    };
-    let invalid = since > before.0
+    if since > before.0
         || witness.check_context(home.cut().basis.database_id(), meta.incarnation_at(home.cut().basis.position()), scope).is_err()
         || retired_below(meta.raised_floor(), minted.version()).is_err()
-        || premise.section.table != table
-        || census_erasure(family, &owners, before) != premise.erasure
-        || !generation_holds(meta.definition_at_version(&table, minted.version()))
-        || !generation_holds(meta.table(&table))
-        || scope.for_table(meta.visibility(&table).is_some()) != RowAccess::All;
-    if invalid {
-        return Ok(OwnerJudgment::Invalid);
+    {
+        return Ok(None);
     }
-    certify_inventory(placement, owners.iter().map(|(shard, head)| (*shard, head)), before)?;
-    let range = occupancy::after(None);
-    let merged = merged_occupancy(&owners, placement, buffers, buffers.read_memory(), &table, &range, before).await?;
-    let new = occupancy::count_new(&merged.read(), &range, premise.generation, since)?;
-    Ok(OwnerJudgment::Checked { first: (new != 0).then_some(before), expiry: None })
+    let generation = |definition: Option<&rtdb_fold_persisted::meta::BranchTable>| {
+        definition.filter(|definition| !definition.dropped).map(|definition| definition.generation)
+    };
+    let predecessor = Predecessor {
+        version: before,
+        retained_generation: generation(meta.definition_at_version(&table, minted.version())),
+        generation: generation(meta.table(&table)),
+        erasure: census_erasure(family, &owners, before),
+        access: scope.for_table(meta.visibility(&table).is_some()),
+    };
+    Ok(Some(Ordered { owners, table, since, predecessor }))
 }
 
 #[cfg(test)]
@@ -253,5 +410,56 @@ mod tests {
         let copies = [occupancy::posting(b"split", version(cell, 1), 2, [])];
         let kept = [ShardId::HOME, ShardId(1)].map(|shard| keep_custody(shard, copies.iter(), owner).unwrap().entries().len());
         assert_eq!(kept, [0, 1]);
+    }
+
+    /// One page of a held census as the hosted reader reads it (R81): each owner's sorted run, in the range after `after`, filtered to
+    /// the cells that owner holds by `custody`, offered to the one frontier of `limit` places and one lookahead. Answers the page's
+    /// places and whether more lie beyond it. (GUESSED fixtures, unrun: the runs stand for what `visit_occupancy_runs` supplies.)
+    fn page(
+        runs: &[(ShardId, &[SignedEntry])], mut custody: impl FnMut(&SignedEntry) -> Result<ShardId>, after: Option<&[u8]>, limit: usize,
+    ) -> (Vec<Vec<u8>>, bool) {
+        let range = occupancy::after(after);
+        let mut frontier = Frontier::for_page(std::num::NonZeroUsize::new(limit).unwrap());
+        for (shard, run) in runs {
+            let mut entries = run.iter().filter(|entry| entry.key >= range.0).map(|entry| -> Result<&SignedEntry> { Ok(entry) });
+            frontier.offer_run(custody_run(*shard, &mut entries, &mut custody), 0).unwrap();
+        }
+        let mut extents = frontier.extents().map(|extent| extent.unwrap().place);
+        let places: Vec<Vec<u8>> = extents.by_ref().take(limit).collect();
+        (places, extents.next().is_some())
+    }
+
+    /// R81 at N > 1: pages of a census under a named hold merge every owner's cell-filtered runs into one frontier, and a split of a
+    /// cell between two pages (the second page's cut holds it at another owner) loses no place and lists none twice: each page is
+    /// judged by the custody at its own cut, and the places are keyed by place, never by owner.
+    #[test]
+    fn held_pages_merge_the_owners_filtered_runs_into_one_frontier_and_a_split_between_pages_loses_no_place() {
+        let (low, high) = (0x50u64 << 32 | 0x10, 0x50u64 << 32 | 0x9000_0000);
+        let at = |place: &[u8], cell: u64, ordinal: u64, at: u64| occupancy::posting(place, version(cell, ordinal), at, []);
+        // Before the split home holds every cell. After it shard 1 holds the high cell and home keeps a historical copy of it.
+        let home = [at(b"a", low, 0, 1), at(b"b", high, 1, 2), at(b"c", high, 2, 3), at(b"d", low, 3, 4)];
+        let one = [at(b"b", high, 1, 2), at(b"c", high, 2, 3)];
+        let (home, one): (&[SignedEntry], &[SignedEntry]) = (&home, &one);
+
+        let (first, more) = page(&[(ShardId::HOME, home)], |_| Ok(ShardId::HOME), None, 2);
+        assert_eq!((first, more), (vec![b"a".to_vec(), b"b".to_vec()], true), "the first page, at a cut before the split");
+        let (second, more) = page(&[(ShardId::HOME, home), (ShardId(1), one)], owner, Some(b"b"), 2);
+        assert_eq!((second, more), (vec![b"c".to_vec(), b"d".to_vec()], false), "the second page, at a fresh cut after it: exactly the rest");
+
+        let (whole, _) = page(&[(ShardId::HOME, home), (ShardId(1), one)], owner, None, 8);
+        assert_eq!(whole, [b"a".to_vec(), b"b".to_vec(), b"c".to_vec(), b"d".to_vec()], "a place held at two owners is one place");
+        let (copy_only, _) = page(&[(ShardId::HOME, home)], owner, None, 8);
+        assert_eq!(copy_only, [b"a".to_vec(), b"d".to_vec()], "a giver's copy of a cell it no longer holds is not its posting to offer");
+    }
+
+    /// R81: a run filtered to custody passes on a failed custody lookup as the run's error, never as a missing place.
+    #[test]
+    fn a_custody_run_passes_on_a_failed_lookup_as_an_error() {
+        let cell = 0x50u64 << 32 | 0x10;
+        let run = [occupancy::posting(b"a", version(cell, 0), 1, [])];
+        let mut entries = run.iter().map(|entry| -> Result<&SignedEntry> { Ok(entry) });
+        let mut failing = |_: &SignedEntry| -> Result<ShardId> { Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "no owner")) };
+        let mut kept = custody_run(ShardId::HOME, &mut entries, &mut failing);
+        assert!(kept.next().is_some_and(|entry| entry.is_err()));
     }
 }

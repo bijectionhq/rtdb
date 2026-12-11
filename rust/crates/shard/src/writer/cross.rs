@@ -351,6 +351,14 @@ pub(super) async fn judge_witnessed(
             judged = judged.with_owner_judgment(sealed.to_vec(), judgment);
             continue;
         }
+        // R81: the range witness of one page of a census under a named hold is judged the same way, over the page's passed range
+        // alone, and only while every owner keeps the hold it was issued under.
+        if let Some(page) = witness.footprint().place_census_range_premise() {
+            let family = Arc::clone(head.snapshot().lineage_erasures());
+            let judgment = crate::census::judge_placed_census_range(&heads, &placement, buffers, witness, page, scope, &family, before).await?;
+            judged = judged.with_owner_judgment(sealed.to_vec(), judgment);
+            continue;
+        }
         let mut parts = Vec::with_capacity(heads.len());
         let mut unreadable = false;
         for (shard, owner_head) in &heads {

@@ -30,6 +30,8 @@
 -- A continuation binds the table generation, incarnation, authority, hold enrollment, erase state and prior frontier, and a flush or compaction does not invalidate it.
 -- Each page emits a witness of its own interval, including a final page with zero places.
 -- Readers can release each page's results after consumption, and the census carries no result set or pinned snapshot between calls.
+-- At a placed database each held page pins a fresh census cut at which every owner's own durable head keeps the named hold exactly as home recorded it, or the page refuses incomplete.
+-- Each owner's admitted runs are visited one at a time, filtered to the cells that owner holds at the page's cut, and merged into the one bounded page frontier; the cursor binds no owner's file inventory.
 
 use "./history.allium" as history
 

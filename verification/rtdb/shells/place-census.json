@@ -32,7 +32,7 @@
       ],
       "require": {
         "the ordered witnessed guard refuses newly occupied places over its predecessor (R77)": "(?s)let new = count_new\\(premise\\.generation, since\\)\\?;\\s*Ok\\(Judgment::Checked \\{ conflict: \\(new != 0\\)\\.then_some\\(self\\.version\\) \\}\\)",
-        "an ordered census premise binds the retained and predecessor table generation, erasure and complete authority (R77)": "(?s)if &premise\\.section\\.table != table \\|\\| premise\\.erasure != self\\.erasure\\s*\\|\\| self\\.retained_generation != Some\\(premise\\.generation\\) \\|\\| self\\.generation != Some\\(premise\\.generation\\)\\s*\\|\\| self\\.access != RowAccess::All\\s*\\{\\s*return Ok\\(Judgment::Invalid\\);"
+        "an ordered census premise binds the retained and predecessor table generation, erasure and complete authority (R77)": "(?s)pub\\s*fn\\s*admits\\(\\&self,\\s*table:\\s*\\&TableRef,\\s*premise:\\s*\\&PlaceCensusPremise\\)\\s*\\->\\s*bool\\s*\\{\\s*\\&premise\\.section\\.table\\s*==\\s*table\\s*\\&\\&\\s*premise\\.erasure\\s*==\\s*self\\.erasure\\s*\\&\\&\\s*self\\.retained_generation\\s*==\\s*Some\\(premise\\.generation\\)\\s*\\&\\&\\s*self\\.generation\\s*==\\s*Some\\(premise\\.generation\\)\\s*\\&\\&\\s*self\\.access\\s*==\\s*RowAccess::All\\s*\\}.*?if\\s*!self\\.admits\\(table,\\s*premise\\)\\s*\\{\\s*return\\s*Ok\\(Judgment::Invalid\\);\\s*\\}"
       }
     },
     {
@@ -123,7 +123,7 @@
         "rust/crates/shard/src/census.rs"
       ],
       "require": {
-        "the ordered census guard is judged under the census's erasure state (R77)": "\\|\\|\\s*census_erasure\\(family,\\s*\\&owners,\\s*before\\)\\s*!=\\s*premise\\.erasure"
+        "the ordered census guard is judged under the census's erasure state (R77)": "erasure:\\s*census_erasure\\(family,\\s*\\&owners,\\s*before\\),"
       }
     },
     {
@@ -131,7 +131,7 @@
         "rust/crates/shard/src/census.rs"
       ],
       "require": {
-        "the ordered census guard certifies every owner at the predecessor (R77, SHARD-v2 R43)": "certify_inventory\\(placement,\\s*owners\\.iter\\(\\)\\.map\\(\\|\\(shard,\\s*head\\)\\|\\s*\\(\\*shard,\\s*head\\)\\),\\s*before\\)\\?;"
+        "the ordered census guard certifies every owner at the predecessor (R77, SHARD-v2 R43)": "(?s)if\\s*!predecessor\\.admits\\(\\&table,\\s*premise\\)\\s*\\{\\s*return\\s*Ok\\(OwnerJudgment::Invalid\\);\\s*\\}\\s*certify_inventory\\(placement,\\s*owners\\.iter\\(\\)\\.map\\(\\|\\(shard,\\s*head\\)\\|\\s*\\(\\*shard,\\s*head\\)\\),\\s*before\\)\\?;"
       }
     },
     {
@@ -155,7 +155,7 @@
         "rust/crates/database/src/place_census.rs"
       ],
       "require": {
-        "a placed census reads every owner on a certified cut and merges their postings by cell custody (R77)": "let\\s*pinned\\s*=\\s*reads\\.census_cut\\(cut\\.basis\\.version\\(\\)\\)\\.await\\?;"
+        "a placed census reads every owner on a certified cut and merges their postings by cell custody (R77)": "(?s)None\\s*=>\\s*reads\\.census_cut\\(cut\\.basis\\.version\\(\\)\\)\\.await\\?,"
       }
     },
     {
@@ -173,7 +173,7 @@
       "require": {
         "the held cursor binds its live enrollment and admits only forward cuts and the unread suffix (R81)": "(?s)pub fn held_window.*?if cut\\.version\\(\\) < hold\\.from.*?stamp\\.update\\(hold\\.opened\\.0\\.to_be_bytes\\(\\)\\);.*?stamp\\.update\\(hold\\.from\\.0\\.to_be_bytes\\(\\)\\);.*?stamp\\.update\\(hold\\.name\\.as_bytes\\(\\)\\);.*?cursor\\.cut\\.basis\\.version\\(\\) > cut\\.version\\(\\) \\|\\| cursor\\.context != context.*?let range = occupancy::after\\(resume\\.map\\(\\|cursor\\| cursor\\.after\\.as_slice\\(\\)\\)\\);",
         "the passed interval includes every admitted place through the last emitted key or the end of the range (R81)": "(?s)pub fn finish.*?extents\\.by_ref\\(\\)\\.take\\(self\\.limit\\.get\\(\\)\\).*?let cursor = if extents\\.next\\(\\)\\.transpose\\(\\)\\?\\.is_some\\(\\) \\{\\s*let after = places\\.last\\(\\).*?\\} else \\{\\s*None\\s*\\};.*?let upper = occupancy::after\\(cursor\\.as_ref\\(\\)\\.map\\(\\|cursor\\| cursor\\.after\\.as_slice\\(\\)\\)\\)\\.0;\\s*let range = \\(self\\.range\\.0\\.clone\\(\\), upper\\);\\s*let footprint = DerivedFootprint::place_census_range\\(table\\.table_ref\\(\\), generation, erasure, range, hold\\.clone\\(\\)\\);",
-        "the ordered witness retains its original hold and tests first occupancy only in its passed range (R81)": "(?s)if held != Some\\(&premise\\.hold\\) \\|\\| since < premise\\.hold\\.from\\.0 \\|\\| since > self\\.version\\.0.*?has_new\\(&premise\\.range, generation, since\\)"
+        "the ordered witness retains its original hold and tests first occupancy only in its passed range (R81)": "(?s)pub\\s*fn\\s*admits_range\\(.*?held\\s*==\\s*Some\\(\\&premise\\.hold\\)\\s*\\&\\&\\s*since\\s*>=\\s*premise\\.hold\\.from\\.0\\s*\\&\\&\\s*since\\s*<=\\s*self\\.version\\.0\\s*\\&\\&\\s*self\\.admits\\(table,\\s*\\&premise\\.census\\).*?if\\s*!self\\.admits_range\\(table,\\s*premise,\\s*since,\\s*held\\)\\s*\\{.*?has_new\\(\\&premise\\.range,\\s*generation,\\s*since\\)"
       }
     },
     {
@@ -224,6 +224,118 @@
       ],
       "require": {
         "durable Submit and Publish supply the live enrollment and witnessed range to the shared judge (R81)": "(?s)let hold = place_census::named_hold\\(name\\.clone\\(\\), pin, floor\\)\\.ok\\(\\);\\s*predecessor\\.judge_range\\(&table, page, since, hold\\.as_ref\\(\\), \\|range, generation, since\\| \\{\\s*view\\.reads\\.count\\(ReadKey::Count \\{ table: table\\.clone\\(\\), range: CountRange::CensusPage \\{ generation, since, range: range\\.clone\\(\\) \\} \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/census.rs"
+      ],
+      "require": {
+        "every owner of a held census page keeps the named hold as home recorded it in its own head (R81, SHARD-v2 R76)": "let\\s*cut\\s*=\\s*self\\.census_cut\\(at\\)\\.await\\?;\\s*certify_holds\\(cut\\.parts\\(\\)\\.map\\(\\|part\\|\\s*\\(part\\.shard\\(\\),\\s*part\\.head\\(\\)\\)\\),\\s*hold\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/census.rs"
+      ],
+      "require": {
+        "an owner that keeps no hold, or another enrollment of its name, refuses a held page, retryably (R81, SHARD-v2 R76)": "if\\s*kept_hold\\(head,\\s*\\&hold\\.name\\)\\?\\.as_ref\\(\\)\\s*!=\\s*Some\\(hold\\)\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/census.rs"
+      ],
+      "require": {
+        "an owner's hold whose history its floor outran is retired, not kept (R81, SHARD-v2 R76)": "let\\s*Some\\(pin\\)\\s*=\\s*head\\.meta\\.pin\\(name\\)\\.filter\\(\\|pin\\|\\s*pin\\.time\\s*>=\\s*head\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\)\\)\\s*else\\s*\\{\\s*return\\s*Ok\\(None\\)\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/census.rs"
+      ],
+      "require": {
+        "a held page offers each owner's admitted runs to the one frontier, one run at a time (R81)": "\\|entries\\|\\s*frontier\\.offer_run\\(custody_run\\(\\*shard,\\s*entries,\\s*\\&mut\\s*custody\\),\\s*generation\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/census.rs"
+      ],
+      "require": {
+        "a run offered to the frontier holds only the postings of the cells its owner holds at the cut (R81, SHARD-v2 R57 §1)": "Ok\\(owner\\)\\s*=>\\s*\\(owner\\s*==\\s*shard\\)\\.then_some\\(Ok\\(entry\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/census.rs"
+      ],
+      "require": {
+        "the custody of an offered posting is read at the page's cut (R81, SHARD-v2 R57 §1)": "let\\s*mut\\s*custody\\s*=\\s*\\|entry:\\s*\\&SignedEntry\\|\\s*custodian\\(placement,\\s*by_cell,\\s*entry,\\s*at\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/census.rs"
+      ],
+      "require": {
+        "the ordered range guard holds every owner to the hold the page was issued under (R81, SHARD-v2 R76)": "(?s)let\\s*held\\s*=\\s*common_hold\\(owners\\.iter\\(\\)\\.map\\(\\|\\(_,\\s*head\\)\\|\\s*head\\),\\s*\\&page\\.hold\\.name\\);\\s*if\\s*!predecessor\\.admits_range\\(\\&table,\\s*page,\\s*since,\\s*held\\.as_ref\\(\\)\\)\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/census.rs"
+      ],
+      "require": {
+        "a hold the owners do not all keep alike is no live hold (R81, SHARD-v2 R76)": "if\\s*common\\.get_or_insert_with\\(\\|\\|\\s*kept\\.clone\\(\\)\\)\\s*!=\\s*\\&kept\\s*\\{\\s*return\\s*None;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/census.rs"
+      ],
+      "require": {
+        "the ordered range guard certifies every owner's cells at the predecessor (R81, SHARD-v2 R43)": "(?s)if\\s*!predecessor\\.admits_range\\(\\&table,\\s*page,\\s*since,\\s*held\\.as_ref\\(\\)\\)\\s*\\{\\s*return\\s*Ok\\(OwnerJudgment::Invalid\\);\\s*\\}\\s*certify_inventory\\(placement,\\s*owners\\.iter\\(\\)\\.map\\(\\|\\(shard,\\s*head\\)\\|\\s*\\(\\*shard,\\s*head\\)\\),\\s*before\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/census.rs"
+      ],
+      "require": {
+        "the ordered range guard merges every owner's postings of the passed range and judges them once (R81, SHARD-v2 R43)": "(?s)let\\s*mut\\s*frontier\\s*=\\s*Frontier::for_guard\\(\\);\\s*offer_owner_occupancy\\(\\s*\\&mut\\s*frontier,\\s*page\\.census\\.generation,\\s*\\&owners,\\s*placement,\\s*buffers,\\s*buffers\\.read_memory\\(\\),\\s*\\&table,\\s*\\&page\\.range,\\s*before,\\s*\\)\\.await\\?;\\s*let\\s*judgment\\s*=\\s*predecessor\\.judge_range\\(\\&table,\\s*page,\\s*since,\\s*held\\.as_ref\\(\\),\\s*\\|_,\\s*_,\\s*since\\|\\s*frontier\\.has_new\\(since\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/cross.rs"
+      ],
+      "require": {
+        "a placed census range witness is judged over every owner at the ordered predecessor, never owner by owner (R81, SHARD-v2 R43)": "let\\s*judgment\\s*=\\s*crate::census::judge_placed_census_range\\(\\&heads,\\s*\\&placement,\\s*buffers,\\s*witness,\\s*page,\\s*scope,\\s*\\&family,\\s*before\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/place_census.rs"
+      ],
+      "require": {
+        "a held page of a placed census pins a fresh cut at which every owner keeps the hold (R81)": "Some\\(hold\\)\\s*=>\\s*reads\\.held_census_cut\\(cut\\.basis\\.version\\(\\),\\s*hold\\)\\.await\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/place_census.rs"
+      ],
+      "require": {
+        "a held page of a placed census fills the one frontier from every owner's runs at the pinned cut and binds no file inventory (R81)": "(?s)let\\s*window\\s*=\\s*Census\\s*\\{\\s*cut,\\s*erasure,\\s*\\.\\.census\\s*\\}\\.held_window\\(resume\\.as_ref\\(\\),\\s*hold,\\s*limit\\)\\?;\\s*let\\s*mut\\s*frontier\\s*=\\s*window\\.frontier\\(\\);\\s*rtdb_shard::offer_owner_occupancy\\(\\s*\\&mut\\s*frontier,\\s*definition\\.generation,\\s*\\&parts,\\s*\\&reads\\.placement,\\s*files,\\s*files\\.read_memory\\(\\),\\s*\\&name,\\s*window\\.range\\(\\),\\s*pinned\\.version\\(\\),\\s*\\)\\.await\\?;\\s*window\\.finish\\(frontier\\.extents\\(\\)\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/place_census.rs"
+      ],
+      "forbid": {
+        "a placed database's held census is served over every owner, never refused unsupported (R81)": "SHARD_UNSUPPORTED"
       }
     }
   ]

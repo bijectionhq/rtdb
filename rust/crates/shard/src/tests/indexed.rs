@@ -1255,3 +1255,183 @@ async fn a_placed_census_guard_merges_every_owner_at_the_predecessor_and_conflic
         .await.unwrap();
     assert!(matches!(judged, OwnerJudgment::Invalid), "evidence under another erasure state is never judged");
 }
+
+// ---- R81 at N > 1: a census under a named hold pages every owner at fresh cuts, and its range witness is judged over every owner ----
+//
+// Unrun, GUESSED fixtures: the hold `feed` (cursor 1, recorded at 2) as `named_floors::feed` builds it, the cells places hash to (the
+// places below lie in home's cells, outside shard 1's quarter `0x40`), and that an owner's head keeps a hold when its pin register
+// folds the `HistoryPin` as home recorded it.
+
+/// The hold `feed` as the pins of `named_floors::feed(1, 2)` name it.
+fn feed_hold() -> rtdb_index::witness::PlaceCensusHold {
+    rtdb_index::witness::PlaceCensusHold { name: "feed".into(), opened: Version(2), from: Version(1) }
+}
+
+/// `head` keeping the named hold `pin` in its own pin register, as an owner's head folds the floor home's mail hands it (R76).
+fn keeping(head: &HeadState, pin: rtdb_fold_persisted::sections::HistoryPin) -> HeadState {
+    let section = rtdb_value::schema::Framed::encode(&pin).unwrap().into_untyped();
+    let meta = head.meta.fold_control(&section, head.cut().basis.position()).unwrap();
+    head.clone().with_meta(Arc::new(meta))
+}
+
+/// Writes `place`'s row `id` at home and answers the version it landed at.
+async fn put_place(home: &mut ShardWriter, retry: u8, place: &[u8], id: &[u8]) -> Version {
+    let request = typed(home, retry, vec![put_at(place, id, b"c")]);
+    let reply = home.run(std::slice::from_ref(&request)).await;
+    Version(version(&reply[0]))
+}
+
+/// The ordered judgment of `page`'s range witness over `heads` at the predecessor `before`, under the unrestricted reader.
+async fn judge_range(
+    heads: Vec<(ShardId, HeadState)>, database: &Database, family: &Arc<rtdb_fold_core::erasure::LineageErasures>,
+    witness: &rtdb_index::witness::WitnessEvidence<rtdb_typed::filter::WitnessSelection, rtdb_typed::summary_witness::SummaryWitness>,
+    page: &rtdb_index::witness::PlaceCensusRangePremise, before: Version,
+) -> rtdb_tx::transact::OwnerJudgment {
+    let scope = rtdb_value::labels::ReaderScope::Unrestricted;
+    crate::census::judge_placed_census_range(&heads, &database.home.placement(), &buffers_of(database), witness, page, &scope, family, before)
+        .await.unwrap()
+}
+
+/// One page of a census of `parts` under the hold `feed`, as the hosted reader reads it: a fresh cut at `at`, every owner's admitted
+/// runs filtered to its cells and merged into the one frontier, sealed as the reader seals it, `resume` the previous page's cursor.
+async fn held_page(
+    database: &Database, reads: &ShardReads, at: Version, resume: Option<&rtdb_typed::place_census::Cursor>, limit: usize,
+) -> rtdb_typed::place_census::Page {
+    use rtdb_typed::place_census::Census;
+    use rtdb_value::{coord::{Cut, TimedCut}, labels::ReaderScope};
+    let pinned = reads.census_cut(at).await.unwrap();
+    let parts: Vec<(ShardId, HeadState)> = pinned.parts().map(|part| (part.shard(), part.head().clone())).collect();
+    let home = &parts[0].1;
+    let (table, scope, buffers, hold) = (parts_table(), ReaderScope::Unrestricted, buffers_of(database), feed_hold());
+    let generation = generation_of(home);
+    let cut = TimedCut { basis: Cut::new(home.cut().basis.database_id(), at.0), system_time: home.cut().system_time };
+    let census = Census {
+        table: &table, generation, cut, incarnation: home.meta.incarnation_at(home.cut().basis.position()), scope: &scope,
+        erasure: crate::census_erasure(pinned.family(), &parts, at),
+    };
+    let window = census.held_window(resume, &hold, std::num::NonZeroUsize::new(limit).unwrap()).unwrap();
+    let mut frontier = window.frontier();
+    crate::offer_owner_occupancy(
+        &mut frontier, generation, &parts, &reads.placement, &buffers, buffers.read_memory(), &table.table_ref(), window.range(), at,
+    ).await.unwrap();
+    window.finish(frontier.extents()).unwrap()
+        .seal(|cursor| async move { Ok(cursor.encode()) }, |_| async move { Ok(Vec::new()) }).await.unwrap()
+}
+
+/// R81 at N > 1: each page of a census under a hold reads both owners at a cut fresher than the last, each owner's runs filtered to
+/// its cells and merged into one frontier, resuming exclusively by the last place; a place written between two pages that lies past
+/// the cursor is listed, and no place is listed twice or lost.
+#[tokio::test]
+async fn a_held_placed_census_pages_both_owners_at_fresh_cuts_and_lists_each_place_once() {
+    use rtdb_typed::place_census::{Cursor, Next};
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let mut at = write_parts(&mut home).await;
+    let places: [&[u8]; 3] = [b"alpha", b"bravo", b"charlie"];
+    for (retry, place) in (4u8..).zip(places) {
+        at = put_place(&mut home, retry, place, &[retry]).await;
+    }
+    let mut one = database.writer(ShardId(1), 1).await;
+    one.catch_up().await.unwrap();
+    let reads = reads_of(&database, [home.reader(), one.reader()]);
+
+    let first = held_page(&database, &reads, at, None, 2).await;
+    assert_eq!(first.places, [b"alpha".to_vec(), b"bravo".to_vec()]);
+    let Next::HeldRange { continuation: Some(cursor), .. } = first.next else { panic!("a full page carries its continuation and its range witness") };
+
+    let later = put_place(&mut home, 7, b"delta", b"d").await;
+    one.catch_up().await.unwrap();
+    let second = held_page(&database, &reads, later, Some(&Cursor::decode(&cursor).unwrap()), 2).await;
+    assert!(second.cut.basis.version() > first.cut.basis.version(), "each continuation is read at a fresh cut");
+    assert_eq!(second.places, [b"charlie".to_vec(), b"delta".to_vec()], "a place first put between the pages and past the cursor is listed");
+    let Next::HeldRange { continuation: Some(cursor), .. } = second.next else { panic!("a full page carries its continuation") };
+
+    let third = held_page(&database, &reads, later, Some(&Cursor::decode(&cursor).unwrap()), 2).await;
+    assert_eq!(third.places, [b"home".to_vec()], "the rest, each place once across both owners");
+    assert!(matches!(third.next, Next::HeldRange { continuation: None, .. }), "the final page ends the traversal and still carries its witness");
+}
+
+/// R81, SHARD-v2 R76: a held page's cut refuses an owner whose own head keeps no hold, or another enrollment of the name, retryably;
+/// only owners that all keep the hold exactly as home recorded it certify.
+#[tokio::test]
+async fn every_owner_must_keep_the_named_hold_exactly_as_home_recorded_it() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let home = database.writer(ShardId::HOME, HOME_EPOCH.0).await.head().clone();
+    let one = database.writer(ShardId(1), 1).await.head().clone();
+    let hold = feed_hold();
+    let certify = |owners: &[(ShardId, HeadState)]| {
+        crate::census::certify_holds(owners.iter().map(|(shard, head)| (*shard, head)), &hold)
+    };
+    let kept = keeping(&home, super::named_floors::feed(1, 2));
+    let other = keeping(&one, rtdb_fold_persisted::sections::HistoryPin { original_at: Some(Version(3)), ..super::named_floors::feed(1, 2) });
+    certify(&[(ShardId::HOME, kept.clone()), (ShardId(1), keeping(&one, super::named_floors::feed(1, 2)))]).expect("every owner keeps it");
+    let missing = certify(&[(ShardId::HOME, kept.clone()), (ShardId(1), one.clone())]).unwrap_err();
+    assert_eq!(missing.code, rtdb_writer::errors::INCOMPLETE, "an owner the floor mail has not reached refuses the page");
+    let renewed = certify(&[(ShardId::HOME, kept), (ShardId(1), other)]).unwrap_err();
+    assert_eq!(renewed.code, rtdb_writer::errors::INCOMPLETE, "another enrollment of the name is not the hold home recorded");
+}
+
+/// R81, SHARD-v2 R43: the range witness of a page is judged over every owner at the ordered predecessor, under the hold it was issued
+/// under, over its passed range alone. A first put of a place past the range is no conflict; one inside it conflicts at the
+/// predecessor; an owner that keeps no hold, another enrollment of it, or another erasure state judges nothing.
+#[tokio::test]
+async fn a_held_range_witness_is_judged_over_every_owner_and_only_in_its_passed_range() {
+    use rtdb_index::witness::{DerivedFootprint, WitnessEvidence};
+    use rtdb_tx::transact::OwnerJudgment;
+    use rtdb_typed::filter::{ValidSelect, WitnessSelection};
+    use rtdb_value::labels::ReaderScope;
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let minted = write_parts(&mut home).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    one.catch_up().await.unwrap();
+    let family = Arc::clone(home.head().snapshot().lineage_erasures());
+    let feed = super::named_floors::feed;
+    let holding = |home: &ShardWriter, one: &ShardWriter| {
+        vec![(ShardId::HOME, keeping(home.head(), feed(1, 2))), (ShardId(1), keeping(one.head(), feed(1, 2)))]
+    };
+    let admitted: Vec<(ShardId, HeadState)> =
+        holding(&home, &one).into_iter().map(|(shard, head)| (shard, crate::admit_owner(&head, &family))).collect();
+    // The page passed every key through `m`: `home` lies inside it, `fresh` is inside it too, `zeta` lies past it.
+    let passed = (rtdb_index::occupancy::after(None).0, rtdb_index::occupancy::after(Some(b"m")).0);
+    let witness = |home: &ShardWriter, erasure: [u8; 32]| {
+        let cut = home.head().cut();
+        let selection = WitnessSelection { table: parts_table(), places: Default::default(), families: Default::default(), valid: ValidSelect::All };
+        let footprint = DerivedFootprint::place_census_range(
+            parts_table().table_ref(), generation_of(home.head()), erasure, passed.clone(), feed_hold(),
+        );
+        WitnessEvidence::new(cut, home.head().meta.incarnation_at(cut.basis.position()), &ReaderScope::Unrestricted, selection, footprint, cut.system_time)
+    };
+    let witness_now = witness(&home, crate::census_erasure(&family, &admitted, minted));
+    let page = witness_now.footprint().place_census_range_premise().unwrap().clone();
+    let stale = witness(&home, [9; 32]);
+    let stale_page = stale.footprint().place_census_range_premise().unwrap().clone();
+
+    let judged = judge_range(holding(&home, &one), &database, &family, &witness_now, &page, minted).await;
+    assert!(matches!(judged, OwnerJudgment::Checked { first: None, .. }), "nothing changed since the page");
+
+    let outside = put_place(&mut home, 4, b"zeta", b"r2").await;
+    one.catch_up().await.unwrap();
+    let judged = judge_range(holding(&home, &one), &database, &family, &witness_now, &page, outside).await;
+    assert!(matches!(judged, OwnerJudgment::Checked { first: None, .. }), "a new place past the passed range is no conflict");
+
+    let inside = put_place(&mut home, 5, b"fresh", b"r3").await;
+    one.catch_up().await.unwrap();
+    let judged = judge_range(holding(&home, &one), &database, &family, &witness_now, &page, inside).await;
+    assert!(matches!(judged, OwnerJudgment::Checked { first: Some(first), .. } if first == inside), "a new place in the range conflicts at the predecessor");
+
+    let unheld = vec![(ShardId::HOME, keeping(home.head(), feed(1, 2))), (ShardId(1), one.head().clone())];
+    let judged = judge_range(unheld, &database, &family, &witness_now, &page, inside).await;
+    assert!(matches!(judged, OwnerJudgment::Invalid), "an owner that keeps no hold judges nothing");
+    let renewed = vec![
+        (ShardId::HOME, keeping(home.head(), feed(1, 2))),
+        (ShardId(1), keeping(one.head(), rtdb_fold_persisted::sections::HistoryPin { original_at: Some(Version(3)), ..feed(1, 2) })),
+    ];
+    let judged = judge_range(renewed, &database, &family, &witness_now, &page, inside).await;
+    assert!(matches!(judged, OwnerJudgment::Invalid), "another enrollment of the name judges nothing");
+    let judged = judge_range(holding(&home, &one), &database, &family, &stale, &stale_page, inside).await;
+    assert!(matches!(judged, OwnerJudgment::Invalid), "another erasure state judges nothing");
+}

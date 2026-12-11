@@ -34,7 +34,9 @@ It carries an independent `range_witness` for that interval, including an empty 
 The shared frontier keeps the smallest distinct keys up to the page size and one lookahead while each admitted run is visited and released.
 An R81 traversal keeps no census results or snapshot across requests.
 Hosted unplaced and embedded serving use the same held-window and range-witness model.
-Placed serving requires SHARD to certify the hold and fresh cut of every owner, filter each admitted run to its cells and contribute to the same frontier before sealing.
+A placed database serves it with `ShardReads::held_census_cut`, which pins a fresh census cut and certifies that every owner's own durable head keeps the named hold exactly as home recorded it (`shard::census::certify_holds`; an owner that keeps none refuses the page incomplete).
+Each owner's admitted runs are visited one at a time, filtered to the cells it holds at that cut, and offered to the same frontier before sealing (`rtdb_shard::offer_owner_occupancy`); the cursor binds no owner's file inventory.
+Submit and Publish judge a placed range witness once over every owner held at the ordered predecessor (`shard::census::judge_placed_census_range`): every owner still keeps the hold, the owners tile every cell, and the shared `Predecessor::judge_range` verdict reads the merged passed range alone.
 
 ## Scope and invariants
 

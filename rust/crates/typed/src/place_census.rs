@@ -287,12 +287,29 @@ pub enum Judgment {
 }
 
 impl Predecessor<'_> {
+    /// Whether the table's generations, the erase state and the reader's authority at this predecessor are those the premise was
+    /// sealed under.
+    pub fn admits(&self, table: &TableRef, premise: &PlaceCensusPremise) -> bool {
+        &premise.section.table == table && premise.erasure == self.erasure
+            && self.retained_generation == Some(premise.generation) && self.generation == Some(premise.generation)
+            && self.access == RowAccess::All
+    }
+
+    /// Whether the ordered publication predecessor still admits the R81 range of `premise`: the same live named hold, a witness cut
+    /// inside the hold's window and at or below the predecessor, and a census premise it admits ([`Self::admits`]). A caller that
+    /// has to read the merged range first asks this before it reads, so an invalid witness never reads occupancy.
+    pub fn admits_range(
+        &self, table: &TableRef, premise: &PlaceCensusRangePremise, since: u64, held: Option<&PlaceCensusHold>,
+    ) -> bool {
+        held == Some(&premise.hold) && since >= premise.hold.from.0 && since <= self.version.0 && self.admits(table, &premise.census)
+    }
+
     /// Judge an R81 range under the same live named hold at the ordered publication predecessor.
     pub fn judge_range(
         &self, table: &TableRef, premise: &PlaceCensusRangePremise, since: u64,
         held: Option<&PlaceCensusHold>, has_new: impl FnOnce(&KeyRange, u64, u64) -> Result<bool>,
     ) -> Result<Judgment> {
-        if held != Some(&premise.hold) || since < premise.hold.from.0 || since > self.version.0 {
+        if !self.admits_range(table, premise, since, held) {
             return Ok(Judgment::Invalid);
         }
         self.judge(table, &premise.census, since, |generation, since| {
@@ -305,13 +322,107 @@ impl Predecessor<'_> {
         &self, table: &TableRef, premise: &PlaceCensusPremise, since: u64,
         count_new: impl FnOnce(u64, u64) -> Result<u64>,
     ) -> Result<Judgment> {
-        if &premise.section.table != table || premise.erasure != self.erasure
-            || self.retained_generation != Some(premise.generation) || self.generation != Some(premise.generation)
-            || self.access != RowAccess::All
-        {
+        if !self.admits(table, premise) {
             return Ok(Judgment::Invalid);
         }
         let new = count_new(premise.generation, since)?;
         Ok(Judgment::Checked { conflict: (new != 0).then_some(self.version) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! R81 pure laws (unrun; GUESSED fixtures: cut positions, keys and the hold's window).
+
+    use rtdb_index::{occupancy::{Extent, Frontier}, projection::VersionId, section::SignedEntry};
+
+    use super::*;
+
+    fn table() -> TableName { TableName::new("app", "parts").unwrap() }
+
+    fn census<'a>(table: &'a TableName, scope: &'a ReaderScope, position: u64) -> Census<'a> {
+        let cut = TimedCut { basis: Cut::new([1; 16], position), system_time: Timestamp(10) };
+        Census { table, generation: 1, cut, incarnation: 1, scope, erasure: [3; 32] }
+    }
+
+    fn hold() -> PlaceCensusHold { PlaceCensusHold { name: "feed".into(), opened: Version(3), from: Version(1) } }
+
+    fn listed(places: &[&[u8]]) -> impl Iterator<Item = Result<Extent>> + use<> {
+        places.iter().map(|place| Ok(Extent { place: place.to_vec(), first: 2, last: 2 })).collect::<Vec<_>>().into_iter()
+    }
+
+    /// R81: a held continuation binds its enrollment and never a file inventory, so a flush or a compaction between two pages leaves
+    /// it good at the next, later cut; the plain R77 continuation binds the inventory, and a cut below the page's, another
+    /// enrollment or another table generation is never resumed.
+    #[test]
+    fn a_held_continuation_survives_a_changed_file_inventory_a_plain_one_does_not() {
+        let (table, scope, one) = (table(), ReaderScope::Unrestricted, NonZeroUsize::new(1).unwrap());
+        let hold = hold();
+        let page = census(&table, &scope, 5).held_window(None, &hold, one).unwrap().finish(listed(&[b"a", b"b"])).unwrap();
+        let Evidence::Range { cursor: Some(cursor), .. } = page.next else { panic!("a full held page carries its continuation") };
+        assert_eq!(page.places, [b"a".to_vec()]);
+        census(&table, &scope, 7).held_window(Some(&cursor), &hold, one).expect("a later cut resumes, whatever compacted between");
+        census(&table, &scope, 5).held_window(Some(&cursor), &hold, one).expect("the same cut resumes");
+        assert!(census(&table, &scope, 4).held_window(Some(&cursor), &hold, one).is_err(), "a cut below the page's is never resumed");
+        let renewed = PlaceCensusHold { opened: Version(4), ..hold.clone() };
+        assert!(census(&table, &scope, 7).held_window(Some(&cursor), &renewed, one).is_err(), "another enrollment is another traversal");
+        let regenerated = Census { generation: 2, ..census(&table, &scope, 7) };
+        assert!(regenerated.held_window(Some(&cursor), &hold, one).is_err(), "another table generation is another traversal");
+
+        let plain = census(&table, &scope, 5).window(None, [0; 8], [1; 32], one).unwrap().finish(listed(&[b"a", b"b"])).unwrap();
+        let Evidence::Continuation(cursor) = plain.next else { panic!("a full plain page carries its continuation") };
+        assert!(census(&table, &scope, 5).window(Some(&cursor), [0; 8], [2; 32], one).is_err(), "a changed inventory restarts a plain census");
+        census(&table, &scope, 5).window(Some(&cursor), [0; 8], [1; 32], one).expect("the same inventory resumes");
+    }
+
+    fn posting_at(place: &[u8], at: u64) -> SignedEntry {
+        occupancy::posting(place, VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: at }, at, [])
+    }
+
+    fn premise(range: KeyRange) -> PlaceCensusRangePremise {
+        PlaceCensusRangePremise {
+            census: PlaceCensusPremise { section: occupancy::key(table().table_ref()), generation: 1, erasure: [3; 32] },
+            range, hold: hold(),
+        }
+    }
+
+    /// The occupancy the closure sees at the predecessor: the postings inside the passed range only, as a range read supplies them.
+    fn has_new_in(postings: &[SignedEntry]) -> impl FnOnce(&KeyRange, u64, u64) -> Result<bool> + '_ {
+        move |range, generation, since| {
+            let mut frontier = Frontier::for_guard();
+            let inside = postings.iter().filter(|entry| entry.key >= range.0 && (range.1.is_empty() || entry.key < range.1));
+            frontier.offer_run(inside.map(Ok), generation)?;
+            frontier.has_new(since)
+        }
+    }
+
+    /// R81: the ordered range witness conflicts only on a place first put above its cut inside the passed range, under the same
+    /// live enrollment, and never judges a witness whose hold, window or table state changed.
+    #[test]
+    fn the_range_witness_conflicts_only_inside_its_passed_range_and_under_its_original_hold() {
+        let scope = ReaderScope::Unrestricted;
+        let predecessor = Predecessor {
+            version: Version(9), retained_generation: Some(1), generation: Some(1), erasure: [3; 32], access: scope.for_table(false),
+        };
+        let table = table().table_ref();
+        // The page passed the keys through `m`; `c` was occupied at the cut (at 2), `e` and `z` were first put above it (at 6).
+        let page = premise((occupancy::after(None).0, occupancy::after(Some(b"m")).0));
+        let held = hold();
+        let verdict = |postings: &[SignedEntry], held: Option<&PlaceCensusHold>, since| {
+            predecessor.judge_range(&table, &page, since, held, has_new_in(postings)).unwrap()
+        };
+        let outside = [posting_at(b"c", 2), posting_at(b"z", 6)];
+        assert!(matches!(verdict(&outside, Some(&held), 4), Judgment::Checked { conflict: None }), "a new place past the range is no conflict");
+        let inside = [posting_at(b"c", 2), posting_at(b"e", 6), posting_at(b"z", 6)];
+        assert!(matches!(verdict(&inside, Some(&held), 4), Judgment::Checked { conflict: Some(Version(9)) }), "a new place in the range conflicts");
+        let listed_again = [posting_at(b"c", 2), posting_at(b"c", 7)];
+        assert!(matches!(verdict(&listed_again, Some(&held), 4), Judgment::Checked { conflict: None }), "a later put of a listed place is no new place");
+        assert!(matches!(verdict(&inside, None, 4), Judgment::Invalid), "a released hold judges nothing");
+        let renewed = PlaceCensusHold { opened: Version(4), ..held.clone() };
+        assert!(matches!(verdict(&inside, Some(&renewed), 4), Judgment::Invalid), "another enrollment of the name judges nothing");
+        assert!(matches!(verdict(&inside, Some(&held), 0), Judgment::Invalid), "a cut below the hold's start judges nothing");
+        assert!(matches!(verdict(&inside, Some(&held), 10), Judgment::Invalid), "a cut above the predecessor judges nothing");
+        assert!(predecessor.admits_range(&table, &page, 4, Some(&held)));
+        assert!(!Predecessor { erasure: [4; 32], ..predecessor }.admits_range(&table, &page, 4, Some(&held)), "a changed erasure state judges nothing");
     }
 }

@@ -129,7 +129,7 @@ pub use marks::{MarkVector, Marks};
 pub use evidence::{CutCertificate, LogSealers, MarkEvidence, OwnerEvidence, OwnerSeal, OwnerSealer, SealedHead};
 pub use stream_merge::{FollowerMerge, MergeCore, StreamRead, fences, merge_streams, merge_streams_over};
 pub use catalog_flush::CatalogFlush;
-pub use census::{OwnerOccupancy, census_erasure, merged_occupancy};
+pub use census::{OwnerOccupancy, census_erasure, merged_occupancy, offer_owner_occupancy};
 pub use rtdb_fold_persisted::catalog::ShardRoot;
 pub use claims::{ClaimOpener, SHARD_CROSS_SHARD, TokenClaims};
 pub use family::{FamilyClosure, MaskFence, admit_owner};
