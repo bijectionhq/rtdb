@@ -211,7 +211,7 @@ mod tests {
     fn version(cell: u64, ordinal: u64) -> VersionId {
         let mut iid = [0; 16];
         iid[..8].copy_from_slice(&cell.to_be_bytes());
-        VersionId { iid, system_from: 7, ordinal }
+        VersionId { iid, system_from: 7, version: ordinal + 1, ordinal }
     }
 
     /// The owner of a posting by the cell its iid starts with: shard 1 owns the cells of place `0x50` from coordinate `0x8000_0000`.
