@@ -4,7 +4,7 @@ use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_value::coord::Erase
 use rtdb_index::{projection::Projection, section::SectionKey};
 use rtdb_value::{error::Anomaly, id::TableRef};
 
-use rtdb_value::coord::TimedCut as Cut;
+use rtdb_value::coord::{TimedCut as Cut, Version};
 
 use crate::{history::DbHead, meta::Map};
 
@@ -30,8 +30,8 @@ pub(crate) struct Erasure {
     pub(crate) deadlines: Map<u64, Due>,
     /// The newest erase dropped from `deadlines` once the head passed its deadline.
     pub(crate) closed_through: Option<u64>,
-    /// Highest ancestor erase ledger position acknowledged on this database's fold, by ancestor database id.
-    pub(crate) applied_lineage_erases: Map<[u8; 16], u64>,
+    /// Each issuer's reflected ledger prefixes and the receiving log version that took each one.
+    pub(crate) applied_lineage_erases: Map<([u8; 16], u64), Version>,
     /// The signed summary residue, indexed by projection, logical place and admission time.
     pub(crate) kept_counts: Map<(SectionKey, Vec<u8>, (Timestamp, u64)), u64>,
     /// The kept-count partials this head absorbed from the owners that handed it their last cell of a place (SHARD-v2 R57 §3.1),
@@ -403,10 +403,10 @@ impl DbHead {
 
     /// Monotonically records ancestor erase ledger positions that have taken effect on this
     /// fold's head and logical census.
-    pub fn record_lineage_masks(&self, erases: &[([u8; 16], u64)]) -> Self {
+    pub fn record_lineage_masks(&self, at: Version, erases: &[([u8; 16], u64)]) -> Self {
         let mut next = self.clone();
         let index = next.index_mut();
-        index.erasure.record_lineage_masks(erases);
+        index.erasure.record_lineage_masks(at, erases);
         index.text_epochs = super::TextEpochs::default();
         next
     }
@@ -434,11 +434,25 @@ fn kept_count_overflow() -> Anomaly {
 }
 
 impl Erasure {
-    /// Records each ancestor's erase ledger position as applied, never lowering one already recorded.
-    pub(crate) fn record_lineage_masks(&mut self, erases: &[([u8; 16], u64)]) {
-        for &(database, position) in erases {
-            self.applied_lineage_erases = self.applied_lineage_erases.clone().update_with(database, position, std::cmp::max);
+    /// Extends each issuer's reflected prefix at the applying record's version.
+    pub(crate) fn record_lineage_masks(&mut self, at: Version, erases: &[([u8; 16], u64)]) {
+        for &(issuer, through) in erases {
+            if Some(through) > self.applied_erase_mask(issuer) {
+                self.applied_lineage_erases.insert((issuer, through), at);
+            }
         }
+    }
+
+    /// Keep a baseline below the retired version and every reflection a surviving read can still cross.
+    pub(crate) fn compact_reflections(&mut self, floor: Version) {
+        let baseline: std::collections::BTreeMap<_, _> = self.applied_lineage_erases.iter()
+            .filter(|(_, at)| **at < floor)
+            .map(|((issuer, through), _)| (*issuer, *through))
+            .collect();
+        self.applied_lineage_erases = self.applied_lineage_erases.iter()
+            .filter(|((issuer, through), at)| **at >= floor || baseline.get(issuer) == Some(through))
+            .map(|(key, at)| (*key, *at))
+            .collect();
     }
 
     fn record(&mut self, head: Cut, erase_by: Timestamp) {
@@ -479,8 +493,15 @@ impl Erasure {
         self.deadlines.range(..position).map(|(_, due)| due.deadline).min()
     }
 
-    pub fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64> {
-        self.applied_lineage_erases.get(&ancestor).copied()
+    pub fn applied_erase_mask(&self, issuer: [u8; 16]) -> Option<u64> {
+        self.applied_lineage_erases.range((issuer, 0)..=(issuer, u64::MAX)).next_back()
+            .map(|((_, through), _)| *through)
+    }
+
+    /// The receiving version that first reflected the issuer's erase.
+    pub(crate) fn reflected_erase_at(&self, issuer: [u8; 16], position: u64) -> Option<Version> {
+        self.applied_lineage_erases.range((issuer, position)..=(issuer, u64::MAX)).next()
+            .map(|(_, at)| *at)
     }
 }
 
@@ -490,9 +511,23 @@ mod tests {
 
     use super::*;
     use rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
-    use rtdb_value::coord::TimedCut as Cut;
+    use rtdb_value::coord::{TimedCut as Cut, Version};
 
     const INC: [u8; 16] = [3; 16];
+
+    #[test]
+    fn raised_floor_keeps_the_reflected_prefix_and_each_surviving_admission() {
+        let issuer = [3; 16];
+        let mut erasure = Erasure::default();
+        for (prefix, at) in [(2, 10), (4, 12), (6, 14), (8, 16)] {
+            erasure.record_lineage_masks(Version(at), &[(issuer, prefix)]);
+        }
+        erasure.compact_reflections(Version(14));
+        assert_eq!(erasure.applied_lineage_erases.len(), 3);
+        assert_eq!(erasure.reflected_erase_at(issuer, 1), Some(Version(12)));
+        assert_eq!(erasure.reflected_erase_at(issuer, 5), Some(Version(14)));
+        assert_eq!(erasure.reflected_erase_at(issuer, 7), Some(Version(16)));
+    }
 
     fn erase(meta: &DbHead, position: u64, micros: i64) -> DbHead { erase_bounded(meta, position, micros, LEGAL_ERASURE_BOUND) }
 

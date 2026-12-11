@@ -3,7 +3,7 @@
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
-   "schema_id": "proto:ee55849a4e8e1bde7b09ba32b0943d29cbd56a03731b844c91e04874c7dc8be4",
+   "schema_id": "proto:7cb0174670524ad701233d5c008fd7a3041159edbd7472666080fd309d2222c3",
    "ancestors": [
     "expr:crate::schemas::NAMED_CATALOG_HEAD_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_CATALOG_HEAD_SNAPSHOT_ID"
@@ -41,7 +41,7 @@
   "rtdb.fold.DefinitionsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
-   "schema_id": "proto:ee55849a4e8e1bde7b09ba32b0943d29cbd56a03731b844c91e04874c7dc8be4",
+   "schema_id": "proto:7cb0174670524ad701233d5c008fd7a3041159edbd7472666080fd309d2222c3",
    "ancestors": [
     "expr:crate::schemas::NAMED_DEFINITIONS_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_DEFINITIONS_SNAPSHOT_ID"
@@ -51,7 +51,7 @@
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
-   "schema_id": "proto:ee55849a4e8e1bde7b09ba32b0943d29cbd56a03731b844c91e04874c7dc8be4",
+   "schema_id": "proto:7cb0174670524ad701233d5c008fd7a3041159edbd7472666080fd309d2222c3",
    "ancestors": [
     "expr:crate::schemas::NAMED_ERASURE_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_ERASURE_SNAPSHOT_ID"
@@ -75,7 +75,7 @@
   "rtdb.fold.HeadCutSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
-   "schema_id": "proto:ee55849a4e8e1bde7b09ba32b0943d29cbd56a03731b844c91e04874c7dc8be4",
+   "schema_id": "proto:7cb0174670524ad701233d5c008fd7a3041159edbd7472666080fd309d2222c3",
    "ancestors": [
     "expr:crate::schemas::NAMED_HEAD_CUT_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_HEAD_CUT_SNAPSHOT_ID"
@@ -85,7 +85,7 @@
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
-   "schema_id": "proto:ee55849a4e8e1bde7b09ba32b0943d29cbd56a03731b844c91e04874c7dc8be4",
+   "schema_id": "proto:7cb0174670524ad701233d5c008fd7a3041159edbd7472666080fd309d2222c3",
    "ancestors": [
     "expr:crate::schemas::NAMED_HEAD_WITNESS_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_HEAD_WITNESS_SNAPSHOT_ID"
@@ -131,14 +131,14 @@
   "rtdb.fold.LineageMask": {
    "crate": "rtdb-fold-persisted",
    "type": "LineageMask",
-   "schema_id": "proto:468ec071cb73006ccdeb5552deb60426779ed52cf3ea7ab5aba96f5eefa859c2",
+   "schema_id": "proto:d8e01fafcca8ecd6534a546c824c56b32a549c9a7d6e59e4b6d9f99cbd6823f7",
    "ancestors": [],
    "proto_scope": "rtdb.fold.LineageMask"
   },
   "rtdb.fold.LineageSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
-   "schema_id": "proto:ee55849a4e8e1bde7b09ba32b0943d29cbd56a03731b844c91e04874c7dc8be4",
+   "schema_id": "proto:7cb0174670524ad701233d5c008fd7a3041159edbd7472666080fd309d2222c3",
    "ancestors": [
     "expr:crate::schemas::NAMED_LINEAGE_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_LINEAGE_SNAPSHOT_ID"
@@ -155,7 +155,7 @@
   "rtdb.fold.Punctured": {
    "crate": "rtdb-fold-persisted",
    "type": "Punctured",
-   "schema_id": "proto:468ec071cb73006ccdeb5552deb60426779ed52cf3ea7ab5aba96f5eefa859c2",
+   "schema_id": "proto:d8e01fafcca8ecd6534a546c824c56b32a549c9a7d6e59e4b6d9f99cbd6823f7",
    "ancestors": [],
    "proto_scope": "rtdb.fold.Punctured"
   },
@@ -183,7 +183,7 @@
   "rtdb.fold.RetentionSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
-   "schema_id": "proto:ee55849a4e8e1bde7b09ba32b0943d29cbd56a03731b844c91e04874c7dc8be4",
+   "schema_id": "proto:7cb0174670524ad701233d5c008fd7a3041159edbd7472666080fd309d2222c3",
    "ancestors": [
     "expr:crate::schemas::NAMED_RETENTION_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_RETENTION_SNAPSHOT_ID"
@@ -219,7 +219,7 @@
   "rtdb.fold.ScopedHoldEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "ScopedHoldEdit",
-   "schema_id": "proto:4436739d13ecd6f1de7610fcfa79713966dcdbc2e412476993f7d2ba578a4aa5",
+   "schema_id": "proto:6a1530f28810b9a5d00d7502548b982215904215400f52577c8536b8c80811f8",
    "ancestors": [
     "expr:crate::schemas::UNSETTLED_SCOPED_HOLD_EDIT_ID"
    ],
@@ -269,7 +269,7 @@
   "rtdb.fold.TableDefinitions": {
    "crate": "rtdb-fold-persisted",
    "type": "TableDefinitions",
-   "schema_id": "proto:4436739d13ecd6f1de7610fcfa79713966dcdbc2e412476993f7d2ba578a4aa5",
+   "schema_id": "proto:6a1530f28810b9a5d00d7502548b982215904215400f52577c8536b8c80811f8",
    "ancestors": [
     "expr:crate::schemas::UNSETTLED_TABLE_DEFINITIONS_ID"
    ],
@@ -4505,6 +4505,7 @@
    "rtdb.fold.LineageMask.subjects=3",
    "rtdb.fold.LineageMaskEntry.database_id=1",
    "rtdb.fold.LineageMaskEntry.position=2",
+   "rtdb.fold.LineageMaskEntry.reflected_at=3",
    "rtdb.fold.LineageSnapshot.ancestors=5",
    "rtdb.fold.LineageSnapshot.caps=6",
    "rtdb.fold.LineageSnapshot.depth=3",

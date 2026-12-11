@@ -240,3 +240,8 @@ Rebound in place (same law, new code): `first-split.json` (the node's and each s
 | `fold-subfolds`, `expiry-folded-total` | A fork inherits only the selected carry prefix while allocating its own registers | MOVED | The whole assembly applies the selected time and version to both carry folds. The unconditional grouped carry and missing inherited floor mutants remain mounted. |
 | `kept-settlement` | Exactly-once settlements under the authorised owner and row, with durable floor compaction | MOVED | Version enters the source identity and settlement record. Mutants drop the ledger write, change the mask selection, and drop or retain entries on the wrong side of the floor. |
 | `text-partials`, `text-statistics-epoch` | Owner partials persist separately from sets and retain the sampled values across reopen | MOVED | The same snapshot fields carry the positioned source format. The existing controls remove partial persistence and omit the authenticated checkpoint payload. |
+
+| Shell | Rebound law | Disposition | Binding and mutants |
+| --- | --- | --- | --- |
+| `text-partials`, `text-statistics-epoch` | Owner and single-log lineage corrections reflect the same admitted prefix as their census fold | MOVED | Both correction paths record the applying control version. The original owner, replay, and evidence omission mutants remain mounted. |
+| `fold-subfolds` | A fork keeps shared state through its exact cut and starts its own deadline and settlement registers fresh | MOVED | Reflected prefixes count as shared state at their receiving cut. The existing fork assembly mutants stay, and new mutants remove the cut or exclude its final reflection. |

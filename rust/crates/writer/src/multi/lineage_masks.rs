@@ -15,9 +15,7 @@ use rtdb_value::error::Result;
 use super::WriterCore;
 
 fn reflected_prefix(head: &DbHead, database: [u8; 16]) -> Option<u64> {
-    let cap = head.ancestors().iter().find(|ancestor| ancestor.database_id == database)
-        .map(|ancestor| ancestor.forked_at);
-    head.applied_erase_mask(database).max(cap)
+    head.applied_erase_mask(database).max(head.shared_ancestor_through(database))
 }
 
 impl WriterCore {

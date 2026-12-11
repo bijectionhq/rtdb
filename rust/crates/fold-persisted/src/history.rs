@@ -450,11 +450,12 @@ impl IndexHead {
                     position: record.position.0, time: Timestamp(record.time),
                 })?;
                 self.row_addresses.trim_below(record.position);
+                self.erasure.compact_reflections(record.position);
             }
             IndexFamily::Punctured(record) => self.catalog.puncture(record),
             IndexFamily::LineageMask(record) => {
                 let erases = record.erases.iter().map(|(ancestor, position)| (ancestor.0, position.0)).collect::<Vec<_>>();
-                self.erasure.record_lineage_masks(&erases);
+                self.erasure.record_lineage_masks(self.cut.basis.version(), &erases);
                 self.text_epochs = TextEpochs::default();
             }
             IndexFamily::RowAddresses(record) => self.record_row_addresses(record)?,

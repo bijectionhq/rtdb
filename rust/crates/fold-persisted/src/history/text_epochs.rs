@@ -490,7 +490,7 @@ impl DbHead {
         let admitted = self.admitted_schemas().schemas()
             .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID);
         if self.shard_placement().is_absent() || !admitted || subjects.is_empty() {
-            return Ok(self.record_lineage_masks(erases));
+            return Ok(self.record_lineage_masks(decision, erases));
         }
         if self.owner_corrections_settled(decision.0, owner) { return Ok(self.clone()); }
         let head = self.head();
@@ -532,7 +532,7 @@ impl DbHead {
         }
         let index = next.index_mut();
         index.text_epochs.retire_unbacked();
-        index.erasure.record_lineage_masks(erases);
+        index.erasure.record_lineage_masks(decision, erases);
         Ok(next)
     }
 

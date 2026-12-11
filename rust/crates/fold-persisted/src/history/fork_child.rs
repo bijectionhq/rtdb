@@ -140,6 +140,9 @@ impl DbHead {
         let mut erasure_at_birth = super::Erasure::default();
         let selected = cut.unwrap_or(*head);
         let through = (selected.system_time, selected.basis.position());
+        erasure_at_birth.applied_lineage_erases = erasure.applied_lineage_erases.iter()
+            .filter(|(_, reflected)| **reflected <= selected.basis.version())
+            .map(|(prefix, reflected)| (*prefix, *reflected)).collect();
         erasure_at_birth.kept_counts = erasure.kept_counts.iter()
             .filter(|((_, _, at), _)| *at <= through)
             .map(|(key, rows)| (key.clone(), *rows)).collect();

@@ -240,6 +240,23 @@
         "the family receipt includes the evidence of every position it settled from, and the work attributed to the erase (SHARD-v2 R53)": "let mut purge = MemberPurge::read\\(site, site\\.database, position, evidence\\)\\.await\\?;\\s*if let Some\\(\\(receipt, later\\)\\) = receipt \\{\\s*for \\(at, evidence\\) in later \\{\\s*purge\\.include\\(MemberPurge::read\\(site, site\\.database, at, evidence\\)\\.await\\?\\)\\?;\\s*\\}\\s*purge\\.attribute\\(receipt\\.work\\);\\s*\\}[\\s\\S]*?audited: &evidence\\.audited,[\\s\\S]*?keyrings: evidence\\.keyrings_digest\\(\\), landings_judged: purge\\.landings_judged,[\\s\\S]*?fn attribute\\(&mut self, work: rtdb_erasure::progress::RewriteWork\\) \\{\\s*self\\.progress\\.patched = work\\.patched;\\s*self\\.progress\\.punctured = work\\.punctured;\\s*self\\.progress\\.sketch_pages = work\\.sketch_pages;\\s*self\\.progress\\.index_sections = work\\.index_sections;\\s*\\}[\\s\\S]*?self\\.progress\\.settled = self\\.progress\\.settled\\.zip\\(member\\.progress\\.settled\\)\\.map\\(\\|\\(left, right\\)\\| left\\.max\\(right\\)\\);\\s*self\\.progress\\.audited\\.extend\\(member\\.progress\\.audited\\);\\s*self\\.progress\\.keyrings\\.extend\\(member\\.progress\\.keyrings\\);[\\s\\S]*?self\\.landings_judged &= member\\.landings_judged;",
         "the family receipt counts a log once after every job's punctures are accounted for": "let logged = purge\\.logs\\.values\\(\\)\\.filter\\(\\|logged\\| \\*\\*logged\\)\\.count\\(\\) as u64;[\\s\\S]*?for &database in progress\\.covered\\.keys\\(\\) \\{[\\s\\S]*?unlogged_punctures\\(site\\.store\\.as_ref\\(\\), &site\\.domain, issuer, database\\)\\.await\\?;\\s*logs\\.insert\\(database, !unlogged\\.contains\\(position\\)\\);[\\s\\S]*?self\\.logs\\.entry\\(database\\)\\.and_modify\\(\\|settled\\| \\*settled &= logged\\)\\.or_insert\\(logged\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/erasure.rs"
+      ],
+      "require": {
+        "a newly reflected issuer prefix holds its receiving version and lookup selects the first prefix covering the issuer position": "(?s)if Some\\(through\\) > self\\.applied_erase_mask\\(issuer\\).*?self\\.applied_lineage_erases\\.insert\\(\\(issuer, through\\), at\\);.*?\\.range\\(\\(issuer, position\\)\\.\\.=\\(issuer, u64::MAX\\)\\)\\.next\\(\\)",
+        "reflection compaction keeps each issuer's last earlier prefix and every prefix on the retained line": "(?s)let baseline: .*?\\.filter\\(\\|\\(_, at\\)\\| \\*\\*at < floor\\).*?\\.filter\\(\\|\\(\\(issuer, through\\), at\\)\\| \\*\\*at >= floor \\|\\| baseline\\.get\\(issuer\\) == Some\\(through\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+      ],
+      "require": {
+        "an issuer position is local only on the common prefix across all intervening forks": "(?s)if issuer == self\\.head\\(\\)\\.basis\\.database_id\\(\\) \\{\\s*return Some\\(Version\\(position\\)\\);.*?if self\\.shared_ancestor_through\\(issuer\\)\\.is_some_and\\(\\|through\\| position <= through\\) \\{\\s*return Some\\(Version\\(position\\)\\);.*?self\\.index\\.erasure\\.reflected_erase_at\\(issuer, position\\).*?\\*through = \\(\\*through\\)\\.min\\(ancestor\\.forked_at\\);"
+      }
     }
   ]
 }

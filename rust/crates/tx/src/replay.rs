@@ -909,7 +909,7 @@ impl Committed {
             let meta = head.meta.with_corrected_lineage_mask(version, erases, evidence)?.with_census_fold(census);
             head.with_meta(Arc::new(meta))
         } else {
-            head.with_folded_lineage_mask(erases, census)
+            head.with_folded_lineage_mask(version, erases, census)
         };
         self.transactions.rebase(head)
     }

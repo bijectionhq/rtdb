@@ -453,9 +453,9 @@ impl HeadState {
     }
 
     pub fn with_folded_lineage_mask(
-        mut self, erases: &[([u8; 16], u64)], census: crate::census::CensusFold,
+        mut self, at: Version, erases: &[([u8; 16], u64)], census: crate::census::CensusFold,
     ) -> Self {
-        self.meta = Arc::new(self.meta.record_lineage_masks(erases).with_census_fold(census));
+        self.meta = Arc::new(self.meta.record_lineage_masks(at, erases).with_census_fold(census));
         self
     }
 

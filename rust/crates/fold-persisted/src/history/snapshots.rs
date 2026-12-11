@@ -369,9 +369,10 @@ impl Schema for Erasure {
                 admitted: Some(due.admitted.0),
             }).collect(),
             closed_through: self.closed_through,
-            applied_lineage_erases: self.applied_lineage_erases.iter().map(|(ancestor, position)| proto::LineageMaskEntry {
-                database_id: Some(ancestor.to_vec()),
-                position: Some(*position),
+            applied_lineage_erases: self.applied_lineage_erases.iter().map(|((issuer, through), at)| proto::LineageMaskEntry {
+                database_id: Some(issuer.to_vec()),
+                position: Some(*through),
+                reflected_at: Some(at.0),
             }).collect(),
             kept_counts: self.kept_counts.iter().map(|((key, place, (time, at)), rows)| proto::erasure_snapshot::KeptCount {
                 schema: Some(key.table.schema.clone()), table: Some(key.table.table.clone()),
@@ -410,11 +411,19 @@ impl Schema for Erasure {
             }
         }
         let mut applied_lineage_erases = Map::new();
+        let mut previous: Option<(([u8; 16], u64), Version)> = None;
         for entry in snapshot.applied_lineage_erases {
-            let ancestor = id16(entry.database_id, "an applied ancestor erase")?;
-            if applied_lineage_erases.insert(ancestor, required(entry.position, "an applied ancestor erase's position")?).is_some() {
-                return Err(invalid("An erasure snapshot names an ancestor twice"));
+            let issuer = id16(entry.database_id, "an applied ancestor erase's database")?;
+            let through = required(entry.position, "an applied ancestor erase's position")?;
+            let reflected = Version(required(entry.reflected_at, "the receiving version of an ancestor erase")?);
+            let key = (issuer, through);
+            if reflected.0 == 0 || previous.is_some_and(|(earlier, at)| {
+                earlier >= key || (earlier.0 == issuer && at > reflected)
+            }) {
+                return Err(invalid("The reflected erase prefixes of an erasure snapshot must advance in order"));
             }
+            applied_lineage_erases.insert(key, reflected);
+            previous = Some((key, reflected));
         }
         let mut kept_counts = Map::new();
         let mut absorbed_counts = Map::new();
@@ -1106,7 +1115,7 @@ mod tests {
         let mut erasure = Erasure::default();
         erasure.deadlines.insert(4, crate::history::erasure::Due { deadline: Timestamp(400), admitted: Timestamp(100) });
         erasure.closed_through = Some(2);
-        erasure.record_lineage_masks(&[([5; 16], 7)]);
+        erasure.record_lineage_masks(Version(11), &[([5; 16], 7)]);
         let decoded = Erasure::try_decode(&erasure.encode()?)?;
         assert_eq!((decoded.deadlines, decoded.closed_through, decoded.applied_lineage_erases),
             (erasure.deadlines.clone(), erasure.closed_through, erasure.applied_lineage_erases.clone()));

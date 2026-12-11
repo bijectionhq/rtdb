@@ -91,6 +91,9 @@ Coverage and regional settlement still require their own evidence.
 The erase pass records the retired log's terminal position once keeper time establishes that the receipt's key lease deadline has elapsed.
 No member is woken and no member resolves an erase for the receipt: the family wake due and the peer `ResolveFamily` request are deleted (SHARD-v2 R53).
 A member resolves locally only when it writes or flushes (ordered apply at N = 1, a scoped derived erase once switched).
+The erasure register records the receiving log version that reflects each advancing ancestor ledger prefix.
+An erase outside the shared fork prefix uses that first reflection for local ordering.
+An exact fork inherits the reflections at or below its selected version, and a raised version floor keeps the last reflection below it as the baseline.
 The `resolve_family` due kind and the `ResolveFamily` due purpose stay reserved names: an item or report recorded before the cutover still decodes, and is dropped.
 Generation-series destruction treats a generation destroyed only in the serving region as still to destroy, and collection treats a keyring retired only in the serving region as destroying until it settles retired.
 Collection also settles the puncture revision for a keyring still protecting other objects, including a retry after the primary puncture landed and the recovery follow failed.

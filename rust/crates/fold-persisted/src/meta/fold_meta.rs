@@ -532,6 +532,26 @@ impl DbHead {
 
     pub fn ancestors(&self) -> &[Ancestor] { self.index.lineage.ancestors() }
 
+    /// The version at which the issuer's erase is ordered on this history.
+    /// An erase beyond the shared prefix takes the version of its first local reflection.
+    pub fn erase_on_history(&self, issuer: [u8; 16], position: u64) -> Option<Version> {
+        if issuer == self.head().basis.database_id() {
+            return Some(Version(position));
+        }
+        if self.shared_ancestor_through(issuer).is_some_and(|through| position <= through) {
+            return Some(Version(position));
+        }
+        self.index.erasure.reflected_erase_at(issuer, position)
+    }
+
+    /// The common version prefix with the named ancestor, bounded by every intervening fork.
+    pub fn shared_ancestor_through(&self, issuer: [u8; 16]) -> Option<u64> {
+        self.ancestors().iter().scan(u64::MAX, |through, ancestor| {
+            *through = (*through).min(ancestor.forked_at);
+            Some((ancestor.database_id, *through))
+        }).find_map(|(ancestor, through)| (ancestor == issuer).then_some(through))
+    }
+
     pub fn birth_edge(&self) -> Option<ForkEdge> { self.index.lineage.birth_edge() }
 
     pub fn check_feed_resume(&self, after: u64) -> Result<()> { self.index.lineage.check_feed_resume(after) }
@@ -989,15 +1009,32 @@ mod tests {
     }
 
     #[test]
+    fn an_ancestor_version_beyond_an_intervening_fork_uses_its_reflection() {
+        let (root, parent, child) = ([1; 16], [2; 16], [3; 16]);
+        let parent_head = DbHead::genesis(parent).with_ancestors(root, 5, &DbHead::genesis(root));
+        let head = DbHead::genesis(child).with_ancestors(parent, 10, &parent_head)
+            .record_lineage_masks(Version(12), &[(root, 9)]);
+        assert_eq!(head.erase_on_history(root, 5), Some(Version(5)));
+        assert_eq!(head.erase_on_history(root, 7), Some(Version(12)));
+        assert_eq!(head.erase_on_history(parent, 7), Some(Version(7)));
+        assert_eq!(head.erase_on_history(child, 7), Some(Version(7)));
+    }
+
+    #[test]
     fn lineage_mask_positions_advance_monotonically_and_require_encoding_fields() {
         let ancestor = [7u8; 16];
         let meta = DbHead::genesis([1; 16])
-            .record_lineage_masks(&[(ancestor, 5)])
-            .record_lineage_masks(&[(ancestor, 3)]);
-        assert_eq!(meta.applied_erase_mask(ancestor), Some(5));
+            .record_lineage_masks(Version(10), &[(ancestor, 5)])
+            .record_lineage_masks(Version(11), &[(ancestor, 3)])
+            .record_lineage_masks(Version(12), &[(ancestor, 7)]);
+        assert_eq!(meta.applied_erase_mask(ancestor), Some(7));
+        assert_eq!(meta.erase_on_history(ancestor, 3), Some(Version(10)));
+        assert_eq!(meta.erase_on_history(ancestor, 6), Some(Version(12)));
+        assert_eq!(meta.erase_on_history(ancestor, 8), None);
 
         let decoded = restored(&meta).unwrap();
-        assert_eq!(decoded.applied_erase_mask(ancestor), Some(5));
+        assert_eq!(decoded.applied_erase_mask(ancestor), Some(7));
+        assert_eq!(decoded.erase_on_history(ancestor, 3), Some(Version(10)));
 
         let erasure = <Erasure as rtdb_value::schema::Schema>::NAME;
         let snapshots = meta.snapshots().unwrap();

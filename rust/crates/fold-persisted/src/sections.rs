@@ -249,6 +249,7 @@ impl Schema for LineageMask {
             erases: self.erases.iter().map(|(database_id, position)| proto::LineageMaskEntry {
                 database_id: Some(database_id.0.to_vec()),
                 position: Some(position.0),
+                reflected_at: None,
             }).collect(),
             rows: self.rows.iter().map(masked_row_to_proto).collect(),
             subjects: self.subjects.iter().map(masked_subject_to_proto).collect(),
@@ -268,6 +269,7 @@ impl TryFrom<proto::LineageMask> for LineageMask {
             return Err(invalid("A lineage mask names at least one ancestor erase"));
         }
         let erases = mask.erases.into_iter().map(|entry| {
+            if entry.reflected_at.is_some() { return Err(invalid("A lineage mask record takes its version from its frame")); }
             let database_id = entry.database_id.and_then(|bytes| bytes.try_into().ok())
                 .map(DatabaseId)
                 .ok_or_else(|| invalid("A lineage mask names its ancestor by 16 bytes"))?;

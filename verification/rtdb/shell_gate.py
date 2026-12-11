@@ -6608,6 +6608,29 @@ class ShellTests(unittest.TestCase):
             "    Ok(owed.into_values().collect())\n}",
             ("    let _ = rebuild_partitions;\n    Ok(owed.into_values().collect())\n}",))
 
+    def test_inherited_erase_reflection_preserves_both_version_lines(self):
+        self.check_rejected_replacements(
+            "fold-subfolds", "fork carries shared state and starts database local subfolds fresh",
+            ".filter(|(_, reflected)| **reflected <= selected.basis.version())",
+            ("", ".filter(|(_, reflected)| **reflected < selected.basis.version())"),
+        )
+        for law, original, mutants in (
+            ("a newly reflected issuer prefix holds its receiving version and lookup selects the first prefix covering the issuer position",
+             "self.applied_lineage_erases.insert((issuer, through), at);",
+             ("self.applied_lineage_erases.insert((issuer, through), Version(through));",)),
+            ("a newly reflected issuer prefix holds its receiving version and lookup selects the first prefix covering the issuer position",
+             ".range((issuer, position)..=(issuer, u64::MAX)).next()",
+             (".range((issuer, position)..=(issuer, u64::MAX)).next_back()",)),
+            ("reflection compaction keeps each issuer's last earlier prefix and every prefix on the retained line",
+             "**at >= floor || baseline.get(issuer) == Some(through)",
+             ("**at >= floor", "**at > floor || baseline.get(issuer) == Some(through)")),
+            ("an issuer position is local only on the common prefix across all intervening forks",
+             "*through = (*through).min(ancestor.forked_at);", ("*through = ancestor.forked_at;",)),
+            ("an issuer position is local only on the common prefix across all intervening forks",
+             "|through| position <= through", ("|_| true", "|through| position < through")),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, mutants)
+
     def test_a_sharded_inherited_mask_corrects_each_owners_text_sources_and_a_born_split_place_publishes(self):
         s = "SHARD-v2 R57 \u00a73.1, R51"
         s1 = "SHARD-v2 R57 \u00a73.1"
@@ -6619,20 +6642,20 @@ class ShellTests(unittest.TestCase):
              "rows, subjects,\n            })?.into_untyped();", ("rows,\n            })?.into_untyped();",)),
             (f"a shard folds an inherited mask's text subjects live through the one owner path ({s})",
              "crate::text_sum::fold_lineage_mask(head, self.shard, global.version.0, &mask, census)?",
-             ("head.clone().with_folded_lineage_mask(&[], census)",)),
+             ("head.clone().with_folded_lineage_mask(global.version, &[], census)",)),
             (f"an exact replay folds an inherited mask's text subjects as the live fold does ({s})",
              "crate::text_sum::fold_lineage_mask(head, own, global.version.0, &mask, census)?",
-             ("head.clone().with_folded_lineage_mask(&[], census)",)),
+             ("head.clone().with_folded_lineage_mask(global.version, &[], census)",)),
             (f"an owner folds an inherited mask through the text sources it holds, then its census, once ({s})",
              "head.meta.with_masked_text(shard.0, rtdb_value::coord::Version(at), &erases, &mask.subjects, floor)?;",
-             ("head.meta.record_lineage_masks(&erases);",)),
+             ("head.meta.record_lineage_masks(rtdb_value::coord::Version(at), &erases);",)),
             (f"an inherited mask of a placed database retires the rows it names from the text sources this owner holds, and keeps the other places' statistics ({s})",
              "|| !admitted || subjects.is_empty() {", ("|| !admitted || true {",)),
             (f"an owner's mask evidence is derived from what it holds and settles once per (decision, owner) ({s})",
              "        if self.owner_corrections_settled(decision.0, owner) { return Ok(self.clone()); }\n", ("",)),
             (f"an owner's mask evidence is derived from what it holds and folds through the owner's corrected path ({s})",
              "        self.with_owner_corrected_lineage_mask(owner, decision, erases, evidence, floor)\n    }\n\n    fn fold_corrected",
-             ("        let _ = evidence;\n        Ok(self.record_lineage_masks(erases))\n    }\n\n    fn fold_corrected",)),
+             ("        let _ = evidence;\n        Ok(self.record_lineage_masks(decision, erases))\n    }\n\n    fn fold_corrected",)),
             (f"the mask record encodes and decodes the subjects the owners retire, each row once ({s})",
              "            subjects: self.subjects.iter().map(masked_subject_to_proto).collect(),\n",
              ("            subjects: Vec::new(),\n",)),

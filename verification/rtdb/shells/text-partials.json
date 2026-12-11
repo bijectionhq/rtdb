@@ -271,7 +271,7 @@
         "rust/crates/fold-persisted/src/history/text_epochs.rs"
       ],
       "require": {
-        "an inherited mask of a placed database retires the rows it names from the text sources this owner holds, and keeps the other places' statistics (SHARD-v2 R57 \u00a73.1, R51)": "if self\\.shard_placement\\(\\)\\.is_absent\\(\\) \\|\\| !admitted \\|\\| subjects\\.is_empty\\(\\) \\{\\s*return Ok\\(self\\.record_lineage_masks\\(erases\\)\\);"
+        "an inherited mask of a placed database retires the rows it names from the text sources this owner holds, and keeps the other places' statistics (SHARD-v2 R57 \u00a73.1, R51)": "if self\\.shard_placement\\(\\)\\.is_absent\\(\\) \\|\\| !admitted \\|\\| subjects\\.is_empty\\(\\) \\{\\s*return Ok\\(self\\.record_lineage_masks\\(decision, erases\\)\\);"
       }
     },
     {

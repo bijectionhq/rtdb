@@ -11,6 +11,8 @@ message Punctured {
 message LineageMaskEntry {
   optional bytes database_id = 1;
   optional uint64 position = 2;
+  // The receiving log's reflection version, present in a fold snapshot.
+  optional uint64 reflected_at = 3;
 }
 
 // The payload-free evidence of one counted row an inherited mask ends, captured at its owner before the mask applied (SHARD-v2 R44).
