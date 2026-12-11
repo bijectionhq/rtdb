@@ -42,8 +42,14 @@ impl RowAddressHistory {
     pub(crate) fn keyed(
         &self, table: &TableRef, place: Iid, range: KeyHashRange, first: Bound<Position>, through: Version,
     ) -> impl Iterator<Item = (Version, &KeyedRowAddress)> {
-        self.keyed.get(table).and_then(|places| places.get(&place)).into_iter()
-            .flat_map(move |postings| postings.read(range, first, (through, [u8::MAX; 32])))
+        self.keyed_windows(table, place, [(range, first)], through)
+    }
+
+    pub(crate) fn keyed_windows(
+        &self, table: &TableRef, place: Iid, windows: impl IntoIterator<Item = (KeyHashRange, Bound<Position>)>, through: Version,
+    ) -> impl Iterator<Item = (Version, &KeyedRowAddress)> {
+        self.keyed.get(table).and_then(|places| places.get(&place))
+            .map(|postings| postings.read_windows(windows, (through, [u8::MAX; 32]))).into_iter().flatten()
             .map(move |(version, receipt)| {
                 let addresses = &self.commits[&version];
                 (version, addresses.keyed_row(receipt).expect("a keyed posting keeps its signed address"))
@@ -159,6 +165,11 @@ mod tests {
         };
         assert_eq!(ids(&history, Bound::Unbounded), [(Version(3), 9), (Version(5), 1)]);
         assert_eq!(ids(&history, Bound::Excluded((Version(3), [9; 32]))), [(Version(5), 1)]);
+        let merged = history.keyed_windows(&table, place, [
+            (KeyHashRange::new(1, 2).unwrap(), Bound::Excluded((Version(3), [9; 32]))),
+            (KeyHashRange::new(16, 17).unwrap(), Bound::Unbounded),
+        ], Version(8)).map(|(at, row)| (at, row.writer_receipt[0])).collect::<Vec<_>>();
+        assert_eq!(merged, [(Version(4), 3), (Version(5), 1)]);
         history.trim_below(Version(4));
         assert_eq!(ids(&history, Bound::Unbounded), [(Version(5), 1)]);
         history.rewind(Version(4));

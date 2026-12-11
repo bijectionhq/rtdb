@@ -46,6 +46,14 @@
     },
     {
       "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "the hosted owner projects only routed receipts from point histories (R74)": "(?s)pub async fn read_keyed_owner_touches.*?point_histories_in\\(head, current, table, by_row\\.keys\\(\\)\\.copied\\(\\), budget\\)\\.await\\?;.*?let selected_receipt = \\|at, key\\| selected\\.contains\\(&EventPosition \\{ at: Version\\(at\\), key \\}\\);.*?project_row_touches\\(.*?&selected_receipt, time_at, &mut touches"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/embedded/src/memory/retention.rs"
       ],
       "require": {

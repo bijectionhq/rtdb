@@ -473,6 +473,10 @@ Keyed pages carry their exclusive cursor as progress and make no whole-place cov
 A lane with unequal constituent frontiers after a merge seeks each hash range at its own cursor before merging the receipts.
 Its history pin covers the least advanced frontier, and the same expiry and warning behavior applies as on ordinary Changes.
 Each hosted typed row event carries a writer receipt with its commit cut and an opaque event key.
+The hosted owner point reader seeks a keyed lane's constituent windows in the owner postings and merges them in original receipt order.
+The certified routing caller supplies the authorized historical owner receipts and the common window bound.
+The reader opens histories by the selected IIDs and runs the ordinary masking, visibility and before-image projection at those receipts.
+Missing images can produce markers under the same signed visibility admission as the unkeyed feed.
 The hosted key uses the event's retained identity and ordinal, independently of any before or after image and the interest that reads it.
 A data.v1 stream can request event pages, which bound both delivered event count and encoded row-group bytes.
 `typed.range-completeness` names the half-open storage-key range of each explicit place and the inclusive version fully delivered under its interest.

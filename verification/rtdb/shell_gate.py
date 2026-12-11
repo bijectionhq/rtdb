@@ -18430,8 +18430,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "change-feed", "hosted redacted events keep the receipt of the writer event without reading its images",
-            "if !request.retains_event(at, receipt) { continue; }\n                if !within_frontier(at, receipt) { continue; }\n                let change = match &event.operation",
-            ("if false { continue; }\n                if !within_frontier(at, receipt) { continue; }\n                let change = match &event.operation",),
+            "if !request.retains_event(at, receipt) { continue; }\n        if !within_frontier(at, receipt) { continue; }\n        let change = match &event.operation",
+            ("if false { continue; }\n        if !within_frontier(at, receipt) { continue; }\n        let change = match &event.operation",),
         )
 
     def test_hosted_erased_images_keep_ordered_writer_receipts(self):
@@ -23209,6 +23209,9 @@ class ShellTests(unittest.TestCase):
             "LaneSlotReplacement { ended, successor }", ("LaneSlotReplacement { ended: None, successor }",))
         self.check_rejected_replacements(shell, "a replacement arms only successors with matching work after their own frontier (R74)",
             "range.contains(hash) && newest > after", ("newest > lane.retained_after()", "range.contains(hash)"))
+        self.check_rejected_replacements(shell, "the hosted owner projects only routed receipts from point histories (R74)",
+            "let selected_receipt = |at, key| selected.contains(&EventPosition { at: Version(at), key });",
+            ("let selected_receipt = |_, _| true;",))
         pin = "a keyed lane must read under a live pin covering its least advanced frontier (R74)"
         self.check_rejected_replacements(shell, pin, "self.held_changes(pin, lane.retained_after(),",
             ("self.held_changes(pin, pin.cursor,",))

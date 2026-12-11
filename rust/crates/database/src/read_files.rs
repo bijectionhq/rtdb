@@ -79,6 +79,13 @@ impl DatabaseFiles {
         self.read_with_limit(head.fold(), &keys, cut, bytes).await.map(PointHistories)
     }
 
+    pub(crate) async fn point_histories_in(
+        &self, head: &CapturedHead, cut: Cut, table: &TableRef, entities: impl IntoIterator<Item = Iid>, budget: &mut ReadBudget,
+    ) -> Result<PointHistories> {
+        let keys = entities.into_iter().map(|iid| ReadKey::Point { table: table.clone(), iid }).collect();
+        persisted::prefetch(head.fold(), &self.0, &keys, cut, &mut budget.0).await.map(PointHistories)
+    }
+
     pub async fn range_histories(
         &self, head: &CapturedHead, cut: Cut, table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)], budget: &mut ReadBudget,
     ) -> Result<RangeHistories> {
