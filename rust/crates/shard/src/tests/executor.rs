@@ -727,7 +727,7 @@ async fn a_claim_basis_a_restore_undid_is_refused_on_another_shard() {
         database.home.raise_commit_ts(census.moment_time());
     }
     assert!(position < undone && undone < at);
-    assert_eq!(writers[1].head().meta.last_restore_marker(), Some(at), "shard 1 records home's restore");
+    assert_eq!(writers[1].head().meta.last_restore_marker(), Some(Version(at)), "shard 1 records home's restore");
 
     claims.hold(database_id, undone, claimed);
     let code = refusal(writers[1].transact(&[claimed_put(b"undone", ONE, on_one)]).await.remove(0));

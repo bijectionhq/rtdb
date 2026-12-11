@@ -1664,6 +1664,7 @@
    "rtdb.shard/reaction-restore-inexact",
    "rtdb.shard/read-empty",
    "rtdb.shard/reader-scope-not-admitted",
+   "rtdb.shard/restore-predecessor",
    "rtdb.shard/restoring",
    "rtdb.shard/root-uncovered",
    "rtdb.shard/root-unlisted",

@@ -292,8 +292,11 @@ impl DbHead {
         self.index.lineage.undone_restore(position)
     }
 
-    pub fn last_restore_marker(&self) -> Option<u64> {
-        self.index.lineage.last_restore_marker()
+    /// The version of the newest `Restored` record this head folded, kept or evicted, or the first mark of a successor's birth
+    /// ([`DbHead::with_succession`]): the predecessor the next `Restored` names (engine audit A9). It is a version of the line,
+    /// never the log position the record lies at, which the retained restore index resolves it to.
+    pub fn last_restore_marker(&self) -> Option<rtdb_value::coord::Version> {
+        self.index.lineage.last_restore_marker().map(rtdb_value::coord::Version)
     }
 
     pub fn surviving_position_at(&self, position: u64, time: Timestamp) -> u64 {
@@ -517,7 +520,7 @@ mod tests {
         let mark = |i: u64| RestoreMark { position: 10 * i + 3, cap: Timestamp(1_000 * i as i64 + 300), at: 10 * i + 10 };
         for i in 0..=MAX_RESTORES as u64 {
             let RestoreMark { position, cap, at } = mark(i);
-            let previous_marker = meta.last_restore_marker();
+            let previous_marker = meta.last_restore_marker().map(|marker| marker.0);
             meta = meta.advance(Cut { basis: Basis::new([1; 16], at - 1), system_time: Timestamp(cap.0 + 600) })?
                 .restored(Restore { position, cap, at, through: at - 1, root: [9; 32], kept: None, scope_change: None, previous_marker })?;
         }
@@ -547,7 +550,7 @@ mod tests {
         let first = at(9, 900).restored(Restore {
             position: 4, cap: Timestamp(400), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
         })?;
-        assert_eq!(first.last_restore_marker(), Some(10));
+        assert_eq!(first.last_restore_marker(), Some(rtdb_value::coord::Version(10)));
         for p in 0..=4 {
             assert!(first.check_not_undone(p).is_ok(), "position {p} at or below cap stays readable");
         }
@@ -569,7 +572,7 @@ mod tests {
         let nested = after_first.restored(Restore {
             position: 2, cap: Timestamp(200), at: 13, through: 12, root: [8; 32], kept: None, scope_change: None, previous_marker: Some(10),
         })?;
-        assert_eq!(nested.last_restore_marker(), Some(13));
+        assert_eq!(nested.last_restore_marker(), Some(rtdb_value::coord::Version(13)));
         assert_eq!(nested.lineage().restores()[0].previous_marker, None);
         assert_eq!(nested.lineage().restores()[1].previous_marker, Some(10));
         for p in 0..=2 {

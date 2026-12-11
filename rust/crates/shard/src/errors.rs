@@ -97,6 +97,11 @@ pub const SHARD_ROOT_UNLISTED: Code = Code::new("rtdb.shard/root-unlisted", Kind
 /// Home's root of roots lists no root of an owner that covers the version a restore, a fork or a declared loss needs, within the
 /// caller's patience (SHARD-v2 R60 S3): the flush home owes the owner stays posted, and the caller asks again.
 pub const SHARD_ROOT_UNCOVERED: Code = Code::new("rtdb.shard/root-uncovered", Kind::Busy(BusyKind::Busy));
+/// A restore in place of a database of shards whose predecessor does not stand (SHARD-v2 R60 §4, L6, engine audit A9): the newest
+/// restore home's head folded resolves to no authenticated `Restored` opening at its own home LSN, nor to the first mark of a
+/// successor's birth, or home's head folded another restore after the predecessor was authenticated. Refused before the record is
+/// begun; a repeat authenticates the predecessor again.
+pub const RESTORE_PREDECESSOR: Code = Code::new("rtdb.shard/restore-predecessor", Kind::Busy(BusyKind::Busy));
 /// The seat of an owner did not append and acknowledge a staging edit home posted it within the wait (SHARD-v2 R37): the edit stays
 /// posted, and the caller repeats the verb, which rebuilds its edit from the owner's durable head.
 pub const STAGING_UNDELIVERED: Code = Code::new("rtdb.shard/staging-undelivered", Kind::Busy(BusyKind::Busy));

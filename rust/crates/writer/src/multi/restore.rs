@@ -137,14 +137,14 @@ impl Forks<'_> {
                 position, cap: point.cap, at: at_version.0, through: point.at, root: point.root,
                 kept: kept.as_ref().map(|kept| rtdb_fold_persisted::history::KeptFork { child: kept.child.0, name: kept.name.clone() }),
                 scope_change: None,
-                previous_marker,
+                previous_marker: previous_marker.map(|marker| marker.0),
             };
             let time = self.database.commit_time().await?;
             let census = point.head.census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
             let digest = self.database.persist_census_snapshot(writer_epoch, at_lsn.0, &census).await?;
             let restored_section = rtdb_history::lineage::Restored {
                 cap: point.cap.0, position: rtdb_value::coord::Version(position), at: rtdb_value::coord::Lsn(point.at), root: point.root, kept: kept.clone(), scope_change: None,
-                previous_marker: previous_marker.map(rtdb_value::coord::Version),
+                previous_marker,
             };
             let census_section = rtdb_fold_persisted::sections::CensusSnapshot {
                 entries: vec![rtdb_fold_persisted::sections::PersistedCensus {
@@ -352,7 +352,7 @@ impl Forks<'_> {
                 let restore = Restore {
                     position: to.position, cap: cap_time, at: version.0, through: parked.root_publish.through.0, root: parked.root_publish.root,
                     kept: None, scope_change: Some(record_scope.clone()),
-                    previous_marker,
+                    previous_marker: previous_marker.map(|marker| marker.0),
                 };
                 let fence = match self.database.options.census_fence_reader.as_ref() {
                     Some(reader) => reader
@@ -369,7 +369,7 @@ impl Forks<'_> {
                 let restored_section = rtdb_history::lineage::Restored {
                     cap: cap_time.0, position: rtdb_value::coord::Version(to.position), at: parked.root_publish.through,
                     root: parked.root_publish.root, kept: None, scope_change: Some(record_scope),
-                    previous_marker: previous_marker.map(rtdb_value::coord::Version),
+                    previous_marker,
                 };
                 let census_section = rtdb_fold_persisted::sections::CensusSnapshot {
                     entries: vec![rtdb_fold_persisted::sections::PersistedCensus {
@@ -399,7 +399,7 @@ impl Forks<'_> {
             return Err(invalid_restore());
         };
         if !frame.masking || position.0 != to.position || through != parked.root_publish.through || root != parked.root_publish.root
-            || previous_marker.map(|marker| marker.0) != expected_previous
+            || previous_marker != expected_previous
             || bound.database != scope.database || bound.retry_digest != retry || bound.predecessor_epoch != scope.predecessor_epoch
             || bound.successor_epoch != scope.successor_epoch || bound.pool != scope.pool || bound.cell != scope.cell
             || to.time_micros.is_some_and(|time| Some(time) != bound.cut_time_micros)

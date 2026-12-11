@@ -55,6 +55,24 @@
       "require": {
         "SealsAfter checks undone intervals in the signed endpoint version": "if frame\\.position\\(\\)\\? != boundary \\|\\| !frame\\.witness\\.genesis\\.db\\.same_database\\(&log\\.db\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+if let Some\\(mark\\) = observed\\.undone_restore\\(&log\\.db, frame\\.version\\(\\)\\?\\)\\.map_err\\(log_error\\)\\? \\{"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded/restore.rs"
+      ],
+      "require": {
+        "a sharded Restored names the predecessor its restore authenticated, as a version of home's line (SHARD-v2 R60 §4, L6)": "let previous_marker = home_head\\.meta\\.last_restore_marker\\(\\);\\s+require_predecessor\\(previous_marker, context\\.predecessor\\)\\?;[\\s\\S]*?let section = rtdb_history::lineage::Restored \\{[\\s\\S]*?scope_change: None, previous_marker,\\s+\\};",
+        "a predecessor other than the authenticated one is refused before the record (SHARD-v2 R60 §4, L6)": "pub\\(crate\\) fn require_predecessor\\(folded: Option<Version>, authenticated: Option<Version>\\) -> Result<\\(\\)> \\{\\s+if folded != authenticated \\{\\s+return Err\\(Anomaly::from_code\\(crate::errors::RESTORE_PREDECESSOR,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "a sharded restore's predecessor resolves through the restore index to its signed opening, or is the successor's birth mark (SHARD-v2 R60 §4, L6, engine audit A9)": "if head\\.meta\\.birth_succession\\(\\) == Some\\(marker\\) \\{\\s+return Ok\\(Some\\(marker\\)\\);\\s+\\}[\\s\\S]*?if rtdb_unit_store::receipt_seals::restore_marker\\(store\\.as_ref\\(\\), &domain, &db, marker\\)\\.await\\?\\.is_some\\(\\) \\{\\s+return Ok\\(Some\\(marker\\)\\);\\s+\\}[\\s\\S]*?core\\.forks\\(\\)\\.publish_restore_marker\\(lsn\\)\\.await\\?;\\s+match rtdb_unit_store::receipt_seals::restore_marker\\(store\\.as_ref\\(\\), &domain, &db, marker\\)\\.await\\? \\{\\s+Some\\(_\\) => Ok\\(Some\\(marker\\)\\),\\s+None => Err\\(unresolved\\(\\)\\),\\s+\\}",
+        "the restore context carries the authenticated predecessor (SHARD-v2 R60 §4, L6)": "let predecessor = restore_predecessor\\(core, &publication\\)\\.await\\?;[\\s\\S]*?commit_time: core\\.commit_time\\(\\)\\.await\\?,\\s+predecessor,\\s+\\}\\)"
+      }
     }
   ]
 }

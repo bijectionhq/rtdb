@@ -163,6 +163,43 @@ async fn a_restore_of_a_database_of_shards_publishes_its_marker_and_advances_the
     assert!(before.is_none_or(|before| after > before), "the incarnation's low word advances");
 }
 
+/// SHARD-v2 R60 §4, L6, engine audit A9 (UNRUN; fixture as the test above, a definition undone by each restore): the second restore
+/// of a database of shards names the first's `Restored` by its version on home's line, never by the home LSN its frame lies at, and
+/// the signed opening of each binds its own version and LSN, so a chain reader resolves the predecessor through the restore index.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_restore_of_shards_names_the_first_restored_version_as_its_predecessor() {
+    let clock = Arc::new(AtomicI64::new(100));
+    let (cell, writer, defined) = flushed(&clock).await;
+    writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), second_quarter()).await.unwrap();
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let undone = |name: &str| adapter::Mutation::Define(TableDef {
+        table: TableName::new("app", name).unwrap(),
+        columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+        indexes: Vec::new(), valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
+    });
+    let observer = cell.logs().observer(DATABASE);
+    let mut markers = Vec::new();
+    for (round, name) in [(0_u8, "first"), (1, "second")] {
+        clock.store(300 + i64::from(round) * 100, Ordering::SeqCst);
+        writer.adapter_submit(
+            epoch, [6 + round; 32],
+            adapter::Submit { database_id, retry_key: vec![3 + round; 16], guards: vec![], ops: vec![undone(name)], alternative: None, within: None },
+            adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+        ).await.unwrap();
+        writer.restore_to(defined, None).await.expect("a restore of a database of shards runs through its runtime");
+        let observed = observer.observe_head().await.unwrap();
+        markers.push(observed.last_restore(&observer.db).unwrap().expect("each restore of shards publishes its marker"));
+    }
+    let (first, second) = (&markers[0], &markers[1]);
+    assert_eq!(first.previous_marker(), None);
+    assert_eq!(second.previous_marker(), Some(first.marker_version()), "the predecessor is the first restore's version");
+    assert!(second.marker_version() > first.marker_version() && second.marker_position() > first.marker_position());
+    let head = writer.applied_head().await.unwrap();
+    assert_eq!(head.meta.last_restore_marker(), Some(second.marker_version()), "home's head folds the marker by its version");
+}
+
 /// SHARD-v2 R60 §2 L1–L6, S4, S7, round 54 (UNRUN; fixture guessed: replacing the keepers leaves the shard database's segment
 /// without a quorum, which a declared loss requires, while home's writer reseats; the evidence names the replaced keepers): an owner
 /// declared lost while home survives restores the whole database in place to the loss's cut, its successor continues the shard

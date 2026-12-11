@@ -5184,6 +5184,25 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("restore-scales", law, original, (replacement,))
 
+    def test_a_sharded_restore_names_its_authenticated_predecessor_by_version(self):
+        """SHARD-v2 R60 §4, L6, engine audit A9: a restore of shards names the newest restore home folded, by its version, only once it
+        resolves through the restore index to its signed opening or is the successor's birth mark."""
+        named = "a sharded Restored names the predecessor its restore authenticated, as a version of home's line (SHARD-v2 R60 §4, L6)"
+        refused = "a predecessor other than the authenticated one is refused before the record (SHARD-v2 R60 §4, L6)"
+        resolved = ("a sharded restore's predecessor resolves through the restore index to its signed opening, or is the successor's "
+                    "birth mark (SHARD-v2 R60 §4, L6, engine audit A9)")
+        carried = "the restore context carries the authenticated predecessor (SHARD-v2 R60 §4, L6)"
+        for law, original, replacement in (
+            (named, "        require_predecessor(previous_marker, context.predecessor)?;\n", ""),
+            (named, "            scope_change: None, previous_marker,\n",
+             "            scope_change: None, previous_marker: previous_marker.map(|marker| Version(marker.0.saturating_add(1))),\n"),
+            (refused, "    if folded != authenticated {", "    if folded.is_some() && authenticated.is_none() {"),
+            (resolved, "    if head.meta.birth_succession() == Some(marker) {", "    if head.meta.birth_succession().is_some() {"),
+            (resolved, "        Some(_) => Ok(Some(marker)),\n        None => Err(unresolved()),", "        Some(_) | None => Ok(Some(marker)),"),
+            (carried, "        predecessor,\n    })", "        predecessor: head_marker,\n    })"),
+        ):
+            self.check_rejected_replacements("restore-scales", law, original, (replacement,))
+
     def test_a_restore_chain_page_is_linked_from_its_start_to_an_authenticated_end(self):
         shell = "restore-chain"
         for law, original, replacement in (

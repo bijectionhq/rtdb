@@ -52,6 +52,13 @@ pub(crate) struct RestoreContext {
     pub store: Arc<UnitStore>,
     /// The writer's commit time: the census moments of the restored head start at or above it.
     pub commit_time: Timestamp,
+    /// The predecessor the `Restored` names (SHARD-v2 R60 §4, L6, engine audit A9): the version of the newest restore home's head
+    /// folded, authenticated before the record names it, through the retained restore index to its signed opening at its own home
+    /// LSN, or as the first mark of a successor's birth, which no `Restored` frame holds ([`DbHead::birth_succession`]). A version
+    /// of home's line, never the log position its frame lies at. `None` where home folded no restore.
+    ///
+    /// [`DbHead::birth_succession`]: rtdb_fold_persisted::history::DbHead::birth_succession
+    pub predecessor: Option<Version>,
 }
 
 /// What a restore in place of a database of shards did (SHARD-v2 R60 §4, L6, S7): what [`rtdb_writer::Forks::restore_to`] answers at
@@ -153,6 +160,18 @@ pub(crate) async fn snap_ties(
         return Ok(cut);
     }
     Ok(line_batch_at(heads, buffers, Timestamp(time.0 - 1)).await?.map_or(cut, |below| below.min(cut)))
+}
+
+/// Refuses [`RESTORE_PREDECESSOR`](crate::errors::RESTORE_PREDECESSOR) a `Restored` whose predecessor, `folded`, the version of the
+/// newest restore home's head folded, is not `authenticated`, the one the restore authenticated on the version line before its pause
+/// (SHARD-v2 R60 §4, L6, engine audit A9): the record names the immediately preceding committed `Restored`, or the successor's birth
+/// mark, as a version, and only one a reader of the chain can follow.
+pub(crate) fn require_predecessor(folded: Option<Version>, authenticated: Option<Version>) -> Result<()> {
+    if folded != authenticated {
+        return Err(Anomaly::from_code(crate::errors::RESTORE_PREDECESSOR,
+            "Home's head folded another restore than the predecessor its restore authenticated; restore again"));
+    }
+    Ok(())
 }
 
 /// `position` moved below every earlier restore whose undone interval holds it, as a cut at N = 1 is ([`DbHead::restores`]).
@@ -327,12 +346,14 @@ impl Sharded {
         causes: Vec<Cause>, lost: &[ShardId], kept: Option<rtdb_history::lineage::KeptFork>,
     ) -> Result<RestoredShards> {
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        // 4. The record, with every owner's census at the cut.
+        // 4. The record, with every owner's census at the cut. Its predecessor is the restore home's head folded last, which the
+        // context authenticated on the version line before the pause: a head that folded another since names no predecessor here.
         let previous_marker = home_head.meta.last_restore_marker();
+        require_predecessor(previous_marker, context.predecessor)?;
         let restore: rtdb_fold_persisted::history::RestoreRecord = rtdb_fold_persisted::history::Restore {
             position: cut.0, cap, at: 0, through: home_root.through.0, root: home_root.root.digest,
             kept: kept.as_ref().map(|kept| rtdb_fold_persisted::history::KeptFork { child: kept.child.0, name: kept.name.clone() }),
-            scope_change: None, previous_marker,
+            scope_change: None, previous_marker: previous_marker.map(|marker| marker.0),
         };
         let moments = heads.iter().fold(context.commit_time, |at, (_, head)| at.max(head.meta.census_fold().moment_time()));
         let mut census = Vec::with_capacity(heads.len());
@@ -350,7 +371,7 @@ impl Sharded {
         context.publication.keys.publish().await?;
         let section = rtdb_history::lineage::Restored {
             cap: cap.0, position: cut, at: rtdb_value::coord::Lsn(home_root.through.0), root: home_root.root.digest, kept: kept.clone(),
-            scope_change: None, previous_marker: previous_marker.map(Version),
+            scope_change: None, previous_marker,
         };
         // S7: why the restore happened, and the owners with a write above the cut, beside the `Restored` it explains.
         let mut undone_owners: Vec<u32> = heads.iter().filter(|(_, head)| head.cut().basis.position() > cut.0).map(|(shard, _)| shard.0)
@@ -388,5 +409,19 @@ impl Sharded {
             undone: Some((cut, bound.through, undone_owners)),
             causes,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_restore_names_only_the_predecessor_it_authenticated_on_the_version_line() {
+        assert!(require_predecessor(None, None).is_ok(), "a first restore names none");
+        assert!(require_predecessor(Some(Version(52)), Some(Version(52))).is_ok());
+        for (folded, authenticated) in [(Some(Version(52)), None), (None, Some(Version(52))), (Some(Version(60)), Some(Version(52)))] {
+            assert_eq!(require_predecessor(folded, authenticated).unwrap_err().code, crate::errors::RESTORE_PREDECESSOR);
+        }
     }
 }

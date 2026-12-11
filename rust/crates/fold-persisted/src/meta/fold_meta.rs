@@ -1203,7 +1203,7 @@ mod tests {
         assert!(shard.check_not_undone(6).is_ok(), "nothing is undone before the restore");
         let restored = shard.restored_global_replica(restore(9, None))?;
         assert_eq!(restored.head(), cut(2), "the shard's own cut stays");
-        assert_eq!(restored.last_restore_marker(), Some(9));
+        assert_eq!(restored.last_restore_marker(), Some(rtdb_value::coord::Version(9)));
         for position in [1, 2, 4, 9, 10] {
             assert!(restored.check_not_undone(position).is_ok(), "{position} is not undone");
         }
@@ -1213,7 +1213,7 @@ mod tests {
         // The shard's next restore, in place once it wrote after the cap, chains to home's as home's does.
         let wrote = restored.advance(cut(10))?;
         assert_eq!(wrote.restored(restore(12, None)).unwrap_err().code.name, "rtdb/restore-chain");
-        assert_eq!(wrote.restored(restore(12, Some(9)))?.last_restore_marker(), Some(12));
+        assert_eq!(wrote.restored(restore(12, Some(9)))?.last_restore_marker(), Some(rtdb_value::coord::Version(12)));
         Ok(())
     }
 }
