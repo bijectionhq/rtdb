@@ -1,0 +1,62 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/home/flush_mail.rs"
+      ],
+      "require": {
+        "a seat pulls the flush home owes it only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R60 S3, R4, V9)": "pub\\s*fn\\s*flush_work\\(\\&self,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64\\)\\s*\\->\\s*Result<Option<Version>>\\s*\\{\\s*self\\.require_seat\\(shard,\\s*epoch\\)\\?;",
+        "an owner owes one flush, the highest posted: a lower due is implied by it (SHARD-v2 R60 S3)": "\\*held\\s*=\\s*\\(\\*held\\)\\.max\\(through\\);",
+        "a due is settled only by a listed root that covers it, and a due raised since stays owed (SHARD-v2 R60 S3)": "if\\s*owed\\.get\\(\\&shard\\)\\.is_some_and\\(\\|through\\|\\s*\\*through\\s*<=\\s*covered\\)\\s*\\{\\s*owed\\.remove\\(\\&shard\\);\\s*\\}",
+        "a listed root covers a version it reaches, or one its owner's stream holds nothing above it through and can land nothing below (SHARD-v2 R60 S3, V5)": "frontier\\s*>=\\s*through\\s*\\|\\|\\s*\\(shard\\s*!=\\s*ShardId::HOME\\s*\\&\\&\\s*self\\.streams\\.get\\(\\&shard\\)\\.is_none_or\\(\\|head\\|\\s*\\*head\\s*<=\\s*frontier\\)\\s*\\&\\&\\s*Home::complete_in\\(self,\\s*shard,\\s*through\\)\\)",
+        "a posted flush wakes the seats that pull it and the flush pipeline of the writers home runs (SHARD-v2 R60 S3)": "self\\.flush_mail\\.post\\(shard,\\s*through\\);\\s*self\\.pushed\\.send_modify\\(\\|count\\|\\s*\\*count\\s*=\\s*count\\.wrapping_add\\(1\\)\\);\\s*self\\.roots_due\\.notify_one\\(\\);",
+        "a wait for a covering root is refused Busy once its patience passes, never answered as covered (SHARD-v2 R60 S3, A2)": "tokio::time::timeout\\(patience,\\s*covered\\)\\.await\\.map_err\\(\\|_\\|\\s*uncovered\\(shard,\\s*frontier\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/errors.rs"
+      ],
+      "require": {
+        "a root that does not cover the version yet is a Busy refusal (SHARD-v2 R60 S3)": "pub\\s*const\\s*SHARD_ROOT_UNCOVERED:\\s*Code\\s*=\\s*Code::new\\(\"rtdb\\.shard/root\\-uncovered\",\\s*Kind::Busy\\(BusyKind::Busy\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home/own.rs"
+      ],
+      "require": {
+        "a root of roots listed wakes the waits for a covering root (SHARD-v2 R60 S3)": "\\*entry\\s*=\\s*\\(\\*entry\\)\\.max\\(key\\);\\s*\\}\\s*\\}\\s*self\\.flush_mail\\.rooted\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/seated.rs"
+      ],
+      "require": {
+        "a seat pulls the flush home owes it on start and at every wake (SHARD-v2 R60 S3)": "let\\s*mut\\s*flush_due\\s*=\\s*flushing\\.is_some\\(\\);",
+        "a seat pulls the flush home owes it on start and at every wake (SHARD-v2 R60 S3) [wake]": "scope_due\\s*=\\s*scope\\.is_some\\(\\);\\s*flush_due\\s*=\\s*flushing\\.is_some\\(\\);",
+        "a seat pulls the flush home owes it on start and at every wake (SHARD-v2 R60 S3) [delivery]": "if\\s*let\\s*\\(true,\\s*Some\\(flushing\\)\\)\\s*=\\s*\\(flush_due,\\s*flushing\\.as_ref\\(\\)\\)\\s*\\{\\s*flush_due\\s*=\\s*deliver_flush\\(\\&mut\\s*writer,\\s*home\\.as_ref\\(\\),\\s*flushing\\)\\.await\\.is_err\\(\\);\\s*\\}",
+        "a seat folds what home appended before it flushes, and publishes a new root unless its listed root holds all it applied (SHARD-v2 R60 S3)": "writer\\.catch_up\\(\\)\\.await\\?;\\s*let\\s*reach\\s*=\\s*writer\\.last_frame\\(\\)\\.map_or\\(writer\\.applied_through\\(\\),\\s*\\|\\(version,\\s*_\\)\\|\\s*version\\.max\\(writer\\.applied_through\\(\\)\\)\\);\\s*match\\s*flushing\\.flush\\.listed\\.at\\(epoch\\)\\.filter\\(\\|root\\|\\s*root\\.frontier\\s*>=\\s*reach\\)\\s*\\{\\s*Some\\(root\\)\\s*=>\\s*home\\.publish_shard_root\\(shard,\\s*epoch,\\s*root\\)\\.await\\.map\\(drop\\),\\s*None\\s*=>\\s*flushing\\.publish\\(writer\\)\\.await,\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "the flush pipeline flushes every writer it runs that home owes a flush and that applied what its root does not hold (SHARD-v2 R60 S3)": "for\\s*shard\\s*in\\s*owed\\s*\\{\\s*if\\s*!due\\.contains\\(\\&shard\\)\\s*\\&\\&\\s*self\\.unrooted\\(shard\\)\\s*\\{\\s*due\\.push\\(shard\\);\\s*\\}\\s*\\}",
+        "home's own root, durable once the pipeline published it, answers a flush home owes itself (SHARD-v2 R60 S3)": "let\\s*root\\s*=\\s*self\\.publish\\(\\)\\.await\\?;\\s*//\\s*Home's\\s*own\\s*root,\\s*durable\\s*now,\\s*answers\\s*a\\s*flush\\s*home\\s*owes\\s*itself\\s*\\(SHARD\\-v2\\s*R60\\s*S3\\)\\.\\s*self\\.home\\.roots_listed\\(std::slice::from_ref\\(\\&root\\)\\);\\s*Ok\\(Some\\(root\\)\\)",
+        "home's durable root of roots seeds what it lists at the runtime's start (SHARD-v2 R60 S3)": "home\\.roots_listed\\(home_head\\.catalog\\(\\)\\.shard_roots\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/service.rs"
+      ],
+      "require": {
+        "only a shard's own writer pulls its flush over the wire (SHARD-v2 R60 S3)": "async\\s*fn\\s*flush_work\\(endpoint:\\s*Arc<HomeEndpoint>,\\s*role:\\s*CallerRole,\\s*q:\\s*pb::FlushWorkRequest\\)\\s*\\->\\s*Result<pb::FlushWorkReply>\\s*\\{\\s*role\\.owns\\(q\\.shard\\)\\?;"
+      }
+    }
+  ]
+}

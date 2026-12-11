@@ -17,7 +17,7 @@
         "rust/crates/shard/src/home.rs"
       ],
       "require": {
-        "completeness checks the lost appends": "&&\\s*!Self::below_lost_lease\\(&state,\\s*shard,\\s*v\\)\\s*&&\\s*!state\\.own\\.lost_through\\(shard,\\s*v\\)\\s*\\}[\\s\\S]*?if\\s+Self::below_lost_lease\\(&state,\\s*shard,\\s*through\\)\\s*\\|\\|\\s*state\\.own\\.lost_through\\(shard,\\s*through\\)\\s*\\{\\s*return\\s+Ok\\(false\\);\\s*\\}"
+        "completeness checks the lost appends": "&&\\s*!Self::below_lost_lease\\(&?state,\\s*shard,\\s*v\\)\\s*&&\\s*!state\\.own\\.lost_through\\(shard,\\s*v\\)\\s*\\}[\\s\\S]*?if\\s+Self::below_lost_lease\\(&state,\\s*shard,\\s*through\\)\\s*\\|\\|\\s*state\\.own\\.lost_through\\(shard,\\s*through\\)\\s*\\{\\s*return\\s+Ok\\(false\\);\\s*\\}"
       }
     },
     {

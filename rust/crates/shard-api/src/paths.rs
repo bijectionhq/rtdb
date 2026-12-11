@@ -45,6 +45,7 @@ pub const STAGING_WORK: &str = "/rtdb.shard.v1.ShardPort/StagingWork";
 pub const STAGING_DONE: &str = "/rtdb.shard.v1.ShardPort/StagingDone";
 pub const SCOPE_WORK: &str = "/rtdb.shard.v1.ShardPort/ScopeWork";
 pub const SCOPE_DONE: &str = "/rtdb.shard.v1.ShardPort/ScopeDone";
+pub const FLUSH_WORK: &str = "/rtdb.shard.v1.ShardPort/FlushWork";
 
 /// The calls a follower or a feed on a pool node may make: reads of home, the on-demand Mark and registration, and the read
 /// lease that holds a cut's retention on the shards it reads, the one system time of its version line (SHARD-v2 ix-interface 2) and the

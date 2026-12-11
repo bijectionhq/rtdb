@@ -5582,7 +5582,7 @@ class ShellTests(unittest.TestCase):
              "        if self.is_sharded() {\n            self.erasure_work().refresh_ledgers_now().await?;\n            self.resolve_family_before_flush().await?;\n        }\n        let mut sharded = self.take_plane()",
              "        let mut sharded = self.sharded.take()"),
             ("a shard's rows are frozen over writers at rest, so no resolution lands between its freeze and its fold",
-             "        self.rest().await?;\n        for shard in due.into_iter()", "        for shard in due.into_iter()"),
+             "        self.rest().await?;\n        for shard in owed {", "        for shard in owed {"),
             ("a shard's rows are frozen over writers at rest, so no resolution lands between its freeze and its fold",
              "    pub async fn flush_all(&mut self) -> Result<ShardRoot> {\n        self.rest().await?;\n", "    pub async fn flush_all(&mut self) -> Result<ShardRoot> {\n"),
             (rooted, "            self.erasure_work().masked_under(&mark);\n", "            let _ = mark;\n"),
@@ -7609,7 +7609,7 @@ class ShellTests(unittest.TestCase):
             ("a seat pulls the jobs home owes it on start and at every wake, and asks again after a failed run (SHARD-v2 R56) [wake]",
              "staging_due = true;\n                    scope_due = scope.is_some();", ("staging_due = true;",)),
             ("a seat pulls the jobs home owes it on start and at every wake, and asks again after a failed run (SHARD-v2 R56) [retry]",
-             "if staging_due || scope_due => {}", ("if staging_due => {}",)),
+             "if staging_due || scope_due || flush_due => {}", ("if staging_due || flush_due => {}",)),
             ("a job of an unknown kind is refused off the wire, never defaulted (SHARD-v2 R56)",
              '        _ => return Err(malformed("scoped-erase job")),', ('        _ => OwedScope::FreezeClear,',)),
             ("a report off the wire names its job (SHARD-v2 R56)",
@@ -19160,6 +19160,48 @@ class ShellTests(unittest.TestCase):
             ("a flush remembers the root whose image it keeps, so the next root retires it (SHARD-v2 §2, K11)",
              "self.lock().insert(shard, (root, image));",
              ("self.lock().insert(shard, (ObjectRef { digest: [0; 32], ..root }, image));",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_home_s_flush_mail_is_pulled_by_its_seat_and_answered_by_a_covering_root(self):
+        # SHARD-v2 R60 S3: home owes an owner FlushThrough{c}; a seat pulls it under its epoch and answers it with the root it
+        # publishes, a writer home runs is flushed by the pipeline, and the due is settled only once a listed root covers c.
+        shell = "flush-mail"
+        for law, original, mutants in (
+            ("a seat pulls the flush home owes it only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R60 S3, R4, V9)",
+             "        self.require_seat(shard, epoch)?;\n        Ok(self.flush_owed(shard))", ("        Ok(self.flush_owed(shard))",)),
+            ("an owner owes one flush, the highest posted: a lower due is implied by it (SHARD-v2 R60 S3)",
+             "*held = (*held).max(through);", ("*held = through;",)),
+            ("a due is settled only by a listed root that covers it, and a due raised since stays owed (SHARD-v2 R60 S3)",
+             "is_some_and(|through| *through <= covered)", ("is_some()",)),
+            ("a listed root covers a version it reaches, or one its owner's stream holds nothing above it through and can land nothing below (SHARD-v2 R60 S3, V5)",
+             "&& Home::complete_in(self, shard, through))", (")",)),
+            ("a posted flush wakes the seats that pull it and the flush pipeline of the writers home runs (SHARD-v2 R60 S3)",
+             "        self.roots_due.notify_one();\n    }\n\n    /// The flush `shard`'s seat", ("    }\n\n    /// The flush `shard`'s seat",)),
+            ("a wait for a covering root is refused Busy once its patience passes, never answered as covered (SHARD-v2 R60 S3, A2)",
+             ".map_err(|_| uncovered(shard, frontier))", (".or(Ok(()))",)),
+            ("a root that does not cover the version yet is a Busy refusal (SHARD-v2 R60 S3)",
+             '"rtdb.shard/root-uncovered", Kind::Busy(BusyKind::Busy)', ('"rtdb.shard/root-uncovered", Kind::Fault(FaultKind::Internal)',)),
+            ("a root of roots listed wakes the waits for a covering root (SHARD-v2 R60 S3)",
+             "        self.flush_mail.rooted();\n", ("",)),
+            ("a seat pulls the flush home owes it on start and at every wake (SHARD-v2 R60 S3)",
+             "let mut flush_due = flushing.is_some();", ("let mut flush_due = false;",)),
+            ("a seat pulls the flush home owes it on start and at every wake (SHARD-v2 R60 S3) [wake]",
+             "                    flush_due = flushing.is_some();\n", ("",)),
+            ("a seat pulls the flush home owes it on start and at every wake (SHARD-v2 R60 S3) [delivery]",
+             "flush_due = deliver_flush(&mut writer, home.as_ref(), flushing).await.is_err();",
+             ("flush_due = false;",)),
+            ("a seat folds what home appended before it flushes, and publishes a new root unless its listed root holds all it applied (SHARD-v2 R60 S3)",
+             ".filter(|root| root.frontier >= reach)", (".filter(|_| true)",)),
+            ("the flush pipeline flushes every writer it runs that home owes a flush and that applied what its root does not hold (SHARD-v2 R60 S3)",
+             "            if !due.contains(&shard) && self.unrooted(shard) {\n                due.push(shard);\n            }\n",
+             ("            let _ = shard;\n",)),
+            ("home's own root, durable once the pipeline published it, answers a flush home owes itself (SHARD-v2 R60 S3)",
+             "        self.home.roots_listed(std::slice::from_ref(&root));\n", ("",)),
+            ("home's durable root of roots seeds what it lists at the runtime's start (SHARD-v2 R60 S3)",
+             "        home.roots_listed(home_head.catalog().shard_roots());\n", ("",)),
+            ("only a shard's own writer pulls its flush over the wire (SHARD-v2 R60 S3)",
+             "    role.owns(q.shard)?;\n    let through = endpoint.flush_work(", ("    let through = endpoint.flush_work(",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

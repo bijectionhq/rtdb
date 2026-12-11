@@ -175,14 +175,18 @@ impl Home {
         state.own.published.iter().any(|(shard, root)| state.own.listed.get(shard).is_none_or(|listed| *listed < (root.frontier, root.through)))
     }
 
-    /// Records that home's root of roots, durable now, lists `roots`: a published root at or below one of them is listed.
+    /// Records that home's root of roots, durable now, lists `roots`: a published root at or below one of them is listed, and a
+    /// flush home owes an owner is settled once its listed root covers the due ([`Home::flush_owed`], SHARD-v2 R60 S3).
     pub fn roots_listed(&self, roots: &[ShardRoot]) {
-        let mut state = self.lock();
-        for root in roots {
-            let key = (root.frontier, root.through);
-            let entry = state.own.listed.entry(root.shard).or_insert(key);
-            *entry = (*entry).max(key);
+        {
+            let mut state = self.lock();
+            for root in roots {
+                let key = (root.frontier, root.through);
+                let entry = state.own.listed.entry(root.shard).or_insert(key);
+                *entry = (*entry).max(key);
+            }
         }
+        self.flush_mail.rooted();
     }
 
     /// Forgets `shard`'s published root: its root left the root of roots with the shard (a merge).

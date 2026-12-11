@@ -664,6 +664,22 @@ message ScopeDoneRequest {
   repeated ScopeJobReport reports = 3;
 }
 
+// SHARD-v2 R60 S3, additive: the flush mail. Home owes an owner seated on another node a FlushThrough{c} when a restore, a
+// fork, a declared loss or the age-bounded flush (F2) needs that owner's durable root to cover version c. The seat pulls it
+// (home never calls a seat), flushes its writer and publishes the root with PublishShardRoot, which answers the mail: home
+// settles it once its root of roots lists a root of the shard that covers c. One due per shard, a higher c supersedes, so a
+// pull repeated after a lost reply is the same answer, and a flush repeated publishes a root at least as new.
+message FlushWorkRequest {
+  uint32 shard = 1;
+  uint64 epoch = 2;
+}
+
+// through: the version the shard's durable root must cover; absent where home owes the shard no flush.
+message FlushWorkReply {
+  optional uint64 through = 1;
+  rtdb.error.v1.Error error = 15;
+}
+
 service ShardPort {
   rpc Grant(GrantRequest) returns (GrantReply);
   rpc GrantBatch(GrantBatchRequest) returns (GrantBatchReply);
@@ -713,4 +729,6 @@ service ShardPort {
   // SHARD-v2 section 5.1 R56: the scope mail. Additive.
   rpc ScopeWork(ScopeWorkRequest) returns (ScopeWorkReply);
   rpc ScopeDone(ScopeDoneRequest) returns (Done);
+  // SHARD-v2 R60 S3: the flush mail, answered by PublishShardRoot. Additive.
+  rpc FlushWork(FlushWorkRequest) returns (FlushWorkReply);
 }

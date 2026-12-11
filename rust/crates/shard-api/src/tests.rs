@@ -453,3 +453,17 @@ async fn only_a_shard_pulls_its_own_scope_jobs_and_a_stale_epoch_is_refused() {
     assert!(is_stale(&writer.scope_work(ShardId(1), 1).await.unwrap_err()), "home's placement seats no writer of shard 1 at epoch 1");
     assert!(is_stale(&writer.scope_done(ShardId(1), 1, Vec::new()).await.unwrap_err()));
 }
+
+/// `rtdb.shard.v1.FlushWork` (additive, SHARD-v2 R60 S3): only the writer of a shard pulls the flush home owes it, and home refuses
+/// a seat at an epoch its placement does not hold, `stale`, in-band and definite. The publication of the root is the answer, so
+/// there is no `FlushDone`. (Unrun.)
+#[tokio::test]
+async fn only_a_shard_pulls_its_own_flush_and_a_stale_epoch_is_refused() {
+    let endpoint = endpoint();
+    let follower = client(&endpoint, CallerRole::Follower);
+    assert_eq!(follower.flush_work(ShardId(1), 1).await.unwrap_err().kind, errors::FORBIDDEN.kind);
+
+    let writer = client(&endpoint, CallerRole::Shard(ShardId(1)));
+    assert_eq!(writer.flush_work(ShardId(2), 1).await.unwrap_err().kind, errors::FORBIDDEN.kind, "a shard pulls no other's flush");
+    assert!(is_stale(&writer.flush_work(ShardId(1), 1).await.unwrap_err()), "home's placement seats no writer of shard 1 at epoch 1");
+}

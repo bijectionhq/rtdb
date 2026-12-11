@@ -376,4 +376,9 @@ impl HomeSide for GrpcHome {
         let _: pb::Done = self.call(paths::SCOPE_DONE, request).await?;
         Ok(())
     }
+
+    async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> {
+        let reply: pb::FlushWorkReply = self.call(paths::FLUSH_WORK, pb::FlushWorkRequest { shard: shard.0, epoch }).await?;
+        Ok(reply.through.map(Version))
+    }
 }

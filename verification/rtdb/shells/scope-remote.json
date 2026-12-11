@@ -41,7 +41,7 @@
         "a seat pulls the jobs home owes it on start and at every wake, and asks again after a failed run (SHARD-v2 R56)": "let\\s*mut\\s*scope_due\\s*=\\s*scope\\.is_some\\(\\);",
         "a seat pulls the jobs home owes it on start and at every wake, and asks again after a failed run (SHARD-v2 R56) [delivery]": "if\\s*let\\s*\\(true,\\s*Some\\(scope\\)\\)\\s*=\\s*\\(scope_due,\\s*scope\\.as_ref\\(\\)\\)\\s*\\{\\s*scope_due\\s*=\\s*deliver_scope\\(\\&mut\\s*writer,\\s*home\\.as_ref\\(\\),\\s*scope,\\s*flushing\\.as_ref\\(\\)\\)\\.await\\.is_err\\(\\);",
         "a seat pulls the jobs home owes it on start and at every wake, and asks again after a failed run (SHARD-v2 R56) [wake]": "staging_due\\s*=\\s*true;\\s*scope_due\\s*=\\s*scope\\.is_some\\(\\);",
-        "a seat pulls the jobs home owes it on start and at every wake, and asks again after a failed run (SHARD-v2 R56) [retry]": "\\(\\)\\s*=\\s*tokio::time::sleep\\(HOME_RETRY\\),\\s*if\\s*staging_due\\s*\\|\\|\\s*scope_due\\s*=>\\s*\\{\\}"
+        "a seat pulls the jobs home owes it on start and at every wake, and asks again after a failed run (SHARD-v2 R56) [retry]": "\\(\\)\\s*=\\s*tokio::time::sleep\\(HOME_RETRY\\),\\s*if\\s*staging_due\\s*\\|\\|\\s*scope_due\\s*\\|\\|\\s*flush_due\\s*=>\\s*\\{\\}"
       }
     },
     {

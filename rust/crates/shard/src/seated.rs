@@ -189,6 +189,8 @@ async fn drive(
     // The scoped-erase jobs home posts the seat are pulled as its staging edits are, where the node supplies their grounds
     // (SHARD-v2 §5.1 R56).
     let mut scope_due = scope.is_some();
+    // The flush home owes the seat (SHARD-v2 R60 S3) is pulled likewise, where the seat flushes its own root.
+    let mut flush_due = flushing.is_some();
     // What home owes the seat is pulled on start (an edit a predecessor appended and never acknowledged is redelivered) and at
     // every wake; one that failed is asked again after `HOME_RETRY`.
     let mut staging_due = true;
@@ -199,10 +201,13 @@ async fn drive(
         if let (true, Some(scope)) = (scope_due, scope.as_ref()) {
             scope_due = deliver_scope(&mut writer, home.as_ref(), scope, flushing.as_ref()).await.is_err();
         }
+        if let (true, Some(flushing)) = (flush_due, flushing.as_ref()) {
+            flush_due = deliver_flush(&mut writer, home.as_ref(), flushing).await.is_err();
+        }
         tokio::select! {
             biased;
             () = stop.cancelled() => break,
-            () = tokio::time::sleep(HOME_RETRY), if staging_due || scope_due => {}
+            () = tokio::time::sleep(HOME_RETRY), if staging_due || scope_due || flush_due => {}
             command = queue.recv() => match command {
                 Some(Command::Transact { requests, reply }) => {
                     let _ = reply.send(writer.transact(&requests).await);
@@ -222,6 +227,7 @@ async fn drive(
                     seen = next;
                     staging_due = true;
                     scope_due = scope.is_some();
+                    flush_due = flushing.is_some();
                     if let Err(error) = writer.catch_up().await {
                         tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard writer did not fold what home forwarded");
                     }
@@ -334,6 +340,34 @@ pub(super) async fn deliver_scope(
             Err(error)
         }
         None => Ok(delivered),
+    }
+}
+
+/// Answers the flush home owes `writer`'s seat (SHARD-v2 R60 S3): the seat folds what home appended on its behalf, flushes its
+/// writer and publishes the root to home's root of roots ([`Flushing::publish`]), which is the answer: home settles the due once
+/// its root of roots lists a root that covers it. A seat whose listed root already holds everything its writer applied publishes
+/// that root again rather than write an equal one: home's root of roots may not list it yet (a home that took over). Answers the
+/// due it pulled, `None` where home owes none. A flush that fails leaves the due posted, and the seat asks again.
+pub(super) async fn deliver_flush(writer: &mut ShardWriter, home: &dyn HomeSide, flushing: &Flushing) -> Result<Option<Version>> {
+    let (shard, epoch) = (writer.shard(), writer.epoch());
+    let Some(through) = home.flush_work(shard, epoch).await? else { return Ok(None) };
+    if let Err(error) = flush_seat(writer, home, flushing).await {
+        tracing::warn!(code = %error.code, shard = shard.0, through = through.0,
+            "A seated shard did not flush through the version home owes it; it asks again");
+        return Err(error);
+    }
+    Ok(Some(through))
+}
+
+/// Folds what home appended on the seat's behalf, then publishes a new root of `writer`, or the listed one where it holds
+/// everything the writer applied.
+async fn flush_seat(writer: &mut ShardWriter, home: &dyn HomeSide, flushing: &Flushing) -> Result<()> {
+    let (shard, epoch) = (writer.shard(), writer.epoch());
+    writer.catch_up().await?;
+    let reach = writer.last_frame().map_or(writer.applied_through(), |(version, _)| version.max(writer.applied_through()));
+    match flushing.flush.listed.at(epoch).filter(|root| root.frontier >= reach) {
+        Some(root) => home.publish_shard_root(shard, epoch, root).await.map(drop),
+        None => flushing.publish(writer).await,
     }
 }
 

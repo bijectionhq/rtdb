@@ -67,6 +67,9 @@ pub const SHARD_MOVED_UNROUTED: Code = Code::new("rtdb.shard/unrouted", Kind::Bu
 /// A shard's root, published to home, is not yet listed in home's root of roots (SHARD-v2 R4): home lists it at its next
 /// publish. A receiver's `Adopted` waits for it, and its node asks again.
 pub const SHARD_ROOT_UNLISTED: Code = Code::new("rtdb.shard/root-unlisted", Kind::Busy(BusyKind::Busy));
+/// Home's root of roots lists no root of an owner that covers the version a restore, a fork or a declared loss needs, within the
+/// caller's patience (SHARD-v2 R60 S3): the flush home owes the owner stays posted, and the caller asks again.
+pub const SHARD_ROOT_UNCOVERED: Code = Code::new("rtdb.shard/root-uncovered", Kind::Busy(BusyKind::Busy));
 /// The seat of an owner did not append and acknowledge a staging edit home posted it within the wait (SHARD-v2 R37): the edit stays
 /// posted, and the caller repeats the verb, which rebuilds its edit from the owner's durable head.
 pub const STAGING_UNDELIVERED: Code = Code::new("rtdb.shard/staging-undelivered", Kind::Busy(BusyKind::Busy));

@@ -64,6 +64,7 @@ use super::xacts::{Owed, Predicted, XactEnd, XactLedger};
 mod adoption;
 mod cursor_holds;
 mod failover;
+mod flush_mail;
 mod mark;
 mod own;
 mod read_leases;
@@ -76,6 +77,7 @@ mod times;
 pub use scoped::ScopedOwed;
 pub(crate) use scoped::scoped_owners;
 
+pub use flush_mail::FLUSH_RECHECK;
 pub use mark::{ATTACH_TTL, Attached, MARK_BACKSTOP, MARK_FULL_EVERY};
 pub use own::{LEASE_MICROS, LEASE_VERSIONS, SHARD_LEASE_DUE};
 pub use cursor_holds::Standing;
@@ -110,6 +112,8 @@ pub struct Home {
     staging_mail: staging_mail::StagingMail,
     /// The scoped-erase jobs home owes the seats of owners on other nodes, and what the seats answered (SHARD-v2 §5.1 R56).
     scope_mail: scope_mail::ScopeMail,
+    /// The flushes home owes the owners whose durable roots must cover a version (SHARD-v2 R60 S3, F2).
+    flush_mail: flush_mail::FlushMail,
 }
 
 struct HomeState {
@@ -713,6 +717,7 @@ impl Home {
             roots_due: Arc::new(Notify::new()),
             staging_mail: staging_mail::StagingMail::default(),
             scope_mail: scope_mail::ScopeMail::default(),
+            flush_mail: flush_mail::FlushMail::default(),
         })
     }
 
@@ -1344,11 +1349,13 @@ impl Home {
 
     /// Whether `shard` is complete through `v` (V5): no version at or below `v` it was granted is still unwritten and
     /// unreleased, so every frame it will write at or below `v` is in home's log.
-    pub fn complete_through(&self, shard: ShardId, v: Version) -> bool {
-        let state = self.lock();
+    pub fn complete_through(&self, shard: ShardId, v: Version) -> bool { Self::complete_in(&self.lock(), shard, v) }
+
+    /// [`Self::complete_through`] under home's lock.
+    fn complete_in(state: &HomeState, shard: ShardId, v: Version) -> bool {
         !state.outstanding.get(&shard).is_some_and(|outstanding| outstanding.range(..=v).next().is_some())
             && !state.xacts.open_through(shard, v)
-            && !Self::below_lost_lease(&state, shard, v)
+            && !Self::below_lost_lease(state, shard, v)
             && !state.own.lost_through(shard, v)
     }
 

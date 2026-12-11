@@ -1080,8 +1080,26 @@ impl Sharded {
         }
     }
 
-    /// Whether a shard's own frames above its root exceed `U`, so a flush is due ([`Sharded::enforce_flush`]).
-    pub(crate) fn flush_pending(&self) -> bool { !self.must_flush().is_empty() || self.home.roots_unlisted() }
+    /// Whether a shard's own frames above its root exceed `U`, or home owes a shard that runs here a flush, so a flush is due
+    /// ([`Sharded::enforce_flush`]).
+    pub(crate) fn flush_pending(&self) -> bool {
+        !self.must_flush().is_empty() || self.home.roots_unlisted() || !self.flushes_owed_here().is_empty()
+    }
+
+    /// The shards whose writers run in this process and that home owes a flush no listed root covers (SHARD-v2 R60 S3): a
+    /// `FlushThrough` of a restore, a fork, a declared loss or the age-bounded flush. Home's own is among them.
+    fn flushes_owed_here(&self) -> Vec<ShardId> {
+        self.home.flushes_owed().into_iter().map(|(shard, _)| shard)
+            .filter(|shard| self.writers.contains_key(shard) || self.lanes.contains_key(shard)).collect()
+    }
+
+    /// Whether `shard`'s writer, at rest, applied anything its newest root does not hold: a flush owed then writes a new root,
+    /// and one whose root holds it all lists that root again instead.
+    fn unrooted(&self, shard: ShardId) -> bool {
+        let Some(writer) = self.writers.get(&shard) else { return false };
+        let reach = writer.last_frame().map_or(writer.applied_through(), |(version, _)| version.max(writer.applied_through()));
+        self.roots.get(&shard).is_none_or(|root| root.frontier < reach)
+    }
 
     /// The shards to flush: each whose own frames above its root exceed `U` (SHARD-v2 §2, V10).
     pub(crate) fn must_flush(&self) -> Vec<ShardId> {
@@ -1095,18 +1113,28 @@ impl Sharded {
         self.home.placement().stream_of(shard).is_some_and(|stream| root.frontier > Version(stream.since))
     }
 
-    /// Flushes each shard whose own frames above its root exceed `U`, over writers at rest, and publishes the root of
-    /// roots listing the new roots. Returns home's entry of the root it published.
+    /// Flushes each shard whose own frames above its root exceed `U`, and each that runs here and that home owes a flush
+    /// (SHARD-v2 R60 S3) whose writer applied anything its root does not hold, over writers at rest, and publishes the root of
+    /// roots listing the new roots, which answers the flushes owed. Returns home's entry of the root it published.
     pub(crate) async fn enforce_flush(&mut self) -> Result<Option<ShardRoot>> {
-        let due = self.must_flush();
-        if due.is_empty() && !self.home.roots_unlisted() {
+        let mut due = self.must_flush();
+        let owed = self.flushes_owed_here();
+        if due.is_empty() && owed.is_empty() && !self.home.roots_unlisted() {
             return Ok(None);
         }
         self.rest().await?;
+        for shard in owed {
+            if !due.contains(&shard) && self.unrooted(shard) {
+                due.push(shard);
+            }
+        }
         for shard in due.into_iter().filter(|shard| *shard != ShardId::HOME) {
             self.flush_shard(shard).await?;
         }
-        self.publish().await.map(Some)
+        let root = self.publish().await?;
+        // Home's own root, durable now, answers a flush home owes itself (SHARD-v2 R60 S3).
+        self.home.roots_listed(std::slice::from_ref(&root));
+        Ok(Some(root))
     }
 
     /// Flushes `shard`, other than home, into its own catalog, and records its root for home's next root.
@@ -1581,6 +1609,9 @@ impl ShardedCore for WriterCore {
         let (home, log, mut home_writer, factory) = runtime.into_parts();
         // Home charges every grant against the deployment's live policy, read as the single-log writer reads it (SHARD-v2 R40).
         home.set_reservation_policy(self.reservation_limits_source());
+        // What home's durable root of roots lists of each shard: a flush home owes is covered by it (SHARD-v2 R60 S3), and a seat
+        // that publishes a root no newer is told it is listed.
+        home.roots_listed(home_head.catalog().shard_roots());
         let family = Arc::clone(factory.family());
         // Home's own frames count toward its own `U` like any shard's (SHARD-v2 §2).
         let home_gate = Arc::new(UnpublishedGate::new(Arc::clone(&home) as Arc<dyn ShardPort>, self.options().limits.unpublished_bytes));

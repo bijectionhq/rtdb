@@ -44,6 +44,7 @@ mod rowlife;
 mod remote;
 mod remote_peers;
 mod remote_staging;
+mod remote_flush;
 mod remote_scope;
 mod remote_topology;
 mod seated;

@@ -19,6 +19,7 @@
 //! | `take_read_lease`, `renew_read_lease`, `release_read_lease`, `read_floor` | ix-interface 2, A21: a pinned cut's retention on an owner its reader cannot pin in memory | a lease is a TTL lease with a maximum, so a lost reply leaks one that expires; a renewal and a release name its id; `read_floor` is a read |
 //! | `publish_shard_root` | R4 root publication: a seated shard's flushed root reaches home's root of roots | keyed by the root, monotone; only at the current seat epoch |
 //! | `scope_work`, `scope_done` | R56 scope mail: the scoped-erase jobs a due fired at home for an owner seated here, pulled, run on the seat's writer and answered with what each did | a job is named by its due: posting twice is one post, a job run again after a lost reply or a crash finds its work done at the owner, an answer repeated replaces the report held |
+//! | `flush_work` | R60 S3 flush mail: the version a seat's durable root must cover for a restore, a fork, a declared loss or the age-bounded flush, pulled, and answered by `publish_shard_root` | one due per shard, the highest posted: a pull repeated after a lost reply is the same answer, and a flush repeated publishes a root at least as new |
 //! | `staging_work`, `staging_done` | R37 staging mail: the staging-root edits home built on its own ground for an owner seated here, pulled and acknowledged after the seat appended them to its own stream | an edit is named by its digest: posting twice is one post, a delivery repeated after a lost reply or a crash before the acknowledgement lands once, an acknowledgement of a settled edit finds nothing |
 //! | `reserve`, `check_turn`, `finish_turn` | R40: home's durable reservation book: a turn reserved (once: a repeat would issue a second), the earlier live turns a decision yields to with their footprints, a settled attempt's turn ended | `reserve` is made once and a lost reply leaves the turn to lapse; `check_turn` lapses what passed and answers the same on a repeat; `finish_turn` is idempotent. The decision's rows never cross: its owner judges its candidate against the rivals ([`HomeSide::order_turn`]) |
 //! | `attach`, `registered`, `census_fence`, `home_epoch`, `pushed`, `pushed_after` | §7 beacon and registration of a home epoch, wake-ups | reads, set-inserts and monotone raises |
@@ -312,6 +313,10 @@ pub trait HomeSide: Send + Sync {
     /// Answers the jobs of [`HomeSide::scope_work`], each with what its run on the shard's writer did. A job answered again replaces
     /// its earlier report.
     async fn scope_done(&self, shard: ShardId, epoch: u64, reports: Vec<(ScopeJobDue, JobsReport)>) -> Result<()>;
+    /// The flush home owes `shard`'s seat under `epoch` (SHARD-v2 R60 S3): the version its durable root, published with
+    /// [`HomeSide::publish_shard_root`], must cover; `None` where it owes none or home's root of roots lists a root that covers it.
+    /// The publication is the answer. A seat that does not hold the shard's epoch is refused `stale`.
+    async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>>;
 }
 
 /// Home in the same process: every call is lossless and its key is ignored.
@@ -431,6 +436,7 @@ impl HomeSide for LocalHome {
     async fn scope_done(&self, shard: ShardId, epoch: u64, reports: Vec<(ScopeJobDue, JobsReport)>) -> Result<()> {
         self.0.scope_done(shard, epoch, reports)
     }
+    async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> { self.0.flush_work(shard, epoch) }
 }
 
 /// How many grant answers one shard's memo holds at most, beyond the keys in flight.
@@ -638,6 +644,7 @@ impl HomeSide for HomeEndpoint {
     async fn scope_done(&self, shard: ShardId, epoch: u64, reports: Vec<(ScopeJobDue, JobsReport)>) -> Result<()> {
         self.local.scope_done(shard, epoch, reports).await
     }
+    async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> { self.local.flush_work(shard, epoch).await }
 }
 
 /// Repeats a call whose reply was lost ([`is_peer_lost`]), `attempts` times at most, with the same arguments and so the
@@ -770,6 +777,9 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     }
     async fn scope_done(&self, shard: ShardId, epoch: u64, reports: Vec<(ScopeJobDue, JobsReport)>) -> Result<()> {
         resending(self.attempts, || self.inner.scope_done(shard, epoch, reports.clone())).await
+    }
+    async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> {
+        resending(self.attempts, || self.inner.flush_work(shard, epoch)).await
     }
 }
 
@@ -963,5 +973,8 @@ impl HomeSide for LossyHome {
     }
     async fn scope_done(&self, shard: ShardId, epoch: u64, reports: Vec<(ScopeJobDue, JobsReport)>) -> Result<()> {
         lossy!(self, "scope_done", self.inner.scope_done(shard, epoch, reports))
+    }
+    async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> {
+        lossy!(self, "flush_work", self.inner.flush_work(shard, epoch))
     }
 }
