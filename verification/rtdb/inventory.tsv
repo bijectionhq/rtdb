@@ -1260,6 +1260,9 @@ verification/tla/RetirementPublication.cfg	-	tla	port	r-w3-reclaim	RTDB.Reclaim.
 verification/tla/RetirementPublication.tla	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
 verification/tla/S3KeyCustody.cfg	-	tla	keep	r-w7-erase	keystore-file qualification	design	active
 verification/tla/S3KeyCustody.tla	-	tla	keep	r-w7-erase	keystore-file qualification	design	active
+verification/tla/ScopeCompactionErase.cfg	-	tla	keep	r-w7-erase	Scoped compaction under its purged erase	design	active
+verification/tla/ScopeCompactionErase.tla	-	tla	keep	r-w7-erase	Scoped compaction under its purged erase	design	active
+verification/tla/ScopeCompactionEraseIgnoreErase.cfg	-	tla	keep	r-w7-erase	Scoped compaction under its purged erase	design	active
 verification/tla/ShardControlReaders.cfg	-	tla	keep	r-w2-replication	Shard Control reader and replay laws	design	active
 verification/tla/ShardControlReaders.tla	-	tla	keep	r-w2-replication	Shard Control reader and replay laws	design	active
 verification/tla/ShardControlReadersAnyJudge.cfg	-	tla	keep	r-w2-replication	Shard Control reader and replay laws	design	active
