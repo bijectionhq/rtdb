@@ -128,9 +128,10 @@ class ManifestTest(unittest.TestCase):
         self.assertTrue(check(manifest).startswith("sha256:"), "a pool class runs no follower while its pool has no read demand")
         self.assertEqual({entry["followers"]["min"] for entry in classes.values()}, {0})
 
-    def test_the_cell_module_composes_the_locked_logkeeper_revision(self):
-        self.assertEqual(release.composed_logkeeper_ref(release.REPOSITORY),
-                         release.locked_logkeeper_revision(release.REPOSITORY / "Cargo.lock"))
+    def test_the_cell_module_and_observer_share_the_product_logkeeper_revision(self):
+        revision = release.locked_logkeeper_revision(release.REPOSITORY / "Cargo.lock")
+        self.assertEqual(release.composed_logkeeper_ref(release.REPOSITORY), revision)
+        self.assertEqual(release.locked_logkeeper_revision(release.REPOSITORY / "bench/Cargo.lock"), revision)
 
 
 if __name__ == "__main__":

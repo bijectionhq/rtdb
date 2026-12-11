@@ -118,18 +118,23 @@ def retain_tzdb(context, override=None):
 
 def locked_logkeeper_revision(lockfile):
     packages = tomllib.loads(lockfile.read_text())["package"]
+    repository = "git+https://github.com/bijectionhq/logkeeper.git"
+    names = set()
     revisions = set()
-    for name in ("logkeeper-contract", "logkeeper-history", "logkeeper"):
-        sources = [package.get("source", "") for package in packages if package["name"] == name]
-        if len(sources) != 1:
+    for package in packages:
+        name = package["name"]
+        source = package.get("source", "")
+        if name not in {"keyhome", "logkeeper"} and not name.startswith("logkeeper-") and not source.startswith(repository):
+            continue
+        if name in names:
             raise ValueError(f"release Cargo.lock must select exactly one {name} package")
-        source = re.fullmatch(
-            r"git\+https://github\.com/bijectionhq/logkeeper\.git\?rev=([0-9a-f]{40})#\1",
-            sources[0],
-        )
-        if source is None or source[1] == "0" * 40:
+        match = re.fullmatch(re.escape(repository) + r"\?rev=([0-9a-f]{40})#\1", source)
+        if match is None or match[1] == "0" * 40:
             raise ValueError(f"release Cargo.lock must pin {name} to its exact Logkeeper commit")
-        revisions.add(source[1])
+        names.add(name)
+        revisions.add(match[1])
+    if not {"logkeeper", "logkeeper-contract"} <= names:
+        raise ValueError("release Cargo.lock must select logkeeper and logkeeper-contract")
     if len(revisions) != 1:
         raise ValueError("release Cargo.lock must use one revision for all Logkeeper packages")
     return revisions.pop()

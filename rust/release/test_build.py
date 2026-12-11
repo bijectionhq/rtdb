@@ -64,7 +64,7 @@ class ExtractionCommands:
 
 class ReleaseSelectionTests(unittest.TestCase):
     def test_logkeeper_revision_requires_every_package_at_the_same_commit(self):
-        names = ("logkeeper-contract", "logkeeper-history", "logkeeper")
+        names = ("keyhome", "logkeeper-net", "logkeeper-contract", "logkeeper")
         revision = "a" * 40
         url = "git+https://github.com/bijectionhq/logkeeper.git"
 
@@ -80,7 +80,8 @@ class ReleaseSelectionTests(unittest.TestCase):
                 locked + lock_entry("logkeeper"),
                 locked.removesuffix(lock_entry("logkeeper")),
                 locked.replace(lock_entry("logkeeper"), lock_entry("logkeeper", revision, "b" * 40)),
-                locked.replace(lock_entry("logkeeper"), lock_entry("logkeeper", "b" * 40, "b" * 40)),
+                locked.replace(lock_entry("logkeeper-net"), lock_entry("logkeeper-net", "b" * 40, "b" * 40)),
+                locked.replace(lock_entry("keyhome"), '[[package]]\nname = "keyhome"\n'),
             ):
                 lockfile.write_text(invalid)
                 with self.assertRaisesRegex(ValueError, "Cargo.lock"):
