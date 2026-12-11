@@ -56,8 +56,9 @@ A declared total bound can clear opaque 32-byte tokens for every group with `cle
 The designated Binary column is outside both the total grouping key and the bound scope key.
 Its value holds a sequence of concatenated 32-byte tokens.
 The bound key locates a private clearance entry of the Total index at the ordered predecessor.
-Group presence and support for the admitted token are independent slots, maintained by the same signed puts and retractions as the Total.
-Their counts must agree and be nonzero at the assigned instant, after applying expiry and erasure masks across the owners.
+Each owner's entry holds presence and support for the admitted token, maintained by the same signed puts and retractions as the Total.
+The commit advances the view for the admitted erasure capture alongside its underlying summary.
+At the assigned instant, the counts across all owners must agree and be nonzero.
 Empty groups and missing, null, empty or malformed values confer least clearance.
 A token update first influences subsequent decisions and leaves the escrow identity intact.
 Submit, Stage and Publish carry an optional `reader_scope_token` under the database's explicit `assert-reader-scope` right.

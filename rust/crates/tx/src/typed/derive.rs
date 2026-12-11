@@ -116,53 +116,73 @@ pub(crate) fn total_clearance_seeds(
 
 /// Establish or retire a projection with its definition, then fold exactly this owner's write into its group entries.
 pub(crate) fn fold_total_clearance(
-    before: &rtdb_fold_persisted::history::DbHead, next: &mut rtdb_fold_persisted::history::DbHead,
+    base: &HeadState, next: &mut rtdb_fold_persisted::history::DbHead,
     effects: &[crate::transact::Effect], index: &IndexDelta, histories: &dyn RowHistories,
 ) -> Result<()> {
     use crate::transact::Effect;
+    use rtdb_index::total::clearance::ClearanceIndex;
     use rtdb_typed::index_projection::clearance_keys;
 
-    for defined in clearance_definitions(effects) {
-        let defined = defined?;
-        let table = defined.def.table.table_ref();
-        let Some(next_generation) = next.table(&table).filter(|table| !table.dropped).map(|table| table.generation) else { continue };
-        let keys: BTreeSet<_> = clearance_keys(&defined.def, next_generation).collect();
-        let held = before.table(&table).is_some_and(|table| !table.dropped && table.generation == next_generation);
-        next.total_clearance_mut().retain_sections(|key| key.table != table || keys.contains(key));
-        for key in keys {
-            if before.total_clearance().section(&key).is_none() {
-                let section = if held { histories.clearance_seed(&key)? } else { Default::default() };
-                next.install_total_clearance(key, section);
-            }
-        }
-    }
-    let retired: Vec<_> = next.total_clearance().keys().filter(|key| {
-        next.table(&key.table).is_none_or(|table| table.dropped || table.generation != key.generation)
-    }).cloned().collect();
-    for key in retired { next.total_clearance_mut().remove(&key); }
-    for (key, entries) in index {
-        if next.total_clearance().section(key).is_none() { continue; }
-        let section = next.total_clearance_mut().section_mut(key.clone());
-        for entry in entries { section.apply(entry)?; }
-    }
-    for unit in crate::erased_units::closed_by(effects) {
-        next.total_clearance_mut().close_unit(&unit.0)?;
-    }
-    for effect in effects {
-        match effect {
-            Effect::Closure { units } => for unit in units { next.total_clearance_mut().close_unit(unit)?; },
-            Effect::EraseVersions { table, iid, versions, .. } => {
-                let keys: Vec<_> = next.total_clearance().keys().filter(|key| &key.table == table).cloned().collect();
-                for key in keys {
-                    next.total_clearance_mut().section_mut(key).mask_entity(iid.0, |held| {
-                        versions.iter().any(|version| (version.time, version.version, version.ordinal)
-                            == (Timestamp(held.system_from), held.version, held.ordinal))
-                    })?;
+    let before = &base.meta;
+    let fold = |image: &mut ClearanceIndex, masks: Option<&LineageErasures>| -> Result<()> {
+        for defined in clearance_definitions(effects) {
+            let defined = defined?;
+            let table = defined.def.table.table_ref();
+            let Some(generation) = next.table(&table).filter(|table| !table.dropped).map(|table| table.generation) else { continue };
+            let keys: BTreeSet<_> = clearance_keys(&defined.def, generation).collect();
+            let held = before.table(&table).is_some_and(|table| !table.dropped && table.generation == generation);
+            image.retain_sections(|key| key.table != table || keys.contains(key));
+            for key in keys {
+                if image.section(&key).is_none() {
+                    let section = if held { histories.clearance_seed(&key)? } else { Default::default() };
+                    image.install(key, section);
                 }
             }
-            _ => {}
         }
-    }
+        image.retain_sections(|key| next.table(&key.table).is_some_and(|table| !table.dropped && table.generation == key.generation));
+        for (key, entries) in index {
+            if image.section(key).is_none() { continue; }
+            let section = image.section_mut(key.clone());
+            for entry in entries {
+                if let Some(masks) = masks
+                    && (rtdb_fold_persisted::index::hidden(masks, &key.table, &entry.version)
+                        || rtdb_index::total::clearance_unit_closed(entry, |unit| masks.closes(unit))?)
+                {
+                    continue;
+                }
+                section.apply(entry)?;
+            }
+        }
+        for unit in crate::erased_units::closed_by(effects) { image.close_unit(&unit.0)?; }
+        for effect in effects {
+            match effect {
+                Effect::Closure { units } => for unit in units { image.close_unit(unit)?; },
+                Effect::EraseVersions { table, iid, versions, .. } => {
+                    let keys: Vec<_> = image.keys().filter(|key| &key.table == table).cloned().collect();
+                    for key in keys {
+                        image.section_mut(key).mask_entity(iid.0, |held| {
+                            versions.iter().any(|version| (version.time, version.version, version.ordinal)
+                                == (Timestamp(held.system_from), held.version, held.ordinal))
+                        })?;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    };
+
+    let mut image = next.total_clearance().clone();
+    fold(&mut image, None)?;
+    let mask = base.snapshot().lineage_erasures();
+    let admitted = if mask.is_empty() {
+        None
+    } else {
+        let mut admitted = base.snapshot().total_clearance()?.clone();
+        fold(&mut admitted, Some(mask))?;
+        Some((std::sync::Arc::clone(mask), admitted))
+    };
+    next.record_total_clearance(image, admitted);
     Ok(())
 }
 

@@ -246,7 +246,8 @@
         "rust/crates/tx/src/typed/derive.rs"
       ],
       "require": {
-        "the owner commit folds its signed edits into the Total clearance entry (R85)": "let section = next\\.total_clearance_mut\\(\\)\\.section_mut\\(key\\.clone\\(\\)\\);\\s*for entry in entries \\{ section\\.apply\\(entry\\)\\?; \\}"
+        "the owner commit folds its signed edits into the Total clearance entry (R85)": "let section = image\\.section_mut\\(key\\.clone\\(\\)\\);\\s*for entry in entries \\{\\s*if let Some\\(masks\\) = masks\\s*&& \\(rtdb_fold_persisted::index::hidden\\(masks, &key\\.table, &entry\\.version\\)\\s*\\|\\| rtdb_index::total::clearance_unit_closed\\(entry, \\|unit\\| masks\\.closes\\(unit\\)\\)\\?\\)\\s*\\{\\s*continue;\\s*\\}\\s*section\\.apply\\(entry\\)\\?;",
+        "the owner commit carries its exact admitted clearance view into the next snapshot (R85)": "let mut admitted = base\\.snapshot\\(\\)\\.total_clearance\\(\\)\\?\\.clone\\(\\);\\s*fold\\(&mut admitted, Some\\(mask\\)\\)\\?;\\s*Some\\(\\(std::sync::Arc::clone\\(mask\\), admitted\\)\\)\\s*\\};\\s*next\\.record_total_clearance\\(image, admitted\\);"
       }
     },
     {
@@ -255,7 +256,8 @@
       ],
       "require": {
         "the owner image is masked before judgement (R85)": "for unit in erasures\\.closed_units\\(\\) \\{ next\\.close_unit\\(&unit\\)\\?; \\}[\\s\\S]*?masks\\.erases\\(iid, Timestamp\\(version\\.system_from\\), version\\.version, version\\.ordinal\\)[\\s\\S]*?\\(held\\.system_from, held\\.version, held\\.ordinal\\) == \\(version\\.time\\.0, version\\.version, version\\.ordinal\\)",
-        "a prior placement cannot supply clearance for a new owner cut (R85)": "if held\\.placement == self\\.shard_placement\\(\\)\\.version\\(\\) \\{ &held\\.index \\}"
+        "a prior placement cannot supply clearance for a new owner cut (R85)": "if held\\.placement == self\\.shard_placement\\(\\)\\.version\\(\\) \\{ &held\\.index \\}",
+        "an admitted clearance view can be reused only for its own mask capture (R85)": "if held\\.placement == self\\.shard_placement\\(\\)\\.version\\(\\)\\s*&& let Some\\(admitted\\) = &held\\.admitted\\s*&& Arc::ptr_eq\\(&admitted\\.mask, erasures\\)\\s*\\{\\s*return Ok\\(admitted\\.index\\.clone\\(\\)\\);"
       }
     }
   ]

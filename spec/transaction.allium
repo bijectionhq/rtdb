@@ -264,6 +264,7 @@ rule CommitTransaction {
 -- The bound key selects the group and the admitted submit token is the value checked for membership.
 -- Group clearance requires at least one such row and token membership on every such row.
 -- Each owner's commit folds group presence and token support into the committed Total entry.
+-- The commit carries forward the entry for its admitted erasure capture.
 -- Clearance uses one group entry and evaluates its expiry counts at the assigned instant.
 -- A placed decision combines presence and support across every owner at one predecessor.
 -- Activation and recovery first install a complete admitted summary, and each placement must install its own cell contributions before judging clearance.

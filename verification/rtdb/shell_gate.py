@@ -15117,7 +15117,13 @@ class ShellTests(unittest.TestCase):
              "let support = entry.support(scope, rtdb_value::labels::ReaderScopeToken(*token), *at);",
              ("let support = GroupSupport::default();",)),
             ("the owner commit folds its signed edits into the Total clearance entry (R85)",
-             "for entry in entries { section.apply(entry)?; }", ("let _ = entries;",)),
+             "section.apply(entry)?;", ("let _ = entry;",)),
+            ("the owner commit carries its exact admitted clearance view into the next snapshot (R85)",
+             "fold(&mut admitted, Some(mask))?;", ("let _ = &admitted;", "fold(&mut admitted, None)?;")),
+            ("the owner commit carries its exact admitted clearance view into the next snapshot (R85)",
+             "next.record_total_clearance(image, admitted);", ("next.record_total_clearance(image, None);",)),
+            ("an admitted clearance view can be reused only for its own mask capture (R85)",
+             "&& Arc::ptr_eq(&admitted.mask, erasures)", ("&& true",)),
             ("the owner image is masked before judgement (R85)",
              "for unit in erasures.closed_units() { next.close_unit(&unit)?; }", ("let _ = erasures;",)),
             ("the owner image is masked before judgement (R85)",
@@ -15141,7 +15147,7 @@ class ShellTests(unittest.TestCase):
              "held.support = held.support.checked_add(support.support).ok_or_else(overflow)?;",
              ("held.support = support.support;",)),
             ("a prior placement cannot supply clearance for a new owner cut (R85)",
-             "held.placement == self.shard_placement().version()", ("true",)),
+             "if held.placement == self.shard_placement().version() { &held.index }", ("if true { &held.index }",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(

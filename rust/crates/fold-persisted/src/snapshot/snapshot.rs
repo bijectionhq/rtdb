@@ -168,7 +168,7 @@ impl Snapshot {
     /// reads as absent, unflushed rows included.
     pub fn lineage_erasures(&self) -> &Arc<LineageErasures> { &self.visible.erased }
 
-    pub(crate) fn total_clearance(&self) -> Result<&rtdb_index::total::clearance::ClearanceIndex> {
+    pub fn total_clearance(&self) -> Result<&rtdb_index::total::clearance::ClearanceIndex> {
         self.visible.total_clearance.as_ref().map_err(Clone::clone)
     }
 

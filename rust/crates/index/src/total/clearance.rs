@@ -45,7 +45,8 @@ impl ClearanceIndex {
     pub fn install(&mut self, key: SectionKey, section: ClearanceSection) { self.sections.insert(key, section); }
 
     pub fn retain_sections(&mut self, mut keep: impl FnMut(&SectionKey) -> bool) {
-        self.sections.retain(|key, _| keep(key));
+        let removed: Vec<_> = self.sections.keys().filter(|key| !keep(key)).cloned().collect();
+        for key in removed { self.sections.remove(&key); }
     }
 
     pub fn retain_versions(&mut self, keep: impl Fn(VersionId) -> bool) -> Result<()> {

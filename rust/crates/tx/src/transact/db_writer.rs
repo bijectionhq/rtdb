@@ -904,7 +904,7 @@ fn stage_over(
         RecordTextWrites::Author if !authored.is_empty() || !sql.is_empty() => Some(TextWriteUpdates::new(cut, authored, sql)?),
         RecordTextWrites::Author | RecordTextWrites::AuthorOwner(_) => None,
     };
-    crate::typed::derive::fold_total_clearance(before, &mut meta, effects, &index, histories)?;
+    crate::typed::derive::fold_total_clearance(base, &mut meta, effects, &index, histories)?;
     if !row_slots.is_empty() {
         sections.row_addresses = Some(RowAddresses::from_local_slots(
             cut.basis.database_id(), rtdb_value::coord::Version(cut.basis.position()), row_slots,
