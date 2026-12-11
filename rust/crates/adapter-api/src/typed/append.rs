@@ -1,0 +1,526 @@
+//! Shared measurement of Data submit and publication-part append envelopes.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use prost::Message;
+use rtdb_index::read_token::READ_ENVELOPE_BYTES;
+use rtdb_typed::{model::TableName, submit::SUBMIT_ENVELOPE};
+use tonic::Status;
+
+use super::{rows::SubmitRow, submit_rows};
+use crate::{data::v1 as proto, status::invalid_request_status};
+
+fn permit(digest: &[u8]) -> Result<(), Status> {
+    require(digest.len() == 32, "adapter permit digest must be 32 bytes")
+}
+
+fn row_deadline(edit: &proto::RowDeadlineEdit) -> Result<(), Status> {
+    use proto::row_deadline_edit::Edit;
+    use rtdb_history::row_deadline::{MAX_ROW_DEADLINE_KEY_BYTES, valid_role, valid_time};
+
+    let address = edit
+        .address
+        .as_ref()
+        .ok_or_else(|| invalid_request_status("missing row deadline address"))?;
+    table(address.table.as_ref())?;
+    require(
+        address.row_key.len() <= MAX_ROW_DEADLINE_KEY_BYTES && valid_role(&address.purpose),
+        "invalid row deadline address",
+    )?;
+    let event = |bytes: &[u8]| <[u8; 16]>::try_from(bytes).is_ok_and(|event| event != [0; 16]);
+    let valid = match edit.edit.as_ref() {
+        Some(Edit::SetAtMicros(at)) => valid_time(*at),
+        Some(Edit::Move(movement)) => valid_time(movement.at_micros) && event(&movement.event_id),
+        Some(Edit::Cancel(cancel)) => event(&cancel.event_id),
+        Some(Edit::SetAtCommitTimePlusMicros(_)) => true,
+        Some(Edit::MoveAtCommit(movement)) => event(&movement.event_id),
+        Some(Edit::SetMinimum(terms)) => {
+            terms.at_micros.is_some_and(valid_time) && terms.commit_time_plus_micros.is_some()
+        }
+        None => false,
+    };
+    require(valid, "invalid row deadline edit")
+}
+
+/// The guards, mutations and condition members a submission counts against the envelope: an asserting condition is a
+/// guard, an add condition a mutation, and both arms count.
+fn mutations(
+    mutations: &[proto::Mutation],
+    budget: &mut AppendBudget,
+) -> Result<(), AppendEnvelopeError> {
+    use proto::mutation::Op;
+    for mutation in mutations {
+        match &mutation.op {
+            Some(Op::Define(def)) => table(def.table.as_ref())?,
+            Some(Op::PrepareIndex(stage)) => {
+                table(stage.def.as_ref().and_then(|def| def.table.as_ref()))?;
+                require(
+                    stage.expires_at_micros.is_some(),
+                    "missing stage lease expiry",
+                )?;
+            }
+            Some(Op::RequireUnique(condition)) => unique(condition)?,
+            Some(Op::Observe(observation)) => {
+                guard(observation, budget)?;
+                continue;
+            }
+            Some(Op::DropTable(drop)) => {
+                table(drop.table.as_ref())?;
+                permit(&drop.permit_digest)?;
+            }
+            Some(Op::Put(put)) => table(put.table.as_ref())?,
+            Some(Op::PutBound(bound)) => {
+                table(bound.carrier.as_ref().and_then(|put| put.table.as_ref()))?;
+                binding_refs(&bound.bindings)?;
+            }
+            Some(Op::Delete(row)) => table(row.table.as_ref())?,
+            Some(Op::Retract(retract)) => {
+                table(retract.row.as_ref().and_then(|row| row.table.as_ref()))?
+            }
+            Some(Op::Add(add)) => bounded_add(add)?,
+            Some(Op::Erase(erase)) => {
+                permit(&erase.permit_digest)?;
+                require(
+                    !erase.units.is_empty() || !erase.generation_units.is_empty(),
+                    "an erase names at least one unit",
+                )?;
+            }
+            Some(Op::RaiseGenerationFloor(raise)) => {
+                require(
+                    raise.protection.len() == 32 && raise.minimum_generation.is_some(),
+                    "invalid generation floor raise",
+                )?;
+            }
+            Some(Op::Floor(floor)) => {
+                table(floor.table.as_ref())?;
+                permit(&floor.permit_digest)?;
+            }
+            Some(Op::RowDeadline(edit)) => row_deadline(edit)?,
+            Some(Op::Reaction(edit)) => {
+                let _ = super::reaction_from_wire(edit)?;
+            }
+            Some(Op::RaiseFence(wire)) => {
+                super::fences::raise(wire)?;
+            }
+            Some(Op::SealFenceRange(wire)) => {
+                super::fences::seal(wire)?;
+            }
+            Some(Op::ConfirmFences(wire)) => {
+                super::fences::confirm(wire)?;
+            }
+            Some(Op::SetGlobal(wire)) => {
+                super::global_key(&wire.key)?;
+            }
+            Some(Op::LineageStamp(wire)) => {
+                super::fences::stamp(wire)?;
+            }
+            Some(Op::EscrowTenure(wire)) => {
+                super::escrow::escrow_movement_from_wire(wire)?;
+            }
+            None => return Err(invalid_request_status("missing adapter mutation").into()),
+        }
+        budget.operation(mutation)?;
+    }
+    Ok(())
+}
+
+fn bounded_add(add: &proto::BoundedAdd) -> Result<(), Status> {
+    use rtdb_typed::model::{MAX_KEY_BYTES, MAX_ROW_UNITS};
+    table(add.table.as_ref())?;
+    require(add.min <= add.max, "adapter counter bounds are reversed")?;
+    require(
+        add.units_on_create.len() <= MAX_ROW_UNITS
+            && add
+                .units_on_create
+                .iter()
+                .all(|unit| !unit.is_empty() && unit.len() <= MAX_KEY_BYTES),
+        "invalid adapter counter creation units",
+    )
+}
+
+fn guard(guard: &proto::Guard, budget: &mut AppendBudget) -> Result<(), AppendEnvelopeError> {
+    use proto::guard::Guard;
+    let predicate = match &guard.guard {
+        Some(Guard::Unchanged(unchanged)) => unchanged.predicate.as_ref(),
+        Some(Guard::Absent(predicate)) => Some(predicate),
+        Some(Guard::Answer(_)) if matches!(budget.0, AppendMode::Submission) => {
+            return budget.operation_bytes(
+                guard
+                    .encoded_len()
+                    .saturating_sub(answer_recipe_bytes(guard)),
+            );
+        }
+        Some(Guard::Witnessed(_) | Guard::Answer(_)) => return budget.operation(guard),
+        None => None,
+    };
+    table(
+        predicate
+            .ok_or_else(|| invalid_request_status("missing adapter guard predicate"))?
+            .table
+            .as_ref(),
+    )?;
+    // Predicate guards draw from the whole append envelope, including when staged.
+    Ok(())
+}
+
+#[derive(Debug)]
+pub enum AppendEnvelopeError {
+    Malformed(Status),
+    EnvelopeExceeded,
+}
+
+impl From<Status> for AppendEnvelopeError {
+    fn from(error: Status) -> Self {
+        Self::Malformed(error)
+    }
+}
+
+struct AppendBudget(AppendMode);
+
+impl AppendBudget {
+    fn operation(&mut self, message: &impl Message) -> Result<(), AppendEnvelopeError> {
+        self.operation_bytes(message.encoded_len())
+    }
+
+    fn operation_bytes(&self, bytes: usize) -> Result<(), AppendEnvelopeError> {
+        if bytes > SUBMIT_ENVELOPE.max_bytes_per_operation as usize {
+            return Err(AppendEnvelopeError::EnvelopeExceeded);
+        }
+        Ok(())
+    }
+}
+
+fn unique(condition: &proto::UniqueCondition) -> Result<(), Status> {
+    table(condition.table.as_ref())?;
+    require(
+        !condition.index.is_empty() && !condition.values.is_empty(),
+        "a unique condition must name an index tuple",
+    )?;
+    require(
+        !condition.place.is_empty() && condition.place.len() <= rtdb_typed::model::MAX_KEY_BYTES,
+        "a unique condition must name a bounded logical place",
+    )
+}
+
+#[derive(Clone, Copy)]
+pub enum AppendMode {
+    Submission,
+    PublicationPart,
+}
+
+fn answer_recipe_bytes(guard: &proto::Guard) -> usize {
+    if matches!(&guard.guard, Some(proto::guard::Guard::Answer(_))) {
+        guard.answer_recipe.len()
+    } else {
+        0
+    }
+}
+
+fn arm_observations(request: &proto::SubmitRequest) -> impl Iterator<Item = &proto::Guard> {
+    let on_false = request
+        .alternative
+        .as_ref()
+        .into_iter()
+        .flat_map(|alt| &alt.on_false);
+    request
+        .mutations
+        .iter()
+        .chain(on_false)
+        .filter_map(|mutation| match &mutation.op {
+            Some(proto::mutation::Op::Observe(guard)) => Some(guard),
+            _ => None,
+        })
+}
+
+/// Submit funds answer recipe bytes under the read envelope and all framing under the append envelope.
+fn submit_append_bytes(
+    request: &proto::SubmitRequest,
+    wire_bytes: usize,
+) -> Result<usize, AppendEnvelopeError> {
+    let condition_guards = match request
+        .alternative
+        .as_ref()
+        .and_then(|alternative| alternative.condition.as_ref())
+    {
+        Some(proto::alternative::Condition::Guards(group)) => group.guards.as_slice(),
+        _ => &[],
+    };
+    let recipe_bytes = request
+        .guards
+        .iter()
+        .chain(condition_guards)
+        .chain(arm_observations(request))
+        .fold(0usize, |bytes, guard| {
+            bytes.saturating_add(answer_recipe_bytes(guard))
+        });
+    if recipe_bytes > READ_ENVELOPE_BYTES {
+        return Err(AppendEnvelopeError::EnvelopeExceeded);
+    }
+    Ok(wire_bytes
+        .max(request.encoded_len())
+        .saturating_sub(recipe_bytes))
+}
+
+/// Admit the wire framing and operation count before decoding Arrow IPC rows.
+pub fn framing(
+    request: &proto::SubmitRequest,
+    wire_bytes: usize,
+    source: AppendMode,
+) -> Result<AppendUsage, AppendEnvelopeError> {
+    use proto::alternative::Condition;
+
+    let alternative = request.alternative.as_ref();
+    let (condition_guards, condition_mutations) =
+        match alternative.and_then(|alt| alt.condition.as_ref()) {
+            Some(Condition::Guards(group)) => (group.guards.len(), 0),
+            Some(Condition::Adds(group)) => (0, group.adds.len()),
+            Some(Condition::RequireUnique(_)) => (0, 1),
+            Some(Condition::RequireUniqueAll(group)) => (0, group.tuples.len()),
+            Some(Condition::FitsBound(fit)) => (0, fit.additional_bounds.len().saturating_add(1)),
+            None => (0, 0),
+        };
+    let observed = arm_observations(request).count();
+    let guard_count = request
+        .guards
+        .len()
+        .saturating_add(condition_guards)
+        .saturating_add(observed)
+        .saturating_add(request.fence_claims.len())
+        .saturating_add(request.expect_global.len());
+    let mutation_count = request
+        .mutations
+        .len()
+        .saturating_add(condition_mutations)
+        .saturating_add(alternative.map_or(0, |alt| alt.on_false.len()))
+        .saturating_sub(observed);
+    if guard_count > SUBMIT_ENVELOPE.max_guards as usize
+        || mutation_count > SUBMIT_ENVELOPE.max_mutations as usize
+    {
+        return Err(AppendEnvelopeError::EnvelopeExceeded);
+    }
+    let append_bytes = match source {
+        AppendMode::Submission => submit_append_bytes(request, wire_bytes)?,
+        AppendMode::PublicationPart => wire_bytes.max(request.encoded_len()),
+    };
+    if append_bytes > SUBMIT_ENVELOPE.max_bytes as usize {
+        return Err(AppendEnvelopeError::EnvelopeExceeded);
+    }
+    let mut tables = BTreeSet::new();
+    for rows in &request.rows {
+        table(rows.table.as_ref())?;
+        let named = rows
+            .table
+            .as_ref()
+            .map(|table| (&table.schema, &table.name));
+        require(tables.insert(named), "adapter rows name one table once")?;
+    }
+    let mut budget = AppendBudget(source);
+    for expectation in &request.expect_global {
+        budget.operation(expectation)?;
+    }
+    super::fences::claims(&request.fence_claims)?;
+    if let Some(expected) = &request.expected_incarnation {
+        super::fences::incarnation(expected)?;
+    }
+    for claim in &request.fence_claims {
+        budget.operation(claim)?;
+    }
+    for predicate in &request.guards {
+        guard(predicate, &mut budget)?;
+    }
+    mutations(&request.mutations, &mut budget)?;
+    if let Some(alternative) = alternative {
+        match &alternative.condition {
+            Some(Condition::Guards(group)) => {
+                require(
+                    !group.guards.is_empty(),
+                    "adapter assertion group must be nonempty",
+                )?;
+                for predicate in &group.guards {
+                    guard(predicate, &mut budget)?;
+                }
+            }
+            Some(Condition::Adds(group)) => {
+                require(
+                    !group.adds.is_empty(),
+                    "adapter counter group must be nonempty",
+                )?;
+                let mut cells = BTreeSet::new();
+                for add in &group.adds {
+                    bounded_add(add)?;
+                    require(
+                        add.overflow() == proto::Overflow::Refuse,
+                        "a condition add refuses overflow",
+                    )?;
+                    let named = add.table.as_ref().map(|table| (&table.schema, &table.name));
+                    require(
+                        cells.insert((named, &add.place, &add.id, &add.column)),
+                        "adapter counter group contains a duplicate cell",
+                    )?;
+                    budget.operation(add)?;
+                }
+            }
+            Some(Condition::RequireUnique(condition)) => {
+                unique(condition)?;
+                budget.operation(condition)?;
+            }
+            Some(Condition::RequireUniqueAll(group)) => {
+                require(
+                    !group.tuples.is_empty(),
+                    "a uniqueness group must be nonempty",
+                )?;
+                for condition in &group.tuples {
+                    unique(condition)?;
+                    budget.operation(condition)?;
+                }
+            }
+            Some(Condition::FitsBound(condition)) => {
+                table(condition.table.as_ref())?;
+                require(
+                    !condition.index.is_empty(),
+                    "a fit condition must name a bounded index",
+                )?;
+                budget.operation(condition)?;
+                for group in &condition.additional_bounds {
+                    table(group.table.as_ref())?;
+                    require(
+                        !group.index.is_empty(),
+                        "a fit condition must name a bounded index",
+                    )?;
+                }
+            }
+            None if matches!(source, AppendMode::PublicationPart)
+                && !alternative.on_false.is_empty() => {}
+            None => {
+                return Err(invalid_request_status("missing adapter alternative condition").into());
+            }
+        }
+        mutations(&alternative.on_false, &mut budget)?;
+    }
+    Ok(AppendUsage {
+        guards: guard_count,
+        mutations: mutation_count,
+        bytes: append_bytes,
+    })
+}
+
+/// Counts and byte use against the portable append envelope.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AppendUsage {
+    pub guards: usize,
+    pub mutations: usize,
+    pub bytes: usize,
+}
+
+/// Measures a whole request in the same envelope as server admission, including referenced rows.
+pub fn measure(
+    request: &proto::SubmitRequest,
+    wire_bytes: usize,
+    mode: AppendMode,
+) -> Result<AppendUsage, AppendEnvelopeError> {
+    let framing = framing(request, wire_bytes, mode)?;
+    let (_, bytes) = decode_rows(request, framing.bytes)?;
+    Ok(AppendUsage { bytes, ..framing })
+}
+
+/// Decode Arrow rows and include their use in an admitted request's append budget.
+pub fn decode_rows(
+    request: &proto::SubmitRequest,
+    append_bytes: usize,
+) -> Result<(BTreeMap<TableName, Vec<SubmitRow>>, usize), AppendEnvelopeError> {
+    let rows = submit_rows(&request.rows)?;
+    let charged = charge_named_rows(request, &rows, append_bytes)?;
+    Ok((rows, charged))
+}
+
+fn require(valid: bool, message: &'static str) -> Result<(), Status> {
+    valid
+        .then_some(())
+        .ok_or_else(|| invalid_request_status(message))
+}
+
+fn table(table: Option<&proto::Table>) -> Result<(), Status> {
+    require(
+        table.is_some_and(|table| !table.schema.is_empty() && !table.name.is_empty()),
+        "adapter table requires a schema and name",
+    )
+}
+
+/// Charges a typed submission's envelope (`AppendEnvelope`) with the key and value bytes of the typed row each put of
+/// either arm names, each time it names it ([`rtdb_typed::model::Row::charged_bytes`]): a put with its row is one operation, and the
+/// append bytes and every charged row are the whole. A row a thousand puts name costs a thousand times its
+/// bytes, so a submission can materialise no more than its envelope however its puts share rows.
+/// Over either bound it refuses `AppendEnvelopeExceeded`, before anything is lowered; [`framing`] bounds the wire size before row decoding.
+/// The transaction decoder checks whether each put references a row.
+fn charge_named_rows(
+    request: &proto::SubmitRequest,
+    rows: &BTreeMap<TableName, Vec<SubmitRow>>,
+    append_bytes: usize,
+) -> Result<usize, AppendEnvelopeError> {
+    use proto::mutation::Op;
+
+    let envelope = SUBMIT_ENVELOPE;
+    let arms = request.mutations.iter().chain(
+        request
+            .alternative
+            .iter()
+            .flat_map(|alternative| alternative.on_false.iter()),
+    );
+    let mut charged = append_bytes;
+    for mutation in arms {
+        let put = match &mutation.op {
+            Some(Op::Put(put)) => Some(put),
+            Some(Op::PutBound(bound)) => bound.carrier.as_ref(),
+            _ => None,
+        };
+        let Some(put) = put else { continue };
+        let Ok(table) = super::table(put.table.as_ref()) else {
+            continue;
+        };
+        let Some(row) = rows.get(&table).and_then(|rows| rows.get(put.row as usize)) else {
+            continue;
+        };
+        let row_bytes = row.image().charged_bytes();
+        if prost::Message::encoded_len(mutation).saturating_add(row_bytes)
+            > envelope.max_bytes_per_operation as usize
+        {
+            return Err(AppendEnvelopeError::EnvelopeExceeded);
+        }
+        charged = charged.saturating_add(row_bytes);
+        if charged > envelope.max_bytes as usize {
+            return Err(AppendEnvelopeError::EnvelopeExceeded);
+        }
+    }
+    Ok(charged)
+}
+
+pub fn binding_refs(
+    bindings: &[proto::UnitBindingRef],
+) -> Result<Vec<rtdb_typed::erase::binding::BindingRef>, Status> {
+    use rtdb_typed::{
+        erase::binding::BindingRef,
+        model::{MAX_KEY_BYTES, MAX_ROW_UNITS},
+    };
+    let invalid = || invalid_request_status("invalid ordered unit binding");
+    if bindings.is_empty() || bindings.len() > MAX_ROW_UNITS {
+        return Err(invalid());
+    }
+    bindings
+        .iter()
+        .map(|binding| {
+            if binding.place.is_empty() || binding.place.len() > MAX_KEY_BYTES {
+                return Err(invalid());
+            }
+            Ok(BindingRef {
+                place: binding.place.to_vec(),
+                subject: binding.subject.as_ref().try_into().map_err(|_| invalid())?,
+                expected: binding
+                    .expected_unit_digest
+                    .as_ref()
+                    .map(|unit| unit.as_ref().try_into())
+                    .transpose()
+                    .map_err(|_| invalid())?,
+            })
+        })
+        .collect()
+}

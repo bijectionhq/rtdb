@@ -1,3 +1,4 @@
+use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError, AppendMode};
 use crate::protocol::interests::SealedInterests;
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
@@ -2040,7 +2041,7 @@ fn append_envelope_bounds_wide_predicate_guards_across_both_arms() {
     request.guards = vec![wide.clone()];
     let writer = TestBackend::new().bind_writer().unwrap();
     assert!(crate::protocol::lower_data_submit(&writer, &request, request.encoded_len()).is_ok());
-    assert!(data::publication_part_envelope(&request, request.encoded_len()).is_ok());
+    assert!(append::framing(&request, request.encoded_len(), AppendMode::PublicationPart).is_ok());
     request.alternative = Some(proto::Alternative {
         condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![wide] })),
         on_false: Vec::new(),
@@ -2069,7 +2070,7 @@ fn submit_answer_recipes_use_the_read_envelope_at_the_sealed_boundary() {
     assert!(wire > APPEND_ENVELOPE.max_bytes as usize);
     let writer = TestBackend::new().bind_writer().unwrap();
     assert!(crate::protocol::lower_data_submit(&writer, &request, wire).is_ok());
-    assert!(matches!(data::publication_part_envelope(&request, wire), Err(data::SubmitError::EnvelopeExceeded)));
+    assert!(matches!(append::framing(&request, wire, AppendMode::PublicationPart), Err(AppendEnvelopeError::EnvelopeExceeded)));
 
     request.alternative = Some(proto::Alternative {
         condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup {
@@ -2137,9 +2138,14 @@ fn append_envelope_charges_a_typed_row_each_time_a_put_names_it() {
 
     request.mutations = vec![app_items_put(0); 2];
     assert!(lower_data_submit(&binding, &request, request.encoded_len()).is_ok(), "the request and two charges fit");
+    let usage = append::measure(&request, request.encoded_len(), AppendMode::Submission).unwrap();
+    assert_eq!((usage.guards, usage.mutations), (0, 2));
+    assert!(usage.bytes >= request.encoded_len() + (2 << 20));
 
     request.mutations = vec![app_items_put(0); 3];
     assert!(request.encoded_len() < APPEND_ENVELOPE.max_bytes as usize, "the wire bytes alone fit");
+    assert!(matches!(append::measure(&request, request.encoded_len(), AppendMode::Submission),
+        Err(AppendEnvelopeError::EnvelopeExceeded)));
     assert!(matches!(
         lower_data_submit(&binding, &request, request.encoded_len()),
         Err(DataSubmitError::EnvelopeExceeded)

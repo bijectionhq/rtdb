@@ -1,5 +1,6 @@
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
+use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError, AppendMode, binding_refs};
 use rtdb_adapter_api::typed::rows::SubmitRow;
 use rtdb_tx::publication::Part;
 use rtdb_tx::transact::FencePremises;
@@ -29,6 +30,15 @@ pub enum DataSubmitError {
 impl From<Status> for DataSubmitError {
     fn from(error: Status) -> Self {
         Self::Malformed(error)
+    }
+}
+
+impl From<AppendEnvelopeError> for DataSubmitError {
+    fn from(error: AppendEnvelopeError) -> Self {
+        match error {
+            AppendEnvelopeError::Malformed(status) => Self::Malformed(status),
+            AppendEnvelopeError::EnvelopeExceeded => Self::EnvelopeExceeded,
+        }
     }
 }
 
@@ -343,12 +353,7 @@ pub fn lower_data_submit(
 
 /// Decode a part under a publication target that admission has already decoded.
 pub(crate) fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Part, DataSubmitError> {
-    use crate::protocol::verbs::data::{SubmitError, publication_part_envelope};
-
-    let append_bytes = publication_part_envelope(request, wire_bytes).map_err(|error| match error {
-        SubmitError::Malformed(status) => DataSubmitError::Malformed(status),
-        SubmitError::EnvelopeExceeded => DataSubmitError::EnvelopeExceeded,
-    })?;
+    let append_bytes = append::framing(request, wire_bytes, AppendMode::PublicationPart)?.bytes;
     let part = match &request.alternative {
         Some(continuation) if continuation.condition.is_none() => {
             let rows = bounded_rows(request, append_bytes)?;
@@ -500,63 +505,18 @@ pub(crate) fn reservation_turn(ticket: Option<&proto::ReservationTicket>, standi
 
 /// The operations of a typed submission's two branches, lowered as [`lower_data_submit`] lowers them: its primary
 /// mutations, and its alternative's condition and mutations. The decoded submit carries both branches through writer
-/// selection and ordering. Its rows are charged against the envelope as they are decoded ([`charge_named_rows`]).
+/// selection and ordering. Its rows are charged against the envelope as they are decoded ([`append::decode_rows`]).
 pub fn lower_submit_branches(
     request: &proto::SubmitRequest,
 ) -> Result<(Vec<tx::Mutation>, Option<tx::Alternative>), DataSubmitError> {
-    use crate::protocol::verbs::data::{SubmitError, submit_envelope};
-
-    let append_bytes = submit_envelope(request, request.encoded_len()).map_err(|error| match error {
-        SubmitError::Malformed(status) => DataSubmitError::Malformed(status),
-        SubmitError::EnvelopeExceeded => DataSubmitError::EnvelopeExceeded,
-    })?;
+    let append_bytes = append::framing(request, request.encoded_len(), AppendMode::Submission)?.bytes;
     let rows = bounded_rows(request, append_bytes)?;
     lower_branches(request, &rows)
 }
 
 fn bounded_rows(request: &proto::SubmitRequest, append_bytes: usize) -> Result<BTreeMap<TableName, Vec<SubmitRow>>, DataSubmitError> {
-    let rows = typed_wire::submit_rows(&request.rows)?;
-    charge_named_rows(request, &rows, append_bytes)?;
+    let (rows, _) = append::decode_rows(request, append_bytes)?;
     Ok(rows)
-}
-
-/// Charges a typed submission's envelope (`AppendEnvelope`) with the key and value bytes of the typed row each put of
-/// either arm names, each time it names it ([`rtdb_typed::model::Row::charged_bytes`]): a put with its row is one operation, and the
-/// append bytes and every charged row are the whole. A row a thousand puts name costs a thousand times its
-/// bytes, so a submission can materialise no more than its envelope however its puts share rows.
-/// Over either bound it refuses `AppendEnvelopeExceeded`, before anything is lowered; the wire size was bounded
-/// before the rows were decoded ([`crate::protocol::verbs::data::submit`]).
-/// A put naming no row is left to [`lower_put`], which refuses it.
-fn charge_named_rows(
-    request: &proto::SubmitRequest,
-    rows: &BTreeMap<TableName, Vec<SubmitRow>>,
-    append_bytes: usize,
-) -> Result<(), DataSubmitError> {
-    use proto::mutation::Op;
-
-    let envelope = crate::protocol::APPEND_ENVELOPE;
-    let arms = request.mutations.iter()
-        .chain(request.alternative.iter().flat_map(|alternative| alternative.on_false.iter()));
-    let mut charged = append_bytes;
-    for mutation in arms {
-        let put = match &mutation.op {
-            Some(Op::Put(put)) => Some(put),
-            Some(Op::PutBound(bound)) => bound.carrier.as_ref(),
-            _ => None,
-        };
-        let Some(put) = put else { continue };
-        let Ok(table) = typed_wire::table(put.table.as_ref()) else { continue };
-        let Some(row) = rows.get(&table).and_then(|rows| rows.get(put.row as usize)) else { continue };
-        let row_bytes = row.image().charged_bytes();
-        if prost::Message::encoded_len(mutation).saturating_add(row_bytes) > envelope.max_bytes_per_operation as usize {
-            return Err(DataSubmitError::EnvelopeExceeded);
-        }
-        charged = charged.saturating_add(row_bytes);
-        if charged > envelope.max_bytes as usize {
-            return Err(DataSubmitError::EnvelopeExceeded);
-        }
-    }
-    Ok(())
 }
 
 fn lower_branches(
@@ -685,20 +645,6 @@ fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, Vec<SubmitRow>>) -> Re
     Ok((table, put_row))
 }
 
-pub(super) fn lower_binding_refs(bindings: &[proto::UnitBindingRef]) -> Result<Vec<rtdb_typed::erase::binding::BindingRef>, Status> {
-    use rtdb_typed::{erase::binding::BindingRef, model::{MAX_KEY_BYTES, MAX_ROW_UNITS}};
-    let invalid = || invalid_request_status("invalid ordered unit binding");
-    if bindings.is_empty() || bindings.len() > MAX_ROW_UNITS { return Err(invalid()); }
-    bindings.iter().map(|binding| {
-        if binding.place.is_empty() || binding.place.len() > MAX_KEY_BYTES { return Err(invalid()); }
-        Ok(BindingRef {
-            place: binding.place.to_vec(),
-            subject: binding.subject.as_ref().try_into().map_err(|_| invalid())?,
-            expected: binding.expected_unit_digest.as_ref().map(|unit| unit.as_ref().try_into()).transpose().map_err(|_| invalid())?,
-        })
-    }).collect()
-}
-
 fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEdit, Status> {
     use proto::row_deadline_edit::Edit as Wire;
     use rtdb_history::row_deadline::Edit;
@@ -786,7 +732,7 @@ fn lower_mutations(
             Some(Op::PutBound(bound)) => {
                 let put = bound.carrier.as_ref().ok_or_else(|| invalid_request_status("missing bound put carrier"))?;
                 let (table, row) = lower_put(put, rows)?;
-                Ok(tx::Mutation::PutBound { table, row, bindings: lower_binding_refs(&bound.bindings)? })
+                Ok(tx::Mutation::PutBound { table, row, bindings: binding_refs(&bound.bindings)? })
             }
             Some(Op::Delete(row)) => Ok(tx::Mutation::Delete {
                 table: typed_wire::table(row.table.as_ref())?, place: row.place.to_vec(), id: row.id.to_vec(),
@@ -835,10 +781,10 @@ mod tests {
             subject: vec![4; 32].into(),
             expected_unit_digest: Some(vec![5; 32].into()),
         };
-        let decoded = lower_binding_refs(std::slice::from_ref(&binding)).unwrap();
+        let decoded = binding_refs(std::slice::from_ref(&binding)).unwrap();
         assert_eq!(decoded[0].subject, [4; 32]);
         assert_eq!(decoded[0].expected, Some([5; 32]));
-        assert!(lower_binding_refs(&[proto::UnitBindingRef { subject: vec![4; 31].into(), ..binding }]).is_err());
+        assert!(binding_refs(&[proto::UnitBindingRef { subject: vec![4; 31].into(), ..binding }]).is_err());
         assert_eq!(submit_refusal(DatabaseId([1; 16]), &tx::Refusal::BindingClosed { mutation: 2 }),
             proto::refusal::Reason::BindingClosed(proto::refusal::BindingClosed { mutation_ordinal: Some(2) }));
     }

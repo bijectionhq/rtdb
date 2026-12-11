@@ -1,12 +1,9 @@
 //! The checks of the data verbs (`rtdb.data.v1`): a submit's envelope and operations, a read's queries and pages, a
 //! change feed's pages, a handoff's cut and an erase status's id, and the receipts they answer with.
 
-use rtdb_adapter_api::status::invalid_request_status;
-use std::collections::BTreeSet;
+use rtdb_adapter_api::{status::invalid_request_status, typed::append::{self, AppendEnvelopeError, AppendMode}};
 
 use logkeeper_contract::Lsn;
-use prost::Message;
-use rtdb_index::read_token::READ_ENVELOPE_BYTES;
 use rtdb_log::writer_seal::VerifiedSeal;
 use tonic::Status;
 
@@ -14,144 +11,10 @@ use crate::data::decode::{self, DecodedChangesOpen, DecodedRaiseFloor};
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{coord::{DatabaseId, SpeculativeGeneration}, timestamp::Timestamp};
 use crate::protocol::{
-    APPEND_ENVELOPE, RefusalEffect, interests::InterestIndex, proto, seal_evidence,
+    RefusalEffect, interests::InterestIndex, proto, seal_evidence,
     status::{internal_status, limit_exceeded_status},
 };
 use super::fields::*;
-
-pub(crate) fn permit(digest: &[u8]) -> Result<(), Status> {
-    require(digest.len() == 32, "adapter permit digest must be 32 bytes")
-}
-
-pub(crate) fn row_deadline(edit: &proto::RowDeadlineEdit) -> Result<(), Status> {
-    use proto::row_deadline_edit::Edit;
-    use rtdb_history::row_deadline::{MAX_ROW_DEADLINE_KEY_BYTES, valid_time, valid_role};
-
-    let address = edit.address.as_ref().ok_or_else(|| invalid_request_status("missing row deadline address"))?;
-    table(address.table.as_ref())?;
-    require(address.row_key.len() <= MAX_ROW_DEADLINE_KEY_BYTES && valid_role(&address.purpose), "invalid row deadline address")?;
-    let event = |bytes: &[u8]| uuid::Uuid::from_slice(bytes).is_ok_and(|event| !event.is_nil());
-    let valid = match edit.edit.as_ref() {
-        Some(Edit::SetAtMicros(at)) => valid_time(*at),
-        Some(Edit::Move(movement)) => valid_time(movement.at_micros) && event(&movement.event_id),
-        Some(Edit::Cancel(cancel)) => event(&cancel.event_id),
-        Some(Edit::SetAtCommitTimePlusMicros(_)) => true,
-        Some(Edit::MoveAtCommit(movement)) => event(&movement.event_id),
-        Some(Edit::SetMinimum(terms)) => terms.at_micros.is_some_and(valid_time) && terms.commit_time_plus_micros.is_some(),
-        None => false,
-    };
-    require(valid, "invalid row deadline edit")
-}
-
-/// The guards, mutations and condition members a submission counts against the envelope: an asserting condition is a
-/// guard, an add condition a mutation, and both arms count.
-pub(crate) fn mutations(mutations: &[proto::Mutation], budget: &mut AppendBudget) -> Result<(), SubmitError> {
-    use proto::mutation::Op;
-    for mutation in mutations {
-        match &mutation.op {
-            Some(Op::Define(def)) => table(def.table.as_ref())?,
-            Some(Op::PrepareIndex(stage)) => {
-                table(stage.def.as_ref().and_then(|def| def.table.as_ref()))?;
-                require(stage.expires_at_micros.is_some(), "missing stage lease expiry")?;
-            }
-            Some(Op::RequireUnique(condition)) => unique(condition)?,
-            Some(Op::Observe(observation)) => {
-                guard(observation, budget)?;
-                continue;
-            }
-            Some(Op::DropTable(drop)) => {
-                table(drop.table.as_ref())?;
-                permit(&drop.permit_digest)?;
-            }
-            Some(Op::Put(put)) => table(put.table.as_ref())?,
-            Some(Op::PutBound(bound)) => {
-                table(bound.carrier.as_ref().and_then(|put| put.table.as_ref()))?;
-                super::super::native::lower_binding_refs(&bound.bindings)?;
-            }
-            Some(Op::Delete(row)) => table(row.table.as_ref())?,
-            Some(Op::Retract(retract)) => table(retract.row.as_ref().and_then(|row| row.table.as_ref()))?,
-            Some(Op::Add(add)) => bounded_add(add)?,
-            Some(Op::Erase(erase)) => {
-                permit(&erase.permit_digest)?;
-                require(!erase.units.is_empty() || !erase.generation_units.is_empty(), "an erase names at least one unit")?;
-            }
-            Some(Op::RaiseGenerationFloor(raise)) => {
-                require(raise.protection.len() == 32 && raise.minimum_generation.is_some(), "invalid generation floor raise")?;
-            }
-            Some(Op::Floor(floor)) => {
-                table(floor.table.as_ref())?;
-                permit(&floor.permit_digest)?;
-            }
-            Some(Op::RowDeadline(edit)) => row_deadline(edit)?,
-            Some(Op::Reaction(edit)) => {
-                let _ = rtdb_adapter_api::typed::reaction_from_wire(edit)?;
-            }
-            Some(Op::RaiseFence(wire)) => { rtdb_adapter_api::typed::fences::raise(wire)?; }
-            Some(Op::SealFenceRange(wire)) => { rtdb_adapter_api::typed::fences::seal(wire)?; }
-            Some(Op::ConfirmFences(wire)) => { rtdb_adapter_api::typed::fences::confirm(wire)?; }
-            Some(Op::SetGlobal(wire)) => { rtdb_adapter_api::typed::global_key(&wire.key)?; }
-            Some(Op::LineageStamp(wire)) => { rtdb_adapter_api::typed::fences::stamp(wire)?; }
-            Some(Op::EscrowTenure(wire)) => { rtdb_adapter_api::typed::escrow::escrow_movement_from_wire(wire)?; }
-            None => return Err(invalid_request_status("missing adapter mutation").into()),
-        }
-        budget.operation(mutation)?;
-    }
-    Ok(())
-}
-
-fn bounded_add(add: &proto::BoundedAdd) -> Result<(), Status> {
-    use rtdb_typed::model::{MAX_KEY_BYTES, MAX_ROW_UNITS};
-    table(add.table.as_ref())?;
-    require(add.min <= add.max, "adapter counter bounds are reversed")?;
-    require(
-        add.units_on_create.len() <= MAX_ROW_UNITS
-            && add.units_on_create.iter().all(|unit| !unit.is_empty() && unit.len() <= MAX_KEY_BYTES),
-        "invalid adapter counter creation units",
-    )
-}
-
-pub(crate) fn guard(guard: &proto::Guard, budget: &mut AppendBudget) -> Result<(), SubmitError> {
-    use proto::guard::Guard;
-    let predicate = match &guard.guard {
-        Some(Guard::Unchanged(unchanged)) => unchanged.predicate.as_ref(),
-        Some(Guard::Absent(predicate)) => Some(predicate),
-        Some(Guard::Answer(_)) if matches!(budget.0, ConditionSource::Submission) => {
-            return budget.operation_bytes(guard.encoded_len().saturating_sub(answer_recipe_bytes(guard)));
-        }
-        Some(Guard::Witnessed(_) | Guard::Answer(_)) => return budget.operation(guard),
-        None => None,
-    };
-    table(predicate.ok_or_else(|| invalid_request_status("missing adapter guard predicate"))?.table.as_ref())?;
-    // Predicate guards draw from the whole append envelope, including when staged.
-    Ok(())
-}
-
-#[derive(Debug)]
-pub(crate) enum SubmitError {
-    Malformed(Status),
-    EnvelopeExceeded,
-}
-
-impl From<Status> for SubmitError {
-    fn from(error: Status) -> Self {
-        Self::Malformed(error)
-    }
-}
-
-pub(crate) struct AppendBudget(ConditionSource);
-
-impl AppendBudget {
-    fn operation(&mut self, message: &impl Message) -> Result<(), SubmitError> {
-        self.operation_bytes(message.encoded_len())
-    }
-
-    fn operation_bytes(&self, bytes: usize) -> Result<(), SubmitError> {
-        if bytes > APPEND_ENVELOPE.max_bytes_per_operation as usize {
-            return Err(SubmitError::EnvelopeExceeded);
-        }
-        Ok(())
-    }
-}
 
 pub(crate) struct SubmitFrame {
     pub(crate) database: DatabaseId,
@@ -169,159 +32,12 @@ pub(crate) fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Resul
         HistoryWindow::from_bounds(window.not_before_micros.map(Timestamp), window.before_micros.map(Timestamp))
             .map_err(|_| invalid_request_status("adapter history window requires not_before_micros < before_micros"))
     }).transpose()?.flatten();
-    let append_bytes = match submit_envelope(request, wire_bytes) {
-        Ok(bytes) => Some(bytes),
-        Err(SubmitError::EnvelopeExceeded) => None,
-        Err(SubmitError::Malformed(status)) => return Err(status),
+    let append_bytes = match append::framing(request, wire_bytes, AppendMode::Submission) {
+        Ok(usage) => Some(usage.bytes),
+        Err(AppendEnvelopeError::EnvelopeExceeded) => None,
+        Err(AppendEnvelopeError::Malformed(status)) => return Err(status),
     };
     Ok(SubmitFrame { database, basis, within, append_bytes })
-}
-
-pub(crate) fn submit_envelope(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<usize, SubmitError> {
-    transaction_envelope(request, wire_bytes, ConditionSource::Submission)
-}
-
-pub(crate) fn publication_part_envelope(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<usize, SubmitError> {
-    transaction_envelope(request, wire_bytes, ConditionSource::Manifest)
-}
-
-fn unique(condition: &proto::UniqueCondition) -> Result<(), Status> {
-    table(condition.table.as_ref())?;
-    require(!condition.index.is_empty() && !condition.values.is_empty(), "a unique condition must name an index tuple")?;
-    require(!condition.place.is_empty() && condition.place.len() <= rtdb_typed::model::MAX_KEY_BYTES,
-        "a unique condition must name a bounded logical place")
-}
-
-#[derive(Clone, Copy)]
-enum ConditionSource {
-    Submission,
-    Manifest,
-}
-
-fn answer_recipe_bytes(guard: &proto::Guard) -> usize {
-    if matches!(&guard.guard, Some(proto::guard::Guard::Answer(_))) {
-        guard.answer_recipe.len()
-    } else {
-        0
-    }
-}
-
-fn arm_observations(request: &proto::SubmitRequest) -> impl Iterator<Item = &proto::Guard> {
-    let on_false = request.alternative.as_ref().into_iter().flat_map(|alt| &alt.on_false);
-    request.mutations.iter().chain(on_false).filter_map(|mutation| match &mutation.op {
-        Some(proto::mutation::Op::Observe(guard)) => Some(guard),
-        _ => None,
-    })
-}
-
-/// Submit funds answer recipe bytes under the read envelope and all framing under the append envelope.
-pub(crate) fn submit_append_bytes(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<usize, SubmitError> {
-    let condition_guards = match request.alternative.as_ref().and_then(|alternative| alternative.condition.as_ref()) {
-        Some(proto::alternative::Condition::Guards(group)) => group.guards.as_slice(),
-        _ => &[],
-    };
-    let recipe_bytes = request.guards.iter().chain(condition_guards).chain(arm_observations(request)).fold(0usize, |bytes, guard| {
-        bytes.saturating_add(answer_recipe_bytes(guard))
-    });
-    if recipe_bytes > READ_ENVELOPE_BYTES {
-        return Err(SubmitError::EnvelopeExceeded);
-    }
-    Ok(wire_bytes.max(request.encoded_len()).saturating_sub(recipe_bytes))
-}
-
-fn transaction_envelope(request: &proto::SubmitRequest, wire_bytes: usize, source: ConditionSource) -> Result<usize, SubmitError> {
-    use proto::alternative::Condition;
-
-    let alternative = request.alternative.as_ref();
-    let (condition_guards, condition_mutations) = match alternative.and_then(|alt| alt.condition.as_ref()) {
-        Some(Condition::Guards(group)) => (group.guards.len(), 0),
-        Some(Condition::Adds(group)) => (0, group.adds.len()),
-        Some(Condition::RequireUnique(_)) => (0, 1),
-        Some(Condition::RequireUniqueAll(group)) => (0, group.tuples.len()),
-        Some(Condition::FitsBound(fit)) => (0, fit.additional_bounds.len().saturating_add(1)),
-        None => (0, 0),
-    };
-    let observed = arm_observations(request).count();
-    let guard_count = request.guards.len().saturating_add(condition_guards).saturating_add(observed)
-        .saturating_add(request.fence_claims.len()).saturating_add(request.expect_global.len());
-    let mutation_count = request.mutations.len()
-        .saturating_add(condition_mutations)
-        .saturating_add(alternative.map_or(0, |alt| alt.on_false.len()))
-        .saturating_sub(observed);
-    if guard_count > APPEND_ENVELOPE.max_guards as usize
-        || mutation_count > APPEND_ENVELOPE.max_mutations as usize
-    {
-        return Err(SubmitError::EnvelopeExceeded);
-    }
-    let append_bytes = match source {
-        ConditionSource::Submission => submit_append_bytes(request, wire_bytes)?,
-        ConditionSource::Manifest => wire_bytes.max(request.encoded_len()),
-    };
-    if append_bytes > APPEND_ENVELOPE.max_bytes as usize {
-        return Err(SubmitError::EnvelopeExceeded);
-    }
-    let mut tables = BTreeSet::new();
-    for rows in &request.rows {
-        table(rows.table.as_ref())?;
-        let named = rows.table.as_ref().map(|table| (&table.schema, &table.name));
-        require(tables.insert(named), "adapter rows name one table once")?;
-    }
-    let mut budget = AppendBudget(source);
-    for expectation in &request.expect_global { budget.operation(expectation)?; }
-    rtdb_adapter_api::typed::fences::claims(&request.fence_claims)?;
-    if let Some(expected) = &request.expected_incarnation {
-        rtdb_adapter_api::typed::fences::incarnation(expected)?;
-    }
-    for claim in &request.fence_claims {
-        budget.operation(claim)?;
-    }
-    for predicate in &request.guards {
-        guard(predicate, &mut budget)?;
-    }
-    mutations(&request.mutations, &mut budget)?;
-    if let Some(alternative) = alternative {
-        match &alternative.condition {
-            Some(Condition::Guards(group)) => {
-                require(!group.guards.is_empty(), "adapter assertion group must be nonempty")?;
-                for predicate in &group.guards { guard(predicate, &mut budget)?; }
-            }
-            Some(Condition::Adds(group)) => {
-                require(!group.adds.is_empty(), "adapter counter group must be nonempty")?;
-                let mut cells = BTreeSet::new();
-                for add in &group.adds {
-                    bounded_add(add)?;
-                    require(add.overflow() == proto::Overflow::Refuse, "a condition add refuses overflow")?;
-                    let named = add.table.as_ref().map(|table| (&table.schema, &table.name));
-                    require(cells.insert((named, &add.place, &add.id, &add.column)), "adapter counter group contains a duplicate cell")?;
-                    budget.operation(add)?;
-                }
-            }
-            Some(Condition::RequireUnique(condition)) => {
-                unique(condition)?;
-                budget.operation(condition)?;
-            }
-            Some(Condition::RequireUniqueAll(group)) => {
-                require(!group.tuples.is_empty(), "a uniqueness group must be nonempty")?;
-                for condition in &group.tuples {
-                    unique(condition)?;
-                    budget.operation(condition)?;
-                }
-            }
-            Some(Condition::FitsBound(condition)) => {
-                table(condition.table.as_ref())?;
-                require(!condition.index.is_empty(), "a fit condition must name a bounded index")?;
-                budget.operation(condition)?;
-                for group in &condition.additional_bounds {
-                    table(group.table.as_ref())?;
-                    require(!group.index.is_empty(), "a fit condition must name a bounded index")?;
-                }
-            }
-            None if matches!(source, ConditionSource::Manifest) && !alternative.on_false.is_empty() => {}
-            None => return Err(invalid_request_status("missing adapter alternative condition").into()),
-        }
-        mutations(&alternative.on_false, &mut budget)?;
-    }
-    Ok(append_bytes)
 }
 
 /// An applied submit's reply: its cut, frame digest and time, and its seal. An Exact seal comes with the inclusion

@@ -330,9 +330,9 @@ mod tests {
         assert!(part(conditioned).is_ok());
         assert!(part(continuation.clone()).is_ok());
         assert!(part(proto::Alternative::default()).is_err());
-        assert!(crate::protocol::verbs::data::submit_envelope(&proto::SubmitRequest {
+        assert!(rtdb_adapter_api::typed::append::framing(&proto::SubmitRequest {
             alternative: Some(continuation), ..Default::default()
-        }, 256).is_err());
+        }, 256, rtdb_adapter_api::typed::append::AppendMode::Submission).is_err());
     }
 
     #[test]
