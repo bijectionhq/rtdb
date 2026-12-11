@@ -277,6 +277,7 @@ impl Committed {
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(
             Arc::clone(&catalogs.store), INDEX_READ_BUFFER_BYTES, Arc::clone(&catalogs.monotonic),
         ));
+        crate::typed::bound_places::check_opening_bounds(&head, &buffers, &catalogs.memory).await?;
         let head = crate::typed::derive::TypedProjections.restore_total_clearance(&head, &buffers, &catalogs.memory).await?;
         Ok(Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
@@ -749,6 +750,7 @@ impl Committed {
             }
             let TransactionRecord::Tx(tx) = record;
             let head = self.transactions.head().clone();
+            crate::typed::bound_places::check_replay_bounds(&head, &tx)?;
             let placement = head.meta.shard_placement().clone();
             let retained = tx.retaining_places_and_routers(&head, &crate::transact::OwnedBy { placement: &placement, shard: ShardId::HOME }, crate::typed::placer::declared_place)?;
             self.transactions.apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;
@@ -930,6 +932,8 @@ impl Committed {
             && !self.rooted(self.version_of(lsn, entry)?)
             && let Some(record) = TransactionRecord::from_entry(&entry.sections)?
         {
+            let TransactionRecord::Tx(tx) = &record;
+            crate::typed::bound_places::check_replay_bounds(self.transactions.head(), tx)?;
             self.prepare_index_reads(&record).await?;
         }
         if let Record::Shard(shard_record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) = &entry.record
@@ -937,6 +941,8 @@ impl Committed {
             && !self.rooted(self.version_of(lsn, entry)?)
         {
             let record = crate::log_entry::share_for(share, self.transactions.head(), ShardId::HOME)?;
+            let TransactionRecord::Tx(tx) = &record;
+            crate::typed::bound_places::check_replay_bounds(self.transactions.head(), tx)?;
             self.prepare_index_reads(&record).await?;
         }
         Ok(())

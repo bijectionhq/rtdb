@@ -697,6 +697,11 @@ fn stage_over(
     let mut counts_declared = false;
     let mut reindexed = Vec::new();
     for effect in effects {
+        if !metadata.defines().is_empty()
+            && crate::typed::bound_places::definition_delete(base, effect).is_some_and(|owner| owner != kept_owner)
+        {
+            continue;
+        }
         match effect {
             // A marker row is addressed by its receipt IID, which `_id` alone would not derive.
             Effect::Put { table, cells, .. } if *table == receipts_table() => ReceiptRow::from_cells(cells)?.append(cut, &mut buffer)?,

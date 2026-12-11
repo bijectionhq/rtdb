@@ -149,6 +149,11 @@ impl RowAddresses {
         })
     }
 
+    /// Whether a row event was authored at this exact storage IID.
+    pub fn has_keyed_iid(&self, table: &TableRef, iid: Iid) -> bool {
+        self.keyed_rows().any(|(held, row)| held == table && row.iid == iid)
+    }
+
     pub(crate) fn keyed_row(&self, receipt: [u8; 32]) -> Option<&KeyedRowAddress> { self.keyed_rows.get(&receipt) }
 
     /// These addresses, keeping the rows `keep` holds; `None` where it keeps none.

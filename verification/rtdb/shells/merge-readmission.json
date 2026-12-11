@@ -49,7 +49,7 @@
         "rust/crates/fold-persisted/src/catalog/pages.rs"
       ],
       "require": {
-        "the bounded catalog composes under its own and the giver root's database ids (SHARD-v2 R60 P1)": "own\\.compose_merge\\(at,\\s*place,\\s*self\\.root\\.database_id,\\s*&moved,\\s*given\\.as_ref\\(\\)\\.map\\(\\|given\\|\\s*\\(given,\\s*giver\\.root\\.database_id\\)\\)\\)"
+        "the bounded catalog composes under its own and the giver root's database ids (SHARD-v2 R60 P1)": "let given = given\\.as_ref\\(\\)\\.map\\(\\|given\\| \\(given, giver\\.root\\.database_id\\)\\);\\s*let cat = if \\*table == blocks \\{\\s*own\\.compose_merge_blocks\\(at, place, self\\.root\\.database_id, given\\)\\s*\\} else \\{\\s*own\\.compose_merge\\(at, place, self\\.root\\.database_id, &moved, given\\)"
       }
     },
     {

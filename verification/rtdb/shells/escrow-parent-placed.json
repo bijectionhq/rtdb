@@ -1,0 +1,22 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/tx/src/typed/bound_places.rs"],
+      "require": {
+        "a parent's owner is the owner of its key cell (R87 §2.7.1)": "Some\\(super::placer::declared_cell\\(head, table, key\\)\\)[\\s\\S]*?None => parent_cell\\(head, effect\\)\\.map\\(\\|cell\\| placement\\.owner\\(cell\\)\\.shard\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/owner/writer/cross.rs"],
+      "require": {
+        "a definition reads bound parents from the owners of the bound place (R87 §2.7.1)": "ReadKey::Seek \\{ table, lo, \\.\\. \\} if rtdb_typed::bound::is_parent_table\\(table\\) => \\{\\s*match rtdb_value::place::split_key\\(lo\\) \\{\\s*Some\\(\\(name, _\\)\\) => \\{\\s*let place = rtdb_tx::typed::placer::declared_place\\(head, table, name\\);\\s*placement\\.owner_shards\\(place\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
+      "require": {
+        "home stages only its own bound deletes of a global definition (R87 §2.7.1)": "if !metadata\\.defines\\(\\)\\.is_empty\\(\\)\\s*&& crate::typed::bound_places::definition_delete\\(base, effect\\)\\.is_some_and\\(\\|owner\\| owner != kept_owner\\)\\s*\\{\\s*continue;"
+      }
+    }
+  ]
+}

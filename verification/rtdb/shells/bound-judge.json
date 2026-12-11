@@ -81,7 +81,7 @@
       ],
       "require": {
         "a bound row the judge has not read re-plans the batch at the same view and refuses nothing (SHARD-v2 R59)": "Err\\(Refusal::BoundUnread\\s+\\{\\s+keys\\s+\\}\\)\\s+=>\\s+\\{\\s+if\\s+!predecessor\\.read_bound_rows\\(view,\\s+keys,\\s+folding\\)\\?\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::BOUND_ELSEWHERE",
-        "a single shard's write that moves a bound row another shard holds stages nothing, for its writer to re-plan as an Xact (SHARD-v2 R59)": "if\\s+let\\s+Some\\(own\\)\\s+=\\s+single_shard\\.filter\\(\\|_\\|\\s+metadata\\.defines\\(\\)\\.is_empty\\(\\)\\)\\s+\\{\\s+let\\s+elsewhere\\s+=\\s+crate::typed::bound_places::bound_shards\\(&effects,\\s+view\\.meta\\(\\)\\.shard_placement\\(\\),\\s+own\\);\\s+if\\s+let\\s+Some\\(shard\\)\\s+=\\s+elsewhere\\.first\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::BOUND_ELSEWHERE",
+        "a single shard's write that moves a bound row another shard holds stages nothing, for its writer to re-plan as an Xact (SHARD-v2 R59)": "if let Some\\(own\\) = single_shard \\{\\s*let defines = !metadata\\.defines\\(\\)\\.is_empty\\(\\);\\s*let moving = effects\\.iter\\(\\)\\.filter\\(\\|effect\\| \\{\\s*!defines \\|\\| crate::typed::bound_places::definition_delete\\(view\\.head, effect\\)\\.is_none\\(\\)\\s*\\}\\);\\s*let elsewhere = crate::typed::bound_places::bound_shards\\(moving, view\\.head, own\\);\\s*if let Some\\(shard\\) = elsewhere\\.first\\(\\) \\{\\s*let code = if defines \\{ crate::errors::GLOBAL_MIXED \\} else \\{ crate::errors::BOUND_ELSEWHERE \\};\\s*return Err\\(Anomaly::from_code\\(code,",
         "the resolver reads every parent of a bounded table a definition names before judging it (SHARD-v2 R59)": "let\\s+predicate\\s+=\\s+rtdb_typed::bound::parents_of\\(&table\\);[\\s\\S]{0,400}?seeks\\(view,\\s+&parents_table,\\s+\\[rtdb_typed::bound::parents_range\\(&table\\)\\]\\)[\\s\\S]{0,300}?predecessor\\.sought\\.extend\\(sought\\);",
         "a definition's first round reads its table's bound parents (SHARD-v2 R59)": "for\\s+table\\s+in\\s+rtdb_typed::bound::defined_tables\\(submit\\)\\s+\\{\\s+keys\\.insert\\(range\\(&rtdb_typed::bound::bounds_table\\(\\)\\.table\\.table_ref\\(\\),\\s+rtdb_typed::bound::parents_range\\(&table\\)\\)\\);",
         "a bound row's delete ends no index entry, as its put writes none (SHARD-v2 R59)": "if\\s+!rtdb_typed::bound::is_bound_table\\(table\\)\\s+\\{\\s+entries\\(&mut\\s+ops,\\s+index::removal_entries\\(table,\\s+key,\\s+position,\\s+false,"
@@ -102,9 +102,9 @@
       ],
       "require": {
         "a shard's own write is decided as a single shard's, so a bound row another shard holds is never staged there (SHARD-v2 R59)": "\\.with_typed_places\\(self\\.typed_places\\)\\.with_single_shard\\(self\\.shard\\)",
-        "a write whose spend moves a bound row elsewhere runs again as an Xact with the parent's owner (SHARD-v2 R59)": "\\*reply\\s+=\\s+self\\.transact_cross\\(ready,\\s+BTreeSet::from\\(\\[self\\.shard,\\s+ShardId::HOME\\]\\)\\)\\.await;",
+        "a write whose spend moves a bound row elsewhere runs again as an Xact with the parent's owner (SHARD-v2 R59)": "error\\.context\\.get\\(\"shard\"\\)\\.and_then\\(\\|owner\\| owner\\.as_u64\\(\\)\\)\\s*\\.and_then\\(\\|owner\\| u32::try_from\\(owner\\)\\.ok\\(\\)\\)\\.map_or\\(ShardId::HOME, ShardId\\);\\s*\\*reply = self\\.transact_cross\\(ready, BTreeSet::from\\(\\[self\\.shard, owner\\]\\)\\)\\.await;",
         "a block is read at the deciding shard and, across shards, at every participant (SHARD-v2 R59)": "ReadKey::Point\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+if\\s+\\*table\\s+==\\s+blocks\\s+=>\\s+local\\.iter\\(\\)\\.copied\\(\\)\\.chain\\(\\[own\\]\\)\\.collect\\(\\),",
-        "a shard without peers never reads a bound's parent, which lies at home's owner, as absent (SHARD-v2 R59)": "\\|\\|\\s+\\*table\\s+==\\s+deadlines\\s+\\|\\|\\s+\\*table\\s+==\\s+parents;",
+        "a shard without peers never reads a foreign bound parent as absent (R59 and R87 §2.7.1)": "let placed = \\|table: &rtdb_value::id::TableRef\\| !head\\.snapshot\\(\\)\\.placement\\(table\\)\\.is_home\\(\\) \\|\\| \\*table == deadlines;\\s*let reaches_placed = \\|key: &ReadKey\\| match key \\{[\\s\\S]*?let blind = split\\.iter\\(\\)\\.any\\(\\|\\(shard, owned\\)\\| \\*shard != own && owned\\.iter\\(\\)\\.any\\(&reaches_placed\\)\\);",
         "a reclaim that reads an owner outside the transaction is a miss, and the retry names every shard (SHARD-v2 R59)": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+&decided\\s+&&\\s+error\\.code\\s+==\\s+rtdb_tx::errors::BOUND_ELSEWHERE\\s+\\{[\\s\\S]*?return\\s+Ok\\(Decided::Missed\\(owners\\)\\);",
         "a bound group's clearance counts reach every owner at their common predecessor (SHARD-v2 R64, R85)": "ReadKey::Range\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+\\|\\s+ReadKey::Seek\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+\\|\\s+ReadKey::Count\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+if\\s+placed\\(table\\)\\s+=>\\s+every\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),",
         "a single shard's decision reads each owner's clearance counts through its grant's peers (SHARD-v2 R64, R85)": "let\\s+peers\\s+=\\s+peer_context\\(self\\.peers\\.as_ref\\(\\),\\s+&self\\.port,\\s+self\\.shard,\\s+grant\\.version,\\s+memory,\\s+BTreeSet::from\\(\\[self\\.shard\\]\\)\\);"
@@ -128,9 +128,9 @@
         "rust/crates/shard/src/owner/reads/exact.rs"
       ],
       "require": {
-        "a shard applies of a definition exactly the deletes of the bound blocks whose key names it (SHARD-v2 R59)": "\\.filter\\(\\|effect\\|\\s+crate::typed::bound_places::block_shard\\(effect\\)\\s+==\\s+Some\\(own\\)\\)",
-        "a live shard deletes its blocks of an ended bound as it folds the definition, at its version (SHARD-v2 R59)": "self\\.fold_bound_blocks\\(&tx,\\s+global\\.version\\)\\.await\\?;",
-        "a replayed shard deletes its blocks of an ended bound as it folds the definition, at its version (SHARD-v2 R59)": "fold_bound_blocks\\(state,\\s+buffers,\\s+global\\.version,\\s+&global\\.sections,\\s+own\\)\\.await"
+        "a shard folding a definition deletes exactly the parents and blocks it holds (R59 and R87 §2.7.1)": "\\.filter\\(\\|effect\\| crate::typed::bound_places::definition_delete\\(head, effect\\) == Some\\(own\\)\\)",
+        "a live shard deletes its bound rows as it folds the definition at its version (R59 and R87 §2.7.1)": "self\\.fold_bound_deletes\\(&tx,\\s+global\\.version\\)\\.await\\?;",
+        "a replayed shard deletes its bound rows as it folds the definition at its version (R59 and R87 §2.7.1)": "fold_bound_deletes\\(state,\\s+buffers,\\s+global\\.version,\\s+&global\\.sections,\\s+own\\)\\.await"
       }
     },
     {

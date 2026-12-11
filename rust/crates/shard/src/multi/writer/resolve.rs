@@ -45,14 +45,14 @@ impl ShardWriter {
     /// definition that ends a bound deletes each of its blocks where the block's key names, so this shard deletes its own as it folds
     /// the definition, at the record's version, before any later version. Home applies its own record whole; a record at or below
     /// the head folded already.
-    pub(super) async fn fold_bound_blocks(&mut self, tx: &ResolvedTransact, version: Version) -> Result<()> {
+    pub(super) async fn fold_bound_deletes(&mut self, tx: &ResolvedTransact, version: Version) -> Result<()> {
         let folded = self.pipeline.durable().cut().basis.position();
         if self.shard == ShardId::HOME || version.0 <= folded {
             return Ok(());
         }
-        let Some(blocks) = tx.bound_blocks_at(self.shard)? else { return Ok(()) };
+        let Some(deletes) = tx.bound_deletes_at(self.pipeline.durable().head(), self.shard) else { return Ok(()) };
         self.pipeline.withdraw();
-        self.pipeline.durable_mut().apply_prefetched(&self.buffers, version.0, TransactionRecord::Tx(blocks)).await?;
+        self.pipeline.durable_mut().apply_prefetched(&self.buffers, version.0, TransactionRecord::Tx(deletes)).await?;
         self.pipeline.withdraw();
         Ok(())
     }

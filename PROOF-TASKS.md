@@ -3688,3 +3688,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.4 X9, SHARD-v2 §4 and R56, `spec/shard.allium` `CoordinatorTrim.X9`, `verification/rtdb/shells/coordinator-trim-x9.json`
 - mutation-controls: Count an empty commit share, ignore an empty refusal share, or ignore a writing share.
 - shell classifications: MOVED — X9 binds the projected copy obligations and keeps the durable-head and published-root checks. LOST — none.
+
+### R87 step 6a, place escrow parents from their first IID
+
+- status: todo
+- files: rust/crates/{typed/src/bound.rs,fold-persisted/src/{catalog/registry.rs,sections/addresses.rs},tx/src/{typed/bound_places.rs,replay.rs,transact.rs,transact/{adapter_resolve,db_writer}.rs},shard/src/{owner/writer/cross.rs,multi/writer/{resolve,adoption}.rs}}, verification/tla/EscrowParentPlacementR59.tla
+- obligation: Creation, reads, replay, and handoff derive the same placed IID and owner from the existing bound key. Reject the old IID at open from either a checkpoint row or a retained put's authored address. A definition still deletes exactly each of its bounds at one version, with the read covering the bound place's owners and the deletes folded locally in each owner. The R59 parent read and definition ending bindings are MOVED from home to the key owner. The replan and write-elsewhere guards are MOVED to the placed owner and keep the refusal before staging. The merge-readmission and merge-readmit-order laws from the preceding merge fold are MOVED to the shared catalog call and after the post-Adopted fold.
+- maps-to: R87 §2.7.1–§2.7.4, R59, escrow-parent-placed, bounds-parents-placed-iid, bound-judge.
+- mutation-controls: pin to home, skip a bound place owner on the range read, apply foreign deletes, write an unplaced parent, accept an unplaced IID in a checkpoint or retained frame.

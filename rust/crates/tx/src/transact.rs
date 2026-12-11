@@ -1509,29 +1509,20 @@ impl ResolvedTransact {
         self
     }
 
-    /// What a shard other than home applies of this record, home's global record, to the escrowed-bound blocks lying at it (SHARD-v2
-    /// R59): its effects on the blocks whose key names `own`, alone. A definition that ends a bound deletes every block of it, and each
-    /// lies at the shard its key names, which deletes it as it folds the definition, at the record's version. The record's metadata
-    /// folds apart ([`Metadata::folds_globally`]), and its receipt, every deadline its frame arms and every other row lie at home.
-    /// `None` where it moves no block of `own`.
-    pub fn bound_blocks_at(&self, own: rtdb_format::log_record::shard::ShardId) -> Result<Option<Self>> {
+    /// The bound rows `own` deletes while folding a global definition (R59 and R87 §2.7.1).
+    /// Home's record authenticates every delete. This local fold carries only the owned effects.
+    pub fn bound_deletes_at(&self, head: &HeadState, own: rtdb_format::log_record::shard::ShardId) -> Option<Self> {
+        if self.metadata.defines().is_empty() { return None; }
         let effects: Vec<Effect> = self.effects.iter()
-            .filter(|effect| crate::typed::bound_places::block_shard(effect) == Some(own))
+            .filter(|effect| crate::typed::bound_places::definition_delete(head, effect) == Some(own))
             .cloned().collect();
-        if effects.is_empty() {
-            return Ok(None);
-        }
-        let armed = match self.adapter_frame.as_deref().map(crate::adapter::SubmitFrame::decode).transpose()? {
-            Some(frame) => match frame.outcome() {
-                rtdb_typed::judge::BatchOutcome::Writes { row_deadlines, .. } => row_deadlines.iter().map(|edit| rtdb_history::row_deadline::RowAddress {
-                    table: edit.address.key.table.clone(), row_key: edit.address.key.bytes.to_vec(),
-                }).collect(),
-                rtdb_typed::judge::BatchOutcome::Refused(_) => BTreeSet::new(),
-            },
-            None => BTreeSet::new(),
-        };
-        // The receipt row is home's: the copy writes none, as a share applied away from its anchor writes none.
-        Ok(Some(Self { metadata: Metadata::default(), effects, foreign_deadlines: armed, appended: None, ..self.clone() }.with_receipt_elsewhere(true)))
+        if effects.is_empty() { return None; }
+        let mut receipt = self.receipt.clone();
+        receipt.adapter = None;
+        receipt.erasure = None;
+        receipt.cancelled_deadlines.clear();
+        Some(Self { receipt, metadata: Metadata::default(), effects, foreign_deadlines: BTreeSet::new(),
+            appended: None, adapter_frame: None, request: None, ..self.clone() }.with_receipt_elsewhere(true))
     }
 
     /// Whether applying it writes no receipt row, its anchor place lying outside the shard that applies it.

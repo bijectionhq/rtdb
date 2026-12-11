@@ -589,30 +589,69 @@ fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_own
     Ok(())
 }
 
-/// A definition that ends an escrowed bound (SHARD-v2 R59) is home's global record; each other shard applies, of it, exactly the
-/// deletes of the blocks whose key names it, with no metadata and no receipt row, and a shard holding none of them applies nothing.
 #[test]
-fn a_shard_folds_of_a_definition_only_the_deletes_of_its_own_bound_blocks() -> Result<()> {
-    use rtdb_format::log_record::shard::ShardId;
+fn a_shard_folds_only_its_bound_deletes_from_a_definition() -> Result<()> {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+    let store = rtdb_unit_store::memory::writer();
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(memory), rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     let key = rtdb_typed::bound::BoundKey { table: rtdb_typed::model::TableName::new("app", "seats").unwrap(), index: "charges".into(), scope: b"[]".to_vec() };
     let blocks = rtdb_typed::bound::bound_blocks_table().table.table_ref();
+    let parents = rtdb_typed::bound::bounds_table().table.table_ref();
+    let RowCell::At(cell) = crate::typed::placer::declared_cell(&head, &parents, &key.parent_key()) else { panic!("a parent's key cell") };
+    let placement = head.meta.shard_placement().fold_record(&ShardRecord::Place {
+        places: vec![PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }],
+        shard: ShardId(5), epoch: 1, seat: None,
+    }, 1)?;
+    let meta = Arc::new(head.meta.with_shard_placement(placement));
+    let head = head.with_meta(meta);
     let delete = |table: &TableRef, key: Vec<u8>| Effect::Delete { table: table.clone(), id: EntityId::Binary(key), valid: Interval::ALL };
-    let effects = vec![
-        delete(&rtdb_typed::bound::bounds_table().table.table_ref(), key.parent_key()),
-        delete(&blocks, key.block_key(0)),
-        delete(&blocks, key.block_key(5)),
-        delete(&TableRef::new("app", "seats"), b"row".to_vec()),
-    ];
+    let parent = Effect::DeletePlaced { table: parents.clone(), id: EntityId::Binary(key.parent_key()), valid: Interval::ALL,
+        iid: crate::typed::placer::row_iid(head.snapshot().lineage_keys(), head.snapshot().placement(&parents), &parents, &key.parent_key())? };
+    let effects = vec![parent.clone(), delete(&blocks, key.block_key(0)), delete(&blocks, key.block_key(5)),
+        delete(&TableRef::new("app", "seats"), b"row".to_vec())];
+    let mut metadata = Metadata::default();
+    metadata.define(key.table.table_ref(), BranchTable { dropped: true, ..BranchTable::default() });
     let tx = ResolvedTransact {
-        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects, receipt_namespace: None, admitted_at: Timestamp(30),
+        fingerprint: [9; 32], receipt: receipt(b"key"), metadata, effects, receipt_namespace: None, admitted_at: Timestamp(30),
         commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false,
         foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
-    let at_five = tx.bound_blocks_at(ShardId(5))?.expect("shard 5 holds a block of the ended bound");
-    assert_eq!(at_five.effects(), [delete(&blocks, key.block_key(5))].as_slice(), "its own block alone: the parent and the rows are home's");
-    assert!(at_five.receipt_elsewhere() && at_five.metadata().is_empty(), "the receipt and the definition are not the shard's to write here");
-    assert!(tx.bound_blocks_at(ShardId(3))?.is_none(), "a shard holding no block of it applies nothing");
+    let at_five = tx.bound_deletes_at(&head, ShardId(5)).unwrap();
+    assert_eq!(at_five.effects(), [parent, delete(&blocks, key.block_key(5))].as_slice());
+    assert!(at_five.receipt_elsewhere() && at_five.metadata().is_empty());
+    assert_eq!(tx.bound_deletes_at(&head, ShardId::HOME).unwrap().effects(), [delete(&blocks, key.block_key(0))].as_slice());
+    assert!(tx.bound_deletes_at(&head, ShardId(3)).is_none());
     Ok(())
+}
+
+#[test]
+fn replay_requires_the_authored_placed_iid_for_a_bound_parent_put() -> Result<()> {
+    use rtdb_fold_persisted::sections::{KeyedRowAddress, RowAddresses, RowSlot};
+    let store = rtdb_unit_store::memory::writer();
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([7; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(memory), rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
+    let key = rtdb_typed::bound::RuntimeBound::UnpublishedBytes.key().parent_key();
+    let table = rtdb_typed::bound::bounds_table().table.table_ref();
+    let keys = head.snapshot().lineage_keys();
+    let placed = crate::typed::placer::row_iid(keys, head.snapshot().placement(&table), &table, &key)?;
+    let legacy = keys.table(&table).of(&EntityId::Binary(key.clone()));
+    let tx = |iid| -> Result<ResolvedTransact> {
+        let writer_receipt = [1; 32];
+        let addresses = RowAddresses::from_local_slots([7; 16], rtdb_value::coord::Version(3), vec![RowSlot { table: table.clone(), writer_receipt }])?
+            .with_keyed_rows(vec![KeyedRowAddress { writer_receipt, iid, place_digest: keys.change_place(&table, b"bound"),
+                row_hash: keys.row_coordinate(&table, &key) }])?;
+        let effects = vec![Effect::Put { table: table.clone(), valid: Interval::ALL,
+            cells: StructFields::from([("_id".into(), Value::Binary(key.clone()))]) }];
+        Ok(ResolvedTransact { fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects,
+            receipt_namespace: None, admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: None, adapter_frame: None,
+            receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,
+            appended: Some(MetadataSections::routed(None, None, Some(addresses))) })
+    };
+    assert_eq!(crate::typed::bound_places::check_replay_bounds(&head, &tx(legacy)?).unwrap_err().code, crate::errors::FORMAT_UNSUPPORTED);
+    crate::typed::bound_places::check_replay_bounds(&head, &tx(placed)?)
 }
 
 /// A version erase of a row of a table placed by a column other than `_id` follows the iid it was keyed at, as an erase by

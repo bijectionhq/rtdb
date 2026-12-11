@@ -1910,6 +1910,7 @@
    "rtdb/fork-root-reference-format",
    "rtdb/fork-unchecked",
    "rtdb/fork-unrooted",
+   "rtdb/format-unsupported",
    "rtdb/forwarded-transaction",
    "rtdb/fresh-settled-hot",
    "rtdb/fresh-uncommitted",

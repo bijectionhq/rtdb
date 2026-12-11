@@ -705,7 +705,7 @@ impl TransactState {
         {
             return Err(invalid_record());
         }
-        super::adapter_resolve::check_record(tx, head, &self.head.meta)
+        super::adapter_resolve::check_record(tx, &self.head, head)
     }
 
     /// The writer's own decision, acknowledged: the same fold as [`Self::apply`] of its record,

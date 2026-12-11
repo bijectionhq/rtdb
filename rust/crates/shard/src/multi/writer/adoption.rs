@@ -118,6 +118,7 @@ impl ShardWriter {
                     let Some((at, record)) = super::stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else { continue };
                     let TransactionRecord::Tx(tx) = record;
                     let head = self.pipeline.durable().head().clone();
+                    rtdb_tx::typed::bound_places::check_replay_bounds(&head, &tx)?;
                     let placement = head.meta.shard_placement().clone();
                     let moved: Vec<PlacedRange> = moved.iter().map(PlacedRange::from).collect();
                     let owns = OwnedOrMoved { moved: &moved, owned: OwnedBy { placement: &placement, shard: self.shard } };
@@ -146,6 +147,7 @@ impl ShardWriter {
     /// `globals_through` counts as applied afterwards, as home's log holds them all. An `Adopted` folds the frames its
     /// copied tail carries, as a replay of it does; a referenced tail lies in home's log, below the receiver's first root.
     pub(crate) async fn replay_stream(&mut self, frames: &[CommittedFrame], globals: Vec<GlobalRecord>, globals_through: Version) -> Result<()> {
+        rtdb_tx::typed::bound_places::check_opening_bounds(self.head(), &self.buffers, self.pipeline.durable().memory()).await?;
         self.pipeline.withdraw();
         let mut globals = globals.into_iter().peekable();
         for frame in frames {
@@ -180,6 +182,8 @@ impl ShardWriter {
                 self.fold_own_controls(frame.version, &frame.sections)?;
                 continue;
             };
+            let TransactionRecord::Tx(tx) = &record;
+            rtdb_tx::typed::bound_places::check_replay_bounds(self.head(), tx)?;
             // A copy whose delta a crash kept from the index is derived again here; a delta staged already changes nothing
             // staged again, in version order (SHARD-v2 R69). So are the rows a closure it carries ends (R73).
             self.note_closure(at, &record).await?;
@@ -212,6 +216,7 @@ impl ShardWriter {
         }
         let TransactionRecord::Tx(tx) = transaction;
         let head = self.pipeline.durable().head().clone();
+        rtdb_tx::typed::bound_places::check_replay_bounds(&head, &tx)?;
         let placement = head.meta.shard_placement().clone();
         let own = self.shard;
         let retained = tx.retaining_places_and_routers(&head, &OwnedBy { placement: &placement, shard: own }, self.typed_places)?;

@@ -99,6 +99,15 @@ pub(in crate) fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: Shar
             // An escrowed bound's block lies at the shard its key names, routed by no placement (SHARD-v2 R59): it is read at this
             // shard and, in a cross-shard transaction, at every participant, each answering its own.
             ReadKey::Point { table, .. } if *table == blocks => local.iter().copied().chain([own]).collect(),
+            ReadKey::Seek { table, lo, .. } if rtdb_typed::bound::is_parent_table(table) => {
+                match rtdb_value::place::split_key(lo) {
+                    Some((name, _)) => {
+                        let place = rtdb_tx::typed::placer::declared_place(head, table, name);
+                        placement.owner_shards(place).into_iter().collect()
+                    }
+                    None => every.iter().copied().collect(),
+                }
+            }
             ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. } if placed(table) => every.iter().copied().collect(),
             ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } if *table == deadlines => every.iter().copied().collect(),
             ReadKey::Coverage { table, .. } if placed(table) => owners.iter().copied().collect(),
@@ -125,9 +134,7 @@ pub(in crate) fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: Shar
 /// N = 1 (every key splits to `own`) and for home-only tables.
 pub(in crate) fn require_peers_for(head: &HeadState, keys: &BTreeSet<ReadKey>, own: ShardId) -> Result<()> {
     let deadlines = rtdb_fold_persisted::row_deadlines::row_deadlines_table();
-    // An escrowed bound's parent lies at `Home`'s owner (SHARD-v2 R59): another shard reading it as absent would lend it twice.
-    let parents = rtdb_typed::bound::bounds_table().table.table_ref();
-    let placed = |table: &rtdb_value::id::TableRef| !head.snapshot().placement(table).is_home() || *table == deadlines || *table == parents;
+    let placed = |table: &rtdb_value::id::TableRef| !head.snapshot().placement(table).is_home() || *table == deadlines;
     let reaches_placed = |key: &ReadKey| match key {
         ReadKey::Point { table, .. } | ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. }
         | ReadKey::Coverage { table, .. } => placed(table),

@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/typed/src/bound.rs"],
+      "require": {
+        "the system definition places parent IIDs from creation (R87 §2.7.2)": "pub fn bounds_table\\(\\) -> TableDef \\{[\\s\\S]*?def\\.place_by = Some\\(PlaceBy::place\\(\\)\\);\\s*def\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/catalog/registry.rs"],
+      "require": {
+        "the catalog applies the intrinsic parent placement before reading an ordinary definition (R87 §2.7.2)": "PlacementClass::PlaceBy \\{ column: rtdb_value::id::KEY_PLACE_COLUMN\\.into\\(\\) \\}\\s*\\}\\);\\s*if rtdb_typed::bound::is_parent_table\\(table\\) \\{\\s*return &BOUND_PARENT;"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/typed/bound_places.rs"],
+      "require": {
+        "a checkpoint rejects a row whose IID is legacy (R87 §2.7.2)": "if expected\\.is_some_and\\(\\|iid\\| iid != event\\.iid\\) \\|\\| event\\.iid\\.0\\[\\.\\.4\\] != prefix \\{\\s*return Err\\(legacy_unplaced_bounds\\(\\)\\);",
+        "a retained put refuses to replay without the authored placed IID (R87 §2.7.2)": "if !tx\\.row_addresses\\(\\)\\.is_some_and\\(\\|addresses\\| addresses\\.has_keyed_iid\\(table, iid\\)\\) \\{\\s*return Err\\(legacy_unplaced_bounds\\(\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/replay.rs"],
+      "require": {
+        "opening checks the checkpoint before replaying its rows (R87 §2.7.2)": "check_opening_bounds\\(&head, &buffers, &catalogs\\.memory\\)\\.await\\?;\\s*let head = crate::typed::derive::TypedProjections"
+      }
+    }
+  ]
+}

@@ -4,7 +4,7 @@
 //! A bound is a bounded total's index at one scope group ([`BoundKey`]): the values of the bound's `scope` columns in a row.
 //!
 //! - **The parent row** (`sys.bounds`) is keyed by the bound and holds `max`, `free`, `debt` and every owner's outstanding block. Its
-//!   table is not placed, so the row lies at the owner of its key's cell, `Home`'s. A bound's identity starts with its table's prefix
+//!   table is placed by its key's place, so the key's cell names its owner. A bound's identity starts with its table's prefix
 //!   ([`table_prefix`]), so every parent of a table is one key range ([`parents_range`]).
 //! - **A block row** (`sys.bound_blocks`) is keyed by the bound at a logical place naming its owner, the shard whose rows spend it. It is shard-local: it
 //!   lies at the shard its `owner` column names, which writes it in the same commit as the spend that moved it, and no placement
@@ -13,8 +13,8 @@
 //! Neither table is defined, dropped or written by a submission: the commit judge alone writes them.
 //!
 //! A bound lives exactly as long as the definition that declares it. A drop of its table, a redefine that lifts it or drops its
-//! index, deletes its parent and every block in the same definition commit ([`ending`]): the parent read whole at `Home` through its
-//! table's key range, each block where its key names, by every shard folding the definition. A block row exists exactly while its
+//! index, deletes its parent and every block in the same definition commit ([`ending`]): each owner of the parent key range and
+//! each block's holder folds its own deletes. A block row exists exactly while its
 //! parent lists its owner (the judge deletes a block it empties), so the parent names every block there is. A table defined anew
 //! therefore starts every bound unlent: no row of an earlier generation is left to be read as one of its own.
 
@@ -26,12 +26,12 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{
     filter::{Column, Filter, Predicate, ValidSelect},
-    model::{ColumnDef, ColumnType, IndexKind, PLACE, Row, TableDef, TableName, TotalBound, ValidTime, Value},
+    model::{ColumnDef, ColumnType, IndexKind, PLACE, PlaceBy, Row, TableDef, TableName, TotalBound, ValidTime, Value},
     submit::{BoundGroup, Mutation, Predecessor, Refusal, Submit, SubmitSite},
 };
 
 /// The logical place both tables key their rows at.
-const BOUND_PLACE: &[u8] = b"bound";
+pub const BOUND_PLACE: &[u8] = b"bound";
 
 fn table(name: &str) -> TableName { TableName { schema: "sys".to_owned(), name: name.to_owned() } }
 
@@ -43,7 +43,7 @@ fn def(name: &str, columns: Vec<ColumnDef>) -> TableDef {
 
 /// The parents of every bound.
 pub fn bounds_table() -> TableDef {
-    def("bounds", vec![
+    let mut def = def("bounds", vec![
         column("bound", ColumnType::Id),
         column("table", ColumnType::Utf8),
         column("index", ColumnType::Utf8),
@@ -55,8 +55,13 @@ pub fn bounds_table() -> TableDef {
         column("asked", ColumnType::Binary),
         column("mode", ColumnType::Int64),
         column("external_accounts", ColumnType::Binary),
-    ])
+    ]);
+    def.place_by = Some(PlaceBy::place());
+    def
 }
+
+/// Whether this reference names the intrinsic parent table.
+pub fn is_parent_table(table: &rtdb_value::id::TableRef) -> bool { table.schema == "sys" && table.table == "bounds" }
 
 /// Every owner's block of every bound, each at the shard that owns it.
 pub fn bound_blocks_table() -> TableDef {

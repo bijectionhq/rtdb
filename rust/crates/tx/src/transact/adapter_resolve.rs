@@ -101,8 +101,7 @@ pub(super) fn read_keys(
     for unit in submit.put_units() {
         keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&unit)));
     }
-    // Every parent of a table a definition names, which its commit deletes where the definition ends a bound (SHARD-v2 R59): one key
-    // range of `sys.bounds`, at home.
+    // Every parent of a table a definition names, at the owners of the bound place (R59 and R87 §2.7.1).
     for table in rtdb_typed::bound::defined_tables(submit) {
         keys.insert(range(&rtdb_typed::bound::bounds_table().table.table_ref(), rtdb_typed::bound::parents_range(&table)));
     }
@@ -528,6 +527,12 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         }
         let read = all_read(fresh.into_iter().map(|(table, key)| {
             let defined = self.definitions.get(&table).ok_or_else(invalid_record)?;
+            if !folding && table == bound::bounds_table().table {
+                let cell = crate::typed::placer::declared_cell(view.head, &table.table_ref(), &key);
+                if view.head.catalog().pending_merges().values().any(|moved| moved.holds(cell)) {
+                    return Err(Anomaly::from_code(crate::errors::MERGE_FOLDING, "The bound parent is still being adopted by home"));
+                }
+            }
             let rows = entity_rows(view, defined, &key)?;
             if !folding && table == bound::bounds_table().table
                 && rows.iter().filter_map(bound::read_parent).any(|parent| {
@@ -1602,10 +1607,15 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     };
     // A movement whose escrow rows span owners is replanned as an Xact.
     // Definitions already fold globally and delete each owner's ended blocks there.
-    if let Some(own) = single_shard.filter(|_| metadata.defines().is_empty()) {
-        let elsewhere = crate::typed::bound_places::bound_shards(&effects, view.meta().shard_placement(), own);
+    if let Some(own) = single_shard {
+        let defines = !metadata.defines().is_empty();
+        let moving = effects.iter().filter(|effect| {
+            !defines || crate::typed::bound_places::definition_delete(view.head, effect).is_none()
+        });
+        let elsewhere = crate::typed::bound_places::bound_shards(moving, view.head, own);
         if let Some(shard) = elsewhere.first() {
-            return Err(Anomaly::from_code(crate::errors::BOUND_ELSEWHERE, "A spend of an escrowed bound moves a row another shard holds")
+            let code = if defines { crate::errors::GLOBAL_MIXED } else { crate::errors::BOUND_ELSEWHERE };
+            return Err(Anomaly::from_code(code, "A spend of an escrowed bound moves a row another shard holds")
                 .with_context("shard", shard.0.into()));
         }
     }
@@ -1872,7 +1882,8 @@ fn index_schema(placed: bool) -> StructFields<LogicalType> {
 /// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
 /// frame decodes and binds the request, the receipt is the frame's, and the record writes exactly the frame's keys.
 /// A record without a frame carries no adapter receipt.
-pub(super) fn check_record(tx: &ResolvedTransact, head: Cut, meta: &rtdb_fold_persisted::history::DbHead) -> Result<()> {
+pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::head::HeadState, head: Cut) -> Result<()> {
+    let meta = &view.meta;
     let Some(frame_bytes) = &tx.adapter_frame else {
         return if tx.receipt.adapter.is_some() || tx.metadata.staging().is_some() || tx.metadata.generation_floors().is_some()
             || tx.metadata.fence_edits().is_some() || tx.metadata.sets_globals() { Err(invalid_record()) } else { Ok(()) };
@@ -2150,11 +2161,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut, meta: &rtdb_fold_pe
         BatchOutcome::Refused(cause) => {
             let mut effects = reclaim_effects(frame.reclaimed_bounds(), Cut { basis: receipt.basis, system_time: receipt.system_time })?;
             if let Some(shard) = tx.kept_owner {
-                let placement = meta.shard_placement();
-                effects.retain(|effect| crate::typed::bound_places::block_shard(effect).map_or_else(
-                    || placement.owner(rtdb_value::cell::Cell::Home).shard == shard,
-                    |owner| crate::typed::bound_places::block_holder(placement, owner) == shard,
-                ));
+                effects.retain(|effect| crate::typed::bound_places::effect_owner(view, effect) == Some(shard));
             }
             if !matches!(&receipt.outcome, Outcome::Refused { error } if error.code == recorded_refusal(cause).code)
                 || tx.effects != effects || !tx.metadata.is_empty()

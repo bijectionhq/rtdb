@@ -529,8 +529,10 @@ impl ShardWriter {
             return;
         }
         for (ready, reply) in requests.iter().zip(replies.iter_mut()) {
-            if matches!(reply, Err(error) if error.code == rtdb_tx::errors::BOUND_ELSEWHERE) {
-                *reply = self.transact_cross(ready, BTreeSet::from([self.shard, ShardId::HOME])).await;
+            if let Err(error) = reply && error.code == rtdb_tx::errors::BOUND_ELSEWHERE {
+                let owner = error.context.get("shard").and_then(|owner| owner.as_u64())
+                    .and_then(|owner| u32::try_from(owner).ok()).map_or(ShardId::HOME, ShardId);
+                *reply = self.transact_cross(ready, BTreeSet::from([self.shard, owner])).await;
             }
         }
     }
@@ -1465,7 +1467,7 @@ impl ShardWriter {
             let closed: Vec<[u8; 32]> = rtdb_tx::erased_units::closed_by(tx.effects()).into_iter().map(|digest| digest.0).collect();
             self.close_units(&closed, global.version)?;
             // A definition that ends an escrowed bound deletes the bound's blocks lying here, at the record's version (SHARD-v2 R59).
-            self.fold_bound_blocks(&tx, global.version).await?;
+            self.fold_bound_deletes(&tx, global.version).await?;
             // A dropped table's automatic expiries end on every owner (SHARD-v2 R69); home's append of the record ended its own.
             if self.shard != ShardId::HOME {
                 self.note_dropped(tx.row_removals().tables);

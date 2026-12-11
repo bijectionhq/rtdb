@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/EscrowParentPlacementR59.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-escrow-parent-placement-r59",
+      "config": "verification/tla/EscrowParentPlacementR59.cfg"
+    },
+    {
+      "name": "tlc-escrow-parent-placement-r59-homepin",
+      "config": "verification/tla/EscrowParentPlacementR59HomePin.cfg",
+      "violation": "BorrowFollowsParent"
+    },
+    {
+      "name": "tlc-escrow-parent-placement-r59-acceptlegacy",
+      "config": "verification/tla/EscrowParentPlacementR59AcceptLegacy.cfg",
+      "violation": "OnlyPlacedOpens"
+    }
+  ]
+}

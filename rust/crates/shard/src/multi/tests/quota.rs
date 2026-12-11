@@ -149,8 +149,13 @@ async fn a_split_receiver_base_keeps_the_parent_and_excludes_the_givers_blocks()
     let blocks = rtdb_typed::bound::bound_blocks_table().table.table_ref();
     assert!(home.head().snapshot().iter_segments(&blocks).next().is_some());
 
+    let key = RuntimeBound::UnpublishedBytes.key().parent_key();
+    let rtdb_value::cell::Cell::At(cell) = rtdb_tx::typed::placer::declared_cell(home.head(), &parents, &key) else {
+        panic!("a parent's placed IID has a cell")
+    };
+    let range = PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) };
     let receiver = crate::multi::topology::split_receiver_base(
-        home.head(), rtdb_value::coord::SpaceId([9; 32]), vec![quarter(0x40)],
+        home.head(), rtdb_value::coord::SpaceId([9; 32]), vec![range],
     ).unwrap();
     assert!(receiver.snapshot().iter_segments(&parents).next().is_some());
     assert!(receiver.snapshot().iter_segments(&blocks).next().is_none());

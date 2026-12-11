@@ -171,6 +171,12 @@ impl TableCatalog {
     /// `table`'s placement class: `Home` unless it was declared placed.
     pub fn placement(&self, table: &TableRef) -> &PlacementClass {
         static HOME: PlacementClass = PlacementClass::Home;
+        static BOUND_PARENT: std::sync::LazyLock<PlacementClass> = std::sync::LazyLock::new(|| {
+            PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.into() }
+        });
+        if rtdb_typed::bound::is_parent_table(table) {
+            return &BOUND_PARENT;
+        }
         self.placements.get(table).unwrap_or(&HOME)
     }
 
