@@ -359,7 +359,7 @@ impl IndexHead {
 
     pub fn succeeds_loss(&self) -> Option<[u8; 16]> { self.lineage.succeeds_loss() }
 
-    pub fn inherited_cap(&self, capped_at: rtdb_value::coord::Version) -> Option<Timestamp> { self.lineage.inherited_cap(capped_at) }
+    pub fn inherited_cap(&self, capped_at: rtdb_value::coord::Version) -> Option<crate::meta::ForkCap> { self.lineage.inherited_cap(capped_at) }
 
     pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.lineage.kept_name(child) }
 
@@ -478,13 +478,12 @@ impl IndexHead {
             previous_marker: previous_marker.map(|marker| marker.0),
         };
         if restore.at <= previous.basis.position() || restore.position > previous.basis.position()
-            || restore.cap >= previous.system_time
+            || (restore.cap, restore.position) >= (previous.system_time, previous.basis.position())
         {
             return Err(Anomaly::from_code(crate::errors::RESTORE_PAST_HEAD, "A restore goes back to a batch below the head it restores"));
         }
-        let cap = restore.cap;
         self.lineage.restore(restore)?;
-        self.definitions.restore(cap, previous.basis);
+        self.definitions.restore(position.0, previous.basis);
         self.text_epochs.rewind(position)?;
         self.row_addresses.rewind(position);
         self.staging = StagingRoot::EMPTY;

@@ -351,6 +351,9 @@ rule RecordInPlaceRestore {
     -- An in-place restore records a RestoreLink chaining to the previous restore head so cuts strictly inside (cap, marker) are refused Undone.
     -- A restore requested by time selects the last surviving version at or before that time.
     -- At the inherited floor's time a later surviving version wins over the inherited cut.
+    -- Forks and restores retain versions through their selected cut, ordered by system time then version.
+    -- The definition fold, file reads, signed sections and compaction preserve that cut.
+    -- An ancestral erase still applies above the cut.
     when: RestoreFolded(fold, marker, cap, witnessed_time)
     requires: cap.value < marker.value and marker.value > fold.head.version.value
 

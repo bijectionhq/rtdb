@@ -31,7 +31,7 @@
         "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {
-        "a replica restore takes definitions back to home's cap and changes the catalog at the restore's version": "pub\\s*fn\\s*restored_global_replica\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*changed\\s*=\\s*rtdb_value::coord::Cut::new\\(self\\.index\\.cut\\.basis\\.database_id\\(\\),\\s*restore\\.at\\);\\s*let\\s*index\\s*=\\s*restored\\.index_mut\\(\\);\\s*index\\.definitions\\.restore_replica\\(restore\\.cap,\\s*changed\\);[\\s\\S]*?pub\\(crate\\)\\s*fn\\s*restore_replica\\(&mut\\s*self,\\s*cap:\\s*Timestamp,\\s*changed:\\s*Basis\\)\\s*\\{\\s*let\\s*definitions\\s*=\\s*definitions_set_by\\(&self\\.tables,\\s*cap\\);\\s*if\\s*definitions\\s*!=\\s*self\\.tables\\s*\\{\\s*\\*self\\s*=\\s*Definitions\\s*\\{\\s*tables:\\s*definitions,\\s*changed:\\s*Some\\(changed\\)\\s*\\};\\s*\\}\\s*\\}"
+        "a replica restore takes definitions back to home's cap and changes the catalog at the restore's version": "pub\\s*fn\\s*restored_global_replica\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*changed\\s*=\\s*rtdb_value::coord::Cut::new\\(self\\.index\\.cut\\.basis\\.database_id\\(\\),\\s*restore\\.at\\);\\s*let\\s*index\\s*=\\s*restored\\.index_mut\\(\\);\\s*index\\.definitions\\.restore_replica\\(restore\\.position,\\s*changed\\);[\\s\\S]*?pub\\(crate\\)\\s*fn\\s*restore_replica\\(&mut\\s*self,\\s*cap:\\s*u64,\\s*changed:\\s*Basis\\)\\s*\\{\\s*let\\s*definitions\\s*=\\s*definitions_set_by\\(&self\\.tables,\\s*cap\\);\\s*if\\s*definitions\\s*!=\\s*self\\.tables\\s*\\{\\s*\\*self\\s*=\\s*Definitions\\s*\\{\\s*tables:\\s*definitions,\\s*changed:\\s*Some\\(changed\\)\\s*\\};\\s*\\}\\s*\\}"
       }
     },
     {

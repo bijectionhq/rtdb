@@ -261,7 +261,8 @@ async fn a_forks_inherited_files_above_level_zero_are_rewritten_alone_under_its_
     let jobs = available_jobs(&capped).await.unwrap();
     assert_eq!(jobs.iter().map(|job| job.names().map(|name| name.seq).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1], vec![2]]);
     for job in &jobs {
-        assert_eq!(job.inputs()[0].cap(), Some(rtdb_value::timestamp::Timestamp(100)), "the input is read under the fork's cap");
+        assert_eq!(job.inputs()[0].cap().map(|cap| cap.system_time), Some(rtdb_value::timestamp::Timestamp(100)),
+            "the input is read under the fork's cap");
         assert_eq!(job.output().epoch(), job.inputs()[0].trie().key.epoch() + 1, "the rewrite replaces the file in place");
         assert_eq!(job.recency_mode(), RecencyMode::Preserve);
     }

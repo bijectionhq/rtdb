@@ -1789,8 +1789,8 @@ class ShellTests(unittest.TestCase):
 
         self.check_rejected_replacements(
             "fold-subfolds", "restore adds its cap while preserving monotone subfolds",
-            "index.definitions.restore(cap, head.basis);\n        index.text_epochs.rewind(rtdb_value::coord::Version(position))?;",
-            ("index.definitions.restore(cap, head.basis);",),
+            "index.definitions.restore(position, head.basis);\n        index.text_epochs.rewind(rtdb_value::coord::Version(position))?;",
+            ("index.definitions.restore(position, head.basis);",),
         )
 
         self.check_rejected_replacements(
@@ -9185,19 +9185,19 @@ class ShellTests(unittest.TestCase):
              'let _ = cap;'),
             (law4, 'let definitions = definitions_set_by(&self.tables, cap);',
              'let definitions = self.tables.clone();'),
-            (law5, 'index.definitions.restore_replica(restore.cap, changed);\n',
+            (law5, 'index.definitions.restore_replica(restore.position, changed);\n',
              'let _ = changed;\n'),
             (law5, 'index.row_addresses.rewind(rtdb_value::coord::Version(restore.position));\n', ''),
-            (law6, '.filter(|defined| defined.set_by(cap))',
+            (law6, '.filter(|defined| defined.basis.position() <= cap)',
              ''),
-            (law7, '|| cap >= head.system_time {',
-             '{'),
+            (law7, '|| (cap, position) >= (head.system_time, head.basis.position())',
+             '|| cap >= head.system_time'),
             (law8, 'let meta = Arc::new(self.meta.restored_global_replica(restore)?);\n            return Ok(self.clone().with_meta(meta));',
              'return Ok(self.clone());'),
             (law8, 'let position = restore.position.min(cut.basis.position());',
              'let position = restore.position;'),
-            (law8, 'cut.system_time <= restore.cap {',
-             'cut.system_time < restore.cap {'),
+            (law8, 'cut.basis.position() <= restore.position {',
+             'cut.basis.position() < restore.position {'),
             (law9, 'metadata.fold_global(&self.head.meta, version, time)?',
              'metadata.fold_global(&self.head.meta, version, self.head.meta.head().system_time)?'),
             (law10, 'metadata.fold_global(meta, version, time).map(Arc::new)',
@@ -9519,6 +9519,27 @@ class ShellTests(unittest.TestCase):
             "held.ended.is_some_and(|ended| ended < floor)",
             ("held.ended.is_some_and(|ended| ended <= floor)",),
         )
+        for name, law, original, mutant in (
+            (shell, "a fork cap includes positioned assertions only through its time and version",
+             "(time, position.unwrap_or(0)) <= (self.system_time, self.position)", "time <= self.system_time"),
+            (shell, "a fork cap includes positioned assertions only through its time and version",
+             "header.op != rtdb_value::time::EventOp::Erase && !self.includes(header.system_from, position)",
+             "!self.includes(header.system_from, position)"),
+            (shell, "a fork caps signed section edits at their own commit version",
+             "cap.includes(Timestamp(entry.time), Some(entry.at))", "entry.time <= cap.system_time.0"),
+            (shell, "a fork rewrite clips file assertions using the inherited cap",
+             "events.retain(|event| !cap.hides(&event.header()));", "events.retain(|event| event.system_from <= cap.system_time);"),
+            (shell, "a fork by time records its resolved version in the birth image",
+             "fork.cut = ForkCut::Exact { position, time, cap: Some(cap) };", "fork.cut = ForkCut::AsOf(cap);"),
+            ("fold-subfolds", "the lowest cap of a reached basis root limits visibility",
+             ".min_by_key(|cap| (cap.system_time, cap.position)).copied()", ".min_by_key(|cap| cap.system_time).copied()"),
+            ("fold-subfolds", "fork definitions are selected at the cap and rebased to the child",
+             "defined.basis.position() <= cap.position", "defined.set_by(cap.system_time)"),
+            ("terminal-successor", "the manifest records the birth cut before publishing the birth root",
+             "(None, ForkCut::Exact { position, time, .. }) => (position, Some(time.0)),",
+             "(None, ForkCut::Exact { time, .. }) => (fork.at, Some(time.0)),"),
+        ):
+            self.check_rejected_replacements(name, law, original, (mutant,))
         law = "a feed window over a version that records its position is a window over positions"
         window = "(after < position || (request.after_event.is_some() && after == position)) && position <= through;"
         self.check_rejected_replacements(shell, law, window, (
@@ -16212,8 +16233,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "restore adds its cap while preserving monotone subfolds",
-            "        index.definitions.restore(cap, head.basis);\n",
-            ("        index.definitions.restore(cap, head.basis);\n        index.erasure = Default::default();\n",),
+            "        index.definitions.restore(position, head.basis);\n",
+            ("        index.definitions.restore(position, head.basis);\n        index.erasure = Default::default();\n",),
         )
         self.check_rejected_replacements(
             shell, "restoration folds the kept fork pin before reconstructing metadata",
@@ -16227,7 +16248,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "restore clips definitions only through its selected cut",
-            ".filter(|defined| defined.set_by(cap)).cloned()",
+            ".filter(|defined| defined.basis.position() <= cap).cloned()",
             (".cloned()",),
         )
 

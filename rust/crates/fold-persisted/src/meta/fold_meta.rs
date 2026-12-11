@@ -256,7 +256,7 @@ impl Default for HeadLimits {
 
 
 /// A fork at a cut below its basis root: the events of every file the catalog admitted at or before `at`, the root's
-/// position, are visible only at or below `system_time`, the cut's, which `position` names in the parent's log.
+/// position, are visible only at or below the cut's `(system_time, position)` in the parent's log.
 /// A file the database id admitted later is its own and uncapped; its compaction applies the cap while reading the
 /// capped inputs, so an output is never capped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -268,6 +268,18 @@ pub struct ForkCap {
     /// The version of the cut, in the parent's line (engine audit A10).
     pub position: u64,
     pub system_time: Timestamp,
+}
+
+impl ForkCap {
+    pub fn includes(self, time: Timestamp, position: Option<u64>) -> bool {
+        (time, position.unwrap_or(0)) <= (self.system_time, self.position)
+    }
+
+    /// An ancestral erase still applies through a fork or restore.
+    pub fn hides(self, header: &rtdb_value::time::EventHeader) -> bool {
+        let position = header.position.and_then(|position| u64::try_from(position.transaction.0).ok());
+        header.op != rtdb_value::time::EventOp::Erase && !self.includes(header.system_from, position)
+    }
 }
 
 /// The history window of a database whose log sets none (O7).
@@ -538,7 +550,7 @@ impl DbHead {
 
     pub fn lineage_id(&self) -> LineageId { self.index.lineage.id() }
 
-    pub fn inherited_cap(&self, capped_at: Version) -> Option<Timestamp> { self.index.lineage.inherited_cap(capped_at) }
+    pub fn inherited_cap(&self, capped_at: Version) -> Option<ForkCap> { self.index.lineage.inherited_cap(capped_at) }
 
     pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.index.lineage.kept_name(child) }
 

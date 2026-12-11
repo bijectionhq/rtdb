@@ -321,7 +321,7 @@ impl HeadState {
     /// the cap, as home's does, to home's cut: the replica is stamped at home's versions ([`DbHead::restored_global_replica`]).
     pub fn restored_shard(&self, restore: RestoreRecord) -> Result<Self> {
         let cut = self.cut();
-        if cut.basis.position() == 0 || cut.system_time <= restore.cap {
+        if cut.basis.position() <= restore.position {
             let meta = Arc::new(self.meta.restored_global_replica(restore)?);
             return Ok(self.clone().with_meta(meta));
         }
@@ -853,7 +853,7 @@ mod tests {
         let indexes = restored.snapshot().trie_catalog().restoring_indexes();
         for table in [docs(), other()] {
             assert_eq!(indexes.table(&table), 1);
-            assert_eq!(restored.snapshot().trie_entries(&table)[0].fork_cap, Some(Timestamp(1)));
+            assert_eq!(restored.snapshot().trie_entries(&table)[0].fork_cap, Some(crate::meta::ForkCap { at: 5, position: 1, system_time: Timestamp(1) }));
         }
     }
 

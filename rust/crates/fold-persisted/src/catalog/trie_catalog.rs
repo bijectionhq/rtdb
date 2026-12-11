@@ -3,6 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::{Excluded, Included}, s
 use rtdb_value::calendar::CivilDate;
 use rtdb_format::{IidPrefixRange, run_index::RunIndexRef, trie::proto as trie_pb};
 use crate::catalog::proto as catalog_pb;
+use crate::meta::ForkCap;
 use rtdb_format::table_keys::{ArtefactId, BRANCH_FACTOR, PartGroup, TableSlug, TrieKey};
 use rtdb_value::object::published_object_key;
 use rtdb_store::ExpectedObject;
@@ -32,9 +33,9 @@ pub struct CatalogTrie {
     /// file's position range. `None` for a trie the catalog did not record one for, which covers every position below
     /// its `through`.
     pub first: Option<Version>,
-    /// For a fork ancestor's file, the fork's cap: its events above this system time belong to no state of the fork, and
+    /// For a fork ancestor's file, the fork's cap: its events above this cut belong to no state of the fork, and
     /// every read and merge skips them, its erases apart.
-    pub fork_cap: Option<Timestamp>,
+    pub fork_cap: Option<ForkCap>,
     /// The `iid` prefixes the file's published summary records, `None` when it records none.
     pub iids: Option<IidPrefixRange>,
 }
@@ -212,7 +213,7 @@ impl CatalogTrie {
     }
 
     /// This trie read under a fork's cap.
-    pub fn with_fork_cap(mut self, cap: Option<Timestamp>) -> Self {
+    pub fn with_fork_cap(mut self, cap: Option<ForkCap>) -> Self {
         self.fork_cap = cap;
         self
     }
@@ -220,7 +221,7 @@ impl CatalogTrie {
     /// Whether a read of this trie skips `header`: an assertion above the fork's cap. An erase is never skipped, so
     /// the parent's erases after the cap still reach the fork.
     pub fn hides(&self, header: &rtdb_value::time::EventHeader) -> bool {
-        self.fork_cap.is_some_and(|cap| header.op != rtdb_value::time::EventOp::Erase && header.system_from > cap)
+        self.fork_cap.is_some_and(|cap| cap.hides(header))
     }
 
     /// Whether the file may hold rows of a position in the nonempty interval `(after, upper]`.
@@ -794,7 +795,7 @@ mod restoring_tests {
 
     fn tries(capped: &[bool]) -> Vec<CatalogTrie> {
         capped.iter().zip(1..).map(|(capped, through)| {
-            CatalogTrie::notification(TrieKey::l0(Version(through)).unwrap(), 0, None).unwrap().with_fork_cap(capped.then_some(Timestamp(5)))
+            CatalogTrie::notification(TrieKey::l0(Version(through)).unwrap(), 0, None).unwrap().with_fork_cap(capped.then_some(ForkCap { at: through, position: 1, system_time: Timestamp(5) }))
         }).collect()
     }
 

@@ -268,6 +268,8 @@ async fn capped_cut(
         catalogs.lineage_keys.clone())?;
     let storage = Arc::new(BufferPool::new(Arc::clone(&catalogs.store), BATCH_LOOKUP_POOL_BYTES, Arc::clone(&catalogs.monotonic)));
     let position = catalogs.batch_times.batch_at(&head, &storage, time).await?;
+    let position = parent_meta.surviving_position_at(position, time);
+    parent_meta.check_not_undone(position)?;
     Ok(Cut { basis: Basis::new(parent, position), system_time: time })
 }
 

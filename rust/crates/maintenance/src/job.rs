@@ -4,6 +4,7 @@ use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, TableTries};
 use rtdb_fold_persisted::history::DbHead;
+use rtdb_fold_persisted::meta::ForkCap;
 use rtdb_store::ExpectedObject;
 use rtdb_format::trie::{FileClass, FileMeta};
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_value::object::{ObjectName, ObjectRef}};
@@ -26,9 +27,9 @@ pub struct CompactionInput {
     /// The digest of the data object `trie` names: a replacement's where an erase replaced the catalog's file, whose
     /// own digest is in `edges`.
     data_digest: [u8; 32],
-    /// For a file of a fork ancestor's, read under the fork's cap: the system time above which its events are dropped
+    /// For a file of a fork ancestor's, read under the fork's cap: the cut above which its events are dropped
     /// as they are read, before any other merge rule.
-    cap: Option<Timestamp>,
+    cap: Option<ForkCap>,
 }
 
 impl CompactionInput {
@@ -77,7 +78,7 @@ impl CompactionInput {
     }
 
     /// The fork cap the merge reads this input under, if it is an ancestor's.
-    pub fn cap(&self) -> Option<Timestamp> {
+    pub fn cap(&self) -> Option<ForkCap> {
         self.cap
     }
 }
@@ -454,7 +455,7 @@ pub(crate) mod tests {
     use super::*;
 
     /// A level-1 file admitted at position 1.
-    pub(crate) fn input(seq: u64, class: FileClass, cap: Option<Timestamp>) -> CompactionInput {
+    pub(crate) fn input(seq: u64, class: FileClass, cap: Option<ForkCap>) -> CompactionInput {
         let name = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([1; 32]), seq };
         let metadata = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([2; 32]), seq };
         CompactionInput {
@@ -477,7 +478,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_indexed_tables_cap_rewrites_are_planned_after_erasures_and_before_compaction_and_an_unindexed_tables_last() {
-        let capped = Some(Timestamp(5));
+        let capped = Some(ForkCap { at: 7, position: 5, system_time: Timestamp(5) });
         let mut jobs = vec![
             job("plain", vec![input(1, FileClass::Current, capped)], None, None),
             job("plain", (2..6).map(|seq| input(seq, FileClass::Current, None)).collect(), None, None),
@@ -532,7 +533,8 @@ pub(crate) mod tests {
         let meta = DbHead::genesis([1; 16]).define(ordered.clone(), definition, Timestamp::MIN).unwrap()
             .define(plain.clone(), BranchTable::default(), Timestamp::MIN).unwrap();
         assert!(meta.declares_accelerators(&ordered) && !meta.declares_accelerators(&plain));
-        let rewrite = job("ordered", vec![input(1, FileClass::Current, Some(Timestamp(5)))], None, None);
+        let cap = ForkCap { at: 7, position: 5, system_time: Timestamp(5) };
+        let rewrite = job("ordered", vec![input(1, FileClass::Current, Some(cap))], None, None);
         let compaction = job("plain", (2..6).map(|seq| input(seq, FileClass::Current, None)).collect(), None, None);
         let (rewrite, compaction) = (rewrite.rank(meta.declares_accelerators(&ordered)), compaction.rank(meta.declares_accelerators(&plain)));
         assert_eq!((rewrite, compaction), (JobRank::RestoreIndexes, JobRank::Compaction));

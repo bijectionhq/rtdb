@@ -116,6 +116,38 @@
     },
     {
       "paths": [
+        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+      ],
+      "require": {
+        "a fork cap includes positioned assertions only through its time and version": "(?s)\\(time, position\\.unwrap_or\\(0\\)\\) <= \\(self\\.system_time, self\\.position\\).*?let position = header\\.position\\.and_then\\(\\|position\\| u64::try_from\\(position\\.transaction\\.0\\)\\.ok\\(\\)\\);.*?header\\.op != rtdb_value::time::EventOp::Erase && !self\\.includes\\(header\\.system_from, position\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/index.rs"
+      ],
+      "require": {
+        "a fork caps signed section edits at their own commit version": "Some\\(cap\\) => section\\.retaining\\(\\|entry\\| cap\\.includes\\(Timestamp\\(entry\\.time\\), Some\\(entry\\.at\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/merge.rs"
+      ],
+      "require": {
+        "a fork rewrite clips file assertions using the inherited cap": "if let Some\\(cap\\) = input\\.cap \\{\\s*events\\.retain\\(\\|event\\| !cap\\.hides\\(&event\\.header\\(\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/fork.rs"
+      ],
+      "require": {
+        "a fork by time records its resolved version in the birth image": "if let ForkCut::AsOf\\(cap\\) = fork\\.cut \\{\\s*fork\\.cut = ForkCut::Exact \\{ position, time, cap: Some\\(cap\\) \\};"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/model/laws.rs"
       ],
       "require": {

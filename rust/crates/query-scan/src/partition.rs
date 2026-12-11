@@ -11,6 +11,7 @@ use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr:
 use rtdb_format::metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}};
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
 use rtdb_fold_persisted::snapshot::{Snapshot, borrowed_event_unit_masked, unit_mask_column};
+use rtdb_fold_persisted::meta::ForkCap;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, QualifiedTable, Scan, Schema, TemporalFilter};
 use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, PredicateSelection};
@@ -96,7 +97,7 @@ impl FileDescriptors {
 }
 
 /// A file page carries its trie's fork cap, if the file is a fork ancestor's: the scan skips its events above it.
-pub enum PageSource { Live { table: Arc<LiveTable>, rows: Arc<LocatedRows> }, File { file: usize, page: usize, trie: Arc<TrieKey>, cap: Option<Timestamp> } }
+pub enum PageSource { Live { table: Arc<LiveTable>, rows: Arc<LocatedRows> }, File { file: usize, page: usize, trie: Arc<TrieKey>, cap: Option<ForkCap> } }
 pub struct Page { pub lower: Iid, pub upper: Iid, pub priority: usize, pub source: PageSource, summary: PageSummary, content_matches: bool }
 
 #[derive(Default)]
@@ -824,7 +825,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let table = &self.read.scan.table.name.table;
         let erased = erasures.table(table);
         let unit_column = unit_mask_column(&erasures, table);
-        let caps: Vec<Option<Timestamp>> = selected.iter().map(|index| match self.pages.entries[*index].source {
+        let caps: Vec<Option<ForkCap>> = selected.iter().map(|index| match self.pages.entries[*index].source {
             PageSource::File { cap, .. } => cap,
             PageSource::Live { .. } => None,
         }).collect();
@@ -863,7 +864,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 continue;
             }
             // A fork ancestor's assertion above the fork's cap is no state of the fork; its erases still apply.
-            if caps[head.active].is_some_and(|cap| head.header.op != EventOp::Erase && head.header.system_from > cap) {
+            if caps[head.active].is_some_and(|cap| cap.hides(&head.header)) {
                 continue;
             }
             let mut header = head.header;

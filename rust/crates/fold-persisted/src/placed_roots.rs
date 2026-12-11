@@ -787,7 +787,11 @@ pub async fn put_birth_root(store: &UnitStore, child: Uuid, cold: &ColdImage) ->
     match (root.lost(), &root) {
         (Some(lost), _) => rtdb_unit_store::crypt::lineage::record_child(store, lost, child, rtdb_unit_store::crypt::lineage::Birth::DeclaredLoss).await?,
         (None, ColdRoot::Fork(fork)) => {
-            let (at, as_of) = fork.filtered.as_ref().map_or((fork.at, fork.as_of().map(|time| time.0)), |image| (image.position, Some(image.time.0)));
+            let (at, as_of) = match (&fork.filtered, fork.cut) {
+                (Some(image), _) => (image.position, Some(image.time.0)),
+                (None, ForkCut::Exact { position, time, .. }) => (position, Some(time.0)),
+                (None, _) => (fork.at, fork.as_of().map(|time| time.0)),
+            };
             let birth = rtdb_unit_store::crypt::lineage::Birth::Fork { at, as_of };
             rtdb_unit_store::crypt::lineage::record_child(store, fork.parent, child, birth).await?
         }

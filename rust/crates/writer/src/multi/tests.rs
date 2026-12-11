@@ -1770,7 +1770,7 @@ async fn a_capped_fork_keeps_an_inherited_file_straddling_its_cap_and_reads_only
 
     let child = capped_fork(&cell, &mut parent, Timestamp(20)).await;
     let head = child.head().make_resident(&[table()]).await.unwrap();
-    let files = head.snapshot().trie_entries(&table()).into_iter().map(|trie| trie.fork_cap).collect::<Vec<_>>();
+    let files = head.snapshot().trie_entries(&table()).into_iter().map(|trie| trie.fork_cap.map(|cap| cap.system_time)).collect::<Vec<_>>();
     assert_eq!(files, [Some(Timestamp(20))], "the one file holding all three rows is kept under the cap");
     assert_eq!(visible_docs(&child).await, 2, "and only its rows at or below the cap are read");
 }

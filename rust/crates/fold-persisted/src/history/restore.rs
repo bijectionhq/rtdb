@@ -2,7 +2,7 @@
 //!
 //! A restore keeps the database id, its log, its keys and every piece of monotone or erasure state: erase
 //! deadlines, notices, ancestors, holds and pins, custody revocations and transfers, and the Store floors.
-//! It rolls the definitions back to those set by the restore's time, drops the custody groups created after it that
+//! It rolls the definitions back to those set through the restore's version, drops the custody groups created after it that
 //! nothing has revoked or released, and caps every file the catalog admitted up to the restore as a fork caps its
 //! parent's, so the history after that time reads as never written; erases are never capped, so an erase between that
 //! time and the restore stays applied.
@@ -87,19 +87,21 @@ impl<K> Restore<K> {
 impl DbHead {
     /// This fold restored by `restore`, whose record lies above its head.
     /// Each register folds the restore on its own: the lineage records it and caps what it undid
-    /// ([`Lineage::restore`]), the definitions go back to those set by its time ([`Definitions::restore`]) and the
+    /// ([`Lineage::restore`]), the definitions go back to those set through its version ([`Definitions::restore`]) and the
     /// source rewinds. Every other register (retention, admitted schemas, erasure, placement and census) is monotone or
     /// erasure state and keeps its value, so a revocation, a transfer or a condemned key after the restore stays in force.
     pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
         let head = self.index.cut;
         let (cap, position, at) = (restore.cap, restore.position, restore.at);
-        if at <= head.basis.position() || restore.position > head.basis.position() || cap >= head.system_time {
+        if at <= head.basis.position() || position > head.basis.position()
+            || (cap, position) >= (head.system_time, head.basis.position())
+        {
             return Err(Anomaly::from_code(crate::errors::RESTORE_PAST_HEAD, "A restore goes back to a batch below the head it restores"));
         }
         let mut next = self.clone();
         let index = next.index_mut();
         index.lineage.restore(restore)?;
-        index.definitions.restore(cap, head.basis);
+        index.definitions.restore(position, head.basis);
         index.text_epochs.rewind(rtdb_value::coord::Version(position))?;
         index.row_addresses.rewind(rtdb_value::coord::Version(position));
         index.staging = super::StagingRoot::EMPTY;
@@ -121,7 +123,7 @@ impl DbHead {
         let mut restored = self.clone();
         let changed = rtdb_value::coord::Cut::new(self.index.cut.basis.database_id(), restore.at);
         let index = restored.index_mut();
-        index.definitions.restore_replica(restore.cap, changed);
+        index.definitions.restore_replica(restore.position, changed);
         index.text_epochs.rewind(rtdb_value::coord::Version(restore.position))?;
         index.row_addresses.rewind(rtdb_value::coord::Version(restore.position));
         index.staging = super::StagingRoot::EMPTY;
@@ -132,14 +134,14 @@ impl DbHead {
 
 impl Definitions {
     /// The definitions home's restore to `cap` keeps, those set by `cap`, the catalog changed at the head `changed`.
-    pub(crate) fn restore(&mut self, cap: Timestamp, changed: Basis) {
+    pub(crate) fn restore(&mut self, cap: u64, changed: Basis) {
         self.tables = definitions_set_by(&self.tables, cap);
         self.changed = Some(changed);
     }
 
     /// The definitions a shard's global replica keeps for home's restore to `cap`: those set by `cap`, the catalog
     /// changed at the restore's version `changed` only when the restore takes a definition back.
-    pub(crate) fn restore_replica(&mut self, cap: Timestamp, changed: Basis) {
+    pub(crate) fn restore_replica(&mut self, cap: u64, changed: Basis) {
         let definitions = definitions_set_by(&self.tables, cap);
         if definitions != self.tables {
             *self = Definitions { tables: definitions, changed: Some(changed) };
@@ -148,9 +150,9 @@ impl Definitions {
 }
 
 /// Each table's definitions set by `cap`, without the tables that had none then: what a restore keeps.
-fn definitions_set_by(definitions: &Map<TableRef, Arc<Vec<Defined>>>, cap: Timestamp) -> Map<TableRef, Arc<Vec<Defined>>> {
+fn definitions_set_by(definitions: &Map<TableRef, Arc<Vec<Defined>>>, cap: u64) -> Map<TableRef, Arc<Vec<Defined>>> {
     definitions.iter().filter_map(|(table, history)| {
-        let history = history.iter().filter(|defined| defined.set_by(cap)).cloned().collect::<Vec<_>>();
+        let history = history.iter().filter(|defined| defined.basis.position() <= cap).cloned().collect::<Vec<_>>();
         (!history.is_empty()).then(|| (table.clone(), Arc::new(history)))
     }).collect()
 }
@@ -431,7 +433,7 @@ mod tests {
     #[test]
     fn a_restore_caps_every_file_before_its_record_and_keeps_the_fold_monotone() -> Result<()> {
         let restored = at(9, 900).restored(restore(300))?;
-        assert_eq!(restored.lineage().inherited_cap(rtdb_value::coord::Version(10)), Some(Timestamp(300)));
+        assert_eq!(restored.lineage().inherited_cap(rtdb_value::coord::Version(10)), Some(ForkCap { at: 10, position: 3, system_time: Timestamp(300) }));
         let kept = Restore { kept: Some(KeptFork { child: [7; 16], name: "orders-before".into() }), ..restore(300) };
         let kept = at(9, 900).restored(kept)?;
         assert_eq!(kept.lineage().fork_pins.fork_pin(&[7; 16]).map(|pin| (pin.at, pin.root)), Some((9, [9; 32])),

@@ -16,7 +16,7 @@
         "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "a shard at or below the cap restores its replica, one past it restores in place at home's position": "pub\\s*fn\\s*restored_shard\\(&self,\\s*restore:\\s*RestoreRecord\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s*cut\\s*=\\s*self\\.cut\\(\\);\\s*if\\s*cut\\.basis\\.position\\(\\)\\s*==\\s*0\\s*\\|\\|\\s*cut\\.system_time\\s*<=\\s*restore\\.cap\\s*\\{\\s*let\\s*meta\\s*=\\s*Arc::new\\(self\\.meta\\.restored_global_replica\\(restore\\)\\?\\);\\s*return\\s*Ok\\(self\\.clone\\(\\)\\.with_meta\\(meta\\)\\);\\s*\\}\\s*let\\s*position\\s*=\\s*restore\\.position\\.min\\(cut\\.basis\\.position\\(\\)\\);\\s*self\\.restored\\(RestoreRecord\\s*\\{\\s*position,\\s*\\.\\.restore\\s*\\}\\)\\s*\\}"
+        "a shard at or below the cap restores its replica, one past it restores in place at home's position": "pub\\s*fn\\s*restored_shard\\(&self,\\s*restore:\\s*RestoreRecord\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s*cut\\s*=\\s*self\\.cut\\(\\);\\s*if\\s*cut\\.basis\\.position\\(\\)\\s*<=\\s*restore\\.position\\s*\\{\\s*let\\s*meta\\s*=\\s*Arc::new\\(self\\.meta\\.restored_global_replica\\(restore\\)\\?\\);\\s*return\\s*Ok\\(self\\.clone\\(\\)\\.with_meta\\(meta\\)\\);\\s*\\}\\s*let\\s*position\\s*=\\s*restore\\.position\\.min\\(cut\\.basis\\.position\\(\\)\\);\\s*self\\.restored\\(RestoreRecord\\s*\\{\\s*position,\\s*\\.\\.restore\\s*\\}\\)\\s*\\}"
       }
     }
   ]

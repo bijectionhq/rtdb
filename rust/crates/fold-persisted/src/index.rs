@@ -29,6 +29,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 
 use crate::catalog::{Admission, CatalogTrie, PublishedObject};
 use crate::head::HeadState;
+use crate::meta::ForkCap;
 use rtdb_format::event::StoredEvent;
 use crate::snapshot::{Snapshot, stored_event_slot, unit_mask_column};
 use futures::{StreamExt, TryStreamExt};
@@ -340,7 +341,7 @@ pub fn section_object<'a>(trie: &'a CatalogTrie, key: &SectionKey) -> Beside<'a>
 
 /// Opens a run after the unit store verifies its catalog digest over the sealed object.
 pub async fn read_section(
-    store: &UnitStore, object: &PublishedObject, cap: Option<Timestamp>, memory: &Arc<MemoryBudget>,
+    store: &UnitStore, object: &PublishedObject, cap: Option<ForkCap>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<Section>> {
     let read = object.expected.as_ref().map_or(ObjectRead::Whole, ObjectRead::Sealed);
     let size = object.expected.as_ref().and_then(|expected| expected.length);
@@ -361,9 +362,9 @@ pub async fn read_section(
     }
 }
 
-fn capped(section: Section, cap: Option<Timestamp>) -> Section {
+fn capped(section: Section, cap: Option<ForkCap>) -> Section {
     match cap {
-        Some(cap) => section.retaining(|entry| entry.time <= cap.0),
+        Some(cap) => section.retaining(|entry| cap.includes(Timestamp(entry.time), Some(entry.at))),
         None => section,
     }
 }
@@ -563,6 +564,15 @@ mod tests {
             time: i64::try_from(at).unwrap_or(i64::MAX), sign,
             payload: Vec::new(), summary: Summary { rows: 1, length: 0, sums: Vec::new() },
         }
+    }
+
+    #[test]
+    fn an_exact_fork_cap_keeps_the_earlier_sign_at_a_shared_commit_time() {
+        let earlier = SignedEntry { time: 20, ..entry(b"row", 1, 2, Sign::Plus) };
+        let later = SignedEntry { at: 3, sign: Sign::Minus, ..earlier.clone() };
+        let section = Section::new(vec![earlier.clone(), later]);
+        let cap = ForkCap { at: 3, position: 2, system_time: Timestamp(20) };
+        assert_eq!(capped(section, Some(cap)).entries(), &[earlier]);
     }
 
     #[tokio::test]

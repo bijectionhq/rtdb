@@ -265,6 +265,9 @@ impl Forks<'_> {
         let (position, time) = stage_cut.ok_or_else(|| {
             Anomaly::from_code(crate::errors::FORK_CAP_UNCUT, "The shared fork cap has no retained cut")
         })?;
+        if let ForkCut::AsOf(cap) = fork.cut {
+            fork.cut = ForkCut::Exact { position, time, cap: Some(cap) };
+        }
         let cut = Cut { basis: Basis::new(*child.as_bytes(), position), system_time: time };
         let mut census = rtdb_fold_persisted::persisted::rebuild_census(
             &head, &self.database.buffers, &self.database.options.memory, cut, head.meta.census_register().clone(),
@@ -507,11 +510,14 @@ impl Forks<'_> {
                 (from, _) => from,
             };
             let depth = child_depth(&self.database.state().transactions.head().meta)?;
-            let cap = self.fork_cap(from).await?;
+            let (cap, exact) = self.fork_cut(from).await?;
             let newest = self.database.fork_history().newest_retained_publish(None).map(|(_, through, root)| (through, root));
             rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, self.database.options.wall.now().as_micros(), newest).await?;
             let reaching = self.database.fork_history().newest_retained(None)
-                .filter(|(_, root_publish)| cap.is_some_and(|cap| cap <= root_publish.t_through))
+                .filter(|(_, root_publish)| match exact {
+                    Some((position, time)) => position <= root_publish.frontier.0 && time <= root_publish.t_through,
+                    None => cap.is_some_and(|cap| cap <= root_publish.t_through),
+                })
                 .map(|(_, root_publish)| (root_publish.through.0, root_publish.root));
             let (at, root) = match reaching {
                 Some(reaching) => reaching,
@@ -525,7 +531,7 @@ impl Forks<'_> {
             let parent = self.root_checkpoint(Lsn(at)).await?;
             let birth_time = self.database.keeper_time().await?.upper();
             let window = self.database.state().transactions.head().meta.readable_window();
-            Ok(ChildBasis { point: PinnedRoot { at, root, cap: cap.filter(|cap| *cap < t_through), depth, window }, parent, exact: exact_fork_cut(from), birth_time })
+            Ok(ChildBasis { point: PinnedRoot { at, root, cap: cap.filter(|cap| *cap < t_through), depth, window }, parent, exact, birth_time })
         }).await
     }
 
@@ -570,7 +576,7 @@ impl Forks<'_> {
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
             // The durable placement is the head's: the checkpoint's root and the log past it (SHARD-v2 R60 guard, G2).
             self.refuse_sharded_since(Lsn(durable.through.0)).await?;
-            let point = self.fork_over(root, child, ForkFrom::Head).await?;
+            let (point, _) = self.fork_over(root, child, ForkFrom::Head).await?;
             let basis = ChildBasis { point, parent: durable.clone(), exact: None, birth_time };
             // The successor continues the lost database's history, so it keeps its window.
             let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database }, point.window)?;
@@ -588,14 +594,14 @@ impl Forks<'_> {
             let image = rtdb_fold_persisted::placed_roots::newest_object(self.database.store.as_ref(), self.database.options.database).await?.ok_or_else(unrooted)?;
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
             let parent = self.root_checkpoint(root.through).await?;
-            let point = self.fork_over(root, child, from).await?;
+            let (point, exact) = self.fork_over(root, child, from).await?;
             let birth_time = Timestamp(self.database.options.wall.now().as_micros());
-            Ok(ChildBasis { point, parent, exact: exact_fork_cut(from), birth_time })
+            Ok(ChildBasis { point, parent, exact, birth_time })
         }).await
     }
 
     /// The edge to `child` naming `root`, then `root` installed and the point cut `from` over it.
-    async fn fork_over(&mut self, root: RootRef, child: Uuid, from: ForkFrom) -> Result<PinnedRoot> {
+    async fn fork_over(&mut self, root: RootRef, child: Uuid, from: ForkFrom) -> Result<(PinnedRoot, Option<(u64, Timestamp)>)> {
         let depth = root.depth.checked_add(1)
             .ok_or_else(rtdb_fold_persisted::history::fork_depth_overflow)?;
         let point = (root.root_publish.through.0, root.root_publish.root);
@@ -618,23 +624,29 @@ impl Forks<'_> {
             rtdb_unit_store::crypt::lineage::close_edge(self.database.store.as_ref(), parent, child).await?;
             return Err(refused);
         }
-        let cap = self.fork_cap(from).await?;
+        let (cap, exact) = self.fork_cut(from).await?;
         let window = self.database.state().transactions.head().meta.readable_window();
-        Ok(PinnedRoot { at: point.0, root: point.1, cap, depth, window })
+        Ok((PinnedRoot { at: point.0, root: point.1, cap, depth, window }, exact))
     }
 
-    /// The system time a fork cut `from` reads its inherited root as of: none at or past the head. Refuses
-    /// `rtdb/history-window` below [`ForkHistory::restorable_range`].
-    async fn fork_cap(&self, from: ForkFrom) -> Result<Option<Timestamp>> {
+    /// Resolve a past position to an exact cut even when it shares its timestamp with the head.
+    async fn fork_cut(&self, from: ForkFrom) -> Result<(Option<Timestamp>, Option<(u64, Timestamp)>)> {
         let head = self.database.state().transactions.head();
-        rtdb_fold_persisted::persisted::history::fork_cap(head, &self.database.buffers, from, head.catalog().fold().read_floor()).await
-    }
-}
-
-fn exact_fork_cut(from: ForkFrom) -> Option<(u64, Timestamp)> {
-    match from {
-        ForkFrom::Exact { position, time } => Some((position, time)),
-        _ => None,
+        let from = match from {
+            ForkFrom::Position(position) if position < head.cut().basis.position() => {
+                let time = rtdb_fold_persisted::persisted::batch_time(head, &self.database.buffers, position).await?;
+                ForkFrom::Exact { position, time }
+            }
+            from => from,
+        };
+        let cap = rtdb_fold_persisted::persisted::history::fork_cap(
+            head, &self.database.buffers, from, head.catalog().fold().read_floor(),
+        ).await?;
+        let exact = match from {
+            ForkFrom::Exact { position, time } => Some((position, time)),
+            _ => None,
+        };
+        Ok((cap, exact))
     }
 }
 

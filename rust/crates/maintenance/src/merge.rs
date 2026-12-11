@@ -22,6 +22,7 @@ use rtdb_format::{event::{EncodedEvent, PageEvent}, batch::{EventBatch, compacte
 use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::index::Maintained;
+use rtdb_fold_persisted::meta::ForkCap;
 use rtdb_store::ExpectedObject;
 use rtdb_blob::key::ObjectKey;
 use rtdb_blob::read_reservation::{ReadReservation, RetainedBytes};
@@ -75,7 +76,7 @@ impl SegmentCompactor {
 }
 
 /// One input as the merge reads it; `cap` is the fork cap of a fork ancestor's file, [`crate::CompactionInput::cap`].
-struct InputSegment { key: TrieKey, data: PrimaryReader, cap: Option<Timestamp> }
+struct InputSegment { key: TrieKey, data: PrimaryReader, cap: Option<ForkCap> }
 
 struct InputMetadata {
     file: MetadataFile,
@@ -626,7 +627,7 @@ impl SegmentCompactor {
                 // its erases stay, as reads apply them. This runs before every other rule, so none of them sees a
                 // capped event.
                 if let Some(cap) = input.cap {
-                    events.retain(|event| event.op == EventOp::Erase || event.system_from <= cap);
+                    events.retain(|event| !cap.hides(&event.header()));
                 }
                 if input.key.level() == 0 && needs_same_time_resolution(&events) {
                     let (resolved, reservations) = resolve_same_time(&events, &self.memory)?;
@@ -974,7 +975,7 @@ mod tests {
     }
 
     /// [`merged_under`], with the input a fork ancestor's file read under `cap`.
-    async fn merged_capped(rows: &[StoredEvent], horizon: Option<Timestamp>, cap: Option<Timestamp>) -> Result<Vec<StoredEvent>> {
+    async fn merged_capped(rows: &[StoredEvent], horizon: Option<Timestamp>, cap: Option<ForkCap>) -> Result<Vec<StoredEvent>> {
         use rtdb_value::coord::Version;
 
         let memory = MemoryBudget::new(8 << 20);
@@ -990,7 +991,8 @@ mod tests {
             tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
             source_precedence: vec![0],
         };
-        let schema = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, include_positions: false };
+        let schema = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false,
+            include_positions: rows.iter().any(|row| row.position.is_some()) };
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
         let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap }];
         let job = CompactionJob {
@@ -1157,15 +1159,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_capped_input_rewrite_excludes_later_versions_at_the_caps_time() -> Result<()> {
+        use rtdb_value::{position::TxId, time::EventPosition};
+
+        let mut rows = versions(&[(20, StoredOperation::Delete), (20, StoredOperation::Delete)]);
+        for (row, version) in rows.iter_mut().zip([3, 2]) {
+            row.position = Some(EventPosition { transaction: TxId(version), ordinal: 1 });
+        }
+        let cap = ForkCap { at: 3, position: 2, system_time: Timestamp(20) };
+        assert_eq!(merged_capped(&rows, None, Some(cap)).await?, merged_under(&rows[1..], None).await?);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn a_capped_input_merges_as_if_its_assertions_above_the_cap_were_never_written_and_keeps_its_erases() -> Result<()> {
         let rows = versions(&[
             (50, StoredOperation::Delete), (40, StoredOperation::Erase), (20, StoredOperation::Delete), (10, StoredOperation::Delete),
         ]);
+        let cap = |time| Some(ForkCap { at: 3, position: 1, system_time: Timestamp(time) });
         for horizon in [None, Some(Timestamp(45)), Some(Timestamp(15))] {
-            assert_eq!(merged_capped(&rows, horizon, Some(Timestamp(20))).await?, merged_under(&rows[1..], horizon).await?,
+            assert_eq!(merged_capped(&rows, horizon, cap(20)).await?, merged_under(&rows[1..], horizon).await?,
                 "under {horizon:?}, the assertion at 50 is the parent's after the cut and the erase at 40 still reaches the fork");
         }
-        assert_eq!(merged_capped(&rows, None, Some(Timestamp(5))).await?, merged_under(&rows[1..2], None).await?,
+        assert_eq!(merged_capped(&rows, None, cap(5)).await?, merged_under(&rows[1..2], None).await?,
             "a cap below every assertion leaves only the erase");
         Ok(())
     }
