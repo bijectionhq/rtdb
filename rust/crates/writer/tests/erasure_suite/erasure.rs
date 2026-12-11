@@ -1226,6 +1226,10 @@ impl keyhome::KeyBucket for CrashingBucket {
         self.inner.get(path)
     }
 
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Vec<String>>> {
+        self.inner.list(prefix)
+    }
+
     fn put<'a>(
         &'a self, path: &'a str, bytes: bytes::Bytes, condition: Option<keyhome::Precondition>,
     ) -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>> {
@@ -1338,6 +1342,10 @@ impl keyhome::KeyBucket for RecoveryRefusing {
 
     fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Option<(bytes::Bytes, keyhome::Tag)>>> {
         self.inner.get(path)
+    }
+
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Vec<String>>> {
+        self.inner.list(prefix)
     }
 
     fn put<'a>(
@@ -1793,6 +1801,10 @@ impl keyhome::KeyBucket for HoldingBucket {
         self.inner.get(path)
     }
 
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Vec<String>>> {
+        self.inner.list(prefix)
+    }
+
     fn put<'a>(
         &'a self, path: &'a str, bytes: bytes::Bytes, condition: Option<keyhome::Precondition>,
     ) -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>> {
@@ -1893,6 +1905,10 @@ impl keyhome::KeyBucket for ContendingBucket {
 
     fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Option<(bytes::Bytes, keyhome::Tag)>>> {
         self.inner.get(path)
+    }
+
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Vec<String>>> {
+        self.inner.list(prefix)
     }
 
     fn put<'a>(

@@ -2370,6 +2370,14 @@ use rtdb_adapter_server::data::service::DataRoutes;
                 self.bucket.get(path)
             }
 
+            fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Vec<String>>> {
+                self.bucket.list(prefix)
+            }
+
+            fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<()>> {
+                self.bucket.delete(path)
+            }
+
             fn put<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Option<keyhome::Precondition>)
                 -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>>
             {
