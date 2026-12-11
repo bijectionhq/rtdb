@@ -1191,7 +1191,17 @@ impl ShardWriter {
                     }
                     // The automatic-expiry delta this decision staged travels to the owner's own append (SHARD-v2 R69).
                     let expiries = self.staged_expiries(position)?;
-                    frames.push(ShardFrame::sections(grant.version, entry).with_expiries(expiries));
+                    let changes_table_placement = self.shard == ShardId::HOME
+                        && (self.pipeline.newest_staged().is_some_and(|(_, write)| write.renews_tables())
+                            || matches!(TransactionRecord::from_entry(&entry)?,
+                                Some(TransactionRecord::Tx(tx)) if !tx.declared_placements().is_empty()));
+                    let mut frame = ShardFrame::sections(grant.version, entry).with_expiries(expiries);
+                    if changes_table_placement {
+                        let head = self.pipeline.read_head(request)?;
+                        frame.placed_tables = Some(head.snapshot().table_catalog().placements_by_oid()
+                            .into_iter().map(|(oid, _)| oid).collect());
+                    }
+                    frames.push(frame);
                     released.extend(grant.terminal);
                     Planned::Frame { version: grant.version, _admission: admission }
                 }

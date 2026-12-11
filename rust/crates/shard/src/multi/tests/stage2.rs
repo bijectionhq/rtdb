@@ -188,6 +188,8 @@ async fn a_takeover_fences_every_earlier_seat_of_an_own_database() {
     );
     let fenced = first.append(vec![frame(1)]).await.unwrap_err();
     assert_eq!(fenced.code, rtdb_log::errors::WRITER_FENCED);
+    let registrar = Arc::new(super::owner_segments::Recording(Arc::new(super::owner_segments::Recorded::default())));
+    second.register_owner(registrar, ShardId(1), 1).await.unwrap();
     second.append(vec![frame(1)]).await.unwrap();
     assert_eq!(databases.frames(database_of(1)).unwrap().len(), 1);
     databases.dispose(database_of(1)).await.unwrap();

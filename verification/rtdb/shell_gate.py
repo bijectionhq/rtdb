@@ -11685,8 +11685,8 @@ class ShellTests(unittest.TestCase):
             (lands_first, "if owing.owes && batch.home_epoch >= home.home_epoch().await? {", "if owing.owes {"),
             (wakes, "home.registered(shard);\n            sharded.writers.insert(shard, writer);", "sharded.writers.insert(shard, writer);"),
             (arms, ".filter(|version| *version > installed) {", ".filter(|version| *version > Version(u64::MAX)) {"),
-            (arms, "armed.insert(version, Reach::Visible);\n            lost_globals.insert(version, LostGlobal { after: installed });", "lost_globals.insert(version, LostGlobal { after: installed });"),
-            (arms, "lost_globals.insert(version, LostGlobal { after: installed });\n        }\n        let takeover", "}\n        let takeover"),
+            (arms, "armed.insert(version, Reach::Visible);\n            lost_globals.insert(version, LostGlobal { after: installed, placed_tables: None });", "lost_globals.insert(version, LostGlobal { after: installed, placed_tables: None });"),
+            (arms, "lost_globals.insert(version, LostGlobal { after: installed, placed_tables: None });\n        }\n        let takeover", "}\n        let takeover"),
             (committed, "takeover.committed(version);", "let _ = takeover;"),
             (rebuilt, ".filter(|version| !landed.contains(version))", ".filter(|version| landed.contains(version))"),
             (rebuilt, "self.gating = assigned.into_iter()", "self.gating = Vec::<Version>::new().into_iter()"),
@@ -11986,7 +11986,7 @@ class ShellTests(unittest.TestCase):
             ("a possibly-landed home global keeps its version gating until recovery",
              "resumed |= state.settle_begun([*version]);", "resumed |= state.settle_home([*version]);"),
             ("a possibly-landed home global keeps its version gating until recovery",
-             "state.lost_globals.insert(*version, LostGlobal { after });\n                                lost = true;",
+             "state.lost_globals.insert(*version, LostGlobal { after, placed_tables: placed_tables.clone() });\n                                lost = true;",
              "lost = true;"),
             ("home reads back each lost global of its own above its stream's head before the lost group, and recovers it",
              "let read = self.log.stream_end(ShardId::HOME, after).await;", "let read = self.log.stream_end(ShardId::HOME, Version(u64::MAX)).await;"),
@@ -15169,8 +15169,8 @@ class ShellTests(unittest.TestCase):
             (adapter, "submit.sweep_entries().is_none() && request.anchor.is_home())", "submit.sweep_entries().is_none())"),
             (adapter, "submit.sweep_entries().is_none() && request.anchor.is_home())", "request.anchor.is_home())"),
             ("a decided frame carries its owner's staged automatic-expiry delta to the owner's own append (SHARD-v2 R69)",
-             "frames.push(ShardFrame::sections(grant.version, entry).with_expiries(expiries));",
-             "frames.push(ShardFrame::sections(grant.version, entry));"),
+             "let mut frame = ShardFrame::sections(grant.version, entry).with_expiries(expiries);",
+             "let mut frame = ShardFrame::sections(grant.version, entry);"),
             ("an owner publishes what it folded before it decides above it (SHARD-v2 R69)",
              "self.fold_witnessed()?;\n        // What this owner folded is in its automatic-expiry index before it decides above it (SHARD-v2 R69).\n        self.publish_folded_expiries().await?;",
              "self.fold_witnessed()?;"),
@@ -17192,7 +17192,8 @@ class ShellTests(unittest.TestCase):
             ("a zombie home's Mark under an older home epoch is refused; a new epoch closes the open tenure at its lease (R79 §3.1, V9′, CR4)",
              "Some(open) if open.home_epoch > home_epoch => Err(", ("Some(open) if open.home_epoch > home_epoch + 1 => Err(",)),
             ("a Mark is composed only once every global of home's below it folded (R79 §3.1, CR6)",
-             "if !state.begun.is_empty() {", ("if false {",)),
+             "if !state.begun.is_empty() || !state.lost_globals.is_empty() {",
+             ("if false {", "if !state.begun.is_empty() {"),),
             ("a tenure's Mark precedes its first grant to an owner other than home, and a resumed home's first grant (R79 §3.1)",
              "fn tenure_due(&self, to_owner: bool) -> bool { !self.tenure_marked && (to_owner || self.resumed) }",
              ("fn tenure_due(&self, to_owner: bool) -> bool { !self.tenure_marked && to_owner }",
@@ -17338,6 +17339,20 @@ class ShellTests(unittest.TestCase):
              ("Some((&HEADER_RESTORE, digest)) =>",)),
         ):
             self.check_rejected_replacements("mark-fold", law, original, mutants)
+
+    def test_r79_memory_append_and_home_table_projection(self):
+        for shell, law, original, mutants in (
+            ("owner-segments", "a memory owner seat gates each frame on durable registration of its shard and epoch (R79 §3.2, CR9)",
+             "FrameStream::Shard { shard, epoch, .. } => *registered != Some((ShardId(shard.get()), epoch))",
+             ("FrameStream::Shard { .. } => false",)),
+            ("owner-segments", "a memory seat records the registration after home accepts it (R79 §3.2, CR9)",
+             "registrar.register(entry).await?;", ("let _ = registrar.register(entry).await;",)),
+            ("mark-fold-inputs", "home folds the staged table placement with a durable transaction (R79 §3.1, CR6)",
+             "state.fold_placed_tables(version, placed_tables);", ("let _ = placed_tables;",)),
+            ("mark-fold-inputs", "home folds a lost transaction's table placement only after reading it back (R79 §3.1, CR6)",
+             "self.fold_placed_tables(version, lost.placed_tables);", ("let _ = lost.placed_tables;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_owner_segments_register_after_the_cas_under_the_current_epoch(self):
         """R79 §3.2 (S1, S2, S3, CR9): owner segment registration, home's acceptance, supersession and the S3 exemption."""

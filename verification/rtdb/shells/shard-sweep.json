@@ -6,9 +6,9 @@
       ],
       "require": {
         "an owner nominates only rows whose cell it owns at its cut (SHARD-v2 R11, R57, R69)": "fired\\.into_iter\\(\\)\\.filter\\(\\|deadline\\|\\s*self\\.owns_row\\(&head,\\s*deadline\\)\\)\\.collect\\(\\)",
-        "an owner judges a nominated row by the owner of its row's cell at its placement (SHARD-v2 R57 \u00a71, R69)": "placement\\.owner\\(cell\\)\\.shard\\s*==\\s*self\\.shard",
-        "an owner nominates one time page of its own index through the keepers' witnessed lower bound (SHARD-v2 R69, \u00a76)": "let\\s+through\\s*=\\s*self\\.port\\.keeper_lower\\(\\)\\.await\\?\\.0;\\s*let\\s+fired\\s*=\\s*self\\.port\\.fired_automatic_expiries\\(through,\\s*PAGE\\)\\.await\\?;",
-        "a page is decided as an ordinary write at the grant the shard takes, never at a clock (SHARD-v2 R11, \u00a76)": "self\\.run\\(&\\[ShardRequest::Plain\\(write\\)\\]\\)\\.await\\.remove\\(0\\)\\?",
+        "an owner judges a nominated row by the owner of its row's cell at its placement (SHARD-v2 R57 §1, R69)": "placement\\.owner\\(cell\\)\\.shard\\s*==\\s*self\\.shard",
+        "an owner nominates one time page of its own index through the keepers' witnessed lower bound (SHARD-v2 R69, §6)": "let\\s+through\\s*=\\s*self\\.port\\.keeper_lower\\(\\)\\.await\\?\\.0;\\s*let\\s+fired\\s*=\\s*self\\.port\\.fired_automatic_expiries\\(through,\\s*PAGE\\)\\.await\\?;",
+        "a page is decided as an ordinary write at the grant the shard takes, never at a clock (SHARD-v2 R11, §6)": "self\\.run\\(&\\[ShardRequest::Plain\\(write\\)\\]\\)\\.await\\.remove\\(0\\)\\?",
         "a page is anchored at the place of its entries, so the shard that owns it runs it (SHARD-v2 R11)": "write\\.anchor\\s*=\\s*anchor;",
         "a page that only validates retires exactly its nominations (SHARD-v2 R69)": "Some\\(Evidence::Validated\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*self\\.port\\.stage_automatic_expiries\\(vec!\\[AutomaticExpiryEdits::retiring\\(owned\\)\\]\\)\\.await\\?;",
         "an owner arms its timer at its own index's minimum after each page (SHARD-v2 R69)": "let\\s+next\\s*=\\s*self\\.port\\.next_automatic_expiry\\(\\)\\.await\\?;\\s*self\\.row_expiry\\.observed\\(next\\);",
@@ -23,7 +23,7 @@
       ],
       "require": {
         "an adapter submission is home's alone unless it is an expiry sweep or a typed submission anchored at its owner's place (SHARD-v2 R11)": "request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_,\\s*submit\\)\\|\\s*submit\\.sweep_entries\\(\\)\\.is_none\\(\\)\\s+&&\\s+request\\.anchor\\.is_home\\(\\)\\)",
-        "a decided frame carries its owner's staged automatic-expiry delta to the owner's own append (SHARD-v2 R69)": "let\\s+expiries\\s*=\\s*self\\.staged_expiries\\(position\\)\\?;\\s*frames\\.push\\(ShardFrame::sections\\(grant\\.version,\\s*entry\\)\\.with_expiries\\(expiries\\)\\);",
+        "a decided frame carries its owner's staged automatic-expiry delta to the owner's own append (SHARD-v2 R69)": "let\\s+expiries\\s*=\\s*self\\.staged_expiries\\(position\\)\\?;[\\s\\S]*?let\\s+mut\\s+frame\\s*=\\s*ShardFrame::sections\\(grant\\.version,\\s*entry\\)\\.with_expiries\\(expiries\\);[\\s\\S]*?frames\\.push\\(frame\\);",
         "an owner publishes what it folded before it decides above it (SHARD-v2 R69)": "self\\.fold_witnessed\\(\\)\\?;\\s*(?://[^\\n]*\\s*)?self\\.publish_folded_expiries\\(\\)\\.await\\?;",
         "a copy an owner folds from a grant notes its staged delta and publishes it before the grant's decisions (SHARD-v2 R69)": "let\\s+applied\\s*=\\s*self\\.pipeline\\.durable_mut\\(\\)\\.apply_prefetched_staged\\(&self\\.buffers,\\s*at\\.0,\\s*record\\)\\.await\\?;\\s*self\\.note_folded\\(&applied\\);\\s*\\}\\s*else\\s*\\{\\s*self\\.fold_own_controls\\(frame\\.version,\\s*&frame\\.sections\\)\\?;\\s*\\}\\s*\\}\\s*for\\s+global\\s+in\\s+globals\\s*\\{\\s*self\\.apply_global\\(global\\)\\.await\\?;\\s*\\}\\s*if\\s+folded\\s*\\{\\s*self\\.settle_live\\(\\);\\s*\\}\\s*(?://[^\\n]*\\s*)?self\\.publish_folded_expiries\\(\\)\\.await",
         "a global record's drop ends the dropped tables' automatic expiries on every owner other than home (SHARD-v2 R69)": "if\\s+self\\.shard\\s*!=\\s*ShardId::HOME\\s*\\{\\s*self\\.note_dropped\\(tx\\.row_removals\\(\\)\\.tables\\);\\s*\\}",
@@ -59,7 +59,7 @@
         "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
-        "a handoff carries the moved cells' automatic expiries in its slot snapshot, and the giver releases them once the receiver holds them (SHARD-v2 R69, R57 \u00a71)": "let\\s+expiries\\s*=\\s*giver\\.moved_expiries\\(&moved\\)\\.await\\?;\\s*self\\.port\\.adopt_slots\\(&moved,\\s*slots\\.clone\\(\\)\\)\\.await\\?;\\s*self\\.port\\.adopt_expiries\\(&moved,\\s*expiries\\.clone\\(\\)\\)\\.await\\?;\\s*if\\s+giver\\.moved_slots\\(&moved\\)\\.await\\?\\s*==\\s*slots\\s*&&\\s*giver\\.moved_expiries\\(&moved\\)\\.await\\?\\s*==\\s*expiries\\s*\\{\\s*giver\\.stage_automatic_expiries\\(vec!\\[AutomaticExpiryEdits::retiring\\(expiries\\)\\]\\)\\.await\\?;"
+        "a handoff carries the moved cells' automatic expiries in its slot snapshot, and the giver releases them once the receiver holds them (SHARD-v2 R69, R57 §1)": "let\\s+expiries\\s*=\\s*giver\\.moved_expiries\\(&moved\\)\\.await\\?;\\s*self\\.port\\.adopt_slots\\(&moved,\\s*slots\\.clone\\(\\)\\)\\.await\\?;\\s*self\\.port\\.adopt_expiries\\(&moved,\\s*expiries\\.clone\\(\\)\\)\\.await\\?;\\s*if\\s+giver\\.moved_slots\\(&moved\\)\\.await\\?\\s*==\\s*slots\\s*&&\\s*giver\\.moved_expiries\\(&moved\\)\\.await\\?\\s*==\\s*expiries\\s*\\{\\s*giver\\.stage_automatic_expiries\\(vec!\\[AutomaticExpiryEdits::retiring\\(expiries\\)\\]\\)\\.await\\?;"
       }
     },
     {

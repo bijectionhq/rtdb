@@ -284,7 +284,7 @@ impl Home {
         }
         // R79 §3.1, CR6: the fold is a function of home's log prefix, so every global record of home's below the Mark has
         // folded into the map it is composed over: a Mark waits while one is begun and not landed or released.
-        if !state.begun.is_empty() {
+        if !state.begun.is_empty() || !state.lost_globals.is_empty() {
             return Err(Anomaly::from_code(rtdb_writer::errors::MARK_IN_FLIGHT, "A global record of home's below the Mark has not folded"));
         }
         let epoch = state.sequencer.home_epoch();

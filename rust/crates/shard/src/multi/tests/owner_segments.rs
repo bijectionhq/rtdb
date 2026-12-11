@@ -40,9 +40,9 @@ fn refused(error: &Anomaly) -> bool { error.code == crate::errors::SEGMENT_REFUS
 
 /// What a test registrar was asked to register.
 #[derive(Default)]
-struct Recorded(Mutex<Vec<SegmentEntry>>);
+pub(super) struct Recorded(Mutex<Vec<SegmentEntry>>);
 
-struct Recording(Arc<Recorded>);
+pub(super) struct Recording(pub(super) Arc<Recorded>);
 
 impl rtdb_log::seat::SegmentRegistrar for Recording {
     fn register(&self, registration: SegmentEntry) -> futures::future::BoxFuture<'static, Result<()>> {
@@ -138,4 +138,46 @@ async fn a_resumed_home_registers_segments_while_it_awaits_its_shards_and_a_fail
     ).await.unwrap();
     successor.forwarded(ShardId(2), Version(0), Version(0)).await.unwrap();
     assert!(new_home.placement().newest_segment(2, failed_over.epoch).is_some(), "the successor's segment registered under its epoch");
+}
+
+
+#[tokio::test]
+async fn a_memory_seat_requires_its_own_durable_registration_before_appending() {
+    use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
+
+    struct Refuses;
+    impl rtdb_log::seat::SegmentRegistrar for Refuses {
+        fn register(&self, _: SegmentEntry) -> futures::future::BoxFuture<'static, Result<()>> {
+            Box::pin(async { Err(Anomaly::from_code(crate::errors::SEGMENT_REFUSED, "Home refused the segment")) })
+        }
+    }
+
+    let databases = MemoryShardDatabases::new();
+    let database = database_of(1);
+    let seat = databases.create(database).await.unwrap();
+    let owner = ShardId(1);
+    let frame = |epoch| LoggedFrame::record(FrameCoordinates {
+        stream: FrameStream::Shard { shard: std::num::NonZeroU32::new(owner.0).unwrap(), epoch, home_epoch: HOME_EPOCH.0 },
+        offset: 0,
+        ordinal: 0,
+    }, Record::Beacon);
+    assert_eq!(seat.append(vec![frame(1)]).await.unwrap_err().code, rtdb_log::errors::WRITER_FENCED);
+    assert!(seat.register_owner(Arc::new(Refuses), owner, 1).await.is_err());
+    assert!(seat.append(vec![frame(1)]).await.is_err());
+    assert!(databases.frames(database).unwrap().is_empty());
+
+    let recorded = Arc::new(Recorded::default());
+    seat.register_owner(Arc::new(Recording(Arc::clone(&recorded))), owner, 1).await.unwrap();
+    assert!(seat.append(vec![frame(2)]).await.is_err());
+    seat.append(vec![frame(1)]).await.unwrap();
+
+    let successor = databases.take_over(database).await.unwrap();
+    assert!(seat.append(vec![frame(1)]).await.is_err());
+    assert!(successor.append(vec![frame(2)]).await.is_err());
+    successor.register_owner(Arc::new(Recording(Arc::clone(&recorded))), owner, 2).await.unwrap();
+    successor.append(vec![frame(2)]).await.unwrap();
+    assert_eq!(databases.frames(database).unwrap().len(), 2);
+    let registrations = recorded.0.lock().unwrap();
+    assert_eq!(registrations.iter().map(|entry| entry.base_lsn).collect::<Vec<_>>(), [1, 2]);
+    assert_ne!(registrations[0].segment, registrations[1].segment);
 }

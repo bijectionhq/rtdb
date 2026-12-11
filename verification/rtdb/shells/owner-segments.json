@@ -52,6 +52,15 @@
         "home refuses a stale epoch, a zombie seat and position 0, and appends the OwnerSegment as its own control record, outside the registration wait (R79 §3.2, S2, S3)": "if\\s+entry\\.base_lsn\\s+==\\s+0\\s+\\|\\|\\s+!placement\\.accepts_segment\\(shard,\\s+entry\\.epoch,\\s+seat\\)\\s+\\{\\s*return\\s+Err\\(refused\\(entry,\\s+seat\\)\\);[\\s\\S]*?let\\s+bound\\s+=\\s+self\\.begin_record\\(record,\\s+rtdb_history::Entry::default\\(\\),\\s+false,\\s+false\\)\\?\\.commit\\(\\)\\.await\\?;",
         "home answers a registration only once its fold indexed it (R79 §3.2, S2)": "if\\s+!indexed\\s+\\{\\s*return\\s+Err\\(refused\\(entry,\\s+seat\\)\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_log.rs"
+      ],
+      "require": {
+        "a memory owner seat gates each frame on durable registration of its shard and epoch (R79 §3.2, CR9)": "FrameStream::Shard \\{ shard, epoch, \\.\\. \\} => \\*registered != Some\\(\\(ShardId\\(shard\\.get\\(\\)\\), epoch\\)\\)",
+        "a memory seat records the registration after home accepts it (R79 §3.2, CR9)": "registrar\\.register\\(entry\\)\\.await\\?;[\\s\\S]*?\\*registered = Some\\(\\(shard, epoch\\)\\);"
+      }
     }
   ]
 }

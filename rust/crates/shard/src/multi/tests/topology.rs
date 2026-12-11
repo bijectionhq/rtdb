@@ -79,6 +79,55 @@ pub(super) fn ok(replies: Vec<Result<Receipt>>) -> u64 {
 }
 
 #[tokio::test]
+async fn home_s_mark_commits_to_tables_declared_on_both_sides_of_the_first_place() {
+    use rtdb_history::mark_fold::{TableLeaf, TrailKind, tree_of};
+    use rtdb_typed::{model::TableName, submit::Mutation};
+    use super::{expiring::{applied, judged, typed}, placed};
+
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let before = placed::definition();
+    let before_name = before.table.table_ref();
+    let define = typed(&home, 1, Vec::new(), vec![Mutation::Define(before)]);
+    assert!(applied(&judged(&mut home, define).await));
+    let before_oid = home.head().snapshot().table_entry(&before_name).unwrap().oid;
+    let place = database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
+    home.catch_up().await.unwrap();
+
+    let mut after = placed::definition();
+    after.table = TableName::new("app", "placed_later").unwrap();
+    let after_name = after.table.table_ref();
+    let define = typed(&home, 2, Vec::new(), vec![Mutation::Define(after)]);
+    assert!(applied(&judged(&mut home, define).await));
+    let after_oid = home.head().snapshot().table_entry(&after_name).unwrap().oid;
+    let declared = home.head().cut().basis.position();
+
+    database.home.certified_cut().await.unwrap();
+    let placement = database.home.placement();
+    let trail = placement.mark_fold_state().trail();
+    let first = trail.values().find(|leaf| leaf.version == place.through.0).unwrap();
+    assert_eq!(first.kind, TrailKind::Place);
+    assert_eq!(first.tables, tree_of(&[TableLeaf { oid: before_oid }]));
+    let later = trail.values().find(|leaf| leaf.version == declared).unwrap();
+    assert_eq!(later.kind, TrailKind::Tables);
+    let mut tables = [TableLeaf { oid: before_oid }, TableLeaf { oid: after_oid }];
+    tables.sort();
+    assert_eq!(later.tables, tree_of(&tables));
+
+    let frames = database.log.frames();
+    let mark = frames.iter().rev().find_map(|(_, frame)| match &frame.record {
+        Record::Shard(ShardRecord::Mark { w, lease_v, lease_t, home_epoch, fold, .. }) =>
+            Some((*w, *lease_v, *lease_t, *home_epoch, *fold)),
+        _ => None,
+    }).unwrap();
+    let folded = placement.mark_fold(mark.0, mark.1, mark.2, mark.3);
+    assert_eq!(folded.tables, tree_of(&tables));
+    assert_eq!(folded.digest(), mark.4);
+    home.catch_up().await.unwrap();
+    assert_eq!(home.head().meta.shard_placement().trail_root(), placement.trail_root());
+}
+
+#[tokio::test]
 async fn a_split_gives_places_to_a_new_shard_which_adopts_the_giver_s_tail_once() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();

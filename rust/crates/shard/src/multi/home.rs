@@ -317,14 +317,20 @@ impl HomeState {
         stage_2_record
     }
 
+    fn fold_placed_tables(&mut self, version: Version, tables: Option<BTreeSet<u32>>) {
+        if let Some(tables) = tables {
+            let placement = self.meta.shard_placement().with_placed_tables(tables, version.0);
+            self.meta = self.meta.with_shard_placement(placement);
+        }
+    }
+
     /// Home learned the outcome of its lost frame at `version` ([`Home::recover_lost`]): `landed` is the frame read
     /// back, or `None` where it never landed. A landed one is folded as an appended frame is and, when it ships, joins
     /// the shipped list in version order; either way the version leaves the gate (V6).
     fn recovered_global(&mut self, version: Version, landed: Option<CommittedFrame>) {
-        if self.lost_globals.remove(&version).is_none() {
-            return;
-        }
+        let Some(lost) = self.lost_globals.remove(&version) else { return };
         if let Some(frame) = landed {
+            self.fold_placed_tables(version, lost.placed_tables);
             if let Some(takeover) = self.takeover.as_mut() {
                 takeover.committed(version);
             }
@@ -362,6 +368,7 @@ impl HomeState {
 struct LostGlobal {
     /// The head of home's stream before the group that held the frame: the read back starts above it.
     after: Version,
+    placed_tables: Option<BTreeSet<u32>>,
 }
 
 struct Queued {
@@ -585,7 +592,7 @@ impl Home {
         let mut lost_globals = BTreeMap::new();
         for version in gating.iter().copied().filter(|version| *version > installed) {
             armed.insert(version, Reach::Visible);
-            lost_globals.insert(version, LostGlobal { after: installed });
+            lost_globals.insert(version, LostGlobal { after: installed, placed_tables: None });
         }
         let takeover = lease.map(|lease| failover::Takeover::new(Version(lease.through_version), Timestamp(lease.through_micros), gating));
         let unknown_through = match lease {
@@ -1604,7 +1611,7 @@ impl Home {
                 }
                 let index = accepted.len();
                 for frame in &batch.frames {
-                    frames.push((frame.version, index, frame.record.clone(), frame.sections.clone(), frame.expiries.clone(), frame.guarded.clone()));
+                    frames.push((frame.version, index, frame.record.clone(), frame.sections.clone(), frame.expiries.clone(), frame.guarded.clone(), frame.placed_tables.clone()));
                 }
                 accepted.push((batch, reply));
                 behalf.push(on_behalf);
@@ -1622,7 +1629,7 @@ impl Home {
         }
         frames.sort_by_key(|(version, ..)| *version);
         let first = self.log.next();
-        let logged = frames.iter().enumerate().map(|(offset, (version, index, record, sections, expiries, guarded))| {
+        let logged = frames.iter().enumerate().map(|(offset, (version, index, record, sections, expiries, guarded, _))| {
             let at = Lsn(first.0 + offset as u64);
             let (batch, _) = &accepted[*index];
             // Home's own decisions carry their automatic-expiry delta to the append that holds them (SHARD-v2 R69).
@@ -1645,7 +1652,7 @@ impl Home {
                     // Each stream's head before the group: where home reads a lost ending back from.
                     let before: BTreeMap<ShardId, Version> = accepted.iter()
                         .map(|(batch, _)| (batch.shard, state.streams.get(&batch.shard).copied().unwrap_or(Version(0)))).collect();
-                    for (version, index, record, ..) in &frames {
+                    for (version, index, record, _, _, _, placed_tables) in &frames {
                         let shard = accepted[*index].0.shard;
                         if behalf[*index] {
                             state.xacts.refused(shard, record, before.get(&shard).copied());
@@ -1660,9 +1667,9 @@ impl Home {
                         if shard == ShardId::HOME {
                             // V6: an armed frame may have landed, so it keeps the gate shut until home reads it back
                             // ([`Home::recover_lost`]); a frame that gates nothing settles at once.
-                            if state.armed.contains(version) {
+                            if state.armed.contains(version) || placed_tables.is_some() {
                                 let after = before.get(&shard).copied().unwrap_or(Version(0));
-                                state.lost_globals.insert(*version, LostGlobal { after });
+                                state.lost_globals.insert(*version, LostGlobal { after, placed_tables: placed_tables.clone() });
                                 lost = true;
                             }
                             resumed |= state.settle_begun([*version]);
@@ -1694,7 +1701,7 @@ impl Home {
         {
             let mut state = self.lock();
             let armed_before = state.armed.len();
-            for (offset, (version, index, record, sections, ..)) in frames.into_iter().enumerate() {
+            for (offset, (version, index, record, sections, _, _, placed_tables)) in frames.into_iter().enumerate() {
                 let lsn = Lsn(first.0 + offset as u64);
                 let shard = accepted[index].0.shard;
                 state.appended = state.appended.max(version);
@@ -1703,6 +1710,7 @@ impl Home {
                 if shard == ShardId::HOME {
                     let armed = state.armed.contains(&version);
                     resumed |= state.settle_home([version]);
+                    state.fold_placed_tables(version, placed_tables);
                     committed_globals |= state.fold_home_meta(version, &record, &sections);
                     let ships = ships_to_shards(&record, &sections);
                     committed_globals |= armed || ships;

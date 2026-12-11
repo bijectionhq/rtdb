@@ -2652,7 +2652,7 @@ async fn the_files_a_merge_readmits_are_still_read_at_home_after_collection() {
 /// `PACK_RECORDS`) fill the owner's first pack.
 #[tokio::test]
 async fn an_owner_writer_archives_its_full_packs_in_its_own_database_before_it_answers() {
-    use crate::ShardWriter;
+    use crate::{CatalogFlush, ShardDatabases, ShardFlush, ShardWriter};
     use rtdb_format::log_record::shard::{PlaceRange, ShardId};
     use rtdb_value::{id::Place, coord::Version};
 
@@ -2661,13 +2661,13 @@ async fn an_owner_writer_archives_its_full_packs_in_its_own_database_before_it_a
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
-    let databases: Arc<dyn crate::ShardDatabases> = writer.shard_databases().unwrap();
+    let databases = writer.shard_databases().unwrap();
     let mut runtime = writer.shard_runtime().unwrap();
     runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
     let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options().database, writer.catalogs());
     let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options().memory));
     let unpublished = rtdb_fold_persisted::catalog::UnpublishedBudget::new(writer.options().limits).unwrap();
-    let port = own_shard_port(&runtime.home, databases, ShardId(1)).await;
+    let port = own_shard_port(&runtime.home, Arc::clone(&databases) as Arc<dyn ShardDatabases>, ShardId(1)).await;
     let owner = port.database();
     let parts = runtime.writer_parts(ShardId(1), 1, durable, unpublished, Version(0)).unwrap();
     let mut one = ShardWriter::open(crate::ShardWriterParts { port: port as Arc<dyn crate::ShardPort>, ..parts }).await.unwrap();
@@ -2685,11 +2685,27 @@ async fn an_owner_writer_archives_its_full_packs_in_its_own_database_before_it_a
     assert!(last >= first);
     let kept = archive.cut(Lsn(first)).await.unwrap().expect("a retained owner cut opens from the owner's archive");
     assert!(kept.frame.opening.header.placed(), "an owner database's frame carries PLACED (R79 §3.1)");
-    assert!(kept.witness.seal.is_some_and(|seal| seal.verifies_batch(&kept.witness.genesis.header())),
+    assert!(kept.witness.seal.as_ref().is_some_and(|seal| seal.verifies_batch(&kept.witness.genesis.header())),
         "the archived frame stands under the owner's original seal");
     assert_eq!(rtdb_log::log_address::database(&kept.witness.genesis.db).into_bytes(), owner.into_bytes(),
         "the pack lies in the owner's own database's archive, not home's");
     let home_archive = rtdb_unit_store::seal_archive::Archive::new(units.as_ref(), "test", DATABASE);
     assert!(home_archive.cut(Lsn(first)).await.unwrap().is_none_or(|home| home.witness.genesis.db != kept.witness.genesis.db),
         "home's archive holds no owner pack");
+
+    let flush = CatalogFlush::new(writer.options().database, Arc::clone(&runtime.home), writer.flush_read().publications().unwrap(),
+        Arc::clone(&writer.options().memory), writer.flush_read().chain_from());
+    let frontier = one.applied_through();
+    let root = flush.flush(&mut one, frontier).await.unwrap();
+    let owner_log = databases.log_of(owner).await.unwrap();
+    assert!(owner_log.segment_holding(Lsn(first)).await.unwrap().is_some());
+    databases.take_over(owner).await.unwrap();
+    databases.trim(owner, &root).await.unwrap();
+    assert!(owner_log.segment_holding(Lsn(first)).await.unwrap().is_none());
+
+    let served = rtdb_writer::cut_evidence::read_kept_cut(units.as_ref(), "test", owner, Lsn(first))
+        .await.unwrap().expect("the owner's archived seal is served after trim");
+    assert_eq!(served.witness.seal, kept.witness.seal);
+    assert_eq!(served.frame, kept.frame);
+
 }

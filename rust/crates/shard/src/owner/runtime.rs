@@ -120,7 +120,15 @@ impl RuntimeCore for WriterCore {
             None => stream.version(head)?,
         };
         let durable = self.durable_transactions().clone().with_legal_erasure_bound(self.options().legal_erasure_bound);
-        let meta = durable.head().meta.as_ref().clone();
+        let head_state = durable.head();
+        let meta = head_state.meta.as_ref();
+        let meta = if meta.shard_placement().mark_fold_state().placed_from() == 0 {
+            let oids = head_state.snapshot().table_catalog().placements_by_oid()
+                .into_iter().map(|(oid, _)| oid).collect();
+            meta.with_shard_placement(meta.shard_placement().with_placed_tables(oids, last.0))
+        } else {
+            meta.clone()
+        };
         // Home's own state holds the newest time of its stream; a shard opened later reports its own
         // (`Home::raise_time`), so home resumes above the log's maximum `(v, t)` (SHARD-v1 §5).
         // SHARD-v2 §5.1 K9: the grant's mark starts from the newest entry of the database's own ledger the writer last read; a

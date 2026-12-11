@@ -962,7 +962,7 @@ pub struct MemoryShardDatabases {
 struct MemoryShardDatabase {
     log: MemoryHomeLog,
     /// The seat that may append: every earlier seat is fenced.
-    seat: Mutex<u64>,
+    seat: tokio::sync::Mutex<u64>,
     disposed: Mutex<bool>,
     /// The position strictly below which the database's own log is collected, and whether its erasure finished.
     collected: Mutex<u64>,
@@ -973,8 +973,9 @@ struct MemoryShardDatabase {
 struct MemorySeat {
     database: Arc<MemoryShardDatabase>,
     seat: u64,
-    /// The epoch home registered this seat's segment under (R79 §3.2): a memory seat is one segment.
-    registered: Mutex<Option<u64>>,
+    /// The position of this segment's first append and the owner home registered it under (R79 §3.2).
+    base: Lsn,
+    registered: tokio::sync::Mutex<Option<(ShardId, u64)>>,
 }
 
 impl MemoryShardDatabases {
@@ -1008,7 +1009,7 @@ impl MemoryShardDatabases {
         if *database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
             return Err(Anomaly::from_code(rtdb_log::errors::DATABASE_ENDED, "The shard's database has ended"));
         }
-        Ok(Arc::new(MemorySeat { database, seat: 0, registered: Mutex::new(None) }))
+        Ok(Arc::new(MemorySeat { database, seat: 0, base: Lsn(0), registered: tokio::sync::Mutex::new(None) }))
     }
 
     /// Records that every copy of `database`'s own log strictly below `position` is collected, as a collection pass over a
@@ -1053,27 +1054,28 @@ impl ShardDatabases for MemoryShardDatabases {
                 "A shard database is created once"));
         }
         let created = Arc::new(MemoryShardDatabase {
-            log: MemoryHomeLog::starting_at(Lsn(1)), seat: Mutex::new(1), disposed: Mutex::new(false),
+            log: MemoryHomeLog::starting_at(Lsn(1)), seat: tokio::sync::Mutex::new(1), disposed: Mutex::new(false),
             collected: Mutex::new(0), erased: Mutex::new(false),
         });
         databases.insert(database, Arc::clone(&created));
-        Ok(Arc::new(MemorySeat { database: created, seat: 1, registered: Mutex::new(None) }))
+        Ok(Arc::new(MemorySeat { database: created, seat: 1, base: Lsn(1), registered: tokio::sync::Mutex::new(None) }))
     }
 
     async fn take_over(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
         let database = self.database(database)?;
-        let seat = {
-            let mut seat = database.seat.lock().unwrap_or_else(|error| error.into_inner());
+        let (seat, base) = {
+            let mut seat = database.seat.lock().await;
             *seat += 1;
-            *seat
+            (*seat, database.log.next())
         };
-        Ok(Arc::new(MemorySeat { database, seat, registered: Mutex::new(None) }))
+        Ok(Arc::new(MemorySeat { database, seat, base, registered: tokio::sync::Mutex::new(None) }))
     }
 
     async fn dispose(&self, database: Uuid) -> Result<()> {
         let database = self.database(database)?;
+        let mut seat = database.seat.lock().await;
         *database.disposed.lock().unwrap_or_else(|error| error.into_inner()) = true;
-        *database.seat.lock().unwrap_or_else(|error| error.into_inner()) += 1;
+        *seat += 1;
         Ok(())
     }
 
@@ -1090,8 +1092,9 @@ impl ShardDatabases for MemoryShardDatabases {
         if self.database(successor).is_err() {
             self.create(successor).await?;
         }
+        let mut seat = ended.seat.lock().await;
         *ended.disposed.lock().unwrap_or_else(|error| error.into_inner()) = true;
-        *ended.seat.lock().unwrap_or_else(|error| error.into_inner()) += 1;
+        *seat += 1;
         Ok(())
     }
 
@@ -1128,32 +1131,42 @@ impl HomeLog for MemorySeat {
     /// A memory seat is one segment, named by its database and seat number, based where its first append lands; a fenced seat
     /// registers nothing (its "CAS" lost).
     async fn register_owner(&self, registrar: Arc<dyn rtdb_log::seat::SegmentRegistrar>, shard: ShardId, epoch: u64) -> Result<()> {
-        if *self.database.seat.lock().unwrap_or_else(|error| error.into_inner()) != self.seat {
+        let mut registered = self.registered.lock().await;
+        if *self.database.seat.lock().await != self.seat {
             return Err(segment_log_error(SegmentLogError::Fenced));
         }
-        if *locked(&self.registered) == Some(epoch) {
+        if *registered == Some((shard, epoch)) {
             return Ok(());
         }
         let mut segment = [0; 16];
         segment[8..].copy_from_slice(&self.seat.to_be_bytes());
         let entry = rtdb_history::mark_fold::SegmentEntry {
-            shard: shard.0, epoch, base_lsn: self.database.log.next().0.max(1), segment,
+            shard: shard.0, epoch, base_lsn: self.base.0, segment,
             genesis_digest: rtdb_history::mark_fold::segment_genesis_digest(&segment),
         };
         registrar.register(entry).await?;
-        *locked(&self.registered) = Some(epoch);
+        let current = self.database.seat.lock().await;
+        if *current != self.seat {
+            return Err(segment_log_error(SegmentLogError::Fenced));
+        }
+        *registered = Some((shard, epoch));
         Ok(())
     }
 
     fn witnessed_lower(&self) -> Timestamp { self.database.log.witnessed_lower() }
 
     /// Appends through this seat, or refuses `rtdb/writer-fenced`, appending nothing, once a later seat took over or the
-    /// database was disposed of.
+    /// database was disposed of, or if home has not registered this segment for the appended owner.
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
+        let registered = self.registered.lock().await;
+        let current = self.database.seat.lock().await;
         if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
             return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
         }
-        if *self.database.seat.lock().unwrap_or_else(|error| error.into_inner()) != self.seat {
+        if *current != self.seat || frames.iter().any(|frame| match frame.coordinates.stream {
+            rtdb_history::frame_header::FrameStream::Shard { shard, epoch, .. } => *registered != Some((ShardId(shard.get()), epoch)),
+            rtdb_history::frame_header::FrameStream::Home => true,
+        }) {
             return Err(segment_log_error(SegmentLogError::Fenced));
         }
         self.database.log.append(frames).await
@@ -1182,7 +1195,7 @@ impl HomeLog for MemorySeat {
         if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
             return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
         }
-        if *self.database.seat.lock().unwrap_or_else(|error| error.into_inner()) != self.seat {
+        if *self.database.seat.lock().await != self.seat {
             return Err(segment_log_error(SegmentLogError::Fenced));
         }
         self.database.log.stage_erased_reactions(shard, erased).await
@@ -1193,7 +1206,7 @@ impl HomeLog for MemorySeat {
         if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
             return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
         }
-        if *self.database.seat.lock().unwrap_or_else(|error| error.into_inner()) != self.seat {
+        if *self.database.seat.lock().await != self.seat {
             return Err(segment_log_error(SegmentLogError::Fenced));
         }
         self.database.log.stage_automatic_expiries(edits).await
@@ -1208,7 +1221,7 @@ impl HomeLog for MemorySeat {
         if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
             return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
         }
-        if *self.database.seat.lock().unwrap_or_else(|error| error.into_inner()) != self.seat {
+        if *self.database.seat.lock().await != self.seat {
             return Err(segment_log_error(SegmentLogError::Fenced));
         }
         self.database.log.adopt_reaction_enrollments(enrollments).await
@@ -1223,7 +1236,7 @@ impl HomeLog for MemorySeat {
         if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
             return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
         }
-        if *self.database.seat.lock().unwrap_or_else(|error| error.into_inner()) != self.seat {
+        if *self.database.seat.lock().await != self.seat {
             return Err(segment_log_error(SegmentLogError::Fenced));
         }
         self.database.log.restore_reactions(cut, cap, marker, shard).await
@@ -1236,7 +1249,7 @@ impl HomeLog for MemorySeat {
         if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
             return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
         }
-        if *self.database.seat.lock().unwrap_or_else(|error| error.into_inner()) != self.seat {
+        if *self.database.seat.lock().await != self.seat {
             return Err(segment_log_error(SegmentLogError::Fenced));
         }
         self.database.log.raise_version_ceiling(ceiling).await
@@ -1247,7 +1260,7 @@ impl HomeLog for MemorySeat {
         if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
             return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
         }
-        if *self.database.seat.lock().unwrap_or_else(|error| error.into_inner()) != self.seat {
+        if *self.database.seat.lock().await != self.seat {
             return Err(segment_log_error(SegmentLogError::Fenced));
         }
         self.database.log.adopt_slots(moved, slots).await

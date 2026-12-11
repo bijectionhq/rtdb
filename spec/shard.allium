@@ -81,6 +81,12 @@ entity LeaseUnderCeiling {
     }
 }
 
+-- R79 §3.1: home folds a table placement change with its durable transaction before composing a later Mark.
+-- The first Place commits to the table placements already declared, and later changes add a Tables trail leaf.
+-- A lost append changes the table projection only when home reads the committed transaction back.
+-- R79 §3.2: an owner writer can append to a segment only after home has durably registered that segment for its shard and epoch.
+-- Owner seal packs survive trimming the covered log segment and serve retained Exact cuts.
+
 -- A read across shards, as the database layer sees it.
 entity ShardedRead {
     waited_owners: Set<ShardId>

@@ -25,7 +25,7 @@
         "rust/crates/shard/src/multi/home/mark.rs"
       ],
       "require": {
-        "a Mark is composed only once every global of home's below it folded (R79 §3.1, CR6)": "if\\s+!state\\.begun\\.is_empty\\(\\)\\s+\\{\\s*return\\s+Err\\(Anomaly::from_code\\(rtdb_writer::errors::MARK_IN_FLIGHT,",
+        "a Mark is composed only once every global of home's below it folded (R79 §3.1, CR6)": "if\\s+!state\\.begun\\.is_empty\\(\\)\\s+\\|\\|\\s+!state\\.lost_globals\\.is_empty\\(\\)\\s+\\{\\s*return\\s+Err\\(Anomaly::from_code\\(rtdb_writer::errors::MARK_IN_FLIGHT,",
         "every Mark carries its home epoch and the fold home composed (R79 §3.1)": "compose_mark_fold\\(w\\.0,\\s+lease_v,\\s+lease_t,\\s+lease_r,\\s+\\&last_grant,\\s+\\&issued,\\s+epoch\\.0,\\s+version\\.0\\)[\\s\\S]*?ShardRecord::Mark\\s+\\{\\s+w:\\s+w\\.0,\\s+lease_v,\\s+lease_t,\\s+lease_r,\\s+last_grant,\\s+issued,\\s+home_epoch:\\s+epoch\\.0,\\s+fold\\s+\\}",
         "a tenure's Mark precedes its first grant to an owner other than home, and a resumed home's first grant (R79 §3.1)": "fn\\s+tenure_due\\(\\&self,\\s+to_owner:\\s+bool\\)\\s+\\->\\s+bool\\s+\\{\\s+!self\\.tenure_marked\\s+\\&\\&\\s+\\(to_owner\\s+\\|\\|\\s+self\\.resumed\\)\\s+\\}"
       }

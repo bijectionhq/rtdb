@@ -196,15 +196,18 @@ pub struct ShardFrame {
     /// (SHARD-v2 R73): its own append covers its slot of each instead of guarding it. In process only, as `expiries`: a frame
     /// decoded from the wire holds none, and its owner's append guards every advance at its own slot (fails closed).
     pub guarded: GuardedElsewhere,
+    /// The table OIDs after a home transaction changes its placement declarations (R79 §3.1).
+    /// The declarations themselves are in the transaction's sections. Only the local home writer sets this projection.
+    pub(crate) placed_tables: Option<std::collections::BTreeSet<u32>>,
 }
 
 impl ShardFrame {
     pub fn record(version: Version, record: Record) -> Self {
-        Self { version, record, sections: rtdb_history::Entry::default(), expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default() }
+        Self { version, record, sections: rtdb_history::Entry::default(), expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), placed_tables: None }
     }
 
     pub fn sections(version: Version, sections: rtdb_history::Entry) -> Self {
-        Self { version, record: Record::Beacon, sections, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default() }
+        Self { version, record: Record::Beacon, sections, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), placed_tables: None }
     }
 
     /// This frame, its owner's append covering instead of guarding the advances `guarded` names (SHARD-v2 R73).
