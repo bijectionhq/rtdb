@@ -149,6 +149,7 @@ impl Reclamation<'_> {
                 break;
             }
             let record = retirement::publish(store, domain, eligible).await?;
+            self.storage.after_settlement_input(issuer, position, Some(&entry.anchors)).await?;
             retirement::remove(store, objects, domain, issuer, position).await?;
             previous = Some(record);
             result.deleted += 1;

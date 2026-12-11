@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/scope_ground.rs"
+      ],
+      "require": {
+        "SJ5 a durable receipt read precedes advancing existing due keys": "if !rtdb_database::purge_landed\\(&site, erase\\)\\.await\\? \\{ continue; \\}[\\s\\S]*?reporter\\.armed_compactions\\(issuer\\)\\.await\\?\\.into_iter\\(\\)\\.filter\\(\\|due\\| due\\.erase == erase\\)[\\s\\S]*?reporter\\.arm_scope_job\\(issuer, due, now\\)\\.await\\?;",
+        "SJ5 current owners come from a fresh durable placement after the receipt": "purge_landed\\(&site, erase\\)[\\s\\S]*?let observed = match log\\.head\\(\\)\\.await[\\s\\S]*?opener\\.reader_at_head\\(log, observed,[\\s\\S]*?let placement = durable\\.meta\\.shard_placement\\(\\);[\\s\\S]*?anchors\\.iter\\(\\)\\.map\\(\\|anchor\\| placement\\.owner\\(anchor\\.cell\\(\\)\\)\\.shard\\)[\\s\\S]*?placement\\.stream_of\\(shard\\)[\\s\\S]*?ScopeJobDue::compaction\\(shard, placement\\.version\\(\\), database, erase\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "SJ5 every published shard input rechecks the receipt": "(?=(?:[\\s\\S]*?keys\\.publish\\(\\)\\.await\\?;\\s*super::scope_ground::after_settlement_input\\(opener, issuer\\.0, (?:position|after\\.position), None\\)\\.await\\?;){5})"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure.rs"
+      ],
+      "require": {
+        "SJ5 checkpoint discharge and key settlement both recheck after keys publish": "(?=(?:[\\s\\S]*?marks\\.publish\\(\\)\\.await\\?;\\s*(?:if placed_settlement \\{\\s*)?self\\.storage\\.after_settlement_input\\(issuer, position, None\\)\\.await\\?;){4})"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
+      ],
+      "require": {
+        "SJ5 retirement carries the closed anchors from before its published frontier": "let record = retirement::publish\\(store, domain, eligible\\)\\.await\\?;\\s*self\\.storage\\.after_settlement_input\\(issuer, position, Some\\(&entry\\.anchors\\)\\)\\.await\\?;\\s*retirement::remove\\("
+      }
+    }
+  ]
+}

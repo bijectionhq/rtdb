@@ -672,6 +672,10 @@ impl DueReporter for CellDueReporter {
         Box::pin(async move { arm_scope_job(&self.registers, &self.pool, Db(issuer), &due, at_micros, &self.armed_by).await })
     }
 
+    fn armed_compactions(&self, issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<Vec<crate::due::ScopeJobDue>>> + Send + '_>> {
+        Box::pin(async move { self.registers.timers().armed_compactions(&self.pool, Db(issuer)).await })
+    }
+
     fn report<'a>(
         &'a self,
         database: Uuid,

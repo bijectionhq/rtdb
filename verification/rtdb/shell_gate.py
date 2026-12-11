@@ -25156,6 +25156,28 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_scope_rearm_on_settlement_input(self):
+        shell = "scope-rearm-on-settlement-input"
+        for law, original, mutants in (
+            ("SJ5 a durable receipt read precedes advancing existing due keys",
+             "if !rtdb_database::purge_landed(&site, erase).await? { continue; }",
+             ("if false { continue; }",)),
+            ("SJ5 current owners come from a fresh durable placement after the receipt",
+             "anchors.iter().map(|anchor| placement.owner(anchor.cell()).shard)",
+             ("existing.iter().filter_map(|due| due.shard())",)),
+            ("SJ5 every published shard input rechecks the receipt",
+             "keys.publish().await?;\n    super::scope_ground::after_settlement_input(opener, issuer.0, position, None).await?;",
+             ("super::scope_ground::after_settlement_input(opener, issuer.0, position, None).await?;\n    keys.publish().await?;",
+              "keys.publish().await?;")),
+            ("SJ5 checkpoint discharge and key settlement both recheck after keys publish",
+             "marks.publish().await?;\n                self.storage.after_settlement_input(issuer, position, None).await?;",
+             ("marks.publish().await?;",)),
+            ("SJ5 retirement carries the closed anchors from before its published frontier",
+             "self.storage.after_settlement_input(issuer, position, Some(&entry.anchors)).await?;",
+             ("self.storage.after_settlement_input(issuer, position, None).await?;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_scope_reseat_compactions_follow_folded_owner_work(self):
         shell = "scope-due-reseat"
         for law, original, mutants in (

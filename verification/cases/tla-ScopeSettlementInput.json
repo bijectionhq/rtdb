@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/ScopeSettlementInput.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-scope-settlement-input",
+      "config": "verification/tla/ScopeSettlementInput.cfg"
+    },
+    {
+      "name": "tlc-scope-settlement-input-purgeonly",
+      "config": "verification/tla/ScopeSettlementInputPurgeOnly.cfg",
+      "violation": "EveryOwnerAdvancedOrSeesReceipt"
+    },
+    {
+      "name": "tlc-scope-settlement-input-beforewrite",
+      "config": "verification/tla/ScopeSettlementInputBeforeWrite.cfg",
+      "violation": "EveryOwnerAdvancedOrSeesReceipt"
+    },
+    {
+      "name": "tlc-scope-settlement-input-eraseowner",
+      "config": "verification/tla/ScopeSettlementInputEraseOwner.cfg",
+      "violation": "EveryOwnerAdvancedOrSeesReceipt"
+    }
+  ]
+}

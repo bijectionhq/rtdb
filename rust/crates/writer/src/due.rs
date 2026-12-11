@@ -678,6 +678,11 @@ pub trait DueReporter: Send + Sync {
         Box::pin(async move { self.report(issuer, ReportPosition::cover(0), &set).await })
     }
 
+    /// The compaction due keys currently indexed under an issuer in the reporter's pool.
+    fn armed_compactions(&self, _issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<Vec<ScopeJobDue>>> + Send + '_>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     fn arm_row_deadline<'a>(
         &'a self,
         _database: Uuid,

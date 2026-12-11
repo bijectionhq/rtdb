@@ -3952,3 +3952,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve disjoint spans under exact compare-and-replace, check all selected writes under an exact live claim, and require the database incarnation and ordered R84 P1 floor for seating.
 - maps-to: NOTE-rev3 SP1′–SP3, SP5′, SP6′ and SP9″, with review-rev2 §Rev 3 rn1.
 - mutation-controls: choose tenure independently of the commit version, omit the namespace or predecessor floor, judge a span only by its marker, or use only the first claim for coverage.
+
+## R87 C.11 D2 re-arm on durable settlement (SJ5)
+
+- status: todo
+- files: `rust/crates/cell/src/due_runner/{scope_ground.rs,node_executor.rs}`, `rust/crates/cell/src/due_queue.rs`, `rust/crates/erasure/src/passes/{erasure.rs,erasure/repurge.rs,collection/erase_retirement.rs}`, `verification/tla/ScopeSettlementInput.tla`.
+- obligation: After the last independent durable input makes a purge receipt true, write-then-recheck advances the existing compaction keys and the freshly placed owners, or an owner discovers the receipt after arming. Check late discharge of an earlier erase and handoff between the original erase and the last input.
+- maps-to: R87 C.3 and C.11 D2 SJ5; `ScopeDueAdvance`, `scope-rearm-on-settlement-input`, `spec/shard.allium`.
+- mutation-controls: recheck only in the purge pass, check before publishing the keys, omit the indexed predecessor keys, or re-arm only the erase-time owners.
+- shell classifications: MOVED — none. LOST — none.

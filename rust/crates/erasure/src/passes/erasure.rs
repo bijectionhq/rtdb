@@ -678,6 +678,7 @@ impl Collector {
             let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
             *owed = Some(still_owed(&[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]));
             let progress = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), &domain);
+            let placed_settlement = !entry.anchors.is_empty() || !entry.shards.is_empty();
             let prior = progress.evidence(issuer, position).await?;
             let family_mask_digest = erase_ledger::family_mask_digest(issuer, &entry.units, &subjects);
             let audited_mask = prior.audited_masks.contains(&family_mask_digest);
@@ -718,6 +719,7 @@ impl Collector {
                 };
                 records.write(issuer, position, &claim).await?;
                 marks.publish().await?;
+                if placed_settlement { self.storage.after_settlement_input(issuer, position, None).await?; }
             }
             let mut outcome = swap.rebuild(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await?;
             if outcome.punctured > 0 {
@@ -728,12 +730,17 @@ impl Collector {
                 crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
                     .write(issuer, position, &swept).await?;
                 marks.publish().await?;
+                if placed_settlement { self.storage.after_settlement_input(issuer, position, None).await?; }
             }
             swap.judge_punctures(marking.as_ref(), &domain, issuer, position, entry.erase_by, &mut outcome).await?;
             if !self.settle_recovery(marking.as_ref(), &domain, issuer, position).await? {
                 tracing::error!(metric = "rtdb_erasure_recovery_behind", %issuer, position,
                     "The recovery region's copy of a keyring this erase punctured does not hold the puncture yet; the erase stays pending");
                 behind.push((position, entry.erase_by));
+            }
+            if placed_settlement {
+                marks.publish().await?;
+                self.storage.after_settlement_input(issuer, position, None).await?;
             }
             for (object, pages) in &outcome.lost {
                 let incident = ErasureIncident::LostPage { issuer, position, object: object.clone(), pages: pages.clone(), erase_by: entry.erase_by };
@@ -803,6 +810,7 @@ impl Collector {
                 checkpoint_pending.push((position, entry.erase_by));
             }
             marks.publish().await?;
+            if placed_settlement { self.storage.after_settlement_input(issuer, position, None).await?; }
             outcomes.insert(position, outcome);
         }
         *owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), staged_pending.as_slice(), checkpoint_pending.as_slice()].concat(), &[]));

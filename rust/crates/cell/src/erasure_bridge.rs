@@ -106,6 +106,7 @@ impl DomainCollection {
             Arc::new(OpenedParkedFloor { opener: opener.clone(), terminals: self.terminals.clone() }),
             self.objects.clone(),
         ).with_masking_marks(opener.masking_marks().cloned()).with_retirement_windows(self.retirement_windows)
+            .with_settlement_inputs(Arc::new(crate::due_runner::scope_ground::ScopeSettlement::over(opener.clone())))
     }
 
     /// The standing of every database's physical removal: the registry the domain's removal job writes and its writers' admission

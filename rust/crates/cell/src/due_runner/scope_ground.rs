@@ -11,7 +11,9 @@ use std::collections::BTreeSet;
 
 use async_trait::async_trait;
 use rtdb_shard::PurgeReceipts;
-use rtdb_value::error::Result;
+use rtdb_value::{error::Result, unit_digest::UnitAnchorKey};
+use rtdb_writer::{DatabaseOpener, due::ScopeJobDue};
+use uuid::Uuid;
 
 /// The purge receipts of one database's erases, read from its erase ledger and progress records alone (SHARD-v2 §2, R1).
 pub(crate) struct LedgerReceipts {
@@ -32,5 +34,80 @@ impl PurgeReceipts for LedgerReceipts {
             }
         }
         Ok(landed)
+    }
+}
+
+/// Reaches the pool's compaction dues from durable progress without taking a writer seat.
+pub(crate) struct ScopeSettlement(DatabaseOpener);
+
+impl ScopeSettlement {
+    pub(crate) fn over(opener: DatabaseOpener) -> Self { Self(opener) }
+}
+
+#[async_trait]
+impl rtdb_erasure::SettlementInputs for ScopeSettlement {
+    async fn written(&self, issuer: Uuid, erase: u64, retired_anchors: Option<&BTreeSet<UnitAnchorKey>>) -> Result<()> {
+        after_settlement_input(&self.0, issuer, erase, retired_anchors).await
+    }
+}
+
+/// Rechecks the affected purge receipts after an input became durable. A later erase's discharge can also settle an
+/// earlier erase's receipt, so the existing compaction keys nominate earlier receipts to recheck.
+pub(crate) async fn after_settlement_input(
+    opener: &DatabaseOpener, issuer: Uuid, changed: u64, retired_anchors: Option<&BTreeSet<UnitAnchorKey>>,
+) -> Result<()> {
+    use logkeeper_contract::{Head, Refusal};
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_store::register::Db;
+
+    let (Some(reporter), Some(pools)) = (opener.due_reporter(), opener.owner_pool_resolver()) else { return Ok(()) };
+    let changed_anchors = match retired_anchors {
+        Some(anchors) => anchors.clone(),
+        None => settlement_anchors(opener, issuer, changed).await?,
+    };
+    let existing = reporter.armed_compactions(issuer).await?;
+    if existing.is_empty() && changed_anchors.is_empty() {
+        return Ok(());
+    }
+    let positions: BTreeSet<_> = existing.iter().map(|due| due.erase).filter(|erase| *erase <= changed)
+        .chain(std::iter::once(changed)).collect();
+    let site = opener.reader_database(issuer).await?.erase_site().await?;
+    for erase in positions {
+        if !rtdb_database::purge_landed(&site, erase).await? { continue; }
+        let now = opener.settings().wall.now().as_micros();
+        for due in reporter.armed_compactions(issuer).await?.into_iter().filter(|due| due.erase == erase) {
+            reporter.arm_scope_job(issuer, due, now).await?;
+        }
+        let anchors = if erase == changed { changed_anchors.clone() } else { settlement_anchors(opener, issuer, erase).await? };
+        if anchors.is_empty() { continue; }
+        let log = pools.owner_pool(Db(issuer), issuer).await?.database(issuer);
+        let observed = match log.head().await {
+            Ok(observed) if !matches!(&observed.value, Head::End { .. }) => observed,
+            Ok(_) | Err(Refusal::NotFound) => continue,
+            Err(error) => return Err(rtdb_log::log_error(error)),
+        };
+        let buffers = opener.buffers();
+        let durable = opener.reader_at_head(log, observed, buffers.object_store().as_ref(), None).await?
+            .confirmed_head().await?;
+        let placement = durable.meta.shard_placement();
+        let owners: BTreeSet<_> = anchors.iter().map(|anchor| placement.owner(anchor.cell()).shard).collect();
+        for shard in owners {
+            let database = if shard == ShardId::HOME { issuer } else {
+                placement.stream_of(shard).ok_or_else(|| rtdb_value::error::Anomaly::from_code(
+                    rtdb_writer::errors::INCOMPLETE, "The current anchor owner has no stream database",
+                ))?.database()
+            };
+            let due = ScopeJobDue::compaction(shard, placement.version(), database, erase);
+            reporter.arm_scope_job(issuer, due, now).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn settlement_anchors(opener: &DatabaseOpener, issuer: Uuid, at: u64) -> Result<BTreeSet<UnitAnchorKey>> {
+    match rtdb_fold_persisted::ledger::erase_ledger::written_entry(opener.store(), opener.domain_name(), issuer, at).await {
+        Ok(entry) => Ok(entry.map(|entry| entry.anchors).unwrap_or_default()),
+        Err(error) if error.code == rtdb_fold_persisted::errors::ERASE_RETIRED => Ok(BTreeSet::new()),
+        Err(error) => Err(error),
     }
 }

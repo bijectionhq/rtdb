@@ -1017,6 +1017,24 @@ impl DueRegisters<'_> {
         index.value.keys().map(|item| DueMarker::from_index(pool, id, item).ok_or_else(|| invalid_key(item))).collect()
     }
 
+    pub(crate) async fn armed_compactions(&self, pool: &Pool, issuer: Db) -> Result<Vec<crate::due::ScopeJobDue>> {
+        let subject = issuer.to_string();
+        let Some(index) = read_env::<MarkerIndex>(self.store, &subject_key(pool, &subject)?, DUE_FORMAT).await? else {
+            return Ok(Vec::new());
+        };
+        let mut compactions = Vec::new();
+        for (item, entry) in index.value {
+            let marker = DueMarker::from_index(pool, &subject, &item).ok_or_else(|| invalid_key(&item))?;
+            if marker.kind != DueKind::ScopeJob { continue; }
+            let due: crate::due::ScopeJobDue = entry.body.name.as_deref().and_then(|name| serde_json::from_str(name).ok())
+                .filter(|due| marker.names_scope_job(issuer, due)).ok_or_else(|| invalid_key(&item))?;
+            if due.job == crate::due::OwedScope::Compaction {
+                compactions.push(due);
+            }
+        }
+        Ok(compactions)
+    }
+
     /// Every `RowDeadline` marker currently armed for `db` in `pool`, each with the deadline it was armed for: a claimed or
     /// backed-off deadline is indexed under a later time than its own.
     pub async fn row_deadline_markers_of(&self, pool: &Pool, db: Db) -> Result<Vec<(DueMarker, Millis)>> {
@@ -1790,6 +1808,26 @@ mod tests {
         let claim = timers.retime(&work, 65_000, Attempt::Claim { by: &node }).await.unwrap().unwrap();
         timers.settle(&claim.work, 6_000).await.unwrap();
         assert!(timers.markers_of(&pool, marker.subject()).await.unwrap().is_empty(), "a claim no arm met settles");
+    }
+
+    #[tokio::test]
+    async fn compaction_rearming_lists_predecessor_and_successor_keys_under_the_issuer() {
+        use crate::due::ScopeJobDue;
+        use rtdb_format::log_record::shard::ShardId;
+
+        let registers = Registers::in_memory();
+        let pool = Pool::new("p");
+        let timers = registers.timers();
+        let issuer = db(8);
+        let giver = ScopeJobDue::compaction(ShardId(1), 12, db(9).0, 17);
+        let receiver = ScopeJobDue::compaction(ShardId(2), 20, db(10).0, 17);
+        let freeze = ScopeJobDue::freeze_clear(ShardId(2), 20, db(10).0);
+        for (issuing_database, due) in [(issuer, giver), (issuer, receiver), (issuer, freeze), (db(99), giver)] {
+            let marker = DueMarker::scope_job(pool.clone(), 500, issuing_database, &due);
+            timers.advance(&marker, "owner", &serde_json::to_string(&due).unwrap()).await.unwrap();
+        }
+        let found: std::collections::BTreeSet<_> = timers.armed_compactions(&pool, issuer).await.unwrap().into_iter().collect();
+        assert_eq!(found, std::collections::BTreeSet::from([giver, receiver]));
     }
 
     #[tokio::test]

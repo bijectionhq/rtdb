@@ -281,6 +281,7 @@ pub async fn report_shard_routers(
         progress.write(issuer.0, position, &EraseProgress::RouterRetired(witness)).await?;
     }
     keys.publish().await?;
+    super::scope_ground::after_settlement_input(opener, issuer.0, position, None).await?;
     Ok(())
 }
 
@@ -339,6 +340,7 @@ pub async fn report_shard_kept_totals(
         progress.write(issuer.0, position, &EraseProgress::KeptTotal(total)).await?;
     }
     keys.publish().await?;
+    super::scope_ground::after_settlement_input(opener, issuer.0, position, None).await?;
     Ok(())
 }
 
@@ -387,6 +389,7 @@ pub async fn report_shard_fence(
     let marking = opener.units().sealing(Arc::clone(&keys), UploadTag::erase_job(Arc::clone(store), issuer.0, position));
     EraseProgressRecords::new(&marking, opener.domain_name()).write(issuer.0, position, &EraseProgress::OwnerFenced(fence)).await?;
     keys.publish().await?;
+    super::scope_ground::after_settlement_input(opener, issuer.0, position, None).await?;
     Ok(())
 }
 
@@ -427,6 +430,7 @@ pub async fn report_owed_purge_logs(
                 records.write(issuer.0, position, &EraseProgress::PurgeLogged(mark)).await?;
             }
             keys.publish().await?;
+            super::scope_ground::after_settlement_input(opener, issuer.0, position, None).await?;
             Ok::<(), Anomaly>(())
         }.await;
         if let Err(error) = logged {
@@ -580,6 +584,7 @@ impl PoolDueWork for NodePoolDueWork {
             }
         }
         keys.publish().await?;
+        super::scope_ground::after_settlement_input(opener, issuer.0, after.position, None).await?;
         // A shard another node runs reports for itself ([`report_owed_shard_routers`], [`report_owed_shard_kept_totals`]):
         // the due stays owed until its owner's witness is recorded.
         if self.after_erase_owed(issuer, after).await? {

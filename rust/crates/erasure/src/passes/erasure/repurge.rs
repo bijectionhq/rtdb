@@ -120,6 +120,7 @@ impl Collector {
         let records = EraseProgressRecords::new(marking.as_ref(), &domain);
         records.write(issuer, position, &claim).await?;
         marks.publish().await?;
+        if placed { self.storage.after_settlement_input(issuer, position, None).await?; }
 
         let auditor = ErasureAudit::over(&self.storage);
         let progress = EraseProgressRecords::new(store.as_ref(), &domain);
@@ -135,6 +136,7 @@ impl Collector {
         if let Some(swept) = outcome.swept(pass, true) {
             records.write(issuer, position, &swept).await?;
             marks.publish().await?;
+            if placed { self.storage.after_settlement_input(issuer, position, None).await?; }
         }
         swap.judge_punctures(marking.as_ref(), &domain, issuer, position, entry.erase_by, &mut outcome).await?;
         let mut incidents = Vec::new();
@@ -154,6 +156,7 @@ impl Collector {
             }
         }
         marks.publish().await?;
+        if placed { self.storage.after_settlement_input(issuer, position, None).await?; }
         if !incidents.is_empty() {
             return Err(Anomaly::from_code(crate::errors::REPURGE_INCOMPLETE,
                 format!("The re-purge of {}'s inherited root cannot rewrite the erase at {position} of {issuer}: {incidents:?}", successor.database)));
