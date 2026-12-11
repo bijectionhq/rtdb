@@ -28,6 +28,7 @@ use rtdb_reclaim::{
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
+    future::ready,
     sync::Arc,
     time::Duration,
 };
@@ -343,28 +344,30 @@ async fn reach_catalogs_in(
     let cache = crate::storage::page_cache(storage.options().cache_bytes, &storage.options().memory);
     visit_catalog_objects(storage, roots, historical, &cache, |key| {
         reachable.insert(key);
-        true
-    }).await
+        ready(Ok(true))
+    }).await.map(drop)
 }
 
 /// Visits authenticated object names. A visitor that found positive reach evidence can end the walk early.
-async fn visit_catalog_objects(
+async fn visit_catalog_objects<F>(
     storage: &ErasureStorage,
     roots: &[DbRoot],
     historical: bool,
     cache: &Arc<PageCache>,
-    mut visit: impl FnMut(ObjectKey) -> bool + Send,
-) -> Result<()> {
+    mut visit: impl FnMut(ObjectKey) -> F + Send,
+) -> Result<bool>
+where F: Future<Output = Result<bool>> + Send,
+{
     for DbRoot { db, root } in roots {
         let names = storage.object_names(*db).await?;
         let pages = reachable_pages(*root, storage.store().clone(), names.clone(), Arc::clone(cache));
         futures::pin_mut!(pages);
         while let Some(key) = pages.next().await {
-            if !visit(key?) { return Ok(()); }
+            if !visit(key?).await? { return Ok(false); }
         }
         if !historical {
             if !BoundedCatalog::visit_staging_objects(*root, storage.store().clone(), names.clone(), cache, &mut visit).await? {
-                return Ok(());
+                return Ok(false);
             }
         }
         let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache));
@@ -372,14 +375,14 @@ async fn visit_catalog_objects(
         while let Some(descriptor) = files.next().await {
             let descriptor = descriptor?;
             for name in descriptor.object_names() {
-                if !visit(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?) { return Ok(()); }
+                if !visit(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?).await? { return Ok(false); }
             }
             for key in super::erasure::successor_objects(storage.store().as_ref(), storage.units(), &descriptor, historical).await? {
-                if !visit(key) { return Ok(()); }
+                if !visit(key).await? { return Ok(false); }
             }
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 fn db_root(db: Uuid, through: u64, digest: [u8; 32]) -> DbRoot { DbRoot { db, root: root_ref(db, through, digest) } }
@@ -487,23 +490,30 @@ impl<'a> Reachability<'a> {
         Ok(())
     }
 
-    /// The objects governed by the member's roots and durable retirement records.
-    async fn governed_objects(&mut self, owner: Uuid) -> Result<BTreeSet<ObjectKey>> {
+    /// Walks the member's current catalogs and its durable retirement records to completion or positive evidence.
+    async fn visit_governed<F>(&self, owner: Uuid, mut visit: impl FnMut(ObjectKey) -> F + Send) -> Result<bool>
+    where F: Future<Output = Result<bool>> + Send,
+    {
         let collection = CollectionRecords::new(self.reclamation.storage.store().as_ref());
-        let mut governed = BTreeSet::new();
         for &(owner, through, digest) in &self.roots {
-            visit_catalog_objects(self.reclamation.storage, &[db_root(owner, through, digest)], false, &self.probes.cache, |object| {
-                governed.insert(object);
-                true
-            }).await?;
+            if !visit_catalog_objects(self.reclamation.storage, &[db_root(owner, through, digest)], false, &self.probes.cache, &mut visit).await? {
+                return Ok(false);
+            }
         }
-        for (_, record) in collection.retirements(owner).await? {
-            governed.extend(record.retired_keys());
+        let records = collection.retirement_records(owner).await?;
+        futures::pin_mut!(records);
+        while let Some(record) = records.next().await {
+            let (_, record) = record?;
+            for object in record.retired {
+                if !visit(object.key().clone()).await? { return Ok(false); }
+            }
         }
         if let Some(record) = collection.final_retirement(owner).await? {
-            governed.extend(record.retired_keys());
+            for object in record.retired {
+                if !visit(object.key().clone()).await? { return Ok(false); }
+            }
         }
-        Ok(governed)
+        Ok(true)
     }
 
     /// The kernel's removal decision for `key` of `db` over this pass's evidence and coverage.
@@ -583,9 +593,29 @@ impl<'a> BranchProbes<'a> {
         let mut found = false;
         visit_catalog_objects(self.storage, &[db_root(owner, through, digest)], historical, &self.cache, |key| {
             found = matches(&key);
-            !found
+            ready(Ok(!found))
         }).await?;
         Ok(found)
+    }
+
+    async fn reader_roots(&self, readers: impl IntoIterator<Item = Uuid, IntoIter: Send> + Send) -> Result<BTreeSet<CatalogRoot>> {
+        let store = self.storage.store().as_ref();
+        let collection = CollectionRecords::new(store);
+        let mut roots = BTreeSet::new();
+        for reader in readers {
+            roots.extend(current_roots(store, reader, collection.is_disposed(reader).await?).await?);
+        }
+        Ok(roots)
+    }
+
+    async fn roots_disjoint(&self, roots: &BTreeSet<CatalogRoot>, keys: &BTreeSet<ObjectKey>) -> Result<bool> {
+        if keys.is_empty() { return Ok(true); }
+        for &root in roots {
+            if self.catalog_matches(root, false, |object| keys.contains(object)).await? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 }
 
@@ -1324,30 +1354,34 @@ impl Reclamation<'_> {
         Ok((collected, progress))
     }
 
-    #[cfg(test)]
-    pub(crate) async fn governed_objects(&self, owner: Uuid) -> Result<BTreeSet<ObjectKey>> {
-        Reachability::of(self, owner).await?.governed_objects(owner).await
-    }
-
     /// Retires a tagged reference only when all of its readers' current roots are disjoint from the member's governed objects.
     async fn retire_references(&self, family: &mut Reachability<'_>, owner: Uuid) -> Result<()> {
+        const PROBE_KEYS: usize = 1024;
         let store = self.storage.store().as_ref();
         let references = lineage::incoming_references(store, owner).await?;
         if references.is_empty() {
             return Ok(());
         }
-        let collection = CollectionRecords::new(store);
-        let governed = family.governed_objects(owner).await?;
-        'reference: for (reference, tag) in references {
-            for reader in reference.readers() {
-                let roots = current_roots(store, reader, collection.is_disposed(reader).await?).await?;
-                for root in roots {
-                    if family.probes.catalog_matches(root, false, |object| governed.contains(object)).await? {
-                        continue 'reference;
+        let probes = &family.probes;
+        for (reference, tag) in references {
+            let captured = probes.reader_roots(reference.readers()).await?;
+            let reader_roots = &captured;
+            let mut keys = BTreeSet::new();
+            let disjoint = family.visit_governed(owner, |object| {
+                keys.insert(object);
+                let batch = (keys.len() == PROBE_KEYS).then(|| std::mem::take(&mut keys));
+                async move {
+                    match batch {
+                        Some(batch) => probes.roots_disjoint(reader_roots, &batch).await,
+                        None => Ok(true),
                     }
                 }
+            }).await?;
+            if disjoint && probes.roots_disjoint(reader_roots, &keys).await?
+                && probes.reader_roots(reference.readers()).await? == captured
+            {
+                lineage::retire_reference(store, owner, reference.referrer, &tag).await?;
             }
-            lineage::retire_reference(store, owner, reference.referrer, &tag).await?;
         }
         family.refresh(owner).await
     }

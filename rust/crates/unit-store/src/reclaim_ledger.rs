@@ -982,23 +982,29 @@ impl<'a> CollectionRecords<'a> {
 
     /// Lists and decodes `database`'s pending retirements, oldest root first. Refuses any unknown or malformed key.
     pub async fn retirements(&self, database: Uuid) -> Result<Vec<(ObjectKey, Retirement)>> {
+        futures::TryStreamExt::try_collect(self.retirement_records(database).await?).await
+    }
+
+    /// Reads one pending retirement record at a time in root order.
+    pub async fn retirement_records(&self, database: Uuid) -> Result<impl futures::Stream<Item = Result<(ObjectKey, Retirement)>> + Send + '_> {
         let prefix = ObjectKey::new(Self::retired_prefix(database))?;
         let mut keys: Vec<ObjectKey> = self.store.list(Some(&prefix)).await?.into_iter().map(|object| object.key).collect();
         keys.sort_by(|a, b| a.as_str().cmp(b.as_str()));
-        let mut records = Vec::with_capacity(keys.len());
-        for key in keys {
-            match CollectionKey::parse(&key, database)? {
-                CollectionKey::Retirement { .. } => {}
-                _ => return Err(bad_key(&key, "unexpected key under retired prefix")),
+        let store = self.store;
+        Ok(futures::stream::try_unfold(keys.into_iter(), move |mut keys| async move {
+            for key in keys.by_ref() {
+                if !matches!(CollectionKey::parse(&key, database)?, CollectionKey::Retirement { .. }) {
+                    return Err(bad_key(&key, "unexpected key under retired prefix"));
+                }
+                let bytes = match store.read_object(&key, ObjectRead::Fresh).await {
+                    Ok(bytes) => bytes,
+                    Err(StorageError::MissingObject(_)) => continue,
+                    Err(error) => return Err(error.into()),
+                };
+                return Ok(Some(((key, Retirement::decode(&bytes)?), keys)));
             }
-            let bytes = match self.store.read_object(&key, ObjectRead::Fresh).await {
-                Ok(bytes) => bytes,
-                Err(StorageError::MissingObject(_)) => continue,
-                Err(error) => return Err(error.into()),
-            };
-            records.push((key, Retirement::decode(&bytes)?));
-        }
-        Ok(records)
+            Ok(None)
+        }))
     }
 
     pub async fn delete_retirement(&self, key: &ObjectKey) -> Result<()> {

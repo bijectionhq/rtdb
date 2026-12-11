@@ -668,7 +668,9 @@ async fn a_disposal_retires_a_reference_that_reaches_nothing_its_owner_governs()
     collection.write_final_retirement(&FinalRetirement::from_keys(giver, DisposalEnd::Unborn, [governed.clone()]).unwrap()).await.unwrap();
     lineage::reference(store, giver, CollectionReference { referrer: DATABASE, listing_catalog: None }).await.unwrap();
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
-    assert!(reclamation.governed_objects(giver).await.unwrap().contains(&governed), "a final retirement's objects are governed");
+    let family = super::Reachability::of(&reclamation, giver).await.unwrap();
+    assert!(!family.visit_governed(giver, |object| std::future::ready(Ok(object != governed))).await.unwrap(),
+        "a final retirement's objects are governed");
 
     let mut family = super::Reachability::of(&reclamation, giver).await.unwrap();
     reclamation.retire_references(&mut family, giver).await.unwrap();

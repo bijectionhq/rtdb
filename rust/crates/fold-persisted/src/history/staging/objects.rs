@@ -81,19 +81,21 @@ impl StagingRoot {
         let mut objects = BTreeSet::new();
         self.visit_reachable_objects(pages, |key| {
             objects.insert(key);
-            true
+            std::future::ready(Ok(true))
         }).await?;
         Ok(objects)
     }
 
     /// Returns false when the visitor ends the walk at an authenticated object.
-    pub(crate) async fn visit_reachable_objects(
-        &self, pages: &dyn PageReader, mut visit: impl FnMut(ObjectKey) -> bool + Send,
-    ) -> Result<bool> {
+    pub(crate) async fn visit_reachable_objects<F>(
+        &self, pages: &dyn PageReader, mut visit: impl FnMut(ObjectKey) -> F + Send,
+    ) -> Result<bool>
+    where F: Future<Output = Result<bool>> + Send,
+    {
         if let Some(directory) = self.directory() {
             let mut walk = ReachablePages::new(directory);
             while let Some((page, rows)) = walk.next(pages).await? {
-                if !visit(ObjectKey::new(page.object_key())?) { return Ok(false); }
+                if !visit(ObjectKey::new(page.object_key())?).await? { return Ok(false); }
                 if let Some(rows) = rows {
                     for row in rows.into_rows(None) {
                         let part = StagingPartRef::decode(&row.value)?;
@@ -103,7 +105,7 @@ impl StagingRoot {
                             }
                             PartBody::Protected(chunks) => {
                                 for chunk in chunks {
-                                    if !visit(ObjectKey::new(chunk.object_key())?) { return Ok(false); }
+                                    if !visit(ObjectKey::new(chunk.object_key())?).await? { return Ok(false); }
                                 }
                             }
                         }
@@ -136,12 +138,14 @@ impl StagingPartRef {
     }
 }
 
-async fn visit_tree_pages(
-    pages: &dyn PageReader, root: &RootRef, visit: &mut (impl FnMut(ObjectKey) -> bool + Send),
-) -> Result<bool> {
+async fn visit_tree_pages<F>(
+    pages: &dyn PageReader, root: &RootRef, visit: &mut (impl FnMut(ObjectKey) -> F + Send),
+) -> Result<bool>
+where F: Future<Output = Result<bool>> + Send,
+{
     let mut walk = ReachablePages::new(root);
     while let Some((page, _)) = walk.next(pages).await? {
-        if !visit(ObjectKey::new(page.object_key())?) { return Ok(false); }
+        if !visit(ObjectKey::new(page.object_key())?).await? { return Ok(false); }
     }
     Ok(true)
 }
@@ -182,8 +186,8 @@ mod tests {
         let key = ObjectKey::new(directory.object_key()).unwrap();
         let root = StagingRoot::new(Some(directory.clone()), 1, None, None).unwrap();
         let reader = DirectoryOnly { pages: &pages, directory };
-        assert!(!root.visit_reachable_objects(&reader, |page| page != key).await.unwrap());
-        assert!(root.visit_reachable_objects(&reader, |_| true).await.is_err());
+        assert!(!root.visit_reachable_objects(&reader, |page| std::future::ready(Ok(page != key))).await.unwrap());
+        assert!(root.visit_reachable_objects(&reader, |_| std::future::ready(Ok(true))).await.is_err());
         assert!(root.reachable_objects(&pages).await.unwrap().contains(&key));
     }
 }

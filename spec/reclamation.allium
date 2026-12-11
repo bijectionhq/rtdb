@@ -115,6 +115,8 @@ rule CollectUnreachableObjects {
     -- Collection deletes only objects outside the transitive reachability set of all retained roots, pins and fork edges.
     -- A membership probe retains the candidate's evidence and walks the catalog without retaining its file or staging inventories.
     -- Finding a matching authenticated object protects it immediately, while a negative probe requires a complete walk.
+    -- Reference retirement uses bounded batches of governed objects and visits one retirement record at a time.
+    -- A reference can retire only after every batch is disjoint from each reader's captured current roots and a fresh root read confirms that selection.
     when: CollectionPassRan(state, candidates)
     requires: for obj in candidates: not state.reachable_objects.contains(obj)
 

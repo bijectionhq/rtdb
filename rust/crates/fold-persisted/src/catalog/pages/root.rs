@@ -451,10 +451,12 @@ impl BoundedCatalog {
 
     /// The local staging graph protected by this checkpoint while it is a current root: its own head's and, for a root of
     /// roots, each listed shard head's (SHARD-v2 §2).
-    pub async fn visit_staging_objects(
+    pub async fn visit_staging_objects<F>(
         root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: &PageCache,
-        mut visit: impl FnMut(ObjectKey) -> bool + Send,
-    ) -> Result<bool> {
+        mut visit: impl FnMut(ObjectKey) -> F + Send,
+    ) -> Result<bool>
+    where F: Future<Output = Result<bool>> + Send,
+    {
         let store = PageStore { objects: store, names };
         let pages = crate::history::StagingPageReader::new(&store.objects);
         let mut roots = vec![root];
