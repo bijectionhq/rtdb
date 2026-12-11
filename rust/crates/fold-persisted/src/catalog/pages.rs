@@ -2331,6 +2331,36 @@ mod tests {
         assert_eq!(tries.source_catalog(output(200).name), Some(child));
     }
 
+    /// SHARD-v2 R60 P1 §3 (unrun; GUESSED fixture: the merge's records fold through `DbHead::fold_shard_record` alone): a root's image
+    /// keeps a composed merge until the head shows its procedure finished, then names none of it, and the image is the same
+    /// whether the head composed it live or a replay composed it again from an older root: composed pruning keeps replay identical.
+    #[tokio::test]
+    async fn a_root_image_prunes_a_composed_merge_once_its_stream_ended_it() {
+        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+        let store = rtdb_unit_store::memory::writer();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let names = rtdb_keys::memory::object_name_key();
+        let home = BoundedCatalog::empty(database_id(), placed_registry(), store.clone(), names.clone(), Arc::clone(&cache));
+        let giver = home.with_catalog_id(shard_catalog_id(database_id(), ShardId(1))).step(Version(3), &flush(0, 1, 100)).unwrap();
+        let merged = home.with_pending_merge(Version(4), CellMask::all()).compose_merge(Version(5), Version(4), &giver).unwrap();
+        let places = vec![PlaceRange::Prefixes { start: [0, 0, 0, 0], end: None }];
+        let database = uuid::Uuid::from_bytes([9; 16]);
+        let merging = DbHead::genesis([1; 16])
+            .fold_shard_record(&ShardRecord::Stream { shard: ShardId(1), database }, 1).unwrap()
+            .fold_shard_record(&ShardRecord::Place { places: places.clone(), shard: ShardId(1), epoch: 1, seat: None }, 2).unwrap()
+            .fold_shard_record(&ShardRecord::Place { places, shard: ShardId::HOME, epoch: 0, seat: None }, 4).unwrap();
+        let in_flight = merged.with_head_image(&merging).unwrap();
+        assert!(in_flight.merge_composed(Version(4)), "a merge whose Stream has not folded stays composed in the image");
+        let finished = merging.fold_shard_record(&ShardRecord::Stream { shard: ShardId(1), database: uuid::Uuid::nil() }, 6).unwrap();
+        let image = merged.with_head_image(&finished).unwrap();
+        assert!(!image.merge_composed(Version(4)) && image.pending_merges().is_empty(), "the image names no finished merge");
+        // A replay from a root below the Adopted composes the merge again and reaches the same root image.
+        let replayed = home.with_pending_merge(Version(4), CellMask::all()).compose_merge(Version(5), Version(4), &giver).unwrap()
+            .with_head_image(&finished).unwrap();
+        assert_eq!(replayed.top_digest().unwrap(), image.top_digest().unwrap(), "composed pruning keeps replay identical");
+        assert_eq!(image.with_head_image(&finished).unwrap().top_digest().unwrap(), image.top_digest().unwrap(), "pruning again changes nothing");
+    }
+
     #[tokio::test]
     async fn a_range_filtered_catalog_keeps_each_file_s_segment_unit_filter() {
         // SHARD-v2 R53, R57: a split receiver takes the giver's files by reference under its places; the filter is the

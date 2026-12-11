@@ -475,6 +475,13 @@ impl ShardPlacement {
     /// lost to a successor (SHARD-v2 R60 P1 §4 P2′).
     pub fn merged_stream(&self, database: uuid::Uuid) -> Option<MergedStream> { self.merged.get(database.as_bytes()).copied() }
 
+    /// Whether the merge whose `Place` is at `place` finished: the map folded the `Stream{giver -> nil}` that retired its giver
+    /// (SHARD-v2 R60 P1 §3). A root at or above that `Stream` holds the merge's `Adopted`, so its image keeps no composed entry
+    /// of it ([`crate::catalog::BoundedCatalog::with_head_image`]).
+    pub fn merge_finished(&self, place: u64) -> bool {
+        self.merged.values().any(|merged| merged.place == place && merged.ended.is_some())
+    }
+
     /// Every database a merge gave back to home, with its merge (SHARD-v2 R60 P1 §4).
     pub fn merged_streams(&self) -> impl Iterator<Item = (uuid::Uuid, MergedStream)> + '_ {
         self.merged.iter().map(|(database, merged)| (uuid::Uuid::from_bytes(*database), *merged))

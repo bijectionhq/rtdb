@@ -48,7 +48,16 @@
       "require": {
         "a Place that gives home a shard's last cells records the shard's database as a merged giver at that Place (SHARD-v2 R60 P1 §4)": "if\\s*shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*for\\s*giver\\s*in\\s*from\\.iter\\(\\)\\.filter\\(\\|giver\\|\\s*\\*\\*giver\\s*!=\\s*ShardId::HOME\\)\\s*\\{\\s*let\\s*emptied\\s*=\\s*!next\\.values\\(\\)\\.any\\(\\|\\(_,\\s*owner\\)\\|\\s*\\*owner\\s*==\\s*giver\\.0\\);\\s*if\\s*let\\s*Some\\(stream\\)\\s*=\\s*self\\.streams\\.get\\(\\&giver\\.0\\)\\.filter\\(\\|_\\|\\s*emptied\\)\\s*\\{\\s*self\\.merged\\.entry\\(stream\\.database\\)\\.or_insert\\(MergedStream\\s*\\{\\s*shard:\\s*giver\\.0,\\s*since:\\s*stream\\.since,\\s*place:\\s*at,\\s*ended:\\s*None\\s*\\}\\);",
         "the merged giver's Stream{-> nil} ends its merge (SHARD-v2 R60 P1 §4)": "if\\s*database\\s*==\\s*\\[0;\\s*16\\]\\s*\\&\\&\\s*let\\s*Some\\(merged\\)\\s*=\\s*self\\.merged\\.get_mut\\(\\&gave\\)\\.filter\\(\\|merged\\|\\s*merged\\.ended\\.is_none\\(\\)\\)\\s*\\{\\s*merged\\.ended\\s*=\\s*Some\\(at\\);\\s*\\}",
-        "a giver lost mid-merge hands its merge to its successor, whose database the merge retires (SHARD-v2 R60 P1 §3 L-a)": "if\\s*let\\s*Some\\(lost\\)\\s*=\\s*lost\\s*\\&\\&\\s*let\\s*Some\\(merging\\)\\s*=\\s*self\\.merged\\.get\\(\\&lost\\)\\.copied\\(\\)\\.filter\\(\\|merging\\|\\s*merging\\.ended\\.is_none\\(\\)\\)\\s*\\{\\s*self\\.merged\\.remove\\(\\&lost\\);\\s*self\\.merged\\.insert\\(database,\\s*merging\\);"
+        "a giver lost mid-merge hands its merge to its successor, whose database the merge retires (SHARD-v2 R60 P1 §3 L-a)": "if\\s*let\\s*Some\\(lost\\)\\s*=\\s*lost\\s*\\&\\&\\s*let\\s*Some\\(merging\\)\\s*=\\s*self\\.merged\\.get\\(\\&lost\\)\\.copied\\(\\)\\.filter\\(\\|merging\\|\\s*merging\\.ended\\.is_none\\(\\)\\)\\s*\\{\\s*self\\.merged\\.remove\\(\\&lost\\);\\s*self\\.merged\\.insert\\(database,\\s*merging\\);",
+        "a merge is finished once the Stream that retired its giver folded, never at its Adopted (SHARD-v2 R60 P1 §3)": "pub\\s*fn\\s*merge_finished\\(\\&self,\\s*place:\\s*u64\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.merged\\.values\\(\\)\\.any\\(\\|merged\\|\\s*merged\\.place\\s*==\\s*place\\s*\\&\\&\\s*merged\\.ended\\.is_some\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+      ],
+      "require": {
+        "a root's image prunes a composed merge exactly when its head shows the merge finished, so the writer and every replay prune alike (SHARD-v2 R60 P1 §3)": "next\\.root\\.record_head\\(\\&head,\\s*\\&next\\.schema\\)\\?;\\s*let\\s*placement\\s*=\\s*head\\.shard_placement\\(\\);\\s*next\\.root\\.merges\\.composed\\.retain\\(\\|place,\\s*_\\|\\s*!placement\\.merge_finished\\(place\\.0\\)\\);\\s*Ok\\(next\\)"
       }
     }
   ]

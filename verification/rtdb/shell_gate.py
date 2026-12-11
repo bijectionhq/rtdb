@@ -12176,6 +12176,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_composed_merge_is_pruned_from_a_root_image_once_its_procedure_finished(self):
+        """SHARD-v2 R60 P1 §3: `composed` is pruned at a deterministic fold point, the root image, once the merge's Stream folded."""
+        shell = "r60-dprime"
+        image = "a root's image prunes a composed merge exactly when its head shows the merge finished, so the writer and every replay prune alike (SHARD-v2 R60 P1 §3)"
+        finished = "a merge is finished once the Stream that retired its giver folded, never at its Adopted (SHARD-v2 R60 P1 §3)"
+        for law, original, replacement in (
+            (image, "        next.root.merges.composed.retain(|place, _| !placement.merge_finished(place.0));\n", ""),
+            (image, "!placement.merge_finished(place.0)", "false"),
+            (finished, "merged.place == place && merged.ended.is_some()", "merged.place == place"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_place_folds_into_the_placement_map(self):
         shell = "shard-placement"
         ranges = "each range of a Place is skipped for home, refused as Home for another shard or empty, carved out and given to the shard"

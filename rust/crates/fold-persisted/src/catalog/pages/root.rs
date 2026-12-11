@@ -550,10 +550,22 @@ impl BoundedCatalog {
     }
     /// The catalog recording `head` as its image's head: one snapshot section per register (Pass B §3.4), those that
     /// carry names on the schema page and the rest on the top page, past `INLINE_META_BYTES` as pages under it.
+    ///
+    /// **The composed merges are pruned here** (SHARD-v2 R60 P1 §3, "pruned below the oldest `Adopted` not covered by a root"):
+    /// the image keeps no merge whose procedure `head`'s placement shows finished, its `Stream{giver -> nil}` folded
+    /// ([`crate::history::ShardPlacement::merge_finished`]). The image is what a root at `head`'s position names, so such a merge's
+    /// `Adopted`, which lies below its `Stream`, lies at or below that root: a replay from the root never folds it again, and a
+    /// merge repeated after the `Stream` finds the giver's stream gone and asks the catalog nothing. The fold point is
+    /// deterministic: the image is a pure function of the catalog and the head at the root's position, which the writer computes
+    /// before it writes the root and every replay computes before it compares the root's digest, so both prune alike; a replay
+    /// that starts below the `Adopted` composes it again and drops it at the same root. A merge in flight, or finished above
+    /// the root's position, is kept.
     pub fn with_head_image(&self, head: &DbHead) -> Result<Self> {
         let mut next = self.clone();
         let head = head.compact_expiry_carries(next.root.fold.read_floor());
         next.root.record_head(&head, &next.schema)?;
+        let placement = head.shard_placement();
+        next.root.merges.composed.retain(|place, _| !placement.merge_finished(place.0));
         Ok(next)
     }
 

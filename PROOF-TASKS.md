@@ -3131,3 +3131,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: (1) a merged giver's database is disposed of only once its merge finished, home's checkpoint frontier covers the `Stream{giver -> nil}`, and home's checkpoint and every current owner's durable root frontier are at or above some w ≥ v_m⁺ (the first version whose time exceeds t(v_m)); (2) `VersionTimes::after(v)` answers a version ≥ v_m⁺ whenever it answers, including a resumed home whose ledger holds nothing at v; (3) hence every cut C a later birth takes (≤ every owner's durable frontier, snapped by RC6) is ≥ v_m, so `owner_at(·, C)` never names a disposed giver; (4) a merge never disposes of its giver itself; (5) the `merged` record is folded deterministically at the `Place`, ended at the `Stream`, and moved to a lost giver's successor at its `ShardSuccession`.
 - maps-to: SHARD-v2 R60 P1 §4 "P2′ makes D′ at C possible" (NOTE-final), SHARD-v2 §7.1 H5; `verification/rtdb/shells/r60-dprime.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_merged_giver_is_disposed_of_only_once_p2_prime_holds_on_v_m_plus`.
+
+## SHARD-v2 R60 P1 §3: composed merges are pruned at the root image, deterministically
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/catalog/pages/root.rs` (`BoundedCatalog::with_head_image`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`ShardPlacement::merge_finished`), `rust/crates/tx/src/replay.rs` (the `RootPublish` digest check and the `Adopted` composition), `rust/crates/shard/src/catalog_flush.rs` (`flush_home`).
+- obligation: (1) the image a writer roots at position p and the image a replay computes at p from any earlier root are equal (the pruned set is a function of the head's placement at p alone); (2) every pruned merge's `Adopted` lies at or below p, so no replay from a root at or above p folds it, and no live merge path reads `composed` for it (its giver's stream is gone); (3) a merge in flight (no `Stream{-> nil}` at or below p) is never pruned, so `compose_owed` and the live repeats still find it.
+- maps-to: SHARD-v2 R60 P1 §3 "Composing exactly once" (NOTE-final); `verification/rtdb/shells/r60-dprime.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_composed_merge_is_pruned_from_a_root_image_once_its_procedure_finished`.
