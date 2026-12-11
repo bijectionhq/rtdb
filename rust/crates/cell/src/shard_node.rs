@@ -310,7 +310,7 @@ impl SeatedFollowers {
     pub fn new(
         pool: Pool, route: Arc<HomeRoute>, opener: DatabaseOpener, records: ControlRecords, seats: SeatView, home: Option<Arc<dyn FollowerHome>>,
     ) -> Arc<Self> {
-        Arc::new(Self { pool, logs, opener, routes, seats, home, followers: Followers::new(64) })
+        Arc::new(Self { pool, route, opener, records, seats, home, followers: Followers::new(64) })
     }
 
     pub fn home_route(&self) -> &Arc<HomeRoute> { &self.route }

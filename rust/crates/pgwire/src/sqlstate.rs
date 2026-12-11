@@ -133,6 +133,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | BusyKind::FlushPressure
             | BusyKind::LogFull
             | BusyKind::NeedReads
+            | BusyKind::SpanBusy
             | BusyKind::UncertifiedCoverage
             | BusyKind::ParkUnsettled => SqlState("XX000"),
         },
@@ -294,6 +295,7 @@ mod tests {
             (Kind::Busy(BusyKind::FlushPressure), Kind::Busy(BusyKind::Busy)),
             (Kind::Busy(BusyKind::LogFull), Kind::Busy(BusyKind::Busy)),
             (Kind::Busy(BusyKind::NeedReads), Kind::Busy(BusyKind::Busy)),
+            (Kind::Busy(BusyKind::SpanBusy), Kind::Busy(BusyKind::Busy)),
             (Kind::Busy(BusyKind::UncertifiedCoverage), Kind::Busy(BusyKind::Busy)),
             (Kind::Busy(BusyKind::ParkUnsettled), Kind::Busy(BusyKind::Busy)),
             (Kind::Unavailable(UnavailableKind::LogUnavailable), Kind::Unavailable(UnavailableKind::Unavailable)),

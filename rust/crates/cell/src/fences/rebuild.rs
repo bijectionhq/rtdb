@@ -62,7 +62,12 @@ impl FenceLineages {
             return Ok(());
         }
         if self.rebuilds.read(&key).await.map_err(register_error)?.is_some_and(|held| {
-            matches!(held.value, RebuildStatus::Published { rebuild: prior, lineage } if prior == rebuild && lineage.stamp().is_ok_and(|known| &known == stamp))
+            match held.value {
+                RebuildStatus::Published { rebuild: prior, lineage } if prior == rebuild => {
+                    lineage.stamp().is_ok_and(|known| &known == stamp)
+                }
+                _ => false,
+            }
         }) {
             return Ok(());
         }
