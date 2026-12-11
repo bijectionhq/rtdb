@@ -145,7 +145,7 @@
       "require": {
         "a sample applies the owners' corrections of the published samples before it sets the sum (SHARD-v2 R57 §3.1, R51)": "for correction in &self\\.corrections \\{\\s*corrected = corrected\\.correct_published\\(Version\\(correction\\.decision\\), &correction\\.correction\\)\\?;\\s*\\}\\s*corrected\\.publish_sum\\(self\\.sample, self\\.floor, self\\.sum\\.clone\\(\\)\\)",
         "a sample's corrections are ordered and distinct by (decision, owner), so a replay settles the same pairs (SHARD-v2 R57 §3.1, R51)": "pair\\[0\\]\\.decision, pair\\[0\\]\\.owner\\) < \\(pair\\[1\\]\\.decision, pair\\[1\\]\\.owner\\)",
-        "a record without corrections is the bytes it always was, and the schema before them still decodes (SHARD-v2 R57 §3.1, R51)": "corrections: if self\\.corrections\\.is_empty\\(\\) \\{ Vec::new\\(\\) \\}[\\s\\S]*?if !frame\\.corrections\\.is_empty\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}"
+        "a record without corrections is the bytes it always was, and the schema before them still decodes (SHARD-v2 R57 §3.1, R51)": "Ancestor \\{ id: UNCORRECTED_TEXT_SAMPLE_PUBLISHED_ID, decode_and_upgrade: Self::decode_uncorrected \\}[\\s\\S]*?corrections: if self\\.corrections\\.is_empty\\(\\) \\{ Vec::new\\(\\) \\}[\\s\\S]*?if !frame\\.corrections\\.is_empty\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}"
       }
     },
     {

@@ -89,6 +89,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 writeln!(schemas, "pub const ROUTING_ROW_ADDRESSES_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
             }
         }
+        if symbol == "TEXT_SAMPLE_PUBLISHED" {
+            // The schema before the signed corrections (SHARD-v2 R57 §3.1, R51): fields 1 to 8.
+            let mut uncorrected = canonical.clone();
+            let sample = uncorrected.file.iter_mut().find(|file| file.name() == path)
+                .and_then(|file| file.message_type.iter_mut().find(|candidate| candidate.name() == "TextSamplePublished"))
+                .ok_or("the text sample descriptor is absent")?;
+            if sample.field.last().is_none_or(|field| field.number() != 9 || field.name() != "corrections") {
+                return Err("corrections must be the final text sample descriptor addition".into());
+            }
+            sample.field.pop();
+            let id: [u8; 32] = Sha256::digest(uncorrected.encode_to_vec()).into();
+            writeln!(schemas, "pub const UNCORRECTED_TEXT_SAMPLE_PUBLISHED_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+        }
         if canonical.file.iter().any(|file| file.name() == "retention.proto") {
             let named_pins = before_cursor_pins(&canonical)?;
             let id: [u8; 32] = Sha256::digest(named_pins.encode_to_vec()).into();

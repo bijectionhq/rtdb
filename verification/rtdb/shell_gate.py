@@ -7343,6 +7343,8 @@ class ShellTests(unittest.TestCase):
              ("(pair[0].decision, pair[0].owner) <= (pair[1].decision, pair[1].owner)",)),
             (f"a record without corrections is the bytes it always was, and the schema before them still decodes ({s})",
              "        if !frame.corrections.is_empty() { return Err(invalid()); }\n", ("",)),
+            (f"a record without corrections is the bytes it always was, and the schema before them still decodes ({s})",
+             "decode_and_upgrade: Self::decode_uncorrected", ("decode_and_upgrade: Self::try_decode",)),
             (f"an owner's erase owes the anchor its signed correction, authored under its own shard ({s})",
              "            epochs.owed.insert((key.clone(), place.to_vec(), at.0, owner), Arc::new(owed));",
              ("            let _ = (owed, owner);",)),

@@ -2,6 +2,8 @@
 -- Each persisted family writes its current schema and can declare readable ancestors with upgrade decoders.
 -- Frame reading, restoration and candidate admission refuse identities outside the applicable reader's readable set.
 -- Named-pin ancestry admits the pre-cursor descriptor and refuses cursor data at that identity.
+-- A text sample with no corrections retains its original payload bytes.
+-- The pre-correction sample identity refuses correction data.
 -- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
 -- restore chains, derived-salt openings, signed births, and intra-database shard stream coordinates.
 -- The shard records that fold into the head (global metadata, placement) are specified in shard.allium.

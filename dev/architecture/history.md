@@ -114,6 +114,8 @@ The move replaces the cut in the same live quota slot and rejects an older posit
 The retention controls and checkpoint registers admit the earlier signed named-pin descriptor.
 The family binds each readable ancestor identity to an owner decoder into the current value.
 Pool members advertise that readable set, and election and restoration require readability of the admitted identities.
+The earlier text sample identity opens samples that carry no corrections.
+The current sample encoder omits the corrections field when the list is empty, leaving the payload bytes unchanged.
 An older pin or checkpoint cannot carry a cursor enrollment.
 The single-owner writer resolves the cursor on its retained version line and starts the deadline from a fresh keeper witness.
 The enrollment is admitted through the same writer ordering as a transition to multiple owners.
