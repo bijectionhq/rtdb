@@ -7,7 +7,7 @@ Workspace editor settings disable automatic Rust checks, build scripts, and proc
 == Building
 
 Install Rust 1.94.1 or later, a C/C++ toolchain, CMake, pkg-config, Perl, and the platform's SASL development libraries.
-Run these commands from the repository root:
+Run the commands below from the repository root.
 
 [source,shell]
 ----
@@ -28,72 +28,16 @@ See link:../dev/architecture/README.md[crate architecture] and link:../spec/rtdb
 
 For local Multi development, run `rtdb run --config FILE` with a `deployment.local` section: a loopback node whose registers, objects and key home live under one directory.
 
-== Ownership
+== Architecture
 
+The link:../dev/architecture/README.md[crate architecture] owns the subsystem map and dependency rules.
+Its records link each subsystem to its owning crates and Allium specification.
 
+`rtdb-adapter-server` serves the typed data and cell services.
+`rtdb-flight-sql`, `rtdb-native-api`, and `rtdb-pgwire` own the native client protocol surfaces.
+`rtdb-columnar` and `rtdb-format` own funded Arrow IPC and persisted encodings.
 
-link:crates/query-operators/README.adoc[rtdb-query-operators] — Relational rewrites, cardinality estimates, join ordering, compiled schemas, system-table definitions and funded plan descriptions.
+== Verification and release
 
-
-
-link:crates/query-scan/README.adoc[rtdb-query-scan] — Scan sources, acceleration ports, IID page planning and funded fragment frames.
-
-
-
-`rtdb-value` owns passive values, time, errors, lineage identities and rendezvous ranking shared by the cell and cache.
-
-`rtdb-budget` owns memory admission, allocation lifetimes, runtime ports and kernel records.
-Semantic types, event headers, temporal ceilings, schemas, immutable tries, metadata, and wire codecs are passive objects.
-Temporal calculators and batch builders are single-writer transients that publish only completed values.
-An owning batch or cache lease retains the allocation and its memory charge until the last view is released.
-
-`rtdb-store` owns the passive object names, byte read requests, provider observations, storage errors and conditional registers.
-`rtdb-store-fs` owns filesystem object storage, segment publication and local recovery gates.
-`rtdb-unit-store::remote` implements the shared object transport used by Azure, GCS and S3.
-`rtdb-erasure` rebuilds redacted Arrow pages and their summaries on the erasure caller’s task.
-`rtdb-keys` owns the passive unit ciphers, envelopes, publication keyrings, and unit names.
-`rtdb-unit-store` owns reserved object reads, the buffer pool, the disk and peer read tiers, authenticated unit reads and writes, and lineage custody operations.
-Storage adapters are passive I/O objects.
-The local log writer owns its ordered input queue and durable file handle; its driver is an active object that selects between queued writes and shutdown.
-Log progress and cache fetch completion are separate monitor objects.
-Readers own their log cursor, and only a successful read at the durable tip may report an empty poll.
-
-`rtdb-index-io` owns the passive object-backed copy-on-write page adapters and artefact input reads.
-
-
-`rtdb-index-ledger` implements the passive erase ledger and lineage mask reads over storage.
-
-
-`rtdb-index-inventory` owns the passive resident trie inventory, including derived files and recovered primary names.
-
-`rtdb-index-pages` owns the passive paged catalog, root images and publication transitions.
-
-
-`rtdb-index-store` owns the passive ordered Store view, write resolution and retained write index.
-
-
-`rtdb-index-meta` owns the passive fold-metadata product, its sub-folds and row visibility selection.
-
-`rtdb-index-artefact` owns the passive artefact builder contract, job, input and staged-file values.
-
-`rtdb-index-live` owns live tables, transaction buffers, staged writes, frozen blocks, stable row addresses and revision proofs.
-
-`rtdb-fold::persisted` owns the passive file reader, primary scan source, prefetched read sets and retained batch-time lookups.
-
-`rtdb-index-snapshot` owns the passive captured snapshot, read custody and snapshot memos.
-
-== Verification gate
-
-The Phase 1 source review must trace a client read, a data-dependent write, replica recovery, compaction retry, CDC restart, and database shutdown through concrete production implementations.
-Every design surface requires an implementation path before compatibility qualification.
-The presence of a package, an interface, or an unexecuted assertion is not completion of that surface.
-
-Verification follows the repository's `xtdb-testing` workflow for Gradle runs and preserves separate reference, native, and comparison receipts.
-The historical results recorded in the design are reference results, not a Rust baseline.
-
-The link:bench/budget-benchmark.adoc[matched 512 MiB pgwire probes] use the original differential fixtures and report per-engine allocation, plan, result and timing evidence.
-
-`rtdb-native-api` owns native database and administration messages, action names, transaction lowering and wire replies.
-`rtdb-store-api` owns Store messages, action decoding, append lowering and release negotiation.
-`rtdb-native-api` owns the shared Arrow IPC framing, buffer ownership and transport status encoding.
-`rtdb-adapter-server` serves `rtdb.data.v1` and `rtdb.cell.v1` through the node’s session and cell routes.
+See link:../dev/README.adoc[Developing RTDB] for targeted Rust tests and black-box acceptance.
+The link:release/README.adoc[Rust release owner] documents the packaging inputs and produced evidence.

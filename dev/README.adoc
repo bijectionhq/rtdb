@@ -36,4 +36,4 @@ dev/lint-vocabulary.sh
 
 == Releasing
 
-See link:RELEASING.adoc[Releasing] for release builds and packaging.
+See link:../rust/release/README.adoc[Rust release packaging] for release builds and packaging.
