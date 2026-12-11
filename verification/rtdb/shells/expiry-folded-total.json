@@ -34,10 +34,10 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
-        "live matching cancels an expiry retraction only at its authenticated transfer cut": "(?s)let folded_group = \\(use_as == Use::Live\\).*?if entry\\.sign != rtdb_index::section::Sign::Minus \\{ return None; \\}.*?let deadline = \\*deadlines\\.get\\(&entry\\.version\\)\\?;.*?meta\\.kept_event_admitted_at\\(&identity\\) == Some\\(\\(Timestamp\\(entry\\.time\\), entry\\.at\\)\\).*?carry\\.sign = rtdb_index::section::Sign::Plus;.*?entries\\.extend\\(transfers\\);"
+        "live matching cancels an expiry retraction only at its authenticated transfer cut": "(?s)let folded_group = \\(use_as == Use::Live\\).*?if entry\\.sign != rtdb_index::section::Sign::Minus \\{ return None; \\}.*?let deadline = \\*deadlines\\.get\\(&entry\\.version\\)\\?;.*?if !owned\\(&place\\) \\|\\| !rtdb_index::total::admits_carry\\(access, label == Some\\(typed::PLACE\\), &place\\) \\{ return None; \\}.*?meta\\.kept_event_admitted_at\\(&identity\\) == Some\\(\\(Timestamp\\(entry\\.time\\), entry\\.at\\)\\).*?carry\\.sign = rtdb_index::section::Sign::Plus;.*?entries\\.extend\\(transfers\\);"
       }
     },
     {
