@@ -10,7 +10,7 @@ use rtdb_typed::{
     judge::{BatchOutcome, Resolution},
     model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, TotalBound, ValidTime, Value},
     submit::{
-        Alternative, BoundContributors, BoundCrossing, BoundedAdd, BoundedAddGroup, Branch, Capacity, CapacityDisclosure, Condition,
+        Alternative, BoundContributors, BoundCrossing, BoundedAdd, BoundedAddGroup, Branch, Capacity, CapacityDisclosure, Condition, FitCondition,
         Mutation, PutRow, Refusal, SYSTEM_PRINCIPAL, Submit,
         SubmitSite, SystemOrigin, Term, Write,
     },
@@ -494,6 +494,86 @@ fn a_bound_denial_attributes_the_net_overlay_and_condition_adds_separately() {
     let cause = capacity_in(vec![Value::Utf8("l".to_owned())], false, &[1, 3], &[0], (0, 1)).at(SubmitSite::Primary);
     assert_eq!(decoded.outcome(), &BatchOutcome::Refused(cause.clone()));
     assert_eq!(decoded.evidence([0; 32]), rtdb_typed::submit::Evidence::Refused(cause));
+}
+
+#[test]
+fn a_fit_condition_spends_or_records_the_denial_arm_at_the_same_cut() {
+    let empty = view(2, "amount", &[]);
+    let condition = FitCondition { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
+    let request = |amount| Submit {
+        alternative: Some(Alternative {
+            condition: Condition::FitsBound(condition.clone()),
+            on_false: vec![put_seat(b"recorded-denial", 0)],
+        }),
+        ..submit(vec![put_seat(b"debit", amount)])
+    };
+    for (amount, expected_branch, expected_row) in [
+        (2, Branch::Primary, b"debit".as_slice()),
+        (3, Branch::Alternative, b"recorded-denial".as_slice()),
+    ] {
+        let Resolution::Append(batch) = decide(&empty, &request(amount)).unwrap() else { panic!("appended arm") };
+        let frame = crate::adapter::SubmitFrame::from_batch(batch);
+        let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
+        let BatchOutcome::Writes { branch, writes, .. } = frame.outcome() else { panic!("writes") };
+        assert_eq!(*branch, expected_branch);
+        let rows: Vec<_> = writes.iter().filter_map(|write| match write {
+            Write::Put { table, row } if *table == seats() => Some(row.id.as_slice()),
+            _ => None,
+        }).collect();
+        assert_eq!(rows, vec![expected_row]);
+        assert_eq!(moved(writes).0.is_some(), expected_branch == Branch::Primary);
+    }
+
+    let mut other_group = put_seat(b"other", 3);
+    let Mutation::Put { row, .. } = &mut other_group else { unreachable!() };
+    row.columns.insert("label".into(), Term::Value(Value::Utf8("other".into())));
+    let mut req = request(1);
+    req.ops.push(other_group);
+    let refused = denied(decide(&empty, &req));
+    let (branch, disclosure) = refused.bound_denial().unwrap();
+    assert_eq!(branch, Branch::Primary);
+    assert_eq!(disclosure.scope, vec![Value::Utf8("other".into())]);
+}
+
+#[test]
+fn a_fit_condition_without_clearance_for_its_group_refuses_before_reading_capacity() {
+    let mut def = bounded(2, "amount");
+    def.columns[0].ty = ColumnType::Binary;
+    let IndexKind::Total { bound, .. } = &mut def.indexes[0].kind else { unreachable!() };
+    let bound = bound.as_mut().unwrap();
+    bound.cleared_reader_scopes.clear();
+    bound.cleared_reader_scope_column = Some("label".into());
+    let other = ReaderScopeToken([42; 32]);
+    let mut row = seat(b"counter", 0);
+    row.columns.insert("label".into(), Value::Binary(other.0.to_vec()));
+    let key = BoundKey::of(&seats(), "charges", bound, &row);
+    let view = View {
+        definitions: [(seats(), Defined::fresh(def))].into(),
+        bounds_unread: [key.parent_key(), key.block_key(0)].into(),
+        ..View::default()
+    };
+    let mut put = put_seat(b"debit", 4);
+    let Mutation::Put { row, .. } = &mut put else { unreachable!() };
+    row.columns.insert("label".into(), Term::Value(Value::Binary(other.0.to_vec())));
+    let request = Submit {
+        alternative: Some(Alternative {
+            condition: Condition::FitsBound(FitCondition { table: seats(), index: "charges".into(), scope: vec![Value::Binary(other.0.to_vec())] }),
+            on_false: vec![put_seat(b"invalid-arm", 0)],
+        }),
+        ..submit(vec![put])
+    };
+    let at = rtdb_value::timestamp::Timestamp(NOW);
+    for token in [None, Some(CLEARED), Some(other)] {
+        let visibility = DecisionVisibility::unrestricted().with_reader_scope_token(token);
+        let refusal = rtdb_typed::judge::SubmitJudge::judge_at(
+            &view, &visibility, super::PRINCIPAL, &request, at, super::super::fingerprint, |_| Ok(at),
+        ).unwrap_err();
+        assert_eq!(refusal, if token == Some(other) {
+            Refusal::BoundUnread { keys: vec![(bound::bound_blocks_table().table, key.block_key(0))] }
+        } else {
+            Refusal::ConstraintAboveWriter.at(SubmitSite::Condition)
+        });
+    }
 }
 
 #[test]

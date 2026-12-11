@@ -48,6 +48,11 @@ pub fn submit_to_wire(
                 guards: group.guards().iter().map(guard_to_wire).collect(),
             }),
             Condition::RequireUnique(condition) => Wire::RequireUnique(unique_to_wire(condition)),
+            Condition::FitsBound(condition) => Wire::FitsBound(proto::FitCondition {
+                table: Some(table_to_wire(&condition.table)),
+                index: condition.index.clone(),
+                scope: condition.scope.iter().map(super::value_to_wire).collect(),
+            }),
             Condition::Adds(group) => Wire::Adds(proto::BoundedAddGroup {
                 adds: group.adds().iter().map(add_to_wire).collect(),
             }),

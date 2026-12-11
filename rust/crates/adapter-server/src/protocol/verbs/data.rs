@@ -174,7 +174,7 @@ fn transaction_envelope(request: &proto::SubmitRequest, wire_bytes: usize, sourc
     let (condition_guards, condition_mutations) = match alternative.and_then(|alt| alt.condition.as_ref()) {
         Some(Condition::Guards(group)) => (group.guards.len(), 0),
         Some(Condition::Adds(group)) => (0, group.adds.len()),
-        Some(Condition::RequireUnique(_)) => (0, 1),
+        Some(Condition::RequireUnique(_) | Condition::FitsBound(_)) => (0, 1),
         None => (0, 0),
     };
     let guard_count = request.guards.len().saturating_add(condition_guards);
@@ -217,6 +217,11 @@ fn transaction_envelope(request: &proto::SubmitRequest, wire_bytes: usize, sourc
             }
             Some(Condition::RequireUnique(condition)) => {
                 unique(condition)?;
+                budget.operation(condition)?;
+            }
+            Some(Condition::FitsBound(condition)) => {
+                table(condition.table.as_ref())?;
+                require(!condition.index.is_empty(), "a fit condition must name a bounded index")?;
                 budget.operation(condition)?;
             }
             None if matches!(source, ConditionSource::Manifest) && !alternative.on_false.is_empty() => {}

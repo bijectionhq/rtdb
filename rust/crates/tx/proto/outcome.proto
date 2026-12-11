@@ -1061,6 +1061,12 @@ message Mutation {
   }
 }
 
+message FitCondition {
+  optional TypedTable table = 1;
+  optional string index = 2;
+  repeated TypedValue scope = 3;
+}
+
 message Alternative {
   message Guards {
     repeated TypedGuard guards = 1;
@@ -1072,6 +1078,7 @@ message Alternative {
     Guards guards = 1;
     Adds adds = 2;
     UniqueCondition require_unique = 4;
+    FitCondition fits_bound = 5;
   }
   repeated Mutation on_false = 3;
 }

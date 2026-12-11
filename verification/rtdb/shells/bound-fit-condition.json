@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/typed/src/bound.rs"
+      ],
+      "require": {
+        "fit admission requires the admitted token to clear the named group (R59)": "let Some\\(condition\\) = submit\\.fit_condition\\(\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s*let above = \\|\\| Refusal::ConstraintAboveWriter\\.at\\(SubmitSite::Condition\\);[\\s\\S]*?let token = visibility\\.reader_scope_token\\(\\)\\.ok_or_else\\(above\\)\\?;\\s*let def = definition\\(&condition\\.table\\)\\?\\.ok_or_else\\(invalid\\)\\?;\\s*let bound = bounded\\(def\\)\\.find_map\\(\\|\\(name, bound\\)\\| \\(name == condition\\.index\\)\\.then_some\\(bound\\)\\)\\.ok_or_else\\(invalid\\)\\?;\\s*if !bound\\.clears\\(&condition\\.scope, Some\\(token\\)\\) \\{\\s*return Err\\(above\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "a fresh fit condition is refused before time assignment, guards or either arm (R59)": "crate::bound::require_fit_clearance\\(submit, visibility, \\|table\\| Ok\\(view\\.definition\\(table\\)\\?\\.map\\(\\|defined\\| &defined\\.def\\)\\)\\)\\?;[\\s\\S]*?let time = assign_time\\(previous\\)\\?;[\\s\\S]*?selected\\(&judged, head, submit\\)\\?;",
+        "only the primary tests fit and a false fit restarts the alternative at the same predecessor (R59)": "let fit = submit\\.fit_condition\\(\\)\\.filter\\(\\|_\\| branch == Branch::Primary\\)\\.map\\(\\|condition\\| condition\\.bound_key\\(\\)\\);\\s*let bounded = match bounds::spend\\(judged, &overlay, &bound_changes, &ordered, fit\\.as_ref\\(\\)\\) \\{\\s*Ok\\(bounds::Spend::DoesNotFit\\) => \\{\\s*let on_false = submit\\.selected_ops\\(Branch::Alternative\\)\\.expect\\(\"a fit condition has an alternative\"\\);\\s*return judge_arm\\(judged, submit, Branch::Alternative, Vec::new\\(\\), on_false, identity\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "an uncleared fit condition performs no guard or balance reads from the prepared view (R59)": "predecessor\\.definitions = definitions\\(view\\)\\?;\\s*if rtdb_typed::bound::require_fit_clearance\\(submit, &request\\.visibility, \\|table\\| \\{\\s*Ok\\(predecessor\\.definitions\\.get\\(table\\)\\.map\\(\\|defined\\| &defined\\.def\\)\\)\\s*\\}\\)\\.is_err\\(\\) \\{\\s*return Ok\\(predecessor\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/judge/bounds.rs"
+      ],
+      "require": {
+        "only the named cleared group can select the false arm and any unread balance remains an error (R59)": "if let Some\\(key\\) = fit && let Some\\(state\\) = held\\.get_mut\\(key\\) \\{\\s*if !state\\.cleared \\{\\s*return Err\\(Refusal::ConstraintAboveWriter\\.at\\(crate::submit::SubmitSite::Condition\\)\\);\\s*\\}\\s*if judge_bound\\(view, key, state\\)\\.map_err\\(refusal\\)\\?\\.is_some\\(\\) \\{\\s*return Ok\\(Spend::DoesNotFit\\);\\s*\\}\\s*\\}\\s*let mut unread = Vec::new\\(\\);\\s*for \\(key, state\\) in &mut held \\{\\s*if fit == Some\\(key\\) \\{\\s*continue;\\s*\\}"
+      }
+    }
+  ]
+}

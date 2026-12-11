@@ -21,12 +21,13 @@
 use std::collections::BTreeSet;
 
 use rtdb_budget::escrow::bound::{BlockRow, BoundRow, decode_blocks, decode_owners, encode_blocks, encode_owners};
-use rtdb_value::place::row_key;
+use rtdb_value::{labels::DecisionVisibility, place::row_key};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
     filter::{Column, Filter, Predicate, ValidSelect},
     model::{ColumnDef, ColumnType, IndexKind, PLACE, Row, TableDef, TableName, TotalBound, ValidTime, Value},
+    submit::{FitCondition, Mutation, Refusal, Submit, SubmitSite},
 };
 
 /// The logical place both tables key their rows at.
@@ -139,10 +140,48 @@ pub fn bounded(def: &TableDef) -> impl Iterator<Item = (&str, &TotalBound)> {
     })
 }
 
+/// Admit a fresh fit condition from the committed definition alone, before reading any bound balance.
+pub fn require_fit_clearance<'d>(
+    submit: &Submit, visibility: &DecisionVisibility,
+    definition: impl FnOnce(&TableName) -> Result<Option<&'d TableDef>, Refusal>,
+) -> Result<(), Refusal> {
+    let Some(condition) = submit.fit_condition() else { return Ok(()) };
+    let above = || Refusal::ConstraintAboveWriter.at(SubmitSite::Condition);
+    let invalid = || Refusal::InvalidMutation { mutation: 0 }.at(SubmitSite::Condition);
+    let token = visibility.reader_scope_token().ok_or_else(above)?;
+    let def = definition(&condition.table)?.ok_or_else(invalid)?;
+    let bound = bounded(def).find_map(|(name, bound)| (name == condition.index).then_some(bound)).ok_or_else(invalid)?;
+    if !bound.clears(&condition.scope, Some(token)) {
+        return Err(above());
+    }
+    if condition.scope.len() != bound.scope.len() || !bound.scope.iter().zip(&condition.scope).all(|(name, value)| {
+        def.column(name).is_some_and(|column| column.ty.admits(value) || column.nullable && value.is_null())
+    }) {
+        return Err(invalid());
+    }
+    for op in &submit.ops {
+        match op {
+            Mutation::DropTable { table, .. } if *table == condition.table => return Err(invalid()),
+            Mutation::Define(next) | Mutation::DefineGoverned { def: next, .. } if next.table == condition.table => {
+                if !bounded(next).any(|(name, next_bound)| name == condition.index && next_bound == bound) {
+                    return Err(invalid());
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+impl FitCondition {
+    pub(crate) fn bound_key(&self) -> BoundKey {
+        BoundKey { table: self.table.clone(), index: self.index.clone(), scope: scope_bytes(&self.scope) }
+    }
+}
+
 /// Every table a definition or a drop of `submit`, in either arm, names: the tables whose bounds its commit may end, whose parents
 /// the resolver reads whole before judging it.
 pub fn defined_tables(submit: &crate::submit::Submit) -> BTreeSet<TableName> {
-    use crate::submit::Mutation;
     submit.all_ops().filter_map(|op| match op {
         Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => Some(def.table.clone()),
         Mutation::DropTable { table, .. } => Some(table.clone()),

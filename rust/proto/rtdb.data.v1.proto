@@ -760,6 +760,13 @@ message AssertionGroup {
   repeated Guard guards = 1;
 }
 
+message FitCondition {
+  Table table = 1;
+  string index = 2;
+  // Exact values in the bound's scope order. Empty denotes the ungrouped bound.
+  repeated TypedValue scope = 3;
+}
+
 message Alternative {
   // Common guards must pass. If this condition evaluates false, the
   // alternative mutations run in place of the primary mutations, atomically.
@@ -771,6 +778,9 @@ message Alternative {
     // Tests the proposed primary overlay for multiple holders of the complete index tuple.
     // A duplicate selects on_false.
     UniqueCondition require_unique = 4;
+    // The primary arm's net spend fits the named bound group at ordering.
+    // The caller must be cleared before judgement can select either arm.
+    FitCondition fits_bound = 5;
   }
   repeated Mutation on_false = 3;
 }

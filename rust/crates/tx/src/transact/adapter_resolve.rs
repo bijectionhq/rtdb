@@ -268,6 +268,11 @@ impl ViewPredecessor {
             return Ok(predecessor);
         }
         predecessor.definitions = definitions(view)?;
+        if rtdb_typed::bound::require_fit_clearance(submit, &request.visibility, |table| {
+            Ok(predecessor.definitions.get(table).map(|defined| &defined.def))
+        }).is_err() {
+            return Ok(predecessor);
+        }
         predecessor.label_columns = predecessor.definitions.keys().filter_map(|table| {
             let visibility = view.meta().visibility(&table.table_ref())?;
             Some((table.clone(), visibility.column.clone()))

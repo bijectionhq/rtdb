@@ -328,12 +328,22 @@ impl AssertionGroup {
     pub fn new(guards: Vec<Guard>) -> Option<Self> { (!guards.is_empty()).then_some(Self(guards)) }
 }
 
+/// One declared total bound at an exact group, named in the bound's scope order.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct FitCondition {
+    pub table: TableName,
+    pub index: String,
+    pub scope: Vec<TypedValue>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum Condition {
     Guards(AssertionGroup),
     Adds(BoundedAddGroup),
     /// Selects the alternative if the proposed primary overlay has more than one live holder.
     RequireUnique(UniqueCondition),
+    /// Selects the alternative when the primary arm's net spend does not fit this group.
+    FitsBound(FitCondition),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -489,7 +499,14 @@ impl Submit {
     pub fn unique_condition(&self) -> Option<&UniqueCondition> {
         match &self.alternative.as_ref()?.condition {
             Condition::RequireUnique(condition) => Some(condition),
-            Condition::Guards(_) | Condition::Adds(_) => None,
+            Condition::Guards(_) | Condition::Adds(_) | Condition::FitsBound(_) => None,
+        }
+    }
+
+    pub fn fit_condition(&self) -> Option<&FitCondition> {
+        match &self.alternative.as_ref()?.condition {
+            Condition::FitsBound(condition) => Some(condition),
+            Condition::Guards(_) | Condition::Adds(_) | Condition::RequireUnique(_) => None,
         }
     }
 
@@ -535,6 +552,7 @@ impl Submit {
         tables.extend(self.all_guards().filter_map(|guard| Some(guard.predicate()?.table.clone())));
         tables.extend(self.all_adds().map(|add| add.table.clone()));
         tables.extend(self.unique_condition().map(|condition| condition.table.clone()));
+        tables.extend(self.fit_condition().map(|condition| condition.table.clone()));
         for op in self.all_ops() {
             match op {
                 Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => { tables.insert(def.table.clone()); }
@@ -749,7 +767,7 @@ pub enum Refusal {
     BoundUnread { keys: Vec<(TableName, Vec<u8>)> },
     /// More than one holder of the submitted unique index tuple would survive ordering.
     Duplicate { table: TableName, index: String },
-    /// The writer cannot observe the domain of an ordered uniqueness condition.
+    /// The writer cannot observe the domain of an ordered constraint or condition.
     #[serde(skip)]
     ConstraintAboveWriter,
     /// The judge needs this exact signed-prefix count at the same predecessor.

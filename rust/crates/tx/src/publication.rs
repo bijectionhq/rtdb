@@ -151,7 +151,7 @@ impl Part {
     pub fn guards(&self) -> impl Iterator<Item = &Guard> {
         let condition = match self.condition.as_ref() {
             Some(Condition::Guards(group)) => group.guards(),
-            Some(Condition::Adds(_) | Condition::RequireUnique(_)) | None => &[],
+            Some(Condition::Adds(_) | Condition::RequireUnique(_) | Condition::FitsBound(_)) | None => &[],
         };
         self.guards.iter().chain(condition)
     }
@@ -192,7 +192,7 @@ impl Part {
     fn condition_adds(&self) -> &[BoundedAdd] {
         match self.condition.as_ref() {
             Some(Condition::Adds(group)) => group.adds(),
-            Some(Condition::Guards(_) | Condition::RequireUnique(_)) | None => &[],
+            Some(Condition::Guards(_) | Condition::RequireUnique(_) | Condition::FitsBound(_)) | None => &[],
         }
     }
 
@@ -339,6 +339,7 @@ enum ConditionParts {
     Guards(Vec<Guard>),
     Adds(Vec<BoundedAdd>),
     RequireUnique(rtdb_typed::submit::UniqueCondition),
+    FitsBound(rtdb_typed::submit::FitCondition),
 }
 
 impl ConditionParts {
@@ -347,11 +348,12 @@ impl ConditionParts {
             (slot @ Self::None, Condition::Guards(group)) => *slot = Self::Guards(group.guards().to_vec()),
             (slot @ Self::None, Condition::Adds(group)) => *slot = Self::Adds(group.adds().to_vec()),
             (slot @ Self::None, Condition::RequireUnique(condition)) => *slot = Self::RequireUnique(condition.clone()),
+            (slot @ Self::None, Condition::FitsBound(condition)) => *slot = Self::FitsBound(condition.clone()),
             (Self::Guards(guards), Condition::Guards(group)) => guards.extend_from_slice(group.guards()),
             (Self::Adds(adds), Condition::Adds(group)) => adds.extend_from_slice(group.adds()),
-            (Self::Guards(_), Condition::Adds(_) | Condition::RequireUnique(_))
-            | (Self::Adds(_), Condition::Guards(_) | Condition::RequireUnique(_))
-            | (Self::RequireUnique(_), _) => return Err(PartError::MixedConditions),
+            (Self::Guards(_), Condition::Adds(_) | Condition::RequireUnique(_) | Condition::FitsBound(_))
+            | (Self::Adds(_), Condition::Guards(_) | Condition::RequireUnique(_) | Condition::FitsBound(_))
+            | (Self::RequireUnique(_) | Self::FitsBound(_), _) => return Err(PartError::MixedConditions),
         }
         Ok(())
     }
@@ -363,6 +365,7 @@ impl ConditionParts {
             Self::Guards(guards) => Condition::Guards(AssertionGroup::new(guards).ok_or(PartError::InvalidEncoding)?),
             Self::Adds(adds) => Condition::Adds(BoundedAddGroup::new(adds).ok_or(PartError::DuplicateAddCell)?),
             Self::RequireUnique(condition) => Condition::RequireUnique(condition),
+            Self::FitsBound(condition) => Condition::FitsBound(condition),
         };
         Ok(Some(Alternative { condition, on_false }))
     }
@@ -442,13 +445,7 @@ mod tests {
         assert_eq!(units.into_units(), part.new_units());
     }
 
-    #[test]
-    fn a_staged_unique_condition_is_joined_with_both_arms() {
-        let table = TableName::new("app", "registry").unwrap();
-        let condition = Condition::RequireUnique(rtdb_typed::submit::UniqueCondition {
-            table: table.clone(), index: "by_name".into(), place: b"registry".to_vec(),
-            values: vec![rtdb_typed::model::Value::Utf8("name".into())],
-        });
+    fn assert_staged_condition_joined(table: TableName, condition: Condition) {
         let declaration = Part::fragment(vec![], vec![], Some(condition.clone()), vec![]).unwrap();
         let declaration = Part::decode(&declaration.encode()).unwrap();
         let row = |id: &[u8]| Mutation::Delete { table: table.clone(), place: b"registry".to_vec(), id: id.to_vec() };
@@ -458,6 +455,25 @@ mod tests {
         assert_eq!(joined.ops, vec![row(b"primary")]);
         assert_eq!(joined.alternative, Some(Alternative { condition, on_false: vec![row(b"alternative")] }));
         assert_eq!(join(database, vec![3; 16], None, [&declaration, &declaration]), Err(PartError::MixedConditions));
+    }
+
+    #[test]
+    fn a_staged_unique_condition_is_joined_with_both_arms() {
+        let table = TableName::new("app", "registry").unwrap();
+        let condition = Condition::RequireUnique(rtdb_typed::submit::UniqueCondition {
+            table: table.clone(), index: "by_name".into(), place: b"registry".to_vec(),
+            values: vec![rtdb_typed::model::Value::Utf8("name".into())],
+        });
+        assert_staged_condition_joined(table, condition);
+    }
+
+    #[test]
+    fn a_staged_fit_condition_is_joined_with_both_arms() {
+        let table = TableName::new("app", "registry").unwrap();
+        let condition = Condition::FitsBound(rtdb_typed::submit::FitCondition {
+            table: table.clone(), index: "limit".into(), scope: vec![rtdb_typed::model::Value::Binary(vec![9; 32])],
+        });
+        assert_staged_condition_joined(table, condition);
     }
 
     #[test]

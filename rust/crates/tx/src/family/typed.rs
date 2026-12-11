@@ -14,7 +14,7 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
 use rtdb_typed::bound::RuntimeBound;
-use rtdb_typed::submit::{ExpiredEvent, UniqueCondition};
+use rtdb_typed::submit::{ExpiredEvent, FitCondition, UniqueCondition};
 use rtdb_typed::submit::{SystemOrigin, AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
@@ -992,6 +992,11 @@ fn condition(condition: &Condition) -> proto::alternative::Condition {
         Condition::Guards(group) => ProtoCondition::Guards(Guards { guards: group.guards().iter().map(guard).collect() }),
         Condition::Adds(group) => ProtoCondition::Adds(Adds { adds: group.adds().iter().map(bounded_add).collect() }),
         Condition::RequireUnique(condition) => ProtoCondition::RequireUnique(unique(condition)),
+        Condition::FitsBound(condition) => ProtoCondition::FitsBound(proto::FitCondition {
+            table: Some(table(&condition.table)),
+            index: Some(condition.index.clone()),
+            scope: condition.scope.iter().map(value).collect(),
+        }),
     }
 }
 
@@ -1003,6 +1008,11 @@ fn condition_of(condition: proto::alternative::Condition) -> Result<Condition> {
                 .ok_or_else(|| invalid("An adapter assertion group is non-empty"))?,
         ),
         ProtoCondition::RequireUnique(condition) => Condition::RequireUnique(unique_of(condition)?),
+        ProtoCondition::FitsBound(condition) => Condition::FitsBound(FitCondition {
+            table: table_name_of(condition.table)?,
+            index: required(condition.index, "a fit condition's index")?,
+            scope: condition.scope.into_iter().map(|scope| value_of(Some(scope))).collect::<Result<_>>()?,
+        }),
         ProtoCondition::Adds(group) => Condition::Adds(
             BoundedAddGroup::new(group.adds.into_iter().map(bounded_add_of).collect::<Result<_>>()?)
                 .ok_or_else(|| invalid("An adapter counter group names distinct cells that refuse overflow"))?,

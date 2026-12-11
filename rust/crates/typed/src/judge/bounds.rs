@@ -334,10 +334,16 @@ impl OrderedWrites<'_> {
     }
 }
 
+pub(super) enum Spend {
+    Writes(Vec<Write>),
+    DoesNotFit,
+}
+
 /// The bound rows the batch moves, judged at the commit's time: the writes to append, or the refusal.
 pub(super) fn spend<V: Predecessor>(
     view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, changes: &Changes<'_>, ordered: &OrderedWrites<'_>,
-) -> Result<Vec<Write>, Refusal> {
+    fit: Option<&BoundKey>,
+) -> Result<Spend, Refusal> {
     let time = view.time;
     let mut held: BTreeMap<BoundKey, Held> = BTreeMap::new();
     for ((table, key), changed) in &changes.0 {
@@ -375,8 +381,19 @@ pub(super) fn spend<V: Predecessor>(
             }
         }
     }
+    if let Some(key) = fit && let Some(state) = held.get_mut(key) {
+        if !state.cleared {
+            return Err(Refusal::ConstraintAboveWriter.at(crate::submit::SubmitSite::Condition));
+        }
+        if judge_bound(view, key, state).map_err(refusal)?.is_some() {
+            return Ok(Spend::DoesNotFit);
+        }
+    }
     let mut unread = Vec::new();
     for (key, state) in &mut held {
+        if fit == Some(key) {
+            continue;
+        }
         match judge_bound(view, key, state) {
             Ok(None) => {}
             Ok(Some((owner, refused))) => {
@@ -419,7 +436,7 @@ pub(super) fn spend<V: Predecessor>(
             });
         }
     }
-    Ok(moved)
+    Ok(Spend::Writes(moved))
 }
 
 fn delete(table: TableName, key: Vec<u8>) -> Write { Write::Delete { table, key, valid: DeleteValidTime::FromCommit } }

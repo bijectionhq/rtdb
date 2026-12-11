@@ -546,6 +546,7 @@ impl GuardedWrite {
     pub fn reads_for_decision(&self) -> bool {
         !self.guards.is_empty() || !self.requires.is_empty()
             || self.adapter.as_ref().is_some_and(|adapter| adapter.submit.unique_condition().is_some()
+                || adapter.submit.fit_condition().is_some()
                 || adapter.submit.all_ops().any(|op| matches!(op, rtdb_typed::submit::Mutation::RequireUnique(_))))
             || [&self.then, &self.otherwise].into_iter().flat_map(|branch| &branch.rows)
                 .any(|effect| matches!(effect, RowEffect::Put { if_absent: true, .. }))

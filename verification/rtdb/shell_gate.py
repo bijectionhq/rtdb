@@ -12870,6 +12870,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("bound-attribution", law, original, (mutant,))
 
+    def test_fit_conditions_are_refused_unless_the_writer_clears_the_group(self):
+        for law, original, mutants in (
+            ('fit admission requires the admitted token to clear the named group (R59)',
+             'if !bound.clears(&condition.scope, Some(token)) {',
+             ('if false {', 'if !bound.clears(&[], Some(token)) {')),
+            ('a fresh fit condition is refused before time assignment, guards or either arm (R59)',
+             'crate::bound::require_fit_clearance(submit, visibility, |table| Ok(view.definition(table)?.map(|defined| &defined.def)))?;',
+             ('let _ = crate::bound::require_fit_clearance(submit, visibility, |table| Ok(view.definition(table)?.map(|defined| &defined.def)));',)),
+            ('an uncleared fit condition performs no guard or balance reads from the prepared view (R59)',
+             '}).is_err() {\n            return Ok(predecessor);',
+             ('}).is_ok() {\n            return Ok(predecessor);',)),
+            ('only the primary tests fit and a false fit restarts the alternative at the same predecessor (R59)',
+             'let fit = submit.fit_condition().filter(|_| branch == Branch::Primary).map(|condition| condition.bound_key());',
+             ('let fit = submit.fit_condition().map(|condition| condition.bound_key());',)),
+            ('only the named cleared group can select the false arm and any unread balance remains an error (R59)',
+             'if judge_bound(view, key, state).map_err(refusal)?.is_some() {',
+             ('if judge_bound(view, key, state).ok().flatten().is_some() {', 'if true {')),
+        ):
+            self.check_rejected_replacements("bound-fit-condition", law, original, mutants)
+
     def test_bound_crossing_uses_ordered_signed_prefixes_and_cleared_headroom(self):
         for law, original, mutants in (
             ('first crossing uses the signed prefix after each submitted mutation and only the first excess (R65)',
@@ -12890,8 +12910,8 @@ class ShellTests(unittest.TestCase):
         shell = "bound-judge"
         for law, original, mutants in (
             ("a write that changes a bounded total is judged against its bound at the commit, in the same batch (SHARD-v2 R59, R45)",
-             "let bounded = match bounds::spend(judged, &overlay, &bound_changes, &ordered) {\n        Err(cause @ Refusal::CapacityExceeded(_)) => return Ok(BatchOutcome::Refused(cause.at(branch.into()))),\n        judged => judged?,\n    };\n    writes.extend(bounded);",
-             ("let bounded: Vec<Write> = Vec::new();\n    writes.extend(bounded);",)),
+             "let bounded = match bounds::spend(judged, &overlay, &bound_changes, &ordered, fit.as_ref()) {",
+             ("let bounded = match Ok::<_, Refusal>(bounds::Spend::Writes(Vec::new())) {",)),
             ("only the commit judge writes the tables a bound is held in (SHARD-v2 R59)",
              "if writes_bounds(op) {", ("if false {",)),
             ("a listed owner's block that reads as absent is unread, never an empty block a refusal could rest on (SHARD-v2 R59)",
@@ -17776,8 +17796,8 @@ class ShellTests(unittest.TestCase):
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
              "match check_unique(&overlay, unique, 0) {", "match Ok::<(), Refusal>(()) {"),
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
-             "return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity);",
-             "return judge_arm(judged, submit, Branch::Primary, Vec::new(), on_false, identity);"),
+             "Err(Refusal::Duplicate { .. }) => {\n                return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity);",
+             "Err(Refusal::Duplicate { .. }) => {\n                return judge_arm(judged, submit, Branch::Primary, Vec::new(), on_false, identity);"),
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
              "Err(cause) => return Err(cause.at(SubmitSite::Condition)),", "Err(cause) => return Err(cause),"),
             ("a selectable unique condition reaches the whole place before the arm is chosen",

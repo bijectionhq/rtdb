@@ -44,6 +44,13 @@ Membership uses equality, and null, empty and malformed values give the group le
 Submit, Stage and Publish carry an optional `reader_scope_token` under the database's explicit `assert-reader-scope` right.
 An absent assertion, a principal without that right, or a token outside the declared set receives least bound clearance.
 An uncleared debit that exceeds the bound commits using escrow debt and discloses no fit bit.
+`Alternative.fits_bound` selects on whether the primary arm's net spend fits the declared group named by the table, index and exact scope tuple.
+Because the selected arm reveals fit, admission checks that group's clearance from the committed definition before evaluating guards or reading balances.
+An uncleared condition gets the unrecorded `ConstraintAboveWriter` refusal at the condition site.
+The primary arm preserves the targeted bound declaration and table generation.
+The judge tests the target group's spend first at the normal ordering cut.
+If that group denies the primary spend, the writer discards the proposed effects and judges the alternative from the same predecessor.
+Any other group's denial is an ordinary capacity refusal of the selected arm.
 The principal's row authority continues to govern reads and guards, independently of the token.
 The Stage part digest authenticates its admitted token, and Publish evaluates with the token only when it matches every staged part.
 Embedded typed append takes explicit admitted decision visibility, which has least bound clearance until given an admitted token.

@@ -351,7 +351,7 @@ fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a 
     let conditional_writes = match &alternative.condition {
         Condition::Guards(group) => conditional_assertions(view, head, group.guards(), submit.guards.len())?,
         Condition::Adds(group) => conditional_adds(view, group.adds()).map_err(|cause| cause.at(SubmitSite::Condition))?,
-        Condition::RequireUnique(_) => Some(Vec::new()),
+        Condition::RequireUnique(_) | Condition::FitsBound(_) => Some(Vec::new()),
     };
     Ok(match conditional_writes {
         Some(writes) => (Branch::Primary, writes, &submit.ops),
@@ -954,9 +954,15 @@ fn materialize<'v, V: Predecessor>(
     writes.extend(ended);
     // The escrowed bounds the batch's rows spend against, judged at its commit (SHARD-v2 R59, R45): their rows join its writes.
     let ordered = bounds::OrderedWrites { writes: &writes, initial: initial_writes, mutation_ends: &mutation_ends };
-    let bounded = match bounds::spend(judged, &overlay, &bound_changes, &ordered) {
+    let fit = submit.fit_condition().filter(|_| branch == Branch::Primary).map(|condition| condition.bound_key());
+    let bounded = match bounds::spend(judged, &overlay, &bound_changes, &ordered, fit.as_ref()) {
+        Ok(bounds::Spend::DoesNotFit) => {
+            let on_false = submit.selected_ops(Branch::Alternative).expect("a fit condition has an alternative");
+            return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity);
+        }
+        Ok(bounds::Spend::Writes(bounded)) => bounded,
         Err(cause @ Refusal::CapacityExceeded(_)) => return Ok(BatchOutcome::Refused(cause.at(branch.into()))),
-        judged => judged?,
+        Err(cause) => return Err(cause),
     };
     writes.extend(bounded);
     Ok(BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled: cancellations.cancelled, erasures })
@@ -1138,6 +1144,7 @@ impl SubmitJudge {
             judge_step::ReceiptStep::KeyExpired => return Err(Refusal::KeyExpired),
             judge_step::ReceiptStep::KeyConflict => return Err(Refusal::KeyConflict),
         }
+        crate::bound::require_fit_clearance(submit, visibility, |table| Ok(view.definition(table)?.map(|defined| &defined.def)))?;
         let position = judge_step::next_position(head.cut.through.0, head.time.map(|time| time.0))
             .map(Version)
             .ok_or(Refusal::EvidenceUnavailable)?;

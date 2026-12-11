@@ -186,6 +186,15 @@ rule CommitTransaction {
 -- The batch is refused CapacityExceeded only after that reclaim, so the refusal holds exactly when the bounded quantity plus the change exceeds the maximum; refunds and credits are never refused.
 -- A capacity refusal names its bound as the refused write supplied it (the table, the bounded total's index, the scope columns' values) and carries the one fit/full bit: whether the bound has room for any positive spend.
 -- Only the arm a Condition selects and the successful condition's adds spend against a bound.
+-- FitsBound selects on the proposed primary arm's net spend of one declared bound group, named by table, index and exact scope values in declared order (R59).
+-- Fresh submissions with FitsBound must be cleared for the named group at admission, before guards or capacity reads can determine an arm.
+-- An uncleared writer receives the typed, unrecorded ConstraintAboveWriter refusal at the condition site and runs neither arm.
+-- Admission uses the predecessor definition, and the primary arm must preserve the tested declaration and table generation.
+-- The judge tests the named group first at the ordinary spend cut.
+-- A capacity denial for that group selects the alternative from the original predecessor, discarding the primary overlay and escrow effects.
+-- When the group fits, any other bound's denial remains a refusal of the primary arm.
+-- A selected alternative is judged against the ordinary bounds on its own writes.
+-- An exact receipt retry replays the prior selection under its original admitted token binding.
 -- A cleared total-bound denial records the selected arm in the receipt and ledger at the ordered cut, without applying the denied batch's writes.
 -- Its attribution lists sorted, distinct zero-based indices for the net debit, separately for the selected arm's mutations and the successful condition's adds.
 -- Overwritten effects, unrelated rows, zero-net row changes and net refunds do not attribute a refused debit.

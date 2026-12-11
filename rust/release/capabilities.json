@@ -18,6 +18,7 @@
     "route.moved",
     "typed.answer-guards",
     "typed.bound-first-crossing",
+    "typed.bound-fit-condition",
     "typed.bound-group-clearance",
     "typed.change-cursor-pin",
     "typed.change-erased-address",

@@ -464,6 +464,11 @@ fn lower_branches(
                     tx::Condition::Guards(tx::AssertionGroup::new(guards).ok_or_else(invalid)?)
                 }
                 Condition::RequireUnique(condition) => tx::Condition::RequireUnique(lower_unique(condition)?),
+                Condition::FitsBound(condition) => tx::Condition::FitsBound(tx::FitCondition {
+                    table: typed_wire::table(condition.table.as_ref())?,
+                    index: condition.index.clone(),
+                    scope: condition.scope.iter().map(|value| typed_wire::value(Some(value))).collect::<Result<_, _>>()?,
+                }),
                 Condition::Adds(group) => {
                     let adds = group.adds.iter().map(lower_add).collect::<Result<Vec<_>, _>>()?;
                     tx::Condition::Adds(tx::BoundedAddGroup::new(adds).ok_or_else(invalid)?)
@@ -743,7 +748,10 @@ mod tests {
         let unique_condition = tx::Condition::RequireUnique(tx::UniqueCondition {
             table: table.clone(), index: "by_data".into(), place: b"home".to_vec(), values: vec![Value::Int64(42)],
         });
-        for condition in [guard_condition, add_condition, unique_condition] {
+        let fit_condition = tx::Condition::FitsBound(tx::FitCondition {
+            table: table.clone(), index: "limit".into(), scope: vec![Value::Binary(vec![1; 32])],
+        });
+        for condition in [guard_condition, add_condition, unique_condition, fit_condition] {
             let submit = tx::Submit {
                 database_id: db_log.bytes(), retry_key: vec![3; 16], guards: vec![guard.clone()],
                 ops: vec![
