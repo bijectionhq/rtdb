@@ -4645,6 +4645,30 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_an_unrooted_lost_receiver_re_adopts_from_its_giver_s_retained_tail(self):
+        """SHARD-v2 R60 L8: a receiver lost before any root of it was listed re-adopts through its successor before the Restored."""
+        shell = "owner-loss-l8"
+        readopt = "an unrooted receiver's successor re-adopts the giver's retained tail over the base its Place gives, or the base alone where the giver is lost too (SHARD-v2 R60 L8)"
+        durable = "an unrooted receiver's re-adoption is durable before the Restored: a root of the successor above the Place, listed, and home's Adoption (SHARD-v2 R60 L8, R63)"
+        for law, original, replacement in (
+            ("an owner no listed root holds is a split receiver whose f_s is the Place that gave it its places (SHARD-v2 R60 L8, §1)",
+             "            Self::Received(handoff) => handoff.place,", "            Self::Received(_) => Version(u64::MAX),"),
+            ("an owner no listed root holds is a split receiver whose f_s is the Place that gave it its places (SHARD-v2 R60 L8, §1)",
+             "let bound = self.loss_bound(loss.shard, durable.frontier())?;", "let bound = self.loss_bound(loss.shard, Version(0))?;"),
+            # The giver's own loss ignored: the lost giver's log would be read for a tail that no longer exists.
+            (readopt, "if declared.contains(&handoff.giver) || crate::own_log::giver_lost(", "if crate::own_log::giver_lost("),
+            # The live giver's tail skipped: the successor would lack every frame the giver-trim rule kept for it.
+            (readopt, "            let complete = self.home.complete_through(handoff.giver, handoff.place);\n            crate::own_log::stage_adoption(\n                complete,",
+             "            let complete = self.home.complete_through(handoff.giver, handoff.place);\n            crate::own_log::stage_lost_adoption(\n                complete,"),
+            (readopt, "let complete = self.home.complete_through(handoff.giver, handoff.place);", "let complete = true;"),
+            (durable, "        if root.frontier <= handoff.place {", "        if false {"),
+            (durable, "        self.publish().await?;\n        self.home.record_adoption(shard, handoff.place).await?;", "        self.home.record_adoption(shard, handoff.place).await?;"),
+            ("every lost owner's successor opens from its durable state: its listed root, or the base and retained tail of its Place (SHARD-v2 R60 L4, L8)",
+             "            Durable::Received(handoff) => self.readopt_successor(shard, successor, epoch, handoff, declared).await,",
+             "            Durable::Received(_) => Err(unsupported(\"not yet\")),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_declared_loss_pauses_and_its_succession_undoes_by_cut(self):
         # SHARD-v2 R60 L1, L2, L3, R1: the records of a declared loss of an owner while home survives.
         shell = "shard-loss"

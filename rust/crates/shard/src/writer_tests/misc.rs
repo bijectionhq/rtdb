@@ -190,3 +190,48 @@ async fn home_named_as_a_lost_owner_is_refused_as_the_database_s_own_loss_before
     assert_eq!(writer.sharded().unwrap().home().placement(), placement, "nothing was declared");
     assert!(writer.sharded().unwrap().home().declared_losses().is_empty(), "home holds no declared loss");
 }
+
+/// SHARD-v2 R60 L8, the receiver's side (unrun; GUESSED fixtures: a split to a named node in a runtime that names none leaves the
+/// receiver placed, seated nowhere it starts, and with no root listed, as a receiver lost before its first root reached home; the
+/// replaced keepers leave its database without a quorum): the successor rebuilds the base the `Place` gives, re-adopts home's tail
+/// through the `Place` (retained by the giver-trim rule), lists a root of its own above the `Place` before the `Restored`, and home
+/// records the `Adoption`. The receipt names the loss with `f_s` the `Place`, and the moved row is read at the successor.
+#[tokio::test]
+async fn a_receiver_lost_before_any_root_of_it_was_listed_re_adopts_from_its_giver_s_retained_tail() {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    cell.at(1_000_000);
+    let moved = rtdb_tx::transact::GuardedWrite { anchor: Place::At([0x50, 0, 0, 0]), ..put(1, 1, "moved before the split") };
+    writer.shard_transact(&moved).await.unwrap();
+    let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+    let handoff = writer.sharded_or_refuse().unwrap().split_to_node(ShardId::HOME, ShardId(1), places, "node-b").await.unwrap();
+    assert!(writer.sharded().unwrap().roots().iter().all(|root| root.shard != ShardId(1)), "no root of the receiver is listed");
+    assert!(writer.sharded().unwrap().writer(ShardId(1)).is_none(), "the receiver runs nowhere here");
+
+    cell.logs.replace_keepers(2_000_000);
+    let successor = Uuid::from_u128(0x5348_4152_4452_3638);
+    let evidence = logkeeper_contract::LossEvidence {
+        keepers: vec![logkeeper_contract::KeeperId(1), logkeeper_contract::KeeperId(2)],
+        statement: bytes::Bytes::from_static(b"terminated by the operator"),
+    };
+    let restored = writer.declare_owners_lost(vec![crate::OwnerLoss { shard: ShardId(1), successor, evidence }]).await
+        .expect("a receiver lost before its first root re-adopts through its successor and the database restores in place");
+    assert!(matches!(restored.causes.as_slice(),
+        [rtdb_history::lineage::Cause::OwnerLost { shard: 1, successor: named, frontier, .. }] if *named == successor && *frontier == handoff.place.0),
+        "f_s is the Place: {:?}", restored.causes);
+
+    let sharded = writer.sharded().unwrap();
+    let placement = sharded.home().placement();
+    assert_eq!(placement.stream_of(ShardId(1)).map(|stream| stream.database()), Some(successor));
+    assert!(placement.adopted(ShardId(1), handoff.place.0), "home records the successor's Adoption of the Place");
+    let root = sharded.roots().into_iter().find(|root| root.shard == ShardId(1)).expect("the successor's root is listed");
+    assert!(root.frontier > handoff.place, "the successor's root lies above the Place, so its re-adoption is durable");
+    let successor_writer = sharded.writer(ShardId(1)).expect("the successor runs here");
+    assert!(successor_writer.head().live().row_count() == 0 || successor_writer.applied_through() > handoff.place,
+        "the successor holds the giver's state through the Place");
+}

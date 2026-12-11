@@ -3179,3 +3179,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: (1) D′'s first frame holds `F′` > `C` and every later frame is aligned at `F′ − (at + 1)`, so no version of D′ equals one the lost line used at or above `C`; (2) `(C, F′)` is refused `feed-restored` and by `check_not_undone`, and every cursor at or below `C` continues; (3) only a declared-loss successor forked at a point may seal its genesis off offset 0, and only above its log position.
 - maps-to: SHARD-v2 R60 §2 H4, §3 "Restore chain", "Cursor holds", §6 RV2 (design-r60 NOTE-final); `verification/rtdb/shells/r60-dprime.json`, `frame-address.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::{test_a_lost_homes_successor_starts_its_line_at_f_prime, test_every_genesis_is_sealed_at_offset_zero}`.
+
+## SHARD-v2 R60 L8: a receiver lost before any root of it was listed re-adopts from its giver's retained tail
+
+- status: todo
+- files: `rust/crates/shard/src/sharded/loss.rs` (`Durable`, `Sharded::{durable_state, open_successor, readopt_successor}`), `rust/crates/shard/src/home/handed.rs` (the giver-trim bound it relies on), `rust/crates/shard/src/seated.rs` (`adopted_base`).
+- obligation: (1) `f_s` of an unrooted receiver is its `Place`, so C ≤ the `Place` and RC4 holds from durable state; (2) the giver-trim rule keeps every giver frame in (base frontier, `Place`] until a root of the receiver (or its successor) above the `Place` is listed, so the re-adoption reads the same tail the lost receiver adopted; (3) the successor's root above the `Place` and home's `Adoption` are durable before the `Restored`, so a replay never re-adopts nor loses the tail (R63); (4) a giver lost in the same procedure is never read above its durable root.
+- maps-to: SHARD-v2 R60 §2 L8, §1 "Giver trim", F1/R6 (design-r60 NOTE-final); `verification/rtdb/shells/{owner-loss-l8,handed-trim}.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_an_unrooted_lost_receiver_re_adopts_from_its_giver_s_retained_tail`, the handed-trim mutants.

@@ -16,6 +16,11 @@
 //!    the stream moved to `s′`. It takes no `Place`, so no slot holds it.
 //! 5. **L4, `s′` opens** through the writer path a failover opens with: taken over, opened from the durable root home lists, home's
 //!    globals above it caught up, the inherited root re-purged before it serves (RE5(b)).
+//! 5′. **L8, a receiver lost before any root of it was listed** re-adopts. Its durable state is the base its `Place` gives it and
+//!    the giver's tail through the `Place`, which the giver-trim rule keeps (`Home::trim_floor`), so `f_s` is the `Place`. Its
+//!    successor rebuilds that base, re-adopts the retained tail (none where the giver is itself lost: `AdoptedTail::Lost`'s rule),
+//!    and makes the re-adoption durable by a root of its own above the `Place`, listed before the `Restored`, with home's
+//!    `Adoption` of the `Place` ([`Sharded::readopt_successor`]).
 //! 6. **L-a, a giver lost mid-merge rolls forward** (R60 P1 §3). A lost owner whose merge into home is pending (its `Place`
 //!    folded, its `Stream{-> nil}` not yet) has its merge completed by its successor `s′` before `Restored`: `s′` opened from the
 //!    durable root home's root of roots lists under the merge's shard entry (the giver's `R_g`, `f_s := f_g`, since an owner's
@@ -39,6 +44,26 @@ use super::restore::{RestoreContext, RestoredShards, line_batch_at, line_time, s
 use super::{OwnLogPort, ShardWriter, Sharded, invalid};
 use crate::failover_driver::DETECTION_INTERVAL;
 
+/// Where a lost owner's successor continues from (R60 L4, L8).
+#[derive(Clone, Debug)]
+enum Durable {
+    /// The newest root of it home's durable root of roots lists: `f_s` is the root's frontier.
+    Root(ShardRoot),
+    /// No root of it was listed yet (R60 L8): it is a split's receiver, whose durable state is the base its `Place` gives it and the
+    /// giver's tail through the `Place`. `f_s` is the `Place`.
+    Received(crate::Handoff),
+}
+
+impl Durable {
+    /// `f_s`: the frontier of the durable state the successor continues.
+    fn frontier(&self) -> Version {
+        match self {
+            Self::Root(root) => root.frontier,
+            Self::Received(handoff) => handoff.place,
+        }
+    }
+}
+
 /// One owner declared lost (R60 S4): its shard, the database its successor is born as, and the operator's evidence that the lost
 /// database's keepers are gone.
 #[derive(Clone, Debug)]
@@ -52,13 +77,17 @@ pub struct OwnerLoss {
 fn unsupported(message: &str) -> Anomaly { Anomaly::from_code(rtdb_writer::errors::RESTORE_UNSUPPORTED_SHARDED, message.to_owned()) }
 
 impl Sharded {
-    /// The durable root `shard`'s successor continues: the newest root of it that home's durable root of roots lists. An owner's
+    /// The durable state `shard`'s successor continues: the newest root of it that home's durable root of roots lists. An owner's
     /// own database keeps root objects only as its trim's checkpoints of that same root (`LogShardDatabases::trim`), and nothing
-    /// opens a shard from them, so this root's frontier is `f_s` (R60 §1).
-    fn durable_root(&self, home: &HeadState, shard: ShardId) -> Result<ShardRoot> {
-        home.catalog().shard_roots().iter().filter(|root| root.shard == shard).max_by_key(|root| root.frontier).cloned()
-            // L8: an owner no listed root holds re-adopts from its giver's retained tail, which this build does not take yet.
-            .ok_or_else(|| unsupported("An owner declared lost before any root of it was listed re-adopts from its giver, which is not supported yet"))
+    /// opens a shard from them, so this root's frontier is `f_s` (R60 §1). An owner no listed root holds is a split's receiver lost
+    /// before its first root reached home (R60 L8): its durable state is the `Place` that gave it its places, read from home's log.
+    async fn durable_state(&self, home: &HeadState, shard: ShardId) -> Result<Durable> {
+        if let Some(root) = home.catalog().shard_roots().iter().filter(|root| root.shard == shard).max_by_key(|root| root.frontier) {
+            return Ok(Durable::Root(root.clone()));
+        }
+        crate::remote_topology::received_handoff(&self.home.placement(), self.log.as_ref(), shard).await?
+            .map(Durable::Received)
+            .ok_or_else(|| invalid("A lost owner with no listed root received its places by a Place home's log holds"))
     }
 
     /// `c_s` of a lost owner (R60 §1): `None`, the line's head, where its durable issued bound is at or below `f_s`, so nothing of
@@ -95,8 +124,8 @@ impl Sharded {
             if self.runs_elsewhere(&placement, loss.shard) {
                 return Err(unsupported("An owner seated on another node is declared lost by a successor seat there, which is not supported yet"));
             }
-            let root = self.durable_root(&home_head, loss.shard)?;
-            let bound = self.loss_bound(loss.shard, root.frontier)?;
+            let durable = self.durable_state(&home_head, loss.shard).await?;
+            let bound = self.loss_bound(loss.shard, durable.frontier())?;
             planned.push((loss.clone(), lost, bound));
         }
         // L1 steps 2 and 3: each successor born, each lost head sealed `End{Lost{successor}}`. Idempotent.
@@ -176,15 +205,15 @@ impl Sharded {
                 causes.push(Cause::OwnerLost { shard: shard.0, lost: *lost_database, successor: *successor, frontier: cut.0 });
                 continue;
             }
-            let root = self.durable_root(&home_head, *shard)?;
+            let durable = self.durable_state(&home_head, *shard).await?;
             if succeeded.is_none_or(|at| at > cut) {
                 // L7: a cut lowered after a succession supersedes it under a further epoch, and the successor opens again.
                 let epoch = self.home.placement().epoch(*shard).and_then(|epoch| epoch.checked_add(1))
                     .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_INVALID, "A lost owner's epoch is exhausted"))?;
                 self.home.succeed_owner(*shard, *successor, epoch, cut).await?;
-                self.open_successor(*shard, *lost_database, *successor, epoch, root.clone()).await?;
+                self.open_successor(*shard, *lost_database, *successor, epoch, durable.clone(), &lost).await?;
             }
-            causes.push(Cause::OwnerLost { shard: shard.0, lost: *lost_database, successor: *successor, frontier: root.frontier.0 });
+            causes.push(Cause::OwnerLost { shard: shard.0, lost: *lost_database, successor: *successor, frontier: durable.frontier().0 });
             let opened = self.writers.get(shard).ok_or_else(|| invalid("A lost owner's successor runs here once it succeeded"))?;
             heads.push((*shard, opened.head().clone()));
         }
@@ -250,12 +279,104 @@ impl Sharded {
         Ok(())
     }
 
+    /// Opens `shard`'s successor `successor`, which continues the owner lost in `lost`, under `epoch` from `durable` (R60 L4): its
+    /// durable root ([`Sharded::open_rooted_successor`]), or, for a receiver lost before any root of it was listed, the base its
+    /// `Place` gives it and the giver's retained tail ([`Sharded::readopt_successor`], L8). `declared` are the owners the procedure
+    /// holds lost.
+    async fn open_successor(
+        &mut self, shard: ShardId, lost: uuid::Uuid, successor: uuid::Uuid, epoch: u64, durable: Durable, declared: &BTreeSet<ShardId>,
+    ) -> Result<()> {
+        match durable {
+            Durable::Root(root) => self.open_rooted_successor(shard, lost, successor, epoch, root).await,
+            Durable::Received(handoff) => self.readopt_successor(shard, successor, epoch, handoff, declared).await,
+        }
+    }
+
+    /// Re-adopts, for `shard`'s successor `successor` under `epoch`, the `Place` `handoff` that gave the lost receiver its places, no
+    /// root of it having been listed (SHARD-v2 R60 L8: "s′ re-adopts from the giver's retained tail, which the giver-trim rule
+    /// keeps").
+    ///
+    /// - **The base** is the one the `Place` gives a receiver ([`crate::seated::adopted_base`]): the giver's newest listed root, or
+    ///   home's flushed image, its files taken by reference under the shard's catalog id. Those files are a live owner's, served by
+    ///   it now, so nothing of the lost database is inherited and RE5(b) has nothing to re-purge.
+    /// - **The tail** is the giver's frames above the base through the `Place`, read from the log that held its stream there, which
+    ///   no trim reached while the receiver's checkpoint did not cover the `Place` ([`crate::Home::trim_floor`]), with its carries
+    ///   and slots, as a split stages it. A giver that is itself lost left none: the base alone, as `AdoptedTail::Lost` adopts.
+    /// - **Durable before the `Restored`.** No grant is given while home is *Restoring*, so no `Adopted` is appended: the successor's
+    ///   own root, above the `Place`, is flushed and listed in the root of roots (every `Place` below a root's frontier was adopted
+    ///   before it, R63), and home records the `Adoption` of the `Place` where the lost receiver's never landed.
+    ///
+    /// The successor serves nothing before the `Restored` the procedure appends next, which caps it at the cut.
+    async fn readopt_successor(
+        &mut self, shard: ShardId, successor: uuid::Uuid, epoch: u64, handoff: crate::Handoff, declared: &BTreeSet<ShardId>,
+    ) -> Result<()> {
+        let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let base = crate::seated::adopted_base(&home_head, &handoff, shard).await?
+            .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_ROOT_UNLISTED,
+                "A lost receiver's giver lists no root its base is rebuilt from; flush the giver and declare again"))?;
+        let frontier = base.catalog().frontier();
+        let giver_head = match self.writers.get(&handoff.giver) {
+            Some(giver) => giver.head().clone(),
+            None => {
+                let root = home_head.catalog().shard_roots().iter().filter(|root| root.shard == handoff.giver)
+                    .max_by_key(|root| root.frontier).cloned()
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_ROOT_UNLISTED, "A lost receiver's giver lists no root"))?;
+                home_head.shard_root_head(&root).await?
+            }
+        };
+        let log = self.own.take_over(successor).await?;
+        let globals_through = self.home.stream_head(ShardId::HOME).unwrap_or(Version(0));
+        let port = Arc::new(OwnLogPort::new(shard, Arc::clone(&self.home), Arc::clone(&self.own), successor, log));
+        let durable = TransactState::new(base, Arc::clone(&self.memory));
+        let parts = self.own_parts(shard, epoch, durable, frontier, &port)?;
+        let mut writer = ShardWriter::new(parts)?;
+        writer.adopt_base();
+        // The moved cells' staged parts reach the successor on the ground the writer supplied (SHARD-v2 R57 §7).
+        writer.supply_staging(self.staging.clone());
+        let floors = self.home.named_floors();
+        if declared.contains(&handoff.giver) || crate::own_log::giver_lost(&self.home.placement(), &handoff) {
+            // The giver is lost too: nothing of its log above its durable root is read (L8, the giver's side).
+            crate::own_log::stage_lost_adoption(self.log.as_ref(), &giver_head, &handoff, &mut writer, frontier, &floors).await?;
+        } else {
+            let giver_log: Arc<dyn crate::home_log::HomeLog> = if handoff.giver == ShardId::HOME {
+                Arc::clone(&self.log) as Arc<dyn crate::home_log::HomeLog>
+            } else {
+                let database = self.home.placement().database_at(handoff.giver, handoff.place.0)
+                    .ok_or_else(|| invalid("The giver's stream lives in a database of its own"))?;
+                self.own.reader(database).await?
+            };
+            let complete = self.home.complete_through(handoff.giver, handoff.place);
+            crate::own_log::stage_adoption(
+                complete, self.log.as_ref(), giver_log.as_ref(), &giver_head, &handoff, &mut writer, frontier, self.limits.unpublished_bytes,
+                &floors,
+            ).await?;
+        }
+        let globals = crate::topology::global_records(self.log.as_ref(), handoff.place, globals_through).await?;
+        writer.replay_stream(&[], globals, globals_through).await?;
+        self.home.raise_time(writer.head().cut().system_time);
+        self.home.raise_commit_ts(writer.head().meta.census_fold().moment_time());
+        self.home.resumed_own(shard, writer.stream_through());
+        // The successor's database was taken over and its writer opened under the successor's epoch: it registered (SHARD-v2 §7).
+        self.home.successor_registered(shard)?;
+        self.writers.insert(shard, writer);
+        self.own_ports.insert(shard, port);
+        // The re-adoption is durable by the successor's own root above the `Place`, listed before the `Restored` (R63).
+        let root = self.flush_shard(shard).await?;
+        if root.frontier <= handoff.place {
+            return Err(Anomaly::from_code(crate::errors::SHARD_ROOT_UNCOVERED, "A re-adopting successor's root does not lie above its Place")
+                .with_context("shard", shard.0.into()));
+        }
+        self.publish().await?;
+        self.home.record_adoption(shard, handoff.place).await?;
+        Ok(())
+    }
+
     /// Opens `shard`'s successor `successor`, which continues the owner lost in `lost`, under `epoch` from `root`, its durable root
     /// (R60 L4): through the writer path a failover opens a shard's own database with ([`Sharded::fail_over`]), taken over so no
     /// earlier seat of it appends, its state the root's, home's global records above the root caught up. Before it serves anything
     /// the inherited root is re-purged of every erase whose rewrite it may predate (RE5(b)); while that fails the successor does
     /// not open. The successor serves nothing before the `Restored` the procedure appends next.
-    async fn open_successor(&mut self, shard: ShardId, lost: uuid::Uuid, successor: uuid::Uuid, epoch: u64, root: ShardRoot) -> Result<()> {
+    async fn open_rooted_successor(&mut self, shard: ShardId, lost: uuid::Uuid, successor: uuid::Uuid, epoch: u64, root: ShardRoot) -> Result<()> {
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         let head = home_head.shard_root_head(&root).await?;
         // RE5(b): the inherited files are re-purged before the successor serves. A shard's catalog is keyed by home's lineage keys,

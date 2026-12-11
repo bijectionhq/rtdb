@@ -919,7 +919,7 @@ pub(super) async fn adopt_received(
 /// home's root of roots lists it (the giver's own catalog where it runs elsewhere, which its publication put there), or
 /// home's own image where home is the giver. `None` where the giver never flushed: its whole stream is then the tail the
 /// adoption copies. Read from durable inputs only, so a repeat builds the same base.
-async fn adopted_base(
+pub(crate) async fn adopted_base(
     home: &HeadState, handoff: &super::topology::Handoff, receiver: ShardId,
 ) -> Result<Option<HeadState>> {
     let image = if handoff.giver == ShardId::HOME {

@@ -15,7 +15,7 @@
       ],
       "require": {
         "a giver is lost after its Place exactly when the database that held its stream there is neither its current one nor one a merge gave back (SHARD-v2 R60 L8)": "handoff\\.giver\\s*!=\\s*ShardId::HOME\\s*&&\\s*placement\\.stream_of\\(handoff\\.giver\\)\\.is_some_and\\(\\|stream\\|\\s*stream\\.since\\s*>=\\s*place\\)\\s*&&\\s*!placement\\.merged_streams\\(\\)\\.any\\(\\|\\(_,\\s*merged\\)\\|\\s*merged\\.shard\\(\\)\\s*==\\s*handoff\\.giver\\s*&&\\s*merged\\.held_at\\(place\\)\\)",
-        "a lost giver's adoption carries the Lost tail, never an empty copied one, and reads no giver log (SHARD-v2 R60 L8)": "let\\s+carried\\s*=\\s*stage_received\\(home_log,\\s*None,\\s*giver_head,\\s*handoff,\\s*receiver,\\s*frontier,\\s*&\\[\\],\\s*floors\\)\\.await\\?;\\s*receiver\\.publish_carries\\(flush,\\s*carried\\)\\.await\\?;\\s*receiver\\.append_adopted\\(handoff\\.place,\\s*handoff\\.giver,\\s*None,\\s*rtdb_format::log_record::shard::AdoptedTail::Lost\\)\\.await",
+        "a lost giver's adoption carries the Lost tail, never an empty copied one, and reads no giver log (SHARD-v2 R60 L8)": "let\\s+carried\\s*=\\s*stage_lost_adoption\\(home_log,\\s*giver_head,\\s*handoff,\\s*receiver,\\s*frontier,\\s*floors\\)\\.await\\?;\\s*receiver\\.publish_carries\\(flush,\\s*carried\\)\\.await\\?;\\s*receiver\\.append_adopted\\(handoff\\.place,\\s*handoff\\.giver,\\s*None,\\s*rtdb_format::log_record::shard::AdoptedTail::Lost\\)\\.await[\\s\\S]*?stage_received\\(home_log,\\s*None,\\s*giver_head,\\s*handoff,\\s*receiver,\\s*frontier,\\s*&\\[\\],\\s*floors\\)\\.await",
         "a live giver's adoption asks its completeness through the Place and copies its tail (SHARD-v2 §2, R60 L8)": "if\\s+!complete\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::GIVER_INCOMPLETE,[\\s\\S]*?let\\s+frames\\s*=\\s*own_tail\\(giver_log,\\s*handoff\\.giver,\\s*frontier,\\s*handoff\\.place\\)\\.await\\?;\\s*let\\s+tail\\s*=\\s*copied_within\\(&frames,\\s*unpublished\\)\\?;\\s*let\\s+carried\\s*=\\s*stage_received\\(home_log,\\s*Some\\(giver_log\\)"
       }
     },
@@ -41,6 +41,17 @@
       ],
       "require": {
         "a lost-tail adoption over the wire is keyed by the Place and takes the named history holds first (SHARD-v2 R60 L8, R76)": "if\\s+receiver\\.adopted\\(handoff\\.place\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*let\\s+floors\\s*=\\s*home\\.floor_work\\(receiver\\.shard\\(\\),\\s*receiver\\.epoch\\(\\)\\)\\.await\\?;\\s*adopt_lost_tail\\(home_log,\\s*giver_head,\\s*handoff,\\s*receiver,\\s*frontier,\\s*flush,\\s*&floors\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded/loss.rs"
+      ],
+      "require": {
+        "an owner no listed root holds is a split receiver whose f_s is the Place that gave it its places (SHARD-v2 R60 L8, §1)": "Self::Received\\(handoff\\)\\s*=>\\s*handoff\\.place,[\\s\\S]*?crate::remote_topology::received_handoff\\(&self\\.home\\.placement\\(\\),\\s*self\\.log\\.as_ref\\(\\),\\s*shard\\)\\.await\\?\\s*\\.map\\(Durable::Received\\)[\\s\\S]*?let\\s+bound\\s*=\\s*self\\.loss_bound\\(loss\\.shard,\\s*durable\\.frontier\\(\\)\\)\\?;",
+        "an unrooted receiver's successor re-adopts the giver's retained tail over the base its Place gives, or the base alone where the giver is lost too (SHARD-v2 R60 L8)": "let\\s+base\\s*=\\s*crate::seated::adopted_base\\(&home_head,\\s*&handoff,\\s*shard\\)\\.await\\?[\\s\\S]*?if\\s+declared\\.contains\\(&handoff\\.giver\\)\\s*\\|\\|\\s*crate::own_log::giver_lost\\(&self\\.home\\.placement\\(\\),\\s*&handoff\\)\\s*\\{\\s*(?://[^\\n]*\\s*)*crate::own_log::stage_lost_adoption\\([\\s\\S]*?\\}\\s*else\\s*\\{[\\s\\S]*?self\\.home\\.placement\\(\\)\\.database_at\\(handoff\\.giver,\\s*handoff\\.place\\.0\\)[\\s\\S]*?let\\s+complete\\s*=\\s*self\\.home\\.complete_through\\(handoff\\.giver,\\s*handoff\\.place\\);\\s*crate::own_log::stage_adoption\\(\\s*complete,",
+        "an unrooted receiver's re-adoption is durable before the Restored: a root of the successor above the Place, listed, and home's Adoption (SHARD-v2 R60 L8, R63)": "let\\s+root\\s*=\\s*self\\.flush_shard\\(shard\\)\\.await\\?;\\s*if\\s+root\\.frontier\\s*<=\\s*handoff\\.place\\s*\\{\\s*return\\s+Err\\([\\s\\S]*?\\}\\s*self\\.publish\\(\\)\\.await\\?;\\s*self\\.home\\.record_adoption\\(shard,\\s*handoff\\.place\\)\\.await\\?;",
+        "every lost owner's successor opens from its durable state: its listed root, or the base and retained tail of its Place (SHARD-v2 R60 L4, L8)": "Durable::Root\\(root\\)\\s*=>\\s*self\\.open_rooted_successor\\(shard,\\s*lost,\\s*successor,\\s*epoch,\\s*root\\)\\.await,\\s*Durable::Received\\(handoff\\)\\s*=>\\s*self\\.readopt_successor\\(shard,\\s*successor,\\s*epoch,\\s*handoff,\\s*declared\\)\\.await,"
       }
     }
   ]

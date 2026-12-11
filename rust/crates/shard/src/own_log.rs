@@ -737,9 +737,18 @@ pub(super) async fn adopt_lost_tail(
     if receiver.adopted(handoff.place) {
         return Ok(None);
     }
-    let carried = stage_received(home_log, None, giver_head, handoff, receiver, frontier, &[], floors).await?;
+    let carried = stage_lost_adoption(home_log, giver_head, handoff, receiver, frontier, floors).await?;
     receiver.publish_carries(flush, carried).await?;
     receiver.append_adopted(handoff.place, handoff.giver, None, rtdb_format::log_record::shard::AdoptedTail::Lost).await
+}
+
+/// Everything of a lost-tail adoption before the receiver makes it durable (SHARD-v2 R60 L8): [`stage_received`] with no tail and
+/// no giver log. Answers whether the moved places hold carries.
+pub(super) async fn stage_lost_adoption(
+    home_log: &dyn StreamTail, giver_head: &HeadState, handoff: &super::Handoff, receiver: &mut ShardWriter, frontier: Version,
+    floors: &rtdb_writer::plane::NamedFloors,
+) -> Result<bool> {
+    stage_received(home_log, None, giver_head, handoff, receiver, frontier, &[], floors).await
 }
 
 /// Whether the giver of `handoff` was declared lost after its `Place` (SHARD-v2 R60 L8): the database that held the giver's stream
