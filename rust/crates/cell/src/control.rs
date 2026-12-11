@@ -928,18 +928,6 @@ impl ControlPlane {
                     other => Err(unexpected_outcome(&other)),
                 }
             }
-            Request::SwitchScope { name } => {
-                let db_name = DatabaseName::parse(&name)?;
-                let pool = self.edge.route(&name).await?;
-                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
-                let (now, key) = self.fresh_receipt_key();
-                match self.desk.admit(&caller, &key, now, LifecycleRequest::SwitchScope { name: db_name, pool, db }).await? {
-                    LifecycleOutcome::ScopeSwitched { scoped, registering_at, scanning, .. } => {
-                        Ok(Reply::ScopeSwitch { name, scoped, registering_at, scanning })
-                    }
-                    other => Err(unexpected_outcome(&other)),
-                }
-            }
             Request::PoolSigner { name, pool } => {
                 let pool = peer::data_pool(pool.as_str())?;
                 let slot = self.grant_roots.signer(&pool).await?.ok_or_else(|| {

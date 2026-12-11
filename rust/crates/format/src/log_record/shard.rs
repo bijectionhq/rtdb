@@ -170,17 +170,6 @@ pub struct ScopedErase {
     pub resolves: Option<([u8; 16], u64)>,
 }
 
-/// The switch-over of a database of more than one shard from the gated erase to the scoped one (SHARD-v2 §5.1 §6). A
-/// database that folded no [`ShardRecord::ScopeSwitch`] is gated: an erase by unit is a global record that gates every
-/// shard (V6), and no write registers. N = 1 never writes one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum ScopeStage {
-    /// Every write and stage registers the units it lands (K3), while erases still gate; the backfill scan runs.
-    Registering,
-    /// The backfill scan is durable: an erase by unit is a scoped `Xact` and leaves the gating list (K1).
-    Scoped,
-}
-
 /// What home's [`ShardRecord::Reservation`] records of one turn of the database's reservation book (SHARD-v2 R40).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReservationEvent {
@@ -224,7 +213,9 @@ pub enum ShardRecord {
     /// The receiving shard takes over `from`'s unflushed tail for the places the `Place` at version `place` moved, and
     /// `root`, the top-page digest of `from`'s catalog root, on a merge. Idempotent, keyed by `place`.
     Adopted { place: u64, from: ShardId, root: Option<[u8; 32]>, tail: AdoptedTail },
-    /// Stage 2: home is about to create `shard`'s own database `database`.
+    /// Stage 2: home is about to create `shard`'s own database `database`. The first `Prepare` of a database is its first
+    /// split's: from it on every write and stage registers the units it lands (SHARD-v2 §5.1 K3), for good, and home's
+    /// registration scan runs before the first `Place` appends.
     Prepare { shard: ShardId, database: Uuid },
     /// Above this record's version, `shard`'s versions are in its own database `database`.
     Stream { shard: ShardId, database: Uuid },
@@ -254,9 +245,6 @@ pub enum ShardRecord {
     /// has its entry written, so the fold forgets them and the record bounds the map it folds into. Idempotent, keyed by `v`;
     /// it gates no grant.
     ScopedGrant { v: u64, coordinator: ShardId, participants: Vec<ShardId>, scope: ScopedErase, marked: u64 },
-    /// SHARD-v2 §5.1 §6: home's global record of the database's switch-over stage. Every shard folds it before it decides
-    /// above it: from `Registering` on every write registers (K3); from `Scoped` on an erase by unit is a scoped `Xact`.
-    ScopeSwitch { stage: ScopeStage },
 }
 
 impl ShardRecord {
@@ -272,7 +260,6 @@ impl ShardRecord {
             Self::Adoption { .. } => "Adoption",
             Self::Reservation { .. } => "Reservation",
             Self::ScopedGrant { .. } => "ScopedGrant",
-            Self::ScopeSwitch { .. } => "ScopeSwitch",
         }
     }
 
@@ -281,7 +268,7 @@ impl ShardRecord {
     pub fn scope(&self) -> RecordScope {
         match self {
             Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } | Self::Adoption { .. } | Self::Reservation { .. }
-            | Self::ScopedGrant { .. } | Self::ScopeSwitch { .. } => RecordScope::Global,
+            | Self::ScopedGrant { .. } => RecordScope::Global,
             Self::Xact { .. } | Self::Copy { .. } | Self::Adopted { .. } => RecordScope::Stream,
         }
     }

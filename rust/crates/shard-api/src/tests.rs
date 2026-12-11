@@ -416,18 +416,20 @@ fn a_scope_job_and_its_report_survive_the_wire() {
     use rtdb_shard::{JobsReport, ScopeJobDue};
     let database = uuid::Uuid::from_bytes([4; 16]);
     let jobs = [
-        ScopeJobDue::backfill(ShardId(2), 7, database), ScopeJobDue::freeze_clear(ShardId(3), 8, database),
+        ScopeJobDue::freeze_clear(ShardId(2), 7, database), ScopeJobDue::freeze_clear(ShardId(3), 8, database),
         ScopeJobDue::compaction(ShardId(2), 9, database, 41),
     ];
     assert_eq!(codec::scope_jobs_from(&codec::scope_jobs(&jobs)).unwrap(), jobs.to_vec());
     let report = JobsReport {
-        registered: 3, files: 2, deferred: 1, cleared: 4, compacted: 5, switched: true, waiting: true, until: Some(Timestamp(99)), elsewhere: false,
+        cleared: 4, compacted: 5, waiting: true, until: Some(Timestamp(99)), elsewhere: false,
     };
     let back = codec::scope_reports_from(&codec::scope_reports(&[(jobs[2], report.clone())])).unwrap();
     assert_eq!(back, vec![(jobs[2], report)]);
-    let mut unknown = codec::scope_job(&jobs[0]);
-    unknown.job = 4;
-    assert_eq!(codec::scope_job_from(&unknown).unwrap_err().kind, errors::MALFORMED.kind);
+    for retired in [1, 4] {
+        let mut unknown = codec::scope_job(&jobs[0]);
+        unknown.job = retired;
+        assert_eq!(codec::scope_job_from(&unknown).unwrap_err().kind, errors::MALFORMED.kind, "job {retired} is no job");
+    }
     let mut orphan = codec::scope_reports(&[(jobs[0], JobsReport::default())]);
     orphan[0].job = None;
     assert_eq!(codec::scope_reports_from(&orphan).unwrap_err().kind, errors::MALFORMED.kind);

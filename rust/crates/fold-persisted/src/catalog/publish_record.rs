@@ -357,7 +357,7 @@ impl publication::DerivedFile {
 
     /// The derived file naming a trie's exact unit set (SHARD-v2 §5.1 K11): the fingerprints of every unit its rows are
     /// attached to, in the wire form of [`super::UnitSet`], stored as the sealed object `object`. A flush or compaction writes
-    /// it with the file; the switch-over scan adds it to files that predate it.
+    /// it with the file, and nothing else does.
     pub fn unit_set(object: publication::PhysicalObject, units: u64) -> Result<Self> {
         let length = object.length.and_then(|length| i64::try_from(length).ok()).ok_or_else(|| missing("unit set object length"))?;
         object.check_seal()?;
@@ -376,8 +376,7 @@ impl publication::DerivedFile {
         })
     }
 
-    /// Whether this is a trie's unit set, which no reader of derived files interprets and which a stale erase does not refuse:
-    /// a set built over rows an erase has reached holds their units still, a superset of what is left.
+    /// Whether this is a trie's unit set, which no reader of derived files interprets: written with its file, never derived.
     pub fn is_unit_set(&self) -> bool {
         self.metadata.as_ref().is_some_and(|record| record.kind.as_deref() == Some(super::UNIT_SET_KIND))
     }
@@ -521,6 +520,11 @@ impl TryFrom<proto::Publication> for PublishRecord {
             && publication.drop_markers_below.is_none() && publication.absorbs_erase.is_none() && publication.horizon.is_none())
         {
             return Err(invalid_publication("A derived publication has inputs, a tail, outputs or a data rewrite field"));
+        }
+        // A file's unit set is written with the file by its flush or compaction (SHARD-v2 §5.1 K11): no file predates the sets,
+        // so none is ever added to a live file by a derived publication.
+        if derivations.iter().flat_map(Derivation::artefacts).any(|(_, file)| file.is_unit_set()) {
+            return Err(invalid_publication("A unit set is written with its file, never by a derived publication"));
         }
         let mut tries = std::collections::BTreeSet::new();
         if let Some(derivation) = derivations.iter().find(|derivation| !tries.insert(derivation.trie)) {
@@ -871,6 +875,11 @@ mod tests {
         assert!(PublishRecord::try_from(proto::Publication { inputs: vec![name(1).into()], ..wire.clone() }).is_err());
         assert!(derived_publication(table, Version(6), vec![(name(7), vec![derived_file(40)]), (name(7), vec![derived_file(41)])]).is_err());
         assert!(derived_publication(table, Version(6), vec![(name(7), vec![])]).is_err());
+        let set = publication::DerivedFile::unit_set(publication::PhysicalObject {
+            name: Some(name(9).into()), sha256: Some(vec![1; 32]), length: Some(8), ..Default::default()
+        }, 2).unwrap();
+        assert!(derived_publication(table, Version(6), vec![(name(7), vec![set])]).is_err(),
+            "a unit set is written with its file, never derived (SHARD-v2 §5.1 K11)");
         let mut unnamed = derived_file(40);
         unnamed.object.as_mut().unwrap().name = None;
         assert!(derived_publication(table, Version(6), vec![(name(7), vec![unnamed])]).is_err());

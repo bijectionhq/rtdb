@@ -5,7 +5,7 @@ use rtdb_value::error::Result;
 
 use super::{Kind, invalid};
 use crate::log_record::shard::{
-    AdoptedTail, CopyKind, LastGrant, MarkGrant, PlaceRange, ReservationEvent, ScopeStage, ScopedErase, Share, ShardId, ShardRecord,
+    AdoptedTail, CopyKind, LastGrant, MarkGrant, PlaceRange, ReservationEvent, ScopedErase, Share, ShardId, ShardRecord,
     XactOutcome,
 };
 
@@ -27,8 +27,8 @@ pub(super) struct Xact {
     #[prost(uint32, tag = "5")]
     coordinator: u32,
     /// SHARD-v2 §5.1, R56, additive: the erase by unit a scoped `Xact` carries. Absent from every other `Xact`, whose bytes
-    /// are unchanged; a reader that predates it reads a scoped `Xact` as unscoped, and no such reader runs a database that
-    /// switched to the scoped erase (§6).
+    /// are unchanged; a reader that predates it reads a scoped `Xact` as unscoped, and no such reader runs a placed database,
+    /// which is scoped from its first `Place`.
     #[prost(message, optional, tag = "6")]
     scoped: Option<WireScoped>,
 }
@@ -62,15 +62,6 @@ pub(super) struct ScopedGrant {
     marked: u64,
 }
 
-const REGISTERING: u32 = 1;
-const SCOPED: u32 = 2;
-
-/// SHARD-v2 §5.1 §6: home's record of the database's switch-over stage.
-#[derive(Message)]
-pub(super) struct ScopeSwitch {
-    #[prost(uint32, tag = "1")]
-    stage: u32,
-}
 
 #[derive(Message)]
 struct WireShare {
@@ -293,9 +284,6 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
             v: *v, coordinator: coordinator.0, participants: participants.iter().map(|shard| shard.0).collect(),
             scope: Some(wire_scoped(scope)), marked: *marked,
         }),
-        ShardRecord::ScopeSwitch { stage } => Kind::ScopeSwitch(ScopeSwitch {
-            stage: match stage { ScopeStage::Registering => REGISTERING, ScopeStage::Scoped => SCOPED },
-        }),
         ShardRecord::Copy { v, kind } => Kind::XactCopy(XactCopy {
             v: *v,
             copy: Some(match kind {
@@ -401,15 +389,6 @@ pub(super) fn scoped_grant(grant: ScopedGrant) -> Result<ShardRecord> {
     }
     let scope = scoped_erase(grant.scope.ok_or_else(|| invalid("A scoped grant carries its scope"))?)?;
     Ok(ShardRecord::ScopedGrant { v: grant.v, coordinator: ShardId(grant.coordinator), participants, scope, marked: grant.marked })
-}
-
-pub(super) fn scope_switch(switch: ScopeSwitch) -> Result<ShardRecord> {
-    let stage = match switch.stage {
-        REGISTERING => ScopeStage::Registering,
-        SCOPED => ScopeStage::Scoped,
-        _ => return Err(invalid("A scope switch registers or scopes")),
-    };
-    Ok(ShardRecord::ScopeSwitch { stage })
 }
 
 fn transaction(bytes: Vec<u8>) -> Result<[u8; 32]> {

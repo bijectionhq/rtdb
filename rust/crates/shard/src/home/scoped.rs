@@ -13,7 +13,7 @@
 //!   at or below it is decided ([`Home::await_scoped_owed`]), writes each committed one's entry, raises the mark past it, and
 //!   tells home ([`Home::scoped_marked`]); the acknowledgement of an erase waits for it.
 //!
-//! Nothing here runs at N = 1, where no home runs, or in a database that has not switched to the scoped erase.
+//! Nothing here runs at N = 1, where no home runs, or in a database never placed, which is not scoped yet.
 
 use std::{collections::BTreeSet, sync::Arc};
 

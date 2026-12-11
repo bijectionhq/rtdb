@@ -1,47 +1,40 @@
-//! The switch-over scan's read of one older file (SHARD-v2 §5.1 §6 step 2, R56).
+//! The first split's registration scan's read of one of home's files (SHARD-v2 §5.1 K3, X12, R56).
 //!
-//! A database that switches to the scoped erase registers every unit its writes land from `ScopeSwitch{Registering}` on (K3),
-//! and every flush and compaction after it writes the fingerprint set of the units its rows hold (K11). The files written before
-//! that carry neither: this reads one of them and answers the (unit, cell) pairs its rows attach, which the scan registers at the
-//! units' anchors with the owner's markers, and the set of units its rows hold, which the scan writes as the file's sidecar
-//! ([`rtdb_fold_persisted::catalog::unit_set_sidecar`]).
+//! A database never placed registers no unit (N = 1). At its first split, between the first `Prepare`, which turns registration
+//! on, and the first `Place`, home's scan reads each file its head lists and registers the (unit, cell) pairs its rows attach at
+//! the units' anchors with home's markers. This reads one file and answers those pairs.
 //!
 //! The read is idempotent and keeps no state: a scan that stopped is run again over the same files, and what it registered
-//! already is marked at its owner and is left as it is.
+//! already is marked at home and is left as it is.
 
 use std::{collections::BTreeSet, sync::Arc};
 
 use arrow_array::RecordBatch;
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::{catalog::{UnitSet, event_units}, io::{open_input, read_page}};
+use rtdb_fold_persisted::{catalog::event_units, io::{open_input, read_page}};
 use rtdb_format::{batch::EventBatch, event::PageEvent};
 use rtdb_store::{ExpectedObject, ObjectRead};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{cell::Cell, error::Result, time::EventOp};
 
-/// What a file's rows attach: each unit and the cell of the row it is attached to, and the set of the units alone.
+/// What a file's rows attach: each unit and the cell of the row it is attached to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileAttachments {
     /// Each (digest of a unit, cell of a row attached to it), where the row's cell is `Cell::Home` for a row of a table no
     /// placement places and otherwise the cell its iid names.
     pub attaches: BTreeSet<([u8; 32], Cell)>,
-    /// The fingerprints of the units the rows hold: the sidecar the file is written without.
-    pub units: UnitSet,
 }
 
 impl FileAttachments {
     /// Observes `events`, the events of one page of a file of a table that is `placed` by its keys' place or is not.
     pub fn observe(&mut self, events: &[PageEvent], placed: bool, memory: &Arc<MemoryBudget>) -> Result<()> {
-        let mut fingerprints: BTreeSet<u64> = self.units.iter().collect();
         for event in events.iter().filter(|event| event.op == EventOp::Put) {
             let cell = if placed { Cell::At(event.iid.cell()) } else { Cell::Home };
             for unit in event_units(event, memory)? {
-                fingerprints.insert(rtdb_fold_persisted::catalog::unit_fingerprint(&unit.0));
                 self.attaches.insert((unit.0, cell));
             }
         }
-        self.units = UnitSet::of(fingerprints);
         Ok(())
     }
 
@@ -96,8 +89,8 @@ mod tests {
         build_event_batch(rows, Some(fields), None).unwrap()
     }
 
-    /// SHARD-v2 §5.1 §6 step 2: the scan reads each put's units at the cell of its row, skips a delete, and the set holds each
-    /// unit once, so a re-run over the same page changes nothing.
+    /// SHARD-v2 §5.1 X12: the first split's scan reads each put's units at the cell of its row, skips a delete, and holds each
+    /// pair once, so a re-run over the same page changes nothing.
     #[test]
     fn a_page_s_puts_attach_their_units_at_their_rows_cells_and_a_rerun_changes_nothing() {
         let (first, second) = ([0x40, 0, 0, 1, 0, 0, 0, 2, 9, 9, 9, 9, 9, 9, 9, 9], [0x80, 0, 0, 1, 0, 0, 0, 3, 8, 8, 8, 8, 8, 8, 8, 8]);
@@ -110,7 +103,6 @@ mod tests {
         let digest = |unit: &[u8]| UnitDigest::of(unit).0;
         let (cell_a, cell_b) = (Cell::At(Iid(first).cell()), Cell::At(Iid(second).cell()));
         assert_eq!(found.attaches, BTreeSet::from([(digest(b"a"), cell_a), (digest(b"shared"), cell_a), (digest(b"shared"), cell_b)]));
-        assert_eq!(found.units, UnitSet::of_units([UnitDigest::of(b"a"), UnitDigest::of(b"shared")]));
         let once = found.clone();
         found.observe_page(&page(&rows), true, &memory).unwrap();
         assert_eq!(found, once, "the same page observed twice");

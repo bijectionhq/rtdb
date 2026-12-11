@@ -399,8 +399,34 @@ entity BoundRowsAtCut {
 -- An attach reads the anchor path at the decision's predecessor and is refused Erased under a closure and retryably (unit-erasing) under a freeze.
 -- A single shard's attach at another shard's anchor stages nothing and runs again as an Xact with that anchor's owner.
 -- A Place carries the anchors of the cells it moves, every marker of a place it meets and every closure the giver folded, before the Adopted (K13).
--- Inert at N = 1 and before the database's ScopeSwitch{Registering}.
+-- Inert in a database never placed (N = 1), whose frames stay byte-identical (§9).
 -- Rust: tx Candidate::{register_units, attachable}, fold-persisted history::unit_scope, the shard writer's attaches_elsewhere and adoption carry_scopes; the shell is scoped-erase.
+
+-- SHARD-v2 §5.1 (R56) K1, K3, X12: every database is scoped from its first Place; there is no switch-over and no unscoped mode of a placed database.
+-- A database never placed registers no unit and its erase by unit is home's own, as at N = 1.
+-- Its first split's Prepare turns registration on (Registration Scanning): from it on every write and stage registers the units it lands.
+-- Home's writer, at rest, then flushes every row below the Prepare into its files and registers, with home's markers, every (unit, place) its files and open staged parts attach (the first split's registration scan).
+-- Each batch the scan registers is one durable record, so a crash in the middle leaves the database prepared and unplaced, and the repeated split scans again and registers only what is not marked.
+-- The first Place appends only once the scan covered every file and staged part (Registration Placed): from it on an erase by unit is a scoped Xact (K1). No erase plans a scoped Xact while the scan runs.
+-- The state is one-way: a database merged back to one shard keeps registering and scoping, so §9's N = 1 bytes rule applies only to a database never placed.
+-- The scan reads home's head: its catalog lists every version within retention, current and historical. A version only a pinned cut, a read lease, a follower or a cursor still serves from a superseded file needs no registration: Fam names the places a unit's rows can still be written or published into, and a write or stage of the unit into any place attaches first (K3), which a closed unit refuses; that version is masked by the erase ledger on every read, and K11 reads every file by its fingerprint set whether or not its unit was registered.
+-- Cost: one scan of home's files and staged parts, once, at the database's first split; never again, at a later split, a merge or a failover.
+-- Rust: fold-persisted history::unit_scope::Registration and ShardPlacement::fold_record (Prepare, Place), shard writer::first_split (register_first_split, HomeFiles, FirstSplitFiles), Sharded::register_before_first_place in split and split_to_node, tx AnchorCommit::FirstSplitScan, maintenance::unit_backfill::scan_file; the shell is first-split.
+invariant AFirstPlaceFollowsHomesRegistrationScan {
+    for split in FirstSplitAtCut:
+        split.placed_before_scan_complete = 0
+        split.rows_before_prepare_unregistered = 0
+        split.scoped_erases_before_place = 0
+        split.unregistered_after_placed = 0
+}
+
+entity FirstSplitAtCut {
+    cut: history/Cut
+    placed_before_scan_complete: Integer
+    rows_before_prepare_unregistered: Integer
+    scoped_erases_before_place: Integer
+    unregistered_after_placed: Integer
+}
 invariant RegisteredPlacesHoldEveryRowOfTheUnit {
     for family in UnitFamilyAtCut:
         family.places_with_rows_unregistered = 0
@@ -413,7 +439,7 @@ entity UnitFamilyAtCut {
     markers_without_registration: Integer
 }
 
--- SHARD-v2 §5.1 (R56) K1, K4-K8, K12, X11, X18: in a database that switched to the scoped erase, an erase by unit, and a fork member's resolution of one, leave the gating list.
+-- SHARD-v2 §5.1 (R56) K1, K4-K8, K12, X11, X18: in a placed database, scoped from its first Place, an erase by unit, and a fork member's resolution of one, leave the gating list.
 -- An erase by unit is one Xact scoped to the owners of its units' family: its coordinator freezes each unit's anchor under its plan (Erasing{U, plan}), reads the family's registered places after the freeze, and asks a grant naming every owner of them and of the anchors.
 -- Home grants it once no Place is pending, holding exactly those owners, and makes ScopedGrant{v, P, scope} durable before any hold or the grant reply; a grant it cannot make durable is voided.
 -- The decision refuses, retryably, a unit whose freeze no longer stands at v - 1, and closes each anchor; every participant's share carries the units' closure, which its copy folds at v with its writes.
@@ -451,21 +477,18 @@ entity ShardAppendAtCut {
     decisions_over_refused_kept: Integer
 }
 
--- SHARD-v2 §5.1 (R56) K4, §2, §6: a shard's anchor table stays honest by three jobs run at the anchor's current owner.
--- The switch-over scan registers (unit, place) with the owner's marker for every row of the retained history and the staged parts that predates the registration, and writes the fingerprint-set sidecar of each older file after its rows registered; it is restartable and idempotent, and home appends Scoped (the switch-over's Migrated) only once every shard's scan is durable.
+-- SHARD-v2 §5.1 (R56) K4, §2: a shard's anchor table stays honest by two jobs run at the anchor's current owner.
 -- A freeze whose coordinator died is cleared by Clear{plan} once slot_window_max (X8) passed, only by the anchor's current owner, only for the named plan and only while the unit is open.
 -- Once a closed unit's purge receipt landed its anchor is reduced to {digest, closed, plan history} in the live row and every retained version; a fork member compacts its inherited reference after its own purge.
--- Rust: shard writer::scope_jobs (ScopeJobs, run_scope_job, arm_backfills, arm_freeze_clears, backfill_scope, clear_stale_freezes, compact_purged, migrate_scope), writer due::ScopeJobDue (each job is a due of the issuer targeted at its owner, never a lane clock), tx AnchorCommit::{Backfill, Clear, Compact}, maintenance::unit_backfill, UnitScopes::{tombstones, compacted}; the shell is scoped-erase.
+-- Rust: shard writer::scope_jobs (ScopeJobs, run_scope_job, arm_freeze_clears, clear_stale_freezes, compact_purged), writer due::ScopeJobDue (each job is a due of the issuer targeted at its owner, never a lane clock), tx AnchorCommit::{Clear, Compact}, UnitScopes::{tombstones, compacted}; the shell is scoped-erase.
 invariant AnAnchorIsKeptHonestByItsOwner {
     for anchor in AnchorAtCut:
         anchor.stale_freezes_left_past_x8 = 0
         anchor.purged_places_kept = 0
-        anchor.unmarked_rows_after_scan = 0
 }
 
 entity AnchorAtCut {
     cut: history/Cut
     stale_freezes_left_past_x8: Integer
     purged_places_kept: Integer
-    unmarked_rows_after_scan: Integer
 }

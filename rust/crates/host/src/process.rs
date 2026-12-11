@@ -708,9 +708,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     }
     let shard_buffers = databases.opener().buffers();
     // The grounds a seat on this node runs its own owners' scoped-erase jobs over, as the agent's due work runs home's (SHARD-v2
-    // §5.1 R56): the files of a scan read through the node's store, whether every owner scanned read from the pool's due registers.
+    // §5.1 R56): the retained anchor tables read and rewritten through the node's store.
     let seat_scope_grounds: Arc<dyn rtdb_cell::due_runner::ScopeGrounds> = Arc::new(rtdb_cell::due_runner::NodeScopeGrounds::new(
-        databases.opener().units().clone(), Arc::clone(&databases.opener().settings().memory), settings.registers.clone(), pool.clone(),
+        databases.opener().units().clone(), Arc::clone(&databases.opener().settings().memory),
     ));
     let source_dues = Arc::new(crate::resources::SourceDues(Arc::clone(&settings.sources)));
     let read_clock = Arc::clone(effects.monotonic());

@@ -19,11 +19,16 @@
 //!   anchor's owner clears it after `slot_window_max` (X8); an attach at or above it is refused, and each anchor holds at
 //!   most one plan.
 //!
-//! A database of one shard registers nothing: it folds no anchor and no marker, and encodes no byte of either.
+//! - **Registration's start (R56).** A database registers from its first split on: the first `Prepare` turns registration on,
+//!   home's registration scan registers the rows and staged parts written before it, and only then the first `Place` appends,
+//!   from which an erase by unit is a scoped `Xact` ([`Registration`]). The state is one-way: a database merged back to one
+//!   shard keeps registering and scoping.
+//!
+//! A database never placed (N = 1) registers nothing: it folds no anchor and no marker, and encodes no byte of either.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::log_record::shard::{ScopeStage, ScopedErase, ShardId};
+use rtdb_format::log_record::shard::{ScopedErase, ShardId};
 use rtdb_value::{cell::Cell, error::{Anomaly, Result}, id::Place};
 use serde::{Deserialize, Serialize};
 
@@ -242,14 +247,39 @@ impl CarriedScopes {
     pub fn is_empty(&self) -> bool { self.anchors.is_empty() && self.markers.is_empty() && self.closures.is_empty() }
 }
 
-/// A shard's unit scopes (SHARD-v2 §5.1 §2): the switch-over stage every shard folds from home's `ScopeSwitch`, the anchor
-/// table rows whose cells it owns, and the markers of the units it wrote into each place. Home also holds the scoped grants
-/// its log records and whose entries it owes.
+/// Where a database stands in registering its units (SHARD-v2 §5.1 K1, K3, R56), one way: it never goes back, not even when the
+/// database is merged back to one shard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Registration {
+    /// Never placed: no write registers, and an erase by unit is home's own (N = 1, §9).
+    #[default]
+    Never,
+    /// The first split's `Prepare` folded: every write and stage registers the units it lands (K3) while home's registration
+    /// scan covers what was written before, and an erase by unit is still home's own.
+    Scanning,
+    /// The first `Place` folded, after the scan completed: an erase by unit is a scoped `Xact` (K1).
+    Placed,
+}
+
+impl Registration {
+    /// The snapshot's code of it: none for `Never`, so a database never placed encodes no byte of it.
+    pub(crate) fn code(self) -> Option<u32> {
+        match self { Self::Never => None, Self::Scanning => Some(1), Self::Placed => Some(2) }
+    }
+
+    /// The registration a snapshot's code names.
+    pub(crate) fn of_code(code: Option<u32>) -> Option<Self> {
+        match code { None => Some(Self::Never), Some(1) => Some(Self::Scanning), Some(2) => Some(Self::Placed), Some(_) => None }
+    }
+}
+
+/// A shard's unit scopes (SHARD-v2 §5.1 §2): where the database stands in registering, which every shard folds from home's
+/// `Prepare` and `Place`, the anchor table rows whose cells it owns, and the markers of the units it wrote into each place.
+/// Home also holds the scoped grants its log records and whose entries it owes.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnitScopes {
-    /// The switch-over stage: 0 gated, 1 registering, 2 scoped.
     #[serde(default)]
-    stage: u8,
+    registration: Registration,
     #[serde(default)]
     anchors: BTreeMap<[u8; 32], UnitAnchor>,
     #[serde(default)]
@@ -259,27 +289,20 @@ pub struct UnitScopes {
 }
 
 impl UnitScopes {
-    pub fn is_empty(&self) -> bool { self.stage == 0 && self.anchors.is_empty() && self.markers.is_empty() && self.grants.is_empty() }
+    pub fn is_empty(&self) -> bool { self.registration == Registration::Never && self.anchors.is_empty() && self.markers.is_empty() && self.grants.is_empty() }
 
-    pub fn stage(&self) -> Option<ScopeStage> {
-        match self.stage {
-            1 => Some(ScopeStage::Registering),
-            2 => Some(ScopeStage::Scoped),
-            _ => None,
-        }
-    }
+    pub fn registration(&self) -> Registration { self.registration }
 
-    /// Whether every write and stage registers the units it lands (K3): from `Registering` on.
-    pub fn registers(&self) -> bool { self.stage >= 1 }
+    /// Whether every write and stage registers the units it lands (K3): from the first split's `Prepare` on.
+    pub fn registers(&self) -> bool { self.registration >= Registration::Scanning }
 
-    /// Whether an erase by unit is a scoped `Xact` (K1): from `Scoped` on.
-    pub fn scoped(&self) -> bool { self.stage >= 2 }
+    /// Whether an erase by unit is a scoped `Xact` (K1): from the first `Place` on.
+    pub fn scoped(&self) -> bool { self.registration >= Registration::Placed }
 
-    /// The stage `stage` folded: a stage never goes back, so a switch folded twice, or an older one after a newer, changes
-    /// nothing.
-    pub fn switched(&self, stage: ScopeStage) -> Self {
-        let code = match stage { ScopeStage::Registering => 1, ScopeStage::Scoped => 2 };
-        Self { stage: self.stage.max(code), ..self.clone() }
+    /// `registration` folded: it never goes back, so a `Prepare` folded after the first `Place`, or either folded twice,
+    /// changes nothing.
+    pub fn registered(&self, registration: Registration) -> Self {
+        Self { registration: self.registration.max(registration), ..self.clone() }
     }
 
     pub fn anchor(&self, unit: &[u8; 32]) -> Option<&UnitAnchor> { self.anchors.get(unit) }
@@ -374,13 +397,11 @@ impl UnitScopes {
     }
 
     pub(crate) fn from_parts(
-        stage: u8, anchors: BTreeMap<[u8; 32], UnitAnchor>, markers: BTreeSet<([u8; 32], Place)>,
+        registration: Registration, anchors: BTreeMap<[u8; 32], UnitAnchor>, markers: BTreeSet<([u8; 32], Place)>,
         grants: BTreeMap<u64, ScopedGrantEntry>,
     ) -> Self {
-        Self { stage, anchors, markers, grants }
+        Self { registration, anchors, markers, grants }
     }
-
-    pub(crate) fn stage_code(&self) -> u8 { self.stage }
 }
 
 #[cfg(test)]
@@ -476,14 +497,19 @@ mod tests {
     }
 
     #[test]
-    fn a_stage_never_goes_back_and_registration_precedes_the_scoped_erase() {
-        let gated = UnitScopes::default();
-        assert!(!gated.registers() && !gated.scoped() && gated.is_empty());
-        let registering = gated.switched(ScopeStage::Registering);
-        assert!(registering.registers() && !registering.scoped());
-        let scoped = registering.switched(ScopeStage::Scoped);
-        assert!(scoped.registers() && scoped.scoped());
-        assert_eq!(scoped.switched(ScopeStage::Registering), scoped);
+    fn registration_never_goes_back_and_precedes_the_scoped_erase() {
+        let never = UnitScopes::default();
+        assert!(!never.registers() && !never.scoped() && never.is_empty());
+        let scanning = never.registered(Registration::Scanning);
+        assert!(scanning.registers() && !scanning.scoped(), "the first split's scan runs while erases stay home's own");
+        let placed = scanning.registered(Registration::Placed);
+        assert!(placed.registers() && placed.scoped());
+        assert_eq!(placed.registered(Registration::Scanning), placed, "a later split's Prepare changes nothing");
+        assert_eq!(placed.registered(Registration::Never), placed, "registration is one-way");
+        for registration in [Registration::Never, Registration::Scanning, Registration::Placed] {
+            assert_eq!(Registration::of_code(registration.code()), Some(registration));
+        }
+        assert_eq!(Registration::of_code(Some(3)), None);
     }
 
     #[test]

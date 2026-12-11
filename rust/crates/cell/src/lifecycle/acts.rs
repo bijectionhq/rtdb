@@ -10,7 +10,7 @@
 //! 4. Exact report (ALWAYS before returning the outcome so it precedes the request's receipt)
 //! 5. Hygiene steps (propagating all read errors; I05-07, I05-08).
 
-use super::shard_topology::{ScopeSwitchProgress, ShardSplit};
+use super::shard_topology::ShardSplit;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -248,9 +248,6 @@ pub trait HeadAuthority: Send + Sync {
     /// Merges the shard `shard` of `db` back into home on the writer this node holds, answering the version of the `Place`
     /// that gave its places back; asked again after it ran, it answers the same.
     async fn merge_shard(&self, db: Db, shard: u32) -> Result<u64>;
-    /// The operator's switch-over of `db` to the scoped erase on the writer this node holds (SHARD-v2 §5.1 §6, R56): idempotent,
-    /// it answers where the switch-over stands; asked again, it appends nothing.
-    async fn switch_scope(&self, db: Db) -> Result<ScopeSwitchProgress>;
     /// Records `bind` as the writer's own `BindSource` on the writer this node holds of `db`, answering the
     /// position of the record that bound it. A [`WriterSeat::Serving`] writer starts supervising the source; a
     /// [`WriterSeat::Transient`] one only records it, and the park's report carries its watch.
@@ -786,11 +783,6 @@ mod tests {
         async fn merge_shard(&self, _db: Db, shard: u32) -> Result<u64> {
             self.events.lock().push(format!("merge:{shard}"));
             Ok(12)
-        }
-
-        async fn switch_scope(&self, _db: Db) -> Result<ScopeSwitchProgress> {
-            self.events.lock().push("switch-scope".into());
-            Ok(ScopeSwitchProgress { scoped: false, registering_at: Some(14), scanning: vec![2] })
         }
 
         async fn bind_source(&self, _db: Db, bind: BindSource, seat: WriterSeat) -> Result<u64> {
@@ -1640,12 +1632,6 @@ mod tests {
 
         let points = acts.restore_points(db).await.unwrap();
         assert_eq!(points.restorable.through_micros, 9);
-
-        // SHARD-v2 §5.1 §6 (R56): the operator's switch-over runs on the writer and answers where it stands.
-        trace.events.lock().clear();
-        let switched = acts.act(LifecycleAct::SwitchScope { name: name("orders"), db }).await.unwrap();
-        assert_eq!(switched, LifecycleOutcome::ScopeSwitched { database: db, scoped: false, registering_at: Some(14), scanning: vec![2] });
-        assert!(trace.events.lock().contains(&"switch-scope".to_string()));
     }
 
     #[tokio::test]

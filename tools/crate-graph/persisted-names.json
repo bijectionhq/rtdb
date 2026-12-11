@@ -207,10 +207,11 @@
   "rtdb.fold.ShardPlacementSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "ShardPlacement",
-   "schema_id": "proto:10133c72280ee066de24c5d47c78c31aa69ac7fbbb45421854e592867da1233c",
+   "schema_id": "proto:ecbc9023e6161498af3fbb937f9ff356b5c56153619cc84694963c6c18df5390",
    "ancestors": [
     "expr:PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID",
-    "expr:PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID"
+    "expr:PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID",
+    "expr:UNNAMED_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID"
    ],
    "proto_scope": "rtdb.fold.ShardPlacementSnapshot"
   },
@@ -1561,6 +1562,7 @@
    "rtdb.shard/deadline-holder-unadopted",
    "rtdb.shard/dispose-head-moved",
    "rtdb.shard/exact-root-missing",
+   "rtdb.shard/first-split-unscanned",
    "rtdb.shard/floor-unacked",
    "rtdb.shard/fork-unflushed",
    "rtdb.shard/fresh-behind",
@@ -2303,7 +2305,6 @@
    "Kind#58=message",
    "Kind#59=message",
    "Kind#60=message",
-   "Kind#61=message",
    "Mark#1=uint64",
    "Mark#2=uint64",
    "Mark#3=int64",
@@ -2375,7 +2376,6 @@
    "Reservation#5=oneof=\"WireReservation\"",
    "Resume#1=message,optional",
    "Resume#2=message,optional",
-   "ScopeSwitch#1=uint32",
    "ScopedGrant#1=uint64",
    "ScopedGrant#2=uint32",
    "ScopedGrant#3=uint32,repeated",
@@ -4512,10 +4512,10 @@
    "rtdb.fold.ShardPlacementSnapshot.markers=18",
    "rtdb.fold.ShardPlacementSnapshot.prepared=5",
    "rtdb.fold.ShardPlacementSnapshot.ranges=2",
+   "rtdb.fold.ShardPlacementSnapshot.registration=16",
    "rtdb.fold.ShardPlacementSnapshot.reservation_redemptions=20",
    "rtdb.fold.ShardPlacementSnapshot.reservations=15",
    "rtdb.fold.ShardPlacementSnapshot.retired=12",
-   "rtdb.fold.ShardPlacementSnapshot.scope_stage=16",
    "rtdb.fold.ShardPlacementSnapshot.scoped_grants=19",
    "rtdb.fold.ShardPlacementSnapshot.seats=11",
    "rtdb.fold.ShardPlacementSnapshot.streams=4",
@@ -4999,11 +4999,7 @@
    "rtdb.shard.v1.ScopeJob.placed=3",
    "rtdb.shard.v1.ScopeJobReport.cleared=5",
    "rtdb.shard.v1.ScopeJobReport.compacted=6",
-   "rtdb.shard.v1.ScopeJobReport.deferred=4",
-   "rtdb.shard.v1.ScopeJobReport.files=3",
    "rtdb.shard.v1.ScopeJobReport.job=1",
-   "rtdb.shard.v1.ScopeJobReport.registered=2",
-   "rtdb.shard.v1.ScopeJobReport.switched=7",
    "rtdb.shard.v1.ScopeJobReport.until_micros=9",
    "rtdb.shard.v1.ScopeJobReport.waiting=8",
    "rtdb.shard.v1.ScopeWorkReply.error=15",
@@ -8546,7 +8542,6 @@
    "LifecycleAct::SealTerminal",
    "LifecycleAct::SplitShard",
    "LifecycleAct::Suspend",
-   "LifecycleAct::SwitchScope",
    "LifecycleAct::UnbindSource",
    "LifecycleOutcome::CensusRegisterEdited",
    "LifecycleOutcome::Created",
@@ -8563,7 +8558,6 @@
    "LifecycleOutcome::Refused",
    "LifecycleOutcome::Restored",
    "LifecycleOutcome::Resumed",
-   "LifecycleOutcome::ScopeSwitched",
    "LifecycleOutcome::ShardMerged",
    "LifecycleOutcome::ShardSplit",
    "LifecycleOutcome::SourceBound",
@@ -8728,7 +8722,6 @@
    "OwedAfterErase::KeptTotals",
    "OwedAfterErase::OwnerFence",
    "OwedAfterErase::RouterRetirement",
-   "OwedScope::Backfill",
    "OwedScope::Compaction",
    "OwedScope::FreezeClear",
    "OwnedBindingState::Halted",
@@ -8890,6 +8883,9 @@
    "RefusalCode::unmapped_type",
    "RefusalPolicy::halt",
    "RefusalPolicy::quarantine",
+   "Registration::Never",
+   "Registration::Placed",
+   "Registration::Scanning",
    "RegistryAuth::basic",
    "RegistryAuth::none",
    "RegistryAuth::o_auth_bearer",
@@ -8935,7 +8931,6 @@
    "Reply::restore_points",
    "Reply::restored",
    "Reply::routed",
-   "Reply::scope_switch",
    "Reply::split",
    "ReportStage::Cover",
    "ReportStage::Sealed",
@@ -8972,7 +8967,6 @@
    "Request::route",
    "Request::set_history_window",
    "Request::split",
-   "Request::switch_scope",
    "Resolved::Aggregate",
    "Resolved::Scalar",
    "Resolved::Table",
@@ -12909,6 +12903,19 @@
     "serde.variant RetiredPurpose::ResolveFamily"
    ],
    "reason": "SHARD-v2 R53: the family wake is deleted outright, a hard cutover. DueKind::resolve_family (the serialized timer kind name) and the decode-only RetiredPurpose::ResolveFamily shim are removed; the names stay reserved and are never reused, and a pre-cutover item or report naming them no longer parses."
+  },
+  {
+   "names": [
+    "prost.tag Kind#61=message",
+    "prost.tag ScopeSwitch#1=uint32",
+    "proto.field rtdb.fold.ShardPlacementSnapshot.scope_stage=16",
+    "serde.variant LifecycleAct::SwitchScope",
+    "serde.variant LifecycleOutcome::ScopeSwitched",
+    "serde.variant OwedScope::Backfill",
+    "serde.variant Reply::scope_switch",
+    "serde.variant Request::switch_scope"
+   ],
+   "reason": "SHARD-v2 \u00a75.1 R56: every placed database is scoped from its first Place; ScopeSwitch (log tag 61), its stages, the scope_stage snapshot field (16, now registration: scanning from the first Prepare, placed from the first Place), the switch-scope verb and the Backfill scope job are deleted (hard cutover, no production data)"
   }
  ]
 }

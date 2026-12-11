@@ -537,7 +537,9 @@ impl Sharded {
 
     /// Splits `places`, which `giver` owns, off to the new shard `receiver`, which gets a database of its own (SHARD-v2 §2,
     /// SHARD-v1 §9): the giver flushes, home appends `Prepare`, creates the receiver's database born empty and names it in
-    /// `Stream` (step 1), then appends the `Place`; the receiver is built over the giver's state at its root, adopts
+    /// `Stream` (step 1), at the database's first split scans home's rows and staged parts to register them
+    /// ([`Sharded::register_before_first_place`]), then appends the `Place`; the receiver is built over the giver's state at its
+    /// root, adopts
     /// the giver's tail through the `Place` into its own log as a copied `Adopted` of at most `U` bytes ([`stage_adoption`]),
     /// and flushes; the giver flushes again, and home publishes the root of roots listing both. Answers the handoff;
     /// the receiver's database is its port's ([`Sharded::own_port`]).
@@ -566,6 +568,9 @@ impl Sharded {
             self.home.begin_global(Record::Shard(ShardRecord::Stream { shard: receiver, database: uuid::Uuid::nil() }))?.commit().await?;
         }
         let port = Arc::new(super::own_log::stream_to_own(&self.home, receiver, databases, database).await?);
+        // The database's first split registers home's rows before its first `Place` (SHARD-v2 §5.1 X12), and the receiver adopts
+        // the giver's tail above the root that holds the scan's registrations.
+        let frontier = self.register_before_first_place(giver).await?.unwrap_or(frontier);
         let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;
         let base = giving.head().clone();
         let handoff = split_seated(&self.home, giving, receiver, places.clone(), self.node.clone()).await?;
@@ -613,6 +618,33 @@ impl Sharded {
         Ok(handoff)
     }
 
+    /// The first split's registration scan (SHARD-v2 §5.1 K3, X12, R56), between the database's first `Prepare`, which
+    /// turned registration on, and its first `Place`, which is not appended before the scan ran to its end
+    /// ([`ShardWriter::register_first_split`]): home's writer, at rest, folds the `Prepare`, flushes every row below it into
+    /// its files, and registers what those files and its open staged parts attach. Answers the frontier of the root that
+    /// holds the scan's registrations, `None` where the database was placed before and so registered every row it wrote.
+    ///
+    /// A first split gives home's places, the only ones there are. Refused [`crate::errors::FIRST_SPLIT_UNSCANNED`] with no
+    /// staging ground where home holds staged parts to read; the split is asked again, scans again, and every pair an
+    /// interrupted scan registered is left out.
+    async fn register_before_first_place(&mut self, giver: ShardId) -> Result<Option<Version>> {
+        if self.home.placement().scopes_erasure() {
+            return Ok(None);
+        }
+        if giver != ShardId::HOME || !self.home.placement().registers_units() {
+            return Err(Anomaly::from_code(crate::errors::FIRST_SPLIT_UNSCANNED,
+                "A database's first split gives home's places, once its Prepare turned registration on"));
+        }
+        let staging = self.staging.clone();
+        let home = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        home.catch_up().await?;
+        self.publish().await?;
+        let files = super::HomeFiles::new(self.flush.units().clone(), Arc::clone(&self.memory));
+        let home = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        home.register_first_split(&files, staging.as_ref()).await?;
+        self.publish().await.map(|root| Some(root.frontier))
+    }
+
     /// Splits `places`, which `giver` owns, off to the new shard `receiver` whose writer runs on `node`, another machine
     /// (SHARD-v2 §2, R4): home's side of the receiver's birth ([`prepare_own`]: its `Prepare`, which names the receiver's
     /// database by its version, and its `Stream`), then the `Place` that gives the ranges and seats the writer on `node` in one record ([`split_remote`]).
@@ -631,6 +663,8 @@ impl Sharded {
         // The giver's tail the receiver adopts stays at most `U`: it flushes first, as a split here does.
         if giver == ShardId::HOME { self.publish().await?; } else { self.flush_shard(giver).await?; }
         prepare_own(&self.home, receiver, self.own.as_ref(), self.database).await?;
+        // The database's first split registers home's rows before its first `Place` (SHARD-v2 §5.1 X12).
+        self.register_before_first_place(giver).await?;
         let seating = self.seat_intents.as_deref().map(|intents| super::Seating { intents, database: self.database });
         let handoff = split_remote(&self.home, self.log.as_ref(), giver, receiver, places, node, seating).await?;
         if let Some(giving) = self.writers.get_mut(&giver) {
@@ -896,17 +930,16 @@ impl Sharded {
         Ok(confirmed)
     }
 
-    /// Runs `job`, a scoped-erase job the shard `due` names owes (SHARD-v2 §5.1 R56), over `jobs`, on that shard's writer at rest,
-    /// a scan reading the owner's staged parts through `staging`.
-    /// A writer first folds what home appended on its behalf, so a scan fired right after the switch reads the stage it was armed
-    /// for.
+    /// Runs `job`, a scoped-erase job the shard `due` names owes (SHARD-v2 §5.1 R56), over `jobs`, on that shard's writer at rest.
+    /// A writer first folds what home appended on its behalf, so a job judges its work over every anchor change ordered before
+    /// it fired.
     ///
     /// A shard another node runs runs the job there, on its own writer over its own node's grounds: home posts it to that seat's
     /// scope mail ([`Home::post_scope_job`]), which the seat pulls (`rtdb.shard.v1` is seat-to-home only), and answers
     /// [`ScopeRun::Mailed`], whose caller waits for the seat's report outside this writer. A report the seat answered after an
     /// earlier fire stopped waiting is taken here, and the job is not posted again.
     pub(crate) async fn run_scope_job(
-        &mut self, due: &rtdb_writer::due::ScopeJobDue, jobs: &super::ScopeJobs, staging: Option<&rtdb_writer::publication::StagingGround>,
+        &mut self, due: &rtdb_writer::due::ScopeJobDue, jobs: &super::ScopeJobs,
     ) -> Result<ScopeRun> {
         let Some(shard) = due.shard() else { return Ok(ScopeRun::Ran(super::JobsReport::default())) };
         self.resume();
@@ -923,26 +956,7 @@ impl Sharded {
         let writer = self.writers.get_mut(&shard).ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
             "No writer of the shard that owes a scoped-erase job runs here").with_context("shard", shard.0.into()))?;
         writer.catch_up().await?;
-        writer.run_scope_job(due.job, jobs, staging).await.map(ScopeRun::Ran)
-    }
-
-    /// Moves the database to the switch-over stage `stage` through home's writer at rest (SHARD-v2 §5.1 §6): `Registering` arms
-    /// every owner's scan before it lands. A stage never goes back.
-    pub(crate) async fn switch_scope(&mut self, stage: rtdb_format::log_record::shard::ScopeStage) -> Result<Version> {
-        self.resume();
-        self.rest().await?;
-        let writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        writer.switch_scope(stage).await
-    }
-
-    /// The operator's switch-over of the database through home's writer at rest (SHARD-v2 §5.1 §6): idempotent
-    /// ([`ShardWriter::advance_scope`]).
-    pub(crate) async fn advance_scope(&mut self) -> Result<super::ScopeAdvance> {
-        self.resume();
-        self.rest().await?;
-        let writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        writer.catch_up().await?;
-        writer.advance_scope().await
+        writer.run_scope_job(due.job, jobs).await.map(ScopeRun::Ran)
     }
 
     /// Fences, on every shard whose writer runs here, the writes and flush of each shard database of `members` against the

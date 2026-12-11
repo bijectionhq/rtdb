@@ -259,7 +259,7 @@ impl<'a> Directory<'a> {
 
     /// The open staged parts under `root` after the directory key `after` (from the first for `None`), at most `limit` of them,
     /// each by its directory key with every (unit, cell) its rows attach, as `snapshot`'s tables place them (SHARD-v2 §5.1 §6
-    /// step 2, R56): what the switch-over scan registers for the parts staged before the database registered units. A part
+    /// step 2, R56): what the first split's registration scan registers for the parts staged before the database registered units. A part
     /// that carries no unit attaches nothing. Reads only: the root is left as it is.
     pub async fn staged_registrations(
         &self, root: &StagingRoot, snapshot: &Snapshot, after: Option<&[u8]>, limit: usize,

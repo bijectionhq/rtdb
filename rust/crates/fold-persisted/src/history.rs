@@ -35,7 +35,7 @@ pub use text_epochs::{
 };
 pub use text_sample::{HistoryCorrection, TextSamplePublished, published_digest};
 pub use unit_scope::{
-    AnchorChange, AnchorRefusal, CarriedScopes, Erasing, ScopedGrantEntry, UnitAnchor, UnitScopes, anchor_cell, path_refusal,
+    AnchorChange, AnchorRefusal, CarriedScopes, Erasing, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes, anchor_cell, path_refusal,
     registered_place, reparent_cycle,
 };
 pub(crate) use text_epochs::TextEpochs;

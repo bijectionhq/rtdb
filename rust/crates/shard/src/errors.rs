@@ -22,6 +22,10 @@ pub const DATABASE_DISPOSED: Code = Code::new("rtdb.shard/database-disposed", Ki
 /// A head that kept moving through every attempt to dispose of a shard database. It is not the log's `HEAD_MOVED`, whose
 /// leaf carries the head a caller re-reads and retries from: disposal already re-read it each attempt and gave up.
 pub const DISPOSE_HEAD_MOVED: Code = Code::new("rtdb.shard/dispose-head-moved", Kind::Conflict(ConflictKind::Conflict));
+/// A database's first split that cannot run its registration scan to its end (SHARD-v2 §5.1 X12, R56): a scan run anywhere but
+/// at home between the first `Prepare` and the first `Place`, a table home's catalog lists with no registry entry, or a split
+/// with no staging ground to read home's staged parts through. The first `Place` does not append; the split is run again.
+pub const FIRST_SPLIT_UNSCANNED: Code = Code::new("rtdb.shard/first-split-unscanned", Kind::Busy(BusyKind::Busy));
 pub const FORK_UNFLUSHED: Code = Code::new(super::FORK_UNFLUSHED, Kind::Busy(BusyKind::Busy));
 pub const GIVER_INCOMPLETE: Code = Code::new(super::GIVER_INCOMPLETE, Kind::Busy(BusyKind::Busy));
 pub const HOME_SLOT_HELD: Code = Code::new(super::home::HOME_SLOT_HELD, Kind::Busy(BusyKind::Busy));
@@ -37,9 +41,9 @@ pub const READ_EMPTY: Code = Code::new("rtdb.shard/read-empty", Kind::Incorrect(
 /// A system `Xact` (SHARD-v2 R59) answered what the escrow's judge never answers a movement of bounds: neither applied, validated
 /// nor refused for capacity.
 pub const SYSTEM_XACT_ANSWER: Code = Code::new("rtdb.shard/system-xact-answer", Kind::Fault(FaultKind::Internal));
-/// A Publish whose decision erases by unit (SHARD-v2 R37, R56 §5.1) in a database of shards not yet switched to the scoped
-/// erase (§6): its erase is one scoped `Xact` carrying `Xact.scoped` under home's write-ahead `ScopedGrant` (K4, K5), which
-/// only a switched database grants. Refused before any owner is held.
+/// A Publish whose decision erases by unit (SHARD-v2 R37, R56 §5.1) in a database of shards never placed, so not yet
+/// scoped: its erase is one scoped `Xact` carrying `Xact.scoped` under home's write-ahead `ScopedGrant` (K4, K5), which
+/// only a placed database grants. Refused before any owner is held.
 pub const PUBLISH_SCOPED_ERASE: Code = Code::new("rtdb.shard/publish-scoped-erase", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// The shard runtime was started twice.
 pub const RUNTIME_RUNNING: Code = Code::new("rtdb.shard/runtime-running", Kind::Conflict(ConflictKind::Conflict));

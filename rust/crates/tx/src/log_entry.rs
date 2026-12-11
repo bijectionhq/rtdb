@@ -291,8 +291,8 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
         // Stage 2's records name where a shard's stream lives and how far home grants (SHARD-v1 §9, V7): no row of any
         // cut.
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => false,
-        // The scoped erase's control records (SHARD-v2 §5.1): home's write-ahead grant and the switch-over stage, no row.
-        Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::ScopeSwitch { .. }) => false,
+        // The scoped erase's control record (SHARD-v2 §5.1): home's write-ahead grant, no row.
+        Record::Shard(ShardRecord::ScopedGrant { .. }) => false,
         // The cross-shard protocol (SHARD-v2 §4): a refused or voided decision folds no row; an `Xact` or a copy of it
         // masks as a share it folds does.
         Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
@@ -514,7 +514,7 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
         Record::Beacon => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => true,
-        Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::ScopeSwitch { .. }) => true,
+        Record::Shard(ShardRecord::ScopedGrant { .. }) => true,
         Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
             let mut beyond = false;
             for share in carried_shares(record) {
@@ -554,9 +554,6 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
     }
     Ok(match &entry.record {
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. }) => true,
-        // The switch-over stage (SHARD-v2 §5.1 §6): no shard decides above it before it folded it, so from `Registering` on
-        // every write of every shard registers the units it lands.
-        Record::Shard(ShardRecord::ScopeSwitch { .. }) => true,
         Record::Shard(_) => false,
         record => masking(record)?,
     })

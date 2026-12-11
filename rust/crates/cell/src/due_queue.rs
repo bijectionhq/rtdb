@@ -108,8 +108,8 @@ pub enum DueKind {
     /// confirmation, targeted at the owner that owes it, its payload in the body (SHARD-v2 R52, R53). Reach the owner's
     /// writer, waking a cold database, unless the owner's witness is recorded already.
     AfterErase,
-    /// `scope_job/<issuer>.<job>`: a scoped-erase job the owner of an anchor table owes (the switch-over scan, the stale-freeze
-    /// clear, the post-purge compaction), targeted at the owner, its payload in the body (SHARD-v2 §5.1 R56). Reach the owner's
+    /// `scope_job/<issuer>.<job>`: a scoped-erase job the owner of an anchor table owes (the stale-freeze clear,
+    /// the post-purge compaction), targeted at the owner, its payload in the body (SHARD-v2 §5.1 R56). Reach the owner's
     /// writer, waking a cold database, no sooner than the instant it was armed for.
     ScopeJob,
 }
@@ -221,7 +221,8 @@ impl DueMarker {
     /// the later instant.
     pub(crate) fn scope_job(pool: Pool, at: Millis, issuer: Db, scope: &crate::due::ScopeJobDue) -> Self {
         use crate::due::{DueTarget, OwedScope};
-        let job = match scope.job { OwedScope::Backfill => 'b', OwedScope::FreezeClear => 'z', OwedScope::Compaction => 'c' };
+        // `b` is retired: it named the switch-over scan, which SHARD-v2 §5.1 deleted (R56); a marker naming it is no scope job.
+        let job = match scope.job { OwedScope::FreezeClear => 'z', OwedScope::Compaction => 'c' };
         let owner = match scope.owner { DueTarget::Unsharded => "u".to_owned(), DueTarget::Shard(shard) => format!("s{:08x}", shard.0) };
         Self { pool, at, kind: DueKind::ScopeJob, id: format!("{issuer}.{job}{:016x}-{owner}-{:016x}-{}", scope.erase, scope.placed, scope.database.simple()) }
     }
@@ -231,13 +232,13 @@ impl DueMarker {
         self.kind == DueKind::ScopeJob && self.id == Self::scope_job(self.pool.clone(), self.at, issuer, scope).id
     }
 
-    /// Whether this marker's id is a scope job's: `<b|z|c><erase>-<u|s<shard>>-<placed>-<database>` after its issuer.
+    /// Whether this marker's id is a scope job's: `<z|c><erase>-<u|s<shard>>-<placed>-<database>` after its issuer.
     fn is_scope_job(&self) -> bool {
         let Some((_, token)) = self.id.split_once('.') else { return false };
         let parts: Vec<&str> = token.split('-').collect();
         let hex = |part: &str, len: usize| part.len() == len && part.bytes().all(|byte| byte.is_ascii_hexdigit());
         self.kind == DueKind::ScopeJob && parts.len() == 4
-            && parts[0].len() == 17 && matches!(&parts[0][..1], "b" | "z" | "c") && hex(&parts[0][1..], 16)
+            && parts[0].len() == 17 && matches!(&parts[0][..1], "z" | "c") && hex(&parts[0][1..], 16)
             && (parts[1] == "u" || parts[1].strip_prefix('s').is_some_and(|shard| hex(shard, 8))) && hex(parts[2], 16) && hex(parts[3], 32)
     }
 
@@ -1028,23 +1029,6 @@ impl DueRegisters<'_> {
         let key = subject_key(pool, id)?;
         let Some(index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? else { return Ok(Vec::new()) };
         index.value.keys().map(|item| DueMarker::from_index(pool, id, item).ok_or_else(|| invalid_key(item))).collect()
-    }
-
-    /// Every scoped-erase job of `issuer` still armed in `pool` (SHARD-v2 §5.1 R56), as its body names it: the jobs its owners
-    /// still owe. A job that ran to its end is cleared and is not listed; one with work left stays armed for its next fire.
-    pub async fn scope_jobs_of(&self, pool: &Pool, issuer: Db) -> Result<Vec<crate::due::ScopeJobDue>> {
-        let mut jobs = Vec::new();
-        for marker in self.markers_of(pool, &issuer.to_string()).await? {
-            if marker.kind != DueKind::ScopeJob || !self.armed(&marker).await? {
-                continue;
-            }
-            let Some(payload) = self.marker_name(&marker).await? else { continue };
-            let due: crate::due::ScopeJobDue = serde_json::from_str(&payload).map_err(|_| invalid_key(&marker.id))?;
-            if marker.names_scope_job(issuer, &due) {
-                jobs.push(due);
-            }
-        }
-        Ok(jobs)
     }
 
     /// Every `RowDeadline` marker currently armed for `db` in `pool`, each with the deadline it was armed for: a claimed or

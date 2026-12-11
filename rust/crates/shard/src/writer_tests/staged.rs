@@ -97,11 +97,11 @@ async fn an_abandonment_across_owners_releases_every_owner_s_parts_once() {
         "a late Stage of the abandoned key is refused at every owner");
 }
 
-/// SHARD-v2 R56 §5.1, §6: a Publish whose terminal part erases by unit is a scoped erase `Xact`, which only a database switched
-/// to the scoped erase grants; before the switch-over it is refused before any owner is held, and every owner keeps its parts.
-/// Guessed fixture: the terminal part's erase op, in a database that never switched.
+/// SHARD-v2 R56 §5.1: a Publish whose terminal part erases by unit is a scoped erase `Xact`, which only a placed database grants,
+/// scoped from its first `Place`; before it the Publish is refused before any owner is held, and every owner keeps its parts.
+/// Guessed fixture: the terminal part's erase op, in a database of shards never placed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_publish_that_erases_by_unit_before_the_switch_over_is_refused_and_settles_nothing() {
+async fn a_publish_that_erases_by_unit_before_the_first_place_is_refused_and_settles_nothing() {
     use rtdb_typed::submit::{EraseUnits, Mutation};
     let cell = Cell::new();
     let (writer, admission, id) = two_shards(&cell).await;

@@ -106,7 +106,6 @@ impl LifecycleActs {
             LifecycleAct::UnbindSource { db, retry_key, .. } => self.unbind_source(db, retry_key).await,
             LifecycleAct::SplitShard { db, split, .. } => self.split_shards(db, split).await,
             LifecycleAct::MergeShard { db, shard, .. } => self.merge_shard(db, shard).await,
-            LifecycleAct::SwitchScope { db, .. } => self.switch_scope(db).await,
             LifecycleAct::ClearQuarantine { db, seal, .. } => self.clear_quarantine(db, &seal).await,
             LifecycleAct::SealTerminal { db, evidence, .. } => self.seal_terminal(db, evidence).await,
             LifecycleAct::DeclareLost { name, db, successor, window, evidence } => {

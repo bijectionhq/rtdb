@@ -508,8 +508,8 @@ class ShellTests(unittest.TestCase):
              'if last.is_some_and(|last| marked.is_none_or(|marked| marked < last)) {',
              ('if false {',)),
             ('a member that scopes its erases resolves a family erase by its derived erase, a write-free scoped Xact (SHARD-v2 §5.1 K12)',
-             '"A placed member that has not switched to the scoped erase resolves no family erase"));\n        }\n        self.derive_erase(resolution).await',
-             ('"A placed member that has not switched to the scoped erase resolves no family erase"));\n        }\n        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "unresolved"))',)),
+             '"A member never placed is not scoped and resolves no family erase"));\n        }\n        self.derive_erase(resolution).await',
+             ('"A member never placed is not scoped and resolves no family erase"));\n        }\n        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "unresolved"))',)),
             ("a scoped grant's participants are every owner of each family place and each anchor (SHARD-v2 §5.1 K5, X11)",
              'places.chain(anchors).chain(units).collect()',
              ('anchors.chain(units).collect()',)),
@@ -590,8 +590,8 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_scoped_erase_jobs_freeze_clear_compaction_and_backfill(self):
-        """SHARD-v2 §5.1 (R56) K4, §2, §6: the stale-freeze clear, the post-purge compaction and the switch-over scan."""
+    def test_scoped_erase_jobs_freeze_clear_and_compaction(self):
+        """SHARD-v2 §5.1 (R56) K4, §2: the stale-freeze clear and the post-purge compaction."""
         shell = "scoped-erase"
         for law, original, mutants in (
             ("a freeze is cleared only by its anchor's current owner, only while the unit is open, and only once it stands since before X8 (SHARD-v2 §5.1 K4)",
@@ -621,18 +621,6 @@ class ShellTests(unittest.TestCase):
             ('a retained version of the anchor table is rewritten to the tombstone of each purged unit (SHARD-v2 §5.1 §2)',
              '*anchor = tombstone.clone();',
              ('*anchor = anchor.clone();',)),
-            ('the scan registers only the pairs this owner has not marked and only at cells it owns (SHARD-v2 §5.1 §6 step 2)',
-             '.filter(|(_, cell)| placement.owner(*cell).shard == self.shard)\n            .filter(|(unit, cell)| !scopes.is_marked(unit, registered_place(*cell)))',
-             ('.filter(|(unit, cell)| !scopes.is_marked(unit, registered_place(*cell)))', '.filter(|(_, cell)| placement.owner(*cell).shard == self.shard)', '.filter(|(_, cell)| placement.owner(*cell).shard == self.shard)\n            .filter(|(unit, cell)| scopes.is_marked(unit, registered_place(*cell)))',)),
-            ('a file whose unit an erase froze is deferred to the next pass, never published as covered (SHARD-v2 §5.1 §6 step 2)',
-             'Err(error) if error.code == UNIT_ERASING => {\n                    deferred = true;\n                    break;\n                }',
-             ('Err(error) if false => {\n                    deferred = true;\n                    break;\n                }', 'Err(error) if error.code == UNIT_ERASING => {\n                    break;\n                }',)),
-            ("a file's sidecar is published only after its pairs are registered (SHARD-v2 §5.1 §6 step 2)",
-             'if deferred {\n                report.deferred += 1;\n                continue;\n            }',
-             ('if false {\n                report.deferred += 1;\n                continue;\n            }',)),
-            ("home appends Scoped only once its own scan is complete and every shard's is (SHARD-v2 §5.1 §6 step 3)",
-             'if !done.complete() {\n                    report.waiting = true;\n                } else if self.shard == ShardId::HOME {\n                    if jobs.backfill.every_shard_scanned().await? {\n                        self.migrate_scope().await?;',
-             ('if false {\n                    report.waiting = true;\n                } else if self.shard == ShardId::HOME {\n                    if jobs.backfill.every_shard_scanned().await? {\n                        self.migrate_scope().await?;', 'if !done.complete() {\n                    report.waiting = true;\n                } else if true {\n                    if jobs.backfill.every_shard_scanned().await? {\n                        self.migrate_scope().await?;', 'if !done.complete() {\n                    report.waiting = true;\n                } else if self.shard == ShardId::HOME {\n                    if jobs.backfill.every_shard_scanned().await.is_ok() {\n                        self.migrate_scope().await?;')),
             ('a registration skips a unit whose anchor path is closed and refuses, retryably, one an erase froze (SHARD-v2 §5.1 K2, §6)',
              'Some(AnchorRefusal::Closed) => continue,\n            Some(AnchorRefusal::Erasing) => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,',
              ('Some(AnchorRefusal::Closed) => {}\n            Some(AnchorRefusal::Erasing) => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,', 'Some(AnchorRefusal::Closed) => continue,\n            Some(AnchorRefusal::Erasing) => continue,\n            Some(AnchorRefusal::Closed) if false => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,',)),
@@ -669,18 +657,9 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_scoped_erase_jobs_run_on_dues_owned_by_their_owner(self):
-        """SHARD-v2 §5.1 (R56): the scan, the freeze clear and the compaction are dues of the issuer targeted at their owner, on the keeper-witnessed clock."""
+        """SHARD-v2 §5.1 (R56): the freeze clear and the compaction are dues of the issuer targeted at their owner, on the keeper-witnessed clock."""
         shell = "scoped-erase"
         for law, original, mutants in (
-            ('a scan fired before the database registers units waits for its switch, and runs nothing (SHARD-v2 §5.1 §6 step 2, R56)',
-             'if !registers {\n                    report.waiting = true;\n                    return Ok(report);\n                }',
-             ('if !registers {\n                    report.waiting = false;\n                    return Ok(report);\n                }', 'if !registers {\n                    report.waiting = true;\n                }')),
-            ('the switch-over arms the scan of every owner before it appends Registering, so a writer that stops in between arms them again (SHARD-v2 §6 step 2, R56)',
-             'if stage == rtdb_format::log_record::shard::ScopeStage::Registering {\n            self.arm_backfills().await?;\n        }\n        let version = self.append_control_frame(',
-             ('if stage == rtdb_format::log_record::shard::ScopeStage::Registering {\n        }\n        let version = self.append_control_frame(', 'if stage == rtdb_format::log_record::shard::ScopeStage::Scoped {\n            self.arm_backfills().await?;\n        }\n        let version = self.append_control_frame(', 'let version = self.append_control_frame(Record::Shard(record.clone()), rtdb_history::Entry::default(), true).await?;\n        if stage == rtdb_format::log_record::shard::ScopeStage::Registering {\n            self.arm_backfills().await?;\n        }\n        let _ = self.append_control_frame(')),
-            ('a scan is armed for every owner of the database, home and each shard that owns a place, and for no other (SHARD-v2 §6 step 2, R56)',
-             'placement.shards().filter(|shard| *shard == ShardId::HOME || !placement.ranges_of(*shard).is_empty()).collect();',
-             ('placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()).collect();', 'placement.shards().collect();', 'placement.shards().filter(|shard| *shard == ShardId::HOME).collect();')),
             ('a coordinator arms the clear of each freeze at the owner of the anchor it freezes, before it decides the freeze (SHARD-v2 §5.1 K4, R56)',
              'self.arm_freeze_clears(&units).await?;\n        let frozen = self.commit_anchors(AnchorCommit::Freeze { plan, units: units.clone() }).await?;',
              ('let frozen = self.commit_anchors(AnchorCommit::Freeze { plan, units: units.clone() }).await?;', 'let frozen = self.commit_anchors(AnchorCommit::Freeze { plan, units: units.clone() }).await?;\n        self.arm_freeze_clears(&units).await?;')),
@@ -991,9 +970,9 @@ class ShellTests(unittest.TestCase):
             ('a fingerprint is the first eight bytes of the unit digest (K11)',
              'u64::from_le_bytes(*digest.first_chunk::<8>().expect("a unit digest has 32 bytes"))',
              ('u64::from_le_bytes(*digest.last_chunk::<8>().expect("a unit digest has 32 bytes"))',)),
-            ('a unit set sidecar is admitted over a file an erase has reached, being a superset of what remains (K11)',
-             '!fresh.is_empty() && !only_unit_sets && let Some(erase) = self.last_erase',
-             ('!fresh.is_empty() && let Some(erase) = self.last_erase',)),
+            ('a unit set is written with its file, never added to a live file by a derived publication (K11)',
+             'if derivations.iter().flat_map(Derivation::artefacts).any(|(_, file)| file.is_unit_set()) {',
+             ('if false {', 'if derivations.iter().flat_map(Derivation::artefacts).all(|(_, file)| file.is_unit_set()) {')),
             ('an entry read records the legal deadline of each unit it closes (K11)',
              'erased.due_units(self.units.iter().copied(), self.erase_by);',
              ('',)),
@@ -7276,8 +7255,8 @@ class ShellTests(unittest.TestCase):
             ("a protected part registers every cell its rows write and the cell it is staged at (SHARD-v2 R56 K3, X12)",
              "if !self.home.placement().registers_units() {", ("if true {",)),
             ("a Stage's attach refuses a unit closed on its anchor path and registers no place under a freeze (SHARD-v2 R56 K2, K3)",
-             "backfill_effects(view, attaches, !commit.is_backfill(), &mut effects)?;",
-             ("backfill_effects(view, attaches, false, &mut effects)?;",)),
+             "registration_effects(view, attaches, !commit.is_first_split_scan(), &mut effects)?;",
+             ("registration_effects(view, attaches, false, &mut effects)?;",)),
             ("a Stage's attach refuses a unit closed on its anchor path and registers no place under a freeze (SHARD-v2 R56 K2, K3)",
              "            Some(AnchorRefusal::Closed) if closed_refuses => return Err(Anomaly::erased(attach.unit.to_vec())),\n", ("",)),
             ("a Stage's attach holds the owner of every cell it marks (SHARD-v2 R56 K3, R37)",
@@ -7332,79 +7311,75 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_the_switch_over_scan_reads_real_history_and_staged_parts(self):
-        """SHARD-v2 §5.1 §6 step 2, 3 (R56): the node's ground lists the head's live files in one order, the scan covers the owner's
-        staged parts through the writer's staging ground, home waits on every other owner's armed scan due, and a sidecar is
-        published by the database's writer once the job returned."""
-        shell = "scope-backfill"
+    def test_the_first_place_never_appends_before_home_s_registration_scan(self):
+        """SHARD-v2 §5.1 K1, K3, X12 (R56): a database is scoped from its first Place, with no switch. Its first split's Prepare turns
+        registration on for good, home's scan registers every pair its files and staged parts attach, and only then the Place
+        appends."""
+        shell = "first-split"
         for law, original, mutants in (
-            ("a scan with no staging ground is not durable where the owner holds staged parts, and is where it holds none (SHARD-v2 §5.1 §6 step 2, R56)",
-             "if self.head().meta.staging_root().directory().is_some() {\n                report.deferred += 1;\n            }",
-             ("if false {\n                report.deferred += 1;\n            }", "if self.head().meta.staging_root().directory().is_some() {\n            }")),
-            ("the scan covers every open staged part of the owner's staging root after its files (SHARD-v2 §5.1 §6 step 2, R56)",
+            ("the first Place of a database never appends before its registration scan completes (SHARD-v2 §5.1 X12, R56)",
+             "        let frontier = self.register_before_first_place(giver).await?.unwrap_or(frontier);\n",
+             ("",)),
+            ("a first split to another node registers home's rows between its Prepare and its seating Place (SHARD-v2 §5.1 X12, R56)",
+             "        self.register_before_first_place(giver).await?;\n        let seating",
+             ("        let seating",)),
+            ("only a database never placed scans, and only home's places are given at its first split (SHARD-v2 §5.1 X12, R56)",
+             "if giver != ShardId::HOME || !self.home.placement().registers_units() {",
+             ("if !self.home.placement().registers_units() {", "if giver != ShardId::HOME {")),
+            ("home flushes every row below the Prepare into its files before the scan, and publishes the scan's registrations before the Place (SHARD-v2 §5.1 X12, R56)",
+             "        home.catch_up().await?;\n        self.publish().await?;\n        let files",
+             ("        home.catch_up().await?;\n        let files",)),
+            ("home flushes every row below the Prepare into its files before the scan, and publishes the scan's registrations before the Place (SHARD-v2 §5.1 X12, R56)",
+             "self.publish().await.map(|root| Some(root.frontier))", ("Ok(None)",)),
+            ("the scan runs only at home, between the first Prepare and the first Place (SHARD-v2 §5.1 X12, R56)",
+             "if self.shard != ShardId::HOME || !placement.registers_units() || placement.scopes_erasure() {",
+             ("if self.shard != ShardId::HOME || !placement.registers_units() {", "if self.shard != ShardId::HOME || placement.scopes_erasure() {",
+              "if !placement.registers_units() || placement.scopes_erasure() {")),
+            ("the scan reads one head, every file it lists in one total order, and resumes strictly after the last it read (SHARD-v2 §5.1 X12, R56)",
+             "after = Some(scan.name.clone());\n            let attaches = self.unregistered(&scan.attaches);",
+             ("after = None;\n            let attaches = self.unregistered(&scan.attaches);",)),
+            ("a scan with no staging ground is refused where home holds staged parts (SHARD-v2 §5.1 X12, R56)",
+             "if staging.is_none() && head.meta.staging_root().directory().is_some() {",
+             ("if false {", "if staging.is_none() && head.meta.staging_root().directory().is_none() {")),
+            ("the scan covers every open staged part of home's staging root after its files (SHARD-v2 §5.1 X12, R56)",
              "after = Some(last.clone());\n            for (_, registrations) in page {",
              ("after = None;\n            for (_, registrations) in page {",)),
-            ("a staged part whose unit an erase froze is deferred, never counted covered (SHARD-v2 §5.1 §6 step 2, R56)",
-             "if self.register_attaches(&attaches, &mut report).await? {\n                    report.deferred += 1;\n                } else {\n                    report.parts += 1;\n                }",
-             ("if self.register_attaches(&attaches, &mut report).await? {\n                    report.parts += 1;\n                } else {\n                    report.parts += 1;\n                }",)),
-            ("a staged part registers only the pairs its owner has not marked, at the cells it owns (SHARD-v2 §5.1 §6 step 2, R56)",
-             "let attaches = self.unregistered(&scan);\n                if self.register_attaches",
-             ("let attaches: Vec<Attach> = scan.attaches.iter().map(|(unit, cell)| Attach { unit: *unit, cell: *cell }).collect();\n                if self.register_attaches",)),
+            ("the scan registers only the pairs home has not marked, once per place (SHARD-v2 §5.1 K3, X12)",
+             ".filter(|(unit, cell)| !scopes.is_marked(unit, registered_place(*cell)))",
+             (".filter(|(unit, cell)| scopes.is_marked(unit, registered_place(*cell)))", ".filter(|_| true)")),
+            ("each batch the scan registers is one durable FirstSplitScan record, so its progress survives a crash (SHARD-v2 §5.1 X12, R56)",
+             "self.commit_anchors(AnchorCommit::FirstSplitScan { attaches: batch.to_vec() }).await?;",
+             ("let _ = AnchorCommit::FirstSplitScan { attaches: batch.to_vec() };",
+              "self.commit_anchors(AnchorCommit::Stage { attaches: batch.to_vec() }).await?;")),
+            ("a file's rows are read as placed or unplaced by its table's placement at the scanned head (SHARD-v2 §5.1 X12)",
+             "let placed = !head.snapshot().placement(&table).is_home();", ("let placed = true;",)),
+            ("the files are listed in one total order by table oid and data key, strictly after the last read (SHARD-v2 §5.1 X12)",
+             "if after.is_some_and(|after| name.as_str() <= after) || least.as_ref().is_some_and(|(least, _, _)| *least <= name) {",
+             ("if after.is_some_and(|after| name.as_str() < after) || least.as_ref().is_some_and(|(least, _, _)| *least <= name) {",
+              "if after.is_some_and(|after| name.as_str() <= after) {")),
+            ("the first Prepare turns registration on and the first Place scopes the database (SHARD-v2 §5.1 K1, K3, R56)",
+             "                next.scopes = next.scopes.registered(Registration::Scanning);",
+             ("                next.scopes = next.scopes.registered(Registration::Placed);", "                let _ = Registration::Scanning;")),
+            ("the first Prepare turns registration on and the first Place scopes the database (SHARD-v2 §5.1 K1, K3, R56)",
+             "                next.scopes = next.scopes.registered(Registration::Placed);\n            }\n            ShardRecord::Prepare",
+             ("                next.scopes = next.scopes.registered(Registration::Scanning);\n            }\n            ShardRecord::Prepare",)),
+            ("registration is one-way: it never goes back, not even when the database is merged back to one shard (SHARD-v2 §5.1 R56)",
+             "Self { registration: self.registration.max(registration), ..self.clone() }",
+             ("Self { registration, ..self.clone() }",)),
+            ("a database registers from its first Prepare and scopes its erases from its first Place, never before (SHARD-v2 §5.1 K1, K3)",
+             "pub fn scoped(&self) -> bool { self.registration >= Registration::Placed }",
+             ("pub fn scoped(&self) -> bool { self.registration >= Registration::Scanning }",)),
             ("a staged part's registrations are its body's units at the cells its writes land, checked inside its part's cell range (SHARD-v2 §5.1 §6 step 2, R56)",
              "let units = body.validate_stage(snapshot, address.cell)",
              ("let units = body.validate_stage(snapshot, PartCell::HOME)",)),
             ("the staged scan resumes strictly after the last part it read (SHARD-v2 §5.1 §6 step 2, R56)",
              "let mut next = key.to_vec();\n            next.push(0);\n            next",
              ("let next = key.to_vec();\n            next",)),
-            ("a scan reads the owner's staged parts through the writer's staging ground (SHARD-v2 §5.1 §6 step 2, R56)",
-             "let staging = if due.job == rtdb_writer::due::OwedScope::Backfill { Some(core.staging_ground()?) } else { None };",
-             ("let staging = None::<rtdb_writer::publication::StagingGround>;",)),
-            ("home's scan waits while another owner's scan due is still armed in the pool's registers (SHARD-v2 §5.1 §6 step 3, R56)",
-             "Ok(!owed.iter().any(|due| due.job == OwedScope::Backfill && due.shard().is_some_and(|shard| shard != ShardId::HOME)))",
-             ("Ok(true)", "Ok(!owed.iter().any(|due| due.job == OwedScope::Compaction && due.shard().is_some_and(|shard| shard != ShardId::HOME)))",
-              "Ok(!owed.iter().any(|due| due.job == OwedScope::Backfill && due.shard().is_some_and(|shard| shard == ShardId::HOME)))")),
-            ("a sidecar is built only for the catalog the database's writer takes derived publications into: home's (SHARD-v2 §5.1 §6 step 2, K11)",
-             "sidecars: due.shard() == Some(ShardId::HOME)", ("sidecars: true",)),
-            ("a sidecar is built only for a file that carries no fingerprint set (SHARD-v2 §5.1 §6 step 2, K11)",
-             "if self.sidecars && trie.unit_set_object().is_none() {", ("if self.sidecars {",)),
-            ("the scan lists the head's live files in one total order and resumes strictly after the last it read (SHARD-v2 §5.1 §6 step 2, R56)",
-             "if after.is_some_and(|after| name.as_str() <= after) || least.as_ref().is_some_and(|least| least.name <= name) {",
-             ("if after.is_some_and(|after| name.as_str() < after) || least.as_ref().is_some_and(|least| least.name <= name) {",
-              "if after.is_some_and(|after| name.as_str() <= after) {")),
-            ("a file's rows are read as placed or unplaced by its table's placement at the scanned head (SHARD-v2 §5.1 §6 step 2)",
-             "let placed = !head.snapshot().placement(&listed.table).is_home();", ("let placed = true;",)),
-            ("a scan's sidecars are planned before it reads any file and published only once the job returned (SHARD-v2 §5.1 §6 step 2, K11)",
-             "let publisher = if due.job == OwedScope::Backfill { Some(writer.planned_head().await?.1) } else { None };\n        let report = writer.run_scope_job(*due, jobs).await?;",
-             ("let report = writer.run_scope_job(*due, jobs).await?;\n        let publisher = if due.job == OwedScope::Backfill { Some(writer.planned_head().await?.1) } else { None };",)),
             ("the node runs its scoped-erase jobs, home's and its seats', over its real grounds (SHARD-v2 §5.1 R56)",
              ".with_family_peers(Arc::clone(&mover)).with_scope_grounds(scope_grounds)", (".with_family_peers(Arc::clone(&mover))",)),
             ("a seat on this node runs the scoped-erase jobs home posts it over the node's grounds (SHARD-v2 §5.1 R56, R4)",
              "NodeSeatedHost::new(Arc::clone(&followers), home).with_scope_grounds(seat_scope_grounds)",
              ("NodeSeatedHost::new(Arc::clone(&followers), home)",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-
-    def test_the_operator_switch_over_is_idempotent_and_reports_progress(self):
-        """SHARD-v2 §5.1 §6 (R56): the operator's switch-over moves a database to Registering once, from home, through the desk, and
-        reports the owners still scanning until home appended Scoped."""
-        shell = "scope-backfill"
-        for law, original, mutants in (
-            ("the operator's switch-over appends Registering only from the gate, and a repeated call appends nothing (SHARD-v2 §5.1 §6, R56)",
-             "Some(stage) => Ok(ScopeAdvance { stage, switched: None }),\n            None => {",
-             ("Some(_) | None => {",)),
-            ("only home switches the database over, never another shard (SHARD-v2 §5.1 §6)",
-             "        if self.shard != ShardId::HOME {\n            return Err(super::home_only_refusal(\"Only home switches the database's erase scope\"));\n        }\n        match self.head()",
-             ("        match self.head()",)),
-            ("the switch-over reports the owners whose scan due is still armed until home appended Scoped (SHARD-v2 §5.1 §6, R56)",
-             "owed.iter().filter(|due| due.job == crate::due::OwedScope::Backfill)",
-             ("owed.iter().filter(|due| due.job == crate::due::OwedScope::Compaction)",)),
-            ("the switch-over is scoped only once home folded Scoped (SHARD-v2 §5.1 §6, R56)",
-             "let scoped = advance.stage == ScopeStage::Scoped;", ("let scoped = true;", "let scoped = advance.stage == ScopeStage::Registering;")),
-            ("the operator's switch-over is admitted by the lifecycle desk under the operator's receipt key, never run outside it (SHARD-v2 §5.1 §6, R56)",
-             "LifecycleRequest::SwitchScope { name: db_name, pool, db })", ("LifecycleRequest::MergeShard { name: db_name, pool, db, shard: 1 })",)),
-            ("a switch-over request is fingerprinted by its database (SHARD-v2 §5.1 §6)",
-             "            Self::SwitchScope { db, .. } => {\n                h.update(db.0.as_bytes());\n            }",
-             ("            Self::SwitchScope { .. } => {}",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -7470,8 +7445,8 @@ class ShellTests(unittest.TestCase):
              "None => super::JobsReport { elsewhere: true, waiting: true, ..Default::default() },",
              ("None => super::JobsReport { elsewhere: true, ..Default::default() },",)),
             ("a seat answers a job only after it ran it on its own writer, over what home appended, with its own node's grounds (SHARD-v2 R56, R4)",
-             "            writer.catch_up().await?;\n            writer.run_scope_job(due.job, &jobs, None).await",
-             ("            writer.run_scope_job(due.job, &jobs, None).await", "            writer.catch_up().await?;\n            Ok(JobsReport::default())")),
+             "            writer.catch_up().await?;\n            writer.run_scope_job(due.job, &jobs).await",
+             ("            writer.run_scope_job(due.job, &jobs).await", "            writer.catch_up().await?;\n            Ok(JobsReport::default())")),
             ("a job the seat could not run is not answered and stays posted (SHARD-v2 R56)",
              "            Err(failed) => {\n                failure = Some(failed);\n                break;",
              ("            Err(_) => {\n                break;",)),
@@ -7487,7 +7462,7 @@ class ShellTests(unittest.TestCase):
             ("a seat pulls the jobs home owes it on start and at every wake, and asks again after a failed run (SHARD-v2 R56) [retry]",
              "if staging_due || scope_due => {}", ("if staging_due => {}",)),
             ("a job of an unknown kind is refused off the wire, never defaulted (SHARD-v2 R56)",
-             '        _ => return Err(malformed("scoped-erase job")),', ('        _ => OwedScope::Backfill,',)),
+             '        _ => return Err(malformed("scoped-erase job")),', ('        _ => OwedScope::FreezeClear,',)),
             ("a report off the wire names its job (SHARD-v2 R56)",
              'report.job.as_ref().ok_or_else(|| malformed("scoped-erase job of a report"))?',
              ("&report.job.clone().unwrap_or_default()",)),

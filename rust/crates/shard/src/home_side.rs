@@ -304,7 +304,7 @@ pub trait HomeSide: Send + Sync {
     /// Acknowledges the edits `ids` of [`HomeSide::staging_work`]: each was appended to the shard's own stream, or no longer
     /// applies to its root. An id already settled is settled again.
     async fn staging_done(&self, shard: ShardId, epoch: u64, ids: Vec<rtdb_value::hash::Digest>) -> Result<()>;
-    /// The scoped-erase jobs home owes `shard`'s seat under `epoch` (SHARD-v2 §5.1 R56), in order: a switch-over scan, a freeze
+    /// The scoped-erase jobs home owes `shard`'s seat under `epoch` (SHARD-v2 §5.1 R56), in order: a freeze
     /// clear or a post-purge compaction a due fired at home for this owner. Every job not yet answered is handed again, so a reply
     /// lost or a seat that crashed before it answered runs it again, which finds its work done. A seat that does not hold the
     /// shard's epoch is refused `stale`.

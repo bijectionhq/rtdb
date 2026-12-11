@@ -20,7 +20,7 @@
 //!   cross-shard transaction decided over a withdrawn write appends its `Refuse` and runs again.
 //!
 //! The units a decision writes are those of its puts' `_units` cells, the registrations it attaches (K3), and the staged parts
-//! a Publish installs (R37). Nothing here runs at N = 1, where no shard writer runs, nor in a database that has not switched
+//! a Publish installs (R37). Nothing here runs at N = 1, where no shard writer runs, nor in a database never placed, which is not scoped
 //! to the scoped erase, whose erases by unit are gating globals every shard folds before it decides above them (A13).
 
 use std::sync::Arc;

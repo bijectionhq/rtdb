@@ -154,7 +154,7 @@ impl<'a> Candidate<'a> {
     /// the anchor's cell), and the owner of `cell` takes the marker ([`Effect::Marker`]), both in this one record, so a marker
     /// never exists without its registration. An attach reads the unit's anchor path at the predecessor and is refused where
     /// any anchor of it is frozen by an erase ([`rtdb_fold_persisted::errors::UNIT_ERASING`], retryable) or closed (`Erased`).
-    /// Inert where the database registers nothing: at N = 1, and before its switch-over.
+    /// Inert where the database registers nothing: a database never placed, which no first split has prepared (N = 1).
     ///
     /// [`AnchorChange::Register`]: rtdb_fold_persisted::history::AnchorChange::Register
     fn register_units(&mut self, cell: RowCell, units: &[Vec<u8>]) -> Result<()> {
@@ -1075,7 +1075,7 @@ mod registration_tests {
     use std::sync::Arc;
 
     use rtdb_fold_persisted::{history::AnchorChange, persisted::{ReadKey, prefetch}};
-    use rtdb_format::log_record::shard::{ScopeStage, ShardRecord};
+    use rtdb_format::log_record::shard::{ShardId, ShardRecord};
     use rtdb_unit_store::unit_store::UnitStore;
     use rtdb_fold_persisted::head::HeadState;
     use rtdb_value::{cell::Cell, unit_digest::UnitDigest};
@@ -1091,7 +1091,8 @@ mod registration_tests {
         let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let mut meta = DbHead::genesis([1; 16]);
         if registering {
-            meta = meta.fold_shard_record(&ShardRecord::ScopeSwitch { stage: ScopeStage::Registering }, 0).unwrap();
+            // The first split's `Prepare` turns registration on, for good (SHARD-v2 §5.1 K3).
+            meta = meta.fold_shard_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(7) }, 1).unwrap();
         }
         for change in anchor {
             meta = meta.fold_anchor(&digest(), change).unwrap();

@@ -24,10 +24,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/publish.rs"
+        "rust/crates/fold-persisted/src/catalog/publish_record.rs"
       ],
       "require": {
-        "a unit set sidecar is admitted over a file an erase has reached, being a superset of what remains (K11)": "!fresh\\.is_empty\\(\\)\\ \\&\\&\\ !only_unit_sets\\ \\&\\&\\ let\\ Some\\(erase\\)\\ =\\ self\\.last_erase"
+        "a unit set is written with its file, never added to a live file by a derived publication (K11)": "if\\s+derivations\\.iter\\(\\)\\.flat_map\\(Derivation::artefacts\\)\\.any\\(\\|\\(_,\\s*file\\)\\|\\s*file\\.is_unit_set\\(\\)\\)\\s*\\{\\s*return\\s+Err\\(invalid_publication\\(\\\"A unit set is written with its file, never by a derived publication\\\"\\)\\);"
       }
     },
     {

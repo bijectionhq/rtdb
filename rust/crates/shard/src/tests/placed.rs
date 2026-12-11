@@ -200,11 +200,15 @@ async fn refused_everywhere(database: &Database, home: &mut ShardWriter, two: &m
     assert!(!written_at(two, far, b"r1").await && !written_at(home, near, b"r2").await, "no owner wrote its row");
 }
 
-/// The database registering the units every write lands (SHARD-v2 §5.1 §6): home switches it, and every writer folds the switch.
+/// A placed database registers the units every write lands and scopes its erases, from its first `Place` on, with no switch
+/// (SHARD-v2 §5.1 K1, K3): every writer folded the fixture's `Place`.
 pub(super) async fn register_units(home: &mut ShardWriter, two: &mut ShardWriter) {
-    home.switch_scope(rtdb_format::log_record::shard::ScopeStage::Registering).await.unwrap();
+    home.catch_up().await.unwrap();
     two.catch_up().await.unwrap();
-    assert!(home.head().meta.shard_placement().registers_units() && two.head().meta.shard_placement().registers_units());
+    for writer in [&*home, &*two] {
+        let placement = writer.head().meta.shard_placement();
+        assert!(placement.registers_units() && placement.scopes_erasure(), "a placed database is scoped");
+    }
 }
 
 /// A unit whose anchor cell `owner` owns by `writer`'s placement map.
@@ -261,7 +265,7 @@ async fn k2_a_write_attaching_a_frozen_unit_is_refused_retryably() {
     assert!(!written_at(&two, &far, b"r1").await);
 }
 
-/// SHARD-v2 §5.1 K1, K4, K5, K6 (R56; unrun, the fixture's switch to the scoped erase is guessed): in a database that scopes its
+/// SHARD-v2 §5.1 K1, K4, K5, K6 (R56; unrun): in a placed database, which scopes its
 /// erases, an erase by unit freezes the unit's anchor, is one `Xact` carrying its scope over the family's owners, gates no
 /// grant, closes the anchor, and every participant folds the closure at its version: a later write of the unit is refused
 /// `Erased` there.
@@ -269,8 +273,6 @@ async fn k2_a_write_attaching_a_frozen_unit_is_refused_retryably() {
 async fn k1_k6_an_erase_by_unit_is_one_scoped_xact_over_the_family_and_closes_the_unit_at_every_participant() {
     let (database, mut home, mut two) = defined().await;
     register_units(&mut home, &mut two).await;
-    home.switch_scope(rtdb_format::log_record::shard::ScopeStage::Scoped).await.unwrap();
-    two.catch_up().await.unwrap();
     let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
     let unit = unit_anchored_at(&two, ShardId::HOME);
     let digest = rtdb_value::unit_digest::UnitDigest::of(&unit).0;

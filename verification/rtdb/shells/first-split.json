@@ -1,0 +1,60 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "the first Place of a database never appends before its registration scan completes (SHARD-v2 §5.1 X12, R56)": "stream_to_own\\(&self\\.home,\\s*receiver,\\s*databases,\\s*database\\)\\.await\\?\\);[\\s\\S]*?let\\s+frontier\\s*=\\s*self\\.register_before_first_place\\(giver\\)\\.await\\?\\.unwrap_or\\(frontier\\);[\\s\\S]*?let\\s+handoff\\s*=\\s*split_seated\\(",
+        "a first split to another node registers home's rows between its Prepare and its seating Place (SHARD-v2 §5.1 X12, R56)": "prepare_own\\(&self\\.home,\\s*receiver,\\s*self\\.own\\.as_ref\\(\\),\\s*self\\.database\\)\\.await\\?;\\s*//[^\\n]*\\n\\s*self\\.register_before_first_place\\(giver\\)\\.await\\?;\\s*let\\s+seating\\s*=[^;]*;\\s*let\\s+handoff\\s*=\\s*split_remote\\(",
+        "only a database never placed scans, and only home's places are given at its first split (SHARD-v2 §5.1 X12, R56)": "if\\s+self\\.home\\.placement\\(\\)\\.scopes_erasure\\(\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*if\\s+giver\\s*!=\\s*ShardId::HOME\\s*\\|\\|\\s*!self\\.home\\.placement\\(\\)\\.registers_units\\(\\)\\s*\\{",
+        "home flushes every row below the Prepare into its files before the scan, and publishes the scan's registrations before the Place (SHARD-v2 §5.1 X12, R56)": "home\\.catch_up\\(\\)\\.await\\?;\\s*self\\.publish\\(\\)\\.await\\?;\\s*let\\s+files\\s*=\\s*super::HomeFiles::new\\([^;]*;\\s*let\\s+home\\s*=[^;]*;\\s*home\\.register_first_split\\(&files,\\s*staging\\.as_ref\\(\\)\\)\\.await\\?;\\s*self\\.publish\\(\\)\\.await\\.map\\(\\|root\\|\\s*Some\\(root\\.frontier\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/first_split.rs"
+      ],
+      "require": {
+        "the scan runs only at home, between the first Prepare and the first Place (SHARD-v2 §5.1 X12, R56)": "if\\s+self\\.shard\\s*!=\\s*ShardId::HOME\\s*\\|\\|\\s*!placement\\.registers_units\\(\\)\\s*\\|\\|\\s*placement\\.scopes_erasure\\(\\)\\s*\\{\\s*return\\s+Err\\(unscanned\\(",
+        "the scan reads one head, every file it lists in one total order, and resumes strictly after the last it read (SHARD-v2 §5.1 X12, R56)": "let\\s+head\\s*=\\s*self\\.head\\(\\)\\.clone\\(\\);[\\s\\S]*?while\\s+let\\s+Some\\(scan\\)\\s*=\\s*files\\.next\\(&head,\\s*after\\.as_deref\\(\\)\\)\\.await\\?\\s*\\{\\s*after\\s*=\\s*Some\\(scan\\.name\\.clone\\(\\)\\);",
+        "a scan with no staging ground is refused where home holds staged parts (SHARD-v2 §5.1 X12, R56)": "if\\s+staging\\.is_none\\(\\)\\s*&&\\s*head\\.meta\\.staging_root\\(\\)\\.directory\\(\\)\\.is_some\\(\\)\\s*\\{\\s*return\\s+Err\\(unscanned\\(",
+        "the scan covers every open staged part of home's staging root after its files (SHARD-v2 §5.1 X12, R56)": "\\.staged_registrations\\(head\\.meta\\.staging_root\\(\\),\\s*head\\.snapshot\\(\\),\\s*after\\.as_deref\\(\\),\\s*STAGED_PAGE\\)\\.await\\?;\\s*let\\s+Some\\(\\(last,\\s*_\\)\\)\\s*=\\s*page\\.last\\(\\)\\s*else\\s*\\{\\s*break\\s*\\};\\s*after\\s*=\\s*Some\\(last\\.clone\\(\\)\\);",
+        "the scan registers only the pairs home has not marked, once per place (SHARD-v2 §5.1 K3, X12)": "\\.filter\\(\\|\\(unit,\\s*cell\\)\\|\\s*!scopes\\.is_marked\\(unit,\\s*registered_place\\(\\*cell\\)\\)\\)\\s*\\.filter\\(\\|\\(unit,\\s*cell\\)\\|\\s*seen\\.insert\\(\\(\\*unit,\\s*registered_place\\(\\*cell\\)\\)\\)\\)",
+        "each batch the scan registers is one durable FirstSplitScan record, so its progress survives a crash (SHARD-v2 §5.1 X12, R56)": "for\\s+batch\\s+in\\s+attaches\\.chunks\\(REGISTRATION_BATCH\\)\\s*\\{\\s*self\\.commit_anchors\\(AnchorCommit::FirstSplitScan\\s*\\{\\s*attaches:\\s*batch\\.to_vec\\(\\)\\s*\\}\\)\\.await\\?;",
+        "a file's rows are read as placed or unplaced by its table's placement at the scanned head (SHARD-v2 §5.1 X12)": "let\\s+placed\\s*=\\s*!head\\.snapshot\\(\\)\\.placement\\(&table\\)\\.is_home\\(\\);",
+        "the files are listed in one total order by table oid and data key, strictly after the last read (SHARD-v2 §5.1 X12)": "if\\s+after\\.is_some_and\\(\\|after\\|\\s*name\\.as_str\\(\\)\\s*<=\\s*after\\)\\s*\\|\\|\\s*least\\.as_ref\\(\\)\\.is_some_and\\(\\|\\(least,\\s*_,\\s*_\\)\\|\\s*\\*least\\s*<=\\s*name\\)\\s*\\{\\s*continue;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs",
+        "rust/crates/fold-persisted/src/history/unit_scope.rs"
+      ],
+      "require": {
+        "the first Prepare turns registration on and the first Place scopes the database (SHARD-v2 §5.1 K1, K3, R56)": "next\\.scopes\\s*=\\s*next\\.scopes\\.registered\\(Registration::Placed\\);[\\s\\S]*?ShardRecord::Prepare\\s*\\{\\s*shard,\\s*database\\s*\\}\\s*=>\\s*\\{\\s*next\\.prepare\\(\\*shard,\\s*database\\.into_bytes\\(\\),\\s*at\\)\\?;\\s*//[^\\n]*\\n\\s*next\\.scopes\\s*=\\s*next\\.scopes\\.registered\\(Registration::Scanning\\);",
+        "registration is one-way: it never goes back, not even when the database is merged back to one shard (SHARD-v2 §5.1 R56)": "Self\\s*\\{\\s*registration:\\s*self\\.registration\\.max\\(registration\\),\\s*\\.\\.self\\.clone\\(\\)\\s*\\}",
+        "a database registers from its first Prepare and scopes its erases from its first Place, never before (SHARD-v2 §5.1 K1, K3)": "pub\\s+fn\\s+registers\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.registration\\s*>=\\s*Registration::Scanning\\s*\\}[\\s\\S]*?pub\\s+fn\\s+scoped\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.registration\\s*>=\\s*Registration::Placed\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory.rs"
+      ],
+      "require": {
+        "a staged part's registrations are its body's units at the cells its writes land, checked inside its part's cell range (SHARD-v2 §5.1 §6 step 2, R56)": "let\\s+body\\s*=\\s*self\\.read_body\\(&part\\)\\.await\\?;\\s*let\\s+units\\s*=\\s*body\\.validate_stage\\(snapshot,\\s*address\\.cell\\)\\s*\\.map_err\\(\\|_\\|\\s*invalid\\(\"A staged part's writes lie outside its part's cell range\"\\)\\)\\?;\\s*parts\\.push\\(\\(row\\.key,\\s*units\\.registrations\\(\\)\\.collect\\(\\)\\)\\);",
+        "the staged scan resumes strictly after the last part it read (SHARD-v2 §5.1 §6 step 2, R56)": "let\\s+start\\s*=\\s*after\\.map_or_else\\(Vec::new,\\s*\\|key\\|\\s*\\{\\s*let\\s+mut\\s+next\\s*=\\s*key\\.to_vec\\(\\);\\s*next\\.push\\(0\\);\\s*next\\s*\\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent.rs",
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "the node runs its scoped-erase jobs, home's and its seats', over its real grounds (SHARD-v2 §5.1 R56)": "\\.with_family_peers\\(Arc::clone\\(&mover\\)\\)\\.with_scope_grounds\\(scope_grounds\\)",
+        "a seat on this node runs the scoped-erase jobs home posts it over the node's grounds (SHARD-v2 §5.1 R56, R4)": "NodeSeatedHost::new\\(Arc::clone\\(&followers\\),\\s*home\\)\\.with_scope_grounds\\(seat_scope_grounds\\)"
+      }
+    }
+  ]
+}

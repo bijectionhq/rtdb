@@ -155,8 +155,8 @@ pub use topology::{
 /// A scoped-erase job's due, which the scope mail of `rtdb.shard.v1` carries to a seat (SHARD-v2 §5.1 R56).
 pub use rtdb_writer::due::{DueTarget, OwedScope, ScopeJobDue};
 pub use writer::{
-    BACKFILL_BATCH, BackfillGround, BackfillReport, FREEZE_CLEAR_AFTER, FileScan, JobsReport, PeerReads, PurgeReceipts, RetainedScopes,
-    SHARD_TAIL_BELOW_HEAD, ScopeAdvance, ScopeDues, ScopeJobs, assemble_unique_claims, cross_shard, row_cell, row_cell_by, ShardRequest, ShardWriter,
+    FREEZE_CLEAR_AFTER, FileScan, FirstSplitFiles, FirstSplitScan, HomeFiles, JobsReport, PeerReads, PurgeReceipts, REGISTRATION_BATCH,
+    RetainedScopes, SHARD_TAIL_BELOW_HEAD, STAGED_PAGE, ScopeDues, ScopeJobs, assemble_unique_claims, cross_shard, row_cell, row_cell_by, ShardRequest, ShardWriter,
     ShardWriterParts,
 };
 

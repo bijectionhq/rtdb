@@ -107,7 +107,7 @@ impl UnitSet {
 
 /// Writes `set` as a sealed object under `name` and describes it as the derived file naming a trie's unit set, or `None` for an
 /// empty set: the Bloom filter beside the file is then exact, and a pass needs no object to read. This is the one writer of the
-/// sidecar: a flush or a compaction calls it with the file it writes, and the switch-over scan with a file that predates it.
+/// sidecar: a flush or a compaction calls it with the file it writes.
 pub async fn put_unit_set(store: &UnitStore, name: PhysicalObjectName, set: &UnitSet) -> Result<Option<publication::DerivedFile>> {
     if set.is_empty() { return Ok(None); }
     let unit = ObjectKey::new(name.to_string()).and_then(UnitName::new).map_err(|error| corrupt(&error.to_string()))?;
@@ -120,19 +120,6 @@ pub async fn put_unit_set(store: &UnitStore, name: PhysicalObjectName, set: &Uni
         version: None,
     };
     publication::DerivedFile::unit_set(object, set.len() as u64).map(Some)
-}
-
-/// The derived publication adding the unit set `units` to the live trie whose data object is `trie`, planned against the catalog
-/// at `base`: the sidecar the switch-over scan (SHARD-v2 §6 step 2) writes for a file that predates the sets, from the units it
-/// observed in the file's rows. `None` for an empty set, which the file's Bloom filter already answers exactly.
-/// The writer that appends it marks it planned ([`super::PublishRecord::planned_under`]) as it does every derived file, and the
-/// catalog admits it even over a file an erase has reached, as the set it records holds those rows' units still: a superset.
-pub async fn unit_set_sidecar(
-    store: &UnitStore, table_oid: u32, base: rtdb_value::coord::Version, trie: rtdb_value::object::ObjectName, name: PhysicalObjectName,
-    units: &UnitSet,
-) -> Result<Option<super::PublishRecord>> {
-    let Some(file) = put_unit_set(store, name, units).await? else { return Ok(None) };
-    super::derived_publication(table_oid, base, vec![(trie, vec![file])]).map(Some)
 }
 
 /// The set `object` holds, `None` where the object is missing or damaged: a file whose set cannot be read has none, and is a

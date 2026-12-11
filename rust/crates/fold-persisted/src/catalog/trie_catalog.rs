@@ -193,8 +193,9 @@ impl CatalogTrie {
         }
     }
 
-    /// The sealed object holding this file's exact set of unit fingerprints, `None` for a file with none: one that predates the
-    /// sets and that the switch-over scan has not reached. A removal pass treats it as holding any unit.
+    /// The sealed object holding this file's exact set of unit fingerprints, `None` for a file with none: one whose rows hold no
+    /// unit, whose Bloom filter is then exact, or whose set was lost. A removal pass treats a file it cannot read a set of as
+    /// holding any unit its filter hits.
     pub fn unit_set_object(&self) -> Option<&PublishedObject> {
         match &self.objects {
             TrieObjects::Keyed => None,

@@ -125,7 +125,7 @@
         "rust/crates/shard/src/writer/resolve.rs"
       ],
       "require": {
-        "a member that scopes its erases resolves a family erase by its derived erase, a write-free scoped Xact (SHARD-v2 §5.1 K12)": "\"A\\s*placed\\s*member\\s*that\\s*has\\s*not\\s*switched\\s*to\\s*the\\s*scoped\\s*erase\\s*resolves\\s*no\\s*family\\s*erase\"\\)\\);\\s*\\}\\s*self\\.derive_erase\\(resolution\\)\\.await"
+        "a member that scopes its erases resolves a family erase by its derived erase, a write-free scoped Xact (SHARD-v2 §5.1 K12)": "\"A\\s*member\\s*never\\s*placed\\s*is\\s*not\\s*scoped\\s*and\\s*resolves\\s*no\\s*family\\s*erase\"\\)\\);\\s*\\}\\s*self\\.derive_erase\\(resolution\\)\\.await"
       }
     },
     {
@@ -282,38 +282,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/scope_jobs.rs"
-      ],
-      "require": {
-        "the scan registers only the pairs this owner has not marked and only at cells it owns (SHARD-v2 §5.1 §6 step 2)": "\\.filter\\(\\|\\(_,\\s*cell\\)\\|\\s*placement\\.owner\\(\\*cell\\)\\.shard\\s*==\\s*self\\.shard\\)\\s*\\.filter\\(\\|\\(unit,\\s*cell\\)\\|\\s*!scopes\\.is_marked\\(unit,\\s*registered_place\\(\\*cell\\)\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/writer/scope_jobs.rs"
-      ],
-      "require": {
-        "a file whose unit an erase froze is deferred to the next pass, never published as covered (SHARD-v2 §5.1 §6 step 2)": "Err\\(error\\)\\s*if\\s*error\\.code\\s*==\\s*UNIT_ERASING\\s*=>\\s*\\{\\s*deferred\\s*=\\s*true;\\s*break;\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/writer/scope_jobs.rs"
-      ],
-      "require": {
-        "a file's sidecar is published only after its pairs are registered (SHARD-v2 §5.1 §6 step 2)": "if\\s*deferred\\s*\\{\\s*report\\.deferred\\s*\\+=\\s*1;\\s*continue;\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/writer/scope_jobs.rs"
-      ],
-      "require": {
-        "home appends Scoped only once its own scan is complete and every shard's is (SHARD-v2 §5.1 §6 step 3)": "if\\s*!done\\.complete\\(\\)\\s*\\{\\s*report\\.waiting\\s*=\\s*true;\\s*\\}\\s*else\\s*if\\s*self\\.shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*if\\s*jobs\\.backfill\\.every_shard_scanned\\(\\)\\.await\\?\\s*\\{\\s*self\\.migrate_scope\\(\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/decide/anchors.rs"
       ],
       "require": {
@@ -334,30 +302,6 @@
       ],
       "require": {
         "an anchor change's record carries anchor changes and, for a registration, markers only (SHARD-v2 §5.1 K3, K4)": "matches!\\(effect,\\s*Effect::Anchor\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::Marker\\s*\\{\\s*\\.\\.\\s*\\}\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/writer/scope_jobs.rs"
-      ],
-      "require": {
-        "a scan fired before the database registers units waits for its switch, and runs nothing (SHARD-v2 §5.1 §6 step 2, R56)": "if\\s*!registers\\s*\\{\\s*report\\.waiting\\s*=\\s*true;\\s*return\\s*Ok\\(report\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/writer.rs"
-      ],
-      "require": {
-        "the switch-over arms the scan of every owner before it appends Registering, so a writer that stops in between arms them again (SHARD-v2 §6 step 2, R56)": "if\\s*stage\\s*==\\s*rtdb_format::log_record::shard::ScopeStage::Registering\\s*\\{\\s*self\\.arm_backfills\\(\\)\\.await\\?;\\s*\\}\\s*let\\s*version\\s*=\\s*self\\.append_control_frame\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/writer/scope_jobs.rs"
-      ],
-      "require": {
-        "a scan is armed for every owner of the database, home and each shard that owns a place, and for no other (SHARD-v2 §6 step 2, R56)": "placement\\.shards\\(\\)\\.filter\\(\\|shard\\|\\s*\\*shard\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*!placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\.collect\\(\\);"
       }
     },
     {

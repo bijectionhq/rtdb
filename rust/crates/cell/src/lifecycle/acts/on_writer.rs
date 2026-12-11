@@ -64,15 +64,6 @@ impl LifecycleActs {
         Ok(LifecycleOutcome::ShardMerged { database: db, shard, place })
     }
 
-    /// An admitted operator switch-over of the database to the scoped erase, on the writer (SHARD-v2 §5.1 §6, R56): idempotent,
-    /// it answers where the switch-over stands, which the operator asks again until home appended `Scoped`.
-    pub async fn switch_scope(&self, db: Db) -> Result<LifecycleOutcome> {
-        let progress = self.on_writer(db, |_| self.heads.switch_scope(db)).await?;
-        Ok(LifecycleOutcome::ScopeSwitched {
-            database: db, scoped: progress.scoped, registering_at: progress.registering_at, scanning: progress.scanning,
-        })
-    }
-
     /// Binds `db`'s external source: the writer's own `BindSource`, answering the position that bound it.
     pub async fn bind_source(&self, db: Db, bind: BindSource) -> Result<LifecycleOutcome> {
         let bound_at = self.on_writer(db, |seat| self.heads.bind_source(db, bind, seat)).await?;

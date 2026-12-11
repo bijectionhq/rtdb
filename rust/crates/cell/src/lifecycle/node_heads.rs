@@ -18,7 +18,7 @@ use rtdb_format::census::CensusRegister;
 use super::acts::{BindSource, BirthPlan, Born, HeadAuthority, PreparedFork, SealOp, SealOutcome, WriterSeat};
 use super::desk::HeadView;
 use super::restore_points::RestorePoints;
-use super::shard_topology::{ScopeSwitchProgress, ShardSplit};
+use super::shard_topology::ShardSplit;
 use rtdb_value::coord::TerminalCut;
 use super::pool_heads::{PoolHeads, RetireOutcome};
 use super::seats::{Reopening, Rolled, Seats};
@@ -172,10 +172,6 @@ impl HeadAuthority for NodeHeads {
 
     async fn merge_shard(&self, db: Db, shard: u32) -> Result<u64> {
         self.seats.merge_shard(db, shard).await
-    }
-
-    async fn switch_scope(&self, db: Db) -> Result<ScopeSwitchProgress> {
-        self.seats.switch_scope(db).await
     }
 
     async fn bind_source(&self, db: Db, bind: BindSource, seat: WriterSeat) -> Result<u64> {

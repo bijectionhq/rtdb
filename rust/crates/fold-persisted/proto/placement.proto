@@ -144,9 +144,10 @@ message ShardPlacementSnapshot {
   repeated PlacedCellEntry cells = 13;
   repeated AdoptionEntry adoptions = 14;
   repeated ReservationEntry reservations = 15;
-  // SHARD-v2 §5.1, R56, additive: the switch-over stage (1 registering, 2 scoped; absent gated), the anchors this shard owns,
-  // its markers, and home's owed scoped grants. A database that never switched writes none of them.
-  optional uint32 scope_stage = 16;
+  // SHARD-v2 §5.1, R56, additive: where the database stands in registering (1 scanning, from its first split's `Prepare`; 2
+  // placed, from its first `Place`; absent never placed), the anchors this shard owns, its markers, and home's owed scoped
+  // grants. A database never placed writes none of them.
+  optional uint32 registration = 16;
   repeated UnitAnchorEntry anchors = 17;
   repeated UnitMarkerEntry markers = 18;
   repeated ScopedGrantEntry scoped_grants = 19;

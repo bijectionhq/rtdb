@@ -485,8 +485,8 @@ async fn an_erase_after_a_merge_waits_for_the_retired_owner_database_it_does_not
         "the later erase covers the retired log through its terminal position");
 }
 
-/// SHARD-v2 R56 K7, K8 (unrun; guessed fixtures: the placed table of the tests above split over two shards and switched to
-/// the scoped erase, an empty staged part at home, the host's own receipt and retry): a sharded Publish whose terminal part
+/// SHARD-v2 R56 K7, K8 (unrun; guessed fixtures: the placed table of the tests above split over two shards, scoped from
+/// its `Place`, an empty staged part at home, the host's own receipt and retry): a sharded Publish whose terminal part
 /// erases by unit is answered only once the erase's ledger entry is written and the masking mark passed it, so the answer
 /// already hides the erased unit from a later write, and its retry is answered the same way, with no second entry. The
 /// fixture cannot read the mark itself (its registers are the opener's), so the mark is witnessed by what it gates: the
@@ -507,7 +507,6 @@ async fn a_publish_carrying_a_scoped_erase_is_answered_only_after_the_masking_ma
     writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
         start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
     }]).await.unwrap();
-    writer.switch_scope(rtdb_format::log_record::shard::ScopeStage::Scoped).await.unwrap();
     let bind = writer.adapter_writer().await.unwrap();
     let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
     let submit = |retry: u8, ops| adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None };
@@ -559,8 +558,8 @@ async fn a_publish_carrying_a_scoped_erase_is_answered_only_after_the_masking_ma
     assert_eq!(rtdb_fold_persisted::ledger::erase_ledger::listed(units, "test", DATABASE).await.unwrap(), listed, "no second entry");
 }
 
-/// SHARD-v2 §5.1 K12, R52, R56 (unrun; guessed fixtures: a head fork child of the placed parent, switched to the scoped erase
-/// over two shards with its own rows of the unit on both owners, then the root's erase by unit after the fork; the child's own
+/// SHARD-v2 §5.1 K12, R52, R56 (unrun; guessed fixtures: a head fork child of the placed parent, placed over two
+/// shards and so scoped, with its own rows of the unit on both owners, then the root's erase by unit after the fork; the child's own
 /// write is what finds the family erase unresolved): a sharded fork member resolves its root's erase by a derived scoped `Xact`
 /// of its own. The member's resolution lands in the family ledger, its owners fold the closure so a later write of the unit is
 /// refused, a write of another unit is not, and the member's erase job covers its own shard database.
@@ -595,7 +594,6 @@ async fn a_sharded_fork_member_resolves_its_root_s_erase_by_its_own_derived_scop
     child.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
         start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
     }]).await.unwrap();
-    child.switch_scope(rtdb_format::log_record::shard::ScopeStage::Scoped).await.unwrap();
     let child_epoch = child.adapter_writer().await.unwrap().epoch;
     let child_submit = |retry: u8, ops| adapter::Submit {
         database_id: id_of(&child), retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None,
@@ -640,34 +638,13 @@ async fn a_sharded_fork_member_resolves_its_root_s_erase_by_its_own_derived_scop
         "no owner's file of the member still holds a version of the erased unit: {outcomes:?}");
 }
 
-/// Purge receipts that never land and retained versions that take any rewrite: a scan reads neither.
-struct NoPurges;
-
-#[async_trait::async_trait]
-impl rtdb_shard::PurgeReceipts for NoPurges {
-    async fn purged(&self, _: &std::collections::BTreeSet<u64>) -> rtdb_value::error::Result<std::collections::BTreeSet<u64>> {
-        Ok(std::collections::BTreeSet::new())
-    }
-}
-
-#[async_trait::async_trait]
-impl rtdb_shard::RetainedScopes for NoPurges {
-    async fn compact_retained(
-        &self, _: &std::collections::BTreeMap<[u8; 32], rtdb_fold_persisted::history::UnitAnchor>,
-    ) -> rtdb_value::error::Result<()> {
-        Ok(())
-    }
-}
-
-/// SHARD-v2 §5.1 §6 step 2, 3 (R56, unrun): the switch-over scan over real history. Rows carrying a unit, written and flushed at
-/// both owners of a placed table before the database registered units, are registered by each owner's scan through the node's
-/// ground, which reads the files the owner's catalog lists; a second scan registers nothing; home, once no other owner's scan
-/// due is armed, appends `Scoped`. Guessed fixture: the pool's due registers are in memory and hold no armed scan.
+/// SHARD-v2 §5.1 K1, K3, X12 (R56, unrun): a database is scoped from its first `Place`, with no switch. Rows carrying a unit,
+/// written and flushed while the database was never placed (N = 1, registering nothing), are registered by home's scan at the
+/// first split before its `Place` appends; an erase by the unit after the split is then a scoped `Xact` whose ledger entry names
+/// the shard that holds those rows, and a later write of the unit is refused `Erased`. Guessed fixture: the 48 places spread over
+/// the quarter the split gives shard 1.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_switch_over_scan_registers_the_units_of_rows_flushed_before_the_switch() {
-    use rtdb_cell::{due::ScopeJobDue, due_runner::{NodeScopeGrounds, ScopeGrounds as _}};
-    use rtdb_shard::ScopeJobs;
-
+async fn an_erase_after_the_first_split_finds_the_rows_written_before_it() {
     let clock = Arc::new(AtomicI64::new(100));
     let cell = PlacedCell::new({
         let clock = Arc::clone(&clock);
@@ -676,45 +653,41 @@ async fn the_switch_over_scan_registers_the_units_of_rows_flushed_before_the_swi
     cell.create(DATABASE).await;
     let writer = cell.writer(DATABASE, 1).await;
     writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
-    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]).await.unwrap();
-    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let bind = writer.adapter_writer().await.unwrap();
     let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
     let submit = |retry: u8, ops| adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None };
     clock.store(105, Ordering::SeqCst);
-    writer.adapter_submit(epoch, [4; 32], submit(1, vec![define_placed()]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    writer.adapter_submit(bind.epoch, [4; 32], submit(1, vec![define_placed()]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     let places: Vec<Vec<u8>> = (0..48u8).map(|index| vec![b'p', index]).collect();
     clock.store(110, Ordering::SeqCst);
     let rows = places.iter().map(|place| put(place, place, UNIT)).collect();
-    writer.adapter_submit(epoch, [4; 32], submit(2, rows), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    writer.adapter_submit(bind.epoch, [4; 32], submit(2, rows), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     writer.flush().await.unwrap();
 
     clock.store(120, Ordering::SeqCst);
-    writer.switch_scope(rtdb_format::log_record::shard::ScopeStage::Registering).await.unwrap();
-    let grounds = NodeScopeGrounds::new(
-        cell.storage().units().clone(), Arc::clone(&cell.storage().settings().memory),
-        rtdb_cell::registers::Registers::in_memory(), rtdb_store::register::Pool::new("p"),
-    );
-    let issuer = rtdb_store::register::Db(DATABASE);
-    let run = |owner: ShardId| {
-        let due = ScopeJobDue::backfill(owner, 1, DATABASE);
-        let backfill = grounds.backfill(issuer, &due);
-        (due, ScopeJobs { backfill, receipts: Arc::new(NoPurges), retained: Arc::new(NoPurges) })
-    };
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]).await.unwrap();
+    let bind = writer.adapter_writer().await.unwrap();
+    clock.store(130, Ordering::SeqCst);
+    writer.adapter_submit(bind.epoch, [4; 32], submit(3, vec![erase(UNIT)]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
+        .await.expect("the scoped erase commits");
+    let units = cell.storage().units();
+    let listed = rtdb_fold_persisted::ledger::erase_ledger::listed(units, "test", DATABASE).await.unwrap();
+    assert_eq!(listed.len(), 1, "one scoped erase, one entry: {listed:?}");
+    let entry = fixtures::suspension::erase_ledger_entry(&cell, "test", DATABASE, listed[0]).await;
+    assert_eq!(entry.shards().len(), 1, "the entry names the shard that holds the rows written before the split: {entry:?}");
 
-    let (due, jobs) = run(ShardId(1));
-    let scanned = writer.run_scope_job(due, jobs.clone()).await.unwrap();
-    assert!(scanned.registered > 0 && scanned.files > 0, "shard 1's flushed rows register their unit at its places: {scanned:?}");
-    assert!(!scanned.waiting && !scanned.switched, "a shard's complete scan leaves nothing and switches nothing: {scanned:?}");
-    let again = writer.run_scope_job(due, jobs).await.unwrap();
-    assert_eq!(again.registered, 0, "a scan run again over registered files changes nothing: {again:?}");
-
-    let (due, jobs) = run(ShardId::HOME);
-    let home = writer.run_scope_job(due, jobs).await.unwrap();
-    assert!(home.registered > 0, "home's flushed rows register too: {home:?}");
-    assert!(home.switched, "no other owner's scan is owed, so home appends Scoped: {home:?}");
+    clock.store(140, Ordering::SeqCst);
+    let (late, _) = writer.adapter_submit(
+        bind.epoch, [4; 32], submit(4, vec![put(b"late", &places[0], UNIT)]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    ).await.unwrap();
+    assert!(matches!(
+        late.adapter,
+        Some(adapter::Evidence::Refused(adapter::Refusal::Erased { unit, .. })
+            | adapter::Evidence::Unrecorded(adapter::Refusal::Erased { unit, .. })) if unit == UNIT
+    ), "the unit is closed after the scoped erase: {late:?}");
 }
 
-/// The two-shard placed database of the tests above, switched to the scoped erase, with its table defined and one row of `UNIT`
+/// The two-shard placed database of the tests above, scoped from its `Place`, with its table defined and one row of `UNIT`
 /// written: the writer, its binding and the database id its submits name.
 async fn scoped_placed(cell: &PlacedCell, clock: &AtomicI64) -> (rtdb_writer::WriterHandle, adapter::AdapterWriter, [u8; 16]) {
     cell.create(DATABASE).await;
@@ -723,7 +696,6 @@ async fn scoped_placed(cell: &PlacedCell, clock: &AtomicI64) -> (rtdb_writer::Wr
     writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
         start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
     }]).await.unwrap();
-    writer.switch_scope(rtdb_format::log_record::shard::ScopeStage::Scoped).await.unwrap();
     let bind = writer.adapter_writer().await.unwrap();
     let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
     for (retry, time, ops) in [(1, 105, vec![define_placed()]), (2, 110, vec![put(b"first", b"placed", UNIT)])] {
@@ -736,8 +708,8 @@ async fn scoped_placed(cell: &PlacedCell, clock: &AtomicI64) -> (rtdb_writer::Wr
     (writer, bind, database_id)
 }
 
-/// SHARD-v2 R53, R37 (unrun; guessed fixtures: the placed table of the tests above split over two shards and switched to the
-/// scoped erase, a protected part staged at home carrying `UNIT` and published into the durable root by a flush, the erase
+/// SHARD-v2 R53, R37 (unrun; guessed fixtures: the placed table of the tests above split over two shards, scoped from its
+/// `Place`, a protected part staged at home carrying `UNIT` and published into the durable root by a flush, the erase
 /// submitted after it and not flushed, so the erase job reads the root that still names the part; the flush that follows
 /// publishes the discard and the key custody retires once the lease clock passed both regions): a staged part carrying an
 /// erased unit holds the family purge receipt (`erase-staging-held`) until the part is discarded and its payload keys are

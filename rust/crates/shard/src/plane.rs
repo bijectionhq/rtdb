@@ -60,10 +60,6 @@ pub(crate) enum Request {
     Merge(ShardId),
     /// Runs the scoped-erase job a due names on its owner's writer (SHARD-v2 §5.1 R56).
     ScopeJob { due: rtdb_writer::due::ScopeJobDue, jobs: super::ScopeJobs },
-    /// Moves the database to a switch-over stage (SHARD-v2 §5.1 §6).
-    SwitchScope(rtdb_format::log_record::shard::ScopeStage),
-    /// The operator's switch-over of the database: idempotent (SHARD-v2 §5.1 §6).
-    AdvanceScope,
 }
 
 /// The answer to a [`Request`].
@@ -76,8 +72,6 @@ pub(crate) enum Answer {
     ScopeJob(super::JobsReport),
     /// The job was posted to the scope mail of its owner's seat on another node (SHARD-v2 §5.1 R56): home, which the seat answers.
     ScopeMailed(Arc<super::Home>),
-    ScopeSwitched(Version),
-    ScopeAdvanced(super::ScopeAdvance),
 }
 
 fn no_runtime() -> Anomaly {
@@ -270,15 +264,11 @@ impl Plane for ShardPlane {
             Request::Split { giver, receiver, places, node } => Answer::Split(core.split_shard(giver, receiver, places, node).await?),
             Request::Merge(shard) => Answer::Merged(core.merge_shard_back(shard).await?),
             Request::ScopeJob { due, jobs } => {
-                // A scan reads the owner's staged parts through this writer's staging ground (SHARD-v2 §5.1 §6 step 2, R56).
-                let staging = if due.job == rtdb_writer::due::OwedScope::Backfill { Some(core.staging_ground()?) } else { None };
-                match core.sharded_or_refuse()?.run_scope_job(&due, &jobs, staging.as_ref()).await? {
+                match core.sharded_or_refuse()?.run_scope_job(&due, &jobs).await? {
                     super::sharded::ScopeRun::Ran(report) => Answer::ScopeJob(report),
                     super::sharded::ScopeRun::Mailed(home) => Answer::ScopeMailed(home),
                 }
             }
-            Request::SwitchScope(stage) => Answer::ScopeSwitched(core.sharded_or_refuse()?.switch_scope(stage).await?),
-            Request::AdvanceScope => Answer::ScopeAdvanced(core.sharded_or_refuse()?.advance_scope().await?),
         };
         Ok(Box::new(answer))
     }
@@ -316,15 +306,6 @@ pub trait WriterShards {
     /// Runs `due`, a scoped-erase job its owner owes (SHARD-v2 §5.1 R56), over `jobs`, on the owner's writer: what the due runner
     /// asks when the due fires. A database of one shard owes none and answers an empty report.
     async fn run_scope_job(&self, due: rtdb_writer::due::ScopeJobDue, jobs: super::ScopeJobs) -> Result<super::JobsReport>;
-
-    /// Moves the database to the switch-over stage `stage` (SHARD-v2 §5.1 §6), answering the version of its `ScopeSwitch`. The
-    /// move to `Registering` arms the scan of every owner. A database of one shard has none to switch and refuses.
-    async fn switch_scope(&self, stage: rtdb_format::log_record::shard::ScopeStage) -> Result<Version>;
-
-    /// The operator's switch-over of the database (SHARD-v2 §5.1 §6): from the gate, `Registering`, which arms every owner's scan;
-    /// later, the stage it stands at, appending nothing, so a repeated call is idempotent. Home appends `Scoped` itself once every
-    /// owner's scan is durable. A database of one shard has none to switch and refuses.
-    async fn advance_scope(&self) -> Result<super::ScopeAdvance>;
 }
 
 async fn ask(writer: &WriterHandle, request: Request) -> Result<Answer> {
@@ -392,20 +373,6 @@ impl WriterShards for WriterHandle {
                     None => super::JobsReport { elsewhere: true, waiting: true, ..Default::default() },
                 })
             }
-            _ => Err(no_runtime()),
-        }
-    }
-
-    async fn switch_scope(&self, stage: rtdb_format::log_record::shard::ScopeStage) -> Result<Version> {
-        match ask(self, Request::SwitchScope(stage)).await? {
-            Answer::ScopeSwitched(version) => Ok(version),
-            _ => Err(no_runtime()),
-        }
-    }
-
-    async fn advance_scope(&self) -> Result<super::ScopeAdvance> {
-        match ask(self, Request::AdvanceScope).await? {
-            Answer::ScopeAdvanced(advance) => Ok(advance),
             _ => Err(no_runtime()),
         }
     }

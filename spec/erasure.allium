@@ -458,7 +458,7 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
     --   3. treats a file that no set can be read for as a candidate for every unit the filter hit (fail-safe);
     --   4. rewrites each remaining file through the erase mask, which removes every version attached to a closed unit, whether or not an erase reported it, and writes the output's own set from the rows that remain.
     -- A file's verdict holds for the window it was reached in. Any merge under a mask that closes a unit removes the versions attached to it, so compaction is itself a removal path.
-    -- Switch-over. The registration backfill scan writes the set sidecar of each file that predates the sets, from the units it observed in the file's rows, as a derived publication that the catalog admits even over a file an erase has reached: the set it records holds those rows' units still, a superset.
+    -- Every file carries its set from its creation: a flush or a compaction writes it with the file, and no file predates the sets.
     -- Enforcement. Removal rewrites run before every other job, earliest deadline first.
     --   Stage 1. When the projected finish of the rewrites owed, run earliest deadline first from now, is past a file's legal deadline, the job alerts `erasure-behind` and offers only removal jobs.
     --   Stage 2. Only an evaluation made under stage 1 that still projects a finish past a deadline throttles the database: its new writes are refused Busy `erasure-behind` until an evaluation projects every finish inside its deadline.

@@ -19,7 +19,7 @@ use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::Place, t
 use serde::{Deserialize, Serialize};
 
 use crate::{proto, schemas::{PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID, PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME, UNNAMED_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID}};
-use super::unit_scope::{AnchorChange, CarriedScopes, Erasing, ScopedGrantEntry, UnitAnchor, UnitScopes};
+use super::unit_scope::{AnchorChange, CarriedScopes, Erasing, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes};
 
 /// The refusal of a `Place` record that the placement map cannot fold: an empty cell range, `Home` given to a shard
 /// other than home, an epoch below the shard's current one, or a range map that is not in canonical form.
@@ -202,9 +202,10 @@ pub struct ShardPlacement {
     /// Granted redemptions survive the end of their turn, so reopening a checkpoint cannot revive a consumed conflict.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     reservation_redemptions: BTreeMap<rtdb_typed::reservation::ConflictId, ReservationRedemption>,
-    /// The units' scopes this shard holds (SHARD-v2 §5.1, R56): the switch-over stage every shard folds from home's
-    /// `ScopeSwitch`, the anchor table rows whose cells this shard owns, the markers of its writes, and, at home, the scoped
-    /// grants whose entries it owes. A database that never switched folds none, and encodes no byte of them.
+    /// The units' scopes this shard holds (SHARD-v2 §5.1, R56): where the database stands in registering, which every shard
+    /// folds from home's first `Prepare` and first `Place`, the anchor table rows whose cells this shard owns, the markers of
+    /// its writes, and, at home, the scoped grants whose entries it owes. A database never placed folds none, and encodes no
+    /// byte of them.
     #[serde(default)]
     scopes: UnitScopes,
     /// Every state of the map since this one began, for [`ShardPlacement::owner_at`]; not persisted.
@@ -354,16 +355,17 @@ impl ShardPlacement {
             && self.scopes.is_empty()
     }
 
-    /// The units' scopes this shard holds (SHARD-v2 §5.1): its anchors, its markers, the switch-over stage and, at home, the
-    /// scoped grants owed.
+    /// The units' scopes this shard holds (SHARD-v2 §5.1): its anchors, its markers, where the database stands in registering
+    /// and, at home, the scoped grants owed.
     pub fn unit_scopes(&self) -> &UnitScopes { &self.scopes }
 
-    /// Whether every write and stage registers the units it lands (SHARD-v2 §5.1 K3): the database folded a
-    /// `ScopeSwitch{Registering}`. Never at N = 1.
+    /// Whether every write and stage registers the units it lands (SHARD-v2 §5.1 K3): the database folded its first split's
+    /// `Prepare`, and does from then on, merged back to one shard or not. Never in a database never placed (N = 1).
     pub fn registers_units(&self) -> bool { self.scopes.registers() }
 
-    /// Whether an erase by unit is a scoped `Xact` that gates nobody (SHARD-v2 §5.1 K1): the database folded a
-    /// `ScopeSwitch{Scoped}`. Never at N = 1.
+    /// Whether an erase by unit is a scoped `Xact` that gates nobody (SHARD-v2 §5.1 K1): the database folded its first
+    /// `Place`, which appends only once home's registration scan completed, and is from then on. Never in a database never
+    /// placed (N = 1).
     pub fn scopes_erasure(&self) -> bool { self.scopes.scoped() }
 
     /// The anchor `change` folded at the row of `unit` (K2, K4, K6): only the shard that owns `unit`'s anchor cell folds one.
@@ -1057,8 +1059,14 @@ impl ShardPlacement {
                 if let Some(seat) = seat {
                     next.seat(*shard, seat)?;
                 }
+                // SHARD-v2 §5.1 K1 (R56): from the first `Place` on an erase by unit is a scoped `Xact`, for good.
+                next.scopes = next.scopes.registered(Registration::Placed);
             }
-            ShardRecord::Prepare { shard, database } => next.prepare(*shard, database.into_bytes(), at)?,
+            ShardRecord::Prepare { shard, database } => {
+                next.prepare(*shard, database.into_bytes(), at)?;
+                // SHARD-v2 §5.1 K3 (R56): from the first split's `Prepare` on every write and stage registers, for good.
+                next.scopes = next.scopes.registered(Registration::Scanning);
+            }
             ShardRecord::Stream { shard, database } => next.stream(*shard, database.into_bytes(), at)?,
             ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant } => {
                 next.marked(*w, VersionLease { through_version: *lease_v, through_micros: *lease_t, through_reservation: *lease_r }, last_grant);
@@ -1073,7 +1081,6 @@ impl ShardPlacement {
                 };
                 next.scopes = next.scopes.granted(*v, entry, *marked);
             }
-            ShardRecord::ScopeSwitch { stage } => next.scopes = next.scopes.switched(*stage),
         }
         Ok(next)
     }
@@ -1147,7 +1154,7 @@ impl Schema for ShardPlacement {
                 sequence: Some(sequence), principal: Some(turn.principal.to_vec()), class: Some(turn.class.to_vec()),
                 lapse: Some(turn.lapse), footprint: Some(turn.footprint.clone()),
             }).collect(),
-            scope_stage: (self.scopes.stage_code() > 0).then(|| u32::from(self.scopes.stage_code())),
+            registration: self.scopes.registration().code(),
             anchors: self.scopes.anchors().iter().map(|(unit, anchor)| proto::UnitAnchorEntry {
                 unit: Some(unit.to_vec()),
                 places: anchor.places.iter().map(|place| place_bytes(*place)).collect(),
@@ -1324,7 +1331,7 @@ impl ShardPlacement {
             last_grants: versions_by_shard(snapshot.last_grants.into_iter().map(|entry| (entry.shard, entry.version)), "a last grant")?,
             fences: versions_by_shard(snapshot.fences.into_iter().map(|entry| (entry.shard, entry.version)), "a fence")?,
             erased_units: erased_units(snapshot.erased_units)?,
-            scopes: unit_scopes(snapshot.scope_stage, snapshot.anchors, snapshot.markers, snapshot.scoped_grants)?,
+            scopes: unit_scopes(snapshot.registration, snapshot.anchors, snapshot.markers, snapshot.scoped_grants)?,
             reservation_redemptions,
             seats,
             reservations,
@@ -1355,17 +1362,14 @@ fn digest(bytes: Option<Vec<u8>>, what: &str) -> Result<[u8; 32]> {
     bytes.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| invalid_snapshot(format!("The placement snapshot requires a 32-byte {what}")))
 }
 
-/// The unit scopes of a snapshot (SHARD-v2 §5.1): a stage of 1 or 2, each anchor and grant once, every digest 32 bytes,
+/// The unit scopes of a snapshot (SHARD-v2 §5.1): a registration of 1 (scanning) or 2 (placed), each anchor and grant once, every digest 32 bytes,
 /// a freeze named by its plan and time both, and a compacted anchor that is a closed tombstone.
 fn unit_scopes(
-    stage: Option<u32>, anchors: Vec<proto::UnitAnchorEntry>, markers: Vec<proto::UnitMarkerEntry>,
+    registration: Option<u32>, anchors: Vec<proto::UnitAnchorEntry>, markers: Vec<proto::UnitMarkerEntry>,
     grants: Vec<proto::ScopedGrantEntry>,
 ) -> Result<UnitScopes> {
-    let stage = match stage {
-        None => 0,
-        Some(stage @ (1 | 2)) => stage as u8,
-        Some(_) => return Err(invalid_snapshot("A switch-over stage registers or scopes")),
-    };
+    let registration = Registration::of_code(registration)
+        .ok_or_else(|| invalid_snapshot("A registration is scanning or placed"))?;
     let mut rows = BTreeMap::new();
     for entry in anchors {
         let unit = digest(entry.unit, "anchor unit")?;
@@ -1416,7 +1420,7 @@ fn unit_scopes(
             return Err(invalid_snapshot("A scoped grant is owed once, names a unit and counts its coordinator among its participants"));
         }
     }
-    Ok(UnitScopes::from_parts(stage, rows, markers, owed))
+    Ok(UnitScopes::from_parts(registration, rows, markers, owed))
 }
 
 /// The seats of a snapshot: each placed shard's node once, a node name that is not empty.
@@ -1828,20 +1832,21 @@ mod tests {
         }.encode_to_vec()).is_err(), "a digest of another length is refused");
     }
 
-    /// SHARD-v2 §5.1: a shard's scopes, the switch-over stage, its anchors (one frozen, one closed and compacted), its markers
-    /// and home's owed grants, survive a root snapshot; a database that never switched encodes none of them.
+    /// SHARD-v2 §5.1: a shard's scopes, its registration, its anchors (one frozen, one closed and compacted), its markers and
+    /// home's owed grants, survive a root snapshot; a database never placed encodes none of them.
     #[test]
-    fn unit_scopes_round_trip_a_snapshot_and_a_gated_database_encodes_none() {
-        use rtdb_format::log_record::shard::{ScopeStage, ScopedErase};
-        let gated = ShardPlacement::default().fold_record(&seated(1, 1, None), 4).unwrap();
-        let wire = proto::ShardPlacementSnapshot::decode(gated.encode().unwrap().as_slice()).unwrap();
-        assert!(wire.scope_stage.is_none() && wire.anchors.is_empty() && wire.markers.is_empty() && wire.scoped_grants.is_empty());
-        assert!(!gated.registers_units() && !gated.scopes_erasure());
+    fn unit_scopes_round_trip_a_snapshot_and_a_never_placed_database_encodes_none() {
+        use rtdb_format::log_record::shard::ScopedErase;
+        let never = ShardPlacement::default();
+        let wire = proto::ShardPlacementSnapshot::decode(never.encode().unwrap().as_slice()).unwrap();
+        assert!(wire.registration.is_none() && wire.anchors.is_empty() && wire.markers.is_empty() && wire.scoped_grants.is_empty());
+        assert!(!never.registers_units() && !never.scopes_erasure());
 
-        let switched = gated.fold_record(&ShardRecord::ScopeSwitch { stage: ScopeStage::Registering }, 5).unwrap()
-            .fold_record(&ShardRecord::ScopeSwitch { stage: ScopeStage::Scoped }, 6).unwrap();
-        assert!(switched.registers_units() && switched.scopes_erasure());
-        let scoped = switched
+        let prepared = never.fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(9) }, 3).unwrap();
+        assert!(prepared.registers_units() && !prepared.scopes_erasure(), "the first split's scan runs before any erase is scoped");
+        let placed = prepared.fold_record(&seated(1, 1, None), 4).unwrap();
+        assert!(placed.registers_units() && placed.scopes_erasure());
+        let scoped = placed
             .fold_anchor(&[1; 32], &AnchorChange::Register { place: Place::At([0x40, 0, 0, 1]) }).unwrap()
             .fold_anchor(&[1; 32], &AnchorChange::Erasing { plan: [7; 32], since_micros: 50 }).unwrap()
             .fold_anchor(&[2; 32], &AnchorChange::Register { place: Place::Home }).unwrap()
@@ -1858,8 +1863,8 @@ mod tests {
         let decoded = ShardPlacement::try_decode(&scoped.encode().unwrap()).unwrap();
         assert_eq!(decoded, scoped);
         assert!(ShardPlacement::try_decode(&proto::ShardPlacementSnapshot {
-            version: Some(0), scope_stage: Some(3), ..Default::default()
-        }.encode_to_vec()).is_err(), "a stage the switch-over has not");
+            version: Some(0), registration: Some(3), ..Default::default()
+        }.encode_to_vec()).is_err(), "a registration that is neither scanning nor placed");
         assert!(ShardPlacement::try_decode(&proto::ShardPlacementSnapshot {
             version: Some(0),
             anchors: vec![proto::UnitAnchorEntry { unit: Some(vec![1; 32]), compacted: Some(true), ..Default::default() }],

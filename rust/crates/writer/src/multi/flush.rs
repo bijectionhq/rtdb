@@ -140,6 +140,10 @@ impl Publications {
     /// The publications of `units` sealed under `tag`.
     pub fn sealed(units: LineageStore, tag: UploadTag) -> Self { Self { units, tag } }
 
+    /// The store the publications' objects lie in, which reads a published file through the seal its descriptor records: what
+    /// the first split's registration scan reads home's files through (SHARD-v2 §5.1 X12).
+    pub fn units(&self) -> &UnitStore { self.units.units() }
+
     /// A new publication, whose keyring is created at its first upload.
     pub fn publication(&self) -> Publication {
         let (keys, store) = self.units.publication(self.tag.clone());

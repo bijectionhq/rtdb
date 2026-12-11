@@ -40,7 +40,7 @@ pub use anchor_table::{
     ANCHOR_TABLE_ENCODING, ANCHOR_TABLE_KIND, AnchorTable, AnchorTableFile, put_anchor_table, read_anchor_table, rewrite_anchor_table,
 };
 pub use unit_filter::{SegmentUnits, UnitEvidence, event_units};
-pub use unit_set::{UNIT_SET_ENCODING, UNIT_SET_KIND, UnitSet, fingerprint as unit_fingerprint, put_unit_set, read_unit_set, unit_set_sidecar};
+pub use unit_set::{UNIT_SET_ENCODING, UNIT_SET_KIND, UnitSet, fingerprint as unit_fingerprint, put_unit_set, read_unit_set};
 pub use taint::{OwedNotice, Taint};
 pub use trie_catalog::{
     CatalogTrie, PublishedObject, RestoringIndexes, Shard, TrieCatalog, TrieObjects, TrieSections, TrieState,

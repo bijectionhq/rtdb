@@ -146,7 +146,7 @@ pub enum ScopeJobLeft {
     Nothing,
     /// Work is left that comes due at the instant, in microseconds of the keeper-witnessed clock.
     Until(i64),
-    /// Work is left with no instant of its own: a scan that deferred a file, or home waiting on another owner's scan.
+    /// Work is left with no instant of its own: a seat on another node that has not answered yet.
     Waiting,
 }
 
@@ -169,7 +169,7 @@ pub struct NodePoolDueWork {
     disposal: DisposalRunner,
     acts: Arc<LifecycleActs>,
     family_peers: Option<Arc<crate::agent::mover::Mover>>,
-    /// Where the files of a switch-over scan are read and the retained versions of an anchor table rewritten (SHARD-v2 §5.1 R56),
+    /// Where the retained versions of an anchor table are rewritten (SHARD-v2 §5.1 R56),
     /// as the node composes them; none installed, a job that needs them is refused retryably.
     scope_grounds: Option<Arc<dyn super::ScopeGrounds>>,
 }
@@ -601,23 +601,11 @@ impl PoolDueWork for NodePoolDueWork {
         let seated = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held())
             .ok_or_else(|| scope_job_pending("no writer of the database is held here"))?;
         let writer = seated.seat.writer();
-        let backfill = grounds.backfill(issuer, due);
         let jobs = ScopeJobs {
-            backfill: Arc::clone(&backfill),
             receipts: Arc::new(super::scope_ground::LedgerReceipts::over(writer.erase_site().await?)),
             retained: grounds.retained(issuer, due),
         };
-        // A scan's sidecars are planned under the chain's ledgers as read before it reads any file, and published once the job
-        // returned, through the writer's derived-publication path: the job runs on the writer, which publishes nothing for it
-        // while it runs (SHARD-v2 §5.1 §6 step 2, K11).
-        let publisher = if due.job == OwedScope::Backfill { Some(writer.planned_head().await?.1) } else { None };
         let report = writer.run_scope_job(*due, jobs).await?;
-        if let Some(publisher) = publisher {
-            use rtdb_fold_persisted::derived::DerivedPublisher as _;
-            for record in backfill.take_sidecars() {
-                publisher.publish_derived(record).await?;
-            }
-        }
         Ok(match (report.until, report.waiting) {
             (Some(until), _) => ScopeJobLeft::Until(until.0),
             (None, true) => ScopeJobLeft::Waiting,

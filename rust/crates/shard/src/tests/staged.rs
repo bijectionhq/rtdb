@@ -261,8 +261,6 @@ async fn a_protected_part_staged_at_two_owners_attaches_its_unit_and_publishes_a
 async fn k9_a_part_whose_unit_closed_after_staging_is_refused_at_publish() {
     let (_database, mut home, mut two) = defined().await;
     super::placed::register_units(&mut home, &mut two).await;
-    home.switch_scope(rtdb_format::log_record::shard::ScopeStage::Scoped).await.unwrap();
-    two.catch_up().await.unwrap();
     let (ground, id) = (ground(), publication(&home));
     let keys = two.head().snapshot().lineage_keys().clone();
     let (far, near) = (name_in(&keys, 0x80), name_in(&keys, 0xC0));
@@ -301,8 +299,6 @@ async fn k9_a_part_whose_unit_closed_after_staging_is_refused_at_publish() {
 async fn a_publish_carrying_a_scoped_erase_installs_its_parts_closes_the_unit_and_discards_its_staged_parts_at_one_grant() {
     let (database, mut home, mut two) = defined().await;
     super::placed::register_units(&mut home, &mut two).await;
-    home.switch_scope(rtdb_format::log_record::shard::ScopeStage::Scoped).await.unwrap();
-    two.catch_up().await.unwrap();
     let (ground, id) = (ground(), publication(&home));
     let other = PublicationId { key: vec![8; 16], ..id.clone() };
     let keys = two.head().snapshot().lineage_keys().clone();
@@ -347,13 +343,11 @@ async fn a_publish_carrying_a_scoped_erase_installs_its_parts_closes_the_unit_an
 /// another unit, and run again over the result edits nothing (a replayed copy is a no-op). Key retirement
 /// (`Sharded::discard_closed_staged` then `retire_unheld`) runs over the page store's custody records, which this in-memory
 /// ground does not keep; `retire_unheld_payloads` is covered in `multi::writer::tests`. Unrun; guessed fixtures: the two-shard
-/// `placed` fixture switched to `Scoped`, and the staged parts of the protected-stage test.
+/// `placed` fixture, scoped from its `Place`, and the staged parts of the protected-stage test.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn k6_a_plain_scoped_erase_discards_every_staged_part_carrying_the_unit_at_each_owner_and_a_replay_is_a_no_op() {
     let (database, mut home, mut two) = defined().await;
     super::placed::register_units(&mut home, &mut two).await;
-    home.switch_scope(rtdb_format::log_record::shard::ScopeStage::Scoped).await.unwrap();
-    two.catch_up().await.unwrap();
     let ground = ground();
     let (id, other) = (publication(&home), PublicationId { key: vec![8; 16], ..publication(&home) });
     let keys = two.head().snapshot().lineage_keys().clone();

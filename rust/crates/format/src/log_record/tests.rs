@@ -164,9 +164,8 @@ fn shard_records() -> Vec<shard::ShardRecord> {
 }
 
 /// SHARD-v2 §5.1, R56: a scoped `Xact`, a `ScopedGrant` (one of an erase the database issued, one of a member's derived erase)
-/// and both switch-over stages.
 fn scoped_records() -> Vec<shard::ShardRecord> {
-    use shard::{ScopeStage, ScopedErase, Share, ShardId, ShardRecord, XactOutcome};
+    use shard::{ScopedErase, Share, ShardId, ShardRecord, XactOutcome};
     let issued = ScopedErase { units: vec![[5; 32], [6; 32]], plan: [8; 32], resolves: None };
     let derived = ScopedErase { units: vec![[5; 32]], plan: [9; 32], resolves: Some(([1; 16], 44)) };
     vec![
@@ -177,8 +176,6 @@ fn scoped_records() -> Vec<shard::ShardRecord> {
         },
         ShardRecord::ScopedGrant { v: 12, coordinator: ShardId(1), participants: vec![ShardId(1), ShardId(3)], scope: issued, marked: 4 },
         ShardRecord::ScopedGrant { v: 20, coordinator: ShardId::HOME, participants: vec![ShardId::HOME], scope: derived, marked: 0 },
-        ShardRecord::ScopeSwitch { stage: ScopeStage::Registering },
-        ShardRecord::ScopeSwitch { stage: ScopeStage::Scoped },
     ]
 }
 

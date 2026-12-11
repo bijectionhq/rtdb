@@ -203,13 +203,10 @@ impl AfterErase {
     }
 }
 
-/// What a shard owner owes of the scoped erase's maintenance (SHARD-v2 §5.1 R56): the three jobs that keep the anchor table honest.
+/// What a shard owner owes of the scoped erase's maintenance (SHARD-v2 §5.1 R56): the two jobs that keep the anchor table honest.
 /// Each is armed as a due of the issuer targeted at the owner, never run on a clock of the lane's own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum OwedScope {
-    /// The switch-over scan (§6 step 2) of the owner's retained history. Home, once no other owner's scan is owed, appends the
-    /// stage `Scoped`, the switch-over's `Migrated`.
-    Backfill,
     /// Clear the freezes an erase whose coordinator died left on the anchors the owner holds, once the bound X8 passed (K4).
     FreezeClear,
     /// Compact the anchors the erase at [`ScopeJobDue::erase`] closed, once its purge receipt landed (§2).
@@ -222,7 +219,7 @@ pub enum OwedScope {
 ///
 /// It is keyed by the job, the `owner`, the `placed` version of the placement the owner was read at, the `database` the
 /// owner's stream lives in and, for a compaction, the `erase` it follows. A job fired again finds its work done and does
-/// nothing. At N = 1 no unit registers and none is armed.
+/// nothing. A database never placed registers no unit, and none is armed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScopeJobDue {
@@ -237,11 +234,6 @@ pub struct ScopeJobDue {
 }
 
 impl ScopeJobDue {
-    /// The backfill of `owner`, which holds the stream in `database`, armed at the placement version `placed` (SHARD-v2 §6 step 2).
-    pub fn backfill(owner: ShardId, placed: u64, database: Uuid) -> Self {
-        Self { job: OwedScope::Backfill, owner: DueTarget::Shard(owner), placed, database, erase: 0 }
-    }
-
     /// The freeze clear of `owner`, which holds the stream in `database` (K4).
     pub fn freeze_clear(owner: ShardId, placed: u64, database: Uuid) -> Self {
         Self { job: OwedScope::FreezeClear, owner: DueTarget::Shard(owner), placed, database, erase: 0 }
@@ -1007,7 +999,7 @@ mod tests {
         let due = ScopeJobDue::freeze_clear(ShardId(2), 7, shard);
         let set = DueSet::from_iter([DuePurpose::ScopeJob { due, at_micros: 50 }, DuePurpose::ScopeJob { due, at_micros: 90 }]);
         assert_eq!(set.entries, vec![DuePurpose::ScopeJob { due, at_micros: 50 }], "one due per job, owner and placement; the earlier instant wins");
-        let other = ScopeJobDue::backfill(ShardId(2), 7, shard);
+        let other = ScopeJobDue::compaction(ShardId(2), 7, shard, 0);
         assert_ne!(DuePurpose::ScopeJob { due, at_micros: 0 }.key(), DuePurpose::ScopeJob { due: other, at_micros: 0 }.key(), "each job is its own due");
         let encoded = serde_json::to_value(DuePurpose::ScopeJob { due, at_micros: 50 }).unwrap();
         assert_eq!(serde_json::from_value::<DuePurpose>(encoded).unwrap(), DuePurpose::ScopeJob { due, at_micros: 50 });

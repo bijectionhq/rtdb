@@ -110,6 +110,10 @@ impl CatalogFlush {
         }
     }
 
+    /// The store this flush's publications lie in, which reads home's files back (SHARD-v2 §5.1 X12): the first split's
+    /// registration scan reads them through it.
+    pub(crate) fn units(&self) -> &UnitStore { self.publications.units() }
+
     /// Fences every later flush against the committed mask of `family` (SHARD-v2 R52, R53), read afresh as each flush freezes
     /// its rows, so no version an erase by unit acknowledged anywhere in the family reaches a file whether or not this owner
     /// folded it and whether or not any member resolved it.

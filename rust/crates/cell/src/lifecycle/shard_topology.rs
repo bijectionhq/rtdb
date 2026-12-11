@@ -28,20 +28,6 @@ impl PrefixRange {
     }
 }
 
-/// Where an operator's switch-over of a database from the gated erase to the scoped one stands (SHARD-v2 §5.1 §6, R56), as the
-/// writer node answers each call of it: whether home appended `Scoped`, the version of the `ScopeSwitch{Registering}` this call
-/// appended (none where an earlier one did), and the owners whose switch-over scan is still owed, by shard number. The call is
-/// repeated until `scoped`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ScopeSwitchProgress {
-    pub scoped: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub registering_at: Option<u64>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub scanning: Vec<u32>,
-}
-
 /// What the writer node does for a split: give `places`, which `giver` owns, to the new shard `receiver`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShardSplit {

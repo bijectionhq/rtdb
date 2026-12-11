@@ -61,6 +61,7 @@ pub(in crate) use cross::{owners_owed, require_every_owner, require_peers_for, s
 mod entry;
 mod expiry;
 mod fence;
+mod first_split;
 mod fold_set;
 #[cfg(test)]
 pub(in crate) use fold_set::AppendFolds;
@@ -74,10 +75,8 @@ mod turns;
 
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
 pub use cross::{PeerReads, SLOT_WINDOW_MAX, assemble_unique_claims};
-pub use scope_jobs::{
-    BACKFILL_BATCH, BackfillGround, BackfillReport, FREEZE_CLEAR_AFTER, FileScan, JobsReport, PurgeReceipts, RetainedScopes, ScopeAdvance, ScopeDues,
-    ScopeJobs,
-};
+pub use first_split::{FileScan, FirstSplitFiles, FirstSplitScan, HomeFiles, REGISTRATION_BATCH, STAGED_PAGE};
+pub use scope_jobs::{FREEZE_CLEAR_AFTER, JobsReport, PurgeReceipts, RetainedScopes, ScopeDues, ScopeJobs};
 #[cfg(test)]
 pub(in crate) use cross::{OwnerPartials, PeerContext};
 pub use entry::ShardRequest;
@@ -774,27 +773,6 @@ impl ShardWriter {
         Ok(version)
     }
 
-    /// Moves the database to the switch-over stage `stage` (SHARD-v2 §5.1 §6), as home: a `ScopeSwitch`, a global record of
-    /// home's stream that gates every other shard's grants until it commits, so no shard decides above it before folding it,
-    /// folded into this writer's head at the version it landed at, as every other shard folds it from home's globals. A
-    /// stage never goes back. Refused on a shard other than home, which appends no global record. Returns its version.
-    pub async fn switch_scope(&mut self, stage: rtdb_format::log_record::shard::ScopeStage) -> Result<Version> {
-        if self.shard != ShardId::HOME {
-            return Err(home_only_refusal("Only home switches the database's erase scope"));
-        }
-        let record = ShardRecord::ScopeSwitch { stage };
-        // Every owner's scan is armed before the stage lands (SHARD-v2 §6 step 2, R56): a writer that stops in between arms them
-        // again, and a scan fired ahead of the stage finds the database not registering and waits.
-        if stage == rtdb_format::log_record::shard::ScopeStage::Registering {
-            self.arm_backfills().await?;
-        }
-        let version = self.append_control_frame(Record::Shard(record.clone()), rtdb_history::Entry::default(), true).await?;
-        self.pipeline.fold_control(|meta| meta.fold_shard_record(&record, version.0))?;
-        self.globals_through = self.globals_through.max(version);
-        self.settle_live();
-        Ok(version)
-    }
-
     async fn append_control_frame(&mut self, record: Record, sections: rtdb_history::Entry, global: bool) -> Result<Version> {
         debug_assert!(sections.is_empty() || record == Record::Beacon, "a frame carries a record or sections, never both");
         if self.uncertain {
@@ -1244,10 +1222,6 @@ impl ShardWriter {
                     self.release_handed_histories(*place, *shard)?;
                 }
             }
-            // The switch-over stage (SHARD-v2 §5.1 §6): from `Registering` on, this shard registers every unit it lands.
-            Record::Shard(switch @ ShardRecord::ScopeSwitch { .. }) => {
-                self.pipeline.fold_control(|meta| meta.fold_shard_record(switch, global.version.0))?;
-            }
             _ => {}
         }
         // A global transaction is home's transaction entry: its metadata sections and its `TxBatch` (Pass B).
@@ -1344,11 +1318,6 @@ fn attaches_elsewhere(entry: &rtdb_history::Entry, head: &HeadState, own: ShardI
         rtdb_tx::transact::Effect::Marker { cell, .. } => Some(placement.owner(*cell).shard),
         _ => None,
     }).filter(|shard| *shard != own).collect())
-}
-
-/// The refusal of an operation only home runs, asked of another shard.
-fn home_only_refusal(message: &'static str) -> Anomaly {
-    Anomaly::from_code(crate::errors::SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, message)
 }
 
 fn misplaced_row(request: &GuardedWrite, head: &HeadState, shard: ShardId) -> Option<RowCell> {

@@ -17,7 +17,7 @@
 //! files or a base it adopted by reference. No owner read waits for any member's resolution of the erase.
 //!
 //! No member resolves a family erase through home's stream (SHARD-v2 R52): no shard waits for one before its batch or its
-//! flush, and a member that switched to the scoped erase resolves by its derived erase (§5.1 K12).
+//! flush, and a placed member, scoped from its first `Place`, resolves by its derived erase (§5.1 K12).
 //!
 //! The fresh read goes to the object store through the reader, as the unsharded path does, and never through home, so a
 //! shard writer or reader in another process reads the family root's ledger without home's process. Nothing here runs

@@ -14,7 +14,7 @@
 //!
 //! A member's derived erase (K12) is the same `Xact` with no write of its own: the member's resolution kernel, whose units the
 //! family erase names, its plan its resolution key's, its scope naming the family erase it resolves. Nothing here runs at
-//! N = 1, nor in a database that has not switched to the scoped erase.
+//! N = 1, nor in a database never placed, which is not scoped yet.
 
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -28,7 +28,7 @@ use super::{ShardWriter, cross, entry::Ready, row_cells};
 
 impl ShardWriter {
     /// The units `ready` erases where this writer coordinates scoped erases (SHARD-v2 §5.1 K1): a typed submission that erases
-    /// by unit, in a database that switched to the scoped erase, on a writer with peers to read the family through. `None` for
+    /// by unit, in a placed database, scoped from its first `Place`, on a writer with peers to read the family through. `None` for
     /// every other request, which runs as before.
     pub(super) fn scoped_erase_of(&self, ready: &Ready<'_>) -> Option<Vec<Vec<u8>>> {
         if self.peers.is_none() || !self.head().meta.shard_placement().scopes_erasure() {
@@ -91,9 +91,9 @@ impl ShardWriter {
     pub(crate) async fn commit_anchors(&mut self, commit: AnchorCommit) -> Result<Receipt> {
         let placement = self.head().meta.shard_placement();
         let mut owners: BTreeSet<ShardId> = commit.units().iter().map(|unit| placement.owner(anchor_cell(unit)).shard).collect();
-        // A registration lands each marker at the owner of its cell, the scanning owner's own for a backfill, a Stage's cells'
+        // A registration lands each marker at the owner of its cell, home's own for the first split's scan, a Stage's cells'
         // owners for a protected part (R37): each takes part even where it owns no anchor.
-        if commit.is_backfill() {
+        if commit.is_first_split_scan() {
             owners.insert(self.shard);
         }
         if let AnchorCommit::Stage { attaches } = &commit {

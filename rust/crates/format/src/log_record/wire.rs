@@ -40,9 +40,8 @@ enum Kind {
     // SHARD-v2 §5.1 K5, R56: home's write-ahead record of a scoped erase's grant. Additive: a reader that predates it refuses the frame.
     #[prost(message, tag = "60")]
     ScopedGrant(shard::ScopedGrant),
-    // SHARD-v2 §5.1 §6, R56: home's record of the database's switch-over stage. Additive, as above.
-    #[prost(message, tag = "61")]
-    ScopeSwitch(shard::ScopeSwitch),
+    // Tag 61 is reserved: it named `ScopeSwitch`, the switch-over stage SHARD-v2 §5.1 deleted when every placed database became
+    // scoped from its first `Place` (R56). A frame that carries it is refused as an unknown record.
 }
 
 impl Record {
@@ -75,7 +74,6 @@ impl TryFrom<Record> for super::Record {
                 Kind::Xact(xact) => Self::Shard(shard::xact(xact)?),
                 Kind::XactCopy(copy) => Self::Shard(shard::copy(copy)?),
                 Kind::ScopedGrant(grant) => Self::Shard(shard::scoped_grant(grant)?),
-                Kind::ScopeSwitch(switch) => Self::Shard(shard::scope_switch(switch)?),
             },
         )
     }

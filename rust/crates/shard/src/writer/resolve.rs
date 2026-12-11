@@ -2,7 +2,7 @@
 //!
 //! No record of home's stream resolves a family erase, and no shard waits for one before its batch or its flush (R52): every
 //! owner's reads admit the committed family mask, its writes refuse the closed units through the family closure, and its
-//! versions leave through the normal purge. A member that switched to the scoped erase resolves each family erase by its
+//! versions leave through the normal purge. A placed member, scoped from its first `Place`, resolves each family erase by its
 //! derived erase ([`ShardWriter::derive_erase`]), a write-free scoped `Xact` inside the member. At N = 1 no shard writer
 //! exists, and the unsharded writer resolves as before.
 
@@ -15,7 +15,7 @@ use super::ShardWriter;
 
 impl ShardWriter {
     /// Resolves the family erase `resolution` names by this member's derived erase (SHARD-v2 §5.1 K12), coordinated by home, and
-    /// answers its receipt; refused where the member has not switched to the scoped erase, which resolves nothing (R52).
+    /// answers its receipt; refused where the member was never placed, which is not scoped and resolves nothing (R52).
     pub async fn resolve_family(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
         if self.shard != ShardId::HOME {
             return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "Only home coordinates a member's derived erase"));
@@ -24,7 +24,7 @@ impl ShardWriter {
         // erases; before that its reads admit the committed family mask and its versions leave through the normal purge.
         if !self.head().meta.shard_placement().scopes_erasure() || self.peers.is_none() {
             return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,
-                "A placed member that has not switched to the scoped erase resolves no family erase"));
+                "A member never placed is not scoped and resolves no family erase"));
         }
         self.derive_erase(resolution).await
     }

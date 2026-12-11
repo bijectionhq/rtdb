@@ -1,7 +1,7 @@
 //! Home's scope mail (SHARD-v2 §5.1 R56, R4): the scoped-erase jobs a due fired at home owes an owner seated on another node,
 //! which that owner's seat pulls, runs on its own writer and reports back.
 //!
-//! `rtdb.shard.v1` is seat-to-home only, so home never calls a seat. A switch-over scan, a freeze clear or a post-purge compaction
+//! `rtdb.shard.v1` is seat-to-home only, so home never calls a seat. A freeze clear or a post-purge compaction
 //! the due runner fires for an owner whose writer runs on another node is posted here ([`Home::post_scope_job`]) as the
 //! staging mail posts an edit ([`super::staging_mail`]). The seat pulls it with `ScopeWork`, runs
 //! [`crate::ShardWriter::run_scope_job`] over the grounds its own node supplies, and answers its [`JobsReport`] with `ScopeDone`;
@@ -145,7 +145,7 @@ impl Home {
 mod tests {
     use super::*;
 
-    fn due(placed: u64) -> ScopeJobDue { ScopeJobDue::backfill(ShardId(1), placed, uuid::Uuid::from_bytes([7; 16])) }
+    fn due(placed: u64) -> ScopeJobDue { ScopeJobDue::freeze_clear(ShardId(1), placed, uuid::Uuid::from_bytes([7; 16])) }
 
     #[test]
     fn a_job_posted_twice_is_pending_once_and_its_answer_settles_it() {
@@ -155,7 +155,7 @@ mod tests {
         mail.post(ShardId(1), due(4));
         assert_eq!(mail.pending(ShardId(1)), vec![due(3), due(4)]);
         assert!(mail.pending(ShardId(2)).is_empty(), "a job is owed one seat");
-        let report = JobsReport { registered: 5, files: 2, ..Default::default() };
+        let report = JobsReport { cleared: 5, compacted: 2, ..Default::default() };
         mail.answer(ShardId(1), vec![(due(3), report.clone())]);
         assert_eq!(mail.pending(ShardId(1)), vec![due(4)]);
         assert_eq!(mail.take(ShardId(2), &due(3)), None, "a report is the answering seat's");

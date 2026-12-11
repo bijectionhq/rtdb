@@ -1134,16 +1134,15 @@ async fn no_shard_waits_for_a_family_resolution_and_the_family_closure_refuses_t
     assert!(database.home.uncommitted_globals().is_empty(), "home appended no resolution");
 }
 
-/// SHARD-v2 R52, §5.1 K12: a placed member resolves a family erase only by its derived erase, coordinated by home, once it
-/// switched to the scoped erase: a gated member refuses, and so does a shard other than home.
+/// SHARD-v2 R52, §5.1 K12: a placed member, scoped from its first `Place`, resolves a family erase only by its derived erase,
+/// coordinated by home: a shard other than home refuses.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn only_a_scoped_member_s_home_resolves_a_family_erase_by_its_derived_erase() {
+async fn only_a_placed_member_s_home_resolves_a_family_erase_by_its_derived_erase() {
     use rtdb_value::error::{Kind, UnsupportedKind};
     let (_database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
+    assert!(writers.iter().all(|writer| writer.head().meta.shard_placement().scopes_erasure()), "a placed member is scoped, with no switch");
     let erase = rtdb_fold_core::erasure::FamilyErase { issuer: [9; 16], position: 4, units: std::collections::BTreeSet::from([[7; 32]]) };
     let resolution = rtdb_tx::request::FamilyResolution { erase };
-    let gated = writers[0].resolve_family(&resolution).await;
-    assert!(gated.expect_err("a gated member resolves nothing").is(&Kind::Unsupported(UnsupportedKind::Unsupported)));
     let shard = writers[1].resolve_family(&resolution).await;
     assert!(shard.expect_err("a shard other than home").is(&Kind::Unsupported(UnsupportedKind::Unsupported)));
 }
@@ -1352,16 +1351,14 @@ impl ShardPort for EraseAtGrant {
     async fn xact_end(&self, v: Version) -> Result<XactEnd> { self.inner.xact_end(v).await }
 }
 
-/// Two shards whose shard 1 submits through [`EraseAtGrant`] over `pending`, the database switched to the scoped erase (SHARD-v2
-/// §5.1 §6), every writer folding the switch.
+/// Two shards whose shard 1 submits through [`EraseAtGrant`] over `pending`, the database scoped from its `Place` (SHARD-v2
+/// §5.1 K1), every writer folding it.
 async fn scoped_with_erase_at_grant(pending: &Arc<Mutex<Option<PendingErase>>>, mark: Option<Option<Version>>) -> (Database, Vec<ShardWriter>) {
     let armed = Arc::clone(pending);
     let wrap = move |_: &Database, base: Arc<dyn ShardPort>, shard: ShardId| -> Arc<dyn ShardPort> {
         if shard == ShardId(1) { Arc::new(EraseAtGrant { inner: base, pending: Arc::clone(&armed), mark }) } else { base }
     };
     let (database, mut writers) = placed(2, wrap, Arc::new(NoClaims)).await;
-    writers[0].switch_scope(rtdb_format::log_record::shard::ScopeStage::Registering).await.unwrap();
-    writers[0].switch_scope(rtdb_format::log_record::shard::ScopeStage::Scoped).await.unwrap();
     writers[1].catch_up().await.unwrap();
     assert!(writers.iter().all(|writer| writer.head().meta.shard_placement().scopes_erasure()));
     (database, writers)

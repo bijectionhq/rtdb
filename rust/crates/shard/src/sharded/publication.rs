@@ -215,7 +215,7 @@ impl Sharded {
     /// contain the unit's staged parts as they contain its rows, and a scoped erase of the unit holds the part's custodian. One
     /// [`AnchorCommit::Stage`] at the custodian's writer, with every lane running, so the `Xact` it may be holds its participants.
     /// A unit closed on its anchor path refuses the Stage `Erased`, naming the unit as supplied; one an erase froze refuses it
-    /// retryably. Inert in a database that registers no unit (N = 1, and before its switch-over).
+    /// retryably. Inert in a database that registers no unit: one never placed (N = 1).
     async fn attach_staged(&mut self, cell: PartCell, protected: &ProtectedStage) -> Result<()> {
         if !self.home.placement().registers_units() {
             return Ok(());
@@ -292,11 +292,11 @@ impl Sharded {
         // parts' writes atomic at its one grant: its coordinator freezes the units, takes the scoped grant over their family, every
         // settling owner and every owner its rows land at, and puts the units' closure in every share, with each owner's
         // settlement and the removal of the other staged parts that carry a closed unit (`prepare_publish_across`). Only a
-        // database switched to the scoped erase has one; before its switch-over such a Publish is refused before any owner is held.
+        // placed database, scoped from its first `Place`, has one; before it such a Publish is refused before any owner is held.
         let scoped = !crate::staging::scoped_erase_units(&request).is_empty();
         if scoped && !home.meta.shard_placement().scopes_erasure() {
             return Err(Anomaly::from_code(crate::errors::PUBLISH_SCOPED_ERASE,
-                "A Publish that erases by unit needs its database switched to the scoped erase"));
+                "A Publish that erases by unit needs its database placed, which scopes it"));
         }
         // The pages of every owner's settlement are opened by the share that installs them: their keyring is published first.
         ground.pages.finish().await?;

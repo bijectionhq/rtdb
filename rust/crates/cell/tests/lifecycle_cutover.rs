@@ -994,8 +994,9 @@ async fn a_scoped_erase_job_fires_at_its_owner_and_a_compaction_waits_for_its_er
     assert_eq!(runner.fire_purpose(db, &DuePurpose::ScopeJob { due: freeze, at_micros: 0 }).await.unwrap(), FireOutcome::Later { at: 7_001 },
         "a freeze still standing asks again when it passes the bound, paced to the millisecond");
     *work.scope_left.lock() = Some(ScopeJobLeft::Waiting);
-    let scan = ScopeJobDue::backfill(ShardId::HOME, 3, db.0);
-    assert_eq!(runner.fire_purpose(db, &DuePurpose::ScopeJob { due: scan, at_micros: 0 }).await.unwrap(), FireOutcome::NotYet, "a scan with work left waits");
+    let mailed = ScopeJobDue::freeze_clear(ShardId::HOME, 4, db.0);
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::ScopeJob { due: mailed, at_micros: 0 }).await.unwrap(), FireOutcome::NotYet,
+        "a job with work left and no instant of its own waits");
 }
 
 /// SHARD-v2 R53 (unrun): while staging holds an erased unit or an unretired payload key, the erase job fails retryably

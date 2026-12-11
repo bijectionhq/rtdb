@@ -276,8 +276,8 @@ pub(super) async fn deliver_staging(writer: &mut ShardWriter, home: &dyn HomeSid
     }
 }
 
-/// What a seated owner's node runs the scoped-erase jobs home posts it over (SHARD-v2 §5.1 R56): the files its switch-over scan
-/// reads, the purge receipts of the issuer's erases and the retained versions its compaction rewrites, as the node composes them for
+/// What a seated owner's node runs the scoped-erase jobs home posts it over (SHARD-v2 §5.1 R56): the purge receipts of the issuer's
+/// erases and the retained versions its compaction rewrites, as the node composes them for
 /// the database `issuer` and the job `due`.
 #[async_trait::async_trait]
 pub trait SeatScopeJobs: Send + Sync {
@@ -305,10 +305,9 @@ pub(super) async fn deliver_scope(writer: &mut ShardWriter, home: &dyn HomeSide,
     let mut failure = None;
     for due in work {
         let ran = async {
-            // A seat allocates no staging page of its own: its scan reads no staged part, and is durable only where it holds none.
             let jobs = scope.jobs.jobs(scope.issuer, &due).await?;
             writer.catch_up().await?;
-            writer.run_scope_job(due.job, &jobs, None).await
+            writer.run_scope_job(due.job, &jobs).await
         }.await;
         match ran {
             Ok(report) => answered.push((due, report)),

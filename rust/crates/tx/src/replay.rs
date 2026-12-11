@@ -1260,9 +1260,9 @@ impl Committed {
                     self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;
                 }
             }
-            // The scoped erase's control records (SHARD-v2 §5.1): home's write-ahead `ScopedGrant`, whose entry a successor
-            // home owes, and the switch-over stage every shard folds. Only home's log of a database of shards holds one.
-            Record::Shard(record @ (ShardRecord::ScopedGrant { .. } | ShardRecord::ScopeSwitch { .. })) => {
+            // The scoped erase's control record (SHARD-v2 §5.1): home's write-ahead `ScopedGrant`, whose entry a successor home
+            // owes. Only home's log of a database of shards holds one.
+            Record::Shard(record @ ShardRecord::ScopedGrant { .. }) => {
                 if !self.rooted(frame_version) {
                     self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;
                 }
@@ -1315,10 +1315,10 @@ fn stage_2(record: &ShardRecord) -> bool {
         || scope_control(record)
 }
 
-/// Whether `record` is one of the scoped erase's control records (SHARD-v2 §5.1), which only home's log of a database of
-/// shards holds.
+/// Whether `record` is the scoped erase's control record (SHARD-v2 §5.1), which only home's log of a database of shards
+/// holds.
 fn scope_control(record: &ShardRecord) -> bool {
-    matches!(record, ShardRecord::ScopedGrant { .. } | ShardRecord::ScopeSwitch { .. })
+    matches!(record, ShardRecord::ScopedGrant { .. })
 }
 
 /// What an adopted giver frame at `held` folds, and at which version: a transaction at its own, a cross-shard share at

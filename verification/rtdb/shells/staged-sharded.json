@@ -45,7 +45,7 @@
         "rust/crates/tx/src/transact/decide/anchors.rs"
       ],
       "require": {
-        "a Stage's attach refuses a unit closed on its anchor path and registers no place under a freeze (SHARD-v2 R56 K2, K3)": "backfill_effects\\(view, attaches, !commit\\.is_backfill\\(\\), &mut effects\\)\\?;[\\s\\S]*?Some\\(AnchorRefusal::Closed\\) if closed_refuses => return Err\\(Anomaly::erased\\(attach\\.unit\\.to_vec\\(\\)\\)\\),\\s*Some\\(AnchorRefusal::Closed\\) => continue,\\s*Some\\(AnchorRefusal::Erasing\\) => return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::UNIT_ERASING,"
+        "a Stage's attach refuses a unit closed on its anchor path and registers no place under a freeze (SHARD-v2 R56 K2, K3)": "registration_effects\\(view, attaches, !commit\\.is_first_split_scan\\(\\), &mut effects\\)\\?;[\\s\\S]*?Some\\(AnchorRefusal::Closed\\) if closed_refuses => return Err\\(Anomaly::erased\\(attach\\.unit\\.to_vec\\(\\)\\)\\),\\s*Some\\(AnchorRefusal::Closed\\) => continue,\\s*Some\\(AnchorRefusal::Erasing\\) => return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::UNIT_ERASING,"
       }
     },
     {

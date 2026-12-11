@@ -575,16 +575,17 @@ pub fn staging_ids_from(ids: &[Vec<u8>]) -> Result<Vec<rtdb_value::hash::Digest>
 
 /// A scoped-erase job home owes a seat (SHARD-v2 §5.1 R56, additive `ScopeJob`).
 pub fn scope_job(due: &ScopeJobDue) -> pb::ScopeJob {
-    let job = match due.job { OwedScope::Backfill => 1, OwedScope::FreezeClear => 2, OwedScope::Compaction => 3 };
+    // Job 1 is reserved: it named the switch-over scan, which SHARD-v2 §5.1 deleted (R56).
+    let job = match due.job { OwedScope::FreezeClear => 2, OwedScope::Compaction => 3 };
     pb::ScopeJob {
         job, owner: due.shard().map_or(0, |shard| shard.0), placed: due.placed, database: due.database.as_bytes().to_vec(), erase: due.erase,
     }
 }
 
-/// The job `wire` names. A job home owes a seat is a shard's: its owner is always named. An unknown job is refused, not defaulted.
+/// The job `wire` names. A job home owes a seat is a shard's: its owner is always named. An unknown job, the reserved 1 included,
+/// is refused, not defaulted.
 pub fn scope_job_from(wire: &pb::ScopeJob) -> Result<ScopeJobDue> {
     let job = match wire.job {
-        1 => OwedScope::Backfill,
         2 => OwedScope::FreezeClear,
         3 => OwedScope::Compaction,
         _ => return Err(malformed("scoped-erase job")),
@@ -600,12 +601,8 @@ pub fn scope_jobs_from(wire: &[pb::ScopeJob]) -> Result<Vec<ScopeJobDue>> { wire
 pub fn scope_reports(reports: &[(ScopeJobDue, JobsReport)]) -> Vec<pb::ScopeJobReport> {
     reports.iter().map(|(due, report)| pb::ScopeJobReport {
         job: Some(scope_job(due)),
-        registered: report.registered as u64,
-        files: report.files as u64,
-        deferred: report.deferred as u64,
         cleared: report.cleared as u64,
         compacted: report.compacted as u64,
-        switched: report.switched,
         waiting: report.waiting,
         until_micros: report.until.map(|until| until.0),
     }).collect()
@@ -616,12 +613,8 @@ pub fn scope_reports_from(wire: &[pb::ScopeJobReport]) -> Result<Vec<(ScopeJobDu
     wire.iter().map(|report| {
         let due = scope_job_from(report.job.as_ref().ok_or_else(|| malformed("scoped-erase job of a report"))?)?;
         Ok((due, JobsReport {
-            registered: count(report.registered, "registered count")?,
-            files: count(report.files, "file count")?,
-            deferred: count(report.deferred, "deferred count")?,
             cleared: count(report.cleared, "cleared count")?,
             compacted: count(report.compacted, "compacted count")?,
-            switched: report.switched,
             waiting: report.waiting,
             until: report.until_micros.map(Timestamp),
             elsewhere: false,

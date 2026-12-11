@@ -2937,3 +2937,11 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: (1) a database is discharged only by a completed claim whose window found no staged part carrying the erase's units and no protected payload of its key group, held by no staging root, whose key custody is not retired in both regions; (2) a pass that found such staging leaves the erase owed and fails retryably; (3) read from staging roots and key custody records alone; (4) N = 1 unchanged (no claim, no window).
 - maps-to: SHARD-v2 R53, R37; `verification/rtdb/shells/purge-receipt.json`, `verification/rtdb/shells/owner-mask-fence.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_purge_receipt_settles_from_durable_records_alone_and_attributes_a_rewrite_once_per_covered_erase`, `verification/rtdb/shell_gate.py::test_an_owner_fences_its_writes_and_flush_against_the_committed_mask_and_a_purge_claims_before_it_rewrites`.
+
+## SHARD-v2 §5.1 R56 a database is scoped from its first `Place`
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/history/unit_scope.rs` (`Registration`, `UnitScopes::{registers, scoped, registered}`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`fold_record` on `Prepare` and `Place`), `rust/crates/shard/src/writer/first_split.rs` (`register_first_split`), `rust/crates/shard/src/sharded.rs` (`register_before_first_place`, `split`, `split_to_node`).
+- obligation: (1) registration is monotone: no fold takes a database from `Scanning` or `Placed` back, a merge to one shard included; (2) no `Place` is appended for a database whose registration is `Never`, and the first `Place` follows a scan that covered every file of one head taken after the `Prepare` folded and every open staged part, so every (unit, place) of a row or staged part below the `Prepare` is registered when `scopes_erasure` first holds (X12); (3) `scopes_erasure` implies `registers_units`, and no scoped `Xact` is planned while `Scanning`.
+- maps-to: SHARD-v2 §5.1 K1, K3, X12 (R56); `verification/rtdb/shells/first-split.json`; `spec/shard.allium` `AFirstPlaceFollowsHomesRegistrationScan`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_the_first_place_never_appends_before_home_s_registration_scan`.

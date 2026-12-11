@@ -92,8 +92,6 @@ pub enum LifecycleVerb {
     UnbindSource,
     SplitShard,
     MergeShard,
-    /// An operator's switch-over of a database to the scoped erase (SHARD-v2 §5.1 §6, R56).
-    SwitchScope,
     /// Any [`LifecycleRead`]: it changes nothing, so it carries no receipt.
     Read,
 }
@@ -287,13 +285,6 @@ pub enum LifecycleRequest {
         db: Db,
         shard: u32,
     },
-    /// An operator's switch-over of the database to the scoped erase (SHARD-v2 §5.1 §6, R56): idempotent, repeated until home
-    /// appended `Scoped`.
-    SwitchScope {
-        name: DatabaseName,
-        pool: Pool,
-        db: Db,
-    },
 }
 
 impl LifecycleRequest {
@@ -312,8 +303,7 @@ impl LifecycleRequest {
             | Self::BindSource { name, .. }
             | Self::UnbindSource { name, .. }
             | Self::SplitShard { name, .. }
-            | Self::MergeShard { name, .. }
-            | Self::SwitchScope { name, .. } => LifecycleTarget::Name(name),
+            | Self::MergeShard { name, .. } => LifecycleTarget::Name(name),
             Self::PrepareFork { parent, .. } => LifecycleTarget::Name(parent),
             Self::Fork { child, .. } | Self::DiscardFork { child, .. } => LifecycleTarget::Name(child),
             Self::Attach { name, child, .. } => match name {
@@ -346,8 +336,7 @@ impl LifecycleRequest {
             | Self::BindSource { pool, .. }
             | Self::UnbindSource { pool, .. }
             | Self::SplitShard { pool, .. }
-            | Self::MergeShard { pool, .. }
-            | Self::SwitchScope { pool, .. } => pool,
+            | Self::MergeShard { pool, .. } => pool,
             Self::MovePool { from_pool, .. } => from_pool,
         }
     }
@@ -372,7 +361,6 @@ impl LifecycleRequest {
             Self::UnbindSource { .. } => LifecycleVerb::UnbindSource,
             Self::SplitShard { .. } => LifecycleVerb::SplitShard,
             Self::MergeShard { .. } => LifecycleVerb::MergeShard,
-            Self::SwitchScope { .. } => LifecycleVerb::SwitchScope,
         }
     }
 
@@ -428,9 +416,10 @@ impl LifecycleRequest {
             Self::UnbindSource { .. } => 15,
             Self::SplitShard { .. } => 18,
             Self::MergeShard { .. } => 19,
-            Self::SwitchScope { .. } => 20,
             Self::PrepareFork { .. } => 16,
             Self::Attach { .. } => 17,
+            // 20 is retired: it named the operator's switch-over to the scoped erase, which SHARD-v2 §5.1 deleted (R56), and
+            // no request reuses it.
         };
         h.update([tag]);
         if let LifecycleTarget::Name(name) = self.target() {
@@ -550,9 +539,6 @@ impl LifecycleRequest {
                 h.update(db.0.as_bytes());
                 h.update(shard.to_be_bytes());
             }
-            Self::SwitchScope { db, .. } => {
-                h.update(db.0.as_bytes());
-            }
             Self::PrepareFork { parent_db, child, cut, evidence, filter, feed_key, history_window, expires_at, .. } => {
                 h.update(parent_db.0.as_bytes());
                 h.update(child.0.as_bytes());
@@ -644,8 +630,6 @@ pub enum LifecycleAct {
     SplitShard { name: DatabaseName, db: Db, split: ShardSplit },
     /// Merges the shard `shard` back into home.
     MergeShard { name: DatabaseName, db: Db, shard: u32 },
-    /// Switches the database over to the scoped erase, on the node that writes it (SHARD-v2 §5.1 §6, R56): idempotent.
-    SwitchScope { name: DatabaseName, db: Db },
 }
 
 impl LifecycleAct {
@@ -667,8 +651,7 @@ impl LifecycleAct {
             | Self::MovePool { db, .. } | Self::Adopt { db, .. } | Self::MarkMoved { db, .. }
             | Self::EditHistoryWindow { db, .. } | Self::ClearQuarantine { db, .. } | Self::SealTerminal { db, .. }
             | Self::DeclareLost { db, .. } | Self::EditCensusRegister { db, .. } | Self::BindSource { db, .. }
-            | Self::UnbindSource { db, .. } | Self::SplitShard { db, .. } | Self::MergeShard { db, .. }
-            | Self::SwitchScope { db, .. } => Some(*db),
+            | Self::UnbindSource { db, .. } | Self::SplitShard { db, .. } | Self::MergeShard { db, .. } => Some(*db),
             Self::PrepareFork { child, .. } | Self::DiscardFork { child, .. } => Some(*child),
             Self::RetirePool { .. } => None,
         }
@@ -1042,7 +1025,6 @@ impl LifecycleDesk {
                 }
                 LifecycleAct::MergeShard { name: name.clone(), db: *db, shard: *shard }
             }
-            LifecycleRequest::SwitchScope { name, db, .. } => LifecycleAct::SwitchScope { name: name.clone(), db: *db },
         };
 
         let planned = request.planned();
@@ -2198,13 +2180,6 @@ mod tests {
                     Ok(LifecycleOutcome::ShardSplit { database: db, receiver: split.receiver, place: 7, epoch: 1 })
                 }
                 LifecycleAct::MergeShard { db, shard, .. } => Ok(LifecycleOutcome::ShardMerged { database: db, shard, place: 12 }),
-                LifecycleAct::SwitchScope { db, .. } => {
-                    // The writer answers where the switch-over stands: the first act registers, a later one finds it scoped.
-                    let first = self.0.lock().iter().filter(|act| matches!(act, LifecycleAct::SwitchScope { .. })).count() == 1;
-                    Ok(LifecycleOutcome::ScopeSwitched {
-                        database: db, scoped: !first, registering_at: first.then_some(14), scanning: if first { vec![2] } else { Vec::new() },
-                    })
-                }
                 other => panic!("unexpected act {other:?}"),
             }
         }
@@ -2250,29 +2225,6 @@ mod tests {
         let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "merge-2".into() };
         assert_eq!(desk.admit(&caller, &key, 1_006, home).await.unwrap_err().code, crate::errors::SHARD_TOPOLOGY);
         assert_eq!(dispatcher.0.lock().len(), 2, "a refused request reaches no node");
-    }
-
-    /// SHARD-v2 §5.1 §6 (R56): the operator's switch-over reaches the writer as an act each time it is asked under a fresh key, so
-    /// its progress is read afresh until home appended `Scoped`; a repeat under the same key is answered from its receipt.
-    #[tokio::test]
-    async fn an_operator_switch_over_is_asked_again_for_its_progress_and_a_repeated_key_is_answered_not_redone() {
-        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
-        let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
-        let dispatcher = Arc::new(ShardDispatcher(parking_lot::Mutex::new(Vec::new())));
-        let desk = LifecycleDesk::new(Cell::new("c1"), records, policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
-        let caller = CallerScope::Control { principal: "operator".into() };
-        let db = Db(Uuid::from_u128(91));
-        let request = LifecycleRequest::SwitchScope { name: DatabaseName::parse("orders").unwrap(), pool: Pool::new("p1"), db };
-        assert_eq!(request.verb(), LifecycleVerb::SwitchScope);
-        let key = |name: &str| ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: name.into() };
-        let first = desk.admit(&caller, &key("switch-1"), 1_000, request.clone()).await.unwrap();
-        assert_eq!(first, LifecycleOutcome::ScopeSwitched { database: db, scoped: false, registering_at: Some(14), scanning: vec![2] });
-        assert_eq!(desk.admit(&caller, &key("switch-1"), 1_001, request.clone()).await.unwrap(), first);
-        assert_eq!(dispatcher.0.lock().len(), 1, "a repeated key is answered from its receipt");
-        let later = desk.admit(&caller, &key("switch-2"), 1_002, request).await.unwrap();
-        assert_eq!(later, LifecycleOutcome::ScopeSwitched { database: db, scoped: true, registering_at: None, scanning: Vec::new() },
-            "a later call reads the progress afresh");
-        assert_eq!(dispatcher.0.lock().len(), 2);
     }
 
     struct BindingDispatcher(parking_lot::Mutex<Vec<LifecycleAct>>);
