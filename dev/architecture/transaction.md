@@ -212,6 +212,11 @@ Replay applies the recorded effects and verifies the frame's delete scope.
 Compaction's horizon rewrite reclaims the versions the sweep supersedes once their history passes the safe horizon.
 A put or add whose resulting row is already expired at the commit refuses `Expired` (`rtdb.data.v1.Refusal.Expired`, `ConflictKind::Expired`, `ERROR_KIND_CONFLICT_EXPIRED`), and inside `Condition::Adds` the same case is false; `Submit.within` bounds a late write to its window.
 A row-deadline set or move arms only a row present at the commit, in the batch's own overlay at its commit time: a row the batch puts or adds to counts, and one never put, one the batch removes (in either order) or one expired then refuses the batch `RowAbsent` (`rtdb.data.v1.Refusal.RowAbsent`, `ConflictKind::RowAbsent`, `ERROR_KIND_CONFLICT_ROW_ABSENT`).
+`typed.row-deadline-commit-time` adds `RowDeadlineEdit.set_at_commit_time_plus_micros` and `RowDeadlineEdit.move_at_commit` to Data Submit and publication parts.
+The offset stays in the canonical request until the shared `SubmitJudge` materializes the selected mutations at the ordered append time or cross-owner grant.
+The judge uses the same saturating addition as a row's `CommitTerm` and refuses a resolved instant below zero.
+A move still guards the named event, and each owner settles the absolute arming in the receipt for the rows it holds.
+Replay validates the absolute arming against the recorded commit time, so a retry returns the original arming and event id.
 `Mutation.retract` names one placed row and a half-open valid-time interval with literal or commit-relative bounds.
 The judge resolves the bounds at ordering and intersects them with the row's authorized live slices at the ordered predecessor, overlaid with earlier writes of the selected arm.
 The resulting tombstones preserve gaps, expired slices, surviving portions with their original data and units, and history at cuts preceding the retract.

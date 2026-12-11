@@ -613,6 +613,10 @@ message RowDeadlineEdit {
     bytes event_id = 1;
     sint64 at_micros = 3;
   }
+  message MoveAtCommit {
+    bytes event_id = 1;
+    sint64 commit_time_plus_micros = 2;
+  }
   message Cancel { bytes event_id = 1; }
 
   RowDeadlineAddress address = 1;
@@ -620,6 +624,10 @@ message RowDeadlineEdit {
     Move move = 3;
     Cancel cancel = 4;
     sint64 set_at_micros = 5;
+    // typed.row-deadline-commit-time: the assigned commit time plus the signed offset, saturating.
+    // The resulting absolute time must be nonnegative.
+    sint64 set_at_commit_time_plus_micros = 6;
+    MoveAtCommit move_at_commit = 7;
   }
 }
 

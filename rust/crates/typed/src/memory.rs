@@ -1180,7 +1180,8 @@ impl State {
                     let Some(Mutation::RowDeadline(edit)) = operations.get(mutation) else { return Err(Refusal::RowDeadline { mutation }); };
                     let key = RowAddress { table: edit.address.key.table.clone(), row_key: edit.address.key.bytes.to_vec() };
                     let slots = self.deadlines.entry(key).or_default();
-                    let armed = slots.edit(&edit.address.role, edit.edit, || {
+                    let slot_edit = edit.slot_edit(receipt).ok_or(Refusal::RowDeadline { mutation })?;
+                    let armed = slots.edit(&edit.address.role, slot_edit, || {
                         receipt.armed.expect("an arming edit has an arming receipt").event_id
                     }).map_err(refused)?;
                     if armed != receipt.armed { return Err(Refusal::RowDeadline { mutation }); }

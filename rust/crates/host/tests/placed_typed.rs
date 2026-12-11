@@ -123,3 +123,72 @@ async fn a_placed_typed_table_is_read_by_point_scan_and_rank_across_its_owners()
     assert!(read.recorded_answers[0].is_some(), "a placed signed text answer is recorded at issuance");
     assert!(!read.local_sections, "the answer's sections still lie at several owners");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn commit_relative_deadlines_share_the_cross_owner_grant() {
+    use rtdb_history::row_deadline::Edit;
+    use rtdb_value::{coord::{DatabaseId, LogId}, place::row_key};
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(0x504c_4143_4544_0004);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = LogId::of(DatabaseId(writer.database_id())).bytes();
+    let send = |retry: u8, ops| writer.adapter_submit(
+        epoch, [4; 32],
+        adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None },
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    );
+    send(1, vec![definition()]).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![
+        PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) },
+    ]).await.unwrap();
+    let head = writer.confirmed_head().await.unwrap();
+    let reads = writer.shard_reads().await.unwrap().unwrap();
+    let table = placed().table_ref();
+    let places = [ShardId::HOME, ShardId(1)].map(|shard| {
+        (0..256).map(|i| format!("place-{i}").into_bytes()).find(|place| {
+            let cell = rtdb_tx::typed::placer::declared_cell(&head, &table, &row_key(place, b"r"));
+            reads.placement.owner(cell).shard == shard
+        }).unwrap()
+    });
+    let deadline = |place: &[u8], edit| Mutation::RowDeadline(adapter::RowDeadlineEdit {
+        address: adapter::RowDeadlineAddress {
+            key: adapter::Key { table: table.clone(), bytes: row_key(place, b"r").into() },
+            role: "wake".into(),
+        },
+        edit,
+    });
+    clock.fetch_add(10, Ordering::SeqCst);
+    let (set, _) = send(2, places.iter().flat_map(|place| [
+        put(place, "fox"), deadline(place, Edit::SetAtCommit { plus_micros: 10_000 }),
+    ]).collect()).await.unwrap();
+    let Some(adapter::Evidence::Applied { row_deadlines: initial, .. }) = &set.adapter else { panic!("expected an applied set") };
+    assert_eq!(initial.len(), 2);
+    assert!(initial.iter().all(|edit| edit.armed.unwrap().at_micros == set.system_time.0 + 10_000));
+
+    clock.fetch_add(10, Ordering::SeqCst);
+    let (moved, _) = send(3, places.iter().map(|place| {
+        let key = row_key(place, b"r");
+        let old = initial.iter().find(|edit| edit.address.key.bytes.as_ref() == key.as_slice()).unwrap();
+        deadline(place, Edit::MoveAtCommit { event_id: old.armed.unwrap().event_id, plus_micros: 20_000 })
+    }).collect()).await.unwrap();
+    let Some(adapter::Evidence::Applied { row_deadlines: replacements, .. }) = &moved.adapter else { panic!("expected an applied move") };
+    assert_eq!(replacements.len(), 2);
+    assert!(replacements.iter().all(|edit| edit.armed.unwrap().at_micros == moved.system_time.0 + 20_000));
+
+    clock.fetch_add(10, Ordering::SeqCst);
+    let (deleted, _) = send(4, places.into_iter().map(|place| Mutation::Delete { table: placed(), place, id: b"r".to_vec() }).collect()).await.unwrap();
+    let Some(adapter::Evidence::Applied { cancelled, .. }) = deleted.adapter else { panic!("expected an applied delete") };
+    assert_eq!(cancelled.len(), 2);
+    for ended in cancelled {
+        let replacement = replacements.iter().find(|edit| edit.address == ended.address).unwrap();
+        assert_eq!(Some(ended.armed), replacement.armed);
+    }
+}

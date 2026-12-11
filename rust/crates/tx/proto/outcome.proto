@@ -973,10 +973,16 @@ message DeadlineEdit {
     optional bytes event_id = 1;
     optional sint64 at_micros = 2;
   }
+  message MoveAtCommit {
+    optional bytes event_id = 1;
+    optional sint64 commit_time_plus_micros = 2;
+  }
   oneof kind {
     sint64 set_at_micros = 1;
     Move move = 2;
     bytes cancel = 3;
+    sint64 set_at_commit_time_plus_micros = 4;
+    MoveAtCommit move_at_commit = 5;
   }
 }
 

@@ -1415,7 +1415,7 @@ mod tests {
         let row_key = rtdb_value::place::row_key(b"home", b"seat");
         let key = Key { table: table.table_ref(), bytes: Bytes::from(row_key.clone()) };
         let row = RowAddress { table: table.table_ref(), row_key };
-        let edit_op = |role: &str, edit: Edit| Mutation::RowDeadline(adapter::RowDeadlineEdit {
+        let edit_op = |role: &str, edit: Edit<i64>| Mutation::RowDeadline(adapter::RowDeadlineEdit {
             address: adapter::RowDeadlineAddress { key: key.clone(), role: role.into() },
             edit,
         });

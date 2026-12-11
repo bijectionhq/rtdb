@@ -644,6 +644,14 @@ rule RefuseDeadlineOnAbsentRow {
         submit.applied = false
 }
 
+-- A set or move can name its deadline as the assigned commit time plus a signed microsecond offset, saturating as for a put's commit term.
+-- The canonical request, including a staged part, carries the offset to ordering.
+-- The shared Submit judge resolves it only for the selected arm, after the append time is assigned at N = 1 or fixed by the grant at N > 1.
+-- A negative resulting instant is refused as an invalid row deadline.
+-- A relative move guards the same existing event as an absolute move.
+-- The receipt records the absolute arming, which each owner uses when settling its slots.
+-- A retry replays the original arming and its generation at the original commit time.
+
 rule RecordDeadlinesCancelledByRowRemoval {
     -- See control-plane.NoDeadlineOutlivesItsRow.
     -- An owner-scoped duty (R63) is enrolled by one guarded submit at custody, writing its wake row, opaque payload row and wake deadline.

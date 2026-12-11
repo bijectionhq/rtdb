@@ -375,13 +375,15 @@ pub fn row_deadline_receipt(
     let invalid = || Refusal::RowDeadline { mutation: ordinal };
     if !valid_role(&edit.address.role) || edit.address.key.bytes.len() > 4096 { return Err(invalid()); }
     let mutation_ordinal = u32::try_from(ordinal).map_err(|_| invalid())?;
-    let armed = match edit.edit {
+    let slot_edit = edit.edit.resolve_relative(|plus_micros| Some(Instant::CommitTime { plus_micros }.at_commit(time)))
+        .ok_or_else(invalid)?;
+    let armed = match slot_edit {
         Edit::Set { at_micros } | Edit::Move { at_micros, .. } if valid_time(at_micros) =>
             Some(Armed { at_micros, event_id: deadline_event(fingerprint, time, position, mutation_ordinal) }),
         Edit::Cancel { event_id } if !event_id.is_nil() => None,
         _ => return Err(invalid()),
     };
-    if matches!(edit.edit, Edit::Move { event_id, .. } if event_id.is_nil()) { return Err(invalid()); }
+    if matches!(slot_edit, Edit::Move { event_id, .. } if event_id.is_nil()) { return Err(invalid()); }
     Ok(RowDeadlineEdited { mutation_ordinal, address: edit.address.clone(), armed })
 }
 
@@ -399,7 +401,7 @@ impl BatchIdentity<'_> {
     fn term(&self, term: &Term) -> Value {
         match term {
             Term::Value(value) => value.clone(),
-            Term::CommitTime { plus_micros } => Value::Timestamp(self.time.0.saturating_add(*plus_micros)),
+            Term::CommitTime { plus_micros } => Value::Timestamp(self.instant(Instant::CommitTime { plus_micros: *plus_micros })),
             Term::CommitPosition => Value::Int64(i64::try_from(self.position.0).unwrap_or(i64::MAX)),
         }
     }

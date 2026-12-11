@@ -1040,6 +1040,28 @@ fn arm(id: &[u8], at_micros: i64) -> Mutation {
 }
 
 #[test]
+fn commit_relative_deadlines_use_the_assigned_time_and_deadline_bounds() {
+    use rtdb_history::row_deadline::Edit;
+
+    let view = defined();
+    let relative = |plus_micros| {
+        let Mutation::RowDeadline(mut edit) = arm(b"a", 0) else { unreachable!() };
+        edit.edit = Edit::SetAtCommit { plus_micros };
+        submit(vec![put(b"a", "ada"), Mutation::RowDeadline(edit)])
+    };
+    let order = |request: &Submit| SubmitJudge::judge_at(
+        &view, &DecisionVisibility::unrestricted(), PRINCIPAL, request,
+        Timestamp(120), super::fingerprint, |_| Ok(Timestamp(200)),
+    );
+    for (offset, expected) in [(0, 200), (-200, 0), (i64::MAX, i64::MAX)] {
+        let Resolution::Append(batch) = order(&relative(offset)).unwrap() else { panic!("expected an append") };
+        let BatchOutcome::Writes { row_deadlines, .. } = batch.outcome() else { panic!("expected writes") };
+        assert_eq!(row_deadlines[0].armed.unwrap().at_micros, expected);
+    }
+    assert_eq!(order(&relative(-201)).unwrap_err(), Refusal::RowDeadline { mutation: 1 });
+}
+
+#[test]
 fn arming_a_deadline_on_a_row_absent_at_the_commit_refuses_row_absent() {
     assert_eq!(decide(&defined(), &submit(vec![arm(b"a", 500)])).unwrap_err(), Refusal::RowAbsent { mutation: 0 });
     let mut view = defined();

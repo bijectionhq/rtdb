@@ -35,6 +35,8 @@ pub(crate) fn row_deadline(edit: &proto::RowDeadlineEdit) -> Result<(), Status> 
         Some(Edit::SetAtMicros(at)) => valid_time(*at),
         Some(Edit::Move(movement)) => valid_time(movement.at_micros) && event(&movement.event_id),
         Some(Edit::Cancel(cancel)) => event(&cancel.event_id),
+        Some(Edit::SetAtCommitTimePlusMicros(_)) => true,
+        Some(Edit::MoveAtCommit(movement)) => event(&movement.event_id),
         None => false,
     };
     require(valid, "invalid row deadline edit")

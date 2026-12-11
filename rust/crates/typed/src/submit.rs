@@ -114,7 +114,14 @@ pub struct RowDeadlineAddress {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct RowDeadlineEdit {
     pub address: RowDeadlineAddress,
-    pub edit: rtdb_history::row_deadline::Edit,
+    pub edit: rtdb_history::row_deadline::Edit<i64>,
+}
+
+impl RowDeadlineEdit {
+    /// Applies a judged relative edit at the absolute instant carried by its receipt.
+    pub fn slot_edit(&self, receipt: &RowDeadlineEdited) -> Option<rtdb_history::row_deadline::Edit> {
+        self.edit.resolve_relative(|_| receipt.armed.map(|armed| armed.at_micros))
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -182,7 +189,7 @@ pub enum Term {
     CommitPosition,
 }
 
-/// An instant of a system time cell in a put.
+/// A literal instant or an offset from the assigned commit time.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub enum Instant {
     At(i64),

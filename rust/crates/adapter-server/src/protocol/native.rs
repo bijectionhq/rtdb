@@ -622,6 +622,10 @@ fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEd
             Wire::SetAtMicros(at_micros) => Edit::Set { at_micros: *at_micros },
             Wire::Move(value) => Edit::Move { event_id: event(&value.event_id)?, at_micros: value.at_micros },
             Wire::Cancel(value) => Edit::Cancel { event_id: event(&value.event_id)? },
+            Wire::SetAtCommitTimePlusMicros(plus_micros) => Edit::SetAtCommit { plus_micros: *plus_micros },
+            Wire::MoveAtCommit(value) => Edit::MoveAtCommit {
+                event_id: event(&value.event_id)?, plus_micros: value.commit_time_plus_micros,
+            },
         },
     })
 }
@@ -921,6 +925,38 @@ mod tests {
             let binding = WriterBinding { database, db_log, epoch: WriterEpoch(4) };
             assert_eq!(lower_data_submit(&binding, &wire, wire.encoded_len()).unwrap(), submit);
         }
+    }
+
+    #[test]
+    fn commit_relative_deadlines_round_trip_in_submit_and_publication_parts() {
+        use prost::Message as _;
+        use rtdb_history::row_deadline::Edit;
+        use rtdb_value::coord::{LogId, WriterEpoch};
+
+        let database = DatabaseId([7; 16]);
+        let db_log = LogId::of(database);
+        let address = tx::RowDeadlineAddress {
+            key: tx::Key {
+                table: TableName::new("app", "records").unwrap().table_ref(),
+                bytes: rtdb_value::place::row_key(b"home", b"a").into(),
+            },
+            role: "wake".into(),
+        };
+        let ops = [
+            Edit::SetAtCommit { plus_micros: 0 },
+            Edit::MoveAtCommit { event_id: uuid::Uuid::from_u128(1), plus_micros: -17 },
+        ].into_iter().map(|edit| tx::Mutation::RowDeadline(tx::RowDeadlineEdit {
+            address: address.clone(), edit,
+        })).collect();
+        let submit = tx::Submit {
+            database_id: db_log.bytes(), retry_key: vec![3; 16], guards: vec![], ops, alternative: None, within: None,
+        };
+        let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), proto::SealKind::Exact, None, None).unwrap();
+        let bytes = wire.encode_to_vec();
+        let wire = proto::SubmitRequest::decode(bytes.as_slice()).unwrap();
+        let binding = WriterBinding { database, db_log, epoch: WriterEpoch(4) };
+        assert_eq!(lower_data_submit(&binding, &wire, bytes.len()).unwrap(), submit);
+        assert_eq!(lower_publication_part(&wire, bytes.len()).unwrap(), Part::new(vec![], submit.ops, None).unwrap());
     }
 
     #[test]

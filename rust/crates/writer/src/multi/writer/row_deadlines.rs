@@ -849,7 +849,8 @@ impl DeadlineEdits {
             };
             let role = &edit.address.role;
             let before = slots.get(role);
-            let armed = slots.edit(role, edit.edit, || receipt.armed.expect("an arming edit has an arming receipt").event_id)
+            let slot_edit = edit.slot_edit(receipt).ok_or_else(invalid_frame)?;
+            let armed = slots.edit(role, slot_edit, || receipt.armed.expect("an arming edit has an arming receipt").event_id)
                 .map_err(|error| refused(receipt.mutation_ordinal, error))?;
             if armed != receipt.armed { return Err(invalid_frame()); }
             let target = self.target;

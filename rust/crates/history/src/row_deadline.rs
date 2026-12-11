@@ -1,4 +1,4 @@
-use std::{collections::{BTreeMap, btree_map::Entry}, ops::Range};
+use std::{collections::{BTreeMap, btree_map::Entry}, convert::Infallible, ops::Range};
 
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
@@ -45,10 +45,25 @@ impl Slot {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum Edit {
+pub enum Edit<Offset = Infallible> {
     Set { at_micros: i64 },
     Move { event_id: Uuid, at_micros: i64 },
     Cancel { event_id: Uuid },
+    SetAtCommit { plus_micros: Offset },
+    MoveAtCommit { event_id: Uuid, plus_micros: Offset },
+}
+
+impl Edit<i64> {
+    /// Turns a submitted edit into an absolute slot edit.
+    pub fn resolve_relative(self, instant: impl FnOnce(i64) -> Option<i64>) -> Option<Edit> {
+        Some(match self {
+            Self::Set { at_micros } => Edit::Set { at_micros },
+            Self::Move { event_id, at_micros } => Edit::Move { event_id, at_micros },
+            Self::Cancel { event_id } => Edit::Cancel { event_id },
+            Self::SetAtCommit { plus_micros } => Edit::Set { at_micros: instant(plus_micros)? },
+            Self::MoveAtCommit { event_id, plus_micros } => Edit::Move { event_id, at_micros: instant(plus_micros)? },
+        })
+    }
 }
 
 /// What [`Slots::cover_reaction`] did to a sibling custody slot of an advanced logical cursor.
@@ -180,6 +195,7 @@ impl Slots {
                 self.0.remove(role);
                 return Ok(None);
             }
+            Edit::SetAtCommit { plus_micros } | Edit::MoveAtCommit { plus_micros, .. } => match plus_micros {},
         };
         if !valid_time(at_micros) { return Err(Refusal::InvalidTime); }
         if current.is_none() && self.0.len() >= MAX_ROW_DEADLINES { return Err(Refusal::Limit); }

@@ -2213,12 +2213,13 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
         put_value(b"seat", b"standing"),
         adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
             address: adapter::RowDeadlineAddress { key: key.clone(), role: "expire".into() },
-            edit: Edit::Set { at_micros: 10_000 },
+            edit: Edit::SetAtCommit { plus_micros: 10_000 },
         }),
     ]);
     let applied = submit(&mut writer, epoch, request.clone()).await;
     let Some(Evidence::Applied { row_deadlines, .. }) = &applied.adapter else { panic!("expected an applied receipt"); };
     let armed = row_deadlines[0].armed.unwrap();
+    assert_eq!(armed.at_micros, applied.system_time.0 + 10_000);
     let repeated = submit(&mut writer, epoch, request).await;
     assert!(repeated.replayed);
     assert_eq!(applied.basis, repeated.basis);
@@ -2233,7 +2234,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     let index = RowDeadlineIndex::new(registers.objects(), &memory, &pool, Db(DATABASE));
     let observed = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&observed).unwrap() else { panic!("expected an open head"); };
-    let (fired, notice) = index.stage_fire(roots, row.clone(), "expire", armed.event_id, 10_000).await.unwrap().unwrap();
+    let (fired, notice) = index.stage_fire(roots, row.clone(), "expire", armed.event_id, armed.at_micros).await.unwrap().unwrap();
     assert_eq!(notice.slot.armed.event_id, armed.event_id);
     log.compare_row_deadline_roots(observed, fired).await.unwrap();
 
@@ -2756,7 +2757,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
 
     let row_key = deadline_key(b"seat");
     let row = RowAddress { table: row_key.table.clone(), row_key: row_key.bytes.to_vec() };
-    let edit_op = |role: &str, edit: Edit| adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
+    let edit_op = |role: &str, edit: Edit<i64>| adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
         address: adapter::RowDeadlineAddress { key: row_key.clone(), role: role.into() },
         edit,
     });

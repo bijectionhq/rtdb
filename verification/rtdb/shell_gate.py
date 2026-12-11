@@ -18983,6 +18983,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("adapter-window", law, original, (replacement,))
 
+    def test_commit_relative_deadlines_depend_on_the_ordered_commit_time(self):
+        for law, original, mutants in (
+            ("a selected deadline edit receives its commit time only after the ordered time is assigned",
+             "let time = assign_time(previous)?;",
+             ("let time = observed;",)),
+            ("a relative row deadline and a row commit term use the same commit instant resolver",
+             "Some(Instant::CommitTime { plus_micros }.at_commit(time))",
+             ("Some(plus_micros)", "Some(Instant::CommitTime { plus_micros }.at_commit(Timestamp(0)))")),
+            ("deadline materialization reads the ordered batch identity",
+             "row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)",
+             ("row_deadline_receipt(edit, mutation, identity.fingerprint, Timestamp(0), identity.position)",)),
+            ("a granted write supplies the grant's time to the same Submit judge",
+             "Some(Ok(granted)) => Ok(granted),",
+             ("Some(Ok(_)) => Ok(now),",)),
+        ):
+            self.check_rejected_replacements("adapter-window", law, original, mutants)
+
     def test_a_submission_s_time_comes_from_time_assign_on_the_keeper_witness(self):
         # Pass A control: assign time from a caller field instead of `rtdb_tx::time::assign`.
         self.check_rejected_replacements(

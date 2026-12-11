@@ -739,7 +739,7 @@ pub(crate) fn row_deadline_address_of(address: Option<proto::RowDeadlineAddress>
 }
 
 fn row_deadline_edit(edit: &RowDeadlineEdit) -> proto::RowDeadlineEdit {
-    use proto::deadline_edit::{Kind, Move};
+    use proto::deadline_edit::{Kind, Move, MoveAtCommit};
     use rtdb_history::row_deadline::Edit;
     proto::RowDeadlineEdit {
         address: Some(row_deadline_address(&edit.address)),
@@ -750,6 +750,10 @@ fn row_deadline_edit(edit: &RowDeadlineEdit) -> proto::RowDeadlineEdit {
                     event_id: Some(event_id.as_bytes().to_vec()), at_micros: Some(*at_micros),
                 }),
                 Edit::Cancel { event_id } => Kind::Cancel(event_id.as_bytes().to_vec()),
+                Edit::SetAtCommit { plus_micros } => Kind::SetAtCommitTimePlusMicros(*plus_micros),
+                Edit::MoveAtCommit { event_id, plus_micros } => Kind::MoveAtCommit(MoveAtCommit {
+                    event_id: Some(event_id.as_bytes().to_vec()), commit_time_plus_micros: Some(*plus_micros),
+                }),
             }),
         }),
     }
@@ -768,6 +772,11 @@ fn row_deadline_edit_of(edit: proto::RowDeadlineEdit) -> Result<RowDeadlineEdit>
                 at_micros: required(moved.at_micros, "a moved deadline's instant")?,
             },
             Kind::Cancel(id) => Edit::Cancel { event_id: event(id)? },
+            Kind::SetAtCommitTimePlusMicros(plus_micros) => Edit::SetAtCommit { plus_micros },
+            Kind::MoveAtCommit(moved) => Edit::MoveAtCommit {
+                event_id: event(required(moved.event_id, "a moved deadline's event")?)?,
+                plus_micros: required(moved.commit_time_plus_micros, "a moved deadline's commit-time offset")?,
+            },
         },
     })
 }
@@ -1694,6 +1703,27 @@ mod tests {
             assert_eq!(received, sent);
             assert_eq!(submit(&received).encode_to_vec(), bytes, "a submission has one encoding");
         }
+    }
+
+    #[test]
+    fn commit_relative_deadlines_round_trip_in_the_canonical_request() {
+        use rtdb_history::row_deadline::Edit;
+
+        let mut sent = submit_value();
+        let address = RowDeadlineAddress {
+            key: Key { table: notes().table_ref(), bytes: Bytes::from_static(b"k") },
+            role: "due".into(),
+        };
+        for edit in [
+            Edit::SetAtCommit { plus_micros: 0 },
+            Edit::MoveAtCommit { event_id: uuid::Uuid::from_u128(1), plus_micros: -17 },
+        ] {
+            sent.ops.push(Mutation::RowDeadline(RowDeadlineEdit { address: address.clone(), edit }));
+        }
+        let bytes = submit(&sent).encode_to_vec();
+        let received = submit_of(Some(proto::Submit::decode(bytes.as_slice()).unwrap())).unwrap();
+        assert_eq!(received, sent);
+        assert_eq!(submit(&received).encode_to_vec(), bytes);
     }
 
     #[test]
