@@ -21,6 +21,21 @@ Each owner's postings are kept to the cells it owns at the cut and merged per pl
 The continuation and witness bind every owner's cells and files and the census erasure state (`rtdb_shard::census_erasure`).
 Submit and Publish judge a placed census witness once over every owner held at the ordered predecessor (`shard::census::judge_placed_census`).
 
+`typed.place-census-held-ranges` adds R81 to the same RPC through `PlaceCensusRequest.hold_id`.
+The id resolves the same authenticated principal's live R76 `Hold` and identifies its original enrollment, which renewals preserve.
+The first request opens at the confirmed head or a retained cut at or above the hold's lower version H.
+Each continuation reads the freshly confirmed head and resumes exclusively by the prior place key.
+The cursor binds the hold enrollment, selected table generation, incarnation, effective row scope and erasure state.
+File inventory, flush and compaction do not enter that cursor.
+For a page at C, each place in the page's passed interval occupied at any admitted version in [H, C] has a retained unerased posting and is reported on that page.
+The occupancy index may also report still-retained puts from before H.
+The page passes through its last emitted place inclusive, or through the end of the keyspace when no continuation remains.
+It carries an independent `range_witness` for that interval, including an empty final page, so results can be consumed page by page.
+The shared frontier keeps the smallest distinct keys up to the page size and one lookahead while each admitted run is visited and released.
+An R81 traversal keeps no census results or snapshot across requests.
+Hosted unplaced and embedded serving use the same held-window and range-witness model.
+Placed serving requires SHARD to certify the hold and fresh cut of every owner, filter each admitted run to its cells and contribute to the same frontier before sealing.
+
 ## Scope and invariants
 
 `rtdb-fold-persisted::read` captures an immutable `ReadCapture` at one admitted cut carrying `Basis`, `CensusRegister` version and digest, and readiness verdict (`Regressed | Writable | Fresh | Replaying | AtCut`).

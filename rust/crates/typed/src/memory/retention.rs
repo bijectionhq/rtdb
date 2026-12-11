@@ -37,6 +37,10 @@ pub(super) struct Retention {
 }
 
 impl Retention {
+    pub(super) fn live_hold(&self, name: &str) -> Option<HeldPin> {
+        self.holds.get(name).copied().filter(|pin| pin.holds(self.witnessed_lo))
+    }
+
     pub(super) fn at(floor: u64) -> Self {
         Self { floor, ..Self::default() }
     }

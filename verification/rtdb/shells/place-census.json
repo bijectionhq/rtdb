@@ -57,9 +57,9 @@
         "rust/crates/typed/src/memory/place_census.rs"
       ],
       "require": {
-        "the embedded page uses the shared census at the retained cut (R77)": "(?s)let state = self\\.retained\\(at\\)\\?;.*?let window = census\\.window\\(resume\\.as_ref\\(\\), self\\.retention\\.floor\\.to_be_bytes\\(\\), \\[0; 32\\], request\\.limit\\)\\?;\\s*let occupancy = state\\.occupancy_at\\(&request\\.table\\.table_ref\\(\\), window\\.range\\(\\), at, &erased\\)\\?;\\s*window\\.page\\(&occupancy\\.read\\(\\)\\)\\?\\.seal\\(",
+        "the embedded page uses the shared census at the retained cut (R77)": "(?s)let state = self\\.retained\\(at\\)\\?;.*?let window = census\\.window\\(resume\\.as_ref\\(\\), self\\.retention\\.floor\\.to_be_bytes\\(\\), \\[0; 32\\], request\\.limit\\)\\?;\\s*let occupancy = state\\.occupancy_at\\(&request\\.table\\.table_ref\\(\\), window\\.range\\(\\), at, &erased\\)\\?;\\s*window\\.page\\(&occupancy\\.read\\(\\)\\)\\?\\s*\\};\\s*page\\.seal\\(",
         "embedded occupancy masks closed units from indexed attachments (R77)": "if occupancy::closed\\(entry, \\|unit\\| erased\\.contains\\(&UnitDigest\\(\\*unit\\)\\)\\)\\? \\{\\s*hidden\\.push\\(entry\\.version\\);",
-        "the embedded guard uses the shared verdict and counts at the ordered predecessor (R77)": "(?s)match predecessor\\.judge\\(&table, premise, since, \\|generation, since\\| \\{\\s*let range = occupancy::after\\(None\\);\\s*let held = self\\.db\\.state\\.occupancy_at\\(&table, &range, self\\.db\\.head, self\\.erased\\)\\?;\\s*occupancy::count_new\\(&held\\.read\\(\\), &range, generation, since\\)"
+        "the embedded guard uses the shared verdict and counts at the ordered predecessor (R77)": "(?s)predecessor\\.judge\\(table, premise, since, \\|generation, since\\| \\{\\s*let range = occupancy::after\\(None\\);\\s*let held = self\\.db\\.state\\.occupancy_at\\(table, &range, self\\.db\\.head, self\\.erased\\)\\?;\\s*occupancy::count_new\\(&held\\.read\\(\\), &range, generation, since\\)"
       }
     },
     {
@@ -164,6 +164,66 @@
       ],
       "require": {
         "a placed census continuation binds the owners' cell inventory and the erasure state (R77)": "let\\s*window\\s*=\\s*Census\\s*\\{\\s*cut,\\s*erasure,\\s*\\.\\.census\\s*\\}\\.window\\(resume\\.as_ref\\(\\),\\s*floor,\\s*inventory,\\s*limit\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/place_census.rs"
+      ],
+      "require": {
+        "the held cursor binds its live enrollment and admits only forward cuts and the unread suffix (R81)": "(?s)pub fn held_window.*?if cut\\.version\\(\\) < hold\\.from.*?stamp\\.update\\(hold\\.opened\\.0\\.to_be_bytes\\(\\)\\);.*?stamp\\.update\\(hold\\.from\\.0\\.to_be_bytes\\(\\)\\);.*?stamp\\.update\\(hold\\.name\\.as_bytes\\(\\)\\);.*?cursor\\.cut\\.basis\\.version\\(\\) > cut\\.version\\(\\) \\|\\| cursor\\.context != context.*?let range = occupancy::after\\(resume\\.map\\(\\|cursor\\| cursor\\.after\\.as_slice\\(\\)\\)\\);",
+        "the passed interval includes every admitted place through the last emitted key or the end of the range (R81)": "(?s)pub fn finish.*?extents\\.by_ref\\(\\)\\.take\\(self\\.limit\\.get\\(\\)\\).*?let cursor = if extents\\.next\\(\\)\\.transpose\\(\\)\\?\\.is_some\\(\\) \\{\\s*let after = places\\.last\\(\\).*?\\} else \\{\\s*None\\s*\\};.*?let upper = occupancy::after\\(cursor\\.as_ref\\(\\)\\.map\\(\\|cursor\\| cursor\\.after\\.as_slice\\(\\)\\)\\)\\.0;\\s*let range = \\(self\\.range\\.0\\.clone\\(\\), upper\\);\\s*let footprint = DerivedFootprint::place_census_range\\(table\\.table_ref\\(\\), generation, erasure, range, hold\\.clone\\(\\)\\);",
+        "the ordered witness retains its original hold and tests first occupancy only in its passed range (R81)": "(?s)if held != Some\\(&premise\\.hold\\) \\|\\| since < premise\\.hold\\.from\\.0 \\|\\| since > self\\.version\\.0.*?has_new\\(&premise\\.range, generation, since\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index/src/occupancy.rs"
+      ],
+      "require": {
+        "the census frontier never loses a smaller admitted place and merges the first version across runs (R81)": "(?s)pub fn offer\\(.*?if entry\\.key > \\*last \\{\\s*return ControlFlow::Break\\(\\(\\)\\);.*?\\*first = \\(\\*first\\)\\.min\\(entry\\.at\\);.*?self\\.entries\\.pop_last\\(\\);\\s*\\}.*?self\\.entries\\.insert\\(entry\\.key\\.clone\\(\\), \\(entry\\.at, entry\\.at\\)\\);",
+        "the bounded range guard tests earliest retained occupancy and includes one lookahead beyond a full page (R81)": "(?s)pub fn for_page.*?Self::new\\(limit\\.saturating_add\\(1\\)\\).*?pub fn for_guard.*?Self::for_page\\(NonZeroUsize::new\\(MAX_PAGE_PLACES\\).*?pub fn has_new.*?if extent\\?\\.first > since"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "each held hosted continuation takes the confirmed head (R81)": "(?s)Start::Resume\\(token\\) => \\{\\s*let cursor = self\\.tokens\\.open_place_census_cursor\\(&token\\)\\.await\\?;\\s*let at = if request\\.hold\\.is_some\\(\\) \\{\\s*self\\.handle\\.confirm_head_read\\(\\)\\.await\\?;\\s*None"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/place_census.rs"
+      ],
+      "require": {
+        "opened hosted occupancy runs fill the frontier of the held window without an inventory stamp (R81)": "(?s)let window = if let Some\\(hold\\) = &hold \\{\\s*census\\.held_window\\(resume\\.as_ref\\(\\), hold, limit\\)\\?\\s*\\} else \\{.*?let mut frontier = window\\.frontier\\(\\);\\s*visit_occupancy_runs\\(\\s*open\\.snapshot\\(\\), files, &name, window\\.range\\(\\), cut\\.basis\\.position\\(\\), files\\.read_memory\\(\\),\\s*\\|entries\\| frontier\\.offer_run\\(entries, definition\\.generation\\),\\s*\\)\\.await\\?;\\s*window\\.finish\\(frontier\\.extents\\(\\)\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/memory/place_census.rs"
+      ],
+      "require": {
+        "embedded held pages scan admitted versions at the fresh head (R81)": "(?s)if hold\\.is_some\\(\\) \\{ self\\.head \\} else \\{ cursor\\.cut\\.basis\\.position\\(\\) \\}.*?let state = self\\.retained\\(at\\)\\?;.*?let window = census\\.held_window\\(resume\\.as_ref\\(\\), hold, request\\.limit\\)\\?;.*?state\\.census_frontier\\(&request\\.table\\.table_ref\\(\\), window\\.range\\(\\), at, table\\.generation, &erased, &mut frontier\\)\\?;",
+        "embedded ordered range judgment checks the held range under the admitted erase state (R81)": "(?s)pub\\(super\\) fn judge_place_census_range.*?let hold = self\\.db\\.census_hold\\(premise\\.hold\\.name\\.clone\\(\\)\\)\\.ok\\(\\);.*?predecessor\\.judge_range\\(table, premise, since, hold\\.as_ref\\(\\), \\|range, generation, since\\| \\{.*?self\\.db\\.state\\.census_frontier\\(table, range, self\\.db\\.head, generation, self\\.erased, &mut frontier\\)\\?;\\s*frontier\\.has_new\\(since\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "the durable ordered range judgment reads the passed interval at the predecessor (R81)": "(?s)if let CountRange::CensusPage \\{ generation, since, range \\} = range \\{.*?visit_occupancy_runs\\(\\s*&self\\.snapshot, self\\.storage, table, range, self\\.cut\\.basis\\.position\\(\\), &self\\.memory,\\s*\\|entries\\| frontier\\.offer_run\\(entries, \\*generation\\),\\s*\\)\\.await\\?;\\s*return frontier\\.has_new\\(\\*since\\)\\.map\\(u64::from\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "durable Submit and Publish supply the live enrollment and witnessed range to the shared judge (R81)": "(?s)let hold = place_census::named_hold\\(name\\.clone\\(\\), pin, floor\\)\\.ok\\(\\);\\s*predecessor\\.judge_range\\(&table, page, since, hold\\.as_ref\\(\\), \\|range, generation, since\\| \\{\\s*view\\.reads\\.count\\(ReadKey::Count \\{ table: table\\.clone\\(\\), range: CountRange::CensusPage \\{ generation, since, range: range\\.clone\\(\\) \\} \\}\\)"
       }
     }
   ]

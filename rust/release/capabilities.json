@@ -46,6 +46,7 @@
     "typed.on-expire-fold",
     "typed.pending-dues-scope",
     "typed.place-census",
+    "typed.place-census-held-ranges",
     "typed.place-keyed-bounded-add",
     "typed.place-set-exact-destination",
     "typed.place-set-interval-set",

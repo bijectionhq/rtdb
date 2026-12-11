@@ -1120,7 +1120,7 @@ async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_hist
         adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     let driver = PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory));
     let cancellation = CancellationToken::new();
-    let request = || Request { table: table(), start: Start::Head, limit: NonZeroUsize::new(16).unwrap() };
+    let request = || Request { table: table(), start: Start::Head, limit: NonZeroUsize::new(16).unwrap(), hold: None };
     let (before, _) = driver.place_census(request(), &ReaderScope::Unrestricted, &cancellation).await.unwrap();
     assert_eq!(before.places, [b"home".to_vec(), b"own".to_vec()]);
     assert!(matches!(before.next, Next::Witness(_)));

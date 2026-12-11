@@ -370,7 +370,7 @@ impl DataService {
     }
 
     async fn place_census(&self, request: Request<proto::PlaceCensusRequest>) -> Result<Response<proto::PlaceCensusReply>, Status> {
-        use rtdb_typed::place_census::{self, Next, Start};
+        use rtdb_typed::place_census::{Next, Start};
         use proto::{place_census_reply, place_census_request};
 
         require_features(request.metadata())?;
@@ -402,7 +402,7 @@ impl DataService {
         let refused = |reason| status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied), "Place census refused");
         let database = call.database_id();
         crate::protocol::database::admit(database, &body.database_id).map_err(refused)?;
-        let limit = std::num::NonZeroUsize::new(body.limit as usize).filter(|limit| limit.get() <= place_census::MAX_PAGE_PLACES)
+        let limit = std::num::NonZeroUsize::new(body.limit as usize).filter(|limit| limit.get() <= rtdb_index::occupancy::MAX_PAGE_PLACES)
             .ok_or_else(|| invalid_request_status("Place census limit must be from 1 to 256"))?;
         let table = rtdb_adapter_api::typed::table(body.table.as_ref())?;
         let start = match body.start {
@@ -410,17 +410,21 @@ impl DataService {
             Some(place_census_request::Start::At(at)) => Start::At(at),
             Some(place_census_request::Start::Continuation(token)) => Start::Resume(token.to_vec()),
         };
-        let (page, delivery) = run(&admitted, call.place_census(place_census::Request { table, start, limit }), RefusalEffect::NotApplied)
+        let (page, delivery) = run(&admitted, call.place_census(table, start, limit, body.hold_id), RefusalEffect::NotApplied)
             .await?.map_err(refused)?;
         let grant = read_grant(&admitted, delivery.as_ref()).await?;
         self.check_read(&admitted, call.database())?;
-        let next = match page.next {
-            Next::Continuation(token) => place_census_reply::Next::Continuation(token.into()),
-            Next::Witness(seal) => place_census_reply::Next::Witness(seal.into()),
+        let (next, range_witness) = match page.next {
+            Next::Continuation(token) => (Some(place_census_reply::Next::Continuation(token.into())), None),
+            Next::Witness(seal) => (Some(place_census_reply::Next::Witness(seal.into())), None),
+            Next::HeldRange { continuation, witness } => {
+                (continuation.map(|token| place_census_reply::Next::Continuation(token.into())), Some(witness.into()))
+            }
         };
         let mut reply = Response::new(proto::PlaceCensusReply {
             cut: Some(proto::Cut { database_id: to_wire(database), position: page.cut.basis.position(), time_micros: Some(page.cut.system_time.0) }),
-            places: page.places.into_iter().map(Into::into).collect(), next: Some(next),
+            places: page.places.into_iter().map(Into::into).collect(), next,
+            range_witness,
         });
         let cutoff = if admitted.routed_delivery() {
             let cutoff = routed_answer_cutoff(grant.transport().transport_deadline(), true,

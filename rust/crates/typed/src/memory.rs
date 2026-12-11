@@ -770,7 +770,8 @@ impl MemoryDatabase {
     }
 
     fn admit_witness_interest(&self, interest: WitnessInterest, scope: &ReaderScope) -> Result<RegisteredWitness> {
-        if interest.evidence.footprint().place_census_premise().is_some() {
+        let footprint = interest.evidence.footprint();
+        if footprint.place_census_premise().is_some() || footprint.place_census_range_premise().is_some() {
             return Err(DerivedReadToken::invalid());
         }
         interest.evidence.check_context(self.id, self.state.incarnation, scope)?;
@@ -1451,6 +1452,9 @@ impl Predecessor for PredecessorView<'_> {
         if let Some(premise) = witness.footprint().place_census_premise() {
             return self.judge_place_census(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);
         }
+        if let Some(premise) = witness.footprint().place_census_range_premise() {
+            return self.judge_place_census_range(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);
+        }
         self.db.match_witness(&witness, Use::Unchanged, self.scope, time, false).map_err(|_| Refusal::InvalidReadWitness)
     }
     fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
@@ -1647,7 +1651,7 @@ mod tests {
         db: &MemoryDatabase, start: crate::place_census::Start, limit: usize,
     ) -> Result<crate::place_census::Page> {
         complete(db.place_census(crate::place_census::Request {
-            table: table(), limit: limit.try_into().unwrap(), start,
+            table: table(), limit: limit.try_into().unwrap(), start, hold: None,
         }, &ReaderScope::Unrestricted))
     }
 
@@ -1657,6 +1661,45 @@ mod tests {
             guards: vec![Guard::Witnessed { sealed }], ops: Vec::new(), alternative: None, within: None,
         };
         db.submit(&submit, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+    }
+
+    #[test]
+    fn held_census_reports_transient_places_at_fresh_cuts_and_guards_only_the_passed_range() {
+        use crate::place_census::{Next, Request, Start};
+        use rtdb_history::history_pin::{FeedHoldRequest, feed_pin_name};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![census_put(b"b", 1, b"x"), census_put(b"z", 2, b"y")]);
+        let after = db.cut().basis.version();
+        let hold = FeedHoldRequest { database: DatabaseId(db.id), client_id: 7, after, until: Timestamp(100) };
+        db.hold_feed(hold, b"reader", Timestamp(3)).unwrap();
+        let page = |db: &MemoryDatabase, start, limit: usize| complete(db.place_census(Request {
+            table: table(), start, limit: limit.try_into().unwrap(), hold: Some(feed_pin_name(b"reader", 7)),
+        }, &ReaderScope::Unrestricted));
+
+        let first = page(&db, Start::Head, 1).unwrap();
+        assert_eq!(first.places, [b"b".to_vec()]);
+        let Next::HeldRange { continuation: Some(cursor), witness: prefix } = first.next else { panic!("expected a continuation") };
+        apply(&mut db, 4, vec![census_put(b"b", 3, b"extra"), census_put(b"c", 1, b"transient")]);
+        apply(&mut db, 5, vec![Mutation::Delete { table: table(), place: b"c".to_vec(), id: vec![1] }]);
+        assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().basis.version(), after);
+        assert!(matches!(census_guard(&mut db, 6, prefix.clone()), Ok(Evidence::Validated { .. })));
+
+        let last = page(&db, Start::Resume(cursor.clone()), 2).unwrap();
+        assert!(last.cut.basis.version() > first.cut.basis.version());
+        assert_eq!(last.places, [b"c".to_vec(), b"z".to_vec()]);
+        let Next::HeldRange { continuation: None, witness: tail } = last.next else { panic!("expected the final range") };
+        apply(&mut db, 7, vec![census_put(b"a", 1, b"prefix")]);
+        assert_eq!(census_guard(&mut db, 8, prefix), Err(Refusal::AssertFailed { guard: 0 }));
+        assert!(matches!(census_guard(&mut db, 9, tail.clone()), Ok(Evidence::Validated { .. })));
+
+        db.hold_feed(FeedHoldRequest { until: Timestamp(200), ..hold }, b"reader", Timestamp(10)).unwrap();
+        assert!(page(&db, Start::Resume(cursor.clone()), 2).is_ok());
+        db.unhold_feed(7, b"reader", Timestamp(11)).unwrap();
+        db.hold_feed(hold, b"reader", Timestamp(12)).unwrap();
+        assert!(page(&db, Start::Resume(cursor), 2).is_err());
+        assert_eq!(census_guard(&mut db, 13, tail), Err(Refusal::InvalidReadWitness));
     }
 
     #[test]
@@ -1739,7 +1782,7 @@ mod tests {
             panic!("expected a continuation")
         };
         let wrong_scope = complete(db.place_census(Request {
-            table: table(), start: Start::Resume(cursor.clone()), limit: 1usize.try_into().unwrap(),
+            table: table(), start: Start::Resume(cursor.clone()), limit: 1usize.try_into().unwrap(), hold: None,
         }, &ReaderScope::PublicOnly));
         assert!(wrong_scope.is_err());
 
@@ -1749,7 +1792,7 @@ mod tests {
         assert!(census_page(&db, Start::Resume(tampered), 1).is_err());
 
         let governed = complete(db.place_census(Request {
-            table: held_table().table, start: Start::Head, limit: 1usize.try_into().unwrap(),
+            table: held_table().table, start: Start::Head, limit: 1usize.try_into().unwrap(), hold: None,
         }, &ReaderScope::PublicOnly));
         assert_eq!(governed.err().unwrap().kind, Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied));
     }

@@ -6,6 +6,11 @@ Durable single-owner Submit and Publish and embedded Submit use the same premise
 Each supplies the occupancy count from its own admitted predecessor sections.
 A nonzero count fails the assertion, while an additional version at a place already occupied at that cut leaves it true.
 A changed erase state invalidates the witness because it could have removed a put made after the cut.
+An R81 witness also binds the named hold's original enrollment and the individual page's passed key interval.
+At publication the shared verdict checks for a first surviving put above the page cut only within that interval.
+The deciding reader merges the first retained put for each place across its runs before testing for conflict.
+At most 256 places in the interval occupied the page's cut, so the first 257 distinct places at the predecessor suffice to detect a newly occupied place.
+The caller can take the existing reservation after a conflict on a passed range.
 
 Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-tx`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
 

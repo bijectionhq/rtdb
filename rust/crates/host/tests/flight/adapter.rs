@@ -1942,7 +1942,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
         let census = |start| proto::PlaceCensusRequest {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), writer_epoch: Some(epoch),
-            table: Some(table()), limit: 1, start,
+            table: Some(table()), limit: 1, start, hold_id: None,
         };
         let request = client.request(census(None));
         let first = client.client.place_census(request).await.unwrap().into_inner();
@@ -1986,6 +1986,63 @@ use rtdb_adapter_server::data::service::DataRoutes;
         });
         let refused = client.client.publish(request).await.unwrap().into_inner();
         assert!(matches!(refused.outcome, Some(submit_reply::Outcome::Refusal(refused)) if matches!(refused.reason, Some(Reason::AssertFailed(_)))));
+
+        let anchor = seat.maintenance().applied_head().await.unwrap().cut();
+        let request = proto::HoldRequest {
+            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
+            hold_id: 81, after: anchor.basis.position(), until_micros: Some(anchor.system_time.0 + 60_000_000),
+        };
+        assert!(matches!(super::hold(&mut client, request).await, proto::hold_reply::Outcome::Recorded(_)));
+        let held_census = |start, limit| proto::PlaceCensusRequest { hold_id: Some(81), limit, ..census(start) };
+        let request = client.request(held_census(None, 1));
+        let first = client.client.place_census(request).await.unwrap().into_inner();
+        assert_eq!(first.places, [Bytes::from_static(b"a")]);
+        let Some(Next::Continuation(cursor)) = first.next else { panic!("expected a held continuation") };
+        let first_cut = first.cut.unwrap().position;
+        let prefix = proto::Guard {
+            guard: Some(proto::guard::Guard::Witnessed(first.range_witness.unwrap())), answer_recipe: Bytes::new(),
+        };
+        assert!(matches!(send(&mut client, puts(8, &[row_at(b"d", b"transient")])).await, submit_reply::Outcome::Applied(_)));
+        let delete = submit(9, vec![proto::mutation::Op::Delete(proto::RowId {
+            table: Some(table()), place: Bytes::from_static(b"d"), id: Bytes::from_static(b"transient"),
+        })], vec![]);
+        assert!(matches!(send(&mut client, delete).await, submit_reply::Outcome::Applied(_)));
+        assert!(seat.maintenance().flush().await.unwrap().is_some());
+        let request = client.request(held_census(Some(Start::Continuation(cursor)), 8));
+        let tail = client.client.place_census(request).await.unwrap().into_inner();
+        assert!(tail.cut.unwrap().position > first_cut);
+        assert_eq!(tail.places, [Bytes::from_static(b"b"), Bytes::from_static(b"c"), Bytes::from_static(b"d")]);
+        assert!(tail.next.is_none());
+        let guarded = |retry| proto::SubmitRequest {
+            guards: vec![prefix.clone()], ..puts(retry, &[row_at(b"b", b"guarded")])
+        };
+        assert!(matches!(submit_at(&mut client, guarded(10), Some(epoch)).await, submit_reply::Outcome::Applied(_)));
+        assert!(matches!(send(&mut client, puts(11, &[row_at(b"0", b"prefix")])).await, submit_reply::Outcome::Applied(_)));
+        let refused = submit_at(&mut client, guarded(12), Some(epoch)).await;
+        assert!(matches!(refused, submit_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::AssertFailed(_)))));
+
+        let target = proto::PublicationTarget {
+            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
+            writer_epoch: Some(epoch), publication_key: vec![81; 16].into(),
+        };
+        let candidate = puts(13, &[row_at(b"d", b"staged")]);
+        let request = client.request(proto::StageRequest {
+            target: Some(target.clone()), part_name: Bytes::from_static(b"held-range"),
+            cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
+            part: Some(proto::PublicationPart { mutations: candidate.mutations, rows: candidate.rows, ..Default::default() }),
+            ..Default::default()
+        });
+        let staged = client.client.stage(request).await.unwrap().into_inner();
+        let tail = proto::Guard {
+            guard: Some(proto::guard::Guard::Witnessed(tail.range_witness.unwrap())), answer_recipe: Bytes::new(),
+        };
+        let request = client.request(proto::PublishRequest {
+            target: Some(target), manifest: staged.manifest,
+            terminal: Some(proto::PublicationPart { guards: vec![tail], ..Default::default() }),
+            ..Default::default()
+        });
+        let published = client.client.publish(request).await.unwrap().into_inner();
+        assert!(matches!(published.outcome, Some(submit_reply::Outcome::Applied(_))));
         running.stop().await;
     }
 

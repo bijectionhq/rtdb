@@ -896,7 +896,8 @@ fn witness_part_at(
     if confirmed != at {
         return Ok(None);
     }
-    if let Some(premise) = witness.footprint().place_census_premise() {
+    let census_page = witness.footprint().place_census_range_premise();
+    if let Some(premise) = witness.footprint().place_census_premise().or(census_page.map(|page| &page.census)) {
         // A placed census requires cell-filtered parts merged before first occupation is judged.
         if part || use_as != Use::Unchanged {
             return Ok(None);
@@ -910,9 +911,21 @@ fn witness_part_at(
             erasure: view.head.erasure_fingerprint(),
             access: scope.for_table(meta.visibility(&table).is_some()),
         };
-        let judgment = predecessor.judge(&table, premise, since, |generation, since| {
-            view.reads.count(ReadKey::Count { table: table.clone(), range: CountRange::NewlyOccupiedPlaces { generation, since } })
-        })?;
+        let judgment = if let Some(page) = census_page {
+            let name = &page.hold.name;
+            let pin = meta.pin(name).filter(|pin| pin.time >= view.head.catalog().fold().read_floor());
+            let floor = meta.raised_floor().map_or(Version(0), |floor| Version(floor.position));
+            let hold = place_census::named_hold(name.clone(), pin, floor).ok();
+            predecessor.judge_range(&table, page, since, hold.as_ref(), |range, generation, since| {
+                view.reads.count(ReadKey::Count { table: table.clone(), range: CountRange::CensusPage { generation, since, range: range.clone() } })
+                    .map(|count| count != 0)
+            })?
+        } else {
+            let judgment = predecessor.judge(&table, premise, since, |generation, since| {
+                view.reads.count(ReadKey::Count { table: table.clone(), range: CountRange::NewlyOccupiedPlaces { generation, since } })
+            })?;
+            judgment
+        };
         let place_census::Judgment::Checked { conflict } = judgment else { return Ok(None); };
         return Ok(Some(WitnessPart {
             commits: BTreeMap::new(), router: None, epoch: None, expiry: None, summary_slices: Vec::new(), conflict,

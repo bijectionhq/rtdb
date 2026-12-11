@@ -551,7 +551,13 @@ impl PlacedDatabase {
                     Start::At(at) => (Some(at), None),
                     Start::Resume(token) => {
                         let cursor = self.tokens.open_place_census_cursor(&token).await?;
-                        (Some(cursor.cut.basis.position()), Some(cursor))
+                        let at = if request.hold.is_some() {
+                            self.handle.confirm_head_read().await?;
+                            None
+                        } else {
+                            Some(cursor.cut.basis.position())
+                        };
+                        (at, Some(cursor))
                     }
                 };
                 let admission = self.handle.admit_replica_read(at).await?;
@@ -562,8 +568,13 @@ impl PlacedDatabase {
                         let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, at).await?;
                         admission.require_cut(cut.basis.position())?;
                         // R77 at N > 1: a placed database's census is read across every owner under one pinned cut.
-                        let owners = if head.shard_placement().is_absent() { None } else { self.handle.shard_reads().await? };
-                        crate::place_census::page(&head, &storage, &self.tokens, scope, request.table, cut, cursor, request.limit, owners.as_ref()).await
+                        let owners = if head.shard_placement().is_absent() || request.hold.is_some() {
+                            None
+                        } else {
+                            self.handle.shard_reads().await?
+                        };
+                        crate::place_census::page(&head, &storage, &self.tokens, scope, request.table,
+                            cut, cursor, request.limit, request.hold, owners.as_ref()).await
                     }).await?;
                 Ok((page, delivery as Arc<dyn crate::feeds::AdapterReadDelivery>))
             }).await.ok_or_else(interrupted)?

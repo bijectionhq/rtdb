@@ -322,11 +322,14 @@ impl ReadCall {
     }
 
     pub(crate) async fn place_census(
-        &self, request: rtdb_typed::place_census::Request,
+        &self, table: rtdb_typed::model::TableName, start: rtdb_typed::place_census::Start,
+        limit: std::num::NonZeroUsize, hold_id: Option<u64>,
     ) -> Outcome<(rtdb_typed::place_census::Page, Arc<dyn AdapterReadDelivery>)> {
         self.admit_every_place(true)?;
         self.bound_scope().await?;
         let scope = self.principal.reader_scope(self.database.name());
+        let hold = hold_id.map(|id| principal_pin_name(&self.principal, id));
+        let request = rtdb_typed::place_census::Request { table, start, limit, hold };
         let page = self.attachment().place_census(request, &scope, &self.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         self.bound_scope().await?;

@@ -81,6 +81,8 @@ pub enum CountRange {
     OrderedPrefix { identity: [u8; 32], generation: u64, prefix: Vec<u8>, at: Timestamp, sliced: bool },
     /// Places whose first retained put in this table generation follows the census cut.
     NewlyOccupiedPlaces { generation: u64, since: u64 },
+    /// A bounded existence check over the range passed by one held census page.
+    CensusPage { generation: u64, since: u64, range: rtdb_value::index_key::KeyRange },
 }
 
 impl CountRange {
@@ -88,7 +90,7 @@ impl CountRange {
         match self {
             Self::Keys { valid_at, .. } | Self::Present { valid_at, .. } | Self::LargestGroup { valid_at, .. } => *valid_at,
             Self::OrderedPrefix { at, .. } => Some(*at),
-            Self::NewlyOccupiedPlaces { .. } => None,
+            Self::NewlyOccupiedPlaces { .. } | Self::CensusPage { .. } => None,
         }
     }
 
@@ -103,7 +105,9 @@ impl CountRange {
             Self::LargestGroup { equals, .. } => equals.iter().all(|(column, expected)| {
                 binary_cell(cells.get(column)) == Some(expected.as_slice())
             }),
-            Self::OrderedPrefix { .. } | Self::NewlyOccupiedPlaces { .. } => unreachable!("this count uses signed sections"),
+            Self::OrderedPrefix { .. } | Self::NewlyOccupiedPlaces { .. } | Self::CensusPage { .. } => {
+                unreachable!("this count uses signed sections")
+            }
         }
     }
 
@@ -1954,6 +1958,14 @@ impl<'a> Reader<'a> {
 
     /// Counts without retaining rows: one pass nominates the entities with a matching version, a point read per entity decides it.
     async fn count(&self, table: &TableRef, range: &CountRange) -> Result<u64> {
+        if let CountRange::CensusPage { generation, since, range } = range {
+            let mut frontier = rtdb_index::occupancy::Frontier::for_guard();
+            crate::index::visit_occupancy_runs(
+                &self.snapshot, self.storage, table, range, self.cut.basis.position(), &self.memory,
+                |entries| frontier.offer_run(entries, *generation),
+            ).await?;
+            return frontier.has_new(*since).map(u64::from);
+        }
         if let CountRange::NewlyOccupiedPlaces { generation, since } = range {
             let range = rtdb_index::occupancy::after(None);
             let sections = crate::index::occupancy_sections_at(

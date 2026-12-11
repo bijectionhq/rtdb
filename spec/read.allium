@@ -20,6 +20,16 @@
 -- At a placed database the census pins every owner of the database at one cut, whose cells must tile the whole cell space by each owner's own pinned map, or the census refuses incomplete.
 -- Each owner contributes only the postings of the cells it owns at the cut, and one place's postings at several owners merge into one extent whose first surviving put is the earliest of any owner's.
 -- A placed continuation and witness also bind every owner's cells at the cut, its retained files, the committed family mask's closed units and each owner's erases at or below the cut.
+-- R81 PlaceCensus with hold_id binds the caller's live R76 named feed hold, including its original enrollment and lower version H.
+-- A renewal preserves the enrollment, and release, lapse or replacement invalidates its continuations and range witnesses.
+-- A held traversal opens at the head or at a retained cut at or above H, and each continuation captures the confirmed head at or above the prior page cut.
+-- Each held page passes the interval strictly above its input cursor through its last emitted place, inclusive, or through the end of the keyspace if there is no continuation.
+-- For a page at C, every place in its passed interval occupied at any admitted version in [H, C] has a retained unerased occupancy posting and is emitted once on that page.
+-- Retained puts originating before H can contribute to the census.
+-- A deletion leaves the earlier put's occupancy evidence available while the hold keeps that version, and an erasure still masks its evidence.
+-- A continuation binds the table generation, incarnation, authority, hold enrollment, erase state and prior frontier, and a flush or compaction does not invalidate it.
+-- Each page emits a witness of its own interval, including a final page with zero places.
+-- Readers can release each page's results after consumption, and the census carries no result set or pinned snapshot between calls.
 
 use "./history.allium" as history
 

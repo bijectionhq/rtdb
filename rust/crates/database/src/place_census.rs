@@ -4,8 +4,8 @@ use rtdb_fold_persisted::{head::HeadState, index::visit_occupancy_runs, snapshot
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_shard::ShardReads;
-use rtdb_typed::{model::TableName, place_census::{Census, Cursor, Page}};
-use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, id::TableRef, labels::{ReaderScope, RowAccess}};
+use rtdb_typed::{model::TableName, place_census::{Census, Cursor, Page, named_hold}};
+use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, labels::{ReaderScope, RowAccess}};
 use sha2::{Digest, Sha256};
 use std::{num::NonZeroUsize, sync::Arc};
 
@@ -76,7 +76,8 @@ fn placed_inventory(reads: &ShardReads, parts: &[(ShardId, HeadState)], table: &
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn page(
     head: &CapturedHead, storage: &DatabaseFiles, tokens: &ReadTokens, scope: &ReaderScope,
-    table: TableName, cut: TimedCut, resume: Option<Cursor>, limit: NonZeroUsize, owners: Option<&ShardReads>,
+    table: TableName, cut: TimedCut, resume: Option<Cursor>, limit: NonZeroUsize, hold_name: Option<String>,
+    owners: Option<&ShardReads>,
 ) -> Result<Page> {
     let name = table.table_ref();
     let definition = head.fold().meta.definition_at_version(&name, cut.basis.version())
@@ -99,23 +100,30 @@ pub(crate) async fn page(
         erasure: head.erasure_fingerprint(),
     };
     let page = if head.shard_placement().is_absent() {
+        let hold = hold_name.map(|name| {
+            let pin = head.fold().meta.pin(&name).filter(|pin| pin.time >= head.history_floor());
+            let floor = head.raised_floor().map_or(Version(0), |floor| Version(floor.position));
+            named_hold(name, pin, floor)
+        }).transpose()?;
         let open = rtdb_fold_persisted::read::open(head.fold(), cut, std::slice::from_ref(&name)).await?;
-        let mut inventory = Sha256::new_with_prefix(b"rtdb.read/place-census-files/v1\0");
-        stamp_files(&mut inventory, open.snapshot(), &name);
-        let window = census.window(resume.as_ref(), floor, inventory.finalize().into(), limit)?;
+        let window = if let Some(hold) = &hold {
+            census.held_window(resume.as_ref(), hold, limit)?
+        } else {
+            let mut inventory = Sha256::new_with_prefix(b"rtdb.read/place-census-files/v1\0");
+            stamp_files(&mut inventory, open.snapshot(), &name);
+            census.window(resume.as_ref(), floor, inventory.finalize().into(), limit)?
+        };
         let mut frontier = window.frontier();
         visit_occupancy_runs(
             open.snapshot(), files, &name, window.range(), cut.basis.position(), files.read_memory(),
-            |entries| {
-                for entry in entries {
-                    let entry = entry?;
-                    if entry.at >= definition.generation && frontier.offer(entry).is_break() { break; }
-                }
-                Ok(())
-            },
+            |entries| frontier.offer_run(entries, definition.generation),
         ).await?;
         window.finish(frontier.extents())?
     } else {
+        if hold_name.is_some() {
+            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,
+                "A held place census requires certified occupancy and range judgment across every owner"));
+        }
         let reads = owners.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
             "No reader of every owner runs on this node for the census of a placed database"))?;
         let pinned = reads.census_cut(cut.basis.version()).await?;

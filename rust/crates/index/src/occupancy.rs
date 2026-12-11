@@ -8,6 +8,8 @@ use rtdb_value::{error::{Anomaly, Result}, id::TableRef, index_key::{KeyRange, o
 
 use crate::{projection::VersionId, section::{IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, Summary}};
 
+pub const MAX_PAGE_PLACES: usize = 256;
+
 fn identity() -> [u8; 32] { Sha256::digest(b"rtdb.index/place-occupancy/v1\0").into() }
 
 /// Occupancy is intrinsic to the table and survives changes to its declared projections.
@@ -58,6 +60,31 @@ pub struct Frontier {
 impl Frontier {
     pub fn new(capacity: NonZeroUsize) -> Self {
         Self { capacity, entries: BTreeMap::new() }
+    }
+
+    pub fn for_page(limit: NonZeroUsize) -> Self { Self::new(limit.saturating_add(1)) }
+
+    /// An admitted page covered at most this many occupied places at its cut.
+    /// If additional places exist at the predecessor, one of these extents must start above that cut.
+    pub fn for_guard() -> Self {
+        Self::for_page(NonZeroUsize::new(MAX_PAGE_PLACES).expect("census pages have a nonzero maximum"))
+    }
+
+    pub fn offer_run<'a>(
+        &mut self, entries: impl Iterator<Item = Result<&'a SignedEntry>>, generation: u64,
+    ) -> Result<()> {
+        for entry in entries {
+            let entry = entry?;
+            if entry.at >= generation && self.offer(entry).is_break() { break; }
+        }
+        Ok(())
+    }
+
+    pub fn has_new(self, since: u64) -> Result<bool> {
+        for extent in self.extents() {
+            if extent?.first > since { return Ok(true); }
+        }
+        Ok(false)
     }
 
     /// Offers a posting that has already passed time, erasure and custody admission.
@@ -134,6 +161,18 @@ mod tests {
             Extent { place: b"b".to_vec(), first: 2, last: 9 },
             Extent { place: b"c".to_vec(), first: 7, last: 7 },
         ]);
+    }
+
+    #[test]
+    fn guard_frontier_detects_the_first_new_place_after_a_full_page() {
+        let version = VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: 3 };
+        let mut frontier = Frontier::for_guard();
+        let entries = (0..=MAX_PAGE_PLACES).map(|key| {
+            let at = if key == MAX_PAGE_PLACES { 2 } else { 1 };
+            posting(&(key as u16).to_be_bytes(), version, at, [])
+        }).collect::<Vec<_>>();
+        frontier.offer_run(entries.iter().map(Ok), 0).unwrap();
+        assert!(frontier.has_new(1).unwrap());
     }
 
     #[test]

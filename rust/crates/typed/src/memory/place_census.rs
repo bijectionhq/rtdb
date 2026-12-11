@@ -6,7 +6,7 @@ use rtdb_index::{
     occupancy,
     read_token::{DerivedReadToken, TokenPayload, TokenSealer},
     section::{EraseMask, IndexRead, Section},
-    witness::{PlaceCensusPremise, WitnessEvidence},
+    witness::{PlaceCensusHold, PlaceCensusPremise, PlaceCensusRangePremise, WitnessEvidence},
 };
 use rtdb_value::{
     coord::{DatabaseId, Version},
@@ -19,7 +19,7 @@ use rtdb_value::{
 
 use crate::{
     filter::WitnessSelection,
-    place_census::{Census, Cursor, Judgment, Page, PageToken, Predecessor, Request, Start},
+    place_census::{Census, Cursor, Judgment, Page, PageToken, Predecessor, Request, Start, named_hold},
     summary_witness::SummaryWitness,
 };
 
@@ -30,13 +30,14 @@ impl MemoryDatabase {
     pub async fn place_census(&self, request: Request, scope: &ReaderScope) -> Result<Page> {
         request.check_limit()?;
         let sealer = TokenSealer::new(self.id);
+        let hold = request.hold.map(|name| self.census_hold(name)).transpose()?;
         let (at, resume) = match request.start {
             Start::Head => (self.head, None),
             Start::At(at) => (at, None),
             Start::Resume(token) => {
                 let payload = sealer.open::<PageToken>(0, &self.key, &token)?;
                 let cursor = Cursor::decode(&payload)?;
-                (cursor.cut.basis.position(), Some(cursor))
+                (if hold.is_some() { self.head } else { cursor.cut.basis.position() }, Some(cursor))
             }
         };
         let state = self.retained(at)?;
@@ -54,10 +55,18 @@ impl MemoryDatabase {
             scope,
             erasure: erasure_fingerprint(&erased),
         };
-        // At a retained memory cut the occupancy section is immutable except for the witnessed erase mask.
-        let window = census.window(resume.as_ref(), self.retention.floor.to_be_bytes(), [0; 32], request.limit)?;
-        let occupancy = state.occupancy_at(&request.table.table_ref(), window.range(), at, &erased)?;
-        window.page(&occupancy.read())?.seal(
+        let page = if let Some(hold) = &hold {
+            let window = census.held_window(resume.as_ref(), hold, request.limit)?;
+            let mut frontier = window.frontier();
+            state.census_frontier(&request.table.table_ref(), window.range(), at, table.generation, &erased, &mut frontier)?;
+            window.finish(frontier.extents())?
+        } else {
+            // At a retained memory cut the occupancy section is immutable except for the witnessed erase mask.
+            let window = census.window(resume.as_ref(), self.retention.floor.to_be_bytes(), [0; 32], request.limit)?;
+            let occupancy = state.occupancy_at(&request.table.table_ref(), window.range(), at, &erased)?;
+            window.page(&occupancy.read())?
+        };
+        page.seal(
             |cursor| ready(sealer.seal::<PageToken>(0, &self.key, &cursor.encode()).map(|seal| seal.into_bytes())),
             |evidence| ready(evidence.encode().and_then(|bytes| {
                 let bytes = bytes.ok_or_else(DerivedReadToken::invalid)?;
@@ -65,11 +74,42 @@ impl MemoryDatabase {
             })),
         ).await
     }
+
+    fn census_hold(&self, name: String) -> Result<PlaceCensusHold> {
+        let pin = self.retention.live_hold(&name);
+        named_hold(name, pin, Version(self.retention.floor))
+    }
 }
 
 impl PredecessorView<'_> {
     pub(super) fn judge_place_census(
         &self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, premise: &PlaceCensusPremise,
+    ) -> Result<Option<Version>> {
+        self.census_predecessor(witness, |predecessor, table, since| {
+            predecessor.judge(table, premise, since, |generation, since| {
+                let range = occupancy::after(None);
+                let held = self.db.state.occupancy_at(table, &range, self.db.head, self.erased)?;
+                occupancy::count_new(&held.read(), &range, generation, since)
+            })
+        })
+    }
+
+    pub(super) fn judge_place_census_range(
+        &self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, premise: &PlaceCensusRangePremise,
+    ) -> Result<Option<Version>> {
+        let hold = self.db.census_hold(premise.hold.name.clone()).ok();
+        self.census_predecessor(witness, |predecessor, table, since| {
+            predecessor.judge_range(table, premise, since, hold.as_ref(), |range, generation, since| {
+                let mut frontier = occupancy::Frontier::for_guard();
+                self.db.state.census_frontier(table, range, self.db.head, generation, self.erased, &mut frontier)?;
+                frontier.has_new(since)
+            })
+        })
+    }
+
+    fn census_predecessor(
+        &self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
+        judge: impl FnOnce(Predecessor<'_>, &TableRef, u64) -> Result<Judgment>,
     ) -> Result<Option<Version>> {
         let since = witness.cut().basis.position();
         let retained = self.db.retained(since).map_err(|_| DerivedReadToken::invalid())?;
@@ -86,11 +126,7 @@ impl PredecessorView<'_> {
             erasure: erasure_fingerprint(self.erased),
             access: self.scope.for_table(current.is_some_and(|table| table.visibility.is_some())),
         };
-        match predecessor.judge(&table, premise, since, |generation, since| {
-            let range = occupancy::after(None);
-            let held = self.db.state.occupancy_at(&table, &range, self.db.head, self.erased)?;
-            occupancy::count_new(&held.read(), &range, generation, since)
-        })? {
+        match judge(predecessor, &table, since)? {
             Judgment::Invalid => Err(DerivedReadToken::invalid()),
             Judgment::Checked { conflict } => Ok(conflict),
         }
@@ -108,6 +144,17 @@ impl Occupancy<'_> {
 }
 
 impl State {
+    fn census_frontier(
+        &self, table: &TableRef, range: &KeyRange, cut: u64, generation: u64, erased: &BTreeSet<UnitDigest>,
+        frontier: &mut occupancy::Frontier,
+    ) -> Result<()> {
+        let Some(section) = self.sections.get(&occupancy::key(table.clone())) else { return Ok(()); };
+        let entries = section.in_range(range).iter().filter(|entry| entry.at <= cut).filter_map(|entry| {
+            occupancy::closed(entry, |unit| erased.contains(&UnitDigest(*unit))).map(|hidden| (!hidden).then_some(entry)).transpose()
+        });
+        frontier.offer_run(entries, generation)
+    }
+
     fn occupancy_at(
         &self, table: &TableRef, range: &KeyRange, cut: u64, erased: &BTreeSet<UnitDigest>,
     ) -> Result<Occupancy<'_>> {

@@ -4,6 +4,10 @@
 -- A place whose first surviving put is above the census cut fails the assertion, while another put at an already occupied place leaves it true.
 -- If the census evidence no longer names a retained incarnation, table generation or erase state, the writer refuses the witness as invalid.
 -- At a placed database the deciding writer holds every owner at the ordered predecessor, owners that could create an absent place included, certifies that their cells tile the whole cell space there, and judges the premise once over their postings merged by cell custody.
+-- An R81 held census page witnesses only its passed range at that page's cut.
+-- Submit and Publish require the same live named hold enrollment and evaluate first surviving puts in that range at the ordered predecessor.
+-- New occupancy in an unpassed range is outside that witness's premise, and new occupancy in its passed range after the page cut fails the assertion.
+-- The caller may use the existing reservation on a conflicting range before re-reading and publishing its changes.
 -- Transaction subsystem: connection-level begin, buffer, commit, rollback, access mode,
 -- read basis, typed RowEffect and CatalogEffect write resolution, HistoryWindow checks,
 -- generic Guard::{Unchanged, Absent}, keyed retry receipts, and definite apply-status outcomes

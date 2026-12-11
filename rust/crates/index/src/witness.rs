@@ -152,6 +152,8 @@ enum Sections<A> {
     Rows { places: BTreeSet<Vec<u8>>, expiry: Option<Timestamp> },
     /// Publication premise over retained occupancy, with the erase state that keeps the interval judgeable.
     PlaceCensus(PlaceCensusPremise),
+    /// The one range passed by a page of a census under a named hold.
+    PlaceCensusRange(PlaceCensusRangePremise),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +161,21 @@ pub struct PlaceCensusPremise {
     pub section: SectionKey,
     pub generation: u64,
     pub erasure: [u8; 32],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaceCensusRangePremise {
+    pub census: PlaceCensusPremise,
+    pub range: KeyRange,
+    pub hold: PlaceCensusHold,
+}
+
+/// A durable enrollment of one named feed hold. Renewals preserve this identity.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaceCensusHold {
+    pub name: String,
+    pub opened: Version,
+    pub from: Version,
 }
 
 /// An ordered interval in a membership section of another table.
@@ -282,6 +299,25 @@ impl<A: Clone> DerivedFootprint<A> {
         }
     }
 
+    pub fn place_census_range(
+        table: rtdb_value::id::TableRef, generation: u64, erasure: [u8; 32], range: KeyRange, hold: PlaceCensusHold,
+    ) -> Self {
+        let census = PlaceCensusPremise { section: crate::occupancy::key(table), generation, erasure };
+        Self { projections: vec![ProjectionFootprint {
+            keys: Arc::new(Footprint::keys(vec![range.clone()])),
+            sections: Arc::new(Sections::PlaceCensusRange(PlaceCensusRangePremise { census, range, hold })),
+            epochs: Arc::default(),
+        }], total_time: None }
+    }
+
+    pub fn place_census_range_premise(&self) -> Option<&PlaceCensusRangePremise> {
+        let [projection] = self.projections.as_slice() else { return None };
+        match projection.sections.as_ref() {
+            Sections::PlaceCensusRange(premise) => Some(premise),
+            _ => None,
+        }
+    }
+
     /// An answer evaluated from row histories instead of a signed section.
     pub fn place_selection() -> Self {
         Self { projections: Vec::new(), total_time: None }
@@ -315,7 +351,7 @@ impl<A: Clone> DerivedFootprint<A> {
                 ),
                 Sections::Rows { places: rows, .. } => places.extend(rows.iter().cloned()),
                 Sections::Partitioned(partitions) => places.extend(partitions.values().flatten().cloned()),
-                Sections::Membership(_) | Sections::PlaceCensus(_) => {}
+                Sections::Membership(_) | Sections::PlaceCensus(_) | Sections::PlaceCensusRange(_) => {}
             }
         }
         Some(places)
@@ -480,6 +516,7 @@ impl<A: Clone> DerivedFootprint<A> {
                 }
                 Sections::Membership(membership) => visit(&membership.section, &membership.range),
                 Sections::PlaceCensus(premise) => visit(&premise.section, &crate::occupancy::after(None)),
+                Sections::PlaceCensusRange(premise) => visit(&premise.census.section, &premise.range),
                 Sections::Rows { .. } => {},
                 Sections::Partitioned(partitions) => {
                     for (section, places) in partitions {
@@ -504,6 +541,7 @@ impl<A: Clone> DerivedFootprint<A> {
                 Sections::OrderedRanges(key) | Sections::Summary(key, _) => (Some(key), None),
                 Sections::Membership(membership) => (Some(&membership.section), None),
                 Sections::PlaceCensus(premise) => (Some(&premise.section), None),
+                Sections::PlaceCensusRange(premise) => (Some(&premise.census.section), None),
                 Sections::Partitioned(partitions) => (None, Some(partitions)),
                 Sections::Rows { .. } => (None, None),
             };
@@ -516,7 +554,9 @@ impl<A: Clone> DerivedFootprint<A> {
     pub fn covers_place(&self, place: &[u8]) -> bool {
         let range = prefix_range(ordered_place(place));
         self.projections.iter().all(|part| match part.sections.as_ref() {
-            Sections::OrderedRanges(_) | Sections::Summary(..) => part.keys.ranges_in(&range).next().is_some(),
+            Sections::OrderedRanges(_) | Sections::Summary(..) | Sections::PlaceCensusRange(_) => {
+                part.keys.ranges_in(&range).next().is_some()
+            }
             Sections::Membership(_) | Sections::PlaceCensus(_) => true,
             Sections::Rows { places, .. } => places.contains(place),
             Sections::Partitioned(partitions) => partitions.values().any(|places| places.contains(place)),
@@ -678,6 +718,8 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
                     let entries = writes.get(&premise.section).into_iter().flatten().filter(|entry| admitted(&premise.section, entry));
                     matcher.commit(entries, &mut residual)
                 }
+                // The ordered census judge resolves the first retained put across all admitted runs.
+                Sections::PlaceCensusRange(_) => Effect::Recheck,
                 Sections::Partitioned(places) => {
                     let entries = places.iter().filter_map(|(key, places)| Some((key, places, writes.get(key)?)))
                         .flat_map(|(key, places, entries)| entries.iter().filter(move |entry| {

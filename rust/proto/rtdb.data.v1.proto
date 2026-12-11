@@ -1102,6 +1102,8 @@ message PlaceCensusRequest {
     uint64 at = 6;
     bytes continuation = 7;
   }
+  // Selects a live Hold of this principal. Each continuation reads at a fresh cut.
+  optional uint64 hold_id = 8;
 }
 
 message PlaceCensusReply {
@@ -1113,6 +1115,9 @@ message PlaceCensusReply {
     // On the final page. Pass this seal to Guard.witnessed on Submit or Publish.
     bytes witness = 4;
   }
+  // With hold_id, each page carries the Guard.witnessed seal for the range it passed.
+  // The held census ends when the reply carries no continuation.
+  optional bytes range_witness = 5;
 }
 
 // Capabilities takes Empty and returns Capabilities with no rows.
