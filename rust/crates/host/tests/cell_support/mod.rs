@@ -424,6 +424,8 @@ impl Cell {
         tasks.spawn(driver.run());
         let handler = Arc::new(NodeHandler {
             node: Arc::clone(&agent),
+            records: self.registers.control_records(),
+            wall: Arc::clone(effects.wall()),
             shard_ports: None,
             seated_requests: None,
             flight: None,
