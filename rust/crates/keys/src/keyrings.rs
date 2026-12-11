@@ -721,6 +721,14 @@ mod tests {
         ) -> BoxFuture<'a, keyhome::Result<Tag>> {
             self.inner.put(path, bytes, condition)
         }
+
+        fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, keyhome::Result<()>> {
+            self.inner.delete(path)
+        }
+
+        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, keyhome::Result<Vec<String>>> {
+            self.inner.list(prefix)
+        }
     }
 
     async fn pausing_keyring_reads(
@@ -1060,6 +1068,14 @@ mod tests {
                 return Box::pin(async { Err(keyhome::Error::Unavailable("the recovery region is out of reach".into())) });
             }
             self.inner.put(path, bytes, condition)
+        }
+
+        fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, keyhome::Result<()>> {
+            self.inner.delete(path)
+        }
+
+        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, keyhome::Result<Vec<String>>> {
+            self.inner.list(prefix)
         }
     }
 
