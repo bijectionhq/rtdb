@@ -5,10 +5,11 @@
 //! guesses where marked): a fork child of a database of two shards takes each row's deadline slots from the one listing whose share
 //! held the row's cell at the birth's `u`, exactly once, rewound to the cut; an owner change after the birth changes nothing.
 //!
-//! Not here: a reaction custody slot two custodians held (a place split across two shards needs a cell-range split, which the cell's
-//! acts do not offer: `fold_persisted::row_deadlines::reaction_cuts::tests::a_birth_joins_the_custody_slots_of_every_holder_into_one_root_with_one_cut`
-//! and `rtdb_shard::tests::reactions` cover the join and the holders), and D′, whose procedure the cell does not run yet
-//! (`rtdb_shard::tests::reactions::at_d_prime_an_unadopted_owner_s_cells_take_the_giver_s_slots_judged_at_c` covers the ruling).
+//! D′ is born here too, through the cell's `Seats::birth` of a `LossSuccessor` (the last test): a deadline on a survivor's cells and
+//! one on home's each hold exactly once on it. Not here: a reaction custody slot two custodians held (a place split across two shards
+//! needs a cell-range split, which the cell's acts do not offer: `shard_home_loss.rs` splits by cells at the writer and names both
+//! custodians of the place at D′, and `fold_persisted::row_deadlines::reaction_cuts::tests::a_birth_joins_the_custody_slots_of_every_holder_into_one_root_with_one_cut`
+//! covers the join).
 
 use std::collections::BTreeMap;
 
@@ -31,7 +32,8 @@ use rtdb_value::{coord::{DatabaseId, LogId}, labels::DecisionVisibility};
 // The cell harness `cell.rs` drives end to end; this binary uses part of it, as `fixtures/mod.rs` is shared.
 #[allow(dead_code, unused_imports)]
 mod cell_support;
-use cell_support::{Cell, Node, now_micros};
+use cell_support::{Cell, Node, now_micros, segment_members};
+use rtdb_cell::decide::LossEvidence;
 
 async fn submit(handle: &DatabaseHandle, retry: u8, guards: Vec<Guard>, ops: Vec<Mutation>) -> AdapterReceipt {
     let epoch = handle.adapter_writer().await.unwrap().epoch;
@@ -180,5 +182,40 @@ async fn an_owner_change_after_the_birth_changes_no_child_s_deadlines_at_the_sam
     let (first, second) = (ordinary_slots(&node, before).await, ordinary_slots(&node, after).await);
     assert_eq!(first.len(), armed.len());
     assert_eq!(first, second, "the owner change after the cut changes no slot a child at that cut holds");
+    node.kill().await;
+}
+
+/// R60 P1 §4 seam D, end to end through the cell (UNRUN; GUESSED fixtures: the surviving shard's database lies on keepers the two
+/// stopped ones are not, so it keeps its quorum; the maintenance flush publishes home's root of roots listing shard 1's root and
+/// checkpoints it): home's keepers are lost and the database declared lost, which births its successor D′ through `Seats::birth` of a
+/// `LossSuccessor`. D′ composes its deadline state at `C` from home's checkpoint and the survivor's root its transient seat flushed:
+/// a deadline armed on the survivor's cells and one armed on home's are each held once, armed with the event of their arming, the
+/// survivor's never doubled by the giver's stale copy and home's never lost with its keepers.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_loss_successor_born_through_the_seats_holds_each_shares_deadline_once() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let (db, _handle, armed) = two_shards_with_duties(&node).await;
+    node.seats().held(db).expect("the database is awake here").maintenance().flush().await.unwrap();
+
+    let lost: Vec<_> = segment_members(node.log(), db).await.unwrap().into_iter().take(2).collect();
+    for keeper in &lost {
+        cell.keepers().stop(*keeper);
+    }
+    let evidence = LossEvidence {
+        keepers: lost.iter().map(|keeper| keeper.0).collect(),
+        terminated: vec!["i-keeper-a".into(), "i-keeper-b".into()],
+        statement: "both instances terminated by the operator".into(),
+        confirmed: true,
+    };
+    let LifecycleOutcome::Lost { successor, .. } = node.declare_lost(db, "deadlines-per-share", Db(uuid::Uuid::new_v4()), evidence).await.unwrap()
+        else { panic!("the declaration births D′") };
+
+    let inherited = ordinary_slots(&node, successor).await;
+    assert_eq!(inherited.len(), armed.len(), "one slot per armed row on D′, none doubled or lost with home: {inherited:?}");
+    for (row, event) in &armed {
+        assert!(matches!(inherited.get(row), Some(Some(Slot::Armed(slot))) if slot.event_id == *event),
+            "{row:?} is held on D′ armed with the event of its arming, and has fired on none");
+    }
     node.kill().await;
 }
