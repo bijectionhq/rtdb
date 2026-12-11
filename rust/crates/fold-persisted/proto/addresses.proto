@@ -23,10 +23,16 @@ message RowSlot {
 }
 
 message KeyedRowAddress {
+  message ColumnCoordinate {
+    optional string column = 1;
+    optional fixed32 hash = 2;
+  }
   optional bytes writer_receipt = 1;
   optional bytes iid = 2;
   optional bytes place_digest = 3;
   optional fixed32 row_hash = 4;
+  // Strictly ordered by declared column name. These are coordinates, never key values.
+  repeated ColumnCoordinate column_coordinates = 5;
 }
 
 // One row event's address. `cell` is the row's ownership cell (absent: a row at home) and `owner` the shard that owned it at the

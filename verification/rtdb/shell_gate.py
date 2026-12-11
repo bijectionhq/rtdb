@@ -23584,6 +23584,10 @@ class ShellTests(unittest.TestCase):
             "stored.select(rows, valid, scope, &erased, time)", ("Some(stored.change.clone())",))
         self.check_rejected_replacements(shell, "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)",
             "history.record(addresses);", ("history.commits.insert(version, Arc::new(addresses));",))
+        self.check_rejected_replacements(shell, "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)",
+            "for (key, hash) in row.coordinates() {", ("for (key, hash) in [(KeySelector::RowId, row.row_hash)] {",))
+        self.check_rejected_replacements(shell, "a keyed owner seeks only the requested key selector's namespace (R74)",
+            ".and_then(|keys| keys.get(key))", (".and_then(|keys| keys.get(&KeySelector::RowId))",))
         self.check_rejected_replacements(shell, "an owner share keeps only the keyed routes of its retained receipts (R74)",
             "let keyed_rows = writer_receipts.iter().filter_map(|receipt| {\n"
             "            self.keyed_rows.get(receipt).map(|row| (*receipt, row.clone()))\n"
@@ -23612,6 +23616,8 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, owner_page, "(range, after.unconsumed())",
             ("(range, lane.retained_after().unconsumed())",))
         self.check_rejected_replacements(shell, owner_page, "if candidate > certified { break; }", ("",))
+        self.check_rejected_replacements(shell, owner_page, "place, key, windows, certified.version()",
+            ("place, &KeySelector::RowId, windows, certified.version()",))
         self.check_rejected_replacements(shell, owner_page,
             "through = WriterChangeCursor::event(last.position.at, last.position.key);",
             ("through = candidate;",))

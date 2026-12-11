@@ -22,7 +22,7 @@ use rtdb_shard::{
     SectionSource as ShardSections, admits_reader, merge_change_pages, scan_historical_change_owner,
 };
 use rtdb_value::coord::Version;
-use rtdb_typed::{changes::{CHANGE_WINDOW, WriterChangeCursor, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
+use rtdb_typed::{changes::{CHANGE_WINDOW, KeySelector, WriterChangeCursor, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::FeedHistory;
 use crate::ordered_reads::{RangeErasures, SeenRangeErase};
@@ -107,7 +107,7 @@ pub struct KeyedOwnerPage {
 /// projecting and supplies the original receipt's marker admission evidence.
 pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> + Send>(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, budget: &mut ReadBudget,
-    mut window: KeyedOwnerWindow, place: Iid, lane: &Lane<WriterChangeCursor>,
+    mut window: KeyedOwnerWindow, place: Iid, key: &KeySelector, lane: &Lane<WriterChangeCursor>,
     mut route: impl FnMut(Version, &KeyedRowAddress) -> Result<Option<Access>> + Send,
     time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::history::DbHead,
 ) -> Result<KeyedOwnerPage> {
@@ -117,7 +117,7 @@ pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> 
     );
     let index = head.fold().meta.index();
     let windows = lane.windows().map(|(range, after)| (range, after.unconsumed()));
-    let candidates = index.keyed_lane_row_addresses(&request.table, place, windows, certified.version());
+    let candidates = index.keyed_lane_row_addresses(&request.table, place, key, windows, certified.version());
     let maximum = rtdb_typed::changes::ChangeLimits::default().event_limit();
     let limit = request.scan_events.unwrap_or(maximum).clamp(1, maximum);
     let mut receipts = Vec::new();
@@ -1155,6 +1155,7 @@ mod tests {
                 table: table.clone(), writer_receipt: receipt,
             }]).unwrap().with_keyed_rows(vec![KeyedRowAddress {
                 writer_receipt: receipt, place_digest: place, iid: Iid([7; 16]), row_hash,
+                column_coordinates: Default::default(),
             }]).unwrap();
             meta.record_row_addresses(signed).unwrap();
         }
@@ -1172,12 +1173,12 @@ mod tests {
         let time_at = |at| async move { Ok(cut(at).system_time) };
         let window = || KeyedOwnerWindow { after_time: Timestamp::MIN, through: cut(3), frontier: None };
         let mut budget = storage.read_budget().unwrap();
-        let page = read_keyed_lane_owner_page(&head, &storage, &request, &mut budget, window(), place, lane,
+        let page = read_keyed_lane_owner_page(&head, &storage, &request, &mut budget, window(), place, &KeySelector::RowId, lane,
             |_, _| Ok(Some(Access::default())), &time_at, &head.fold().meta).await.unwrap();
         assert_eq!(page.through, WriterChangeCursor::event(Version(1), [1; 32]));
         assert_eq!(page.markers.iter().map(|marker| marker.position.at).collect::<Vec<_>>(), [Version(1)]);
         let lanes = lanes.decide(LaneEdit::Advance { lane: lane.guard(), through: page.through }, Version(4)).unwrap();
-        let page = read_keyed_lane_owner_page(&head, &storage, &request, &mut budget, window(), place, lanes.lane(0).unwrap(),
+        let page = read_keyed_lane_owner_page(&head, &storage, &request, &mut budget, window(), place, &KeySelector::RowId, lanes.lane(0).unwrap(),
             |_, _| Ok(Some(Access::default())), &time_at, &head.fold().meta).await.unwrap();
         assert_eq!(page.through, WriterChangeCursor::commit(Version(3)));
         assert_eq!(page.markers.iter().map(|marker| marker.position.at).collect::<Vec<_>>(), [Version(3)]);

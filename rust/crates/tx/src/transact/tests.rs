@@ -671,7 +671,7 @@ fn replay_requires_the_authored_placed_iid_for_a_bound_parent_put() -> Result<()
         let writer_receipt = [1; 32];
         let addresses = RowAddresses::from_local_slots([7; 16], rtdb_value::coord::Version(3), vec![RowSlot { table: table.clone(), writer_receipt }])?
             .with_keyed_rows(vec![KeyedRowAddress { writer_receipt, iid, place_digest: keys.change_place(&table, b"bound"),
-                row_hash: keys.row_coordinate(&table, &key) }])?;
+                row_hash: keys.row_coordinate(&table, &key), column_coordinates: Default::default() }])?;
         let effects = vec![Effect::Put { table: table.clone(), valid: Interval::ALL,
             cells: StructFields::from([("_id".into(), Value::Binary(key.clone()))]) }];
         Ok(ResolvedTransact { fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects,

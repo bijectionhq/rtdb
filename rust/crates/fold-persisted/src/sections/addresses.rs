@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use prost::Message;
+use rtdb_typed::{changes::KeySelector, model::declared_identifier};
 use rtdb_value::{
     cell::Cell,
     coord::Version,
@@ -42,6 +43,22 @@ pub struct KeyedRowAddress {
     pub iid: Iid,
     pub place_digest: Iid,
     pub row_hash: u32,
+    pub column_coordinates: BTreeMap<String, u32>,
+}
+
+impl KeyedRowAddress {
+    pub fn coordinate(&self, key: &KeySelector) -> Option<u32> {
+        match key {
+            KeySelector::RowId => Some(self.row_hash),
+            KeySelector::DeclaredColumn(column) => self.column_coordinates.get(column).copied(),
+        }
+    }
+
+    pub(crate) fn coordinates(&self) -> impl Iterator<Item = (KeySelector, u32)> + '_ {
+        std::iter::once((KeySelector::RowId, self.row_hash)).chain(
+            self.column_coordinates.iter().map(|(column, hash)| (KeySelector::DeclaredColumn(column.clone()), *hash)),
+        )
+    }
 }
 
 /// The addresses of the row events of the commit at `version`, in the order the commit wrote them.
@@ -122,7 +139,9 @@ impl RowAddresses {
         let mut keyed_rows = BTreeMap::new();
         for row in rows {
             let receipt = row.writer_receipt;
-            if self.table_for_receipt(receipt).is_none() || keyed_rows.insert(receipt, row).is_some() {
+            if self.table_for_receipt(receipt).is_none() || row.column_coordinates.keys().any(|name| !declared_identifier(name))
+                || keyed_rows.insert(receipt, row).is_some()
+            {
                 return Err(invalid());
             }
         }
@@ -210,6 +229,9 @@ impl RowAddresses {
                 iid: Some(row.iid.0.to_vec()),
                 place_digest: Some(row.place_digest.0.to_vec()),
                 row_hash: Some(row.row_hash),
+                column_coordinates: row.column_coordinates.iter().map(|(column, hash)| proto::keyed_row_address::ColumnCoordinate {
+                    column: Some(column.clone()), hash: Some(*hash),
+                }).collect(),
             }).collect(),
         })
     }
@@ -222,6 +244,7 @@ impl RowAddresses {
             iid: Iid(row.iid.and_then(|value| value.try_into().ok()).ok_or_else(invalid)?),
             place_digest: Iid(row.place_digest.and_then(|value| value.try_into().ok()).ok_or_else(invalid)?),
             row_hash: row.row_hash.ok_or_else(invalid)?,
+            column_coordinates: Self::decode_column_coordinates(row.column_coordinates)?,
         })).collect::<Result<Vec<_>>>()?;
         let addresses = if !frame.slots.is_empty() {
             if !frame.rows.is_empty() || !frame.writer_receipts.is_empty() {
@@ -238,6 +261,18 @@ impl RowAddresses {
             Self::from_positioned(database, version, Self::decode_rows(frame.rows)?, receipts)?
         };
         addresses.with_keyed_rows(keyed_rows)
+    }
+
+    fn decode_column_coordinates(wire: Vec<proto::keyed_row_address::ColumnCoordinate>) -> Result<BTreeMap<String, u32>> {
+        let mut coordinates = BTreeMap::new();
+        for entry in wire {
+            let column = entry.column.ok_or_else(invalid)?;
+            if !declared_identifier(&column) || coordinates.last_key_value().is_some_and(|(previous, _)| previous >= &column) {
+                return Err(invalid());
+            }
+            coordinates.insert(column, entry.hash.ok_or_else(invalid)?);
+        }
+        Ok(coordinates)
     }
 }
 
@@ -277,6 +312,7 @@ mod tests {
     fn keyed_routes_carry_only_the_receipts_selected_by_the_owner_share() {
         let route = |receipt, hash| KeyedRowAddress {
             writer_receipt: [receipt; 32], iid: Iid([receipt; 16]), place_digest: Iid([5; 16]), row_hash: hash,
+            column_coordinates: BTreeMap::from([("tenant".into(), u32::from(receipt))]),
         };
         let addresses = RowAddresses::from_writer([4; 16], Version(9), vec![
             (address(Cell::At(7 << 32 | 3), true), [1; 32]),

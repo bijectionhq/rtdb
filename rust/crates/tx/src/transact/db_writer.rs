@@ -989,6 +989,7 @@ fn keyed_row_address(
     let (place, _) = rtdb_value::place::split_key(key)?;
     Some(KeyedRowAddress {
         writer_receipt, iid, place_digest: keys.change_place(table, place), row_hash: keys.row_coordinate(table, key),
+        column_coordinates: BTreeMap::new(),
     })
 }
 

@@ -51,6 +51,8 @@ Schema admission rejects the retired routing-only descriptor as BehindSchema.
 The current descriptor rejects routed addresses that lack original receipts as invalid fold sections.
 Single-owner commits record the table and original writer receipt at that commit, with the key, label and ownership cell absent.
 For R74 the transaction adds a point route for each addressable typed put or delete, keyed by its original receipt.
+The signed route can carry one coordinate per bound column, and the checkpoint opens a distinct posting namespace for each selector.
+Missing column coordinates yield no column posting, and old row-id routes retain their original ordering.
 The route stores the lineage-keyed logical place, row-id coordinate and storage IID.
 The address section carries no cleartext place, row key, label or image.
 Owner shares restrict these routes by the same receipts as their routed addresses.

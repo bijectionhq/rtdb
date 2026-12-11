@@ -20,7 +20,7 @@ const MAX_EVENTS: usize = 4096;
 const MAX_BYTES: usize = 64 * 1024 * 1024;
 
 /// A reaction's immutable hash input within one logical place.
-#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
 pub enum KeySelector {
     RowId,
     DeclaredColumn(String),

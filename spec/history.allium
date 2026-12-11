@@ -431,6 +431,7 @@ rule RecordInPlaceRestore {
 -- Current routed addresses without receipts refuse as an invalid fold section.
 -- A single-owner commit records the table and opaque writer receipt of each addressable event without an ownership cell.
 -- R74 attaches point routes to existing typed put and delete receipts.
+-- A route can attest multiple declared-column coordinates, each in a different namespace from its row-id coordinate.
 -- A keyed route carries the lineage-keyed logical place, row-id hash and storage IID, with no row key, label or image.
 -- A carried owner share retains exactly the routes for the writer receipts it keeps.
 -- The owner derives its keyed postings from those routes on append and when a checkpoint opens.
