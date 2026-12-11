@@ -4,7 +4,7 @@ use arrow_array::RecordBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::ColumnReader;
 use rtdb_format::{batch::EventBatch, bloom::{BLOOM_K, BloomFilter}, event::{EncodedEvent, PageEvent, PutColumn}};
-use rtdb_typed::{erase::{HELD_POSTING_UNITS, HOLD_ID, hold_unit, unit_columns}, seek::is_held_units, model::{TableName, UNITS, is_legal_hold_table}};
+use rtdb_typed::{erase::{HELD_POSTING_UNITS, HOLD_ID, hold_unit, unit_columns}, seek::is_held_units, model::{TableName, UNITS}};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::EventOp, unit_digest::UnitDigest, value::Value};
 
 use super::{proto::publication, unit_set::{UnitSet, fingerprint}};
@@ -41,7 +41,7 @@ impl Default for SegmentUnits {
 
 impl SegmentUnits {
     pub fn for_table(table: &TableRef) -> Self {
-        Self { columns: unit_columns(table), held: is_legal_hold_table(table) || is_held_units(table), ..Self::default() }
+        Self { columns: unit_columns(table), held: table.is_legal_hold() || is_held_units(table), ..Self::default() }
     }
 
     pub fn observe_page(&mut self, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
@@ -143,7 +143,7 @@ fn read_put_column(
 /// `source_*` columns name, which locate the copy at its source row's cell. `None` for a put of any other table, an event that is
 /// no put, and a put whose source columns are absent or malformed.
 pub fn held_copy_source(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<Option<(TableRef, Vec<u8>)>> {
-    if !is_legal_hold_table(table) || event.header().op != EventOp::Put { return Ok(None); }
+    if !table.is_legal_hold() || event.header().op != EventOp::Put { return Ok(None); }
     let bytes = |read: Option<(Value, Arc<MemoryReservation>)>| match read {
         Some((Value::Binary(bytes) | Value::FixedSizeBinary(bytes), _)) => Some(bytes),
         _ => None,
@@ -162,7 +162,7 @@ pub fn held_copy_source(table: &TableRef, event: &impl EncodedEvent, memory: &Ar
 /// event that is no put, passes.
 pub fn require_hold_selected(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<()> {
     if event.header().op != EventOp::Put { return Ok(()); }
-    let current = if is_legal_hold_table(table) {
+    let current = if table.is_legal_hold() {
         let hold = match read_put_column(event, HOLD_ID, memory)? {
             Some((Value::Binary(hold) | Value::FixedSizeBinary(hold), _)) => hold,
             _ => return Err(pre_cutover("A held copy names no hold")),
@@ -209,7 +209,7 @@ impl publication::File {
 }
 
 pub(super) fn require_held_unit_evidence(table: &TableRef, filter: Option<&[u8]>) -> Result<()> {
-    if is_legal_hold_table(table) || is_held_units(table) {
+    if table.is_legal_hold() || is_held_units(table) {
         let bits = filter.and_then(|filter| filter.strip_prefix(HELD_EVIDENCE))
             .ok_or_else(|| pre_cutover("A legal-hold file lacks its current attachment evidence"))?;
         BloomFilter::from_bytes(bits)?;

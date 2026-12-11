@@ -383,7 +383,15 @@ pub struct TableRef {
     pub table: String,
 }
 
+pub const LEGAL_HOLD_TABLE: (&str, &str) = ("sys", "held");
+
+pub fn matches_legal_hold_table(schema: &str, table: &str) -> bool {
+    (schema, table) == LEGAL_HOLD_TABLE
+}
+
 impl TableRef {
+    pub fn is_legal_hold(&self) -> bool { matches_legal_hold_table(&self.schema, &self.table) }
+
     pub fn new(schema: impl Into<String>, table: impl Into<String>) -> Self {
         Self { schema: schema.into(), table: table.into() }
     }

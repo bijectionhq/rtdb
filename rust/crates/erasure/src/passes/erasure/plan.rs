@@ -294,7 +294,7 @@ fn may_hold_unit_versions(table: &TableRef, file: &publication::File, erased: &E
 }
 
 pub(super) fn may_hold_attachment_versions(table: &TableRef, file: &publication::File, closed_units: &[[u8; 32]]) -> Result<bool> {
-    if closed_units.is_empty() || !(rtdb_typed::model::is_legal_hold_table(table) || rtdb_typed::seek::is_held_units(table)) {
+    if closed_units.is_empty() || !(table.is_legal_hold() || rtdb_typed::seek::is_held_units(table)) {
         return Ok(false);
     }
     file.require_held_unit_evidence(table)?;

@@ -126,7 +126,7 @@ impl HomeFiles {
         for table in catalog.tables() {
             let Some(entry) = registry.entry(table) else { continue };
             let tries = catalog.tries(table).await?;
-            let held = rtdb_typed::model::is_legal_hold_table(table);
+            let held = table.is_legal_hold();
             let placed = !head.snapshot().placement(table).is_home();
             for descriptor in tries.files().iter().map(|entry| &entry.descriptor) {
                 let trie = CatalogTrie::published(descriptor)?;
@@ -161,7 +161,7 @@ impl FirstSplitFiles for HomeFiles {
         // keys' place at the cell each row's iid names; any other table at `Home`. Held state that predates its hold's unit is
         // refused `PRE_CUTOVER_HELD`, never backfilled: the file's evidence is checked before the file is read.
         let at_source = |source: &TableRef, key: &[u8]| rtdb_tx::typed::placer::declared_cell(head, source, key);
-        let locate = if rtdb_typed::model::is_legal_hold_table(table) {
+        let locate = if table.is_legal_hold() {
             Locate::HeldSource(&at_source)
         } else if head.snapshot().placement(table).is_home() {
             Locate::Home

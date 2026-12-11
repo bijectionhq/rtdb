@@ -26,8 +26,8 @@ use crate::transact::Effect;
 /// Whether `table` is `sys.held` or one of its index tables (`sys.held$units`, `$places`, `$changes`, `$expires`): the tables
 /// whose rows lie at a held copy's source row's cell.
 pub fn is_legal_hold_storage(table: &TableRef) -> bool {
-    let (schema, name) = rtdb_typed::model::LEGAL_HOLD_TABLE;
-    table.schema == schema && (table.table == name || table.table.split_once('$').is_some_and(|(base, _)| base == name))
+    let base = table.table.split_once('$').map_or(table.table.as_str(), |(base, _)| base);
+    rtdb_value::id::matches_legal_hold_table(&table.schema, base)
 }
 
 /// The source rows of the held copies one record writes, keyed by each copy's storage key (SHARD-v2 R33, R57 §1, R75): what

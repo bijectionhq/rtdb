@@ -494,14 +494,8 @@ impl From<TableName> for String {
     fn from(table: TableName) -> Self { table.to_string() }
 }
 
-pub const LEGAL_HOLD_TABLE: (&str, &str) = ("sys", "held");
-
-pub fn is_legal_hold_table(table: &rtdb_value::id::TableRef) -> bool {
-    (table.schema.as_str(), table.table.as_str()) == LEGAL_HOLD_TABLE
-}
-
 impl TableName {
-    pub fn is_legal_hold(&self) -> bool { (self.schema.as_str(), self.name.as_str()) == LEGAL_HOLD_TABLE }
+    pub fn is_legal_hold(&self) -> bool { rtdb_value::id::matches_legal_hold_table(&self.schema, &self.name) }
 
     pub fn new(schema: &str, name: &str) -> Option<Self> {
         typed_table(schema, name).then(|| Self { schema: schema.to_owned(), name: name.to_owned() })
@@ -824,7 +818,7 @@ pub(crate) fn admitted_row_units(units: &BTreeSet<Vec<u8>>) -> bool {
 pub fn legal_hold_definition() -> TableDef {
     let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: false, backfill: None };
     TableDef {
-        table: TableName { schema: LEGAL_HOLD_TABLE.0.to_owned(), name: LEGAL_HOLD_TABLE.1.to_owned() },
+        table: TableName { schema: rtdb_value::id::LEGAL_HOLD_TABLE.0.to_owned(), name: rtdb_value::id::LEGAL_HOLD_TABLE.1.to_owned() },
         columns: vec![
             column("hold", ColumnType::Id),
             column("source_table", ColumnType::Utf8),

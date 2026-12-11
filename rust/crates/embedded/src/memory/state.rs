@@ -118,7 +118,7 @@ impl State {
                     changes.entry(table.clone()).or_default().wholesale = Some(Version(at));
                 }
                 Write::Put { table, row } => {
-                    if table.schema == "sys" && table.name == "held" { *held += 1; }
+                    if table.is_legal_hold() { *held += 1; }
                     let key = row.key();
                     if let Some(expires) = row.expires {
                         self.expiries.insert((expires, table.clone(), key.clone()));

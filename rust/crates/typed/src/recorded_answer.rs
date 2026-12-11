@@ -53,7 +53,7 @@ struct RecordedBody {
 impl RecordedBody {
     fn reads_held_images(&self) -> bool {
         self.witness.selection().table.is_legal_hold()
-            || self.witness.footprint().memberships().any(|membership| crate::model::is_legal_hold_table(&membership.section.table))
+            || self.witness.footprint().memberships().any(|membership| membership.section.table.is_legal_hold())
     }
 }
 

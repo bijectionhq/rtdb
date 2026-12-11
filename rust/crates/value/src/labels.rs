@@ -262,7 +262,7 @@ impl Visibility {
     /// The kernel's held copies are governed by their hold ID at every cut.
     pub fn builtin(table: &crate::id::TableRef) -> Option<&'static Self> {
         static HELD: std::sync::LazyLock<Visibility> = std::sync::LazyLock::new(|| Visibility { column: "hold".into() });
-        (table.schema == "sys" && table.table == "held").then(|| &*HELD)
+        table.is_legal_hold().then(|| &*HELD)
     }
 
     #[cfg(feature = "arrow")]

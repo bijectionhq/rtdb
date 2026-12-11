@@ -106,8 +106,7 @@ pub fn units_key(unit: &[u8], key: &[u8]) -> Vec<u8> { [UnitDigest::of(unit).0.a
 
 /// The held-image postings also carry the hold's erasure attachments.
 pub fn is_held_units(table: &TableRef) -> bool {
-    let (schema, name) = crate::model::LEGAL_HOLD_TABLE;
-    table.schema == schema && table.table.strip_suffix("$units") == Some(name)
+    table.table.strip_suffix("$units").is_some_and(|name| rtdb_value::id::matches_legal_hold_table(&table.schema, name))
 }
 
 /// The `units` entries of `unit`.
