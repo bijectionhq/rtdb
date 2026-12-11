@@ -142,6 +142,69 @@ fn split_by_places(placement: &ShardPlacement, from: u128, to: u128, at: u64) ->
     bounds.windows(2).map(|pair| (pair[0], pair[1])).collect()
 }
 
+/// Where a fold listing's head lies in a birth's sources: home's image, or the owner listing at this index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FoldFrom {
+    Home,
+    Owner(usize),
+}
+
+/// [`BirthDeadlineSources::folds`] over its two facts: `listings`, the deadline holders at `u`, and `owners`, the shard and share of
+/// each catalog listing, in listing order. Each holder with a catalog listing reads its own share from it, home's at `Cell::Home`
+/// too; the cells of a holder with none are left to the catalog listing that owns them, so every cell is read from exactly one.
+fn fold_plan(listings: &[DeadlineListing], owners: &[(ShardId, CellMask)]) -> Vec<(FoldFrom, CellMask, bool)> {
+    let mut folds = Vec::new();
+    let mut covered = CellMask::default();
+    for listing in listings {
+        let from = if listing.home {
+            Some(FoldFrom::Home)
+        } else {
+            owners.iter().position(|(shard, _)| *shard == listing.shard).map(FoldFrom::Owner)
+        };
+        if let Some(from) = from {
+            covered = covered.union(&listing.share);
+            folds.push((from, listing.share.clone(), listing.home));
+        }
+    }
+    for (index, (_, share)) in owners.iter().enumerate() {
+        let rest = share.minus(&covered);
+        if !rest.is_empty() {
+            folds.push((FoldFrom::Owner(index), rest, false));
+        }
+    }
+    folds
+}
+
+/// [`BirthDeadlineSources::recarries`] over `placement`, home's map, `home`, the database of home's listing, and `u`.
+fn recarries_of(placement: &ShardPlacement, home: Option<Uuid>, u: Version, shard: ShardId, checkpoint: Option<Version>) -> Result<Vec<Recarry>> {
+    let after = match checkpoint {
+        Some(checkpoint) => {
+            placement.owner_at(Cell::Home, checkpoint.0)?;
+            checkpoint
+        }
+        None => Version(placement.trail_floor().min(u.0)),
+    };
+    let mut carries = Vec::new();
+    for change in placement.changes(after.0, u.0).into_iter().filter(|change| change.to.shard == shard) {
+        for giver in change.from.iter().copied().filter(|giver| *giver != shard) {
+            let database = if giver == ShardId::HOME { home } else { placement.database_at(giver, change.version).or(home) };
+            if let Some(giver) = database {
+                carries.push(Recarry { at: Version(change.version), giver });
+            }
+        }
+    }
+    Ok(carries)
+}
+
+/// One custody a `Place` carried that no checkpoint of its receiver holds ([`BirthDeadlineSources::recarries`]): the `Place`'s version
+/// and the database that held its giver's stream just below it, whose custody root at its newest checkpoint at or below `at` still
+/// holds the moved places' slots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Recarry {
+    pub at: Version,
+    pub giver: Uuid,
+}
+
 /// Everything a birth at N > 1 reads its child's deadline state from (SHARD-v2 R60 P1 §4): the birth's `u` and `cut`, home's head
 /// (its image the home listing, its lineage keys and placements the child's), every other catalog listing at `u`, the deadline
 /// holders at `u`, and the locator of the child's rows, whose cells are the parent's.
@@ -190,16 +253,108 @@ impl BirthDeadlineSources {
         Ok(Some(Self { u, cut, home, owners, deadlines, locator }))
     }
 
-    /// Every catalog listing with its share at `u` and whether it is home's: home's image at every cell no owner holds, and at
-    /// `Cell::Home`; each owner's root at its cells. A row's folded deadlines at the cut are read from the one listing whose share
-    /// holds its cell.
+    /// Every listing a row's folded deadlines at the cut are read from, with its share at `u` and whether it is home's: the listing of
+    /// each deadline holder at `u` ([`BirthDeadlines`]), home's image at `Cell::Home` too. A row's folded deadlines are read from the
+    /// one listing whose share holds its cell, the same listing its slots are read from, so the two never come from different
+    /// listings: at D′ a cell whose owner had not adopted its `Place` by `C` takes both from its giver, whose catalog answers it, never
+    /// the owner's root, which holds the giver's base without the giver's tail. A holder with no catalog listing of its own here (a
+    /// giver that gave every cell away) leaves its cells to the catalog listing that owns them.
     pub fn folds(&self) -> Vec<(&HeadState, CellMask, bool)> {
-        let placed = self.owners.iter().fold(CellMask::default(), |placed, owner| placed.union(&owner.share));
-        std::iter::once((&self.home, CellMask::all().minus(&placed), true))
-            .chain(self.owners.iter().map(|owner| (&owner.head, owner.share.clone(), false)))
+        let owners: Vec<(ShardId, CellMask)> = self.owners.iter().map(|owner| (owner.shard, owner.share.clone())).collect();
+        fold_plan(&self.deadlines.listings, &owners).into_iter()
+            .map(|(from, share, home)| (match from { FoldFrom::Home => &self.home, FoldFrom::Owner(index) => &self.owners[index].head }, share, home))
             .collect()
+    }
+
+    /// The custody a `Place` carried into the holder `shard` after its newest reaction checkpoint at or below `u`, `checkpoint`, which
+    /// that checkpoint therefore does not hold (SHARD-v2 R60 P1 §4, R73): each `Place` above it that gave `shard` cells and at or below
+    /// `u`, with the database that held each giver's stream just below it. A receiver carries custody by its head CAS and records no
+    /// checkpoint, so the custody lies only in its givers', where the birth reads it again as a restore does
+    /// ([`crate::fork::recarry_reaction_custody`]). `PLACEMENT_TRIMMED` where the map's trail no longer reaches `checkpoint`: such a
+    /// carry would be judged without it, never guessed. A holder with no checkpoint at all is carried through every `Place` the trail
+    /// holds, since a `Place` below the trail was folded into a root of home before any record the trail could name.
+    pub fn recarries(&self, shard: ShardId, checkpoint: Option<Version>) -> Result<Vec<Recarry>> {
+        let home = self.deadlines.listings.iter().find(|listing| listing.home).map(|listing| listing.database);
+        recarries_of(self.home.meta.shard_placement(), home, self.u, shard, checkpoint)
     }
 
     /// The cell a row's deadline slots and folded entries are read at ([`crate::birth_cell_of`] over the child's locator).
     pub fn cell_of(&self) -> crate::BirthCellOf { crate::birth_cell_of(&self.locator, &self.home) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+
+    const HOME: Uuid = Uuid::from_u128(1);
+    const A: Uuid = Uuid::from_u128(0xa);
+    const B: Uuid = Uuid::from_u128(0xb);
+
+    fn cells(start: u64, end: u64) -> PlaceRange { PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) } }
+
+    fn mask(start: u64, end: u64) -> CellMask { CellMask::of(CellRange::wide(u128::from(start), u128::from(end))) }
+
+    /// SHARD-v2 R60 P1 §4, seam D (unrun; GUESSED fixture: shard 1 holds `[100, 200)` and shard 2 `[200, 300)`, shard 2 not adopted at
+    /// D′'s `C`, so its cells' holder is its giver, home): a row's folded deadlines are read from the listing that holds its slots, so
+    /// an unadopted owner's cells come from its giver's catalog, never from the owner's root; the shares tile every cell.
+    #[test]
+    fn a_rows_folded_deadlines_are_read_from_the_listing_that_holds_its_slots() {
+        let listings = vec![
+            DeadlineListing { shard: ShardId::HOME, database: HOME, share: CellMask::all().minus(&mask(100, 200)), home: true },
+            DeadlineListing { shard: ShardId(1), database: A, share: mask(100, 200), home: false },
+        ];
+        let owners = vec![(ShardId(1), mask(100, 200)), (ShardId(2), mask(200, 300))];
+        let plan = fold_plan(&listings, &owners);
+        assert_eq!(plan.iter().map(|(from, _, home)| (*from, *home)).collect::<Vec<_>>(), vec![(FoldFrom::Home, true), (FoldFrom::Owner(0), false)],
+            "shard 2's cells are home's, its giver's: no listing reads them from shard 2's root");
+        assert!(plan[0].1.holds(rtdb_value::cell::Cell::At(250)), "home's catalog answers the unadopted cells");
+        assert!(!plan.iter().any(|(from, _, _)| *from == FoldFrom::Owner(1)));
+    }
+
+    /// SHARD-v2 R60 P1 §4 (unrun): a holder with no catalog listing of its own leaves its cells to the catalog listing that owns
+    /// them, so no cell goes unread, and an adopted birth reads each cell from its owner exactly as before.
+    #[test]
+    fn a_holder_with_no_catalog_listing_leaves_its_cells_to_the_listing_that_owns_them() {
+        let listings = vec![
+            DeadlineListing { shard: ShardId::HOME, database: HOME, share: CellMask::all().minus(&mask(100, 300)), home: true },
+            DeadlineListing { shard: ShardId(3), database: B, share: mask(100, 200), home: false },
+            DeadlineListing { shard: ShardId(1), database: A, share: mask(200, 300), home: false },
+        ];
+        let owners = vec![(ShardId(1), mask(200, 300)), (ShardId(2), mask(100, 200))];
+        let plan = fold_plan(&listings, &owners);
+        let from: Vec<FoldFrom> = plan.iter().map(|(from, _, _)| *from).collect();
+        assert_eq!(from, vec![FoldFrom::Home, FoldFrom::Owner(0), FoldFrom::Owner(1)], "shard 3 has no listing: shard 2's root reads its cells");
+        assert!(plan[2].1.holds(rtdb_value::cell::Cell::At(150)));
+        let adopted = vec![
+            DeadlineListing { shard: ShardId::HOME, database: HOME, share: CellMask::all().minus(&mask(100, 300)), home: true },
+            DeadlineListing { shard: ShardId(1), database: A, share: mask(200, 300), home: false },
+            DeadlineListing { shard: ShardId(2), database: B, share: mask(100, 200), home: false },
+        ];
+        assert_eq!(fold_plan(&adopted, &owners).len(), 3, "every holder reads its own share, nothing is left over");
+    }
+
+    /// SHARD-v2 R60 P1 §4, R73 (unrun; GUESSED fixture: shard 1, database A, took `[100, 200)` from home at 10 and `[200, 300)` from
+    /// shard 2 at 30, whose database is B): the custody a `Place` carried after the holder's newest reaction checkpoint is carried
+    /// again from each giver's database at the `Place`; none at or below the checkpoint, nor above `u`, nor of another receiver.
+    #[test]
+    fn the_custody_a_place_carried_after_a_holders_last_checkpoint_is_carried_again_from_its_givers() {
+        let placement = ShardPlacement::default()
+            .fold_record(&ShardRecord::Prepare { shard: ShardId(2), database: B }, 1).unwrap()
+            .fold_record(&ShardRecord::Stream { shard: ShardId(2), database: B }, 2).unwrap()
+            .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: A }, 3).unwrap()
+            .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: A }, 4).unwrap()
+            .fold_record(&ShardRecord::Place { places: vec![cells(200, 300)], shard: ShardId(2), epoch: 1, seat: None }, 8).unwrap()
+            .fold_record(&ShardRecord::Place { places: vec![cells(100, 200)], shard: ShardId(1), epoch: 1, seat: None }, 10).unwrap()
+            .fold_record(&ShardRecord::Place { places: vec![cells(200, 300)], shard: ShardId(1), epoch: 1, seat: None }, 30).unwrap();
+        let carries = |u: u64, checkpoint: Option<u64>| recarries_of(&placement, Some(HOME), Version(u), ShardId(1), checkpoint.map(Version)).unwrap();
+        assert_eq!(carries(40, Some(12)), vec![Recarry { at: Version(30), giver: B }], "only the Place above the checkpoint, from shard 2's database");
+        assert_eq!(carries(40, Some(5)), vec![
+            Recarry { at: Version(10), giver: HOME },
+            Recarry { at: Version(30), giver: B },
+        ], "a checkpoint below both: each giver, home's database for home");
+        assert!(carries(40, Some(30)).is_empty(), "a checkpoint at the Place holds its custody");
+        assert_eq!(carries(20, Some(5)), vec![Recarry { at: Version(10), giver: HOME }], "a Place above u carries nothing into a birth at u");
+        assert!(recarries_of(&placement, Some(HOME), Version(40), ShardId(2), Some(Version(12))).unwrap().is_empty(), "shard 2 received nothing after 12");
+    }
 }

@@ -369,7 +369,6 @@ impl Seats {
         use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, RowSelector};
         use rtdb_history::row_deadline::RowAddress;
         use rtdb_log::deadline::RowDeadlineRoots;
-        use rtdb_store::register::Pool;
 
         let storage = self.databases.opener();
         let Some(objects) = storage.row_deadline_store() else { return Ok(RowDeadlineRoots::default()); };
@@ -398,23 +397,41 @@ impl Seats {
         let birth = logkeeper_contract::root_digest(root);
         let mut acc = RowDeadlineRoots::default();
         for listing in &sources.deadlines.listings {
-            let log = self.log(Db(listing.database));
-            let observed = log.head().await.map_err(log_error)?;
-            let roots = RowDeadlineRoots { slots: log.retained_deadline_slots(&observed).await.map_err(log_error)?, fired: None };
-            let pool = Pool::new(log.db.pool.as_str());
+            let (pool, roots) = self.listing_roots(listing.database).await?;
             let source = RowDeadlineIndex::new(objects, memory, &pool, Db(listing.database));
             let cells = RowSelector::Cells { ranges: &listing.share, home: listing.home, cell_of: &*cell_of };
             let rows = |row: &RowAddress| cells.selects(row) && selected(row);
             acc = target.stage_fork_row_deadlines_into(
                 acc, &source, roots, folded.clone(), cut, fork.at, witnessed_upper, &RowSelector::Rows(&rows),
             ).await?;
+            let holds = |row: &RowAddress| sources.deadlines.holds_reaction(listing.shard, &sources.locator, row);
+            // Custody a `Place` carried into this holder after its newest reaction checkpoint at or below the cut is in no checkpoint
+            // of it: each such `Place`'s giver still holds it in its own checkpoint at the `Place`, read again here as a restore carries
+            // it again, and joined with the holder's own by the handoff's rule (R60 P1 §4, R73). A holder with no deadline root at all
+            // is carried too.
+            let checkpoint = match roots.slots {
+                Some(_) => source.reaction_cut(roots, position).await?.map(|(at, _)| at),
+                None => None,
+            };
+            for carry in sources.recarries(listing.shard, checkpoint)? {
+                let (giver_pool, giver_roots) = self.listing_roots(carry.giver).await?;
+                let giver = RowDeadlineIndex::new(objects, memory, &giver_pool, Db(carry.giver));
+                acc = target.stage_fork_reactions_into(acc, &giver, giver_roots, carry.at, birth, filter, &RowSelector::Rows(&holds)).await?;
+            }
             if roots.slots.is_none() {
                 continue;
             }
-            let holds = |row: &RowAddress| sources.deadlines.holds_reaction(listing.shard, &sources.locator, row);
             acc = target.stage_fork_reactions_into(acc, &source, roots, position, birth, filter, &RowSelector::Rows(&holds)).await?;
         }
         target.finish_fork_reactions(acc, position).await
+    }
+
+    /// The deadline roots of the database `database` as its log holds them now, and the pool they lie in.
+    async fn listing_roots(&self, database: uuid::Uuid) -> Result<(rtdb_store::register::Pool, rtdb_log::deadline::RowDeadlineRoots)> {
+        let log = self.log(Db(database));
+        let observed = log.head().await.map_err(log_error)?;
+        let roots = rtdb_log::deadline::RowDeadlineRoots { slots: log.retained_deadline_slots(&observed).await.map_err(log_error)?, fired: None };
+        Ok((rtdb_store::register::Pool::new(log.db.pool.as_str()), roots))
     }
 
     async fn matches_existing_fork(

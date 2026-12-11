@@ -145,7 +145,7 @@ pub use fork::{
     fork_frontier_at, restore,
     roots_for_fork, shards_to_flush,
 };
-pub use birth_deadlines::{BirthDeadlineSources, BirthDeadlines, DeadlineListing};
+pub use birth_deadlines::{BirthDeadlineSources, BirthDeadlines, DeadlineListing, Recarry};
 pub use home_loss::{CarriedHold, HomeLossPlan, Survivor, carry_places, require_versioned_listings, successor_head, successor_listings};
 pub use read::{
     FreshRead, GrantRequested, HomeRegistration, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardHead, ShardProgress, ShardReader, ShardReads, DeadlineHolders, DeadlineOwner,
