@@ -479,6 +479,9 @@ Its history pin covers the least advanced frontier, and the same expiry and warn
 Each hosted typed row event carries a writer receipt with its commit cut and an opaque event key.
 The hosted owner point reader seeks a keyed lane's constituent windows in the owner postings and merges them in original receipt order.
 The certified routing caller supplies the authorized historical owner receipts and the common window bound.
+`Interest.keyed_rows` names the key and hash range at an exact place, and can bind the durable guard of a reaction lane.
+`InterestRegistered.lane_cursor` carries all constituent windows when a registration binds a reaction lane.
+The host refuses keyed registration as `Unindexed` until it can certify and serve that window.
 The owner page bounds examined matching receipts before opening point histories and returns the last examined receipt when another match exceeds the allowance.
 When it exhausts the matching postings, it returns the certified upper cursor, including for a range without visible images.
 The reader opens histories by the selected IIDs and runs the ordinary masking, visibility and before-image projection at those receipts.

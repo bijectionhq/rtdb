@@ -572,6 +572,8 @@ entity TypedFeedPage {
     -- A hosted lane cursor orders a whole commit after every signed receipt in that commit.
     -- The owner stops at the last examined receipt when a further matching receipt would exceed its page allowance.
     -- An exhausted lane page can advance through the certified frontier even when no image is visible.
+    -- The public keyed interest names one exact place, its key selector and hash range, and optionally the durable reaction lane guard.
+    -- If the host cannot certify the keyed route, it refuses the interest and leaves other interests live.
     -- The ordinary point-image and mask projection applies at each selected receipt.
     -- Marker admission uses the receipt's existing visibility evidence and never exposes the row's IID.
     -- The boundary receipt stays eligible there because higher interest ids can still need that same event.

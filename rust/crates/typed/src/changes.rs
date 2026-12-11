@@ -19,6 +19,13 @@ const MAX_GROUPS: usize = 1024;
 const MAX_EVENTS: usize = 4096;
 const MAX_BYTES: usize = 64 * 1024 * 1024;
 
+/// A reaction's immutable hash input within one logical place.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+pub enum KeySelector {
+    RowId,
+    DeclaredColumn(String),
+}
+
 pub fn group_limit(requested: u32) -> usize {
     std::num::NonZeroUsize::new(requested as usize).map_or(MAX_GROUPS, |limit| limit.get().min(MAX_GROUPS))
 }

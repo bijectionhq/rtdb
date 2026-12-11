@@ -1,0 +1,163 @@
+//! Admission codecs for the positioned keyed Changes wire and ordered lane edits.
+
+use rtdb_typed::{
+    changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard}},
+    interest::Selection,
+    model::{MAX_KEY_BYTES, declared_identifier},
+    submit::reaction::reaction_id,
+};
+use rtdb_value::{cell::KeyHashRange, coord::Version};
+use tonic::Status;
+use uuid::Uuid;
+
+use super::proto;
+use crate::status::invalid_request_status as invalid;
+
+pub const FEATURE: &str = "typed.keyed-reactions";
+
+pub fn key_selector(wire: Option<&proto::ChangeKeySelector>) -> Result<KeySelector, Status> {
+    use proto::change_key_selector::By;
+    match wire.and_then(|wire| wire.by.as_ref()) {
+        Some(By::RowId(_)) => Ok(KeySelector::RowId),
+        Some(By::DeclaredColumn(name)) if declared_identifier(name) => Ok(KeySelector::DeclaredColumn(name.clone())),
+        _ => Err(invalid("Keyed Changes requires a row id or a declared column name")),
+    }
+}
+
+pub fn hash_range(wire: Option<&proto::CoordinateRange>) -> Result<KeyHashRange, Status> {
+    wire.and_then(|range| KeyHashRange::new(range.start, range.end))
+        .ok_or_else(|| invalid("A reaction lane requires a nonempty hash range"))
+}
+
+pub struct KeyedRows {
+    pub selection: Selection,
+    pub lane_range: KeyHashRange,
+    pub key: KeySelector,
+    pub binding: Option<(Uuid, LaneGuard)>,
+}
+
+pub fn keyed_rows(wire: &proto::interest::KeyedRows) -> Result<KeyedRows, Status> {
+    let key = key_selector(wire.key.as_ref())?;
+    let range = hash_range(wire.lane_range.as_ref())?;
+    let table = super::super::table(wire.table.as_ref())?;
+    if wire.place.is_empty() || wire.place.len() > MAX_KEY_BYTES {
+        return Err(invalid("Keyed Changes requires an exact typed place"));
+    }
+    let selection = Selection { table, places: [wire.place.to_vec()].into(), families: Default::default(),
+        filter: None, ids_only: wire.ids_only };
+    let binding = if wire.reaction.is_empty() && wire.lane.is_none() {
+        None
+    } else {
+        let id = reaction_id(&wire.reaction).ok_or_else(|| invalid("A bound lane requires its reaction id"))?;
+        let guard = lane_guard(wire.lane.as_ref())?;
+        if guard.start != range.start() { return Err(invalid("The lane guard must start at the requested range")); }
+        Some((id, guard))
+    };
+    Ok(KeyedRows { selection, lane_range: range, key, binding })
+}
+
+fn lane_guard(wire: Option<&proto::ReactionLaneGuard>) -> Result<LaneGuard, Status> {
+    let guard = wire.ok_or_else(|| invalid("A lane edit requires its guard"))?;
+    let start = guard.start.ok_or_else(|| invalid("A lane guard requires its start hash"))?;
+    let revised_at = guard.revised_at.filter(|at| *at != 0).ok_or_else(|| invalid("A lane guard requires its revision"))?;
+    Ok(LaneGuard { start, revised_at: Version(revised_at) })
+}
+
+fn change_cursor(wire: Option<&proto::ChangeCursor>) -> Result<WriterChangeCursor, Status> {
+    let cursor = wire.ok_or_else(|| invalid("A lane advance requires its consumed cursor"))?;
+    let version = Version(cursor.position);
+    match &cursor.event {
+        Some(event) if cursor.position != 0 => {
+            let receipt = event.event_key.as_ref().try_into().map_err(|_| invalid("A writer receipt is 32 bytes"))?;
+            Ok(WriterChangeCursor::event(version, receipt))
+        }
+        Some(_) => Err(invalid("The empty commit has no writer receipts")),
+        None => Ok(WriterChangeCursor::commit(version)),
+    }
+}
+
+pub struct LaneEdit {
+    pub reaction: Uuid,
+    pub place: Vec<u8>,
+    pub commit: LaneCommit<WriterChangeCursor>,
+}
+
+pub fn lane_edit(wire: &proto::ReactionLaneEdit) -> Result<LaneEdit, Status> {
+    use proto::reaction_lane_edit::Edit;
+    let reaction = reaction_id(&wire.reaction).ok_or_else(|| invalid("A lane edit requires its reaction id"))?;
+    if wire.place.is_empty() || wire.place.len() > MAX_KEY_BYTES {
+        return Err(invalid("A lane edit requires an exact typed place"));
+    }
+    let commit = match wire.edit.as_ref().ok_or_else(|| invalid("Missing lane edit"))? {
+        Edit::Advance(advance) => LaneCommit::Advance {
+            lane: lane_guard(advance.lane.as_ref())?,
+            firing: reaction_id(&advance.event_id).ok_or_else(|| invalid("A lane advance requires the pending firing"))?,
+            through: change_cursor(advance.through.as_ref())?,
+        },
+        Edit::Split(split) => LaneCommit::Split {
+            lane: lane_guard(split.lane.as_ref())?,
+            at_hash: split.at_hash.ok_or_else(|| invalid("A lane split requires its split hash"))?,
+        },
+        Edit::Merge(merge) => LaneCommit::Merge {
+            left: lane_guard(merge.left.as_ref())?,
+            right: lane_guard(merge.right.as_ref())?,
+        },
+    };
+    Ok(LaneEdit { reaction, place: wire.place.to_vec(), commit })
+}
+
+pub fn lane_cursor_to_wire(lane: &Lane<WriterChangeCursor>, interest: u64) -> proto::ReactionLaneCursor {
+    let range = |range: KeyHashRange| proto::CoordinateRange { start: range.start(), end: range.end() };
+    let guard = lane.guard();
+    proto::ReactionLaneCursor {
+        guard: Some(proto::ReactionLaneGuard { start: Some(guard.start), revised_at: Some(guard.revised_at.0) }),
+        lane_range: Some(range(lane.range())),
+        windows: lane.windows().map(|(window, cursor)| proto::reaction_lane_cursor::Window {
+            range: Some(range(window)),
+            after: Some(proto::ChangeCursor {
+                position: cursor.version().0,
+                event: cursor.receipt().map(|receipt| proto::ChangeEventPosition { event_key: receipt.to_vec().into(), interest }),
+            }),
+        }).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prost::Message;
+
+    #[test]
+    fn keyed_changes_wire_retains_the_key_selector_and_lane_guard() {
+        let id = Uuid::from_u128(1);
+        let target = proto::interest::KeyedRows {
+            table: Some(proto::Table { schema: "app".into(), name: "jobs".into() }),
+            place: b"queue".to_vec().into(),
+            key: Some(proto::ChangeKeySelector { by: Some(proto::change_key_selector::By::DeclaredColumn("tenant".into())) }),
+            lane_range: Some(proto::CoordinateRange { start: 5, end: 100 }),
+            ids_only: true,
+            reaction: id.as_bytes().to_vec().into(),
+            lane: Some(proto::ReactionLaneGuard { start: Some(5), revised_at: Some(9) }),
+        };
+        let decoded = proto::interest::KeyedRows::decode(target.encode_to_vec().as_slice()).unwrap();
+        let rows = keyed_rows(&decoded).unwrap();
+        assert_eq!(rows.key, KeySelector::DeclaredColumn("tenant".into()));
+        assert_eq!(rows.selection.places.first().unwrap(), b"queue");
+        assert_eq!(rows.binding, Some((id, LaneGuard { start: 5, revised_at: Version(9) })));
+        assert!(keyed_rows(&proto::interest::KeyedRows { lane: None, ..target }).is_err());
+    }
+
+    #[test]
+    fn keyed_changes_wire_requires_both_merge_guards() {
+        let edit = |right| proto::ReactionLaneEdit {
+            reaction: Uuid::from_u128(1).as_bytes().to_vec().into(), place: b"queue".to_vec().into(),
+            edit: Some(proto::reaction_lane_edit::Edit::Merge(proto::reaction_lane_edit::Merge {
+                left: Some(proto::ReactionLaneGuard { start: Some(0), revised_at: Some(4) }), right,
+            })),
+        };
+        assert!(lane_edit(&edit(None)).is_err());
+        let right = LaneGuard { start: 100, revised_at: Version(7) };
+        let accepted = lane_edit(&edit(Some(proto::ReactionLaneGuard { start: Some(right.start), revised_at: Some(right.revised_at.0) }))).unwrap();
+        assert_eq!(accepted.commit, LaneCommit::Merge { left: LaneGuard { start: 0, revised_at: Version(4) }, right });
+    }
+}

@@ -552,7 +552,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                                 owed = true;
                                 yield reply(Reply::Registered(proto::InterestRegistered {
                                     id, after: position, lapses_at_micros: lapses_at.map(WallTime::as_micros),
-                                    after_event: after_event.clone(),
+                                    after_event: after_event.clone(), lane_cursor: None,
                                 }));
                                 if let Some(mut baseline) = retained.clone().filter(|floor| floor.collected_before > 0) {
                                     let delivered = port.retained_floor_for(&mut baseline, &interests, Some(id)).await;
@@ -812,6 +812,11 @@ async fn register<P: ChangeFeedPort>(
             let rows = PlaceFamilyRows::new(table, selection.family.to_vec()).ok_or_else(invalid)?;
             let admission = port.admit(&authority, rows.selection()).await?;
             (Target::LatestRows(rows), admission)
+        }
+        proto::interest::Target::KeyedRows(selection) => {
+            if !positioned { return Err(invalid()); }
+            typed_wire::changes::keyed::keyed_rows(selection).map_err(|_| invalid())?;
+            return Err(proto::refusal::Reason::Unindexed(proto::Empty {}));
         }
         proto::interest::Target::Witnessed(sealed) => {
             let (admission, witness) = port.admit_witness(&authority, sealed).await?;

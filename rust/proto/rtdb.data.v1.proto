@@ -874,10 +874,66 @@ message ReactionEdit {
     // The consumed database version, at or after enrollment and below the cursor commit.
     optional uint64 through = 4;
   }
+  message EnrollKeyed {
+    Enroll enrollment = 1;
+    ChangeKeySelector key = 2;
+    CoordinateRange lane_range = 3;
+  }
   oneof edit {
     Enroll enroll = 1;
     Withdraw withdraw = 2;
     Advance advance = 3;
+    EnrollKeyed enroll_keyed = 4;
+    ReactionLaneEdit lane = 5;
+  }
+}
+
+// Selects the immutable key hashed by a keyed Changes interest or reaction enrollment.
+message ChangeKeySelector {
+  oneof by {
+    Empty row_id = 1;
+    string declared_column = 2;
+  }
+}
+
+message ReactionLaneGuard {
+  optional uint32 start = 1;
+  // The committed version that last changed this lane's cursor or range.
+  optional uint64 revised_at = 2;
+}
+
+message ReactionLaneCursor {
+  message Window {
+    CoordinateRange range = 1;
+    ChangeCursor after = 2;
+  }
+  ReactionLaneGuard guard = 1;
+  CoordinateRange lane_range = 2;
+  // Ordered, disjoint ranges tiling lane_range. Each has its own exclusive cursor.
+  repeated Window windows = 3;
+}
+
+// These edits settle with the selected Submit arm and its other effects.
+message ReactionLaneEdit {
+  message Advance {
+    ReactionLaneGuard lane = 1;
+    bytes event_id = 2;
+    ChangeCursor through = 3;
+  }
+  message Split {
+    ReactionLaneGuard lane = 1;
+    optional uint32 at_hash = 2;
+  }
+  message Merge {
+    ReactionLaneGuard left = 1;
+    ReactionLaneGuard right = 2;
+  }
+  bytes reaction = 1;
+  bytes place = 2;
+  oneof edit {
+    Advance advance = 3;
+    Split split = 4;
+    Merge merge = 5;
   }
 }
 
@@ -2379,6 +2435,16 @@ message Interest {
     // The matching opaque Answer.answer_recipe.
     bytes answer_recipe = 2;
   }
+  message KeyedRows {
+    Table table = 1;
+    bytes place = 2;
+    ChangeKeySelector key = 3;
+    CoordinateRange lane_range = 4;
+    bool ids_only = 5;
+    // Both fields identify a durable reaction lane. Omit both for a range filter without an enrollment.
+    bytes reaction = 6;
+    ReactionLaneGuard lane = 7;
+  }
 
   uint64 id = 1;
   oneof target {
@@ -2399,6 +2465,8 @@ message Interest {
     // before-images. Schema, range erasures and address-only erasures retain
     // their ordering and visibility. Resume from the page's through cursor.
     LatestRows latest_rows = 6;
+    // Positioned Changes at one exact place and a nonempty half-open key hash range.
+    KeyedRows keyed_rows = 7;
   }
 }
 
@@ -2561,6 +2629,8 @@ message InterestRegistered {
   // in microseconds since the Unix epoch. Absent, it does not lapse.
   optional sint64 lapses_at_micros = 3;
   ChangeEventPosition after_event = 4;
+  // The current durable cursor when registration binds a reaction lane.
+  ReactionLaneCursor lane_cursor = 5;
 }
 
 // A live interest was renewed: its events after this reply are read under the

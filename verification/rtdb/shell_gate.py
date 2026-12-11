@@ -23549,6 +23549,11 @@ class ShellTests(unittest.TestCase):
             ("record_reaction_cut(roots, at)",))
         self.check_rejected_replacements(shell, "the append reserves the deadline roots produced by its lane edit (R74)",
             "Ok(staged.roots)", ("Ok(next)",))
+        self.check_rejected_replacements(shell,
+            "the wire keyed selector cannot fall through to ordinary Changes without certified routing (R74)",
+            "typed_wire::changes::keyed::keyed_rows(selection).map_err(|_| invalid())?;\n"
+            "            return Err(proto::refusal::Reason::Unindexed(proto::Empty {}));",
+            ("(Target::Selection(unfiltered), admission)",))
         immutable = "an ordered put guards the declared key before changing the arm overlay (R74)"
         self.check_rejected_replacements(shell, immutable, "overlay.guard_reaction_keys(&write)?;", ("",))
         self.check_rejected_replacements(shell, immutable, "self.view.view.versions(table, &row_key)?",

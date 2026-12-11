@@ -459,6 +459,8 @@ A withdrawal ends its pending or armed slots and returns its stock in the same r
 A cursor advance names its member and pending event id and settles alongside the handler's guarded writes.
 A stale event refuses the append before any of those writes can land.
 A keyed lane uses the ordered version of its last cursor edit as a guard.
+Clients use `ReactionEdit.enroll_keyed` to select the key and `ReactionEdit.lane` to edit the partition.
+The `typed.keyed-reactions` capability requires live enrollment, delivery and cursor settlement.
 Its split clips the parent cursor windows to the two disjoint successor ranges.
 A merge keeps the unequal predecessor windows in one successor cursor until a later advance aligns them.
 The shared lane decision stages one immutable successor partition and the replacements for its affected R73 slots.

@@ -71,9 +71,26 @@ pub fn reaction_from_wire(wire: &proto::ReactionEdit) -> Result<ReactionMutation
             interest: id(&advance.id)?, place: advance.place.to_vec(), event: id(&advance.event_id)?,
             through: Version(advance.through.ok_or_else(|| invalid("missing consumed reaction position"))?),
         },
+        Edit::EnrollKeyed(enroll) => {
+            let ordinary = enroll.enrollment.as_ref().ok_or_else(|| invalid("missing keyed enrollment"))?;
+            reaction_from_wire(&proto::ReactionEdit { edit: Some(Edit::Enroll(ordinary.clone())) })?;
+            super::changes::keyed::key_selector(enroll.key.as_ref())?;
+            super::changes::keyed::hash_range(enroll.lane_range.as_ref())?;
+            return Err(keyed_reactions_unindexed());
+        }
+        Edit::Lane(lane) => {
+            super::changes::keyed::lane_edit(lane)?;
+            return Err(keyed_reactions_unindexed());
+        }
     };
     edit.check().map_err(|_| invalid("invalid reaction edit"))?;
     Ok(edit)
+}
+
+fn keyed_reactions_unindexed() -> Status {
+    use prost::Message as _;
+    let refusal = proto::Refusal::new(proto::refusal::Reason::Unindexed(proto::Empty {}), proto::RefusalEffect::NotApplied);
+    Status::with_details(tonic::Code::FailedPrecondition, "Keyed reaction custody is unavailable", refusal.encode_to_vec().into())
 }
 
 pub fn global_key(bytes: &[u8]) -> Result<Vec<u8>, Status> {

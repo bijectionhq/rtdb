@@ -85,6 +85,14 @@
       "require": {
         "a keyed lane must read under a live pin covering its least advanced frontier (R74)": "(?s)self\\.held_changes\\(pin, lane\\.retained_after\\(\\), \\|\\| self\\.keyed_lane_changes\\(lane, through, limits, selection, scope\\)\\).*?self\\.require_cursor_pin\\(pin\\)\\?;\\s*if !after\\.covers\\(pin\\.cursor\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
+      "require": {
+        "the wire keyed selector cannot fall through to ordinary Changes without certified routing (R74)": "proto::interest::Target::KeyedRows\\(selection\\) => \\{\\s*if !positioned \\{ return Err\\(invalid\\(\\)\\); \\}\\s*typed_wire::changes::keyed::keyed_rows\\(selection\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*return Err\\(proto::refusal::Reason::Unindexed\\(proto::Empty \\{\\}\\)\\);"
+      }
     }
   ]
 }

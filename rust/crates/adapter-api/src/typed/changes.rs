@@ -1,5 +1,7 @@
 //! Codec for the before and after rows of one committed change group.
 
+pub mod keyed;
+
 use std::collections::BTreeMap;
 
 use bytes::Bytes;
