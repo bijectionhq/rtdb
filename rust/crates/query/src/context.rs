@@ -1434,7 +1434,7 @@ mod accelerator_tests {
 
     fn view(capped: &[bool]) -> Arc<TrieCatalog> {
         let tries = capped.iter().zip(1..).map(|(capped, through)| {
-            CatalogTrie::notification(TrieKey::l0(Version(through)).unwrap(), 0, None).unwrap().with_fork_cap(capped.then_some(Timestamp(5)))
+            CatalogTrie::notification(TrieKey::l0(Version(through)).unwrap(), 0, None).unwrap().with_fork_cap(capped.then_some(rtdb_fold_persisted::meta::ForkCap { at: through, position: 1, system_time: Timestamp(5) }))
         });
         Arc::new(TrieCatalog::default().with_live_tries(docs(), tries, Timestamp(10)).unwrap())
     }

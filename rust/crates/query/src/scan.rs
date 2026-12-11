@@ -1621,7 +1621,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             cancellation: &execution.context.cancellation,
             basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
         let keys = [events[0].iid].into();
-        let capped = catalogued(&request, &trie).clone().with_fork_cap(Some(Timestamp(150)));
+        let capped = catalogued(&request, &trie).clone().with_fork_cap(Some(rtdb_fold_persisted::meta::ForkCap { at: 2, position: 1, system_time: Timestamp(150) }));
         let mut visited = Vec::new();
         primary_point_events(&request, &entry.slug, &capped, Some(IidScope::Set(&keys)), usize::MAX, false, None, |event, _| {
             visited.push((event.header.system_from, event.header.op));

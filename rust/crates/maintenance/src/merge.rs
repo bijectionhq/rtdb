@@ -960,7 +960,7 @@ mod tests {
                 absorbs_erase: None, horizon: None, certifies_pruning: false, mask: None, purge: None,
             };
             let initial = MergeOutput::pending(spill_region(0), None, &[], schema.clone());
-            let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
+            let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?;
             let [current] = output.as_slice() else { panic!("expected one current output") };
             let MergePages::Retained(pages) = &current.pages else { panic!("expected a retained page") };
             let [page] = pages.batches.as_slice() else { panic!("expected one page") };
@@ -1005,7 +1005,7 @@ mod tests {
             absorbs_erase: None, horizon, certifies_pruning: false, mask: None, purge: None,
         };
         let initial = MergeOutput::pending(spill_region(0), None, &[], schema);
-        let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
+        let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?;
         let [current] = output.as_slice() else { panic!("expected one current output") };
         let MergePages::Retained(pages) = &current.pages else { return Ok(Vec::new()) };
         let mut events = Vec::new();
@@ -1061,7 +1061,7 @@ mod tests {
             absorbs_erase: None, horizon: None, certifies_pruning: false, mask: Some(Arc::new(erased)), purge: Some(Timestamp(5)),
         };
         let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
-        let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
+        let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?;
         let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
         let MergePages::Retained(pages) = &current.pages else { panic!("expected a retained page") };
         let mut merged = Vec::new();
@@ -1123,7 +1123,7 @@ mod tests {
             absorbs_erase: Some(Version(5)), horizon: None, certifies_pruning: false, mask: Some(Arc::new(erased)), purge: None,
         };
         let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
-        let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
+        let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?;
         let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
         let normalized = current.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &MergeConfig::default(), &memory, rtdb_keys::memory::stats_seed(), &CancellationToken::new())?;
         let metadata = MetadataFile::read_reader(normalized.metadata.open().map_err(crate::invalid)?)?;
