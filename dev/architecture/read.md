@@ -199,6 +199,7 @@ The typed change feed (`rtdb.data.v1.Changes`) is one bidirectional stream per c
 An expired Changes cursor reports the first version that satisfies both the position and time floors.
 The time floor includes the first version at its timestamp, and a positional floor can retire a prefix of that tie.
 A positioned range erase rebuilds its images using the erasing version and its visibility declaration.
+Scoped SQL Changes selects image visibility from each batch's own version.
 Typed row origins use the recorded write position when the row has no written-basis stamp.
 Admission checks the Write right for a cursor pin before opening the writer route, and the decoded cursor, limits and seal requirement drive the feed and its reply checks.
 Its Active Object (`rtdb_adapter_server::protocol::verbs::change_feed`) holds a persistent interest index (`rtdb_adapter_server::protocol::interests::InterestIndex`): the client registers, renews and unregisters one interest at a time, each charged to the feed's memory (at most 64 MiB), and never resends the set.

@@ -106,7 +106,7 @@ impl ServingScope {
             let mut rows = Vec::new();
             for write in writes {
                 let visible = |event: &StoredEvent| {
-                    event_visible(head, &write.table, batch.cut.system_time, event, &self.labels)
+                    event_visible(head, &write.table, batch.cut.basis, event, &self.labels)
                 };
                 let visible_before = before.point(&write.table, write.event.iid)?.iter()
                     .filter(|event| visible(event)).cloned().collect::<Vec<_>>();

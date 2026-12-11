@@ -68,9 +68,9 @@ pub async fn check_hold(
     head.fold().meta.check_scoped_hold_view(id, receipt_namespace, now, basis, publication.as_ref())
 }
 
-pub fn event_visible(head: &CapturedHead, table: &TableRef, at: Timestamp, event: &StoredEvent, labels: &LabelScope) -> bool {
+pub fn event_visible(head: &CapturedHead, table: &TableRef, at: Basis, event: &StoredEvent, labels: &LabelScope) -> bool {
     visible_to_labels(
-        Visibility::builtin(table).or_else(|| head.fold().meta.definition_at(table, at)
+        Visibility::builtin(table).or_else(|| head.fold().meta.definition_at_version(table, at.version())
             .filter(|definition| !definition.dropped)?.visibility.as_ref()),
         event,
         labels,
@@ -132,6 +132,32 @@ mod tests {
         assert!(!visible_to_labels(None, &event(1), &labels));
         assert!(visible_to_labels(Some(&declared), &event(1), &labels));
         assert!(!visible_to_labels(Some(&declared), &event(2), &labels));
+    }
+
+    #[test]
+    fn a_scoped_sql_feed_uses_the_batch_declaration_at_a_tied_time() -> Result<()> {
+        use rtdb_fold_persisted::meta::BranchTable;
+
+        let empty = CapturedHead::empty_in_memory([1; 16]);
+        let table = TableRef::new("public", "docs");
+        let cut = |version| Cut { basis: Basis::new([1; 16], version), system_time: Timestamp(10) };
+        let declaration = |column: &str| BranchTable {
+            visibility: Some(Visibility { column: column.into() }), ..BranchTable::default()
+        };
+        let meta = empty.fold().meta.advance(cut(1))?.define(table.clone(), declaration("earlier"), Timestamp::MIN)?
+            .advance(cut(2))?.define(table.clone(), declaration("later"), Timestamp::MIN)?;
+        let head = CapturedHead::from(empty.fold().clone().with_meta(Arc::new(meta)));
+        let event = StoredEvent {
+            position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: cut(1).system_time,
+            commit_position: 0, valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([
+                ("earlier".into(), Value::Binary(vec![1])), ("later".into(), Value::Binary(vec![2])),
+            ])),
+        };
+        let labels = LabelScope { read: BTreeSet::from([vec![1]]), ..Default::default() };
+        assert!(event_visible(&head, &table, cut(1).basis, &event, &labels));
+        assert!(!event_visible(&head, &table, cut(2).basis, &event, &labels));
+        Ok(())
     }
 
     #[tokio::test]

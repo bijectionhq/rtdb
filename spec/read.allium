@@ -430,6 +430,7 @@ entity EmbeddedTypedFeedPage {
     -- A page obeys the group, event and charged-byte limits, including when its last group is a prefix of one commit.
     -- A partial page resumes immediately after its last event receipt.
     -- Each receipt names the writer's database, commit and event ordinal and can be stored in the same append as consumer effects.
+    -- Scoped SQL Changes uses the batch's version to select the declaration governing its images.
     after_version: Integer
     after_ordinal: Integer?
     through_version: Integer

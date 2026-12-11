@@ -9594,6 +9594,11 @@ class ShellTests(unittest.TestCase):
                 shell, "folded deadlines distinguish the later commit at one time while keeping same-commit arms",
                 original, (mutant,),
             )
+        self.check_rejected_replacements(
+            shell, "scoped SQL changes classify an image at the batch version",
+            "event_visible(head, &write.table, batch.cut.basis, event, &self.labels)",
+            ("event_visible(head, &write.table, batch.cut.system_time, event, &self.labels)",),
+        )
         law = "a feed window over a version that records its position is a window over positions"
         window = "(after < position || (request.after_event.is_some() && after == position)) && position <= through;"
         self.check_rejected_replacements(shell, law, window, (
