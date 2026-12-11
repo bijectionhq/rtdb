@@ -12618,7 +12618,7 @@ class ShellTests(unittest.TestCase):
         for original, replacement in (
             ("if catalog.writes_masked_format()? || !catalog.pending_merges().is_empty()", "if !catalog.pending_merges().is_empty()"),
             (" || !catalog.composed_merges().is_empty() {", " {"),
-            ("catalog.masked_files(&table) != 0 || catalog.tries(&table).await?.owned().iter().any(Option::is_some)", "catalog.masked_files(&table) != 0"),
+            ("catalog.masked_files(&table) != 0 || catalog.tries(&table).await?.files().iter().any(|file| file.serving_cells.is_some())", "catalog.masked_files(&table) != 0"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(shell, "the masked-format predicate is the encoder's own choice (SHARD-v2 R60 P1 §8)",
@@ -12754,7 +12754,7 @@ class ShellTests(unittest.TestCase):
              "        super::own_log::refer_to_giver(&self.home, self.own.as_ref(), giver, Some(database)).await?;\n        let giving",
              "        let giving"),
             ("a shard database refers through home's root of roots, home's alone (SHARD-v2 R60 P1 §6)",
-             "Some(referrer) => DatabaseReference { referrer, via: Some(home) },", "Some(referrer) => DatabaseReference { referrer, via: None },"),
+             "Some(referrer) => CollectionReference { referrer, listing_catalog: Some(home) },", "Some(referrer) => CollectionReference { referrer, listing_catalog: None },"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

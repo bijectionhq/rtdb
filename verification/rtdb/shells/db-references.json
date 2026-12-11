@@ -67,7 +67,7 @@
         "rust/crates/shard/src/own_db.rs"
       ],
       "require": {
-        "a shard database refers through home's root of roots, home's alone (SHARD-v2 R60 P1 §6)": "Some\\(referrer\\)\\s*=>\\s*DatabaseReference\\s*\\{\\s*referrer,\\s*via:\\s*Some\\(home\\)\\s*\\},\\s*None\\s*=>\\s*DatabaseReference\\s*\\{\\s*referrer:\\s*home,\\s*via:\\s*None\\s*\\},"
+        "a shard database refers through home's root of roots, home's alone (SHARD-v2 R60 P1 §6)": "Some\\(referrer\\)\\s*=>\\s*CollectionReference\\s*\\{\\s*referrer,\\s*listing_catalog:\\s*Some\\(home\\)\\s*\\},\\s*None\\s*=>\\s*CollectionReference\\s*\\{\\s*referrer:\\s*home,\\s*listing_catalog:\\s*None\\s*\\},"
       }
     }
   ]

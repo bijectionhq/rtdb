@@ -154,7 +154,7 @@
         "rust/crates/shard/src/model/differential.rs"
       ],
       "require": {
-        "the N = 1 structural law refuses a root in the masked format, holding a merge, or reading a file masked (SHARD-v2 R60 P1 §8, BYTES)": "if\\s*catalog\\.writes_masked_format\\(\\)\\?\\s*\\|\\|\\s*!catalog\\.pending_merges\\(\\)\\.is_empty\\(\\)\\s*\\|\\|\\s*!catalog\\.composed_merges\\(\\)\\.is_empty\\(\\)\\s*\\{[\\s\\S]*?if\\s*catalog\\.masked_files\\(\\&table\\)\\s*!=\\s*0\\s*\\|\\|\\s*catalog\\.tries\\(\\&table\\)\\.await\\?\\.owned\\(\\)\\.iter\\(\\)\\.any\\(Option::is_some\\)\\s*\\{"
+        "the N = 1 structural law refuses a root in the masked format, holding a merge, or reading a file masked (SHARD-v2 R60 P1 §8, BYTES)": "if\\s*catalog\\.writes_masked_format\\(\\)\\?\\s*\\|\\|\\s*!catalog\\.pending_merges\\(\\)\\.is_empty\\(\\)\\s*\\|\\|\\s*!catalog\\.composed_merges\\(\\)\\.is_empty\\(\\)\\s*\\{[\\s\\S]*?if\\s*catalog\\.masked_files\\(\\&table\\)\\s*!=\\s*0\\s*\\|\\|\\s*catalog\\.tries\\(\\&table\\)\\.await\\?\\.files\\(\\)\\.iter\\(\\)\\.any\\(\\|file\\|\\s*file\\.serving_cells\\.is_some\\(\\)\\)\\s*\\{"
       }
     }
   ]

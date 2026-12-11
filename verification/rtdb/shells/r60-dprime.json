@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/sharded/custody.rs"
       ],
       "require": {
         "the retired-database pass disposes of a merged giver only once P2′ holds over it, on v_m⁺ home's line answers (SHARD-v2 R60 P1 §4)": "for\\s*\\(shard,\\s*database\\)\\s*in\\s*placement\\.retired\\(\\)\\s*\\{(?:\\s*//[^\\n]*)*\\s*if\\s*let\\s*Some\\(merged\\)\\s*=\\s*placement\\.merged_stream\\(database\\)\\s*\\&\\&\\s*!retention::giver_disposable\\(\\&merged,\\s*home_checkpoint,\\s*self\\.home\\.line_after\\(Version\\(merged\\.place\\(\\)\\)\\),\\s*\\&owners\\)\\s*\\{\\s*continue;\\s*\\}\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*custody\\.adopt\\(database\\)",
