@@ -138,6 +138,8 @@ A settlement that started lending and found room can still lend that room on a s
 An ordered account seal preserves the amount of unspent credit it returned and a digest over the unreleased charges of that generation at sealing.
 Explicit reclaim, replacement issuance, and native bound settlement share this seal.
 Retrying reclaim for the sealed generation retrieves its original amount and digest with no second refund.
+A hosted escrow movement can retire released charge records once the generation can no longer debit and the release is older than the witnessed Submit receipt floor.
+The parent retains outstanding charges and the account generation watermark.
 An issuing principal must clear the declared bound group and name itself as the account issuer.
 The recipient redeems as its authenticated RTDB principal and can release its own reservations after tenure loss.
 The issuer receives the number of unspent units returned in `Applied.escrow`, including on a retained retry.

@@ -1340,6 +1340,8 @@ pub trait Predecessor: crate::erase::ErasedUnits {
 
     fn head(&self) -> Head;
     fn escrow_incarnation(&self) -> Option<Digest> { None }
+    /// The witnessed receipt floor in history time, if this predecessor expires receipts.
+    fn escrow_retry_floor(&self) -> Option<i64> { None }
     fn global_generation(&self, _record: &GlobalRef) -> Option<Version> { None }
     fn unit_binding(&self, _binding: &crate::erase::binding::BindingRef) -> Result<&crate::erase::binding::BindingEvidence, Refusal> {
         Err(Refusal::EvidenceUnavailable)

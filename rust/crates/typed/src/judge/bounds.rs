@@ -834,6 +834,9 @@ pub(super) fn external<V: Predecessor>(
             (Vec::new(), receipt)
         }
     };
+    if let Some(retry_floor) = view.view.escrow_retry_floor() {
+        parent.external.retire_released(view.time, retry_floor);
+    }
     writes.push(Write::Put { table: bound::bounds_table().table, row: bound::parent_row(&key, &parent) });
     Ok((writes, receipt))
 }

@@ -341,6 +341,8 @@ rule CommitTransaction {
 -- A generation seal records the exact outstanding charge identities and returned headroom before authorizing any reuse.
 -- Replaying that seal returns its original receipt and adds no credit, even after issuance to a newer generation.
 -- Release of a previously charged reservation does not rewrite a generation seal.
+-- Released charge records survive while their generation can still debit or their release remains in the witnessed retry horizon.
+-- Only an ordered parent update can retire those records, and it keeps every outstanding charge and the account generation floor.
 -- Every successful movement returns its durable ordered receipt, including the unspent units a reclaim returned.
 -- Issuance requires the admitted token to clear the bound's scope and the authenticated principal to match its issuer.
 -- A definition cannot delete a bound while it holds external credit or live reservations.

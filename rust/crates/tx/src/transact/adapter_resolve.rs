@@ -217,6 +217,7 @@ struct ViewPredecessor<'view, 'reads> {
     key: Vec<u8>,
     publication_manifest: Option<[u8; 32]>,
     receipt: Option<RetainedReceipt>,
+    escrow_retry_floor: Option<i64>,
     definitions: BTreeMap<TableName, Defined>,
     label_columns: BTreeMap<TableName, String>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
@@ -269,6 +270,9 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             global_through: head.cut.through, observed_arm: None,
             family_erasures: view.head.snapshot().lineage_erasures().clone(),
             head, key, publication_manifest: request.publication_manifest, receipt,
+            escrow_retry_floor: view.meta().witnessed_lo().map(|lo| {
+                lo.0.saturating_sub(i64::try_from(retention.as_micros()).unwrap_or(i64::MAX))
+            }),
             definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             bindings: BTreeMap::new(),
             unique_counts: BTreeMap::new(), sought: BTreeMap::new(),
@@ -626,6 +630,8 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         bytes[..24].copy_from_slice(&self.view.meta().fence_incarnation().bytes());
         Some(bytes)
     }
+
+    fn escrow_retry_floor(&self) -> Option<i64> { self.escrow_retry_floor }
 
     fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor {
         self.generation_floors.get(protection).including_purge(self.family_erasures.purged_generation(protection))

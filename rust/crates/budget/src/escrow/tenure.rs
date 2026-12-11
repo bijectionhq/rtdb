@@ -69,7 +69,14 @@ struct Charge {
     generation: u64,
     holder: Identity,
     units: u64,
-    released: bool,
+    state: ChargeState,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ChargeState {
+    Held,
+    Released { at: i64 },
+    LegacyReleased,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -103,7 +110,7 @@ impl Account {
         reservations.update(id.account);
         reservations.update(self.generation.to_be_bytes());
         for (reservation, charge) in &self.charges {
-            if charge.generation == self.generation && !charge.released {
+            if charge.generation == self.generation && charge.state == ChargeState::Held {
                 reservations.update(reservation);
                 reservations.update(charge.holder);
                 reservations.update(charge.units.to_be_bytes());
@@ -120,7 +127,7 @@ pub struct Accounts(BTreeMap<AccountId, Account>);
 
 impl Accounts {
     pub fn spent(&self) -> u64 {
-        self.0.values().flat_map(|account| account.charges.values()).filter(|charge| !charge.released)
+        self.0.values().flat_map(|account| account.charges.values()).filter(|charge| charge.state == ChargeState::Held)
             .fold(0u64, |total, charge| total.saturating_add(charge.units))
     }
 
@@ -140,8 +147,25 @@ impl Accounts {
         Some(self.0.get(&id)?.sealed.get(&generation)?.receipt(generation))
     }
 
+    /// A released charge can be forgotten only after its retry horizon and once its generation can no longer debit.
+    pub fn retire_released(&mut self, now: i64, retry_floor: i64) {
+        for account in self.0.values_mut() {
+            let live_generation = account.lease.filter(|lease| now < lease.expires).map(|_| account.generation);
+            account.charges.retain(|_, charge| {
+                match charge.state {
+                    ChargeState::Held => true,
+                    ChargeState::LegacyReleased => {
+                        charge.state = ChargeState::Released { at: now };
+                        true
+                    }
+                    ChargeState::Released { at } => at >= retry_floor || live_generation == Some(charge.generation),
+                }
+            });
+        }
+    }
+
     pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = vec![2];
+        let mut bytes = vec![3];
         for (id, account) in &self.0 {
             bytes.extend(id.issuer);
             bytes.extend(id.account);
@@ -163,7 +187,14 @@ impl Accounts {
                 bytes.extend(charge.generation.to_be_bytes());
                 bytes.extend(charge.holder);
                 bytes.extend(charge.units.to_be_bytes());
-                bytes.push(u8::from(charge.released));
+                match charge.state {
+                    ChargeState::Held => bytes.push(0),
+                    ChargeState::LegacyReleased => bytes.push(1),
+                    ChargeState::Released { at } => {
+                        bytes.push(2);
+                        bytes.extend(at.to_be_bytes());
+                    }
+                }
             }
             bytes.extend((account.sealed.len() as u64).to_be_bytes());
             for (generation, sealed) in &account.sealed {
@@ -182,7 +213,7 @@ impl Accounts {
             Some(*field)
         }
 
-        let [version @ (1 | 2)] = take::<1>(&mut bytes)? else { return None };
+        let [version @ (1..=3)] = take::<1>(&mut bytes)? else { return None };
         let mut accounts = BTreeMap::new();
         while !bytes.is_empty() {
             let id = AccountId { issuer: take(&mut bytes)?, account: take(&mut bytes)? };
@@ -205,13 +236,18 @@ impl Accounts {
                 let generation = u64::from_be_bytes(take(&mut bytes)?);
                 let holder = take(&mut bytes)?;
                 let units = u64::from_be_bytes(take(&mut bytes)?);
-                let released = match take(&mut bytes)? { [0] => false, [1] => true, _ => return None };
-                if generation == 0 || units == 0 || charges.insert(id, Charge { generation, holder, units, released }).is_some() {
+                let state = match take(&mut bytes)? {
+                    [0] => ChargeState::Held,
+                    [1] => ChargeState::LegacyReleased,
+                    [2] if version >= 3 => ChargeState::Released { at: i64::from_be_bytes(take(&mut bytes)?) },
+                    _ => return None,
+                };
+                if generation == 0 || units == 0 || charges.insert(id, Charge { generation, holder, units, state }).is_some() {
                     return None;
                 }
             }
             let mut sealed = BTreeMap::new();
-            if version == 2 {
+            if version >= 2 {
                 let count = u64::from_be_bytes(take(&mut bytes)?);
                 for _ in 0..count {
                     let sealed_generation = u64::from_be_bytes(take(&mut bytes)?);
@@ -293,7 +329,7 @@ impl BoundRow {
                     return Err(Refusal::LeaseUnavailable);
                 }
                 lease.remaining -= units;
-                account.charges.insert(reservation, Charge { generation, holder: principal, units, released: false });
+                account.charges.insert(reservation, Charge { generation, holder: principal, units, state: ChargeState::Held });
                 Ok(Receipt::Redeemed { reservation, units })
             }
             Action::Reclaim => {
@@ -316,8 +352,13 @@ impl BoundRow {
                 if !issuer && charge.holder != principal {
                     return Err(Refusal::Unauthorized);
                 }
-                let returned = if charge.released { 0 } else { charge.units };
-                charge.released = true;
+                let returned = match charge.state {
+                    ChargeState::Held => {
+                        charge.state = ChargeState::Released { at: now };
+                        charge.units
+                    }
+                    ChargeState::Released { .. } | ChargeState::LegacyReleased => 0,
+                };
                 self.returned(returned);
                 if returned != 0 {
                     self.reopen_after_credit();
@@ -383,6 +424,36 @@ mod tests {
         assert!(parent.accounts().conserved());
         assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation: [6; 32], units: 1 }), 2),
             Err(Refusal::Fenced));
+    }
+
+    #[test]
+    fn charge_retirement_waits_for_the_retry_floor_and_for_the_generation_to_stop_spending() {
+        let mut parent = BoundRow::new(10);
+        let issue = Action::Issue { holder: HOLDER, units: 7 };
+        let released = [5; 32];
+        let held = [6; 32];
+        parent.move_external(ISSUER, INCARNATION, request(1, issue), 0).unwrap();
+        for reservation in [released, held] {
+            parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation, units: 2 }), 1).unwrap();
+        }
+        let release = Action::Release { reservation: released };
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, release), 2),
+            Ok(Receipt::Released { reservation: released, returned: 2 }));
+        parent.external = Accounts::decode(&parent.external.encode()).unwrap();
+
+        parent.external.retire_released(5, 3);
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, release), 5),
+            Ok(Receipt::Released { reservation: released, returned: 0 }));
+        parent.move_external(ISSUER, INCARNATION, request(1, Action::Reclaim), 6).unwrap();
+        parent.external.retire_released(7, 2);
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, release), 7),
+            Ok(Receipt::Released { reservation: released, returned: 0 }));
+        parent.external.retire_released(8, 3);
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, release), 8), Err(Refusal::Fenced));
+        assert_eq!(parent.external.spent(), 2);
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, Action::Redeem { reservation: released, units: 2 }), 8),
+            Err(Refusal::Fenced));
+        assert!(parent.accounts().conserved());
     }
 
     #[test]
