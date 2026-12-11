@@ -1,0 +1,233 @@
+//! Orders and publishes embedded submissions with the held family state.
+
+use super::*;
+
+impl MemoryDatabase {
+    pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp) -> Result<Evidence, Refusal> {
+        self.reservations.lapse(time);
+        match self.decide_ordered(request, principal, visibility, time, None, &Standing::default())? {
+            OrderedDecision::Settled(evidence) => Ok(evidence),
+            OrderedDecision::Deferred { until } => Err(Refusal::ReservationDeferred { until }),
+        }
+    }
+
+    pub fn with_reservation_limits(mut self, limits: reservation::Limits) -> Self {
+        self.reservation_limits = Some(limits);
+        self
+    }
+
+    /// Acquires a turn before the next attempt reads, using the caller's most recent conflict evidence.
+    pub fn reserve_after_conflict(
+        &mut self, previous: AfterConflict, requirement: Requirement,
+        now: Timestamp, deadline: Timestamp,
+    ) -> Result<reservation::Grant, reservation::Refusal> {
+        if self.member.is_none() { return Err(reservation::Refusal::InvalidTicket); }
+        let limits = self.reservation_limits.ok_or(reservation::Refusal::Disabled)?;
+        let footprint = previous.footprint()?;
+        if footprint.iter().any(|entry| {
+            let predicate = entry.predicate();
+            self.state.tables.get(&predicate.table).is_none_or(|table| predicate.check_read(&table.def.def).is_err())
+        }) {
+            return Err(reservation::Refusal::InvalidFootprint);
+        }
+        self.reservations.reserve(self.id, self.state.incarnation, previous, requirement, now, deadline, limits)
+    }
+
+    fn reservation_footprint(&self, submit: &Submit, failed: usize, scope: &ReaderScope) -> Result<Vec<reservation::Footprint>, reservation::Refusal> {
+        use reservation::{Footprint, Refusal::InvalidFootprint};
+        let invalid = |_| InvalidFootprint;
+        if submit.all_guards().count() > rtdb_typed::submit::SUBMIT_ENVELOPE.max_guards as usize {
+            return Err(InvalidFootprint);
+        }
+        submit.conflict_guards(failed).map(|guard| match guard {
+            Guard::Unchanged { predicate, .. } | Guard::Absent { predicate } => {
+                if let Some(resolved) = predicate.literal_union() { return Ok(Footprint::Predicate(resolved)); }
+                if predicate.has_membership() { return Err(InvalidFootprint); }
+                Ok(Footprint::Predicate(predicate.clone()))
+            }
+            Guard::Global { .. } => Err(InvalidFootprint),
+            Guard::Witnessed { sealed } => {
+                let witness = self.open_witness(sealed).map_err(invalid)?;
+                witness.check_context(self.id, self.state.incarnation, scope).map_err(invalid)?;
+                self.retained(witness.cut().basis.position()).map_err(invalid)?;
+                Ok(Footprint::Signed { predicate: witness.selection().predicate(), dependency: witness.footprint().clone() })
+            }
+            Guard::Answer { sealed, recipe } => {
+                let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
+                let answer = self.open_recorded_answer(sealed, recipe, &erased).map_err(invalid)?;
+                let witness = answer.witness();
+                witness.check_context(self.id, self.state.incarnation, scope).map_err(invalid)?;
+                self.retained(witness.cut().basis.position()).map_err(invalid)?;
+                Ok(Footprint::Signed { predicate: answer.query().predicate.clone(), dependency: witness.footprint().clone() })
+            }
+        }).collect()
+    }
+
+    /// A deferred decision has no effects. The owner may order it again after the earlier turn ends or lapses.
+    pub fn submit_ordered(
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
+        order: &reservation::Order<'_>,
+    ) -> SubmitOrder {
+        if self.receipts.contains_key(&(principal, request.retry_key.clone())) {
+            return match self.submit(request, principal, visibility, time) {
+                Ok(evidence) => SubmitOrder::Settled(evidence),
+                Err(refusal) => SubmitOrder::Refused(refusal),
+            };
+        }
+        let turn = match self.reservations.admit(self.id, principal, order.attempt, time) {
+            Ok(turn) => turn,
+            Err(refusal) => return SubmitOrder::ReservationRefused(refusal),
+        };
+        match self.decide_ordered(request, principal, visibility, time, turn, &order.standing) {
+            Ok(OrderedDecision::Settled(evidence)) => {
+                self.reservations.finish(turn);
+                SubmitOrder::Settled(evidence)
+            }
+            Ok(OrderedDecision::Deferred { until }) => SubmitOrder::Deferred { until },
+            Err(refusal @ Refusal::AssertFailed { guard }) => SubmitOrder::Conflict {
+                refusal, previous: {
+                    self.reservations.finish(turn);
+                    AfterConflict::new(
+                        self.id, principal, self.state.incarnation,
+                        self.reservation_footprint(request, guard, visibility.read_scope()),
+                    )
+                },
+            },
+            Err(refusal) => {
+                self.reservations.finish(turn);
+                SubmitOrder::Refused(refusal)
+            }
+        }
+    }
+
+    fn decide_ordered(
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
+        turn: Option<u64>, standing: &Standing,
+    ) -> Result<OrderedDecision, Refusal> {
+        if let Some(mutation) = request.all_ops().position(|op| matches!(op, Mutation::Fence(_))
+            || matches!(op, Mutation::SetGlobal { .. }) && *visibility.read_scope() != ReaderScope::Unrestricted) {
+            return Err(Refusal::InvalidMutation { mutation });
+        }
+        if self.member.is_none() { return Err(Refusal::EvidenceUnavailable); }
+        let normalized = request.all_guards().filter_map(Guard::predicate).any(Predicate::has_membership).then(|| {
+            let mut request = request.clone();
+            request.resolve_literal_unions();
+            request
+        });
+        let request = normalized.as_ref().unwrap_or(request);
+        let family = Arc::clone(&self.erasures);
+        let mut family = family.lock().expect("memory erase ledger");
+        let id = DatabaseId(self.id);
+        if !family.open(id) { return Err(Refusal::EvidenceUnavailable); }
+        let erased = family.closed_units(id);
+        let reflected = family.reflect(id, &self.state).map_err(|_| Refusal::EvidenceUnavailable)?;
+        let clearance = self.state.reflected_clearance(&erased, family.erase_epoch()).map_err(|_| Refusal::EvidenceUnavailable)?;
+        let mut view = PredecessorView::new(self, &reflected, &clearance, request, &erased, &family, visibility.read_scope());
+        let resolution = loop {
+            let verdict = SubmitJudge::judge_at(&view, visibility, principal, request, time, fingerprint, |previous| {
+                if let Some(previous) = previous && time.0 <= previous {
+                    return Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(previous) });
+                }
+                Ok(time)
+            });
+            match verdict {
+                Err(Refusal::ArmObservationsUnread(branch)) => view.observe_arm(request, branch),
+                verdict => break verdict?,
+            }
+        };
+        let reaction_edits = request.has_reaction_edits();
+        if reaction_edits && !matches!(&resolution, Resolution::Replay(_)) {
+            require_read_scope(Some(visibility.read_scope())).map_err(|error| Refusal::Reaction(Box::new(error)))?;
+        }
+        let prepared = match resolution {
+            Resolution::Replay(recorded) => return Ok(OrderedDecision::Settled(recorded.into())),
+            Resolution::Validated { head, branch } => return Ok(OrderedDecision::Settled(Evidence::Validated { head, branch, fences: None })),
+            Resolution::Append(prepared) => prepared,
+        };
+        let position = prepared.position().0;
+        let mut state = self.state.as_ref().clone();
+        state.clearance = clearance;
+        state.clearance_erase_epoch = family.erase_epoch();
+        if let Cow::Owned(carries) = reflected {
+            state.carries = Arc::new(carries);
+        }
+        state.time = Some(prepared.time());
+        let mut effects = Effects::default();
+        let head = self.head_at(position, state.time);
+        let evidence = state.apply(self.id, request, &prepared, head, &erased, &mut effects)?;
+        let check = self.reservations.check(turn, standing);
+        let mut occupied = BTreeSet::new();
+        for probe in check.occupancy_probes(&effects.delta) {
+            if self.state.retains_occupancy(probe, self.head, &erased).map_err(|_| Refusal::EvidenceUnavailable)? {
+                occupied.insert(probe);
+            }
+        }
+        if let Some(until) = check.defer_with_occupancy(&effects.changes, &effects.delta, &occupied) {
+            return Ok(OrderedDecision::Deferred { until });
+        }
+        if let Evidence::Applied { branch, .. } = &evidence {
+            let ops = request.selected_ops(*branch).expect("a judged branch was submitted");
+            state.generation_floors.join(&rtdb_typed::generation_floor::GenerationFloors::of_arm(ops));
+        }
+        if (reaction_edits || !state.reactions.is_empty())
+            && let BatchOutcome::Writes { branch, writes, .. } = prepared.outcome()
+        {
+            let selected = reaction_edits.then(|| (principal, request.selected_ops(*branch).expect("a judged branch was submitted")));
+            state.apply_reactions(prepared.position(), selected, writes, &self.row_iids)
+                .map_err(|error| Refusal::Reaction(Box::new(error)))?;
+        }
+        let erasing = if let Evidence::Applied { branch, erasures, .. } = &evidence && !erasures.is_empty() {
+            self.reflect_history(&family).map_err(|_| Refusal::EvidenceUnavailable)?;
+            let selected = request.selected_ops(*branch).expect("a judged branch was submitted");
+            for operation in selected {
+                if let Mutation::Erase(erase) = operation {
+                    effects.closed.extend(erase.units.iter().map(|unit| UnitDigest::of(unit)));
+                }
+            }
+            self.masked_armings.extend(self.state.erased_armings(&effects.closed));
+            family.record(self.timed_cut(position, &state), erasures, std::mem::take(&mut effects.closed), effects.held,
+                std::mem::take(&mut effects.kept_totals), rtdb_typed::generation_floor::purged_generations(selected));
+            true
+        } else {
+            false
+        };
+        if let Some(recorded) = evidence.recorded(head) {
+            self.receipts.insert((principal, request.retry_key.clone()), RetainedReceipt::Comparable { fingerprint: *prepared.fingerprint(), recorded });
+        }
+        self.publish(position, state, effects);
+        if erasing { self.settle_issued(&mut family, Version(position), time); }
+        Ok(OrderedDecision::Settled(evidence))
+    }
+
+    pub(super) fn next_cut(&self, time: Timestamp) -> Result<u64> {
+        self.head.checked_add(1).filter(|_| self.state.time.is_none_or(|last| time > last)).ok_or_else(|| {
+            let kind = Kind::Incorrect(IncorrectKind::Invalid);
+            Anomaly::from_code(kind.code(), "The new memory cut must advance both position and time")
+        })
+    }
+
+    pub(super) fn publish_control(&mut self, position: u64, time: Timestamp) {
+        let mut state = self.state.as_ref().clone();
+        state.time = Some(time);
+        self.publish(position, state, Effects::default());
+    }
+
+    pub(super) fn publish(&mut self, position: u64, state: State, effects: Effects) {
+        let Effects { delta, expiry_transfers, changes, mut feed, .. } = effects;
+        feed.sort_by(|left, right| {
+            let (left, right) = (&left.change, &right.change);
+            (&left.table, &left.place, &left.id).cmp(&(&right.table, &right.place, &right.id))
+        });
+        self.keyed_history.record(position, &feed, &self.row_iids);
+        self.head = position;
+        self.state = Arc::new(state);
+        self.history.insert(position, Entry { state: Arc::clone(&self.state), delta, expiry_transfers, changes, feed });
+        self.remember_cut(position);
+    }
+
+    fn remember_cut(&self, position: u64) {
+        if let Some(member) = &self.member {
+            member.remember(position, &self.history[&position].state);
+        }
+    }
+}
