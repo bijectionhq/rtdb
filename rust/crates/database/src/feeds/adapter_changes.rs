@@ -14,7 +14,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, ops::RangeInclusive, sync::Arc};
 
-use rtdb_format::{event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, writer_change_key}, log_record::shard::ShardId};
+use rtdb_format::{event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, writer_change_key}, log_record::shard::ShardId};
 use rtdb_value::id::RowIids;
 use rtdb_fold_persisted::{history::{IndexHead, ShardPlacement}, sections::{KeyedRowAddress, RowAddresses}};
 use rtdb_shard::{
@@ -200,7 +200,7 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
     touches.sort_by_key(|touch| (touch.at, touch.event_key));
     let mut markers = Vec::new();
     for (position, access) in addressed {
-        if admits_reader(&request.scope, &access)
+        if !is_exact_image_change_key(&position.key) && admits_reader(&request.scope, &access)
             && touches.binary_search_by_key(&(position.at.0, position.key), |touch| (touch.at, touch.event_key)).is_err()
         {
             budget.charge((std::mem::size_of::<Marker>() + table.schema.len() + table.table.len()) as u64)?;
@@ -487,7 +487,7 @@ fn local_slot_frontier(
     if first > through { return None; }
     let mut positions = index.row_addresses(Version(first)..=Version(through)).flat_map(|commit| {
         let at = commit.version();
-        let slots = commit.local_slots().unwrap_or_default();
+        let slots = commit.local_writer_slots().unwrap_or_default();
         let start = request.after_event.filter(|_| at.0 == request.after)
             .map_or(0, |key| slots.partition_point(|slot| slot.writer_receipt < key));
         slots[start..].iter().map(move |slot| EventPosition { at, key: slot.writer_receipt })
@@ -554,7 +554,7 @@ fn collect_address_markers<'a>(
     let mut markers = BTreeMap::new();
     for (shard, commit, head) in commits {
         let at = commit.version();
-        if let Some(slots) = commit.local_slots() {
+        if let Some(slots) = commit.local_writer_slots() {
             if shard == ShardId::HOME && admits_local_marker(head, commit, request) {
                 let start = request.after_event.filter(|_| at.0 == request.after)
                     .map_or(0, |key| slots.partition_point(|slot| slot.writer_receipt < key));
@@ -1182,6 +1182,32 @@ mod tests {
             |_, _| Ok(Some(Access::default())), &time_at, &head.fold().meta).await.unwrap();
         assert_eq!(page.through, WriterChangeCursor::commit(Version(3)));
         assert_eq!(page.markers.iter().map(|marker| marker.position.at).collect::<Vec<_>>(), [Version(3)]);
+    }
+
+    #[tokio::test]
+    async fn a_keyed_exact_erase_with_no_survivor_emits_only_the_ledger_marker() {
+        let database = [1; 16];
+        let base = CapturedHead::empty_in_memory(database);
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            1 << 20, rtdb_effects::system::monotonic(),
+        )));
+        let table = TableRef::new("app", "jobs");
+        let at = Version(1);
+        let cut = rtdb_value::coord::TimedCut { basis: Basis::new(database, at.0), system_time: Timestamp(10) };
+        let head = CapturedHead::from(base.state().clone().with_meta(Arc::new(base.state().meta.advance(cut).unwrap())));
+        let iid = Iid([7; 16]);
+        let ledger = change_event_key(&table, ChangeEventOrder::Ledger, &[&iid.0]);
+        let repair = change_event_key(&table, ChangeEventOrder::ExactImage, &[&iid.0]);
+        let receipts = [ledger, repair].map(|key| KeyedOwnerReceipt { position: EventPosition { at, key }, iid, access: Access::default() });
+        let request = AdapterChangesRequest {
+            table, ranges: Vec::new(), after: 0, after_event: None, scan_events: None, through: Some(at.0),
+            scope: ReaderScope::Unrestricted,
+        };
+        let window = KeyedOwnerWindow { after_time: Timestamp::MIN, through: cut, frontier: None };
+        let (touches, markers) = read_keyed_owner_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(),
+            window, receipts, &|_| async { Ok(Timestamp(10)) }, &head.fold().meta).await.unwrap();
+        assert!(touches.is_empty());
+        assert_eq!(markers.iter().map(|marker| marker.position.key).collect::<Vec<_>>(), [ledger]);
     }
 
     #[tokio::test]

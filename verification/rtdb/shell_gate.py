@@ -23691,6 +23691,17 @@ class ShellTests(unittest.TestCase):
 
     def test_keyed_changes_mutants(self):
         shell = "keyed-changes"
+        self.check_rejected_replacements(shell,
+            "an exact single-owner erase signs the ledger and repair routes before folding the receipt index (R74)",
+            "[ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage].into_iter().filter_map(move |order|",
+            ("[ChangeEventOrder::Ledger].into_iter().filter_map(move |order|",))
+        self.check_rejected_replacements(shell,
+            "a possible survivor repair with no image does not produce a keyed marker (R74)",
+            "!is_exact_image_change_key(&position.key) && admits_reader(&request.scope, &access)",
+            ("admits_reader(&request.scope, &access)",))
+        self.check_rejected_replacements(shell,
+            "ordinary Changes bounds and resumes on physical writer slots (R74)",
+            "let slots = commit.local_writer_slots().unwrap_or_default();", ("let slots = commit.local_slots().unwrap_or_default();",))
         ordered = "the keyed feed seeks the disjoint hash cover in original receipt order (R74)"
         projection = "keyed candidates use original positions and the ordinary visibility and mask projection (R74)"
         self.check_rejected_replacements(shell, ordered,

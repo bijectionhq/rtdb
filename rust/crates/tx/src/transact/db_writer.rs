@@ -10,7 +10,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::census;
 use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key};
 use rtdb_format::log_record::shard::ShardId;
 pub(crate) use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::meta::{CountRange, IndexDefinition};
@@ -924,6 +924,13 @@ fn stage_over(
         RecordTextWrites::Author | RecordTextWrites::AuthorOwner(_) => None,
     };
     crate::typed::derive::fold_total_clearance(base, &mut meta, effects, &index, histories)?;
+    if address_admitted && before.shard_placement().is_absent() {
+        for (table, route) in keyed_exact_erase_addresses(keys, effects) {
+            row_slots.push(RowSlot { table: table.clone(), writer_receipt: route.writer_receipt });
+            keyed_rows.push(route);
+        }
+        row_slots.sort_unstable_by_key(|slot| slot.writer_receipt);
+    }
     if !row_slots.is_empty() {
         sections.row_addresses = Some(RowAddresses::from_local_slots(
             cut.basis.database_id(), rtdb_value::coord::Version(cut.basis.position()), row_slots,
@@ -987,7 +994,6 @@ fn addressed_event<'a, S: TransactionBase>(
 fn keyed_row_address(
     keys: &LineageKeys, effect: &Effect, table: &TableRef, iid: Iid, writer_receipt: [u8; 32],
 ) -> Option<KeyedRowAddress> {
-    if !rtdb_typed::model::typed_table(&table.schema, &table.table) { return None; }
     let key = match effect {
         Effect::Put { cells, .. } => match cells.get(rtdb_typed::model::ID) {
             Some(Value::Binary(key)) => key,
@@ -996,11 +1002,57 @@ fn keyed_row_address(
         Effect::Delete { id: EntityId::Binary(key), .. } | Effect::DeletePlaced { id: EntityId::Binary(key), .. } => key,
         _ => return None,
     };
+    keyed_address_for_key(keys, table, key, iid, writer_receipt)
+}
+
+fn keyed_address_for_key(keys: &LineageKeys, table: &TableRef, key: &[u8], iid: Iid, writer_receipt: [u8; 32]) -> Option<KeyedRowAddress> {
+    if !typed_data_table(table) { return None; }
     let (place, _) = rtdb_value::place::split_key(key)?;
     Some(KeyedRowAddress {
         writer_receipt, iid, place_digest: keys.change_place(table, place), row_hash: keys.row_coordinate(table, key),
         column_coordinates: BTreeMap::new(),
     })
+}
+
+/// Exact erasures have no buffered writer event. Sign their ledger position and the position of a possible
+/// survivor repair while the effect still holds the typed storage key. Projection decides whether a survivor exists.
+fn keyed_exact_erase_addresses<'a>(
+    keys: &'a LineageKeys, effects: &'a [Effect],
+) -> impl Iterator<Item = (&'a TableRef, KeyedRowAddress)> + 'a {
+    let mut seen = BTreeSet::new();
+    effects.iter().filter_map(move |effect| {
+        let Effect::EraseVersions { table, id: EntityId::Binary(key), iid, versions, .. } = effect else { return None; };
+        (!versions.is_empty() && seen.insert((table, *iid))).then_some((table, key, *iid))
+    }).flat_map(move |(table, key, iid)| {
+        [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage].into_iter().filter_map(move |order| {
+            let receipt = change_event_key(table, order, &[&iid.0]);
+            keyed_address_for_key(keys, table, key, iid, receipt).map(|route| (table, route))
+        })
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn keyed_exact_erasure_signs_the_ledger_and_repair_in_the_row_id_namespace() {
+    let keys = LineageKeys::derive(&[8; 32]).unwrap();
+    let table = TableRef::new("app", "jobs");
+    let row = rtdb_value::place::row_key(b"input", b"x");
+    let iid = Iid([5; 16]);
+    let erase = Effect::EraseVersions {
+        table: table.clone(), id: EntityId::Binary(row.clone()), iid,
+        versions: vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(10), version: 3, ordinal: 1 }],
+        ends_visible: false, kept_counts: BTreeSet::new(),
+    };
+    let effects = [erase.clone(), erase];
+    let routes = keyed_exact_erase_addresses(&keys, &effects).collect::<Vec<_>>();
+    let receipts = [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage].map(|order| change_event_key(&table, order, &[&iid.0]));
+    assert_eq!(routes.iter().map(|(_, route)| route.writer_receipt).collect::<Vec<_>>(), receipts);
+    for (held, route) in routes {
+        assert_eq!(held, &table);
+        assert_eq!(route.iid, iid);
+        assert_eq!(route.place_digest, keys.change_place(&table, b"input"));
+        assert_eq!(route.row_hash, keys.row_coordinate(&table, &row));
+    }
 }
 
 #[cfg(test)]

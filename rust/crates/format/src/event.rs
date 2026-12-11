@@ -58,6 +58,13 @@ pub enum ChangeEventOrder {
     ExactImage,
 }
 
+const WRITER_CHANGE_PHASE: u8 = 1;
+const EXACT_IMAGE_CHANGE_PHASE: u8 = 4;
+
+pub fn is_writer_change_key(key: &[u8; 32]) -> bool { key[0] == WRITER_CHANGE_PHASE }
+
+pub fn is_exact_image_change_key(key: &[u8; 32]) -> bool { key[0] == EXACT_IMAGE_CHANGE_PHASE }
+
 /// The receipt identity shared by an event's stored images and its durable address.
 pub fn writer_change_key(table: &TableRef, header: EventHeader) -> [u8; 32] {
     change_event_key(table, ChangeEventOrder::Writer(header.ordinal()), &[&header.iid.0])
@@ -69,10 +76,10 @@ pub fn change_event_key(table: &TableRef, order: ChangeEventOrder, fields: &[&[u
 
     let (phase, ordinal) = match order {
         ChangeEventOrder::Ledger => (0, 0),
-        ChangeEventOrder::Writer(ordinal) => (1, ordinal),
+        ChangeEventOrder::Writer(ordinal) => (WRITER_CHANGE_PHASE, ordinal),
         ChangeEventOrder::RangeErase => (2, 0),
         ChangeEventOrder::RangeImage => (3, 0),
-        ChangeEventOrder::ExactImage => (4, 0),
+        ChangeEventOrder::ExactImage => (EXACT_IMAGE_CHANGE_PHASE, 0),
     };
     let mut hash = Sha256::new();
     hash.update(b"rtdb.data.v1/change-event/v1\0");

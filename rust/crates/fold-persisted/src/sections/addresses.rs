@@ -135,6 +135,15 @@ impl RowAddresses {
         }
     }
 
+    /// The physical writer slots used by ordinary Changes, excluding synthetic keyed erase routes.
+    pub fn local_writer_slots(&self) -> Option<&[RowSlot]> {
+        let slots = self.local_slots()?;
+        let after_ledger = slots.partition_point(|slot| slot.writer_receipt[0] == 0);
+        let writers = &slots[after_ledger..];
+        let end = writers.partition_point(|slot| rtdb_format::event::is_writer_change_key(&slot.writer_receipt));
+        Some(&writers[..end])
+    }
+
     pub fn with_keyed_rows(mut self, rows: Vec<KeyedRowAddress>) -> Result<Self> {
         let mut keyed_rows = BTreeMap::new();
         for row in rows {
@@ -170,7 +179,8 @@ impl RowAddresses {
 
     /// Whether a row event was authored at this exact storage IID.
     pub fn has_keyed_iid(&self, table: &TableRef, iid: Iid) -> bool {
-        self.keyed_rows().any(|(held, row)| held == table && row.iid == iid)
+        self.keyed_rows().any(|(held, row)| held == table && row.iid == iid
+            && rtdb_format::event::is_writer_change_key(&row.writer_receipt))
     }
 
     pub(crate) fn keyed_row(&self, receipt: [u8; 32]) -> Option<&KeyedRowAddress> { self.keyed_rows.get(&receipt) }
@@ -325,6 +335,27 @@ mod tests {
         let kept = addresses.retaining(|row| row.cell.is_home()).unwrap();
         assert!(kept.keyed_row([1; 32]).is_none());
         assert_eq!(kept.keyed_row([2; 32]), Some(&route(2, 4)));
+    }
+
+    #[test]
+    fn keyed_erase_slots_round_trip_without_entering_the_ordinary_writer_slots() {
+        use rtdb_format::event::{ChangeEventOrder, change_event_key};
+
+        let table = TableRef::new("app", "jobs");
+        let iid = Iid([7; 16]);
+        let ledger = change_event_key(&table, ChangeEventOrder::Ledger, &[&iid.0]);
+        let writer = change_event_key(&table, ChangeEventOrder::Writer(1), &[&iid.0]);
+        let repair = change_event_key(&table, ChangeEventOrder::ExactImage, &[&iid.0]);
+        let slots = [ledger, writer, repair].map(|receipt| RowSlot { table: table.clone(), writer_receipt: receipt });
+        let routes = [ledger, repair].map(|receipt| KeyedRowAddress {
+            writer_receipt: receipt, iid, row_hash: 3, place_digest: Iid([5; 16]), column_coordinates: BTreeMap::new(),
+        });
+        let addresses = RowAddresses::from_local_slots([4; 16], Version(9), slots.to_vec()).unwrap()
+            .with_keyed_rows(routes.to_vec()).unwrap();
+        let reopened = RowAddresses::try_decode(&addresses.encode().unwrap()).unwrap();
+        assert_eq!(reopened.local_writer_slots().unwrap(), &slots[1..2]);
+        assert_eq!(reopened.keyed_rows().map(|(_, route)| route.clone()).collect::<Vec<_>>(), routes);
+        assert!(!reopened.has_keyed_iid(&table, iid));
     }
 
     #[test]

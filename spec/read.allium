@@ -544,6 +544,7 @@ entity EmbeddedTypedFeedPage {
 
 entity EmbeddedKeyedFeedPage {
     -- R74. One row-id feed names an exact logical place and a nonempty half-open hash range.
+    -- An exact erasure routes its ledger marker at the erasing version and delivers the repair only if the ordinary point projection finds a readable survivor.
     -- The range uses the same lineage-keyed coordinate as a row-id reaction wake.
     -- The owner seeks the matching postings after the exclusive cursor and merges them by the original event receipts.
     -- Postings carry no row values and survive masking while their receipts remain retained.

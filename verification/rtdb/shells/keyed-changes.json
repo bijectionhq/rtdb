@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
+      "require": {
+        "an exact single-owner erase signs the ledger and repair routes before folding the receipt index (R74)": "(?s)for \\(table, route\\) in keyed_exact_erase_addresses\\(keys, effects\\).*?row_slots\\.push\\(RowSlot \\{ table: table\\.clone\\(\\), writer_receipt: route\\.writer_receipt \\}\\);.*?keyed_rows\\.push\\(route\\);.*?with_keyed_rows\\(keyed_rows\\).*?meta\\.record_row_addresses\\(addresses\\.clone\\(\\)\\).*?fn keyed_exact_erase_addresses.*?Effect::EraseVersions \\{.*?\\[ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage\\].*?keyed_address_for_key\\(keys, table, key, iid, receipt\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/fold-persisted/src/history/address_history.rs"
       ],
@@ -52,7 +58,9 @@
       ],
       "require": {
         "a hosted owner page seeks each constituent cursor and stops at its last examined matching receipt (R74)": "(?s)let windows = lane\\.windows\\(\\)\\.map\\(\\|\\(range, after\\)\\| \\(range, after\\.unconsumed\\(\\)\\)\\);.*?keyed_lane_row_addresses\\(&request\\.table, place, key, windows, certified\\.version\\(\\)\\);.*?if candidate > certified \\{ break; \\}.*?let Some\\(access\\) = route\\(at, row\\)\\? else \\{ continue; \\};.*?if receipts\\.len\\(\\) == limit.*?through = WriterChangeCursor::event\\(last\\.position\\.at, last\\.position\\.key\\);.*?window\\.frontier = Some\\(last\\.position\\);.*?read_keyed_owner_touches\\(head, storage, request, budget, window, receipts, time_at, order\\)",
-        "the hosted owner projects only routed receipts from point histories (R74)": "(?s)pub async fn read_keyed_owner_touches.*?point_histories_in\\(head, current, table, by_row\\.keys\\(\\)\\.copied\\(\\), budget\\)\\.await\\?;.*?let selected_receipt = \\|at, key\\| selected\\.contains\\(&EventPosition \\{ at: Version\\(at\\), key \\}\\);.*?project_row_touches\\(.*?&selected_receipt, time_at, &mut touches"
+        "the hosted owner projects only routed receipts from point histories (R74)": "(?s)pub async fn read_keyed_owner_touches.*?point_histories_in\\(head, current, table, by_row\\.keys\\(\\)\\.copied\\(\\), budget\\)\\.await\\?;.*?let selected_receipt = \\|at, key\\| selected\\.contains\\(&EventPosition \\{ at: Version\\(at\\), key \\}\\);.*?project_row_touches\\(.*?&selected_receipt, time_at, &mut touches",
+        "a possible survivor repair with no image does not produce a keyed marker (R74)": "(?s)for \\(position, access\\) in addressed \\{\\s*if !is_exact_image_change_key\\(&position\\.key\\) && admits_reader\\(&request\\.scope, &access\\).*?markers\\.push\\(Marker \\{ position, table: table\\.clone\\(\\) \\}\\);",
+        "ordinary Changes bounds and resumes on physical writer slots (R74)": "(?s)fn local_slot_frontier.*?let slots = commit\\.local_writer_slots\\(\\)\\.unwrap_or_default\\(\\);.*?fn collect_address_markers.*?if let Some\\(slots\\) = commit\\.local_writer_slots\\(\\)"
       }
     },
     {
