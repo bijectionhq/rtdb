@@ -86,17 +86,13 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         }),
         Kind::Conflict(ConflictKind::IncarnationChanged) => Reason::IncarnationChanged(Empty {}),
         Kind::Conflict(ConflictKind::FenceLineageSuperseded) => Reason::FenceLineageSuperseded(proto::refusal::FenceLineageSuperseded {
-            current_lineage: match error.context.get("fence-lineage") {
-                Some(rtdb_value::value::Value::Binary(bytes)) if bytes.len() == 28 => {
-                    error.context.get("fence-generation").and_then(|generation| generation.as_u64())
-                        .map(|generation| proto::Lineage {
-                            generation,
-                            lineage: bytes.clone().into(),
-                            store_epoch: error.context.get("fence-store-epoch").and_then(|epoch| epoch.as_u64()).unwrap_or_default(),
-                        })
-                }
-                _ => None,
-            },
+            current_lineage: error.context.get("fence-lineage")
+                .and_then(|lineage| serde_json::from_value::<[u8; 28]>(lineage.clone()).ok())
+                .and_then(|lineage| {
+                    let generation = error.context.get("fence-generation")?.as_u64()?;
+                    let store_epoch = error.context.get("fence-store-epoch")?.as_u64()?;
+                    Some(proto::Lineage { generation, lineage: lineage.to_vec().into(), store_epoch })
+                }),
         }),
         Kind::Busy(BusyKind::FenceRegistersUnavailable | BusyKind::FenceRegisterBehind | BusyKind::FenceRegisterRebuilt) => {
             Reason::Busy(proto::refusal::Busy { code: error.kind.name().to_owned() })

@@ -189,7 +189,7 @@ fn fence_lineage_refusal(refusal: FenceAuthorityRefusal, current: rtdb_typed::fe
     if refusal != FenceAuthorityRefusal::Superseded {
         return error;
     }
-    error.with_context("fence-lineage", rtdb_value::value::Value::Binary(current.lineage.bytes().to_vec()))
+    error.with_context("fence-lineage", serde_json::json!(current.lineage.bytes()))
         .with_context("fence-generation", current.generation.get().into())
         .with_context("fence-store-epoch", current.store_epoch.into())
 }

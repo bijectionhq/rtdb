@@ -66,6 +66,7 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
             Ok(AdapterSubmission {
                 principal: array(required(adapter.principal, "a submission's principal")?, "principal")?,
                 work: None,
+                span: None,
                 submit: typed::submit_of(adapter.submit)?,
                 fences: super::fences::premises_of(adapter.fences)?,
                 fence_gate: None,
