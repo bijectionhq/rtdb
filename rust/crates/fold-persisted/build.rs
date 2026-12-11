@@ -113,7 +113,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if matches!(symbol, "TX_BATCH" | "SHARD_PLACEMENT_SNAPSHOT") {
             let before_r94 = if symbol == "TX_BATCH" {
-                let previous = before_r94_globals(&canonical)?;
+                let unreserved = before_source_reservations(&canonical)?;
+                let id: [u8; 32] = Sha256::digest(unreserved.encode_to_vec()).into();
+                writeln!(schemas, "pub const BEFORE_SOURCE_RESERVATIONS_TX_BATCH_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+                let previous = before_r94_globals(&unreserved)?;
                 let id: [u8; 32] = Sha256::digest(previous.encode_to_vec()).into();
                 writeln!(schemas, "pub const BEFORE_R94_TX_BATCH_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
                 previous
@@ -184,6 +187,27 @@ fn remove_address_field(file: &mut FileDescriptorProto, number: i32, name: &str)
     }
     addresses.field.pop();
     Ok(())
+}
+
+fn before_source_reservations(canonical: &FileDescriptorSet) -> Result<FileDescriptorSet, &'static str> {
+    let mut previous = canonical.clone();
+    let tx = previous.file.iter_mut().find(|file| file.name() == "outcome.proto")
+        .ok_or("the outcome descriptor is absent")?;
+    let retired_messages = [
+        "SourceAdmission", "UpstreamId", "SourceLane", "SourceMark", "SourcePosition",
+        "SourceWrite", "IngestRow", "QuarantineRow", "IngestBatch", "SourceStep",
+    ];
+    let count = tx.message_type.len();
+    tx.message_type.retain(|message| !retired_messages.contains(&message.name()));
+    if count - tx.message_type.len() != retired_messages.len() {
+        return Err("a retired source message reservation is absent");
+    }
+    let metadata = tx.message_type.iter_mut().find(|message| message.name() == "TransactionMetadata")
+        .ok_or("the transaction metadata descriptor is absent")?;
+    let source = metadata.reserved_name.iter().position(|name| name == "source")
+        .ok_or("the transaction metadata source name reservation is absent")?;
+    metadata.reserved_name.remove(source);
+    Ok(previous)
 }
 
 fn before_r94_globals(canonical: &FileDescriptorSet) -> Result<FileDescriptorSet, &'static str> {

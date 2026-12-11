@@ -795,6 +795,7 @@ message CreateRequest {
   // The history window fixed at birth. Absent selects the default window.
   optional uint64 window_micros = 3;
   reserved 4;
+  reserved "source";
   // The nonzero caller-reserved database UUID, encoded as 16 bytes.
   bytes database_id = 5;
   reserved 6;
@@ -859,6 +860,34 @@ message Selector {
     // A place family: every place whose bytes up to the member separator (a
     // zero byte) are the family. The family itself holds no zero byte.
     bytes family = 2;
+  }
+}
+
+// Foreign-source ingestion is retired. These messages reserve their former fields.
+message SourceSpec {
+  reserved 1 to 6;
+  reserved "kind", "settings", "credential", "decode_env", "mapper", "refusal_policy";
+}
+
+message SourceCursor {
+  reserved 1 to 6;
+  reserved "pg_snapshot", "pg_stream", "partitions", "pg", "kafka", "lanes";
+
+  message PgUpstream {
+    reserved 1, 2;
+    reserved "system_id", "database";
+  }
+  message KafkaUpstream {
+    reserved 1, 2;
+    reserved "cluster_id", "topic";
+  }
+  message Mark {
+    reserved 1, 2;
+    reserved "at", "snapshot_batch_seq";
+  }
+  message LaneEntry {
+    reserved 1, 2;
+    reserved "partition", "through";
   }
 }
 
@@ -1250,6 +1279,36 @@ message SealTerminalReply {
     TerminalSealed sealed = 1;
     rtdb.data.v1.Refusal refusal = 2;
   }
+}
+
+message BindSourceRequest {
+  reserved 1 to 4;
+  reserved "database_id", "retry_key", "source", "cursor";
+}
+
+message SourceBound {
+  reserved 1, 2;
+  reserved "database_id", "bound_at";
+}
+
+message BindSourceReply {
+  reserved 1, 2, 100;
+  reserved "bound", "refusal", "database_id";
+}
+
+message UnbindSourceRequest {
+  reserved 1, 2;
+  reserved "database_id", "retry_key";
+}
+
+message SourceUnbound {
+  reserved 1;
+  reserved "database_id";
+}
+
+message UnbindSourceReply {
+  reserved 1, 2, 100;
+  reserved "unbound", "refusal", "database_id";
 }
 
 // ServingScope.
@@ -1920,6 +1979,7 @@ service Cell {
   rpc Attach(AttachRequest) returns (AttachReply);
   rpc Restore(RestoreRequest) returns (RestoreReply);
   rpc SealTerminal(SealTerminalRequest) returns (SealTerminalReply);
+  // Retired RPC names: BindSource and UnbindSource.
   rpc Suspend(SuspendRequest) returns (SuspendReply);
   rpc ReadSuspension(ReadSuspensionRequest) returns (ReadSuspensionReply);
   rpc Resume(ResumeRequest) returns (ResumeReply);

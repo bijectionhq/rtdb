@@ -5,7 +5,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
     proto,
-    schemas::{BEFORE_R94_TX_BATCH_ID, BEFORE_R97_TX_BATCH_ID, TX_BATCH_ID, TX_BATCH_NAME},
+    schemas::{BEFORE_R94_TX_BATCH_ID, BEFORE_R97_TX_BATCH_ID, BEFORE_SOURCE_RESERVATIONS_TX_BATCH_ID, TX_BATCH_ID, TX_BATCH_NAME},
 };
 
 // The signed batch descriptor includes outcome.proto, even for requests that use none of its publication fields.
@@ -55,6 +55,7 @@ impl Schema for TxBatch {
         Ancestor { id: WITH_ESCROWED_BOUND, decode_and_upgrade: Self::try_decode },
         Ancestor { id: WITH_EMBEDDED_PART_DESCRIPTOR, decode_and_upgrade: Self::try_decode },
         Ancestor { id: BEFORE_CELL_KEYED_PARTS, decode_and_upgrade: Self::try_decode },
+        Ancestor { id: BEFORE_SOURCE_RESERVATIONS_TX_BATCH_ID, decode_and_upgrade: Self::try_decode },
     ];
 
     fn encode(&self) -> Result<Vec<u8>> {
@@ -145,6 +146,20 @@ mod tests {
     use super::*;
     use rtdb_format::table_keys::ObjectKind;
     use uuid::Uuid;
+
+    #[test]
+    fn a_source_free_batch_signed_before_source_reservations_still_decodes() {
+        use rtdb_value::schema::Framed;
+
+        let batch = TxBatch { payload: vec![0x0a, 0x01, 0x07], objects: Vec::new() };
+        assert_ne!(TxBatch::ID, BEFORE_SOURCE_RESERVATIONS_TX_BATCH_ID);
+        let frame = Framed::from_parts(
+            TxBatch::NAME.to_owned(),
+            BEFORE_SOURCE_RESERVATIONS_TX_BATCH_ID,
+            batch.encode().unwrap(),
+        );
+        assert_eq!(frame.decode::<TxBatch>().unwrap(), batch);
+    }
 
     #[test]
     fn tx_batch_section_round_trips_and_refuses_absent_record_or_malformed_object() {

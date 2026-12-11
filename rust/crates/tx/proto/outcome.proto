@@ -597,6 +597,7 @@ message TransactionMetadata {
   optional OwnerSection definitions = 1;
   optional HoldStep hold = 2;
   reserved 3;
+  reserved "source";
   optional OwnerSection publication_staging_edit = 4;
   optional OwnerSection generation_floors = 5;
   optional OwnerSection fence_edits = 6;
@@ -1716,4 +1717,82 @@ message ResolutionAdmission {
   optional bytes issuer = 1;
   optional uint64 position = 2;
   repeated bytes units = 3;
+}
+
+// Foreign-source request encodings are retired. These messages reserve their former fields.
+message SourceAdmission {
+  reserved 1, 2;
+  reserved "key", "fingerprint";
+}
+
+message UpstreamId {
+  reserved 1, 2;
+  reserved "postgres", "kafka";
+
+  message Postgres {
+    reserved 1, 2;
+    reserved "system_id", "database";
+  }
+  message Kafka {
+    reserved 1, 2;
+    reserved "cluster_id", "topic_id";
+  }
+}
+
+message SourceLane {
+  reserved 1, 2;
+  reserved "single", "partition";
+}
+
+message SourceMark {
+  reserved 1 to 3;
+  reserved "at", "snapshot", "stream";
+}
+
+message SourcePosition {
+  reserved 1 to 3;
+  reserved "upstream", "lane", "mark";
+}
+
+message SourceWrite {
+  reserved 1, 2;
+  reserved "put", "delete";
+
+  message Put {
+    reserved 1 to 5;
+    reserved "table", "id", "doc", "valid_from", "valid_to";
+  }
+  message Delete {
+    reserved 1 to 4;
+    reserved "table", "id", "valid_from", "valid_to";
+  }
+}
+
+message IngestRow {
+  reserved 1, 2;
+  reserved "position", "write";
+}
+
+message QuarantineRow {
+  reserved 1 to 7;
+  reserved "upstream", "lane", "mark", "refusal_code", "field_path", "target_table", "upstream_type";
+}
+
+message IngestBatch {
+  reserved 1 to 3;
+  reserved "advance", "rows", "quarantine";
+}
+
+message SourceStep {
+  reserved 1 to 6;
+  reserved "bind", "unbind", "restart", "halt", "lease_released", "ingest";
+
+  message Bind {
+    reserved 1, 2;
+    reserved "owner", "section";
+  }
+  message Ingest {
+    reserved 1, 2;
+    reserved "advance", "rows";
+  }
 }
