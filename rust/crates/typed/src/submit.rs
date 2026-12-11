@@ -1088,9 +1088,12 @@ pub enum Refusal {
     /// The selected arm's operation `mutation` puts a row whose units include `unit`, which an erase at or before the
     /// batch's position closed, its own erases included ([`crate::erased_units`]).
     Erased { mutation: usize, unit: Vec<u8> },
-    /// An exact binding reference is closed, with no incumbent identity in the answer.
+    /// The proposed unit is closed or a required live binding is absent.
     #[serde(skip)]
     BindingClosed { mutation: usize },
+    /// The live binding differs from the exact unit the writer sealed under.
+    #[serde(skip)]
+    BindingConflict { mutation: usize, current: crate::erase::binding::BoundUnit },
     /// The selected arm requires a binding read at the same predecessor.
     #[serde(skip)]
     BindingUnread { binding: crate::erase::binding::BindingRef, carrier: Key },
@@ -1349,7 +1352,7 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn escrow_retry_floor(&self) -> Option<i64> { None }
     fn global_generation(&self, _record: &GlobalRef) -> Option<Version> { None }
     fn unit_binding(&self, _binding: &crate::erase::binding::BindingRef, _carrier: &Key)
-        -> Result<&crate::erase::binding::BindingEvidence, Refusal>
+        -> Result<crate::erase::binding::BindingEvidence, Refusal>
     {
         Err(Refusal::EvidenceUnavailable)
     }

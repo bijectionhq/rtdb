@@ -264,7 +264,8 @@ fn mutations_to_wire<'a>(
                         bindings: bindings.iter().map(|binding| proto::UnitBindingRef {
                             place: Bytes::copy_from_slice(&binding.place),
                             subject: Bytes::copy_from_slice(&binding.subject),
-                            expected_unit_digest: binding.expected.map(|unit| Bytes::copy_from_slice(&unit)),
+                            proposed_unit: binding.intent.unit().bytes().into(),
+                            must_exist: matches!(binding.intent, rtdb_typed::erase::binding::BindingIntent::Existing(_)),
                         }).collect(),
                     }),
                     _ => Op::Put(put),

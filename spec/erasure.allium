@@ -353,11 +353,16 @@ rule ErasedUnitsStayClosed {
     -- Folding or adopting a closure deletes the unit's premise in the same transition.
     -- Retiring a closure cannot make a premise live again.
     -- Placement invalidates premises supported by the former owner set and admits only the carry or a new ordered verdict.
-    -- A resolve-or-create reuses the live incarnation or creates a fresh one on vacancy with a nonce from the deciding append.
-    -- An undecided erase at the binding owner parks either intent internally and releases the ordered attempt.
+    -- The writer seals the carrier under an exact unit before ordering, and the request commits to that proposal at the binding point.
+    -- The proposal carries the binding cell, the binding unit domain tag and fresh random bytes from the minter.
+    -- Vacancy admits the exact proposal unless the writer required an existing binding or the proposed unit was closed.
+    -- A live binding equal to the proposal attaches idempotently.
+    -- A different live unit yields an unapplied binding conflict naming the incumbent, which lets the writer reseal.
+    -- An undecided erase at the binding owner parks either intent internally before disclosing a binding outcome and releases the ordered attempt.
     -- The writer rejudges at a new predecessor after settlement and returns ordinary incompleteness if the park exhausts X8 plus one failover.
-    -- Resolve-or-create after settlement reuses the incumbent if the erase voided or creates a fresh incarnation if it committed.
-    -- An exact incarnation reference requires a matching live binding, including after retirement of the erase record.
+    -- A settled erase refuses the closed proposal, and a fresh proposal can bind at the vacant point.
+    -- A required match on a vacant point refuses closed, including after retirement of the erase record.
+    -- Closed proposals are checked against the single-owner marker or the placed anchor tombstone, independently of the active binding.
     -- A binding creation is create-only and commits together with the selected carrier's attachment.
     -- The live binding row carries its own unit, so a family erase masks it with its carriers.
     -- The binding records its subject and original issuance position in the same commit that creates it.

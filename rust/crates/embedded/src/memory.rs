@@ -303,6 +303,15 @@ impl MemoryDatabase {
 
     pub fn cut(&self) -> TimedCut { self.timed_cut(self.head, &self.state) }
 
+    /// Opens the virtual R97 cell for a binding key without reading the binding.
+    /// The IID subkey is shared by the embedded fork family.
+    pub fn binding_cell(&self, place: &[u8], subject: &Digest) -> u64 {
+        let table = rtdb_typed::erase::binding::table().table_ref();
+        let key = rtdb_value::place::row_key(place, subject);
+        let digest = self.row_iids.row_digest(&table, &key);
+        u64::from_be_bytes(*digest.first_chunk().expect("a row digest contains eight bytes"))
+    }
+
     fn timed_cut(&self, position: u64, state: &State) -> TimedCut {
         TimedCut { basis: Cut::new(self.id, position), system_time: state.time.unwrap_or(Timestamp::MIN) }
     }

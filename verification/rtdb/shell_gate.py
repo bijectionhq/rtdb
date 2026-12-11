@@ -6275,25 +6275,36 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_owner_binding_refuses_closed_and_reuses_live_incarnation(self):
-        closed = "(_, BindingState::Closed) | (BindingIntent::Existing(_), _) => Err(BindingRefusal::Closed)"
-        exact = "if unit.anchor().digest() == expected =>"
-        live = "(BindingIntent::ResolveOrCreate, BindingState::Live(unit)) => Ok(BindingDecision::Existing(unit))"
-        vacant = "(BindingIntent::ResolveOrCreate, BindingState::Vacant) =>"
+        closed = "(_, BindingState::Closed) => Err(BindingRefusal::Closed)"
+        live = "(_, BindingState::Live(unit)) if unit == proposed => Ok(BindingDecision::Existing(unit))"
+        conflict = "(_, BindingState::Live(current)) => Err(BindingRefusal::Conflict { current })"
+        vacant = "(BindingIntent::Propose(unit), BindingState::Vacant) =>"
         for law, original, mutant in (
             ("a binding never attaches a closed or nonmatching incarnation", closed,
-             "(BindingIntent::Existing(_), _) => Err(BindingRefusal::Closed)"),
-            ("a binding never attaches a closed or nonmatching incarnation", exact, "if true =>"),
+             "(_, BindingState::Closed) => Ok(BindingDecision::Create(proposed))"),
+            ("a binding never attaches a closed or nonmatching incarnation", live, live.replace("unit == proposed", "true")),
+            ("a binding never attaches a closed or nonmatching incarnation", conflict,
+             conflict.replace("Err(BindingRefusal::Conflict { current })", "Ok(BindingDecision::Existing(current))")),
             ("a binding retry uses the live incumbent and creation requires vacancy", live,
-             live.replace("Existing(unit)", "Create(BoundUnit::mint(self, nonce()))")),
+             live.replace("Existing(unit)", "Create(unit)")),
             ("a binding retry uses the live incumbent and creation requires vacancy", vacant,
-             "(BindingIntent::ResolveOrCreate, _) =>"),
+             "(BindingIntent::Propose(unit), _) =>"),
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
+    def test_binding_preserves_the_sealed_proposal_through_replay(self):
+        shell = "erased-units"
+        self.check_rejected_replacements(
+            shell, "canonical requests carry the sealed proposal bytes",
+            "proposed_unit: Some(binding.intent.unit().bytes()),", ("proposed_unit: None,",),
+        )
+        self.check_rejected_replacements(
+            shell, "replay binds the carrier to exactly the selected sealed proposals and its other units",
+            "applied.units == expected", ("!applied.units.is_empty()",),
+        )
+
     def test_selected_binding_is_atomic_at_its_owner(self):
         for law, original, mutant in (
-            ("binding nonces come from fresh deciding append entropy shared across read rounds",
-             "self.0.get_or_init(rtdb_keys::random_key)", "self.0.get_or_init(|| Ok(rtdb_keys::DataKey::new([0; 32])))"),
             ("binding write authority is checked before observing the point",
              "if !overlay.view.visibility.admits_write_label(&binding.place) {", "if false {"),
             ("a selected carrier attaches its resolved unit and may create its live binding in the same arm",
@@ -6303,15 +6314,15 @@ class ShellTests(unittest.TestCase):
              "bind_carrier(&overlay, table, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation, identity.position)?;",
              "let _ = bindings;"),
             ("a bound put neither creates twice in its overlay nor attaches a unit the same arm closes",
-             "evidence.decide(binding.intent(), issued.get(&key).copied())",
-             "evidence.decide(binding.intent(), None)"),
+             "evidence.decide(binding.intent, issued.get(&key).copied())",
+             "evidence.decide(binding.intent, None)"),
             ("a bound put neither creates twice in its overlay nor attaches a unit the same arm closes",
              "issued.insert(key, unit);", "let _ = key;"),
             ("a bound put neither creates twice in its overlay nor attaches a unit the same arm closes",
              "if closing.contains(&bytes) { return Err(Refusal::BindingClosed { mutation }); }", ""),
             ("the binding cell's owner is checked at the ordered predecessor before resolving a point",
-             "placement.owner_at(Cell::At(cell), position.saturating_sub(1))?.shard",
-             "placement.owner_at(Cell::At(cell).place().anchor_cell(), position)?.shard"),
+             "let owner = placement.owner_at(Cell::At(cell), position.saturating_sub(1))?.shard",
+             "let owner = placement.owner_at(Cell::At(cell).place().anchor_cell(), position)?.shard"),
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
@@ -6363,6 +6374,8 @@ class ShellTests(unittest.TestCase):
             ("steady binding reads the carrier's fold before the binding-owner path",
              "placement.unit_scopes().binding_at(&point, carrier_cell.place())",
              "read_binding_owner(&point)"),
+            ("steady binding reads the carrier's fold before the binding-owner path",
+             "&& unit == proposed", "&& true"),
             ("the carrier share folds the verdict at its named binding point",
              ".fold_binding_premise(*point, decision.unit(), carrier.place())?",
              ".fold_binding_premise(other_point, decision.unit(), carrier.place())?"),
@@ -6377,8 +6390,16 @@ class ShellTests(unittest.TestCase):
             ("both binding intents take the internal park while the anchor is frozen",
              "Self::Freezing => Err(BindingRefusal::Park),", "Self::Freezing => Err(BindingRefusal::Closed),"),
             ("anchor closure gives vacancy and an undecided freeze parks",
-             "if anchor.erasing.is_some() { return Ok(BindingState::Freezing); }",
+             "if anchor.erasing.is_some() { return Ok(BindingUnitStatus::Freezing); }",
              "if anchor.erasing.is_some() { return Err(unit_erasing()); }"),
+            ("a frozen incumbent parks before a different proposal can disclose it",
+             "BindingState::Freezing => BindingEvidence::Freezing,",
+             "BindingState::Freezing => BindingEvidence::Live { point, unit: proposed },"),
+            ("a closed proposal cannot create a new live binding",
+             "BindingUnitStatus::Closed => BindingEvidence::Closed,\n            }\n        } else",
+             "BindingUnitStatus::Closed => current,\n            }\n        } else"),
+            ("a closed proposal cannot create a new live binding",
+             "if anchor.closed.is_some() { return Ok(BindingUnitStatus::Closed); }", ""),
             ("a selected binding park does not produce an ordered refusal",
              "Err(Refusal::BindingParked) => return Err(crate::errors::binding_replan()),",
              "Err(Refusal::BindingParked) => return Err(unit_erasing()),"),
@@ -21876,7 +21897,7 @@ class ShellTests(unittest.TestCase):
             ("a selected arm attributes its materialization refusal",
              "_ if submit.alternative.is_some() => cause.at(branch.into()),", "_ if submit.alternative.is_some() => cause,"),
             ("a selected arm attributes its materialization refusal",
-             "Refusal::BindingUnread(_) | Refusal::BindingParked => cause,", "Refusal::BindingUnread(_) => cause,"),
+             "Refusal::BindingUnread { .. } | Refusal::BindingParked => cause,", "Refusal::BindingUnread { .. } => cause,"),
             (recorded, "position), system_time: batch.time() };", "position), system_time: now };"),
             (recorded, "let effects = reclaim_effects(batch.reclaimed_bounds(), cut)?;",
              "let effects = Vec::new();"),

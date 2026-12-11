@@ -35,13 +35,15 @@ An operation that requires retired erase evidence receives the retryable `EraseR
 ## Ordered unit bindings
 
 The shared binding judgement takes positive liveness at the append's predecessor.
-A live incumbent is reused, and a vacancy can create a unit using fresh entropy from the deciding append.
-A reference to a particular incarnation requires a matching live incumbent, even after closure evidence retires.
-Store-minted units carry the binding's R97 cell and use an incarnation domain distinct from wrapping generation units.
+The caller seals the carrier under an exact unit and sends those same bytes as its proposal.
+The unit encodes the big-endian R97 cell, the ASCII tag `RTDBIND1` and 16 bytes of minter entropy.
 Standalone units and units minted for Home rows use the big-endian `HOME_UNIT_PREFIX` published by the Data API.
-A row with numeric cell `0xFFFF_FFFF_FFFF_FFFF` still routes by that cell, and a unit minted with its prefix anchors at Home through the existing cross-owner attachment path.
+A row with numeric cell `0xFFFF_FFFF_FFFF_FFFF` still routes by that cell, and a unit minted with its prefix anchors at Home through the cross-owner attachment path.
+A vacancy creates the proposed unit, a live match attaches idempotently, and a live mismatch returns the current unit so the caller can reseal.
+An exact-match-only request refuses on vacancy.
+Wrapping-generation attachments retain their separate domain and floor.
 The create verdict requires a create-only live binding in the same decision as the carrier attachment.
-`typed.ordered-unit-bindings` advertises `Mutation.put_bound`.
+`typed.ordered-unit-binding-proposals` advertises the proposed-unit contract for `Mutation.put_bound`.
 The database declares `sys.unit_bindings` with binary `unit` and `subject` columns, an integer `issued` column, key-place placement and `_place` visibility before its first bound put.
 The create records the deciding position in `issued`.
 The declaration indexes both `by_unit` and `by_subject_issued_unit`.
@@ -49,16 +51,18 @@ Erase-by-name scans the latter through the ordinary admitted row-read path with 
 Retain the exclusive ordered row keyset across cuts so a closed last row cannot reset the scan and a later same-name mint remains outside it.
 Use any section continuation only at the cut that issued it.
 Only the selected arm can read or create this point internally, under the write grant for its binding label.
-The carrier receives the resolved bytes in its ordinary unit set alongside its exact wrapping generations.
+The carrier receives the proposed bytes in its ordinary unit set alongside its exact wrapping generations.
 The live binding row carries its own unit, so the existing R97 anchor registration and erase paths include it.
-An exact refusal reports the mutation ordinal without the incumbent's unit or the point's contents.
+The closed refusal reports the mutation ordinal.
 An in-flight R97 freeze at the binding owner parks both intents in the writer, releasing the current ordering attempt.
 A parked binding stays an internal replan even when materialization follows a conditional arm selection.
 A bound carrier that sees an anchor close or freeze during admission also returns to the binding judge.
 Commit or clear wakes the rejudgement at a current cut via applied-head progress or the poll interval.
 The park ends with ordinary Busy after X8 plus one failover, with the same code used for other incomplete predecessor evidence.
-Once the erase commits and masks the binding, resolving the subject can mint a fresh incarnation and the old exact reference still refuses.
-The canonical request names the binding references and the applied batch records the chosen carrier attachments.
+Once the erase commits and masks the binding, the proposal for the closed unit refuses and a fresh proposal can create the next incarnation.
+The single-owner marker or the placed anchor tombstone supplies closed-unit evidence after the live binding disappears.
+The canonical request names each proposal and the applied batch records only carriers with those exact attachments.
+Embedded derives the binding key's numeric cell from the fork-shared row IID key and supplies the same judge with its ordered row and family mask.
 The carrier share records the exact binding point and create or existing verdict after its marker.
 When the carrier has no positive premise and marker, the binding row's owner uses its cell at the deciding cut, including inside a split place.
 Cross-owner creation and first attachment require a shared Xact covering both owners and any binding creation.

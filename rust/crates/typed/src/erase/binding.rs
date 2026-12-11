@@ -16,7 +16,7 @@ use crate::{
 pub struct BindingRef {
     pub place: Vec<u8>,
     pub subject: Digest,
-    pub expected: Option<Digest>,
+    pub intent: BindingIntent,
 }
 
 impl BindingRef {
@@ -26,10 +26,6 @@ impl BindingRef {
     pub fn point(&self, cell: u64) -> BindingPoint {
         let subject = Sha256::new_with_prefix(b"rtdb.binding-point.v1\0").chain_update(self.key()).finalize().into();
         BindingPoint { cell, subject }
-    }
-
-    pub fn intent(&self) -> BindingIntent {
-        self.expected.map_or(BindingIntent::ResolveOrCreate, |digest| BindingIntent::Existing(UnitDigest(digest)))
     }
 
     pub fn live_row(&self, unit: BoundUnit, issued: i64) -> Row {
@@ -52,6 +48,23 @@ impl BindingRef {
 pub const UNIT: &str = "unit";
 pub const SUBJECT: &str = "subject";
 pub const ISSUED: &str = "issued";
+
+/// Opens the one live binding row a storage predecessor resolved at the point.
+pub fn stored_unit(rows: &[Row], time: i64, point: Option<BindingPoint>) -> Result<Option<BoundUnit>, BindingRowError> {
+    let mut active = rows.iter().filter(|row| row.valid.contains(time));
+    let Some(row) = active.next() else { return Ok(None); };
+    let Some(Value::Binary(bytes)) = row.columns.get(UNIT) else { return Err(BindingRowError); };
+    let unit = BoundUnit::from_bytes(bytes).ok_or(BindingRowError)?;
+    if active.next().is_some() || row.units.len() != 1 || !row.units.contains(bytes)
+        || point.is_some_and(|point| unit.cell != point.cell)
+    {
+        return Err(BindingRowError);
+    }
+    Ok(Some(unit))
+}
+
+#[derive(Debug)]
+pub struct BindingRowError;
 
 pub fn table() -> TableName {
     TableName::new("sys", "unit_bindings").expect("the binding table has a fixed name")
@@ -108,10 +121,10 @@ impl SubjectScan {
     }
 }
 
-/// The ordered owner's observation, with minting entropy only for a vacancy.
+/// The ordered owner's observation of this point and the exact proposed unit.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BindingEvidence {
-    Vacant { point: BindingPoint, nonce: [u8; 16] },
+    Vacant { point: BindingPoint },
     Live { point: BindingPoint, unit: BoundUnit },
     Freezing,
     Closed,
@@ -120,19 +133,18 @@ pub enum BindingEvidence {
 impl BindingEvidence {
     pub fn point(self) -> Option<BindingPoint> {
         match self {
-            Self::Vacant { point, .. } | Self::Live { point, .. } => Some(point),
+            Self::Vacant { point } | Self::Live { point, .. } => Some(point),
             Self::Freezing | Self::Closed => None,
         }
     }
 
     pub fn decide(self, intent: BindingIntent, issued: Option<BoundUnit>) -> Result<BindingDecision, BindingRefusal> {
         match self {
-            Self::Vacant { point, nonce } => {
+            Self::Vacant { point } => {
                 let state = issued.map_or(BindingState::Vacant, BindingState::Live);
-                point.decide(intent, state, || nonce)
+                point.decide(intent, state)
             }
-            Self::Live { point, unit } =>
-                point.decide(intent, BindingState::Live(unit), || unreachable!("a live binding does not mint")),
+            Self::Live { point, unit } => point.decide(intent, BindingState::Live(unit)),
             Self::Freezing => Err(BindingRefusal::Park),
             Self::Closed => Err(BindingRefusal::Closed),
         }
@@ -146,40 +158,46 @@ pub struct BindingPoint {
     pub subject: Digest,
 }
 
-/// The request names a subject or requires one particular incarnation of it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// The exact unit the writer sealed under, with or without permission to create it.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize)]
 pub enum BindingIntent {
-    ResolveOrCreate,
-    Existing(UnitDigest),
+    Propose(BoundUnit),
+    Existing(BoundUnit),
+}
+
+impl BindingIntent {
+    pub fn unit(self) -> BoundUnit {
+        match self { Self::Propose(unit) | Self::Existing(unit) => unit }
+    }
+
+    pub fn from_unit(unit: BoundUnit, must_exist: bool) -> Self {
+        if must_exist { Self::Existing(unit) } else { Self::Propose(unit) }
+    }
 }
 
 /// An opaque unit for one incarnation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
 pub struct BoundUnit {
     cell: u64,
-    incarnation: Digest,
+    random: [u8; 16],
 }
 
 impl BoundUnit {
-    const DOMAIN: &[u8] = b"rtdb.binding-unit.v1\0";
+    const DOMAIN: &'static [u8; 8] = b"RTDBIND1";
 
-    fn mint(point: BindingPoint, nonce: [u8; 16]) -> Self {
-        let incarnation = Sha256::new_with_prefix(Self::DOMAIN)
-            .chain_update(point.cell.to_be_bytes())
-            .chain_update(point.subject)
-            .chain_update(nonce)
-            .finalize().into();
-        Self { cell: point.cell, incarnation }
+    /// The caller supplies fresh CSPRNG bytes for a new incarnation and keeps the full unit on retry.
+    pub fn new(cell: u64, random: [u8; 16]) -> Self {
+        Self { cell, random }
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         let cell = u64::from_be_bytes(*bytes.first_chunk::<8>()?);
-        let incarnation = bytes[8..].strip_prefix(Self::DOMAIN)?.try_into().ok()?;
-        Some(Self { cell, incarnation })
+        let random = bytes[8..].strip_prefix(Self::DOMAIN)?.try_into().ok()?;
+        Some(Self { cell, random })
     }
 
     pub fn bytes(self) -> Vec<u8> {
-        [self.cell.to_be_bytes().as_slice(), Self::DOMAIN, &self.incarnation].concat()
+        [self.cell.to_be_bytes().as_slice(), Self::DOMAIN, &self.random].concat()
     }
 
     pub fn anchor(self) -> UnitAnchorKey {
@@ -200,6 +218,7 @@ pub enum BindingState {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BindingRefusal {
     Closed,
+    Conflict { current: BoundUnit },
     WrongCell,
     Park,
 }
@@ -229,18 +248,17 @@ pub struct CarrierBinding {
 }
 
 impl BindingPoint {
-    /// The nonce belongs to the deciding append and does not occur in the request.
-    pub fn decide(self, intent: BindingIntent, state: BindingState, nonce: impl FnOnce() -> [u8; 16])
-        -> Result<BindingDecision, BindingRefusal>
-    {
+    pub fn decide(self, intent: BindingIntent, state: BindingState) -> Result<BindingDecision, BindingRefusal> {
+        let proposed = intent.unit();
         match (intent, state) {
             (_, BindingState::Freezing) => Err(BindingRefusal::Park),
+            (_, BindingState::Closed) => Err(BindingRefusal::Closed),
+            _ if proposed.cell != self.cell => Err(BindingRefusal::WrongCell),
             (_, BindingState::Live(unit)) if unit.cell != self.cell => Err(BindingRefusal::WrongCell),
-            (BindingIntent::ResolveOrCreate, BindingState::Live(unit)) => Ok(BindingDecision::Existing(unit)),
-            (BindingIntent::Existing(expected), BindingState::Live(unit)) if unit.anchor().digest() == expected =>
-                Ok(BindingDecision::Existing(unit)),
-            (BindingIntent::ResolveOrCreate, BindingState::Vacant) => Ok(BindingDecision::Create(BoundUnit::mint(self, nonce()))),
-            (_, BindingState::Closed) | (BindingIntent::Existing(_), _) => Err(BindingRefusal::Closed),
+            (_, BindingState::Live(unit)) if unit == proposed => Ok(BindingDecision::Existing(unit)),
+            (_, BindingState::Live(current)) => Err(BindingRefusal::Conflict { current }),
+            (BindingIntent::Propose(unit), BindingState::Vacant) => Ok(BindingDecision::Create(unit)),
+            (BindingIntent::Existing(_), BindingState::Vacant) => Err(BindingRefusal::Closed),
         }
     }
 }
@@ -254,21 +272,24 @@ mod tests {
 
     #[test]
     fn a_binding_point_distinguishes_logical_keys_at_the_same_cell() {
-        let first = BindingRef { place: b"first".to_vec(), subject: [3; 32], expected: None };
+        let unit = BoundUnit::new(POINT.cell, [1; 16]);
+        let first = BindingRef { place: b"first".to_vec(), subject: [3; 32], intent: BindingIntent::Propose(unit) };
         let second = BindingRef { place: b"second".to_vec(), ..first.clone() };
         assert_ne!(first.point(POINT.cell), second.point(POINT.cell));
-        let exact = BindingRef { expected: Some([4; 32]), ..first.clone() };
+        let exact = BindingRef { intent: BindingIntent::Existing(unit), ..first.clone() };
         assert_eq!(first.point(POINT.cell), exact.point(POINT.cell));
     }
 
     #[test]
-    fn resolve_or_create_reuses_the_committed_incarnation_on_retry() {
-        let Ok(BindingDecision::Create(unit)) = POINT.decide(BindingIntent::ResolveOrCreate, BindingState::Vacant, || [3; 16])
-            else { panic!("first decision creates") };
-        assert_eq!(POINT.decide(BindingIntent::ResolveOrCreate, BindingState::Live(unit), || panic!("already bound")),
+    fn proposals_create_exact_bytes_and_live_retries_cannot_change_them() {
+        let unit = BoundUnit::new(POINT.cell, [3; 16]);
+        assert_eq!(POINT.decide(BindingIntent::Propose(unit), BindingState::Vacant),
+            Ok(BindingDecision::Create(unit)));
+        assert_eq!(POINT.decide(BindingIntent::Propose(unit), BindingState::Live(unit)),
             Ok(BindingDecision::Existing(unit)));
-        assert_eq!(POINT.decide(BindingIntent::Existing(unit.anchor().digest()), BindingState::Live(unit), || panic!("already bound")),
-            Ok(BindingDecision::Existing(unit)));
+        let competitor = BoundUnit::new(POINT.cell, [4; 16]);
+        assert_eq!(POINT.decide(BindingIntent::Propose(competitor), BindingState::Live(unit)),
+            Err(BindingRefusal::Conflict { current: unit }));
         assert_eq!(BoundUnit::from_bytes(&unit.bytes()), Some(unit));
         assert_eq!(unit.anchor().cell(), unit_anchor_cell(&unit.bytes()).unwrap());
         assert_eq!(unit.anchor(), UnitAnchorKey::of(&unit.bytes()).unwrap());
@@ -276,19 +297,17 @@ mod tests {
     }
 
     #[test]
-    fn an_erased_incarnation_cannot_be_bound_after_retirement_or_recreation() {
-        let old = BoundUnit::mint(POINT, [1; 16]);
-        let existing = BindingIntent::Existing(old.anchor().digest());
-        let Ok(BindingDecision::Create(successor)) = POINT.decide(BindingIntent::ResolveOrCreate, BindingState::Vacant, || [2; 16])
-            else { panic!("a vacant subject can have a new incarnation") };
-        assert_ne!(old, successor);
-        for state in [BindingState::Closed, BindingState::Vacant, BindingState::Live(successor)] {
-            assert_eq!(POINT.decide(existing, state, || panic!("a use cannot mint")), Err(BindingRefusal::Closed));
-        }
-        assert_eq!(POINT.decide(BindingIntent::ResolveOrCreate, BindingState::Closed, || panic!("still closed")),
+    fn a_closed_proposal_and_a_missing_required_binding_cannot_create() {
+        let old = BoundUnit::new(POINT.cell, [1; 16]);
+        assert_eq!(POINT.decide(BindingIntent::Propose(old), BindingState::Closed),
             Err(BindingRefusal::Closed));
+        assert_eq!(POINT.decide(BindingIntent::Existing(old), BindingState::Vacant),
+            Err(BindingRefusal::Closed));
+        let successor = BoundUnit::new(POINT.cell, [2; 16]);
+        assert_eq!(POINT.decide(BindingIntent::Propose(successor), BindingState::Vacant),
+            Ok(BindingDecision::Create(successor)));
         let other_cell = BindingPoint { cell: POINT.cell + 1, ..POINT };
-        assert_eq!(other_cell.decide(BindingIntent::ResolveOrCreate, BindingState::Live(successor), || panic!("wrong owner")),
+        assert_eq!(other_cell.decide(BindingIntent::Propose(successor), BindingState::Vacant),
             Err(BindingRefusal::WrongCell));
     }
 
@@ -298,8 +317,8 @@ mod tests {
 
         let subject = [3; 32];
         let binding = |place: &[u8], subject, random, issued| {
-            BindingRef { place: place.to_vec(), subject, expected: None }
-                .live_row(BoundUnit::mint(POINT, [random; 16]), issued)
+            let unit = BoundUnit::new(POINT.cell, [random; 16]);
+            BindingRef { place: place.to_vec(), subject, intent: BindingIntent::Propose(unit) }.live_row(unit, issued)
         };
         let first = binding(b"held\0a", subject, 1, 7);
         let second = binding(b"held\0b", subject, 2, 6);

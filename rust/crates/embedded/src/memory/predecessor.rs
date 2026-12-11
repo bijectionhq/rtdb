@@ -137,6 +137,24 @@ impl ErasedUnits for PredecessorView<'_> {
 impl Predecessor for PredecessorView<'_> {
     fn arm_observations_loaded(&self, branch: rtdb_typed::submit::Branch) -> bool { self.observed_arm == Some(branch) }
 
+    fn unit_binding(
+        &self, binding: &rtdb_typed::erase::binding::BindingRef, _: &rtdb_typed::submit::Key,
+    ) -> Result<rtdb_typed::erase::binding::BindingEvidence, Refusal> {
+        use rtdb_typed::erase::binding::{self, BindingEvidence};
+
+        let proposed = binding.intent.unit();
+        let point = binding.point(self.db.binding_cell(&binding.place, &binding.subject));
+        if proposed.anchor().cell_number() == point.cell && self.erased.contains(&proposed.anchor().digest()) {
+            return Ok(BindingEvidence::Closed);
+        }
+        let rows = self.versions(&binding::table(), &binding.key())?;
+        let time = self.db.state.time.unwrap_or(Timestamp::MIN).0;
+        match binding::stored_unit(&rows, time, Some(point)).map_err(|_| Refusal::EvidenceUnavailable)? {
+            Some(unit) => Ok(BindingEvidence::Live { point, unit }),
+            None => Ok(BindingEvidence::Vacant { point }),
+        }
+    }
+
     fn global_generation(&self, record: &rtdb_typed::submit::GlobalRef) -> Option<Version> {
         use rtdb_typed::submit::GlobalRef;
         match record {

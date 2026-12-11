@@ -61,7 +61,16 @@ impl PreparedBatch {
         if position < self.position { return None; }
         self.predecessor.cut.through = Version(position.0 - 1);
         self.position = position;
-        if let BatchOutcome::Writes { row_deadlines, .. } = &mut self.outcome {
+        if let BatchOutcome::Writes { writes, row_deadlines, .. } = &mut self.outcome {
+            use crate::erase::binding;
+
+            let binding_table = binding::table();
+            for write in writes {
+                if let Write::Put { table, row } = write && *table == binding_table {
+                    let issued = i64::try_from(position.0).ok()?;
+                    *row.columns.get_mut(binding::ISSUED)? = Value::Int64(issued);
+                }
+            }
             for edit in row_deadlines {
                 if let Some(armed) = &mut edit.armed {
                     armed.event_id = deadline_event(&self.fingerprint, self.time, position, edit.mutation_ordinal);
@@ -894,9 +903,10 @@ fn bind_carrier(
         }
         let evidence = overlay.view.view.unit_binding(binding, &carrier_key)?;
         let key = binding.key();
-        let decision = evidence.decide(binding.intent(), issued.get(&key).copied()).map_err(|refusal| match refusal {
+        let decision = evidence.decide(binding.intent, issued.get(&key).copied()).map_err(|refusal| match refusal {
             BindingRefusal::Closed => Refusal::BindingClosed { mutation },
-            BindingRefusal::WrongCell => Refusal::EvidenceUnavailable,
+            BindingRefusal::Conflict { current } => Refusal::BindingConflict { mutation, current },
+            BindingRefusal::WrongCell => invalid(),
             BindingRefusal::Park => Refusal::BindingParked,
         })?;
         let unit = match decision {

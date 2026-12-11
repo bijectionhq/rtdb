@@ -235,6 +235,11 @@ fn cause(reason: Reason) -> Result<Refusal> {
             unit: reason.unit.to_vec(),
         },
         Reason::BindingClosed(reason) => Refusal::BindingClosed { mutation: ordinal(reason.mutation_ordinal)? },
+        Reason::BindingConflict(reason) => Refusal::BindingConflict {
+            mutation: ordinal(reason.mutation_ordinal)?,
+            current: rtdb_typed::erase::binding::BoundUnit::from_bytes(&reason.current_unit)
+                .ok_or("invalid current binding unit")?,
+        },
         Reason::LogRegressed(reason) => {
             let head = reason.head.ok_or("regression lacks head")?;
             Refusal::HistoryRegressed {

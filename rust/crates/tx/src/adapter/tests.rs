@@ -53,9 +53,9 @@ fn head() -> Head {
 
 impl Predecessor for View {
     fn unit_binding(&self, binding: &rtdb_typed::erase::binding::BindingRef, _: &rtdb_typed::submit::Key)
-        -> Result<&rtdb_typed::erase::binding::BindingEvidence, Refusal>
+        -> Result<rtdb_typed::erase::binding::BindingEvidence, Refusal>
     {
-        self.bindings.get(&binding.key()).ok_or(Refusal::EvidenceUnavailable)
+        self.bindings.get(&binding.key()).copied().ok_or(Refusal::EvidenceUnavailable)
     }
 
     fn escrow_incarnation(&self) -> Option<[u8; 32]> { Some([9; 32]) }
@@ -1103,15 +1103,16 @@ fn decide_with(view: &impl Predecessor, submit: &Submit) -> Result<Resolution, R
 
 #[test]
 fn ordered_binding_blindly_attaches_one_incarnation_and_preserves_generation_units() {
-    use rtdb_typed::erase::binding::{self, BindingDecision, BindingEvidence, BindingRef, BoundUnit};
+    use rtdb_typed::erase::binding::{self, BindingDecision, BindingEvidence, BindingIntent, BindingRef, BoundUnit};
     use rtdb_value::{labels::{ReaderScope, WriteLabels}, unit_digest::GenerationUnit};
 
-    let binding = BindingRef { place: b"singleton".to_vec(), subject: [42; 32], expected: None };
+    let binding = BindingRef { place: b"singleton".to_vec(), subject: [42; 32],
+        intent: BindingIntent::Propose(BoundUnit::new(54, [19; 16])) };
     let mut view = defined();
     view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
     view.label_columns.insert(binding::table(), "_place".into());
     let point = binding.point(54);
-    view.bindings.insert(binding.key(), BindingEvidence::Vacant { point, nonce: [19; 16] });
+    view.bindings.insert(binding.key(), BindingEvidence::Vacant { point });
     let scope = ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([binding.place.clone()].into()));
     let generation = GenerationUnit { protection: [8; 32], generation: 7 }.to_unit();
     let bound_put = |id: &[u8], binding: BindingRef| {
@@ -1133,6 +1134,7 @@ fn ordered_binding_blindly_attaches_one_incarnation_and_preserves_generation_uni
     assert_eq!(second.units, first.units);
 
     let unit = BoundUnit::from_bytes(bytes).unwrap();
+    assert_eq!(unit, binding.intent.unit());
     assert_eq!(bindings.len(), 2);
     assert_eq!(bindings[0].point, point);
     assert_eq!(bindings[0].carrier.bytes.as_ref(), first.key().as_slice());
@@ -1140,20 +1142,23 @@ fn ordered_binding_blindly_attaches_one_incarnation_and_preserves_generation_uni
     assert_eq!(bindings[1].point, point);
     assert_eq!(bindings[1].carrier.bytes.as_ref(), second.key().as_slice());
     assert_eq!(bindings[1].decision, BindingDecision::Existing(unit));
-    let exact = BindingRef { expected: Some(unit.anchor().digest().0), ..binding.clone() };
+    let reserved = batch.clone().at_log_position(Version(10)).unwrap();
+    assert!(matches!(reserved.outcome(), BatchOutcome::Writes { writes, .. }
+        if matches!(&writes[0], Write::Put { row, .. } if row.columns[binding::ISSUED] == Value::Int64(10))));
+    let exact = BindingRef { intent: BindingIntent::Existing(unit), ..binding.clone() };
     let retry = submit(vec![bound_put(b"c", exact)]);
     view.bindings.insert(binding.key(), BindingEvidence::Live { point, unit });
     let Resolution::Append(batch) = judge(&view, &retry).unwrap() else { panic!("expected attached incumbent") };
     let BatchOutcome::Writes { writes, .. } = batch.outcome() else { panic!("expected writes") };
     assert!(matches!(writes.as_slice(), [Write::Put { table: carrier, row }] if *carrier == table() && row.units.contains(bytes)));
 
-    view.bindings.insert(binding.key(), BindingEvidence::Vacant { point, nonce: [20; 16] });
+    view.bindings.insert(binding.key(), BindingEvidence::Vacant { point });
     assert_eq!(judge(&view, &retry).unwrap_err(), Refusal::BindingClosed { mutation: 0 });
 }
 
 #[test]
 fn ordered_binding_does_not_read_an_unused_arm() {
-    use rtdb_typed::erase::binding::{self, BindingRef};
+    use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
     let mut view = defined();
     view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
     view.label_columns.insert(binding::table(), "_place".into());
@@ -1162,7 +1167,7 @@ fn ordered_binding_does_not_read_an_unused_arm() {
     request.alternative = Some(Alternative {
         condition: Condition::Guards(AssertionGroup::new(vec![Guard::Absent { predicate: owner_is("absent") }]).unwrap()),
         on_false: vec![Mutation::PutBound { table, row, bindings: vec![BindingRef {
-            place: b"unread".to_vec(), subject: [42; 32], expected: None,
+            place: b"unread".to_vec(), subject: [42; 32], intent: BindingIntent::Propose(BoundUnit::new(54, [3; 16])),
         }] }],
     });
     let Resolution::Append(batch) = decide_with(&view, &request).unwrap() else { panic!("expected selected put") };
@@ -1171,14 +1176,14 @@ fn ordered_binding_does_not_read_an_unused_arm() {
 
 #[test]
 fn ordered_binding_parks_both_blind_intents_until_the_incumbent_settles() {
-    use rtdb_typed::erase::binding::{self, BindingDecision, BindingEvidence, BindingRef, BindingState};
+    use rtdb_typed::erase::binding::{self, BindingEvidence, BindingIntent, BindingRef, BoundUnit};
     use rtdb_value::labels::{ReaderScope, WriteLabels};
 
-    let binding = BindingRef { place: b"singleton".to_vec(), subject: [42; 32], expected: None };
+    let binding = BindingRef { place: b"singleton".to_vec(), subject: [42; 32],
+        intent: BindingIntent::Propose(BoundUnit::new(54, [19; 16])) };
     let point = binding.point(54);
-    let BindingDecision::Create(old) = point.decide(binding.intent(), BindingState::Vacant, || [3; 16]).unwrap()
-        else { panic!("a vacant binding creates"); };
-    let exact = BindingRef { expected: Some(old.anchor().digest().0), ..binding.clone() };
+    let old = BoundUnit::new(54, [3; 16]);
+    let exact = BindingRef { intent: BindingIntent::Existing(old), ..binding.clone() };
     let scope = ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([binding.place.clone()].into()));
     let mut view = defined();
     view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
@@ -1206,10 +1211,10 @@ fn ordered_binding_parks_both_blind_intents_until_the_incumbent_settles() {
     assert_eq!(judge(&view, &conditional).unwrap_err(), Refusal::BindingParked);
 
     view.bindings.insert(binding.key(), BindingEvidence::Live { point, unit: old });
-    assert!(matches!(judge(&view, &resolve), Ok(Resolution::Append(_))));
+    assert_eq!(judge(&view, &resolve).unwrap_err(), Refusal::BindingConflict { mutation: 0, current: old });
     assert!(matches!(judge(&view, &existing), Ok(Resolution::Append(_))));
 
-    view.bindings.insert(binding.key(), BindingEvidence::Vacant { point, nonce: [4; 16] });
+    view.bindings.insert(binding.key(), BindingEvidence::Vacant { point });
     assert_eq!(judge(&view, &existing).unwrap_err(), Refusal::BindingClosed { mutation: 0 });
     let Resolution::Append(batch) = judge(&view, &resolve).unwrap() else { panic!("settled vacancy creates"); };
     assert!(matches!(batch.outcome(), BatchOutcome::Writes { writes, .. }

@@ -460,10 +460,9 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         &mut self, binding: &rtdb_typed::erase::binding::BindingRef, carrier: &adapter::Key,
         locator: &crate::typed::placer::Locator, position: u64, time: Timestamp,
         deciding_owner: Option<rtdb_format::log_record::shard::ShardId>,
-        nonces: &super::BindingNonces,
     ) -> Result<()> {
         use rtdb_format::log_record::shard::ShardId;
-        use rtdb_typed::erase::binding::{self, BindingDecision, BindingEvidence, BindingIntent, BindingState};
+        use rtdb_typed::erase::binding::{self, BindingEvidence, BindingState};
         use rtdb_value::{cell::Cell, error::{Kind, UnsupportedKind}};
 
         let table = binding::table();
@@ -472,15 +471,26 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         let Cell::At(cell) = locator.cell(&table_ref, &key) else { return Err(invalid_record()); };
         let placement = self.view.meta().shard_placement();
         let point = binding.point(cell);
+        let proposed = binding.intent.unit();
         let carrier_cell = locator.cell(&carrier.table, &carrier.bytes);
         if self.view.meta().table(&carrier.table).is_some()
             && let Some(local) = deciding_owner
             && placement.owner_at(carrier_cell, position.saturating_sub(1))?.shard == local
             && let Some(unit) = placement.unit_scopes().binding_at(&point, carrier_cell.place())
+            && unit == proposed
             && !self.view.head.snapshot().lineage_erasures().closes(&unit.anchor().digest().0)
         {
-            self.erased.insert(unit.bytes(), false);
-            self.bindings.insert((binding.clone(), carrier.clone()), BindingEvidence::Live { point, unit });
+            let evidence = if placement.owner_at(Cell::At(cell), position.saturating_sub(1))?.shard == local {
+                match binding_unit_state(self.view, unit)? {
+                    BindingUnitStatus::Open => BindingEvidence::Live { point, unit },
+                    BindingUnitStatus::Freezing => BindingEvidence::Freezing,
+                    BindingUnitStatus::Closed => BindingEvidence::Closed,
+                }
+            } else {
+                BindingEvidence::Live { point, unit }
+            };
+            if matches!(evidence, BindingEvidence::Live { .. }) { self.erased.insert(unit.bytes(), false); }
+            self.bindings.insert((binding.clone(), carrier.clone()), evidence);
             return Ok(());
         }
         let unsupported = || Anomaly::from_code(Kind::Unsupported(UnsupportedKind::Unsupported).code(),
@@ -492,23 +502,27 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
 
         let def = self.definitions.get(&table).ok_or_else(invalid_record)?;
         let rows = entity_rows(self.view, def, &key)?;
-        let state = unit_binding_state(self.view, &rows, time, Some(cell))?;
-        let evidence = match state {
-            BindingState::Vacant if binding.expected.is_some() => BindingEvidence::Closed,
-            BindingState::Vacant => {
-                let nonce = nonces.at(position, &key)?;
-                let Ok(BindingDecision::Create(unit)) = point.decide(BindingIntent::ResolveOrCreate, BindingState::Vacant, || nonce)
-                    else { return Err(invalid_record()); };
-                self.erased.insert(unit.bytes(), false);
-                BindingEvidence::Vacant { point, nonce }
-            }
-            BindingState::Live(unit) => {
-                self.erased.insert(unit.bytes(), false);
-                BindingEvidence::Live { point, unit }
-            }
+        let state = unit_binding_state(self.view, &rows, time, Some(point))?;
+        let current = match state {
+            BindingState::Vacant => BindingEvidence::Vacant { point },
+            BindingState::Live(unit) => BindingEvidence::Live { point, unit },
             BindingState::Freezing => BindingEvidence::Freezing,
-            BindingState::Closed => return Err(invalid_record()),
+            BindingState::Closed => BindingEvidence::Closed,
         };
+        let evidence = if matches!(state, BindingState::Vacant | BindingState::Live(_))
+            && proposed.anchor().cell_number() == cell && state != BindingState::Live(proposed)
+        {
+            match binding_unit_state(self.view, proposed)? {
+                BindingUnitStatus::Open => current,
+                BindingUnitStatus::Freezing => BindingEvidence::Freezing,
+                BindingUnitStatus::Closed => BindingEvidence::Closed,
+            }
+        } else {
+            current
+        };
+        if matches!(evidence, BindingEvidence::Live { .. } | BindingEvidence::Vacant { .. }) {
+            self.erased.insert(proposed.bytes(), false);
+        }
         let rows = if state == BindingState::Vacant { Vec::new() } else { rows };
         self.rows.insert((table, key), rows);
         self.bindings.insert((binding.clone(), carrier.clone()), evidence);
@@ -632,10 +646,10 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     fn arm_observations_loaded(&self, branch: adapter::Branch) -> bool { self.observed_arm == Some(branch) }
 
     fn unit_binding(&self, binding: &rtdb_typed::erase::binding::BindingRef, carrier: &adapter::Key)
-        -> std::result::Result<&rtdb_typed::erase::binding::BindingEvidence, Refusal>
+        -> std::result::Result<rtdb_typed::erase::binding::BindingEvidence, Refusal>
     {
         let key = (binding.clone(), carrier.clone());
-        self.bindings.get(&key).ok_or(Refusal::BindingUnread { binding: key.0, carrier: key.1 })
+        self.bindings.get(&key).copied().ok_or(Refusal::BindingUnread { binding: key.0, carrier: key.1 })
     }
 
     fn global_generation(&self, record: &rtdb_typed::submit::GlobalRef) -> Option<Version> {
@@ -927,38 +941,47 @@ fn entity_rows(view: &View<'_>, defined: &Defined, id: &[u8]) -> Result<Vec<type
     cells::visible_rows(defined, id, unmasked(view, &table, view.reads.point(&table, iid)?).iter())
 }
 
-fn unit_binding_state(view: &View<'_>, rows: &[typed::Row], time: Timestamp, cell: Option<u64>)
+fn unit_binding_state(view: &View<'_>, rows: &[typed::Row], time: Timestamp, point: Option<rtdb_typed::erase::binding::BindingPoint>)
     -> Result<rtdb_typed::erase::binding::BindingState>
 {
-    use rtdb_typed::erase::binding::{self, BindingState, BoundUnit};
+    use rtdb_typed::erase::binding::{BindingState, stored_unit};
+    let Some(unit) = stored_unit(rows, time.0, point).map_err(|_| invalid_record())? else { return Ok(BindingState::Vacant); };
+    match binding_unit_state(view, unit)? {
+        BindingUnitStatus::Closed => Ok(BindingState::Vacant),
+        BindingUnitStatus::Freezing => Ok(BindingState::Freezing),
+        BindingUnitStatus::Open => Ok(BindingState::Live(unit)),
+    }
+}
 
-    let mut active = rows.iter().filter(|row| row.valid.contains(time.0));
-    let Some(row) = active.next() else { return Ok(BindingState::Vacant); };
-    let Some(typed::Value::Binary(bytes)) = row.columns.get(binding::UNIT) else { return Err(invalid_record()); };
-    let unit = BoundUnit::from_bytes(bytes).ok_or_else(invalid_record)?;
-    if active.next().is_some() || row.units.len() != 1 || !row.units.contains(bytes)
-        || cell.is_some_and(|cell| unit.anchor().cell_number() != cell)
-    {
-        return Err(invalid_record());
+enum BindingUnitStatus { Open, Freezing, Closed }
+
+fn binding_unit_state(view: &View<'_>, unit: rtdb_typed::erase::binding::BoundUnit) -> Result<BindingUnitStatus> {
+    let placement = view.meta().shard_placement();
+    if placement.registers_units() {
+        let key = unit.anchor();
+        let digest = key.digest().0;
+        let family = view.head.snapshot().lineage_erasures();
+        if family.closes(&digest) || placement.is_unit_erased(&digest) {
+            return Ok(BindingUnitStatus::Closed);
+        }
+        if let Some(anchor) = view.reads.anchor(&key)? {
+            if anchor.closed.is_some() { return Ok(BindingUnitStatus::Closed); }
+            if anchor.erasing.is_some() { return Ok(BindingUnitStatus::Freezing); }
+        }
+    } else if erased_unit(view, &unit.bytes())? {
+        return Ok(BindingUnitStatus::Closed);
     }
-    if erased_unit(view, bytes)? {
-        return Ok(BindingState::Vacant);
-    }
-    if view.meta().shard_placement().registers_units() && let Some(anchor) = view.reads.anchor(&unit.anchor())? {
-        if anchor.closed.is_some() { return Ok(BindingState::Vacant); }
-        if anchor.erasing.is_some() { return Ok(BindingState::Freezing); }
-    }
-    Ok(BindingState::Live(unit))
+    Ok(BindingUnitStatus::Open)
 }
 
 pub(super) fn require_vacant_unit_binding(view: &View<'_>, id: &EntityId, time: Timestamp) -> Result<()> {
     let EntityId::Binary(key) = id else { return Err(invalid_record()); };
     use rtdb_typed::erase::binding::BindingState;
     let def = Defined::fresh(rtdb_typed::erase::binding::definition());
-    if unit_binding_state(view, &entity_rows(view, &def, key)?, time, None)? != BindingState::Vacant {
-        return Err(Anomaly::from_code(crate::errors::ALREADY_PRESENT, "The binding point already has a live incarnation"));
+    match unit_binding_state(view, &entity_rows(view, &def, key)?, time, None)? {
+        BindingState::Vacant => Ok(()),
+        BindingState::Freezing | BindingState::Closed | BindingState::Live(_) => Err(crate::errors::binding_replan()),
     }
-    Ok(())
 }
 
 fn expired_put(key: &[u8], event: &StoredEvent, at: Timestamp) -> Result<Option<ExpiredEvent>> {
@@ -1407,7 +1430,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             }
             Err(Refusal::BindingUnread { binding, carrier }) =>
                 predecessor.read_unit_binding(&binding, &carrier, &binding_locator, position, assigned.ok_or_else(invalid_record)?,
-                    single_shard, &adapter.binding_nonces)?,
+                    single_shard)?,
             Err(Refusal::BoundUnread { keys }) => {
                 if !predecessor.read_bound_rows(view, keys, folding)? {
                     return Err(Anomaly::from_code(crate::errors::BOUND_ELSEWHERE, "A spend of an escrowed bound needs a row another shard holds"));
@@ -2121,7 +2144,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
 }
 
 fn check_binding_writes(ops: &[adapter::Mutation], writes: &[adapter::Write], effects: &[Effect], position: Version) -> Result<()> {
-    use rtdb_typed::erase::binding::{self, BoundUnit};
+    use rtdb_typed::erase::binding::{self, BindingDecision, BoundUnit};
     let table = binding::table();
     let mut created = BTreeMap::new();
     for write in writes {
@@ -2132,7 +2155,8 @@ fn check_binding_writes(ops: &[adapter::Mutation], writes: &[adapter::Write], ef
         let key = row.key();
         let named = ops.iter().find_map(|op| match op {
             adapter::Mutation::PutBound { bindings, .. } =>
-                bindings.iter().find(|binding| binding.expected.is_none() && binding.key() == key),
+                bindings.iter().find(|binding| matches!(binding.intent, binding::BindingIntent::Propose(proposed) if proposed == unit)
+                    && binding.key() == key),
             _ => None,
         }).ok_or_else(invalid_record)?;
         let position = i64::try_from(position.0).map_err(|_| invalid_record())?;
@@ -2157,21 +2181,31 @@ fn check_binding_writes(ops: &[adapter::Mutation], writes: &[adapter::Write], ef
         let key = rtdb_value::place::row_key(&row.place, &row.id);
         let has_attachment = writes.iter().any(|write| match write {
             adapter::Write::Put { table: target, row: applied } if target == table && applied.key() == key => {
-                let units: Vec<_> = applied.units.iter().filter_map(|bytes| BoundUnit::from_bytes(bytes)).collect();
                 let effect_has_units = effects.iter().any(|effect| match effect {
                     Effect::Put { table: target, cells, .. } if *target == table.table_ref()
                         && matches!(cells.get("_id"), Some(Value::Binary(id)) if *id == key) =>
                             erased_units::row_units(cells.get(typed::UNITS)).into_iter().eq(applied.units.iter().cloned()),
                     _ => false,
                 });
-                effect_has_units && !units.is_empty() && bindings.iter().all(|binding| {
-                    let expected = binding.expected.or_else(|| created.get(&binding.key()).map(|unit| unit.anchor().digest().0));
-                    expected.is_none_or(|expected| units.iter().any(|unit| unit.anchor().digest().0 == expected))
-                })
+                let expected: BTreeSet<_> = row.units.iter().cloned()
+                    .chain(bindings.iter().map(|binding| binding.intent.unit().bytes())).collect();
+                effect_has_units && !bindings.is_empty() && applied.units == expected
             }
             _ => false,
         });
         if !has_attachment { return Err(invalid_record()); }
+    }
+    for effect in effects {
+        let Effect::BindingPremise { point, decision, .. } = effect else { continue; };
+        let unit = decision.unit();
+        let named = ops.iter().any(|op| match op {
+            adapter::Mutation::PutBound { bindings, .. } => bindings.iter().any(|binding| {
+                binding.point(unit.anchor().cell_number()) == *point && binding.intent.unit() == unit
+                    && (!matches!(decision, BindingDecision::Create(_)) || created.get(&binding.key()) == Some(&unit))
+            }),
+            _ => false,
+        });
+        if !named { return Err(invalid_record()); }
     }
     Ok(())
 }

@@ -498,7 +498,7 @@ pub fn binding_refs(
     bindings: &[proto::UnitBindingRef],
 ) -> Result<Vec<rtdb_typed::erase::binding::BindingRef>, Status> {
     use rtdb_typed::{
-        erase::binding::BindingRef,
+        erase::binding::{BindingIntent, BindingRef, BoundUnit},
         model::{MAX_KEY_BYTES, MAX_ROW_UNITS},
     };
     let invalid = || invalid_request_status("invalid ordered unit binding");
@@ -514,12 +514,10 @@ pub fn binding_refs(
             Ok(BindingRef {
                 place: binding.place.to_vec(),
                 subject: binding.subject.as_ref().try_into().map_err(|_| invalid())?,
-                expected: binding
-                    .expected_unit_digest
-                    .as_ref()
-                    .map(|unit| unit.as_ref().try_into())
-                    .transpose()
-                    .map_err(|_| invalid())?,
+                intent: BindingIntent::from_unit(
+                    BoundUnit::from_bytes(&binding.proposed_unit).ok_or_else(invalid)?,
+                    binding.must_exist,
+                ),
             })
         })
         .collect()

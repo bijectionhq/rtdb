@@ -198,7 +198,6 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
         adapter: Some(AdapterSubmission { principal: [6; 32], span: None, visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
-            binding_nonces: Default::default(),
             fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
             work: None,
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
@@ -211,17 +210,6 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         } }),
         request_digest: None, request_memory: None, anchor: Place::Home,
     }
-}
-
-#[test]
-fn ordered_binding_nonces_are_stable_across_read_rounds_and_fresh_across_appends() {
-    let first = super::BindingNonces::default();
-    let retry = first.clone();
-    let other = super::BindingNonces::default();
-    let nonce = first.at(2, b"binding").unwrap();
-    assert_eq!(retry.at(2, b"binding").unwrap(), nonce);
-    assert_ne!(other.at(2, b"binding").unwrap(), nonce);
-    assert_ne!(first.at(2, b"another binding").unwrap(), nonce);
 }
 
 #[test]

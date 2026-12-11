@@ -522,8 +522,8 @@ message Put {
   repeated GenerationUnit generation_units = 5;
 }
 
-// Attach the live incarnation of each binding to a carrier in the selected arm.
-// The binding owner resolves or creates it at the ordered predecessor.
+// Attach the exact units the carrier was sealed under in the selected arm.
+// Each binding owner judges its proposal at the ordered predecessor.
 message PutBound {
   Put carrier = 1;
   repeated UnitBindingRef bindings = 2;
@@ -532,8 +532,12 @@ message PutBound {
 message UnitBindingRef {
   bytes place = 1;
   bytes subject = 2;  // 32-byte opaque subject at this place.
-  // A 32-byte exact closure digest. Omission permits a fresh incarnation on vacancy.
-  optional bytes expected_unit_digest = 3;
+  reserved 3;
+  reserved "expected_unit_digest";
+  // 32 bytes: big-endian R97 cell, ASCII RTDBIND1, and 16 bytes of minter entropy.
+  bytes proposed_unit = 4;
+  // Require a live match even on vacancy.
+  bool must_exist = 5;
 }
 
 // An exact generation of a caller-assigned protection identity.
@@ -1156,7 +1160,7 @@ message Mutation {
     // Assert a guard at the ordered predecessor only if this arm is selected.
     // Requires typed.arm-observations. It does not choose or change the arm.
     Guard observe = 21;
-    // Requires typed.ordered-unit-bindings.
+    // Requires typed.ordered-unit-binding-proposals.
     PutBound put_bound = 22;
   }
 }
@@ -3619,6 +3623,10 @@ message Refusal {
   message BindingClosed {
     optional uint32 mutation_ordinal = 1;
   }
+  message BindingConflict {
+    optional uint32 mutation_ordinal = 1;
+    bytes current_unit = 2;
+  }
   message EscrowDenied {
     enum Kind {
       KIND_UNSPECIFIED = 0;
@@ -4194,6 +4202,7 @@ message Refusal {
     BindingClosed binding_closed = 120;
     Empty ranked_continuation_stale = 121;
     Empty reservation_disabled = 122;
+    BindingConflict binding_conflict = 123;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

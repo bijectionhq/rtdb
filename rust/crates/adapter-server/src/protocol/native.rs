@@ -314,6 +314,10 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::BindingClosed { mutation } => Reason::BindingClosed(proto::refusal::BindingClosed {
             mutation_ordinal: index(mutation),
         }),
+        tx::Refusal::BindingConflict { mutation, current } => Reason::BindingConflict(proto::refusal::BindingConflict {
+            mutation_ordinal: index(mutation),
+            current_unit: current.bytes().into(),
+        }),
         tx::Refusal::IncarnationChanged => Reason::IncarnationChanged(Empty {}),
         tx::Refusal::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
         tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable | tx::Refusal::BoundUnread { .. } | tx::Refusal::UniqueUnread(_)
@@ -774,18 +778,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ordered_binding_wire_requires_exact_digests_and_keeps_closed_opaque() {
+    fn ordered_binding_wire_requires_exact_proposals_and_keeps_closed_opaque() {
+        use rtdb_typed::erase::binding::{BindingIntent, BoundUnit};
+
+        let unit = BoundUnit::new(54, [3; 16]);
         let binding = proto::UnitBindingRef {
             place: b"singleton".as_slice().into(),
             subject: vec![4; 32].into(),
-            expected_unit_digest: Some(vec![5; 32].into()),
+            proposed_unit: unit.bytes().into(),
+            must_exist: true,
         };
         let decoded = binding_refs(std::slice::from_ref(&binding)).unwrap();
         assert_eq!(decoded[0].subject, [4; 32]);
-        assert_eq!(decoded[0].expected, Some([5; 32]));
+        assert_eq!(decoded[0].intent, BindingIntent::Existing(unit));
+        assert!(binding_refs(&[proto::UnitBindingRef { proposed_unit: Default::default(), ..binding.clone() }]).is_err());
         assert!(binding_refs(&[proto::UnitBindingRef { subject: vec![4; 31].into(), ..binding }]).is_err());
         assert_eq!(submit_refusal(DatabaseId([1; 16]), &tx::Refusal::BindingClosed { mutation: 2 }),
             proto::refusal::Reason::BindingClosed(proto::refusal::BindingClosed { mutation_ordinal: Some(2) }));
+        assert_eq!(submit_refusal(DatabaseId([1; 16]), &tx::Refusal::BindingConflict { mutation: 2, current: unit }),
+            proto::refusal::Reason::BindingConflict(proto::refusal::BindingConflict { mutation_ordinal: Some(2), current_unit: unit.bytes().into() }));
     }
 
     #[test]

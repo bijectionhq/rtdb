@@ -53,7 +53,7 @@
         "rust/crates/history/proto/entry.proto": "ae009f5e40a08886d3edf326fe5cea1b80281987af3df71b46d812ee215a9818",
         "rust/crates/history/proto/fork_entry.proto": "ec3e26ca0842c238061a777d0f2ecaea6537e07fc089ac915ccd905c7795bc7a",
         "rust/crates/history/proto/lineage.proto": "1f170431484ab1c7526cbf6be03b92e0c5bfe4a2d94adbc6626028d7e5b7f759",
-        "rust/crates/tx/proto/outcome.proto": "5f439b49b3597903f9d1dd62e91cf35f4916b014a87ffdec461b0dd2f46cf4db"
+        "rust/crates/tx/proto/outcome.proto": "c9158b1a78eda3b8004033d61c8e3fbfca6d39ddae8ac03dd23feffea48abb69"
       },
       "note": "Frozen non-lazy descriptor source closures, including TxBatch through outcome.proto (PO-1)."
     },
@@ -145,7 +145,7 @@
     "rtdb.fold.TextEraseCorrections": "ca3e5f7eb13f623a02ddac581a500b46daf46b586f18c340813ffb02db4de253",
     "rtdb.fold.TextSamplePublished": "5373b075182c575f8dac9a203fa9ac3b86a47bc03b8909894185f682994cec93",
     "rtdb.fold.TextWriteUpdates": "d8300c1a792d68f9e0c24eaf6280604c8809db26f04cb448263e5aadf9b5d14c",
-    "rtdb.fold.TxBatch": "f9e6c834d2dfb0f0b187702f197b3c78662acd4677b28c0ca85b6aa21ea167bf",
+    "rtdb.fold.TxBatch": "abb3e3087dbbbf0fd3408fd58a6942143aefa9cb7867651e59a67cb9479314a3",
     "rtdb.history.Birth": "b481c8f491f12d0b77d8ca1ffb8735858ae537f8a072dcadceeb39271b887011",
     "rtdb.history.Entry": "320c5266cdd30ee27e571752e957a5f45993bea1a153361185489fff5afc38df",
     "rtdb.history.ForkCatalog": "db008146d447c8e7d4eee5a21c58e798e3b6dd92855e25d23ff524a9173bea15",
@@ -158,6 +158,6 @@
   },
   "open_schema_id_comments": {
     "rtdb.fold.RowAddresses": "intended N = 1 format change: 43f70b2064 (R74 keyed lanes), ab6212c87a (A-13 binding verdicts); old IDs refused by 890d30b4a5",
-    "rtdb.fold.TxBatch": "intended N = 1 format change: 43f70b2064 (R74 keyed lanes), ab6212c87a (A-13 binding verdicts); old IDs refused by 890d30b4a5; R74 signed keyed enrollment adds its selector and initial range"
+    "rtdb.fold.TxBatch": "intended N = 1 format change: 43f70b2064 (R74 keyed lanes), ab6212c87a (A-13 binding verdicts); old IDs refused by 890d30b4a5; R74 signed keyed enrollment adds its selector and initial range; Continuation 3 changes the N = 1 PutBound request descriptor to exact minter-proposed units"
   }
 }

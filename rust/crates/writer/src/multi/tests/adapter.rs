@@ -19,7 +19,7 @@ const UNIT: &[u8] = b"unit/subject";
 
 #[tokio::test]
 async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
-    use rtdb_typed::erase::binding::{self, BindingRef, BoundUnit};
+    use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
     use rtdb_value::labels::{ReaderScope, Visibility, WriteLabels};
 
     let cell = Cell::new();
@@ -30,7 +30,15 @@ async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
     }]);
     assert!(matches!(submit(&mut writer, epoch, declare).await.adapter, Some(Evidence::Applied { .. })));
 
-    let binding = BindingRef { place: b"singleton".to_vec(), subject: [42; 32], expected: None };
+    let place = b"singleton".to_vec();
+    let subject = [42; 32];
+    let key = rtdb_value::place::row_key(&place, &subject);
+    let (rtdb_value::cell::Cell::At(binding_cell), _) =
+        rtdb_tx::typed::placer::place_row(&writer.head(), &binding::table(), &key).unwrap()
+        else { panic!("the binding has a numeric cell"); };
+    let old = BoundUnit::new(binding_cell, [1; 16]);
+    let fresh = BoundUnit::new(binding_cell, [2; 16]);
+    let binding = BindingRef { place, subject, intent: BindingIntent::Propose(old) };
     let blind = ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([binding.place.clone()].into()));
     let carrier = |id: &[u8], binding: BindingRef| {
         let adapter::Mutation::Put { table, row } = put_value(id, b"carrier") else { unreachable!() };
@@ -52,16 +60,19 @@ async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
         }).collect::<Vec<_>>().try_into().unwrap();
         BoundUnit::from_bytes(&unit).unwrap()
     };
-    let old = read_unit(stored_rows(&writer).await);
+    assert_eq!(read_unit(stored_rows(&writer).await), old);
+    let different = BindingRef { intent: BindingIntent::Propose(fresh), ..binding.clone() };
+    let conflict = submission(&cell, &writer, 96, vec![], vec![carrier(b"conflict", different.clone())]);
+    let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, conflict, blind.clone()).await.unwrap();
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::BindingConflict { mutation: 0, current: old })));
     let erase = submission(&cell, &writer, 93, vec![], vec![erase_unit(&old.bytes())]);
     assert!(matches!(submit(&mut writer, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    let exact = BindingRef { expected: Some(old.anchor().digest().0), ..binding.clone() };
-    let stale = submission(&cell, &writer, 94, vec![], vec![carrier(b"stale", exact)]);
+    let stale = submission(&cell, &writer, 94, vec![], vec![carrier(b"stale", binding)]);
     let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, stale, blind.clone()).await.unwrap();
     assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::BindingClosed { mutation: 0 })));
-    let next = submission(&cell, &writer, 95, vec![], vec![carrier(b"next", binding)]);
+    let next = submission(&cell, &writer, 95, vec![], vec![carrier(b"next", different)]);
     assert!(matches!(writer.writes().adapter_submit(epoch, PRINCIPAL, next, blind).await.unwrap().adapter, Some(Evidence::Applied { .. })));
-    assert_ne!(read_unit(stored_rows(&writer).await), old);
+    assert_eq!(read_unit(stored_rows(&writer).await), fresh);
 }
 
 /// Every adapter row `database` reads at `cut` with its newest version a put, as (storage key, stored cells).

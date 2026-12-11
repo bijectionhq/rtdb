@@ -1877,7 +1877,7 @@ fn unit_scopes(
             subject: digest(entry.subject, "binding subject")?,
         };
         let unit = entry.unit.as_deref().and_then(BoundUnit::from_bytes)
-            .ok_or_else(|| invalid_snapshot("A binding premise needs a store-minted unit"))?;
+            .ok_or_else(|| invalid_snapshot("A binding premise needs an R97 binding unit"))?;
         let unit_digest = unit.anchor().digest().0;
         if closed.contains_key(&unit_digest)
             || markers.range((unit_digest, Place::Home)..).next().is_none_or(|(digest, _)| *digest != unit_digest)
@@ -2530,10 +2530,8 @@ mod tests {
 
     #[test]
     fn binding_premise_requires_a_marker_and_cannot_reappear_after_closure_retirement() {
-        use rtdb_typed::erase::binding::{BindingDecision, BindingIntent, BindingState};
         let point = BindingPoint { cell: 0x3000_0000_0000_0000, subject: [9; 32] };
-        let BindingDecision::Create(unit) = point.decide(BindingIntent::ResolveOrCreate, BindingState::Vacant, || [3; 16]).unwrap()
-            else { panic!("a vacant point creates"); };
+        let unit = BoundUnit::new(point.cell, [3; 16]);
         let digest = unit.anchor().digest().0;
         let carrier = Place::At([0x40, 0, 0, 0]);
         let prior = ShardPlacement::default();

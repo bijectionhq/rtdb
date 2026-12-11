@@ -53,6 +53,40 @@ fn r97_a_short_unit_leaves_the_embedded_retry_key_available() {
 }
 
 #[test]
+fn embedded_ordered_binding_uses_the_caller_unit_and_refuses_a_closed_proposal() {
+    use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
+    use rtdb_value::labels::WriteLabels;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition(), Mutation::DefineGoverned {
+        def: binding::definition(), visibility: Visibility { column: rtdb_typed::model::PLACE.into() },
+    }]);
+    let place = b"singleton".to_vec();
+    let subject = [7; 32];
+    let cell = db.binding_cell(&place, &subject);
+    let old = BoundUnit::new(cell, [1; 16]);
+    let next = BoundUnit::new(cell, [2; 16]);
+    let scope = ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([place.clone()].into()));
+    let submit = |db: &mut MemoryDatabase, time: u8, unit| {
+        let Mutation::Put { table, mut row } = put(time, "body", b"fixture!") else { unreachable!() };
+        row.units.clear();
+        let binding = BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) };
+        let request = Submit {
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+            guards: vec![], alternative: None, within: None,
+            ops: vec![Mutation::PutBound { table, row, bindings: vec![binding] }],
+        };
+        db.submit(&request, [4; 32], &scope, Timestamp(i64::from(time)))
+    };
+    assert!(matches!(submit(&mut db, 2, old), Ok(Evidence::Applied { .. })));
+    assert!(matches!(submit(&mut db, 3, old), Ok(Evidence::Applied { .. })));
+    assert_eq!(submit(&mut db, 4, next), Err(Refusal::BindingConflict { mutation: 0, current: old }));
+    apply(&mut db, 5, vec![Mutation::Erase(EraseUnits { units: [old.bytes()].into(), permit: [1; 32], hold: None })]);
+    assert_eq!(submit(&mut db, 6, old), Err(Refusal::BindingClosed { mutation: 0 }));
+    assert!(matches!(submit(&mut db, 7, next), Ok(Evidence::Applied { .. })));
+}
+
+#[test]
 fn named_global_generation_mismatch_refuses_before_advancing_the_head() {
     use rtdb_typed::submit::GlobalRef;
 

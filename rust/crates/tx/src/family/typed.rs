@@ -923,7 +923,8 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
             carrier: Some(Put { table: Some(table(put)), row: Some(put_row(row)) }),
             bindings: bindings.iter().map(|binding| proto::mutation::BindingRef {
                 place: Some(binding.place.clone()), subject: Some(binding.subject.to_vec()),
-                expected_unit_digest: binding.expected.map(|unit| unit.to_vec()),
+                proposed_unit: Some(binding.intent.unit().bytes()),
+                must_exist: matches!(binding.intent, rtdb_typed::erase::binding::BindingIntent::Existing(_)).then_some(true),
             }).collect(),
         }),
         Mutation::Delete { table: deleted, place, id } => Kind::Delete(Delete {
@@ -996,13 +997,16 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
         Kind::Put(put) => Mutation::Put { table: table_name_of(put.table)?, row: put_row_of(put.row)? },
         Kind::PutBound(bound) => {
             let carrier = required(bound.carrier, "a bound put's carrier")?;
-            let bindings = bound.bindings.into_iter().map(|binding| Ok::<_, rtdb_value::error::Anomaly>(
-                rtdb_typed::erase::binding::BindingRef {
+            use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
+            let bindings = bound.bindings.into_iter().map(|binding| {
+                let unit = BoundUnit::from_bytes(&required(binding.proposed_unit, "a binding proposal")?)
+                    .ok_or_else(|| invalid("A binding proposal must be an R97 binding unit"))?;
+                Ok::<_, rtdb_value::error::Anomaly>(BindingRef {
                     place: required(binding.place, "a binding place")?,
                     subject: array(required(binding.subject, "a binding subject")?, "binding subject")?,
-                    expected: binding.expected_unit_digest.map(|unit| array(unit, "expected unit digest")).transpose()?,
-                }
-            )).collect::<Result<_>>()?;
+                    intent: BindingIntent::from_unit(unit, binding.must_exist.unwrap_or(false)),
+                })
+            }).collect::<Result<_>>()?;
             Mutation::PutBound { table: table_name_of(carrier.table)?, row: put_row_of(carrier.row)?, bindings }
         }
         Kind::Delete(delete) => Mutation::Delete {

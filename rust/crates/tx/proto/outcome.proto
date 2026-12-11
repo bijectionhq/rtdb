@@ -1168,7 +1168,10 @@ message Mutation {
   message BindingRef {
     optional bytes place = 1;
     optional bytes subject = 2;
-    optional bytes expected_unit_digest = 3;
+    reserved 3;
+    reserved "expected_unit_digest";
+    optional bytes proposed_unit = 4;
+    optional bool must_exist = 5;
   }
   message PutBound {
     optional Put carrier = 1;

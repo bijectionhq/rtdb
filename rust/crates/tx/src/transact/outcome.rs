@@ -338,7 +338,8 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
         ),
         Refusal::HistoryRegressed { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness | Refusal::ErasedAggregateField
         | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::ArmObservationsUnread(_) | Refusal::ConstraintAboveWriter | Refusal::Reaction(_) | Refusal::IncarnationChanged | Refusal::GlobalChanged
-        | Refusal::ExternalEscrow(_) | Refusal::BindingClosed { .. } | Refusal::BindingUnread { .. } | Refusal::BindingParked
+        | Refusal::ExternalEscrow(_) | Refusal::BindingClosed { .. } | Refusal::BindingConflict { .. }
+        | Refusal::BindingUnread { .. } | Refusal::BindingParked
         | Refusal::UnitIdTooShort => {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admission refusal is answered without a record"));
         }
@@ -778,10 +779,10 @@ mod tests {
 
     #[test]
     fn ordered_binding_share_codec_binds_point_verdict_and_carrier_cell() {
-        use rtdb_typed::erase::binding::{BindingDecision, BindingIntent, BindingPoint, BindingState};
+        use rtdb_typed::erase::binding::{BindingDecision, BindingPoint, BoundUnit};
         use rtdb_value::cell::Cell;
         let point = BindingPoint { cell: 0x3000_0000_0000_0000, subject: [42; 32] };
-        let created = point.decide(BindingIntent::ResolveOrCreate, BindingState::Vacant, || [3; 16]).unwrap();
+        let created = BindingDecision::Create(BoundUnit::new(point.cell, [3; 16]));
         let effects = vec![
             Effect::BindingPremise { carrier: Cell::At(0x4000_0000_0000_0002), point, decision: created },
             Effect::BindingPremise { carrier: Cell::Home, point, decision: BindingDecision::Existing(created.unit()) },
