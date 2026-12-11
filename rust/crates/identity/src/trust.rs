@@ -10,7 +10,7 @@ use rustls::{
     pki_types::{CertificateDer, UnixTime, pem::PemObject},
 };
 
-use crate::{PeerPolicy, Certified, SubjectCodec, certificate::parse_leaf, subject::invalid};
+use crate::{PeerPolicy, Certified, SubjectCodec, certificate::{parse_leaf, valid_until}, subject::invalid};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Usage {
@@ -56,7 +56,14 @@ impl Trust {
             Usage::Client => self.verifier.verify_client(leaf, intermediates, now),
             Usage::Server => self.verifier.verify_server(leaf, intermediates, now, None),
         }.map_err(|_| invalid("The certificate does not chain to the regional root"))?;
-        certified(leaf, self.codec.as_ref())
+        let mut peer = certified(leaf, self.codec.as_ref())?;
+        for intermediate in intermediates {
+            peer.not_after = peer.not_after.min(valid_until(intermediate)?);
+        }
+        if peer.not_after <= UNIX_EPOCH + since {
+            return Err(invalid("The peer certificate lifetime has ended"));
+        }
+        Ok(peer)
     }
 
     pub(crate) fn client_verifier(&self, admit: PeerPolicy) -> Arc<dyn rustls::server::danger::ClientCertVerifier> {

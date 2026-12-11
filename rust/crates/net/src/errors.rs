@@ -9,6 +9,7 @@ pub const TLS_ACCEPT_FAILED: Code = Code::new("rtdb.net/tls-accept-failed", Kind
 pub const ADDRESS_IN_USE: Code = Code::new("rtdb.net/address-in-use", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const CONNECTION_REFUSED: Code = Code::new("rtdb.net/connection-refused", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const TLS_DIAL_FAILED: Code = Code::new("rtdb.net/tls-dial-failed", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const TLS_PEER_EXPIRED: Code = Code::new("rtdb.net/tls-peer-expired", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const ACCEPT_FAILED: Code = Code::new("rtdb.net/accept-failed", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const BIND_FAILED: Code = Code::new("rtdb.net/bind-failed", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const DIAL_FAILED: Code = Code::new("rtdb.net/dial-failed", Kind::Unavailable(UnavailableKind::Unavailable));

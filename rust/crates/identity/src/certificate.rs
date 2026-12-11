@@ -67,6 +67,10 @@ fn parse_certificate<'a>(der: &'a CertificateDer<'_>) -> Result<X509Certificate<
     Ok(certificate)
 }
 
+pub(crate) fn valid_until(der: &CertificateDer<'_>) -> Result<SystemTime> {
+    instant(parse_certificate(der)?.validity().not_after.timestamp())
+}
+
 pub(crate) fn parse_leaf(der: &CertificateDer<'_>, codec: &dyn SubjectCodec) -> Result<Leaf> {
     let certificate = parse_certificate(der)?;
     let san = certificate

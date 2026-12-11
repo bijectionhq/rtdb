@@ -185,12 +185,13 @@ impl NodeIdentity {
     /// under the regional root that `admit` allows. Server names are unused.
     pub fn client_config(&self, admit: PeerPolicy) -> Result<Arc<ClientConfig>> {
         let provider = Arc::clone(self.inner.trust.provider());
-        let config = ClientConfig::builder_with_provider(provider)
+        let mut config = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(tls_error)?
             .dangerous()
             .with_custom_certificate_verifier(self.inner.trust.server_verifier(admit))
             .with_client_cert_resolver(Arc::new(Resolver(self.clone())));
+        config.resumption = rustls::client::Resumption::disabled();
         Ok(Arc::new(config))
     }
 
@@ -198,11 +199,13 @@ impl NodeIdentity {
     /// certificate under the regional root that `admit` allows.
     pub fn server_config(&self, admit: PeerPolicy) -> Result<Arc<ServerConfig>> {
         let provider = Arc::clone(self.inner.trust.provider());
-        let config = ServerConfig::builder_with_provider(provider)
+        let mut config = ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(tls_error)?
             .with_client_cert_verifier(self.inner.trust.client_verifier(admit))
             .with_cert_resolver(Arc::new(Resolver(self.clone())));
+        config.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
+        config.send_tls13_tickets = 0;
         Ok(Arc::new(config))
     }
 

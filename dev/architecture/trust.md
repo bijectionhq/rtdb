@@ -26,7 +26,8 @@ A process keeps one key for its life and obtains its certificate from the cell's
 Its first attempt falls between `T_cert/3` and `5·T_cert/12`, and failures back off from 1 to 30 minutes with up to 50% jitter; both jitters are seeded by the key digest, so a pool started together spreads its renewals and a replay repeats them.
 RTDB's renewal schedule follows SPEC P6, which requires hand-off before expiry.
 Keepers use Logkeeper's renewal schedule.
-Known gaps, shared with Logkeeper: an established connection is not closed when its peer's certificate expires, and the resolver keeps presenting the last installed chain after it expires (the identity has no clock; the process has already handed off on `Expired`).
+RTDB mutual TLS peers reauthenticate on every connection and stop using the channel at the earliest expiry in the presented chain.
+The resolver presents the installed chain, and the process hands off before the installed identity expires.
 A node presents that same identity to its clients: `NodeIdentity::client_listener_config` resolves the current chain at each handshake, with optional possession-only client authentication and no session resumption.
 AWS IAM attests the caller's task role and account.
 The home account alone may name Control, and a member role must name a pool in its own account namespace.

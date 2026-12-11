@@ -15,8 +15,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_identity::subject::logkeeper::KEEPERS_POOL;
-use rtdb_effects::WallClock;
-use rtdb_identity::{CONTROL_POOL, Certified, NodeIdentity, PoolAddress, Usage, PeerPolicy, PoolRole};
+use rtdb_effects::{WallClock, WallTime};
+use rtdb_identity::{CONTROL_POOL, Certified, NodeIdentity, PoolAddress, Trust, Usage, PeerPolicy, PoolRole};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -227,6 +227,17 @@ pub async fn read_frame<T: for<'de> Deserialize<'de>>(stream: &mut (impl AsyncRe
     crate::peer_protocol::read_frame(stream, CELL_PEER_PROTOCOL).await
 }
 
+/// Admits the verified identity for the same lifetime as the TLS channel that proved it.
+pub fn admit_tls_peer(
+    stream: NetStream, trust: &Trust, wall: Arc<dyn WallClock>, usage: Usage,
+) -> Result<(NetStream, Certified)> {
+    let chain = stream.peer_chain().ok_or_else(unauthenticated)?;
+    let now = wall.now().to_system_time().ok_or_else(unauthenticated)?;
+    let peer = trust.verify(chain, now, usage)?;
+    let stream = stream.with_peer_expiry(WallTime::from_system_time(peer.not_after), wall)?;
+    Ok((stream, peer))
+}
+
 /// Dials peers with this process's certificate.
 #[derive(Clone)]
 pub struct Dialer {
@@ -256,9 +267,7 @@ impl Dialer {
             let stream = dial_name(self.network.as_ref(), addr, self.timeout).await?;
             let name = ServerName::try_from(PEER_SERVER_NAME).expect("a valid server name");
             let stream = stream.secure_client(name, config, self.timeout).await?;
-            let chain = stream.peer_chain().ok_or_else(unauthenticated)?;
-            let now = self.wall.now().to_system_time().unwrap_or(std::time::UNIX_EPOCH);
-            let peer = self.identity.peer(chain, now, Usage::Server)?;
+            let (stream, peer) = admit_tls_peer(stream, self.identity.trust(), Arc::clone(&self.wall), Usage::Server)?;
             if peer.scope.cell != self.identity.scope().cell { return Err(unauthenticated()); }
             Ok((stream, peer))
         }).await.ok_or_else(|| unreachable(addr))?
@@ -434,7 +443,7 @@ pub async fn serve(
     );
     let gossip_slots = Arc::new(tokio::sync::Semaphore::new(64));
     let pool = Pool::new(identity.scope().pool());
-    listening.run(move |mut stream| {
+    listening.run(move |stream| {
         let (identity, wall, handler) = (identity.clone(), wall.clone(), handler.clone());
         let (pool, gossip_slots, monotonic) = (pool.clone(), gossip_slots.clone(), monotonic.clone());
         async move {
@@ -447,9 +456,7 @@ pub async fn serve(
                 return;
             }
             let accepted = async {
-                let chain = stream.peer_chain().ok_or_else(unauthenticated)?;
-                let now = wall.now().to_system_time().unwrap_or(std::time::UNIX_EPOCH);
-                let peer = identity.peer(chain, now, Usage::Client)?;
+                let (mut stream, peer) = admit_tls_peer(stream, identity.trust(), wall, Usage::Client)?;
                 if peer.scope.cell != identity.scope().cell { return Err(unauthenticated()); }
                 if stream.alpn_protocol() == Some(b"h2") {
                     if admits_operator_http2(&identity.scope(), &peer.scope)
@@ -459,47 +466,55 @@ pub async fn serve(
                     }
                     return Ok(());
                 }
-                let alpn = stream.alpn_protocol().and_then(|bytes| std::str::from_utf8(bytes).ok());
-                match alpn {
-                    Some(seat::ALPN) => {
-                        if !seat::admits(&identity.scope(), &peer) {
-                            return seat::write_reply(&mut stream, Err(open_forbidden())).await;
+                let expires = stream.peer_deadline().expect("peer admission supplies an expiry");
+                let handling = async {
+                    let alpn = stream.alpn_protocol().and_then(|bytes| std::str::from_utf8(bytes).ok());
+                    match alpn {
+                        Some(seat::ALPN) => {
+                            if !seat::admits(&identity.scope(), &peer) {
+                                return seat::write_reply(&mut stream, Err(open_forbidden())).await;
+                            }
+                            let open = read_open(&mut stream, seat::ALPN, monotonic.as_ref()).await?;
+                            return handler.serve_seat(&peer, open, &mut stream).await;
                         }
-                        let open = read_open(&mut stream, seat::ALPN, monotonic.as_ref()).await?;
-                        return handler.serve_seat(&peer, open, &mut stream).await;
+                        Some(ADAPTER_ALPN) => {
+                            let open: AdapterOpen = read_open(&mut stream, ADAPTER_ALPN, monotonic.as_ref()).await?;
+                            let admitted = if admits_adapter(&identity.scope(), &peer) {
+                                handler.admit_adapter(&peer).await
+                            } else {
+                                Err(open_forbidden())
+                            };
+                            let session = answer_open(&mut stream, ADAPTER_ALPN, admitted).await?;
+                            return session.serve(stream, open.proof, open.client_addr);
+                        }
+                        Some(SHARD_ALPN) => {
+                            let open: ShardOpen = read_open(&mut stream, SHARD_ALPN, monotonic.as_ref()).await?;
+                            let admitted = if admits_shard(&identity.scope(), &peer, open.shard) {
+                                handler.admit_shard(&peer, open.db_id, open.shard).await
+                            } else {
+                                Err(open_forbidden())
+                            };
+                            let session = answer_open(&mut stream, SHARD_ALPN, admitted).await?;
+                            session.serve(stream).await;
+                            return Ok(());
+                        }
+                        Some(_) => return Err(open_forbidden()),
+                        None => {}
                     }
-                    Some(ADAPTER_ALPN) => {
-                        let open: AdapterOpen = read_open(&mut stream, ADAPTER_ALPN, monotonic.as_ref()).await?;
-                        let admitted = if admits_adapter(&identity.scope(), &peer) {
-                            handler.admit_adapter(&peer).await
-                        } else {
-                            Err(open_forbidden())
-                        };
-                        let session = answer_open(&mut stream, ADAPTER_ALPN, admitted).await?;
-                        return session.serve(stream, open.proof, open.client_addr);
+                    let request: Request = timeout(monotonic.as_ref(), REQUEST_WITHIN, read_frame(&mut stream))
+                        .await.ok_or_else(unauthenticated)??;
+                    if !admits(&identity.scope(), &peer, &request) {
+                        let refusal = Anomaly::from_code(crate::errors::PEER_SCOPE, "This peer's pool may not send this request");
+                        return write_frame(&mut stream, &Answer::refused(&refusal)).await;
                     }
-                    Some(SHARD_ALPN) => {
-                        let open: ShardOpen = read_open(&mut stream, SHARD_ALPN, monotonic.as_ref()).await?;
-                        let admitted = if admits_shard(&identity.scope(), &peer, open.shard) {
-                            handler.admit_shard(&peer, open.db_id, open.shard).await
-                        } else {
-                            Err(open_forbidden())
-                        };
-                        let session = answer_open(&mut stream, SHARD_ALPN, admitted).await?;
-                        session.serve(stream).await;
-                        return Ok(());
-                    }
-                    Some(_) => return Err(open_forbidden()),
-                    None => {}
+                    handler.handle(peer, request, stream).await;
+                    Ok::<_, Anomaly>(())
+                };
+                tokio::select! {
+                    biased;
+                    () = monotonic.sleep_until(expires) => Err(unauthenticated()),
+                    result = handling => result,
                 }
-                let request: Request = timeout(monotonic.as_ref(), REQUEST_WITHIN, read_frame(&mut stream))
-                    .await.ok_or_else(unauthenticated)??;
-                if !admits(&identity.scope(), &peer, &request) {
-                    let refusal = Anomaly::from_code(crate::errors::PEER_SCOPE, "This peer's pool may not send this request");
-                    return write_frame(&mut stream, &Answer::refused(&refusal)).await;
-                }
-                handler.handle(peer, request, stream).await;
-                Ok::<_, Anomaly>(())
             };
             if let Err(error) = accepted.await {
                 tracing::debug!(code = %error.code, "Peer connection refused");

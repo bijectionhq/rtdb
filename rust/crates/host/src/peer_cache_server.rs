@@ -13,7 +13,8 @@ use rtdb_read_tiers::peer_cache::{
 use rtdb_read_tiers::DiskCache;
 use rtdb_value::{error::Result, names::NodeId};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use rtdb_effects::Monotonic;
+use rtdb_effects::{Monotonic, WallClock};
+use rtdb_identity::{Trust, Usage};
 use rtdb_net::{Acceptance, BoundListener, NetStream, Network, dial_name, timeout};
 use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
 use tokio_util::sync::CancellationToken;
@@ -27,6 +28,8 @@ const HIT: u8 = 1;
 struct PeerCacheTransport {
     network: Arc<dyn Network>,
     tls: Arc<rustls::ClientConfig>,
+    trust: Trust,
+    wall: Arc<dyn WallClock>,
     within: Duration,
     idle: Mutex<HashMap<String, Vec<NetStream>>>,
 }
@@ -40,7 +43,8 @@ impl PeerCacheTransport {
         let connect = async {
             let stream = dial_name(self.network.as_ref(), peer, self.within).await?;
             let name = rustls::pki_types::ServerName::try_from("rtdb-peer").expect("valid peer name");
-            stream.secure_client(name, self.tls.clone(), self.within).await
+            let stream = stream.secure_client(name, self.tls.clone(), self.within).await?;
+            rtdb_cell::peer::admit_tls_peer(stream, &self.trust, Arc::clone(&self.wall), Usage::Server).map(|(stream, _)| stream)
         };
         timeout(self.network.monotonic().as_ref(), self.within, connect).await
             .ok_or_else(|| failed("timed out".to_owned()))?
@@ -168,10 +172,12 @@ pub(crate) fn attach_peer_cache(
     this: NodeId,
     peers: Arc<dyn ZonePeers>,
     tls: Arc<rustls::ClientConfig>,
+    trust: Trust,
+    wall: Arc<dyn WallClock>,
     memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
     let config = PeerCacheConfig { timeout, ..PeerCacheConfig::default() };
-    let transport = Arc::new(PeerCacheTransport { network, tls, within: timeout, idle: Mutex::default() });
+    let transport = Arc::new(PeerCacheTransport { network, tls, trust, wall, within: timeout, idle: Mutex::default() });
     cache.consult_peers(Arc::new(PeerFetch::new(this, peers, transport, config, Arc::clone(memory))))?;
     Ok(())
 }
@@ -179,8 +185,10 @@ pub(crate) fn attach_peer_cache(
 pub(crate) async fn serve_peer_cache(
     listener: Box<dyn BoundListener>,
     tls: Arc<rustls::ServerConfig>,
+    trust: Trust,
     cache: Arc<DiskCache>,
     monotonic: Arc<dyn Monotonic>,
+    wall: Arc<dyn WallClock>,
     cancel: CancellationToken,
 ) -> Result<()> {
     let listening = Listening::new(
@@ -191,9 +199,11 @@ pub(crate) async fn serve_peer_cache(
         monotonic,
         cancel,
     );
-    listening.run(move |mut stream| {
+    listening.run(move |stream| {
         let cache = cache.clone();
+        let (trust, wall) = (trust.clone(), Arc::clone(&wall));
         async move {
+            let Ok((mut stream, _)) = rtdb_cell::peer::admit_tls_peer(stream, &trust, wall, Usage::Client) else { return; };
             if let Err(error) = serve_peer_connection(&mut stream, &cache).await {
                 tracing::debug!(peer = %stream.peer_addr(), %error, "A peer cache connection ended in error");
             }

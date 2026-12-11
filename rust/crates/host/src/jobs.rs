@@ -4,7 +4,8 @@
 
 use std::sync::Arc;
 
-use rtdb_effects::Monotonic;
+use rtdb_effects::{Monotonic, WallClock};
+use rtdb_identity::{Trust, Usage};
 use rtdb_maintenance::jobs::{JobBuilder, serve_connection};
 use rtdb_net::{Acceptance, BoundListener, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
 use rtdb_value::error::Result;
@@ -15,8 +16,10 @@ use tokio_util::sync::CancellationToken;
 pub(crate) async fn serve(
     listener: Box<dyn BoundListener>,
     tls: Arc<ServerConfig>,
+    trust: Trust,
     builder: Arc<dyn JobBuilder>,
     monotonic: Arc<dyn Monotonic>,
+    wall: Arc<dyn WallClock>,
     cancel: CancellationToken,
 ) -> Result<()> {
     let listening = Listening::new(
@@ -27,9 +30,11 @@ pub(crate) async fn serve(
         monotonic,
         cancel.clone(),
     );
-    listening.run(move |mut stream| {
+    listening.run(move |stream| {
         let (builder, cancel) = (builder.clone(), cancel.clone());
+        let (trust, wall) = (trust.clone(), Arc::clone(&wall));
         async move {
+            let Ok((mut stream, _)) = rtdb_cell::peer::admit_tls_peer(stream, &trust, wall, Usage::Client) else { return; };
             if let Err(error) = serve_connection(&mut stream, builder.as_ref(), &cancel).await {
                 tracing::warn!(peer = %stream.peer_addr(), code = %error.code.name, "A job connection ended in error");
             }
@@ -80,7 +85,8 @@ mod tests {
         let served = tokio::spawn({
             let cancellation = cancellation.clone();
             let tls = worker.server_config(PeerPolicy::Pool(PoolAddress::new("cell", "pool").unwrap())).unwrap();
-            async move { serve(listener, tls, Arc::new(Unoffered), clock, cancellation).await }
+            let trust = worker.trust().clone();
+            async move { serve(listener, tls, trust, Arc::new(Unoffered), clock, rtdb_effects::system::wall(), cancellation).await }
         });
         let request = JobRequest {
             database_id: *Uuid::from_u128(1).as_bytes(), root: JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1),

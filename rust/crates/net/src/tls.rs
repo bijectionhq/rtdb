@@ -36,7 +36,7 @@ impl NetStream {
         if self.is_tls() {
             return Err(Anomaly::from_code(errors::TLS_ACCEPT_FAILED, "Stream already uses TLS"));
         }
-        let Self { inner, peer, monotonic, permit, guards, tls: _ } = self;
+        let Self { inner, peer, monotonic, permit, guards, tls: _, expiry } = self;
         let handshake = async {
             let stream = match acceptance {
                 Acceptance::Tls(config) => TlsAcceptor::from(config.clone()).accept(inner).await,
@@ -62,7 +62,7 @@ impl NetStream {
             sni: conn.server_name().map(str::to_owned),
             alpn: conn.alpn_protocol().map(<[_]>::to_vec),
         });
-        Ok(Self { inner: Box::new(stream), peer, monotonic, tls, permit, guards })
+        Ok(Self { inner: Box::new(stream), peer, monotonic, tls, permit, guards, expiry })
     }
 
     pub async fn secure_client(
@@ -74,7 +74,7 @@ impl NetStream {
         if self.is_tls() {
             return Err(Anomaly::from_code(errors::TLS_DIAL_FAILED, "Stream already uses TLS"));
         }
-        let Self { inner, peer, monotonic, permit, guards, tls: _ } = self;
+        let Self { inner, peer, monotonic, permit, guards, tls: _, expiry } = self;
         let handshake = TlsConnector::from(config).connect(name, inner);
         let stream = timeout(monotonic.as_ref(), within, handshake).await
             .ok_or_else(|| Anomaly::from_code(errors::TLS_DIAL_FAILED, "TLS dial timed out"))?
@@ -85,7 +85,7 @@ impl NetStream {
             sni: None,
             alpn: conn.alpn_protocol().map(<[_]>::to_vec),
         });
-        Ok(Self { inner: Box::new(stream), peer, monotonic, tls, permit, guards })
+        Ok(Self { inner: Box::new(stream), peer, monotonic, tls, permit, guards, expiry })
     }
 }
 

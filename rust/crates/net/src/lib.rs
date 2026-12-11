@@ -23,7 +23,7 @@ use std::{
 
 use async_trait::async_trait;
 use rtdb_crypto::ConnectionProof;
-use rtdb_effects::Monotonic;
+use rtdb_effects::{Monotonic, Pause, Tick, WallClock, WallTime};
 use rtdb_value::error::{Anomaly, Result};
 use rustls_pki_types::CertificateDer;
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, sync::OwnedSemaphorePermit};
@@ -109,6 +109,25 @@ pub struct NetStream {
     tls: Option<TlsFacts>,
     permit: Option<OwnedSemaphorePermit>,
     guards: Vec<Box<dyn Send>>,
+    expiry: Option<StreamExpiry>,
+}
+
+struct StreamExpiry {
+    wall: Arc<dyn WallClock>,
+    endpoint: WallTime,
+    deadline: Tick,
+    read: Pause<'static>,
+    write: Pause<'static>,
+}
+
+impl StreamExpiry {
+    fn poll(&mut self, clock: &dyn Monotonic, cx: &mut Context<'_>, writing: bool) -> io::Result<()> {
+        let timer = if writing { &mut self.write } else { &mut self.read };
+        if self.wall.now() >= self.endpoint || clock.now() >= self.deadline || timer.as_mut().poll(cx).is_ready() {
+            return Err(io::Error::new(io::ErrorKind::ConnectionAborted, "The TLS peer certificate expired"));
+        }
+        Ok(())
+    }
 }
 
 impl NetStream {
@@ -117,13 +136,40 @@ impl NetStream {
         peer: NetAddress,
         monotonic: Arc<dyn Monotonic>,
     ) -> Self {
-        Self { inner: Box::new(inner), peer, monotonic, tls: None, permit: None, guards: Vec::new() }
+        Self { inner: Box::new(inner), peer, monotonic, tls: None, permit: None, guards: Vec::new(), expiry: None }
     }
 
     /// Holds a protocol admission guard until the stream closes.
     pub fn with_guard(mut self, guard: impl Send + 'static) -> Self {
         self.guards.push(Box::new(guard));
         self
+    }
+
+    /// Bounds a verified TLS channel by the certificate endpoint observed at admission.
+    pub fn with_peer_expiry(mut self, endpoint: WallTime, wall: Arc<dyn WallClock>) -> Result<Self> {
+        let now = wall.now();
+        if !self.is_tls() || now >= endpoint || self.expiry.is_some() {
+            return Err(Anomaly::from_code(errors::TLS_PEER_EXPIRED, "The TLS channel cannot admit this peer certificate lifetime"));
+        }
+        let deadline = self.monotonic.now().checked_add(endpoint.saturating_duration_since(now))
+            .ok_or_else(|| Anomaly::from_code(errors::TLS_PEER_EXPIRED, "The TLS certificate lifetime is outside the clock range"))?;
+        let wait = || -> Pause<'static> {
+            let clock = Arc::clone(&self.monotonic);
+            Box::pin(async move { clock.sleep_until(deadline).await })
+        };
+        self.expiry = Some(StreamExpiry { wall, endpoint, deadline, read: wait(), write: wait() });
+        Ok(self)
+    }
+
+    pub fn peer_deadline(&self) -> Option<Tick> {
+        self.expiry.as_ref().map(|expiry| expiry.deadline)
+    }
+
+    fn poll_peer_expiry(&mut self, cx: &mut Context<'_>, writing: bool) -> io::Result<()> {
+        if let Some(expiry) = &mut self.expiry {
+            expiry.poll(self.monotonic.as_ref(), cx, writing)?;
+        }
+        Ok(())
     }
 
     pub fn peer_addr(&self) -> &NetAddress {
@@ -160,6 +206,7 @@ impl AsyncRead for NetStream {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
+        self.poll_peer_expiry(cx, false)?;
         Pin::new(&mut *self.inner).poll_read(cx, buf)
     }
 }
@@ -170,10 +217,12 @@ impl AsyncWrite for NetStream {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
+        self.poll_peer_expiry(cx, true)?;
         Pin::new(&mut *self.inner).poll_write(cx, buf)
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.poll_peer_expiry(cx, true)?;
         Pin::new(&mut *self.inner).poll_flush(cx)
     }
 

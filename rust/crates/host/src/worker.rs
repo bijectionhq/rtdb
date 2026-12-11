@@ -115,7 +115,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     }
     // Only `node` certificates of the worker's own pool may send jobs (OD-SP14).
     let tls = identity.server_config(PeerPolicy::Pool(identity.scope()))?;
-    driver.spawn(crate::jobs::serve(listener, tls, jobs, effects.monotonic().clone(), cancellation));
+    driver.spawn(crate::jobs::serve(listener, tls, identity.trust().clone(), jobs, effects.monotonic().clone(), effects.wall().clone(), cancellation));
     if let Some(disk) = disk {
         driver.after_stop_with(Box::pin(async move {
             disk.close_and_wait().await;

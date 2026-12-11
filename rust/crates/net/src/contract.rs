@@ -174,6 +174,32 @@ mod tests {
     }
 
     #[test]
+    fn a_verified_channel_wakes_a_blocked_read_at_peer_expiry() {
+        let det = DeterministicEffects::new(Seed(3), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        let (server_cfg, client_cfg, _) = test_mtls_configs();
+        det.block_on(async move {
+            let network = MemoryNetwork::new(Arc::clone(effects.monotonic()));
+            let mut listener = network.bind(NetAddress::ephemeral_memory()).await.unwrap();
+            let addr = listener.local_addr();
+            let server = async {
+                let _stream = listener.accept().await.unwrap()
+                    .secure_server(&Acceptance::Tls(server_cfg), WITHIN).await.unwrap();
+                effects.monotonic().sleep(Duration::from_secs(2)).await;
+            };
+            let client = async {
+                let wall = rtdb_effects::manual::FixedWall::at_micros(0);
+                let expiry = rtdb_effects::WallTime::from_micros(1_000_000);
+                let mut stream = network.dial(&addr, WITHIN).await.unwrap()
+                    .secure_client(ServerName::try_from("node.rtdb.internal").unwrap(), client_cfg, WITHIN).await.unwrap()
+                    .with_peer_expiry(expiry, wall).unwrap();
+                assert_eq!(stream.read_u8().await.unwrap_err().kind(), std::io::ErrorKind::ConnectionAborted);
+            };
+            tokio::join!(server, client);
+        });
+    }
+
+    #[test]
     fn faulty_network_injects_stream_delay_and_sever_and_records_trace() {
         let plan = FaultPlan::empty()
             .with_stream_rule(StreamRule {

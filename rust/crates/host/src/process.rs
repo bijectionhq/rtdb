@@ -875,15 +875,17 @@ pub(crate) async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, t
         });
         membership
     };
-    let peers = zone_peers::RosterPeers::new(membership, pool, peer.zone, peer.wall);
+    let peers = zone_peers::RosterPeers::new(membership, pool, peer.zone, Arc::clone(&peer.wall));
     let server = peer.identity.server_config(admitted())?;
     let client = peer.identity.client_config(admitted())?;
     let listener = peer.network.bind(peer.bind.into()).await?;
     let advertised = advertised(&listener.local_addr(), peer.advertise_host)?;
     crate::peer_cache_server::attach_peer_cache(
         peer.network.clone(), peer.settings.timeout, &peer.cache,
-        peer.lifetime, peers, client, peer.memory,
+        peer.lifetime, peers, client, peer.identity.trust().clone(), Arc::clone(&peer.wall), peer.memory,
     )?;
-    tasks.spawn(crate::peer_cache_server::serve_peer_cache(listener, server, peer.cache, peer.network.monotonic().clone(), cancellation));
+    tasks.spawn(crate::peer_cache_server::serve_peer_cache(
+        listener, server, peer.identity.trust().clone(), peer.cache, peer.network.monotonic().clone(), peer.wall, cancellation,
+    ));
     Ok(Some(advertised))
 }

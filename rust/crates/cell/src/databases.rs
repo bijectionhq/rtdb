@@ -134,6 +134,7 @@ pub struct MemberWorkers {
     pool: Pool,
     wall: Arc<dyn rtdb_effects::WallClock>,
     tls: Arc<rustls::ClientConfig>,
+    trust: rtdb_identity::Trust,
 }
 
 impl MemberWorkers {
@@ -145,7 +146,7 @@ impl MemberWorkers {
     ) -> Result<Self> {
         let pool = crate::peer::own_pool(&identity.scope())?;
         let tls = identity.client_config(PeerPolicy::Pool(identity.scope()))?;
-        Ok(Self { network, membership, pool, wall, tls })
+        Ok(Self { network, membership, pool, wall, tls, trust: identity.trust().clone() })
     }
 
     fn worker_routes(&self) -> Vec<(NodeId, String)> {
@@ -164,7 +165,8 @@ impl MemberWorkers {
         let mut stream = timeout(self.network.monotonic().as_ref(), CONNECT_TIMEOUT, async {
             let stream = dial_name(self.network.as_ref(), address, CONNECT_TIMEOUT).await?;
             let name = rustls::pki_types::ServerName::try_from("rtdb-peer").expect("valid peer name");
-            stream.secure_client(name, self.tls.clone(), CONNECT_TIMEOUT).await
+            let stream = stream.secure_client(name, self.tls.clone(), CONNECT_TIMEOUT).await?;
+            crate::peer::admit_tls_peer(stream, &self.trust, Arc::clone(&self.wall), rtdb_identity::Usage::Server).map(|(stream, _)| stream)
         }).await.ok_or_else(|| worker_unreachable(format!("Connecting to {address} timed out")))?
             .map_err(worker_unreachable)?;
         request_job(&mut stream, request).await
