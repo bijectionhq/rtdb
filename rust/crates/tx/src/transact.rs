@@ -1308,25 +1308,28 @@ impl ResolvedTransact {
     /// [`Self::retaining_places`], with each router lifecycle row (SHARD-v2 ix-routers) kept where `owns` holds the typed
     /// place its generation's scope names, `places` locating that name under the scope's table at a [`Place`], instead
     /// of at `Home`: a router generation follows its logical place across a split, a merge and a seat transfer. A held
-    /// copy follows its source row's cell, and a kept-total carry its row's place. Every other effect is retained
-    /// exactly as [`Self::retaining_places`] retains it.
+    /// copy and every index entry of it, its unit postings included, follow its source row's cell together (SHARD-v2 R33,
+    /// R57 §1, R75), and a kept-total carry its row's place. Every other effect is retained exactly as
+    /// [`Self::retaining_places`] retains it.
     pub fn retaining_places_and_routers(
         &self, head: &HeadState, owns: &impl Owns, places: crate::typed::placer::TypedPlaces,
     ) -> Result<Self> {
-        use crate::typed::{hold_places::hold_source, router_places::router_place};
+        use crate::typed::{hold_places::HeldSources, router_places::router_place};
         // A router row lies at its generation's place (SHARD-v2 ix-routers), never the key's iid prefix; every owner of a cell of
         // the place keeps its own copy of it (R57 §3). A kept count follows its row's cell, in [`Self::retaining_places`]. A held
-        // copy lies at its source row's cell (SHARD-v2 R33, R57 §6): it is row-scoped, kept where `owns` holds the cell of its
-        // source row.
+        // copy lies at its source row's cell (SHARD-v2 R33, R57 §6), and its index entries with it (R57 §1, R75): each is kept
+        // where `owns` holds the cell of the copy's source row, so no owner holds a copy without its entries or an entry
+        // without its copy.
         let logical = |effect: &Effect| router_place(effect);
+        let held = HeldSources::of(&self.effects);
         let locator = crate::typed::placer::Locator::new(head, places);
         let mut retained = self.retaining_places(head, owns)?;
-        retained.effects.retain(|effect| logical(effect).is_none() && hold_source(effect).is_none());
+        retained.effects.retain(|effect| logical(effect).is_none() && held.source(effect).is_none());
         for effect in &self.effects {
             if let Some((table, place)) = logical(effect) && owns.copy(places(head, &table, &place)) {
                 retained.effects.push(effect.clone());
             }
-            if let Some((table, key)) = hold_source(effect) && owns.cell(locator.cell(&table, &key)) {
+            if let Some((table, key)) = held.source(effect) && owns.cell(locator.cell(&table, &key)) {
                 retained.effects.push(effect.clone());
             }
         }

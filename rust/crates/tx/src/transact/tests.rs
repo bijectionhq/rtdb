@@ -694,7 +694,7 @@ fn a_held_copy_is_retained_where_its_source_place_lies() -> Result<()> {
         table: rtdb_typed::model::held_table().table.table_ref(), valid: Interval::ALL,
         cells: StructFields::from([
             ("_id".into(), Value::Binary(id.to_vec())), ("source_table".into(), Value::Utf8("app.items".into())),
-            ("source_place".into(), Value::Binary(place.to_vec())),
+            ("source_place".into(), Value::Binary(place.to_vec())), ("source_id".into(), Value::Binary(b"r1".to_vec())),
         ]),
     };
     let (alpha, beta) = (copy(b"alpha", b"1"), copy(b"beta", b"2"));
@@ -718,6 +718,94 @@ fn a_held_copy_is_retained_where_its_source_place_lies() -> Result<()> {
     assert!(receiver.effects().contains(&alpha));
     let giver = tx.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|place| place == two), moved)?;
     assert!(!giver.effects().contains(&alpha));
+    Ok(())
+}
+
+/// One record's held copy of the row `r1` at `place`, keyed `key`, with its unit posting (its own source columns), its changes
+/// and places entries (naming the copy by their `row` cell alone) and the payload-free address of each, authored at `cell`.
+fn held_record(place: &[u8], key: &[u8], cell: rtdb_value::cell::Cell) -> Result<(ResolvedTransact, Vec<Effect>)> {
+    use rtdb_fold_persisted::sections::{RowAddress, RowAddresses};
+    use rtdb_typed::{model::held_table, seek::{Index, ROW_CELL}};
+    let held = held_table().table;
+    let source = StructFields::from([
+        ("source_table".to_owned(), Value::Utf8("app.items".into())), ("source_place".to_owned(), Value::Binary(place.to_vec())),
+        ("source_id".to_owned(), Value::Binary(b"r1".to_vec())),
+    ]);
+    let mut copy_cells = source.clone();
+    copy_cells.insert("_id".to_owned(), Value::Binary(key.to_vec()));
+    let copy = Effect::Put { table: held.table_ref(), valid: Interval::ALL, cells: copy_cells };
+    let mut posting_cells = source;
+    posting_cells.insert("_id".to_owned(), Value::Binary([b"unit-digest".as_slice(), key].concat()));
+    posting_cells.insert(ROW_CELL.to_owned(), Value::Binary(key.to_vec()));
+    let posting = Effect::Put { table: Index::Units.of(&held), valid: Interval::ALL, cells: posting_cells };
+    let entry = |index: Index, id: &[u8]| Effect::Put {
+        table: index.of(&held), valid: Interval::ALL,
+        cells: StructFields::from([("_id".into(), Value::Binary(id.to_vec())), (ROW_CELL.into(), Value::Binary(key.to_vec()))]),
+    };
+    let effects = vec![copy, posting, entry(Index::Changes, b"change-entry"), entry(Index::Places, b"place-entry")];
+    let address = |table: TableRef| RowAddress { table, cell, owner: 0, governed: false };
+    let addresses = RowAddresses::from_writer([1; 16], rtdb_value::coord::Version(3), vec![
+        (address(held.table_ref()), [1; 32]), (address(Index::Units.of(&held)), [2; 32]),
+        (address(Index::Changes.of(&held)), [3; 32]), (address(Index::Places.of(&held)), [4; 32]),
+    ])?;
+    let mut appended = MetadataSections::default();
+    appended.row_addresses = Some(addresses);
+    let tx = ResolvedTransact {
+        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: effects.clone(),
+        receipt_namespace: None, admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")),
+        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: Some(appended),
+    };
+    Ok((tx, effects))
+}
+
+/// SHARD-v2 R33, R57 §1, §6, R75 (unrun; fixture guessed): a held copy and every index entry of it, its unit posting included,
+/// are retained together where the copy's source row lies, never at their own keys' cells: a split hands all of them to the
+/// receiver and leaves the giver none, a merge brings all of them back, and a handoff repeated over what it retained keeps the
+/// same. The addresses authored at the source row's cell travel with them.
+#[test]
+fn a_held_copy_and_its_entries_hand_off_together_by_the_source_row_s_cell() -> Result<()> {
+    use rtdb_value::cell::Cell;
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let head = HeadState::empty(
+        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let (two, three) = (Place::At([2; 4]), Place::At([3; 4]));
+    let before: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([2; 4]) } else { Place::Home };
+    let after: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([3; 4]) } else { Place::Home };
+    let source = crate::typed::placer::Locator::new(&head, after).cell(&TableRef::new("app", "items"), &rtdb_value::place::row_key(b"alpha", b"r1"));
+    let (tx, effects) = held_record(b"alpha", b"held-key", source)?;
+    let kept = |owned: Place, places: crate::typed::placer::TypedPlaces| -> Result<ResolvedTransact> {
+        tx.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|place| place == owned), places)
+    };
+    let holds_all = |retained: &ResolvedTransact| effects.iter().all(|effect| retained.effects().contains(effect));
+    let holds_none = |retained: &ResolvedTransact| effects.iter().all(|effect| !retained.effects().contains(effect));
+
+    // Before the split the owner of the source row's place holds the copy and every entry, home none of them.
+    assert!(holds_all(&kept(two, before)?), "the source row's owner holds the copy with its posting and entries");
+    assert!(holds_none(&kept(Place::Home, before)?), "no entry lies at its own key's cell, Home");
+    // A split moves the source row's place from shard 2 to shard 3: the receiver takes them all, the giver keeps none.
+    let receiver = kept(three, after)?;
+    assert!(holds_all(&receiver), "the receiver adopts the copy and every entry of it in one step");
+    assert!(holds_none(&kept(two, after)?), "the giver keeps neither the copy nor any entry");
+    let addresses = receiver.row_addresses().expect("the receiver carries the addresses of what it holds");
+    assert_eq!(addresses.rows().len(), 4, "the copy's and its three entries' addresses travel with them");
+    assert!(addresses.rows().iter().all(|row| row.cell == source));
+    // A handoff repeated over what it retained retains the same (an adopted copy replayed, a retried Adopted).
+    let again = receiver.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|place| place == three), after)?;
+    assert_eq!(again.effects(), receiver.effects(), "a repeated handoff is idempotent");
+    assert_eq!(again.row_addresses(), receiver.row_addresses());
+    // A merge gives every place back to one owner, which holds them all.
+    let merged = tx.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|_| true), after)?;
+    assert!(holds_all(&merged), "a merge brings the copy and its entries back together");
+    assert_eq!(merged.effects().iter().filter(|effect| effects.contains(effect)).count(), effects.len(), "each once");
+    // An entry whose copy the record does not write keeps its own key's cell: no record splits a copy from its entries.
+    let (_, lone) = held_record(b"alpha", b"other-key", Cell::Home)?;
+    let stray = ResolvedTransact { effects: vec![lone[2].clone()], appended: None, ..tx.clone() };
+    let home = stray.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|place| place == Place::Home), after)?;
+    assert!(home.effects().contains(&lone[2]), "an entry alone stays where its key lies");
     Ok(())
 }
 

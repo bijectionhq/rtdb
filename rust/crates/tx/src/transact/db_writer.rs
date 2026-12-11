@@ -668,6 +668,9 @@ fn stage_over(
         && before.admitted_schemas().schemas().any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID);
     let mut row_addresses = Vec::new();
     let mut row_slots = Vec::new();
+    // A held copy and its index entries are addressed at the copy's source row's cell, where they lie (SHARD-v2 R33, R57 §1, R75).
+    let held = crate::typed::hold_places::HeldSources::of(effects);
+    let held_cell = |effect: &Effect| held.source(effect).map(|(source, key)| crate::typed::placer::declared_cell(base, &source, &key));
     // The record's metadata folds ahead of its rows (Pass B §3.4): a definition takes effect at the transaction's start.
     for (table, definition) in metadata.defines() {
         buffer.declare_table(table.clone(), definition.schema.columns().into_keys())?;
@@ -789,7 +792,7 @@ fn stage_over(
             if before.shard_placement().is_absent() {
                 row_slots.push(RowSlot { table: table.clone(), writer_receipt: receipt });
             } else {
-                let address = routed_row_address(before, &meta, &buffer, effect, table, header);
+                let address = routed_row_address(before, &meta, &buffer, effect, table, header, held_cell(effect));
                 row_addresses.push((address, receipt));
             }
         }
@@ -950,11 +953,16 @@ fn addressed_event<'a, S: TransactionBase>(
     Ok(Some((table, header)))
 }
 
+/// The payload-free address of the event `effect` wrote (SHARD-v2 R61): its row's cell, or `source`, the cell of the source row
+/// of the held copy it writes or indexes, where the copy and its entries lie (R33, R57 §1, R75), so the history of a held copy is
+/// read where the copy is.
 fn routed_row_address<S: TransactionBase>(
     before: &DbHead, meta: &DbHead, buffer: &TransactionBuffer<S>, effect: &Effect,
-    table: &TableRef, header: rtdb_value::time::EventHeader,
+    table: &TableRef, header: rtdb_value::time::EventHeader, source: Option<super::RowCell>,
 ) -> ChangeAddress {
-    let cell = if matches!(effect, Effect::DeletePlaced { .. }) || !buffer.placement(table).is_home() {
+    let cell = if let Some(source) = source {
+        source
+    } else if matches!(effect, Effect::DeletePlaced { .. }) || !buffer.placement(table).is_home() {
         super::RowCell::At(header.iid.cell())
     } else {
         super::RowCell::Home

@@ -167,10 +167,12 @@ impl ShardWriter {
         let placement = self.head().meta.shard_placement().clone();
         let mut closed = Vec::with_capacity(participants.len());
         for &shard in participants {
-            // A participant with no share of its own settles no staged part: the coordinator's settlement is its own (R37).
+            // A participant with no share of its own settles no staged part: the coordinator's settlement is its own (R37). It keeps
+            // of the coordinator's share what a share keeps, a held copy and its entries at their source row's cell (R33, R75).
             let share = match shares.iter().find(|share| share.shard == shard) {
                 Some(share) => decode(&share.payload)?,
-                None => base.retaining_places(self.head(), &OwnedBy { placement: &placement, shard })?.with_owner_staging(None),
+                None => base.retaining_places_and_routers(self.head(), &OwnedBy { placement: &placement, shard }, self.typed_places)?
+                    .with_owner_staging(None),
             };
             let share = share.with_closure(units)?;
             closed.push(Share { shard, payload: TransactionRecord::Tx(share).encode()?.to_vec() });

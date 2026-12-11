@@ -6,8 +6,14 @@
 //! a seat transfer that moves the row's cell moves the copies held at it, whichever shard's iid prefix their keys would
 //! otherwise lie at. The cell is located by the source table's placement ([`super::placer`]), as a row's is, so a place that
 //! several shards own holds each copy at one owner.
+//!
+//! **Together** (SHARD-v2 R57 §1, R75). A held copy's index entries (its `sys.held$units` postings, its changes and places
+//! entries) are derived entries of the copy, so they lie at the copy's cell, its source row's, and never at the cell of their
+//! own keys: every share, adopted tail and replay keeps the copy and its entries at one owner ([`HeldSources`]). A posting
+//! names the source by its own columns; any other entry names the copy by its `row` cell, located through the copy its
+//! record writes beside it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
@@ -17,13 +23,48 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, value::
 use super::placer::Locator;
 use crate::transact::Effect;
 
-/// The source table and source row's key named by a held copy or one of its unit postings.
-pub fn hold_source(effect: &Effect) -> Option<(TableRef, Vec<u8>)> {
-    let Effect::Put { table, cells, .. } = effect else { return None };
-    if *table != held_table().table.table_ref() && !rtdb_typed::seek::is_held_units(table) {
-        return None;
+/// Whether `table` is `sys.held` or one of its index tables (`sys.held$units`, `$places`, `$changes`, `$expires`): the tables
+/// whose rows lie at a held copy's source row's cell.
+pub fn is_held_table(table: &TableRef) -> bool {
+    table.schema == "sys" && (table.table == "held" || table.table.starts_with("held$"))
+}
+
+/// The source rows of the held copies one record writes, keyed by each copy's storage key (SHARD-v2 R33, R57 §1, R75): what
+/// locates every put of a held copy and of each of its index entries at the copy's source row's cell, so the copy and its
+/// entries are kept by one owner in every share, adopted tail and replay of the record.
+#[derive(Clone, Debug, Default)]
+pub struct HeldSources {
+    copies: BTreeMap<Vec<u8>, (TableRef, Vec<u8>)>,
+}
+
+impl HeldSources {
+    /// The held copies `effects`, one record's effects, write.
+    pub fn of(effects: &[Effect]) -> Self {
+        let held = held_table().table.table_ref();
+        let copies = effects.iter().filter_map(|effect| match effect {
+            Effect::Put { table, cells, .. } if *table == held => match cells.get("_id") {
+                Some(Value::Binary(key)) => Some((key.clone(), hold_source_cells(cells)?)),
+                _ => None,
+            },
+            _ => None,
+        }).collect();
+        Self { copies }
     }
-    hold_source_cells(cells)
+
+    /// The source table and source row's key of the held copy `effect` puts, or of the copy whose index entry it puts: a copy
+    /// and a unit posting by their own columns, any other entry of a held table by the copy its `row` cell names among this
+    /// record's copies. `None` for any other effect, and for an entry whose copy this record does not write, which stays at
+    /// its own key's cell.
+    pub fn source(&self, effect: &Effect) -> Option<(TableRef, Vec<u8>)> {
+        let Effect::Put { table, cells, .. } = effect else { return None };
+        if !is_held_table(table) {
+            return None;
+        }
+        hold_source_cells(cells).or_else(|| match cells.get(rtdb_typed::seek::ROW_CELL) {
+            Some(Value::Binary(row)) if *table != held_table().table.table_ref() => self.copies.get(row).cloned(),
+            _ => None,
+        })
+    }
 }
 
 pub fn hold_source_cells(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<(TableRef, Vec<u8>)> {
@@ -39,7 +80,8 @@ pub fn hold_source_cells(cells: &rtdb_value::ordered::StructFields<Value>) -> Op
 /// table (SHARD-v2 R33, R57 §6): the owners whose serial decisions order the copies, as the owner of any row is. A copy lies
 /// at its source row's cell, so a place several shards own gives each copy to the owner of that row's cell.
 pub fn hold_owners(effects: &[Effect], placement: &ShardPlacement, grant: Version, places: &Locator) -> Result<BTreeSet<ShardId>> {
-    effects.iter().filter_map(hold_source)
+    let held = HeldSources::of(effects);
+    effects.iter().filter_map(|effect| held.source(effect))
         .map(|(table, key)| Ok(placement.owner_at(places.cell(&table, &key), grant.0)?.shard))
         .collect()
 }
@@ -101,6 +143,9 @@ mod tests {
     }
 
     fn items() -> TableRef { TableRef::new("app", "items") }
+
+    /// The source one effect names on its own, with no other copy of its record beside it.
+    fn hold_source(effect: &Effect) -> Option<(TableRef, Vec<u8>)> { HeldSources::of(std::slice::from_ref(effect)).source(effect) }
 
     #[test]
     fn a_held_copy_lies_at_its_source_row_of_its_source_table_and_no_other_row_does() {
@@ -199,5 +244,52 @@ mod tests {
         }
         assert_eq!(owners, BTreeSet::from([ShardId::HOME, ShardId(2)]), "the rows of one place lie in both halves, so both owners decide holds");
         assert!(placement.owner_at(places.cell(&items(), &rtdb_value::place::row_key(b"far", b"x")), 4).unwrap().shard == ShardId::HOME, "before the Place every cell is home's");
+    }
+
+    /// A held copy keyed `key`, as the lowering puts it: its storage key as `_id`, and its source row's columns.
+    fn keyed_copy(key: &[u8], place: &[u8]) -> Effect {
+        let Effect::Put { table, valid, mut cells } = copy_of(place) else { unreachable!() };
+        cells.insert("_id".into(), Value::Binary(key.to_vec()));
+        Effect::Put { table, valid, cells }
+    }
+
+    /// An entry of `index` of `sys.held` at `entry`, naming the copy keyed `row` by its `row` cell alone.
+    fn entry_of(index: rtdb_typed::seek::Index, entry: &[u8], row: &[u8]) -> Effect {
+        Effect::Put {
+            table: index.of(&held_table().table), valid: Interval::ALL,
+            cells: StructFields::from([
+                ("_id".into(), Value::Binary(entry.to_vec())), (rtdb_typed::seek::ROW_CELL.into(), Value::Binary(row.to_vec())),
+            ]),
+        }
+    }
+
+    /// SHARD-v2 R57 §1, R75: every index entry of a held copy lies at the copy's source row, the entry naming the copy by its `row`
+    /// cell, so the copy and its entries have one owner; an entry whose copy the record does not write names no source.
+    #[test]
+    fn every_index_entry_of_a_held_copy_lies_at_the_copy_s_source_row() {
+        use rtdb_typed::seek::Index;
+        let copy = keyed_copy(b"held-key", b"far");
+        let changes = entry_of(Index::Changes, b"change-entry", b"held-key");
+        let places = entry_of(Index::Places, b"place-entry", b"held-key");
+        let stray = entry_of(Index::Changes, b"other-entry", b"another-copy");
+        let record = [copy.clone(), changes.clone(), places.clone(), stray.clone()];
+        let sources = HeldSources::of(&record);
+        let source = Some((items(), rtdb_value::place::row_key(b"far", b"r1")));
+        for effect in [&copy, &changes, &places] {
+            assert_eq!(sources.source(effect), source, "{effect:?} lies at the copy's source row");
+        }
+        assert_eq!(sources.source(&stray), None, "an entry of a copy this record does not write stays at its own key's cell");
+        let placement = shard_two_owns_the_upper_half();
+        assert_eq!(hold_owners(&record[1..3], &placement, Version(9), &at(far_for_far)).unwrap(), BTreeSet::new(),
+            "an entry alone, its copy outside the record, orders no hold");
+        assert_eq!(hold_owners(&record, &placement, Version(9), &at(far_for_far)).unwrap(), BTreeSet::from([ShardId(2)]),
+            "the copy and its entries are ordered by the one owner of the source row");
+        let plain = Effect::Put {
+            table: items(), valid: Interval::ALL,
+            cells: StructFields::from([(rtdb_typed::seek::ROW_CELL.into(), Value::Binary(b"held-key".to_vec()))]),
+        };
+        assert_eq!(sources.source(&plain), None, "a row of another table is no held entry, whatever cell it names");
+        assert!(is_held_table(&Index::Units.of(&held_table().table)) && is_held_table(&held_table().table.table_ref()));
+        assert!(!is_held_table(&TableRef::new("app", "held")) && !is_held_table(&TableRef::new("sys", "holds")));
     }
 }

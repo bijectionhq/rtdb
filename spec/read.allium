@@ -294,6 +294,8 @@ entity TypedRead {
     -- A recorded answer of such a query also gathers its erasure dependencies through the unit seek.
     -- In sys.held, postings include the units in the held image.
     -- These postings are carried with the held copy at the source row's owner.
+    -- Every index entry of a held copy lies with it at the source row's cell, and every handoff, share and replay keeps them at one owner.
+    -- A held copy written before its record wrote source-unit postings has none, and a handoff derives none for it.
     -- The hold's own unit still governs erasure of the copy and its postings.
     -- UnitRows walks the nominated unit's postings in ascending storage-key order.
     -- Hosted reads nominate live posting and typed row identities solely from ordered key ranges.

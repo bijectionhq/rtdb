@@ -18,7 +18,7 @@
       ],
       "require": {
         "a kept count lies in the partial of the owner of its row's cell, and a shard that re-applies an erase without that partial never counts it again (SHARD-v2 ix-guard, R28, R57 \u00a73.1)": "!owns\\.partial\\(if class\\(table\\)\\.is_home\\(\\) \\{ RowCell::Home \\} else \\{ RowCell::At\\(iid\\.cell\\(\\)\\) \\}\\)",
-        "a held copy is kept where the shard owns the cell of its source row, not the place or its own key's cell (SHARD-v2 R33, R57 \u00a76)": "let logical = \\|effect: &Effect\\| router_place\\(effect\\);\\s*let locator = crate::typed::placer::Locator::new\\(head, places\\);\\s*let mut retained = self\\.retaining_places\\(head, owns\\)\\?;\\s*retained\\.effects\\.retain\\(\\|effect\\| logical\\(effect\\)\\.is_none\\(\\) && hold_source\\(effect\\)\\.is_none\\(\\)\\);\\s*for effect in &self\\.effects \\{\\s*(?://[^\\n]*\\n\\s*)*if let Some\\(\\(table, place\\)\\) = logical\\(effect\\) && owns\\.copy\\(places\\(head, &table, &place\\)\\) \\{\\s*retained\\.effects\\.push\\(effect\\.clone\\(\\)\\);\\s*\\}\\s*if let Some\\(\\(table, key\\)\\) = hold_source\\(effect\\) && owns\\.cell\\(locator\\.cell\\(&table, &key\\)\\)"
+        "a held copy and every index entry of it, its unit postings included, are kept together where the shard owns the cell of the copy's source row, never at their own keys' cells (SHARD-v2 R33, R57 \u00a71, \u00a76, R75)": "let logical = \\|effect: &Effect\\| router_place\\(effect\\);\\s*let held = HeldSources::of\\(&self\\.effects\\);\\s*let locator = crate::typed::placer::Locator::new\\(head, places\\);\\s*let mut retained = self\\.retaining_places\\(head, owns\\)\\?;\\s*retained\\.effects\\.retain\\(\\|effect\\| logical\\(effect\\)\\.is_none\\(\\) && held\\.source\\(effect\\)\\.is_none\\(\\)\\);\\s*for effect in &self\\.effects \\{\\s*(?://[^\\n]*\\n\\s*)*if let Some\\(\\(table, place\\)\\) = logical\\(effect\\) && owns\\.copy\\(places\\(head, &table, &place\\)\\) \\{\\s*retained\\.effects\\.push\\(effect\\.clone\\(\\)\\);\\s*\\}\\s*if let Some\\(\\(table, key\\)\\) = held\\.source\\(effect\\) && owns\\.cell\\(locator\\.cell\\(&table, &key\\)\\)"
       }
     },
     {
@@ -26,7 +26,10 @@
         "rust/crates/tx/src/typed/hold_places.rs"
       ],
       "require": {
-        "only a held copy or its unit posting names a hold place (SHARD-v2 R33, R75)": "if \\*table != held_table\\(\\)\\.table\\.table_ref\\(\\) && !rtdb_typed::seek::is_held_units\\(table\\) \\{\\s*return None;\\s*\\}",
+        "only a held copy or one of its index entries names a hold place: a copy and a posting by their own columns, any other entry through the copy its record writes beside it (SHARD-v2 R33, R57 \u00a71, R75)": "if !is_held_table\\(table\\) \\{\\s*return None;\\s*\\}\\s*hold_source_cells\\(cells\\)\\.or_else\\(\\|\\| match cells\\.get\\(rtdb_typed::seek::ROW_CELL\\) \\{\\s*Some\\(Value::Binary\\(row\\)\\) if \\*table != held_table\\(\\)\\.table\\.table_ref\\(\\) => self\\.copies\\.get\\(row\\)\\.cloned\\(\\),",
+        "the held tables are sys.held and its own index tables alone (SHARD-v2 R33, R75)": "table\\.schema == \\\"sys\\\" && \\(table\\.table == \\\"held\\\" \\|\\| table\\.table\\.starts_with\\(\\\"held\\$\\\"\\)\\)",
+        "a record's held copies are keyed by their storage key and located by their own source columns (SHARD-v2 R33, R75)": "Effect::Put \\{ table, cells, \\.\\. \\} if \\*table == held => match cells\\.get\\(\\\"_id\\\"\\) \\{\\s*Some\\(Value::Binary\\(key\\)\\) => Some\\(\\(key\\.clone\\(\\), hold_source_cells\\(cells\\)\\?\\)\\),",
+        "the owners of a record's holds are located through its copies, so a copy and its entries are ordered by one owner (SHARD-v2 R33, R75)": "let held = HeldSources::of\\(effects\\);\\s*effects\\.iter\\(\\)\\.filter_map\\(\\|effect\\| held\\.source\\(effect\\)\\)",
         "a hold whose source place another shard than the deciding one owns at the grant is refused as a global mixed with placed writes (SHARD-v2 R33, \u00a75)": "if\\s*hold_owners\\(effects,\\s*placement,\\s*grant,\\s*places\\)\\?\\.iter\\(\\)\\.any\\(\\|owner\\|\\s*\\*owner\\s*!=\\s*deciding\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(\\s*crate::errors::GLOBAL_MIXED,",
         "a held copy's row is its source_place and source_id columns (SHARD-v2 R33, R57 \u00a76)": "\\(Some\\(Value::Binary\\(place\\)\\), Some\\(Value::Binary\\(id\\)\\)\\) => Some\\(\\(source, rtdb_value::place::row_key\\(place, id\\)\\)\\),",
         "the owners of the held copies are the owners of their source rows' cells at the grant (SHARD-v2 R33, R57 \u00a76)": "\\.map\\(\\|\\(table,\\s*key\\)\\|\\s*Ok\\(placement\\.owner_at\\(places\\.cell\\(&table,\\s*&key\\),\\s*grant\\.0\\)\\?\\.shard\\)\\)"
@@ -38,6 +41,24 @@
       ],
       "require": {
         "a hold is ordered by the decision of the owner of its source place, which for an erase, a global record, is home (SHARD-v2 R33)": "let mut decided = then\\.into_decided\\(\\);\\s*//[^\\n]*\\n\\s*//[^\\n]*\\n\\s*crate::typed::hold_places::require_owned_holds\\(\\s*\\&decided\\.effects,\\s*view\\.meta\\(\\)\\.shard_placement\\(\\),\\s*Version\\(position\\),\\s*\\&crate::typed::placer::Locator::new\\(view\\.head,\\s*typed_places\\),\\s*rtdb_format::log_record::shard::ShardId::HOME,\\s*\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "the event address of a held copy and of each of its entries names the cell of the copy's source row, where it lies (SHARD-v2 R61, R75)": "let held_cell = \\|effect: &Effect\\| held\\.source\\(effect\\)\\.map\\(\\|\\(source, key\\)\\| crate::typed::placer::declared_cell\\(base, &source, &key\\)\\);",
+        "an event address takes the held source cell before its own row's cell (SHARD-v2 R61, R75)": "let cell = if let Some\\(source\\) = source \\{\\s*source\\s*\\} else if",
+        "every routed address is given its held source cell (SHARD-v2 R61, R75)": "routed_row_address\\(before, &meta, &buffer, effect, table, header, held_cell\\(effect\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scoped.rs"
+      ],
+      "require": {
+        "a scoped erase's participant with no share of its own keeps a held copy and its entries at their source row's cell (SHARD-v2 R33, R56 K6, R75)": "None => base\\.retaining_places_and_routers\\(self\\.head\\(\\), &OwnedBy \\{ placement: &placement, shard \\}, self\\.typed_places\\)\\?"
       }
     }
   ]

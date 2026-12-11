@@ -442,6 +442,59 @@ async fn an_erase_holds_the_copies_at_the_places_its_owner_owns_and_is_refused_f
     assert_eq!(error.code, rtdb_tx::errors::GLOBAL_MIXED, "shard 2 owns the source place, so home does not decide its hold: {error:?}");
 }
 
+/// SHARD-v2 R33, R57 §1, R61, R75 (unrun; GUESSED fixture: home gives the quarter of `near` to a new shard 3 whose writer adopts
+/// home's tail from its start, as the topology tests' receivers adopt theirs): a held copy and its index entries, its unit postings
+/// included, are addressed at the cell of the copy's source row, where they lie, and the split of that row's place hands every one of
+/// them to the receiver together, once, a repeated adoption carrying nothing again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_copy_and_its_postings_are_addressed_at_the_source_row_and_hand_off_together() {
+    use rtdb_fold_persisted::sections::RowAddresses;
+    use rtdb_tx::typed::{hold_places::is_held_table, placer::declared_cell};
+    use rtdb_value::cell::Cell;
+
+    let (database, mut home, _two) = defined().await;
+    let (_, near) = across(home.head().snapshot().lineage_keys());
+    let seed = anchored(&home, typed(&home, 2, Vec::new(), vec![put_with(&near, b"r2", &[b"home-unit"], None)]));
+    assert!(applied(&judged(&mut home, seed).await));
+    let hold = typed(&home, 3, Vec::new(), vec![adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [b"home-unit".to_vec()].into(), permit: [1; 32], hold: Some(adapter::Hold { id: b"legal".to_vec(), at: adapter::HoldAt::Source }),
+    })]);
+    assert!(applied(&judged(&mut home, hold).await), "home owns the source place and decides the hold");
+    let source = declared_cell(home.head(), &placed().table_ref(), &rtdb_value::place::row_key(&near, b"r2"));
+    assert_ne!(source, Cell::Home, "the source row lies at a cell of its place");
+
+    let authored: Vec<RowAddresses> = database.log.frames().into_iter()
+        .filter_map(|(_, frame)| frame.sections.decode_section::<RowAddresses>().ok().flatten()).collect();
+    let held: Vec<(TableRef, Cell, u32)> = authored.iter().flat_map(|addresses| addresses.rows().iter())
+        .filter(|row| is_held_table(&row.table)).map(|row| (row.table.clone(), row.cell, row.owner)).collect();
+    assert!(held.iter().any(|(table, ..)| *table == rtdb_typed::model::held_table().table.table_ref()), "the copy is addressed");
+    assert!(held.iter().any(|(table, ..)| rtdb_typed::seek::is_held_units(table)), "its unit postings are addressed");
+    assert!(held.iter().all(|(_, cell, owner)| *cell == source && *owner == 0),
+        "the copy and every entry of it are addressed at the source row's cell, never at Home: {held:?}");
+
+    let handoff = split(&database.home, &mut home, ShardId(3), vec![quarter(0xC0)]).await.unwrap();
+    let mut three = ShardWriter::new(super::topology::parts(&database, ShardId(3), 1).await).unwrap();
+    let adopted = adopt_own(&database.home, database.log.as_ref(), database.log.as_ref(), home.head(), &handoff, &mut three, Version(0),
+        super::topology::ROOMY, None).await.unwrap();
+    assert!(adopted.is_some(), "the receiver adopts the giver's tail through the Place");
+    let carried = |writer: &ShardWriter| -> Vec<(TableRef, Cell)> {
+        let mut rows: Vec<(TableRef, Cell)> = writer.head().meta.index().row_addresses(Version(0)..=Version(u64::MAX))
+            .flat_map(|addresses| addresses.rows().iter())
+            .filter(|row| is_held_table(&row.table)).map(|row| (row.table.clone(), row.cell)).collect();
+        rows.sort();
+        rows
+    };
+    let mut expected: Vec<(TableRef, Cell)> = held.iter().map(|(table, cell, _)| (table.clone(), *cell)).collect();
+    expected.sort();
+    assert_eq!(carried(&three), expected, "the receiver holds the copy with every entry of it, postings included");
+    assert_eq!(
+        adopt_own(&database.home, database.log.as_ref(), database.log.as_ref(), home.head(), &handoff, &mut three, Version(0),
+            super::topology::ROOMY, None).await.unwrap(),
+        None, "a repeated handoff adopts nothing again",
+    );
+    assert_eq!(carried(&three), expected, "and carries no copy or entry twice");
+}
+
 #[tokio::test]
 async fn a_typed_submission_reaches_no_place_where_no_table_is_placed() {
     let database = Database::new();

@@ -19,6 +19,10 @@ from gate import ERRORS, HERE, ROOT
 from terraform_outputs import terraform_output_failures
 
 RULES = HERE / "shells"
+HELD_TOGETHER = ("a held copy and every index entry of it, its unit postings included, are kept together where the shard owns "
+                 "the cell of the copy's source row, never at their own keys' cells (SHARD-v2 R33, R57 §1, §6, R75)")
+HELD_NAMES = ("only a held copy or one of its index entries names a hold place: a copy and a posting by their own columns, "
+              "any other entry through the copy its record writes beside it (SHARD-v2 R33, R57 §1, R75)")
 LOGKEEPER_ROLL = HERE / "dependencies" / "logkeeper-seat-roll.json"
 LOGKEEPER_PAGE_SUCCESSORS = HERE / "dependencies" / "logkeeper-page-successors.json"
 LOGKEEPER_FRAME_COMMITMENT = HERE / "dependencies" / "logkeeper-frame-commitment.json"
@@ -7621,8 +7625,8 @@ class ShellTests(unittest.TestCase):
              "        participants.extend(ready.transact.owner_settlements().into_iter().flat_map(|settlements| settlements.keys().copied()));\n",
              ("",)),
             ("a scoped erase's participant with no share of its own settles no staged part (SHARD-v2 R56 K6, R37)",
-             "None => base.retaining_places(self.head(), &OwnedBy { placement: &placement, shard })?.with_owner_staging(None),",
-             ("None => base.retaining_places(self.head(), &OwnedBy { placement: &placement, shard })?,",)),
+             "None => base.retaining_places_and_routers(self.head(), &OwnedBy { placement: &placement, shard }, self.typed_places)?\n                    .with_owner_staging(None),",
+             ("None => base.retaining_places_and_routers(self.head(), &OwnedBy { placement: &placement, shard }, self.typed_places)?,",)),
             ("a Publish that erases by unit discards, in each owner's settlement, every other staged part carrying a unit it closes (SHARD-v2 R56 K6)",
              "Some(settlement) => settlement.edit.next = removal.edit.next,", ("Some(_) => {}",)),
             ("a Publish that erases by unit discards, in each owner's settlement, every other staged part carrying a unit it closes (SHARD-v2 R56 K6)",
@@ -12495,13 +12499,19 @@ class ShellTests(unittest.TestCase):
              "after = scan.clone();", ("after = FiredDuePosition::from_name(entry.name.clone());", "")),
             ("a fired-deadline page walks the index by its own scan position, so a refused entry is passed without naming it in a token (SHARD-v2 R30)",
              "fired.row_page(&pool, selection, scan.as_ref(), want)", ("fired.row_page(&pool, selection, after.as_ref(), want)",)),
-            ("a held copy is kept where the shard owns the cell of its source row, not the place or its own key's cell (SHARD-v2 R33, R57 §6)",
-             "retained.effects.retain(|effect| logical(effect).is_none() && hold_source(effect).is_none());", ("retained.effects.retain(|effect| logical(effect).is_none());",)),
-            ("a held copy is kept where the shard owns the cell of its source row, not the place or its own key's cell (SHARD-v2 R33, R57 §6)",
-             "if let Some((table, key)) = hold_source(effect) && owns.cell(locator.cell(&table, &key))", ("if let Some((table, key)) = hold_source(effect) && owns.cell(Cell::Home)", "if let Some((table, _)) = hold_source(effect) && owns.cell(locator.cell(&table, &[]))")),
-            ("only a held copy or its unit posting names a hold place (SHARD-v2 R33, R75)",
-             "if *table != held_table().table.table_ref() && !rtdb_typed::seek::is_held_units(table) {\n        return None;\n    }",
-             ("", "if *table != held_table().table.table_ref() { return None; }")),
+            (HELD_TOGETHER,
+             "retained.effects.retain(|effect| logical(effect).is_none() && held.source(effect).is_none());", ("retained.effects.retain(|effect| logical(effect).is_none());",)),
+            (HELD_TOGETHER,
+             "if let Some((table, key)) = held.source(effect) && owns.cell(locator.cell(&table, &key))", ("if let Some((table, key)) = held.source(effect) && owns.cell(Cell::Home)", "if let Some((table, _)) = held.source(effect) && owns.cell(locator.cell(&table, &[]))")),
+            (HELD_TOGETHER,
+             "let held = HeldSources::of(&self.effects);", ("let held = HeldSources::of(&[]);",)),
+            (HELD_NAMES,
+             "if !is_held_table(table) {\n            return None;\n        }",
+             ("", "if *table != held_table().table.table_ref() {\n            return None;\n        }")),
+            (HELD_NAMES,
+             "Some(Value::Binary(row)) if *table != held_table().table.table_ref() => self.copies.get(row).cloned(),",
+             ("Some(Value::Binary(_)) if *table != held_table().table.table_ref() => None,",
+              "Some(Value::Binary(row)) => self.copies.get(row).cloned(),")),
             ("a held copy's row is its source_place and source_id columns (SHARD-v2 R33, R57 §6)",
              "(Some(Value::Binary(place)), Some(Value::Binary(id))) => Some((source, rtdb_value::place::row_key(place, id))),",
              ("(Some(Value::Binary(place)), Some(Value::Binary(_))) => Some((source, place.clone())),",)),
@@ -12590,6 +12600,33 @@ class ShellTests(unittest.TestCase):
               "let erasures = rtdb_fold_persisted::read::masks(head);\n        let _ = head.meta.text_epochs(key, place).map(|epochs| epochs.select(self.cut.version(), 0, None::<[Option<[u8; 32]>; 0]>, &[], limit));")),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
+
+    def test_a_held_copy_and_its_entries_have_one_owner_and_their_addresses_name_its_source_row(self):
+        shell = "shard-holder-reads"
+        for law, original, mutants in (
+            ("the held tables are sys.held and its own index tables alone (SHARD-v2 R33, R75)",
+             'table.schema == "sys" && (table.table == "held" || table.table.starts_with("held$"))',
+             ('table.schema == "sys" && table.table == "held"', 'table.table.starts_with("held")')),
+            ("a record's held copies are keyed by their storage key and located by their own source columns (SHARD-v2 R33, R75)",
+             "Some(Value::Binary(key)) => Some((key.clone(), hold_source_cells(cells)?)),",
+             ("Some(Value::Binary(_)) => None,",)),
+            ("the owners of a record's holds are located through its copies, so a copy and its entries are ordered by one owner (SHARD-v2 R33, R75)",
+             "let held = HeldSources::of(effects);", ("let held = HeldSources::default();",)),
+            ("the event address of a held copy and of each of its entries names the cell of the copy's source row, where it lies (SHARD-v2 R61, R75)",
+             "let held_cell = |effect: &Effect| held.source(effect).map(|(source, key)| crate::typed::placer::declared_cell(base, &source, &key));",
+             ("let held_cell = |_: &Effect| None;",
+              "let held_cell = |effect: &Effect| held.source(effect).map(|(source, _)| crate::typed::placer::declared_cell(base, &source, &[]));")),
+            ("an event address takes the held source cell before its own row's cell (SHARD-v2 R61, R75)",
+             "let cell = if let Some(source) = source {\n        source\n    } else if",
+             ("let cell = if false {\n        source.unwrap()\n    } else if",)),
+            ("every routed address is given its held source cell (SHARD-v2 R61, R75)",
+             "routed_row_address(before, &meta, &buffer, effect, table, header, held_cell(effect))",
+             ("routed_row_address(before, &meta, &buffer, effect, table, header, None)",)),
+            ("a scoped erase's participant with no share of its own keeps a held copy and its entries at their source row's cell (SHARD-v2 R33, R56 K6, R75)",
+             "None => base.retaining_places_and_routers(self.head(), &OwnedBy { placement: &placement, shard }, self.typed_places)?",
+             ("None => base.retaining_places(self.head(), &OwnedBy { placement: &placement, shard })?",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_a_hold_is_ordered_by_the_owner_of_its_source_place_and_never_mixed_into_a_global_record_of_another(self):
         shell = "shard-holder-reads"
@@ -12846,7 +12883,7 @@ class ShellTests(unittest.TestCase):
             ("a router lifecycle row is kept by every owner of a cell of its scope's place, never at home (SHARD-v2 ix-routers I3, R57 §3)",
              "owns.copy(places(head, &table, &place))", ("owns.copy(Place::Home)",)),
             ("the router rows the home-class retention kept are replaced by those the logical place retains (SHARD-v2 ix-routers I3)",
-             "retained.effects.retain(|effect| logical(effect).is_none() && hold_source(effect).is_none());", ("retained.effects.retain(|_| true);",)),
+             "retained.effects.retain(|effect| logical(effect).is_none() && held.source(effect).is_none());", ("retained.effects.retain(|_| true);",)),
             ("a router change goes to every shard that owns a cell of its place at home's placement map (SHARD-v2 ix-routers I3, R57 §3)",
              "let owners = self.home.placement().owner_shards(located);", ("let owners = BTreeSet::from([ShardId::HOME]);",)),
             ("a change of a place several shards own, but a retirement, is not ordered owner by owner (SHARD-v2 R57 §3)",

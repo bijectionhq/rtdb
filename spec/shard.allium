@@ -285,6 +285,20 @@ invariant PlacementTrailIsCanonical {
         placement.canonical
 }
 
+-- SHARD-v2 R33, R57 §1, R75: a held copy and every index entry of it (its sys.held$units postings, its changes and places entries) lie at the cell of the copy's source row.
+-- Every share of an Xact, every adopted tail and every replay keeps them at that cell's owner, and their payload-free addresses name that cell.
+-- Rust enforces it in `tx::typed::hold_places::HeldSources`, `ResolvedTransact::retaining_places_and_routers` and the address authoring, bound by the `shard-holder-reads` shell.
+-- A handoff derives no entry: a copy written before its record wrote source-unit postings moves without them.
+invariant HeldCopyAndItsEntriesShareOneOwner {
+    for copy in HeldCopyAtCut:
+        copy.entry_owners = {copy.source_owner}
+}
+
+entity HeldCopyAtCut {
+    source_owner: String
+    entry_owners: Set<String>
+}
+
 entity PlacementAtCut {
     cut: history/Cut
     cells: Set<String>

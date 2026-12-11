@@ -48,7 +48,7 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "a held copy is kept where the shard owns the cell of its source row, not the place or its own key's cell (SHARD-v2 R33, R57 §6)": "hold_source\\(effect\\)\\s*&&\\s*owns\\.cell\\(locator\\.cell\\(&table, &key\\)\\)"
+        "a held copy is kept where the shard owns the cell of its source row, not the place or its own key's cell (SHARD-v2 R33, R57 §6)": "held\\.source\\(effect\\)\\s*&&\\s*owns\\.cell\\(locator\\.cell\\(&table, &key\\)\\)"
       }
     },
     {
