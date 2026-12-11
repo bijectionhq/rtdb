@@ -346,9 +346,9 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
 #[test]
 fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_unbroken() {
     use rtdb_typed::submit::{EraseUnits, Hold, Mutation as AdapterMutation, Submit};
-    use rtdb_typed::{seek::Index, model::{TableName, held_table}};
+    use rtdb_typed::{seek::Index, model::{TableName, legal_hold_definition}};
     let notes = TableName { schema: "public".into(), name: "notes".into() };
-    let held = held_table();
+    let held = legal_hold_definition();
     let typed = |ops: Vec<AdapterMutation>| GuardedWrite::adapter([4; 32], Submit {
         database_id: [1; 32], retry_key: vec![9; 16], guards: Vec::new(), ops, alternative: None, within: None,
     });
@@ -691,7 +691,7 @@ fn a_held_copy_is_retained_where_its_source_place_lies() -> Result<()> {
         rtdb_keys::memory::lineage_keys(),
     );
     let copy = |place: &[u8], id: &[u8]| Effect::Put {
-        table: rtdb_typed::model::held_table().table.table_ref(), valid: Interval::ALL,
+        table: rtdb_typed::model::legal_hold_definition().table.table_ref(), valid: Interval::ALL,
         cells: StructFields::from([
             ("_id".into(), Value::Binary(id.to_vec())), ("source_table".into(), Value::Utf8("app.items".into())),
             ("source_place".into(), Value::Binary(place.to_vec())), ("source_id".into(), Value::Binary(b"r1".to_vec())),
@@ -725,8 +725,8 @@ fn a_held_copy_is_retained_where_its_source_place_lies() -> Result<()> {
 /// and places entries (naming the copy by their `row` cell alone) and the payload-free address of each, authored at `cell`.
 fn held_record(place: &[u8], key: &[u8], cell: rtdb_value::cell::Cell) -> Result<(ResolvedTransact, Vec<Effect>)> {
     use rtdb_fold_persisted::sections::{RowAddress, RowAddresses};
-    use rtdb_typed::{model::held_table, seek::{Index, ROW_CELL}};
-    let held = held_table().table;
+    use rtdb_typed::{model::legal_hold_definition, seek::{Index, ROW_CELL}};
+    let held = legal_hold_definition().table;
     let source = StructFields::from([
         ("source_table".to_owned(), Value::Utf8("app.items".into())), ("source_place".to_owned(), Value::Binary(place.to_vec())),
         ("source_id".to_owned(), Value::Binary(b"r1".to_vec())),

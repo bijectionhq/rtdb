@@ -119,7 +119,7 @@ impl FirstSplitFiles for HomeFiles {
         // refused `PRE_CUTOVER_HELD`, never backfilled: the file's evidence is checked before the file is read.
         descriptor.require_held_unit_evidence(&table)?;
         let at_source = |source: &rtdb_value::id::TableRef, key: &[u8]| rtdb_tx::typed::placer::declared_cell(head, source, key);
-        let locate = if rtdb_typed::erase::is_held_row(&table) {
+        let locate = if rtdb_typed::model::is_legal_hold_table(&table) {
             Locate::HeldSource(&at_source)
         } else if head.snapshot().placement(&table).is_home() {
             Locate::Home

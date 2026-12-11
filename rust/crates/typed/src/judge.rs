@@ -9,7 +9,7 @@ use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, Chan
 use crate::generation_floor::GenerationFloors;
 use rtdb_index::total::Overflow;
 use crate::submit::{ExpiredEvent, SubmitWork, UniqueCondition, UniqueRead};
-use crate::{erase::{HELD_IMAGE, HOLD_ID, held_image, hold_unit, valid_held_attachments}, filter::Predicate, model::{expiry_live_at, held_table, ColumnType, Defined, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use crate::{erase::{HELD_IMAGE, HOLD_ID, held_image, hold_unit, valid_held_attachments}, filter::Predicate, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
 
@@ -740,7 +740,7 @@ impl Cancellations {
 /// Refuses `Erased` for a unit this batch closes in either order, or that an earlier erase closed.
 fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write, mutation: usize) -> Result<(), Refusal> {
     let Write::Put { table, row } = write else { return Ok(()) };
-    if table.is_held() && !valid_held_attachments(row) {
+    if table.is_legal_hold() && !valid_held_attachments(row) {
         return Err(Refusal::InvalidMutation { mutation });
     }
     if let Some(unit) = row.units.intersection(closing).next() {
@@ -779,7 +779,7 @@ fn materialize<'v, V: Predecessor>(
     let mut bound_changes = bounds::Changes::default();
     let mut condition_adds = Vec::with_capacity(condition.len());
     for (mutation, write) in initial.into_iter().enumerate() {
-        if let Write::Put { table, row } = &write && !table.is_held() {
+        if let Write::Put { table, row } = &write && !table.is_legal_hold() {
             raised.require(predecessor_floor, &row.units, mutation).map_err(|refusal| {
                 if condition.is_empty() { refusal } else { refusal.at(SubmitSite::Condition) }
             })?;
@@ -838,7 +838,7 @@ fn materialize<'v, V: Predecessor>(
                 {
                     return Err(invalid());
                 }
-                if def.table == held_table().table { return Err(invalid()); }
+                if def.table == legal_hold_definition().table { return Err(invalid()); }
                 // The only earlier schema operation on this table can be a drop.
                 let committed = if overlay.fresh.contains(&def.table) { None } else { view.definition(&def.table)? };
                 let uncovered_fields = match (op, committed) {
@@ -887,7 +887,7 @@ fn materialize<'v, V: Predecessor>(
             }
             Mutation::DropTable { table, .. } => {
                 overlay.defined(table)?;
-                if *table == held_table().table { return Err(Refusal::InvalidMutation { mutation }); }
+                if *table == legal_hold_definition().table { return Err(Refusal::InvalidMutation { mutation }); }
                 emitted.push(Write::Drop(table.clone()));
             }
             Mutation::Put { table, row } => {
@@ -958,10 +958,10 @@ fn materialize<'v, V: Predecessor>(
                 // slice; every other version of their rows stays as it was, history included.
                 let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
                 for source in view.unit_versions()?.iter().filter(|version| !version.row.units.is_disjoint(&erase.units)) {
-                    if let Some(hold) = &erase.hold && !source.table.is_held() {
+                    if let Some(hold) = &erase.hold && !source.table.is_legal_hold() {
                         judged.require_visible(&source.table, &source.row)?;
                         let copy = held_copy(hold, source, &closing, None);
-                        emitted.push(Write::Put { table: held_table().table, row: copy });
+                        emitted.push(Write::Put { table: legal_hold_definition().table, row: copy });
                     }
                     let (versions, units) = rows.entry((source.table.clone(), source.row.key())).or_default();
                     versions.insert(source.version);
@@ -972,7 +972,7 @@ fn materialize<'v, V: Predecessor>(
                         let source = &version.source;
                         judged.require_label(version.label_column.as_deref(), &source.row)?;
                         let copy = held_copy(hold, source, &closing, Some(version.database));
-                        emitted.push(Write::Put { table: held_table().table, row: copy });
+                        emitted.push(Write::Put { table: legal_hold_definition().table, row: copy });
                     }
                 }
                 for ((table, key), (versions, units)) in rows {
@@ -1003,7 +1003,7 @@ fn materialize<'v, V: Predecessor>(
         }
         for write in emitted {
             // Held images carry the original generations as exact purge attachments.
-            if let Write::Put { table, row } = &write && !table.is_held() {
+            if let Write::Put { table, row } = &write && !table.is_legal_hold() {
                 raised.require(predecessor_floor, &row.units, mutation)?;
             }
             unerased(view, &closing, &write, mutation)?;

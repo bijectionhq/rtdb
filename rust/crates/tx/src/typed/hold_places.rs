@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_typed::model::{TableName, held_table};
+use rtdb_typed::model::{TableName, legal_hold_definition};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, value::Value};
 
 use super::placer::Locator;
@@ -25,8 +25,9 @@ use crate::transact::Effect;
 
 /// Whether `table` is `sys.held` or one of its index tables (`sys.held$units`, `$places`, `$changes`, `$expires`): the tables
 /// whose rows lie at a held copy's source row's cell.
-pub fn is_held_table(table: &TableRef) -> bool {
-    table.schema == "sys" && (table.table == "held" || table.table.starts_with("held$"))
+pub fn is_legal_hold_storage(table: &TableRef) -> bool {
+    let (schema, name) = rtdb_typed::model::LEGAL_HOLD_TABLE;
+    table.schema == schema && (table.table == name || table.table.split_once('$').is_some_and(|(base, _)| base == name))
 }
 
 /// The source rows of the held copies one record writes, keyed by each copy's storage key (SHARD-v2 R33, R57 §1, R75): what
@@ -40,7 +41,7 @@ pub struct HeldSources {
 impl HeldSources {
     /// The held copies `effects`, one record's effects, write.
     pub fn of(effects: &[Effect]) -> Self {
-        let held = held_table().table.table_ref();
+        let held = legal_hold_definition().table.table_ref();
         let copies = effects.iter().filter_map(|effect| match effect {
             Effect::Put { table, cells, .. } if *table == held => match cells.get("_id") {
                 Some(Value::Binary(key)) => Some((key.clone(), hold_source_cells(cells)?)),
@@ -57,11 +58,11 @@ impl HeldSources {
     /// its own key's cell.
     pub fn source(&self, effect: &Effect) -> Option<(TableRef, Vec<u8>)> {
         let Effect::Put { table, cells, .. } = effect else { return None };
-        if !is_held_table(table) {
+        if !is_legal_hold_storage(table) {
             return None;
         }
         hold_source_cells(cells).or_else(|| match cells.get(rtdb_typed::seek::ROW_CELL) {
-            Some(Value::Binary(row)) if *table != held_table().table.table_ref() => self.copies.get(row).cloned(),
+            Some(Value::Binary(row)) if *table != legal_hold_definition().table.table_ref() => self.copies.get(row).cloned(),
             _ => None,
         })
     }
@@ -139,7 +140,7 @@ mod tests {
             ("source_place".into(), Value::Binary(place.to_vec())),
             ("source_id".into(), Value::Binary(id.to_vec())),
         ]);
-        Effect::Put { table: held_table().table.table_ref(), valid: Interval::ALL, cells }
+        Effect::Put { table: legal_hold_definition().table.table_ref(), valid: Interval::ALL, cells }
     }
 
     fn items() -> TableRef { TableRef::new("app", "items") }
@@ -155,7 +156,7 @@ mod tests {
         let other = Effect::Put { table: items(), valid: Interval::ALL, cells };
         assert_eq!(hold_source(&other), None);
         let unnamed = Effect::Put {
-            table: held_table().table.table_ref(), valid: Interval::ALL,
+            table: legal_hold_definition().table.table_ref(), valid: Interval::ALL,
             cells: StructFields::from([("source_place".into(), Value::Binary(b"alpha".to_vec()))]),
         };
         assert_eq!(hold_source(&unnamed), None, "a copy with no source table lies nowhere a placer can locate");
@@ -165,7 +166,7 @@ mod tests {
     fn a_held_unit_posting_follows_the_source_row_cell() {
         let Effect::Put { cells, .. } = copy_of(b"far") else { unreachable!() };
         let posting = Effect::Put {
-            table: rtdb_typed::seek::Index::Units.of(&held_table().table), valid: Interval::ALL, cells,
+            table: rtdb_typed::seek::Index::Units.of(&legal_hold_definition().table), valid: Interval::ALL, cells,
         };
         let placement = shard_two_owns_the_upper_half();
         assert_eq!(hold_owners(&[posting], &placement, Version(9), &at(far_for_far)).unwrap(), BTreeSet::from([ShardId(2)]));
@@ -256,7 +257,7 @@ mod tests {
     /// An entry of `index` of `sys.held` at `entry`, naming the copy keyed `row` by its `row` cell alone.
     fn entry_of(index: rtdb_typed::seek::Index, entry: &[u8], row: &[u8]) -> Effect {
         Effect::Put {
-            table: index.of(&held_table().table), valid: Interval::ALL,
+            table: index.of(&legal_hold_definition().table), valid: Interval::ALL,
             cells: StructFields::from([
                 ("_id".into(), Value::Binary(entry.to_vec())), (rtdb_typed::seek::ROW_CELL.into(), Value::Binary(row.to_vec())),
             ]),
@@ -289,7 +290,7 @@ mod tests {
             cells: StructFields::from([(rtdb_typed::seek::ROW_CELL.into(), Value::Binary(b"held-key".to_vec()))]),
         };
         assert_eq!(sources.source(&plain), None, "a row of another table is no held entry, whatever cell it names");
-        assert!(is_held_table(&Index::Units.of(&held_table().table)) && is_held_table(&held_table().table.table_ref()));
-        assert!(!is_held_table(&TableRef::new("app", "held")) && !is_held_table(&TableRef::new("sys", "holds")));
+        assert!(is_legal_hold_storage(&Index::Units.of(&legal_hold_definition().table)) && is_legal_hold_storage(&legal_hold_definition().table.table_ref()));
+        assert!(!is_legal_hold_storage(&TableRef::new("app", "held")) && !is_legal_hold_storage(&TableRef::new("sys", "holds")));
     }
 }

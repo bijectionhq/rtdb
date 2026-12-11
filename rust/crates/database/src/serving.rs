@@ -728,7 +728,7 @@ impl PlacedDatabase {
                     };
                     let needs_shards = !head.shard_placement().is_absent() && queries.iter().any(|query| {
                         query.predicate.has_membership() || rtdb_typed::read::is_ranked_query(query)
-                            || (query.predicate.table.is_held() && rtdb_typed::read::query_unit(query).is_some())
+                            || (query.predicate.table.is_legal_hold() && rtdb_typed::read::query_unit(query).is_some())
                             || !head.row_iids(&query.predicate.table.table_ref()).class().is_home()
                     });
                     let shard_reads = if needs_shards {
@@ -1145,7 +1145,7 @@ impl PlacedDatabase {
     /// The `sys.held` copies the batch at `position` put, or none once that batch is no longer retained.
     async fn erase_held(&self, head: &CapturedHead, position: u64) -> Result<Option<u64>> {
         let request = crate::feeds::AdapterChangesRequest {
-            table: rtdb_typed::model::held_table().table.table_ref(),
+            table: rtdb_typed::model::legal_hold_definition().table.table_ref(),
             ranges: Vec::new(),
             after: position - 1,
             after_event: None,

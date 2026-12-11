@@ -253,7 +253,7 @@ async fn k3_a_first_write_of_a_unit_into_a_place_attaches_it_at_its_anchor_in_on
 /// selector ([`rtdb_fold_persisted::catalog::erasure_units_of`]) the scoped closure's mask (K6) and the K11 rewrite read.
 async fn held_copies(writer: &ShardWriter) -> Vec<(Vec<u8>, Vec<[u8; 32]>)> {
     let memory = MemoryBudget::new(1 << 20);
-    let held = rtdb_typed::model::held_table().table.table_ref();
+    let held = rtdb_typed::model::legal_hold_definition().table.table_ref();
     let mut copies = Vec::new();
     for (key, events) in writer.visible_rows(&held, &memory).await.unwrap() {
         for event in events.iter().filter(|event| matches!(event.operation, rtdb_format::event::StoredOperation::Put(_))) {
@@ -589,7 +589,7 @@ async fn an_erase_holds_the_copies_at_the_places_its_owner_owns_and_is_refused_f
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_copy_and_its_postings_are_addressed_at_the_source_row_and_hand_off_together() {
     use rtdb_fold_persisted::sections::RowAddresses;
-    use rtdb_tx::typed::{hold_places::is_held_table, placer::declared_cell};
+    use rtdb_tx::typed::{hold_places::is_legal_hold_storage, placer::declared_cell};
     use rtdb_value::cell::Cell;
 
     let (database, mut home, _two) = defined().await;
@@ -606,8 +606,8 @@ async fn a_held_copy_and_its_postings_are_addressed_at_the_source_row_and_hand_o
     let authored: Vec<RowAddresses> = database.log.frames().into_iter()
         .filter_map(|(_, frame)| frame.sections.decode_section::<RowAddresses>().ok().flatten()).collect();
     let held: Vec<(TableRef, Cell, u32)> = authored.iter().flat_map(|addresses| addresses.rows().iter())
-        .filter(|row| is_held_table(&row.table)).map(|row| (row.table.clone(), row.cell, row.owner)).collect();
-    assert!(held.iter().any(|(table, ..)| *table == rtdb_typed::model::held_table().table.table_ref()), "the copy is addressed");
+        .filter(|row| is_legal_hold_storage(&row.table)).map(|row| (row.table.clone(), row.cell, row.owner)).collect();
+    assert!(held.iter().any(|(table, ..)| *table == rtdb_typed::model::legal_hold_definition().table.table_ref()), "the copy is addressed");
     assert!(held.iter().any(|(table, ..)| rtdb_typed::seek::is_held_units(table)), "its unit postings are addressed");
     assert!(held.iter().all(|(_, cell, owner)| *cell == source && *owner == 0),
         "the copy and every entry of it are addressed at the source row's cell, never at Home: {held:?}");
@@ -620,7 +620,7 @@ async fn a_held_copy_and_its_postings_are_addressed_at_the_source_row_and_hand_o
     let carried = |writer: &ShardWriter| -> Vec<(TableRef, Cell)> {
         let mut rows: Vec<(TableRef, Cell)> = writer.head().meta.index().row_addresses(Version(0)..=Version(u64::MAX))
             .flat_map(|addresses| addresses.rows().iter())
-            .filter(|row| is_held_table(&row.table)).map(|row| (row.table.clone(), row.cell)).collect();
+            .filter(|row| is_legal_hold_storage(&row.table)).map(|row| (row.table.clone(), row.cell)).collect();
         rows.sort();
         rows
     };

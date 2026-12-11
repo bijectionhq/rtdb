@@ -13,8 +13,6 @@ pub const HELD_IMAGE: &str = "image";
 pub const HOLD_ID: &str = "hold";
 pub const HELD_POSTING_UNITS: &str = "erasure_unit_digests";
 
-pub fn is_held_row(table: &TableRef) -> bool { table.schema == "sys" && table.table == "held" }
-
 /// The columns required to match a stored put against a closure.
 pub fn unit_columns(table: &TableRef) -> &'static [&'static str] {
     if crate::seek::is_held_units(table) { &[HELD_POSTING_UNITS] }
@@ -30,7 +28,7 @@ pub fn hold_unit(hold: &[u8]) -> Vec<u8> {
 
 /// The public unit membership of a row. A held copy belongs to its hold.
 pub fn row_units<'a>(table: &TableName, row: &'a Row) -> Cow<'a, BTreeSet<Vec<u8>>> {
-    if !table.is_held() { return Cow::Borrowed(&row.units); }
+    if !table.is_legal_hold() { return Cow::Borrowed(&row.units); }
     let Some(Value::Id(hold)) = row.columns.get(HOLD_ID) else { return Cow::Owned(BTreeSet::new()) };
     Cow::Owned([hold_unit(hold)].into())
 }

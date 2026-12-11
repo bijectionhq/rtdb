@@ -168,7 +168,7 @@ impl Family {
             // The newest admitted cut of an incarnation contains its earlier versions.
             for state in member.newest_first() {
                 for (name, table) in &state.tables {
-                    if name.is_held() || !incarnations.insert((name.clone(), table.generation)) {
+                    if name.is_legal_hold() || !incarnations.insert((name.clone(), table.generation)) {
                         continue;
                     }
                     for event in table.unit_events(&digests)

@@ -105,7 +105,10 @@ pub fn places_key(place: &[u8]) -> Vec<u8> { ordered_place(place) }
 pub fn units_key(unit: &[u8], key: &[u8]) -> Vec<u8> { [UnitDigest::of(unit).0.as_slice(), key].concat() }
 
 /// The held-image postings also carry the hold's erasure attachments.
-pub fn is_held_units(table: &TableRef) -> bool { table.schema == "sys" && table.table == "held$units" }
+pub fn is_held_units(table: &TableRef) -> bool {
+    let (schema, name) = crate::model::LEGAL_HOLD_TABLE;
+    table.schema == schema && table.table.strip_suffix("$units") == Some(name)
+}
 
 /// The `units` entries of `unit`.
 pub fn unit_entries(unit: &[u8]) -> KeyRange { digest_entries(&UnitDigest::of(unit).0) }

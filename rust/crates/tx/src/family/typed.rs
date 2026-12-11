@@ -1894,10 +1894,10 @@ mod tests {
 mod definition_round_trip {
     use super::*;
     use prost::Message;
-    use rtdb_typed::model::held_table;
+    use rtdb_typed::model::legal_hold_definition;
     #[test]
     fn a_definition_round_trips_through_the_family_message_with_and_without_column_backfills() {
-        let mut def = held_table();
+        let mut def = legal_hold_definition();
         def.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: Some(Value::Int64(0)) });
         def.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
         def.indexes.push(IndexDef {
@@ -1911,7 +1911,7 @@ mod definition_round_trip {
 
     #[test]
     fn a_decimal_total_round_trips_through_the_family_message() {
-        let mut def = held_table();
+        let mut def = legal_hold_definition();
         def.columns.push(ColumnDef {
             name: "amount".into(), ty: ColumnType::Decimal { precision: 38, scale: 4 }, nullable: false,
             backfill: Some(Value::Decimal { scale: 4, unscaled: -10i128.pow(37) }),

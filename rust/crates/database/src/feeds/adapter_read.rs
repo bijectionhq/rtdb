@@ -20,7 +20,7 @@ use rtdb_index::{projection::VersionId, ranked_sections::RankedSectionsAtPlace, 
 use rtdb_typed::{
     filter::Predicate,
     interest::{IndexedSelection, RegistrySnapshot, WitnessInterest},
-    model::{Defined, SectionCoverage, TableName, held_table},
+    model::{Defined, SectionCoverage, TableName, legal_hold_definition},
     query::Query,
     read::{self, AdapterOrigin, AdapterRow, KeyIndex, LocalRankedSections, OwnerSectionSource, RankedSectionViews, RowRange, RowWindow, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
     recorded_answer::RecordedAnswer,
@@ -151,7 +151,7 @@ pub(crate) async fn read_typed_at(
     // shards reads every owner at one pinned cut (SHARD-v2): a database of one shard reads its one head, as before.
     let placed_tables: Vec<TableRef> = names.iter().map(TableName::table_ref)
         .filter(|table| !head.row_iids(table).class().is_home() || queries.iter().any(|query| {
-            query.predicate.table.is_held() && query.predicate.table.table_ref() == *table && read::query_unit(query).is_some()
+            query.predicate.table.is_legal_hold() && query.predicate.table.table_ref() == *table && read::query_unit(query).is_some()
         })).collect();
     if placed_database && (indexed || !placed_tables.is_empty()) {
         source.open_placed(queries, queries.iter().map(|query| &query.predicate), &placed_tables, &mut admission).await?;
@@ -294,7 +294,7 @@ fn read_roots(head: &CapturedHead, queries: &[Query], placed: &[TableRef]) -> Op
         let table = query.predicate.table.table_ref();
         if !placed.contains(&table) || query.predicate.has_membership() { continue; }
         if query.predicate.every_place() || !query.predicate.families.is_empty() { return None; }
-        if query.predicate.table.is_held() { return None; }
+        if query.predicate.table.is_legal_hold() { return None; }
         let iids = head.row_iids(&table);
         roots.extend(query.predicate.places.iter().map(|name| iids.place(&EntityId::Binary(name.clone()))));
     }
@@ -377,7 +377,7 @@ impl DurableSections<'_> {
     fn placed_read(&self, table: &TableRef) -> bool {
         self.placed.as_ref().is_some_and(|placed| {
             placed.home_tables.contains(table) || !self.head.row_iids(table).class().is_home()
-                || placed.held_units && (held_table().table.table_ref() == *table || rtdb_typed::seek::is_held_units(table))
+                || placed.held_units && (legal_hold_definition().table.table_ref() == *table || rtdb_typed::seek::is_held_units(table))
         })
     }
 
@@ -499,7 +499,7 @@ impl DurableSections<'_> {
             head.check_erasure_pending(at_owner(&head, self.cut), &tables).await?;
             heads.insert(part.shard(), head);
         }
-        let held_units = placed_tables.contains(&held_table().table.table_ref());
+        let held_units = placed_tables.contains(&legal_hold_definition().table.table_ref());
         self.placed = Some(PlacedCut { pin: cut, heads, home_tables, held_units });
         Ok(())
     }
@@ -813,7 +813,7 @@ impl SectionSource for DurableSections<'_> {
             // A range of one place is its owner's; a range of no one place, every owner's, whose rows are kept where the
             // owner owned their place at the cut.
             let tables = BTreeSet::from([table.clone()]);
-            let held = def.def.table.is_held() && placed.held_units;
+            let held = def.def.table.is_legal_hold() && placed.held_units;
             let mut found = Vec::new();
             for (owner, head) in &placed.heads {
                 if !held && placed.home_tables.contains(&table) && *owner != ShardId::HOME { continue; }
@@ -884,7 +884,7 @@ impl SectionSource for DurableSections<'_> {
         // A range of a placed table lies at every owner of its cells at the pinned cut (SHARD-v2 R57 §3): each owner seeks its own
         // bounded window at its root under the one pinned cut, with an allowance of its own for the page, and the page reads the
         // prefix every owner vouches for ([`rtdb_shard::merge_key_frontiers`]). A range one owner holds is that owner's window.
-        let held = def.def.table.is_held() && placed.held_units;
+        let held = def.def.table.is_legal_hold() && placed.held_units;
         let mut opened: BTreeMap<ShardId, OrderedRanges<'_>> = BTreeMap::new();
         let mut allowances: BTreeMap<ShardId, RowWindowAllowance> = BTreeMap::new();
         for range in ranges {
@@ -1109,7 +1109,7 @@ async fn visit_row_versions(
 async fn registered(captured: &OrderedRanges<'_>, admission: &mut ReadBudget) -> Result<BTreeMap<TableName, Defined>> {
     let registry = cells::definitions();
     let all = whole()?;
-    let mut definitions = BTreeMap::from([(held_table().table, Defined::fresh(held_table()))]);
+    let mut definitions = BTreeMap::from([(legal_hold_definition().table, Defined::fresh(legal_hold_definition()))]);
     let seek = captured.seek(&registry, &[OrderedSeek { range: &all, reverse: false, wanted: None }], admission).await?;
     for (_, events) in seek.into_iter().next().unwrap_or_default() {
         let Some(version) = captured.visible(&registry, &events) else { continue };

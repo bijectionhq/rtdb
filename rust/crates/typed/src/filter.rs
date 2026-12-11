@@ -483,7 +483,7 @@ pub struct Predicate {
 impl Predicate {
     pub fn matches(&self, row: &Row) -> bool {
         self.admits_place(&row.place) && self.valid.admits(&row.valid) && self.row_filter().is_none_or(|filter| {
-            if !self.table.is_held() { return filter.matches(row); }
+            if !self.table.is_legal_hold() { return filter.matches(row); }
             let units = std::cell::OnceCell::new();
             filter.matches_columns(&|column| match column {
                 Column::Units => units.get_or_init(|| {

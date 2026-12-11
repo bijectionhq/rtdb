@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::hash::Digest;
-use rtdb_typed::{model::{ColumnType, F64, Row, TableDef, TableName, ValidTime, Value, held_table}, submit::{BoundedAdd, Branch, ChangeError, Condition, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineEdit, Submit, Term, Write, SWEEP_PRINCIPAL}};
+use rtdb_typed::{model::{ColumnType, F64, Row, TableDef, TableName, ValidTime, Value, legal_hold_definition}, submit::{BoundedAdd, Branch, ChangeError, Condition, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineEdit, Submit, Term, Write, SWEEP_PRINCIPAL}};
 use rtdb_index::total::Overflow;
 use rtdb_value::{coord::Version, labels::DecisionVisibility, place::row_key, timestamp::Timestamp};
 use super::SubmitFrame;
@@ -108,7 +108,7 @@ impl Predecessor for View {
     }
     fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<rtdb_typed::submit::HeldDeadline>, Refusal> {
         Ok(self.deadlines.iter()
-            .filter(|(held_table, held)| held_table == table && key.is_none_or(|key| held.row_key == key))
+            .filter(|(legal_hold_definition, held)| legal_hold_definition == table && key.is_none_or(|key| held.row_key == key))
             .map(|(_, held)| held.clone())
             .collect())
     }
@@ -554,7 +554,7 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
     });
     let BatchOutcome::Writes { writes, erasures, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
     assert_eq!(erasures, vec![rtdb_typed::submit::erasure_id(Version(6), 0)]);
-    let held = writes.iter().filter(|write| matches!(write, Write::Put { table, .. } if *table == held_table().table)).count();
+    let held = writes.iter().filter(|write| matches!(write, Write::Put { table, .. } if *table == legal_hold_definition().table)).count();
     assert_eq!(held, 2, "each erased version is held");
     let erased = |id: &[u8], at: i64, ends_visible| Write::Erase {
         table: table(), key: row_key(b"home", id), permit: [1; 32], units: [b"subject".to_vec()].into(),
@@ -570,7 +570,7 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
 fn an_add_cannot_create_a_held_copy_attached_to_a_subject() {
     use rtdb_typed::submit::SubmitSite;
 
-    let held = held_table();
+    let held = legal_hold_definition();
     let table = held.table.clone();
     let mut view = defined();
     view.definitions.insert(table.clone(), Defined::fresh(held));
@@ -610,7 +610,7 @@ fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
     });
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
     let copies = writes.iter().filter_map(|write| match write {
-        Write::Put { table, row } if *table == held_table().table => Some(row),
+        Write::Put { table, row } if *table == legal_hold_definition().table => Some(row),
         _ => None,
     }).collect::<Vec<_>>();
     assert_eq!(copies.len(), 2);
@@ -675,7 +675,7 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
     };
     let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![Mutation::Define(parts.clone())])) else { panic!("writes") };
     assert!(matches!(&writes[0], Write::Define { lineage: Lineage::Fresh, .. }));
-    assert_eq!(decide(&View::default(), &submit(vec![Mutation::Define(rtdb_typed::model::held_table())])).unwrap_err(),
+    assert_eq!(decide(&View::default(), &submit(vec![Mutation::Define(rtdb_typed::model::legal_hold_definition())])).unwrap_err(),
         Refusal::InvalidMutation { mutation: 0 }, "sys.held is built in");
 
     let row = Row {

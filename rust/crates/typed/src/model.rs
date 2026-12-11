@@ -494,8 +494,14 @@ impl From<TableName> for String {
     fn from(table: TableName) -> Self { table.to_string() }
 }
 
+pub const LEGAL_HOLD_TABLE: (&str, &str) = ("sys", "held");
+
+pub fn is_legal_hold_table(table: &rtdb_value::id::TableRef) -> bool {
+    (table.schema.as_str(), table.table.as_str()) == LEGAL_HOLD_TABLE
+}
+
 impl TableName {
-    pub fn is_held(&self) -> bool { self.schema == "sys" && self.name == "held" }
+    pub fn is_legal_hold(&self) -> bool { (self.schema.as_str(), self.name.as_str()) == LEGAL_HOLD_TABLE }
 
     pub fn new(schema: &str, name: &str) -> Option<Self> {
         typed_table(schema, name).then(|| Self { schema: schema.to_owned(), name: name.to_owned() })
@@ -815,10 +821,10 @@ pub(crate) fn admitted_row_units(units: &BTreeSet<Vec<u8>>) -> bool {
 }
 
 /// The table held copies live in.
-pub fn held_table() -> TableDef {
+pub fn legal_hold_definition() -> TableDef {
     let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: false, backfill: None };
     TableDef {
-        table: TableName { schema: "sys".to_owned(), name: "held".to_owned() },
+        table: TableName { schema: LEGAL_HOLD_TABLE.0.to_owned(), name: LEGAL_HOLD_TABLE.1.to_owned() },
         columns: vec![
             column("hold", ColumnType::Id),
             column("source_table", ColumnType::Utf8),
@@ -849,7 +855,7 @@ mod tests {
 
 
     fn backfilled(backfill: Option<Value>) -> TableDef {
-        let mut def = held_table();
+        let mut def = legal_hold_definition();
         def.table = TableName::new("app", "t").unwrap();
         def.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: true, backfill });
         def
@@ -864,7 +870,7 @@ mod tests {
     }
 
     fn placed(place_by: Option<PlaceBy>) -> TableDef {
-        let mut def = held_table();
+        let mut def = legal_hold_definition();
         def.table = TableName::new("app", "t").unwrap();
         def.place_by = place_by;
         def
@@ -914,7 +920,7 @@ mod tests {
 
     #[test]
     fn an_added_required_column_needs_a_backfill() {
-        let current = held_table();
+        let current = legal_hold_definition();
         let mut next = current.clone();
         next.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: None });
         assert!(next.evolution(&current).is_err());

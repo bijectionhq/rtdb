@@ -52,8 +52,8 @@ struct HeldAnswer {
 
 impl HeldAnswer {
     fn reads_held_images(&self) -> bool {
-        self.witness.selection().table.is_held()
-            || self.witness.footprint().memberships().any(|membership| crate::erase::is_held_row(&membership.section.table))
+        self.witness.selection().table.is_legal_hold()
+            || self.witness.footprint().memberships().any(|membership| crate::model::is_legal_hold_table(&membership.section.table))
     }
 }
 
@@ -258,7 +258,7 @@ impl RecordedAnswer {
             let rows = self.admitted_data_rows(source, defined, budget).await?;
             for (version, (row, _)) in rows.into_iter().filter(|(_, (row, _))| predicate.valid.admits(&row.valid)) {
                 erasure.add_version(&table, version, &row, budget)?;
-                if predicate.table.is_held() && matches!(self.query.shape, Shape::Count | Shape::CompleteCount) {
+                if predicate.table.is_legal_hold() && matches!(self.query.shape, Shape::Count | Shape::CompleteCount) {
                     erasure.add_unit_refs(&row.units, budget)?;
                 }
             }
@@ -710,7 +710,7 @@ mod tests {
     fn pre_cutover_held_image_answers_require_a_new_read() {
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(40) };
         let selective = WitnessSelection {
-            table: crate::model::held_table().table, places: [b"one".to_vec()].into(),
+            table: crate::model::legal_hold_definition().table, places: [b"one".to_vec()].into(),
             families: BTreeSet::new(), valid: ValidSelect::All,
         };
         let unit = UnitDigest::of(b"image-unit");

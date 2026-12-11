@@ -29,7 +29,7 @@ use rtdb_typed::{
     filter::{Predicate, ValidSelect, WitnessSelection},
     interest::{IndexedSelection, PlaceFamilyRows, Selection, WitnessInterest},
     judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
-    model::{Defined, Row, SectionCoverage, TableName, ValidTime, Value, held_table},
+    model::{Defined, Row, SectionCoverage, TableName, ValidTime, Value, legal_hold_definition},
     query::{Query, Shape},
     read::{self, AdapterOrigin, ReadResult},
     reservation::{self, AfterConflict, Requirement, Standing},
@@ -201,7 +201,7 @@ fn erasure_fingerprint(erased: &BTreeSet<UnitDigest>) -> Digest {
 
 impl MemoryDatabase {
     pub fn create(id: [u8; 16], token_key: [u8; 32]) -> Self {
-        let held = held_table();
+        let held = legal_hold_definition();
         let name = held.table.clone();
         let held_ref = name.table_ref();
         let mut state = State::default();
@@ -1569,7 +1569,7 @@ mod tests {
         assert!(census_page(&db, Start::Resume(tampered), 1).is_err());
 
         let governed = complete(db.place_census(Request {
-            table: held_table().table, start: Start::Head, limit: 1usize.try_into().unwrap(), hold: None,
+            table: legal_hold_definition().table, start: Start::Head, limit: 1usize.try_into().unwrap(), hold: None,
         }, &ReaderScope::PublicOnly));
         assert_eq!(governed.err().unwrap().kind, Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied));
     }
@@ -1698,7 +1698,7 @@ mod tests {
         child.restore(inherited, Timestamp(5)).unwrap();
         assert_eq!(held_count(&child), Answer::Count(1));
         child.purge(Timestamp(6)).unwrap();
-        let held = &child.state.tables[&held_table().table];
+        let held = &child.state.tables[&legal_hold_definition().table];
         let remaining: Vec<_> = held.rows.values().flatten().filter_map(|event| event.row.as_ref()).collect();
         assert_eq!(remaining.len(), 1);
         assert!(remaining[0].units.contains(&next.to_unit()));
@@ -1722,7 +1722,7 @@ mod tests {
     fn held_count(db: &MemoryDatabase) -> Answer<rtdb_typed::read::AdapterRow> {
         use rtdb_typed::filter::{Column, Filter};
         let mut query = Query { shape: Shape::Count, ..text() };
-        query.predicate.table = held_table().table;
+        query.predicate.table = legal_hold_definition().table;
         query.predicate.filter = Some(Filter::Contains {
             column: Column::Units, value: Value::Binary(rtdb_typed::erase::hold_unit(b"legal")),
         });
@@ -1768,7 +1768,7 @@ mod tests {
 
         let hold_unit = rtdb_typed::erase::hold_unit(b"legal");
         let mut held = Query { shape: Shape::UnitRows { project: Projection::All, limit: 10, after: None }, ..text() };
-        held.predicate.table = held_table().table;
+        held.predicate.table = legal_hold_definition().table;
         held.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(hold_unit.clone()) });
         let read = |scope: &ReaderScope| {
             let answer = complete(issuer.read(std::slice::from_ref(&held), None, scope, 1 << 20, Timestamp(6), None))
@@ -1893,9 +1893,9 @@ mod tests {
             hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
         })]);
         assert_eq!(held_count(&db), Answer::Count(1));
-        let held = &db.state.tables[&held_table().table];
+        let held = &db.state.tables[&legal_hold_definition().table];
         let stored = held.rows.values().flatten().find_map(|event| event.stored_row(&held.def)).unwrap();
-        let explicit = Mutation::Put { table: held_table().table, row: PutRow {
+        let explicit = Mutation::Put { table: legal_hold_definition().table, row: PutRow {
             id: vec![2], place: stored.place, units: stored.units, valid_from: None, valid_to: None, expires: None,
             columns: stored.columns.into_iter().map(|(column, value)| (column, Term::Value(value))).collect(),
         } };
@@ -1935,7 +1935,7 @@ mod tests {
         assert_eq!(held_count(&db), Answer::Count(0));
         assert_eq!(held_count(&child), Answer::Count(0));
         child.purge(Timestamp(6)).unwrap();
-        assert!(child.state.tables[&held_table().table].rows.values().flatten().all(|event| event.row.is_none()));
+        assert!(child.state.tables[&legal_hold_definition().table].rows.values().flatten().all(|event| event.row.is_none()));
     }
 
     #[test]
@@ -1967,7 +1967,7 @@ mod tests {
 
         let hold_unit = rtdb_typed::erase::hold_unit(b"legal");
         let mut held = Query { shape: Shape::UnitRows { project: Projection::All, limit: 10, after: None }, ..text() };
-        held.predicate.table = held_table().table;
+        held.predicate.table = legal_hold_definition().table;
         held.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(hold_unit.clone()) });
         let read = |db: &MemoryDatabase, query: &Query, scope: &ReaderScope, at| {
             complete(db.read(std::slice::from_ref(query), at, scope, 1 << 20, db.cut().system_time, None))

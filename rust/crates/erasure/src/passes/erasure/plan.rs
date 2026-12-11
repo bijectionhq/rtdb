@@ -135,7 +135,7 @@ impl Erased<'_> {
     pub(super) async fn tables(&self, plan: &ErasePlan<'_>, members: &[&Member]) -> Result<Vec<TableRef>> {
         let mut tables = self.subjects.table_refs();
         if !self.closed_units.is_empty() {
-            let held = rtdb_typed::model::held_table().table;
+            let held = rtdb_typed::model::legal_hold_definition().table;
             tables.insert(held.table_ref());
             tables.insert(rtdb_typed::seek::Index::Units.of(&held));
         }
@@ -294,7 +294,7 @@ fn may_hold_unit_versions(table: &TableRef, file: &publication::File, erased: &E
 }
 
 pub(super) fn may_hold_attachment_versions(table: &TableRef, file: &publication::File, closed_units: &[[u8; 32]]) -> Result<bool> {
-    if closed_units.is_empty() || !(rtdb_typed::erase::is_held_row(table) || rtdb_typed::seek::is_held_units(table)) {
+    if closed_units.is_empty() || !(rtdb_typed::model::is_legal_hold_table(table) || rtdb_typed::seek::is_held_units(table)) {
         return Ok(false);
     }
     file.require_held_unit_evidence(table)?;

@@ -413,7 +413,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         }))?;
         predecessor.deadlines.extend(held);
         let read_units = predecessor.rows.values().flatten().flat_map(|row| row.units.iter().cloned());
-        let held_generations = predecessor.unit_versions.iter().filter(|version| !version.table.is_held())
+        let held_generations = predecessor.unit_versions.iter().filter(|version| !version.table.is_legal_hold())
             .flat_map(|version| version.row.units.iter())
             .filter(|unit| rtdb_value::unit_digest::GenerationUnit::from_unit(unit).is_some()).cloned();
         for unit in submit.put_units().into_iter().chain(read_units).chain(held_generations) {
@@ -746,7 +746,7 @@ fn definitions(view: &View<'_>) -> Result<BTreeMap<TableName, Defined>> {
 
 fn definitions_at(view: &View<'_>, cut: Cut) -> Result<BTreeMap<TableName, Defined>> {
     let registry = cells::definitions();
-    let mut definitions: BTreeMap<TableName, Defined> = [typed::held_table(), rtdb_typed::bound::bounds_table(), rtdb_typed::bound::bound_blocks_table()]
+    let mut definitions: BTreeMap<TableName, Defined> = [typed::legal_hold_definition(), rtdb_typed::bound::bounds_table(), rtdb_typed::bound::bound_blocks_table()]
         .into_iter().map(|def| (def.table.clone(), Defined::fresh(def))).collect();
     for (_, events) in view.reads.range(&registry, &[], &[])? {
         let Some(StoredOperation::Put(stored)) = unmasked(view, &registry, events).into_iter()
@@ -1552,7 +1552,7 @@ pub(super) fn lower(
                 // An escrowed bound's rows are read by key alone and declare no index (SHARD-v2 R59): a block lies at its own
                 // shard, and no index entry of it lies anywhere else.
                 if !rtdb_typed::bound::is_bound_table(table) {
-                    entries(&mut ops, index::put_entries(table, row, position), None, is_placed, table.is_held().then_some(row))?;
+                    entries(&mut ops, index::put_entries(table, row, position), None, is_placed, table.is_legal_hold().then_some(row))?;
                 }
             }
             adapter::Write::Delete { table, key, valid } => {

@@ -34,7 +34,7 @@ mod tests {
 
     #[test]
     fn the_typed_registry_opens_only_the_current_definition_encoding() {
-        let definition = Defined::fresh(rtdb_typed::model::held_table());
+        let definition = Defined::fresh(rtdb_typed::model::legal_hold_definition());
         let row = |cell| StructFields::from([(DEFINITION_CELL.to_owned(), cell)]);
         assert_eq!(decode_definition(&row(encode_definition(&definition).unwrap())).unwrap(), definition);
         assert!(decode_definition(&row(Value::Utf8(serde_json::to_string(&definition).unwrap()))).is_err());
