@@ -11,6 +11,8 @@ pub struct RowIidKey {
 }
 
 impl RowIidKey {
+    const IID_DOMAIN: &'static [u8] = b"rtdb/iid/v1\0";
+
     pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self, Unspecified> {
         let bytes = hkdf_sha256(&[], lineage_secret, &[b"rtdb/iid/v1"])?;
         let hmac = HmacSha256::new(bytes.as_ref());
@@ -21,7 +23,7 @@ impl RowIidKey {
 
     /// The keyed typed handle digest, truncated to sixteen bytes.
     pub fn iid(&self, table: &TableRef, tag: u8, payload: &[u8]) -> Iid {
-        self.derive_iid(b"rtdb/iid/v1\0", table, tag, payload)
+        self.derive_iid(Self::IID_DOMAIN, table, tag, payload)
     }
 
     /// The private posting namespace of an exact logical place in the typed change feed.
@@ -41,6 +43,11 @@ impl RowIidKey {
     }
 
     fn derive_iid(&self, domain: &[u8], table: &TableRef, tag: u8, payload: &[u8]) -> Iid {
+        let digest = self.derive_digest(domain, table, tag, payload);
+        Iid(digest[..16].try_into().expect("a row digest contains sixteen bytes"))
+    }
+
+    fn derive_digest(&self, domain: &[u8], table: &TableRef, tag: u8, payload: &[u8]) -> [u8; 32] {
         let mut context = self.hmac.context();
         context.update(domain);
         for part in [table.schema.as_bytes(), table.table.as_bytes()] {
@@ -50,17 +57,20 @@ impl RowIidKey {
         context.update(&(payload.len() as u64 + 1).to_be_bytes());
         context.update(&[tag]);
         context.update(payload);
-        let mut iid = [0; 16];
-        iid.copy_from_slice(&context.sign()[..16]);
-        Iid(iid)
+        context.sign()
+    }
+
+    /// The complete digest of a typed storage key under the existing IID domain.
+    pub fn row_digest(&self, table: &TableRef, key: &[u8]) -> [u8; 32] {
+        let mut integer = [0; 8];
+        let id = EntityId::Binary(key.to_vec());
+        let (tag, payload) = id.handle_parts(&mut integer);
+        self.derive_digest(Self::IID_DOMAIN, table, tag, payload)
     }
 
     /// The coordinate a placed row's IID carries after its place prefix.
     pub fn row_coordinate(&self, table: &TableRef, key: &[u8]) -> u32 {
-        let mut integer = [0; 8];
-        let id = EntityId::Binary(key.to_vec());
-        let (tag, payload) = id.handle_parts(&mut integer);
-        let digest = self.iid(table, tag, payload);
-        u32::from_be_bytes([digest.0[0], digest.0[1], digest.0[2], digest.0[3]])
+        let digest = self.row_digest(table, key);
+        u32::from_be_bytes(digest[..4].try_into().expect("a row digest contains four bytes"))
     }
 }

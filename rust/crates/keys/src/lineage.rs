@@ -112,6 +112,22 @@ impl LineageKeys {
         prefix
     }
 
+    /// The sliced IID and the retained suffix of the same keyed row digest.
+    pub fn sliced_row_address(&self, group: &str, table: &TableRef, key: &[u8]) -> Option<(Iid, [u8; 24])> {
+        use rtdb_value::place::{family_of, member_coordinate, split_key};
+
+        let (place, _) = split_key(key)?;
+        let coordinate = member_coordinate(place)?;
+        let prefix = self.slice_place(group, family_of(place));
+        let digest = self.0.ids.iid.row_digest(table, key);
+        let mut bytes = [0; 16];
+        bytes[..4].copy_from_slice(&prefix);
+        bytes[4..8].copy_from_slice(&coordinate.to_be_bytes());
+        let iid = Iid::derived(&Iid(bytes), &digest);
+        let key_check = digest[8..].try_into().expect("the row digest remainder is 24 bytes");
+        Some((iid, key_check))
+    }
+
     /// Where `class` puts a row whose locality value is `locality`: `Home` for the `Home` class.
     pub fn place_of(&self, class: &PlacementClass, locality: &EntityId) -> Place {
         self.0.ids.place_of(class, locality)
@@ -318,6 +334,26 @@ mod iid_tests {
         let place = Place::At([1, 2, 3, 4]);
         let placed = keys.table(&table).at(place, &EntityId::Binary(key.clone()));
         assert_eq!(keys.row_coordinate(&table, &key), u32::from_be_bytes(placed.0[4..8].try_into().unwrap()));
+    }
+
+    #[test]
+    fn a_sliced_row_address_keeps_the_member_cell_and_the_entire_keyed_digest() {
+        let keys = LineageKeys::derive(&TEST_SECRET).unwrap();
+        let table = docs();
+        let key = rtdb_value::place::row_key(b"custody\0deadbeef~left", b"row");
+        let (iid, check) = keys.sliced_row_address("group", &table, &key).unwrap();
+        assert_eq!(&iid.0[..4], &keys.slice_place("group", b"custody"));
+        assert_eq!(&iid.0[4..8], &0xdead_beef_u32.to_be_bytes());
+        let original = keys.table(&table).of(&EntityId::Binary(key));
+        assert_eq!(&iid.0[8..16], &original.0[..8]);
+        assert_eq!(&check[..8], &original.0[8..16]);
+
+        let other = rtdb_value::place::row_key(b"custody\0deadbeef~right", b"row");
+        let (other_iid, other_check) = keys.sliced_row_address("group", &table, &other).unwrap();
+        assert_eq!(other_iid.cell(), iid.cell());
+        assert_ne!((other_iid, other_check), (iid, check));
+        let malformed = rtdb_value::place::row_key(b"custody\0DEADBEEF", b"row");
+        assert!(keys.sliced_row_address("group", &table, &malformed).is_none());
     }
 
     #[test]

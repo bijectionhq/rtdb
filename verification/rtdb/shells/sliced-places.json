@@ -98,6 +98,15 @@
       "require": {
         "PO-3 replay requires the exact admissions of the inherited root": "let\\ inherited\\ =\\ self\\.transactions\\.head\\(\\)\\.meta\\.inherited_sliced_admission\\(\\)\\?;\\s+if\\ entry\\.sections\\.decode_section::<rtdb_history::admission::SchemaAdmitted>\\(\\)\\?\\ !=\\ inherited\\ \\{\\s+return Err\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/lineage.rs"
+      ],
+      "require": {
+        "SL1 the sliced row IID reuses the family prefix and member coordinate": "let\\ coordinate\\ =\\ member_coordinate\\(place\\)\\?;\\s+let\\ prefix\\ =\\ self\\.slice_place\\(group,\\ family_of\\(place\\)\\);[\\s\\S]*?bytes\\[4\\.\\.8\\]\\.copy_from_slice\\(\\&coordinate\\.to_be_bytes\\(\\)\\);",
+        "SL3 the sliced row address keeps the keyed digest remainder": "let\\ iid\\ =\\ Iid::derived\\(\\&Iid\\(bytes\\),\\ \\&digest\\);\\s+let\\ key_check\\ =\\ digest\\[8\\.\\.\\]\\.try_into\\(\\)"
+      }
     }
   ]
 }

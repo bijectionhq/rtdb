@@ -24680,6 +24680,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("sliced-places", law, original, mutants)
 
+    def test_sliced_row_address(self):
+        for law, original, mutants in (
+            ("SL1 the sliced row IID reuses the family prefix and member coordinate",
+             "let coordinate = member_coordinate(place)?;", ("let coordinate = self.row_coordinate(table, key);",)),
+            ("SL1 the sliced row IID reuses the family prefix and member coordinate",
+             "let prefix = self.slice_place(group, family_of(place));", ("let prefix = self.slice_place(group, place);",)),
+            ("SL3 the sliced row address keeps the keyed digest remainder",
+             "let key_check = digest[8..].try_into()", ("let key_check = digest[..24].try_into()",)),
+        ):
+            self.check_rejected_replacements("sliced-places", law, original, mutants)
+
     def test_sliced_definition_qualifier(self):
         for law, original, mutants in (
             ("PO-1 registers both sliced definition families lazily",
