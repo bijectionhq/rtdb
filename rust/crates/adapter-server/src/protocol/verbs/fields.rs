@@ -99,13 +99,12 @@ pub(crate) fn seal_kind(sealed: Option<&proto::SealEvidence>, asked: proto::Seal
     }
 }
 
-/// One interest's selection: a table, and at most [`rtdb_typed::model::MAX_PLACES`] places.
+/// One interest's selection, checked within the request's byte budget.
 pub(crate) fn interest(interest: &proto::Interest) -> Result<&proto::Selection, Status> {
     let Some(proto::interest::Target::Selection(selection)) = interest.target.as_ref() else {
         return Err(invalid_request_status("an interest names its selection"));
     };
     table(selection.table.as_ref())?;
-    require(selection.places.len() <= rtdb_typed::model::MAX_PLACES, "a selection names at most 64 places")?;
     Ok(selection)
 }
 

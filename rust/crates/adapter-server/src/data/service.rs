@@ -1366,7 +1366,7 @@ impl Service<http::Request<Body>> for DataService {
                 })
             }
             data_paths::SEALED_CHANGES => {
-                unary!(service, request, sealed_changes, proto::SealedChangesRequest, proto::SealedChangesReply)
+                unary!(service, request, sealed_changes, proto::SealedChangesRequest, proto::SealedChangesReply, ReadCodec::default())
             }
             data_paths::STAGE => unary!(service, request, stage, proto::StageRequest, proto::StageReply),
             data_paths::PUBLISH => unary!(service, request, publish, proto::PublishRequest, proto::SubmitReply),

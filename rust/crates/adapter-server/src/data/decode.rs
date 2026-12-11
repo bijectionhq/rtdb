@@ -19,7 +19,7 @@ use rtdb_adapter_api::data::v1 as proto;
 
 pub(crate) fn require_read_request_budget(bytes: usize) -> std::result::Result<(), Status> {
     require_limit(bytes <= READ_ENVELOPE_BYTES, proto::refusal::LimitKind::ReadRequestBytes,
-        READ_ENVELOPE_BYTES as u64, "the typed read exceeds its request byte budget")
+        READ_ENVELOPE_BYTES as u64, "the request exceeds the typed read byte budget")
 }
 
 /// Checks the full protobuf payload before Prost discards unknown fields or coalesces repeated singular fields.
@@ -396,6 +396,7 @@ impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
     type Error = Status;
 
     fn try_from(request: proto::SealedChangesRequest) -> std::result::Result<Self, Status> {
+        require_read_request_budget(request.encoded_len())?;
         let database = database(&request.database_id)?;
         require(request.through.is_none_or(|through| request.after <= through),
             "adapter sealed changes cursor is above the requested cut")?;
@@ -740,7 +741,7 @@ mod tests {
         assert!(!read.queries[0].query.predicate.every_place());
         assert!(read.work.enabled());
 
-        request.queries[0].predicate.as_mut().unwrap().places = (0..=rtdb_typed::model::MAX_PLACES)
+        request.queries[0].predicate.as_mut().unwrap().places = (0..65u32)
             .map(|index| Bytes::copy_from_slice(&index.to_be_bytes())).collect();
         let wider = DecodedSealedRead::try_from(request.clone()).unwrap();
         assert_eq!(wider.queries[0].query.predicate.places.len(), 65);

@@ -234,13 +234,15 @@ The restored census excludes rows absent at the cap from deadline rewind, and th
 The native transaction response exposes this list in `rtdb.v1.Receipt.cancelled_deadlines`.
 One submit is one batch and one log append, bounded by `rtdb_typed::submit::SUBMIT_ENVELOPE`, published as `Capabilities.append_envelope`.
 At most 2048 guards and 2048 mutations count toward the append, including both arms and every condition member.
-The request's encoding plus the key and value bytes of every named typed row can cost up to 4 MiB, and one operation with its row can cost up to 2 MiB.
+The request's encoding plus the key and value bytes of every named typed row can cost up to 4 MiB.
+One mutation, sealed guard or non-predicate condition member with its row can cost up to 2 MiB.
+With `typed.byte-budgeted-selectors`, ordinary and conditional predicate guards draw from the whole append envelope.
 Each put pays for the row it names through `Row::charged_bytes`.
 With `typed.shared-answer-recipe-budget`, the sealed contents of answer recipes in ordinary and conditional guards use the same 4 MiB budget as Read and SealedRead.
 `AppendEnvelope.max_answer_recipe_bytes` advertises that allowance, while handles and protobuf framing count toward the append.
 The hosted transaction adapter checks at compile time that the portable submit envelope's combined guard and mutation count equals Logkeeper's append record limit.
 `rtdb-adapter-server` checks the counts and the encoded bytes before the writer (`verbs::data::submit`) and charges the named rows once they are decoded, in the one lowering the writer and the suspended wake share (`native::lower_submit_branches`); either refuses `AppendEnvelopeExceeded`, `NOT_APPLIED`, and leaves the submit session open.
-A submit reads its guards at the ordered predecessor, with at most 2048 predicates, each over at most 64 places and families and 1024 filter terms.
+A submit reads its guards at the ordered predecessor, with at most 2048 predicates, each over at most 1024 filter terms.
 The client forms its submit using separate `Read` calls of at most 64 queries at one cut in a 4 MiB request, with at most 4096 rows per answer page.
 A guard predicate naming no place and no family selects every place: `Absent` seeks the table whole and `Unchanged` the whole `changes` index, each as one range, and `rtdb-adapter-server` admits such a guard only to a submission bound to the database's current writer epoch under the writer's own authority, refusing any other `Unauthorized`.
 An `Absent` guard whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries instead of the rows at its places.

@@ -19564,6 +19564,22 @@ class ShellTests(unittest.TestCase):
     def test_read_request_uses_one_byte_budget(self):
         shell = "read-consistency"
         for law, original, replacements in (
+            ("predicate validation has no place or family count cap",
+             "self.check_filter(def, self.filter.as_ref())",
+             ("if self.places.len() + self.families.len() > 64 { return Err(String::new()); }\n        self.check_filter(def, self.filter.as_ref())",)),
+            ("predicate guards draw from the whole append and sealed guards retain the operation cap",
+             "// Predicate guards draw from the whole append envelope, including when staged.\n    Ok(())",
+             ("budget.operation(guard)",)),
+            ("predicate guards draw from the whole append and sealed guards retain the operation cap",
+             "Some(Guard::Witnessed(_) | Guard::Answer(_)) => return budget.operation(guard),",
+             ("Some(Guard::Witnessed(_) | Guard::Answer(_)) => return Ok(()),",)),
+            ("Changes checks the encoded selection registration before charging feed memory",
+             "let bytes = registration.encoded_len();", ("let bytes = interest.encoded_len();",)),
+            ("Changes checks the encoded selection registration before charging feed memory",
+             "&& bytes > rtdb_index::read_token::READ_ENVELOPE_BYTES",
+             ("&& bytes > CHANGE_FEED_BYTES",)),
+            ("SealedChanges uses the same byte-budgeted wire codec as Read",
+             "proto::SealedChangesReply, ReadCodec::default()", ("proto::SealedChangesReply, ProstCodec::default()",)),
             ("read ingress checks the whole request byte budget before charging memory",
              "require_read_request_budget(body.encoded_len())?;", ("require_read_request_budget(body.queries.len())?;",)),
             ("read byte overflow carries the typed limit and the maximum",

@@ -278,6 +278,8 @@ The coalescer holds one address per distinct point and does not change the resum
 Embedded `MemoryDatabase::latest_rows` applies the same page projection after the embedded authority and mask.
 Admission checks the Write right for a cursor pin before opening the writer route, and the decoded cursor, limits and seal requirement drive the feed and its reply checks.
 Its Active Object (`rtdb_adapter_server::protocol::verbs::change_feed`) holds a persistent interest index (`rtdb_adapter_server::protocol::interests::InterestIndex`): the client registers, renews and unregisters one interest at a time, each charged to the feed's memory (at most 64 MiB), and never resends the set.
+With `typed.byte-budgeted-selectors`, a Changes selection registration and a complete SealedChanges request use the shared 4 MiB Read envelope.
+A wide Changes registration that exceeds this byte budget is refused at its interest id and the stream continues.
 After a registration or an applied advance the feed reads each interested table's touches after its own position under the table's definition at the head, only at the key ranges of its interests' explicit places (`InterestIndex::table_read`; the whole table only when an interest on it follows every place or a place family), finds the interests reading each touched row by table and place through the index, matches their filters, and pushes one page by batch, each event naming its interest's id.
 Authority is per interest.
 The stream's own credentials admit the open under Read and cursor-pin controls under Write.

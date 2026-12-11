@@ -106,7 +106,8 @@ pub(crate) fn guard(guard: &proto::Guard, budget: &mut AppendBudget) -> Result<(
         None => None,
     };
     table(predicate.ok_or_else(|| invalid_request_status("missing adapter guard predicate"))?.table.as_ref())?;
-    budget.operation(guard)
+    // Predicate guards draw from the whole append envelope, including when staged.
+    Ok(())
 }
 
 #[derive(Debug)]

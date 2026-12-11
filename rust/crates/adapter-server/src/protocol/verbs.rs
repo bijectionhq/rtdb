@@ -763,8 +763,17 @@ async fn register<P: ChangeFeedPort>(
     if interests.target(interest.id).is_some() {
         return Err(invalid());
     }
+    let bytes = registration.encoded_len();
+    if matches!(&interest.target, Some(proto::interest::Target::Selection(_)))
+        && bytes > rtdb_index::read_token::READ_ENVELOPE_BYTES
+    {
+        return Err(proto::refusal::Reason::LimitExceeded(proto::refusal::LimitExceeded {
+            kind: proto::refusal::LimitKind::ReadRequestBytes.into(),
+            limit: Some(rtdb_index::read_token::READ_ENVELOPE_BYTES as u64),
+        }));
+    }
     let authority = interest_authority(registration.authority.as_ref())?;
-    let mut charge = memory.try_reserve(4 * (INTEREST_OVERHEAD + registration.encoded_len())).ok_or_else(change_feed_bytes_refusal)?;
+    let mut charge = memory.try_reserve(4 * (INTEREST_OVERHEAD + bytes)).ok_or_else(change_feed_bytes_refusal)?;
     let reservation = Arc::get_mut(&mut charge).expect("the registration owns its new reservation");
     let (target, admission) = match interest.target.as_ref().ok_or_else(invalid)? {
         proto::interest::Target::Selection(_) => {

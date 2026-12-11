@@ -1779,6 +1779,30 @@ async fn an_interest_chain_past_its_byte_limit_is_refused_and_the_feed_goes_on()
 }
 
 #[tokio::test]
+async fn a_selection_registration_uses_the_byte_envelope_and_keeps_the_feed_open() {
+    use proto::{changes_reply::Outcome, refusal::{LimitKind, Reason}};
+    use rtdb_index::read_token::READ_ENVELOPE_BYTES;
+
+    let backend = FeedBackend::at(0);
+    let (commands, mut replies) = open_feed(&backend, feed_open(0), CHANGE_FEED_BYTES);
+    let mut wide = at_home();
+    wide.places.extend((0..100u32).map(|place| Bytes::copy_from_slice(&place.to_be_bytes())));
+    register(&commands, 1, wide.clone());
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
+
+    let places = READ_ENVELOPE_BYTES / rtdb_typed::model::MAX_KEY_BYTES;
+    wide.places = vec![Bytes::from(vec![b'p'; rtdb_typed::model::MAX_KEY_BYTES]); places];
+    register(&commands, 2, wide);
+    let Outcome::InterestRefused(refused) = next_outcome(&mut replies).await else { panic!("expected a refusal") };
+    assert_eq!(refused.id, 2);
+    let Reason::LimitExceeded(exceeded) = refusal_of(refused.refusal) else { panic!("expected the byte limit") };
+    assert_eq!(exceeded.kind, LimitKind::ReadRequestBytes as i32);
+    assert_eq!(exceeded.limit, Some(READ_ENVELOPE_BYTES as u64));
+    register(&commands, 2, at_home());
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
+}
+
+#[tokio::test]
 async fn adapter_hold_without_an_until_is_out_of_window() {
     let reply = TestBackend::new().hold_verb(proto::HoldRequest {
             database_id: Bytes::from_static(&DATABASE),
@@ -1966,22 +1990,31 @@ fn append_envelope_counts_group_members_and_both_mutation_arms() {
 }
 
 #[test]
-fn append_envelope_charges_each_guard_against_the_per_operation_limit() {
-    let guard = |place_bytes| proto::Guard {
+fn append_envelope_bounds_wide_predicate_guards_across_both_arms() {
+    let guard = |count: u32| proto::Guard {
         guard: Some(proto::guard::Guard::Absent(proto::Predicate {
             table: Some(items()),
-            places: vec![Bytes::from(vec![b'p'; place_bytes])],
+            places: (0..count).map(|id| {
+                let mut place = vec![b'p'; rtdb_typed::model::MAX_KEY_BYTES];
+                place[..4].copy_from_slice(&id.to_be_bytes());
+                Bytes::from(place)
+            }).collect(),
             ..Default::default()
         })),
         answer_recipe: Bytes::new(),
     };
-    let limit = APPEND_ENVELOPE.max_bytes_per_operation as usize;
-    let fits = (1..limit).rev().find(|bytes| guard(*bytes).encoded_len() <= limit).unwrap();
+    let wide = guard(2100);
+    assert!(wide.encoded_len() > APPEND_ENVELOPE.max_bytes_per_operation as usize);
     let mut request = submit(52);
-    request.guards = vec![guard(fits)];
-    assert!(data::submit(&request, 0).unwrap().append_bytes.is_some());
-    request.guards = vec![guard(fits + 1)];
-    assert!(data::submit(&request, 0).unwrap().append_bytes.is_none());
+    request.guards = vec![wide.clone()];
+    let writer = TestBackend::new().bind_writer().unwrap();
+    assert!(crate::protocol::lower_data_submit(&writer, &request, request.encoded_len()).is_ok());
+    assert!(data::publication_part_envelope(&request, request.encoded_len()).is_ok());
+    request.alternative = Some(proto::Alternative {
+        condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![wide] })),
+        on_false: Vec::new(),
+    });
+    assert!(data::submit(&request, request.encoded_len()).unwrap().append_bytes.is_none());
 }
 
 #[test]

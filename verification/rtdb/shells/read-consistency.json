@@ -2,6 +2,38 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/typed/src/filter.rs"
+      ],
+      "require": {
+        "predicate validation has no place or family count cap": "pub fn check\\(&self, def: &TableDef\\) -> Result<\\(\\), String> \\{\\s*self\\.check_filter\\(def, self\\.filter\\.as_ref\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs/data.rs"
+      ],
+      "require": {
+        "predicate guards draw from the whole append and sealed guards retain the operation cap": "(?s)Some\\(Guard::Witnessed\\(_\\) \\| Guard::Answer\\(_\\)\\) => return budget\\.operation\\(guard\\),\\s*None => None,\\s*\\};\\s*table\\(predicate\\.ok_or_else\\(.*?\\?\\.table\\.as_ref\\(\\)\\)\\?;\\s*(?://[^\\n]*\\n\\s*)?Ok\\(\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
+      "require": {
+        "Changes checks the encoded selection registration before charging feed memory": "(?s)let bytes = registration\\.encoded_len\\(\\);\\s*if matches!\\(&interest\\.target, Some\\(proto::interest::Target::Selection\\(_\\)\\)\\)\\s*&& bytes > rtdb_index::read_token::READ_ENVELOPE_BYTES\\s*\\{\\s*return Err\\(proto::refusal::Reason::LimitExceeded\\(proto::refusal::LimitExceeded \\{\\s*kind: proto::refusal::LimitKind::ReadRequestBytes\\.into\\(\\),\\s*limit: Some\\(rtdb_index::read_token::READ_ENVELOPE_BYTES as u64\\),\\s*\\}\\)\\);.*?memory\\.try_reserve\\(4 \\* \\(INTEREST_OVERHEAD \\+ bytes\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "SealedChanges uses the same byte-budgeted wire codec as Read": "data_paths::SEALED_CHANGES => \\{\\s*unary!\\(service, request, sealed_changes, proto::SealedChangesRequest, proto::SealedChangesReply, ReadCodec::default\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/index/src/read_token.rs"
       ],
       "require": {

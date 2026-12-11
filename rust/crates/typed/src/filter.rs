@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use rtdb_value::place::{family_of, row_key};
 
-use super::model::{ColumnType, MAX_FILTER_TERMS, MAX_PLACES, Row, TableDef, TableName, ValidTime, Value};
+use super::model::{ColumnType, MAX_FILTER_TERMS, Row, TableDef, TableName, ValidTime, Value};
 
 /// A column a predicate or an order names. `_place` is not one: places are selected by [`Predicate::places`] alone.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -571,9 +571,6 @@ impl Predicate {
     }
 
     pub fn check(&self, def: &TableDef) -> Result<(), String> {
-        if self.places.len() + self.families.len() > MAX_PLACES {
-            return Err("A guard predicate names at most 64 places and families".to_owned());
-        }
         self.check_filter(def, self.filter.as_ref())
     }
 

@@ -635,14 +635,6 @@ pub fn predicate(predicate: Option<&proto::Predicate>) -> Result<Predicate, Stat
     })
 }
 
-fn guard_predicate(wire: Option<&proto::Predicate>) -> Result<Predicate, Status> {
-    let predicate = predicate(wire)?;
-    if predicate.places.len() + predicate.families.len() > rtdb_typed::model::MAX_PLACES {
-        return Err(invalid("a guard predicate names at most 64 places and families"));
-    }
-    Ok(predicate)
-}
-
 fn projection(projection: Option<&proto::Projection>) -> Projection {
     use proto::projection::Projection as Wire;
     match projection.and_then(|projection| projection.projection.as_ref()) {
@@ -1142,10 +1134,10 @@ pub fn guard(wire: &proto::Guard) -> Result<rtdb_typed::submit::Guard, Status> {
     }
     match &wire.guard {
         Some(Guard::Unchanged(unchanged)) => Ok(rtdb_typed::submit::Guard::Unchanged {
-            predicate: guard_predicate(unchanged.predicate.as_ref())?,
+            predicate: predicate(unchanged.predicate.as_ref())?,
             since: unchanged.since,
         }),
-        Some(Guard::Absent(selection)) => Ok(rtdb_typed::submit::Guard::Absent { predicate: guard_predicate(Some(selection))? }),
+        Some(Guard::Absent(selection)) => Ok(rtdb_typed::submit::Guard::Absent { predicate: predicate(Some(selection))? }),
         Some(Guard::Witnessed(sealed)) => Ok(rtdb_typed::submit::Guard::Witnessed { sealed: sealed.to_vec() }),
         Some(Guard::Answer(sealed)) => Ok(rtdb_typed::submit::Guard::Answer {
             sealed: sealed.to_vec(), recipe: wire.answer_recipe.to_vec(),

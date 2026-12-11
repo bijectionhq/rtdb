@@ -445,7 +445,7 @@ message ValidSelect {
 // The rows of one table at the named places and place families that satisfy an
 // optional filter. A family selects every place whose bytes up to the member
 // separator (a zero byte) are the family.
-// Only guard predicates limit places and families to 64 combined.
+// Selectors in a guard predicate count toward the whole append's byte budget.
 // A PlaceSetUnion names its families inside the filter and leaves both lists empty.
 // Otherwise, empty places and families select every place of the table. RTDB admits an
 // every-place read or guard only to a request bound to the database's current
@@ -1140,7 +1140,7 @@ message AppendEnvelope {
   // or mutation references a row. Submit accounts for answer recipe contents in
   // max_answer_recipe_bytes and for their protobuf framing here.
   uint32 max_bytes = 3;
-  // One guard, mutation or condition member's encoded protobuf message
+  // One sealed guard, mutation or non-predicate condition member's encoded protobuf message
   // plus the key and value bytes of every row it references. Submit accounts for answer
   // recipe contents in max_answer_recipe_bytes.
   uint32 max_bytes_per_operation = 4;
@@ -1958,6 +1958,8 @@ message ReadReply {
 }
 
 // The rows of one table, at named places, a change feed selects.
+// Changes bounds the encoded selection registration, and SealedChanges bounds
+// its request, by the same byte budget as Read.
 message Selection {
   Table table = 1;
   // Empty places and families select every place, admitted only to a request

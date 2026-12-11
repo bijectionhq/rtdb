@@ -469,7 +469,7 @@ enum Overflow {
 
 value TypedPredicate {
     -- A family selects every place whose bytes up to the member separator are the family.
-    -- At most 64 places and families together; none of either selects every place of the table.
+    -- None of either selects every place of the table.
     table: String
     places: Set<String>
     families: Set<String>
@@ -566,11 +566,12 @@ rule RefuseSubmitOverItsEnvelope {
     -- Both mutation arms count, and every member of an alternative condition group: an asserting condition is a guard and an add a mutation.
     -- The encoded submit, excluding the contents of sealed answer recipes, plus the key and value bytes of the typed row each put of either arm names is at most 4 MiB.
     -- Each put is charged for its row every time it names it (Row::charged_bytes).
-    -- One guard, mutation or condition member, with the row a put names, is at most 2 MiB after the same deduction.
+    -- One sealed guard, mutation or other non-predicate condition member, with the row a put names, is at most 2 MiB after the same deduction.
+    -- Predicate guards in either arm draw entirely from the whole append byte budget.
     -- Sealed answer recipes across ordinary and conditional guards share the 4 MiB Read and SealedRead budget.
     -- Their handles and protobuf field framing count toward the append.
     -- So one submit carries at most about 2 MiB of typed rows each named once, and a row named by many puts costs each of them its bytes.
-    -- The point reads of an append are its guards: the writer judges each guard at the ordered predecessor, each predicate naming at most 64 places and families and 1024 filter terms, so one append judges at most 2048 predicates and reads nothing else.
+    -- The writer judges at most 2048 guard predicates at the ordered predecessor, each with at most 1024 filter terms.
     -- Rows a client reads to build a submit are its own reads, outside the append: one read carries at most 64 queries at one cut in a 4 MiB request, each predicate at most 1024 filter terms, and each answer page at most 4096 rows.
     -- A submission over any bound is refused AppendEnvelopeExceeded, NOT_APPLIED, before it is judged; it records nothing and its submit session stays open.
     when: TypedSubmitJudged(submit)

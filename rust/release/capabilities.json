@@ -24,6 +24,7 @@
     "typed.bound-non-key-clearance",
     "typed.bound-prefix-judgement",
     "typed.bound-zero-maximum",
+    "typed.byte-budgeted-selectors",
     "typed.change-cursor-pin",
     "typed.change-erased-address",
     "typed.complete-count-witness",

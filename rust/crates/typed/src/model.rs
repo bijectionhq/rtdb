@@ -41,8 +41,6 @@ pub const MAX_DECIMAL_PRECISION: u8 = 38;
 pub const MAX_KEY_BYTES: usize = 1024;
 /// The cap on ordinary row units and, independently, on exact wrapping generations.
 pub const MAX_ROW_UNITS: usize = 64;
-/// The most places one read, guard or feed selection names.
-pub const MAX_PLACES: usize = 64;
 /// The most terms one filter holds, counting every node.
 pub const MAX_FILTER_TERMS: usize = 1024;
 /// The most rows one answer returns, and the limit a zero limit selects.

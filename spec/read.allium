@@ -635,6 +635,9 @@ entity TypedChangeFeed {
     -- position moves, so no batch is read twice and none is skipped. A feed with no interest reads nothing.
     -- Interests are charged to the feed's memory, CHANGE_FEED_BYTES (64 MiB) at most; a registration past it is
     -- refused Overloaded{CHANGE_FEED_BYTES} and the feed goes on. A refusal or a restore marker ends the feed.
+    -- An encoded selection registration draws from the 4 MiB Read request envelope, irrespective of how many places or families it names.
+    -- A registration beyond that envelope is refused LimitExceeded{READ_REQUEST_BYTES} for its id, and the feed goes on.
+    -- A SealedChanges request draws from the same 4 MiB envelope across all its interests.
     -- Authority is per interest: the stream's own credentials authorise opening the feed under Read and cursor controls under Write.
     -- Each interest is admitted, read and delivered under its own InterestAuthority alone (its own
     -- capability chain, admitted against the stream's SPKI-bound client key, and its own writer epoch), whatever the

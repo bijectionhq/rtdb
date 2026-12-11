@@ -1651,6 +1651,23 @@ mod tests {
         Mutation::Put { table, row }
     }
 
+    #[test]
+    fn a_wide_predicate_guard_checks_the_last_selected_place() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        let places = (0..100u32).map(|id| id.to_be_bytes().to_vec()).collect();
+        let predicate = Predicate { table: table(), places, families: BTreeSet::new(), valid: ValidSelect::All, filter: None };
+        let database_id = LogId::of(DatabaseId(db.id)).bytes();
+        let request = |retry| Submit {
+            database_id, retry_key: vec![retry; 16], guards: vec![Guard::Absent { predicate: predicate.clone() }],
+            ops: Vec::new(), alternative: None, within: None,
+        };
+        let scope = DecisionVisibility::unrestricted();
+        assert!(matches!(db.submit(&request(2), [4; 32], &scope, Timestamp(2)), Ok(Evidence::Validated { .. })));
+        apply(&mut db, 3, vec![census_put(&99u32.to_be_bytes(), 1, b"subject")]);
+        assert_eq!(db.submit(&request(4), [4; 32], &scope, Timestamp(4)), Err(Refusal::AssertFailed { guard: 0 }));
+    }
+
     fn census_page(
         db: &MemoryDatabase, start: crate::place_census::Start, limit: usize,
     ) -> Result<crate::place_census::Page> {
