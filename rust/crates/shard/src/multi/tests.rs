@@ -62,6 +62,7 @@ mod slices;
 mod stage2;
 mod stage2b;
 mod stage_leases;
+mod tenure_fences;
 mod staged;
 mod sweep;
 mod system;

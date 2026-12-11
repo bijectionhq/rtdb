@@ -18978,6 +18978,22 @@ class ShellTests(unittest.TestCase):
             (".cloned()",),
         )
 
+    def test_shard_owners_fold_tenure_edits_before_deciding(self):
+        for law, original, mutant in (
+            ("tenure fence mutations cannot be decided in an Xact (R84 Section 3.1)",
+             "submit.has_fence_writes()) {\n            return Err(super::typed_global_mixed());", "false) {\n            return Err(super::typed_global_mixed());"),
+            ("tenure fence mutations route only to home (R84 Section 3.1)",
+             "|| request.adapter_submit().is_some_and(|(_, submit)| submit.has_fence_writes())", ""),
+            ("live owner folds the global fence edits at home's version (R84 F3)",
+             "self.pipeline.fold_global(tx.metadata(), global.version.0, tx.receipt().system_time)?;", ""),
+            ("the live writer consumes shipped globals before deciding at a grant (SHARD-v2 Section 5, R84 F3)",
+             "self.take_granted(&granted).await?;\n        let buffers", "let buffers"),
+            ("owner replay folds the global fence edits at home's version (R84 F3)",
+             "state.fold_global(tx.metadata(), version.0, tx.receipt().system_time)?;",
+             "state.fold_global(tx.metadata(), state.cut().basis.position(), tx.receipt().system_time)?;"),
+        ):
+            self.check_rejected_replacements("shard-tenure-fences", law, original, (mutant,))
+
     def test_tenure_fences_keep_floors_and_reset_admission_at_birth(self):
         law = "a new incarnation joins source floors and resets confirmations and enrollment (R84 F1, F2, F5)"
         for line in ('floors\n                .join(listing)\n                .map_err(|_| invalid("Fence floor listings disagree on namespace authority"))?;',

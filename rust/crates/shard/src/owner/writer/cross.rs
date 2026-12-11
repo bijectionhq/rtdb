@@ -909,6 +909,10 @@ impl ShardWriter {
     /// Admission of a cross-shard transaction (§3 step 2): its anchor is this shard's, it is row work, it takes no
     /// terminal, and its bytes fit this shard's `U`. Its rows on other shards are the transaction's, not misroutes.
     async fn admit_cross(&self, request: &GuardedWrite) -> Result<Admission> {
+        // R84 §3.1: only home's ordered global can write a tenure fence register.
+        if request.adapter_submit().is_some_and(|(_, submit)| submit.has_fence_writes()) {
+            return Err(super::typed_global_mixed());
+        }
         if request.validates_only() {
             return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "A shard writer runs no validation; it answers at a read"));
         }

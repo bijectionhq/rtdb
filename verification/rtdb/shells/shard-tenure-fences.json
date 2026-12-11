@@ -1,0 +1,30 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/cross.rs"
+      ],
+      "require": {
+        "tenure fence mutations cannot be decided in an Xact (R84 Section 3.1)": "async fn admit_cross\\([\\s\\S]*?if request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_, submit\\)\\| submit\\.has_fence_writes\\(\\)\\) \\{\\s*return Err\\(super::typed_global_mixed\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer.rs"
+      ],
+      "require": {
+        "live owner folds the global fence edits at home's version (R84 F3)": "self\\.pipeline\\.fold_global\\(tx\\.metadata\\(\\), global\\.version\\.0, tx\\.receipt\\(\\)\\.system_time\\)\\?;",
+        "the live writer consumes shipped globals before deciding at a grant (SHARD-v2 Section 5, R84 F3)": "async fn decide_granted\\([\\s\\S]*?self\\.take_granted\\(&granted\\)\\.await\\?;[\\s\\S]*?pipeline\\.decide_kernel",
+        "tenure fence mutations route only to home (R84 Section 3.1)": "fn home_only\\([^\\n]*\\n[^\\n]*\\n\\s*\\|\\| request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_, submit\\)\\| submit\\.has_fence_writes\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/reads/exact.rs"
+      ],
+      "require": {
+        "owner replay folds the global fence edits at home's version (R84 F3)": "fold_table_free_meta\\(state, global\\.version, &global\\.sections\\)\\?;[\\s\\S]*?state\\.fold_global\\(tx\\.metadata\\(\\), version\\.0, tx\\.receipt\\(\\)\\.system_time\\)\\?;"
+      }
+    }
+  ]
+}

@@ -3401,3 +3401,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve the final-end and copied-tail correspondence when the receiver authenticates through a different pool and finishes an interrupted live move from its durable source end.
 - maps-to: RTDB.Multi.CopiedTail, RTDB.Multi.LostOwn, owner-pool-resolution.
 - mutation-controls: skip the persisted owner address, accept an end without a last segment, or let a different pool complete the move.
+
+## R84 owner tenure fence folds
+
+- status: todo
+- files: rust/crates/shard/src/owner/writer.rs, rust/crates/shard/src/owner/writer/cross.rs, rust/crates/shard/src/owner/reads/exact.rs
+- obligation: Home alone orders tenure fence mutations, and every live or replayed owner folds them at the original home version before deciding at a later grant.
+- maps-to: SHARD-v2 §5 and A13, R84 F1 and F3.
+- mutation-controls: Permit a fence edit in an Xact, omit the global fold during live delivery or replay, or stamp the owner-local version.

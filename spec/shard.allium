@@ -569,3 +569,7 @@ entity AnchorAtCut {
 -- Only the receiving pool named by an incomplete live move can complete it and install its writer.
 -- A reader of the giver uses its physical log and carries its copied tail through Adopted.
 -- A prefix trim uses the current writer's own-pool seat.
+
+-- R84 §3.1 and §6 extend the SHARD-v2 §5 visible-class globals.
+-- Home decides write-free tenure fence edits, and each owner folds them at home's version before it decides at any later grant.
+-- A fence claim is a premise of the deciding owner's transaction and adds no participant.

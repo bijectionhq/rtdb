@@ -1615,6 +1615,7 @@ pub(crate) fn row_cells(request: &GuardedWrite, head: &HeadState) -> Vec<RowCell
 /// stay at `Home`).
 pub(crate) fn home_only(request: &GuardedWrite) -> bool {
     request.adapter_submit().is_some_and(|(_, submit)| submit.sweep_entries().is_none() && request.anchor.is_home())
+        || request.adapter_submit().is_some_and(|(_, submit)| submit.has_fence_writes())
         || !request.then.catalog.is_empty() || !request.otherwise.catalog.is_empty()
 }
 
