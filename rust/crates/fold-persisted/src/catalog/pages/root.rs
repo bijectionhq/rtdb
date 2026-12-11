@@ -417,7 +417,7 @@ impl BoundedCatalog {
                 let Some(slot) = image.tables.get(table) else { continue };
                 let body = match cache.table(&store.cache_key(slot.page)) {
                     Some(body) => body,
-                    None => store.load_table(slot, cache).await?,
+                    None => store.load_table(table, slot, cache).await?,
                 };
                 files.extend(body.cat.live_files().map(|file| Arc::clone(file.descriptor())));
             }

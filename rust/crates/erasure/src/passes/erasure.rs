@@ -772,7 +772,7 @@ impl Collector {
                             .purge_matching(|body| {
                                 // A placed record is judged whole through its manifest; an unrecognised body is retired.
                                 if !RecordedAnswer::is_held_body(body) { return Ok(true); }
-                                let Some((cut, erasure)) = RecordedAnswer::held_erasure_for_purge(body)? else { return Ok(true); };
+                                let (cut, erasure) = RecordedAnswer::held_erasure(body)?;
                                 let source = source_cuts.bind(rtdb_value::coord::SpaceId::catalog(cut.basis.database))?;
                                 let subjects = source.subjects(&subjects);
                                 Ok(erasure.intersects(
@@ -934,8 +934,8 @@ impl Collector {
         for table in catalog.tables() {
             let tries = catalog.tries(table).await?;
             for file in tries.files().iter().map(|entry| &entry.descriptor) {
-                if units.is_empty() || file.lacks_held_unit_evidence(table)
-                    || rtdb_maintenance::unit_purge::may_hold_units(file, units, self.storage.store(), &self.storage.options().memory).await?
+                file.require_held_unit_evidence(table)?;
+                if units.is_empty() || rtdb_maintenance::unit_purge::may_hold_units(file, units, self.storage.store(), &self.storage.options().memory).await?
                 {
                     return Ok(true);
                 }

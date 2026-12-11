@@ -214,7 +214,7 @@ impl CatalogTrie {
             TrieObjects::Keyed => None,
             TrieObjects::Published { unit_filter, .. } => unit_filter.as_deref(),
         };
-        let filter = filter.filter(|_| !super::unit_filter::lacks_held_unit_evidence(table, filter));
+        super::unit_filter::require_held_unit_evidence(table, filter)?;
         super::unit_filter::may_contain_units(filter, units)
     }
 

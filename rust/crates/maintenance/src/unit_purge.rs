@@ -125,11 +125,8 @@ impl UnitPurge {
                 let hit = match held {
                     Some(held) => held.hit,
                     None => {
-                        let hit = if descriptor.lacks_held_unit_evidence(table) {
-                            confirmed(due.clone(), None)
-                        } else {
-                            file_hit(descriptor, &due, store, memory).await?
-                        };
+                        descriptor.require_held_unit_evidence(table)?;
+                        let hit = file_hit(descriptor, &due, store, memory).await?;
                         if now.is_some() {
                             self.verdicts().entry(catalog.database_id()).or_default().insert(name, Verdict { window, due: key, hit });
                         }

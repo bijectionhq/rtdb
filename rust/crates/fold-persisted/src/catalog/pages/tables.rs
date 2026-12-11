@@ -290,7 +290,7 @@ impl BoundedCatalog {
         match self.tables.lookup_resident(table, &self.store, &self.cache) {
             ResidentTable::Absent => Ok(None),
             ResidentTable::Hit(body) => Ok(Some(body)),
-            ResidentTable::Miss => self.store.load_table(&self.tables.0[table], &self.cache).await.map(Some),
+            ResidentTable::Miss => self.store.load_table(table, &self.tables.0[table], &self.cache).await.map(Some),
         }
     }
 
@@ -308,7 +308,7 @@ impl BoundedCatalog {
         let Some(slot) = self.tables.get(table) else { return Ok(Arc::new(TableTries::of(table, None, None, self.root.database_id))); };
         let body = match self.tables.lookup_resident(table, &self.store, &self.cache) {
             ResidentTable::Hit(body) => body,
-            ResidentTable::Miss => self.store.load_table(slot, &self.cache).await?,
+            ResidentTable::Miss => self.store.load_table(table, slot, &self.cache).await?,
             ResidentTable::Absent => unreachable!("table slot was just found"),
         };
         Ok(Arc::new(TableTries::of(table, Some(body.as_ref()), slot.scalars.last_erase, self.root.database_id).follow(self.successors.as_ref()).await?))

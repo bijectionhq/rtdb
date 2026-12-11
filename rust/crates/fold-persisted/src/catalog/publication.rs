@@ -17,6 +17,7 @@ pub enum Decision {
     BaseNotBeforePublication,
     InputNotLive(ObjectName),
     OutputNotFresh(ObjectName),
+    InvalidHeldEvidence(ObjectName),
     TailMismatch,
     InvalidErasureWitness(Version),
     InvalidErasurePosition { erase: Version, applying: Version, catalog: Version },

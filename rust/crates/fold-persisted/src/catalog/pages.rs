@@ -436,7 +436,9 @@ impl TableTries {
 
     async fn follow(mut self, successors: &dyn super::Successors) -> Result<Self> {
         for file in &mut self.files {
-            file.descriptor = successors.follow(&file.descriptor).await?;
+            let descriptor = successors.follow(&file.descriptor).await?;
+            descriptor.require_held_unit_evidence(&self.table)?;
+            file.descriptor = descriptor;
         }
         Ok(self)
     }
@@ -465,6 +467,7 @@ impl BoundedCatalog {
     /// Seeds a fork's new table from the file built at its birth cut.
     pub fn with_fork_file(&self, table: &TableRef, file: publication::File, row_count: u32) -> Result<Self> {
         let mut next = self.with_table_catalog(Arc::new(self.schema.with_fork_row_count(table, i64::from(row_count))));
+        file.require_held_unit_evidence(table)?;
         let file = LiveFile::new(file)?;
         let name = file.meta().object.name;
         let at = self.at();
@@ -961,7 +964,13 @@ impl BoundedCatalog {
     /// The table a publication names by its oid, which the registry resolves; a publication carries no table name.
     pub fn published_table(&self, record: &PublishRecord) -> std::result::Result<&TableRef, CatalogRefusal> {
         let oid = record.publication().table_oid;
-        self.schema.table_of(oid).ok_or(CatalogRefusal(Decision::UnregisteredOid(oid)))
+        let table = self.schema.table_of(oid).ok_or(CatalogRefusal(Decision::UnregisteredOid(oid)))?;
+        for file in record.files() {
+            if file.descriptor().require_held_unit_evidence(table).is_err() {
+                return Err(CatalogRefusal(Decision::InvalidHeldEvidence(file.meta().object.name)));
+            }
+        }
+        Ok(table)
     }
 
     /// Refuses an event naming a table the registry holds no oid for: every oid is given by the database's one
@@ -1187,11 +1196,12 @@ impl LeafPage {
         }
     }
 
-    fn into_leaf(self) -> Result<Leaf> {
+    fn into_leaf(self, table: &TableRef) -> Result<Leaf> {
         let mut leaf = Leaf::default();
         for body in self.live {
             let file = LiveFile::new(publication::File::decode_descriptor_body(&body)?)
                 .map_err(|error| corrupt(format!("A catalog leaf holds an invalid file descriptor: {error}")))?;
+            file.descriptor().require_held_unit_evidence(table)?;
             leaf.live.insert(file.meta().object.name, file);
         }
         for life in self.life {
@@ -1398,7 +1408,7 @@ mod tests {
         for trie_key in [None, Some("invalid".to_owned())] {
             let file = publication::File { trie_key, ..l0(100) };
             let leaf = LeafPage { live: vec![file.descriptor_body()], life: Vec::new() };
-            assert!(leaf.into_leaf().is_err());
+            assert!(leaf.into_leaf(&table()).is_err());
         }
     }
     fn flush(lo: u64, hi: u64, out: u64) -> CatalogEvent { flush_of(oid(&table()), lo, hi, out) }

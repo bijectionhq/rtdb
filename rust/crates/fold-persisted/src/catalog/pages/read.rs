@@ -31,7 +31,7 @@ impl PageStore {
         Ok(self.objects.read_object(&self.key(page)?, ObjectRead::Expecting(&page.digest)).await?)
     }
 
-    pub(super) async fn load_table(&self, slot: &TableSlot, cache: &PageCache) -> Result<Arc<TableBody>> {
+    pub(super) async fn load_table(&self, table: &rtdb_value::id::TableRef, slot: &TableSlot, cache: &PageCache) -> Result<Arc<TableBody>> {
         let bytes = self.fetch(slot.page).await?;
         let mut weight = bytes.len();
         let page = decode_table(&bytes)?;
@@ -46,7 +46,7 @@ impl PageStore {
             let raw = self.fetch(reference).await?;
             weight = weight.saturating_add(raw.len());
             let leaf: LeafPage = decode(&raw)?;
-            cat.leaves.insert(prefix.clone(), Arc::new(leaf.into_leaf()?));
+            cat.leaves.insert(prefix.clone(), Arc::new(leaf.into_leaf(table)?));
             leaves.insert(prefix, reference);
         }
         // Each masked leaf's masks (SHARD-v2 R60 P1 §5), from the mask page the table page names beside it.

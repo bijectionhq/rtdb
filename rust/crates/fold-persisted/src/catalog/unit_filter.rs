@@ -31,7 +31,7 @@ pub struct SegmentUnits {
 const FINGERPRINT_CHARGE: usize = 48;
 
 // Only evidence over stored attachments can exclude a held file from a scan.
-const HELD_EVIDENCE: &[u8] = b"rtdb.held-erasure-filter.v3\0";
+const HELD_EVIDENCE: &[u8] = b"rtdb.held-erasure-filter.v4\0";
 
 impl Default for SegmentUnits {
     fn default() -> Self {
@@ -177,9 +177,9 @@ fn digest_hashes(digest: UnitDigest) -> (i32, i32) {
 }
 
 impl publication::File {
-    /// Whether this file predates evidence over held erasure attachments.
-    pub fn lacks_held_unit_evidence(&self, table: &TableRef) -> bool {
-        lacks_held_unit_evidence(table, self.unit_filter.as_deref())
+    /// Requires a current attachment filter for a legal-hold file.
+    pub fn require_held_unit_evidence(&self, table: &TableRef) -> Result<()> {
+        require_held_unit_evidence(table, self.unit_filter.as_deref())
     }
 
     /// False only when this segment's authenticated descriptor supplies negative evidence for every requested unit.
@@ -188,8 +188,13 @@ impl publication::File {
     }
 }
 
-pub(super) fn lacks_held_unit_evidence(table: &TableRef, filter: Option<&[u8]>) -> bool {
-    (is_held_row(table) || is_held_units(table)) && !filter.is_some_and(|filter| filter.starts_with(HELD_EVIDENCE))
+pub(super) fn require_held_unit_evidence(table: &TableRef, filter: Option<&[u8]>) -> Result<()> {
+    if is_held_row(table) || is_held_units(table) {
+        let bits = filter.and_then(|filter| filter.strip_prefix(HELD_EVIDENCE))
+            .ok_or_else(|| pre_cutover("A legal-hold file lacks its current attachment evidence"))?;
+        BloomFilter::from_bytes(bits)?;
+    }
+    Ok(())
 }
 
 pub(super) fn may_contain_units(filter: Option<&[u8]>, units: impl IntoIterator<Item = UnitDigest>) -> Result<bool> {
@@ -264,8 +269,8 @@ mod tests {
         let legacy = publication::File { unit_filter: Some(legacy.finish().unwrap().filter), ..Default::default() };
         let images = images.finish().unwrap();
         let file = publication::File { unit_filter: Some(images.filter), ..Default::default() };
-        assert!(legacy.lacks_held_unit_evidence(&table));
-        assert!(!file.lacks_held_unit_evidence(&table));
+        assert!(legacy.require_held_unit_evidence(&table).is_err());
+        assert!(file.require_held_unit_evidence(&table).is_ok());
         for unit in [hold_unit(b"standing"), next.to_unit()].iter().map(|unit| UnitDigest::of(unit)) {
             assert!(file.may_contain_units([unit]).unwrap());
             assert!(images.set.contains(fingerprint(&unit.0)));

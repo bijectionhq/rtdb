@@ -308,7 +308,7 @@ rule EraseByUnit {
     -- The judge, unit postings, captured mask and physical purge use the stored attachments.
     -- Promotion, fork, handoff and restore preserve the hold identity and original image.
     -- The purge patches the exact matching versions in each retained file view.
-    -- A descriptor predating hold and generation evidence cannot rule a held file out.
+    -- The catalog admits a legal-hold file only with current evidence over its stored attachments.
     -- A reached row whose version visible at the batch carries an erased unit reads as absent at the batch, and its row
     -- deadlines clear.
     -- No database class is exempt: in a ledger database, which is never forked and so is its own family root, an erase of

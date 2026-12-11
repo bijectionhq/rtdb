@@ -289,7 +289,7 @@ fn may_hold_unit_versions(table: &TableRef, file: &publication::File, erased: &E
     if closed_units.is_empty() || erased.of(table).is_some() || !rtdb_typed::model::typed_table(&table.schema, &table.table) {
         return Ok(true);
     }
-    if file.lacks_held_unit_evidence(table) { return Ok(true); }
+    file.require_held_unit_evidence(table)?;
     file.may_contain_units(closed_units.iter().copied().map(UnitDigest))
 }
 
@@ -297,7 +297,7 @@ pub(super) fn may_hold_attachment_versions(table: &TableRef, file: &publication:
     if closed_units.is_empty() || !(rtdb_typed::erase::is_held_row(table) || rtdb_typed::seek::is_held_units(table)) {
         return Ok(false);
     }
-    if file.lacks_held_unit_evidence(table) { return Ok(true); }
+    file.require_held_unit_evidence(table)?;
     file.may_contain_units(closed_units.iter().copied().map(UnitDigest))
 }
 
@@ -664,7 +664,7 @@ mod tests {
         let units = [UnitDigest::of(b"closed").0];
         let old = rtdb_fold_persisted::catalog::SegmentUnits::default().finish().unwrap();
         let file = publication::File { unit_filter: Some(old.filter), ..Default::default() };
-        assert!(may_hold_attachment_versions(&table, &file, &units).unwrap());
+        assert!(may_hold_attachment_versions(&table, &file, &units).is_err());
         assert!(!may_hold_attachment_versions(&TableRef::new("app", "rows"), &file, &units).unwrap());
     }
 

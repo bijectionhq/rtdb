@@ -117,10 +117,7 @@ impl FirstSplitFiles for HomeFiles {
         // exact generation units at its source row's cell, where a live write of it registers them (K3); a table placed by its
         // keys' place at the cell each row's iid names; any other table at `Home`. Held state that predates its hold's unit is
         // refused `PRE_CUTOVER_HELD`, never backfilled: the file's evidence is checked before the file is read.
-        if descriptor.lacks_held_unit_evidence(&table) {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PRE_CUTOVER_HELD,
-                "A held file predates the evidence of its holds' units, and the first split backfills no held state"));
-        }
+        descriptor.require_held_unit_evidence(&table)?;
         let at_source = |source: &rtdb_value::id::TableRef, key: &[u8]| rtdb_tx::typed::placer::declared_cell(head, source, key);
         let locate = if rtdb_typed::erase::is_held_row(&table) {
             Locate::HeldSource(&at_source)

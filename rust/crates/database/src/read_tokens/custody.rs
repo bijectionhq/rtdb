@@ -79,7 +79,7 @@ impl AnswerHolds for AnswerCustody {
         let (manifest, record) = placed.custody.redeem(handle).await?;
         // The dependency-scoped certificate (SHARD-v2 R52): the record's own admitted units and versions, judged against every
         // owner's committed masks now. An erase elsewhere in the database leaves the answer redeemable.
-        placed.check_erasure_at(Version(manifest.position()), &RecordedAnswer::held_erasure(&record)?).await?;
+        placed.check_erasure_at(Version(manifest.position()), &RecordedAnswer::held_erasure(&record)?.1).await?;
         Ok(record.into())
     }
 }

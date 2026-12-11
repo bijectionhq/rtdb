@@ -121,8 +121,6 @@ const HELD_ENCODING: &[u8] = b"rtdb.held-answer\x03";
 const AGGREGATE_PAGE_ENCODING: &[u8] = b"rtdb.held-answer.aggregate\x03";
 const SIGNED_VECTOR_ENCODING: &[u8] = b"rtdb.held-answer.vector\x03";
 const LIVE_AGGREGATE_ENCODING: &[u8] = b"rtdb.held-answer.live-aggregate\x01";
-const LEGACY_IMAGE_UNIT_PREMISE: &[u8] = b"rtdb.held-answer.image-units\x01";
-const PREVIOUS_HELD_ERASURE_PREMISE: &[u8] = b"rtdb.held-answer.hold-generation\x01";
 const HELD_ERASURE_PREMISE: &[u8] = b"rtdb.held-answer.hold-attachments\x01";
 const RECIPE_ENCODING: &[u8] = b"rtdb.answer-recipe\x01";
 const LIVE_AGGREGATE_RECIPE: &[u8] = b"rtdb.answer-recipe.live-aggregate\x01";
@@ -541,8 +539,7 @@ impl RecordedAnswer {
 
     /// The body stored directly by a single log, or reassembled from a placed set.
     pub fn is_held_body(body: &[u8]) -> bool {
-        let body = [HELD_ERASURE_PREMISE, PREVIOUS_HELD_ERASURE_PREMISE, LEGACY_IMAGE_UNIT_PREMISE].into_iter()
-            .find_map(|premise| body.strip_prefix(premise)).unwrap_or(body);
+        let body = body.strip_prefix(HELD_ERASURE_PREMISE).unwrap_or(body);
         [HELD_ENCODING, AGGREGATE_PAGE_ENCODING, SIGNED_VECTOR_ENCODING, LIVE_AGGREGATE_ENCODING].iter().any(|tag| body.starts_with(tag))
     }
 
@@ -622,20 +619,13 @@ impl RecordedAnswer {
         Ok(held.witness)
     }
 
-    pub fn held_erasure(body: &[u8]) -> Result<AnswerErasure> { Ok(decode_held(body)?.0.erasure) }
-
-    /// Old held-image dependencies name the previous attachment rule and retire on the erasure pass.
-    pub fn held_erasure_for_purge(body: &[u8]) -> Result<Option<(TimedCut, AnswerErasure)>> {
-        Ok(read_held(body)?.map(|(held, _)| (held.witness.cut(), held.erasure)))
+    pub fn held_erasure(body: &[u8]) -> Result<(TimedCut, AnswerErasure)> {
+        let (held, _) = decode_held(body)?;
+        Ok((held.witness.cut(), held.erasure))
     }
 }
 
 fn decode_held(body: &[u8]) -> Result<(HeldAnswer, HeldKind)> {
-    read_held(body)?.ok_or_else(AnswerReadToken::invalid)
-}
-
-fn read_held(body: &[u8]) -> Result<Option<(HeldAnswer, HeldKind)>> {
-    if body.starts_with(LEGACY_IMAGE_UNIT_PREMISE) || body.starts_with(PREVIOUS_HELD_ERASURE_PREMISE) { return Ok(None); }
     let held_erasure = body.strip_prefix(HELD_ERASURE_PREMISE);
     let body = held_erasure.unwrap_or(body);
     let (body, kind) = [
@@ -646,7 +636,8 @@ fn read_held(body: &[u8]) -> Result<Option<(HeldAnswer, HeldKind)>> {
     ].into_iter().find_map(|(tag, kind)| body.strip_prefix(tag).map(|body| (body, kind)))
         .ok_or_else(AnswerReadToken::invalid)?;
     let held: HeldAnswer = witness_encoding().with_limit(body.len() as u64).deserialize(body).map_err(|_| AnswerReadToken::invalid())?;
-    Ok((held_erasure.is_some() == held.reads_held_images()).then_some((held, kind)))
+    if held_erasure.is_some() != held.reads_held_images() { return Err(AnswerReadToken::invalid()); }
+    Ok((held, kind))
 }
 
 fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
@@ -732,18 +723,13 @@ mod tests {
         let mut old = HELD_ENCODING.to_vec();
         witness_encoding().serialize_into(&mut old, &answer).unwrap();
         assert!(RecordedAnswer::held_erasure(&old).is_err());
-        assert_eq!(RecordedAnswer::held_erasure_for_purge(&old).unwrap(), None);
-
-        for premise in [PREVIOUS_HELD_ERASURE_PREMISE, LEGACY_IMAGE_UNIT_PREMISE] {
-            let previous = [premise, &old].concat();
-            assert!(RecordedAnswer::is_held_body(&previous));
-            assert!(RecordedAnswer::held_erasure(&previous).is_err());
-            assert_eq!(RecordedAnswer::held_erasure_for_purge(&previous).unwrap(), None);
-        }
+        let former = [b"rtdb.held-answer.hold-generation\x01".as_slice(), &old].concat();
+        assert!(!RecordedAnswer::is_held_body(&former));
+        assert!(RecordedAnswer::held_erasure(&former).is_err());
 
         let current = [HELD_ERASURE_PREMISE, &old].concat();
         assert!(RecordedAnswer::is_held_body(&current));
-        let erasure = RecordedAnswer::held_erasure(&current).unwrap();
+        let (_, erasure) = RecordedAnswer::held_erasure(&current).unwrap();
         assert!(erasure.intersects(|closed| *closed == unit, |_, _| false));
     }
 }
