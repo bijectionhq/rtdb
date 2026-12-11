@@ -1,3 +1,5 @@
+pub mod enrollments;
+
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
 use bytes::Bytes;

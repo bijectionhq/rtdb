@@ -3,50 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_tx::{transact::{Effect, HeadState, ResolvedTransact}, typed::placer::{coordinate_of, place_in}};
-use rtdb_typed::model::{MAX_KEY_BYTES, TableName};
-use rtdb_value::{coord::Version, error::Result, id::{EntityId, TableRef}, place::{Selector, split_key}, value::Value};
+use rtdb_typed::submit::reaction::{KeyHashRange, ReactionInterest};
+use rtdb_value::{coord::Version, error::Result, id::{EntityId, TableRef}, place::split_key, value::Value};
 use uuid::Uuid;
 
 use super::{ReactionAddress, ReactionDecision, invalid_frame, reaction_edit_refused};
-
-/// A half-open window over the same keyed hash used for a typed row's placement coordinate.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct KeyHashRange {
-    start: u32,
-    end: u64,
-}
-
-impl KeyHashRange {
-    pub fn new(start: u32, end: u64) -> Option<Self> {
-        (u64::from(start) < end && end <= 1 << 32).then_some(Self { start, end })
-    }
-
-    pub fn start(self) -> u32 { self.start }
-    pub fn end(self) -> u64 { self.end }
-}
-
-/// The immutable selector an enrollment binds to its id.
-pub struct ReactionInterest {
-    id: Uuid,
-    table: TableRef,
-    members: Option<Selector>,
-    range: Option<KeyHashRange>,
-}
-
-impl ReactionInterest {
-    pub fn new(id: Uuid, table: TableName, members: Option<Selector>, range: Option<KeyHashRange>) -> Result<Self> {
-        if id.is_nil() { return Err(reaction_edit_refused("A reaction interest needs an id")); }
-        if let Some(selector) = &members {
-            selector.check().map_err(reaction_edit_refused)?;
-            let valid = match selector {
-                Selector::Places(places) => places.iter().all(|place| !place.is_empty() && place.len() <= MAX_KEY_BYTES),
-                Selector::Family(family) => family.len() <= MAX_KEY_BYTES,
-            };
-            if !valid { return Err(reaction_edit_refused("The member selector exceeds the typed place bounds")); }
-        }
-        Ok(Self { id, table: table.table_ref(), members, range })
-    }
-}
 
 /// The owner reads an immutable set of admitted enrollments. Within each table, selecting the
 /// observed ranges sweeps one ordered list of range starts against one ordered list of changed hashes.
@@ -64,8 +25,9 @@ impl ReactionInterests {
         let mut ids = BTreeSet::new();
         let mut tables = BTreeMap::<_, TableInterests>::new();
         for interest in enrollments {
+            interest.check()?;
             if !ids.insert(interest.id) { return Err(reaction_edit_refused("A reaction interest id is enrolled twice")); }
-            let table = tables.entry(interest.table.clone()).or_default();
+            let table = tables.entry(interest.table.table_ref()).or_default();
             table.ranged |= interest.range.is_some();
             table.ordered.push(interest);
         }
@@ -146,7 +108,8 @@ fn changed_key(effect: &Effect) -> Option<(&TableRef, &[u8])> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::{place::row_key, time::Interval};
+    use rtdb_typed::model::TableName;
+    use rtdb_value::{place::{Selector, row_key}, time::Interval};
 
     #[test]
     fn owner_matching_coalesces_rows_by_table_member_and_half_open_key_range() {

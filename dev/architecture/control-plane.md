@@ -387,6 +387,10 @@ Under SHARD-v1, `rtdb-cell` manages intra-database shard placement registers, sh
 
 ### Reaction slot transitions (R73)
 
+The slot tree indexes each enrollment by id and by source table.
+The authenticated enroller spends one stock entry until withdrawal, with separate bounds of 32 per principal and 256 per database.
+The ordered enrollment stages both keys and both stock counts in the same root.
+An idempotent retry leaves the original selection, stock charge and start version in place.
 A reaction extends the R63 slot with the greatest matching commit position observed while its wake is owed.
 Later matching commits raise that position without replacing the armed or fired event.
 A cursor advance consumes the exact pending generation and schedules a fresh, immediately eligible event if any observed change remains past the cursor.

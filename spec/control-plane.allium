@@ -1194,6 +1194,43 @@ entity ArmedDeadlinePage {
     }
 }
 
+value ReactionEnrollmentDecision {
+    -- The stock owner is the authenticated principal of the enrollment, independent of any writer whose changes match the interest.
+    -- The live enrollment consumes one entry from its owner and database stock.
+    owner_matches: Boolean
+    enrollment_exists: Boolean
+    same_selection: Boolean
+    owner_stock: Integer
+    database_stock: Integer
+    admitted: Boolean
+    owner_delta: Integer
+    database_delta: Integer
+}
+
+rule AReactionEnrollmentSpendsTheEnrollersStock {
+    when: ReactionEnrollmentJudged(decision)
+    ensures:
+        if decision.enrollment_exists:
+            decision.admitted = (decision.owner_matches and decision.same_selection)
+            decision.owner_delta = 0
+            decision.database_delta = 0
+        else:
+            decision.admitted = (decision.owner_stock < 32 and decision.database_stock < 256)
+            if decision.admitted:
+                decision.owner_delta = 1
+                decision.database_delta = 1
+}
+
+rule AReactionWithdrawalReturnsTheEnrollersStock {
+    when: ReactionWithdrawalJudged(decision)
+    requires: decision.enrollment_exists
+    ensures:
+        decision.admitted = decision.owner_matches
+        if decision.admitted:
+            decision.owner_delta = -1
+            decision.database_delta = -1
+}
+
 value ReactionSlotTransition {
     -- R73 reuses the owner-scoped duty's deadline slot at the custody address of an interest and place or range.
     -- A matching owner commit while a wake is owed raises the greatest observed change position and preserves the exact event.
