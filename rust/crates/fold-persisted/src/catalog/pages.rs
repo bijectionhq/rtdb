@@ -2118,6 +2118,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn collection_walks_a_composed_root_s_mask_pages_and_reaches_its_masked_files() {
+        use futures::TryStreamExt as _;
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let names = rtdb_keys::memory::object_name_key();
+        let giver = BoundedCatalog::empty(shard_catalog_id(database_id(), ShardId(1)), placed_registry(), store.clone(), names.clone(), Arc::clone(&cache))
+            .step(Version(3), &flush(0, 1, 100)).unwrap();
+        let empty = BoundedCatalog::empty(database_id(), placed_registry(), store.clone(), names.clone(), Arc::clone(&cache));
+        let home = empty.step(Version(2), &flush(0, 1, 101)).unwrap();
+        let merged = home.with_pending_merge(Version(4), upper_cells()).compose_merge(Version(5), Version(4), &giver).unwrap();
+        let delta = merged.write_delta(&empty, Lsn(merged.at().0)).unwrap();
+        let plain = home.write_delta(&empty, Lsn(home.at().0)).unwrap();
+        assert!(delta.objects().unwrap().len() > plain.objects().unwrap().len(), "the composed root names a mask page");
+        let root = written(&merged, &empty, &store).await;
+        let pages: std::collections::BTreeSet<_> = delta.objects().unwrap().into_iter().map(|(key, _)| key).collect();
+        let reached = read::reachable_pages(root, store.clone(), names.clone(), PageCache::new(MemoryBudget::new(0)))
+            .try_collect::<std::collections::BTreeSet<_>>().await.unwrap();
+        assert_eq!(reached, pages, "collection reaches every page of the composed root, its mask pages among them");
+        let files: std::collections::BTreeSet<u64> = BoundedCatalog::reachable_files(root, store.clone(), names, &PageCache::new(MemoryBudget::new(0)))
+            .await.unwrap().iter().map(|file| ObjectRef::try_from(file.as_ref()).unwrap().name.seq).collect();
+        assert_eq!(files, std::collections::BTreeSet::from([100, 101]), "a masked file is reached whole, whatever cells it is read at");
+    }
+
+    #[tokio::test]
     async fn a_never_placed_catalog_writes_the_unmasked_format() {
         let empty = BoundedCatalog::empty(
             database_id(), registry(), rtdb_unit_store::memory::writer(),

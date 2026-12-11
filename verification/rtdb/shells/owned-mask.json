@@ -131,6 +131,15 @@
       "require": {
         "the masked count a ForkMaterialized waits on is every table's masked scalar (SHARD-v2 R60 P1 §5)": "pub\\s*fn\\s*holds_masked_files\\(\\&self\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.tables\\.0\\.values\\(\\)\\.any\\(\\|slot\\|\\s*slot\\.scalars\\.masked\\s*>\\s*0\\)\\s*\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/read.rs"
+      ],
+      "require": {
+        "collection's page walk reaches every mask page a table page names, resident or read from the store (SHARD-v2 R60 P1 §6)": "Some\\(body\\)\\s*=>\\s*body\\.leaves\\.values\\(\\)\\.chain\\(body\\.masks\\.values\\(\\)\\)\\.copied\\(\\)\\.collect\\(\\),[\\s\\S]*?page\\.leaves\\.into_iter\\(\\)\\.chain\\(page\\.masks\\)\\.map\\(\\|\\(_,\\s*page\\)\\|\\s*page\\.into_ref\\(\\)\\)\\.collect\\(\\)",
+        "a table read from the store restores each leaf's masks from the mask page beside it (SHARD-v2 R60 P1 §5)": "let\\s*mask:\\s*MaskPage\\s*=\\s*decode\\(\\&raw\\)\\?;[\\s\\S]*?mask\\.restore\\(Arc::make_mut\\(leaf\\)\\)\\?;"
+      }
     }
   ]
 }

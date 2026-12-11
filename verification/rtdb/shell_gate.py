@@ -11958,6 +11958,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_collection_walks_the_mask_pages_of_a_composed_root(self):
+        """SHARD-v2 R60 P1 §5-§6: the page walk and the table load follow the mask pages a table page names."""
+        shell = "owned-mask"
+        walk = "collection's page walk reaches every mask page a table page names, resident or read from the store (SHARD-v2 R60 P1 §6)"
+        for law, original, replacement in (
+            (walk, "Some(body) => body.leaves.values().chain(body.masks.values()).copied().collect(),",
+             "Some(body) => body.leaves.values().copied().collect(),"),
+            (walk, "page.leaves.into_iter().chain(page.masks).map(|(_, page)| page.into_ref()).collect()",
+             "page.leaves.into_iter().map(|(_, page)| page.into_ref()).collect()"),
+            ("a table read from the store restores each leaf's masks from the mask page beside it (SHARD-v2 R60 P1 §5)",
+             "            mask.restore(Arc::make_mut(leaf))?;\n", "            let _ = (mask, leaf);\n"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_place_folds_into_the_placement_map(self):
         shell = "shard-placement"
         ranges = "each range of a Place is skipped for home, refused as Home for another shard or empty, carved out and given to the shard"
