@@ -334,6 +334,18 @@ mod tests {
     }
 
     #[test]
+    fn routing_without_writer_receipts_is_refused_under_the_current_schema() -> Result<()> {
+        use rtdb_value::schema::Framed;
+
+        let addresses = RowAddresses::from_writer([4; 16], Version(9), vec![(address(Cell::Home, false), [1; 32])])?;
+        let mut routing_only = addresses.to_proto()?;
+        routing_only.writer_receipts.clear();
+        let section = Framed::from_parts(RowAddresses::NAME.into(), RowAddresses::ID, routing_only.encode_to_vec());
+        assert_eq!(section.decode::<RowAddresses>().unwrap_err().code, crate::errors::FOLD_INVALID_SECTION);
+        Ok(())
+    }
+
+    #[test]
     fn local_slots_require_a_signed_strict_order_and_cannot_mix_with_routing() {
         let slot = |key| RowSlot { table: TableRef::new("public", "notes"), writer_receipt: [key; 32] };
         assert!(RowAddresses::from_local_slots([4; 16], Version(9), vec![slot(3), slot(3)]).is_err());

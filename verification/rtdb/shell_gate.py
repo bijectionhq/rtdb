@@ -10272,7 +10272,11 @@ class ShellTests(unittest.TestCase):
             ("a local slot carries only its table and receipt",
              "optional bytes writer_receipt = 3;", ("optional bytes writer_receipt = 3;\n  optional uint64 cell = 4;",)),
             ("the checkpoint folds local slots as well as positioned routes",
-             "|| addresses.local_slots().is_some()", ("",)),
+             "let version = addresses.version();\n        self.remove(version);",
+             ("if addresses.positioned_rows().is_none() { return; }\n        let version = addresses.version();\n        self.remove(version);",
+              "if addresses.local_slots().is_none() { return; }\n        let version = addresses.version();\n        self.remove(version);")),
+            ("the checkpoint folds local slots as well as positioned routes",
+             "history.record(addresses);", ("if addresses.local_slots().is_some() { history.record(addresses); }",)),
             ("an address names the owner of its cell by the placement at the cut",
              "owner: before.shard_placement().owner(cell).shard.0", ("owner: 0",)),
             ("an address keeps only its table, its cell, the owner at the cut and whether its table is governed (SHARD-v2 R61: no erased key material)",
@@ -10286,10 +10290,8 @@ class ShellTests(unittest.TestCase):
              "receipts.len() != rows.len() || !receipts.is_sorted_by(|left, right| left < right)",
              ("!receipts.is_sorted_by(|left, right| left < right)", "receipts.len() != rows.len()")),
             ("filtering preserves the original receipt rather than renumbering the addresses",
-             "kept.push(receipts[index]);", ("kept.push(receipts[kept.len()]);",)),
-            ("the previous signed schema carries only routing evidence",
-             "if !frame.writer_receipts.is_empty() || !frame.slots.is_empty() || !frame.keyed_rows.is_empty() {",
-             ("if false {", "if !frame.writer_receipts.is_empty() || !frame.slots.is_empty() {")),
+             "writer_receipts.push(routed.writer_receipts[index]);",
+             ("writer_receipts.push(routed.writer_receipts[writer_receipts.len()]);",)),
             ("the fold refuses an address section that names another commit than the one it rides in",
              "if record.version().0 != self.cut.basis.position() || record.database() != self.cut.basis.database_id() {",
              ("if false {", "if record.database() != self.cut.basis.database_id() {")),
@@ -10297,8 +10299,11 @@ class ShellTests(unittest.TestCase):
             ("the checkpoint carries the signed addresses", "sections.push(Framed::encode(&self.row_addresses)?.into_untyped());", ("",)),
             ("the floor releases addresses strictly below its cut", "self.row_addresses.trim_below(record.position);", ("",)),
             ("an address section holds at least one row and a commit's own version",
-             "if version.0 == 0 || rows.is_empty() {",
-             ("if false {", "if version.0 == 0 {")),
+             "if version.0 == 0 || rows.is_empty() ||",
+             ("if rows.is_empty() ||", "if version.0 == 0 ||")),
+            ("an address section holds at least one row and a commit's own version",
+             "if version.0 == 0 || slots.is_empty() ||",
+             ("if slots.is_empty() ||", "if version.0 == 0 ||")),
             ("a replay claims the address section as the transaction's own",
              "| <rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME => {", ("=> {",)),
             ("the key and the label fields stay reserved, never reused (SHARD-v2 R61)",
@@ -23144,7 +23149,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)",
             "history.record(addresses);", ("history.commits.insert(version, Arc::new(addresses));",))
         self.check_rejected_replacements(shell, "an owner share keeps only the keyed routes of its retained receipts (R74)",
-            "let keyed_rows = writer_receipts.iter().flatten().filter_map(|receipt| {\n"
+            "let keyed_rows = writer_receipts.iter().filter_map(|receipt| {\n"
             "            self.keyed_rows.get(receipt).map(|row| (*receipt, row.clone()))\n"
             "        }).collect();",
             ("let keyed_rows = self.keyed_rows.clone();",))

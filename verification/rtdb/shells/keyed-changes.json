@@ -13,7 +13,7 @@
         "rust/crates/fold-persisted/src/sections/addresses.rs"
       ],
       "require": {
-        "an owner share keeps only the keyed routes of its retained receipts (R74)": "(?s)pub fn retaining\\(.*?let keyed_rows = writer_receipts\\.iter\\(\\)\\.flatten\\(\\)\\.filter_map\\(\\|receipt\\| \\{\\s*self\\.keyed_rows\\.get\\(receipt\\)\\.map"
+        "an owner share keeps only the keyed routes of its retained receipts (R74)": "(?s)pub fn retaining\\(.*?let keyed_rows = writer_receipts\\.iter\\(\\)\\.filter_map\\(\\|receipt\\| \\{\\s*self\\.keyed_rows\\.get\\(receipt\\)\\.map"
       }
     },
     {

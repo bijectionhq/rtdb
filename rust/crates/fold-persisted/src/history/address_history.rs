@@ -117,7 +117,25 @@ impl Schema for RowAddressHistory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sections::RowSlot;
+    use crate::sections::{RowAddress, RowSlot};
+    use rtdb_value::cell::Cell;
+
+    #[test]
+    fn address_checkpoint_preserves_local_slots_and_positioned_routes() -> Result<()> {
+        let table = TableRef::new("app", "jobs");
+        let local = RowAddresses::from_local_slots([7; 16], Version(3), vec![
+            RowSlot { table: table.clone(), writer_receipt: [1; 32] },
+        ])?;
+        let routed = RowAddresses::from_writer([7; 16], Version(4), vec![
+            (RowAddress { table, cell: Cell::Home, owner: 0, governed: true }, [2; 32]),
+        ])?;
+        let mut history = RowAddressHistory::default();
+        history.record(local.clone());
+        history.record(routed.clone());
+        let restored = RowAddressHistory::try_decode(&history.encode()?)?;
+        assert_eq!(restored.range(Version(3)..=Version(4)).collect::<Vec<_>>(), [&local, &routed]);
+        Ok(())
+    }
 
     #[test]
     fn keyed_address_checkpoint_rebuilds_postings_and_trims_with_history() {

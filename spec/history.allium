@@ -425,6 +425,10 @@ rule RecordInPlaceRestore {
 }
 
 -- The owner head folds each signed RowAddresses section at its own commit.
+-- Each section contains at least one event under a nonzero commit version.
+-- Routed addresses and local slots both require original writer receipts and both survive checkpoints.
+-- A superseded schema identity refuses as BehindSchema.
+-- Current routed addresses without receipts refuse as an invalid fold section.
 -- A single-owner commit records the table and opaque writer receipt of each addressable event without an ownership cell.
 -- R74 attaches point routes to existing typed put and delete receipts.
 -- A keyed route carries the lineage-keyed logical place, row-id hash and storage IID, with no row key, label or image.
