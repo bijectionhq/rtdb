@@ -50,7 +50,15 @@
       ],
       "require": {
         "the memory store reads the version of an event as the commit it was written at (SHARD-v2 R60)": "if\\s+def\\.def\\.reads_written\\(\\)\\s+&&\\s+let\\s+Ok\\(written\\)\\s+=\\s+i64::try_from\\(self\\.at\\)\\s+\\{\\s+row\\.columns\\.insert\\(rtdb_typed::model::WRITTEN_COLUMN\\.to_owned\\(\\),\\s+Value::Int64\\(written\\)\\);",
-        "memory index images include the commit version during apply and staged backfill (SHARD-v2 R60)": "(?s)fn image\\(&self, def: &Defined\\).*?let mut row = self\\.stored_row\\(def\\)\\?;\\s*if let Ok\\(written\\) = i64::try_from\\(self\\.at\\) \\{\\s*row\\.columns\\.insert\\(rtdb_typed::model::WRITTEN_COLUMN\\.to_owned\\(\\), Value::Int64\\(written\\)\\);.*?let targets = index_targets\\(&self\\.def, self\\.generation, stamp\\.1\\)\\.collect::<Vec<_>>\\(\\);\\s*let image = event\\.image\\(&self\\.def\\);\\s*derive_event\\(.*?let missing = index_targets\\(&table\\.def, table\\.generation, time\\).*?event\\.image\\(&table\\.def\\)\\)\\.flatten\\(\\);\\s*derive_event\\("
+        "memory index images include the commit version during apply (SHARD-v2 R60)": "(?s)fn image\\(&self, def: &Defined\\).*?let mut row = self\\.stored_row\\(def\\)\\?;\\s*if let Ok\\(written\\) = i64::try_from\\(self\\.at\\) \\{\\s*row\\.columns\\.insert\\(rtdb_typed::model::WRITTEN_COLUMN\\.to_owned\\(\\), Value::Int64\\(written\\)\\);.*?let targets = index_targets\\(&self\\.def, self\\.generation, stamp\\.1\\)\\.collect::<Vec<_>>\\(\\);\\s*let image = event\\.image\\(&self\\.def\\);\\s*derive_event\\(&mut held, span\\(event\\.valid\\), image, Some\\(stamp\\), &targets, delta\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/embedded/src/memory/state.rs"
+      ],
+      "require": {
+        "memory staged backfill derives index entries from commit-version images (SHARD-v2 R60)": "(?s)Write::Define \\{ def, lineage, visibility, uncovered_fields \\} => \\{.*?let missing = index_targets\\(&table\\.def, table\\.generation, time\\)\\.filter\\(\\|target\\| !previous\\.contains\\(&target\\.key\\)\\)\\.collect::<Vec<_>>\\(\\);.*?for events in table\\.rows\\.values\\(\\) \\{\\s*let mut held = Vec::new\\(\\);\\s*for event in events \\{\\s*let image = \\(!event\\.erased\\(erased\\)\\)\\.then\\(\\|\\| event\\.image\\(&table\\.def\\)\\)\\.flatten\\(\\);\\s*derive_event\\(&mut held, span\\(event\\.valid\\), image, Some\\(\\(event\\.at, event\\.version\\.system_from\\)\\), &missing, delta\\);"
       }
     }
   ]

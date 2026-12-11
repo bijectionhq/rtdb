@@ -15156,6 +15156,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_embedded_apply_and_backfill_index_the_original_commit_version(self):
+        for law, original, mutants in (
+            ("memory index images include the commit version during apply (SHARD-v2 R60)",
+             "let mut row = self.stored_row(def)?;\n        if let Ok(written) = i64::try_from(self.at) {",
+             ("let mut row = self.stored_row(def)?;\n        if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {",)),
+            ("memory index images include the commit version during apply (SHARD-v2 R60)",
+             "let image = event.image(&self.def);", ("let image = event.stored_row(&self.def).map(|row| Image { row, version: event.version });",)),
+            ("memory staged backfill derives index entries from commit-version images (SHARD-v2 R60)",
+             "event.image(&table.def)).flatten();", ("event.stored_row(&table.def).map(|row| Image { row, version: event.version })).flatten();",)),
+            ("memory staged backfill derives index entries from commit-version images (SHARD-v2 R60)",
+             "let image = (!event.erased(erased)).then(|| event.image(&table.def)).flatten();",
+             ("let image = event.image(&table.def);",)),
+            ("memory staged backfill derives index entries from commit-version images (SHARD-v2 R60)",
+             "Some((event.at, event.version.system_from)), &missing, delta",
+             ("Some((at, time)), &missing, delta",)),
+        ):
+            self.check_rejected_replacements("version-ordinal-index", law, original, mutants)
+
     def test_an_ordered_index_may_order_by_the_version_filled_at_commit(self):
         shell = "version-ordinal-index"
         for law, original, mutants in (
@@ -15182,13 +15200,6 @@ class ShellTests(unittest.TestCase):
              "if !value.is_null() && name != rtdb_typed::model::WRITTEN_COLUMN {", ("if !value.is_null() {",)),
             ("the memory store reads the version of an event as the commit it was written at (SHARD-v2 R60)",
              "if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {", ("if false && let Ok(written) = i64::try_from(self.at) {",)),
-            ("memory index images include the commit version during apply and staged backfill (SHARD-v2 R60)",
-             "let mut row = self.stored_row(def)?;\n        if let Ok(written) = i64::try_from(self.at) {",
-             ("let mut row = self.stored_row(def)?;\n        if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {",)),
-            ("memory index images include the commit version during apply and staged backfill (SHARD-v2 R60)",
-             "let image = event.image(&self.def);", ("let image = event.stored_row(&self.def).map(|row| Image { row, version: event.version });",)),
-            ("memory index images include the commit version during apply and staged backfill (SHARD-v2 R60)",
-             "event.image(&table.def)).flatten();", ("event.stored_row(&table.def).map(|row| Image { row, version: event.version })).flatten();",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
