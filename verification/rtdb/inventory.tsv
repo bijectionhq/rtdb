@@ -615,10 +615,27 @@ verification/tla/CompactionGroup.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction
 verification/tla/CompactionGroup.tla	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	retired
 verification/tla/CompactionOverlap.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	retired
 verification/tla/CompactionOverlap.tla	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	retired
+verification/tla/CoordinatorTrimX9.cfg	-	tla	keep	r-w6-tenure	X9 coordinator trim and participant copy evidence	design	active
+verification/tla/CoordinatorTrimX9.tla	-	tla	keep	r-w6-tenure	X9 coordinator trim and participant copy evidence	design	active
+verification/tla/CoordinatorTrimX9IgnoreParticipant.cfg	-	tla	keep	r-w6-tenure	X9 coordinator trim and participant copy evidence	design	active
+verification/tla/CoordinatorTrimX9TrustRegistration.cfg	-	tla	keep	r-w6-tenure	X9 coordinator trim and participant copy evidence	design	active
 verification/tla/DelegatedScan.cfg	-	tla	retire	r-w9-retire-docs	RTDB.Query.DelegatedScan (f8f8cb2db7) / native four-case gate (76f019a57e) / RTDBReclaim reader checks (c57962767b)	design	retired
 verification/tla/DelegatedScan.tla	-	tla	retire	r-w9-retire-docs	RTDB.Query.DelegatedScan (f8f8cb2db7) / native four-case gate (76f019a57e) / RTDBReclaim reader checks (c57962767b)	design	retired
 verification/tla/ErasureCustody.cfg	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	design	active
 verification/tla/ErasureCustody.tla	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	design	active
+verification/tla/EscrowLostGiverR59.cfg	-	tla	keep	r-w2-replication	R59 lost giver escrow recovery	design	active
+verification/tla/EscrowLostGiverR59.tla	-	tla	keep	r-w2-replication	R59 lost giver escrow recovery	design	active
+verification/tla/EscrowLostGiverR59AcceptLost.cfg	-	tla	keep	r-w2-replication	R59 lost giver escrow recovery	design	active
+verification/tla/EscrowLostGiverR59FoldInSuccession.cfg	-	tla	keep	r-w2-replication	R59 lost giver escrow recovery	design	active
+verification/tla/EscrowMergeCompletionR59.cfg	-	tla	keep	r-w2-replication	R59 escrow merge adoption and completion	design	active
+verification/tla/EscrowMergeCompletionR59.tla	-	tla	keep	r-w2-replication	R59 escrow merge adoption and completion	design	active
+verification/tla/EscrowMergeCompletionR59AtPlace.cfg	-	tla	keep	r-w2-replication	R59 escrow merge adoption and completion	design	active
+verification/tla/EscrowMergeCompletionR59FoldEarly.cfg	-	tla	keep	r-w2-replication	R59 escrow merge adoption and completion	design	active
+verification/tla/EscrowMergeCompletionR59GiverSpends.cfg	-	tla	keep	r-w2-replication	R59 escrow merge adoption and completion	design	active
+verification/tla/EscrowSplitR59.cfg	-	tla	keep	r-w2-replication	R59 escrow split conservation	design	active
+verification/tla/EscrowSplitR59.tla	-	tla	keep	r-w2-replication	R59 escrow split conservation	design	active
+verification/tla/EscrowSplitR59AfterPlace.cfg	-	tla	keep	r-w2-replication	R59 escrow split conservation	design	active
+verification/tla/EscrowSplitR59CopyBlock.cfg	-	tla	keep	r-w2-replication	R59 escrow split conservation	design	active
 verification/tla/ExactMarkerSettlement.cfg	-	tla	retire	r-w9-retire-docs	client-side Laws/* funded settlement restatement (J27, J32); retire after the port	inferred	active
 verification/tla/ExactMarkerSettlement.tla	-	tla	retire	r-w9-retire-docs	client-side Laws/* funded settlement restatement (J27, J32); retire after the port	inferred	active
 verification/tla/ExactRetirementRetry.cfg	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
@@ -638,6 +655,7 @@ verification/tla/FencedHandoff.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	desi
 verification/tla/FencedHandoff.md	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff.tla	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_absent_means_sealed.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_act_before_stamp.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_append_before_enroll.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_assign_based_timer.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_broad_confirm.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
@@ -645,6 +663,7 @@ verification/tla/FencedHandoff_check_before_enroll.cfg	-	tla	keep	r-w6-tenure	R8
 verification/tla/FencedHandoff_cleanup_after_write.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_cross_cell.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_cut_fence_read.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_design_delayed_stamp.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_design_rebuild.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_design_stale_seal.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_drop_donor_head.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
@@ -659,6 +678,7 @@ verification/tla/FencedHandoff_mutual_sealing.cfg	-	tla	keep	r-w6-tenure	R84 Fen
 verification/tla/FencedHandoff_n1_checkpoint_gate.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_n1_extra_checkpoint.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_no_s0.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_no_stamp_floor.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_no_unassign.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_non_equal_claim.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_omit_epoch_key.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
@@ -666,6 +686,7 @@ verification/tla/FencedHandoff_omit_orphan_join.cfg	-	tla	keep	r-w6-tenure	R84 F
 verification/tla/FencedHandoff_outage_superseded.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_post_listing_confirm.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_protocol.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_rebuild_by_confirm.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_reenroll_plain_wake.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_retain_confirmation.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_retain_receipt.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
@@ -684,6 +705,7 @@ verification/tla/FencedHandoff_skip_start_read.cfg	-	tla	keep	r-w6-tenure	R84 Fe
 verification/tla/FencedHandoff_skip_sweep.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_skip_topology_reissue.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_speculative_reply.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FencedHandoff_stamp_unchecked_issuer.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_store_blocks_claims.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_transfer_assigned.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_truncate_pages.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
@@ -691,6 +713,18 @@ verification/tla/FencedHandoff_unconditional_swap.cfg	-	tla	keep	r-w6-tenure	R84
 verification/tla/FencedHandoff_unfolded_owner.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_wrong_principal.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
 verification/tla/FencedHandoff_zero_fence.cfg	-	tla	keep	r-w6-tenure	R84 FencedHandoff	design	active
+verification/tla/FirstSplitCellCoverage.cfg	-	tla	keep	r-w7-erase	R87 first-split registration coverage	design	active
+verification/tla/FirstSplitCellCoverage.tla	-	tla	keep	r-w7-erase	R87 first-split registration coverage	design	active
+verification/tla/FirstSplitCellCoverageErase.cfg	-	tla	keep	r-w7-erase	R87 first-split registration coverage	design	active
+verification/tla/FirstSplitCellCoverageHeld.cfg	-	tla	keep	r-w7-erase	R87 first-split registration coverage	design	active
+verification/tla/FirstSplitCellCoverageMove.cfg	-	tla	keep	r-w7-erase	R87 first-split registration coverage	design	active
+verification/tla/FirstSplitLiveScan.cfg	-	tla	keep	r-w7-erase	R87 live first-split scan	design	active
+verification/tla/FirstSplitLiveScan.tla	-	tla	keep	r-w7-erase	R87 live first-split scan	design	active
+verification/tla/FirstSplitLiveScanCollect.cfg	-	tla	keep	r-w7-erase	R87 live first-split scan	design	active
+verification/tla/FirstSplitLiveScanHalt.cfg	-	tla	keep	r-w7-erase	R87 live first-split scan	design	active
+verification/tla/FirstSplitStagedRetirement.cfg	-	tla	keep	r-w7-erase	R87 staged retirement through first split	design	active
+verification/tla/FirstSplitStagedRetirement.tla	-	tla	keep	r-w7-erase	R87 staged retirement through first split	design	active
+verification/tla/FirstSplitStagedRetirementSkipOnReadError.cfg	-	tla	keep	r-w7-erase	R87 staged retirement through first split	design	active
 verification/tla/FoldReplayCheck.cfg	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
 verification/tla/FoldReplayCheck.tla	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
 verification/tla/FoldReplayEarlyAck.cfg	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
@@ -704,6 +738,14 @@ verification/tla/FrozenReceiptCut.cfg	-	tla	port	r-w2-fold	RTDB.Recovery receipt
 verification/tla/FrozenReceiptCut.tla	-	tla	port	r-w2-fold	RTDB.Recovery receipt laws	inferred	retired
 verification/tla/FundedRecoveryEndgame.cfg	-	tla	retire	r-w9-retire-docs	client-side Laws/* funded settlement restatement (J27, J32); retire after the port	design	retired
 verification/tla/FundedRecoveryEndgame.tla	-	tla	retire	r-w9-retire-docs	client-side Laws/* funded settlement restatement (J27, J32); retire after the port	design	retired
+verification/tla/GlobalExpectR94.cfg	-	tla	keep	r-w1-core	R94 global expectation at the grant predecessor	design	active
+verification/tla/GlobalExpectR94.tla	-	tla	keep	r-w1-core	R94 global expectation at the grant predecessor	design	active
+verification/tla/GlobalExpectR94GrantPastGlobal.cfg	-	tla	keep	r-w1-core	R94 global expectation at the grant predecessor	design	active
+verification/tla/GlobalExpectR94IgnoreExpectation.cfg	-	tla	keep	r-w1-core	R94 global expectation at the grant predecessor	design	active
+verification/tla/GrantVectorT5.cfg	-	tla	keep	r-w6-tenure	T5 complete grant vector	design	active
+verification/tla/GrantVectorT5.tla	-	tla	keep	r-w6-tenure	T5 complete grant vector	design	active
+verification/tla/GrantVectorT5GuessComplete.cfg	-	tla	keep	r-w6-tenure	T5 complete grant vector	design	active
+verification/tla/GrantVectorT5GuessIncomplete.cfg	-	tla	keep	r-w6-tenure	T5 complete grant vector	design	active
 verification/tla/HostedExactRetirement.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/HostedExactRetirement.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/HostedForkStage.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
@@ -733,6 +775,9 @@ verification/tla/LineageRetirementAdmission.cfg	-	tla	port	r-w7-erase	RTDBErase.
 verification/tla/LineageRetirementAdmission.tla	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	inferred	active
 verification/tla/LocalReplayPackRetirement.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
 verification/tla/LocalReplayPackRetirement.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
+verification/tla/MarkTimeFloor.cfg	-	tla	keep	r-w6-tenure	R96 Mark time floor	design	active
+verification/tla/MarkTimeFloor.tla	-	tla	keep	r-w6-tenure	R96 Mark time floor	design	active
+verification/tla/MarkTimeFloorUseLease.cfg	-	tla	keep	r-w6-tenure	R96 Mark time floor	design	active
 verification/tla/MonotoneReferenceManifest.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/MonotoneReferenceManifest.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/OffloadedReplicaReclamation.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
@@ -741,6 +786,12 @@ verification/tla/OrderedReaderRelease.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.
 verification/tla/OrderedReaderRelease.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/OwnedRetirementAuthorization.cfg	-	tla	retire	r-w9-retire-docs	client-side Laws/* funded settlement restatement (J27, J32); retire after the port	design	retired
 verification/tla/OwnedRetirementAuthorization.tla	-	tla	retire	r-w9-retire-docs	client-side Laws/* funded settlement restatement (J27, J32); retire after the port	design	retired
+verification/tla/OwnerCensusFence.cfg	-	tla	keep	r-w6-tenure	R87 owner census append fence	design	active
+verification/tla/OwnerCensusFence.tla	-	tla	keep	r-w6-tenure	R87 owner census append fence	design	active
+verification/tla/OwnerCensusFenceUseGrant.cfg	-	tla	keep	r-w6-tenure	R87 owner census append fence	design	active
+verification/tla/OwnerPageJudgeTime.cfg	-	tla	keep	r-w2-replication	Sealed owner-page judge time	design	active
+verification/tla/OwnerPageJudgeTime.tla	-	tla	keep	r-w2-replication	Sealed owner-page judge time	design	active
+verification/tla/OwnerPageJudgeTimeSkipCheck.cfg	-	tla	keep	r-w2-replication	Sealed owner-page judge time	design	active
 verification/tla/PackPublicationObservation.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	inferred	retired
 verification/tla/PackPublicationObservation.tla	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	inferred	retired
 verification/tla/PhysicalJournalQuorum.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
@@ -1209,6 +1260,29 @@ verification/tla/RetirementPublication.cfg	-	tla	port	r-w3-reclaim	RTDB.Reclaim.
 verification/tla/RetirementPublication.tla	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
 verification/tla/S3KeyCustody.cfg	-	tla	keep	r-w7-erase	keystore-file qualification	design	active
 verification/tla/S3KeyCustody.tla	-	tla	keep	r-w7-erase	keystore-file qualification	design	active
+verification/tla/ShardControlReaders.cfg	-	tla	keep	r-w2-replication	Shard Control reader and replay laws	design	active
+verification/tla/ShardControlReaders.tla	-	tla	keep	r-w2-replication	Shard Control reader and replay laws	design	active
+verification/tla/ShardControlReadersAnyJudge.cfg	-	tla	keep	r-w2-replication	Shard Control reader and replay laws	design	active
+verification/tla/ShardControlReadersControlIsHome.cfg	-	tla	keep	r-w2-replication	Shard Control reader and replay laws	design	active
+verification/tla/ShardControlReadersDuplicateAddress.cfg	-	tla	keep	r-w2-replication	Shard Control reader and replay laws	design	active
+verification/tla/ShardControlReadersEarlyControl.cfg	-	tla	keep	r-w2-replication	Shard Control reader and replay laws	design	active
+verification/tla/ShardControlReadersHeaderTenure.cfg	-	tla	keep	r-w2-replication	Shard Control reader and replay laws	design	active
+verification/tla/ShardControlReadersHomeOnlyTop.cfg	-	tla	keep	r-w2-replication	Shard Control reader and replay laws	design	active
+verification/tla/ShardControlReadersIgnorePreparedRoot.cfg	-	tla	keep	r-w2-replication	Shard Control reader and replay laws	design	active
+verification/tla/ShardControlReadersLegacyJudgeOnly.cfg	-	tla	keep	r-w2-replication	Shard Control reader and replay laws	design	active
+verification/tla/ShardControlReadersStopAtControl.cfg	-	tla	keep	r-w2-replication	Shard Control reader and replay laws	design	active
+verification/tla/ShardControlWriter.cfg	-	tla	keep	r-w2-replication	Shard Control writer and append settlement laws	design	active
+verification/tla/ShardControlWriter.tla	-	tla	keep	r-w2-replication	Shard Control writer and append settlement laws	design	active
+verification/tla/ShardControlWriterBlockedMarkHoldsSlot.cfg	-	tla	keep	r-w2-replication	Shard Control writer and append settlement laws	design	active
+verification/tla/ShardControlWriterControlIsHome.cfg	-	tla	keep	r-w2-replication	Shard Control writer and append settlement laws	design	active
+verification/tla/ShardControlWriterDuplicateLanded.cfg	-	tla	keep	r-w2-replication	Shard Control writer and append settlement laws	design	active
+verification/tla/ShardControlWriterEarlyControl.cfg	-	tla	keep	r-w2-replication	Shard Control writer and append settlement laws	design	active
+verification/tla/ShardControlWriterMarkPastCR6.cfg	-	tla	keep	r-w2-replication	Shard Control writer and append settlement laws	design	active
+verification/tla/ShardControlWriterOvertakeHome.cfg	-	tla	keep	r-w2-replication	Shard Control writer and append settlement laws	design	active
+verification/tla/ShardControlWriterRestampMark.cfg	-	tla	keep	r-w2-replication	Shard Control writer and append settlement laws	design	active
+verification/tla/ShardControlWriterReverseControl.cfg	-	tla	keep	r-w2-replication	Shard Control writer and append settlement laws	design	active
+verification/tla/ShardControlWriterSendToSettle.cfg	-	tla	keep	r-w2-replication	Shard Control writer and append settlement laws	design	active
+verification/tla/ShardControlWriterUnknownIsFenced.cfg	-	tla	keep	r-w2-replication	Shard Control writer and append settlement laws	design	active
 verification/tla/SharedReferenceRevision.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/SharedReferenceRevision.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/SourceRetirementSettlement.cfg	-	tla	retire	r-w9-retire-docs	client-side Laws/* funded settlement restatement (J27, J32); retire after the port	inferred	active
