@@ -386,6 +386,8 @@ entity SealedSnapshotRead {
 -- A protected version filtered at the selected cut still shadows older versions it would otherwise displace.
 -- Typed read visibility and index generation select the declaration by the admitted cut's version.
 -- At equal system times, a later declaration does not change an earlier exact cut's visibility or generation.
+-- A positioned change uses its own version's visibility declaration.
+-- A positioned delete or erase takes earlier readable puts from versions strictly below its own, including puts at the same system time.
 -- Filters, pagination and aggregates operate on rows admitted by visibility.
 -- Signed index totals and text corpus statistics account only for versions admitted by the same visibility rule.
 -- A cached block summary may contribute only when every version in the block passes that rule and the erase mask.

@@ -502,14 +502,14 @@ async fn collect_touches(
                     if request.retains_event(at, receipt) && within_frontier(at, receipt) {
                         touches.push(AdapterTouch {
                             at, event_key: receipt, key: key.clone(), change: AdapterChange::Erase { end: erase_end() },
-                            visible: readable_before(head, table, events, t_e, scope), before: Vec::new(), withheld, latest_erasure,
+                            visible: readable_before(head, table, events, t_e, None, scope), before: Vec::new(), withheld, latest_erasure,
                         });
                     }
                 }
             }
             for (at, time) in erasures.exact_boundaries_of(newest.iid).filter(|(at, _)| includes(at.0)) {
-                let visible = readable_address(head, table, key, time, scope)
-                    || readable_before(head, table, events, time, scope);
+                let visible = readable_address(head, table, key, time, Some(at.0), scope)
+                    || readable_before(head, table, events, time, Some(at.0), scope);
                 let erase_receipt = change_event_key(table, ChangeEventOrder::Ledger, &[&newest.iid.0]);
                 if request.retains_event(at.0, erase_receipt) && within_frontier(at.0, erase_receipt) {
                     touches.push(AdapterTouch {
@@ -522,7 +522,7 @@ async fn collect_touches(
                 let at_cut = |event: &StoredEvent| recorded_position(event).is_none_or(|position| position <= at.0);
                 if request.retains_event(at.0, image_receipt) && within_frontier(at.0, image_receipt) && visible
                     && let Some(survivor) = erasures.visible_at(events, time, at_cut)
-                    && readable_at(head, table, survivor, time, scope)
+                    && readable_at(head, table, survivor, time, Some(at.0), scope)
                     && let StoredOperation::Put(cells) = &survivor.operation
                 {
                     budget.charge(Value::document_retained_bytes(cells)? as u64)?;
@@ -543,7 +543,7 @@ async fn collect_touches(
                         admits_reader(scope, &Access { governed })
                     }
                     AdapterChange::Delete | AdapterChange::Erase { .. } => {
-                        readable_before(head, table, events, event.system_from, scope)
+                        readable_before(head, table, events, event.system_from, recorded_position(event), scope)
                     }
                 };
                 let mut before = Vec::new();
@@ -587,10 +587,10 @@ async fn collect_touches(
                 (ReaderScope::Scoped { .. }, Some((place, _))) => {
                     place_key_range(place).is_some_and(|(_, place_end)| {
                         place_end.as_deref().is_none_or(|end| hi.as_deref().is_some_and(|hi| hi <= end))
-                    }) && readable_address(head, table, lo, t_e, scope)
+                    }) && readable_address(head, table, lo, t_e, None, scope)
                 }
                 (ReaderScope::Scoped { .. }, None) => false,
-                (_, _) => access_at(head, table, t_e, scope) == RowAccess::All,
+                (_, _) => scope.for_table(visibility_at_change(head, table, t_e, None).is_some()) == RowAccess::All,
             };
             let receipt = change_event_key(table, ChangeEventOrder::RangeErase, &[lo, range_end]);
             if request.retains_event(at, receipt) && within_frontier(at, receipt) {
@@ -717,14 +717,18 @@ fn valid_slice(interval: Interval) -> ValidTime {
     ValidTime { from: interval.lower().0, to: (interval.upper() != Timestamp::MAX).then_some(interval.upper().0) }
 }
 
-fn access_at<'a>(head: &CapturedHead, table: &TableRef, at: Timestamp, scope: &'a ReaderScope) -> RowAccess<'a> {
-    scope.for_table(crate::visibility::visibility_at(head, table, at).is_some())
+fn visibility_at_change<'a>(head: &'a CapturedHead, table: &TableRef, time: Timestamp, position: Option<u64>) -> Option<&'a rtdb_value::labels::Visibility> {
+    match position {
+        Some(position) => crate::visibility::visibility_at_cut(head, table, Basis::new(head.cut().basis.database_id(), position)),
+        None => crate::visibility::visibility_at(head, table, time),
+    }
 }
 
-fn readable_address(head: &CapturedHead, table: &TableRef, key: &[u8], at: Timestamp, scope: &ReaderScope) -> bool {
-    match (scope, access_at(head, table, at, scope)) {
+fn readable_address(head: &CapturedHead, table: &TableRef, key: &[u8], time: Timestamp, position: Option<u64>, scope: &ReaderScope) -> bool {
+    let visibility = visibility_at_change(head, table, time, position);
+    match (scope, scope.for_table(visibility.is_some())) {
         (ReaderScope::Scoped { .. }, access) => {
-            crate::visibility::visibility_at(head, table, at).is_some_and(|visibility| visibility.column == "_place")
+            visibility.is_some_and(|visibility| visibility.column == "_place")
                 && rtdb_value::place::split_key(key).is_some_and(|(place, _)| access.admits(Some(place)))
         }
         (_, access) => access == RowAccess::All,
@@ -732,13 +736,12 @@ fn readable_address(head: &CapturedHead, table: &TableRef, key: &[u8], at: Times
 }
 
 fn readable(head: &CapturedHead, table: &TableRef, event: &StoredEvent, scope: &ReaderScope) -> bool {
-    readable_at(head, table, event, event.system_from, scope)
+    readable_at(head, table, event, event.system_from, recorded_position(event), scope)
 }
 
-fn readable_at(head: &CapturedHead, table: &TableRef, event: &StoredEvent, at: Timestamp, scope: &ReaderScope) -> bool {
-    use crate::visibility::visibility_at;
+fn readable_at(head: &CapturedHead, table: &TableRef, event: &StoredEvent, time: Timestamp, position: Option<u64>, scope: &ReaderScope) -> bool {
     let StoredOperation::Put(cells) = &event.operation else { return false };
-    let visibility = visibility_at(head, table, at);
+    let visibility = visibility_at_change(head, table, time, position);
     if visibility.is_none() && matches!(scope, ReaderScope::Scoped { .. }) {
         return false;
     }
@@ -746,11 +749,16 @@ fn readable_at(head: &CapturedHead, table: &TableRef, event: &StoredEvent, at: T
 }
 
 /// A restricted feed sees a deletion only if it could read an earlier put of the key.
-fn readable_before(head: &CapturedHead, table: &TableRef, events: &[StoredEvent], time: Timestamp, scope: &ReaderScope) -> bool {
-    match access_at(head, table, time, scope) {
+fn readable_before(head: &CapturedHead, table: &TableRef, events: &[StoredEvent], time: Timestamp, position: Option<u64>, scope: &ReaderScope) -> bool {
+    let access = scope.for_table(visibility_at_change(head, table, time, position).is_some());
+    let is_earlier = |event: &&StoredEvent| match (recorded_position(event), position) {
+        (Some(written), Some(boundary)) => written < boundary,
+        _ => event.system_from < time,
+    };
+    match access {
         RowAccess::Hidden => false,
         RowAccess::All if !matches!(scope, ReaderScope::Scoped { .. }) => true,
-        RowAccess::All | RowAccess::Labels(_) => events.iter().filter(|event| event.system_from < time)
+        RowAccess::All | RowAccess::Labels(_) => events.iter().filter(is_earlier)
             .any(|event| readable(head, table, event, scope)),
     }
 }
@@ -829,6 +837,24 @@ mod tests {
     use super::*;
     use rtdb_keys::lineage::LineageKeys;
     use rtdb_value::{id::{KEY_PLACE_COLUMN, PlacementClass}, place::row_key};
+
+    #[test]
+    fn a_scoped_feed_finds_a_prior_put_at_the_same_commit_time() {
+        use rtdb_value::{labels::LabelScope, ordered::StructFields, position::TxId, time::EventPosition as RowPosition};
+
+        let head = CapturedHead::empty_in_memory([1; 16]);
+        let table = TableRef::new("sys", "held");
+        let scope = ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![7]]), ..LabelScope::default() });
+        let time = Timestamp(50);
+        let put = |version| StoredEvent {
+            position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
+            origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
+            system_from: time, valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([("_place".into(), Value::Binary(vec![7]))])),
+        };
+        assert!(readable_before(&head, &table, &[put(1)], time, Some(2), &scope));
+        assert!(!readable_before(&head, &table, &[put(2), put(3)], time, Some(2), &scope));
+    }
 
     #[test]
     fn event_keys_order_writer_operations_and_erase_repairs() {

@@ -9490,6 +9490,16 @@ class ShellTests(unittest.TestCase):
             ("Some(_) => includes_time(event.system_from),",),
         )
         self.check_rejected_replacements(
+            shell, "a scoped feed finds earlier positioned puts by version",
+            "(Some(written), Some(boundary)) => written < boundary,",
+            ("(Some(written), Some(boundary)) => written <= boundary,", "(Some(_), Some(_)) => event.system_from < time,"),
+        )
+        self.check_rejected_replacements(
+            shell, "a positioned row change selects its visibility declaration by version",
+            "Some(position) => crate::visibility::visibility_at_cut(head, table, Basis::new(head.cut().basis.database_id(), position))",
+            ("Some(_) => crate::visibility::visibility_at(head, table, time)",),
+        )
+        self.check_rejected_replacements(
             shell, "typed exact visibility selects the declaration by version",
             "meta.definition(table, basis)?.visibility.as_ref()",
             ("meta.table(table)?.visibility.as_ref()", "meta.definition_at(table, head.cut().system_time)?.visibility.as_ref()"),
