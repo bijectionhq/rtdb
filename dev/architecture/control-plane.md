@@ -404,8 +404,11 @@ Pool discovery checks which custodian holds the event and reads the logical data
 `PoolFeed` maintains an opaque `FeedPosition` over LKVIEW-v1 range cursors: ranges close only on terminal `Successors`, merge successors wait until every intersecting predecessor is drained, and `keeper_floor` repair replays losslessly or surfaces explicit `Reset { reason: Gap }`.
 Cell.FeedPosition passes a decoded pool and interval selection to the feed and returns the same intervals in request order after checking feed authority.
 Unary PoolWatch and streaming Watch use the same decoded pool, selected intervals, starting position and database evidence.
-A keeper `NotInScope` during discovery, a feed read, replay or a held wait is a final permission denial.
+A keeper `NotInScope` from routes, tail discovery, a feed read, replay, a replay cursor lookup or a held wait is a final permission denial.
 The subscriber ends immediately and the adapter uses the existing `rtdb.data.v1.Refusal.forbidden` response.
+Expiry repair requires the replay vector for a nonzero floor and propagates a refusal of that lookup.
+An integrity failure ends the feed as `rtdb.data.v1.Refusal.incomplete_history`.
+A keeper `Malformed` reply arrives as `Unreachable` and consumes the subscription's bounded retry budget for either the page or held wait.
 A database subscription retains the applied cursor for the next page and the keeper wait, while its resume envelope carries that same position on the wire.
 Database subscription cursors fit the encoded Subscribe frame even with maximum credentials and cut fields.
 Route snapshots and armed and fired deadline discovery size continuations from their register positions and protobuf metadata.

@@ -133,7 +133,7 @@ impl PoolWatch {
                 FeedEnd::Unavailable { .. } => {
                     let _ = tx.send(Err(Reason::Unavailable(Empty {}))).await;
                 }
-                FeedEnd::MalformedFrame { .. } => {
+                FeedEnd::Corrupted | FeedEnd::MalformedFrame { .. } => {
                     let _ = tx.send(Err(incomplete())).await;
                 }
                 FeedEnd::Cancelled => {}

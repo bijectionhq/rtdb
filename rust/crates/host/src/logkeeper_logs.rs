@@ -387,7 +387,9 @@ impl KeeperAdvanceSource for LogkeeperLogs {
             Ok(page) => page,
             Err(Refusal::CursorExpired { floor }) => {
                 let floor_vec = if floor.seq != 0 {
-                    log.advance_replay_vector(&floor).await.unwrap_or_default()
+                    log.advance_replay_vector(&floor)
+                        .await
+                        .map_err(ReadRangeError::KeeperRefused)?
                 } else {
                     AdvanceVector::new()
                 };
@@ -526,7 +528,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
             .await
         {
             Ok(page) => page,
-            Err(Refusal::CursorExpired { .. } | Refusal::NotFound | Refusal::Corrupted) => {
+            Err(Refusal::CursorExpired { .. } | Refusal::NotFound) => {
                 return Ok(ReplayOutcome::ReplayRefused {
                     gap: ReplayGap {
                         range: cursor.range_id.clone(),

@@ -8,7 +8,7 @@
 # (rust/release/release-manifest.schema.json). Re-pin this `ref` in the same commit as Cargo.lock.
 
 module "keepers" {
-  source = "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster?ref=337692632d58bf3ca5fe562a613e30ebaf3537b1"
+  source = "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster?ref=7e393cd363ec1752e689b1e38281f456090098bb"
 
   name                      = var.name
   cell                      = var.cell

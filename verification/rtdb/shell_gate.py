@@ -3620,8 +3620,17 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "pool-feed",
             "the pinned span refuses a position below its durable replay floor",
-            "Err(Refusal::CursorExpired { .. } | Refusal::NotFound | Refusal::Corrupted) => {",
-            ("Err(Refusal::NotFound | Refusal::Corrupted) => {",),
+            "Err(Refusal::CursorExpired { .. } | Refusal::NotFound) => {",
+            (
+                "Err(Refusal::NotFound) => {",
+                "Err(Refusal::CursorExpired { .. } | Refusal::NotFound | Refusal::Corrupted) => {",
+            ),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "the pinned span refuses a position below its durable replay floor",
+            "log.advance_replay_vector(&floor)\n                        .await\n                        .map_err(ReadRangeError::KeeperRefused)?",
+            ("log.advance_replay_vector(&floor).await.unwrap_or_default()",),
         )
         self.check_rejected_replacements(
             "pool-feed",

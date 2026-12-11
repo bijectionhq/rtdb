@@ -900,8 +900,9 @@ fn expired() -> Reason {
 
 fn feed_poll_refusal(error: FeedPollError) -> Reason {
     match error {
+        FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Corrupted)
+        | FeedPollError::MalformedFrame { .. } => incomplete(),
         FeedPollError::KeeperRefused(r) => refusal(&rtdb_log::log_error(r)),
-        FeedPollError::MalformedFrame { .. } => incomplete(),
     }
 }
 
@@ -921,6 +922,14 @@ mod page_changes_tests {
         ));
         let scope = rtdb_cell::pool_feed::FeedEnd::NotInScope.into_anomaly();
         assert!(matches!(refusal(&scope), Reason::Forbidden(_)));
+    }
+
+    #[test]
+    fn a_corrupt_keeper_reply_is_incomplete_history() {
+        assert_eq!(
+            feed_poll_refusal(FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Corrupted)),
+            incomplete(),
+        );
     }
 
     #[test]

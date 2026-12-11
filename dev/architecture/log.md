@@ -13,6 +13,8 @@ Segment queries, reads, descriptions, plaintext commitments, fences, repairs and
 Logkeeper owner keepers extend pool-feed read, tail, held tail, replay, replay cursor and route admission to data pools in the same cell and storage domain.
 An owner persists the attested pool-to-domain binding and restores it before serving a feed after restart.
 An unknown or conflicting binding denies cross-pool feed access, and the client checks the genesis domain of every advance page entry.
+Every owner-feed RPC preserves typed keeper refusals, with keeper `Malformed` classified as `Unreachable`.
+The client uses `Corrupted` for invalid evidence, invalid order, an unexpected reply shape, or an invalid expiry floor.
 A rootless live move keeps the final genesis and its sealed checkpoint in the source head.
 `rtdb.cell.v1.PoolWatchEnded.Moved.last_segment` carries that genesis in a watch cursor.
 `DatabaseLog::take_over_from` uses the scoped register's passive `TakeOver` port to call Logkeeper as the receiving pool and resumes an interrupted live move from its source end.

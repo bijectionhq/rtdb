@@ -18,6 +18,8 @@ async fn wake_as(
 use super::*;
 use logkeeper_contract::PoolId;
 
+mod owner_feed;
+
 #[tokio::test]
 async fn logkeepers_head_registers_are_compare_and_set_on_the_nodes_store() {
     use logkeeper::{Condition, RegisterError, Objects};
@@ -153,13 +155,24 @@ async fn logs_for_pool(
 async fn logs_for_pool_with_keys(
     keepers: &logkeeper_testkit::MemoryKeepers, store: &RegisterStore, pool: &str, keys: Arc<dyn SegmentKeys>,
 ) -> (Arc<super::LogkeeperLogs>, KeyDigest) {
-    use logkeeper::KeeperPort;
+    logs_for_pool_with_port(keepers, store, pool, keys, |key, node, cell, pool| {
+        keepers.port(key, node, cell, pool)
+    }).await
+}
+
+async fn logs_for_pool_with_port(
+    keepers: &logkeeper_testkit::MemoryKeepers,
+    store: &RegisterStore,
+    pool: &str,
+    keys: Arc<dyn SegmentKeys>,
+    port: impl FnOnce(KeyDigest, LogNode, CellId, PoolId) -> Arc<dyn logkeeper::KeeperPort>,
+) -> (Arc<super::LogkeeperLogs>, KeyDigest) {
     let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec).unwrap();
     let identity = certified(&authority, pool).await;
     let store = store.space().clone();
     let me = identity.key().digest();
     let cell = CellId::new("cell").unwrap();
-    let port: Arc<dyn KeeperPort> = keepers.port(me, LogNode(identity.node().as_uuid().as_u128()), cell, PoolId::new(pool).unwrap());
+    let port = port(me, LogNode(identity.node().as_uuid().as_u128()), cell, PoolId::new(pool).unwrap());
     let zones = zones(&["z0", "z1", "z2"]);
     let hints = Arc::new(logkeeper::MemoryRegisters::new());
     let now = u64::try_from(rtdb_effects::system::wall().now().as_millis().max(0)).unwrap();
