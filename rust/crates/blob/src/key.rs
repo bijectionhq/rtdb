@@ -45,6 +45,25 @@ impl ObjectKey {
         let rest = self.0.strip_prefix(&prefix.0)?.strip_prefix('/')?;
         Self::new(rest).ok()
     }
+
+    /// Projects a provider's listing key within the requested physical range into the data namespace.
+    pub fn from_provider_listing(
+        raw: Option<&str>, base: Option<&Self>, physical_prefix: Option<&str>, request: &Self,
+    ) -> Result<Option<Self>> {
+        let invalid = || Error::Remote { key: request.to_string(), message: "Invalid object name in storage inventory".into() };
+        let raw = raw.ok_or_else(invalid)?;
+        if physical_prefix.is_some_and(|prefix| !raw.starts_with(prefix)) {
+            return Ok(None);
+        }
+        let logical = match base {
+            Some(base) => raw.strip_prefix(base.as_str()).and_then(|rest| rest.strip_prefix('/')).ok_or_else(invalid)?,
+            None => raw,
+        };
+        if logical.split('/').next() == Some(KEY_HOME_PREFIX) {
+            return Ok(None);
+        }
+        Self::new(logical).map(Some).map_err(|_| invalid())
+    }
 }
 
 impl std::fmt::Display for ObjectKey {
@@ -130,5 +149,16 @@ mod tests {
         for key in ["", "/absolute", "../outside", "a/../b", "a//b", "a/./b", "a\\b", ".tmp/a", "a\0b"] {
             assert!(ObjectKey::new(key).is_err(), "{key:?}");
         }
+    }
+
+    #[test]
+    fn provider_listing_distinguishes_an_outside_name_from_invalid_inventory() {
+        let base = ObjectKey::new("base").unwrap();
+        let key = |raw| ObjectKey::from_provider_listing(raw, Some(&base), Some("base/"), &base);
+        assert_eq!(key(Some("baseline//outside")).unwrap(), None);
+        assert_eq!(key(Some("base/keys/private")).unwrap(), None);
+        assert_eq!(key(Some("base/valid/path")).unwrap(), Some(ObjectKey::new("valid/path").unwrap()));
+        assert!(key(Some("base/invalid//path")).is_err());
+        assert!(key(None).is_err());
     }
 }

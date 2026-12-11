@@ -72,14 +72,6 @@ impl GcsBlobStore {
         }
     }
 
-    fn logical_key(&self, raw: &str) -> Option<ObjectKey> {
-        let full = ObjectKey::new(raw).ok()?;
-        match &self.prefix {
-            Some(prefix) => full.strip_prefix(prefix),
-            None => Some(full),
-        }
-    }
-
     fn decode_token(&self, token: &UploadToken) -> Result<GcsUploadTokenPayload> {
         token.verify_namespace(&self.namespace)?;
         serde_json::from_slice(token.opaque())
@@ -351,6 +343,10 @@ struct GcsListResponse {
     next_page_token: Option<String>,
 }
 
+fn gcs_size(meta: &GcsObjectMeta, key: &ObjectKey) -> Result<u64> {
+    meta.size.as_deref().and_then(|size| size.parse().ok()).ok_or_else(|| Error::invalid_object_size(key))
+}
+
 fn gcs_tag(meta: &GcsObjectMeta, key: &ObjectKey) -> Result<Tag> {
     let etag = strong_entity_tag(meta.etag.as_deref());
     let generation = meta.generation.clone().filter(|g| !g.is_empty());
@@ -509,7 +505,7 @@ impl BlobStore for GcsBlobStore {
             key: key.to_string(),
             message: error.to_string(),
         })?;
-        let size = meta.size.as_deref().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+        let size = gcs_size(&meta, key)?;
         let tag = gcs_tag(&meta, key)?;
         let version = meta.generation.map(|generation| PhysicalObjectVersion {
             namespace: self.gcs_namespace.clone(),
@@ -593,13 +589,13 @@ impl BlobStore for GcsBlobStore {
         })?;
         let mut entries = Vec::new();
         for item in parsed.items {
-            let Some(raw_name) = item.name.as_deref() else { continue };
-            let Some(logical) = self.logical_key(raw_name) else { continue };
-            let Ok(tag) = gcs_tag(&item, &logical) else { continue };
-            let size = item.size.as_deref().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+            let raw_name = item.name.as_deref();
+            let Some(logical) = ObjectKey::from_provider_listing(raw_name, self.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
+            let tag = gcs_tag(&item, &logical)?;
+            let size = gcs_size(&item, &logical)?;
             let version = item.generation.map(|generation| PhysicalObjectVersion {
                 namespace: self.gcs_namespace.clone(),
-                key: raw_name.to_owned(),
+                key: raw_name.expect("validated listing name").to_owned(),
                 version: generation,
             });
             entries.push(BlobMeta { key: logical, size, tag, sha256: None, version });
@@ -797,16 +793,18 @@ impl VersionInventory for GcsBlobStore {
         })?;
         let mut entries = Vec::new();
         for item in parsed.items {
-            let Some(raw_name) = item.name.as_deref() else { continue };
-            let Some(logical) = self.logical_key(raw_name) else { continue };
-            let Some(generation) = item.generation else { continue };
-            let size = item.size.as_deref().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+            let raw_name = item.name.as_deref();
+            let Some(logical) = ObjectKey::from_provider_listing(raw_name, self.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
+            let size = gcs_size(&item, &logical)?;
+            let generation = item.generation.filter(|id| !id.is_empty()).ok_or_else(|| Error::Remote {
+                key: logical.to_string(), message: "GCS version inventory lacks a generation".into(),
+            })?;
             let is_latest = item.time_deleted.is_none();
             entries.push(VersionEntry {
                 key: logical,
                 version: PhysicalObjectVersion {
                     namespace: self.gcs_namespace.clone(),
-                    key: raw_name.to_owned(),
+                    key: raw_name.expect("validated listing name").to_owned(),
                     version: generation,
                 },
                 size,
@@ -953,6 +951,17 @@ fn parse_rfc3339_micros(raw: &str) -> Option<Timestamp> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn gcs_size_preserves_zero_and_refuses_missing_or_invalid_evidence() {
+        let key = super::ObjectKey::new("object").unwrap();
+        for size in [serde_json::Value::Null, "-1".into(), "unavailable".into()] {
+            let meta = serde_json::from_value(serde_json::json!({ "size": size })).unwrap();
+            assert!(super::gcs_size(&meta, &key).is_err());
+        }
+        let empty = serde_json::from_value(serde_json::json!({ "size": "0" })).unwrap();
+        assert_eq!(super::gcs_size(&empty, &key).unwrap(), 0);
+    }
+
     use super::*;
         use tokio::{
         io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},

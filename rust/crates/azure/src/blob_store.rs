@@ -82,14 +82,6 @@ impl AzureBlobStore {
         }
     }
 
-    fn logical_key(&self, raw: &str) -> Option<ObjectKey> {
-        let full = ObjectKey::new(raw).ok()?;
-        match &self.prefix {
-            Some(prefix) => full.strip_prefix(prefix),
-            None => Some(full),
-        }
-    }
-
     fn blob_url(&self, physical: &ObjectKey) -> Result<Url> {
         let mut url = self.container_url.clone();
         {
@@ -563,7 +555,7 @@ impl BlobStore for AzureBlobStore {
             .get("content-length")
             .and_then(|v| v.to_str().ok())
             .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or(0);
+            .ok_or_else(|| Error::invalid_object_size(key))?;
         let tag = require_etag(key, response.headers())?;
         let version = response
             .headers()
@@ -645,12 +637,12 @@ impl BlobStore for AzureBlobStore {
         let mut entries = Vec::new();
         if let Some(blobs) = parsed.blobs {
             for item in blobs.blob {
-                let Some(logical) = self.logical_key(&item.name) else { continue };
+                let Some(logical) = ObjectKey::from_provider_listing(Some(&item.name), self.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
                 let props = item.properties.as_ref();
-                let Some(etag) = strong_entity_tag(props.and_then(|p| p.etag.as_deref())) else {
-                    continue;
-                };
-                let size = props.and_then(|p| p.content_length).unwrap_or(0);
+                let etag = strong_entity_tag(props.and_then(|p| p.etag.as_deref())).ok_or_else(|| Error::Remote {
+                    key: logical.to_string(), message: "Azure listing lacks a strong ETag".into(),
+                })?;
+                let size = props.and_then(|p| p.content_length).ok_or_else(|| Error::invalid_object_size(&logical))?;
                 let version = item.version_id.map(|v| PhysicalObjectVersion {
                     namespace: self.azure_namespace.clone(),
                     key: item.name.clone(),
@@ -869,9 +861,12 @@ impl VersionInventory for AzureBlobStore {
         let mut entries = Vec::new();
         if let Some(blobs) = parsed.blobs {
             for item in blobs.blob {
-                let Some(logical) = self.logical_key(&item.name) else { continue };
-                let Some(ver) = item.version_id else { continue };
-                let size = item.properties.as_ref().and_then(|p| p.content_length).unwrap_or(0);
+                let Some(logical) = ObjectKey::from_provider_listing(Some(&item.name), self.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
+                let ver = item.version_id.filter(|id| !id.is_empty()).ok_or_else(|| Error::Remote {
+                    key: logical.to_string(), message: "Azure version inventory lacks a version identifier".into(),
+                })?;
+                let size = item.properties.as_ref().and_then(|p| p.content_length)
+                    .ok_or_else(|| Error::invalid_object_size(&logical))?;
                 entries.push(VersionEntry {
                     key: logical,
                     version: PhysicalObjectVersion {

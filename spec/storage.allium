@@ -63,6 +63,8 @@ entity PublicationReceipt {
 -- RTDB supplies Logkeeper's register and object ports and injects its AWS clients into the KMS wrapper used for Logkeeper segment keys.
 -- Each HTTPS exchange requires an Infrastructure grant for the exact origin and authenticates the server with the grant's pinned trust anchors.
 -- A region change or an SDK endpoint override can reach only another origin already admitted by the grant.
+-- Provider metadata and inventory carry exact nonnegative byte sizes for objects.
+-- An inventory page fails if an in-scope entry lacks a valid name, size, or required tag or version identity.
 
 -- Every unit publisher supplies a pager explicitly.
 -- Arrow IPC data uses schema, dictionary, record-batch and footer boundaries.

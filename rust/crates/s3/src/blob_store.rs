@@ -115,14 +115,6 @@ impl S3BlobStore {
         }
     }
 
-    fn logical_key(&self, raw: &str) -> Option<ObjectKey> {
-        let full = ObjectKey::new(raw).ok()?;
-        match &self.prefix {
-            Some(prefix) => full.strip_prefix(prefix),
-            None => Some(full),
-        }
-    }
-
     fn decode_token(&self, token: &UploadToken) -> Result<S3UploadTokenPayload> {
         token.verify_namespace(&self.namespace)?;
         serde_json::from_slice(token.opaque())
@@ -394,6 +386,10 @@ fn decode_checksum_sha256(encoded: Option<&str>) -> Option<[u8; 32]> {
     decoded.try_into().ok()
 }
 
+fn s3_size(size: Option<i64>, key: &ObjectKey) -> Result<u64> {
+    size.and_then(|size| u64::try_from(size).ok()).ok_or_else(|| Error::invalid_object_size(key))
+}
+
 fn require_strong_etag(key: &ObjectKey, raw: Option<&str>) -> Result<Tag> {
     strong_entity_tag(raw)
         .map(Tag::new)
@@ -583,7 +579,7 @@ impl BlobStore for S3BlobStore {
                     .send()
                     .await
                     .map_err(|error| map_sdk_error(&key_owned, error))?;
-                let size = u64::try_from(out.content_length().unwrap_or(0)).unwrap_or(0);
+                let size = s3_size(out.content_length(), &key_owned)?;
                 let tag = require_strong_etag(&key_owned, out.e_tag())?;
                 let sha256 = decode_checksum_sha256(out.checksum_sha256());
                 let version = out
@@ -657,7 +653,7 @@ impl BlobStore for S3BlobStore {
         self.io
             .run_async(ctx, async move {
                 let mut req = client.list_objects_v2().bucket(&bucket).max_keys(max_keys);
-                if let Some(p) = physical_prefix {
+                if let Some(p) = physical_prefix.as_deref() {
                     req = req.prefix(p);
                 }
                 if let Some(t) = token {
@@ -666,20 +662,14 @@ impl BlobStore for S3BlobStore {
                 let page = req.send().await.map_err(|error| map_sdk_error(&err_key, error))?;
                 let mut entries = Vec::new();
                 for obj in page.contents() {
-                    let Some(raw_key) = obj.key() else { continue };
-                    let Ok(full) = ObjectKey::new(raw_key) else { continue };
-                    let logical = match &base_prefix {
-                        Some(p) => match full.strip_prefix(p) {
-                            Some(k) => k,
-                            None => continue,
-                        },
-                        None => full,
-                    };
-                    let Some(etag) = strong_entity_tag(obj.e_tag()) else { continue };
+                    let raw_key = obj.key();
+                    let Some(logical) = ObjectKey::from_provider_listing(raw_key, base_prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
+                    let tag = require_strong_etag(&logical, obj.e_tag())?;
+                    let size = s3_size(obj.size(), &logical)?;
                     entries.push(BlobMeta {
                         key: logical,
-                        size: u64::try_from(obj.size().unwrap_or(0)).unwrap_or(0),
-                        tag: Tag::new(etag),
+                        size,
+                        tag,
                         sha256: None,
                         version: None,
                     });
@@ -992,7 +982,7 @@ impl VersionInventory for S3BlobStore {
         self.io
             .run_async(&ctx, async move {
                 let mut req = client.list_object_versions().bucket(&bucket).max_keys(max_keys);
-                if let Some(p) = physical_prefix {
+                if let Some(p) = physical_prefix.as_deref() {
                     req = req.prefix(p);
                 }
                 if let Some(c) = cursor {
@@ -1008,48 +998,35 @@ impl VersionInventory for S3BlobStore {
                 let page = req.send().await.map_err(|error| map_sdk_error(&err_key, error))?;
                 let mut entries = Vec::new();
                 for v in page.versions() {
-                    let Some(raw_key) = v.key() else { continue };
-                    let Some(ver_id) = v.version_id().filter(|id| crate::valid_object_version(id.as_bytes())) else {
-                        continue;
-                    };
-                    let Ok(full) = ObjectKey::new(raw_key) else { continue };
-                    let logical = match &base_prefix {
-                        Some(p) => match full.strip_prefix(p) {
-                            Some(k) => k,
-                            None => continue,
-                        },
-                        None => full,
-                    };
+                    let raw_key = v.key();
+                    let Some(logical) = ObjectKey::from_provider_listing(raw_key, base_prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
+                    let ver_id = v.version_id().filter(|id| crate::valid_object_version(id.as_bytes())).ok_or_else(|| Error::Remote {
+                        key: logical.to_string(), message: "S3 version inventory lacks a valid version identifier".into(),
+                    })?;
+                    let size = s3_size(v.size(), &logical)?;
                     entries.push(VersionEntry {
                         key: logical,
                         version: PhysicalObjectVersion {
                             namespace: s3_ns.clone(),
-                            key: raw_key.to_owned(),
+                            key: raw_key.expect("validated listing name").to_owned(),
                             version: ver_id.to_owned(),
                         },
-                        size: u64::try_from(v.size().unwrap_or(0)).unwrap_or(0),
+                        size,
                         is_latest: v.is_latest().unwrap_or(false),
                         is_delete_marker: false,
                     });
                 }
                 for dm in page.delete_markers() {
-                    let Some(raw_key) = dm.key() else { continue };
-                    let Some(ver_id) = dm.version_id().filter(|id| crate::valid_object_version(id.as_bytes())) else {
-                        continue;
-                    };
-                    let Ok(full) = ObjectKey::new(raw_key) else { continue };
-                    let logical = match &base_prefix {
-                        Some(p) => match full.strip_prefix(p) {
-                            Some(k) => k,
-                            None => continue,
-                        },
-                        None => full,
-                    };
+                    let raw_key = dm.key();
+                    let Some(logical) = ObjectKey::from_provider_listing(raw_key, base_prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
+                    let ver_id = dm.version_id().filter(|id| crate::valid_object_version(id.as_bytes())).ok_or_else(|| Error::Remote {
+                        key: logical.to_string(), message: "S3 version inventory lacks a valid version identifier".into(),
+                    })?;
                     entries.push(VersionEntry {
                         key: logical,
                         version: PhysicalObjectVersion {
                             namespace: s3_ns.clone(),
-                            key: raw_key.to_owned(),
+                            key: raw_key.expect("validated listing name").to_owned(),
                             version: ver_id.to_owned(),
                         },
                         size: 0,
