@@ -255,6 +255,10 @@ rule ReadTotal {
 -- A head checkpoint retains the residue across an index file rewrite or repair.
 -- For an expiry-folded count, every retained cut admits all carries strictly below the surviving history floor.
 -- The head and its checkpoint combine those older counts per projection and place, preserving individual carry entries at or above the floor.
+-- An admitted grouped expiry residue is keyed by projection, ordered place and group, and settlement time.
+-- Its row count and exact wide signed coefficients combine only within the same group, strictly below the retained floor.
+-- Reads of a prefix at a retained cut admit only residues settled through that cut.
+-- A fork inherits only the grouped residues settled through its selected parent cut.
 -- A kept total with valid-time selectors preserves their admission boundaries.
 
 rule RebuildSectionsAtPruning {

@@ -65,6 +65,13 @@
    "ancestors": [],
    "proto_scope": "rtdb.fold.FlushCut"
   },
+  "rtdb.fold.GroupedExpiryCarries": {
+   "crate": "rtdb-fold-persisted",
+   "type": "GroupedExpiryCarries",
+   "schema_id": "proto:361e2e5ed995fbfc1703e07aef354f78f1f568b7f0ae0f4e3cb2f9dd80ca56be",
+   "ancestors": [],
+   "proto_scope": "rtdb.fold.GroupedExpiryCarries"
+  },
   "rtdb.fold.HeadCutSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
@@ -4289,6 +4296,15 @@
    "rtdb.fold.GroupedCountEntry.n=6",
    "rtdb.fold.GroupedCountEntry.prefix_bytes=3",
    "rtdb.fold.GroupedCountEntry.valid_at=5",
+   "rtdb.fold.GroupedExpiryCarries.Admission.admitted_micros=6",
+   "rtdb.fold.GroupedExpiryCarries.Admission.generation=4",
+   "rtdb.fold.GroupedExpiryCarries.Admission.ordered_group=5",
+   "rtdb.fold.GroupedExpiryCarries.Admission.projection=3",
+   "rtdb.fold.GroupedExpiryCarries.Admission.rows=7",
+   "rtdb.fold.GroupedExpiryCarries.Admission.schema=1",
+   "rtdb.fold.GroupedExpiryCarries.Admission.sums=8",
+   "rtdb.fold.GroupedExpiryCarries.Admission.table=2",
+   "rtdb.fold.GroupedExpiryCarries.admissions=1",
    "rtdb.fold.HeadCutSnapshot.basis=1",
    "rtdb.fold.HeadCutSnapshot.system_time=2",
    "rtdb.fold.HeadWitnessSnapshot.witnessed_lo=1",
@@ -6569,6 +6585,8 @@
    "rtdb.fold.ForkEdgeEntry",
    "rtdb.fold.GroupEqualsEntry",
    "rtdb.fold.GroupedCountEntry",
+   "rtdb.fold.GroupedExpiryCarries",
+   "rtdb.fold.GroupedExpiryCarries.Admission",
    "rtdb.fold.HeadCutSnapshot",
    "rtdb.fold.HeadWitnessSnapshot",
    "rtdb.fold.HistoryFloorRaised",

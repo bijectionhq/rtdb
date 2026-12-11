@@ -454,7 +454,7 @@ impl BoundedCatalog {
     /// carry names on the schema page and the rest on the top page, past `INLINE_META_BYTES` as pages under it.
     pub fn with_head_image(&self, head: &DbHead) -> Result<Self> {
         let mut next = self.clone();
-        let head = head.compact_folded_counts(next.root.fold.read_floor());
+        let head = head.compact_expiry_carries(next.root.fold.read_floor());
         next.root.record_head(&head, &next.schema)?;
         Ok(next)
     }

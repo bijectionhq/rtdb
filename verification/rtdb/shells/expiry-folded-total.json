@@ -71,7 +71,26 @@
         "rust/crates/fold-persisted/src/catalog/pages/root.rs"
       ],
       "require": {
-        "checkpoint compaction uses the catalog's surviving read floor": "let head = head\\.compact_folded_counts\\(next\\.root\\.fold\\.read_floor\\(\\)\\);\\s*next\\.root\\.record_head\\(&head, &next\\.schema\\)\\?;"
+        "checkpoint compaction uses the catalog's surviving read floor": "let head = head\\.compact_expiry_carries\\(next\\.root\\.fold\\.read_floor\\(\\)\\);\\s*next\\.root\\.record_head\\(&head, &next\\.schema\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/expiry_carries.rs"
+      ],
+      "require": {
+        "a grouped residue checks original expiry and its admitted projection and place before it settles once": "(?s)if ended_at > at \\|\\| event\\.version\\.0 >= ended_at\\.0 \\|\\| event\\.unexpired_at\\(ended_at\\.0\\).*?!carry\\.expiry_folded\\(\\) \\|\\| carry\\.projection\\(\\) != event\\.projection.*?!split_ordered_place\\(carry\\.group\\(\\)\\)\\.is_some_and\\(\\|\\(place, _\\)\\| place == event\\.place\\).*?self\\.settle_kept\\(event, floor, \\|section\\|",
+        "a grouped history compacts a whole ordered group strictly below the floor": "(?s)let start = \\(section\\.clone\\(\\), group\\.clone\\(\\), Timestamp::MIN\\);\\s*let end = \\(section, group, floor\\);\\s*let mut admissions = self\\.0\\.range\\(start\\.\\.end\\);.*?combine\\(&total, next\\).*?self\\.0\\.insert\\(newest, summary\\);",
+        "grouped expiry checkpoints preserve signed wide coefficients": "(?s)sums: summary\\.sums\\.iter\\(\\)\\.map\\(\\|sum\\| sum\\.to_be_bytes\\(\\)\\.to_vec\\(\\)\\).*?i256::from_be_bytes\\(sum\\.try_into\\(\\)",
+        "a grouped prefix reads admissions only through its pinned cut": "(?s)group\\.starts_with\\(prefix\\)\\)\\s*\\.filter\\(\\|\\(\\(_, _, at\\), _\\)\\| \\*at <= through\\)\\s*\\.try_fold"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
+      ],
+      "require": {
+        "a fork inherits the grouped residues only through its parent's selected cut": "(?s)let through = cut\\.map_or\\(head\\.system_time, \\|cut\\| cut\\.system_time\\);.*?grouped_expiry_carries: grouped_expiry_carries\\.through\\(through\\),"
       }
     }
   ]

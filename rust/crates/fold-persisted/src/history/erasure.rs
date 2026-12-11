@@ -157,12 +157,19 @@ impl DbHead {
     /// cut, and the event recorded in the settle-once ledger, keyed by (event, place). An event the ledger holds settles
     /// nothing, so applying it again is a no-op. The caller authenticated the event against the record ending it.
     pub fn settle_kept_event(&self, event: &rtdb_index::kept_total::KeptEvent, floor: Timestamp) -> Result<Self> {
+        self.settle_kept(event, floor, |_| self.keep_total_count(&event.table, &event.place, event.projection, 1, floor))
+    }
+
+    pub(super) fn settle_kept(
+        &self, event: &rtdb_index::kept_total::KeptEvent, floor: Timestamp,
+        admit: impl FnOnce(&SectionKey) -> Result<Self>,
+    ) -> Result<Self> {
         let section = SectionKey { table: event.table.clone(), identity: event.projection, generation: event.generation };
         let key = (section, event.place.clone(), event.id());
         if self.index.erasure.settled_events.contains_key(&key) {
             return Ok(self.clone());
         }
-        let mut next = self.keep_total_count(&event.table, &event.place, event.projection, 1, floor)?;
+        let mut next = admit(&key.0)?;
         let time = next.head().system_time;
         let erasure = &mut next.index_mut().erasure;
         erasure.settled_events.insert(key, time);
@@ -222,7 +229,7 @@ impl DbHead {
 
     /// At a surviving cut, every older carry of an expiry-folded count is already admitted.
     /// These projections have no valid-time selector, so only their system-time history needs compaction.
-    pub(crate) fn compact_folded_counts(&self, floor: Timestamp) -> Self {
+    pub(crate) fn compact_expiry_carries(&self, floor: Timestamp) -> Self {
         let floor = floor.min(self.head().system_time);
         let places: std::collections::BTreeSet<_> = self.index.erasure.kept_counts.iter()
             .filter(|((section, _, at), _)| *at < floor && Projection::is_expiry_folded_count(&section.identity))
@@ -231,6 +238,9 @@ impl DbHead {
         let mut next = self.clone();
         for (section, place) in places {
             compact_folded_place(&mut next.index_mut().erasure.kept_counts, section, place, floor);
+        }
+        if !self.index.grouped_expiry_carries.is_empty() {
+            next.index_mut().grouped_expiry_carries.compact_below(floor);
         }
         next
     }
@@ -553,11 +563,11 @@ mod tests {
             }
         }
         let floor = Timestamp(30);
-        let compact = meta.compact_folded_counts(floor);
+        let compact = meta.compact_expiry_carries(floor);
         let image = compact.erasure().encode().unwrap();
         let mut restored = compact.clone();
         restored.index_mut().erasure = Erasure::try_decode(&image).unwrap();
-        assert_eq!(restored.compact_folded_counts(floor).erasure().encode().unwrap(), image);
+        assert_eq!(restored.compact_expiry_carries(floor).erasure().encode().unwrap(), image);
         assert_eq!(restored.moved_carries(|_, _| true).len(), 20);
         for section in [&folded, &folded_kept] {
             for place in [b"home".as_slice(), b"away".as_slice()] {

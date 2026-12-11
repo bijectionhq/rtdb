@@ -159,6 +159,7 @@ rule CommitTransaction {
 -- The ordered write that removes an expired event retracts its signed entry and adds its payload-free count to the same projection and logical place at one cut.
 -- Each carry names the original event's row iid, version ordinal, system time and deadline, authenticated at the ordered predecessor.
 -- The owner of that row's cell settles the event once, including when a replacement ends it before a sweep.
+-- For an admitted projection with uncovered group or measure inputs, the carry retains the ordered group and exact signed coefficients of the predecessor event.
 -- A receiver of the cell obtains an earlier owner's settled contributions only through the carry handoff.
 -- An ordered family erase resolution uses the exact versions it ends to perform the same transfer.
 -- Inherited mask evidence includes a selected source version ended by a whole-row or exact-version erase.

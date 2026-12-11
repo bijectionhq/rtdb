@@ -143,10 +143,15 @@ It nets that read's transaction-local events with the retained sections and appl
   `IndexDef.Total.keeps_erased` selects a distinct total projection identity.
   An expiry-folded count combines carries strictly below the surviving history floor within their projection and place.
   It keeps the individual entries at and above the floor for retained reads and signed witness matching.
+  The folded head also has a grouped expiry register keyed by projection section, ordered place and group, and settlement time.
+  It checkpoints counts and signed 256-bit measure coefficients in `rtdb.fold.GroupedExpiryCarries` so combining owner partials can apply the overflow policy after all contributions.
+  It combines only admissions of the same ordered group below the retained history floor.
+  A fork caps the inherited register at the selected parent cut.
   A carry subject to a valid-time selector keeps its admission time.
   The ordered definition judge admits it only when its group, partition, filter and measure fields lie outside erasable unit coverage.
   It refuses covered fields, including Decimal measures, as `ErasedAggregateField` before staging or declaring the projection.
   Whole-row unit coverage permits an ungrouped count per logical place.
+  Typed tables have whole-row unit coverage. The grouped register accepts only summaries already admitted under explicit coverage.
   A carry contains its admitted group key and additive summary, with no row id or payload.
   An exact typed erase that removes a current, unexpired contribution carries the admitted projection identities in its signed record.
   Apply folds one count per admitted projection and logical place at the same cut as the erase.

@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// Payload-free expiry residues scoped to a single owner.
+message GroupedExpiryCarries {
+  message Admission {
+    string schema = 1;
+    string table = 2;
+    bytes projection = 3;
+    uint64 generation = 4;
+    bytes ordered_group = 5;
+    sint64 admitted_micros = 6;
+    uint64 rows = 7;
+    // Signed 256-bit coefficients, fixed-width big-endian two's complement.
+    repeated bytes sums = 8;
+  }
+  repeated Admission admissions = 1;
+}

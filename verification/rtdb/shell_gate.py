@@ -17871,6 +17871,28 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_grouped_expiry_carries_preserve_admission_scope_and_wide_summaries(self):
+        shell = "expiry-folded-total"
+        for law, original, replacement in (
+            ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
+             "event.unexpired_at(ended_at.0)", "event.unexpired_at(at.0)"),
+            ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
+             "carry.projection() != event.projection", "false"),
+            ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
+             "is_some_and(|(place, _)| place == event.place)", "is_some_and(|_| true)"),
+            ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
+             "self.settle_kept(event, floor, |section|", "self.admit_without_settlement(event, floor, |section|"),
+            ("a grouped history compacts a whole ordered group strictly below the floor",
+             "let mut admissions = self.0.range(start..end);", "let mut admissions = self.0.range(start..=end);"),
+            ("grouped expiry checkpoints preserve signed wide coefficients",
+             "summary.sums.iter().map(|sum| sum.to_be_bytes().to_vec())", "summary.sums.iter().map(|_| vec![0; 32])"),
+            ("a grouped prefix reads admissions only through its pinned cut",
+             ".filter(|((_, _, at), _)| *at <= through)\n            .try_fold", ".try_fold"),
+            ("a fork inherits the grouped residues only through its parent's selected cut",
+             "grouped_expiry_carries: grouped_expiry_carries.through(through),", "grouped_expiry_carries: grouped_expiry_carries.clone(),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_expiry_counts_only_compact_history_outside_retention(self):
         shell = "expiry-folded-total"
         for law, original, replacement in (
@@ -17881,7 +17903,7 @@ class ShellTests(unittest.TestCase):
             ("compaction combines an exact count per place strictly below the floor",
              "kept.insert(newest, total);", "kept.insert(newest, total - 1);"),
             ("checkpoint compaction uses the catalog's surviving read floor",
-             "head.compact_folded_counts(next.root.fold.read_floor())", "head.compact_folded_counts(head.head().system_time)"),
+             "head.compact_expiry_carries(next.root.fold.read_floor())", "head.compact_expiry_carries(head.head().system_time)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

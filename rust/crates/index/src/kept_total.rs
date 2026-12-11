@@ -28,6 +28,7 @@ impl ErasedColumns<'_> {
 /// A total projection admitted to survive removal of its contributing row payloads.
 /// Construct this from the table's unit coverage at declaration admission.
 pub struct KeptTotal<'a> {
+    projection: &'a Projection,
     partitions: &'a [String],
     group_by: &'a [String],
     sums: &'a [SumColumn],
@@ -44,7 +45,7 @@ impl<'a> KeptTotal<'a> {
             let kind = Kind::Incorrect(IncorrectKind::ErasedAggregateField);
             return Err(Anomaly::from_code(kind.code(), "A kept total reads a field covered by erasable units"));
         }
-        Ok(Self { partitions: &projection.partitions, group_by, sums: &projection.sums })
+        Ok(Self { projection, partitions: &projection.partitions, group_by, sums: &projection.sums })
     }
 
     /// Derive only the admitted group and measures. A carry has no id, version,
@@ -55,17 +56,26 @@ impl<'a> KeptTotal<'a> {
             if !ordered_field(&row.field(column), &mut group) { return None; }
         }
         let sums = self.sums.iter().map(|column| column.unscaled(row)).collect();
-        Some(KeptContribution { group, summary: Summary { rows: 1, length: 0, sums } })
+        Some(KeptContribution {
+            projection: self.projection.identity(),
+            expiry_folded: matches!(self.projection.kind, ProjectionKind::Ordered(Ordered::ExpiryFoldedTotal { .. })),
+            group,
+            summary: Summary { rows: 1, length: 0, sums },
+        })
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeptContribution {
+    projection: [u8; 32],
+    expiry_folded: bool,
     group: Vec<u8>,
     summary: Summary,
 }
 
 impl KeptContribution {
+    pub fn projection(&self) -> [u8; 32] { self.projection }
+    pub fn expiry_folded(&self) -> bool { self.expiry_folded }
     pub fn group(&self) -> &[u8] { &self.group }
     pub fn summary(&self) -> &Summary { &self.summary }
 }

@@ -42,6 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("DEFINITIONS_SNAPSHOT", "registers.proto", "DefinitionsSnapshot"),
         ("RETENTION_SNAPSHOT", "registers.proto", "RetentionSnapshot"),
         ("ERASURE_SNAPSHOT", "registers.proto", "ErasureSnapshot"),
+        ("GROUPED_EXPIRY_CARRIES", "expiry_carries.proto", "GroupedExpiryCarries"),
         ("TEXT_EPOCHS_SNAPSHOT", "text_epochs.proto", "TextEpochsSnapshot"),
         ("TEXT_ERASE_CORRECTIONS", "text_erase.proto", "TextEraseCorrections"),
         ("TEXT_WRITE_UPDATES", "text_writes.proto", "TextWriteUpdates"),
@@ -53,7 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("STAGING_ROOT_EDIT", "staging.proto", "StagingRootEdit"),
         ("TEXT_SAMPLE_PUBLISHED", "text_sample.proto", "TextSamplePublished"),
     ];
-    let paths = ["retention.proto", "erasure.proto", "census.proto", "publication.proto", "catalog.proto", "rows.proto", "registers.proto", "placement.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto"]
+    let paths = ["retention.proto", "erasure.proto", "census.proto", "publication.proto", "catalog.proto", "rows.proto", "registers.proto", "placement.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto"]
         .map(|file| PathBuf::from("proto").join(file));
     let descriptors = config.load_fds(&paths, &["proto", "../tx/proto", "../format/proto"])?;
     let mut schemas = String::new();

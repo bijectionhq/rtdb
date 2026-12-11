@@ -8,6 +8,7 @@ mod addresses;
 mod definitions;
 mod edits;
 mod erasure;
+mod expiry_carries;
 mod fork_child;
 mod group_counts;
 mod lineage;
@@ -40,6 +41,7 @@ pub use unit_scope::{
 };
 pub(crate) use text_epochs::TextEpochs;
 pub(crate) use address_history::RowAddressHistory;
+pub(crate) use expiry_carries::GroupedExpiryCarries;
 pub use edits::{HoldChange, ScopedHoldEdit, TableDefinitions};
 pub use addresses::Addresses;
 pub use fork_child::fork_depth_overflow;
@@ -98,6 +100,7 @@ pub struct IndexHead {
     pub(crate) retention: Retention,
     pub(crate) admitted: AdmittedSchemas,
     pub(crate) erasure: Erasure,
+    pub(crate) grouped_expiry_carries: GroupedExpiryCarries,
     pub(crate) text_epochs: TextEpochs,
     pub(crate) row_addresses: RowAddressHistory,
     pub(crate) staging: StagingRoot,
@@ -220,6 +223,7 @@ impl IndexHead {
         Definitions::NAME,
         Retention::NAME,
         Erasure::NAME,
+        GroupedExpiryCarries::NAME,
         TextEpochs::NAME,
         RowAddressHistory::NAME,
         CatalogHead::NAME,
@@ -230,7 +234,7 @@ impl IndexHead {
     /// The register snapshots that carry names (table and index names, table definitions, history pin names and the
     /// names of kept forks): a root image keeps them on its schema page, the one catalog page that holds names, and
     /// every other snapshot on its top page.
-    const NAMED_SNAPSHOTS: &[&str] = &[Lineage::NAME, Definitions::NAME, Retention::NAME, RowAddressHistory::NAME];
+    const NAMED_SNAPSHOTS: &[&str] = &[Lineage::NAME, Definitions::NAME, Retention::NAME, RowAddressHistory::NAME, GroupedExpiryCarries::NAME];
 
     /// Whether the snapshot section `family` carries names, so a root image keeps it on its schema page.
     pub fn is_named_snapshot(family: &str) -> bool { Self::NAMED_SNAPSHOTS.contains(&family) }
@@ -245,6 +249,7 @@ impl IndexHead {
             retention: Retention::default(),
             admitted: AdmittedSchemas::default(),
             erasure: Erasure::default(),
+            grouped_expiry_carries: GroupedExpiryCarries::default(),
             text_epochs: TextEpochs::default(),
             row_addresses: RowAddressHistory::default(),
             staging: StagingRoot::EMPTY,
@@ -509,6 +514,9 @@ impl IndexHead {
         if !self.row_addresses.is_empty() {
             sections.push(Framed::encode(&self.row_addresses)?.into_untyped());
         }
+        if !self.grouped_expiry_carries.is_empty() {
+            sections.push(Framed::encode(&self.grouped_expiry_carries)?.into_untyped());
+        }
         Ok(sections)
     }
 
@@ -539,6 +547,13 @@ impl IndexHead {
             }
             None => RowAddressHistory::default(),
         };
+        let grouped_expiry_carries = match snapshots.decode_section::<GroupedExpiryCarries>()? {
+            Some(carries) => {
+                carries.validate(cut.system_time)?;
+                carries
+            }
+            None => GroupedExpiryCarries::default(),
+        };
         Ok(Self {
             cut,
             witness: snapshot(snapshots)?,
@@ -547,6 +562,7 @@ impl IndexHead {
             retention,
             admitted,
             erasure: snapshot(snapshots)?,
+            grouped_expiry_carries,
             text_epochs,
             row_addresses,
             staging,

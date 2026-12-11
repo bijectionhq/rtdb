@@ -140,6 +140,8 @@ Publish admits one uniqueness condition across its manifest and tail.
 An index stage selected by a condition records its arm with the stage and returns that attribution on retry.
 The writer removes expired rows with an ordered sweep page (`rtdb_typed::submit::Mutation::SweepExpired`, transaction.allium `SweepExpiredRows`), admitted only under its system principal and alone in its submission.
 An event total can declare `on_expire: Fold` to preserve its contribution through expiry.
+The grouped expiry register shares the event settlement ledger with count-only folds.
+It checks the admitted projection and logical place and evaluates expiry at the original ending cut.
 Whole-row unit membership covers every application column, so the admitted fold is an ungrouped count over explicitly selected places or families.
 Folded event tables have expiry without custom valid-time slices and may use their structural place for visibility.
 The signed section keeps the count until the first ordered removal, when replay applies a payload-free count under the same section generation and logical place, using the R28 carry register.

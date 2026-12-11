@@ -86,6 +86,7 @@ impl DbHead {
             row_addresses: _, // (2): positions are receipts of the parent's feed
             staging: _, // (2): pending publications belong to the parent
             erasure, // (2): the parent's erases before the fork are absent except for payload-free kept counts
+            grouped_expiry_carries, // (2): the parent's payload-free summaries through the fork cut
             catalog: _, // (2): the child's catalog folds its own records
             live, // (1)
             limits: _, // (2)
@@ -143,6 +144,7 @@ impl DbHead {
             admitted: admitted.clone(),
             retention: Retention { window_micros: *history_window_micros, ..Retention::default() },
             erasure: erasure_at_birth,
+            grouped_expiry_carries: grouped_expiry_carries.through(through),
             live,
             ..fresh
         };

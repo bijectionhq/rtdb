@@ -86,7 +86,7 @@ impl HeadState {
     pub fn with_catalog(self, catalog: Arc<BoundedCatalog>) -> Self {
         let floor = catalog.fold().read_floor();
         let meta = if floor > self.catalog().fold().read_floor() {
-            Arc::new(self.meta.compact_folded_counts(floor))
+            Arc::new(self.meta.compact_expiry_carries(floor))
         } else {
             Arc::clone(&self.meta)
         };

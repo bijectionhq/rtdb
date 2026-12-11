@@ -418,6 +418,8 @@ rule PurgeLeavesTombstones {
     -- Each shard database the ledger entry names confirms every kept total under its own database, and the erase is purged only once every shard has confirmed.
     -- Each owner's kept-total confirmation, and each owner's retirement of the router models the erase names, is a durable due of the issuer targeted at that owner, armed by the writer that writes the erase's ledger entry (SHARD-v2 R52, R53).
     -- A kept event settles once per (projection section, place, event identity), and an owner's text-erase corrections once per (decision version, owner) (SHARD-v2 R44, R51); each owner's corrections are authored at that owner's head over its state at the decision's predecessor and ride in that owner's share.
+    -- An admitted grouped expiry summary uses the same event ledger and contains only its ordered group, count and wide measure coefficients.
+    -- Its expiry evidence is judged at the original ending time, which can precede settlement during inherited erasure.
     -- The settle records compact only below the history floor: a record settled at a cut below the floor can never be presented again, since a cut below the floor is retired and never re-applied, so its entry can never be consulted. Every entry at or above the floor stays. The ledgers are bounded by retained history.
     -- The due fires at the owner's writer and wakes a cold database as every due that reaches a writer does; the pool-level erase job wakes no database.
     -- A follow-up due is keyed by the erase, what is owed, the owner and the placement version, and one fired again finds the owner's witness recorded and does nothing.
