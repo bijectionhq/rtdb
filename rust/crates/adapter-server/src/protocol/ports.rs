@@ -28,6 +28,7 @@ pub enum EraseStatus {
     /// `family_masked`: the issuer has published the mask its fork family must obey at read admission.
     Pending { erased: proto::Cut, target_micros: i64, erase_by_micros: i64, family_masked: bool },
     Purged(proto::PurgeReceipt),
+    Retired(proto::PurgeReceipt),
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -1729,6 +1729,10 @@ class ShellTests(unittest.TestCase):
              ("let attested = true;",)),
             ("the purge signature binds the mask digest after the physical settlement",
              "put_bytes(&mut hash, &receipt.family_mask_digest);", ("",)),
+            ("the purge signature binds the retirement floor and digest",
+             "hash.update(retired.floor.to_be_bytes());", ("",)),
+            ("the purge signature binds the retirement floor and digest",
+             "put_bytes(&mut hash, &retired.digest);", ("",)),
         ):
             self.check_rejected_replacements("purge-receipt", law, original, mutants)
         self.check_rejected_replacements(

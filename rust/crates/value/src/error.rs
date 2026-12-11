@@ -260,6 +260,8 @@ pub enum ConflictKind {
     GenerationBelowFloor,
     /// An erase invalidated the write's decision before append. Plan again under the new mask.
     UnitErasedSinceDecision,
+    /// The operation needs an erase ledger entry that has retired. Re-plan at a current basis.
+    EraseRetired,
     /// The write lands a row already expired at its commit time; commit time only rises, so it is refused again.
     Expired,
     /// The batch arms a row deadline on a row absent at its commit time (never put, removed, or expired): no deadline
@@ -504,6 +506,7 @@ impl Kind {
                 | ConflictKind::Erased { .. }
                 | ConflictKind::GenerationBelowFloor
                 | ConflictKind::UnitErasedSinceDecision
+                | ConflictKind::EraseRetired
                 | ConflictKind::Expired
                 | ConflictKind::RowAbsent
                 | ConflictKind::Duplicate
@@ -660,6 +663,7 @@ impl Kind {
             Self::Conflict(ConflictKind::Erased { .. }) => "rtdb.error/conflict-erased",
             Self::Conflict(ConflictKind::GenerationBelowFloor) => "rtdb.error/conflict-generation-below-floor",
             Self::Conflict(ConflictKind::UnitErasedSinceDecision) => "rtdb.error/conflict-unit-erased-since-decision",
+            Self::Conflict(ConflictKind::EraseRetired) => "rtdb.error/conflict-erase-retired",
             Self::Conflict(ConflictKind::Expired) => "rtdb.error/conflict-expired",
             Self::Conflict(ConflictKind::RowAbsent) => "rtdb.error/conflict-row-absent",
             Self::Conflict(ConflictKind::GenerationEnded) => "rtdb.error/conflict-generation-ended",

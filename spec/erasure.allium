@@ -240,6 +240,9 @@ entity EraseStatusAnswer {
     -- Until then the answer is pending against the legal deadline, so a recovery region out of reach shows as an overdue pending erase, never as a receipt.
     -- The key posture binds the keyring set whose recovery-region copies the job found holding the punctures.
     -- The pool signer seals the receipt over the digest of every other field, as it attests row-due tickets.
+    -- Retired status carries the archived family purge receipt with the signed lineage floor and the retirement digest.
+    -- The retirement fields participate in the seal when present and the erase cut is strictly below the reported floor.
+    -- An operation that needs retired ledger evidence refuses EraseRetired and can be replanned at a current basis.
     -- A call not admitted under a capability is answered unsealed, and a capability call whose pool signer is not open is refused Unavailable.
     erased_at: history/Version
     covered: Boolean

@@ -2374,10 +2374,19 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
         kept_totals: Vec::new(),
         durable_settlement: None,
         family_mask_digest: Bytes::from_static(&[10; 32]),
+        retired: None,
     };
     backend.erase_status = Some(EraseStatus::Purged(receipt.clone()));
     let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
-    assert_eq!(reply.outcome, Some(Outcome::Purged(receipt)));
+    assert_eq!(reply.outcome, Some(Outcome::Purged(receipt.clone())));
+
+    let mut retired = receipt;
+    retired.retired = Some(proto::purge_receipt::Retirement {
+        floor: 11, digest: Bytes::from_static(&[11; 32]),
+    });
+    backend.erase_status = Some(EraseStatus::Retired(retired.clone()));
+    let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
+    assert_eq!(reply.outcome, Some(Outcome::Retired(retired)));
 
     backend.erase_status = None;
     let reply = erase_status_reply(backend, erase_status_request(ERASURE)).await.unwrap();

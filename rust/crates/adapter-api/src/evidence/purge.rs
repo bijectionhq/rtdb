@@ -163,6 +163,11 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
         hash.update(b"family-mask\0");
         put_bytes(&mut hash, &receipt.family_mask_digest);
     }
+    if let Some(retired) = &receipt.retired {
+        hash.update(b"retirement\0");
+        hash.update(retired.floor.to_be_bytes());
+        put_bytes(&mut hash, &retired.digest);
+    }
     hash.finalize().into()
 }
 
@@ -213,6 +218,7 @@ mod tests {
                 index: "total".into(), generation: 3, projection: Bytes::from_static(&[6; 32]),
             }],
             family_mask_digest: Bytes::from_static(&[7; 32]),
+            retired: None,
             durable_settlement: Some(proto::purge_receipt::DurableSettlement {
                 members: vec![proto::purge_receipt::MemberSettlement {
                     database_id: Bytes::from_static(&[2; 16]),
@@ -222,6 +228,29 @@ mod tests {
                 key_shredded_positions: vec![10, 12],
             }),
         }
+    }
+
+    #[test]
+    fn a_purge_seal_authenticates_retirement_floor_and_digest() {
+        let signer = PoolSigner::new(1, &[7; 32]);
+        let mut sealed = receipt();
+        sealed.retired = Some(proto::purge_receipt::Retirement {
+            floor: 11,
+            digest: Bytes::from_static(&[8; 32]),
+        });
+        seal(&mut sealed, "cell", "pool", &signer).unwrap();
+        assert!(verify(&sealed, &signer.slot()).is_ok());
+
+        let mut different_floor = sealed.clone();
+        different_floor.retired.as_mut().unwrap().floor += 1;
+        assert!(verify(&different_floor, &signer.slot()).is_err());
+
+        let mut different_digest = sealed.clone();
+        different_digest.retired.as_mut().unwrap().digest = Bytes::from_static(&[9; 32]);
+        assert!(verify(&different_digest, &signer.slot()).is_err());
+
+        sealed.retired = None;
+        assert!(verify(&sealed, &signer.slot()).is_err());
     }
 
     #[test]

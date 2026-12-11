@@ -76,6 +76,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
         Kind::Conflict(leaf) => match leaf {
             ConflictKind::SerializationFailure
             | ConflictKind::UnitErasedSinceDecision
+            | ConflictKind::EraseRetired
             | ConflictKind::PublicationMoved
             | ConflictKind::OptimisticConflict
             | ConflictKind::ReadExpired
@@ -212,6 +213,7 @@ mod tests {
     fn erasure_refusals_have_distinct_pgwire_sqlstates() {
         for (kind, state) in [
             (Kind::Conflict(ConflictKind::UnitErasedSinceDecision), "40001"),
+            (Kind::Conflict(ConflictKind::EraseRetired), "40001"),
             (Kind::Busy(BusyKind::ErasureBehind), "53000"),
             (Kind::Busy(BusyKind::EraseStagingHeld), "55000"),
         ] {

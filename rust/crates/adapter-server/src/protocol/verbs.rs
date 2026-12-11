@@ -988,6 +988,7 @@ where
                 Outcome::Pending(proto::ErasePending { erased: Some(erased), erase_by_micros, target_micros, family_masked })
             }
             Ok(EraseStatus::Purged(receipt)) => Outcome::Purged(receipt),
+            Ok(EraseStatus::Retired(receipt)) => Outcome::Retired(receipt),
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, reason, false)),
         }
     } else {

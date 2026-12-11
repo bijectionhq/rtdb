@@ -122,6 +122,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::GenerationEnded(Empty {}),
         Reason::Withdrawn(Empty {}),
         Reason::UnitErasedSinceDecision(Empty {}),
+        Reason::EraseRetired(Empty {}),
         Reason::ErasureBehind(Empty {}),
         Reason::EraseStagingHeld(Empty {}),
         Reason::Redirect(refusal::Redirect {
@@ -256,6 +257,8 @@ fn erasure_refusals_keep_their_reason_effect_and_error_kind_through_hosted_statu
     for (kind, error_kind, reason, code) in [
         (Kind::Conflict(ConflictKind::UnitErasedSinceDecision), ErrorKind::ConflictUnitErasedSinceDecision,
             Reason::UnitErasedSinceDecision(Empty {}), Code::Aborted),
+        (Kind::Conflict(ConflictKind::EraseRetired), ErrorKind::ConflictEraseRetired,
+            Reason::EraseRetired(Empty {}), Code::Aborted),
         (Kind::Busy(BusyKind::ErasureBehind), ErrorKind::BusyErasureBehind,
             Reason::ErasureBehind(Empty {}), Code::ResourceExhausted),
         (Kind::Busy(BusyKind::EraseStagingHeld), ErrorKind::BusyEraseStagingHeld,

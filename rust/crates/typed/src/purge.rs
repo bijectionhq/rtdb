@@ -87,6 +87,13 @@ pub struct DurableSettlement {
     pub key_shredded_positions: BTreeSet<u64>,
 }
 
+/// Commitment to erase entries removed below a signed lineage floor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Retirement {
+    pub floor: u64,
+    pub digest: [u8; 32],
+}
+
 /// What the erase job recorded for a purged erase.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PurgeEvidence {
@@ -106,6 +113,7 @@ pub struct PurgeEvidence {
     pub durable_settlement: Option<DurableSettlement>,
     /// Digest of the committed family mask authenticated alongside hosted settlement.
     pub family_mask_digest: Option<[u8; 32]>,
+    pub retired: Option<Retirement>,
 }
 
 /// The unsigned typed content of an adapter purge receipt.
@@ -217,6 +225,7 @@ impl PurgeFacts<'_> {
             surfaces, key_posture, databases: self.databases, held: self.held, audit, kept_totals: self.kept_totals,
             durable_settlement: self.durable.map(|durable| durable.settlement),
             family_mask_digest: self.family_mask_digest,
+            retired: None,
         }
     }
 }

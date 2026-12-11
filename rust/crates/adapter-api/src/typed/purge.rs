@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use proto::purge_receipt::{DurableSettlement as WireSettlement, MemberSettlement, member_settlement::Discharge};
 use rtdb_index::kept_total::KeptTotalIdentity;
-use rtdb_typed::purge::{DurableSettlement, MemberDischarge, PurgeEvidence, PurgeOutcome, StoreSurface, SurfaceLine, SurfaceState};
+use rtdb_typed::purge::{DurableSettlement, MemberDischarge, PurgeEvidence, PurgeOutcome, Retirement, StoreSurface, SurfaceLine, SurfaceState};
 use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
@@ -73,6 +73,10 @@ pub fn to_wire(outcome: &PurgeOutcome) -> proto::PurgeReceipt {
             key_shredded_positions: settlement.key_shredded_positions.iter().copied().collect(),
         }),
         family_mask_digest: evidence.family_mask_digest.map_or_else(Bytes::new, |digest| Bytes::copy_from_slice(&digest)),
+        retired: evidence.retired.map(|retired| proto::purge_receipt::Retirement {
+            floor: retired.floor,
+            digest: Bytes::copy_from_slice(&retired.digest),
+        }),
     }
 }
 
@@ -121,6 +125,14 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
             durable_settlement,
             family_mask_digest: if receipt.family_mask_digest.is_empty() { None } else {
                 Some(receipt.family_mask_digest.as_ref().try_into().map_err(|_| invalid())?)
+            },
+            retired: match &receipt.retired {
+                Some(retired) if erased.position < retired.floor => Some(Retirement {
+                    floor: retired.floor,
+                    digest: retired.digest.as_ref().try_into().map_err(|_| invalid())?,
+                }),
+                Some(_) => return Err(invalid()),
+                None => None,
             },
         },
     })
@@ -263,6 +275,7 @@ mod tests {
                 index: "events_by_place".into(), generation: 3, projection: [7; 32],
             }].into(),
             family_mask_digest: Some([8; 32]),
+            retired: Some(Retirement { floor: 16, digest: [9; 32] }),
             durable_settlement: Some(DurableSettlement {
                 members: [
                     (root, MemberDischarge::CoveredThrough(14)),
@@ -281,6 +294,12 @@ mod tests {
         };
         let receipt = to_wire(&outcome);
         assert_eq!(from_wire(&receipt).unwrap(), outcome);
+        let mut at_floor = receipt.clone();
+        at_floor.retired.as_mut().unwrap().floor = 10;
+        assert!(from_wire(&at_floor).is_err());
+        let mut truncated_digest = receipt.clone();
+        truncated_digest.retired.as_mut().unwrap().digest = Bytes::from_static(&[9; 31]);
+        assert!(from_wire(&truncated_digest).is_err());
         let mut incomplete = receipt.clone();
         incomplete.durable_settlement.as_mut().unwrap().key_shredded_positions.pop();
         assert!(from_wire(&incomplete).is_err());

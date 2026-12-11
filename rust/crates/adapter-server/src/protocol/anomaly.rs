@@ -93,6 +93,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::ForkDiscardSelected) => Reason::ForkDiscardSelected(Empty {}),
         Kind::Conflict(ConflictKind::Erased { ref unit }) => Reason::Erased(Erased { mutation_index: None, unit: unit.clone().into() }),
         Kind::Conflict(ConflictKind::UnitErasedSinceDecision) => Reason::UnitErasedSinceDecision(Empty {}),
+        Kind::Conflict(ConflictKind::EraseRetired) => Reason::EraseRetired(Empty {}),
         Kind::Conflict(ConflictKind::Expired) => Reason::Expired(Expired { mutation_index: None }),
         Kind::Conflict(ConflictKind::RowAbsent) => Reason::RowAbsent(RowAbsent { mutation_index: None }),
         Kind::Conflict(ConflictKind::GenerationEnded) => Reason::GenerationEnded(Empty {}),

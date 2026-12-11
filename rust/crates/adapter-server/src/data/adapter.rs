@@ -783,7 +783,11 @@ impl WriteCall {
                     erasure: request.erasure, erased, observed, target, erase_by, evidence,
                 });
                 self.seal_receipt(&mut receipt)?;
-                EraseStatus::Purged(receipt)
+                if receipt.retired.is_some() {
+                    EraseStatus::Retired(receipt)
+                } else {
+                    EraseStatus::Purged(receipt)
+                }
             }
         })
     }

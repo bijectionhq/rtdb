@@ -68,6 +68,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::PublicationMoved(_)
         | Reason::StagingExhausted(_)
         | Reason::UnitErasedSinceDecision(_)
+        | Reason::EraseRetired(_)
         | Reason::ErasureBehind(_)
         | Reason::EraseStagingHeld(_)
         | Reason::Unauthorized(_)
@@ -161,7 +162,7 @@ pub fn status_code(reason: &Reason) -> Code {
         Reason::Unsupported(_) => Code::Unimplemented,
         Reason::Overloaded(_) | Reason::StagingExhausted(_) | Reason::ErasureBehind(_)
         | Reason::ReservationStockExhausted(_) => Code::ResourceExhausted,
-        Reason::UnitErasedSinceDecision(_) => Code::Aborted,
+        Reason::UnitErasedSinceDecision(_) | Reason::EraseRetired(_) => Code::Aborted,
         Reason::Gone(_)
         | Reason::Moved(_)
         | Reason::UnknownTable(_)

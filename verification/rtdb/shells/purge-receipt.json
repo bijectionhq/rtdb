@@ -74,7 +74,8 @@
       "rust/crates/adapter-api/src/evidence/purge.rs"
     ],
     "require": {
-      "the purge signature binds the mask digest after the physical settlement": "if let Some\\(settlement\\) = &receipt\\.durable_settlement \\{[\\s\\S]*?if !receipt\\.family_mask_digest\\.is_empty\\(\\) \\{\\s*hash\\.update\\(b\"family\\-mask\\\\0\"\\);\\s*put_bytes\\(\\&mut hash, \\&receipt\\.family_mask_digest\\);\\s*\\}\\s*hash\\.finalize\\(\\)\\.into\\(\\)"
+      "the purge signature binds the mask digest after the physical settlement": "if let Some\\(settlement\\) = &receipt\\.durable_settlement \\{[\\s\\S]*?if !receipt\\.family_mask_digest\\.is_empty\\(\\) \\{\\s*hash\\.update\\(b\"family\\-mask\\\\0\"\\);\\s*put_bytes\\(\\&mut hash, \\&receipt\\.family_mask_digest\\);\\s*\\}\\s*if let Some\\(retired\\) = \\&receipt\\.retired \\{\\s*hash\\.update\\(b\"retirement\\\\0\"\\);\\s*hash\\.update\\(retired\\.floor\\.to_be_bytes\\(\\)\\);\\s*put_bytes\\(\\&mut hash, \\&retired\\.digest\\);\\s*\\}\\s*hash\\.finalize\\(\\)\\.into\\(\\)",
+      "the purge signature binds the retirement floor and digest": "if let Some\\(retired\\) = \\&receipt\\.retired \\{\\s*hash\\.update\\(b\"retirement\\\\0\"\\);\\s*hash\\.update\\(retired\\.floor\\.to_be_bytes\\(\\)\\);\\s*put_bytes\\(\\&mut hash, \\&retired\\.digest\\);\\s*\\}"
     }
   }
   ]
