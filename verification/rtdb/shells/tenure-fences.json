@@ -47,7 +47,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/history/fence_floors.rs"],
       "require": {
-        "a new incarnation joins source floors and resets confirmations (R84 F1, F2)": "let mut floors = self\\.fence_floors\\(\\)\\.clone\\(\\);\\s*for listing in listings \\{\\s*floors\\s*\\.join\\(listing\\)\\s*\\.map_err\\(\\|_\\| invalid\\(\"Fence floor listings disagree on namespace authority\"\\)\\)\\?;\\s*\\}\\s*floors\\.reset_confirmations\\(\\);\\s*Ok\\(self\\.with_fence_floors\\(floors\\)\\)"
+        "a new incarnation joins source floors and resets confirmations (R84 F1, F2)": "let mut floors = self\\.fence_floors\\(\\)\\.clone\\(\\);\\s*for listing in listings \\{\\s*floors\\s*\\.join\\(listing\\)\\s*\\.map_err\\(\\|_\\| invalid\\(\"Fence floor listings disagree on namespace authority\"\\)\\)\\?;\\s*\\}\\s*floors\\.reset_confirmations\\(\\);\\s*floors\\.clear_claim_enrollments\\(\\);\\s*Ok\\(self\\.with_fence_floors\\(floors\\)\\)"
       }
     },
     {
@@ -80,13 +80,13 @@
     {
       "paths": ["rust/crates/typed/src/fence.rs"],
       "require": {
-        "RC7 joins the newest durable enrollment tags (R84 Appendix F G2)": "if let Some\\(issuer\\) = incoming\\.enrollment \\{\\s*joined\\.mark_enrolled\\(namespace, ledger, issuer\\)\\?;\\s*\\}"
+        "RC7 joins the newest durable enrollment tags (R84 Appendix F G2)": "if let Some\\(issuer\\) = incoming\\.enrollment \\{\\s*joined\\.store_enrollment\\(namespace, ledger, issuer, false\\)\\?;\\s*\\}"
       }
     },
     {
       "paths": ["rust/crates/typed/src/judge/fence.rs"],
       "require": {
-        "the open and the folded tag both gate a claim (R84 Appendix F G1)": "if !open_enrolled\\s*\\|\\| !predecessor\\.enrollment\\(fence\\.namespace, fence\\.key\\.lineage\\.ledger\\)\\s*\\.is_some_and\\(\\|tag\\| tag\\.lineage == fence\\.key\\.lineage\\)\\s*\\{\\s*return Err\\(FenceRefusal::FencesUnenrolled \\{ fence \\}\\);"
+        "the open and the folded tag both gate a claim (R84 Appendix F G1)": "if !open_enrolled\\s*\\|\\| !predecessor\\.claim_enrollment\\(fence\\.namespace, fence\\.key\\.lineage\\.ledger\\)\\s*\\.is_some_and\\(\\|tag\\| tag\\.lineage == fence\\.key\\.lineage\\)\\s*\\{\\s*return Err\\(FenceRefusal::FencesUnenrolled \\{ fence \\}\\);"
       }
     },
     {
@@ -107,6 +107,12 @@
         "rebuild drains live writers and seals only absent ones before scanning (R84 Appendix F R1)": "FenceHomePresence::Live => self\\.pools\\.drain\\(home, namespace, rebuild\\)\\.await\\?,\\s*FenceHomePresence::Absent => self\\.pools\\.fence_absent\\(home\\)\\.await\\?,\\s*FenceHomePresence::Unknown => return Err\\(registers_unavailable\\(\\)\\),[\\s\\S]*?self\\.pools\\.marked_ledgers\\(namespace, &drained\\)\\.await\\?",
         "each marked ledger scan reaches its drain prefix (R84 Appendix F R2)": "drained\\.get\\(&ledger\\.database\\)\\.is_some_and\\(\\|through\\| ledger\\.through < \\*through\\)",
         "rebuild advances the epoch of the highest complete stamp (R84 TH10)": "highest_stamp\\(\\)\\.filter\\(\\|stamp\\| stamp\\.issuer\\(\\) == authority\\.floor\\(\\)\\)[\\s\\S]*?issuer\\.store_epoch\\.checked_add\\(1\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/history/fences_enrolled.rs"],
+      "require": {
+        "each open replaces claim tags even if its enrollment is empty (R84 Appendix F T1)": "let mut register = before\\.clone\\(\\);\\s*register\\.clear_claim_enrollments\\(\\);\\s*for \\(&\\(namespace, ledger\\), &issuer\\) in &self\\.tags"
       }
     }
   ]

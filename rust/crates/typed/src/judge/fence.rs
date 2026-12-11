@@ -9,7 +9,7 @@ pub fn judge_fence_claims(
 ) -> Result<(), FenceRefusal> {
     for &FenceClaim { fence, value } in claims {
         if !open_enrolled
-            || !predecessor.enrollment(fence.namespace, fence.key.lineage.ledger)
+            || !predecessor.claim_enrollment(fence.namespace, fence.key.lineage.ledger)
                 .is_some_and(|tag| tag.lineage == fence.key.lineage)
         {
             return Err(FenceRefusal::FencesUnenrolled { fence });

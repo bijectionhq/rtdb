@@ -7,6 +7,8 @@
 -- A fence claim refused for pending open enrollment leaves no retry receipt.
 -- A sharded home records current-open enrollment as a gating global shared with each owner.
 -- At the ordered predecessor that record can advance the edition of an existing lineage tag without changing its lineage.
+-- Each open enrollment replaces all claim-admissible tags and leaves omitted scopes closed until a new ordered lineage mutation admits them.
+-- The durable enrollment edition survives omission so recovery can still find the affected database.
 -- Taking a namespace drain advances the writer's read counter and closes that namespace's claim gate before answering the settled prefix.
 -- A fence approval captures that counter when the lineage read is issued, and a different counter invalidates the approval before append.
 -- Resuming the namespace after recovery starts enrollment again without changing the state of other installations.

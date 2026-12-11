@@ -48,7 +48,7 @@ impl FenceGate {
             return self.pending.or_else(|| claims.first().map(|claim| claim.fence));
         }
         claims.iter().map(|claim| claim.fence).find(|fence| {
-            !head.fence_floors().enrollment(fence.namespace, fence.key.lineage.ledger)
+            !head.fence_floors().claim_enrollment(fence.namespace, fence.key.lineage.ledger)
                 .is_some_and(|tag| tag.lineage == fence.key.lineage)
         })
     }

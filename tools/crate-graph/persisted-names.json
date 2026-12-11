@@ -59,21 +59,21 @@
   "rtdb.fold.FenceEdits": {
    "crate": "rtdb-fold-persisted",
    "type": "FenceEdits",
-   "schema_id": "proto:55c2962490a9e73908de80b9920b9b8feb7af14f9c42444e4d6dab59e750e231",
+   "schema_id": "proto:a9b02ee67e822c67e4653b6902f66679f1b422fec0e759d2a57b6a259fb1bc56",
    "ancestors": [],
    "proto_scope": "rtdb.fold.FenceEdits"
   },
   "rtdb.fold.FenceFloors": {
    "crate": "rtdb-fold-persisted",
    "type": "FenceFloors",
-   "schema_id": "proto:78f47e810cd335078dd8569c1897e5aafcbbb5ab5ee304a6feba35091d854f23",
+   "schema_id": "proto:25589c4d638367abc1102890484b73d69ca2b66a615c3c67a2d312309452b878",
    "ancestors": [],
    "proto_scope": "rtdb.fold.FenceFloors"
   },
   "rtdb.fold.FencesEnrolled": {
    "crate": "rtdb-fold-persisted",
    "type": "FencesEnrolled",
-   "schema_id": "proto:4f6879ee1a66a307cceae7e94e310caa8ea8f22fac8ad388bed594e5a5e30980",
+   "schema_id": "proto:0aadfb9180d69ef7ad6c27540768ea65cd0de175fbc669b6ba397554f51476e8",
    "ancestors": [],
    "proto_scope": "rtdb.fold.FencesEnrolled"
   },
@@ -4617,6 +4617,7 @@
    "rtdb.fold.FenceFloors.Issuer.generation=1",
    "rtdb.fold.FenceFloors.Issuer.lineage=2",
    "rtdb.fold.FenceFloors.Issuer.store_epoch=3",
+   "rtdb.fold.FenceFloors.Ledger.active_enrollment=8",
    "rtdb.fold.FenceFloors.Ledger.confirmations=6",
    "rtdb.fold.FenceFloors.Ledger.enrolled=3",
    "rtdb.fold.FenceFloors.Ledger.enrollment=7",

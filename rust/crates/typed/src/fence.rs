@@ -287,6 +287,7 @@ impl FenceRefusal {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct LedgerFences {
     enrollment: Option<FenceIssuer>,
+    active_enrollment: bool,
     entries: BTreeMap<FenceKey, (FenceValue, Version)>,
     sealed: BTreeMap<FenceLineage, (FenceUpper, Version)>,
     confirmed: BTreeMap<FenceLineage, (FenceIncarnation, Version)>,
@@ -415,6 +416,13 @@ impl FenceRegister {
             .and_then(|group| group.enrollment)
     }
 
+    /// The tag this database's latest enrollment record allows the ordered judge to use.
+    pub fn claim_enrollment(&self, namespace: FenceNamespace, ledger: DatabaseId) -> Option<FenceIssuer> {
+        self.ledgers.get(&(namespace, ledger))
+            .filter(|group| group.active_enrollment)
+            .and_then(|group| group.enrollment)
+    }
+
     pub fn ledgers(&self) -> impl Iterator<Item = (FenceNamespace, DatabaseId, Option<FenceIssuer>)> + '_ {
         self.ledgers
             .iter()
@@ -425,16 +433,34 @@ impl FenceRegister {
     pub fn mark_enrolled(
         &mut self, namespace: FenceNamespace, ledger: DatabaseId, issuer: FenceIssuer,
     ) -> Result<bool, FenceAuthorityRefusal> {
+        self.store_enrollment(namespace, ledger, issuer, true)
+    }
+
+    pub fn store_enrollment(
+        &mut self, namespace: FenceNamespace, ledger: DatabaseId, issuer: FenceIssuer, active: bool,
+    ) -> Result<bool, FenceAuthorityRefusal> {
         let current = self.enrollment(namespace, ledger);
+        let current_active = self.claim_enrollment(namespace, ledger).is_some();
         let chosen = match current {
             Some(current) => authority::pick_issuer(current, issuer)?,
             None => issuer,
         };
-        if current == Some(chosen) {
+        let next_active = (current == Some(chosen) && current_active) || (issuer == chosen && active);
+        if current == Some(chosen) && current_active == next_active {
             return Ok(false);
         }
-        self.ledger_mut(namespace, ledger).enrollment = Some(chosen);
+        let group = self.ledger_mut(namespace, ledger);
+        group.enrollment = Some(chosen);
+        group.active_enrollment = next_active;
         Ok(true)
+    }
+
+    pub fn clear_claim_enrollments(&mut self) {
+        for group in Arc::make_mut(&mut self.ledgers).values_mut() {
+            if group.active_enrollment {
+                Arc::make_mut(group).active_enrollment = false;
+            }
+        }
     }
 
     /// Remember a ledger that must be enrolled when its inherited image opens.
@@ -571,7 +597,7 @@ impl FenceRegister {
         }
         for (&(namespace, ledger), incoming) in other.ledgers.iter() {
             if let Some(issuer) = incoming.enrollment {
-                joined.mark_enrolled(namespace, ledger, issuer)?;
+                joined.store_enrollment(namespace, ledger, issuer, false)?;
             }
             let group = joined.ledger_mut(namespace, ledger);
             for (&from, &(upper, at)) in &incoming.sealed {

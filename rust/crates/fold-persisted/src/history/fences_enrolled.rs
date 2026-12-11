@@ -25,8 +25,9 @@ impl FencesEnrolled {
             return Err(invalid("Fence enrollment belongs to another database incarnation"));
         }
         let mut register = before.clone();
+        register.clear_claim_enrollments();
         for (&(namespace, ledger), &issuer) in &self.tags {
-            if !register.enrollment(namespace, ledger).is_some_and(|tag| tag.lineage == issuer.lineage) {
+            if !before.enrollment(namespace, ledger).is_some_and(|tag| tag.lineage == issuer.lineage) {
                 return Err(invalid("Fence open enrollment cannot change a folded tag's lineage"));
             }
             register.mark_enrolled(namespace, ledger, issuer)
@@ -84,6 +85,8 @@ mod tests {
         let current = FenceIssuer { store_epoch: 1, ..old };
         let mut register = FenceRegister::default();
         register.mark_enrolled(namespace, ledger, old).unwrap();
+        let omitted = DatabaseId([7; 16]);
+        register.mark_enrolled(namespace, omitted, old).unwrap();
         let event = FencesEnrolled {
             incarnation,
             open: NonZeroU64::new(4).unwrap(),
@@ -91,7 +94,10 @@ mod tests {
         };
         assert_eq!(FencesEnrolled::try_decode(&event.encode()?)?, event);
         assert!(event.fold(&register, FenceIncarnation { marker: Version(3), ..incarnation }).is_err());
-        assert_eq!(event.fold(&register, incarnation)?.enrollment(namespace, ledger), Some(current));
+        let folded = event.fold(&register, incarnation)?;
+        assert_eq!(folded.claim_enrollment(namespace, ledger), Some(current));
+        assert_eq!(folded.claim_enrollment(namespace, omitted), None);
+        assert_eq!(folded.enrollment(namespace, omitted), Some(old));
         let other = FenceIssuer { lineage: FenceLineage { epoch: 1, ..lineage }, ..current };
         let changed_lineage = FencesEnrolled { tags: BTreeMap::from([((namespace, ledger), other)]), ..event };
         assert!(changed_lineage.fold(&register, incarnation).is_err());

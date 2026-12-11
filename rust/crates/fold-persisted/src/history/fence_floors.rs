@@ -39,6 +39,7 @@ impl FenceFloors {
                         seals: Vec::new(),
                         confirmations: Vec::new(),
                         enrollment: enrollment.map(issuer_to_wire),
+                        active_enrollment: self.0.claim_enrollment(namespace, ledger).is_some(),
                     },
                 )
             })
@@ -127,7 +128,8 @@ impl Schema for FenceFloors {
             image.remember_ledger(namespace, id);
             if let Some(enrollment) = ledger.enrollment.as_ref() {
                 let issuer = issuer_of(Some(enrollment))?;
-                image.mark_enrolled(namespace, id, issuer).map_err(|_| invalid("Conflicting enrollment stamps"))?;
+                image.store_enrollment(namespace, id, issuer, ledger.active_enrollment)
+                    .map_err(|_| invalid("Conflicting enrollment stamps"))?;
             }
             for seal in &ledger.seals {
                 let from = FenceLineage::from_bytes(fixed(seal.from.as_deref())?);
@@ -264,6 +266,7 @@ impl super::DbHead {
                 .map_err(|_| invalid("Fence floor listings disagree on namespace authority"))?;
         }
         floors.reset_confirmations();
+        floors.clear_claim_enrollments();
         Ok(self.with_fence_floors(floors))
     }
 }

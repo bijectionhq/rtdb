@@ -34,6 +34,7 @@ message FenceFloors {
     repeated Seal seals = 5;
     repeated Confirmation confirmations = 6;
     Issuer enrollment = 7;
+    bool active_enrollment = 8;
   }
   message Issuer {
     uint64 generation = 1;
