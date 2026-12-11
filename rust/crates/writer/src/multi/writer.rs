@@ -4595,6 +4595,39 @@ mod waiting_tests {
     }
 
     #[tokio::test]
+    async fn grouped_witnessed_writes_take_successive_grant_versions_and_times() {
+        use crate::test_support::{Cell, DATABASE};
+        use super::super::tests::put;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let predecessor = writer.apply_transaction(&put(1, 1, "prior")).await.unwrap();
+        cell.at(10_000);
+        let speculation = writer.write_state.writer.as_ref().unwrap();
+        let first = speculation.next;
+        let upper = speculation.keeper_time.bounded().await.unwrap().upper();
+        let time = upper.max(predecessor.system_time.next().unwrap());
+        let stream = writer.state().stream;
+        let requests = vec![(put(2, 2, "first"), None, None, None), (put(3, 3, "second"), None, None, None)];
+
+        let decisions = writer.writes().decide_group(requests, &VerifiedClaims::default()).await;
+        assert_eq!(decisions.len(), 2);
+        let expected = [(first, time), (Lsn(first.0 + 1), time.next().unwrap())];
+        for (decision, (position, time)) in decisions.into_iter().zip(expected) {
+            let Planned::Append(write) = decision.unwrap() else { panic!("expected an append"); };
+            let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&write.entry.sections).unwrap() else {
+                panic!("expected a transaction record");
+            };
+            let version = stream.version(position).unwrap();
+            assert_eq!(write.at, position);
+            assert_eq!(write.version, version);
+            assert_eq!(tx.receipt().basis.version(), version);
+            assert_eq!(tx.receipt().system_time, time);
+        }
+    }
+
+    #[tokio::test]
     async fn a_durable_row_retry_is_answered_before_parking_refuses_admission() {
         use crate::test_support::{Cell, DATABASE};
         use super::super::tests::put;

@@ -50,6 +50,7 @@ Every write reaches the writer's Active Object through one ordered queue, typed 
 An unplaced fork child folds inherited escrow blocks through that writer's local order after installation and before starting fence enrollment or completing open.
 The hosted Submit adapter retains the admitted first frame when it classifies a suspended open and orders that same typed transaction with its decoded reservation ticket and yield set.
 A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so a later write's guards read an earlier write's staged effects, and the group's decided writes append as one batch.
+Each grouped write uses its own witnessed grant for the decision's version and system time, with the newest staged write as its predecessor when present.
 A batchable unscoped write's reads are prefetched on its caller's task: `WriterHandle::order` reads them at the `DecisionSnapshot` the writer publishes beside its status, round by round through the pure decision, before queueing the write.
 The speculative head keeps each recent decision's footprint and funded staged events across acknowledgement, within 256 decisions and 8 MiB of staged batch bytes.
 The caller's snapshot can be advanced only with an unbroken suffix from the same head generation.

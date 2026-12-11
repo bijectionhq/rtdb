@@ -4278,6 +4278,14 @@ class ShellTests(unittest.TestCase):
              "DecisionContext::for_write(Frame::at(grant.version).with_commit_ts(commit_ts), now, write_ctx)"),
             ("a grouped witnessed write decides at its witnessed grant's frame",
              group, group.replace("grant.frame()", "Frame::at(grant.version)")),
+            ("a grouped witnessed write decides at its witnessed grant's frame",
+             group, group.replace(".with_commit_ts(commit_ts)", "")),
+            ("a grouped witnessed write decides at its witnessed grant's frame",
+             "let kernel = Request::Write(Box::new(self.database.with_local_fence_gate(request.clone(), head)?));",
+             "let kernel = Request::Write(Box::new(request.clone()));"),
+            ("a grouped witnessed write decides at its witnessed grant's frame",
+             "                writer.took(stream, grant, &decision)?;\n                plan(decision, writer_epoch, stream,",
+             "                plan(decision, writer_epoch, stream,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
