@@ -627,7 +627,7 @@ pub fn witness_commits(
         let valid = if time.is_some_and(|time| time.frame.moving_valid_time) { rtdb_typed::filter::ValidSelect::All } else { valid };
         valid.section_window()
     });
-    let committed = |event: &StoredEvent| event.system_from > after.system_time;
+    let committed = |event: &StoredEvent| crate::transact::db_writer::event_after(event, after);
     if events.iter().filter(|event| committed(event)).any(|event| {
         event.position.is_none_or(|position| u64::try_from(position.transaction.0)
             .map_or(true, |at| at <= after.basis.position()))
@@ -1573,6 +1573,22 @@ mod tests {
         for use_as in [Use::Live, Use::Unchanged] {
             assert_eq!(footprint.matcher(use_as).commit(&writes[&3], false, |_, _| true, |_| true), Effect::Recheck);
         }
+    }
+
+    #[test]
+    fn a_typed_witness_includes_the_next_commit_at_its_system_time() {
+        use rtdb_index::witness::DerivedFootprint;
+
+        let defined = parts();
+        let key = section_key(&defined.def, "by_part", 0).unwrap();
+        let footprint = DerivedFootprint::ranges(key, vec![ordered_prefix(b"home", &[Value::Binary(b"one".to_vec())]).unwrap()]);
+        let mut next = put(2, 2, &row(b"b", b"one"));
+        let earlier = put(1, 1, &row(b"a", b"one"));
+        next.system_from = earlier.system_from;
+        let at = TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: earlier.system_from };
+
+        let writes = witness_commits(&defined, 0, vec![earlier, next], at, None, RowAccess::All, None, &footprint).unwrap();
+        assert_eq!(writes.keys().copied().collect::<Vec<_>>(), [2]);
     }
 
     #[test]

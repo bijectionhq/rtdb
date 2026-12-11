@@ -62,6 +62,31 @@
     },
     {
       "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "a typed unchanged guard separates later writes and basis images by version": "(?s)let basis = Cut \\{ basis: Basis::new\\(head\\.basis\\.database_id\\(\\), since\\.0\\), system_time: after \\};.*?let later: Vec<&StoredEvent> = events\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|event\\| event_after\\(event, basis\\)\\).*?let before = cells::visible_rows\\(defined, id, events\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|event\\| !event_after\\(event, basis\\)\\)\\)\\?;",
+        "a typed unchanged guard checks definition writes after its version": "let redefined = view\\.reads\\.point\\(&registry, iid\\)\\?\\.iter\\(\\)\\.any\\(\\|event\\| event_after\\(event, basis\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/derive.rs"
+      ],
+      "require": {
+        "a typed witness emits commits after its cut by version": "(?s)let committed = \\|event: &StoredEvent\\| crate::transact::db_writer::event_after\\(event, after\\);.*?let delta = derive_events\\(&indexes, &events, committed,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "positioned guard events use the transaction version in the cut comparison": "(?s)fn event_version\\(event: &StoredEvent\\) -> Option<u64> \\{\\s*event\\.position\\.and_then\\(\\|position\\| u64::try_from\\(position\\.transaction\\.0\\)\\.ok\\(\\)\\)\\s*\\}.*?fn event_after\\(event: &StoredEvent, cut: Cut\\) -> bool \\{\\s*written_after\\(event_version\\(event\\), event\\.system_from, cut\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/model/laws.rs"
       ],
       "require": {

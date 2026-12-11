@@ -132,12 +132,16 @@ fn versions(events: &[StoredEvent]) -> Vec<Version> {
     events.iter().map_while(Version::from_event).collect()
 }
 
-fn event_version(event: &StoredEvent) -> Option<u64> {
+pub(crate) fn event_version(event: &StoredEvent) -> Option<u64> {
     event.position.and_then(|position| u64::try_from(position.transaction.0).ok())
 }
 
 fn written_after(position: Option<u64>, time: Timestamp, cut: Cut) -> bool {
     position.map_or(time > cut.system_time, |position| position > cut.basis.position())
+}
+
+pub(crate) fn event_after(event: &StoredEvent, cut: Cut) -> bool {
+    written_after(event_version(event), event.system_from, cut)
 }
 
 fn is_erase_after(event: &StoredEvent, at: Cut) -> bool {

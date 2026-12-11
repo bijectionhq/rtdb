@@ -239,6 +239,8 @@ entity WriterState {
 
 rule AdmitGuardedWrite {
     -- Generic guard admission evaluates Unchanged (against read.QueryClaim) and Absent at the exact order point.
+    -- Typed Unchanged and witnessed guards separate committed changes from basis images by version, including changes with the basis's system time.
+    -- A row expiry remains a comparison against the evaluation time.
     when: WriteDecided(writer, retry_key, guards, resolution, not_before_micros, floor_version)
     requires: writer.active
         and not writer.seat.fenced

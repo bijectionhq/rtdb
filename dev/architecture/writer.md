@@ -172,6 +172,8 @@ The participant installs the edit with the closure and retains the returned payl
 A joint decision checks the exact manifest and verifies each opened part against its committed digest and length.
 It rechecks the cell span against the declarations in the corresponding arm before handing off the combined submission.
 Each single-log Stage can authenticate a checked change prefix for public, non-expiring `Unchanged` guards.
+Typed `Unchanged` and witnessed guards compare the transaction versions of row and definition writes against their basis, including writes at the basis's system time.
+The evaluation clock still determines whether a row has expired.
 Stage can also certify a public, non-expiring `Absent` range whose local table definition is already held.
 For a certified range, Publish reads only current versions of keys changed since Stage.
 It evaluates the ordinary range if the checked prefix loses its table definition, mask, retained basis or restore continuity.

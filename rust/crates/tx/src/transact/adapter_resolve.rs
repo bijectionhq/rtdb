@@ -16,7 +16,7 @@ use rtdb_value::labels::RowAccess;
 use super::candidate::{Candidate, Decided};
 use super::decide::Decision;
 use rtdb_value::coord::TimedCut as Cut;
-use super::db_writer::{Effect, point, typed_point, whole_table};
+use super::db_writer::{Effect, event_after, event_version, point, typed_point, whole_table};
 use rtdb_fold_persisted::persisted::ReadKey;
 use rtdb_fold_core::erasure::{EraseMark, Slot};
 use super::state::View;
@@ -814,7 +814,7 @@ fn router_model_change(view: &View<'_>, answer: &RecordedAnswer) -> Result<Optio
     let indexed = footprint.memberships().next().is_some();
     let predicate = &answer.query().predicate;
     let rows = view.reads.range(&models, &[], &[])?;
-    for event in rows.iter().flat_map(|(_, events)| events).filter(|event| event.system_from > at.system_time) {
+    for event in rows.iter().flat_map(|(_, events)| events).filter(|event| event_after(event, at)) {
         let StoredOperation::Put(cells) = &event.operation else { continue; };
         let scope = model_id(cells)?.scope;
         let selected = if indexed {
@@ -888,7 +888,7 @@ fn witness_part_at(
         .map(|(_, projection, key)| (key, projection.kind)).collect();
     if witness.footprint().sections().filter(|key| key.table == table).any(|key| !sections.contains_key(key))
         || meta.defined_at(&table).is_some_and(|basis| basis.database_id() == head.basis.database_id() && basis.position() > since)
-        || view.reads.point(&registry, definition_id)?.iter().any(|event| event.system_from > at.system_time)
+        || view.reads.point(&registry, definition_id)?.iter().any(|event| event_after(event, at))
     {
         return stale(conflict);
     }
@@ -1046,11 +1046,11 @@ fn witness_part_at(
                 let ranges = places.iter().map(|place| index::place_rows(place));
                 for (id, events) in seeks(view, &table, ranges)?.into_iter().flatten() {
                     let history = unmasked(view, &table, events);
-                    rows.extend(cells::visible_rows(defined, id, history.iter().filter(|event| event.system_from <= at.system_time))?);
+                    rows.extend(cells::visible_rows(defined, id, history.iter().filter(|event| !event_after(event, at)))?);
                 }
                 rows
             } else if defined.def.expires {
-                expiring_rows(view, defined, admitted_places, at.system_time, live_at)?
+                expiring_rows(view, defined, admitted_places, at, live_at)?
             } else {
                 Vec::new()
             };
@@ -1072,7 +1072,7 @@ fn witness_part_at(
     } else if let Some(time) = witness.footprint().total_time() {
         time.recheck_at
     } else if !data_empty && defined.def.expires {
-        expiring_rows(view, defined, admitted_places, at.system_time, at.system_time)?.into_iter().filter_map(|row| {
+        expiring_rows(view, defined, admitted_places, at, at.system_time)?.into_iter().filter_map(|row| {
             if !owned(&row.place) { return None; }
             let label = label.and_then(|column| row.visibility_label(column));
             let expiry = row.expires?;
@@ -1118,7 +1118,7 @@ fn membership_commits(
     let erasures = view.head.snapshot().lineage_erasures();
     let sections: BTreeSet<_> = rtdb_typed::index_projection::section_keys(&defined.def, generation).map(|(_, _, key)| key).collect();
     if memberships.iter().any(|membership| !sections.contains(&membership.section))
-        || view.reads.point(&registry, definition_id)?.iter().any(|event| event.system_from > at.system_time)
+        || view.reads.point(&registry, definition_id)?.iter().any(|event| event_after(event, at))
         || erasures.inherited_t_e(table).is_some_and(|erased| erased > at.system_time)
     {
         return Ok(None);
@@ -1275,7 +1275,7 @@ fn first_router_change<'a>(
     use crate::typed::routers::decode_generation;
 
     let mut first = None;
-    for event in events.filter(|event| event.system_from > at.system_time) {
+    for event in events.filter(|event| event_after(event, at)) {
         let StoredOperation::Put(cells) = &event.operation else { continue };
         let generation = decode_generation(cells)?;
         let scope = &generation.id().scope;
@@ -1648,6 +1648,7 @@ fn place_changes_after(
         Ok(after) => after,
         Err(error) => return Ok(Err(error)),
     };
+    let basis = Cut { basis: Basis::new(head.basis.database_id(), since.0), system_time: after };
     let latest = Version(head.basis.position());
     let table = def.table.table_ref();
     let erasures = view.head.snapshot().lineage_erasures();
@@ -1673,11 +1674,14 @@ fn place_changes_after(
         let erased_since = erased.and_then(|erased| events.first().and_then(|event| erased.mark(event.iid)))
             .is_some_and(|mark| mark.time > after)
             || events.iter().any(|event| exactly(event).is_some_and(|t_e| t_e > after));
-        let later: Vec<&StoredEvent> = events.iter().copied().filter(|event| event.system_from > after).collect();
+        let later: Vec<&StoredEvent> = events.iter().copied().filter(|event| event_after(event, basis)).collect();
         if later.is_empty() && !erased_since { continue; }
-        let at = |event: &StoredEvent| match &event.operation {
-            StoredOperation::Put(stored) => cells::written_position(stored).map_or(latest, Version),
-            _ => latest,
+        let at = |event: &StoredEvent| {
+            let position = event_version(event).or_else(|| match &event.operation {
+                StoredOperation::Put(stored) => cells::written_position(stored),
+                _ => None,
+            });
+            position.map_or(latest, Version)
         };
         let first = if erased_since { latest } else { later.iter().map(|event| at(event)).min().unwrap_or(latest) };
         for event in &later {
@@ -1687,18 +1691,18 @@ fn place_changes_after(
         }
         // A version already expired at the basis was absent to the guard there, so a later removal of it (a sweep's
         // above all) changes nothing the guard saw.
-        let before = cells::visible_rows(defined, id, events.iter().copied().filter(|event| event.system_from <= after))?;
+        let before = cells::visible_rows(defined, id, events.iter().copied().filter(|event| !event_after(event, basis)))?;
         changes.images.extend(before.into_iter().filter(|row| row.live_at(after.0)).map(|row| (first, row)));
     }
     if def.expires {
-        changes.expiring = expiring_rows(view, defined, predicate, after, after)?;
+        changes.expiring = expiring_rows(view, defined, predicate, basis, after)?;
     }
     let restored = view.meta().restores().iter().any(|restore| restore.at > since.0);
     let regenerated = view.meta().table(&table).is_some_and(|definition| definition.generation > since.0);
     // An evolving definition keeps the table's generation, so its registry row says when the schema last changed.
     let registry = cells::definitions();
     let iid = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&def.table)))?;
-    let redefined = view.reads.point(&registry, iid)?.iter().any(|event| event.system_from > after);
+    let redefined = view.reads.point(&registry, iid)?.iter().any(|event| event_after(event, basis));
     if restored || regenerated || redefined {
         changes.wholesale = Some(latest);
     }
@@ -1706,14 +1710,14 @@ fn place_changes_after(
 }
 
 /// Versions visible at a predicate's places at `basis` with an expiration after the read's evaluation time.
-fn expiring_rows(view: &View<'_>, defined: &Defined, predicate: &Predicate, basis: Timestamp, live_at: Timestamp) -> Result<Vec<typed::Row>> {
+fn expiring_rows(view: &View<'_>, defined: &Defined, predicate: &Predicate, basis: Cut, live_at: Timestamp) -> Result<Vec<typed::Row>> {
     let def = &defined.def;
     let table = def.table.table_ref();
     let keys = seeks(view, &Index::Expires.of(&def.table), PlaceSeeks::of(predicate).expiry_ranges())?.into_iter().flatten()
         .filter_map(|(key, _)| index::entry_row(key, 8)).collect();
     let mut rows = Vec::new();
     for (id, events) in points(view, &table, keys)? {
-        let at_basis: Vec<StoredEvent> = unmasked(view, &table, events).into_iter().filter(|event| event.system_from <= basis).collect();
+        let at_basis: Vec<StoredEvent> = unmasked(view, &table, events).into_iter().filter(|event| !event_after(event, basis)).collect();
         rows.extend(cells::visible_rows(defined, &id, at_basis.iter())?.into_iter()
             .filter(|row| predicate.admits_place(&row.place) && row.expires.is_some() && row.live_at(live_at.0)));
     }
