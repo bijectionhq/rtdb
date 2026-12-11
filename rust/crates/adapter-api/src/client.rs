@@ -83,8 +83,6 @@ pub mod cell_paths {
     pub const ATTACH: &str = "/rtdb.cell.v1.Cell/Attach";
     pub const RESTORE: &str = "/rtdb.cell.v1.Cell/Restore";
     pub const SEAL_TERMINAL: &str = "/rtdb.cell.v1.Cell/SealTerminal";
-    pub const BIND_SOURCE: &str = "/rtdb.cell.v1.Cell/BindSource";
-    pub const UNBIND_SOURCE: &str = "/rtdb.cell.v1.Cell/UnbindSource";
     pub const SUSPEND: &str = "/rtdb.cell.v1.Cell/Suspend";
     pub const READ_SUSPENSION: &str = "/rtdb.cell.v1.Cell/ReadSuspension";
     pub const RESUME: &str = "/rtdb.cell.v1.Cell/Resume";
@@ -300,8 +298,6 @@ where
     unary!(attach, cell_paths::ATTACH, cell::AttachRequest, cell::AttachReply);
     unary!(restore, cell_paths::RESTORE, cell::RestoreRequest, cell::RestoreReply);
     unary!(seal_terminal, cell_paths::SEAL_TERMINAL, cell::SealTerminalRequest, cell::SealTerminalReply);
-    unary!(bind_source, cell_paths::BIND_SOURCE, cell::BindSourceRequest, cell::BindSourceReply);
-    unary!(unbind_source, cell_paths::UNBIND_SOURCE, cell::UnbindSourceRequest, cell::UnbindSourceReply);
     unary!(suspend, cell_paths::SUSPEND, cell::SuspendRequest, cell::SuspendReply);
     unary!(read_suspension, cell_paths::READ_SUSPENSION, cell::ReadSuspensionRequest, cell::ReadSuspensionReply);
     unary!(resume, cell_paths::RESUME, cell::ResumeRequest, cell::ResumeReply);
@@ -438,8 +434,6 @@ mod tests {
         client.attach(cell::AttachRequest::default()).await.unwrap_err();
         client.restore(cell::RestoreRequest::default()).await.unwrap_err();
         client.seal_terminal(cell::SealTerminalRequest::default()).await.unwrap_err();
-        client.bind_source(cell::BindSourceRequest::default()).await.unwrap_err();
-        client.unbind_source(cell::UnbindSourceRequest::default()).await.unwrap_err();
         client.suspend(cell::SuspendRequest::default()).await.unwrap_err();
         client.read_suspension(cell::ReadSuspensionRequest::default()).await.unwrap_err();
         client.resume(cell::ResumeRequest::default()).await.unwrap_err();
@@ -452,8 +446,7 @@ mod tests {
             cell_paths::POOL_HEAD_REPLAY, cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE, cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE, cell_paths::RETIRE_POOL, cell_paths::CONFIRM_SCOPES,
             cell_paths::CREATE,
             cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH, cell_paths::RESTORE,
-            cell_paths::SEAL_TERMINAL, cell_paths::BIND_SOURCE, cell_paths::UNBIND_SOURCE, cell_paths::SUSPEND,
-            cell_paths::READ_SUSPENSION, cell_paths::RESUME,
+            cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::RESUME,
         ]);
     }
 

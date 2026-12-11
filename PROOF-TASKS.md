@@ -65,7 +65,7 @@ No prover runs until the final pass: a written task names its checker command in
 - proof: the FoldMeta models now cover the surviving sub-folds, and the parked terminal path still binds its position and time check and the pure successor decision before ordering with its recovered seal.
 - question: `rtdb-log` has landed and P25 covers its replay-order binding, but `rtdb-writer` and `rtdb-erasure` have yet to take the remaining `rtdb-db` mounts.
   Which surviving lifecycle registrations, beyond the terminal decisions and seat roll, need new mounts before that split lands?
-- answered: `dev/doc/db-split.md` assigns the destination mounts for `adapter-erase`, `append-witness`, `captured-erasure`, `custody-destroy`, `disposal-tombstone`, `drop-deadline`, `lost-roots`, `multi-replay`, `page-successors`, `predicate-erasure`, `seal-evidence`, `seat-roll`, `source-ingest`, `suspension`, `terminal-disposal`, `terminal-successor`, and `view-cache`. It also assigns the two live Verus mounts, the Lean driver bindings, and the `dst` gate registration. The mixed-write roundtrip driver is `verification/lean/mixed_journal_roundtrip.py`; mount it on `rtdb-writer/src/replay.rs`. Install each mount when its source moves, before deleting `rtdb-db`.
+- answered: `dev/doc/db-split.md` assigns the destination mounts for `adapter-erase`, `append-witness`, `captured-erasure`, `custody-destroy`, `disposal-tombstone`, `drop-deadline`, `lost-roots`, `multi-replay`, `page-successors`, `predicate-erasure`, `seal-evidence`, `seat-roll`, `suspension`, `terminal-disposal`, `terminal-successor`, and `view-cache`. It also assigns the two live Verus mounts, the Lean driver bindings, and the `dst` gate registration. The mixed-write roundtrip driver is `verification/lean/mixed_journal_roundtrip.py`; mount it on `rtdb-writer/src/replay.rs`. Install each mount when its source moves, before deleting `rtdb-db`.
 - answered: preserve exactly the sub-fold method interfaces listed in this task, and `CellLifecycle`'s pure decisions as the lifecycle areas' mount points; the writer and erasure split binds to those when it lands.
 - FoldMeta sub-folds (landed `8daa5f988a`, `821e6a9609`, `bb1bc5bade`, `23e01417eb`, `f15a034fb2`, `495763d88e`, `1c1f83c00c`, then `25f0c548d6`, `eacaca1e30`, `1fd26185fb`): `FoldMeta`'s state is now `Head`, `Lineage`, `StoreFence`, `Custody`, `Retention`, `Erasure`, `Definitions` (`fold_meta/definitions.rs`), `Attachments` (`fold_meta/attachments.rs`), `FormatFloor` (`fold_meta/format_floor.rs`) and `Source` (`fold_meta/source.rs`); nothing is held flat.
   The root encoding is now the head's protobuf register snapshots (`Head::snapshots`, bx-image); `FoldMetaWire` and its CBOR key-order test are deleted.
@@ -87,8 +87,6 @@ No prover runs until the final pass: a written task names its checker command in
   The funded-clock shell still binds both live exact range validators and their shared refusal check.
 - proof: The seat-roll shell binds definite equivocation to the fence mark, checks the suspension release cap on covered drops and passes the sampled admission through a teardown reseal.
 
-- PostgreSQL source cut (codex-nodeslim): refresh the source-completeness review for the factory in pg-source after the deferred checks.
-  The existing hash records the historical source.
 - Node preparation cut (codex-nodeslim): refresh the source-completeness evidence for prepared reads and writes after the deferred checks.
   The manifest paths follow the statement move to session, while the review hashes still identify the historical source versions.
 
@@ -114,7 +112,6 @@ No prover runs until the final pass: a written task names its checker command in
   The schema may still describe a field used only by erased rows because the field's existence is structural.
   Field names that can themselves contain personal data are a schema-erasure question tracked under [Open product items](#open-product-items).
 - Predicate erase with forks and ERASE-INFLIGHT (w5-perase): now its own task, P15.
-- External sources exactly-once (SOURCES-v1): now its own task, P9.
 - Per-page erase patch (`59a5cb1a52`, `7c53d66c1f`): admitted reads preserve their results under the scoped overlay (P11 and P21).
   The page payload and value-derived statistics equal a rebuild from surviving versions.
 - proof: At fixed schema and original block lengths, changing a slotted put's payload or valid span leaves the modeled re-encoding unchanged.
@@ -125,14 +122,6 @@ No prover runs until the final pass: a written task names its checker command in
 - Areas retired by the non-Multi deletion: done in `dev(verification): retire the proof areas mounted on the classic replication crate` (eg-s6/b2) for the areas mounted on `rust/crates/replication`; their re-check is P25.
 - Areas retired by the placed cutover: the standalone classic exact durable-range token validator proofs (c7, 2026-12-04).
   Retain the placed claim's read and range checks.
-
-## P9 External sources ingest exactly once
-- status: written 6382bff3b7
-- answered: the replay law covers puts (value-bearing rows). An upstream Delete of an erased id may commit on replay: it carries no value and only re-asserts absence. The law text in `dev/doc/multi-external-sources.md` is amended to "commits no put that erase matched"; the code is right.
-- files: `rust/crates/index/src/fold_meta/source.rs` (`SourceCursor::admits`, `advanced_by`, `Source::bind`, `Source::advance`), `rust/crates/tx/src/transact/source.rs` (`ingest_key`, `check_source_command`), the `AdvanceSource` and `BindSource` arms of `check_publication` in `rust/crates/tx/src/transact/state.rs`, `SourceIngest::ingest` and `LineageErase` in `rust/crates/db/src/multi/ingest.rs`, the pipeline and drivers, and `Entry::source_cursor` in `rust/crates/db/src/domain/erase_ledger.rs`.
-- obligation: for any upstream sequence and any interleaving of crash, park, roll, move, failover, fork and restore, every upstream row at or above a binding's start cursor commits at most once, and every row an upstream acknowledgement covered commits exactly once; a record commits a batch's rows and its `AdvanceSource` together or neither; the folded cursor never moves backwards except by a rebind; a batch read under a replaced binding commits nothing; only the binding's owner advances its cursor, so a fork child ingests nothing until bound; a restore stops ingest until a rebind; and a replay below any erase's recorded cursor, whether after a restore or a rebind at an explicit cursor, commits no put that erase matched and drops no row it did not; an upstream delete of an erased id may commit, since it carries no value.
-- maps-to: `dev/doc/multi-external-sources.md` "Exactly-once argument" and "Replay over an erase"; `allium/rtdb-multi.allium` `IngestCommitsRowsAndCursorTogether`, `SourceRunsOnlyOnItsOwnersWriter`
-- mutation-controls: `admits` with `>` in place of `>=`; `advanced_by` that takes `end` instead of the maximum; an ingest key without `bound_at`; `Source::advance` without the `bound_at` check; acknowledging upstream before the append returns; a replay filter skipped when the rebind names an explicit cursor — each must fail.
 
 ## P10 Read admission shell after the native transfer deletion
 - status: written 4f16eacb51
@@ -227,7 +216,7 @@ No prover runs until the final pass: a written task names its checker command in
 - rules: the same commit re-points the shell rules that were red on main for the same reasons, so `python3 verification/rtdb/shell_gate.py` passes.
   - adapter-erase "the adapter takes its erase site from the writer it uses", "the receipt-missing path checks the retry and records the attempt before transacting", "the scan reads the writer log above the attempt through its captured head": calls now go through `erasure()`, `writes()` and `self.database.db_log`.
   - fold-subfolds: the `attachments.rs` rule and restore's `attachments` field went with ATTACH (0de29fb8b4); default-catalog's two attachment-fold rules are deleted with their shell for the same reason.
-  - source-ingest, terminal-disposal: `writes().transact` and `registers.terminals()`.
+  - terminal-disposal: `writes().transact` and `registers.terminals()`.
   - view-cache: `confirmed_head` delegates to `planned_head`, which now carries the settled-writer confirmation; `tx_status` goes through `writes()`; Flight's unscoped transact and tx-status reach the writer role through `transaction_writer`; `serving_driver()` is no longer optional for the store and lifecycle surfaces.
 - mutation-controls: each re-pointed rule must still fail on the mutation its claim forbids: replay decoding a frame past `end`; a mirrored head returned when the journal disagrees or a ledger moved; erasure checked on another head than the cut's; a residence opened outside its founder's family; a buffer pool over a store other than the confined unit store.
 
@@ -294,7 +283,7 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: every `FoldMetaEffect` variant reaches exactly the sub-folds P7 names and leaves every other sub-fold equal; `Witnessed` alone changes two (`Head::witness` then `Retention::expire_pins` over the new bound) within one clone; a refused effect leaves the whole `FoldMeta` value unchanged, including any sub-fold a two-sub-fold effect had already stepped.
 - maps-to: `dev/doc/db.allium` FoldMeta apply; P7 dispatcher list
 - mutation-controls: `Witnessed` stepping Retention against the old bound; a refusal after `Head::witness` that keeps the witnessed head; an effect routed to an extra sub-fold — each must fail.
-- moved (bx-meta): `FoldMetaEffect` and its dispatcher are deleted. A transaction's metadata is `rtdb_tx::transact::Metadata`, folded by one typed fold per register (`DbHead::{define, hold, source_step}`, in that order, by `Metadata::fold`), and a control frame routes through `IndexHead`'s `IndexFamily` routing (`DbHead::fold_control`); the `fold-meta` shell binds both, so the obligation now ranges over those folds rather than effect variants.
+- moved (bx-meta): `FoldMetaEffect` and its dispatcher are deleted. A transaction's metadata is `rtdb_tx::transact::Metadata`, folded by one typed fold per register (`DbHead::{define, hold}`, in that order, by `Metadata::fold`), and a control frame routes through `IndexHead`'s `IndexFamily` routing (`DbHead::fold_control`); the `fold-meta` shell binds both, so the obligation now ranges over those folds rather than effect variants.
 
 ## Held row admission correspondence
 - status: written 83f6bd0395

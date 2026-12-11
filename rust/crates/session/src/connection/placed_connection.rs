@@ -61,14 +61,6 @@ impl Node {
         Ok(Some(local))
     }
 
-    pub(crate) async fn await_durable_source(
-        &self, database: &str, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken,
-    ) -> Result<()> {
-        self.admit(database, Right::Read, principal, cancellation).await?;
-        self.attached_database(database, placement)?;
-        Ok(())
-    }
-
     fn admitted_database(&self, admitted: Option<Arc<Database>>, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> {
         let Some(current) = admitted else { return self.attached_database(database, placement) };
         if placement.is_some_and(|expected| !std::ptr::eq(expected.as_ptr(), Arc::as_ptr(&current))) {
@@ -320,10 +312,6 @@ impl SessionPlacement {
     pub(crate) async fn inspection_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, application_name: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         let linearizable = basis.capture.is_none() && basis.resume_token.is_none();
         self.query_admission_at_cut(database, basis, linearizable, application_name, cancellation).await?.open(Default::default())
-    }
-
-    pub(crate) async fn await_durable_source(&self, database: &str, cancellation: &CancellationToken) -> Result<()> {
-        self.node.await_durable_source(database, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
 
     pub(crate) fn visible_databases(&self) -> Result<BTreeMap<String, Arc<Database>>> {

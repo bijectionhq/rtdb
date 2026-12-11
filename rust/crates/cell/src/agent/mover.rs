@@ -142,29 +142,6 @@ impl Mover {
         self.hand_over(db_id, key, &addr).await
     }
 
-    pub(crate) async fn record_source_lease_release(&self, db: Db, generation: u64) -> Result<()> {
-        let seats = self.residency.seats();
-        let writer = match seats.locate(db).await? {
-            Some((_, Place::Here)) => return seats.record_source_lease_release(db, generation).await,
-            Some((_, Place::Writer(writer))) => writer,
-            Some((_, Place::Parked { .. } | Place::Ended { .. })) | None => return Ok(()),
-        };
-        let node = self.presence.node_of(writer).await.ok_or_else(not_held)?;
-        let addr = node.addr.as_deref().ok_or_else(not_held)?;
-        let request = Request::SourceLeaseReleased { db_id: db.0.into(), generation };
-        let (answer, peer) = self.dialer.request(addr, &request).await?;
-        if peer.key != writer || !peer.scope.same_pool(&self.dialer.identity().scope())
-            || peer.role != rtdb_identity::PoolRole::Member
-        {
-            return Err(peer::unauthenticated());
-        }
-        match answer {
-            Answer::Done => Ok(()),
-            Answer::Refused(error) => Err(error),
-            _ => Err(peer::unauthenticated()),
-        }
-    }
-
     pub(crate) async fn prune_history_here(&self, db: Db, parked: bool) -> Result<()> {
         self.residency.prune_history(db, parked).await
     }

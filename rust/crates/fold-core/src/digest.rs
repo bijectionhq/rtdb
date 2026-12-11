@@ -44,22 +44,11 @@ pub(crate) fn sigma_fields(metadata: &CatalogMetadata<'_>, mut emit: impl FnMut(
     emit(&metadata.history_floor.0.to_be_bytes());
 
     emit(&(metadata.intake.iter().len() as u64).to_be_bytes());
-    for (source, coordinate) in metadata.intake.iter() {
-        match source {
-            Src::Source => emit(&[0]),
-            Src::External(id) => {
-                emit(&[1]);
-                emit_text(&mut emit, id);
-            }
-        }
+    for (Src::Source, coordinate) in metadata.intake.iter() {
+        emit(&[0]);
         emit(&coordinate.t.0.to_be_bytes());
         emit(&coordinate.ord.to_be_bytes());
     }
-}
-
-fn emit_text(emit: &mut impl FnMut(&[u8]), text: &str) {
-    emit(&(text.len() as u64).to_be_bytes());
-    emit(text.as_bytes());
 }
 
 #[cfg(test)]
@@ -71,7 +60,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catalog_digest_binds_each_category_and_the_source_identity() {
+    fn catalog_digest_binds_each_category_and_the_intake_coordinate() {
         let intake = Watermarks::default();
         let mut metadata = CatalogMetadata {
             catalog: [1; 32],
@@ -90,14 +79,14 @@ mod tests {
             ord: 2,
         };
         let source = Watermarks::from_checkpoint(BTreeMap::from([(Src::Source, coordinate)]));
-        let external = Watermarks::from_checkpoint(BTreeMap::from([(
-            Src::External("cdc".into()),
-            coordinate,
+        let advanced = Watermarks::from_checkpoint(BTreeMap::from([(
+            Src::Source,
+            Coord { ord: coordinate.ord + 1, ..coordinate },
         )]));
         metadata.intake = &source;
         let source_digest = sigma_cat(&metadata);
         assert_ne!(source_digest, empty);
-        metadata.intake = &external;
+        metadata.intake = &advanced;
         assert_ne!(sigma_cat(&metadata), source_digest);
     }
 }

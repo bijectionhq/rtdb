@@ -85,9 +85,6 @@ impl ResolvedTransact {
     }
 
     pub(super) fn validate_admission(&self) -> Result<()> {
-        if self.receipt_namespace == Some(crate::request::receipt_namespace()) {
-            return super::decide::source::validate_admission(self);
-        }
         if self.receipt_namespace == Some(crate::request::resolution_namespace()) {
             return super::decide::resolve::validate_admission(self);
         }
@@ -783,10 +780,9 @@ mod tests {
     }
 
     #[test]
-    fn a_record_carried_whole_keeps_its_definitions_and_source_step() {
+    fn a_record_carried_whole_keeps_its_definitions() {
         let mut metadata = Metadata::default();
         metadata.define(TableRef::new("public", "docs"), BranchTable { erasable: true, ..BranchTable::default() });
-        metadata.step_source(rtdb_source_state::register::SourceSection::Unbind).unwrap();
         let tx = record(Vec::new(), metadata.clone());
         let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&TransactionRecord::Tx(tx).encode().unwrap()).unwrap();
         assert_eq!(decoded.metadata(), &metadata);

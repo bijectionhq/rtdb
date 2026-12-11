@@ -89,9 +89,6 @@ pub(super) enum WriterControl {
     ReadSuspended { to: ReadTo, retry_from: Option<u64>, reply: Reply<Option<SegmentReading>> },
     ReleaseSegments { through: u64, reply: Reply<()> },
     SettledHead(Reply<Option<(u64, [u8; 32], Option<WriterSeal>)>>),
-    SourceStart(Reply<Option<(SourceBinding, SourceStart)>>),
-    WriterSourceStart(Reply<Option<(SourceBinding, SourceStart)>>),
-    SourceAtNewestRoot(Reply<Option<(SourceBinding, SourceStart)>>),
     PinTime { name: String, time: Timestamp, expires: Timestamp, reply: Reply<HistoryPinState> },
     ReleasePin { name: String, reply: Reply<()> },
     OpenWriter { won: Box<Won>, reply: Reply<Version> },
@@ -425,25 +422,6 @@ impl WriterControl {
                         return Ok(None);
                     };
                     Ok(Some((position, frame, view.exact_seal(position).await?)))
-                }
-                .await;
-                finish(db, status, reply, result);
-            }
-            Self::SourceStart(reply) => {
-                let result = Ok(SourceStart::running(&db.head().meta));
-                finish(db, status, reply, result);
-            }
-            Self::WriterSourceStart(reply) => {
-                let result = db.authority().map(|_| SourceStart::running(&db.head().meta));
-                if result.is_ok() {
-                    db.erasure().report_due().await;
-                }
-                finish(db, status, reply, result);
-            }
-            Self::SourceAtNewestRoot(reply) => {
-                let result = async {
-                    db.forks().load_newest_root().await?;
-                    Ok(SourceStart::running(&db.head().meta))
                 }
                 .await;
                 finish(db, status, reply, result);
@@ -950,18 +928,6 @@ impl WriterHandle {
 
     pub async fn settled_head(&self) -> Result<Option<(u64, [u8; 32], Option<WriterSeal>)>> {
         self.call_control(WriterControl::SettledHead).await
-    }
-
-    pub async fn source_start(&self) -> Result<Option<(SourceBinding, SourceStart)>> {
-        self.call_control(WriterControl::SourceStart).await
-    }
-
-    pub async fn writer_source_start(&self) -> Result<Option<(SourceBinding, SourceStart)>> {
-        self.call_control(WriterControl::WriterSourceStart).await
-    }
-
-    pub async fn source_at_newest_root(&self) -> Result<Option<(SourceBinding, SourceStart)>> {
-        self.call_control(WriterControl::SourceAtNewestRoot).await
     }
 
     pub async fn retained_root(&self, at: Option<u64>) -> Result<(u64, [u8; 32])> {

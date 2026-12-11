@@ -9,12 +9,9 @@ use logkeeper_contract::{IdentityVerifier, SegmentKeys};
 use rtdb_blob::RegisterSpace;
 use rtdb_effects::Effects;
 use rtdb_identity::{NodeIdentity, Renewal, Standing, Trust};
-use rtdb_keys::secret_vault::SecretVault;
 use rtdb_keys::{KeyService, service::KeyRetirement};
 use rtdb_log::keeper::KeeperBoundary;
 use rtdb_net::Network;
-use rtdb_observe::IncidentSink;
-use rtdb_source::SourceKind;
 use rtdb_keys::StorageDomain;
 use rtdb_unit_store::crypt::session_state::SessionStateKeys;
 use rtdb_unit_store::keyrings::UnitKeyrings;
@@ -62,10 +59,6 @@ pub struct NodeProviders {
     pub domain: DomainMedia,
     /// The network transport port (`TcpNetwork` in production, `MemoryNetwork` in memory media).
     pub network: Arc<dyn Network>,
-    /// The external source adapters wired into this node's writers.
-    pub sources: Vec<Arc<dyn SourceKind>>,
-    /// The node's observation sinks.
-    pub observers: Observers,
 }
 
 /// A compaction worker's port handles: it holds a shared key service (never a retirement) and no keeper boundary or
@@ -81,13 +74,11 @@ pub struct WorkerProviders {
     pub storage: StorageMedia,
     /// The network transport port.
     pub network: Arc<dyn Network>,
-    /// The worker's observation sinks.
-    pub observers: Observers,
 }
 
 /// A read follower's port handles: the log tier it follows databases through, the storage domain it reads them from
 /// with a shared key service (never a retirement: it disposes of nothing), and the key-home services its serving
-/// engine and grant-root follower open. It holds no source credentials: it runs no source.
+/// engine and grant-root follower open.
 pub struct FollowerProviders {
     pub effects: Effects,
     pub identity: NodeIdentity,
@@ -109,8 +100,6 @@ pub struct FollowerProviders {
     pub session_state: SessionStateKeys,
     /// The network transport port.
     pub network: Arc<dyn Network>,
-    /// The follower's observation sinks.
-    pub observers: Observers,
 }
 
 /// The edge's port handles for routing and, when serving HTTP/2, terminating client TLS.
@@ -123,8 +112,6 @@ pub struct IngressProviders {
     pub registers: RegisterSpace,
     /// The network transport port.
     pub network: Arc<dyn Network>,
-    /// The edge's observation sinks.
-    pub observers: Observers,
 }
 
 pub struct IngressHttp2 {
@@ -143,21 +130,6 @@ pub struct ControlProviders {
     pub registers: RegisterSpace,
     /// The network transport port.
     pub network: Arc<dyn Network>,
-    /// The control process's observation sinks.
-    pub observers: Observers,
-}
-
-/// Observation sinks a process wires into its components.
-#[derive(Clone)]
-pub struct Observers {
-    pub incidents: Arc<dyn IncidentSink>,
-}
-
-impl Observers {
-    /// The default production sink, logging every incident through `tracing`.
-    pub fn logged() -> Self {
-        Self { incidents: crate::resources::logged_incidents() }
-    }
 }
 
 /// How a process's certificate stays current.
@@ -195,8 +167,6 @@ pub struct DomainMedia {
     /// The pool's session-state keys, kept in the domain's key home: every node of the pool seals portable session
     /// state under the same key.
     pub session_state: SessionStateKeys,
-    /// The source credentials kept in the domain's key home.
-    pub credentials: Arc<dyn SecretVault>,
 }
 
 /// The objects and keys a storage domain's databases are stored through.

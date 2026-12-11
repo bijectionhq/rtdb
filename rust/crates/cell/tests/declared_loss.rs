@@ -6,7 +6,7 @@ use rtdb_cell::decide::{LossEvidence, Outcome, Place};
 use rtdb_cell::due::{Disposition, DueReporter, DueSet, ReportPosition};
 use rtdb_cell::lifecycle::shard_topology::ShardSplit;
 use rtdb_cell::lifecycle::acts::{
-    BindSource, BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome,
+    BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome,
     WriterSeat,
 };
 use rtdb_cell::lifecycle::desk::HeadView;
@@ -101,8 +101,6 @@ impl HeadAuthority for QuietHeads {
         unreachable!("these scenarios declare database loss, never shard owner loss")
     }
     async fn restore_shards(&self, _: Db, _: u64) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
-    async fn bind_source(&self, _: Db, _: BindSource, _: WriterSeat) -> Result<u64> { Ok(0) }
-    async fn unbind_source(&self, _: Db, _: Vec<u8>) -> Result<()> { Ok(()) }
     async fn restore_points(&self, _: Db) -> Result<RestorePoints> { unreachable!() }
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
         Ok(self.standings.lock().get(&db).cloned().map(|(v, p, s)| HeadView {

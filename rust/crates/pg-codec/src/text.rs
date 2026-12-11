@@ -4,7 +4,7 @@ use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, logical::
 use crate::{PgType, interval::parse as interval};
 
 mod column;
-pub use column::{read_source_text_column, read_text_column, read_vector_column, tstzrange_field};
+pub use column::{read_text_column, read_vector_column, tstzrange_field};
 mod wal_array;
 pub use wal_array::{WalArrayRow, WalListColumn, WalListRow, read_wal_array};
 mod json_input;

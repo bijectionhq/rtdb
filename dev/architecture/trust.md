@@ -17,7 +17,7 @@ The signed function URL has a separate HTTPS origin and trust bundle, and the ce
 Assigned Write access preserves the right only when the underlying capability grants it.
 `rtdb-identity`, `rtdb-identity-aws`, and `rtdb-tls` own node certificate identity, AWS Private CA issuance, and verified rustls path validation.
 `rtdb-tls` owns PEM key-material loading and the certificate path validation used by RTDB's node identity and outbound HTTPS client.
-A Java keystore is converted to PEM once, offline, by `rtdb-source-import keystore`, which holds the Java keystore decoder (`rtdb_source_import::java_keystore`); the host refuses a `server.ssl.keyStore` setting `rtdb.server/java-keystore`.
+The host refuses `server.ssl.keyStore` with `rtdb.server/java-keystore`.
 No application-specific issuer topology and no Store-writer fence grant live in RTDB.
 
 ## Node identity and client TLS

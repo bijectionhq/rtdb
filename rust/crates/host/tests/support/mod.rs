@@ -17,7 +17,6 @@ use rtdb_log::keeper::KeeperBoundary;
 use rtdb_log::keeper::faulty::{ArcKeeperPort, Faulty as FaultyKeepers};
 use rtdb_log::memory::KeeperSet;
 use rtdb_net::{Network, faulty::Faulty as FaultyNetwork};
-use rtdb_source::faulty::FaultyKind;
 use rtdb_value::error::Result;
 
 fn decorate_storage(storage: StorageMedia, consultation: &Consultation, process: &ProcessIdentity) -> StorageMedia {
@@ -43,21 +42,17 @@ fn decorate_storage(storage: StorageMedia, consultation: &Consultation, process:
 /// Destructures exhaustively over every role variant, with no `..`, so a new role or handle stops this compiling until
 /// it is decorated or passed through deliberately. Passed through: the effects (the scheduler's own), the identity,
 /// trust and certification (obtained before decoration), the keeper verifier and observers
-/// (no port calls), and the segment keys, due keys, source credentials, keyrings and provider retirement handle
+/// (no port calls), and the segment keys, due keys, keyrings and provider retirement handle
 /// (no decorator yet).
 pub fn decorate(providers: Providers, consultation: &Consultation, process: ProcessIdentity) -> Providers {
     match providers {
         Providers::Node(NodeProviders {
             effects, identity, certification, registers, log, keeper_verifier, segment_keys, domain,
-            network, sources, observers,
+            network,
         }) => {
             let KeeperBoundary { port, placement } = log;
-            let DomainMedia { storage, due_keys, session_state, credentials } = domain;
+            let DomainMedia { storage, due_keys, session_state } = domain;
             let storage = decorate_storage(storage, consultation, &process);
-            let sources = sources
-                .into_iter()
-                .map(|kind| Arc::new(FaultyKind::new(kind, consultation.clone(), process.clone())) as Arc<dyn rtdb_source::SourceKind>)
-                .collect();
             Providers::Node(NodeProviders {
                 effects,
                 identity,
@@ -66,14 +61,12 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 log: KeeperBoundary::new(Arc::new(FaultyKeepers::new(ArcKeeperPort(port), consultation.clone(), process.clone())), placement),
                 keeper_verifier,
                 segment_keys,
-                domain: DomainMedia { storage, due_keys, session_state, credentials },
+                domain: DomainMedia { storage, due_keys, session_state },
                 network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
-                sources,
-                observers,
             })
         }
         Providers::Worker(WorkerProviders {
-            effects, identity, certification, registers, storage, network, observers,
+            effects, identity, certification, registers, storage, network,
         }) => {
             let storage = decorate_storage(storage, consultation, &process);
             Providers::Worker(WorkerProviders {
@@ -83,12 +76,11 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 registers: registers.faulty(consultation.clone(), process.clone()),
                 storage,
                 network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
-                observers,
             })
         }
         Providers::Follower(FollowerProviders {
             effects, identity, certification, registers, log, keeper_verifier, segment_keys, storage, due_keys,
-            session_state, network, observers,
+            session_state, network,
         }) => {
             let KeeperBoundary { port, placement } = log;
             let storage = decorate_storage(storage, consultation, &process);
@@ -104,28 +96,25 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 due_keys,
                 session_state,
                 network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
-                observers,
             })
         }
         Providers::Ingress(IngressProviders {
-            effects, trust, http2, registers, network, observers,
+            effects, trust, http2, registers, network,
         }) => Providers::Ingress(IngressProviders {
             effects,
             trust,
             http2,
             registers: registers.faulty(consultation.clone(), process.clone()),
             network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
-            observers,
         }),
         Providers::Control(ControlProviders {
-            effects, identity, certification, registers, network, observers,
+            effects, identity, certification, registers, network,
         }) => Providers::Control(ControlProviders {
             effects,
             identity,
             certification,
             registers: registers.faulty(consultation.clone(), process.clone()),
             network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
-            observers,
         }),
     }
 }

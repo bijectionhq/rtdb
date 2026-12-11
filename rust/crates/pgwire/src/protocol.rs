@@ -869,7 +869,7 @@ impl ProtocolSession {
         }
     }
 
-    fn control_options(&self) -> ControlExecutionOptions { ControlExecutionOptions { implicit_transaction: self.implicit, allow_failed_inspection: false } }
+    fn control_options(&self) -> ControlExecutionOptions { ControlExecutionOptions { allow_failed_inspection: false } }
     fn record_transaction_error(&self) { if let Some(observer) = self.host.execution_observer() { observer.record_error(rtdb_observe::ExecutionError::Transaction); } }
     async fn description<W: AsyncWrite + Unpin>(columns: Option<&[Column]>, fallback: PgType, writer: &mut Writer<W>) -> Step<()> { match columns { Some(columns) => writer.columns(columns, fallback).await, None => writer.empty(b'n').await } }
 

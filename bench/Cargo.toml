@@ -8,7 +8,6 @@ members = ["filesystem-observer"]
 arrow-data = { path = "../rust/vendor/arrow-data" }
 arrow-ipc = { path = "../rust/vendor/arrow-ipc" }
 rustls = { path = "../rust/vendor/rustls" }
-openssl-src = { path = "../rust/vendor/openssl-src" }
 
 [profile.release]
 lto = "thin"

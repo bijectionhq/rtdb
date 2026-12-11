@@ -18,10 +18,10 @@ use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
 use crate::cell::decode::{
-    BindSourceDecodeError, DecodedArmedDeadlines, DecodedAttach, DecodedBindSource, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
+    DecodedArmedDeadlines, DecodedAttach, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
     DecodedFeedPosition, DecodedFiredDeadlines, DecodedFork, DecodedForkFilterOpeningRequest, DecodedGrantRoots, DecodedHeadsRequest, DecodedPoolHeadReplay, DecodedPoolWatch,
     DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
-    DecodedSuspend, DecodedUnbindSource, LifecycleDecodeError,
+    DecodedSuspend, LifecycleDecodeError,
 };
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
@@ -1584,48 +1584,6 @@ pub async fn seal_terminal(backend: &BoundLifecycle, request: proto::SealTermina
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
     };
     Ok(proto::SealTerminalReply { database_id: request.database_id, outcome: Some(outcome) })
-}
-
-pub async fn bind_source(backend: &BoundLifecycle, request: proto::BindSourceRequest) -> Result<proto::BindSourceReply, Status> {
-    use proto::bind_source_reply::Outcome;
-    let verb = Verb::BindSource;
-    let database = request.database_id.clone();
-    let decoded = match DecodedBindSource::try_from(request) {
-        Ok(decoded) => decoded,
-        Err(BindSourceDecodeError::Malformed(status)) => return Err(status),
-        Err(BindSourceDecodeError::InvalidSource(error)) => {
-            let reason = crate::cell::lifecycle::refusal(&error);
-            let refused = Outcome::Refusal(proto::Refusal::for_verb(verb, reason, false));
-            return Ok(proto::BindSourceReply { database_id: database, outcome: Some(refused) });
-        }
-    };
-    let outcome = match backend.bind_source(decoded).await {
-        Ok(bound) => {
-            if bound.database_id != database {
-                return Err(internal_status("adapter bind_source bound another database", post_effect(verb)));
-            }
-            Outcome::Bound(bound)
-        }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
-    };
-    Ok(proto::BindSourceReply { database_id: database, outcome: Some(outcome) })
-}
-
-pub async fn unbind_source(backend: &BoundLifecycle, request: proto::UnbindSourceRequest) -> Result<proto::UnbindSourceReply, Status> {
-    use proto::unbind_source_reply::Outcome;
-    let verb = Verb::UnbindSource;
-    let decoded = DecodedUnbindSource::try_from(request)?;
-    let database = Bytes::copy_from_slice(decoded.database.0.as_bytes());
-    let outcome = match backend.unbind_source(decoded).await {
-        Ok(unbound) => {
-            if unbound.database_id != database {
-                return Err(internal_status("adapter unbind_source unbound another database", post_effect(verb)));
-            }
-            Outcome::Unbound(unbound)
-        }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
-    };
-    Ok(proto::UnbindSourceReply { database_id: database, outcome: Some(outcome) })
 }
 
 pub async fn suspend(backend: &BoundLifecycle, request: proto::SuspendRequest) -> Result<proto::SuspendReply, Status> {

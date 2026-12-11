@@ -1,7 +1,7 @@
 = RTDB Rust implementation
 
 RTDB is implemented as a Rust workspace under Cargo.
-Acceptance coverage lives in `rtdb-acceptance` with RTDB-owned expected observations across SQL/XTQL, client drivers, bitemporal history, recovery, and ingest tiers.
+Acceptance coverage lives in `rtdb-acceptance` with RTDB-owned expected observations across SQL/XTQL, client drivers, bitemporal history and recovery tiers.
 Workspace editor settings disable automatic Rust checks, build scripts, and procedural macro execution.
 
 == Building

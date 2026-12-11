@@ -48,8 +48,6 @@ pub enum Verb {
     Attach,
     Restore,
     SealTerminal,
-    BindSource,
-    UnbindSource,
     Suspend,
     ReadSuspension,
     Resume,
@@ -77,8 +75,6 @@ impl Verb {
                 | Self::Attach
                 | Self::Restore
                 | Self::SealTerminal
-                | Self::BindSource
-                | Self::UnbindSource
                 | Self::Suspend
                 | Self::Resume
         )

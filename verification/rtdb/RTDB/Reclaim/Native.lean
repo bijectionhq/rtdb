@@ -393,16 +393,13 @@ private def decodeSourceTrim (row : Json) : Except String RTDB.Core.Intake := do
   let source ← trim.getObjVal? "source"
   let identity ← source.getObjVal? "identity"
   let kind ← identity.getObjValAs? String "kind"
-  let src : Src ← match kind with
-    | "source" => pure .source
-    | "external" => RTDB.Core.Src.external <$> identity.getObjValAs? String "id"
-    | _ => throw "invalid source trim identity"
+  guard (kind == "source") "invalid source trim identity"
   let point ← source.getObjVal? "through"
   let time ← point.getObjValAs? Int "time"
   let ordinal ← point.getObjValAs? Nat "ordinal"
   guard (decide (RTDB.Core.tMin ≤ time ∧ time ≤ RTDB.Core.tMax) && fitsU64 ordinal)
     "source trim coordinate is out of range"
-  return ⟨src, ⟨time, ordinal⟩⟩
+  return ⟨.source, ⟨time, ordinal⟩⟩
 
 private def decodeSessionCut (row : Json) : Except String Cuts := do
   let first ← row.getObjValAs? Position "first"

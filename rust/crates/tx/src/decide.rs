@@ -1,7 +1,7 @@
 //! The single exhaustive dispatch over the closed [`crate::request::Request`] enum.
 //!
 //! Each arm dispatches to a pure decider beside the state it decides over:
-//! - `Write` and `Source` in `rtdb-tx`
+//! - `Write` in `rtdb-tx`
 //! - `Publication` in `rtdb-fold-persisted` (passed only `PublicationView`)
 
 use rtdb_unit_store::unit_store::UnitStore;
@@ -26,7 +26,7 @@ use crate::{
         ADAPTER_RECEIPT_RETENTION, Frame, HeadState, PreparedAppend, Receipt, Resolved,
         ScopedTransact,
         db_writer,
-        decide::{Decision as TxDecision, decide_request, source::decide_source},
+        decide::{Decision as TxDecision, decide_request},
         frame::order_error,
         state::{self, Input, View},
     },
@@ -173,7 +173,6 @@ pub fn read_keys(
 ) -> Result<BTreeSet<ReadKey>> {
     match request {
         Request::Write(write) => Ok(state::read_keys_for_write(&head.meta, head.snapshot(), write, authority)),
-        Request::Source(step) => Ok(state::source_read_keys(head, step, &step.retry()?)),
         Request::Publication(_) | Request::Resolve(_) => Ok(BTreeSet::new()),
         Request::Router(router) => {
             let key = router.retry()?;
@@ -255,11 +254,6 @@ pub(crate) fn dispatch(
             decide_request(view, input, context.write.adapter_receipt_retention)
                 .map(DispatchOutcome::Transaction)
         }
-        Request::Source(step) => {
-            let retry = step.retry()?;
-            decide_source(view, step, &retry, context.frame, context.now)
-                .map(DispatchOutcome::Transaction)
-        }
         Request::Resolve(resolution) => {
             crate::transact::decide::resolve::decide_resolution(view, resolution, context.frame, context.now, context.write.legal_erasure_bound)
                 .map(DispatchOutcome::Transaction)
@@ -308,7 +302,6 @@ mod tests {
         catalog::Admission,
     };
     use rtdb_fold_persisted::catalog::PublishRecord;
-    use rtdb_source_state::{CredentialRef, DecodeEnvironment, MapperSpec, RefusalPolicy, SourceKindId};
     use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::{
@@ -322,7 +315,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        request::{PublicationRequest, Request, RequestKind, SourceStep},
+        request::{PublicationRequest, Request, RequestKind},
         transact::{
             Cell, Effects, HeadState, Row, RowEffect, GuardedWrite, TransactState,
             Window,
@@ -403,7 +396,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn exhaustive_dispatch_handles_write_source_and_publication() {
+    async fn exhaustive_dispatch_handles_write_and_publication() {
         let (_store, buffers, memory, mut state) = setup();
         let claims = NoClaims;
 
@@ -422,35 +415,7 @@ mod tests {
         let receipt = state.apply(1, prepared.into_record()).unwrap().unwrap();
         assert_eq!(receipt.outcome, Outcome::Then);
 
-        // 2. Source arm: bind an external source.
-        let bind_req = Request::Source(SourceStep::Bind {
-            retry_key: vec![2; 16],
-            owner: [1; 16],
-            kind: SourceKindId::Postgres,
-            settings: Vec::new(),
-            credential: CredentialRef::new("source-cred").unwrap(),
-            decode_env: DecodeEnvironment::default(),
-            mapper: MapperSpec::mirror(Vec::new()),
-            refusal_policy: RefusalPolicy::Halt,
-            cursor: None,
-            frontier: None,
-            upstream: None,
-            from_start: false,
-        });
-        assert_eq!(bind_req.kind(), RequestKind::Source);
-        let frame2 = Frame::at(Version(2)).granted(Ok(Timestamp(20))).with_commit_ts(Timestamp(20));
-        let Dispatched::Decided(prepared, _) =
-            decide_all(&state, &buffers, &memory, &bind_req, DecisionContext::for_kernel(frame2, Timestamp(20), Timestamp::MIN, &claims))
-                .await
-                .unwrap()
-        else {
-            panic!("source bind should append");
-        };
-        assert_eq!(prepared.position(), 2);
-        let receipt = state.apply(2, prepared.into_record()).unwrap().unwrap();
-        assert_eq!(receipt.outcome, Outcome::Then);
-
-        // 3. Publication arm: horizon above compaction_horizon is refused; empty publication is decided by the catalog.
+        // 2. Publication arm: horizon above compaction_horizon is refused; empty publication is decided by the catalog.
         let input = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([3; 32]), seq: 0 };
         let above_horizon = PublishRecord::new(
             &Publication {
@@ -468,8 +433,8 @@ mod tests {
         .unwrap();
         let pub_req = Request::Publication(PublicationRequest::new(above_horizon, LedgerMark::empty()));
         assert_eq!(pub_req.kind(), RequestKind::Publication);
-        let frame3 = Frame::at(Version(3)).granted(Ok(Timestamp(30))).with_commit_ts(Timestamp(30));
-        let Err(horizon_err) = decide_all(&state, &buffers, &memory, &pub_req, DecisionContext::for_kernel(frame3, Timestamp(30), Timestamp(50), &claims)).await
+        let frame2 = Frame::at(Version(2)).granted(Ok(Timestamp(30))).with_commit_ts(Timestamp(30));
+        let Err(horizon_err) = decide_all(&state, &buffers, &memory, &pub_req, DecisionContext::for_kernel(frame2, Timestamp(30), Timestamp(50), &claims)).await
         else {
             panic!("publication above horizon should be refused");
         };

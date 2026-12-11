@@ -710,8 +710,6 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
         panic!("a scoped restore record")
     };
     assert_eq!(position.0, cap);
-    assert_eq!(entry.sections.decode_section::<rtdb_source_state::SourceSection>().unwrap(), Some(rtdb_source_state::SourceSection::Rewind),
-        "a restore entry rewinds the source in the same entry");
     assert_eq!(entry.epoch.0, scope.successor_epoch);
     assert_eq!(bound, recorded.restore.scope_change.clone().unwrap());
     let Some(rtdb_history::lineage::restore::RestoreCutProof::Exact(exact)) = bound.proof else { panic!("the original cut has an Exact seal") };

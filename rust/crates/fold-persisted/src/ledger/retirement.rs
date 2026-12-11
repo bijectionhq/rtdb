@@ -30,7 +30,6 @@ pub struct EligibleRetirement {
     previous: Option<Retirement>,
     record: Retirement,
     generations: PurgedGenerations,
-    source_masks: bool,
 }
 
 /// Irreversible authority that must survive removal of exact-unit digests and historical subject selectors.
@@ -38,7 +37,6 @@ pub struct EligibleRetirement {
 struct Head {
     retirement: Retirement,
     generations: PurgedGenerations,
-    source_masks: bool,
 }
 
 /// The service's maximum old-witness lifetime, maximum decision lease, and its skew allowance.
@@ -132,14 +130,6 @@ pub async fn generations(store: &UnitStore, domain: &str, issuer: Uuid) -> Resul
     Ok(observed_head(store, &head_key(domain, issuer)?).await?.map(|(head, _)| head.generations).unwrap_or_default())
 }
 
-/// A replay that compares whole-subject masks must have the complete mask history.
-pub async fn require_source_masks(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<()> {
-    if observed_head(store, &head_key(domain, issuer)?).await?.is_some_and(|(head, _)| head.source_masks) {
-        return Err(erase_retired());
-    }
-    Ok(())
-}
-
 /// An exact position required by a caller must still have its ledger evidence.
 pub async fn require_entry(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<()> {
     if at(store, domain, issuer, position).await?.is_some() {
@@ -185,7 +175,7 @@ pub fn retire_through(
     }
     let record = retirement_at(issuer, position, entry, floor, archive, windows, now.lower(), previous)?;
     Some(EligibleRetirement {
-        issuer, previous, record, generations: entry.purged_generations.clone(), source_masks: !subjects.tables.is_empty(),
+        issuer, previous, record, generations: entry.purged_generations.clone(),
     })
 }
 
@@ -220,7 +210,7 @@ fn retirement_at(
 
 /// Publishes a record for the next eligible entry. Readers begin refusing it as soon as the record lands.
 pub async fn publish(store: &UnitStore, domain: &str, eligible: EligibleRetirement) -> Result<Retirement> {
-    let EligibleRetirement { issuer, previous, record, mut generations, mut source_masks } = eligible;
+    let EligibleRetirement { issuer, previous, record, mut generations } = eligible;
     if let Some(record) = at(store, domain, issuer, record.through).await? {
         return Ok(record);
     }
@@ -237,10 +227,9 @@ pub async fn publish(store: &UnitStore, domain: &str, eligible: EligibleRetireme
     };
     if let Some((old, _)) = &observed {
         generations.join(&old.generations);
-        source_masks |= old.source_masks;
     }
     let mut body = Vec::new();
-    ciborium::into_writer(&Head { retirement: record, generations, source_masks }, &mut body).map_err(|_| invalid())?;
+    ciborium::into_writer(&Head { retirement: record, generations }, &mut body).map_err(|_| invalid())?;
     let bytes = Bytes::from(body);
     let advanced = match observed {
         Some((_, tag)) => matches!(store.replace(&head, &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
@@ -263,7 +252,7 @@ mod tests {
         let database = DatabaseId::from_uuid(issuer);
         let entry = Entry {
             tables: vec![], t_e: Timestamp(10), erase_by: Timestamp(60), scope: vec![database.0],
-            source_cursor: None, inflight_micros: 3_600_000_000, units: vec![[8; 32]], resolves: vec![],
+            inflight_micros: 3_600_000_000, units: vec![[8; 32]], resolves: vec![],
             purged_generations: Default::default(), shards: vec![], kept_totals: BTreeSet::new(),
             confirmed_kept_totals: BTreeSet::new(),
         };
@@ -311,7 +300,7 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let issuer = Uuid::from_u128(1);
         let record = Retirement { through: 8, floor: 9, digest: [1; 32] };
-        let eligible = EligibleRetirement { issuer, previous: None, record, generations: PurgedGenerations::default(), source_masks: false };
+        let eligible = EligibleRetirement { issuer, previous: None, record, generations: PurgedGenerations::default() };
         assert_eq!(publish(&store, "domain", eligible).await.unwrap(), record);
         assert_eq!(frontier(&store, "domain", issuer).await.unwrap(), Some(record));
         assert_eq!(erase_ledger::written_entry(&store, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
@@ -321,7 +310,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_retirement_keeps_generation_floors_and_requires_retained_source_evidence() {
+    async fn a_retirement_keeps_generation_floors() {
         use rtdb_value::unit_digest::GenerationUnit;
 
         let store = rtdb_unit_store::memory::units();
@@ -329,17 +318,16 @@ mod tests {
         let record = Retirement { through: 8, floor: 9, digest: [1; 32] };
         let protection = [6; 32];
         let first = EligibleRetirement {
-            issuer, previous: None, record, source_masks: true,
+            issuer, previous: None, record,
             generations: [GenerationUnit { protection, generation: 3 }].into_iter().collect(),
         };
         publish(&store, "domain", first).await.unwrap();
         let next = EligibleRetirement {
             issuer, previous: Some(record), record: Retirement { through: 9, floor: 10, digest: [2; 32] },
-            source_masks: false, generations: PurgedGenerations::default(),
+            generations: PurgedGenerations::default(),
         };
         publish(&store, "domain", next).await.unwrap();
         assert_eq!(generations(&store, "domain", issuer).await.unwrap().get(&protection), Some(3));
-        assert_eq!(require_source_masks(&store, "domain", issuer).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
     }
 }
 

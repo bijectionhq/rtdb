@@ -117,7 +117,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             operator_dialer(&arguments, &effects).await?
                 .request_node_control(arguments.required("node")?, Request::Drain).await
         }
-        "source-credential" => source_credential(&arguments, &effects).await,
         "due-signing-key" => due_signing_key(&arguments, &effects).await,
         "bind-pool-domain" => providers::bind_pool_domain(
             &arguments.config()?.deployment, arguments.required("pool")?, &effects,
@@ -207,14 +206,6 @@ async fn operator_dialer(arguments: &Arguments, effects: &rtdb_effects::Effects)
 fn print(answer: &impl serde::Serialize) -> Result<()> {
     println!("{}", serde_json::to_string(answer).map_err(|error| Anomaly::from_code(crate::errors::OPERATOR, error.to_string()))?);
     Ok(())
-}
-
-/// `source-credential`: one credential stored in the key home of the document's storage domain.
-async fn source_credential(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
-    let config = arguments.config()?;
-    let name = rtdb_source_state::CredentialRef::new(arguments.required("name")?)?;
-    let secret = rtdb_keys::secret_vault::Secret::new(std::fs::read(arguments.required("credential-file")?).map_err(io)?);
-    providers::key_home(&config.deployment, effects).await?.source_credentials()?.put(name.key_home_name(), &secret).await
 }
 
 /// `due-signing-key`: provisions or rotates the pool's wrapped due-ticket signing key, kept in the key home of the

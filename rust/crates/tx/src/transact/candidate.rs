@@ -2,7 +2,6 @@
 
 use rtdb_value::{coord::TimedCut as Cut, labels::DecisionVisibility};
 use super::db_writer::{Effect, DbHead, PlacedWrite, Reads, Version, visible};
-use rtdb_source_state::register::SourceSection;
 use super::state::{Rows, View, current_generation};
 use super::*;
 use crate::erased_units;
@@ -20,7 +19,7 @@ pub(super) struct Candidate<'a> {
     view: &'a View<'a>,
     meta: DbHead,
     cut: Cut,
-    /// The definitions and source step this arm takes, which its record carries beside its effects.
+    /// The metadata this arm takes, which its record carries beside its effects.
     metadata: Metadata,
     effects: Vec<Effect>,
     own: BTreeMap<(TableRef, EntityId), Own>,
@@ -318,12 +317,6 @@ impl<'a> Candidate<'a> {
         self.meta = self.meta.define(table.clone(), definition.clone(), floor)?;
         self.metadata.define(table.clone(), definition.clone());
         Ok(())
-    }
-
-    /// Takes the source step `step` at the arm's cut, as staging the record folds it.
-    pub(super) fn step_source(&mut self, step: SourceSection) -> Result<()> {
-        self.meta = self.meta.source_step(&step)?;
-        self.metadata.step_source(step)
     }
 
     fn own(&mut self, table: &TableRef, id: &EntityId) -> &mut Own {

@@ -28,7 +28,6 @@ use rtdb_store::register::{Cell, Db, Millis, Pool, UpdateOutcome};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
-use crate::lifecycle::source_declaration::SourceDeclaration;
 use crate::name::DatabaseName;
 
 mod genesis;
@@ -40,7 +39,6 @@ use crate::records::{
 };
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
-use rtdb_source_state::Cursor;
 use crate::decide::{LossEvidence, check_loss_evidence};
 use crate::standing::{ExpectedHead, SuspensionId};
 pub use super::receipt_step::{
@@ -88,8 +86,6 @@ pub enum LifecycleVerb {
     SealTerminal,
     DeclareLost,
     EditCensusRegister,
-    BindSource,
-    UnbindSource,
     SplitShard,
     MergeShard,
     /// Any [`LifecycleRead`]: it changes nothing, so it carries no receipt.
@@ -145,8 +141,6 @@ pub enum LifecycleRequest {
         /// The class the database is born with, fixed for its life.
         class: DatabaseClass,
         census: CensusRegister,
-        /// The source the database is born bound to.
-        source: Option<SourceDeclaration>,
     },
     Fork {
         parent: DatabaseName,
@@ -258,19 +252,6 @@ pub enum LifecycleRequest {
         db: Db,
         declaration: CensusRegister,
     },
-    /// Bind the database's external source at `cursor`, or from upstream's start.
-    BindSource {
-        name: DatabaseName,
-        pool: Pool,
-        db: Db,
-        source: SourceDeclaration,
-        cursor: Option<Cursor>,
-    },
-    UnbindSource {
-        name: DatabaseName,
-        pool: Pool,
-        db: Db,
-    },
     /// An operator's split of the database's shards (SHARD-v2 R4).
     SplitShard {
         name: DatabaseName,
@@ -312,8 +293,6 @@ impl LifecycleRequest {
             | Self::SealTerminal { name, .. }
             | Self::DeclareLost { name, .. }
             | Self::EditCensusRegister { name, .. }
-            | Self::BindSource { name, .. }
-            | Self::UnbindSource { name, .. }
             | Self::SplitShard { name, .. }
             | Self::MergeShard { name, .. }
             | Self::DeclareOwnerLost { name, .. } => LifecycleTarget::Name(name),
@@ -346,8 +325,6 @@ impl LifecycleRequest {
             | Self::SealTerminal { pool, .. }
             | Self::DeclareLost { pool, .. }
             | Self::EditCensusRegister { pool, .. }
-            | Self::BindSource { pool, .. }
-            | Self::UnbindSource { pool, .. }
             | Self::SplitShard { pool, .. }
             | Self::MergeShard { pool, .. }
             | Self::DeclareOwnerLost { pool, .. } => pool,
@@ -372,8 +349,6 @@ impl LifecycleRequest {
             // An owner's loss is the operator's declared loss of the same database (SHARD-v2 R60 S4): one verb, a shard target.
             Self::DeclareLost { .. } | Self::DeclareOwnerLost { .. } => LifecycleVerb::DeclareLost,
             Self::EditCensusRegister { .. } => LifecycleVerb::EditCensusRegister,
-            Self::BindSource { .. } => LifecycleVerb::BindSource,
-            Self::UnbindSource { .. } => LifecycleVerb::UnbindSource,
             Self::SplitShard { .. } => LifecycleVerb::SplitShard,
             Self::MergeShard { .. } => LifecycleVerb::MergeShard,
         }
@@ -427,8 +402,6 @@ impl LifecycleRequest {
             Self::SealTerminal { .. } => 11,
             Self::DeclareLost { .. } => 12,
             Self::EditCensusRegister { .. } => 13,
-            Self::BindSource { .. } => 14,
-            Self::UnbindSource { .. } => 15,
             Self::SplitShard { .. } => 18,
             Self::MergeShard { .. } => 19,
             Self::PrepareFork { .. } => 16,
@@ -445,7 +418,7 @@ impl LifecycleRequest {
         h.update(self.pool().as_str().as_bytes());
         h.update([0]);
         match self {
-            Self::Create { history_window, planned, class, census, source, .. } => {
+            Self::Create { history_window, planned, class, census, .. } => {
                 h.update(planned.0.as_bytes());
                 window(&mut h, *history_window);
                 h.update([match class {
@@ -453,7 +426,6 @@ impl LifecycleRequest {
                     DatabaseClass::Ledger => 1,
                 }]);
                 json(&mut h, census)?;
-                json(&mut h, source)?;
             }
             Self::Fork { parent, parent_db, cut_position, filter, history_window, planned, .. } => {
                 h.update(parent.as_str().as_bytes());
@@ -539,14 +511,6 @@ impl LifecycleRequest {
                 h.update(db.0.as_bytes());
                 json(&mut h, declaration)?;
             }
-            Self::BindSource { db, source, cursor, .. } => {
-                h.update(db.0.as_bytes());
-                json(&mut h, source)?;
-                json(&mut h, cursor)?;
-            }
-            Self::UnbindSource { db, .. } => {
-                h.update(db.0.as_bytes());
-            }
             Self::SplitShard { db, split, .. } => {
                 h.update(db.0.as_bytes());
                 json(&mut h, split)?;
@@ -615,7 +579,6 @@ pub enum LifecycleAct {
         window: Duration,
         class: DatabaseClass,
         census: CensusRegister,
-        source: Option<SourceDeclaration>,
         claim: IdClaim,
     },
     Fork { child: DatabaseName, db: Db, parent: Db, cut_position: u64, filter: Option<ForkFilter>, window: Duration },
@@ -654,10 +617,6 @@ pub enum LifecycleAct {
     SealTerminal { name: DatabaseName, db: Db, evidence: TerminalSealEvidenceRecord },
     DeclareLost { name: DatabaseName, db: Db, successor: (DatabaseName, Db), window: Duration, evidence: LossEvidence },
     EditCensusRegister { name: DatabaseName, db: Db, declaration: CensusRegister },
-    /// `retry_key` is the request's fingerprint: the writer's own `BindSource` is idempotent under it.
-    BindSource { name: DatabaseName, db: Db, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<Cursor> },
-    /// `retry_key` is the request's fingerprint: the writer's own `UnbindSource` is idempotent under it.
-    UnbindSource { name: DatabaseName, db: Db, retry_key: Vec<u8> },
     /// Splits the database's shards on the node that writes it (SHARD-v2 R4): the `Place` that gives the receiver its ranges
     /// seats its writer in the same record.
     SplitShard { name: DatabaseName, db: Db, split: ShardSplit },
@@ -671,8 +630,8 @@ impl LifecycleAct {
     /// This act as a retry of its receipt dispatches it: a create no longer claims its id.
     fn retried(self) -> Self {
         match self {
-            Self::Create { name, db, window, class, census, source, .. } => {
-                Self::Create { name, db, window, class, census, source, claim: IdClaim::Again }
+            Self::Create { name, db, window, class, census, .. } => {
+                Self::Create { name, db, window, class, census, claim: IdClaim::Again }
             }
             other => other,
         }
@@ -685,8 +644,8 @@ impl LifecycleAct {
             | Self::Restore { db, .. } | Self::Suspend { db, .. } | Self::Resume { db, .. }
             | Self::MovePool { db, .. } | Self::Adopt { db, .. } | Self::MarkMoved { db, .. }
             | Self::EditHistoryWindow { db, .. } | Self::ClearQuarantine { db, .. } | Self::SealTerminal { db, .. }
-            | Self::DeclareLost { db, .. } | Self::EditCensusRegister { db, .. } | Self::BindSource { db, .. }
-            | Self::UnbindSource { db, .. } | Self::SplitShard { db, .. } | Self::MergeShard { db, .. }
+            | Self::DeclareLost { db, .. } | Self::EditCensusRegister { db, .. }
+            | Self::SplitShard { db, .. } | Self::MergeShard { db, .. }
             | Self::DeclareOwnerLost { db, .. } => Some(*db),
             Self::PrepareFork { child, .. } | Self::DiscardFork { child, .. } => Some(*child),
             Self::RetirePool { .. } => None,
@@ -919,7 +878,7 @@ impl LifecycleDesk {
 
         // Check HistoryPolicy at admission before writing a receipt or dispatching an act (T6).
         let act = match &request {
-            LifecycleRequest::Create { name, history_window, planned, class, census, source, .. } => {
+            LifecycleRequest::Create { name, history_window, planned, class, census, .. } => {
                 let window = self.policy.resolve(*history_window)?;
                 LifecycleAct::Create {
                     name: name.clone(),
@@ -1050,16 +1009,6 @@ impl LifecycleDesk {
             }
             LifecycleRequest::EditCensusRegister { name, db, declaration, .. } => {
                 LifecycleAct::EditCensusRegister { name: name.clone(), db: *db, declaration: declaration.clone() }
-            }
-            LifecycleRequest::BindSource { name, db, source, cursor, .. } => LifecycleAct::BindSource {
-                name: name.clone(),
-                db: *db,
-                retry_key: fingerprint.to_vec(),
-                source: source.clone(),
-                cursor: cursor.clone(),
-            },
-            LifecycleRequest::UnbindSource { name, db, .. } => {
-                LifecycleAct::UnbindSource { name: name.clone(), db: *db, retry_key: fingerprint.to_vec() }
             }
             LifecycleRequest::SplitShard { name, db, split, .. } => {
                 split.place_ranges()?;
@@ -1497,7 +1446,6 @@ mod tests {
             planned: Db(Uuid::from_u128(12)),
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
-            source: None,
         };
         desk.admit(&caller, &key, 1_000, request.clone()).await.unwrap_err();
         desk.admit(&caller, &key, 1_001, request).await.unwrap();
@@ -1529,7 +1477,6 @@ mod tests {
             planned: db,
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
-            source: None,
         };
 
         // First call dispatches once and persists the typed receipt.
@@ -1549,7 +1496,6 @@ mod tests {
             planned: Db(Uuid::from_u128(11)),
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
-            source: None,
         };
         assert_eq!(desk.admit(&caller, &key, 1_002, conflict).await.unwrap_err().code.name, "rtdb.multi/retry-conflict");
 
@@ -1561,7 +1507,6 @@ mod tests {
             planned: Db(Uuid::from_u128(12)),
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
-            source: None,
         };
         let key2 = ReceiptKey { issued_at_millis: 1_002, principal: "alice".into(), key: "req-2".into() };
         assert_eq!(desk.admit(&caller, &key2, 1_002, bad_window).await.unwrap_err().code.name, "rtdb.multi/history-window");
@@ -1583,7 +1528,6 @@ mod tests {
             planned: Db(Uuid::from_u128(13)),
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
-            source: None,
         };
         assert_eq!(denied_desk.admit(&caller, &key2, 1_002, req3).await.unwrap_err().code.name, "rtdb.auth/access-denied");
     }
@@ -1644,7 +1588,6 @@ mod tests {
             planned: db,
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
-            source: None,
         };
 
         let (a, b) = tokio::join!(
@@ -1756,7 +1699,6 @@ mod tests {
             planned: Db(Uuid::from_u128(99)),
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
-            source: None,
         };
 
         // Watermark races past 4_000 after initial read and receipt create; post-create re-read
@@ -1881,7 +1823,7 @@ mod tests {
     }
 
     #[test]
-    fn a_create_fingerprint_binds_its_database_class_and_source() {
+    fn a_create_fingerprint_binds_its_database_class() {
         let data = LifecycleRequest::Create {
             name: DatabaseName::parse("orders").unwrap(),
             pool: Pool::new("p1"),
@@ -1889,7 +1831,6 @@ mod tests {
             planned: Db(Uuid::from_u128(1)),
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
-            source: None,
         };
         let LifecycleRequest::Create { name, pool, history_window, planned, census, .. } = data.clone() else {
             unreachable!()
@@ -1901,26 +1842,8 @@ mod tests {
             planned,
             class: DatabaseClass::Ledger,
             census: census.clone(),
-            source: None,
         };
         assert_ne!(data.fingerprint().unwrap(), ledger.fingerprint().unwrap());
-        let sourced = LifecycleRequest::Create {
-            name,
-            pool,
-            history_window,
-            planned,
-            class: DatabaseClass::Data,
-            census,
-            source: Some(SourceDeclaration {
-                kind: rtdb_source_state::SourceKindId::Kafka,
-                settings: b"{}".to_vec(),
-                credential: rtdb_source_state::CredentialRef::new("orders-kafka").unwrap(),
-                decode_env: Default::default(),
-                mapper: rtdb_source_state::MapperSpec::mirror(Vec::new()),
-                refusal_policy: Default::default(),
-            }),
-        };
-        assert_ne!(data.fingerprint().unwrap(), sourced.fingerprint().unwrap());
     }
 
     #[tokio::test]
@@ -2064,61 +1987,6 @@ mod tests {
         let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "merge-2".into() };
         assert_eq!(desk.admit(&caller, &key, 1_006, home).await.unwrap_err().code, crate::errors::SHARD_TOPOLOGY);
         assert_eq!(dispatcher.0.lock().len(), 2, "a refused request reaches no node");
-    }
-
-    struct BindingDispatcher(parking_lot::Mutex<Vec<LifecycleAct>>);
-    #[async_trait]
-    impl ActDispatcher for BindingDispatcher {
-        async fn read(&self, _pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
-            panic!("unexpected read {read:?}")
-        }
-        async fn dispatch(&self, _pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
-            self.0.lock().push(act.clone());
-            match act {
-                LifecycleAct::BindSource { db, .. } => Ok(LifecycleOutcome::SourceBound { database: db, bound_at: 4 }),
-                LifecycleAct::UnbindSource { db, .. } => Ok(LifecycleOutcome::SourceUnbound { database: db }),
-                other => panic!("unexpected act {other:?}"),
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn a_source_binding_reaches_the_writer_under_its_request_fingerprint_and_a_retry_replays_its_receipt() {
-        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
-        let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
-        let dispatcher = Arc::new(BindingDispatcher(parking_lot::Mutex::new(Vec::new())));
-        let desk = LifecycleDesk::new(Cell::new("c1"), records, policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
-        let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
-        let db = Db(Uuid::from_u128(90));
-        let request = LifecycleRequest::BindSource {
-            name: DatabaseName::parse("orders").unwrap(),
-            pool: Pool::new("p1"),
-            db,
-            source: SourceDeclaration {
-                kind: rtdb_source_state::SourceKindId::Kafka,
-                settings: b"{}".to_vec(),
-                credential: rtdb_source_state::CredentialRef::new("orders-kafka").unwrap(),
-                decode_env: Default::default(),
-                mapper: rtdb_source_state::MapperSpec::mirror(Vec::new()),
-                refusal_policy: Default::default(),
-            },
-            cursor: None,
-        };
-        let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "bind-1".into() };
-        let bound = desk.admit(&caller, &key, 1_000, request.clone()).await.unwrap();
-        assert_eq!(bound, LifecycleOutcome::SourceBound { database: db, bound_at: 4 });
-        assert_eq!(desk.admit(&caller, &key, 1_001, request.clone()).await.unwrap(), bound);
-        let sent = dispatcher.0.lock().clone();
-        assert_eq!(sent.len(), 1, "a retry replays the receipt and sends nothing");
-        let LifecycleAct::BindSource { retry_key, .. } = &sent[0] else { panic!("a binding sends BindSource") };
-        assert_eq!(retry_key.as_slice(), request.fingerprint().unwrap().as_slice());
-
-        let unbind = LifecycleRequest::UnbindSource { name: DatabaseName::parse("orders").unwrap(), pool: Pool::new("p1"), db };
-        let key = ReceiptKey { issued_at_millis: 1_002, principal: "alice".into(), key: "unbind-1".into() };
-        desk.admit(&caller, &key, 1_002, unbind.clone()).await.unwrap();
-        let LifecycleAct::UnbindSource { retry_key, .. } = dispatcher.0.lock()[1].clone() else { panic!("an unbinding sends UnbindSource") };
-        assert_eq!(retry_key, unbind.fingerprint().unwrap().to_vec());
-        assert_ne!(unbind.fingerprint().unwrap(), request.fingerprint().unwrap());
     }
 
     fn declared_loss(evidence: LossEvidence) -> LifecycleRequest {

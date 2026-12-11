@@ -69,7 +69,6 @@ impl DbHead {
         let Head {
             index,
             rest: (
-                source, // (1): its owner stays the parent, so the child runs none of it
                 CensusHostRegister {
                     history: census_registers, // (1)
                     filtered_birth: _, // (2)
@@ -186,7 +185,6 @@ impl DbHead {
             ..fresh
         };
         let rest = (
-            source.fork_for_child(),
             CensusHostRegister { history: Arc::new(census_registers), ..fresh_census },
             fresh_placement,
         );
@@ -246,49 +244,6 @@ mod tests {
         let composed = DbHead::genesis(CHILD).with_birth_cap(cap(12)).with_birth_cap(cap(40));
         assert_eq!(composed.fork_line_start(11), Some(Version(41)), "above the root of roots' version frontier");
         assert_eq!(DbHead::genesis(CHILD).with_birth_cap(cap(11)).fork_line_start(11), Some(Version(12)), "a cap at its first position");
-    }
-
-    #[test]
-    fn a_fork_child_holds_its_parents_source_cursor_and_runs_no_source() -> Result<()> {
-        use rtdb_source_state::{
-            CredentialRef, Cursor, DecodeEnvironment, Frontier, Lane, LaneCursor, MapperSpec,
-            Mark, RefusalPolicy, SourceBinding, SourceKindId, SourceSection, UpstreamId,
-        };
-        let upstream = UpstreamId::kafka("cluster-a", "orders")?;
-        let cursor = Cursor::new(
-            upstream.clone(),
-            [(Lane::Partition(0), LaneCursor::Through(Mark::kafka_offset(7)?))]
-                .into_iter()
-                .collect(),
-        );
-        let parent = parent()?.source_step(&SourceSection::Bind {
-            kind: SourceKindId::Kafka,
-            settings: Vec::new(),
-            credential: CredentialRef::new("source-1")?,
-            decode_env: DecodeEnvironment::default(),
-            mapper: MapperSpec::mirror(vec![]),
-            refusal_policy: RefusalPolicy::Halt,
-            cursor: Some(cursor.clone()),
-            frontier: Some(Frontier::new(upstream.clone(), Default::default())),
-            upstream: Some(upstream),
-            from_start: false,
-        })?;
-        assert!(parent.running_source().is_some());
-        let child = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;
-        assert_eq!(child.source().cursor(), Some(&cursor));
-        assert!(matches!(child.source().binding(), Some(SourceBinding::Inherited { owner, .. }) if *owner == PARENT));
-        assert!(child.running_source().is_none(), "the parent owns the binding");
-        assert!(child.source().pending_releases().is_empty());
-        assert_eq!(
-            child.source_step(&SourceSection::Advance {
-                bound_at: 0,
-                end: cursor,
-                frontier_fixed: None,
-                reinstated: Vec::new(),
-            }).unwrap_err().code.name,
-            "rtdb/source-not-running"
-        );
-        Ok(())
     }
 
     /// SHARD-v2 R60 P1 §4 (unrun): a composed birth caps every composed file at its cut even where home's image stands at the cut,

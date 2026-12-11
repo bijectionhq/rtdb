@@ -85,7 +85,7 @@ use rtdb_cell::databases::WriterDatabases;
 use rtdb_host::assemble::assemble;
 use rtdb_host::config::NodeConfiguration;
 use rtdb_host::handle::HostHandle;
-use rtdb_host::providers::{Certification, ControlProviders, Observers, Providers};
+use rtdb_host::providers::{Certification, ControlProviders, Providers};
 use rtdb_host::spec::{ControlSections, ProcessSpec, Role};
 use rtdb_net::Network as _;
 use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle};
@@ -317,7 +317,6 @@ impl Cell {
             certification: Certification::Fixed(certification),
             registers: self.register_store.space().clone(),
             network,
-            observers: Observers::logged(),
         });
         let (process, driver) = Box::pin(assemble(spec, providers)).await?;
         let mut lifecycle = process.lifecycle();
@@ -389,8 +388,6 @@ impl Cell {
         let listener = network.bind("127.0.0.1:0".parse::<std::net::SocketAddr>().unwrap().into()).await?;
         let addr = peer::advertised(&listener.local_addr(), None)?;
         // The node's source registry, as `start_node` builds it: this build installs no adapter, so it refuses every bind.
-        let sources = rtdb_host::source_kinds(&self.source_credentials()?, &effects, configuration.egress.clone(),
-            network.clone());
         // Every node of the test cell seals portable session state under the one key its pool shares.
         let session_state = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x53; 32]));
         let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed, session_state, effects.clone(), network.clone())).await?;
@@ -411,8 +408,6 @@ impl Cell {
             registers: self.registers.clone(),
             logs: LifecycleLogs { pools: Arc::clone(&logs), parent_roots: Some(parent_roots) },
             databases: Arc::clone(&databases) as Arc<dyn WriterDatabases>,
-            source_dues: Arc::new(rtdb_host::SourceDues(Arc::clone(&sources))),
-            sources,
             attachments: Arc::new(server.node().clone()),
             addr,
             standing,
@@ -622,19 +617,6 @@ impl Cell {
             Arc::clone(&settings.monotonic), Arc::clone(&settings.wall),
         ));
         Ok((opener, collection, jobs, keyrings))
-    }
-
-    /// The domain's source credentials over the cell's key files, as each node opens them.
-    fn source_credentials(&self) -> Result<Arc<dyn rtdb_keys::secret_vault::SecretVault>> {
-        let key_home = |error: keyhome::Error| Anomaly::from_code(KEY_HOME, error.to_string());
-        let root = &self.key_files.0;
-        let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::FileKms::open(root.join("kms.key")).map_err(key_home)?);
-        Ok(Arc::new(rtdb_keys::secret_vault::KeyHomeSecretVault::new(
-            DOMAIN,
-            Arc::new(keyhome::FileKeyBucket::new("primary", root.join("primary"))),
-            Arc::new(keyhome::FileKeyBucket::new("secondary", root.join("secondary"))),
-            kms,
-        )?))
     }
 
     /// The domain's key home over the cell's key files, as each node opens it: segment keys and lineage secrets alike.
@@ -1058,7 +1040,6 @@ impl Node {
             window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
-            source: None,
             claim: IdClaim::First,
         };
         match self.acts().create(db, &db_name, created).await? {

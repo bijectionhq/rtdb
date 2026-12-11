@@ -1,7 +1,7 @@
 mod hosted;
 
 use hosted::LifecycleApi;
-use super::decode::{DecodedAttach, DecodedBindSource, DecodedCreate, DecodedDrop, DecodedFork, DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend, DecodedUnbindSource};
+use super::decode::{DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
 
 use std::sync::Arc;
 
@@ -54,8 +54,6 @@ pub(crate) enum Verb {
     DiscardFork,
     Attach,
     Restore,
-    BindSource,
-    UnbindSource,
     SealTerminal,
     Split,
     Suspend,
@@ -72,8 +70,6 @@ enum Request {
     DiscardFork(DecodedFork),
     Attach(DecodedAttach),
     Restore(DecodedRestore),
-    BindSource(DecodedBindSource),
-    UnbindSource(DecodedUnbindSource),
     SealTerminal(DecodedSealTerminal),
     Suspend(DecodedSuspend),
     ReadSuspension(DecodedReadSuspension),
@@ -88,8 +84,6 @@ enum Done {
     Forked(ForkedChild),
     ForkDiscarded(proto::ForkDiscarded),
     Restored(proto::RestoreDone),
-    SourceBound(proto::SourceBound),
-    SourceUnbound(proto::SourceUnbound),
     TerminalSealed(proto::TerminalSealed),
     Suspended(proto::SuspensionReceipt),
     SuspensionRead(SuspensionRead),
@@ -112,8 +106,6 @@ impl Request {
             Self::DiscardFork(_) => Verb::DiscardFork,
             Self::Attach(_) => Verb::Attach,
             Self::Restore(_) => Verb::Restore,
-            Self::BindSource(_) => Verb::BindSource,
-            Self::UnbindSource(_) => Verb::UnbindSource,
             Self::SealTerminal(request) if !request.evidence.split_children.is_empty() => Verb::Split,
             Self::SealTerminal(_) => Verb::SealTerminal,
             Self::Suspend(_) => Verb::Suspend,
@@ -144,7 +136,7 @@ impl BoundLifecycle {
             Verb::Restore => AccessVerb::Restore,
             Verb::Drop => AccessVerb::Drop,
             Verb::Split => AccessVerb::Split,
-            Verb::SealTerminal | Verb::BindSource | Verb::UnbindSource | Verb::Suspend | Verb::ReadSuspension | Verb::Resume => {
+            Verb::SealTerminal | Verb::Suspend | Verb::ReadSuspension | Verb::Resume => {
                 return Err(Reason::Forbidden(Empty {}));
             }
         };
@@ -208,20 +200,6 @@ impl BoundLifecycle {
     pub(crate) async fn restore(&self, request: DecodedRestore) -> Reply<proto::RestoreDone> {
         match self.run(Request::Restore(request)).await? {
             Done::Restored(done) => Ok(done),
-            _ => Err(unavailable()),
-        }
-    }
-
-    pub(crate) async fn bind_source(&self, request: DecodedBindSource) -> Reply<proto::SourceBound> {
-        match self.run(Request::BindSource(request)).await? {
-            Done::SourceBound(bound) => Ok(bound),
-            _ => Err(unavailable()),
-        }
-    }
-
-    pub(crate) async fn unbind_source(&self, request: DecodedUnbindSource) -> Reply<proto::SourceUnbound> {
-        match self.run(Request::UnbindSource(request)).await? {
-            Done::SourceUnbound(unbound) => Ok(unbound),
             _ => Err(unavailable()),
         }
     }

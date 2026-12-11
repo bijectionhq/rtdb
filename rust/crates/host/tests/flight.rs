@@ -427,7 +427,7 @@ async fn upstream_show_tickets_use_the_redeeming_session_or_the_captured_clock()
     let result = client.redeem(&info("SHOW TIME ZONE")).await;
     assert_eq!(result[0].column(0).as_string::<i32>().value(0), "Europe/Paris");
 
-    for sql in ["SET application_name = 'changed'", "INSERT INTO docs (_id) VALUES (1)", "SHOW rtdb_source_barrier"] {
+    for sql in ["SET application_name = 'changed'", "INSERT INTO docs (_id) VALUES (1)"] {
         let ticket = info(sql).endpoint.pop().unwrap().ticket.unwrap();
         let error = client.client.do_get(client.request(ticket)).await.unwrap_err();
         assert_eq!((error.code(), error.message()), (tonic::Code::InvalidArgument, "invalid ticket"));

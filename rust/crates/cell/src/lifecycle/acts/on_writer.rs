@@ -1,11 +1,9 @@
-//! The acts a database's own writer runs (Pass C §3.2, §3.3): a history-window or census-register edit, a source
-//! binding and its removal, and the restore points read on the writer.
+//! The acts a database's own writer runs (Pass C §3.2, §3.3): a history-window or census-register edit, and the restore points read on the writer.
 //!
 //! Each runs under the database's single turn. A database this node serves runs the act on its serving writer and
 //! stays served: the writer reports at commit. A parked one is seated for the act (the wake's seal and seat
 //! report), and parked again through the park plan right after it, so the park's cover and exact report carry
-//! whatever the act changed, such as the watch of a source bound while parked. A transient seat runs no serving
-//! region, so no source supervisor runs while the park's cover is written.
+//! whatever the act changed. A transient seat has no attached serving region.
 
 use std::future::Future;
 use std::time::Duration;
@@ -14,7 +12,7 @@ use rtdb_format::census::CensusRegister;
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{BindSource, LifecycleActs, SealOutcome, WriterSeat};
+use super::{LifecycleActs, SealOutcome, WriterSeat};
 use crate::decide::Outcome;
 use crate::lifecycle::restore_points::RestorePoints;
 use crate::lifecycle::shard_topology::ShardSplit;
@@ -116,18 +114,6 @@ impl LifecycleActs {
             marker_position: restored.marker.map_or(restored.restored.at, |marker| marker.0),
             receipt: Some(Box::new(receipt)),
         }
-    }
-
-    /// Binds `db`'s external source: the writer's own `BindSource`, answering the position that bound it.
-    pub async fn bind_source(&self, db: Db, bind: BindSource) -> Result<LifecycleOutcome> {
-        let bound_at = self.on_writer(db, |seat| self.heads.bind_source(db, bind, seat)).await?;
-        Ok(LifecycleOutcome::SourceBound { database: db, bound_at })
-    }
-
-    /// Stops `db`'s external source: the writer's own `UnbindSource`.
-    pub async fn unbind_source(&self, db: Db, retry_key: Vec<u8>) -> Result<LifecycleOutcome> {
-        self.on_writer(db, |_| self.heads.unbind_source(db, retry_key)).await?;
-        Ok(LifecycleOutcome::SourceUnbound { database: db })
     }
 
     /// `db`'s readable floor and restorable range: the range needs the folded head and its batch times, which

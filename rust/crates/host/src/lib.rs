@@ -63,4 +63,4 @@ pub mod node_assembly;
 mod resources;
 pub use runtime::{ServerDriver, ServerHandle, ListenerAddresses, PlacedOptions};
 #[cfg(feature = "multi")]
-pub use resources::{KeyHomeMedia, SourceDues, default_source_kinds, source_kinds};
+pub use resources::KeyHomeMedia;

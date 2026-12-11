@@ -134,7 +134,7 @@ A node also takes its cell limits, its zone (`--zone`), a cache directory, the p
 `--history-window SECONDS` (7 days by default, at most 35) is the history window a create or fork uses when its request names none, and `--fork-depth N` (`D_fork`, 8 by default) bounds a fork's lineage depth.
 The node's own pgwire and Flight listeners bind loopback; clients reach them through `rtdb ingress`, a layer-4 splice that reads the TLS SNI and never terminates TLS, and the node's client port, where the node terminates client TLS.
 pgwire clients connect with direct TLS (`sslnegotiation=direct`).
-Bind external sources through the link:../../dev/doc/multi-external-sources.md[lifecycle API].
+Bijection connectors own foreign ingestion, including CDC through `sql@1 changes`.
 The Multi configuration accepts no standalone primary log, storage, catalog skips or Default serving and erasure settings.
 The image's entry point, `rtdb-entrypoint`, runs `rtdb` with its arguments.
 For `node` and `worker` it first writes the secrets that ECS injects as environment variables to files in a private temporary directory and passes them as flags: `RTDB_TRUST` as `--trust`, and `RTDB_CERTIFICATE` with the base64-encoded `RTDB_PRIVATE_KEY` as `--certificate` and `--private-key`.

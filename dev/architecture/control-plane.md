@@ -319,8 +319,7 @@ Ingress follows one definite placement redirect.
 The hosted wake takes a hold on the serving seat before admission returns and transfers it to the operation.
 The shard front acquires the hold through the node's demand wake when home is parked and admits the peer only after the writer opens the endpoint.
 An admitted shard connection retains the hold until it ends.
-The final release makes a writer with no running source eligible to park immediately.
-A writer supervising an external source still observes the source quiet policy.
+The final release makes a writer eligible to park immediately.
 When an append leaves a serving writer needing reseal, the operation's release makes its writer tick due immediately even while other operations retain the seat.
 The tick uses the existing lifecycle roll and settles the reseal before an idle park.
 

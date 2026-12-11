@@ -1,7 +1,7 @@
 //! The database generation produced by folding owner records in one history entry.
 //!
 //! The registers the head folds live beside it: the index registers (lineage, definitions, schema, erasure) and the
-//! host registers (source, shard placement).
+//! host registers (census and shard placement).
 
 mod address_history;
 mod clearance;
@@ -29,7 +29,6 @@ mod schema;
 mod scoped_hold;
 mod shard_placement;
 mod snapshots;
-mod source;
 mod staging;
 mod text_epochs;
 mod text_sample;
@@ -38,7 +37,6 @@ mod unit_scope;
 pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};
 pub use retention::RaisedFloor;
 pub use erasure::{KeptCarries, MaskedGroup, MaskedRow, SettledEvents};
-pub use source::Source;
 pub use staging::{StagedFoldSet, StagedUnchangedPrefix, StagingAbandonReceipt, StagingPageReader, StagingPartRef, StagingRoot, StagingRootEdit, unit_custody_key};
 pub use text_epochs::{
     CorrectionKey, InheritedEraseMarks, InheritedTextErase, MaskedTextSubjects, MovedTextCorrections, TextSeat, masked_text_subjects, record_masked_text_subjects,
@@ -707,9 +705,8 @@ fn snapshot<T: Schema>(snapshots: &Entry) -> Result<T> {
     snapshots.decode_section()?.ok_or_else(|| invalid(format!("The {} snapshot is absent", T::NAME)))
 }
 
-/// The host-root tuple of control registers folded outside [`IndexHead`] (Pass B §3.4, TB-30): the source (pass F),
-/// the census (pass D) and the SHARD-v1 placement map.
-pub type HostRegisters = (Source, CensusHostRegister, ShardPlacement);
+/// The host-root tuple of control registers folded outside [`IndexHead`] (Pass B §3.4, TB-30): the census (pass D) and the SHARD-v1 placement map.
+pub type HostRegisters = (CensusHostRegister, ShardPlacement);
 
 /// The full folded head generation of a database (Pass B §3.4, TB-30).
 pub type DbHead = Head<HostRegisters>;
@@ -750,19 +747,17 @@ impl Head<HostRegisters> {
         Ok(head)
     }
 
-    pub fn source(&self) -> &Source { &self.rest.0 }
-
-    pub fn census(&self) -> &CensusHostRegister { &self.rest.1 }
+    pub fn census(&self) -> &CensusHostRegister { &self.rest.0 }
 
     /// The SHARD-v1 placement map, absent in a database of one shard.
-    pub fn shard_placement(&self) -> &ShardPlacement { &self.rest.2 }
+    pub fn shard_placement(&self) -> &ShardPlacement { &self.rest.1 }
 
     /// This head under `placement`, the map of the database it is an owner of as some other durable head holds it: a transient
     /// seat of a lost home's survivor replays its stream to the successor's cut under the map of home's durable checkpoint, every
     /// `Place` at or below the cut folded, since the global records below that checkpoint are not read back (SHARD-v2 R60 §2 H2).
     pub fn with_shard_placement(&self, placement: ShardPlacement) -> Self {
         let mut next = self.clone();
-        next.rest.2 = placement;
+        next.rest.1 = placement;
         next
     }
 
@@ -797,18 +792,18 @@ impl Head<HostRegisters> {
         let mut next = self.clone();
         // R79 §3.1: home's owner row names the database itself, which the head knows and the map learns at a `Place`.
         let placement = if matches!(record, ShardRecord::Place { .. }) {
-            self.rest.2.with_home_database(self.index.cut.basis.database_id())
+            self.rest.1.with_home_database(self.index.cut.basis.database_id())
         } else {
-            self.rest.2.clone()
+            self.rest.1.clone()
         };
-        next.rest.2 = placement.fold_record(record, version)?;
+        next.rest.1 = placement.fold_record(record, version)?;
         Ok(next)
     }
 
     /// Folds a prepared home's Control frame at its position in the physical log prefix.
     pub fn fold_shard_control(&self, record: &ShardRecord, version: u64) -> Result<Self> {
         let mut next = self.clone();
-        next.rest.2 = self.rest.2.fold_control_frame(record, version)?;
+        next.rest.1 = self.rest.1.fold_control_frame(record, version)?;
         Ok(next)
     }
 
@@ -817,7 +812,7 @@ impl Head<HostRegisters> {
     /// its records one by one. A database never placed is unchanged.
     pub fn fence_reservations(&self, marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
         let mut next = self.clone();
-        next.rest.2 = self.rest.2.restore_reservations(marker, cap, cap_time);
+        next.rest.1 = self.rest.1.restore_reservations(marker, cap, cap_time);
         next
     }
 
@@ -825,7 +820,7 @@ impl Head<HostRegisters> {
     /// global record (SHARD-v2 A13). The head's cut and every other register stay.
     pub fn close_units(&self, digests: &[[u8; 32]], version: u64) -> Self {
         let mut next = self.clone();
-        next.rest.2 = self.rest.2.close_units(digests, version);
+        next.rest.1 = self.rest.1.close_units(digests, version);
         for unit in digests {
             next.total_clearance_mut().close_unit(unit).expect("a closure removes an existing clearance contribution");
         }
@@ -836,7 +831,7 @@ impl Head<HostRegisters> {
     /// head's cut and every other register stay; a refusal leaves this head standing.
     pub fn fold_anchor(&self, unit: &rtdb_value::unit_digest::UnitAnchorKey, change: &AnchorChange) -> Result<Self> {
         let mut next = self.clone();
-        next.rest.2 = self.rest.2.fold_anchor(unit, change)?;
+        next.rest.1 = self.rest.1.fold_anchor(unit, change)?;
         Ok(next)
     }
 
@@ -844,14 +839,14 @@ impl Head<HostRegisters> {
     /// an install restores into the head its placement snapshot gives, since the snapshot carries no anchor.
     pub(crate) fn with_anchors(&self, rows: std::collections::BTreeMap<rtdb_value::unit_digest::UnitAnchorKey, UnitAnchor>) -> Self {
         let mut next = self.clone();
-        next.rest.2 = self.rest.2.with_anchors(rows);
+        next.rest.1 = self.rest.1.with_anchors(rows);
         next
     }
 
     /// Folds the marker `(unit, place)` of a write of this owner (SHARD-v2 §5.1 K3).
     pub fn fold_marker(&self, unit: &[u8; 32], place: rtdb_value::id::Place) -> Self {
         let mut next = self.clone();
-        next.rest.2 = self.rest.2.fold_marker(unit, place);
+        next.rest.1 = self.rest.1.fold_marker(unit, place);
         next
     }
 
@@ -859,7 +854,7 @@ impl Head<HostRegisters> {
     /// it met, and the giver's closures.
     pub fn with_carried_scopes(&self, carried: &CarriedScopes) -> Self {
         let mut next = self.clone();
-        next.rest.2 = self.rest.2.with_carried_scopes(carried);
+        next.rest.1 = self.rest.1.with_carried_scopes(carried);
         next
     }
 
@@ -895,7 +890,7 @@ impl Head<HostRegisters> {
         // R79 §3.1: the Mark fold's trail and owner segment index are pruned at the history floor home's log raises, so every
         // replay of that log prunes alike (CR6). A database never placed holds no fold, and keeps its bytes.
         if let Some(floor) = floor {
-            next.rest.2 = next.rest.2.prune_mark_fold(floor);
+            next.rest.1 = next.rest.1.prune_mark_fold(floor);
         }
         Ok(next)
     }
@@ -1234,9 +1229,9 @@ mod tests {
         let folded = initial.fold(Cut::new([1; 16], 1), None, None, &entry, &inventory).unwrap();
         assert_eq!(folded.index().history_window(), std::time::Duration::from_micros(120_000_000));
         assert_eq!(folded.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: 4, root: [9; 32] }));
-        assert_eq!(folded.rest().1.register(), &edit.declaration);
-        assert_eq!(folded.rest().1.register_at(0), &rtdb_format::census::CensusRegister::ungrouped());
-        assert_eq!(folded.rest().1.persisted(), census.entries.as_slice());
+        assert_eq!(folded.rest().0.register(), &edit.declaration);
+        assert_eq!(folded.rest().0.register_at(0), &rtdb_format::census::CensusRegister::ungrouped());
+        assert_eq!(folded.rest().0.persisted(), census.entries.as_slice());
         assert_eq!(folded.snapshots().unwrap_err().code.name, "rtdb.census/register-mismatch", "a head awaiting its census recount is not snapshotted");
         let stale = crate::census::CensusFold::empty(rtdb_format::census::CensusRegister::ungrouped());
         assert_eq!(folded.clone().with_live(stale).unwrap_err().code.name, "rtdb.census/register-mismatch");
@@ -1366,7 +1361,7 @@ mod tests {
         let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
         let snapshots = head.snapshots().unwrap();
         assert!(snapshots.section(ShardPlacement::NAME).is_none(), "an empty ordering register records no placement snapshot");
-        assert!(DbHead::restore(&snapshots, &inventory).unwrap().rest().2.is_absent());
+        assert!(DbHead::restore(&snapshots, &inventory).unwrap().rest().1.is_absent());
         let recorded_absent = Entry::new(snapshots.sections().iter().cloned()
             .chain([Framed::encode(&ShardPlacement::default()).unwrap().into_untyped()]).collect()).unwrap();
         assert_eq!(DbHead::restore(&recorded_absent, &inventory).unwrap_err().code.name, "rtdb.history/absent-snapshot");
@@ -1433,37 +1428,16 @@ mod tests {
             places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }], shard: ShardId(1), epoch: 1, seat: None,
         });
         let placed = head.fold_frame(Cut::new([1; 16], 1), None, None, &Entry::default(), &place, &inventory).unwrap();
-        assert_eq!(placed.rest().2.version(), 1);
-        assert_eq!(placed.rest().2.owner(rtdb_value::cell::Cell::in_place(rtdb_value::id::Place::At([0x50, 0, 0, 0]), 9)).shard, ShardId(1));
+        assert_eq!(placed.rest().1.version(), 1);
+        assert_eq!(placed.rest().1.owner(rtdb_value::cell::Cell::in_place(rtdb_value::id::Place::At([0x50, 0, 0, 0]), 9)).shard, ShardId(1));
         let beacon = placed.fold_frame(Cut::new([1; 16], 2), None, None, &Entry::default(), &Record::Beacon, &inventory).unwrap();
-        assert_eq!(beacon.rest().2, placed.rest().2);
+        assert_eq!(beacon.rest().1, placed.rest().1);
         let restored = DbHead::restore(&beacon.snapshots().unwrap(), &inventory).unwrap();
         assert_eq!(restored.rest(), beacon.rest());
         let stale = Record::Shard(ShardRecord::Place { places: vec![], shard: ShardId(1), epoch: 0, seat: None });
         assert_eq!(beacon.fold_frame(Cut::new([1; 16], 3), None, None, &Entry::default(), &stale, &inventory).unwrap_err().code.name,
             PLACEMENT_INVALID);
         assert_eq!(beacon.index().cut().basis, Cut::new([1; 16], 2), "a refused frame leaves the head standing");
-    }
-
-    #[test]
-    fn a_restore_entry_s_rewind_section_rewinds_the_host_source_register() {
-        use rtdb_source_state::register::SourceSection;
-        let inventory = crate::catalog::roots::host_inventory();
-        let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, HostRegisters::default()).unwrap()
-            .fold(Cut::new([1; 16], 9), Some(Timestamp(900)), None, &Entry::default(), &inventory).unwrap();
-        let entry = Entry::new(vec![
-            Framed::encode(&Restored {
-                cap: 300, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Lsn(9), root: [9; 32],
-                kept: None, scope_change: None, previous_marker: None,
-            }).unwrap().into_untyped(),
-            Framed::encode(&SourceSection::Rewind).unwrap().into_untyped(),
-        ]).unwrap();
-        let restored = head.fold(Cut::new([1; 16], 10), None, None, &entry, &inventory).unwrap();
-        let expected = head.rest().0.register.apply_section(&SourceSection::Rewind, rtdb_source_state::register::SourceFoldContext {
-            database_id: [1; 16], record_position: 10,
-        }).unwrap();
-        assert_eq!(restored.rest().0.register, expected);
-        assert_eq!(restored.index().restores().len(), 1);
     }
 
     #[test]

@@ -263,8 +263,6 @@ pub struct FoldImage {
     pub history_floor: u64,
     /// The system time of the last source batch folded.
     pub t_through: i64,
-    /// The high-water coordinate `(t, ord)` of each external intake source, by its id.
-    pub external_intake: BTreeMap<String, (i64, u64)>,
     /// The history floor folded from the roots published before this image, in microseconds; `None` before any.
     /// See [`FoldImage::read_floor`].
     #[serde(default)]
@@ -311,12 +309,10 @@ impl FoldImage {
         self.readable_from = Some(self.readable_from.map_or(time.0, |previous| previous.max(time.0)));
     }
 
-    /// The intake high-water marks: the source's at `(t_through, intake_hw)`, then each external source's.
+    /// The database log intake watermark at `(t_through, intake_hw)`.
     pub fn intake(&self) -> Watermarks {
-        let source = (Src::Source, Coord { t: Timestamp(self.t_through), ord: self.intake_hw });
-        let external = self.external_intake.iter()
-            .map(|(id, (t, ord))| (Src::External(id.clone()), Coord { t: Timestamp(*t), ord: *ord }));
-        Watermarks::from_checkpoint(std::iter::once(source).chain(external).collect())
+        let coordinate = Coord { t: Timestamp(self.t_through), ord: self.intake_hw };
+        Watermarks::from_checkpoint(BTreeMap::from([(Src::Source, coordinate)]))
     }
 }
 
@@ -2332,7 +2328,7 @@ mod tests {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
         let meta = DbHead::genesis([1; 16]);
-        let fold = FoldImage { intake_hw: 2, history_floor: 0, t_through: 5, external_intake: BTreeMap::from([("pg".into(), (4, 2))]),
+        let fold = FoldImage { intake_hw: 2, history_floor: 0, t_through: 5,
             readable_from: Some(4), ..FoldImage::default() };
         let first = empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(1) }).unwrap()
             .step(Version(2), &flush(0, 1, 100)).unwrap()

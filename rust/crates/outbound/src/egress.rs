@@ -7,7 +7,6 @@ use url::Url;
 /// Scheme of an admitted outbound destination.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DestinationScheme {
-    Tcp,
     Http,
     Https,
 }
@@ -39,9 +38,7 @@ impl HostRule {
     }
 }
 
-/// Node-level egress policy supplied by the root (Pass F §3.4, M22, I10-13).
-/// Governs Postgres hosts, Kafka brokers (including Metadata-advertised ones), schema registries,
-/// and OAuth token endpoints.
+/// Admission policy for outbound HTTP and HTTPS destinations.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EgressPolicy {
@@ -53,7 +50,7 @@ pub struct EgressPolicy {
     pub allow_loopback: bool,
     /// Whether RFC-1918 / RFC-4193 private addresses may be contacted (false by default).
     pub allow_private: bool,
-    /// Whether plaintext HTTP / unencrypted TCP is permitted by node policy (false by default).
+    /// Whether plaintext HTTP is permitted by node policy (false by default).
     pub allow_plaintext: bool,
 }
 
@@ -85,24 +82,7 @@ impl EgressPolicy {
         }
     }
 
-    /// Admits a TCP destination `(host, port)` (Postgres host or Kafka broker, including
-    /// Metadata-advertised broker endpoints) against this policy.
-    pub fn admit_tcp(&self, host: &str, port: u16, plaintext: bool) -> Result<Destination> {
-        if plaintext && !self.allow_plaintext {
-            return Err(egress_denied(format!(
-                "Plaintext outbound connection to {host}:{port} is forbidden by egress policy"
-            )));
-        }
-        self.check_host_and_port(host, port)?;
-        Ok(Destination {
-            scheme: DestinationScheme::Tcp,
-            host: host.to_owned(),
-            port,
-            path_and_query: None,
-        })
-    }
-
-    /// Admits an HTTP or HTTPS URL (Schema Registry or OAuth token endpoint) against this policy.
+    /// Admits an HTTP or HTTPS URL against this policy.
     pub fn admit_url(&self, raw: &str) -> Result<Destination> {
         let destination = Destination::parse_http(raw)?;
         self.check_destination(&destination)?;
@@ -218,7 +198,7 @@ pub(crate) fn egress_denied(message: impl Into<String>) -> Anomaly {
 }
 
 /// An admitted outbound destination (Pass F M22).
-/// Constructible ONLY through [`EgressPolicy::admit_tcp`] or [`EgressPolicy::admit_url`].
+/// Constructible ONLY through [`EgressPolicy::admit_url`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Destination {
     pub(crate) scheme: DestinationScheme,
@@ -294,7 +274,7 @@ mod tests {
     #[test]
     fn default_egress_policy_denies_all_and_blocks_metadata_and_loopback() {
         let deny = EgressPolicy::default();
-        assert_eq!(deny.admit_tcp("db.example.com", 5432, false).unwrap_err().code.name, "rtdb/outbound-egress");
+        assert_eq!(deny.admit_url("https://db.example.com:5432").unwrap_err().code.name, "rtdb/outbound-egress");
 
         let broad = EgressPolicy {
             allowed_hosts: vec![HostRule::Any],
@@ -303,8 +283,8 @@ mod tests {
             allow_private: false,
             allow_plaintext: false,
         };
-        assert!(broad.admit_tcp("db.example.com", 5432, false).is_ok());
-        assert_eq!(broad.admit_tcp("db.example.com", 5432, true).unwrap_err().code.name, "rtdb/outbound-egress");
+        assert!(broad.admit_url("https://db.example.com:5432").is_ok());
+        assert_eq!(broad.admit_url("http://db.example.com:5432").unwrap_err().code.name, "rtdb/outbound-egress");
         assert_eq!(broad.admit_url("https://169.254.169.254/latest").unwrap_err().code.name, "rtdb/outbound-egress");
         assert_eq!(broad.admit_url("https://127.0.0.1/token").unwrap_err().code.name, "rtdb/outbound-egress");
         assert_eq!(broad.admit_url("https://10.0.0.5/token").unwrap_err().code.name, "rtdb/outbound-egress");

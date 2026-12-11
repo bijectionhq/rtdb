@@ -234,7 +234,3 @@ pub const IDEMPOTENCY_CONFLICT: Code = Code::new(
     "rtdb/idempotency-conflict",
     Kind::Conflict(ConflictKind::Conflict),
 );
-pub const SOURCE_BARRIER_IN_TRANSACTION: Code = Code::new(
-    "rtdb/source-barrier-in-transaction",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);

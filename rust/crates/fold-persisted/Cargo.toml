@@ -28,7 +28,6 @@ arrow-schema.workspace = true
 arrow-array.workspace = true
 rtdb-format.workspace = true
 rtdb-history.workspace = true
-rtdb-source-state.workspace = true
 rtdb-columnar.workspace = true
 parking_lot.workspace = true
 async-trait.workspace = true

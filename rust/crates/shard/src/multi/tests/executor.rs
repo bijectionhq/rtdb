@@ -1014,7 +1014,7 @@ pub(super) async fn ledger_erases(
     ledger.write(store.as_ref(), OwedEntry {
         position: 4, t_e: Timestamp(40), erase_by: Timestamp(80), erased: &[], versions: &[], units: &digests,
         anchors: units.iter().filter_map(|unit| rtdb_value::unit_digest::UnitAnchorKey::of(unit).ok()).collect(), resolves: &[], scope: vec![root], shards: Vec::new(),
-        source_cursor: None, inflight: rtdb_fold_core::erasure::EraseInflight::default(),
+        inflight: rtdb_fold_core::erasure::EraseInflight::default(),
     }).await.unwrap();
     ledger.publish_and_mark(4).await.unwrap();
 }

@@ -412,7 +412,7 @@ impl SpeculativeHead {
     ) -> Result<(HeadState, BTreeSet<ReadKey>)> {
         let head = match request {
             Request::Write(write) => self.read_head(write)?,
-            Request::Source(_) | Request::Resolve(_) | Request::Router(_) | Request::RouterCalibration(_) | Request::Anchors(_) => self.speculative()?,
+            Request::Resolve(_) | Request::Router(_) | Request::RouterCalibration(_) | Request::Anchors(_) => self.speculative()?,
             Request::Publication(_) => self.durable_read()?,
         };
         let keys = dispatch_read_keys(&head, request, authority)?;
@@ -467,7 +467,6 @@ impl SpeculativeHead {
                 let namespace = context.write.authority.map(|authority| authority.receipt_namespace);
                 TxKey { namespace: write.receipt_namespace(namespace), key: write.key.clone() }
             }
-            Request::Source(step) => step.retry()?.key().clone(),
             Request::Resolve(resolution) => resolution.retry().0,
             Request::Router(router) => router.retry()?,
             Request::RouterCalibration(router) => router.retry()?,
@@ -666,7 +665,7 @@ mod tests {
     use rtdb_fold_persisted::catalog::PageCache;
     use rtdb_tx::{
         decide::WriteContext,
-        request::{PublicationRequest, SourceStep},
+        request::PublicationRequest,
         transact::{CatalogEffect, Declaration, Effects, RowEffect, Window},
         transaction_api::TIMED_TRANSACT,
     };
@@ -877,63 +876,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn decide_kernel_stages_source_and_a_write_and_evaluates_publication() {
+    async fn decide_kernel_stages_a_write_and_evaluates_publication() {
         use {rtdb_value::object::ObjectName, rtdb_fold_persisted::catalog::publish::Publication};
         use rtdb_fold_core::erasure::LedgerMark;
         use rtdb_fold_persisted::catalog::PublishRecord;
-        use rtdb_source_state::{
-            CredentialRef, DecodeEnvironment, MapperSpec, RefusalPolicy, kind::SourceKindId,
-        };
         use rtdb_value::coord::Lsn;
 
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let mut head_state = speculative(&store);
-        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(
-            Arc::clone(&store),
-            1 << 20,
-            rtdb_effects::system::monotonic(),
-        ));
-        let budget = MemoryBudget::new(1 << 20);
-
-        let source_req = Request::Source(SourceStep::Bind {
-            retry_key: vec![1; 16],
-            owner: [1; 16],
-            kind: SourceKindId::Kafka,
-            settings: vec![1, 2],
-            credential: CredentialRef::new("source-cred").unwrap(),
-            decode_env: DecodeEnvironment::default(),
-            mapper: MapperSpec::mirror(Vec::new()),
-            refusal_policy: RefusalPolicy::Halt,
-            cursor: None,
-            frontier: None,
-            upstream: None,
-            from_start: false,
-        });
-        let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
-        let (head, keys) = head_state.read_keys_for(&source_req, None).unwrap();
-        let reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
-        let source_ctx = DecisionContext::for_kernel(Frame::at(Version(1)), Timestamp(1_000), Timestamp::MIN, &NoClaims);
-        assert!(matches!(
-            head_state.decide_kernel(&source_req, &reads, source_ctx).unwrap(),
-            SpeculationDecision::Append { position: 1, .. }
-        ));
-        head_state.acknowledge(1).unwrap();
-
         let declare = GuardedWrite {
             then: vec![CatalogEffect::Declare { table: TableRef::new("public", "docs"), change: Declaration::Erasable }].into(),
             ..delete(&[2; 16])
         };
         assert!(matches!(
-            decide_at(&mut head_state, &store, Frame::at(Version(2)), &declare).await.unwrap(),
-            Decision::Append { position: 2, .. }
+            decide_at(&mut head_state, &store, Frame::at(Version(1)), &declare).await.unwrap(),
+            Decision::Append { position: 1, .. }
         ));
-        head_state.acknowledge(2).unwrap();
+        head_state.acknowledge(1).unwrap();
 
         let input = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([3; 32]), seq: 0 };
         let record = PublishRecord::new(
             &Publication {
                 table_oid: 1,
-                base: Lsn(2),
+                base: Lsn(1),
                 inputs: vec![input],
                 horizon: None,
                 tail: None,
@@ -945,7 +910,7 @@ mod tests {
         )
         .unwrap();
         let pub_req = Request::Publication(PublicationRequest::new(record, LedgerMark::empty()));
-        let pub_ctx = DecisionContext::for_kernel(Frame::at(Version(3)), Timestamp::MIN, Timestamp::MIN, &NoClaims);
+        let pub_ctx = DecisionContext::for_kernel(Frame::at(Version(2)), Timestamp::MIN, Timestamp::MIN, &NoClaims);
         let pub_decision = head_state
             .decide_kernel(&pub_req, &ReadSet::empty(head_state.durable().cut()), pub_ctx)
             .unwrap();

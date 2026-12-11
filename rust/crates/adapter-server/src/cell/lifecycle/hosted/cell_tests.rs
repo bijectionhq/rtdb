@@ -184,7 +184,6 @@ async fn seal_terminal_split_preserves_ordered_child_digests_and_retain_for() {
                 proto::SplitChild { database_id: Bytes::copy_from_slice(c1.as_bytes()), filter_digest: Bytes::from(vec![1; 32]) },
                 proto::SplitChild { database_id: Bytes::copy_from_slice(c2.as_bytes()), filter_digest: Bytes::from(vec![2; 32]) },
             ],
-            source: None,
         })),
     };
     let decoded = DecodedSealTerminal::try_from(&req).unwrap();

@@ -490,7 +490,6 @@ impl Sharded {
             Framed::encode(&section)?.into_untyped(),
             Framed::encode(&CensusSnapshot { entries: census })?.into_untyped(),
             Framed::encode(&cause)?.into_untyped(),
-            Framed::encode(&rtdb_source_state::SourceSection::Rewind)?.into_untyped(),
         ])?;
         let mut writers: Vec<_> = std::mem::take(&mut self.writers).into_values().collect();
         let bound = crate::multi::fork::restore_with(&self.home, &mut writers, sections, |version| {

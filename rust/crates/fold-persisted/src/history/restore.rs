@@ -87,9 +87,8 @@ impl<K> Restore<K> {
 impl DbHead {
     /// This fold restored by `restore`, whose record lies above its head.
     /// Each register folds the restore on its own: the lineage records it and caps what it undid
-    /// ([`Lineage::restore`]), the definitions go back to those set through its version ([`Definitions::restore`]) and the
-    /// source rewinds. Every other register (retention, admitted schemas, erasure, placement and census) is monotone or
-    /// erasure state and keeps its value, so a revocation, a transfer or a condemned key after the restore stays in force.
+    /// ([`Lineage::restore`]), and the definitions go back to those set through its version ([`Definitions::restore`]).
+    /// The revocations, custody transfers and condemned keys recorded after the restored cut stay in force.
     pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
         let head = self.index.cut;
         let (cap, position, at) = (restore.cap, restore.position, restore.at);
@@ -108,10 +107,8 @@ impl DbHead {
         index.row_addresses.rewind(rtdb_value::coord::Version(position));
         index.staging = super::StagingRoot::EMPTY;
         index.fence_floors.0.reset_confirmations();
-        // The cursor is the head's, above the cap, so ingest waits to be bound again at an explicit cursor.
-        next.rest.0 = next.source().rewind(head.basis.database_id(), at)?;
         // SHARD-v2 R60 §3: a placed database's reservation book is fenced at the restore itself; at N = 1 nothing changes.
-        next.rest.2 = next.rest.2.restore_reservations(at, position, Some(cap.0));
+        next.rest.1 = next.rest.1.restore_reservations(at, position, Some(cap.0));
         Ok(next)
     }
 
@@ -120,7 +117,7 @@ impl DbHead {
     /// ([`rtdb_history::mark_fold::Incarnation::of_restored`]). A database never placed keeps no fold, and is unchanged.
     pub fn restored_at_position(&self, marker: u64, position: u64) -> Self {
         let mut next = self.clone();
-        next.rest.2 = next.rest.2.restored_at_position(marker, position);
+        next.rest.1 = next.rest.1.restored_at_position(marker, position);
         next
     }
 
@@ -147,7 +144,7 @@ impl DbHead {
         index.fence_floors.0.reset_confirmations();
         index.lineage.record_restore(restore);
         // Every owner's placement map folds home's restore fence as home's does (SHARD-v2 R60 §3).
-        restored.rest.2 = restored.rest.2.restore_reservations(at, position, Some(cap.0));
+        restored.rest.1 = restored.rest.1.restore_reservations(at, position, Some(cap.0));
         Ok(restored)
     }
 }
@@ -470,36 +467,6 @@ mod tests {
         assert_eq!(restored.lineage().feed_restore(1, 12), FeedRestore::Through(3), "a cursor below the cap pages through the cap");
         assert_eq!(restored.lineage().feed_restore(3, 12), FeedRestore::Marker(restored.lineage().restores()[0].mark()),
             "a cursor at the cap gets the marker, and resumes after the record without rebuilding");
-        Ok(())
-    }
-
-    #[test]
-    fn a_restore_stops_the_source_until_it_is_bound_again() -> Result<()> {
-        use rtdb_source_state::{
-            CredentialRef, Cursor, DecodeEnvironment, Frontier, LaneCursor, MapperSpec, Mark,
-            RefusalPolicy, SourceKindId, UpstreamId,
-        };
-        let upstream = UpstreamId::postgres("sys-1", "app")?;
-        let frontier = Frontier::postgres(upstream.clone(), 10)?;
-        let cursor = Cursor::single(upstream.clone(), LaneCursor::Through(Mark::stream(40)));
-        let bind = |cursor| rtdb_source_state::SourceSection::Bind {
-            kind: SourceKindId::Postgres,
-            settings: Vec::new(),
-            credential: CredentialRef::new("source-1").unwrap(),
-            decode_env: DecodeEnvironment::default(),
-            mapper: MapperSpec::mirror(vec![]),
-            refusal_policy: RefusalPolicy::Halt,
-            cursor: Some(cursor),
-            frontier: Some(frontier.clone()),
-            upstream: Some(upstream.clone()),
-            from_start: false,
-        };
-        let bound = at(9, 900).source_step(&bind(cursor.clone()))?;
-        let restored = bound.restored(restore(300))?;
-        assert!(restored.running_source().is_none(), "the cursor is the head's, above the cap");
-        assert_eq!(restored.source().cursor(), Some(&cursor));
-        let rebound = restored.source_step(&bind(Cursor::single(upstream.clone(), LaneCursor::Through(Mark::stream(12)))))?;
-        assert!(rebound.running_source().is_some());
         Ok(())
     }
 

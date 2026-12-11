@@ -18,7 +18,6 @@ A member awaiting its first checked root holds the family minimum, and a family 
 An in-progress disposal retains a separate family edge after unlink so it still constrains the floor until the disposal receipt lands.
 Collection judges the witness window, decision lease plus skew and recorded in-flight bound against the keepers' witnessed lower bound.
 It preserves the joined protection-generation floors when retiring exact-generation evidence.
-Source replay requiring a retired whole-subject mask refuses with `EraseRetired`.
 
 The `domainStorage.eraseRetirement` policy supplies `witnessWindow`, `decisionLease` and `skew` as ISO 8601 durations.
 Enable it only for a domain whose producers mint an unrepeatable incarnation and require a live-incarnation witness before using an existing unit.

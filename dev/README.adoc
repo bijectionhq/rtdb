@@ -26,7 +26,7 @@ cargo test --locked -p <crate> <test_filter>
 ```
 
 Whole-system and deterministic simulation tests run via `cargo test` in the host crate.
-The acceptance catalog lists SQL/XTQL, driver, bitemporal history, recovery and ingest cases.
+The acceptance catalog lists SQL/XTQL, driver, bitemporal history and recovery cases.
 Run an individual client driver against a reachable RTDB fixture with `rtdb-acceptance --run --case CASE_ID`.
 Use `rtdb-acceptance --list --tier client-drivers` to see driver cases.
 The workflow starts the Rust PostgreSQL fixture separately for each JavaScript, Python, .NET, Elixir, and Rust PostgreSQL driver case it selects.

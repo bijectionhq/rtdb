@@ -148,7 +148,7 @@ class ReleaseSelectionTests(unittest.TestCase):
 
     def test_multi_selection_rejects_features_for_other_crates(self):
         matrix = json.loads((HERE / "matrix.json").read_bytes())
-        matrix["features"].append("rtdb-server/all-backends")
+        matrix["features"].append("rtdb-ffi/cloudwatch")
         with self.assertRaisesRegex(ValueError, "feature selection is invalid"):
             selected_features(matrix, "linux/amd64")
 

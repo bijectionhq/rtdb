@@ -3821,7 +3821,6 @@ mod backstop;
 mod erasure;
 mod floor_raise;
 mod seated;
-mod source;
 mod suspension;
 
 /// `db_id`'s root objects, oldest first, with the published position and top digest each names.

@@ -98,9 +98,6 @@ pub struct NodeProcess {
     /// How many writes a single-owner writer can hold in a burst. Defaults to 64.
     #[serde(default)]
     pub burst_capacity: Option<usize>,
-    /// How long a running source may be quiet before its database parks. Zero disables source parking.
-    #[serde(default)]
-    pub source_park_after_secs: Option<u64>,
     #[serde(default)]
     pub member_ttl_secs: Option<u64>,
     #[serde(default)]
@@ -346,11 +343,6 @@ impl NodeProcess {
                 ..node_admission
             },
             member_ttl: self.member_ttl_secs.map_or(defaults.member_ttl, Duration::from_secs),
-            source_park_after: match self.source_park_after_secs {
-                Some(seconds) => Some(Duration::from_secs(seconds)).filter(|after| !after.is_zero()),
-                None if matches!(deployment, Deployment::Local(_)) => None,
-                None => defaults.source_park_after,
-            },
             drain_per_second: self.drain_per_second.unwrap_or(defaults.drain_per_second),
             collection_every: configuration.domain_storage.collection_interval,
             job_every: configuration.domain_storage.job_interval,

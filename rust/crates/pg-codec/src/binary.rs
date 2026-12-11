@@ -12,8 +12,6 @@ use crate::errors::{
 use crate::numeric::Numeric;
 use crate::output::write_bytes;
 
-mod column;
-pub use column::read_source_binary_column;
 
 pub(crate) const PG_EPOCH_MICROS: i64 = 946_684_800_000_000;
 pub(crate) const PG_EPOCH_DAYS: i32 = 10_957;

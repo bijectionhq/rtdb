@@ -26,13 +26,6 @@ impl KeySource for TokenKeySource {
     const DOMAIN: &'static str = "rtdb/keys/token/v1";
 }
 
-/// Domain-scoped named secrets stored in [`crate::secret_vault::SecretVault`].
-pub struct SecretVaultKey;
-
-impl KeySource for SecretVaultKey {
-    const DOMAIN: &'static str = "rtdb/keys/secret-vault/v1";
-}
-
 /// Per-page unit encryption keys derived from a publication keyring leaf.
 pub struct UnitPageKey;
 

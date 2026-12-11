@@ -466,23 +466,21 @@ fn an_out_of_range_listener_port_is_the_reference_illegal_argument() {
 #[test]
 fn default_erasure_reads_yaml_then_its_historical_environment_variables() {
     let off = decode("{}").unwrap().default_erasure;
-    assert_eq!((off.local, off.kafka), (false, false));
-    let on = decode("defaultLocalErasure: true\ndefaultKafkaErasure: true").unwrap().default_erasure;
-    assert_eq!((on.local, on.kafka), (true, true));
+    assert!(!off.local);
+    let on = decode("defaultLocalErasure: true").unwrap().default_erasure;
+    assert!(on.local);
     let environment = |name: &str| match name {
         "RTDB_DEFAULT_LOCAL_ERASURE" => Some("1".into()),
-        "RTDB_DEFAULT_KAFKA_ERASURE" => Some("0".into()),
         _ => None,
     };
     let from_environment = NodeConfiguration::from_yaml_with_environment("{}", &environment, false, std::time::UNIX_EPOCH).unwrap().default_erasure;
-    assert_eq!((from_environment.local, from_environment.kafka), (true, false));
+    assert!(from_environment.local);
     let overridden = NodeConfiguration::from_yaml_with_environment("defaultLocalErasure: false", &environment, false, std::time::UNIX_EPOCH).unwrap().default_erasure;
     assert!(!overridden.local);
     for value in ["true", "yes", " 1", "2"] {
         let environment = |name: &str| (name == "RTDB_DEFAULT_LOCAL_ERASURE").then(|| value.to_owned());
         assert_eq!(NodeConfiguration::from_yaml_with_environment("{}", &environment, false, std::time::UNIX_EPOCH).unwrap_err().code.name, "rtdb.host/invalid-node-config", "{value}");
     }
-    assert!(decode("defaultKafkaErasure: 1").is_err());
 }
 
 #[test]
@@ -567,24 +565,4 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
         Arc::new(NoErasureTime),
     ).err().unwrap();
     assert_eq!(refused.code, rtdb_host::errors::KEY_RETIREMENT_ROLE);
-}
-
-#[cfg(feature = "multi")]
-#[test]
-fn egress_admits_only_the_configured_destinations() {
-    let config = decode("egress:\n  allowedHosts: [pg.internal.example, .brokers.example]\n  allowedPorts: [5432, 9092]\nserver: null\nflightSql: null").unwrap();
-    assert!(config.egress.admit_tcp("pg.internal.example", 5432, false).is_ok());
-    assert!(config.egress.admit_tcp("b-1.brokers.example", 9092, false).is_ok());
-    assert_eq!(config.egress.admit_tcp("other.example", 5432, false).unwrap_err().code.name, "rtdb/outbound-egress");
-    assert_eq!(config.egress.admit_tcp("pg.internal.example", 6432, false).unwrap_err().code.name, "rtdb/outbound-egress");
-    assert_eq!(config.egress.admit_tcp("pg.internal.example", 5432, true).unwrap_err().code.name, "rtdb/outbound-egress", "plaintext stays refused unless configured");
-    assert_eq!(config.egress.admit_url("https://registry.example/schemas/ids/1").unwrap_err().code.name, "rtdb/outbound-egress");
-
-    let unconfigured = decode("server: null\nflightSql: null").unwrap();
-    assert_eq!(unconfigured.egress.admit_tcp("pg.internal.example", 5432, false).unwrap_err().code.name, "rtdb/outbound-egress", "no egress section denies every destination");
-
-    assert!(decode("egress: {allowedHosts: ['']}").is_err());
-    assert!(decode("egress: {allowedPorts: [0]}").is_err());
-    assert!(decode("egress: {allowedPorts: [65536]}").is_err());
-    assert!(decode("egress: {allowedHost: [pg.internal.example]}").is_err());
 }

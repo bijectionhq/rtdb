@@ -10,7 +10,7 @@ use rtdb_cell::registers::Registers;
 use rtdb_effects::{Effects, Monotonic, WallClock, WallTime, deadline_tick};
 use rtdb_host::KeyHomeMedia;
 use rtdb_host::providers::{
-    Certification, ControlProviders, DomainMedia, FollowerProviders, IngressHttp2, IngressProviders, Keys, NodeProviders, Observers,
+    Certification, ControlProviders, DomainMedia, FollowerProviders, IngressHttp2, IngressProviders, Keys, NodeProviders,
     OpenedObjects, Providers, StorageMedia, WorkerProviders,
 };
 use rtdb_identity::{Certificate, IdentityPort, NodeIdentity, NodeKey, Policy, PoolAddress, Renewal, Standing, Trust};
@@ -64,7 +64,6 @@ async fn node_providers(deployment: &Deployment, scale: Scale, effects: Effects)
     let domain = domain_media(deployment, &key_home, &identity.scope(), &effects).await?;
     let keeper_verifier = keepers::verifier(identity.trust());
     let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
-    let sources = rtdb_host::default_source_kinds();
     Ok(Providers::Node(NodeProviders {
         effects,
         identity,
@@ -75,8 +74,6 @@ async fn node_providers(deployment: &Deployment, scale: Scale, effects: Effects)
         segment_keys,
         domain,
         network,
-        sources,
-        observers: Observers::logged(),
     }))
 }
 
@@ -95,7 +92,6 @@ pub async fn worker_providers(deployment: &Deployment, effects: Effects) -> Resu
         registers,
         storage,
         network,
-        observers: Observers::logged(),
     }))
 }
 
@@ -129,7 +125,6 @@ pub async fn follower_providers(deployment: &Deployment, scale: Scale, effects: 
         segment_keys,
         storage,
         network,
-        observers: Observers::logged(),
     }))
 }
 
@@ -156,7 +151,6 @@ pub async fn ingress_providers(deployment: &Deployment, ingress: &crate::config:
         http2,
         registers,
         network,
-        observers: Observers::logged(),
     }))
 }
 
@@ -171,7 +165,6 @@ pub async fn control_providers(deployment: &Deployment, effects: Effects) -> Res
         certification,
         registers,
         network,
-        observers: Observers::logged(),
     }))
 }
 
@@ -311,7 +304,6 @@ pub async fn domain_media(
         },
         due_keys: key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
         session_state: key_home.session_state_keys(scope.cell.as_str(), scope.pool.as_str())?,
-        credentials: Arc::new(key_home.source_credentials()?),
     })
 }
 

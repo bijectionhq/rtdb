@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use rtdb_acceptance::{
-    AcceptanceTier, CaseInput, ServiceEndpoints, TestOutcome, bitemporal_history_cases, build_command, client_driver_cases, ingest_cases,
+    AcceptanceTier, CaseInput, ServiceEndpoints, TestOutcome, bitemporal_history_cases, build_command, client_driver_cases,
     recovery_lifecycle_cases, run_client, sql_xtql_cases,
 };
 
@@ -36,7 +36,6 @@ async fn main() -> ExitCode {
                     "client-drivers" => Some(AcceptanceTier::ClientDrivers),
                     "bitemporal-history" => Some(AcceptanceTier::BitemporalHistory),
                     "recovery-lifecycle" => Some(AcceptanceTier::RecoveryLifecycle),
-                    "ingest" => Some(AcceptanceTier::Ingest),
                     other => {
                         eprintln!("unknown tier '{other}'");
                         return ExitCode::FAILURE;
@@ -70,7 +69,6 @@ async fn main() -> ExitCode {
     cases.extend(client_driver_cases());
     cases.extend(bitemporal_history_cases());
     cases.extend(recovery_lifecycle_cases());
-    cases.extend(ingest_cases());
 
     if let Some(tier) = selected_tier {
         cases.retain(|c| c.tier == tier);

@@ -6,46 +6,6 @@ use rtdb_read_tiers::DiskCache;
 
 use crate::config::NodeConfiguration;
 
-/// Passive due adapter over the same source-kind registry the node uses for ingestion.
-#[cfg(feature = "multi")]
-pub struct SourceDues(pub Arc<rtdb_source::SourceKinds>);
-
-#[cfg(feature = "multi")]
-#[async_trait::async_trait]
-impl rtdb_cell::due_runner::SourceDuePort for SourceDues {
-    async fn probe_source(
-        &self,
-        demand: &rtdb_source_state::SourceDemand,
-    ) -> std::result::Result<rtdb_cell::due_runner::SourceProbeOutcome, rtdb_cell::due_runner::UpstreamOutage> {
-        use rtdb_cell::due_runner::{SourceProbeOutcome, UpstreamOutage};
-        use rtdb_source::ProbeOutcome;
-
-        match self.0.probe(demand).await {
-            Ok(ProbeOutcome::Pending) => Ok(SourceProbeOutcome::Pending),
-            Ok(ProbeOutcome::Quiet) => Ok(SourceProbeOutcome::Quiet),
-            Err(outage) => {
-                let evidence = rtdb_source_state::Evidence::from(outage);
-                Err(UpstreamOutage { site: evidence.site.to_string(), cause: evidence.detail.to_string() })
-            }
-        }
-    }
-
-    async fn release_lease(
-        &self,
-        pending: &rtdb_source_state::PendingRelease,
-    ) -> std::result::Result<rtdb_cell::due_runner::LeaseReleaseOutcome, String> {
-        use rtdb_cell::due_runner::LeaseReleaseOutcome;
-        use rtdb_source::LeaseReleaseOutcome as Released;
-
-        match self.0.release(pending).await {
-            Ok(Released::Released) => Ok(LeaseReleaseOutcome::Released),
-            Ok(Released::AlreadyGone) => Ok(LeaseReleaseOutcome::AlreadyGone),
-            Ok(Released::StillHeld(evidence)) => Ok(LeaseReleaseOutcome::StillHeld { detail: evidence.to_string() }),
-            Err(outage) => Err(outage.to_string()),
-        }
-    }
-}
-
 /// Opens the disk cache `config` names, with its metric registration; the caller closes the cache once its readers join.
 pub(crate) fn open_disk_cache(
     config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>, monotonic: Arc<dyn rtdb_effects::Monotonic>,
@@ -144,81 +104,13 @@ impl rtdb_observe::CatalogMetrics for DiskCacheMetrics {
     async fn sample_step(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> { self.rows(true) }
 }
 
-/// The external source adapters compiled into this binary.
-#[cfg(feature = "multi")]
-pub fn default_source_kinds() -> Vec<Arc<dyn rtdb_source::SourceKind>> {
-    // A node built without an adapter holds an empty registry: it refuses every bind as an uninstalled kind and marks
-    // an inherited binding Unrunnable(KindNotInstalled) with one incident (Pass F §1.2, M7).
-    #[allow(unused_mut)]
-    let mut kinds: Vec<Arc<dyn rtdb_source::SourceKind>> = Vec::new();
-    #[cfg(feature = "source-postgres")]
-    kinds.push(Arc::new(rtdb_source_postgres::PostgresSourceKind));
-    #[cfg(feature = "source-kafka")]
-    kinds.push(Arc::new(rtdb_source_kafka::KafkaSourceKind));
-    kinds
-}
-
-/// The external source runtime a Multi node installs, built as an immutable [`rtdb_source::SourceKinds`]
-/// registry over the storage domain's key-home secret vault and the node's configured `egress` policy, raising its
-/// incidents through the node's logged incident sink (Pass F §1.2, §1.4, §3.2, M1, M7).
-#[cfg(feature = "multi")]
-pub fn source_kinds(
-    credentials: &Arc<dyn rtdb_keys::secret_vault::SecretVault>,
-    effects: &rtdb_effects::Effects,
-    egress: rtdb_outbound::EgressPolicy,
-    network: Arc<dyn rtdb_net::Network>,
-) -> Arc<rtdb_source::SourceKinds> {
-    source_runtime_with(default_source_kinds(), credentials, effects, egress, network, logged_incidents())
-}
-
-/// Builds a [`rtdb_source::SourceKinds`] runtime from explicit source adapters and incident sink.
-#[cfg(feature = "multi")]
-pub(crate) fn source_runtime_with(
-    kinds: Vec<Arc<dyn rtdb_source::SourceKind>>,
-    credentials: &Arc<dyn rtdb_keys::secret_vault::SecretVault>,
-    effects: &rtdb_effects::Effects,
-    egress: rtdb_outbound::EgressPolicy,
-    network: Arc<dyn rtdb_net::Network>,
-    incidents: Arc<dyn rtdb_observe::IncidentSink>,
-) -> Arc<rtdb_source::SourceKinds> {
-    let registry = rtdb_source::SourceKinds::new(
-        kinds,
-        Arc::clone(effects.monotonic()),
-        Arc::clone(effects.wall()),
-        Arc::clone(effects.entropy()),
-        incidents,
-        Arc::new(rtdb_source::SecretVaultCredentials::new(Arc::clone(credentials))),
-        rtdb_outbound::External::new(Arc::new(egress), network),
-        Arc::new(rtdb_source::MapperRegistry::new(std::iter::empty())),
-        rtdb_source::SupervisionPolicy::default(),
-    );
-    Arc::new(registry)
-}
-
 #[cfg(feature = "multi")]
 pub(crate) fn reclaim_incidents(registry: &Registry) -> Result<Arc<dyn rtdb_observe::IncidentSink>> {
     registry.register_incidents(rtdb_erasure::incidents::METRICS.into_iter().chain(rtdb_writer::incidents::METRICS))
 }
 
-pub(crate) fn logged_incidents() -> Arc<dyn rtdb_observe::IncidentSink> {
-    Arc::new(LoggedIncidents)
-}
-
-/// The node's incident sink (Pass G incident port): each incident is logged through `tracing` at error level with its
-/// kind, code and database, which the node's log export carries to the operator.
-struct LoggedIncidents;
-
-impl rtdb_observe::IncidentSink for LoggedIncidents {
-    fn record(&self, incident: rtdb_observe::Incident) {
-        tracing::error!(
-            kind = incident.kind, code = incident.code, database = incident.database.as_deref().unwrap_or("-"),
-            "{}", incident.detail,
-        );
-    }
-}
-
 /// A storage domain's key home: its two key buckets and its KMS. Every key-home service of the domain (lineage keys,
-/// due signing keys, source credentials, segment keys) opens over the same media. `rtdb-deploy` opens a real key home;
+/// due signing keys, session-state keys, segment keys) opens over the same media. `rtdb-deploy` opens a real key home;
 /// memory media hold a memory one.
 #[cfg(feature = "multi")]
 #[derive(Clone)]
@@ -250,13 +142,6 @@ impl KeyHomeMedia {
             keyhome::KeyHome::open(self.domain.as_str(), Arc::clone(&self.primary), Arc::clone(&self.secondary))
                 .await.map(Arc::new).map_err(key_home_error)
         }).await.cloned()
-    }
-
-    /// The source credentials kept in this key home.
-    pub fn source_credentials(&self) -> Result<rtdb_keys::secret_vault::KeyHomeSecretVault> {
-        rtdb_keys::secret_vault::KeyHomeSecretVault::new(
-            self.domain.as_str(), Arc::clone(&self.primary), Arc::clone(&self.secondary), Arc::clone(&self.kms),
-        )
     }
 
     /// The due-ticket signing keys of `cell`'s `pool`, kept in this key home.

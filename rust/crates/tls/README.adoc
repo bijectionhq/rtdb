@@ -7,7 +7,7 @@
 The runtime reads key material as PEM only.
 `pem::identity` decodes a certificate chain, leaf first, and its unencrypted PKCS#8, PKCS#1 or SEC1 private key; malformed or absent material is refused `rtdb.tls/invalid-pem`.
 Whether the key matches the leaf is checked by the TLS configuration that installs the identity.
-JKS and PKCS#12 stores are never decoded at runtime: an operator converts them to PEM once, offline, using `rtdb-source-import keystore` (backed by `rtdb_source_import::java_keystore`).
+The TLS loader takes PEM certificates and private keys.
 
 == Path validation
 

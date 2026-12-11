@@ -440,14 +440,6 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
     }
 
-    struct NoopSources;
-    impl rtdb_tx::ingest::SourceRuntime for NoopSources {
-        fn validate(&self, _: rtdb_source_state::SourceKindId, _: &[u8], _: &rtdb_source_state::MapperSpec) -> Result<()> { Ok(()) }
-        fn start(&self, _: [u8; 16], _: rtdb_source_state::SourceBinding, _: Option<rtdb_source_state::Cursor>, _: Arc<dyn rtdb_tx::ingest::IngestPort>, _: tokio_util::sync::CancellationToken) -> rtdb_tx::ingest::SourceRunHandle {
-            unreachable!("test starts no source runtime")
-        }
-    }
-
     struct NoopEnds;
     #[async_trait::async_trait]
     impl ServingEnds for NoopEnds {
@@ -489,7 +481,6 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             databases: Arc::clone(&databases),
             registers: registers.clone(),
             residency: Arc::clone(&residency),
-            sources: Arc::new(NoopSources),
             ends: Arc::new(NoopEnds),
         }));
         let heads = PoolHeads::new(Cell::new("cell"), pool.clone(), own, logs.clone(), registers.control_records());

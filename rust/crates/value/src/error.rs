@@ -240,9 +240,6 @@ pub enum ConflictKind {
     ForkAttachSelected,
     /// The fork's disposition already discarded it.
     ForkDiscardSelected,
-    /// The source binding a batch or halt was prepared under is no longer the database's: the source was bound again,
-    /// or the database runs no source.
-    SourceStale,
     /// The census read fence advanced past a batch's commit time: the writer resolves the batch again.
     ReadFenceAdvanced,
     /// A derived publication was planned before an entry an erase ledger of its lineage chain now holds: it is planned
@@ -509,7 +506,6 @@ impl Kind {
                 | ConflictKind::ForkNeverAdmitted
                 | ConflictKind::ForkAttachSelected
                 | ConflictKind::ForkDiscardSelected
-                | ConflictKind::SourceStale
                 | ConflictKind::ReadFenceAdvanced
                 | ConflictKind::LedgerOvertaken
                 | ConflictKind::ClockRefused
@@ -687,7 +683,6 @@ impl Kind {
             Self::Conflict(ConflictKind::ForkNeverAdmitted) => "rtdb.error/conflict-fork-never-admitted",
             Self::Conflict(ConflictKind::ForkAttachSelected) => "rtdb.error/conflict-fork-attach-selected",
             Self::Conflict(ConflictKind::ForkDiscardSelected) => "rtdb.error/conflict-fork-discard-selected",
-            Self::Conflict(ConflictKind::SourceStale) => "rtdb.error/conflict-source-stale",
             Self::Conflict(ConflictKind::ReadFenceAdvanced) => "rtdb.error/conflict-read-fence-advanced",
             Self::Conflict(ConflictKind::LedgerOvertaken) => "rtdb.error/conflict-ledger-overtaken",
             Self::Conflict(ConflictKind::ClockRefused) => "rtdb.error/conflict-clock-refused",
@@ -1247,7 +1242,6 @@ mod tests {
             Kind::Conflict(ConflictKind::ForkNeverAdmitted),
             Kind::Conflict(ConflictKind::ForkAttachSelected),
             Kind::Conflict(ConflictKind::ForkDiscardSelected),
-            Kind::Conflict(ConflictKind::SourceStale),
             Kind::Unsupported(UnsupportedKind::BehindSchema),
         ];
         for leaf in leaves {

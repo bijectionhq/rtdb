@@ -16,8 +16,6 @@ pub enum AcceptanceTier {
     BitemporalHistory,
     /// Kill-and-restart recovery over `Deployment::Local` documents.
     RecoveryLifecycle,
-    /// Real Kafka and PostgreSQL ingest fixtures observed through RTDB queries.
-    Ingest,
 }
 
 impl fmt::Display for AcceptanceTier {
@@ -27,7 +25,6 @@ impl fmt::Display for AcceptanceTier {
             Self::ClientDrivers => f.write_str("client-drivers"),
             Self::BitemporalHistory => f.write_str("bitemporal-history"),
             Self::RecoveryLifecycle => f.write_str("recovery-lifecycle"),
-            Self::Ingest => f.write_str("ingest"),
         }
     }
 }
@@ -54,54 +51,6 @@ impl fmt::Display for ClientExecutor {
     }
 }
 
-/// External ingest system started alongside RTDB in the Ingest tier (Pass H D48).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum IngestSource {
-    Kafka,
-    Postgres,
-}
-
-/// Policy when a configured `Field` valid-from source is absent on an ingested document.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MissingFieldPolicy {
-    SourceTime,
-    Refuse,
-}
-
-/// Valid-time start selection for an ingest fixture case (Pass H D40, D48).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ValidFromSource {
-    /// Upstream commit time / Kafka record timestamp (`SourceTime`, the default).
-    SourceTime,
-    /// Read valid-from from a named field in the document.
-    Field {
-        name: String,
-        when_absent: MissingFieldPolicy,
-    },
-}
-
-/// Declarative description of an `IngestMapping` configuration exercised in the Ingest tier.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct IngestMappingSpec {
-    pub fixed_table: Option<String>,
-    pub id_field: Option<String>,
-    pub valid_from: ValidFromSource,
-    pub valid_to_field: Option<String>,
-    pub tombstone_delete: bool,
-}
-
-impl Default for IngestMappingSpec {
-    fn default() -> Self {
-        Self {
-            fixed_table: None,
-            id_field: None,
-            valid_from: ValidFromSource::SourceTime,
-            valid_to_field: None,
-            tombstone_delete: true,
-        }
-    }
-}
-
 /// Input driven against the single RTDB binary under test.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CaseInput {
@@ -122,12 +71,6 @@ pub enum CaseInput {
         pre_kill_writes: Vec<String>,
         post_restart_query: String,
     },
-    IngestScenario {
-        source: IngestSource,
-        mapping: IngestMappingSpec,
-        records: Vec<String>,
-        query: String,
-    },
 }
 
 /// RTDB-owned expected observation for one [`AcceptanceCase`].
@@ -136,7 +79,6 @@ pub enum ExpectedObservation {
     SltAllPass,
     ClientReportAllPass,
     QueryRows(Vec<Vec<String>>),
-    RefusalCode(String),
 }
 
 /// One executable RTDB acceptance case.

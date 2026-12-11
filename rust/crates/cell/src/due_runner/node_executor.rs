@@ -1,5 +1,5 @@
 //! Node-side [`DueExecutor`] bridging [`DueRunner`](super::DueRunner) to [`LifecycleActs`],
-//! [`PoolLog`], [`Registers`], Pass F's passive source probe/lease-release port, and node-level
+//! [`PoolLog`], [`Registers`], and node-level
 //! pool maintenance work (Pass C §1.5, §3.3, T11, T11a, T34, T39a, X7-r', X12, Amendment 7).
 
 use std::sync::Arc;
@@ -16,7 +16,7 @@ use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, NotFoundKind
 use uuid::Uuid;
 
 use super::{
-    DueExecutor, Disposal, FireOutcome, RegisterDisposal, HeadFireState, LeaseReleaseOutcome, SourceProbeOutcome, UpstreamOutage,
+    DueExecutor, Disposal, FireOutcome, RegisterDisposal, HeadFireState,
     row_deadlines,
 };
 use crate::agent::disposal::DisposalRunner;
@@ -24,7 +24,7 @@ use crate::databases::WriterDatabases;
 use rtdb_writer::reclaim::DomainReclaim as _;
 use rtdb_shard::WriterShards as _;
 use crate::decide::{Outcome, Place};
-use crate::due::{AfterErase, AppDue, DuePurpose, DueTarget, OwedAfterErase, OwedScope, PendingRelease, RowDeadlineDue, ScopeJobDue, SourceDemand};
+use crate::due::{AfterErase, AppDue, DuePurpose, DueTarget, OwedAfterErase, OwedScope, RowDeadlineDue, ScopeJobDue};
 use crate::due_queue::SegmentSubject;
 use crate::head_access::SlotHolders;
 use crate::lifecycle::acts::LifecycleActs;
@@ -33,50 +33,6 @@ use crate::registers::Registers;
 use crate::residency::TenancyState;
 use crate::standing::{Service, Standing, TerminalDecision};
 use rtdb_log::time::fresh_nonce;
-
-/// Passive source-kind probe and lease-release port injected by the process root (`rtdb-source`'s
-/// `SourceKinds` / `LeaseRelease`), keeping `rtdb-cell` decoupled from `rtdb-source` (Pass C §3.3,
-/// Pass F X7-r', X12'''').
-///
-/// Neither method reads a database head: `DueRunner` enforces the `End{Dropped}` head gate on
-/// `Release::AtEnd` before handing bare [`PendingRelease`] to `release_lease`, and probes read no
-/// head (X12).
-#[async_trait]
-pub trait SourceDuePort: Send + Sync {
-    async fn probe_source(
-        &self,
-        demand: &SourceDemand,
-    ) -> std::result::Result<SourceProbeOutcome, UpstreamOutage>;
-
-    async fn release_lease(
-        &self,
-        pending: &PendingRelease,
-    ) -> std::result::Result<LeaseReleaseOutcome, String>;
-}
-
-/// Passive [`SourceDuePort`] for nodes without any installed source kinds (Pass F M7 / X12'''').
-///
-/// Matches `SourceKinds`: an uninstalled kind answers `Pending` on probe so placement surfaces
-/// `KindNotInstalled`, and refuses lease release as unavailable so the item retries under backoff.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct NoSourceDuePort;
-
-#[async_trait]
-impl SourceDuePort for NoSourceDuePort {
-    async fn probe_source(
-        &self,
-        _demand: &SourceDemand,
-    ) -> std::result::Result<SourceProbeOutcome, UpstreamOutage> {
-        Ok(SourceProbeOutcome::Pending)
-    }
-
-    async fn release_lease(
-        &self,
-        pending: &PendingRelease,
-    ) -> std::result::Result<LeaseReleaseOutcome, String> {
-        Err(format!("No source kinds installed to release {} lease generation {}", pending.kind, pending.lease.generation))
-    }
-}
 
 /// The database whose head holds a row deadline's slot, resolved when the due fires (SHARD-v2 R4, R12).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -116,8 +72,6 @@ pub trait PoolDueWork: Send + Sync {
     /// The arming target is a hint, including a due armed when home held every place. A split, merge or seat
     /// transfer can change where that due's slot lives while the invitation remains home's.
     async fn deadline_holder(&self, home: Db, row: &RowDeadlineDue) -> Result<DeadlineHolder>;
-    /// Delivers successful source release evidence to an already seated writer.
-    async fn record_source_lease_release(&self, db: Db, generation: u64) -> Result<()>;
     /// Whether the follow-up `after` of an erase of `issuer` is still owed by its owner, read from the erase's ledger
     /// entry and progress records alone, waking no database (SHARD-v2 R52, R53): `false` once the owner's witness is
     /// recorded, so a due fired again does nothing. Refused retryably while the erase has not reached what it waits on.
@@ -535,13 +489,6 @@ fn router_retirement_pending() -> Anomaly {
 
 #[async_trait]
 impl PoolDueWork for NodePoolDueWork {
-    async fn record_source_lease_release(&self, db: Db, generation: u64) -> Result<()> {
-        let peers = self.family_peers.as_ref().ok_or_else(|| {
-            Anomaly::from_code(crate::errors::DUE_EXECUTOR, "No peer transport is installed for source lease settlement")
-        })?;
-        peers.record_source_lease_release(db, generation).await
-    }
-
     async fn erase(&self, db: Db) -> Result<()> {
         let time = KeeperTime::new(&self.log.database(db.0));
         self.databases.collection().run_erasures(self.databases.opener(), &time, db.0).await.map(drop)
@@ -819,7 +766,6 @@ pub struct NodeDueParts {
     pub acts: Arc<LifecycleActs>,
     pub registers: Registers,
     pub log: PoolLog,
-    pub sources: Arc<dyn SourceDuePort>,
     pub work: Arc<dyn PoolDueWork>,
     /// Where a claimed `register_disposal` invitation's registers are disposed: the control process
     /// ([`super::ControlRegisterDisposal`]), whose role holds the cell-scope deletes a node's does not.
@@ -833,7 +779,6 @@ pub struct NodeDueExecutor {
     acts: Arc<LifecycleActs>,
     registers: Registers,
     log: PoolLog,
-    sources: Arc<dyn SourceDuePort>,
     work: Arc<dyn PoolDueWork>,
     disposal: Arc<dyn RegisterDisposal>,
 }
@@ -846,7 +791,6 @@ impl NodeDueExecutor {
             acts: parts.acts,
             registers: parts.registers,
             log: parts.log,
-            sources: parts.sources,
             work: parts.work,
             disposal: parts.disposal,
         }
@@ -1009,26 +953,6 @@ impl DueExecutor for NodeDueExecutor {
         self.classify_head(db).await
     }
 
-    async fn wake_if_cold(&self, db: Db) -> Result<bool> {
-        let Some(view) = self.acts.heads().head_view(db).await? else {
-            return Ok(false);
-        };
-        let wakeable = matches!(
-            view.standing,
-            Standing::Live {
-                service: Service::Serving { .. } | Service::Resuming { .. },
-                quarantine: None,
-            }
-        );
-        if !wakeable {
-            return Ok(false);
-        }
-        if !matches!(self.acts.heads().locate(db).await?, Some((_, Place::Parked { .. }))) {
-            return Ok(false);
-        }
-        Ok(matches!(self.acts.wake(db, false, SeatKind::Serving).await?, Outcome::Writing { .. }))
-    }
-
     async fn park_if_idle(&self, db: Db) -> Result<()> {
         let _ = self.park_if_held(db).await?;
         Ok(())
@@ -1045,24 +969,6 @@ impl DueExecutor for NodeDueExecutor {
             let _ = self.acts.wake(db, false, SeatKind::Serving).await?;
         }
         Ok(())
-    }
-
-    async fn probe_source(
-        &self,
-        demand: &SourceDemand,
-    ) -> std::result::Result<SourceProbeOutcome, UpstreamOutage> {
-        self.sources.probe_source(demand).await
-    }
-
-    async fn release_lease(
-        &self,
-        pending: &PendingRelease,
-    ) -> std::result::Result<LeaseReleaseOutcome, String> {
-        self.sources.release_lease(pending).await
-    }
-
-    async fn record_source_lease_release(&self, db: Db, generation: u64) -> Result<()> {
-        self.work.record_source_lease_release(db, generation).await
     }
 
     async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()> {
@@ -1179,8 +1085,8 @@ impl DueExecutor for NodeDueExecutor {
                 HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
             },
             DuePurpose::App(app) => self.work.run_app_due(db, app).await,
-            DuePurpose::LeaseRelease(_) | DuePurpose::RowDeadline(_) | DuePurpose::Source(_) => {
-                Err(Anomaly::from_code(crate::errors::DUE_EXECUTOR, "LeaseRelease, RowDeadline, and Source purposes are dispatched directly by DueRunner"))
+            DuePurpose::RowDeadline(_) => {
+                Err(Anomaly::from_code(crate::errors::DUE_EXECUTOR, "Row deadlines are dispatched directly by DueRunner"))
             }
         }
     }

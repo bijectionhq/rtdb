@@ -129,7 +129,6 @@ impl LifecycleApi {
             planned,
             class: DatabaseClass::Data,
             census: rtdb_format::census::CensusRegister::ungrouped(),
-            source: None,
         };
         match self.desk.admit(caller, &key, now, req).await {
             Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
@@ -295,28 +294,6 @@ impl LifecycleApi {
                     keep_as,
                     history_window: None,
                 };
-                match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
-                    Err(error) => Err(refusal(&error)),
-                }
-            }
-            Request::BindSource(req) => {
-                let db = req.database;
-                let name = self.resolve_name_for_db(db).await.map_err(|e| refusal(&e))?;
-                let (now, key) = self.receipt_key(caller, &req.retry_key);
-                let cell_req = LifecycleRequest::BindSource {
-                    name, pool: self.pool.clone(), db, source: req.source, cursor: req.cursor,
-                };
-                match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
-                    Err(error) => Err(refusal(&error)),
-                }
-            }
-            Request::UnbindSource(req) => {
-                let db = req.database;
-                let name = self.resolve_name_for_db(db).await.map_err(|e| refusal(&e))?;
-                let (now, key) = self.receipt_key(caller, &req.retry_key);
-                let cell_req = LifecycleRequest::UnbindSource { name, pool: self.pool.clone(), db };
                 match self.desk.admit(caller, &key, now, cell_req).await {
                     Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
@@ -538,12 +515,6 @@ impl LifecycleApi {
                     undone,
                     cause,
                 })
-            }
-            LifecycleOutcome::SourceBound { database, bound_at } => {
-                Done::SourceBound(proto::SourceBound { database_id: wire(*database), bound_at: *bound_at })
-            }
-            LifecycleOutcome::SourceUnbound { database } => {
-                Done::SourceUnbound(proto::SourceUnbound { database_id: wire(*database) })
             }
             LifecycleOutcome::Suspended { identity, cut } => {
                 Done::Suspended(render_suspension_receipt(identity, cut, &self.pool, cell))

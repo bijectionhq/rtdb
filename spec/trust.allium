@@ -22,7 +22,6 @@ enum Right {
     retire_pool
     assert_reader_scope
     admin_erasure
-    source_bind
 }
 
 value LabelScope {
@@ -331,7 +330,7 @@ rule LeafLivesAtMostFiveMinutes {
 
 rule ListenerKeyMaterialIsPem {
     -- The runtime reads TLS key material as PEM only: a certificate chain, leaf first, and its unencrypted private key, which no group or other user can read.
-    -- No JKS or PKCS#12 keystore is decoded at runtime; the offline import tool converts one to PEM once.
+    -- TLS certificates and private keys enter the runtime as PEM.
     -- A configuration that names a keystore (`server.ssl.keyStore` or `server.ssl.keyStorePassword`) is refused `rtdb.server/java-keystore`, never ignored.
     when: ListenerTlsConfigured(listener, material)
     requires: material.format == "pem" and not material.names_keystore

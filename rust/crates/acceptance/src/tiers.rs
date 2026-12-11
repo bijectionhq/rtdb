@@ -1,10 +1,9 @@
-//! Passive case catalogs across all five RTDB acceptance tiers (Pass H §3.5, D4, D45, D48, X11).
+//! Passive case catalogs across the RTDB acceptance tiers (Pass H §3.5, D4, D45, X11).
 
 use std::path::Path;
 
 use crate::case::{
     AcceptanceCase, AcceptanceTier, CaseInput, ClientExecutor, ExpectedObservation,
-    IngestMappingSpec, IngestSource, MissingFieldPolicy, ValidFromSource,
 };
 
 /// Discovers RTDB-owned `.test` scripts under `corpus_dir` (`direct-sql/` and `sqlite-test/`).
@@ -161,153 +160,12 @@ pub fn recovery_lifecycle_cases() -> Vec<AcceptanceCase> {
     }]
 }
 
-/// Kafka and PostgreSQL ingest fixture cases exercising `IngestMapping` defaults, non-defaults,
-/// tombstones, record-timestamp valid-from, and `Field` time-source refusals (Pass H D40, D48).
-pub fn ingest_cases() -> Vec<AcceptanceCase> {
-    vec![
-        AcceptanceCase {
-            id: "ingest/kafka/default-source-time-and-tombstone-delete".to_owned(),
-            tier: AcceptanceTier::Ingest,
-            input: CaseInput::IngestScenario {
-                source: IngestSource::Kafka,
-                mapping: IngestMappingSpec::default(),
-                records: vec![
-                    r#"{"ts":"2024-05-01T00:00:00Z","key":"u1","value":{"_id":"u1","name":"Alice"}}"#.to_owned(),
-                    r#"{"ts":"2024-05-01T00:01:00Z","key":"u2","value":{"_id":"u2","name":"Bob"}}"#.to_owned(),
-                    r#"{"ts":"2024-05-01T00:02:00Z","key":"u1","value":null}"#.to_owned(),
-                ],
-                query: "SELECT _id, name, _valid_from FROM topic_events ORDER BY _id".to_owned(),
-            },
-            expected: ExpectedObservation::QueryRows(vec![vec![
-                "u2".to_owned(),
-                "Bob".to_owned(),
-                "2024-05-01T00:01:00Z".to_owned(),
-            ]]),
-        },
-        AcceptanceCase {
-            id: "ingest/kafka/non-default-fixed-table-field-id-and-valid-window".to_owned(),
-            tier: AcceptanceTier::Ingest,
-            input: CaseInput::IngestScenario {
-                source: IngestSource::Kafka,
-                mapping: IngestMappingSpec {
-                    fixed_table: Some("orders_mapped".to_owned()),
-                    id_field: Some("order_id".to_owned()),
-                    valid_from: ValidFromSource::Field {
-                        name: "effective_at".to_owned(),
-                        when_absent: MissingFieldPolicy::Refuse,
-                    },
-                    valid_to_field: Some("expires_at".to_owned()),
-                    tombstone_delete: true,
-                },
-                records: vec![
-                    r#"{"ts":"2024-05-01T00:00:00Z","key":"k1","value":{"order_id":"ord-1","total":42,"effective_at":"2024-05-02T00:00:00Z","expires_at":"2024-06-02T00:00:00Z"}}"#.to_owned(),
-                ],
-                query: "SELECT _id, total, _valid_from, _valid_to FROM orders_mapped ORDER BY _id"
-                    .to_owned(),
-            },
-            expected: ExpectedObservation::QueryRows(vec![vec![
-                "ord-1".to_owned(),
-                "42".to_owned(),
-                "2024-05-02T00:00:00Z".to_owned(),
-                "2024-06-02T00:00:00Z".to_owned(),
-            ]]),
-        },
-        AcceptanceCase {
-            id: "ingest/kafka/field-valid-from-refuses-when-absent".to_owned(),
-            tier: AcceptanceTier::Ingest,
-            input: CaseInput::IngestScenario {
-                source: IngestSource::Kafka,
-                mapping: IngestMappingSpec {
-                    fixed_table: Some("strict_events".to_owned()),
-                    id_field: Some("event_id".to_owned()),
-                    valid_from: ValidFromSource::Field {
-                        name: "effective_at".to_owned(),
-                        when_absent: MissingFieldPolicy::Refuse,
-                    },
-                    valid_to_field: None,
-                    tombstone_delete: true,
-                },
-                records: vec![
-                    r#"{"ts":"2024-05-01T00:00:00Z","key":"e1","value":{"event_id":"e1","body":"missing valid-from"}}"#.to_owned(),
-                ],
-                query: "SELECT _id FROM strict_events".to_owned(),
-            },
-            expected: ExpectedObservation::RefusalCode("rtdb.source/missing-valid-from".to_owned()),
-        },
-        AcceptanceCase {
-            id: "ingest/postgres/default-cdc-and-delete".to_owned(),
-            tier: AcceptanceTier::Ingest,
-            input: CaseInput::IngestScenario {
-                source: IngestSource::Postgres,
-                mapping: IngestMappingSpec::default(),
-                records: vec![
-                    "INSERT INTO pg_users (id, email) VALUES (1, 'a@example.com'), (2, 'b@example.com')".to_owned(),
-                    "DELETE FROM pg_users WHERE id = 1".to_owned(),
-                ],
-                query: "SELECT _id, email FROM pg_users ORDER BY _id".to_owned(),
-            },
-            expected: ExpectedObservation::QueryRows(vec![vec![
-                "2".to_owned(),
-                "b@example.com".to_owned(),
-            ]]),
-        },
-        AcceptanceCase {
-            id: "ingest/postgres/non-default-fixed-table-field-id-and-field-valid-from".to_owned(),
-            tier: AcceptanceTier::Ingest,
-            input: CaseInput::IngestScenario {
-                source: IngestSource::Postgres,
-                mapping: IngestMappingSpec {
-                    fixed_table: Some("pg_mapped".to_owned()),
-                    id_field: Some("external_id".to_owned()),
-                    valid_from: ValidFromSource::Field {
-                        name: "effective_at".to_owned(),
-                        when_absent: MissingFieldPolicy::Refuse,
-                    },
-                    valid_to_field: None,
-                    tombstone_delete: true,
-                },
-                records: vec![
-                    "INSERT INTO raw_rows (external_id, amount, effective_at) VALUES ('p-1', 99, '2024-07-01T00:00:00Z')".to_owned(),
-                ],
-                query: "SELECT _id, amount, _valid_from FROM pg_mapped ORDER BY _id".to_owned(),
-            },
-            expected: ExpectedObservation::QueryRows(vec![vec![
-                "p-1".to_owned(),
-                "99".to_owned(),
-                "2024-07-01T00:00:00Z".to_owned(),
-            ]]),
-        },
-        AcceptanceCase {
-            id: "ingest/postgres/field-valid-from-refuses-when-absent".to_owned(),
-            tier: AcceptanceTier::Ingest,
-            input: CaseInput::IngestScenario {
-                source: IngestSource::Postgres,
-                mapping: IngestMappingSpec {
-                    fixed_table: Some("pg_strict".to_owned()),
-                    id_field: Some("external_id".to_owned()),
-                    valid_from: ValidFromSource::Field {
-                        name: "effective_at".to_owned(),
-                        when_absent: MissingFieldPolicy::Refuse,
-                    },
-                    valid_to_field: None,
-                    tombstone_delete: true,
-                },
-                records: vec![
-                    "INSERT INTO raw_strict (external_id, effective_at) VALUES ('p-2', NULL)".to_owned(),
-                ],
-                query: "SELECT _id FROM pg_strict".to_owned(),
-            },
-            expected: ExpectedObservation::RefusalCode("rtdb.source/missing-valid-from".to_owned()),
-        },
-    ]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn catalogs_cover_all_five_tiers_and_d48_ingest_requirements() {
+    fn catalogs_cover_client_drivers_history_and_recovery() {
         let clients = client_driver_cases();
         assert!(clients.iter().any(|c| matches!(
             c.input,
@@ -348,39 +206,6 @@ mod tests {
         assert_eq!(bitemporal_history_cases().len(), 3);
         assert_eq!(recovery_lifecycle_cases().len(), 1);
 
-        let ingest = ingest_cases();
-        let kafka_refusals = ingest
-            .iter()
-            .filter(|c| {
-                matches!(
-                    (&c.input, &c.expected),
-                    (
-                        CaseInput::IngestScenario {
-                            source: IngestSource::Kafka,
-                            ..
-                        },
-                        ExpectedObservation::RefusalCode(_)
-                    )
-                )
-            })
-            .count();
-        let pg_refusals = ingest
-            .iter()
-            .filter(|c| {
-                matches!(
-                    (&c.input, &c.expected),
-                    (
-                        CaseInput::IngestScenario {
-                            source: IngestSource::Postgres,
-                            ..
-                        },
-                        ExpectedObservation::RefusalCode(_)
-                    )
-                )
-            })
-            .count();
-        assert_eq!(kafka_refusals, 1);
-        assert_eq!(pg_refusals, 1);
     }
 
     #[test]

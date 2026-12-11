@@ -38,8 +38,7 @@ private def trimReplica (sequence expected head through : Nat) : String :=
 
 private def trimSource (sequence expected head : Nat) (kind : String) (time : Int)
     (ordinal : Nat) : String :=
-  let name := if kind == "external" then [("id", toJson "source")] else []
-  let identity := Json.mkObj ([("kind", toJson kind)] ++ name)
+  let identity := Json.mkObj [("kind", toJson kind)]
   let point := Json.mkObj [("time", toJson time), ("ordinal", toJson ordinal)]
   cas sequence expected 2 head "trim_source" (fields :=
     [("trim", Json.mkObj [("source", Json.mkObj [("identity", identity), ("through", point)])])])
@@ -89,8 +88,7 @@ private def rejects (rows : List String) (reason : String) : Bool :=
 private def headAt10 := [cas 1 0 2 0 "install", cas 2 1 2 10 "advance_head"]
 
 #guard (checkRows (headAt10 ++ [trimReplica 3 2 10 10, trimReplica 4 3 10 10,
-  trimSource 5 4 10 "source" 12 3, trimSource 6 5 10 "external" (-1) 7,
-  trimSource 7 6 10 "source" 13 0])).isOk
+  trimSource 5 4 10 "source" 12 3, trimSource 6 5 10 "source" 13 0])).isOk
 
 #guard rejects (headAt10 ++ [trimReplica 3 2 10 11])
   "replica trim regresses or exceeds the applied head"
@@ -98,8 +96,11 @@ private def headAt10 := [cas 1 0 2 0 "install", cas 2 1 2 10 "advance_head"]
 #guard rejects (headAt10 ++ [trimReplica 3 2 10 8, trimReplica 4 3 10 7])
   "replica trim regresses or exceeds the applied head"
 
-#guard rejects (headAt10 ++ [trimSource 3 2 10 "external" (-1) 6,
-  trimSource 4 3 10 "external" (-1) 5]) "source trim regresses for that source"
+#guard rejects (headAt10 ++ [trimSource 3 2 10 "source" (-1) 6,
+  trimSource 4 3 10 "source" (-1) 5]) "source trim regresses for that source"
+
+#guard rejects (headAt10 ++ [trimSource 3 2 10 "external" 0 1])
+  "invalid source trim identity"
 
 #guard rejects (headAt10 ++ [trimSource 3 2 10 "source" 0 (2 ^ 64)])
   "source trim coordinate is out of range"

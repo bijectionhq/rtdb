@@ -1339,18 +1339,6 @@ impl Committed {
                         return Err(invalid("Text statistics erase evidence requires its transaction or inherited mask"));
                     }
                 }
-                // A restore's rewind of the source (Pass F X7-r), which the entry's `Restored` already folded through
-                // the head's restore; every other source step is a transaction's, which folds with its batch.
-                rtdb_source_state::SOURCE_SECTION_FAMILY => {
-                    let carrier = match section.decode()? {
-                        rtdb_source_state::SourceSection::Rewind => <rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME,
-                        rtdb_source_state::SourceSection::ForkInherit => return Err(invalid("A fork's source inheritance is never a log section")),
-                        _ => <rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME,
-                    };
-                    if entry.sections.section(carrier).is_none() {
-                        return Err(invalid("A source rewind is carried only by a restore, and a source step only by a transaction"));
-                    }
-                }
                 family => return Err(invalid(&format!("Unclaimed section family {family}"))),
             }
         }

@@ -102,9 +102,6 @@ impl HttpExchange for HttpClient {
             (DestinationScheme::Http, TransportSecurity::VerifiedTls { .. }) => {
                 return Err(Anomaly::from_code(crate::errors::OUTBOUND_TLS, "VerifiedTls requires an HTTPS destination"));
             }
-            (DestinationScheme::Tcp, _) => {
-                return Err(Anomaly::from_code(crate::errors::OUTBOUND_EGRESS, "HttpClient requires an HTTP or HTTPS destination"));
-            }
         }
         let has_secret = !matches!(request.auth, HttpAuth::None) || request.headers.iter().any(|(name, _)| {
             name.eq_ignore_ascii_case("authorization") || name.eq_ignore_ascii_case("proxy-authorization")

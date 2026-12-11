@@ -53,7 +53,7 @@ Compute wire error codes and SQLSTATEs by exhaustive `match` over typed variants
 * Write regression tests in the same commit as the change they cover.
 * Test passive values, parsers, planners, evaluators, and port contracts inside their owning crates without assembling a full process.
 * Keep whole-system, fault-injection, and recovery tests deterministic and replayable by seed.
-* Run black-box SQL/XTQL, client-driver, history, recovery, and ingest suites through `rtdb-acceptance`.
+* Run black-box SQL/XTQL, client-driver, history and recovery suites through `rtdb-acceptance`.
 
 == Documentation and comments
 

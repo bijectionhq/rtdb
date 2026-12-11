@@ -12,10 +12,6 @@ name = "rtdb"
 path = "src/main.rs"
 
 [features]
-pg-source = ["rtdb-host/source-postgres"]
-kafka-connect = ["rtdb-host/source-kafka"]
-source-postgres = ["rtdb-host/source-postgres"]
-source-kafka = ["rtdb-host/source-kafka"]
 # The release image uses this feature to publish cloud nodes' metrics, including the read demand that scales followers.
 cloudwatch = ["rtdb-host/cloudwatch"]
 
@@ -23,9 +19,7 @@ cloudwatch = ["rtdb-host/cloudwatch"]
 rtdb-net.workspace = true
 rtdb-wire.workspace = true
 rtdb-effects.workspace = true
-rtdb-source-state.workspace = true
 rtdb-value.workspace = true
-rtdb-keys.workspace = true
 rtdb-host = { workspace = true, features = ["hosted"] }
 rtdb-cell.workspace = true
 rtdb-adapter-server.workspace = true

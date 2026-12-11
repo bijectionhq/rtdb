@@ -1,7 +1,7 @@
 //! Active Object [`AcceptanceRun`] driving one RTDB binary black-box across acceptance cases
 //! (Pass H D44).
 //!
-//! Owns the process-group lifecycle of the binary under test (and any ingest services) and runs a
+//! Owns the process-group lifecycle of the binary under test and runs a
 //! `tokio::select!` over case completion, per-case timeout, child process exit, and cancellation.
 
 use std::fmt;
@@ -29,7 +29,7 @@ pub struct BinaryConfig {
 /// Fatal run-level error aborting an [`AcceptanceRun`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunError {
-    /// The managed RTDB binary or an ingest service child exited unexpectedly.
+    /// A managed process exited unexpectedly.
     ChildExited { service: String, status: String },
     /// The run was cancelled via its [`CancellationToken`].
     Cancelled,

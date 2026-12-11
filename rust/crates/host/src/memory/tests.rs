@@ -465,7 +465,6 @@ async fn a_follower_certificate_runs_only_a_follower() {
         registers: follower.registers,
         storage: follower.storage,
         network: follower.network,
-        observers: follower.observers,
     });
     let configuration = minimal_configuration();
     let memory = configuration.execution_memory(256 << 20).unwrap();
@@ -496,7 +495,6 @@ async fn a_worker_refuses_retiring_key_providers() {
         registers: node.registers,
         storage: node.domain.storage,
         network: node.network,
-        observers: node.observers,
     });
     let configuration = minimal_configuration();
     let memory = configuration.execution_memory(256 << 20).unwrap();
@@ -672,7 +670,6 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
         certification: node.certification,
         registers: node.registers,
         network: node.network,
-        observers: node.observers,
     });
     let spec = ProcessSpec {
         role: Role::Control(ControlSections {

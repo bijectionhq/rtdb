@@ -8,10 +8,7 @@ pub mod flush_cut;
 pub mod opener;
 pub mod publication;
 mod multi;
-mod source_ingest;
 pub mod speculation;
-pub use source_ingest::start_source_ingest;
-pub use multi::BindSourceRequest;
 
 pub use opener::{CensusFenceReader, DatabaseOpener, DatabaseSettings, OpenerParts, OwnerPoolResolver, PoolPorts, ReservationLimitsReader, ReservationPolicy};
 pub use multi::{

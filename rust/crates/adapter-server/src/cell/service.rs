@@ -97,7 +97,6 @@ impl AdmittedRoutes for CellService {
             | cell_paths::ARMED_DEADLINES | cell_paths::FIRED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::ROUTE | cell_paths::ROUTE_CHANGES | cell_paths::ROUTE_SNAPSHOT | cell_paths::POOL_ENVELOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE
             | cell_paths::DROP | cell_paths::RETIRE_POOL
             | cell_paths::FORK | cell_paths::DISCARD_FORK | cell_paths::ATTACH | cell_paths::RESTORE
-            | cell_paths::SEAL_TERMINAL | cell_paths::BIND_SOURCE | cell_paths::UNBIND_SOURCE | cell_paths::SUSPEND
             | cell_paths::READ_SUSPENSION | cell_paths::RESUME => Some(Route::Ordinary),
             _ => None,
         }
@@ -516,8 +515,6 @@ impl CellService {
     lifecycle!(attach, Attach, proto::AttachRequest, proto::AttachReply);
     lifecycle!(restore, Restore, proto::RestoreRequest, proto::RestoreReply);
     lifecycle!(seal_terminal, SealTerminal, proto::SealTerminalRequest, proto::SealTerminalReply);
-    lifecycle!(bind_source, BindSource, proto::BindSourceRequest, proto::BindSourceReply);
-    lifecycle!(unbind_source, UnbindSource, proto::UnbindSourceRequest, proto::UnbindSourceReply);
     lifecycle!(suspend, Suspend, proto::SuspendRequest, proto::SuspendReply);
     lifecycle!(read_suspension, ReadSuspension, proto::ReadSuspensionRequest, proto::ReadSuspensionReply);
     lifecycle!(resume, Resume, proto::ResumeRequest, proto::ResumeReply);
@@ -630,10 +627,6 @@ impl Service<http::Request<Body>> for CellService {
             cell_paths::SEAL_TERMINAL => {
                 unary!(service, request, seal_terminal, proto::SealTerminalRequest, proto::SealTerminalReply)
             }
-            cell_paths::BIND_SOURCE => unary!(service, request, bind_source, proto::BindSourceRequest, proto::BindSourceReply),
-            cell_paths::UNBIND_SOURCE => {
-                unary!(service, request, unbind_source, proto::UnbindSourceRequest, proto::UnbindSourceReply)
-            }
             cell_paths::SUSPEND => unary!(service, request, suspend, proto::SuspendRequest, proto::SuspendReply),
             cell_paths::READ_SUSPENSION => {
                 unary!(service, request, read_suspension, proto::ReadSuspensionRequest, proto::ReadSuspensionReply)
@@ -658,7 +651,6 @@ mod tests {
     const LIFECYCLE: [&str; 13] = [
         cell_paths::RETIRE_POOL,
         cell_paths::CREATE, cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH,
-        cell_paths::RESTORE, cell_paths::SEAL_TERMINAL, cell_paths::BIND_SOURCE, cell_paths::UNBIND_SOURCE,
         cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::RESUME,
     ];
 
@@ -686,7 +678,7 @@ mod tests {
     #[test]
     fn a_mutating_lifecycle_action_cancelled_after_dispatch_may_have_applied() {
         for verb in [Verb::RetirePool, Verb::Create, Verb::Drop, Verb::Fork, Verb::DiscardFork, Verb::Attach, Verb::Restore,
-            Verb::SealTerminal, Verb::BindSource, Verb::UnbindSource, Verb::Suspend, Verb::Resume, Verb::RotateGrantRoot] {
+            Verb::SealTerminal, Verb::Suspend, Verb::Resume, Verb::RotateGrantRoot] {
             assert_eq!(lifecycle_effect(verb), RefusalEffect::MayHaveApplied, "{verb:?}");
         }
         assert_eq!(lifecycle_effect(Verb::ReadSuspension), RefusalEffect::NotApplied);

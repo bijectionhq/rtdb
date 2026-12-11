@@ -4,7 +4,7 @@ namespace RTDB.Core.FoldMetaDispatch
 
 inductive Subfold where
   | head | lineage | store | definitions | custody | retention
-  | formatFloor | erasure | source
+  | formatFloor | erasure
   deriving DecidableEq
 
 inductive Effect where
@@ -15,7 +15,6 @@ inductive Effect where
   | storeWriterFence | storeWriterHandoff | claimStoreWriter | reclaimStoreHistory
   | retainStoreHold | releaseStoreHold | expireStoreHolds
   | forkMaterialized
-  | bindSource | advanceSource | unbindSource
   | witnessed (lo : Int)
 
 inductive Route where
@@ -30,7 +29,6 @@ def target : Effect → Route
   | .storeWriterFence | .storeWriterHandoff | .claimStoreWriter | .reclaimStoreHistory
   | .retainStoreHold | .releaseStoreHold | .expireStoreHolds => .one .store
   | .forkMaterialized => .one .lineage
-  | .bindSource | .advanceSource | .unbindSource => .one .source
   | .witnessed lo => .witness lo
 
 def route (effect : Effect) : List Subfold :=

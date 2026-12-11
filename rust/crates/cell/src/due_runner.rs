@@ -15,13 +15,7 @@
 //!   `Escalated` at a required non-zero ceiling,
 //! - exhaustive matching of [`Release`] (`Superseded` unconditional; `AtEnd` gated on `End{Dropped}`
 //!   by this runner before handing bare [`PendingRelease`] to pass F's core dispatch, X7-r'),
-//! - source sampling as due entries: one [`DueKind::Source`](crate::due_queue::DueKind::Source)
-//!   chain per parked database with a runnable source, each fire calling pass F's passive
-//!   `SourceKinds::probe` without reading a head and discarding outcomes for entries superseded in
-//!   flight (X12),
-//! - row deadlines kept per Amendment 7 (store-µs, deferred while suspended, fire once after
-//!   Resume, destination-only after pool move, rewound on in-place restore),
-//! - in-memory non-persisted idle-park deadlines and `Reseat` items (T39a).
+
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound::{Excluded, Included, Unbounded};
@@ -43,8 +37,8 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::due::{
-    DuePurpose, DueReporter, DueSet, PendingRelease, Release, ReportPosition,
-    RowDeadlineDue, SourceDemand,
+    DuePurpose, DueReporter, DueSet, ReportPosition,
+    RowDeadlineDue,
 };
 use crate::due_queue::{Attempt, DueKind, DueMarker, DueRepairPage, DueShard, DueWork};
 use crate::membership::Membership;
@@ -58,8 +52,7 @@ pub(crate) mod row_deadlines;
 pub mod scope_ground;
 
 pub use node_executor::{
-    DeadlineHolder, NoSourceDuePort, NodeDueExecutor, NodeDueParts, NodePoolDueWork, PoolDueWork, ScopeJobLeft, SegmentDuePayload,
-    SourceDuePort,
+    DeadlineHolder, NodeDueExecutor, NodeDueParts, NodePoolDueWork, PoolDueWork, ScopeJobLeft, SegmentDuePayload,
 };
 pub use register_disposal::{ControlRegisterDisposal, Disposal, RegisterDisposal};
 
@@ -212,7 +205,6 @@ pub struct DueRunnerConfig {
     pub initial_backoff: Duration,
     pub escalation_ceiling: Duration,
     pub max_wake_concurrency: usize,
-    pub source_sample_interval: Duration,
 }
 
 impl DueRunnerConfig {
@@ -221,17 +213,15 @@ impl DueRunnerConfig {
         initial_backoff: Duration,
         escalation_ceiling: Duration,
         max_wake_concurrency: usize,
-        source_sample_interval: Duration,
     ) -> Result<Self> {
-        if escalation_ceiling.is_zero() || initial_backoff.is_zero() || source_sample_interval.is_zero() {
-            return Err(Anomaly::from_code(crate::errors::DUE_CONFIG, "DueRunner backoff, escalation ceiling and source sample interval must be non-zero"));
+        if escalation_ceiling.is_zero() || initial_backoff.is_zero() {
+            return Err(Anomaly::from_code(crate::errors::DUE_CONFIG, "DueRunner backoff and escalation ceiling must be non-zero"));
         }
         Ok(Self {
             max_attempts: max_attempts.max(1),
             initial_backoff,
             escalation_ceiling,
             max_wake_concurrency: max_wake_concurrency.max(1),
-            source_sample_interval,
         })
     }
 }
@@ -243,12 +233,11 @@ impl Default for DueRunnerConfig {
             initial_backoff: Duration::from_secs(1),
             escalation_ceiling: Duration::from_secs(60),
             max_wake_concurrency: 16,
-            source_sample_interval: Duration::from_secs(5),
         }
     }
 }
 
-/// Committed head classification inspected by [`DueRunner`] at fire time (X7-r', Amendment 7, X12).
+/// Committed head classification inspected by [`DueRunner`] at fire time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeadFireState {
     /// Serving hot writer on some node.
@@ -257,46 +246,12 @@ pub enum HeadFireState {
     Cold,
     /// Parked and suspended (Amendment 7: row deadlines are deferred, never dropped!).
     Suspended,
-    /// Terminal `End { Dropped }`: satisfies the `Release::AtEnd` head gate (X7-r').
+    /// Terminal `End { Dropped }`.
     EndDropped,
     /// Terminal `End { Moved }` to another pool: destination owns firing.
     EndMoved,
     /// Other terminal end (`Sealed`, `Lost`).
     OtherEnd,
-}
-
-/// Result of pass F's passive `SourceKinds::probe(binding, cursor)` (X12, X12'–X12'''', X12-o).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SourceProbeOutcome {
-    /// Upstream has work, slot is held (`55006`), slot is absent (`42704`), non-outage refusal
-    /// (`42501`, `55000`, `XX000`), or unresumable snapshot is owed.
-    Pending,
-    /// Upstream is quiet; database stays cold.
-    Quiet,
-}
-
-/// Pass F's upstream-unavailability error built only by its per-kind `outage(site, code)`
-/// predicate (distinct from feed `Unavailable{position}` end; X12'''', X12-o).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UpstreamOutage {
-    pub site: String,
-    pub cause: String,
-}
-
-impl UpstreamOutage {
-    pub fn into_evidence_string(&self) -> String {
-        format!("{}: {}", self.site, self.cause)
-    }
-}
-
-/// Outcome of pass F's core lease-release dispatch taking bare [`PendingRelease`] (X7-r', X12).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum LeaseReleaseOutcome {
-    Released,
-    /// Slot already absent (merged cover union re-fire or retry after crash): `Done` (X12).
-    AlreadyGone,
-    /// Slot still held by a superseded session: failed T34 attempt that backs off/escalates (X12).
-    StillHeld { detail: String },
 }
 
 /// Result of firing one due item. Only `Failed` counts toward escalation (T34): an act whose precondition never comes
@@ -305,7 +260,7 @@ pub enum LeaseReleaseOutcome {
 pub enum FireOutcome {
     Done,
     Superseded,
-    /// Precondition not yet satisfied, with no time it will be (e.g. `Release::AtEnd` on a live head, a pin or fork whose
+    /// Precondition not yet satisfied, with no time it will be (e.g. a pin or fork whose
     /// time the cell's fork floor has not passed): re-checked at the escalation ceiling, and not a failure.
     NotYet,
     /// The act made its progress and asks to fire again at `at` (milliseconds), as disposal does while storage remains:
@@ -328,15 +283,8 @@ pub trait DueExecutor: Send + Sync {
     /// Holds portable invitations at a moved source or at a destination whose adoption is unpublished.
     async fn holds_due_for_move(&self, db: Db) -> Result<bool>;
     async fn head_state(&self, db: Db) -> Result<HeadFireState>;
-    async fn wake_if_cold(&self, db: Db) -> Result<bool>;
     async fn park_if_idle(&self, db: Db) -> Result<()>;
     async fn reseat(&self, db: Db) -> Result<()>;
-    async fn probe_source(&self, demand: &SourceDemand) -> std::result::Result<SourceProbeOutcome, UpstreamOutage>;
-    /// Pass F's core source-kind dispatch taking bare [`PendingRelease`] and reading NO head (X7-r').
-    async fn release_lease(&self, pending: &PendingRelease) -> std::result::Result<LeaseReleaseOutcome, String>;
-    /// Folds a confirmed release on a serving writer, if there is one, without waking a database.
-    async fn record_source_lease_release(&self, db: Db, generation: u64) -> Result<()>;
-    /// Fires one Amendment 7 row deadline once the database is live (non-suspended, non-moved).
     async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()>;
     /// Runs any generic pool-level or wake-based purpose (`Erase`, `Collect`, `App`, `Dispose`, ...).
     async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome>;
@@ -392,7 +340,6 @@ const FIRE_BATCH: usize = 64;
 /// Applies one whole-set report (T11a-I): every invitation the set calls for is armed in the time index before the
 /// report record's CAS, so the record never names an item the index lacks. An invitation armed for a CAS that is then
 /// lost stays: it may be shared with the winner's set, and its fire re-checks what is owed, so it is spurious only.
-/// A set naming a `Source` keeps the database's one [`DueKind::Source`] sampling chain armed.
 pub(crate) async fn report_due(
     registers: &Registers, pool: &Pool, armed_by: &str, db: Db, position: ReportPosition, set: DueSet,
 ) -> Result<ApplyReportOutcome> {
@@ -404,15 +351,8 @@ pub(crate) async fn report_due(
         match purpose {
             DuePurpose::AfterErase(after) => arm_after_erase(registers, pool, db, after, armed_by).await?,
             DuePurpose::ScopeJob { due, at_micros } => arm_scope_job(registers, pool, db, due, *at_micros, armed_by).await?,
-            DuePurpose::LeaseRelease(release) => {
-                let marker = DueMarker::lease_release(pool.clone(), db, release.generation());
-                timers.arm_reported(&marker, armed_by, position).await?;
-            }
             _ => {}
         }
-    }
-    if set.entries.iter().any(|purpose| matches!(purpose, DuePurpose::Source(_))) {
-        timers.arm_reported(&DueMarker::of_db(pool.clone(), 0, DueKind::Source, db), armed_by, position).await?;
     }
     registers.control_records().apply_due_report(pool, db, position, set).await
 }
@@ -570,24 +510,10 @@ impl DueRunner {
     }
 
     /// Fires one due purpose, implementing:
-    /// - Exhaustive `Release` match with `End{Dropped}` head gate on `AtEnd` only (X7-r')
     /// - Amendment 7 row deadlines (deferred while suspended, destination-only after move)
     /// - Bounded wake concurrency for wake-requiring purposes.
     pub async fn fire_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome> {
         match purpose {
-            DuePurpose::LeaseRelease(release) => {
-                // X7-w / X7-r': lease releases are pool-level and NEVER wake the database.
-                match release {
-                    Release::Superseded(pending) => self.dispatch_lease_release(pending).await,
-                    Release::AtEnd(pending) => match self.executor.head_state(db).await? {
-                        HeadFireState::EndDropped => self.dispatch_lease_release(pending).await,
-                        HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {
-                            Ok(FireOutcome::NotYet)
-                        }
-                        HeadFireState::EndMoved | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
-                    },
-                }
-            }
             DuePurpose::RowDeadline(row) => {
                 // Amendment 7: deferred (never dropped!) while Suspended; destination-only after move.
                 match self.executor.head_state(db).await? {
@@ -602,7 +528,6 @@ impl DueRunner {
                     }
                 }
             }
-            DuePurpose::Source(_) => self.sample_sources(db, None).await,
             other => {
                 let _permit = if !other.is_pool_level() {
                     Some(self.wake_permits.acquire().await.expect("semaphore open"))
@@ -611,102 +536,6 @@ impl DueRunner {
                 };
                 self.executor.run_purpose(db, other).await
             }
-        }
-    }
-
-    async fn dispatch_lease_release(&self, pending: &PendingRelease) -> Result<FireOutcome> {
-        match self.executor.release_lease(pending).await {
-            Ok(LeaseReleaseOutcome::Released | LeaseReleaseOutcome::AlreadyGone) => Ok(FireOutcome::Done),
-            Ok(LeaseReleaseOutcome::StillHeld { detail }) => Ok(FireOutcome::Failed { error: detail }),
-            Err(error) => Ok(FireOutcome::Failed { error }),
-        }
-    }
-
-    async fn fire_lease_release(&self, db: Db, generation: u64, offered: ReportPosition) -> Result<FireOutcome> {
-        let report_key = self.records().due_report_key(&self.pool, db)?;
-        let Some(report) = self.records().due_reports().read(&report_key).await? else {
-            return Ok(FireOutcome::NotYet);
-        };
-        if report.value.position < offered {
-            return Ok(FireOutcome::NotYet);
-        }
-        let release = report.value.set.entries.into_iter().find(|purpose| {
-            matches!(purpose, DuePurpose::LeaseRelease(release) if release.generation() == generation)
-        });
-        let Some(purpose) = release else {
-            return Ok(if report.value.position == offered && offered.is_cover() {
-                FireOutcome::NotYet
-            } else {
-                FireOutcome::Superseded
-            });
-        };
-        let outcome = self.fire_purpose(db, &purpose).await?;
-        if outcome == FireOutcome::Done && matches!(purpose, DuePurpose::LeaseRelease(Release::Superseded(_))) {
-            self.executor.record_source_lease_release(db, generation).await?;
-        }
-        Ok(outcome)
-    }
-
-    /// One source sample of `db`: probes every `Source` entry its report record names, without reading a head first
-    /// (X12, T11a-S). `Superseded` when the record names no source, which ends the database's sampling chain.
-    async fn sample_sources(&self, db: Db, offered: Option<ReportPosition>) -> Result<FireOutcome> {
-        let key = self.records().due_report_key(&self.pool, db)?;
-        let current = self.records().due_reports().read(&key).await?;
-        let current_position = current.as_ref().map(|record| record.value.position);
-        if current_position < offered {
-            return Ok(FireOutcome::NotYet);
-        }
-        let Some(record) = current else { return Ok(FireOutcome::Superseded) };
-        let position = record.value.position;
-        let demands: Vec<SourceDemand> = record.value.set.entries.into_iter()
-            .filter_map(|purpose| match purpose { DuePurpose::Source(demand) => Some(demand), _ => None })
-            .collect();
-        if demands.is_empty() {
-            return Ok(if offered == Some(position) && position.is_cover() {
-                FireOutcome::NotYet
-            } else {
-                FireOutcome::Superseded
-            });
-        }
-        let mut outcome = FireOutcome::Done;
-        for demand in &demands {
-            if let failed @ FireOutcome::Failed { .. } = self.sample_source_demand(db, demand, position).await? {
-                outcome = failed;
-            }
-        }
-        Ok(outcome)
-    }
-
-    async fn sample_source_demand(
-        &self,
-        db: Db,
-        demand: &SourceDemand,
-        expected_pos: ReportPosition,
-    ) -> Result<FireOutcome> {
-        // Probe reads NO head (X12).
-        let probed = self.executor.probe_source(demand).await;
-
-        // Verify entry is still named by the authoritative report record before acting (T11a-S, T11a-I).
-        let report_key = self.records().due_report_key(&self.pool, db)?;
-        let current = self.records().due_reports().read(&report_key).await?;
-        let still_live = current.as_ref().is_some_and(|tagged| {
-            tagged.value.position == expected_pos && tagged.value.set.entries.iter().any(|purpose| {
-                matches!(purpose, DuePurpose::Source(current) if current == demand)
-            })
-        });
-        if !still_live {
-            // Entry superseded while probe was in flight: discard outcome, never back off/escalate!
-            return Ok(FireOutcome::Superseded);
-        }
-
-        match probed {
-            Ok(SourceProbeOutcome::Quiet) => Ok(FireOutcome::Done),
-            Ok(SourceProbeOutcome::Pending) => {
-                let _permit = self.wake_permits.acquire().await.expect("semaphore open");
-                let _woke = self.executor.wake_if_cold(db).await?;
-                Ok(FireOutcome::Done)
-            }
-            Err(outage) => Ok(FireOutcome::Failed { error: outage.into_evidence_string() }),
         }
     }
 
@@ -911,10 +740,6 @@ impl DueRunner {
         let now = crate::wall_millis(self.wall.as_ref());
         let outcome = if self.holds_due_for_move(&work.marker).await? { FireOutcome::NotYet } else { outcome };
         match outcome {
-            FireOutcome::Done if work.marker.kind == DueKind::Source => {
-                let next = now.saturating_add(millis(self.config.source_sample_interval));
-                timers.retime(&claim.work, next, Attempt::Succeeded).await?;
-            }
             FireOutcome::Done | FireOutcome::Superseded => timers.settle(&claim.work, now).await?,
             FireOutcome::Later { at } => {
                 timers.retime(&claim.work, at.max(now), Attempt::Succeeded).await?;
@@ -941,7 +766,7 @@ impl DueRunner {
         Ok(())
     }
 
-    /// Fires what `marker` names as its due purpose (Pass C §3.3). A `source` marker samples its database's sources.
+    /// Fires what `marker` names as its due purpose (Pass C §3.3).
     ///
     /// `claimed` is the successor the fire's claim indexed. The claim's CAS removed `marker`'s own entry from its subject
     /// index and carried the entry's body (payload, segment subject, deadline) onto `claimed`, so every body read goes
@@ -955,12 +780,6 @@ impl DueRunner {
         let malformed = |what: &str| Anomaly::from_code(crate::errors::DUE_KEY, format!("{} names no {what}", marker.key()));
         let db = || marker.db().ok_or_else(|| malformed("database"));
         let purpose = match marker.kind {
-            DueKind::Source => return self.sample_sources(db()?, timers.marker_report_position(claimed).await?).await,
-            DueKind::LeaseRelease => {
-                let generation = marker.lease_generation().ok_or_else(|| malformed("lease generation"))?;
-                let offered = timers.marker_report_position(claimed).await?.ok_or_else(|| malformed("lease report position"))?;
-                return self.fire_lease_release(db()?, generation, offered).await;
-            }
             DueKind::RegisterDisposal => {
                 return Ok(match self.executor.dispose_registers(claimed).await? {
                     Disposal::Disposed => FireOutcome::Done,
@@ -1181,16 +1000,11 @@ impl DueReporter for CellDueReporter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::due::{DueKey, lease_test_release, source_test_demand};
+    use crate::due::DueKey;
     use rtdb_value::id::TableRef;
 
     struct MockExecutor {
         head: Mutex<HeadFireState>,
-        probe: Mutex<std::result::Result<SourceProbeOutcome, UpstreamOutage>>,
-        release_result: Mutex<LeaseReleaseOutcome>,
-        wakes: Mutex<Vec<Db>>,
-        releases: Mutex<Vec<u64>>,
-        settled_releases: Mutex<Vec<(Db, u64)>>,
         row_fires: Mutex<Vec<Uuid>>,
         reseats: Mutex<Vec<Db>>,
         purposes: Mutex<Vec<Db>>,
@@ -1205,11 +1019,6 @@ mod tests {
         fn default() -> Self {
             Self {
                 head: Mutex::new(HeadFireState::default()),
-                probe: Mutex::new(Ok(SourceProbeOutcome::default())),
-                release_result: Mutex::new(LeaseReleaseOutcome::default()),
-                wakes: Mutex::new(Vec::new()),
-                releases: Mutex::new(Vec::new()),
-                settled_releases: Mutex::new(Vec::new()),
                 row_fires: Mutex::new(Vec::new()),
                 reseats: Mutex::new(Vec::new()),
                 purposes: Mutex::new(Vec::new()),
@@ -1247,39 +1056,16 @@ mod tests {
         runner_with(exec, DueRunnerConfig::default(), Arc::new(Owner(Mutex::new(true))))
     }
 
-    impl Default for LeaseReleaseOutcome {
-        fn default() -> Self { Self::Released }
-    }
-
     impl Default for HeadFireState {
         fn default() -> Self { Self::Cold }
-    }
-
-    impl Default for SourceProbeOutcome {
-        fn default() -> Self { Self::Quiet }
     }
 
     #[async_trait]
     impl DueExecutor for MockExecutor {
         async fn holds_due_for_move(&self, _db: Db) -> Result<bool> { Ok(false) }
         async fn head_state(&self, _db: Db) -> Result<HeadFireState> { Ok(*self.head.lock()) }
-        async fn wake_if_cold(&self, db: Db) -> Result<bool> {
-            self.wakes.lock().push(db);
-            Ok(*self.head.lock() == HeadFireState::Cold)
-        }
         async fn park_if_idle(&self, _db: Db) -> Result<()> { Ok(()) }
         async fn reseat(&self, db: Db) -> Result<()> { self.reseats.lock().push(db); Ok(()) }
-        async fn probe_source(&self, _demand: &SourceDemand) -> std::result::Result<SourceProbeOutcome, UpstreamOutage> {
-            self.probe.lock().clone()
-        }
-        async fn release_lease(&self, pending: &PendingRelease) -> std::result::Result<LeaseReleaseOutcome, String> {
-            self.releases.lock().push(pending.lease.generation);
-            Ok(self.release_result.lock().clone())
-        }
-        async fn record_source_lease_release(&self, db: Db, generation: u64) -> Result<()> {
-            self.settled_releases.lock().push((db, generation));
-            Ok(())
-        }
         async fn fire_row_deadline(&self, _db: Db, row: &RowDeadlineDue) -> Result<()> {
             self.row_fires.lock().push(row.event_id);
             Ok(())
@@ -1363,120 +1149,6 @@ mod tests {
         assert_eq!(*exec.purposes.lock(), vec![issuer]);
         assert_eq!(*exec.fired.lock(), vec![DuePurpose::AfterErase(after)], "the fire carries the payload its marker names");
         assert!(!DuePurpose::AfterErase(after).is_pool_level(), "a follow-up reaches a writer, under a wake permit");
-    }
-
-    #[tokio::test]
-    async fn x7_lease_releases_gate_at_end_only_and_never_wake() {
-        let exec = Arc::new(MockExecutor::default());
-        let (_registers, runner) = runner(exec.clone());
-        let db = Db(Uuid::from_u128(1));
-        let pending = lease_test_release(db, 9);
-
-        // Superseded fires unconditionally even when head is Hot, and never wakes.
-        *exec.head.lock() = HeadFireState::Hot;
-        assert_eq!(runner.fire_purpose(db, &DuePurpose::LeaseRelease(Release::Superseded(pending.clone()))).await.unwrap(), FireOutcome::Done);
-        assert_eq!(*exec.releases.lock(), vec![9]);
-        assert!(exec.wakes.lock().is_empty());
-
-        // AtEnd is NotYet against a live head, Superseded on Moved, and fires only on EndDropped.
-        exec.releases.lock().clear();
-        assert_eq!(runner.fire_purpose(db, &DuePurpose::LeaseRelease(Release::AtEnd(pending.clone()))).await.unwrap(), FireOutcome::NotYet);
-        assert!(exec.releases.lock().is_empty());
-
-        *exec.head.lock() = HeadFireState::EndMoved;
-        assert_eq!(runner.fire_purpose(db, &DuePurpose::LeaseRelease(Release::AtEnd(pending.clone()))).await.unwrap(), FireOutcome::Superseded);
-
-        *exec.head.lock() = HeadFireState::EndDropped;
-        *exec.release_result.lock() = LeaseReleaseOutcome::StillHeld { detail: "55006".into() };
-        assert!(matches!(runner.fire_purpose(db, &DuePurpose::LeaseRelease(Release::AtEnd(pending.clone()))).await.unwrap(), FireOutcome::Failed { .. }));
-
-        *exec.release_result.lock() = LeaseReleaseOutcome::AlreadyGone;
-        assert_eq!(runner.fire_purpose(db, &DuePurpose::LeaseRelease(Release::AtEnd(pending))).await.unwrap(), FireOutcome::Done);
-        assert!(exec.wakes.lock().is_empty());
-    }
-
-    #[tokio::test]
-    async fn reported_lease_generations_fire_independently_and_settle_only_superseded_leases() {
-        let exec = Arc::new(MockExecutor::default());
-        let (registers, runner) = runner(exec.clone());
-        let db = Db(Uuid::from_u128(91));
-        let pool = Pool::new("p");
-        let position = ReportPosition::cover(3);
-        let pending = DuePurpose::LeaseRelease(Release::Superseded(lease_test_release(db, 3)));
-        let terminal = DuePurpose::LeaseRelease(Release::AtEnd(lease_test_release(db, 4)));
-        let marker = DueMarker::lease_release(pool.clone(), db, 3);
-        let final_marker = DueMarker::lease_release(pool.clone(), db, 4);
-        let claimed_before_report = runner.fire_lease_release(db, 3, position).await.unwrap();
-        assert_eq!(claimed_before_report, FireOutcome::NotYet);
-
-        runner.apply_report(db, position, DueSet::from_iter([pending, terminal])).await.unwrap();
-        let timers = registers.timers();
-        for marker in [&marker, &final_marker] {
-            let work = timers.due(&pool, &marker.prefix(), 0, 64).await.unwrap().into_iter()
-                .find(|work| work.marker == *marker).unwrap();
-            runner.fire_work(&work, false).await.unwrap();
-        }
-        assert_eq!(*exec.releases.lock(), [3]);
-        assert_eq!(*exec.settled_releases.lock(), [(db, 3)]);
-        assert!(exec.wakes.lock().is_empty());
-
-        *exec.head.lock() = HeadFireState::EndDropped;
-        let waiting = timers.markers_of(&pool, &db.to_string()).await.unwrap();
-        assert_eq!(waiting.len(), 1);
-        assert_eq!(waiting[0].lease_generation(), Some(4));
-        let work = timers.due(&pool, &waiting[0].prefix(), Millis::MAX, 64).await.unwrap().into_iter()
-            .find(|work| work.marker == waiting[0]).unwrap();
-        runner.fire_work(&work, false).await.unwrap();
-        assert_eq!(*exec.releases.lock(), [3, 4]);
-        assert_eq!(*exec.settled_releases.lock(), [(db, 3)]);
-        assert!(exec.wakes.lock().is_empty());
-        assert!(timers.markers_of(&pool, &db.to_string()).await.unwrap().is_empty());
-    }
-
-    async fn source_invitation(registers: &Registers, db: Db) -> DueWork {
-        let marker = DueMarker::of_db(Pool::new("p"), 0, DueKind::Source, db);
-        let timers = registers.timers();
-        let shard = timers.markers_of(&Pool::new("p"), &db.to_string()).await.unwrap().into_iter()
-            .find(|armed| armed.kind == DueKind::Source).expect("a source report arms one sampling chain").prefix();
-        timers.due(&Pool::new("p"), &shard, Millis::MAX, 64).await.unwrap().into_iter()
-            .find(|work| work.marker.subject() == marker.subject() && work.marker.kind == DueKind::Source).unwrap()
-    }
-
-    #[tokio::test]
-    async fn x12_source_sampling_is_a_due_entry_that_wakes_on_pending_backs_off_on_outage_and_ends_when_superseded() {
-        let exec = Arc::new(MockExecutor::default());
-        let (registers, runner) = runner(exec.clone());
-        let db = Db(Uuid::from_u128(2));
-        let demand = source_test_demand(db);
-        let report = DueSet::from_iter([DuePurpose::Source(demand)]);
-        runner.apply_report(db, ReportPosition::sealed(1, 5), report.clone()).await.unwrap();
-        runner.apply_report(db, ReportPosition::sealed(1, 5), report).await.unwrap();
-        let sources = registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap();
-        assert_eq!(sources.iter().filter(|marker| marker.kind == DueKind::Source).count(), 1);
-
-        // Pending wakes the cold head, and the chain re-arms one sample interval on.
-        *exec.probe.lock() = Ok(SourceProbeOutcome::Pending);
-        let first = source_invitation(&registers, db).await;
-        runner.fire_work(&first, false).await.unwrap();
-        assert_eq!(*exec.wakes.lock(), vec![db]);
-        let second = source_invitation(&registers, db).await;
-        assert!(second.marker.at > first.marker.at);
-        assert!(!registers.timers().current(&first).await.unwrap());
-
-        // An upstream outage fails the attempt without waking, and backs the sample off.
-        exec.wakes.lock().clear();
-        *exec.probe.lock() = Err(UpstreamOutage { site: "peek".into(), cause: "unreachable".into() });
-        runner.fire_work(&second, false).await.unwrap();
-        assert!(exec.wakes.lock().is_empty());
-        assert!(runner.failures().totals().any(|(kind, phase, total)| kind == "source" && phase == "backoff" && total == 1));
-
-        // A report naming no source ends the chain at its next sample.
-        runner.apply_report(db, ReportPosition::sealed(2, 6), DueSet::empty()).await.unwrap();
-        *exec.probe.lock() = Ok(SourceProbeOutcome::Pending);
-        let third = source_invitation(&registers, db).await;
-        runner.fire_work(&third, false).await.unwrap();
-        assert!(exec.wakes.lock().is_empty());
-        assert!(registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -1606,8 +1278,8 @@ mod tests {
 
     #[test]
     fn t34_escalation_requires_non_zero_ceiling_and_caps_attempts() {
-        assert!(DueRunnerConfig::new(3, Duration::from_secs(1), Duration::ZERO, 4, Duration::from_secs(1)).is_err());
-        let cfg = DueRunnerConfig::new(2, Duration::from_secs(1), Duration::from_secs(30), 4, Duration::from_secs(1)).unwrap();
+        assert!(DueRunnerConfig::new(3, Duration::from_secs(1), Duration::ZERO, 4).is_err());
+        let cfg = DueRunnerConfig::new(2, Duration::from_secs(1), Duration::from_secs(30), 4).unwrap();
         let exec = Arc::new(MockExecutor::default());
         let (_registers, runner) = runner_with(exec, cfg, Arc::new(Owner(Mutex::new(true))));
 
@@ -1789,45 +1461,6 @@ mod tests {
         assert!(timers.markers_of(&pool, &marker.id).await.unwrap().is_empty());
     }
 
-    #[tokio::test]
-    async fn a_report_that_meets_a_superseded_sample_keeps_the_source_chain() {
-        let exec = Arc::new(MockExecutor::default());
-        let (registers, runner) = runner(exec);
-        let pool = Pool::new("p");
-        let db = Db(Uuid::from_u128(94));
-        let demand = source_test_demand(db);
-        runner.apply_report(db, ReportPosition::sealed(1, 5), DueSet::from_iter([DuePurpose::Source(demand.clone())])).await.unwrap();
-        runner.apply_report(db, ReportPosition::sealed(2, 6), DueSet::empty()).await.unwrap();
-        let work = source_invitation(&registers, db).await;
-        let claim = registers.timers().retime(&work, 60_000, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap();
-        assert_eq!(runner.sample_sources(db, None).await.unwrap(), FireOutcome::Superseded, "the sample read the record before the report");
-        runner.apply_report(db, ReportPosition::sealed(3, 7), DueSet::from_iter([DuePurpose::Source(demand)])).await.unwrap();
-        registers.timers().settle(&claim.work, 1_000).await.unwrap();
-        let chain = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
-        assert_eq!(chain.iter().map(|marker| (marker.kind, marker.at)).collect::<Vec<_>>(), [(DueKind::Source, 1_000)]);
-    }
-
-    #[tokio::test]
-    async fn a_source_invitation_waits_for_the_report_that_armed_it() {
-        let exec = Arc::new(MockExecutor::default());
-        let (registers, runner) = runner(exec.clone());
-        let pool = Pool::new("p");
-        let db = Db(Uuid::from_u128(95));
-        let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Source, db);
-        let offered = ReportPosition::cover(3);
-        registers.timers().arm_reported(&marker, "n", offered).await.unwrap();
-        let work = source_invitation(&registers, db).await;
-        runner.fire_work(&work, false).await.unwrap();
-        assert!(exec.wakes.lock().is_empty());
-        assert_eq!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().len(), 1);
-
-        *exec.probe.lock() = Ok(SourceProbeOutcome::Pending);
-        runner.apply_report(db, offered, DueSet::from_iter([DuePurpose::Source(source_test_demand(db))])).await.unwrap();
-        let work = source_invitation(&registers, db).await;
-        runner.fire_work(&work, false).await.unwrap();
-        assert_eq!(*exec.wakes.lock(), [db]);
-    }
-
     async fn fired_once(registers: &Registers, runner: &DueRunner, marker: &DueMarker) -> DueMarker {
         let work = registers.timers().due(&marker.pool, &marker.prefix(), Millis::MAX, 64).await.unwrap().into_iter()
             .find(|work| work.marker == *marker).unwrap();
@@ -1891,7 +1524,7 @@ mod tests {
     async fn an_act_longer_than_its_claim_runs_to_its_end_while_the_runner_renews_the_claim() {
         let exec = Arc::new(MockExecutor::default());
         let ceiling = Duration::from_millis(200);
-        let config = DueRunnerConfig::new(5, Duration::from_millis(10), ceiling, 4, Duration::from_secs(1)).unwrap();
+        let config = DueRunnerConfig::new(5, Duration::from_millis(10), ceiling, 4).unwrap();
         let (registers, runner) = runner_with(exec.clone(), config, Arc::new(Owner(Mutex::new(true))));
         let pool = Pool::new("p");
         let db = Db(Uuid::from_u128(97));
@@ -1931,7 +1564,7 @@ mod tests {
     async fn an_act_whose_claim_is_retired_while_it_runs_stops_and_settles_nothing() {
         let exec = Arc::new(MockExecutor::default());
         let ceiling = Duration::from_millis(200);
-        let config = DueRunnerConfig::new(5, Duration::from_millis(10), ceiling, 4, Duration::from_secs(1)).unwrap();
+        let config = DueRunnerConfig::new(5, Duration::from_millis(10), ceiling, 4).unwrap();
         let (registers, runner) = runner_with(exec.clone(), config, Arc::new(Owner(Mutex::new(true))));
         let pool = Pool::new("p");
         let db = Db(Uuid::from_u128(98));

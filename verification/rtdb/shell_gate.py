@@ -1266,15 +1266,6 @@ class ShellTests(unittest.TestCase):
              "if let Some(parent) = parent {"),
         ):
             self.check_rejected_replacements("erase-retirement", law, original, (mutant,))
-        self.check_rejected_replacements(
-            "source-ingest", "replay reads the whole lineage and each erase's recorded cursor",
-            "for issuer in chain {\n            rtdb_fold_persisted::ledger::retirement::require_source_masks(store, domain, issuer).await?;",
-            ("for issuer in chain {",),
-        )
-        self.check_rejected_replacements(
-            "source-ingest", "replay reads the whole lineage and each erase's recorded cursor",
-            "cursor: entry.source_cursor.clone(),", ("cursor: None,",),
-        )
 
     def test_inherited_text_erasure_corrects_the_held_cut_with_its_mask(self):
         shell = "text-statistics-epoch"
@@ -4675,19 +4666,6 @@ class ShellTests(unittest.TestCase):
             (".buffer_unordered(32)\n        .collect::<Vec<Result<_, Status>>>()",),
         )
 
-    def test_source_lifecycle_accepts_decoded_commands(self):
-        shell = "source-requests"
-        self.check_rejected_replacements(
-            shell, "source bind and unbind decode their wire requests before typed dispatch",
-            "let outcome = match backend.bind_source(decoded).await {",
-            ("let outcome = match backend.bind_source(request).await {",),
-        )
-        self.check_rejected_replacements(
-            shell, "source lifecycle uses the decoded identity, declaration and optional cursor",
-            "source: req.source, cursor: req.cursor,",
-            ("source: req.source, cursor: None,",),
-        )
-
     def test_sql_preparations_are_carried_by_the_idle_session_image(self):
         shell = "sql-preparation-handoff"
         for law, original, replacement in (
@@ -4705,22 +4683,12 @@ class ShellTests(unittest.TestCase):
     def test_a_due_report_never_falls_below_what_the_head_owes(self):
         shell = "due-report"
         stage = "    Cover,\n    /// Confirmed post-seal report at log position `lsn`.\n    Sealed(u64),\n"
-        fire = "a lease release never wakes, AtEnd fires only at End{Dropped}, and a row deadline is deferred while suspended and fires only at a live head"
-        join = "equal covers join toward firing: the lower source cursor, the earlier row deadline and application instant, the release join"
-        derive = "a moved database owes nothing in the pool it left, a dropped one only releases and disposal, and only a parked one a source wake"
+        fire = "a row deadline is deferred while suspended and fires only at a live head"
+        join = "equal covers join toward firing: the earlier row deadline and application instant"
+        derive = "a moved database owes nothing, a dropped one only disposal, and only a parked one a row-expiry wake"
         for law, original, replacement in (
             ("a report position orders by head version first and within a version a cover below every sealed report",
              stage, "    /// Confirmed post-seal report at log position `lsn`.\n    Sealed(u64),\n    Cover,\n"),
-            ("a superseded release wins the join",
-             "(Self::Superseded(p), _) | (_, Self::Superseded(p)) => Self::Superseded(p),\n            (Self::AtEnd(p), Self::AtEnd(_)) => Self::AtEnd(p),",
-             "(Self::AtEnd(p), _) | (_, Self::AtEnd(p)) => Self::AtEnd(p),\n            (Self::Superseded(p), Self::Superseded(_)) => Self::Superseded(p),"),
-            (join, "Self::Source(a.join(b))", "Self::Source(a)"),
-            ("equal covers take the lower cursor in every source lane",
-             "through.min(*other)", "through.max(*other)"),
-            ("source demand copies the running owned binding and cursor from one source register",
-             "cursor: register.cursor.clone(),", "cursor: None,"),
-            ("a source sample superseded in flight is discarded before it acts",
-             "DuePurpose::Source(current) if current == demand", "DuePurpose::Source(_)"),
             (join, "if a.at_micros <= b.at_micros { Self::App(a) } else { Self::App(b) }",
              "if a.at_micros >= b.at_micros { Self::App(a) } else { Self::App(b) }"),
             ("a report replaces a lower one, equal covers join, and an equal seal or a lower report is ignored",
@@ -4728,7 +4696,7 @@ class ShellTests(unittest.TestCase):
             ("a report replaces a lower one, equal covers join, and an equal seal or a lower report is ignored",
              "std::cmp::Ordering::Less => ReportApplied::Ignored,",
              "std::cmp::Ordering::Less => ReportApplied::Updated { position: incoming_pos, set: normalized, superseded: Vec::new() },"),
-            (derive, "if disposition == Disposition::Parked\n", "if disposition != Disposition::Ended(EndDisposition::Moved)\n"),
+            (derive, "if disposition == Disposition::Parked &&", "if disposition != Disposition::Ended(EndDisposition::Moved) &&"),
             (derive, "Disposition::Ended(EndDisposition::Moved) => return DueSet::empty(),", "Disposition::Ended(EndDisposition::Moved) => {}"),
             ("a seal plan's cover joins the standing set with the exact one, and its reports sit at the successor version, cover then sealed",
              "let joined = standing.join(&exact);", "let joined = exact.clone();"),
@@ -4737,28 +4705,10 @@ class ShellTests(unittest.TestCase):
             ("a seal plan reports its cover before the seal and its exact set after it",
              "            self.due_reporter.report(db.0, plan.cover_position(), cover).await?;\n", "            let _ = cover;\n"),
             (fire, "HeadFireState::Suspended => Ok(FireOutcome::Deferred),", "HeadFireState::Suspended => Ok(FireOutcome::Superseded),"),
-            (fire, "HeadFireState::EndDropped => self.dispatch_lease_release(pending).await,\n                        HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended",
-             "HeadFireState::EndDropped | HeadFireState::Hot | HeadFireState::Cold => self.dispatch_lease_release(pending).await,\n                        HeadFireState::Suspended"),
-            (fire, "Release::Superseded(pending) => self.dispatch_lease_release(pending).await,",
-             "Release::Superseded(pending) => { let _permit = self.wake_permits.acquire().await.expect(\"semaphore open\"); self.executor.wake_if_cold(db).await?; self.dispatch_lease_release(pending).await }"),
-            ("a report arms its invitations, and a source report its one sampling chain, before the record CAS",
+            ("a report arms its invitations before the record CAS",
              "for due in crate::due::due_commit(&set) {", "for due in Vec::<crate::due::Due>::new() {"),
-            ("a report arms its invitations, and a source report its one sampling chain, before the record CAS",
-             "timers.arm_reported(&DueMarker::of_db(pool.clone(), 0, DueKind::Source, db), armed_by, position)",
-             "timers.arm(&DueMarker::of_db(pool.clone(), 0, DueKind::Source, db), armed_by)"),
-            ("a report arms its invitations, and a source report its one sampling chain, before the record CAS",
+            ("a report arms its invitations before the record CAS",
              "DuePurpose::AfterErase(after) => arm_after_erase(registers, pool, db, after, armed_by).await?,", ""),
-            ("a report arms its invitations, and a source report its one sampling chain, before the record CAS",
-             "timers.arm_reported(&marker, armed_by, position).await?;", ""),
-            ("an invitation awaits the report that offered its source act",
-             "if current_position < offered {", "if false {"),
-            ("an invitation awaits the report that offered its source act",
-             "if report.value.position < offered {", "if false {"),
-            ("an arm advances the offered report position in the subject index CAS",
-             "entry.body.offered < body.offered", "entry.body.offered > body.offered"),
-            ("only a successful superseded lease release records completion",
-             "outcome == FireOutcome::Done && matches!(purpose, DuePurpose::LeaseRelease(Release::Superseded(_)))",
-             "outcome == FireOutcome::Done"),
             ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
              "        if !timers.current(work).await? {\n            return Ok(());\n        }\n        let ceiling", "        let ceiling"),
             ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
@@ -4792,15 +4742,15 @@ class ShellTests(unittest.TestCase):
              "if !self.announce(&successor).await? { continue; }", "let _ = &successor;"),
             ("a retime retires only the generation it was given, announces the successor before that CAS, and removes the retired invitation only after it",
              "                self.notices.emit(successor.clone(), true);\n                self.remove_invitation(work).await?;\n", "                self.notices.emit(successor.clone(), true);\n"),
-            ("an arm finds its item under any generation's key, a sole kind under any key of its kind, and never indexes it twice",
+            ("an arm finds its item under any generation's key and never indexes it twice",
              "(untokened && entry.body.deadline == body.deadline)))", "false))"),
-            ("an arm finds its item under any generation's key, a sole kind under any key of its kind, and never indexes it twice",
-             "armed.kind == marker.kind && (sole\n            || (matches!(marker.kind, DueKind::LeaseRelease | DueKind::AfterErase | DueKind::ScopeJob) && armed.id == marker.id)\n            || (untokened && entry.body.deadline == body.deadline))", "armed == marker"),
-            ("an arm finds its item under any generation's key, a sole kind under any key of its kind, and never indexes it twice",
+            ("an arm finds its item under any generation's key and never indexes it twice",
+             "armed.kind == marker.kind && ((matches!(marker.kind, DueKind::AfterErase | DueKind::ScopeJob) && armed.id == marker.id)\n            || (untokened && entry.body.deadline == body.deadline))", "armed == marker"),
+            ("an arm finds its item under any generation's key and never indexes it twice",
              "(untokened && entry.body.deadline == body.deadline)))", "untokened))"),
-            ("an arm finds its item under any generation's key, a sole kind under any key of its kind, and never indexes it twice",
-             "matches!(marker.kind, DueKind::LeaseRelease | DueKind::AfterErase | DueKind::ScopeJob) && armed.id == marker.id", "matches!(marker.kind, DueKind::LeaseRelease | DueKind::AfterErase | DueKind::ScopeJob)"),
-            ("an arm finds its item under any generation's key, a sole kind under any key of its kind, and never indexes it twice",
+            ("an arm finds its item under any generation's key and never indexes it twice",
+             "matches!(marker.kind, DueKind::AfterErase | DueKind::ScopeJob) && armed.id == marker.id", "matches!(marker.kind, DueKind::AfterErase | DueKind::ScopeJob)"),
+            ("an arm finds its item under any generation's key and never indexes it twice",
              "if index.contains_key(item) {", "if false {"),
             ("an arm that meets a claim marks it re-armed in the subject index's CAS, and a settle re-times a re-armed claim instead of retiring it",
              "claim.rearmed = true;", "claim.rearmed = false;"),
@@ -4810,8 +4760,6 @@ class ShellTests(unittest.TestCase):
              "if clearing == Clearing::Settle && entry.body.claim", "if false && entry.body.claim"),
             ("a reconciliation keeps a claimed or backed-off row deadline and clears one only by its id and the deadline it was armed for",
              "if !desired.contains(&(existing.id.clone(), deadline)) {", "if !desired.contains(&(existing.id.clone(), existing.at)) {"),
-            ("a source sample superseded in flight is discarded before it acts",
-             "            return Ok(FireOutcome::Superseded);\n        }\n\n        match probed {", "        }\n\n        match probed {"),
             ("a failing item escalates at the required non-zero ceiling",
              "if escalation_ceiling.is_zero() || initial_backoff.is_zero()", "if initial_backoff.is_zero()"),
             ("a tenure asks whether it still ranks first before every fire of a batch, and ends when it does not",
@@ -5355,7 +5303,7 @@ class ShellTests(unittest.TestCase):
         push = "self.restores.push(Restore { position, cap, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });"
         # SHARD-v2 R60 §3: the replica restore also fences the placement map's reservation book before it answers.
         fence = ("        // Every owner's placement map folds home's restore fence as home's does (SHARD-v2 R60 §3).\n"
-                 "        restored.rest.2 = restored.rest.2.restore_reservations(at, position, Some(cap.0));\n")
+                 "        restored.rest.1 = restored.rest.1.restore_reservations(at, position, Some(cap.0));\n")
         recorded = "        index.lineage.record_restore(restore);\n" + fence + "        Ok(restored)\n    }"
         for law, original, replacement in (
             (replica, recorded, fence + "        Ok(restored)\n    }"),
@@ -6199,9 +6147,6 @@ class ShellTests(unittest.TestCase):
             ("a grouped decision holds the family closure before any of its writes (R5b)",
              "let closure = self.database.erasure_work().hold_family_closure().await;\n        let mut group_commit_time",
              "let closure = Ok::<_, Anomaly>(());\n        let mut group_commit_time"),
-            ("a source step holds the family closure before it decides (R5b)",
-             "        self.database.erasure_work().hold_family_closure().await?;\n        let mut admission = self.database.write_view().admit_source(step)?;",
-             "        let mut admission = self.database.write_view().admit_source(step)?;"),
             ("an erase by unit is a global record of the visible class, so no shard is granted above it before it committed (SHARD-v2 A13, §5 V6')",
              "            || !crate::erased_units::closed_by(tx.effects()).is_empty())", "            || false)"),
             ("an erase's units travel and rest as digests of the unit, one shape for the marker row, the global record and the ledger",
@@ -6244,9 +6189,6 @@ class ShellTests(unittest.TestCase):
              "if let Some(unit) = row.units.intersection(closing).next().filter(|_| false) {"),
             ("a plain or SQL put reads the marker of every unit its row carries in its first round, so a staged erase touches it",
              "                            keys.extend(unit_markers(lineage_keys, Some(units)));\n", ""),
-            ("a source step reads the marker of every unit its rows carry in its first round",
-             "        keys.extend(unit_markers(head.snapshot().lineage_keys(), cells.and_then(|cells| cells.get(rtdb_typed::model::UNITS))));\n",
-             ""),
             ("a shard writer's pipeline decides under the family closure it is built over, at home and at every other shard (R5b)",
              "        pipeline.set_lineage_erasures(Arc::clone(&erasures));\n        Ok(Self {", "        let _ = &erasures;\n        Ok(Self {"),
             ("a shard writer re-reads the family closure before a decision and sets its pipeline's lineage erasures to what it read (R5b)",
@@ -6617,9 +6559,9 @@ class ShellTests(unittest.TestCase):
              " || !tx.declared_placements().is_empty())\n}", ")\n}"),
             ("every global a shard's replay folds is shipped to the live shard",
              "else { return Ok(false) };\n    Ok(tx.metadata()", "else { return Ok(false) };\n    Ok(false && tx.metadata()"),
-            ("a transaction's metadata folds on shards for a definition, a released hold or a source step",
-             "!self.defines.is_empty() || self.source.is_some()", "self.source.is_some()"),
-            ("a transaction's metadata folds on shards for a definition, a released hold or a source step",
+            ("a transaction's metadata folds on shards for definitions, hold releases, generation floors and fence edits",
+             "!self.defines.is_empty() || self.generation_floors.is_some()", "self.generation_floors.is_some()"),
+            ("a transaction's metadata folds on shards for definitions, hold releases, generation floors and fence edits",
              "matches!(hold.command, ScopedHoldCommand::Release { .. })", "false"),
             ("home's own global ask is outstanding and armed at its version",
              "                                state.armed.insert(grant.version, Reach::Visible);\n", ""),
@@ -10419,9 +10361,9 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(
             shell, "split and merge are operator-only: the client-facing cell.v1 carries neither",
-            "  rpc UnbindSource(UnbindSourceRequest) returns (UnbindSourceReply);",
-            ("  rpc UnbindSource(UnbindSourceRequest) returns (UnbindSourceReply);\n  rpc SplitShard(SplitShardRequest) returns (SplitShardReply);",
-             "  rpc UnbindSource(UnbindSourceRequest) returns (UnbindSourceReply);\n  rpc Merge(MergeRequest) returns (MergeReply);"))
+            "  rpc Suspend(SuspendRequest) returns (SuspendReply);",
+            ("  rpc Suspend(SuspendRequest) returns (SuspendReply);\n  rpc SplitShard(SplitShardRequest) returns (SplitShardReply);",
+             "  rpc Suspend(SuspendRequest) returns (SuspendReply);\n  rpc Merge(MergeRequest) returns (MergeReply);"))
 
     def test_the_writer_opens_the_shard_front_eagerly_and_closes_it_with_its_runtime(self):
         shell = "shard-remote-run"
@@ -14257,9 +14199,9 @@ class ShellTests(unittest.TestCase):
              ('id: format!("{issuer}.{:016x}-{owed}-u-{:016x}", after.position, after.placed)',
               'id: format!("{issuer}.{:016x}-{owed}-{owner}-{:016x}", after.position, 0)')),
             ("arming a follow-up again finds the item it armed (SHARD-v2 R52, R53)",
-             "DueKind::LeaseRelease | DueKind::AfterErase | DueKind::ScopeJob) && armed.id == marker.id",
-             ("DueKind::LeaseRelease | DueKind::ScopeJob) && armed.id == marker.id",
-              "DueKind::LeaseRelease | DueKind::AfterErase) && armed.id == marker.id")),
+             "DueKind::AfterErase | DueKind::ScopeJob) && armed.id == marker.id",
+             ("DueKind::ScopeJob) && armed.id == marker.id",
+              "DueKind::AfterErase) && armed.id == marker.id")),
             ("a fired follow-up runs only the payload its marker names (SHARD-v2 R52, R53)",
              "if !marker.names_after_erase(db()?, &after) {", ("if false {",)),
             ("a follow-up whose owner's witness is recorded is done without waking anything, so a replayed due is a no-op (SHARD-v2 R52, R53)",
@@ -17946,7 +17888,7 @@ class ShellTests(unittest.TestCase):
             ("a database never placed folds no placed tables (R79 CR8)",
              "    if placement.mark_fold_state().placed_from() == 0 {\n        return head;", ("    if false {\n        return head;",)),
             ("a raised history floor prunes the Mark fold in the fold of home's own record, so every replay prunes alike (R79 §3.1, CR6)",
-             "next.rest.2 = next.rest.2.prune_mark_fold(floor);", ("let _ = floor;",)),
+             "next.rest.1 = next.rest.1.prune_mark_fold(floor);", ("let _ = floor;",)),
             ("the N = 1 structural law refuses a PLACED or HEADER_CONTROL header written through today's writer (R79 CR8)",
              "        if header.placed() {\n            broken.push(", ("        if false {\n            broken.push(",)),
         ):
@@ -18744,8 +18686,8 @@ class ShellTests(unittest.TestCase):
     def test_a_shard_record_folds_only_into_the_placement_register(self):
         self.check_rejected_replacements(
             "shard-placement", "a database head folds a SHARD-v1 record into its placement register only, leaving its cut",
-            "        next.rest.2 = placement.fold_record(record, version)?;\n        Ok(next)",
-            ("        next.rest.2 = placement.fold_record(record, version)?;\n"
+            "        next.rest.1 = placement.fold_record(record, version)?;\n        Ok(next)",
+            ("        next.rest.1 = placement.fold_record(record, version)?;\n"
              "        Arc::make_mut(&mut next.index).cut.basis = Cut::new(self.index.cut.basis.database_id(), version);\n        Ok(next)",),
         )
         self.check_rejected_replacements(
@@ -18903,16 +18845,7 @@ class ShellTests(unittest.TestCase):
             (retain.replace("next.require_limits()?;", "if next.require_limits().is_err() { return Ok(next); }"),
              retain.replace("observed_at, floor, addresses", "observed_at, Timestamp::MIN, addresses")),
         )
-        self.check_rejected_replacements(
-            "fold-meta", "a source step folds only into the source register at the head's database and position",
-            "source.step(step, basis.database_id(), basis.position())?;", ("source.step(step, basis.database_id(), 0)?;",),
-        )
-        self.check_rejected_replacements(
-            "fold-meta", "the source register folds a step at the database and position it is given",
-            "            record_position: at,\n        };\n        self.register = self.register.apply_section(step, ctx)?;",
-            ("            record_position: 0,\n        };\n        self.register = self.register.apply_section(step, ctx)?;",),
-        )
-        order = "a transaction's metadata folds its definitions, then its hold over its write's addresses, then its source step"
+        order = "a transaction's metadata folds its definitions and then its hold over its write's addresses"
         self.check_rejected_replacements(
             "fold-meta", order, "head = head.hold(command.clone(), *observed_at, *floor, Some(addresses))?;",
             ("head = head.hold(command.clone(), *observed_at, Timestamp::MIN, Some(addresses))?;",),
@@ -19348,85 +19281,6 @@ class ShellTests(unittest.TestCase):
                 source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
             )
 
-    def test_source_can_ingest_the_exact_next_position(self):
-        bound = "Self::Through(through) => mark > *through,"
-        self.check_rejected_replacements(
-            "source-ingest", "cursor admission admits positions strictly above the inclusive through mark",
-            bound, (bound.replace(">", ">="),),
-        )
-
-    def test_a_source_step_is_decided_for_its_own_database_in_one_record(self):
-        self.check_rejected_replacements(
-            "source-ingest", "a binding is decided only by the database it names as its owner",
-            "if *owner != cut.basis.database_id() {", ("if false {",),
-        )
-        self.check_rejected_replacements(
-            "source-ingest", "publication accepts an advance only with its source receipt and binding-scoped key",
-            "|| receipt.key != crate::request::ingest_key(*bound_at, end)", ("",),
-        )
-        self.check_rejected_replacements(
-            "source-ingest", "ingest rows and cursor advance become one decision",
-            "            candidate.check_constraints(&visibility)?;\n            SourceSection::Advance {",
-            ("            SourceSection::Advance {",),
-        )
-        self.check_rejected_replacements(
-            "source-ingest", "ingest rows and cursor advance become one decision",
-            "candidate.execute(&Effects::rows(writes), &visibility)?;",
-            ("let _ = writes;",),
-        )
-        self.check_rejected_replacements(
-            "source-ingest", "a source step, its rows and their receipt are decided for one record",
-            "        receipt,\n        metadata,\n        effects,\n        receipt_namespace: retry.key.namespace,",
-            ("        receipt,\n        metadata: Metadata::default(),\n        effects,\n        receipt_namespace: retry.key.namespace,",),
-        )
-
-    def test_source_cursor_cannot_fall_back_to_an_older_batch_end(self):
-        advance = "(Self::Through(a), Self::Through(b)) => Self::Through(a.max(b)),"
-        self.check_rejected_replacements(
-            "source-ingest", "advancing takes the greatest mark per lane",
-            advance, ("(Self::Through(a), Self::Through(b)) => Self::Through(b),",),
-        )
-
-    def test_ingest_receipt_input_is_scoped_to_the_binding(self):
-        binding = 'hash.update(b"rtdb/v1/source-ingest\\0");\n    hash.update(bound_at.to_be_bytes());'
-        self.check_rejected_replacements(
-            "source-ingest", "the ingest receipt input includes the binding position before the encoded cursor",
-            binding, ('hash.update(b"rtdb/v1/source-ingest\\0");',),
-        )
-
-    def test_source_advance_cannot_accept_a_replaced_binding(self):
-        bound = (
-            "if binding.owner != ctx.database_id || binding.state != OwnedBindingState::Running {\n"
-            "                    return Err(not_running());\n"
-            "                }\n"
-            "                if binding.bound_at != *bound_at {\n"
-            "                    return Err(rebound());\n"
-            "                }"
-        )
-        without = (
-            "if binding.owner != ctx.database_id || binding.state != OwnedBindingState::Running {\n"
-            "                    return Err(not_running());\n"
-            "                }"
-        )
-        self.check_rejected_replacements(
-            "source-ingest", "advance requires the current binding position",
-            bound, (without,),
-        )
-
-    def test_source_cannot_confirm_postgres_before_the_writer_answers(self):
-        ack = "        // Acknowledge upstream strictly through CommittedThrough (M10).\n        let _ = reader.acknowledge(&through).await;"
-        self.check_rejected_replacements(
-            "source-ingest", "the supervisor acknowledges upstream only after the writer answers with CommittedThrough",
-            ack, ("",),
-        )
-
-    def test_rebinding_at_an_explicit_cursor_cannot_reset_replay(self):
-        bind = "// Retire any current cursor into per-upstream replay_below.\n                next.retire_current_cursor();"
-        self.check_rejected_replacements(
-            "source-ingest", "an explicit start does not reset the retired cursor",
-            bind, (bind.replace("next.retire_current_cursor();", "if *from_start { next.retire_current_cursor(); }"),),
-        )
-
     def test_disposal_cannot_delete_before_fork_staging_writers_drain(self):
         finish = "collection.delete_root_register(db_id).await?;"
         law = "fork staging writers precede any disposal pass deletion"
@@ -19581,28 +19435,6 @@ class ShellTests(unittest.TestCase):
             ("",),
         )
         self.check_rejected_replacements(
-            shell, "only the non-rewound binding owner runs the source",
-            "self.owner == own && self.state == OwnedBindingState::Running",
-            ("self.state == OwnedBindingState::Running",),
-        )
-        advance_check = (
-            "if binding.owner != ctx.database_id || binding.state != OwnedBindingState::Running {\n"
-            "                    return Err(not_running());\n"
-            "                }\n"
-            "                if binding.bound_at != *bound_at {\n"
-            "                    return Err(rebound());\n"
-            "                }"
-        )
-        advance_without = (
-            "if binding.owner != ctx.database_id || binding.state != OwnedBindingState::Running {\n"
-            "                    return Err(not_running());\n"
-            "                }"
-        )
-        self.check_rejected_replacements(
-            shell, "source advances only for the owning current binding",
-            advance_check, (advance_without,),
-        )
-        self.check_rejected_replacements(
             shell, "expiry removes every pin that no longer holds",
             "for name in expired {\n            self.pins.remove(&name);\n        }", ("",),
         )
@@ -19610,11 +19442,6 @@ class ShellTests(unittest.TestCase):
             shell, "fork visibility names the selected cut while keeping the pinned basis",
             "ForkCap { at, position: cut.basis.position(), system_time: cut.system_time }",
             ("ForkCap { at, position: at, system_time: head.system_time }",),
-        )
-        self.check_rejected_replacements(
-            shell, "restore leaves the source cursor in place and requires rebinding",
-            "next.rest.0 = next.source().rewind(head.basis.database_id(), at)?;",
-            ("next.rest.0 = next.source().clone();",),
         )
         self.check_rejected_replacements(
             shell, "restore adds its cap while preserving monotone subfolds",
@@ -22948,9 +22775,9 @@ class ShellTests(unittest.TestCase):
             ("the restore fence round-trips a root and the rebuilt book refuses below it (SHARD-v2 R60 §3)",
              "reservation_redemptions,\n            reservation_fence,", ("reservation_redemptions,\n            reservation_fence: None,",)),
             ("every replay of a restore, in place or of a shard's global replica, fences the placement map's reservation book (SHARD-v2 R60 §3)",
-             "next.rest.2 = next.rest.2.restore_reservations(at, position, Some(cap.0));", ("",)),
+             "next.rest.1 = next.rest.1.restore_reservations(at, position, Some(cap.0));", ("",)),
             ("every replay of a restore, in place or of a shard's global replica, fences the placement map's reservation book (SHARD-v2 R60 §3)",
-             "restored.rest.2 = restored.rest.2.restore_reservations(at, position, Some(cap.0));", ("",)),
+             "restored.rest.1 = restored.rest.1.restore_reservations(at, position, Some(cap.0));", ("",)),
             ("home's live Restored fences its book at its own record (SHARD-v2 R60 §3)",
              "self.reservations.restored(fence);", ("",)),
             ("home's replayed Restored fences its book at its own record (SHARD-v2 R60 §3)",

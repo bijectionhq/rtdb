@@ -300,8 +300,6 @@ struct NodeSettings {
     cache_dir: PathBuf,
     /// Whether this node's writers compact their own databases; off when the pool has workers.
     local_compaction: bool,
-    /// The source runtime installed on this node's writers.
-    sources: Arc<rtdb_source::SourceKinds>,
     agent: AgentOptions,
     history_policy: rtdb_cell::records::HistoryPolicy,
     pool_class: Option<rtdb_cell::pool_envelope::PoolClass>,
@@ -447,7 +445,7 @@ impl AdapterIngress for PoolFlight {
 pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders) -> Result<(HostHandle, HostDriver)> {
     let NodeProviders {
         effects, identity, certification, registers: store, log, keeper_verifier, segment_keys, domain,
-        network, sources, observers,
+        network,
     } = providers;
     // The node presents its own identity to clients; the certification held below keeps it renewed.
     let client_tls = Arc::new(identity.client_listener_config()?);
@@ -468,7 +466,6 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     ));
     configuration = configuration.with_adapter_heads(Arc::clone(&heads));
     configuration.trust_roots = Some(heads.clone());
-    let sources = crate::resources::source_runtime_with(sources, &domain.credentials, &effects, configuration.egress.clone(), network.clone(), observers.incidents);
     let pool_limits = rtdb_cell::pool_envelope::PoolLimits {
         max_nodes,
         max_open_per_node: u32::try_from(agent.admission.max_open).unwrap_or(u32::MAX),
@@ -478,7 +475,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let follower_read_target = follower_read_target.unwrap_or(std::num::NonZeroU32::new(200).unwrap());
     let settings = NodeSettings {
         effects, network, identity, registers, logs: logs.lifecycle_logs(), heads, standing, configuration, allocation_limit_bytes, memory,
-        peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, sources, agent, history_policy,
+        peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, agent, history_policy,
         pool_limits, pool_class, follower_read_target, shard_home,
     };
     let (handle, mut driver) = node(settings, domain).await?;
@@ -581,7 +578,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     )).await?;
     let opened = async {
         let own_log = settings.logs.pools.of(&pool)?;
-        let DomainMedia { storage, due_keys, session_state: _, credentials: _ } = domain;
+        let DomainMedia { storage, due_keys, session_state: _ } = domain;
         let node_id = rtdb_store::register::NodeId::new(settings.identity.node().to_string());
         let parent_roots = settings.logs.parent_roots.clone()
             .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()));
@@ -718,14 +715,13 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         attachments = attachments.with_anchor_router(Arc::new(requests));
     }
     let shard_buffers = databases.opener().buffers();
-    let source_dues = Arc::new(crate::resources::SourceDues(Arc::clone(&settings.sources)));
     let read_clock = Arc::clone(effects.monotonic());
     let agent = Agent::new(AgentParts {
         network: settings.network.clone(),
         monotonic: Arc::clone(effects.monotonic()),
         wall: Arc::clone(effects.wall()),
         identity: settings.identity.clone(), registers: settings.registers.clone(),
-        logs: settings.logs, databases, sources: settings.sources, source_dues,
+        logs: settings.logs, databases,
         attachments: Arc::new(attachments), addr: addr.clone(), standing: settings.standing,
         options: agent_options,
         read_placement: Some(Arc::new(move || demand.placement(read_clock.now()))),
@@ -807,7 +803,7 @@ const MEMBERSHIP_POLL: Duration = Duration::from_millis(100);
 /// Assembles the pgwire splice and the cell's routed HTTP/2 listener under one [`HostDriver`].
 pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressProviders) -> Result<(HostHandle, HostDriver)> {
     let IngressSections { cell, pgwire, http2, options } = sections;
-    let IngressProviders { effects, trust, http2: routed, registers: store, network, observers: _observers } = providers;
+    let IngressProviders { effects, trust, http2: routed, registers: store, network } = providers;
     let wall = Arc::clone(effects.wall());
     let registers = Registers::new(store);
     let membership_client = MembershipClient::new(network.clone(), cell.as_str(), trust)?;

@@ -23,7 +23,6 @@
     "legalErasureBound": true, "eraseRewriteBound": true, "eraseWindow": true, "eraseInflight": true, "eraseRewriteThroughput": true,
     "plaintextCache": {"memoryBytes": true, "spillPath": true, "spillBytes": true, "swapEncrypted": true}
   },
-  "egress": {"allowedHosts": [true], "allowedPorts": [true], "allowLoopback": true, "allowPrivate": true, "allowPlaintext": true},
   "flightSql": {
     "host": true, "port": true,
     "transactionIdleTimeout": true, "preparedStatementIdleTimeout": true,

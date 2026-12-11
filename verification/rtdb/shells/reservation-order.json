@@ -571,7 +571,7 @@
         "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {
-        "every replay of a restore, in place or of a shard's global replica, fences the placement map's reservation book (SHARD-v2 R60 §3)": "(?s)pub\\s*fn\\s*restored\\(\\&self,\\s*restore:\\s*RestoreRecord\\).*?next\\.rest\\.2\\s*=\\s*next\\.rest\\.2\\.restore_reservations\\(at,\\s*position,\\s*Some\\(cap\\.0\\)\\);.*?pub\\s*fn\\s*restored_global_replica\\(.*?restored\\.rest\\.2\\s*=\\s*restored\\.rest\\.2\\.restore_reservations\\(at,\\s*position,\\s*Some\\(cap\\.0\\)\\);"
+        "every replay of a restore, in place or of a shard's global replica, fences the placement map's reservation book (SHARD-v2 R60 §3)": "(?s)pub\\s*fn\\s*restored\\(\\&self,\\s*restore:\\s*RestoreRecord\\).*?next\\.rest\\.1\\s*=\\s*next\\.rest\\.1\\.restore_reservations\\(at,\\s*position,\\s*Some\\(cap\\.0\\)\\);.*?pub\\s*fn\\s*restored_global_replica\\(.*?restored\\.rest\\.1\\s*=\\s*restored\\.rest\\.1\\.restore_reservations\\(at,\\s*position,\\s*Some\\(cap\\.0\\)\\);"
       }
     },
     {

@@ -21,7 +21,7 @@ pub(crate) use rtdb_cell::PoolLogs;
 pub(crate) use rtdb_cell::databases::WriterDatabases;
 pub(crate) use rtdb_cell::decide::{LossEvidence, Outcome};
 pub(crate) use rtdb_cell::due_runner::{
-    CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, NoSourceDuePort, NodeDueExecutor, NodeDueParts,
+    CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, NodeDueExecutor, NodeDueParts,
     NodePoolDueWork, RegisterDisposal, ShardOwnership,
 };
 
@@ -57,17 +57,11 @@ pub(crate) use rtdb_fold_persisted::placed_roots::ColdImage;
 pub(crate) use rtdb_format::census::CensusRegister;
 pub(crate) use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 pub(crate) use rtdb_log::{DatabaseLog, PoolLog};
-pub(crate) use rtdb_source_state::{ApplyStatus, Cursor, MapperSpec, SourceBinding, SourceKindId};
 pub(crate) use rtdb_store::register::{Cell, Db, NodeId, Pool};
-pub(crate) use rtdb_tx::ingest::{
-    IngestPort, SourceHealthState, SourceRunHandle, SourceRuntime,
-    SourceStatusSnapshot, SourceStatusView, UnrunnableReason, source_refusal,
-};
 pub(crate) use rtdb_keys::StorageDomain;
 pub(crate) use rtdb_value::coord::DatabaseId;
 pub(crate) use rtdb_value::error::{Anomaly, Result};
 pub(crate) use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};
-pub(crate) use tokio_util::sync::CancellationToken;
 const CREATE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.testkit/create", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
 const TEST: rtdb_value::error::Code = rtdb_value::error::Code::new("test", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
 
@@ -262,50 +256,6 @@ struct NoServingEnds;
 #[async_trait]
 impl ServingEnds for NoServingEnds {
     async fn end(&self, _db: Db) {}
-}
-
-struct NoSourceStatus;
-
-impl SourceStatusView for NoSourceStatus {
-    fn quiet_for(&self, _after: Duration) -> bool {
-        true
-    }
-
-    fn snapshot(&self) -> SourceStatusSnapshot {
-        SourceStatusSnapshot {
-            phase: None,
-            committed_cursor: None,
-            lag_micros: None,
-            health: SourceHealthState::Unrunnable(UnrunnableReason::KindNotInstalled),
-            quarantine_count: 0,
-        }
-    }
-}
-
-struct NoSources;
-
-impl SourceRuntime for NoSources {
-    fn validate(&self, kind: SourceKindId, _settings: &[u8], _mapper: &MapperSpec) -> Result<()> {
-        Err(source_refusal(
-            rtdb_source_state::errors::SOURCE_KIND_NOT_INSTALLED,
-            format!("Source kind '{}' is not installed on this node", kind.as_str()),
-            ApplyStatus::NotApplied,
-        ))
-    }
-
-    fn start(
-        &self,
-        _database_id: [u8; 16],
-        _binding: SourceBinding,
-        _cursor: Option<Cursor>,
-        _port: Arc<dyn IngestPort>,
-        cancellation: CancellationToken,
-    ) -> SourceRunHandle {
-        SourceRunHandle {
-            task: tokio::spawn(async move { cancellation.cancelled().await }),
-            status: Arc::new(NoSourceStatus),
-        }
-    }
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -676,7 +626,6 @@ impl Node {
             window,
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
-            source: None,
             claim: IdClaim::First,
         };
         match self.acts.create(db, &name, created).await? {
@@ -724,7 +673,6 @@ pub fn node(
         databases: Arc::clone(&databases),
         registers: registers.clone(),
         residency: Arc::clone(&tenancies),
-        sources: Arc::new(NoSources),
         ends: Arc::new(NoServingEnds),
     }));
     let pool_heads = PoolHeads::new(
@@ -766,7 +714,6 @@ pub fn node(
         acts: Arc::clone(&acts),
         registers: registers.clone(),
         log: log.clone(),
-        sources: Arc::new(NoSourceDuePort),
         work: pool_work,
         disposal: Arc::new(NoControlProcess),
     }));

@@ -26,7 +26,7 @@ Trace exporter failures report diagnostics without failing user queries or trans
 Configured CloudWatch and Azure Monitor modules construct native clients and publish from the shared registry's sixty-second step accumulators.
 The exporter owner polls rollover independently of in-flight requests, skips overlapping publication for a destination and retains each request's metric snapshot through completion.
 Shutdown joins current sends and publishes the final partial step within a thirty-second drain period.
-CloudWatch requires the `cloudwatch` feature, included by `all-backends` and by the release image (`rtdb-cli/cloudwatch`), and uses the AWS SDK's default credential and region providers.
+CloudWatch requires the `cloudwatch` feature, included by the release image (`rtdb-cli/cloudwatch`), and uses the AWS SDK's default credential and region providers.
 The AWS HTTPS transport uses `RTDB_AWS_HTTPS_CA_PEM` and `RTDB_AWS_HTTPS_ORIGINS`, a whitespace-delimited list of exact HTTPS origins.
 Grant the credential provider its HTTPS origins as needed, and set `RTDB_AWS_METADATA` to `ecs`, `ec2-ipv4` or `ec2-ipv6` when the process obtains credentials from that metadata service.
 A provider registers rows as the process's own series, tagged with its `node-id`, or as a shared series (`MetricScope::Shared`) that carries the provider's tags so the metric store can aggregate across processes.
@@ -55,7 +55,7 @@ After that diagnostic deadline it continues joining the server owner, including 
 Publication, export-capture and signal-registration errors also close or join their already-opened server resources.
 Pgwire TLS reads PEM only: `server.ssl.certificate` names the certificate chain, leaf first, and `server.ssl.privateKey` names its unencrypted private key, a regular file no group or other user can read.
 The loaded identity retains a memory charge with the TLS certificate resolver until every listener releases it.
-The server reads no Java keystore: `server.ssl.keyStore` or `server.ssl.keyStorePassword` is refused `rtdb.server/java-keystore`, and an operator converts a JKS or PKCS#12 store to PEM once, offline.
+The server reads no Java keystore: `server.ssl.keyStore` or `server.ssl.keyStorePassword` is refused `rtdb.server/java-keystore`, and an operator converts a JKS or PKCS#12 store to PEM offline.
 
 == Installed local startup
 

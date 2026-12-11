@@ -33,7 +33,6 @@ rtdb-shard.workspace = true
 rtdb-writer.workspace = true
 rtdb-log.workspace = true
 rtdb-grpc.workspace = true
-rtdb-source-state.workspace = true
 rtdb-store.workspace = true
 rtdb-trust.workspace = true
 rtdb-tx.workspace = true

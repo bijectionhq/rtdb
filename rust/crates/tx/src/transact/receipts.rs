@@ -237,10 +237,6 @@ impl TransactState {
         })
     }
 
-    pub fn source_retry(&self, set: &ReadSet, retry: &crate::request::SourceRetry) -> Result<Lookup<Option<Receipt>>> {
-        lookup_view(set, self.head(), |view| super::decide::source::retry_receipt(view, retry))
-    }
-
     /// The durable receipt of a family erase resolution, where the member resolved the erase already.
     pub fn resolution_retry(&self, set: &ReadSet, resolution: &crate::request::FamilyResolution) -> Result<Lookup<Option<Receipt>>> {
         lookup_view(set, self.head(), |view| super::decide::resolve::retry_receipt(view, resolution))
@@ -258,11 +254,6 @@ impl TransactState {
                 write.receipt_namespace(namespace),
                 write.anchor,
             )),
-            Request::Source(step) => {
-                let retry = step.retry()?;
-                let key = retry.key();
-                Some(Self::receipt_read_key(&key.key, key.namespace))
-            }
             Request::Resolve(resolution) => {
                 let (key, _) = resolution.retry();
                 Some(Self::receipt_read_key(&key.key, key.namespace))
@@ -293,7 +284,6 @@ impl TransactState {
         use crate::request::Request;
         match request {
             Request::Write(write) => self.retry_receipt(set, write, namespace),
-            Request::Source(step) => self.source_retry(set, &step.retry()?),
             Request::Resolve(resolution) => self.resolution_retry(set, resolution),
             Request::Publication(_) => Ok(Lookup::Found(None)),
             Request::Router(router) => {

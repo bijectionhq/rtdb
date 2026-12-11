@@ -3997,7 +3997,6 @@ dependencies = [
  "rtdb-log",
  "rtdb-net",
  "rtdb-shard",
- "rtdb-source-state",
  "rtdb-store",
  "rtdb-trust",
  "rtdb-tx",
@@ -4121,7 +4120,6 @@ dependencies = [
  "rtdb-read-tiers",
  "rtdb-reclaim",
  "rtdb-shard",
- "rtdb-source-state",
  "rtdb-store",
  "rtdb-trust",
  "rtdb-tx",
@@ -4446,7 +4444,6 @@ dependencies = [
  "rtdb-log",
  "rtdb-observe",
  "rtdb-seal",
- "rtdb-source-state",
  "rtdb-store",
  "rtdb-text",
  "rtdb-typed",
@@ -4623,8 +4620,6 @@ dependencies = [
  "rtdb-session",
  "rtdb-shard",
  "rtdb-shard-api",
- "rtdb-source",
- "rtdb-source-state",
  "rtdb-spatial",
  "rtdb-store",
  "rtdb-store-fs",
@@ -5133,25 +5128,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-record-decode"
-version = "0.1.0"
-dependencies = [
- "apache-avro",
- "base64 0.22.1",
- "bigdecimal",
- "chrono",
- "chrono-tz",
- "encoding_rs",
- "num-bigint",
- "num-traits",
- "prost-reflect",
- "rtdb-source-state",
- "rtdb-value",
- "serde_json",
- "uuid",
-]
-
-[[package]]
 name = "rtdb-resolve"
 version = "0.1.0"
 dependencies = [
@@ -5302,7 +5278,6 @@ dependencies = [
  "rtdb-keys",
  "rtdb-log",
  "rtdb-maintenance",
- "rtdb-source-state",
  "rtdb-store",
  "rtdb-tx",
  "rtdb-typed",
@@ -5339,42 +5314,6 @@ dependencies = [
  "tonic-prost",
  "tower",
  "uuid",
-]
-
-[[package]]
-name = "rtdb-source"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "parking_lot",
- "rtdb-effects",
- "rtdb-keys",
- "rtdb-observe",
- "rtdb-outbound",
- "rtdb-record-decode",
- "rtdb-source-state",
- "rtdb-tx",
- "rtdb-value",
- "serde",
- "serde_json",
- "tokio",
- "tokio-util",
- "zeroize",
-]
-
-[[package]]
-name = "rtdb-source-state"
-version = "0.1.0"
-dependencies = [
- "ciborium",
- "prost",
- "prost-build",
- "prost-types",
- "protoc-bin-vendored",
- "rtdb-history",
- "rtdb-value",
- "serde",
- "sha2 0.10.9",
 ]
 
 [[package]]
@@ -5512,7 +5451,6 @@ dependencies = [
  "rtdb-index",
  "rtdb-keys",
  "rtdb-log",
- "rtdb-source-state",
  "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
@@ -5657,7 +5595,6 @@ dependencies = [
  "rtdb-read-tiers",
  "rtdb-reclaim",
  "rtdb-seal",
- "rtdb-source-state",
  "rtdb-store",
  "rtdb-tx",
  "rtdb-typed",

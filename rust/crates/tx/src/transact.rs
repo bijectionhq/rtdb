@@ -1290,7 +1290,7 @@ impl ResolvedTransact {
         self.appended.as_ref()?.row_addresses.as_ref()
     }
 
-    /// What it changes beyond its rows: its definitions, scoped hold and source step.
+    /// What it changes beyond its rows: its definitions, scoped hold and control edits.
     pub fn metadata(&self) -> &Metadata { &self.metadata }
 
     /// The rows it removes, whose row deadlines end with it ([`db_writer::row_removals`]).

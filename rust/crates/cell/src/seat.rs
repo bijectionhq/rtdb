@@ -4,15 +4,9 @@ pub mod maintenance;
 
 use std::{sync::Arc, time::Duration};
 
-use parking_lot::Mutex;
 use rtdb_maintenance::jobs::{JobDispatcher, JobPacing};
-use rtdb_tx::{
-    ingest::{SourceRunHandle, SourceRuntime},
-    transact::Receipt,
-    transaction_api::settlement::Outcome,
-};
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_writer::{BindSourceRequest, Role, WriterHandle, start_source_ingest};
+use rtdb_writer::{Role, WriterHandle};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -23,14 +17,13 @@ use self::maintenance::DatabaseMaintenance;
 pub struct Seat {
     handle: Arc<DatabaseHandle>,
     writes: Arc<WriterHandle>,
-    source: Mutex<Option<SourceRunHandle>>,
 }
 
 impl Seat {
     pub fn new(writes: WriterHandle) -> Self {
         let writes = Arc::new(writes);
         let handle = Arc::new(DatabaseHandle::open(Arc::clone(&writes)));
-        Self { handle, writes, source: Mutex::default() }
+        Self { handle, writes }
     }
 
     pub fn handle(&self) -> &Arc<DatabaseHandle> { &self.handle }
@@ -40,12 +33,12 @@ impl Seat {
     pub fn maintenance(&self) -> DatabaseMaintenance<'_> { DatabaseMaintenance(self) }
 
     pub async fn shutdown(&self) -> Result<()> {
-        self.stop_tasks();
+        self.handle.stop_tasks();
         self.writes.shutdown().await
     }
 
     pub(crate) async fn fence_for_move(&self) -> Result<logkeeper_contract::Lsn> {
-        self.stop_tasks();
+        self.handle.stop_tasks();
         self.writes.fence_for_move().await
     }
 
@@ -62,95 +55,11 @@ impl Seat {
         Ok(())
     }
 
-    /// Starts supervising the database's running source, if it runs one, via the root-injected
-    /// [`SourceRuntime`]. A later call replaces the running supervisor.
-    pub(crate) async fn run_source(&self, runtime: &Arc<dyn SourceRuntime>) -> Result<bool> {
-        let Some((binding, start)) = self.writes.writer_source_start().await? else {
-            self.stop_source();
-            return Ok(false);
-        };
-        let cancellation = CancellationToken::new();
-        let handle = start_source_ingest(
-            self.handle.database_id(),
-            runtime,
-            binding,
-            start.cursor,
-            Arc::clone(&self.writes),
-            cancellation.clone(),
-        );
-        let mut source = self.source.lock();
-        self.handle.bind_source(cancellation);
-        *source = Some(handle);
-        Ok(true)
-    }
-
-    /// Whether the database's source committed no batch in the last `after`; true when it runs none.
-    /// Idle parking waits for it, so a database parks only once upstream has gone quiet.
-    pub(crate) fn source_quiet_for(&self, after: Duration) -> bool {
-        self.source
-            .lock()
-            .as_ref()
-            .is_none_or(|running| running.status.quiet_for(after))
-    }
-
-    pub(crate) fn has_source(&self) -> bool {
-        self.source.lock().is_some()
-    }
-
-    /// Validates the binding's kind, secret-free settings, and mapper via `runtime`, folds it
-    /// through `Request::Source`, and starts supervising it.
-    pub(crate) async fn bind_source(
-        &self, runtime: &Arc<dyn SourceRuntime>, retry_key: Vec<u8>, request: BindSourceRequest,
-    ) -> Result<u64> {
-        let bound_at = self.record_source_binding(runtime, retry_key, request).await?;
-        self.run_source(runtime).await?;
-        Ok(bound_at)
-    }
-
-    /// Validates the binding via `runtime` and folds it through `Request::Source`, starting no supervisor: a
-    /// writer seated only for the binding parks next, and the park's report carries the source's watch.
-    pub(crate) async fn record_source_binding(
-        &self, runtime: &Arc<dyn SourceRuntime>, retry_key: Vec<u8>, request: BindSourceRequest,
-    ) -> Result<u64> {
-        runtime.validate(request.kind, &request.settings, &request.mapper)?;
-        let receipt = self.writes.bind_source(retry_key, request).await?;
-        source_settled(&receipt)?;
-        Ok(receipt.basis.position())
-    }
-
-    /// Stops the database's external source and its ingest; a refused command is the error.
-    pub(crate) async fn unbind_source(&self, retry_key: Vec<u8>) -> Result<()> {
-        let receipt = self.writes.unbind_source(retry_key).await?;
-        source_settled(&receipt)?;
-        self.stop_source();
-        Ok(())
-    }
-
     pub(crate) async fn park_cold(&self) -> Result<rtdb_writer::ColdParked> {
-        self.stop_tasks();
+        self.handle.stop_tasks();
         self.writes.park_cold().await
     }
 
-    fn stop_source(&self) {
-        let mut source = self.source.lock();
-        self.handle.stop_source();
-        *source = None;
-    }
-
-    fn stop_tasks(&self) {
-        let mut source = self.source.lock();
-        self.handle.stop_tasks();
-        *source = None;
-    }
-}
-
-/// A source command's receipt: refused when the writer refused the command.
-fn source_settled(receipt: &Receipt) -> Result<()> {
-    match &receipt.outcome {
-        Outcome::Then => Ok(()),
-        Outcome::Refused { error } => Err(error.clone()),
-        other => Err(Anomaly::from_code(crate::errors::SOURCE_COMMAND, format!("A source command settled {other:?}"))),
-    }
 }
 
 fn no_writer() -> Anomaly {
@@ -171,16 +80,12 @@ mod tests {
         let seat = Seat::new(cell.writer(db, 1).await);
         let serving = Arc::clone(seat.handle());
         let jobs = CancellationToken::new();
-        let source = CancellationToken::new();
         serving.bind_jobs(jobs.clone());
-        serving.bind_source(source.clone());
 
         drop(seat);
         assert!(!jobs.is_cancelled());
-        assert!(!source.is_cancelled());
         drop(serving);
         assert!(jobs.is_cancelled());
-        assert!(source.is_cancelled());
     }
 
     #[tokio::test]
@@ -190,14 +95,11 @@ mod tests {
         cell.create(db).await;
         let seat = Seat::new(cell.writer(db, 1).await);
         let jobs = CancellationToken::new();
-        let source = CancellationToken::new();
         seat.handle().bind_jobs(jobs.clone());
-        seat.handle().bind_source(source.clone());
 
         let mut park = std::pin::pin!(seat.park_cold());
         let first = futures::poll!(park.as_mut());
         assert!(jobs.is_cancelled());
-        assert!(source.is_cancelled());
         match first {
             std::task::Poll::Ready(result) => { result.unwrap(); }
             std::task::Poll::Pending => { park.await.unwrap(); }

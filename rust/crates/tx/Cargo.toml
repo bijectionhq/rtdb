@@ -13,7 +13,6 @@ rtdb-history.workspace = true
 rtdb-budget.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-keys.workspace = true
-rtdb-source-state.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true

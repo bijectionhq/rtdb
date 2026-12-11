@@ -11,7 +11,7 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 
 [features]
 default = []
-all-backends = ["rtdb-host/all-backends"]
+cloudwatch = ["rtdb-host/cloudwatch"]
 
 [dependencies]
 rtdb-budget.workspace = true

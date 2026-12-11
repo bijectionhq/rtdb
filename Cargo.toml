@@ -1,13 +1,12 @@
 [workspace]
 resolver = "2"
 members = ["rust/crates/*"]
-exclude = ["rust/vendor/apache-avro", "rust/vendor/arrow-data", "rust/vendor/arrow-ipc", "rust/vendor/rustls", "rust/vendor/openssl-src"]
+exclude = ["rust/vendor/arrow-data", "rust/vendor/arrow-ipc", "rust/vendor/rustls"]
 
 [patch.crates-io]
 arrow-data = { path = "rust/vendor/arrow-data" }
 arrow-ipc = { path = "rust/vendor/arrow-ipc" }
 rustls = { path = "rust/vendor/rustls" }
-openssl-src = { path = "rust/vendor/openssl-src" }
 
 [workspace.package]
 version = "0.1.0"
@@ -38,10 +37,6 @@ rtdb-format = { path = "rust/crates/format" }
 rtdb-geometry = { path = "rust/crates/geometry" }
 rtdb-history = { path = "rust/crates/history" }
 rtdb-seal = { path = "rust/crates/seal" }
-rtdb-source = { path = "rust/crates/source" }
-rtdb-source-kafka = { path = "rust/crates/source-kafka" }
-rtdb-source-postgres = { path = "rust/crates/source-postgres" }
-rtdb-source-state = { path = "rust/crates/source-state" }
 rtdb-blob = { path = "rust/crates/blob" }
 rtdb-read-tiers = { path = "rust/crates/read-tiers" }
 rtdb-store = { path = "rust/crates/store" }
@@ -77,7 +72,6 @@ rtdb-s3 = { path = "rust/crates/s3" }
 rtdb-azure = { path = "rust/crates/azure" }
 rtdb-gcs = { path = "rust/crates/gcs" }
 rtdb-pg-codec = { path = "rust/crates/pg-codec" }
-rtdb-record-decode = { path = "rust/crates/record-decode" }
 rtdb-pgwire = { path = "rust/crates/pgwire" }
 rtdb-xtdb-wire = { path = "rust/crates/xtdb-wire" }
 rtdb-host = { path = "rust/crates/host" }

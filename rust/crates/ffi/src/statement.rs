@@ -66,7 +66,6 @@ impl Drop for SessionHandle { fn drop(&mut self) { self.cancellation.cancel(); i
 
 const SOURCE_ALLOCATION_OVERHEAD: usize = 256;
 const CONTROL_OPTIONS: ControlExecutionOptions = ControlExecutionOptions {
-    implicit_transaction: false,
     allow_failed_inspection: true,
 };
 

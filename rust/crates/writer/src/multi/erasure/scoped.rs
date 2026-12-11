@@ -23,7 +23,6 @@ pub struct ScopedEraseGrant {
     pub inflight: EraseInflight,
     pub durable: ScopedGrantEntry,
     pub shards: BTreeMap<ShardId, Uuid>,
-    pub source_cursor: Option<rtdb_source_state::Cursor>,
 }
 
 /// A definite outcome from a durable participant report or the coordinator's installed end.
@@ -225,7 +224,7 @@ impl ErasureView<'_> {
                 erased: &ready.erased, versions: &ready.versions, units: &ready.scope.digests().collect::<Vec<_>>(),
                 anchors: ready.scope.units.iter().copied().collect(),
                 resolves: ready.scope.resolves.as_slice(), scope: lineage, shards: grant.shards.into_values().collect(),
-                source_cursor: grant.source_cursor, inflight: grant.inflight,
+                inflight: grant.inflight,
             }, ready.kept_totals, ready.purged_generations).await?;
             self.arm_after_erase(position).await?;
             self.arm_scoped_purge().await?;
@@ -268,7 +267,6 @@ mod tests {
                 units: vec![rtdb_value::unit_digest::UnitAnchorKey::from_parts(0x8190, rtdb_value::unit_digest::UnitDigest([4; 32]))], plan: [5; 32], resolves: Some(([6; 16], 3)),
             },
             shards: BTreeMap::from([(ShardId(1), Uuid::from_u128(11)), (ShardId(2), Uuid::from_u128(12)), (ShardId(3), Uuid::from_u128(13))]),
-            source_cursor: None,
         }
     }
 

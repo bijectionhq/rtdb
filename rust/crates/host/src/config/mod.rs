@@ -6,8 +6,6 @@ mod bounded;
 mod hosted;
 #[cfg(feature = "multi")]
 mod domain;
-#[cfg(feature = "multi")]
-mod egress;
 
 use std::{collections::{BTreeMap, BTreeSet}, path::PathBuf, time::Duration};
 use rtdb_auth::{AuthConfig, Secret};
@@ -67,8 +65,6 @@ pub struct TracingSettings { pub enabled: bool, pub endpoint: String, pub ca_anc
 pub struct DefaultErasureSettings {
     /// Enrols a fresh native Local primary for public v1 Erase; applies only with `defaultV1Serving`.
     pub local: bool,
-    /// Enrols a fresh Default primary with Kafka logs and a Local object store; requires native Kafka and `defaultV1Serving`.
-    pub kafka: bool,
 }
 /// The original key vaults, captured from the startup environment.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -131,9 +127,6 @@ pub struct NodeConfiguration {
     pub apple_sync: rtdb_store_fs::AppleSync,
     #[cfg(feature = "multi")]
     pub domain_storage: DomainSettings,
-    /// The destinations this node's sources may reach (`egress`); an absent section denies every one.
-    #[cfg(feature = "multi")]
-    pub egress: rtdb_outbound::EgressPolicy,
 }
 impl std::fmt::Debug for NodeConfiguration {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -201,12 +194,9 @@ impl NodeConfiguration {
         let generate_series_end_exclusive = environment("RTDB_GENERATE_SERIES_END_EXCLUSIVE").is_some_and(|value|value.eq_ignore_ascii_case("true"));
         let default_erasure = DefaultErasureSettings {
             local: erasure_flag(&mut fields, "defaultLocalErasure", "RTDB_DEFAULT_LOCAL_ERASURE", environment)?,
-            kafka: erasure_flag(&mut fields, "defaultKafkaErasure", "RTDB_DEFAULT_KAFKA_ERASURE", environment)?,
         };
         #[cfg(feature = "multi")]
         let domain_storage = fields.take_nullable("domainStorage").map(DomainSettings::decode).transpose()?.unwrap_or_default();
-        #[cfg(feature = "multi")]
-        let egress = egress::decode(fields.take_nullable("egress"))?;
         #[cfg(feature = "multi")]
         let apple_sync = apple_sync(environment)?;
         let configuration = if ingest {
@@ -226,8 +216,7 @@ impl NodeConfiguration {
                 apple_sync,
                 #[cfg(feature = "multi")]
                 domain_storage,
-                #[cfg(feature = "multi")]
-                egress }
+            }
         } else {
             let server = match fields.take("server") { None => Some(PgwireSettings::default()), Some(Yaml::Null) => None, Some(value) => Some(pgwire(value)?) };
             let flight_sql = match fields.take("flightSql") { None => Some(FlightSettings::default()), Some(Yaml::Null) => None, Some(value) => Some(flight(value)?) };
@@ -267,8 +256,7 @@ impl NodeConfiguration {
                 apple_sync,
                 #[cfg(feature = "multi")]
                 domain_storage,
-                #[cfg(feature = "multi")]
-                egress }
+            }
         };
         fields.finish()?;
         Ok(configuration)

@@ -21,7 +21,6 @@ use rtdb_fold_persisted::catalog::PublishRecord;
 use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, GuardedWrite, Lookup, TransactState, TransactionRecord, TxKey, read_until};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
-use rtdb_source_state::{HaltedReason, SourceBinding};
 use rtdb_maintenance::CapRewrite;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
@@ -43,7 +42,7 @@ use crate::acknowledged::{self, Acknowledged};
 use rtdb_log::segment_log::{AppendFailure, Claim, retained_charge};
 
 use rtdb_tx::log_entry::RecordLog;
-use rtdb_tx::request::{FamilyResolution, Request, RequestKind, SourceRetry, SourceStep};
+use rtdb_tx::request::{FamilyResolution, Request, RequestKind};
 use rtdb_index::generation::{RouterGenerationState, RouterRetirement};
 use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id};
 use crate::speculation::{DecisionSnapshot, SnapshotMark, SpeculationDecision, SpeculativeHead};
@@ -51,8 +50,6 @@ use crate::publication::PublicationAdmission;
 use super::adapter_submit::{Decided, SpeculativeSubmit, not_seat};
 
 use super::flush::UploadedCut;
-use super::ingest::BindSourceRequest;
-use rtdb_tx::ingest::{IngestBatch, IngestPort, Ingested, SourceStart};
 use super::{
     Entry, LogAppend, LogBudget, AppendAuthority, WriterCore, Parked, Role,
     SegmentLog, Speculation, Uuid, missing_receipt, next,
@@ -78,16 +75,6 @@ enum Submission {
     ResumeFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<()> },
     Flush(Reply<Option<LogPosition>>),
     Park(Reply<Parked>),
-    BindSource {
-        retry_key: Vec<u8>,
-        request: Box<BindSourceRequest>,
-        reply: Reply<Receipt>,
-    },
-    UnbindSource { retry_key: Vec<u8>, reply: Reply<Receipt> },
-    RestartSource { bound_at: u64, reply: Reply<SourceStart> },
-    HaltSource { bound_at: u64, reason: HaltedReason, reply: Reply<()> },
-    LeaseReleased { generation: u64, reply: Reply<()> },
-    Ingest(Box<IngestBatch>, Reply<Ingested>),
     Publication(Box<PublicationRequest>, Reply<CatalogDecision>),
     Router { writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: Box<Request>, reply: Reply<Receipt> },
     RetireRouters {
@@ -944,18 +931,6 @@ impl WriterHandle {
         }
     }
 
-    /// Binds the database's external source between ordered writes.
-    pub async fn bind_source(
-        &self, retry_key: Vec<u8>, request: BindSourceRequest,
-    ) -> Result<Receipt> {
-        self.request(|reply| Submission::BindSource { retry_key, request: Box::new(request), reply }).await
-    }
-
-    /// Stops the database's external source between ordered writes.
-    pub async fn unbind_source(&self, retry_key: Vec<u8>) -> Result<Receipt> {
-        self.request(|reply| Submission::UnbindSource { retry_key, reply }).await
-    }
-
     pub(crate) fn new(database: WriterCore) -> Self {
         let database_id = database.database_id();
         let monotonic = database.monotonic();
@@ -1254,25 +1229,6 @@ impl WriterHandle {
         let (reply, result) = oneshot::channel();
         self.input.send(submission(reply)).await.map_err(|_| pipeline_closed())?;
         result.await.map_err(|_| pipeline_closed())?
-    }
-}
-
-#[async_trait::async_trait]
-impl IngestPort for WriterHandle {
-    async fn ingest(&self, batch: IngestBatch) -> Result<Ingested> {
-        self.request(|reply| Submission::Ingest(Box::new(batch), reply)).await
-    }
-
-    async fn restart(&self, bound_at: u64) -> Result<SourceStart> {
-        self.request(|reply| Submission::RestartSource { bound_at, reply }).await
-    }
-
-    async fn halt(&self, bound_at: u64, reason: HaltedReason) -> Result<()> {
-        self.request(|reply| Submission::HaltSource { bound_at, reason, reply }).await
-    }
-
-    async fn lease_released(&self, generation: u64) -> Result<()> {
-        self.request(|reply| Submission::LeaseReleased { generation, reply }).await
     }
 }
 
@@ -1633,38 +1589,6 @@ impl Writer {
                 }
                 Submission::Park(reply) => {
                     let result = Box::pin(async { database.flush_writer().park().await }).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                }
-                Submission::BindSource { retry_key, request, reply } => {
-                    let result = Box::pin(async {
-                        database.source_ingest().bind_source(&retry_key, *request).await
-                    }).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                }
-                Submission::UnbindSource { retry_key, reply } => {
-                    let result = Box::pin(async { database.source_ingest().unbind_source(&retry_key).await }).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                }
-                Submission::RestartSource { bound_at, reply } => {
-                    let result = Box::pin(async { database.source_ingest().restart_source(bound_at).await }).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                }
-                Submission::HaltSource { bound_at, reason, reply } => {
-                    let result = Box::pin(async { database.source_ingest().halt_source(bound_at, reason).await }).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                }
-                Submission::LeaseReleased { generation, reply } => {
-                    let result = Box::pin(async { database.source_ingest().lease_released(generation).await }).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                }
-                Submission::Ingest(batch, reply) => {
-                    let result = Box::pin(async { database.source_ingest().ingest(*batch).await }).await;
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
@@ -2553,17 +2477,6 @@ impl WriteView<'_> {
             .await.map(|(receipt, _)| receipt)
     }
 
-    pub(super) async fn retry_source(&self, retry: &SourceRetry) -> Result<Option<Receipt>> {
-        self.database.require_locally_clear()?;
-        if self.database.seat.health.prefix().is_none() {
-            return Err(no_writer());
-        }
-        let key = retry.key();
-        let read = TransactState::receipt_read_key(&key.key, key.namespace);
-        self.durable_lookup(BTreeSet::from([read]), |state, reads| state.source_retry(reads, retry))
-            .await.map(|(receipt, _)| receipt)
-    }
-
     async fn write_witness(&self, request: &GuardedWrite) -> Result<Option<rtdb_log::Witnessed>> {
         let Some(writer) = self.database.write_state.writer.as_ref() else {
             if request.validates_only() {
@@ -2787,63 +2700,6 @@ impl Writes<'_> {
     /// Resolves and applies one local transaction in the serial order, as the pipeline's own transactions are.
     pub(super) async fn transact(&mut self, request: &GuardedWrite) -> Result<Receipt> {
         self.database.apply_serial_transaction(request, TransactionOrder::Local, None).await.map(|resolved| resolved.receipt)
-    }
-
-    pub(super) async fn apply_source(&mut self, step: &SourceStep) -> Result<Receipt> {
-        let retry = step.retry()?;
-        let mut retries = 0;
-        loop {
-            let result = Box::pin(self.apply_source_once(step, &retry)).await;
-            if let Err(error) = &result {
-                Box::pin(self.recover_after_failure()).await;
-                if error.is(&Kind::Conflict(ConflictKind::ReadFenceAdvanced)) && retries < 3 {
-                    retries += 1;
-                    continue;
-                }
-            }
-            return result;
-        }
-    }
-
-    async fn apply_source_once(&mut self, step: &SourceStep, retry: &SourceRetry) -> Result<Receipt> {
-        if let Some(receipt) = self.database.write_view().retry_source(retry).await? {
-            return Ok(receipt);
-        }
-        self.database.erasure_work().hold_family_closure().await?;
-        let mut admission = self.database.write_view().admit_source(step)?;
-        let authority = self.database.authority()?;
-        let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
-        let witnessed = writer.keeper_time.bounded().await?;
-        let commit_ts = self.database.commit_time_at(witnessed.upper()).await?;
-        let stream = self.database.state().stream;
-        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-        let grant = writer.grant_witnessed(stream, &witnessed)?;
-        let kernel = Request::Source(step.clone());
-        let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
-        let frame = grant.frame().with_commit_ts(commit_ts.max(writer.pipeline.meta().census_fold().moment_time()));
-        let claims = VerifiedClaims::default();
-        let context = rtdb_tx::decide::DecisionContext::for_kernel(frame, witnessed.lower(), Timestamp::MIN, &claims);
-        let decision = resolve_prefetched(
-            &mut writer.pipeline,
-            head,
-            &self.database.buffers,
-            reads,
-            &mut admission,
-            |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
-        ).await?;
-        writer.took(stream, grant, &decision)?;
-        let planned = plan(decision, authority, stream, writer.pipeline.newest_staged())?.holding(admission);
-        match planned {
-            Planned::Answer(receipt) => Ok(receipt),
-            Planned::Append(write) => {
-                let position = stream.version(write.at)?.0;
-                let (_, receipts) = self.commit_one(authority, write).await?;
-                if matches!(step, SourceStep::Bind { .. } | SourceStep::Unbind { .. } | SourceStep::Restart { .. } | SourceStep::LeaseReleased { .. }) {
-                    self.database.erasure().report_due().await;
-                }
-                receipt_for(receipts, position, &retry.key().key)
-            }
-        }
     }
 
     /// Decides and commits this database's resolution of a family erase (`spec/erasure.allium`
@@ -3420,12 +3276,6 @@ impl WriteView<'_> {
             return Err(no_writer());
         }
         self.reserve_unpublished(std::iter::empty(), 0, Throttle::Never)
-    }
-
-    fn admit_source(&self, step: &SourceStep) -> Result<Admission> {
-        self.database.require_admitted(RequestKind::Source)?;
-        self.require_available_for_admission()?;
-        self.reserve_unpublished(step.tables(), step.admission_bytes()?, Throttle::Always)
     }
 
     fn reserve_unpublished<'a>(&self, tables: impl Iterator<Item = &'a TableRef>, bytes: u64, throttle: Throttle) -> Result<Admission> {

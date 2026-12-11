@@ -16,7 +16,6 @@ use crate::{QueryCapture, node_runtime::Database, session::{Session, QueryBasis}
 use crate::session::{AccessSettings, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings, TransactionStatus};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ControlExecutionOptions {
-    pub implicit_transaction: bool,
     pub allow_failed_inspection: bool,
 }
 
@@ -200,7 +199,7 @@ pub fn control_schema(statement: &ControlStatement) -> Result<Option<Schema>> {
             match name.as_str() {
                 "clock_time" => vec![(name.as_str(), instant)],
                 "snapshot_token" | "timezone"
-                | "rtdb_bounded_retry" | "rtdb_source_barrier" => vec![(name.as_str(), text)],
+                | "rtdb_bounded_retry" => vec![(name.as_str(), text)],
                 "standard_conforming_strings" => vec![(name.as_str(), LogicalType::Scalar(ScalarType::Bool).maybe())],
                 "latest_submitted_tx" => vec![("tx_id", integer), ("system_time", instant.maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", text.clone().maybe()), ("await_token", text.maybe())],
                 "latest_completed_txs" => vec![("db_name", text), ("part", LogicalType::Scalar(ScalarType::I32)), ("tx_id", integer), ("system_time", instant.maybe())],
@@ -264,7 +263,7 @@ impl Session {
         self.execute_control_with(statement, arguments, cancellation, ControlExecutionOptions::default()).await
     }
 
-    /// The cancellation token must descend from this session; protocol options distinguish explicit from implicit transactions.
+    /// The cancellation token must descend from this session.
     pub async fn execute_control_with(&mut self, statement: &ControlStatement, arguments: &[Value], cancellation: &CancellationToken, options: ControlExecutionOptions) -> Result<ControlResult> {
         cancellation.run_until_cancelled(self.control(statement, Parameters::Values(arguments), false, cancellation, options)).await.ok_or_else(cancelled)?
     }
@@ -435,12 +434,6 @@ impl Session {
                 self.show(name, false, cancellation).await.map(ControlResult::Rows)
             }
             ControlStatement::Show { name } => {
-                if name == "rtdb_source_barrier" {
-                    if self.state.status() != TransactionStatus::Idle && !options.implicit_transaction {
-                        return Err(Anomaly::from_code(crate::errors::SOURCE_BARRIER_IN_TRANSACTION, "Complete the transaction before awaiting a source barrier"));
-                    }
-                    self.service.await_durable_source(self.state.database(), cancellation).await?;
-                }
                 self.show(name, statement.requires_read_transaction(), cancellation).await.map(ControlResult::Rows)
             },
             ControlStatement::Prepare { name, source } => {
@@ -556,7 +549,7 @@ impl Session {
             }
             "timezone" => (vec![(name, if checked { text.clone() } else { text.clone().maybe() })], vec![vec![Value::Utf8(self.state.effective_timezone().into())]]),
             "application_name" => (vec![(name, text.clone().maybe())], vec![vec![Value::Utf8(self.state.application_name().into())]]),
-            "rtdb_bounded_retry" | "rtdb_source_barrier" => (vec![(name, text.clone())], vec![vec![Value::Utf8("1".into())]]),
+            "rtdb_bounded_retry" => (vec![(name, text.clone())], vec![vec![Value::Utf8("1".into())]]),
             "await_token" => (vec![(name, text.clone().maybe())], vec![vec![await_token.map_or(Value::Null, Value::Utf8)]]),
             "standard_conforming_strings" => (vec![(name, LogicalType::Scalar(ScalarType::Bool).maybe())], vec![vec![Value::Bool(setting.as_deref().is_some_and(|value| ["on", "true", "yes", "1"].contains(&value.to_ascii_lowercase().as_str())))]]),
             "latest_submitted_tx" => {

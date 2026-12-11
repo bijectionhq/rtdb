@@ -1,5 +1,5 @@
 //! Key management crate (Pass L §3.3, X13): publication keyrings, dense per-database generation
-//! series, lineage derivation, `SecretVault`, `KeyService`, `FaultyKeyService`, and `KeyRetirement`.
+//! series, lineage derivation, `KeyService`, `FaultyKeyService`, and `KeyRetirement`.
 
 #[cfg(test)]
 extern crate self as rtdb_keys;
@@ -17,7 +17,6 @@ pub mod lineage;
 pub mod memory;
 pub mod names;
 pub mod pool_lineage;
-pub mod secret_vault;
 pub mod service;
 pub mod sources;
 pub mod tokens;

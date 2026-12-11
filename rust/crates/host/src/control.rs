@@ -34,7 +34,7 @@ impl GrantRootAdmin for RootAdmin {
 /// Pass O §3.1: wiring only).
 pub(crate) async fn start_control(sections: ControlSections, providers: ControlProviders) -> Result<(HostHandle, HostDriver)> {
     let ControlSections { listen, advertise_host, home_account, assignment_root, genesis_databases, legal_erasure_bound } = sections;
-    let ControlProviders { effects, identity, certification, registers: store, network, observers: _observers } = providers;
+    let ControlProviders { effects, identity, certification, registers: store, network } = providers;
     if !identity.scope().is_control() {
         return Err(Anomaly::from_code(rtdb_cell::errors::CONTROL_POOL, "The control process needs a certificate of the cell's control pool"));
     }

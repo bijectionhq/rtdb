@@ -497,7 +497,7 @@ fn adbc_session_show_survives_failed_transaction_while_queries_and_pgwire_show_r
                 .parse_control("SHOW application_name", session_handle.region.memory())?.unwrap();
             session_handle.session().await?.execute_session_control(
                 control.statement(), None, &token,
-                rtdb_session::connection::ControlExecutionOptions { implicit_transaction: false, allow_failed_inspection: false },
+                rtdb_session::connection::ControlExecutionOptions { allow_failed_inspection: false },
             ).await.map(|_| ())
         })
     }.unwrap_err();

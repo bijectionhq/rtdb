@@ -16,9 +16,8 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_format::census::CensusRegister;
 
 use super::{
-    BindSource, BirthPlan, Born, LifecycleActs, NameWrite, PostSealRecord, PreparedFork, SealOp, SealOutcome, SealPlan,
+    BirthPlan, Born, LifecycleActs, NameWrite, PostSealRecord, PreparedFork, SealOp, SealOutcome, SealPlan,
 };
-use crate::lifecycle::source_declaration::SourceDeclaration;
 use crate::decide::LossEvidence;
 use crate::due::{Disposition, DueSet, EndDisposition};
 use rtdb_history::fork_filter::admit_fork_filter;
@@ -54,14 +53,12 @@ fn birth_conflict(db: Db) -> Anomaly {
     Anomaly::from_code(crate::errors::CLAIMED_ID_BOUND, format!("{db} is already bound to another name"))
 }
 
-/// What a create births: its history window, class and census register, and the source its own writer
-/// binds before the name binds it.
+/// What a create births: its history window, class and census register.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Created {
     pub window: Duration,
     pub class: DatabaseClass,
     pub census: CensusRegister,
-    pub source: Option<SourceDeclaration>,
     pub claim: IdClaim,
 }
 
@@ -72,8 +69,8 @@ impl LifecycleActs {
             LifecycleAct::RetirePool { .. } => {
                 Err(Anomaly::from_code(crate::errors::CONTROL_POOL, "Only the control lifecycle desk retires a pool"))
             }
-            LifecycleAct::Create { name, db, window, class, census, source, claim } => {
-                self.create(db, &name, Created { window, class, census, source, claim }).await
+            LifecycleAct::Create { name, db, window, class, census, claim } => {
+                self.create(db, &name, Created { window, class, census, claim }).await
             }
             LifecycleAct::Fork { child, db, parent, cut_position, filter, window } => {
                 self.fork(parent, db, &child, cut_position, filter, window).await
@@ -100,10 +97,6 @@ impl LifecycleActs {
             LifecycleAct::MarkMoved { name, db, to_pool } => self.mark_moved(db, name.as_ref(), to_pool).await,
             LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
             LifecycleAct::EditCensusRegister { db, declaration, .. } => self.edit_census_register(db, declaration).await,
-            LifecycleAct::BindSource { db, retry_key, source, cursor, .. } => {
-                self.bind_source(db, super::BindSource { retry_key, source, cursor }).await
-            }
-            LifecycleAct::UnbindSource { db, retry_key, .. } => self.unbind_source(db, retry_key).await,
             LifecycleAct::SplitShard { db, split, .. } => self.split_shards(db, split).await,
             LifecycleAct::MergeShard { db, shard, .. } => self.merge_shard(db, shard).await,
             LifecycleAct::DeclareOwnerLost { db, shard, successor, evidence, .. } => {
@@ -125,22 +118,20 @@ impl LifecycleActs {
         }
     }
 
-    /// Births `db` under its turn, binds `source` on its own writer before its name binds, writes
-    /// its birth binding create-only and binds its pool name, claiming the route, then the exact
-    /// report of the `Cold` birth and hygiene. There is no cover: nothing stood before a birth. A
+    /// Births `db` under its turn, records its create-only birth binding and claims the pool name and route.
+    /// It then reports the exact `Cold` birth and runs hygiene. There is no cover: nothing stood before a birth. A
     /// declared loss's successor takes the lost database's name only once the loss is sealed.
     async fn execute_birth(
         &self,
         db: Db,
         plan: BirthPlan,
         named: NamedRecord,
-        source: Option<SourceDeclaration>,
         claim: IdClaim,
     ) -> Result<Born> {
         let born = {
             let tenancy = self.residency.tenancy(db);
             let _turn = tenancy.lock_turn().await;
-            self.birth_under_turn(db, &tenancy, plan, named, source, claim).await
+            self.birth_under_turn(db, &tenancy, plan, named, claim).await
         };
         self.residency.prune_if_released(db);
         born
@@ -152,7 +143,6 @@ impl LifecycleActs {
         tenancy: &Tenancy,
         plan: BirthPlan,
         named: NamedRecord,
-        source: Option<SourceDeclaration>,
         claim: IdClaim,
     ) -> Result<Born> {
         let takes_name = !matches!(plan, BirthPlan::LossSuccessor { .. });
@@ -170,12 +160,6 @@ impl LifecycleActs {
             self.heads.require_unclaimed(db).await?;
         }
         let born = self.heads.birth(db, plan).await?;
-        if let Some(source) = source {
-            // The born database's own writer binds it under its id, seated for the binding and parked after:
-            // a retry finds the binding the writer recorded.
-            let bind = BindSource { retry_key: db.0.as_bytes().to_vec(), source, cursor: None };
-            self.on_writer_locked(db, tenancy, |seat| self.heads.bind_source(db, bind, seat)).await?;
-        }
         if claim != IdClaim::Genesis
             && let CasOutcome::Conflict = self.records.create_named(&self.cell, db, &named).await?
         {
@@ -238,12 +222,11 @@ impl LifecycleActs {
         self.heads.run_hygiene(db).await
     }
 
-    /// Create: births `db` `Cold(Empty)` under its window and census register, binds its source when
-    /// it names one, and binds `name` to it with its class, fixed for the database's life.
+    /// Create: births `db` `Cold(Empty)` under its window and census register, and binds `name` to it with its class, fixed for the database's life.
     pub async fn create(&self, db: Db, name: &DatabaseName, created: Created) -> Result<LifecycleOutcome> {
-        let Created { window, class, census, source, claim } = created;
+        let Created { window, class, census, claim } = created;
         let named = NamedRecord { class, ..NamedRecord::new(name.as_str()) };
-        let born = self.execute_birth(db, BirthPlan::Created { window, census }, named, source, claim).await?;
+        let born = self.execute_birth(db, BirthPlan::Created { window, census }, named, claim).await?;
         Ok(LifecycleOutcome::Created {
             database: db,
             writer_epoch: born.writer_epoch,
@@ -253,7 +236,7 @@ impl LifecycleActs {
     }
 
     /// Fork: births `child` `Cold{ForkRoot}` from `parent` at `cut_position`, filtered to admitted
-    /// key ranges, and binds `name` with the fork source. A fork child gets no source watch.
+    /// key ranges, and binds `name` with the fork source.
     pub async fn fork(
         &self,
         parent: Db,
@@ -275,7 +258,7 @@ impl LifecycleActs {
             ..NamedRecord::new(name.as_str())
         };
         let plan = BirthPlan::Forked { parent, cut_position, filter, window };
-        let born = self.execute_birth(child, plan, named, None, IdClaim::Again).await?;
+        let born = self.execute_birth(child, plan, named, IdClaim::Again).await?;
         Ok(LifecycleOutcome::Forked {
             child,
             parent,
@@ -704,7 +687,7 @@ impl LifecycleActs {
         self.records.require_rebuildable(&self.cell, db).await?;
         self.heads.await_quiet(db).await?;
         let named = NamedRecord { succeeds: Some(db), ..NamedRecord::new(successor_name.as_str()) };
-        let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: db, window }, named, None, IdClaim::Again).await?;
+        let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: db, window }, named, IdClaim::Again).await?;
         let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
         let plan = SealPlan::bracketed(
             &standing,

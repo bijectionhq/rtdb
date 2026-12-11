@@ -107,8 +107,7 @@ entity HistoryFold {
     restores: List<RestoreLink>
     stream_versions: Map<StreamId, Version>
     multiplexed: Boolean
-    -- Host registers folded beside the index head (Pass B §3.4): the source register's last rewind and the SHARD-v1 placement map's version.
-    source_rewound_at: Version?
+    -- Host registers folded beside the index head (Pass B §3.4): the SHARD-v1 placement map's version.
     placement_version: Version
     -- The version of the last frame folded that carried no transaction; the head cut stays at the last transaction.
     last_control: Version?
@@ -425,15 +424,6 @@ rule RecordInPlaceRestore {
         fold.head.version = marker
 }
 
-rule RestoreEntryRewindsSource {
-    -- An in-place restore entry carries the source family's rewind beside its Restored section, so the host source register rewinds in the same entry as the lineage.
-    when: RestoreFolded(fold, marker, cap, witnessed_time)
-    requires: cap.value < marker.value
-
-    ensures:
-        fold.source_rewound_at = marker
-}
-
 -- The owner head folds each signed RowAddresses section at its own commit.
 -- The routing-only ancestor refuses writer receipts and local slots and authenticates no event positions.
 -- A single-owner commit records only the table and opaque writer receipt of each addressable event.
@@ -454,15 +444,13 @@ rule RaiseFloor {
 }
 
 rule TransactionEntryLeadsWithItsMetadata {
-    -- A transaction's metadata (the definitions it sets, the scoped hold it takes or releases, its source step) is no effect on its rows: a record carries it beside its effects, and the head folds it ahead of them, each part into its own register.
+    -- A transaction's metadata (the definitions it sets, the scoped hold it takes or releases, and its control edits) is no effect on its rows: a record carries it beside its effects, and the head folds it ahead of them, each part into its own register.
     -- A transaction's entry carries its metadata as its owners' sections ahead of its batch (Pass B §3.4), and its batch carries none; a batch that carries metadata of its own is refused.
-    -- The sections are, in order: one definitions section with the definitions it sets in its own order and the history floor of the head it was decided over; at most one scoped hold section; at most one source step section.
+    -- The sections are, in order: one definitions section with the definitions it sets in its own order and the history floor of the head it was decided over; at most one scoped hold section; and the staging, generation floor and fence sections when present.
     -- A time floor permits eviction of a definition only once its successor's time is strictly below the floor.
     -- A definition takes effect at the transaction's start, so the head folds the definitions section ahead of the batch's rows.
     -- The leader builds the sections from the staged write that resolved them, so a hold names its publication row by the oid and iid that write keyed it at.
     -- A replay takes the metadata back from the sections, stages the record under the carried floor, and refuses the entry when its staging builds other sections.
-    -- A source step's canonical request is the source admission tag, whose first byte no protobuf key takes, then the family's source admission message: its receipt key and retry fingerprint, which admission checks against the record's; its fingerprint digests the family's source step message (an ingest's, the batch it was prepared from), whose source values are the source family's own section encoding, and its admission weight is that message's length.
-    -- A source step's binding names no owner: its owner is the database whose log holds it, and a step that names another database is refused when it is decided.
     -- A cross-shard share carries its transaction's whole record, its metadata included.
     -- A record is the tx outcome/retry family's protobuf message, owned by the tx subsystem, with no version byte: the batch section embeds it and its schema identity is derived over the record's descriptor, so a change to the record is a new schema the leader admits before it writes one.
     -- A record carries its canonical request, which binds its receipt's key and admission time, and no adapter evidence of its own: an adapter submission's evidence is restored from the submit frame the record carries.

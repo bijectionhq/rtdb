@@ -17,7 +17,7 @@ import "rtdb.data.v1.proto";
 //                                       unary: the same-named Request -> Reply;
 //                                       PoolWatch is one poll of the pool feed
 //   /rtdb.cell.v1.Cell/Create, Drop, Fork, DiscardFork, Attach, Restore,
-//     SealTerminal, BindSource, UnbindSource, Suspend, ReadSuspension, Resume
+//     SealTerminal, Suspend, ReadSuspension, Resume
 //                                       unary: the same-named Request -> Reply;
 //                                       DiscardFork takes ForkRequest and
 //                                       answers ForkDiscardReply
@@ -787,11 +787,7 @@ message CreateRequest {
   bytes retry_key = 2;
   // The history window fixed at birth. Absent selects the default window.
   optional uint64 window_micros = 3;
-  // The external source the database ingests from birth, read from
-  // upstream's start. Absent creates a database with no source. The new
-  // database's writer binds it before the name binds it: a create whose
-  // source is refused creates nothing.
-  SourceSpec source = 4;
+  reserved 4;
   // The nonzero caller-reserved database UUID, encoded as 16 bytes.
   bytes database_id = 5;
   reserved 6;
@@ -857,59 +853,6 @@ message Selector {
     // zero byte) are the family. The family itself holds no zero byte.
     bytes family = 2;
   }
-}
-
-// An external source a database ingests through its own writer. A source
-// runs only on the database that declared it: a fork carries the binding but
-// never runs it.
-
-message SourceSpec {
-  // Closed source kind identifier: "postgres" or "kafka".
-  string kind = 1;
-  // The source's secret-free connection settings, encoded as kind's message.
-  bytes settings = 2;
-  // The name of the source's credential in the storage domain's key home.
-  // The request never carries the secret.
-  string credential = 3;
-  // Optional JSON-encoded DecodeEnvironment (defaults to UTC, UTF-8, writer schema).
-  bytes decode_env = 4;
-  // Optional JSON-encoded MapperSpec (defaults to built-in Mirror).
-  bytes mapper = 5;
-  // Optional refusal policy: "halt" (default) or "quarantine".
-  string refusal_policy = 6;
-}
-
-// Where a source resumes reading: inclusive per-lane cursor tagged with its
-// upstream identity.
-
-message SourceCursor {
-  reserved 1, 2, 3;
-  reserved "pg_snapshot", "pg_stream", "partitions";
-
-  message PgUpstream {
-    string system_id = 1;
-    string database = 2;
-  }
-  message KafkaUpstream {
-    string cluster_id = 1;
-    string topic = 2;
-  }
-  message Mark {
-    uint64 at = 1;
-    // Absent means stream tier; present means snapshot batch sequence.
-    optional uint64 snapshot_batch_seq = 2;
-  }
-  message LaneEntry {
-    // Absent means Lane::Single; present means Lane::Partition(partition).
-    optional int32 partition = 1;
-    // Absent means LaneCursor::Unread; present means LaneCursor::Through(mark).
-    Mark through = 2;
-  }
-  oneof upstream {
-    PgUpstream pg = 4;
-    KafkaUpstream kafka = 5;
-  }
-  repeated LaneEntry lanes = 6;
 }
 
 message Created {
@@ -1298,57 +1241,6 @@ message SealTerminalReply {
   bytes database_id = 100;
   oneof outcome {
     TerminalSealed sealed = 1;
-    rtdb.data.v1.Refusal refusal = 2;
-  }
-}
-
-// BindSource. Binds the database's external source,
-// replacing the one it runs, and its writer starts ingesting it. A batch read
-// under the replaced binding is refused, and an erase recorded while either
-// ran keeps its rows erased when they are read again. Idempotent under its
-// retry key.
-
-message BindSourceRequest {
-  bytes database_id = 1;
-  bytes retry_key = 2;
-  SourceSpec source = 3;
-  // Where the binding starts reading, as a restore that rewound the source
-  // requires. Absent reads from upstream's start, a snapshot first.
-  SourceCursor cursor = 4;
-}
-
-message SourceBound {
-  bytes database_id = 1;
-  // The position of the record that bound the source.
-  uint64 bound_at = 2;
-}
-
-message BindSourceReply {
-  bytes database_id = 100;
-  oneof outcome {
-    SourceBound bound = 1;
-    rtdb.data.v1.Refusal refusal = 2;
-  }
-}
-
-// UnbindSource. Stops the database's external source. The
-// rows it ingested stay; a later binding starts afresh, and any superseded
-// upstream lease is released asynchronously by the pool due runner. Idempotent
-// under its retry key.
-
-message UnbindSourceRequest {
-  bytes database_id = 1;
-  bytes retry_key = 2;
-}
-
-message SourceUnbound {
-  bytes database_id = 1;
-}
-
-message UnbindSourceReply {
-  bytes database_id = 100;
-  oneof outcome {
-    SourceUnbound unbound = 1;
     rtdb.data.v1.Refusal refusal = 2;
   }
 }
@@ -2021,8 +1913,6 @@ service Cell {
   rpc Attach(AttachRequest) returns (AttachReply);
   rpc Restore(RestoreRequest) returns (RestoreReply);
   rpc SealTerminal(SealTerminalRequest) returns (SealTerminalReply);
-  rpc BindSource(BindSourceRequest) returns (BindSourceReply);
-  rpc UnbindSource(UnbindSourceRequest) returns (UnbindSourceReply);
   rpc Suspend(SuspendRequest) returns (SuspendReply);
   rpc ReadSuspension(ReadSuspensionRequest) returns (ReadSuspensionReply);
   rpc Resume(ResumeRequest) returns (ResumeReply);

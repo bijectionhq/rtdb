@@ -348,12 +348,11 @@ impl ErasureView<'_> {
         // Each shard stream's database holds rows of its own the erase reaches (SHARD-v2 §2); none at N = 1.
         let shards: Vec<uuid::Uuid> = self.database.state().transactions.head().meta.shard_placement().own_streams()
             .map(|(_, stream)| stream.database()).collect();
-        let source_cursor = self.database.state().transactions.head().meta.source_cursor().cloned();
         let publication = self.database.flush_read().publications()?.publication();
         ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_fold_persisted::ledger::erase_ledger::OwedEntry {
             position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), units: owed.units(), anchors: owed.anchors().clone(),
             resolves: owed.resolves(), scope, shards,
-            source_cursor, inflight: self.database.options.erase_inflight,
+            inflight: self.database.options.erase_inflight,
         }, owed.kept_totals().clone(), owed.purged_generations().clone()).await
     }
 }
@@ -439,13 +438,6 @@ impl ErasureView<'_> {
         let extra = crate::due::DeriveInput {
             earliest_pin_expiry_micros: meta.live_pins(None).map(|(_, pin)| pin.expires.0).min(),
             row_expiry_micros: self.database.row_expiry_due(),
-            runnable_source: if disposition == crate::due::Disposition::Parked {
-                crate::due::SourceDemand::from_register(meta.source_register(), *database.as_bytes())
-            } else {
-                None
-            },
-            pending_releases: meta.source_register().pending_releases.values().cloned().collect(),
-            final_lease_release: meta.source_register().final_lease_release(),
             ..crate::due::DeriveInput::default()
         };
         let set = crate::due::derive_from_reclaim(&evidence, &extra, disposition);

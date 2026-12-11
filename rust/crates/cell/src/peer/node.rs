@@ -151,15 +151,6 @@ impl Handler for NodeHandler {
                 }
             }
             Request::SealHandoff { .. } => Answer::refused(&Anomaly::from_code(crate::errors::TAKEOVER_POOL, "Only a node of this pool seals over a handoff")),
-            Request::SourceLeaseReleased { db_id, generation } if self.node.admits_pool_node(&peer).await => {
-                done(self.node.seats().record_source_lease_release(Db(db_id.uuid()), generation).await)
-            }
-            Request::SourceLeaseReleased { .. } => Answer::refused(&peer::unauthenticated()),
-            Request::Drain => {
-                let node = Arc::clone(&self.node);
-                tokio::spawn(async move { let _ = node.mover().drain().await; });
-                Answer::Done
-            }
             // Control dispatches any act or read; a same-pool node forwards only pool-hosted acts and reads.
             Request::Act(act) if peer.scope.is_control() || (self.node.admits_pool_node(&peer).await && act.follows_pool_writer()) => {
                 match self.node.acts().act(act).await {
@@ -303,7 +294,7 @@ impl Handler for FollowerHandler {
                 Answer::Done
             }
             Request::Move { .. } | Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Drain
-            | Request::Act(_) | Request::Read(_) | Request::SourceLeaseReleased { .. } | Request::FenceRecovery(_) => {
+            | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) => {
                 Answer::refused(&Anomaly::from_code(crate::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)

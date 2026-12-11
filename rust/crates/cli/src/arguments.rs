@@ -20,7 +20,6 @@ Usage: rtdb --build-info\n\
        rtdb grant-root register OPERATOR --control ADDR --version N --root ID --rule FILE --ceiling FILE\n\
        rtdb grant-root widen OPERATOR --control ADDR --version N --root ID --ceiling FILE\n\
        rtdb grant-root remove OPERATOR --control ADDR --version N --root ID\n\
-       rtdb source-credential --config FILE --name NAME --credential-file FILE\n\
        rtdb due-signing-key --config FILE --cell CELL --pool POOL --version N\n\
        rtdb bind-pool-domain --config FILE --pool POOL\n\
        rtdb pool-domains --config FILE --pools POOL[,POOL...]\n\
@@ -55,9 +54,6 @@ next version (shown version + 1), and is refused if another edit landed first. R
 {\"kind\":\"single\",\"key\":K} or {\"kind\":\"threshold\",\"k\":k,\"keys\":[K...]}, and CEILING the JSON\n\
 {\"coverage\":C,\"rights\":[...]} bounding every chain the root signs; `widen` takes a strictly wider ceiling and\n\
 `remove` retires the root, so its chains stop admitting. OPERATOR must hold a certificate of the cell's control pool.\n\
-source-credential stores the file's credential in the key home of the document's storage domain as NAME, the name a\n\
-source binding's credential reference gives; it replaces what NAME held. It runs where the operator holds the key home's\n\
-write role, never over the wire: a source's credential never travels in a lifecycle request.\n\
 due-signing-key provisions or rotates the pool's wrapped due-ticket signing key at the pool signer's next version.\n\
 Run it with the operator's register and due-signing key-home grants.\n\
 bind-pool-domain creates the pool's permanent storage-domain binding from the deployment in FILE.\n\
@@ -85,7 +81,6 @@ impl Arguments {
             "grant-root register" => (&["control", "version", "root", "rule", "ceiling"], true),
             "grant-root widen" => (&["control", "version", "root", "ceiling"], true),
             "grant-root remove" => (&["control", "version", "root"], true),
-            "source-credential" => (&["config", "name", "credential-file"], false),
             "due-signing-key" => (&["config", "cell", "pool", "version"], false),
             "bind-pool-domain" => (&["config", "pool"], false),
             "pool-domains" => (&["config", "pools"], false),
@@ -209,7 +204,6 @@ mod tests {
         let fixed = parsed("move", &["--trust", "/t.pem", "--certificate", "/c.pem", "--private-key", "/k.der"]).unwrap().operator().unwrap().1;
         assert_eq!(fixed, IdentitySource::Certificate(CertificateFiles { certificate: "/c.pem".into(), private_key: "/k.der".into() }));
         assert!(parsed("move", &["--trust", "/t.pem"]).unwrap().operator().is_err());
-        assert!(parsed("source-credential", &["--trust", "/t.pem"]).is_err(), "a key-home verb runs under the document's deployment");
     }
 
     #[test]

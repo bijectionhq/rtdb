@@ -18,7 +18,6 @@ use rtdb_effects::WallClock;
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_store::register::{Db, Domain, NodeId as MemberNode, Pool};
-use rtdb_tx::ingest::SourceRuntime;
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::watch::Receiver;
@@ -26,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     databases::{MemberWorkers, WriterDatabases},
-    due_runner::{ControlRegisterDisposal, DueRunner, DueRunnerConfig, DueRunnerParts, NodeDueExecutor, NodeDueParts, NodePoolDueWork, SourceDuePort},
+    due_runner::{ControlRegisterDisposal, DueRunner, DueRunnerConfig, DueRunnerParts, NodeDueExecutor, NodeDueParts, NodePoolDueWork},
     lifecycle::{
         Timing,
         acts::LifecycleActs,
@@ -307,8 +306,6 @@ pub struct AgentOptions {
     pub zone: String,
     /// The node's budgets and paces, which every activation is admitted against (`admission::decide`).
     pub admission: AdmissionOptions,
-    /// The existing source-supervision quiet window for databases running an external source.
-    pub source_park_after: Option<Duration>,
     /// How far ahead a member record's `expires_at` is set; it is refreshed every third of it.
     pub member_ttl: Duration,
     /// Databases a drain moves per second.
@@ -335,7 +332,6 @@ impl Default for AgentOptions {
         Self {
             zone: "local".into(),
             admission: AdmissionOptions::default(),
-            source_park_after: Some(Duration::from_secs(300)),
             member_ttl: Duration::from_secs(30),
             drain_per_second: 20,
             collection_every: Duration::from_secs(600),
@@ -370,8 +366,6 @@ pub struct AgentParts {
     pub registers: Registers,
     pub logs: crate::lifecycle::LifecycleLogs,
     pub databases: Arc<dyn WriterDatabases>,
-    pub sources: Arc<dyn SourceRuntime>,
-    pub source_dues: Arc<dyn SourceDuePort>,
     pub attachments: Arc<dyn LocalAttachments>,
     pub addr: String,
     pub standing: Receiver<Standing>,
@@ -382,7 +376,7 @@ pub struct AgentParts {
 impl Agent {
     pub fn new(parts: AgentParts) -> Result<Arc<Self>> {
         let AgentParts {
-            network, monotonic, wall, identity, registers, logs, databases, sources, source_dues,
+            network, monotonic, wall, identity, registers, logs, databases,
             attachments, addr, standing, options, read_placement,
         } = parts;
         let pool = crate::peer::own_pool(&identity.scope())?;
@@ -420,7 +414,7 @@ impl Agent {
             let seats = Arc::new(Seats::new(SeatsParts {
                 cell: cell_id.clone(), pool: pool.clone(), node: presence.node().clone(), me: writer_key, own: log.clone(),
                 databases: databases.clone(), registers: registers.clone(), residency: Arc::clone(&tenancies),
-                sources: sources.clone(), ends: Arc::new(ServingEnd(me.clone())),
+                ends: Arc::new(ServingEnd(me.clone())),
             }));
             let heads = PoolHeads::new(cell_id.clone(), pool.clone(), log.clone(), Arc::clone(&logs.pools), registers.control_records());
             let node_heads = Arc::new(NodeHeads::new(heads, Arc::clone(&seats), Arc::clone(&logs.pools), Arc::clone(&monotonic)));
@@ -432,7 +426,7 @@ impl Agent {
             ));
             Residency::new(
                 me.clone(), Arc::clone(&monotonic), acts, seats, presence.clone(), standing, databases.clone(),
-                jobs, sources.clone(), attachments, &options,
+                jobs, attachments, &options,
             )
         });
         let exit = CancellationToken::new();
@@ -453,7 +447,6 @@ impl Agent {
             acts: Arc::clone(residency.acts()),
             registers: registers.clone(),
             log,
-            sources: source_dues,
             work: pool_work.clone(),
             disposal: register_disposal,
         }));

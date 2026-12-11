@@ -185,28 +185,6 @@ theorem safely_evicted_definition_has_a_visible_successor {floor readTime : Time
     (superseded : successor.basis.time ≤ floor) (retained : floor ≤ readTime) :
     successor.basis.time ≤ readTime := Int.le_trans superseded retained
 
-structure Source where
-  owner : Database
-  boundAt : Position
-  rewound : Bool
-  next : Nat
-  deriving DecidableEq
-
-def advanceSource (source : Source) (database : Database) (boundAt : Position) (endOffset : Nat) : Option Source :=
-  if source.owner = database ∧ source.rewound = false ∧ source.boundAt = boundAt then
-    some { source with next := max source.next endOffset }
-  else none
-
-theorem source_advance_checks_owner_and_binding {source database boundAt endOffset next}
-    (changed : advanceSource source database boundAt endOffset = some next) :
-    source.owner = database ∧ source.rewound = false ∧ source.boundAt = boundAt ∧ source.next ≤ next.next := by
-  unfold advanceSource at changed
-  split at changed
-  next admitted =>
-    cases changed
-    exact ⟨admitted.1, admitted.2.1, admitted.2.2, Nat.le_max_left _ _⟩
-  next => contradiction
-
 structure LocalState where
   storeWriters : List Fence := []
   storeHolds : List StoreHold := []
@@ -232,7 +210,6 @@ structure State where
   definitionHistory : List Definition
   custody : List Group
   usedPlacements : List Nat
-  source : Option Source
   own : LocalState
 
 private def rebased (child : Database) (definition : Definition) : Definition :=
@@ -267,8 +244,8 @@ theorem fork_carries_nonversioned_state (parent : State) (child pinned : Nat) (s
     let next := fork parent child pinned selected
     next.family = parent.family ∧ next.storeFloor = parent.storeFloor ∧ next.storeReading = parent.storeReading ∧
       next.formatFloor = parent.formatFloor ∧ next.historyWindow = parent.historyWindow ∧
-      next.usedPlacements = parent.usedPlacements ∧ next.source = parent.source ∧ next.own = {} := by
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      next.usedPlacements = parent.usedPlacements ∧ next.own = {} := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 def restore (state : State) (cut : Cut) (position : Position) (kept : Option Position) : State :=
   let cap : Cap := ⟨position, cut.position, cut.time⟩
@@ -279,7 +256,6 @@ def restore (state : State) (cut : Cut) (position : Position) (kept : Option Pos
     caps := state.caps ++ [cap]
     definitionHistory := visibleDefinitions cut.time state.definitionHistory
     custody := state.custody.filterMap fun group => clipRestoredGroup group cut
-    source := state.source.map fun bound => { bound with rewound := true }
     own := { own with forkPins := own.forkPins ++ kept.toList, restores := retained } }
 
 theorem restore_keeps_monotone_and_erasure_state (state : State) (cut : Cut) (position : Position) (kept : Option Position) :
@@ -293,16 +269,7 @@ theorem restore_keeps_monotone_and_erasure_state (state : State) (cut : Cut) (po
       next.own.latestRevocation = state.own.latestRevocation ∧ next.usedPlacements = state.usedPlacements := by
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-theorem a_restored_source_keeps_its_cursor_but_cannot_advance {state source}
-    (prior : state.source = some source) (cut : Cut) (position : Position) (kept : Option Position)
-    (database : Database) (binding : Position) (endOffset : Nat) :
-    let restored := restore state cut position kept
-    restored.source = some { source with rewound := true } ∧
-      (restored.source.bind fun bound => advanceSource bound database binding endOffset) = none := by
-  simp [restore, prior, advanceSource]
-
 #print axioms accepted_writer_fence_preserves_epoch
-#print axioms source_advance_checks_owner_and_binding
 #print axioms fork_uses_the_pinned_root_and_selected_visibility
 #print axioms restore_keeps_monotone_and_erasure_state
 

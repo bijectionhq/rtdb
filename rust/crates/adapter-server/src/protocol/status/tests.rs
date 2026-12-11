@@ -52,8 +52,6 @@ fn all_verbs() -> Vec<Verb> {
         Verb::Attach,
         Verb::Restore,
         Verb::SealTerminal,
-        Verb::BindSource,
-        Verb::UnbindSource,
         Verb::Suspend,
         Verb::ReadSuspension,
         Verb::Resume,
@@ -551,7 +549,6 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
         retain_for: Some(0),
         cause: Some(proto::seal_terminal_request::Cause::Split(
             proto::TerminalSplit {
-                source: None,
                 children: (2u128..=(max_split_children as u128 + 2))
                     .map(|id| proto::SplitChild {
                         database_id: Bytes::copy_from_slice(&id.to_be_bytes()),

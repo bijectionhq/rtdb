@@ -1209,11 +1209,9 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
     Ok(())
 }
 
-/// SHARD-v1 V6: a transaction whose only global change is metadata that names no row, a source step standing for a
-/// retention-class change, gates no shard grant, yet a shard's replay and a live shard fold it, so home ships it to
-/// every shard (`folds_on_shards`); a transaction with no such effect ships nothing.
+/// A scoped hold release is shipped to every shard without gating a shard grant (SHARD-v1 V6).
 #[test]
-fn a_retention_only_record_gates_no_grant_and_is_folded_on_shards() -> Result<()> {
+fn a_hold_release_gates_no_grant_and_is_folded_on_shards() -> Result<()> {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let head = HeadState::empty(
@@ -1234,11 +1232,22 @@ fn a_retention_only_record_gates_no_grant_and_is_folded_on_shards() -> Result<()
         })
     };
 
-    let mut unbind = Metadata::default();
-    unbind.step_source(rtdb_source_state::register::SourceSection::Unbind)?;
-    assert!(unbind.folds_globally());
-    let retention = entry_of(unbind)?;
-    assert!(!crate::log_entry::gates_shard_grants(&retention)?, "a retention-only record gates no grant");
+    use crate::family::proto;
+
+    let release = Metadata::of_message(proto::TransactionMetadata {
+        hold: Some(proto::HoldStep {
+            observed_at: Some(30),
+            floor: Some(Timestamp::MIN.0),
+            command: Some(proto::hold_step::Command::Release(proto::HoldRelease {
+                id: Some(vec![1; 16]),
+                owner: Some(vec![2; 32]),
+            })),
+        }),
+        ..Default::default()
+    })?;
+    assert!(release.folds_globally());
+    let retention = entry_of(release)?;
+    assert!(!crate::log_entry::gates_shard_grants(&retention)?, "a hold release gates no grant");
     assert!(crate::log_entry::folds_on_shards(&retention)?, "a shard's replay folds it, so home ships it");
 
     let empty = entry_of(Metadata::default())?;

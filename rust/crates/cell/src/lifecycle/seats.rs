@@ -45,13 +45,11 @@ use rtdb_shard::WriterShards as _;
 use sha2::{Digest, Sha256};
 
 use rtdb_format::census::CensusRegister;
-use rtdb_tx::ingest::SourceRuntime;
 
 mod fence_recovery;
-use super::acts::{BindSource, SealOutcome, WriterSeat};
+use super::acts::{SealOutcome, WriterSeat};
 use super::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
 use super::shard_topology::ShardSplit;
-use super::source_declaration::SourceDeclaration;
 use crate::seat::Seat;
 use crate::databases::WriterDatabases;
 use crate::decide::{self, AfterUnknown, Continued, Loss, LossEvidence, Place, Reseal};
@@ -191,8 +189,6 @@ pub struct SeatsParts {
     pub databases: Arc<dyn WriterDatabases>,
     pub registers: Registers,
     pub residency: Arc<Residency>,
-    /// The root-injected source runtime a binding is validated and supervised through.
-    pub sources: Arc<dyn SourceRuntime>,
     pub ends: Arc<dyn ServingEnds>,
 }
 
@@ -207,17 +203,16 @@ pub struct Seats {
     registers: Registers,
     records: ControlRecords,
     residency: Arc<Residency>,
-    sources: Arc<dyn SourceRuntime>,
     ends: Arc<dyn ServingEnds>,
     fresh: FreshProbes,
 }
 
 impl Seats {
     pub fn new(parts: SeatsParts) -> Self {
-        let SeatsParts { cell, pool, node, me, own, databases, registers, residency, sources, ends } = parts;
+        let SeatsParts { cell, pool, node, me, own, databases, registers, residency, ends } = parts;
         let fresh = FreshProbes::new(own.clone());
         let records = registers.control_records();
-        Self { cell, pool, node, me, own, databases, registers, records, residency, sources, ends, fresh }
+        Self { cell, pool, node, me, own, databases, registers, records, residency, ends, fresh }
     }
 
     pub fn me(&self) -> KeyDigest { self.me }
@@ -253,13 +248,6 @@ impl Seats {
     /// The writer this node holds for `db`, if it is seated here.
     pub fn held(&self, db: Db) -> Option<Arc<Seat>> {
         self.residency.get(db).and_then(|tenancy| tenancy.held()).map(|seated| seated.seat)
-    }
-
-    pub(crate) async fn record_source_lease_release(&self, db: Db, generation: u64) -> Result<()> {
-        use rtdb_tx::ingest::IngestPort;
-
-        let writer = self.held(db).ok_or_else(|| not_held(db))?;
-        writer.writer().lease_released(generation).await
     }
 
     /// Ends this node's writing of `db`: the tenancy is `Released`, the serving region ends (the node stops
@@ -1380,31 +1368,6 @@ impl Seats {
         Ok(place.0)
     }
 
-    /// Records `bind` as the writer's own `BindSource` on the writer this node holds, answering the position that
-    /// bound it; a serving writer starts supervising the source, a transient one only records it.
-    pub async fn bind_source(&self, db: Db, bind: BindSource, seat: WriterSeat) -> Result<u64> {
-        let serving = self.writer_for(db)?;
-        let BindSource { retry_key, source, cursor } = bind;
-        let SourceDeclaration { kind, settings, credential, decode_env, mapper, refusal_policy } = source;
-        let request = rtdb_writer::BindSourceRequest {
-            owner: *db.0.as_bytes(),
-            kind,
-            settings,
-            credential,
-            decode_env,
-            mapper,
-            refusal_policy,
-            from_start: cursor.is_none(),
-            upstream: cursor.as_ref().map(|cursor| cursor.upstream.clone()),
-            cursor,
-            frontier: None,
-        };
-        match seat {
-            WriterSeat::Serving => serving.bind_source(&self.sources, retry_key, request).await,
-            WriterSeat::Transient => serving.record_source_binding(&self.sources, retry_key, request).await,
-        }
-    }
-
     /// The signed birth `child`'s head carries, once it has one.
     pub async fn fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>> {
         let Some(observed) = self.observe(child).await? else { return Ok(None) };
@@ -1446,11 +1409,6 @@ impl Seats {
         let buffers = storage.buffers();
         let database = storage.reader_at_head(log.clone(), head, buffers.object_store().as_ref(), None).await?;
         Ok((epoch, database.resolve_restore_time(&log, Timestamp(as_of_micros)).await?))
-    }
-
-    /// Records the writer's own `UnbindSource` under `retry_key` on the writer this node holds.
-    pub async fn unbind_source(&self, db: Db, retry_key: Vec<u8>) -> Result<()> {
-        self.writer_for(db)?.unbind_source(retry_key).await
     }
 
     /// The readable floor and restorable range, read on the writer this node holds.

@@ -13,7 +13,6 @@ use super::db_writer::{
     Effect, DbHead, HeadState, ReceiptRow, Reads, RecordBody, RecordRowAddresses, RecordTextWrites, Staged,
     Version, head_cut, point, stage, visible, whole_table,
 };
-use rtdb_source_state::register::SourceSection;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch, read_admission};
 use super::*;
 
@@ -721,7 +720,6 @@ impl TransactState {
         if cut != (Cut { basis: tx.receipt.basis, system_time: tx.receipt.system_time }) {
             return Err(invalid_record());
         }
-        check_publication(&tx.receipt, tx)?;
         let (taints, owed) = taints(&meta, tx, &tx.effects, &write, position)?;
         let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
         self.head = fold_placed_tables(head, position);
@@ -730,13 +728,12 @@ impl TransactState {
     }
 
     fn publish(&mut self, receipt: Receipt, tx: &ResolvedTransact, effects: Vec<Effect>) -> Result<Applied> {
-        check_publication(&receipt, tx)?;
         let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
         let stored = StoredReceipt::of(receipt.clone(), tx)?;
         // A shard taking over places writes the receipt row only when its anchor place is among them (SHARD-v1 §9).
         let row = if tx.receipt_elsewhere() { None } else { Some(stored.row(tx.receipt_namespace)?) };
         // A record read from an entry stages under the history floor its definitions were decided over, and must build
-        // the metadata sections that entry carries: the same definitions, hold address and source step.
+        // the metadata sections that entry carries: the same definitions and hold address.
         let floor = tx.appended.as_ref().and_then(super::MetadataSections::floor).unwrap_or_else(|| self.head.catalog().fold().read_floor());
         let record = RecordBody {
             metadata: &tx.metadata, effects: &effects, text_erase: tx.text_erase(),
@@ -846,29 +843,6 @@ fn taints(
         Ok(notice.with_purged_generations(tx.purged_generations()?).with_anchors(tx.erased_anchor_keys()?))
     }).transpose()?;
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
-}
-
-/// The bindings between a record's receipt and the source step only a dedicated command may carry.
-fn check_publication(receipt: &Receipt, tx: &ResolvedTransact) -> Result<()> {
-    let namespace = tx.receipt_namespace;
-    match tx.metadata.source() {
-        None => {}
-        Some(SourceSection::Bind { .. } | SourceSection::Unbind | SourceSection::Halt { .. } | SourceSection::LeaseReleased { .. }) => {
-            if namespace != Some(crate::request::receipt_namespace()) || receipt.outcome != Outcome::Then {
-                return Err(invalid_record());
-            }
-        }
-        Some(SourceSection::Advance { bound_at, end, .. }) => {
-            if namespace != Some(crate::request::receipt_namespace()) || receipt.outcome != Outcome::Then
-                || receipt.key != crate::request::ingest_key(*bound_at, end)
-            {
-                return Err(invalid_record());
-            }
-        }
-        // A restore's rewind and a fork child's inheritance are their own entries' sections, never a transaction's.
-        Some(SourceSection::Rewind | SourceSection::ForkInherit) => return Err(invalid_record()),
-    }
-    Ok(())
 }
 
 /// Everything one resolve takes besides the state it reads.
@@ -1057,27 +1031,6 @@ pub(super) fn read_keys(
                 }
             }
         }
-    }
-    keys
-}
-
-pub(crate) fn source_read_keys(
-    head: &HeadState, step: &crate::request::SourceStep, retry: &crate::request::SourceRetry,
-) -> BTreeSet<ReadKey> {
-    use crate::ingest::SourceWrite;
-
-    let key = retry.key();
-    let mut keys = BTreeSet::from([TransactState::receipt_read_key(&key.key, key.namespace)]);
-    for row in step.rows() {
-        let (table, id, cells) = match row {
-            SourceWrite::Put { table, id, doc, .. } => (table, id, Some(doc)),
-            SourceWrite::Delete { table, id, .. } => (table, id, None),
-        };
-        if let Ok(iid) = head.snapshot().row_iid(table, id, cells) {
-            keys.insert(ReadKey::Point { table: table.clone(), iid });
-        }
-        keys.extend(unit_markers(head.snapshot().lineage_keys(), cells.and_then(|cells| cells.get(rtdb_typed::model::UNITS))));
-        constrained(&head.meta, table, &mut keys);
     }
     keys
 }

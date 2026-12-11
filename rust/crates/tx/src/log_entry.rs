@@ -474,7 +474,7 @@ fn foreign_deadlines(
 }
 
 /// Whether an effect masks what an older cut reads. A transaction's metadata never does, and is no effect: a cut below
-/// the head reads the definitions in force at its own system time, and a hold or source step changes no row.
+/// the head reads the definitions in force at its own system time, and a hold release changes no row.
 fn effect_masks(effect: &Effect) -> bool {
     match effect {
         Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. } => true,
@@ -654,7 +654,7 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
 }
 
 /// Whether a shard's replay of home's log folds `entry`'s transaction, which home must therefore ship to every shard
-/// (SHARD-v1 V6, §7): metadata that names no row (a definition, a released hold, a source step,
+/// (SHARD-v1 V6, §7): metadata that names no row (a definition, a released hold, generation floors or fence edits,
 /// [`crate::transact::Metadata::folds_globally`]) or a placement class it declares, as `Committed::fold_global` and a
 /// live shard's `apply_global` fold them. A record that only retention changes shipped is global but gates no grant ([`gates_shard_grants`]); the live
 /// shard and its replay fold the same records.

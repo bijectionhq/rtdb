@@ -19,7 +19,6 @@ Adding a pool applies a new root and retiring one destroys its root; neither tou
 | `class` | The pool's class, a key of link:pool-classes.json[`pool-classes.json`]: `cell` or `installation`, Bijection's store-pool classes. Its entry gives every limit and size the root is not given; see <<classes>>.
 | `limits` | A node's `quotaBytes`, `maxRecordBytes` and `maxHoldings` (`max_open_per_node`); each one not given is the class's.
 | `pgwire` | `served` (the default) or `off`: whether the pool's nodes serve pgwire beside Flight SQL, rendered as `process.node.pgwire`. Off, a node runs no pgwire server and binds no pgwire listener; a pool reached only by typed gRPC sets it off.
-| `source_park_after_secs` | Quiet time in seconds for parking an unused writer supervising a running source. Null uses the RTDB default and zero disables parking those writers.
 | `node`, `worker` | Each service's CPU target tracking range (`min`, `max`) and task size (`cpu`, `memory`); each one not given is the class's. The node service's `max` is the pool's node bound (`maxNodes`), published with its `limits` in the pool envelope (`rtdb.cell.v1` `Cell.PoolEnvelope`).
 | `tags` | Resource tags.
 |===

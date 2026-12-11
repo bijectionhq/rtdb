@@ -10,27 +10,13 @@ structure CatalogMetadata where
 private def wordBytes (number : Nat) : List UInt8 :=
   (List.range 8).map (fun index => UInt8.ofNat (number / 256 ^ (7 - index)))
 
-private def textBytes (value : String) : List UInt8 :=
-  let bytes := value.toUTF8.toList
-  wordBytes bytes.length ++ bytes
-
-private def sourceBytes : Core.Src → List UInt8
-  | .source => [0]
-  | .external id => 1 :: textBytes id
-
-private def sourceKey : Core.Src → Option String
-  | .source => none
-  | .external id => some id
-
 private def mapBytes (entries : List E) (encode : E → List UInt8) : List UInt8 :=
   wordBytes entries.length ++ entries.flatMap encode
 
 def catalogBytes (metadata : CatalogMetadata) : List UInt8 :=
-  let intake := metadata.intake.mergeSort fun (left, _) (right, _) =>
-    (compare (sourceKey left) (sourceKey right)).isLE
   "rtdb.fold.catalog.v2".toUTF8.toList ++ metadata.catalog.toList ++ wordBytes metadata.historyFloor ++
-    mapBytes intake (fun (src, coord) =>
-      sourceBytes src ++ wordBytes (coord.t % (2 ^ 64)).toNat ++ wordBytes coord.ord)
+    mapBytes metadata.intake (fun (_, coord) =>
+      [0] ++ wordBytes (coord.t % (2 ^ 64)).toNat ++ wordBytes coord.ord)
 
 def supported (current observed : Nat) : Bool :=
   decide (observed = current ∨ observed + 1 = current)

@@ -4,20 +4,19 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 
 /-!
-Pass C2: `SealPlan`, `ReportPosition` and the due set (Pass C §3.3, §5, T11a-P/C/I; DEVIATIONS.md Amendment 7;
-cross-pass X7-r, X7-r').
+Pass C2: `SealPlan`, `ReportPosition` and the due set (Pass C §3.3, §5, T11a-P/C/I; DEVIATIONS.md Amendment 7).
 
 Production correspondence (`shells/due-report.json`):
 - `rust/crates/writer/src/due.rs`: `ReportPosition`/`ReportStage` ordering (`Position.cmp`), `DuePurpose::join` and
-  `Release::join` (`Purpose.join`, `Release.join`), `DueSet::join` (`joinSets`), `DueSet::apply_report`
+  `Purpose.join`, `DueSet::join` (`joinSets`), `DueSet::apply_report`
   (`applyReport`), `derive` (`derive`).
 - `rust/crates/cell/src/lifecycle/acts.rs`: `SealPlan::{bracketed, for_park, for_drop, unbracketed}` and the order of
   `LifecycleActs::execute_seal_plan` (cover, seal, exact).
 - `rust/crates/cell/src/due_runner.rs`: `DueRunner::fire_purpose` (`fire`), the report order of
-  `report_due`, `sample_source_demand` and `record_failure`.
+  `report_due` and `record_failure`.
 
 A due set is a map from `DueKey` to the purpose stored under it; `DueSet::from_iter` keeps one entry per key, so the
-map is the normal form. "Covers" is the superset of keys. Instants are integers, cursors and generations naturals.
+map is the normal form. "Covers" is the superset of keys. Instants are integers.
 -/
 
 namespace RTDB.Due.Report
@@ -43,25 +42,12 @@ def Stage.cmp : Stage → Stage → Ordering
 def Position.cmp (p q : Position) : Ordering :=
   if p.version < q.version then .lt else if q.version < p.version then .gt else p.stage.cmp q.stage
 
-/-- `Release`. -/
-inductive Release where
-  | superseded (generation : Nat)
-  | atEnd (generation : Nat)
-  deriving DecidableEq
-
-/-- `Release::join`: `Superseded` wins. -/
-def Release.join : Release → Release → Release
-  | .superseded g, _ => .superseded g
-  | _, .superseded g => .superseded g
-  | .atEnd g, .atEnd _ => .atEnd g
-
 /-- `DueKey`, for the purposes the laws read. -/
 inductive Key where
   | erase
   | collect
   | pin
-  | source (upstream : Nat)
-  | release (generation : Nat)
+  | rowExpiry
   | row (row : Nat)
   | app
   | dispose
@@ -72,8 +58,7 @@ inductive Purpose where
   | erase (dueAt : Option Int)
   | collect (dueAt : Option Int)
   | pin (instant : Int)
-  | source (upstream cursor : Nat)
-  | release (release : Release)
+  | rowExpiry (instant : Int)
   | row (row : Nat) (instant : Int)
   | app (instant : Int)
   | dispose (instant : Int)
@@ -89,8 +74,7 @@ def Purpose.join : Purpose → Purpose → Purpose
   | .erase a, .erase b => .erase (minOpt a b)
   | .collect a, .collect b => .collect (minOpt a b)
   | .pin a, .pin b => .pin (if a ≤ b then a else b)
-  | .source u a, .source v b => if a ≤ b then .source u a else .source v b
-  | .release a, .release b => .release (a.join b)
+  | .rowExpiry a, .rowExpiry b => .rowExpiry (if a ≤ b then a else b)
   | .row r a, .row s b => if a ≤ b then .row r a else .row s b
   | .app a, .app b => if a ≤ b then .app a else .app b
   | .dispose a, .dispose b => .dispose (if a ≤ b then a else b)
@@ -126,9 +110,7 @@ structure Input where
   erase : Option (Option Int)
   collect : Option (Option Int)
   pin : Option Int
-  source : Nat → Option Nat
-  superseded : Nat → Bool
-  finalRelease : Option Nat
+  rowExpiry : Option Int
   rows : Nat → Option Int
   app : Option Int
   dispose : Option Int
@@ -145,17 +127,13 @@ def deriveLive (i : Input) (parked : Bool) : DueSet := fun k =>
   | .erase => i.erase.map Purpose.erase
   | .collect => i.collect.map Purpose.collect
   | .pin => i.pin.map Purpose.pin
-  | .source u => if parked then (i.source u).map (Purpose.source u) else none
-  | .release g => if i.superseded g then some (.release (.superseded g)) else none
+  | .rowExpiry => if parked then i.rowExpiry.map Purpose.rowExpiry else none
   | .row r => (i.rows r).map (Purpose.row r)
   | .app => i.app.map Purpose.app
   | .dispose => none
 
 def deriveDropped (i : Input) : DueSet := fun k =>
   match k with
-  | .release g =>
-    if i.superseded g then some (.release (.superseded g))
-    else if i.finalRelease = some g then some (.release (.atEnd g)) else none
   | .dispose => i.dispose.map Purpose.dispose
   | _ => none
 
@@ -178,10 +156,8 @@ inductive Head where
 
 /-- What `DueRunner::fire_purpose` does with one purpose at a head. -/
 inductive Fire where
-  | dispatchRelease (generation : Nat)
   | fireRow
   | deferred
-  | notYet
   | superseded
   | run (wakes : Bool)
   deriving DecidableEq
@@ -189,21 +165,11 @@ inductive Fire where
 def Purpose.poolLevel : Purpose → Bool
   | .erase _ => true
   | .collect _ => true
-  | .release _ => true
   | .dispose _ => true
   | _ => false
 
 /-- `DueRunner::fire_purpose`. -/
 def fire : Purpose → Head → Fire
-  | .release (.superseded g), _ => .dispatchRelease g
-  | .release (.atEnd g), h =>
-    match h with
-    | .endDropped => .dispatchRelease g
-    | .hot => .notYet
-    | .cold => .notYet
-    | .suspended => .notYet
-    | .endMoved => .superseded
-    | .otherEnd => .superseded
   | .row _ _, h =>
     match h with
     | .suspended => .deferred
@@ -212,7 +178,6 @@ def fire : Purpose → Head → Fire
     | .otherEnd => .superseded
     | .hot => .fireRow
     | .cold => .fireRow
-  | .source _ _, _ => .run true
   | p, _ => .run (!p.poolLevel)
 
 /-- Whether firing takes a wake permit. -/
@@ -319,33 +284,12 @@ theorem a_parked_report_covers_the_serving_one (i : Input) : Covers (derive i .p
   intro k h
   cases k <;> simp_all [derive, deriveLive]
 
-/-- A `Source` entry is never owed by a serving database, so it never coexists with a serving supervisor. -/
-theorem a_serving_database_owes_no_source_wake (i : Input) (upstream : Nat) :
-    derive i .serving (.source upstream) = none := rfl
+/-- A row expiry wakes a parked writer. -/
+theorem a_serving_database_owes_no_row_expiry_wake (i : Input) :
+    derive i .serving .rowExpiry = none := rfl
 
 /-- A database moved out owes nothing in the pool it left. -/
 theorem a_moved_database_owes_nothing_in_the_pool_it_left (i : Input) (k : Key) : derive i .moved k = none := rfl
-
-/-- `Release::AtEnd` is owed only by a dropped database. -/
-theorem an_at_end_release_is_owed_only_on_a_drop (i : Input) (d : Disposition) (g g' : Nat)
-    (h : derive i d (.release g) = some (.release (.atEnd g'))) : d = .dropped := by
-  cases d <;> simp only [derive, deriveLive, deriveDropped] at h <;> (repeat' split at h) <;> (try cases h) <;> rfl
-
-/-- `Superseded` wins the release join in either order; the join is `AtEnd` only when both are. -/
-theorem a_superseded_release_wins_the_join (g g' : Nat) (r : Release) :
-    (Release.superseded g).join r = .superseded g ∧ (Release.atEnd g').join (.superseded g) = .superseded g := by
-  cases r <;> exact ⟨rfl, rfl⟩
-
-theorem an_at_end_join_comes_only_from_two_at_end_releases (r s : Release) (g : Nat) (h : r.join s = .atEnd g) :
-    r = .atEnd g ∧ ∃ g', s = .atEnd g' := by
-  cases r <;> cases s <;> simp_all [Release.join]
-
-/-- Equal covers join toward firing: the lower source cursor. -/
-theorem the_join_keeps_the_lower_source_cursor (u a b : Nat) :
-    ∃ c, (Purpose.source u a).join (.source u b) = .source u c ∧ c ≤ a ∧ c ≤ b ∧ (c = a ∨ c = b) := by
-  by_cases h : a ≤ b
-  · exact ⟨a, by simp [Purpose.join, h], by omega, h, Or.inl rfl⟩
-  · exact ⟨b, by simp [Purpose.join, h], by omega, by omega, Or.inr rfl⟩
 
 /-- Equal covers join toward firing: the earlier application instant. -/
 theorem the_join_keeps_the_earlier_app_instant (a b : Int) :
@@ -360,18 +304,6 @@ theorem the_join_keeps_the_earlier_row_deadline (r : Nat) (a b : Int) :
   by_cases h : a ≤ b
   · exact ⟨a, by simp [Purpose.join, h], by omega, h⟩
   · exact ⟨b, by simp [Purpose.join, h], by omega, by omega⟩
-
-/-- A lease release never wakes the database. -/
-theorem a_lease_release_never_wakes (r : Release) (h : Head) : (fire (.release r) h).wakes = false := by
-  cases r <;> cases h <;> rfl
-
-/-- `Release::AtEnd` fires only at `End{Dropped}`; on a live head it waits, at another end it is superseded. -/
-theorem an_at_end_release_fires_only_on_a_dropped_end (g g' : Nat) (h : Head)
-    (fired : fire (.release (.atEnd g)) h = .dispatchRelease g') : h = .endDropped := by
-  cases h <;> simp [fire] at fired ⊢
-
-theorem a_superseded_release_fires_at_any_head (g : Nat) (h : Head) :
-    fire (.release (.superseded g)) h = .dispatchRelease g := rfl
 
 /-- A row deadline is deferred, never dropped, while suspended, and fires at a live head. -/
 theorem a_row_deadline_defers_while_suspended (r : Nat) (instant : Int) :
@@ -421,26 +353,6 @@ theorem a_cover_that_outranks_the_seal_replaces_the_exact_report (exact cover : 
   constructor
   · simp [applyCoverFirst, stageCoverFirst]
   · simp [applyReport, Position.cmp, Stage.cmp]
-
-/-- Mutation: `AtEnd` beats `Superseded` in the join. -/
-def joinAtEndFirst : Release → Release → Release
-  | .atEnd g, _ => .atEnd g
-  | _, .atEnd g => .atEnd g
-  | .superseded g, .superseded _ => .superseded g
-
-theorem an_at_end_first_join_holds_back_a_superseded_release :
-    fire (.release (joinAtEndFirst (.atEnd 4) (.superseded 4))) .hot = .notYet ∧
-      fire (.release (Release.join (.atEnd 4) (.superseded 4))) .hot = .dispatchRelease 4 := by
-  constructor <;> rfl
-
-/-- Mutation: `AtEnd` fires on a live head. -/
-def fireAtEndOnLive : Purpose → Head → Fire
-  | .release (.atEnd g), _ => .dispatchRelease g
-  | p, h => fire p h
-
-theorem an_at_end_release_fired_on_a_live_head_releases_a_serving_lease :
-    fireAtEndOnLive (.release (.atEnd 4)) .hot = .dispatchRelease 4 ∧ fire (.release (.atEnd 4)) .hot = .notYet := by
-  constructor <;> rfl
 
 /-- Mutation: a row deadline is dropped while suspended. -/
 def fireDroppingRows : Purpose → Head → Fire

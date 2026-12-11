@@ -16,24 +16,22 @@ ALLOW = HERE / 'inversions.allow'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'budget columnar crypto effects format geometry history index observe pg-codec record-decode seal source-state sql-syntax text typed value wire',
+    'Foundation': 'budget columnar crypto effects format geometry history index observe pg-codec seal sql-syntax text typed value wire',
     'Storage and log': 'azure blob gcs identity identity-aws keys log net outbound read-tiers reclaim s3 scratch store store-fs tls trust unit-store',
     'Index': 'fold-core fold-persisted',
     'Write path': 'erasure maintenance shard shard-api tx writer',
     'Query engine': 'eval lang ordered-index plan query '
                     'query-operators query-scan resolve search spatial sql vector xtql',
-    'Ingestion': 'source source-kafka source-postgres',
     'Database serving': 'database embedded',
     'Control plane': 'cell edge',
     'Data plane': 'auth session',
     'Protocols': 'adapter-api adapter-server flight-sql grpc native-api pgwire xtdb-wire',
-    'Roots': 'acceptance cloud-identity conformance deploy ffi host identity-issuer metrics cli source-import xtdb-import',
+    'Roots': 'acceptance cloud-identity conformance deploy ffi host identity-issuer metrics cli xtdb-import',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
 BAND_RANK = {band: number for number, band in enumerate(BANDS)}
 
-INGEST_ADAPTERS = set()
-BACKENDS = {'azure', 'gcs', 's3', 'store-fs'} | INGEST_ADAPTERS
+BACKENDS = {'azure', 'gcs', 's3', 'store-fs'}
 TEST_SUPPORT = set()
 TEST_ROOTS = {'acceptance'}
 UPWARD_TEST_USES = set()
@@ -47,7 +45,6 @@ LOWER_LAYERS = {
     'Index': {'Foundation', 'Storage and log'},
     'Write path': {'Foundation', 'Storage and log', 'Index'},
     'Query engine': {'Foundation', 'Index'},
-    'Ingestion': {'Foundation'},
     'Database serving': {'Foundation', 'Storage and log', 'Index', 'Write path'},
     'Control plane': {'Foundation', 'Storage and log', 'Index', 'Write path'},
     'Data plane': {'Foundation'},
@@ -71,9 +68,6 @@ USES = {
     'gcs': 'blob net outbound',
     's3': 'blob keys outbound',
     'store-fs': 'blob store',
-    'source': 'keys net outbound tx',
-    'source-kafka': 'net outbound source',
-    'source-postgres': 'net outbound source',
     'writer': 'maintenance reclaim tx',
     'erasure': 'maintenance reclaim',
     'sql': 'lang plan xtql',
@@ -118,8 +112,6 @@ FORBIDDEN = {
     ('rtdb-session', 'rtdb-fold-persisted'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-store'): 'The database serving layer owns access to stored objects.',
     ('rtdb-session', 'rtdb-writer'): "The database serving layer provides session's read and write ports.",
-    ('rtdb-source-kafka', 'rtdb-query'): 'A source adapter never executes queries.',
-    ('rtdb-source-postgres', 'rtdb-query'): 'A source adapter never executes queries.',
 }
 
 

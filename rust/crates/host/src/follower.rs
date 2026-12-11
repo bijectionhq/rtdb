@@ -123,7 +123,7 @@ impl PoolNodes for MemberNodes {
 pub(crate) async fn start_follower(sections: FollowerSections, providers: FollowerProviders) -> Result<(HostHandle, HostDriver)> {
     let FollowerProviders {
         effects, identity, certification, registers: store, log, keeper_verifier, segment_keys, storage, due_keys,
-        session_state, network, observers: _observers,
+        session_state, network,
     } = providers;
     let FollowerSections {
         mut configuration, allocation_limit_bytes, memory, limits, scale, peer, advertise_host, zone, cache_dir,

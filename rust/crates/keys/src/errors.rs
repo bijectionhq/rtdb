@@ -22,7 +22,6 @@ pub const KEY_SERVICE_ACK_LOST: Code =
 pub const KEY_SERVICE_UNQUALIFIED: Code =
     Code::new("rtdb/key-service-unqualified", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RANDOMNESS: Code = Code::new("rtdb.crypt/randomness", Kind::Fault(FaultKind::Internal));
-pub const SOURCE_CREDENTIAL: Code = Code::new("rtdb/source-credential", Kind::Incorrect(IncorrectKind::Invalid));
 pub const STORAGE_DOMAIN: Code = Code::new("rtdb.crypt/storage-domain", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TOKEN_KEY: Code = Code::new("rtdb.crypt/token-key", Kind::Fault(FaultKind::Internal));
 pub const UNKNOWN_GENERATION: Code =

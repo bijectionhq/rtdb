@@ -175,7 +175,7 @@ mod tests {
                 dials: AtomicUsize::new(0),
             });
             let policy = Arc::new(EgressPolicy { allowed_hosts: vec![crate::HostRule::Any], ..EgressPolicy::default() });
-            let destination = policy.admit_tcp("service.example", 443, false).unwrap();
+            let destination = policy.admit_url("https://service.example").unwrap();
             let connector = External::new(policy, network.clone());
             let result = connector.connect_tcp(&destination, NonZeroTimeout::from_secs(2).unwrap()).await;
             assert_eq!(result.is_ok(), expected_dials == 1);

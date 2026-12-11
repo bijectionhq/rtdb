@@ -61,7 +61,6 @@ pub struct PlacedCreate {
     pub history_window: Option<Duration>,
     pub class: DatabaseClass,
     pub census: CensusRegister,
-    pub source: Option<crate::lifecycle::source_declaration::SourceDeclaration>,
     pub principals: std::collections::BTreeSet<String>,
     pub feed_key: Vec<u8>,
 }
@@ -351,7 +350,7 @@ impl ControlPlane {
         let caller = CallerScope::Control { principal: order.principal.clone() };
         self.desk.admit(&caller, &order, now, LifecycleRequest::Create {
             name: request.name, pool, history_window: request.history_window, planned: db,
-            class: request.class, census: request.census, source: request.source,
+            class: request.class, census: request.census,
         }).await
     }
 
@@ -558,7 +557,6 @@ impl ControlPlane {
                             planned: Db(Uuid::new_v4()),
                             class: DatabaseClass::Data,
                             census: CensusRegister::ungrouped(),
-                            source: None,
                         },
                     )
                     .await?;

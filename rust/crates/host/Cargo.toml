@@ -10,13 +10,8 @@ publish.workspace = true
 [features]
 default = []
 hosted = ["multi", "dep:rtdb-blob", "dep:rtdb-edge", "dep:rtdb-log", "rtdb-log/memory", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-proto", "dep:tonic", "dep:tower", "hyper/http2"]
-multi = ["dep:rtdb-fold-core", "dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-unit-store", "dep:rtdb-erasure", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-shard", "dep:rtdb-shard-api", "dep:rtdb-maintenance", "dep:rtdb-identity", "dep:rtdb-source", "dep:rtdb-source-state"]
-kafka-connect = ["source-kafka"]
-source-kafka = ["multi", "dep:rtdb-source", "dep:rtdb-source-kafka"]
-pg-source = ["source-postgres"]
-source-postgres = ["multi", "dep:rtdb-source", "dep:rtdb-source-postgres"]
+multi = ["dep:rtdb-fold-core", "dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-unit-store", "dep:rtdb-erasure", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-shard", "dep:rtdb-shard-api", "dep:rtdb-maintenance", "dep:rtdb-identity"]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
-all-backends = ["source-kafka", "source-postgres", "cloudwatch"]
 
 [dependencies]
 rtdb-index.workspace = true
@@ -59,10 +54,6 @@ aws-config = { workspace = true, optional = true }
 aws-sdk-cloudwatch = { version = "=1.136.0", default-features = false, features = ["rt-tokio"], optional = true }
 serde.workspace = true
 rtdb-outbound.workspace = true
-rtdb-source = { workspace = true, optional = true }
-rtdb-source-state = { workspace = true, optional = true }
-rtdb-source-kafka = { workspace = true, optional = true }
-rtdb-source-postgres = { workspace = true, optional = true }
 rtdb-writer = { workspace = true, optional = true }
 rtdb-shard = { workspace = true, optional = true }
 rtdb-shard-api = { workspace = true, optional = true }
@@ -130,12 +121,8 @@ rtdb-keys.workspace = true
 rtdb-log = { workspace = true, features = ["test-fixtures"] }
 rtdb-maintenance.workspace = true
 rtdb-native-api.workspace = true
-rtdb-pg-codec.workspace = true
 rtdb-plan.workspace = true
 rtdb-reclaim.workspace = true
-rtdb-source.workspace = true
-rtdb-source-postgres.workspace = true
-rtdb-source-state.workspace = true
 rtdb-sql.workspace = true
 rtdb-store.workspace = true
 rtdb-text.workspace = true

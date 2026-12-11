@@ -200,7 +200,7 @@ async fn fold_bound_blocks(
 }
 
 /// Folds the metadata of the transaction an entry's `sections` carry (its metadata sections and `TxBatch`) that names no
-/// row (definitions, a released hold, a source step), stamped at home's cut, the global record's `version` and the time
+/// row (definitions, a released hold, generation floors and fence edits), stamped at home's cut, the global record's `version` and the time
 /// the transaction took, and the placement classes it declares into the table catalog. An entry without a transaction
 /// folds nothing here.
 fn fold_table_free_meta(state: &mut TransactState, version: Version, sections: &rtdb_history::Entry) -> Result<()> {

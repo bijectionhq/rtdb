@@ -13,7 +13,7 @@ use rtdb_cell::decide::Place;
 use rtdb_cell::due::{Disposition, DueReporter, DueSet, ReportPosition};
 use rtdb_cell::lifecycle::shard_topology::ShardSplit;
 use rtdb_cell::lifecycle::acts::{
-    BindSource, BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome, WriterSeat,
+    BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome, WriterSeat,
 };
 use rtdb_cell::lifecycle::desk::{
     AccessAuthorizer, ActDispatcher, CallerScope, HeadView, LifecycleAct, LifecycleDesk, LifecycleRead,
@@ -203,8 +203,6 @@ impl HeadAuthority for FakeHeads {
         unreachable!("these scenarios do not declare a shard owner lost")
     }
     async fn restore_shards(&self, _: Db, _: u64) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
-    async fn bind_source(&self, _db: Db, _bind: BindSource, _seat: WriterSeat) -> Result<u64> { Ok(1) }
-    async fn unbind_source(&self, _db: Db, _retry_key: Vec<u8>) -> Result<()> { Ok(()) }
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
         Ok(RestorePoints {
             readable_floor: ReadableFloor { system_time_micros: 0, history_window_secs: 60 },
@@ -839,33 +837,6 @@ async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child()
 }
 
 #[derive(Default)]
-struct RecordingSourceDue {
-    probe_result: Mutex<Option<std::result::Result<rtdb_cell::due_runner::SourceProbeOutcome, rtdb_cell::due_runner::UpstreamOutage>>>,
-    releases: Mutex<Vec<u64>>,
-}
-
-#[async_trait]
-impl rtdb_cell::due_runner::SourceDuePort for RecordingSourceDue {
-    async fn probe_source(
-        &self,
-        _demand: &rtdb_cell::due::SourceDemand,
-    ) -> std::result::Result<rtdb_cell::due_runner::SourceProbeOutcome, rtdb_cell::due_runner::UpstreamOutage> {
-        self.probe_result
-            .lock()
-            .clone()
-            .unwrap_or(Ok(rtdb_cell::due_runner::SourceProbeOutcome::Pending))
-    }
-
-    async fn release_lease(
-        &self,
-        pending: &rtdb_cell::due::PendingRelease,
-    ) -> std::result::Result<rtdb_cell::due_runner::LeaseReleaseOutcome, String> {
-        self.releases.lock().push(pending.lease.generation);
-        Ok(rtdb_cell::due_runner::LeaseReleaseOutcome::Released)
-    }
-}
-
-#[derive(Default)]
 struct RecordingPoolWork {
     ops: Mutex<Vec<String>>,
     fence_still_named: Mutex<bool>,
@@ -884,8 +855,6 @@ struct RecordingPoolWork {
 
 #[async_trait]
 impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
-    async fn record_source_lease_release(&self, _db: Db, _generation: u64) -> Result<()> { Ok(()) }
-
     async fn erase(&self, db: Db) -> Result<()> {
         self.ops.lock().push(format!("erase:{db}"));
         if *self.staging_held.lock() {
@@ -950,7 +919,7 @@ async fn an_erase_follow_up_fires_at_a_cold_owner_and_a_replayed_one_wakes_nothi
     use rtdb_cell::due::{AfterErase, DuePurpose, DueTarget, OwedAfterErase};
     use rtdb_cell::due_runner::FireOutcome;
 
-    let (_records, heads, _acts, _sources, work, _executor, runner) = due_harness();
+    let (_records, heads, _acts, work, _executor, runner) = due_harness();
     let db = Db(Uuid::from_u128(706));
     heads.insert_live(db, 2, 10, 1);
 
@@ -985,7 +954,7 @@ async fn a_scoped_erase_job_fires_at_its_owner_and_a_compaction_waits_for_its_er
     use rtdb_cell::due_runner::{FireOutcome, node_executor::ScopeJobLeft};
     use rtdb_format::log_record::shard::ShardId;
 
-    let (_records, heads, _acts, _sources, work, _executor, runner) = due_harness();
+    let (_records, heads, _acts, work, _executor, runner) = due_harness();
     let db = Db(Uuid::from_u128(716));
     heads.insert_live(db, 2, 10, 1);
 
@@ -1018,7 +987,7 @@ async fn an_erase_job_held_by_staging_fires_again_and_settles_once_staging_clear
     use rtdb_cell::due::DuePurpose;
     use rtdb_cell::due_runner::FireOutcome;
 
-    let (_records, heads, _acts, _sources, work, _executor, runner) = due_harness();
+    let (_records, heads, _acts, work, _executor, runner) = due_harness();
     let db = Db(Uuid::from_u128(708));
     heads.insert_live(db, 2, 10, 1);
     let purpose = DuePurpose::Erase { due_at_micros: None };
@@ -1041,7 +1010,7 @@ async fn collection_due_retries_held_retirements_without_waking_the_database() {
     use rtdb_cell::due::DuePurpose;
     use rtdb_cell::due_runner::FireOutcome;
 
-    let (_records, heads, _acts, _sources, work, _executor, runner) = due_harness();
+    let (_records, heads, _acts, work, _executor, runner) = due_harness();
     let db = Db(Uuid::from_u128(705));
     let purpose = DuePurpose::Collect { due_at_micros: None };
 
@@ -1083,7 +1052,6 @@ type DueHarness = (
     ControlRecords,
     Arc<FakeHeads>,
     Arc<LifecycleActs>,
-    Arc<RecordingSourceDue>,
     Arc<RecordingPoolWork>,
     Arc<rtdb_cell::due_runner::NodeDueExecutor>,
     Arc<rtdb_cell::due_runner::DueRunner>,
@@ -1103,7 +1071,6 @@ fn due_harness_on(registers: rtdb_cell::registers::Registers) -> DueHarness {
         heads.clone(),
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     ));
-    let sources = Arc::new(RecordingSourceDue::default());
     let work = Arc::new(RecordingPoolWork::default());
     let executor = Arc::new(rtdb_cell::due_runner::NodeDueExecutor::new(rtdb_cell::due_runner::NodeDueParts {
         cell: Cell::new("c1"),
@@ -1111,7 +1078,6 @@ fn due_harness_on(registers: rtdb_cell::registers::Registers) -> DueHarness {
         acts: acts.clone(),
         registers: registers.clone(),
         log: test_pool_log(),
-        sources: sources.clone(),
         work: work.clone(),
         disposal: Arc::new(NoControlProcess),
     }));
@@ -1125,20 +1091,19 @@ fn due_harness_on(registers: rtdb_cell::registers::Registers) -> DueHarness {
         executor: executor.clone(),
         ownership: Arc::new(EveryShard),
     }));
-    (records, heads, acts, sources, work, executor, runner)
+    (records, heads, acts, work, executor, runner)
 }
 
 #[tokio::test]
-async fn node_due_executor_classifies_heads_gates_leases_defers_suspended_rows_and_wakes_only_cold() {
-    use rtdb_cell::due::{DuePurpose, PendingRelease, Release, RowDeadlineDue, SourceDemand};
+async fn node_due_executor_classifies_heads_and_defers_suspended_rows() {
+    use rtdb_cell::due::{DuePurpose, RowDeadlineDue};
     use rtdb_cell::due_runner::{DueExecutor, FireOutcome, HeadFireState};
-    use rtdb_cell::standing::{Quarantine, StandingEvent, SuspensionCut, SuspensionId};
+    use rtdb_cell::standing::{StandingEvent, SuspensionCut, SuspensionId};
 
-    let (_records, heads, _acts, sources, _work, executor, runner) = due_harness();
+    let (_records, heads, _acts, _work, executor, runner) = due_harness();
     let cold_db = Db(Uuid::from_u128(601));
     let hot_db = Db(Uuid::from_u128(602));
     let susp_db = Db(Uuid::from_u128(603));
-    let quar_db = Db(Uuid::from_u128(604));
     let dropped_db = Db(Uuid::from_u128(605));
     let moved_db = Db(Uuid::from_u128(606));
     let split_db = Db(Uuid::from_u128(607));
@@ -1156,10 +1121,6 @@ async fn node_due_executor_classifies_heads_gates_leases_defers_suspended_rows_a
         .unwrap();
     heads.heads.lock().insert(susp_db, (2, 10, 1, suspended));
 
-    heads.heads.lock().insert(
-        quar_db,
-        (2, 10, 1, Standing::Live { service: Default::default(), quarantine: Some(Quarantine { evidence_digest: [1; 32], verified_through: None }) }),
-    );
     heads.heads.lock().insert(dropped_db, (3, 10, 1, Standing::Ended(TerminalDecision::Dropped { end_position: 10 })));
     heads.heads.lock().insert(moved_db, (3, 10, 1, Standing::Ended(TerminalDecision::Moved { to_pool: "p2".into(), end_position: 10 })));
     heads.heads.lock().insert(
@@ -1175,55 +1136,12 @@ async fn node_due_executor_classifies_heads_gates_leases_defers_suspended_rows_a
     assert_eq!(executor.head_state(split_db).await.unwrap(), HeadFireState::OtherEnd);
     assert_eq!(executor.head_state(missing_db).await.unwrap(), HeadFireState::OtherEnd);
 
-    // X7-r': Superseded fires against a hot head without waking; AtEnd fires only on EndDropped.
-    use rtdb_source_state::{CredentialRef, MapperSpec, SourceFoldContext, SourceKindId, SourceRegister, SourceSection, UpstreamLease};
-    let pending = PendingRelease {
-        kind: SourceKindId::Postgres,
-        credential: CredentialRef::new("c").unwrap(),
-        lease: UpstreamLease::postgres_slot(*dropped_db.0.as_bytes(), 7),
-    };
-    assert_eq!(runner.fire_purpose(hot_db, &DuePurpose::LeaseRelease(Release::Superseded(pending.clone()))).await.unwrap(), FireOutcome::Done);
-    assert_eq!(*sources.releases.lock(), vec![7]);
-    assert!(heads.wakes.lock().is_empty());
-
-    sources.releases.lock().clear();
-    assert_eq!(runner.fire_purpose(cold_db, &DuePurpose::LeaseRelease(Release::AtEnd(pending.clone()))).await.unwrap(), FireOutcome::NotYet);
-    assert_eq!(runner.fire_purpose(moved_db, &DuePurpose::LeaseRelease(Release::AtEnd(pending.clone()))).await.unwrap(), FireOutcome::Superseded);
-    assert_eq!(runner.fire_purpose(dropped_db, &DuePurpose::LeaseRelease(Release::AtEnd(pending))).await.unwrap(), FireOutcome::Done);
-    assert_eq!(*sources.releases.lock(), vec![7]);
-    assert!(heads.wakes.lock().is_empty());
-
     // Amendment 7: row deadlines defer while Suspended and supersede on EndMoved / EndDropped.
     let row = RowDeadlineDue { target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded, table: TableRef::new("public", "t"), row_key: vec![1], role: "due".into(), at_micros: 100, event_id: Uuid::from_u128(9) };
     assert_eq!(runner.fire_purpose(susp_db, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Deferred);
     assert_eq!(runner.fire_purpose(moved_db, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Superseded);
     assert_eq!(runner.fire_purpose(dropped_db, &DuePurpose::RowDeadline(row)).await.unwrap(), FireOutcome::Superseded);
 
-    // wake_if_cold wakes ONLY cold non-suspended non-quarantined live DBs.
-    assert!(!executor.wake_if_cold(hot_db).await.unwrap());
-    assert!(!executor.wake_if_cold(susp_db).await.unwrap());
-    assert!(!executor.wake_if_cold(quar_db).await.unwrap());
-    assert!(!executor.wake_if_cold(dropped_db).await.unwrap());
-    assert!(heads.wakes.lock().is_empty());
-
-    let database_id = *cold_db.0.as_bytes();
-    let source = SourceRegister::default().apply_section(&SourceSection::Bind {
-        kind: SourceKindId::Postgres,
-        settings: vec![],
-        credential: CredentialRef::new("c").unwrap(),
-        decode_env: Default::default(),
-        mapper: MapperSpec::mirror(vec![]),
-        refusal_policy: Default::default(),
-        cursor: None,
-        frontier: None,
-        upstream: None,
-        from_start: true,
-    }, SourceFoldContext { database_id, record_position: 1 }).unwrap();
-    let demand = SourceDemand::from_register(&source, database_id).unwrap();
-    let pos = ReportPosition::sealed(2, 10);
-    runner.apply_report(cold_db, pos, DueSet::from_iter([DuePurpose::Source(demand.clone())])).await.unwrap();
-    assert_eq!(runner.fire_purpose(cold_db, &DuePurpose::Source(demand)).await.unwrap(), FireOutcome::Done);
-    assert_eq!(*heads.wakes.lock(), vec![cold_db]);
 }
 
 #[tokio::test]
@@ -1232,7 +1150,7 @@ async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound
     use rtdb_cell::due_runner::FireOutcome;
     use rtdb_cell::records::{ForkSource, RouteClaim};
 
-    let (records, heads, _acts, _sources, work, _executor, runner) = due_harness();
+    let (records, heads, _acts, work, _executor, runner) = due_harness();
     let db = Db(Uuid::from_u128(701));
     let bound_db = Db(Uuid::from_u128(702));
     let unbound_db = Db(Uuid::from_u128(703));
@@ -1299,7 +1217,7 @@ async fn a_row_deadline_a_shard_armed_is_homes_and_is_resolved_to_its_owner_at_e
     use rtdb_cell::due_runner::FireOutcome;
     use rtdb_format::log_record::shard::ShardId;
 
-    let (_records, heads, _acts, _sources, work, _executor, runner) = due_harness();
+    let (_records, heads, _acts, work, _executor, runner) = due_harness();
     let home = Db(Uuid::from_u128(801));
     let shard_two = Db(Uuid::from_u128(802));
     let shard_three = Db(Uuid::from_u128(803));

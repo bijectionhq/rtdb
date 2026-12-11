@@ -29,7 +29,6 @@ use rtdb_fold_core::erasure::{
     EraseInflight, EraseMark, ErasedSubjects, LedgerMark, LineageErasures,
     PublicationAdmission, admit_publication,
 };
-use rtdb_source_state::Cursor;
 use rtdb_blob::key::ObjectKey;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
@@ -92,10 +91,6 @@ pub struct Entry {
     pub t_e: Timestamp,
     pub erase_by: Timestamp,
     pub scope: Vec<[u8; 16]>,
-    /// The issuer's external source cursor at the erase: an ingest that reads a row below it again drops the row the
-    /// erase matched, so a replay resurrects nothing the erase removed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_cursor: Option<Cursor>,
     /// `T_INFLIGHT` when the erase was recorded, in microseconds: the bound its receipt states and every read of work
     /// opened before it is held to, whatever the cell's bound is later.
     pub inflight_micros: u64,
@@ -600,11 +595,11 @@ pub fn family_mask_digest(issuer: Uuid, units: &[[u8; 32]], subjects: &ErasedSub
 async fn write(
     sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
     erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], units: &[[u8; 32]],
-    resolves: &[([u8; 16], u64)], scope: &[Uuid], source_cursor: Option<Cursor>, inflight: EraseInflight,
+    resolves: &[([u8; 16], u64)], scope: &[Uuid], inflight: EraseInflight,
 ) -> Result<()> {
     write_entry(
         sealing, domain, issuer, position, t_e, erase_by, erased, versions, units, BTreeSet::new(), resolves, scope, &[],
-        source_cursor, inflight, BTreeSet::new(), BTreeSet::new(), Default::default(),
+        inflight, BTreeSet::new(), BTreeSet::new(), Default::default(),
     ).await
 }
 
@@ -613,7 +608,7 @@ async fn write(
 async fn write_entry(
     sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
     erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], units: &[[u8; 32]], anchors: BTreeSet<rtdb_value::unit_digest::UnitAnchorKey>,
-    resolves: &[([u8; 16], u64)], scope: &[Uuid], shards: &[Uuid], source_cursor: Option<Cursor>, inflight: EraseInflight,
+    resolves: &[([u8; 16], u64)], scope: &[Uuid], shards: &[Uuid], inflight: EraseInflight,
     kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
     confirmed_kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
     purged_generations: rtdb_value::unit_digest::PurgedGenerations,
@@ -649,7 +644,7 @@ async fn write_entry(
     let resolves = resolves.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
     let shards = shards.iter().copied().collect::<BTreeSet<_>>().into_iter().map(|database| *database.as_bytes()).collect();
     ciborium::into_writer(&Entry {
-        tables, t_e, erase_by, scope, source_cursor, inflight_micros, units, anchors, resolves, shards,
+        tables, t_e, erase_by, scope, inflight_micros, units, anchors, resolves, shards,
         kept_totals, confirmed_kept_totals, purged_generations,
     }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {
@@ -676,7 +671,6 @@ pub struct OwedEntry<'a> {
     pub scope: Vec<Uuid>,
     /// The databases of the shard streams the issuer owns now (SHARD-v2 §2); none at N = 1.
     pub shards: Vec<Uuid>,
-    pub source_cursor: Option<Cursor>,
     pub inflight: EraseInflight,
 }
 
@@ -722,7 +716,7 @@ impl EraseLedger {
         retirement::require_entry(&self.store, &self.domain, self.database, owed.position).await?;
         write_entry(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units, owed.anchors,
-            owed.resolves, &owed.scope, &owed.shards, owed.source_cursor, owed.inflight, kept_totals, BTreeSet::new(), purged_generations,
+            owed.resolves, &owed.scope, &owed.shards, owed.inflight, kept_totals, BTreeSet::new(), purged_generations,
         ).await
     }
 
@@ -735,7 +729,7 @@ impl EraseLedger {
         retirement::require_entry(&self.store, &self.domain, self.database, owed.position).await?;
         write_entry(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units, owed.anchors,
-            owed.resolves, &owed.scope, &owed.shards, owed.source_cursor, owed.inflight, BTreeSet::new(), confirmed_kept_totals, purged_generations,
+            owed.resolves, &owed.scope, &owed.shards, owed.inflight, BTreeSet::new(), confirmed_kept_totals, purged_generations,
         ).await
     }
 
@@ -1073,7 +1067,7 @@ mod tests {
         put_unit(store.as_ref(), page_key("test", issuer, 8, 0, 0).unwrap(), Bytes::from(page)).await.unwrap();
         let entry = Entry {
             tables: vec![(docs, 1)], t_e: Timestamp(30), erase_by: Timestamp(40), scope: vec![*issuer.as_bytes()],
-            source_cursor: None, inflight_micros: 3_600_000_000, units: Vec::new(), anchors: Default::default(), resolves: Vec::new(),
+            inflight_micros: 3_600_000_000, units: Vec::new(), anchors: Default::default(), resolves: Vec::new(),
             shards: Vec::new(),
             kept_totals: BTreeSet::new(),
             confirmed_kept_totals: BTreeSet::new(), purged_generations: Default::default(),
@@ -1159,7 +1153,7 @@ mod tests {
         let shard_database = Uuid::from_u128(51);
         ledger.write(sealing.as_ref(), OwedEntry {
             position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[], units: &[[9; 32], [9; 32]], anchors: Default::default(), resolves: &[],
-            scope: vec![issuer], shards: vec![shard_database, shard_database], source_cursor: None, inflight: EraseInflight::DEFAULT,
+            scope: vec![issuer], shards: vec![shard_database, shard_database], inflight: EraseInflight::DEFAULT,
         }).await.unwrap();
         assert_eq!(ledger.publish_and_mark(9).await.unwrap(), 9, "without masking marks the published position is named");
         assert_eq!(ledger.listed().await.unwrap(), vec![9]);
@@ -1184,7 +1178,7 @@ mod tests {
         ledger.write_with_confirmed_kept_totals(sealing.as_ref(), OwedEntry {
             position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &[], versions: &[],
             units: &[[9; 32]], anchors: Default::default(), resolves: &[], scope: vec![issuer], shards: vec![participant, unrelated],
-            source_cursor: None, inflight: EraseInflight::DEFAULT,
+            inflight: EraseInflight::DEFAULT,
         }, BTreeSet::from([confirmation.clone()]), Default::default()).await.unwrap();
         ledger.publish_and_mark(9).await.unwrap();
         let standing = entry(units.as_ref(), "test", issuer, 9).await.unwrap();

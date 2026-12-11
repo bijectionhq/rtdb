@@ -105,7 +105,6 @@ impl LifecycleDesk {
                     window: self.policy.resolve(None)?,
                     class: DatabaseClass::Data,
                     census: CensusRegister::ungrouped(),
-                    source: None,
                     claim: IdClaim::Genesis,
                 }).await?;
                 if !matches!(outcome, LifecycleOutcome::Created { database, pool: ref born_pool, .. }

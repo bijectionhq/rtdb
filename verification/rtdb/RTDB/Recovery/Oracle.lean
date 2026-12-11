@@ -37,12 +37,11 @@ def hexBytes (bytes : List UInt8) : String :=
 
 def sigmaBytes (through variation : Nat) : List UInt8 :=
   let internal := variation % 2 = 0
-  let src : Core.Src := if internal then .source else .external "pg"
   let time : Int := if internal then through else -(Int.ofNat through + 1)
   Image.catalogBytes {
     catalog := Vector.replicate 32 (UInt8.ofNat variation)
     historyFloor := through
-    intake := [(src, ⟨time, variation⟩)]
+    intake := [(.source, ⟨time, variation⟩)]
   }
 
 def addRecord (state : Nat) (entry : Option Nat) : Nat :=

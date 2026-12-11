@@ -309,7 +309,7 @@ impl Service {
 
 async fn execute_inspection(native: &mut Session, statement: SessionControl<'_>, token: &CancellationToken) -> Result<ResultCursor, Status> {
     let output = Box::pin(native.inspect_session_control(statement, token, ControlExecutionOptions {
-        implicit_transaction: false, allow_failed_inspection: true,
+        allow_failed_inspection: true,
     })).await.map_err(status)?;
     let ControlResult::Rows(cursor) = output else { return Err(invalid_ticket()); };
     Ok(ResultCursor::from(cursor))
@@ -319,7 +319,7 @@ async fn execute_control_update(native: &mut Session, control: SessionControl<'_
     if matches!(control.kind(), ControlKind::Begin | ControlKind::Commit | ControlKind::Rollback) {
         return Err(status(Anomaly::from_code(crate::errors::FLIGHT_SQL_TX_CONTROL_AS_SQL, "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL on Flight SQL: use BeginTransaction and EndTransaction")));
     }
-    let options = ControlExecutionOptions { implicit_transaction: false, allow_failed_inspection: true };
+    let options = ControlExecutionOptions { allow_failed_inspection: true };
     let result = native.execute_session_control_upload(control, arguments, memory, token, options).await;
     match result.map_err(status)? {
         ControlResult::Command { .. } => Ok(()),

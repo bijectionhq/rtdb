@@ -10,7 +10,6 @@ use super::*;
 pub(crate) mod anchors;
 pub(crate) mod resolve;
 pub(crate) mod router;
-pub(crate) mod source;
 pub(super) mod sql_indexes;
 
 pub(crate) enum Decision {

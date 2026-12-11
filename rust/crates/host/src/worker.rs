@@ -32,7 +32,7 @@ const DEFAULT_WORKER_CACHE_BYTES: u64 = 1 << 30;
 /// (Pass C §3.3, I05-37; Pass O §3.1).
 pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProviders) -> Result<(HostHandle, HostDriver)> {
     let WorkerSections { configuration, memory, listen, advertise_host, zone, peer_cache: peer_cache_bind, member_ttl } = sections;
-    let WorkerProviders { effects, identity, certification, registers: store, storage, network, observers: _observers } = providers;
+    let WorkerProviders { effects, identity, certification, registers: store, storage, network } = providers;
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let node_id = identity.node().to_string();
     let node = NodeId::new(node_id.clone());

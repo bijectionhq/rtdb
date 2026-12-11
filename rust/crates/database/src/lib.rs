@@ -91,7 +91,6 @@ pub struct DatabaseHandle {
 #[derive(Default)]
 struct BoundTasks {
     jobs: Option<CancellationToken>,
-    source: Option<CancellationToken>,
 }
 
 /// A followed database: the replica its reads capture from, and the assignment that holds the read-only seat it was
@@ -284,23 +283,8 @@ impl DatabaseHandle {
         }
     }
 
-    pub fn bind_source(&self, cancellation: CancellationToken) {
-        if let Some(previous) = self.bound.lock().source.replace(cancellation) {
-            previous.cancel();
-        }
-    }
-
-    pub fn stop_source(&self) {
-        if let Some(source) = self.bound.lock().source.take() {
-            source.cancel();
-        }
-    }
-
     pub fn stop_tasks(&self) {
         let mut bound = self.bound.lock();
-        if let Some(source) = bound.source.take() {
-            source.cancel();
-        }
         if let Some(jobs) = bound.jobs.take() {
             jobs.cancel();
         }

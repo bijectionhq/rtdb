@@ -15,7 +15,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_format::census::CensusRegister;
 
-use super::acts::{BindSource, BirthPlan, Born, HeadAuthority, PreparedFork, SealOp, SealOutcome, WriterSeat};
+use super::acts::{BirthPlan, Born, HeadAuthority, PreparedFork, SealOp, SealOutcome, WriterSeat};
 use super::desk::HeadView;
 use super::restore_points::RestorePoints;
 use super::shard_topology::ShardSplit;
@@ -185,14 +185,6 @@ impl HeadAuthority for NodeHeads {
 
     async fn restore_shards(&self, db: Db, version: u64) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
         self.seats.restore_shards(db, version).await
-    }
-
-    async fn bind_source(&self, db: Db, bind: BindSource, seat: WriterSeat) -> Result<u64> {
-        self.seats.bind_source(db, bind, seat).await
-    }
-
-    async fn unbind_source(&self, db: Db, retry_key: Vec<u8>) -> Result<()> {
-        self.seats.unbind_source(db, retry_key).await
     }
 
     async fn restore_points(&self, db: Db) -> Result<RestorePoints> {

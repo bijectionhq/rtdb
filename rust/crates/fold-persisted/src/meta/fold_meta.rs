@@ -10,7 +10,7 @@ use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
     crate::catalog::publish::ForkEdge, rtdb_value::coord::EraseBy, rtdb_keys::names::LineageId,
 };
-use {rtdb_fold_core::ancestry::Ancestor, rtdb_source_state::{Cursor, EraseRef, Frontier, PendingRelease, Position, SourcePhase, UpstreamId}};
+use rtdb_fold_core::ancestry::Ancestor;
 use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
@@ -344,7 +344,7 @@ impl DbHead {
         let register = census.aggregate().register().clone();
         let time = self.index.cut.system_time;
         self.index_mut().live = LiveRows::new(census);
-        let history = Arc::make_mut(&mut self.rest.1.history);
+        let history = Arc::make_mut(&mut self.rest.0.history);
         let evicted = history.windows(2).take_while(|pair| pair[1].time < floor).count();
         if evicted > 0 {
             history.drain(..evicted);
@@ -371,13 +371,13 @@ impl DbHead {
         if self.census_register() != &active {
             self.index_mut().live = LiveRows::new(crate::census::CensusFold::empty(active));
         }
-        self.rest.1.history = Arc::new(kept);
+        self.rest.0.history = Arc::new(kept);
         self
     }
 
     pub fn with_census_register(mut self, census: rtdb_format::census::CensusRegister) -> Self {
         self.index_mut().live = LiveRows::new(crate::census::CensusFold::empty(census.clone()));
-        self.rest.1.history = Arc::new(vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register: census }]);
+        self.rest.0.history = Arc::new(vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register: census }]);
         self
     }
 
@@ -386,7 +386,7 @@ impl DbHead {
     }
 
     pub fn with_filtered_birth_census(mut self, census: crate::census::FilteredBirthCensus) -> Self {
-        self.rest.1.filtered_birth = Some(Arc::new(census));
+        self.rest.0.filtered_birth = Some(Arc::new(census));
         self
     }
 
@@ -467,18 +467,8 @@ impl DbHead {
         Ok(next)
     }
 
-    /// Folds a transaction's source step (Pass F §2, X7) at the head. A binding's owner is the database whose log
-    /// holds the step, so the step names none. A refusal leaves `self` as it was.
-    pub fn source_step(&self, step: &rtdb_source_state::SourceSection) -> Result<Self> {
-        let mut next = self.clone();
-        let basis = self.index.cut.basis;
-        let (source, _, _) = &mut next.rest;
-        source.step(step, basis.database_id(), basis.position())?;
-        Ok(next)
-    }
-
     /// Folds the metadata of home's global record at `version` on a shard other than home (SHARD-v1 V6) through `fold`,
-    /// stamped at home's cut `(version, time)`: a definition, or a hold or source step that names no row, carries the
+    /// stamped at home's cut `(version, time)`: a definition, or a hold release, carries the
     /// version and the time home's own fold gives it, so a basis home issued, a read by time and a restore to a cap
     /// judge it as home does. The shard's own cut stays where it is, and a lookup at it sees the fold
     /// ([`DbHead::lookup_basis`]). Nothing calls this at N = 1; at the head's own version and time it is `fold` itself.
@@ -714,27 +704,6 @@ impl DbHead {
 
     pub fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64> { self.index.erasure.applied_erase_mask(ancestor) }
 
-    pub fn source_cursor(&self) -> Option<&Cursor> { self.source().cursor() }
-
-    pub fn source_frontier(&self) -> Option<&Frontier> { self.source().frontier() }
-
-    pub fn source_phase(&self, position: &Position) -> Result<SourcePhase> { self.source().phase(position) }
-
-    pub fn source_reinstated(&self, table: &TableRef, iid: Iid) -> Option<&BTreeSet<EraseRef>> {
-        self.source().reinstated(table, iid)
-    }
-
-    pub fn source_replay_below(&self, upstream: &UpstreamId) -> Option<&Cursor> {
-        self.source().replay_below(upstream)
-    }
-
-    pub fn source_pending_releases(&self) -> &BTreeMap<u64, PendingRelease> {
-        self.source().pending_releases()
-    }
-
-    pub fn source_final_lease_release(&self) -> Option<PendingRelease> {
-        self.source().final_lease_release()
-    }
 }
 
 /// Refuses once a register holds more than its cap allows (G20): every fold of a control record checks it

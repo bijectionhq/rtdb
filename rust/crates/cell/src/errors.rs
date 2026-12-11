@@ -148,7 +148,6 @@ pub const SEAT_EPOCH: Code = Code::new("rtdb.multi/seat-epoch", Kind::Fault(Faul
 /// A seat refused because the database's `Standing` admits no writer of that kind.
 pub const SEAT_REFUSED: Code = Code::new("rtdb.multi/seat-refused", Kind::Conflict(ConflictKind::Conflict));
 pub const SHARD_GENERATION: Code = Code::new("rtdb.directory/shard-generation", Kind::Fault(FaultKind::Internal));
-pub const SOURCE_COMMAND: Code = Code::new("rtdb/source-command", Kind::Fault(FaultKind::Internal));
 pub const SPLIT_CHILD_NOT_RESERVED: Code = Code::new("rtdb.multi/split-child-not-reserved", Kind::Conflict(ConflictKind::Conflict));
 pub const SPLIT_CHILD_WRONG_CUT: Code = Code::new("rtdb.multi/split-child-wrong-cut", Kind::Conflict(ConflictKind::Conflict));
 pub const SPLIT_CHILD_WRONG_FILTER: Code = Code::new("rtdb.multi/split-child-wrong-filter", Kind::Conflict(ConflictKind::Conflict));

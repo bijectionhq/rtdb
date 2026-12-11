@@ -144,8 +144,6 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     // Why a restore of a database of shards happened (SHARD-v2 R60 S7): read by every build, admitted only where home writes it,
     // so a database of one shard never admits it and keeps its bytes.
     inventory.add_lazy::<rtdb_history::lineage::RestoreCause>().expect("unique schema family");
-    inventory.add::<rtdb_source_state::register::SourceSection>().expect("unique schema family");
-    inventory.add::<rtdb_source_state::register::SourceRegister>().expect("unique schema family");
     inventory
 }
 

@@ -25,7 +25,6 @@ pub(crate) mod proto {
 
 pub(crate) mod request;
 pub(crate) mod fences;
-pub(crate) mod source;
 pub(crate) mod typed;
 
 /// The code a record of the family that does not decode, or that holds a value its type does not admit, is refused

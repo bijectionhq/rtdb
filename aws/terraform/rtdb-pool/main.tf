@@ -150,7 +150,6 @@ locals {
           maxNodes: ${local.units.node.size.max}
           followerReadTarget: ${local.sizing.followers.target}
           pgwire: ${var.pgwire}
-          sourceParkAfterSecs: ${jsonencode(var.source_park_after_secs)}
           memoryLimitBytes: ${local.memory_limit.node}
     YAML
     worker = <<-YAML

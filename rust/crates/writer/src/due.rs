@@ -12,49 +12,9 @@ use std::pin::Pin;
 
 pub use rtdb_fold_persisted::row_deadlines::DueTarget;
 use rtdb_format::log_record::shard::ShardId;
-pub use rtdb_source_state::{PendingRelease, SourceDemand};
 use rtdb_value::{error::Result, id::TableRef};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-
-/// Sealed lease-release purpose arm in C's due vocabulary, matched exhaustively by the cell's
-/// `DueRunner` (cross-pass X7-r, X7-r').
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Release {
-    /// Already superseded inside a live binding: fires unconditionally with no head gate.
-    Superseded(PendingRelease),
-    /// Final binding's lease released on drop: gated on `End { Dropped }` by `DueRunner`.
-    AtEnd(PendingRelease),
-}
-
-impl Release {
-    pub const fn generation(&self) -> u64 {
-        match self {
-            Self::Superseded(pending) | Self::AtEnd(pending) => pending.lease.generation,
-        }
-    }
-
-    pub const fn pending(&self) -> &PendingRelease {
-        match self {
-            Self::Superseded(pending) | Self::AtEnd(pending) => pending,
-        }
-    }
-
-    pub fn into_pending(self) -> PendingRelease {
-        match self {
-            Self::Superseded(pending) | Self::AtEnd(pending) => pending,
-        }
-    }
-
-    /// Joins two release arms for the same lease generation toward firing: if one generation is
-    /// met as both `Superseded` and `AtEnd`, `Superseded` wins (cross-pass X7-k, X7-r).
-    pub fn join(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Superseded(p), _) | (_, Self::Superseded(p)) => Self::Superseded(p),
-            (Self::AtEnd(p), Self::AtEnd(_)) => Self::AtEnd(p),
-        }
-    }
-}
 
 /// Kept per binding Amendment 7 (overriding Pass C's deletion): one row deadline slot on the Store
 /// clock in microseconds. Rewinds on in-place restore with a marker-derived `event_id`, stays
@@ -288,10 +248,6 @@ pub enum DuePurpose {
     PinExpiry { at_micros: i64 },
     /// The next typed row expiry sweep wakes the writer when the database is parked.
     RowExpiry { at_micros: i64 },
-    /// Parked runnable source wake demand (sampled by its database's `source` due entry).
-    Source(SourceDemand),
-    /// Pool-level lease release (never wakes database; matched by `DueRunner`, X7-r').
-    LeaseRelease(Release),
     /// Row deadline slot in Store microseconds (binding Amendment 7).
     RowDeadline(RowDeadlineDue),
     /// Single application-contributed due entry.
@@ -329,7 +285,6 @@ impl DuePurpose {
             self,
             Self::Erase { .. }
                 | Self::Collect { .. }
-                | Self::LeaseRelease(_)
                 | Self::Unbound { .. }
                 | Self::Fork { .. }
                 | Self::ForkEdge { .. }
@@ -349,8 +304,6 @@ impl DuePurpose {
             Self::Collect { .. } => DueKey::Collect,
             Self::PinExpiry { .. } => DueKey::PinExpiry,
             Self::RowExpiry { .. } => DueKey::RowExpiry,
-            Self::Source(demand) => DueKey::Source { upstream_id: demand.upstream_key() },
-            Self::LeaseRelease(release) => DueKey::LeaseRelease { generation: release.generation() },
             Self::RowDeadline(row) => DueKey::RowDeadline {
                 table: row.table.clone(),
                 row_key: row.row_key.clone(),
@@ -372,7 +325,7 @@ impl DuePurpose {
     }
 
     /// Joins two entries sharing the same [`DueKey`] toward firing (T11a-P):
-    /// earlier instant wins, lower source cursor wins, `Release::Superseded` beats `AtEnd`.
+    /// earlier instant wins.
     pub fn join(self, other: Self) -> Self {
         match (self, other) {
             (Self::Erase { due_at_micros: a }, Self::Erase { due_at_micros: b }) => {
@@ -384,8 +337,6 @@ impl DuePurpose {
             (Self::PinExpiry { at_micros: a }, Self::PinExpiry { at_micros: b }) => {
                 Self::PinExpiry { at_micros: a.min(b) }
             }
-            (Self::Source(a), Self::Source(b)) => Self::Source(a.join(b)),
-            (Self::LeaseRelease(a), Self::LeaseRelease(b)) => Self::LeaseRelease(a.join(b)),
             (Self::RowDeadline(a), Self::RowDeadline(b)) => {
                 if a.at_micros <= b.at_micros { Self::RowDeadline(a) } else { Self::RowDeadline(b) }
             }
@@ -434,8 +385,6 @@ pub enum DueKey {
     Erase,
     Collect,
     PinExpiry,
-    Source { upstream_id: String },
-    LeaseRelease { generation: u64 },
     RowDeadline { table: TableRef, row_key: Vec<u8>, role: String },
     App,
     Unbound,
@@ -602,7 +551,7 @@ impl DueSet {
 /// Terminal disposition for [`derive`] (T11a).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EndDisposition {
-    /// Permanently dropped: yields only what outlives the database (lease releases + disposal).
+    /// Permanently dropped: yields only disposal.
     Dropped,
     /// Moved to another pool: yields the empty set in the pool left; destination derives all.
     Moved,
@@ -625,13 +574,6 @@ pub struct DeriveInput {
     pub needs_collect: bool,
     pub earliest_pin_expiry_micros: Option<i64>,
     pub row_expiry_micros: Option<i64>,
-    /// Runnable source binding demand (only present when pass F's pure `SourceBinding` runnable
-    /// predicate returns true; never set for `Halted`, `Rewound`, `Inherited` or absent bindings).
-    pub runnable_source: Option<SourceDemand>,
-    /// Superseded lease releases folded in pass F's `SourceRegister` (cross-pass X7-o/c/w/k/r).
-    pub pending_releases: Vec<PendingRelease>,
-    /// Current binding's lease release, yielded as `Release::AtEnd` only under `Ended(Dropped)`.
-    pub final_lease_release: Option<PendingRelease>,
     /// Active row deadlines in Store microseconds (kept per binding Amendment 7).
     pub row_deadlines: Vec<RowDeadlineDue>,
     /// Optional single application due entry.
@@ -647,12 +589,6 @@ pub fn derive(input: &DeriveInput, disposition: Disposition) -> DueSet {
     match disposition {
         Disposition::Ended(EndDisposition::Moved) => return DueSet::empty(),
         Disposition::Ended(EndDisposition::Dropped) => {
-            for pending in &input.pending_releases {
-                items.push(DuePurpose::LeaseRelease(Release::Superseded(pending.clone())));
-            }
-            if let Some(final_release) = &input.final_lease_release {
-                items.push(DuePurpose::LeaseRelease(Release::AtEnd(final_release.clone())));
-            }
             if let Some(at_micros) = input.dispose_at_micros {
                 items.push(DuePurpose::Dispose { at_micros });
             }
@@ -673,19 +609,11 @@ pub fn derive(input: &DeriveInput, disposition: Disposition) -> DueSet {
     if disposition == Disposition::Parked && let Some(at_micros) = input.row_expiry_micros {
         items.push(DuePurpose::RowExpiry { at_micros });
     }
-    for pending in &input.pending_releases {
-        items.push(DuePurpose::LeaseRelease(Release::Superseded(pending.clone())));
-    }
     for row in &input.row_deadlines {
         items.push(DuePurpose::RowDeadline(row.clone()));
     }
     if let Some(app) = &input.app_due {
         items.push(DuePurpose::App(app.clone()));
-    }
-    if disposition == Disposition::Parked
-        && let Some(source) = &input.runnable_source
-    {
-        items.push(DuePurpose::Source(source.clone()));
     }
     DueSet::from_iter(items)
 }
@@ -788,33 +716,6 @@ pub trait DueReporter: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_source_state::{CredentialRef, Cursor, Frontier, LaneCursor, MapperSpec, Mark, SourceFoldContext, SourceKindId, SourceRegister, SourceSection, UpstreamId, UpstreamLease};
-
-    fn release(generation: u64) -> PendingRelease {
-        PendingRelease {
-            kind: SourceKindId::Postgres,
-            credential: CredentialRef::new(format!("cred-{generation}")).unwrap(),
-            lease: UpstreamLease::postgres_slot([1; 16], generation),
-        }
-    }
-
-    fn source(at: u64) -> SourceDemand {
-        let upstream = UpstreamId::postgres("system", "db").unwrap();
-        let database_id = [1; 16];
-        let register = SourceRegister::default().apply_section(&SourceSection::Bind {
-            kind: SourceKindId::Postgres,
-            settings: vec![],
-            credential: CredentialRef::new("source").unwrap(),
-            decode_env: Default::default(),
-            mapper: MapperSpec::mirror(vec![]),
-            refusal_policy: Default::default(),
-            cursor: Some(Cursor::single(upstream.clone(), LaneCursor::Through(Mark::stream(at)))),
-            frontier: Some(Frontier::postgres(upstream.clone(), 1).unwrap()),
-            upstream: Some(upstream),
-            from_start: false,
-        }, SourceFoldContext { database_id, record_position: 1 }).unwrap();
-        SourceDemand::from_register(&register, database_id).unwrap()
-    }
 
     #[test]
     fn report_position_orders_version_first_and_cover_below_sealed() {
@@ -825,16 +726,10 @@ mod tests {
 
     #[test]
     fn equal_covers_join_toward_firing_and_higher_exact_supersedes() {
-        let lower = DuePurpose::Source(source(2));
-        let source_key = lower.key();
         let a = DueSet::from_iter([
-            DuePurpose::Source(source(5)),
-            DuePurpose::LeaseRelease(Release::AtEnd(release(7))),
             DuePurpose::App(AppDue { at_micros: 500, opaque: vec![1] }),
         ]);
         let b = DueSet::from_iter([
-            lower.clone(),
-            DuePurpose::LeaseRelease(Release::Superseded(release(7))),
             DuePurpose::App(AppDue { at_micros: 200, opaque: vec![2] }),
         ]);
 
@@ -847,29 +742,18 @@ mod tests {
         assert!(superseded.is_empty());
         let map = merged.by_key();
         assert_eq!(
-            map.get(&source_key),
-            Some(&lower),
-            "lower cursor wins"
-        );
-        assert_eq!(
-            map.get(&DueKey::LeaseRelease { generation: 7 }),
-            Some(&DuePurpose::LeaseRelease(Release::Superseded(release(7)))),
-            "Superseded beats AtEnd on same generation (X7-r)"
-        );
-        assert_eq!(
             map.get(&DueKey::App),
             Some(&DuePurpose::App(AppDue { at_micros: 200, opaque: vec![2] })),
             "earlier instant wins"
         );
 
         // Post-seal exact report at same version outranks the cover and supersedes removed entries.
-        let exact = DueSet::from_iter([DuePurpose::LeaseRelease(Release::Superseded(release(7)))]);
+        let exact = DueSet::empty();
         let ReportApplied::Updated { superseded, .. } =
             DueSet::apply_report(Some((cover_pos, &merged)), ReportPosition::sealed(3, 10), exact.clone())
         else {
             panic!("exact report must supersede cover");
         };
-        assert!(superseded.contains(&source_key));
         assert!(superseded.contains(&DueKey::App));
 
         // A losing racer's cover arriving after the winner's exact is ignored.
@@ -880,15 +764,10 @@ mod tests {
     }
 
     #[test]
-    fn derive_respects_dispositions_x7_releases_and_amendment_7_row_deadlines() {
-        let demand = source(2);
-        let source_key = DuePurpose::Source(demand.clone()).key();
+    fn derive_respects_dispositions_and_row_deadlines() {
         let input = DeriveInput {
             has_open_erase: true,
             erase_due_micros: Some(100),
-            runnable_source: Some(demand),
-            pending_releases: vec![release(1)],
-            final_lease_release: Some(release(2)),
             row_deadlines: vec![RowDeadlineDue {
                 target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
                 table: TableRef::new("public", "jobs"),
@@ -897,15 +776,13 @@ mod tests {
                 at_micros: 42_000,
                 event_id: Uuid::from_u128(3),
             }],
+            row_expiry_micros: Some(33),
             app_due: Some(AppDue { at_micros: 99, opaque: vec![5] }),
             dispose_at_micros: Some(1_000),
             ..DeriveInput::default()
         };
 
         let serving = derive(&input, Disposition::Serving).by_key();
-        assert!(!serving.contains_key(&source_key), "Serving omits Source");
-        assert!(serving.contains_key(&DueKey::LeaseRelease { generation: 1 }));
-        assert!(!serving.contains_key(&DueKey::LeaseRelease { generation: 2 }));
         assert!(serving.contains_key(&DueKey::RowDeadline {
             table: TableRef::new("public", "jobs"),
             row_key: vec![9],
@@ -913,19 +790,11 @@ mod tests {
         }));
 
         let parked = derive(&input, Disposition::Parked).by_key();
-        assert!(parked.contains_key(&source_key), "Parked includes Source");
+        assert!(!serving.contains_key(&DueKey::RowExpiry));
+        assert_eq!(parked.get(&DueKey::RowExpiry), Some(&DuePurpose::RowExpiry { at_micros: 33 }));
 
         let dropped = derive(&input, Disposition::Ended(EndDisposition::Dropped)).by_key();
-        assert_eq!(
-            dropped.get(&DueKey::LeaseRelease { generation: 1 }),
-            Some(&DuePurpose::LeaseRelease(Release::Superseded(release(1))))
-        );
-        assert_eq!(
-            dropped.get(&DueKey::LeaseRelease { generation: 2 }),
-            Some(&DuePurpose::LeaseRelease(Release::AtEnd(release(2))))
-        );
         assert!(dropped.contains_key(&DueKey::Dispose));
-        assert!(!dropped.contains_key(&source_key));
         assert!(!dropped.contains_key(&DueKey::App));
 
         assert!(derive(&input, Disposition::Ended(EndDisposition::Moved)).is_empty());

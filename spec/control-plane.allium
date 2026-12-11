@@ -174,10 +174,8 @@ entity ControlDatabase {
     row_deadlines: List<RowDeadline>
     -- Sharded due queue:
     due_shard_count: Integer
-    -- Due reporting and source sampling (audit 7 S8):
+    -- Due reporting (audit 7 S8):
     due_invitations_armed_before_record: Boolean
-    source_sampling: Boolean
-    wake_requested: Boolean
 
     invariant SuspendedHoldsNoIdleSeat {
         -- Amendment 8: a suspended database holds no idle seat or writer; an erasure-only seat is transient for the erase only.
@@ -482,9 +480,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A parked home wakes through the writer's existing front lifecycle and can answer with a typed retry.
 -- A hosted wake holds its writer through admission and hands that use to the requesting operation.
 -- A shard peer connection holds the home writer through admission and until the connection ends.
--- After the last admitted use ends, a writer with no running source is due to park without an idle grace period.
--- A writer supervising a running source keeps the configured source quiet policy.
--- The pool deployment may override that quiet period in whole seconds, with zero disabling this source-specific park.
+-- After the last admitted use ends, its writer is due to park immediately.
 -- A Cold head can be installed only after every shard has merged into home and the parked root lists no other owner (SHARD-v2 §2, R46).
 -- A serving seat's next visit is driven by progress, a required segment roll, or a retry of outstanding work.
 -- Releasing an admitted use on a serving seat that needs reseal makes the writer tick due immediately, even while other uses remain.
@@ -614,7 +610,6 @@ rule FinishLifecycleReceipt {
 
 rule CreateRecordsClass {
     -- A create names its class (data when unset), and the create-only birth binding records it in the name-binding register before the pool name binds the database.
-    -- When a created database names a source, its own transient writer seat records BindSource and parks through SealPlan before the pool name binds it.
     -- A fork child, a restore's kept fork, and a declared loss's successor are data databases.
     -- A retry of the create under the same key with another class is a key conflict.
     when: DatabaseCreated(db, requested_class)
@@ -826,7 +821,7 @@ rule AttachPublishesAReservedFork {
 rule CreateChoosesOnePoolInTheRequestedClass {
     -- Cell.Create decodes the birth placement and retry key once after service admission.
     -- Malformed frames fail before dispatch.
-    -- An invalid name or source declaration is a Create refusal subject to lifecycle authority.
+    -- An invalid name is a Create refusal subject to lifecycle authority.
     -- The signed birth in a successful reply must bind the admitted database and feed key.
     -- Hosted Create requires cell-covering Recover access and supplies a pool class.
     -- The control desk chooses an eligible Open pool by bounded-load rendezvous on the database id.
@@ -1163,7 +1158,7 @@ entity DueShardTenure {
     -- Acquiring a shard reconciles that shard alone: the node publishes what the shard summary announced and pages the shard's own queue.
     -- A pool ownership review observes durable shard summary revisions.
     -- A tenure pages again when the summary revision advances or when its local invitations report a lost interval.
-    -- No node lists every due report or source watch of its pool, at start, on a topology change, or to sample sources.
+    -- No node lists every due report of its pool at start or on a topology change.
     shard: String
     node: String
     ranks_first: Boolean
@@ -1229,7 +1224,7 @@ rule ArmJoinsTheItemsChain {
     -- An arm (a report, a reconciliation) that finds its item already indexed, under its own key or under the key a claim or a back-off re-timed it to, re-enqueues it as it stands: it never indexes a second generation beside the chain and never re-times it.
     -- So a failing item fires at the rate its back-off sets, whatever the rate of reports naming it, and escalates as one incident.
     -- An arm that meets a claim marks the claim re-armed in the same CAS of the subject index, because the claim's act may have read what it acts on before the arm.
-    -- A settle that finds its claim re-armed re-times the item to fire again in the CAS that would have retired it, so no report is lost to an act that read before it; a source sample superseded before a report that names a source again keeps the sampling chain.
+    -- A settle that finds its claim re-armed re-times the item to fire again in the CAS that would have retired it, so no report is lost to an act that read before it.
     -- A reconciliation clears an item only when it no longer names the item's id and armed deadline, so it never clears or resets a claimed or backed-off successor.
     when: DueItemArmed(chain)
     requires: chain.indexed_generations = 1
@@ -1668,18 +1663,6 @@ rule ReportArmsInvitationsBeforeRecord {
     when: DueReported(db, position, set)
     ensures:
         db.due_invitations_armed_before_record = true
-}
-
-rule SampleSourceAsDueEntry {
-    -- Source sampling is a due entry, not a pool-wide poll: a report naming a Source arms its database's one source-sampling invitation, never a second.
-    -- Each fire probes every Source entry the report record names, without reading a head, wakes the database when one is pending, and re-times the invitation one sample interval on.
-    -- A probe outcome for an entry the record no longer names is discarded; a record naming no Source ends the chain at its next sample.
-    when: SourceSampleFired(db, record_names_source, pending)
-    ensures:
-        if not record_names_source:
-            db.source_sampling = false
-        else if pending:
-            db.wake_requested = true
 }
 
 rule PendingRowDuesReadOnlyTheSelectedRows {

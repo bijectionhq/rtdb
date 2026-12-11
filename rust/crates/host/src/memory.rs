@@ -25,7 +25,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::CertificateDer;
 
 use crate::providers::{
-    Certification, ControlProviders, FollowerProviders, DomainMedia, IngressHttp2, IngressProviders, Keys, NodeProviders, Observers, OpenedObjects,
+    Certification, ControlProviders, FollowerProviders, DomainMedia, IngressHttp2, IngressProviders, Keys, NodeProviders, OpenedObjects,
     Providers, StorageMedia, WorkerProviders,
 };
 use crate::resources::KeyHomeMedia;
@@ -188,7 +188,6 @@ impl MemoryMedia {
             },
             due_keys: self.key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
             session_state: self.key_home.session_state_keys(scope.cell.as_str(), scope.pool.as_str())?,
-            credentials: Arc::new(self.key_home.source_credentials()?),
         };
         Ok(Providers::Node(NodeProviders {
             effects: self.effects.clone(),
@@ -200,8 +199,6 @@ impl MemoryMedia {
             segment_keys: self.key_home.segment_keys().await?,
             domain,
             network: Arc::clone(&self.network) as Arc<dyn Network>,
-            sources: Vec::new(),
-            observers: Observers::logged(),
         }))
     }
 
@@ -226,7 +223,6 @@ impl MemoryMedia {
             registers: self.registers.clone(),
             storage,
             network: Arc::clone(&self.network) as Arc<dyn Network>,
-            observers: Observers::logged(),
         }))
     }
 
@@ -260,7 +256,6 @@ impl MemoryMedia {
             due_keys: self.key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
             session_state: self.key_home.session_state_keys(scope.cell.as_str(), scope.pool.as_str())?,
             network: Arc::clone(&self.network) as Arc<dyn Network>,
-            observers: Observers::logged(),
         }))
     }
 
@@ -282,7 +277,6 @@ impl MemoryMedia {
             http2,
             registers: self.registers.clone(),
             network: Arc::clone(&self.network) as Arc<dyn Network>,
-            observers: Observers::logged(),
         })
     }
 
@@ -295,7 +289,6 @@ impl MemoryMedia {
             certification,
             registers: self.registers.clone(),
             network: Arc::clone(&self.network) as Arc<dyn Network>,
-            observers: Observers::logged(),
         }))
     }
 }

@@ -17,7 +17,6 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
-use rtdb_source_state::Cursor;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_writer::EquivocationReport;
@@ -34,7 +33,6 @@ use crate::lifecycle::pool_heads::RetireOutcome;
 use rtdb_value::coord::TerminalCut;
 use crate::lifecycle::restore_points::RestorePoints;
 use crate::lifecycle::seats::{Reopening, Rolled};
-use crate::lifecycle::source_declaration::SourceDeclaration;
 use crate::residency::{Residency, Tenancy, TenancyState};
 use crate::standing::{
     ExpectedHead, Quarantine, Service, Standing, StandingEvent, SuspensionCut, SuspensionId,
@@ -134,20 +132,11 @@ pub enum SealOp {
 }
 
 /// The writer an act on the writer runs on: the one serving `db` here, or one seated only for the act and parked
-/// right after it, which runs no serving region (no source supervisor, view or jobs).
+/// right after it, which runs no serving region (no view or jobs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriterSeat {
     Serving,
     Transient,
-}
-
-/// A source binding the writer records as its own `BindSource`, under `retry_key`, at `cursor` or from upstream's
-/// start.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BindSource {
-    pub retry_key: Vec<u8>,
-    pub source: SourceDeclaration,
-    pub cursor: Option<Cursor>,
 }
 
 /// A two-phase fork preparation: signed parent cut evidence, optional key-range filter, birth feed key,
@@ -257,12 +246,6 @@ pub trait HeadAuthority: Send + Sync {
     /// (SHARD-v2 R60 §4), answering the writer's epoch, which a restore in place keeps, and what the rewind did; `None` where the
     /// writer this node holds runs one shard, whose rewind is the cold restore of its log.
     async fn restore_shards(&self, db: Db, version: u64) -> Result<Option<(u64, rtdb_shard::RestoredShards)>>;
-    /// Records `bind` as the writer's own `BindSource` on the writer this node holds of `db`, answering the
-    /// position of the record that bound it. A [`WriterSeat::Serving`] writer starts supervising the source; a
-    /// [`WriterSeat::Transient`] one only records it, and the park's report carries its watch.
-    async fn bind_source(&self, db: Db, bind: BindSource, seat: WriterSeat) -> Result<u64>;
-    /// Records the writer's own `UnbindSource` under `retry_key` on the writer this node holds of `db`.
-    async fn unbind_source(&self, db: Db, retry_key: Vec<u8>) -> Result<()>;
     /// The readable floor and restorable range, read on the writer this node holds of `db`.
     async fn restore_points(&self, db: Db) -> Result<RestorePoints>;
     /// The committed head of `db` and the `Standing` it carries; `None` before its birth.
@@ -596,7 +579,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::due::{DuePurpose, Release, lease_test_release};
+    use crate::due::{DuePurpose, Release};
     use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
     use crate::records::{DatabaseClass, ForkDiscard, ForkDisposition};
     use crate::lifecycle::restore_points::RestorePoints;
@@ -805,18 +788,6 @@ mod tests {
             Ok(None)
         }
 
-        async fn bind_source(&self, _db: Db, bind: BindSource, seat: WriterSeat) -> Result<u64> {
-            self.events.lock().push(format!("bind:{seat:?}:{}", bind.retry_key.len()));
-            let mut state = self.standing.lock();
-            state.1 += 1;
-            Ok(state.1)
-        }
-
-        async fn unbind_source(&self, _db: Db, _retry_key: Vec<u8>) -> Result<()> {
-            self.events.lock().push("unbind".into());
-            Ok(())
-        }
-
         async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
             self.events.lock().push("points".into());
             Ok(RestorePoints {
@@ -956,7 +927,7 @@ mod tests {
 
         // Equivocation during a drop aborts before End and records quarantine in Standing + evidence.
         *trace.equivocate_next.lock() = true;
-        let dropped_set = DueSet::from_iter([DuePurpose::LeaseRelease(Release::AtEnd(lease_test_release(db, 1)))]);
+        let dropped_set = DueSet::from_iter([DuePurpose::Dispose { at_micros: 10 }]);
         let drop_plan = SealPlan::for_drop(
             &DueSet::empty(),
             dropped_set,
@@ -1127,7 +1098,7 @@ mod tests {
         let db = Db(Uuid::from_u128(21));
         let window = Duration::from_secs(3600);
 
-        let created = acts.act(LifecycleAct::Create { name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None, claim: IdClaim::First }).await.unwrap();
+        let created = acts.act(LifecycleAct::Create { name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
         assert_eq!(
             created,
             LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: Pool::new("p1"), birth_bytes: db.0.as_bytes().to_vec() }
@@ -1140,15 +1111,15 @@ mod tests {
         assert!(residency.get(db).is_none(), "a birth leaves no tenancy behind");
 
         trace.events.lock().clear();
-        let replayed = acts.act(LifecycleAct::Create { name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None, claim: IdClaim::First }).await.unwrap();
+        let replayed = acts.act(LifecycleAct::Create { name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
         assert_eq!(replayed, created);
         assert_eq!(*trace.events.lock(), vec![format!("birth-replayed:{db}"), "exact:v1".into(), "hygiene".into()]);
 
-        let other = acts.act(LifecycleAct::Create { name: name("billing"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None, claim: IdClaim::First }).await.unwrap_err();
+        let other = acts.act(LifecycleAct::Create { name: name("billing"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap_err();
         assert_eq!(other.code, crate::errors::CLAIMED_ID_TAKEN);
 
         let taken = acts
-            .act(LifecycleAct::Create { name: name("orders"), db: Db(Uuid::from_u128(23)), window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None, claim: IdClaim::First })
+            .act(LifecycleAct::Create { name: name("orders"), db: Db(Uuid::from_u128(23)), window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First })
             .await
             .unwrap_err();
         assert_eq!(taken.code.name, "rtdb/name-taken", "a name another database holds is never rebound by a birth");
@@ -1166,7 +1137,6 @@ mod tests {
             window,
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
-            source: None,
             claim,
         };
         acts.heads.birth(db, BirthPlan::Created { window, census: CensusRegister::ungrouped() }).await.unwrap();
@@ -1181,61 +1151,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_create_with_a_source_binds_it_on_the_born_writer_before_the_name_binds() {
-        let (trace, acts, records, residency) = harness((1, 0, Standing::default()));
-        let db = Db(Uuid::from_u128(22));
-        let source = crate::lifecycle::source_declaration::SourceDeclaration {
-            kind: rtdb_source_state::SourceKindId::Kafka,
-            settings: b"{}".to_vec(),
-            credential: rtdb_source_state::CredentialRef::new("orders-kafka").unwrap(),
-            decode_env: Default::default(),
-            mapper: rtdb_source_state::MapperSpec::mirror(Vec::new()),
-            refusal_policy: Default::default(),
-        };
-        let created = acts
-            .act(LifecycleAct::Create {
-                name: name("orders"),
-                db,
-                window: Duration::from_secs(60),
-                class: DatabaseClass::Data,
-                census: CensusRegister::ungrouped(),
-                source: Some(source),
-                claim: IdClaim::First,
-            })
-            .await
-            .unwrap();
-        assert!(matches!(created, LifecycleOutcome::Created { database, .. } if database == db));
-        assert_eq!(
-            *trace.events.lock(),
-            vec![
-                format!("birth:{db}"),
-                "seat:v2:e1".into(),
-                "exact:v2".into(),
-                "hygiene".into(),
-                "bind:Transient:16".into(),
-                "cover:v3".into(),
-                "seal:v3".into(),
-                "exact:v3".into(),
-                "hygiene".into(),
-                "exact:v1".into(),
-                "hygiene".into(),
-            ],
-            "the born writer binds the source under the database's id and parks before the name binds"
-        );
-        assert_eq!(records.binding(&Cell::new("c1"), db).await.unwrap().unwrap().birth.name.as_deref(), Some("orders"));
-        assert!(matches!(&trace.births.lock()[0].1, BirthPlan::Created { census, .. } if *census == CensusRegister::ungrouped()));
-        assert!(residency.get(db).is_none());
-    }
-
-    #[tokio::test]
     async fn a_ledger_is_born_with_its_class_and_refuses_fork_restore_and_declared_loss_before_any_effect() {
         let (trace, acts, records, _) = harness((4, 10, Standing::default()));
         let ledger = Db(Uuid::from_u128(25));
         let window = Duration::from_secs(60);
-        acts.act(LifecycleAct::Create { name: name("journal"), db: ledger, window, class: DatabaseClass::Ledger, census: CensusRegister::ungrouped(), source: None, claim: IdClaim::First }).await.unwrap();
+        acts.act(LifecycleAct::Create { name: name("journal"), db: ledger, window, class: DatabaseClass::Ledger, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
         assert_eq!(records.class(&Cell::new("c1"), ledger).await.unwrap(), DatabaseClass::Ledger);
         let reclassed = acts
-            .act(LifecycleAct::Create { name: name("journal"), db: ledger, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None, claim: IdClaim::First })
+            .act(LifecycleAct::Create { name: name("journal"), db: ledger, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First })
             .await
             .unwrap_err();
         assert_eq!(reclassed.code, crate::errors::CLAIMED_ID_TAKEN);
@@ -1608,38 +1531,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_source_bound_while_parked_is_recorded_on_a_transient_seat_whose_park_reports_the_parked_set() {
-        let (trace, acts, _, residency) = harness((4, 10, Standing::default()));
+    async fn a_census_edit_and_restore_point_read_use_the_parked_databases_writer() {
+        let (_, acts, _, _) = harness((4, 10, Standing::default()));
         let db = Db(Uuid::from_u128(91));
-        let source = crate::lifecycle::source_declaration::SourceDeclaration {
-            kind: rtdb_source_state::SourceKindId::Postgres,
-            settings: b"{}".to_vec(),
-            credential: rtdb_source_state::CredentialRef::new("orders-pg").unwrap(),
-            decode_env: Default::default(),
-            mapper: rtdb_source_state::MapperSpec::mirror(Vec::new()),
-            refusal_policy: Default::default(),
-        };
-        let bound = acts
-            .act(LifecycleAct::BindSource { name: name("orders"), db, retry_key: vec![7; 32], source, cursor: None })
-            .await
-            .unwrap();
-        assert_eq!(bound, LifecycleOutcome::SourceBound { database: db, bound_at: 11 });
-        assert_eq!(
-            *trace.events.lock(),
-            vec!["seat:v5:e1", "exact:v5", "hygiene", "bind:Transient:32", "cover:v6", "seal:v6", "exact:v6", "hygiene"]
-        );
-        assert_eq!(
-            trace.derived.lock().last(),
-            Some(&(db, Disposition::Parked)),
-            "the park's reports derive the parked set, which carries the bound source's watch"
-        );
-        assert!(residency.get(db).is_none());
-
-        trace.events.lock().clear();
-        let unbound = acts.act(LifecycleAct::UnbindSource { name: name("orders"), db, retry_key: vec![8; 32] }).await.unwrap();
-        assert_eq!(unbound, LifecycleOutcome::SourceUnbound { database: db });
-        assert!(trace.events.lock().contains(&"unbind".to_string()));
-
         let census = acts
             .act(LifecycleAct::EditCensusRegister {
                 name: name("orders"),
@@ -1658,7 +1552,7 @@ mod tests {
     async fn an_act_on_the_writer_of_an_ended_or_suspended_database_seats_nothing() {
         let (trace, acts, _, _) = harness((4, 10, Standing::Ended(TerminalDecision::Dropped { end_position: 10 })));
         let db = Db(Uuid::from_u128(92));
-        let ended = acts.act(LifecycleAct::UnbindSource { name: name("orders"), db, retry_key: vec![1] }).await.unwrap_err();
+        let ended = acts.act(LifecycleAct::EditCensusRegister { name: name("orders"), db, declaration: CensusRegister::ungrouped() }).await.unwrap_err();
         assert_eq!(ended.code.name, "rtdb.multi/standing-state");
         assert!(trace.events.lock().is_empty());
 

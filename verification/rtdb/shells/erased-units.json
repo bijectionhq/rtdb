@@ -89,8 +89,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "a plain or SQL put reads the marker of every unit its row carries in its first round, so a staged erase touches it": "for\\s+row\\s+in\\s+put\\s*\\{\\s*if\\s+let\\s+Some\\(Cell::Value\\(units\\)\\)\\s*=\\s*row\\.cells\\.get\\(rtdb_typed::model::UNITS\\)\\s*\\{\\s*keys\\.extend\\(unit_markers\\(lineage_keys,\\s*Some\\(units\\)\\)\\);\\s*\\}\\s*\\}",
-        "a source step reads the marker of every unit its rows carry in its first round": "keys\\.extend\\(unit_markers\\(head\\.snapshot\\(\\)\\.lineage_keys\\(\\),\\s*cells\\.and_then\\(\\|cells\\|\\s*cells\\.get\\(rtdb_typed::model::UNITS\\)\\)\\)\\);"
+        "a plain or SQL put reads the marker of every unit its row carries in its first round, so a staged erase touches it": "for\\s+row\\s+in\\s+put\\s*\\{\\s*if\\s+let\\s+Some\\(Cell::Value\\(units\\)\\)\\s*=\\s*row\\.cells\\.get\\(rtdb_typed::model::UNITS\\)\\s*\\{\\s*keys\\.extend\\(unit_markers\\(lineage_keys,\\s*Some\\(units\\)\\)\\);\\s*\\}\\s*\\}"
       }
     },
     {
@@ -159,7 +158,7 @@
         "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
       ],
       "require": {
-        "an erase ledger entry names each unit its erase closed by digest alone (R5b)": "pub\\s+units:\\s*Vec<\\[u8;\\s*32\\]>,[\\s\\S]*?Entry\\s*\\{\\s*tables,\\s*t_e,\\s*erase_by,\\s*scope,\\s*source_cursor,\\s*inflight_micros,\\s*units,\\s*anchors,\\s*resolves,\\s*shards,\\s*kept_totals,\\s*confirmed_kept_totals,\\s*purged_generations,\\s*\\}",
+        "an erase ledger entry names each unit its erase closed by digest alone (R5b)": "pub\\s+units:\\s*Vec<\\[u8;\\s*32\\]>,[\\s\\S]*?Entry\\s*\\{\\s*tables,\\s*t_e,\\s*erase_by,\\s*scope,\\s*inflight_micros,\\s*units,\\s*anchors,\\s*resolves,\\s*shards,\\s*kept_totals,\\s*confirmed_kept_totals,\\s*purged_generations,\\s*\\}",
         "a family member's read of its chain's ledgers closes every unit their entries name (R5b)": "entry\\.read_into\\(&mut\\s+erased,\\s*\\*db,\\s*position,\\s*&subjects\\)\\?;",
         "a remask past a moved ancestor's mark closes the units its new entries name (R5b)": "entry\\.read_into\\(&mut\\s+delta,\\s*db,\\s*position,\\s*&subjects\\)\\?;",
         "an entry read masks its versions, closes its units, and owes or resolves its family erase (R5c)": "fn\\s+read_into\\(&self,\\s*erased:\\s*&mut\\s+LineageErasures,\\s*issuer:\\s*Uuid,\\s*position:\\s*u64,\\s*subjects:\\s*&ErasedSubjects\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*let deadline = self\\.inflight\\(\\)\\?\\.deadline\\(self\\.t_e\\);\\s*erased\\.record_boundaries\\(\\*issuer\\.as_bytes\\(\\), subjects\\);\\s*erased\\.record_inflight_until\\(self\\.t_e, deadline\\);\\s*erased\\.close_units\\(self\\.units\\.iter\\(\\)\\.copied\\(\\), deadline\\);\\s*erased\\.close_generations\\(&self\\.purged_generations\\);\\s*erased\\.due_units\\(self\\.units\\.iter\\(\\)\\.copied\\(\\), self\\.erase_by\\);\\s*if\\s+self\\.resolves\\.is_empty\\(\\)\\s*\\{\\s*erased\\.issue_family\\(\\*issuer\\.as_bytes\\(\\),\\s*position,\\s*self\\.units\\.iter\\(\\)\\.copied\\(\\)\\);\\s*erased\\.bind_family_anchors\\(\\*issuer\\.as_bytes\\(\\), position, self\\.anchors\\.iter\\(\\)\\.copied\\(\\)\\);\\s*\\}\\s*for\\s+\\(family,\\s*at\\)\\s+in\\s+&self\\.resolves\\s*\\{\\s*erased\\.resolve\\(\\*family,\\s*\\*at\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
@@ -207,8 +206,7 @@
       ],
       "require": {
         "a serial write decision holds the family closure before it reads (R5b)": "let closure = self\\.database\\.erasure_work\\(\\)\\.hold_family_closure\\(\\)\\.await;\\s*self\\.database\\.require_speculative_basis\\(basis\\)\\?;\\s*closure\\?;\\s*if basis\\.is_some\\(\\) && let Some\\(receipt\\) = self\\.database\\.write_view\\(\\)\\.retry_receipt\\(request, scope\\)\\.await\\? \\{\\s*return Ok\\(Planned::Answer\\(receipt\\)\\);\\s*\\}\\s*let\\s+mut\\s+admission\\s*=\\s*self\\.database\\.write_view\\(\\)\\.admit\\(request\\)\\?;",
-        "a grouped decision holds the family closure before any of its writes (R5b)": "let closure = self\\.database\\.erasure_work\\(\\)\\.hold_family_closure\\(\\)\\.await;\\s*let mut group_commit_time = None;\\s*for \\(request, prefetched, visibility, basis\\) in requests \\{\\s*let request = &request;\\s*let decision = async \\{\\s*self\\.database\\.require_speculative_basis\\(basis\\)\\?;\\s*closure\\.as_ref\\(\\)\\.map_err\\(Clone::clone\\)\\?;\\s*if let Some\\(receipt\\) = self\\.database\\.write_view\\(\\)\\.retry_receipt",
-        "a source step holds the family closure before it decides (R5b)": "self\\.database\\.erasure_work\\(\\)\\.hold_family_closure\\(\\)\\.await\\?;\\s*let\\s+mut\\s+admission\\s*=\\s*self\\.database\\.write_view\\(\\)\\.admit_source\\(step\\)\\?;"
+        "a grouped decision holds the family closure before any of its writes (R5b)": "let closure = self\\.database\\.erasure_work\\(\\)\\.hold_family_closure\\(\\)\\.await;\\s*let mut group_commit_time = None;\\s*for \\(request, prefetched, visibility, basis\\) in requests \\{\\s*let request = &request;\\s*let decision = async \\{\\s*self\\.database\\.require_speculative_basis\\(basis\\)\\?;\\s*closure\\.as_ref\\(\\)\\.map_err\\(Clone::clone\\)\\?;\\s*if let Some\\(receipt\\) = self\\.database\\.write_view\\(\\)\\.retry_receipt"
       }
     },
     {

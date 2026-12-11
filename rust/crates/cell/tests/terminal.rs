@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use rtdb_cell::due::{Disposition, DueReporter, DueSet, ReportPosition};
 use rtdb_cell::lifecycle::shard_topology::ShardSplit;
 use rtdb_cell::lifecycle::acts::{
-    BindSource, BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome,
+    BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome,
     WriterSeat,
 };
 use rtdb_cell::lifecycle::desk::{
@@ -24,7 +24,6 @@ use rtdb_cell::records::{
 use rtdb_cell::residency::Residency;
 use rtdb_cell::standing::{Standing, TerminalDecision};
 use rtdb_format::census::CensusRegister;
-use rtdb_source_state::Cursor;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::coord::TerminalCut;
 use rtdb_value::error::{Anomaly, Result};
@@ -93,8 +92,6 @@ impl HeadAuthority for StubHeads {
         unreachable!("these scenarios do not declare a shard owner lost")
     }
     async fn restore_shards(&self, _: Db, _: u64) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
-    async fn bind_source(&self, _: Db, _: BindSource, _: WriterSeat) -> Result<u64> { Ok(0) }
-    async fn unbind_source(&self, _: Db, _: Vec<u8>) -> Result<()> { Ok(()) }
     async fn restore_points(&self, _: Db) -> Result<RestorePoints> { unreachable!() }
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
         Ok(self.standings.lock().get(&db).cloned().map(|(v, p, s)| HeadView {
@@ -172,7 +169,6 @@ async fn terminal_retention_cannot_exceed_the_policy_cap() {
             planned: db,
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
-            source: None,
         },
     )
     .await
@@ -218,7 +214,6 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
             planned: db,
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
-            source: None,
         },
     )
     .await

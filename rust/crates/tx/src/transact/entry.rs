@@ -1,7 +1,7 @@
 //! A transaction's metadata and its history entry (Pass B §3.4).
 //!
 //! A transaction's [`Metadata`] is what it changes beyond its rows: the definitions it sets, the scoped hold it takes or
-//! releases, and its source step. A record carries it beside its effects, never among them, and the head folds it ahead
+//! releases. A record carries it beside its effects, never among them, and the head folds it ahead
 //! of the record's rows, in that order.
 //!
 //! Its entry carries the metadata as its owners' sections, then the rest of its record as its [`TxBatch`]. The leader
@@ -17,7 +17,6 @@ use rtdb_fold_persisted::{
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
 use rtdb_history::{Entry, Section};
-use rtdb_source_state::register::SourceSection;
 use rtdb_typed::generation_floor::GenerationFloors;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
@@ -25,13 +24,12 @@ use super::{BranchTable, ResolvedTransact, TransactionRecord, invalid_record};
 use crate::family::{self, array, cut, cut_of, entity_id, entity_id_of, proto, required, table_of, table_ref, timestamp_of};
 
 /// What one transaction changes beyond its rows (Pass B §3.4): the definitions it sets, in its own order, then the
-/// scoped hold it takes or releases, then its source step. The head folds it ahead of the transaction's rows, so a
+/// scoped hold it takes or releases. The head folds it ahead of the transaction's rows, so a
 /// definition takes effect at the transaction's start.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Metadata {
     defines: Vec<(TableRef, BranchTable)>,
     hold: Option<HoldStep>,
-    source: Option<SourceSection>,
     staging: Option<StagingRootEdit>,
     generation_floors: Option<GenerationFloorSection>,
     fence_edits: Option<FenceEdits>,
@@ -51,13 +49,10 @@ impl Metadata {
     /// The definitions it sets, in the order it set them.
     pub fn defines(&self) -> &[(TableRef, BranchTable)] { &self.defines }
 
-    /// Its source step, if it takes one.
-    pub fn source(&self) -> Option<&SourceSection> { self.source.as_ref() }
-
     pub fn is_empty(&self) -> bool { self.is_empty_except_generation_floors() && self.generation_floors.is_none() }
 
     pub(crate) fn is_empty_except_generation_floors(&self) -> bool {
-        self.defines.is_empty() && self.hold.is_none() && self.source.is_none() && self.staging.is_none() && self.fence_edits.is_none() && self.set_globals.is_none()
+        self.defines.is_empty() && self.hold.is_none() && self.staging.is_none() && self.fence_edits.is_none() && self.set_globals.is_none()
     }
 
     pub fn generation_floors(&self) -> Option<&GenerationFloors> {
@@ -90,7 +85,7 @@ impl Metadata {
     }
 
     pub(super) fn defines_only(&self) -> bool {
-        !self.defines.is_empty() && self.hold.is_none() && self.source.is_none() && self.staging.is_none()
+        !self.defines.is_empty() && self.hold.is_none() && self.staging.is_none()
             && self.generation_floors.is_none() && self.fence_edits.is_none() && self.set_globals.is_none()
     }
 
@@ -110,9 +105,9 @@ impl Metadata {
     }
 
     /// Whether a shard other than home folds any of it as home's global record (SHARD-v1 V6): a definition, a released
-    /// hold or a source step, none of which names a row.
+    /// hold, raised generation floors, fence edits or global generations.
     pub fn folds_globally(&self) -> bool {
-        !self.defines.is_empty() || self.source.is_some() || self.generation_floors.is_some() || self.fence_edits.is_some()
+        !self.defines.is_empty() || self.generation_floors.is_some() || self.fence_edits.is_some()
             || self.set_globals.is_some()
             || self.hold.as_ref().is_some_and(|hold| matches!(hold.command, ScopedHoldCommand::Release { .. }))
     }
@@ -122,16 +117,8 @@ impl Metadata {
         self.defines.push((table, definition));
     }
 
-    /// Takes the source step `step`; a transaction takes at most one.
-    pub(crate) fn step_source(&mut self, step: SourceSection) -> Result<()> {
-        if self.source.replace(step).is_some() {
-            return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "A transaction takes at most one source step"));
-        }
-        Ok(())
-    }
-
     /// Folds it into `head` at the head's cut: its definitions above the history floor `floor`, then its hold, keyed
-    /// over `addresses`, the catalog of the write that carries it, then its source step.
+    /// over `addresses`, the catalog of the write that carries it.
     pub(crate) fn fold(&self, head: &DbHead, floor: Timestamp, addresses: &Addresses<'_>) -> Result<DbHead> {
         let mut head = self.defines.iter()
             .try_fold(head.clone(), |head, (table, definition)| head.define(table.clone(), definition.clone(), floor))?;
@@ -148,15 +135,12 @@ impl Metadata {
         if let Some(changes) = &self.set_globals {
             head = head.with_set_globals(changes)?;
         }
-        match &self.source {
-            Some(step) => head.source_step(step),
-            None => Ok(head),
-        }
+        Ok(head)
     }
 
     /// Folds what of it names no row into `head` as a shard other than home folds home's global record (SHARD-v1 V6),
     /// stamped at home's cut, the record's `version` and the `time` it took ([`DbHead::apply_global`]): its definitions
-    /// with no history floor, a released hold and its source step. A retained hold names a row, which the shard that
+    /// with no history floor, a released hold, generation floors and fence edits. A retained hold names a row, which the shard that
     /// holds the row folds with the record's rows.
     pub fn fold_global(&self, head: &DbHead, version: u64, time: Timestamp) -> Result<DbHead> {
         head.apply_global(version, time, |stamped| {
@@ -175,10 +159,7 @@ impl Metadata {
             if let Some(changes) = &self.set_globals {
                 head = head.with_set_globals(changes)?;
             }
-            match &self.source {
-                Some(step) => head.source_step(step),
-                None => Ok(head),
-            }
+            Ok(head)
         })
     }
 
@@ -190,7 +171,6 @@ impl Metadata {
             hold: self.hold.as_ref()
                 .map(|HoldStep { command, observed_at, floor }| ScopedHoldEdit::resolve(command, *observed_at, *floor, Some(addresses)))
                 .transpose()?,
-            source: self.source.clone(),
             staging: self.staging.clone(),
             generation_floors: self.generation_floors.clone(),
             fence_edits: self.fence_edits.clone(),
@@ -205,7 +185,7 @@ impl Metadata {
 
 impl Metadata {
     /// Its message in the tx outcome family, for a record that travels without its entry (a cross-shard share), or
-    /// `None` when it changes nothing. Its definitions and source step are their owners' sections; a record does not
+    /// `None` when it changes nothing. Its definitions are their owner's section; a record does not
     /// carry the history floor its definitions were decided over, so their section records the least timestamp.
     pub(super) fn message(&self) -> Result<Option<proto::TransactionMetadata>> {
         if self.is_empty() {
@@ -216,7 +196,6 @@ impl Metadata {
                 .then(|| owner_section(&TableDefinitions { floor: Timestamp::MIN, defines: self.defines.clone() }))
                 .transpose()?,
             hold: self.hold.as_ref().map(HoldStep::message),
-            source: self.source.as_ref().map(owner_section).transpose()?,
             publication_staging_edit: self.staging.as_ref().map(owner_section).transpose()?,
             generation_floors: self.generation_floors.as_ref().map(owner_section).transpose()?,
             fence_edits: self.fence_edits.as_ref().map(owner_section).transpose()?,
@@ -240,7 +219,6 @@ impl Metadata {
         let metadata = Self {
             defines,
             hold: message.hold.map(HoldStep::of_message).transpose()?,
-            source: message.source.map(owner_section_of).transpose()?,
             staging: message.publication_staging_edit.map(owner_section_of).transpose()?,
             generation_floors: message.generation_floors.map(owner_section_of).transpose()?,
             fence_edits: message.fence_edits.map(owner_section_of).transpose()?,
@@ -316,7 +294,6 @@ pub(super) fn owner_section_of<S: Schema>(section: proto::OwnerSection) -> Resul
 pub struct MetadataSections {
     definitions: Option<TableDefinitions>,
     hold: Option<ScopedHoldEdit>,
-    source: Option<SourceSection>,
     staging: Option<StagingRootEdit>,
     generation_floors: Option<GenerationFloorSection>,
     fence_edits: Option<FenceEdits>,
@@ -349,13 +326,9 @@ impl MetadataSections {
     /// The metadata these sections carry. A restore's rewind and a fork child's inheritance are their own entries'
     /// sections, never a transaction's, and are refused.
     fn metadata(&self) -> Result<Metadata> {
-        if matches!(self.source, Some(SourceSection::Rewind | SourceSection::ForkInherit)) {
-            return Err(invalid_record());
-        }
         Ok(Metadata {
             defines: self.definitions.iter().flat_map(|definitions| definitions.defines.iter().cloned()).collect(),
             hold: self.hold.as_ref().map(|edit| HoldStep { command: edit.command(), observed_at: edit.observed_at, floor: edit.floor }),
-            source: self.source.clone(),
             staging: self.staging.clone(),
             generation_floors: self.generation_floors.clone(),
             fence_edits: self.fence_edits.clone(),
@@ -367,7 +340,6 @@ impl MetadataSections {
         let mut sections = Vec::new();
         if let Some(definitions) = &self.definitions { sections.push(Framed::encode(definitions)?.into_untyped()); }
         if let Some(hold) = &self.hold { sections.push(Framed::encode(hold)?.into_untyped()); }
-        if let Some(source) = &self.source { sections.push(Framed::encode(source)?.into_untyped()); }
         if let Some(staging) = &self.staging { sections.push(Framed::encode(staging)?.into_untyped()); }
         if let Some(raised) = &self.generation_floors { sections.push(Framed::encode(raised)?.into_untyped()); }
         if let Some(edits) = &self.fence_edits { sections.push(Framed::encode(edits)?.into_untyped()); }
@@ -382,7 +354,6 @@ impl MetadataSections {
         Ok(Self {
             definitions: entry.decode_section()?,
             hold: entry.decode_section()?,
-            source: entry.decode_section()?,
             staging: entry.decode_section()?,
             generation_floors: entry.decode_section()?,
             fence_edits: entry.decode_section()?,

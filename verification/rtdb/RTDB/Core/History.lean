@@ -39,7 +39,6 @@ structure TableRef where
 
 inductive Src where
   | source
-  | external (id : String)
   deriving DecidableEq, Repr
 
 structure Intake where
