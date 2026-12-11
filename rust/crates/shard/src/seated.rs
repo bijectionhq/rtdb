@@ -789,7 +789,9 @@ pub async fn start_seated(
     let frames = own_tail(log.as_ref(), shard, listed.as_ref().map_or(Version(0), |root| root.frontier), Version(u64::MAX)).await?;
     let globals = global_records(home_tail.as_ref(), frontier, globals_through).await?;
     let readers = Arc::clone(&databases);
-    let port = Arc::new(OwnLogPort::over(shard, Arc::clone(&home), databases, seat.database, log).await?);
+    // R79 §3.2: the port's segment registrations name the seat the `Place` that seated this writer recorded.
+    let recorded_seat = home_head.meta.shard_placement().seat_of(shard).map(str::to_owned);
+    let port = Arc::new(OwnLogPort::over(shard, Arc::clone(&home), databases, seat.database, log).await?.at_seat(recorded_seat));
     let home_epoch = home.home_epoch().await?;
     let (parts, gate) = factory.parts(shard, seat.epoch, home_epoch, durable, frontier, port as Arc<dyn ShardPort>)?;
     let mut writer = ShardWriter::new(parts)?;

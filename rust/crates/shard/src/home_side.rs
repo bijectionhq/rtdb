@@ -334,6 +334,11 @@ pub trait HomeSide: Send + Sync {
     async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors>;
     /// Acknowledges that `shard`'s own stream holds the set of [`HomeSide::floor_work`] stamped `through`. An older stamp changes nothing.
     async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()>;
+    /// R79 §3.2 (S2): registers the segment an owner's writer appends to, after the head CAS that installed it and before
+    /// its first append there. Home appends the `OwnerSegment` only for the shard's current epoch and `seat`, the seat its
+    /// `Place` recorded, and answers once it is durable; a stale epoch or a zombie seat is refused. Idempotent: the standing
+    /// entry registered again changes nothing.
+    async fn register_segment(&self, registration: rtdb_history::mark_fold::SegmentEntry, seat: Option<String>) -> Result<()>;
 }
 
 /// Home in the same process: every call is lossless and its key is ignored.
@@ -459,6 +464,9 @@ impl HomeSide for LocalHome {
     async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> { self.0.flush_work(shard, epoch) }
     async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> { self.0.floor_work(shard, epoch) }
     async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> { self.0.floor_done(shard, epoch, through) }
+    async fn register_segment(&self, registration: rtdb_history::mark_fold::SegmentEntry, seat: Option<String>) -> Result<()> {
+        self.0.register_segment(registration, seat.as_deref()).await.map(drop)
+    }
 }
 
 /// How many grant answers one shard's memo holds at most, beyond the keys in flight.
@@ -672,6 +680,9 @@ impl HomeSide for HomeEndpoint {
     async fn flush_work(&self, shard: ShardId, epoch: u64) -> Result<Option<Version>> { self.local.flush_work(shard, epoch).await }
     async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<rtdb_writer::plane::NamedFloors> { self.local.floor_work(shard, epoch).await }
     async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> { self.local.floor_done(shard, epoch, through).await }
+    async fn register_segment(&self, registration: rtdb_history::mark_fold::SegmentEntry, seat: Option<String>) -> Result<()> {
+        self.local.register_segment(registration, seat).await
+    }
 }
 
 /// Repeats a call whose reply was lost ([`is_peer_lost`]), `attempts` times at most, with the same arguments and so the
@@ -816,6 +827,9 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     }
     async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> {
         resending(self.attempts, || self.inner.floor_done(shard, epoch, through)).await
+    }
+    async fn register_segment(&self, registration: rtdb_history::mark_fold::SegmentEntry, seat: Option<String>) -> Result<()> {
+        resending(self.attempts, || self.inner.register_segment(registration, seat.clone())).await
     }
 }
 
@@ -1025,5 +1039,8 @@ impl HomeSide for LossyHome {
     }
     async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> {
         lossy!(self, "floor_done", self.inner.floor_done(shard, epoch, through))
+    }
+    async fn register_segment(&self, registration: rtdb_history::mark_fold::SegmentEntry, seat: Option<String>) -> Result<()> {
+        lossy!(self, "register_segment", self.inner.register_segment(registration, seat))
     }
 }

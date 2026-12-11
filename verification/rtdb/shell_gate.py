@@ -16989,6 +16989,45 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("mark-fold", law, original, mutants)
 
+    def test_owner_segments_register_after_the_cas_under_the_current_epoch(self):
+        """R79 §3.2 (S1, S2, S3, CR9): owner segment registration, home's acceptance, supersession and the S3 exemption."""
+        for law, original, mutants in (
+            ("an owner's seat sends no frame to a segment home has not registered (R79 §3.2, CR9)",
+             "if self.registration.is_some() && !records.is_empty() && self.registered_epoch().is_none() {",
+             ("if self.registration.is_some() && !records.is_empty() && false {", "if false {")),
+            ("a roll in place registers its fresh segment after the head CAS and before the seat appends there, and a refused registration withdraws the seat (R79 §3.2, S2)",
+             "if registrar.register(owner_segment(&segment, shard, epoch)).await.is_err() {",
+             ("if Ok::<(), Anomaly>(drop((registrar, shard, epoch))).is_err() {",)),
+            ("a roll in place registers its fresh segment after the head CAS and before the seat appends there, and a refused registration withdraws the seat (R79 §3.2, S2)",
+             "                            stand.mark_fenced();\n                            return Err(WriteError::Definite(Refusal::Fenced));\n                        }\n                        lock(registration)",
+             ("                            stand.mark_fenced();\n                        }\n                        lock(registration)",)),
+            ("every owner seat home can register with is an owner's seat (R79 §3.2, CR9)",
+             ".with_owner(self.registering)", (".with_owner(false)",)),
+            ("a port registers its segment under the batch's epoch before it appends the batch (R79 §3.2, CR9)",
+             "log.register_owner(registrar, batch.shard, batch.epoch).await?;", ("drop(registrar);",)),
+            ("home accepts a segment only from a placed shard other than home, under its current epoch and recorded seat (R79 §3.2, S2)",
+             "shard != ShardId::HOME && self.epochs.get(&shard.0) == Some(&epoch) && self.seat_of(shard) == seat",
+             ("shard != ShardId::HOME && self.epochs.contains_key(&shard.0) && self.seat_of(shard) == seat",
+              "shard != ShardId::HOME && self.epochs.get(&shard.0) == Some(&epoch)")),
+            ("an owner segment indexes only under its shard's current epoch (R79 §3.2, S2)",
+             "if *shard != ShardId::HOME && next.epochs.get(&shard.0) == Some(epoch) {\n                    next = next.with_segment(", ("if *shard != ShardId::HOME {\n                    next = next.with_segment(",)),
+            ("a registration supersedes every entry of its shard and epoch at or above its base (R79 §3.2, S2)",
+             "self.segments.retain(|&(shard, epoch, base), _| !(shard == entry.shard && epoch == entry.epoch && base >= entry.base_lsn));",
+             ("self.segments.retain(|&(shard, epoch, base), _| !(shard == entry.shard && epoch == entry.epoch && base == entry.base_lsn));",)),
+            ("a frame lies in the entry at or below its position, bounded by the next (R79 §3.2, S1)",
+             "self.mark_fold.segments.range((shard, epoch, 0)..=(shard, epoch, at)).next_back()",
+             ("self.mark_fold.segments.range((shard, 0, 0)..=(shard, epoch, at)).next_back()",)),
+            ("home refuses a stale epoch, a zombie seat and position 0, and appends the OwnerSegment as its own control record, outside the registration wait (R79 §3.2, S2, S3)",
+             "if entry.base_lsn == 0 || !placement.accepts_segment(shard, entry.epoch, seat) {",
+             ("if entry.base_lsn == 0 {",)),
+            ("home refuses a stale epoch, a zombie seat and position 0, and appends the OwnerSegment as its own control record, outside the registration wait (R79 §3.2, S2, S3)",
+             "let bound = self.begin_record(record, rtdb_history::Entry::default(), false, false)?.commit().await?;",
+             ("let bound = self.begin_global(record)?.commit().await?;",)),
+            ("home answers a registration only once its fold indexed it (R79 §3.2, S2)",
+             "if !indexed {\n            return Err(refused(entry, seat));", ("if false {\n            return Err(refused(entry, seat));",)),
+        ):
+            self.check_rejected_replacements("owner-segments", law, original, mutants)
+
     def test_logkeeper_keeps_commits_at_their_positions_across_trim(self):
         if self.logkeeper_root is None:
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")

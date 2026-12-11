@@ -73,6 +73,9 @@ pub const SYSTEM_XACT_ANSWER: Code = Code::new("rtdb.shard/system-xact-answer", 
 /// only a placed database grants. Refused before any owner is held.
 pub const PUBLISH_SCOPED_ERASE: Code = Code::new("rtdb.shard/publish-scoped-erase", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// The shard runtime was started twice.
+/// R79 §3.2 (S2): home registers an owner's segment only from the shard's current epoch and the seat its `Place` recorded, above
+/// log position 0: a stale epoch, a zombie seat, home itself or an unplaced shard is refused, and nothing is appended.
+pub const SEGMENT_REFUSED: Code = Code::new("rtdb.shard/segment-refused", Kind::Conflict(ConflictKind::Conflict));
 pub const RUNTIME_RUNNING: Code = Code::new("rtdb.shard/runtime-running", Kind::Conflict(ConflictKind::Conflict));
 pub const SHARD_CROSS_SHARD: Code = Code::new(super::SHARD_CROSS_SHARD, Kind::Unsupported(UnsupportedKind::Unsupported));
 /// A single shard's write that attaches a unit whose anchor lies at another shard (SHARD-v2 §5.1 K3): it stages nothing,

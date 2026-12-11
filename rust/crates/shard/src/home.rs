@@ -77,6 +77,7 @@ mod restoring;
 mod scope_mail;
 mod staging_mail;
 mod scoped;
+mod segments;
 mod times;
 
 pub use scoped::ScopedOwed;
@@ -274,6 +275,13 @@ impl HomeState {
                 self.issued.landed(|shard| self.meta.shard_placement().issued(shard));
             }
             stage_2_record = true;
+        }
+        // R79 §3.2: an owner's segment registration folds into the segment index a Mark's fold commits to. It gates no grant.
+        if let Record::Shard(segment @ ShardRecord::OwnerSegment { .. }) = record {
+            match self.meta.fold_shard_record(segment, version.0) {
+                Ok(meta) => self.meta = meta,
+                Err(error) => tracing::error!(%error, "Home's log holds an owner segment its placement map refuses"),
+            }
         }
         // The scoped erase's control record (SHARD-v2 §5.1): the write-ahead `ScopedGrant`, whose entry home owes from now on. It
         // wakes a waiting grant, as a stage-2 record does.
@@ -513,6 +521,10 @@ impl HomeResume {
                 Record::Shard(succession @ (ShardRecord::ShardSuccession { .. } | ShardRecord::ShardLossDeclared { .. })) => {
                     meta = meta.fold_shard_record(succession, version.0)?;
                 }
+                // R79 §3.2: a reseated home rebuilds the owner segment index from its log.
+                Record::Shard(segment @ ShardRecord::OwnerSegment { .. }) => {
+                    meta = meta.fold_shard_record(segment, version.0)?;
+                }
                 _ => {}
             }
         }
@@ -620,6 +632,10 @@ pub(super) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -
     // A `ScopedGrant` is home's own: no shard folds the entries home owes (SHARD-v2 §5.1 K7). So is a declared loss (SHARD-v2 R60
     // L1), whose pause is home's; its succession moves a shard's stream and epoch, which every placement map folds.
     if matches!(record, Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::ShardLossDeclared { .. })) {
+        return false;
+    }
+    // R79 §3.2: the owner segment index is home's own; no shard folds it.
+    if matches!(record, Record::Shard(ShardRecord::OwnerSegment { .. })) {
         return false;
     }
     if matches!(record, Record::Shard(ShardRecord::ShardSuccession { .. })) {

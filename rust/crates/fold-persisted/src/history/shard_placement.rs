@@ -525,6 +525,13 @@ impl ShardPlacement {
     /// runs in home's process, and for a shard no `Place` seated.
     pub fn seat_of(&self, shard: ShardId) -> Option<&str> { self.seats.get(&shard.0).map(String::as_str) }
 
+    /// Whether home accepts `shard`'s registration of a segment under `epoch` from `seat` (R79 §3.2, S2): the shard is placed
+    /// other than home, `epoch` is its current epoch, and `seat` is the node the `Place` that seated it recorded (`None` for a
+    /// shard that runs in home's process, which has no seat). A zombie seat, a stale epoch and a forged owner are refused.
+    pub fn accepts_segment(&self, shard: ShardId, epoch: u64, seat: Option<&str>) -> bool {
+        shard != ShardId::HOME && self.epochs.get(&shard.0) == Some(&epoch) && self.seat_of(shard) == seat
+    }
+
     /// Whether `node` holds `shard`'s writer seat.
     pub fn is_seated(&self, shard: ShardId, node: &str) -> bool { self.seat_of(shard) == Some(node) }
 
@@ -1330,6 +1337,16 @@ impl ShardPlacement {
                 if previous != Some(*epoch) {
                     next.placed_epoch(*shard, previous, *epoch, at);
                     next.push_trail(rtdb_history::mark_fold::TrailKind::ShardSuccession, at);
+                }
+            }
+            // R79 §3.2 (S2): an owner segment indexes only under its shard's current epoch, as the prefix it follows decides it: one
+            // whose epoch a fence overtook before it landed indexes nothing (home answers its writer refused), so a zombie seat's
+            // segment is never registered. It is no trail leaf: a segment is judged under the judging Mark (S1).
+            ShardRecord::OwnerSegment { shard, epoch, segment, genesis_digest, base_lsn } => {
+                if *shard != ShardId::HOME && next.epochs.get(&shard.0) == Some(epoch) {
+                    next = next.with_segment(rtdb_history::mark_fold::SegmentEntry {
+                        shard: shard.0, epoch: *epoch, base_lsn: *base_lsn, segment: *segment, genesis_digest: *genesis_digest,
+                    });
                 }
             }
             ShardRecord::Reservation { sequence, event } => next.reservation(*sequence, event)?,
@@ -2825,5 +2842,29 @@ mod tests {
         assert!(unplaced.mark_fold_state().is_empty());
         let wire = proto::ShardPlacementSnapshot::decode(unplaced.encode().unwrap().as_slice()).unwrap();
         assert!(wire.mark_fold.is_none());
+    }
+
+    /// R79 §3.2 (S1, S2): an owner segment indexes under its shard's current epoch and recorded seat only (a fenced seat's
+    /// indexes nothing), a later registration at the same or a lower base supersedes, and the index survives a root snapshot.
+    #[test]
+    fn owner_segments_index_under_the_current_epoch_supersede_and_survive_a_snapshot() {
+        let registered = |shard, epoch, segment: u8, base_lsn| ShardRecord::OwnerSegment {
+            shard: ShardId(shard), epoch, segment: [segment; 16], genesis_digest: [segment; 32], base_lsn,
+        };
+        let mut placement = ShardPlacement::default();
+        placement.place(&[PlacedRange::Prefixes { start: 5, end: Some(6) }], ShardId(1), 1, 10).unwrap();
+        let indexed = placement.fold_record(&registered(1, 1, 7, 30), 11).unwrap();
+        assert_eq!(indexed.segment_holding(1, 1, 31).map(|entry| entry.segment), Some([7; 16]));
+        assert!(indexed.accepts_segment(ShardId(1), 1, None));
+        assert!(!indexed.accepts_segment(ShardId(1), 2, None), "a later epoch the map does not hold (forged)");
+        assert!(!indexed.accepts_segment(ShardId(1), 1, Some("zombie")), "another seat than the Place recorded");
+        assert!(!indexed.accepts_segment(ShardId::HOME, 0, None), "home's segments are not indexed");
+        let zombie = indexed.fold_record(&registered(1, 9, 8, 40), 12).unwrap();
+        assert_eq!(zombie.owner_segments().count(), 1, "a registration under an epoch the map does not hold indexes nothing");
+        let retried = indexed.fold_record(&registered(1, 1, 8, 50), 12).unwrap().fold_record(&registered(1, 1, 9, 45), 13).unwrap();
+        assert_eq!(retried.owner_segments().map(|entry| (entry.base_lsn, entry.segment[0])).collect::<Vec<_>>(), [(30, 7), (45, 9)],
+            "a retried roll at a lower base supersedes: one segment per log range");
+        let decoded = ShardPlacement::try_decode(&retried.encode().unwrap()).unwrap();
+        assert_eq!(decoded.owner_segments().collect::<Vec<_>>(), retried.owner_segments().collect::<Vec<_>>(), "the index survives a root");
     }
 }

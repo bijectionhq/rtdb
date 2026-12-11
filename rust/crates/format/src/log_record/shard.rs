@@ -275,6 +275,14 @@ pub enum ShardRecord {
     /// version every `Xact` above `cut` that names `shard` is decided undone by cut, every grant to `shard` below it is discharged,
     /// and the X9 floor above `cut` is released. It gates grants and never waits on A20. A superseding record lowers `cut` (L7).
     ShardSuccession { shard: ShardId, database: Uuid, epoch: u64, cut: u64 },
+    /// R79 §3.2 (S1, S2): home's record that, from log position `base_lsn` of `shard`'s own database under `epoch`, the shard's
+    /// frames lie in `segment`, whose genesis digests to `genesis_digest`. The owner's writer sends it after the head CAS that
+    /// installed `segment` and before its first append there, and home appends it only for the shard's current epoch and seat.
+    /// Within `(shard, epoch)` an entry at the same or a lower `base_lsn` supersedes every earlier entry at or above that base,
+    /// so a retried roll leaves one segment per log range. It folds into the segment index a Mark's fold commits to; it is no
+    /// trail leaf, since a frame's segment is judged under the judging Mark, never at its own version. Idempotent, keyed by
+    /// `(shard, epoch, base_lsn, segment)`; it gates no grant.
+    OwnerSegment { shard: ShardId, epoch: u64, segment: [u8; 16], genesis_digest: [u8; 32], base_lsn: u64 },
 }
 
 impl ShardRecord {
@@ -292,6 +300,7 @@ impl ShardRecord {
             Self::ScopedGrant { .. } => "ScopedGrant",
             Self::ShardLossDeclared { .. } => "ShardLossDeclared",
             Self::ShardSuccession { .. } => "ShardSuccession",
+            Self::OwnerSegment { .. } => "OwnerSegment",
         }
     }
 
@@ -300,7 +309,7 @@ impl ShardRecord {
     pub fn scope(&self) -> RecordScope {
         match self {
             Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } | Self::Adoption { .. } | Self::Reservation { .. }
-            | Self::ScopedGrant { .. } | Self::ShardLossDeclared { .. } | Self::ShardSuccession { .. } => RecordScope::Global,
+            | Self::ScopedGrant { .. } | Self::ShardLossDeclared { .. } | Self::ShardSuccession { .. } | Self::OwnerSegment { .. } => RecordScope::Global,
             Self::Xact { .. } | Self::Copy { .. } | Self::Adopted { .. } => RecordScope::Stream,
         }
     }

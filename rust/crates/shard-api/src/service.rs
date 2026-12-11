@@ -391,6 +391,18 @@ async fn floor_done(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::FloorD
     Ok(pb::Done::default())
 }
 
+/// R79 §3.2: a shard writer registers only its own shard's segment.
+async fn register_segment(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::RegisterSegmentRequest) -> Result<pb::Done> {
+    role.owns(q.shard)?;
+    let registration = rtdb_history::mark_fold::SegmentEntry {
+        shard: q.shard, epoch: q.epoch, base_lsn: q.base_lsn,
+        segment: q.segment.as_slice().try_into().map_err(|_| malformed("a 16-byte segment id"))?,
+        genesis_digest: q.genesis_digest.as_slice().try_into().map_err(|_| malformed("a 32-byte genesis digest"))?,
+    };
+    endpoint.register_segment(registration, q.seat).await?;
+    Ok(pb::Done::default())
+}
+
 /// One unary call: `handle` answers the decoded request, and its refusal becomes the reply's error.
 fn unary<Q, R, Fut>(
     endpoint: Arc<HomeEndpoint>, request: http::Request<Body>, handle: impl FnOnce(Arc<HomeEndpoint>, Q) -> Fut + Send + 'static,
@@ -499,6 +511,7 @@ impl Service<http::Request<Body>> for ShardService {
             paths::FLUSH_WORK => call!(flush_work, role),
             paths::FLOOR_WORK => call!(floor_work, role),
             paths::FLOOR_DONE => call!(floor_done, role),
+            paths::REGISTER_SEGMENT => call!(register_segment, role),
             _ => Box::pin(async { Ok(Status::unimplemented("Unknown shard peer call").into_http()) }),
         }
     }

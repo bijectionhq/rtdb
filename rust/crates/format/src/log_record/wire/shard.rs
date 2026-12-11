@@ -357,6 +357,9 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
         ShardRecord::ShardSuccession { shard, database, epoch, cut } => Kind::ShardSuccession(ShardSuccession {
             shard: shard.0, database: database.as_bytes().to_vec(), epoch: *epoch, cut: *cut,
         }),
+        ShardRecord::OwnerSegment { shard, epoch, segment, genesis_digest, base_lsn } => Kind::OwnerSegment(OwnerSegment {
+            shard: shard.0, epoch: *epoch, segment: segment.to_vec(), genesis_digest: genesis_digest.to_vec(), base_lsn: *base_lsn,
+        }),
         ShardRecord::Prepare { shard, database } => Kind::Prepare(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Stream { shard, database } => Kind::Stream(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, fold } => Kind::Mark(Mark {
@@ -406,6 +409,32 @@ pub(super) fn loss_declared(declared: ShardLossDeclared) -> Result<ShardRecord> 
 }
 
 /// Refuses a succession of home itself, and one under epoch 0.
+/// R79 §3.2: home's registration of an owner's segment.
+#[derive(Message)]
+pub(super) struct OwnerSegment {
+    #[prost(uint32, tag = "1")]
+    shard: u32,
+    #[prost(uint64, tag = "2")]
+    epoch: u64,
+    #[prost(bytes = "vec", tag = "3")]
+    segment: Vec<u8>,
+    #[prost(bytes = "vec", tag = "4")]
+    genesis_digest: Vec<u8>,
+    #[prost(uint64, tag = "5")]
+    base_lsn: u64,
+}
+
+/// Refuses a registration of home's own segment (home's segments are not indexed, R79 §3.3 step 4), one under no epoch, at
+/// log position 0, or whose segment id or genesis digest has the wrong length.
+pub(super) fn owner_segment(registered: OwnerSegment) -> Result<ShardRecord> {
+    if registered.shard == ShardId::HOME.0 || registered.epoch == 0 || registered.base_lsn == 0 {
+        return Err(invalid("An owner segment names a shard other than home, an epoch and a log position above zero"));
+    }
+    let segment = registered.segment.as_slice().try_into().map_err(|_| invalid("An owner segment's id is 16 bytes"))?;
+    let genesis_digest = registered.genesis_digest.as_slice().try_into().map_err(|_| invalid("An owner segment's genesis digest is 32 bytes"))?;
+    Ok(ShardRecord::OwnerSegment { shard: ShardId(registered.shard), epoch: registered.epoch, segment, genesis_digest, base_lsn: registered.base_lsn })
+}
+
 pub(super) fn succession(succession: ShardSuccession) -> Result<ShardRecord> {
     if succession.shard == ShardId::HOME.0 || succession.epoch == 0 {
         return Err(invalid("A succession names a shard other than home under a successor epoch"));
@@ -668,5 +697,22 @@ mod tests {
             let Kind::Mark(mark) = encode(&record(refused)) else { panic!("a Mark encodes as a Mark") };
             assert!(super::mark(Mark::decode(mark.encode_to_vec().as_slice()).unwrap()).is_err());
         }
+    }
+
+    /// R79 §3.2: an owner segment round-trips, and one of home, under no epoch, at position 0, or with a short id or digest is
+    /// refused.
+    #[test]
+    fn an_owner_segment_round_trips_and_a_malformed_one_is_refused() {
+        let registered = ShardRecord::OwnerSegment { shard: ShardId(2), epoch: 3, segment: [5; 16], genesis_digest: [6; 32], base_lsn: 40 };
+        let Kind::OwnerSegment(wire) = encode(&registered) else { panic!("an owner segment encodes as one") };
+        assert_eq!(super::owner_segment(OwnerSegment::decode(wire.encode_to_vec().as_slice()).unwrap()).unwrap(), registered);
+        let refused = |shard, epoch, segment: Vec<u8>, digest: Vec<u8>, base_lsn| {
+            super::owner_segment(OwnerSegment { shard, epoch, segment, genesis_digest: digest, base_lsn }).is_err()
+        };
+        assert!(refused(0, 3, vec![5; 16], vec![6; 32], 40), "home's segments are not indexed");
+        assert!(refused(2, 0, vec![5; 16], vec![6; 32], 40), "an owner's epoch is never 0");
+        assert!(refused(2, 3, vec![5; 16], vec![6; 32], 0), "no segment starts at position 0");
+        assert!(refused(2, 3, vec![5; 15], vec![6; 32], 40), "a segment id is 16 bytes");
+        assert!(refused(2, 3, vec![5; 16], vec![6; 31], 40), "a genesis digest is 32 bytes");
     }
 }

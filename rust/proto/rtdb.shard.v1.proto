@@ -710,6 +710,20 @@ message FloorDoneRequest {
   uint64 through = 3;
 }
 
+// R79 §3.2 (additive): an owner's registration of the segment its writer appends to, after the head CAS that installed it
+// and before its first append there. Home appends the `OwnerSegment` only for the shard's current epoch and the seat its
+// `Place` recorded (`seat` absent for a shard that runs in home's process), and answers once it is durable.
+message RegisterSegmentRequest {
+  uint32 shard = 1;
+  uint64 epoch = 2;
+  // 16 bytes: the segment id.
+  bytes segment = 3;
+  // 32 bytes: SHA-256("rtdb/owner-genesis/v1\0" ‖ SegmentGenesis::bytes).
+  bytes genesis_digest = 4;
+  uint64 base_lsn = 5;
+  optional string seat = 6;
+}
+
 // SHARD-v2 R73 at N > 1 (additive): the event of the pending firing a reaction custody slot holds, read through home's seat of the
 // pool, for a port that reaches home over the network and reads no pool itself. custodian is the database whose custody root holds
 // the slot, absent for home's own; place is the member place of the cursor of interest (a 16-byte UUID). held is false where the
@@ -780,6 +794,8 @@ service ShardPort {
   // R76: the floor mail. Additive.
   rpc FloorWork(FloorWorkRequest) returns (FloorWorkReply);
   rpc FloorDone(FloorDoneRequest) returns (Done);
+  // R79 §3.2 (additive).
+  rpc RegisterSegment(RegisterSegmentRequest) returns (Done);
   // SHARD-v2 R73 at N > 1 (additive).
   rpc CustodyFiring(CustodyFiringRequest) returns (CustodyFiringReply);
 }

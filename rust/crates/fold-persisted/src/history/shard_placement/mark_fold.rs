@@ -304,6 +304,20 @@ impl ShardPlacement {
         next
     }
 
+    /// The owner segment index entry a frame at log position `at` of `shard`'s database under `epoch` lies in (R79 §3.2, S1):
+    /// the entry at or below `at`, which the next entry of `(shard, epoch)` bounds from above; `None` where none lies there.
+    pub fn segment_holding(&self, shard: u32, epoch: u64, at: u64) -> Option<&SegmentEntry> {
+        self.mark_fold.segments.range((shard, epoch, 0)..=(shard, epoch, at)).next_back().map(|(_, entry)| entry)
+    }
+
+    /// The newest owner segment index entry of `(shard, epoch)` (R79 §3.2).
+    pub fn newest_segment(&self, shard: u32, epoch: u64) -> Option<&SegmentEntry> {
+        self.mark_fold.segments.range((shard, epoch, 0)..=(shard, epoch, u64::MAX)).next_back().map(|(_, entry)| entry)
+    }
+
+    /// The owner segment index, in `(shard, epoch, base_lsn)` order (R79 §3.2).
+    pub fn owner_segments(&self) -> impl Iterator<Item = &SegmentEntry> { self.mark_fold.segments() }
+
     /// The owner segment index entry `entry` (S1, S2), as home's `OwnerSegment` record registers it.
     pub fn with_segment(&self, entry: SegmentEntry) -> Self {
         let mut next = self.clone();

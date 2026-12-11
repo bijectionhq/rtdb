@@ -679,6 +679,7 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
                     ShardRecord::ScopedGrant { .. } => "ScopedGrant",
                     ShardRecord::ShardLossDeclared { .. } => "ShardLossDeclared",
                     ShardRecord::ShardSuccession { .. } => "ShardSuccession",
+                    ShardRecord::OwnerSegment { .. } => "OwnerSegment",
                     ShardRecord::Adopted { .. } => "Adopted",
                 };
                 broken.push(format!("frame at {position}: a {kind} record at N = 1"));

@@ -140,6 +140,24 @@ pub struct OwnLogPort {
     /// What home has not been told yet, and the one task telling it.
     outbox: Mutex<VecDeque<Report>>,
     flushing: tokio::sync::Mutex<()>,
+    /// The seat the `Place` that seated this shard's writer recorded, as this port's start read it (SHARD-v2 R4): what its
+    /// segment registrations name (R79 §3.2). `None` for a shard that runs in home's process.
+    seat: Option<String>,
+}
+
+/// R79 §3.2: an owner's segment registrations go to the home its port follows when it registers, as home's `OwnerSegment`
+/// for the port's seat.
+struct HomeRegistrar {
+    home: Arc<dyn HomeSide>,
+    seat: Option<String>,
+}
+
+impl rtdb_log::seat::SegmentRegistrar for HomeRegistrar {
+    fn register(&self, registration: rtdb_history::mark_fold::SegmentEntry) -> futures::future::BoxFuture<'static, Result<()>> {
+        let home = Arc::clone(&self.home);
+        let seat = self.seat.clone();
+        Box::pin(async move { home.register_segment(registration, seat).await })
+    }
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> { mutex.lock().unwrap_or_else(|error| error.into_inner()) }
@@ -156,7 +174,8 @@ impl OwnLogPort {
     /// coordinator's installed end from it (§6.6).
     pub fn new(shard: ShardId, home: Arc<Home>, databases: Arc<dyn ShardDatabases>, database: Uuid, log: Arc<dyn HomeLog>) -> Self {
         home.read_own_log(shard, Arc::clone(&log));
-        Self::seated(shard, Arc::new(LocalHome(home)), databases, database, log)
+        let seat = home.placement().seat_of(shard).map(str::to_owned);
+        Self::seated(shard, Arc::new(LocalHome(home)), databases, database, log).at_seat(seat)
     }
 
     /// The port of a shard whose home is across the network: `home` is a transport client behind [`Resending`], which
@@ -174,9 +193,13 @@ impl OwnLogPort {
         Self {
             shard, home: Mutex::new(home), databases, database, log: Mutex::new(log), appending: tokio::sync::Mutex::new(()),
             calls: AtomicU64::new(0), in_flight: Mutex::new(BTreeSet::new()), outbox: Mutex::new(VecDeque::new()),
-            flushing: tokio::sync::Mutex::new(()),
+            flushing: tokio::sync::Mutex::new(()), seat: None,
         }
     }
+
+    /// This port at `seat`, the node its shard's `Place` seated it on (SHARD-v2 R4), which its segment registrations name
+    /// (R79 §3.2).
+    pub fn at_seat(self, seat: Option<String>) -> Self { Self { seat, ..self } }
 
     /// The database the shard's stream lives in.
     pub fn database(&self) -> Uuid { self.database }
@@ -364,6 +387,10 @@ impl OwnLogPort {
                 guarded: frame.guarded.clone(),
             })
         }).collect::<Result<Vec<_>>>()?;
+        // R79 §3.2 (S2, CR9): the segment the log appends to is registered with home under the batch's epoch before any frame
+        // lands there; the registration is a no-op once it stands, and a roll in place registers its fresh segment itself.
+        let registrar = Arc::new(HomeRegistrar { home: self.home(), seat: self.seat.clone() });
+        log.register_owner(registrar, batch.shard, batch.epoch).await?;
         let appended = log.append(logged).await?;
         let frames = batch.frames.iter().enumerate()
             .map(|(offset, frame)| CommittedFrame {
@@ -944,6 +971,8 @@ struct MemoryShardDatabase {
 struct MemorySeat {
     database: Arc<MemoryShardDatabase>,
     seat: u64,
+    /// The epoch home registered this seat's segment under (R79 §3.2): a memory seat is one segment.
+    registered: Mutex<Option<u64>>,
 }
 
 impl MemoryShardDatabases {
@@ -977,7 +1006,7 @@ impl MemoryShardDatabases {
         if *database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
             return Err(Anomaly::from_code(rtdb_log::errors::DATABASE_ENDED, "The shard's database has ended"));
         }
-        Ok(Arc::new(MemorySeat { database, seat: 0 }))
+        Ok(Arc::new(MemorySeat { database, seat: 0, registered: Mutex::new(None) }))
     }
 
     /// Records that every copy of `database`'s own log strictly below `position` is collected, as a collection pass over a
@@ -1026,7 +1055,7 @@ impl ShardDatabases for MemoryShardDatabases {
             collected: Mutex::new(0), erased: Mutex::new(false),
         });
         databases.insert(database, Arc::clone(&created));
-        Ok(Arc::new(MemorySeat { database: created, seat: 1 }))
+        Ok(Arc::new(MemorySeat { database: created, seat: 1, registered: Mutex::new(None) }))
     }
 
     async fn take_over(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
@@ -1036,7 +1065,7 @@ impl ShardDatabases for MemoryShardDatabases {
             *seat += 1;
             *seat
         };
-        Ok(Arc::new(MemorySeat { database, seat }))
+        Ok(Arc::new(MemorySeat { database, seat, registered: Mutex::new(None) }))
     }
 
     async fn dispose(&self, database: Uuid) -> Result<()> {
@@ -1091,6 +1120,26 @@ impl ShardDatabases for MemoryShardDatabases {
 #[async_trait::async_trait]
 impl HomeLog for MemorySeat {
     fn next(&self) -> Lsn { self.database.log.next() }
+
+    /// A memory seat is one segment, named by its database and seat number, based where its first append lands; a fenced seat
+    /// registers nothing (its "CAS" lost).
+    async fn register_owner(&self, registrar: Arc<dyn rtdb_log::seat::SegmentRegistrar>, shard: ShardId, epoch: u64) -> Result<()> {
+        if *self.database.seat.lock().unwrap_or_else(|error| error.into_inner()) != self.seat {
+            return Err(segment_log_error(SegmentLogError::Fenced));
+        }
+        if *locked(&self.registered) == Some(epoch) {
+            return Ok(());
+        }
+        let mut segment = [0; 16];
+        segment[8..].copy_from_slice(&self.seat.to_be_bytes());
+        let entry = rtdb_history::mark_fold::SegmentEntry {
+            shard: shard.0, epoch, base_lsn: self.database.log.next().0.max(1), segment,
+            genesis_digest: rtdb_history::mark_fold::segment_genesis_digest(&segment),
+        };
+        registrar.register(entry).await?;
+        *locked(&self.registered) = Some(epoch);
+        Ok(())
+    }
 
     fn witnessed_lower(&self) -> Timestamp { self.database.log.witnessed_lower() }
 

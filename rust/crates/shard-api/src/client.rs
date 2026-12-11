@@ -402,4 +402,12 @@ impl HomeSide for GrpcHome {
         let _: pb::Done = self.call(paths::FLOOR_DONE, pb::FloorDoneRequest { shard: shard.0, epoch, through: through.0 }).await?;
         Ok(())
     }
+
+    async fn register_segment(&self, registration: rtdb_history::mark_fold::SegmentEntry, seat: Option<String>) -> Result<()> {
+        let _: pb::Done = self.call(paths::REGISTER_SEGMENT, pb::RegisterSegmentRequest {
+            shard: registration.shard, epoch: registration.epoch, segment: registration.segment.to_vec(),
+            genesis_digest: registration.genesis_digest.to_vec(), base_lsn: registration.base_lsn, seat,
+        }).await?;
+        Ok(())
+    }
 }

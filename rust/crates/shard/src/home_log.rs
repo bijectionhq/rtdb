@@ -100,6 +100,14 @@ pub trait HomeLog: Send + Sync {
     /// seal for it and the keepers' witness at it once the group is durable.
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended>;
 
+    /// R79 §3.2 (S2, CR9): registers the segment this owner's log appends to with home through `registrar`, under `shard`'s
+    /// epoch `epoch`, before the first append there: once per segment and epoch, and again by every roll in place. A log
+    /// that is no owner's seat on a Logkeeper segment (home's, a memory log) registers nothing.
+    async fn register_owner(&self, registrar: Arc<dyn rtdb_log::seat::SegmentRegistrar>, shard: ShardId, epoch: u64) -> Result<()> {
+        let _ = (registrar, shard, epoch);
+        Ok(())
+    }
+
     /// The keepers' newest witnessed lower bound on now, as of the last append: a decision due before `T` is known late
     /// once it reaches `T` (SHARD-v1 §5, `admit_before`). `Timestamp::MIN` where nothing was witnessed, which finds
     /// nothing late.
@@ -348,6 +356,11 @@ impl SegmentHomeLog {
 #[async_trait::async_trait]
 impl HomeLog for SegmentHomeLog {
     fn next(&self) -> Lsn { *self.next.lock().unwrap_or_else(|error| error.into_inner()) }
+
+    async fn register_owner(&self, registrar: Arc<dyn rtdb_log::seat::SegmentRegistrar>, shard: ShardId, epoch: u64) -> Result<()> {
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        seat.writer.register_owner(registrar, shard.0, epoch).await
+    }
 
     async fn tip_seal(&self) -> Result<Option<super::evidence::SealedHead>> {
         let Some(seat) = self.db_log.seat() else { return Ok(None) };

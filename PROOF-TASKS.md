@@ -3290,3 +3290,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   A terminal successor or split seal checks that property on the exact parked version it seals, including a head parked by an earlier writer.
 - maps-to: SHARD-v2 §2, R46, SHARD-v1 §8 and `spec/shard.allium` (`ParkHandsBackToSingleWriter`).
 - mutation-controls: skip the remote merge, skip prepare_park before the Cold fence, drop the placement or root check, or certify a head version other than the one the terminal seal expects.
+
+## R79 §3.2 (S1, S2, S3, CR9): owner segments registered after the head CAS, accepted only from the current epoch and seat
+
+- status: todo
+- files: `rust/crates/log/src/seat.rs` (`Seat::{with_owner, register_owner, registered_epoch, send_on, roll}`, `owner_segment`), `rust/crates/shard/src/own_log.rs` (`OwnLogPort::append`, `HomeRegistrar`), `rust/crates/shard/src/home/segments.rs` (`Home::register_segment`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`accepts_segment`, the `OwnerSegment` fold arm), `rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs` (`register_segment`, `segment_holding`).
+- obligation: in `CertifiedCut.tla`: (1) CR9, no owner record lands in a segment before that segment's `OwnerSegment` is durable, and every registration follows the head CAS that installed the segment, under the shard's current epoch; (2) a segment whose CAS lost, and a zombie seat's segment (its epoch fenced before its `OwnerSegment` landed), is never in the index; (3) S2, after any interleaving of retried rolls the index holds one segment per log range of `(shard, epoch)`; (4) S1, a frame of epoch `e` rolled under granted versions and followed by an epoch change stays provable under every later Mark until the floor prunes it; (5) S3, a resumed home's registration wait never blocks home's own control records, so a home failover combined with a shard roll terminates.
+- maps-to: R79 NOTE-final §3.2, §6, §10 (CR3, CR9), Appendix A S1–S3; `verification/rtdb/shells/owner-segments.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_owner_segments_register_after_the_cas_under_the_current_epoch`.

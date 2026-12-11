@@ -1,0 +1,57 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/log/src/seat.rs"
+      ],
+      "require": {
+        "an owner's seat sends no frame to a segment home has not registered (R79 §3.2, CR9)": "if\\s+self\\.registration\\.is_some\\(\\)\\s+\\&\\&\\s+!records\\.is_empty\\(\\)\\s+\\&\\&\\s+self\\.registered_epoch\\(\\)\\.is_none\\(\\)\\s+\\{\\s*return\\s+Err\\(WriteError::Definite\\(Refusal::Fenced\\)\\);",
+        "a roll in place registers its fresh segment after the head CAS and before the seat appends there, and a refused registration withdraws the seat (R79 §3.2, S2)": "Ok\\(fresh\\)\\s+=>\\s+\\{\\s*let\\s+segment\\s+=\\s+fresh\\.segment\\(\\)\\.clone\\(\\);[\\s\\S]*?if\\s+let\\s+Some\\(\\(registrar,\\s+shard,\\s+epoch\\)\\)\\s+=\\s+owner\\s+\\{\\s*if\\s+registrar\\.register\\(owner_segment\\(\\&segment,\\s+shard,\\s+epoch\\)\\)\\.await\\.is_err\\(\\)\\s+\\{\\s*stand\\.mark_fenced\\(\\);\\s*return\\s+Err\\(WriteError::Definite\\(Refusal::Fenced\\)\\);\\s*\\}\\s*lock\\(registration\\)\\.registered\\s+=\\s+Some\\(\\(segment\\.id,\\s+epoch\\)\\);[\\s\\S]*?\\*published\\s+=\\s+Arc::new\\(Stand::seated\\(segment,\\s+tail,\\s+\\(self\\.runtime_now\\)\\(\\)\\)\\);",
+        "a registration names the segment, its genesis digest and its base (R79 §3.2, S1)": "shard,\\s+epoch,\\s+base_lsn:\\s+segment\\.genesis\\.base\\.0,\\s+segment:\\s+segment\\.id\\.0\\.to_be_bytes\\(\\),\\s*genesis_digest:\\s+rtdb_history::mark_fold::segment_genesis_digest\\(\\&segment\\.genesis\\.bytes\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/own_db.rs"
+      ],
+      "require": {
+        "every owner seat home can register with is an owner's seat (R79 §3.2, CR9)": "\\.with_append_capacity\\(append_capacity\\)[\\s\\S]*?\\.with_owner\\(self\\.registering\\)[\\s\\S]*?\\.attributed_to\\(Some\\(self\\.home\\.database\\(\\)\\)\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/own_log.rs"
+      ],
+      "require": {
+        "a port registers its segment under the batch's epoch before it appends the batch (R79 §3.2, CR9)": "log\\.register_owner\\(registrar,\\s+batch\\.shard,\\s+batch\\.epoch\\)\\.await\\?;\\s*let\\s+appended\\s+=\\s+log\\.append\\(logged\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "home accepts a segment only from a placed shard other than home, under its current epoch and recorded seat (R79 §3.2, S2)": "shard\\s+!=\\s+ShardId::HOME\\s+\\&\\&\\s+self\\.epochs\\.get\\(\\&shard\\.0\\)\\s+==\\s+Some\\(\\&epoch\\)\\s+\\&\\&\\s+self\\.seat_of\\(shard\\)\\s+==\\s+seat",
+        "an owner segment indexes only under its shard's current epoch (R79 §3.2, S2)": "if\\s+\\*shard\\s+!=\\s+ShardId::HOME\\s+\\&\\&\\s+next\\.epochs\\.get\\(\\&shard\\.0\\)\\s+==\\s+Some\\(epoch\\)\\s+\\{\\s*next\\s+=\\s+next\\.with_segment\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs"
+      ],
+      "require": {
+        "a registration supersedes every entry of its shard and epoch at or above its base (R79 §3.2, S2)": "self\\.segments\\.retain\\(\\|\\&\\(shard,\\s+epoch,\\s+base\\),\\s+_\\|\\s+!\\(shard\\s+==\\s+entry\\.shard\\s+\\&\\&\\s+epoch\\s+==\\s+entry\\.epoch\\s+\\&\\&\\s+base\\s+>=\\s+entry\\.base_lsn\\)\\);",
+        "a frame lies in the entry at or below its position, bounded by the next (R79 §3.2, S1)": "self\\.mark_fold\\.segments\\.range\\(\\(shard,\\s+epoch,\\s+0\\)\\.\\.=\\(shard,\\s+epoch,\\s+at\\)\\)\\.next_back\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home/segments.rs"
+      ],
+      "require": {
+        "home refuses a stale epoch, a zombie seat and position 0, and appends the OwnerSegment as its own control record, outside the registration wait (R79 §3.2, S2, S3)": "if\\s+entry\\.base_lsn\\s+==\\s+0\\s+\\|\\|\\s+!placement\\.accepts_segment\\(shard,\\s+entry\\.epoch,\\s+seat\\)\\s+\\{\\s*return\\s+Err\\(refused\\(entry,\\s+seat\\)\\);[\\s\\S]*?let\\s+bound\\s+=\\s+self\\.begin_record\\(record,\\s+rtdb_history::Entry::default\\(\\),\\s+false,\\s+false\\)\\?\\.commit\\(\\)\\.await\\?;",
+        "home answers a registration only once its fold indexed it (R79 §3.2, S2)": "if\\s+!indexed\\s+\\{\\s*return\\s+Err\\(refused\\(entry,\\s+seat\\)\\);"
+      }
+    }
+  ]
+}

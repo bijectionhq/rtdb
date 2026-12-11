@@ -34,6 +34,7 @@ mod lost_global;
 mod mixed_legs;
 mod needs_reads;
 mod owed_xshard;
+mod owner_segments;
 mod owner_erase;
 mod placed;
 mod quota;

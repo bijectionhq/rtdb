@@ -60,6 +60,10 @@ pub struct LogShardDatabases {
     unpublished: u64,
     /// The newest writer's seat on each shard database, which a trim drops that database's segments through.
     seats: Mutex<BTreeMap<Uuid, SegmentLog>>,
+    /// Whether each seat is an owner's that registers its segments with home before appending there (R79 §3.2, CR9). A lost
+    /// home's successor seats its owners transiently, with no home to register with ([`Self::over_reader`]): D′ is born
+    /// never placed (R79 §6), and the owners it composes are retired, so their frames are never a placed reply's evidence.
+    registering: bool,
 }
 
 impl LogShardDatabases {
@@ -89,7 +93,7 @@ impl LogShardDatabases {
         home: DatabaseLog, owners: Arc<dyn OwnerPoolResolver>, store: Arc<UnitStore>, protection: Arc<dyn RecordProtection>,
         runtime_now: Arc<dyn Fn() -> std::time::Instant + Send + Sync>, unpublished: u64,
     ) -> Self {
-        Self { home, owners, store, protection, runtime_now, deadlines: None, unpublished, seats: Mutex::new(BTreeMap::new()) }
+        Self { home, owners, store, protection, runtime_now, deadlines: None, unpublished, seats: Mutex::new(BTreeMap::new()), registering: true }
     }
 
     /// These databases, each settling the row deadlines its frames edit into `deadlines` (SHARD-v2 R12).
@@ -103,10 +107,13 @@ impl LogShardDatabases {
         let protection = core.segment_log().protection().ok_or_else(rtdb_log::no_writer)?;
         let monotonic = core.monotonic();
         let owners = core.owner_pool_resolver().cloned().unwrap_or_else(|| Arc::new(home.pool()));
-        Ok(Self::new(
-            home, owners, Arc::clone(core.unit_store()), protection, Arc::new(move || monotonic.now().into_std()),
-            core.options().limits.unpublished_bytes,
-        ))
+        Ok(Self {
+            registering: false,
+            ..Self::new(
+                home, owners, Arc::clone(core.unit_store()), protection, Arc::new(move || monotonic.now().into_std()),
+                core.options().limits.unpublished_bytes,
+            )
+        })
     }
 
     /// A read-only seat on `home`'s own log, the lost database's, which reads its frames above its newest root object back
@@ -182,6 +189,9 @@ impl LogShardDatabases {
         let append_capacity = log.append_capacity().cloned();
         let seat = SeatedLog {
             writer: Arc::new(Seat::new(writer, tail, move || now()).with_append_capacity(append_capacity)
+                // R79 §3.2 (S2, CR9): an owner's seat appends nothing to a segment before home registered it, after the head
+                // CAS this seal won; a roll in place registers its fresh segment before the seat appends there.
+                .with_owner(self.registering)
                 // The shard's physical appends are demand on the logical database placement ranks (SHARD-v2 R46).
                 .attributed_to(Some(self.home.database()))),
             log, epoch: WriterEpoch(version.0), witnessed: self.witnessed(),
