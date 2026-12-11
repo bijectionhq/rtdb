@@ -567,7 +567,14 @@ impl MemoryDatabase {
         let mut effects = Effects::default();
         let head = self.head_at(position, state.time);
         let evidence = state.apply(self.id, request, &prepared, head, &erased, &mut effects)?;
-        if let Some(until) = self.reservations.next_turn(turn, standing, &effects.changes, &effects.delta) {
+        let check = self.reservations.check(turn, standing);
+        let mut occupied = BTreeSet::new();
+        for probe in check.occupancy_probes(&effects.delta) {
+            if self.state.retains_occupancy(probe, self.head, &erased).map_err(|_| Refusal::EvidenceUnavailable)? {
+                occupied.insert(probe);
+            }
+        }
+        if let Some(until) = check.defer_with_occupancy(&effects.changes, &effects.delta, &occupied) {
             return Ok(OrderedDecision::Deferred { until });
         }
         if let Evidence::Applied { branch, .. } = &evidence {
@@ -1903,6 +1910,57 @@ mod tests {
         db.hold_feed(hold, b"reader", Timestamp(12)).unwrap();
         assert!(page(&db, Start::Resume(cursor), 2).is_err());
         assert_eq!(census_guard(&mut db, 13, tail), Err(Refusal::InvalidReadWitness));
+    }
+
+    #[test]
+    fn held_census_reserves_its_passed_range_after_one_conflict_on_a_growing_table() {
+        use crate::place_census::{Next, Request, Start};
+        use rtdb_history::history_pin::{FeedHoldRequest, feed_pin_name};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]).with_reservation_limits(reservation::Limits {
+            outstanding: std::num::NonZeroU32::new(1).unwrap(), attempt_lease_micros: std::num::NonZeroU64::new(100).unwrap(),
+        });
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![census_put(b"b", 1, b"base"), census_put(b"z", 2, b"tail")]);
+        let hold = FeedHoldRequest { database: DatabaseId(db.id), client_id: 7, after: db.cut().basis.version(), until: Timestamp(100) };
+        db.hold_feed(hold, b"reader", Timestamp(3)).unwrap();
+        let page = |db: &MemoryDatabase, limit: usize| complete(db.place_census(Request {
+            table: table(), start: Start::Head, limit: limit.try_into().unwrap(), hold: Some(feed_pin_name(b"reader", 7)),
+        }, &ReaderScope::Unrestricted)).unwrap();
+        let Next::HeldRange { witness, continuation: Some(_) } = page(&db, 1).next else { panic!("expected a passed prefix") };
+        let database_id = LogId::of(DatabaseId(db.id)).bytes();
+        let guarded = |retry, sealed| Submit {
+            database_id, retry_key: vec![retry; 16], guards: vec![Guard::Witnessed { sealed }],
+            ops: vec![census_put(b"b", 10, b"publication")], alternative: None, within: None,
+        };
+        let visibility = DecisionVisibility::unrestricted();
+        let holder = [4; 32];
+        apply(&mut db, 4, vec![census_put(b"a", 3, b"first conflict")]);
+        let SubmitOrder::Conflict { refusal: Refusal::AssertFailed { guard: 0 }, previous } = db.submit_ordered(
+            &guarded(5, witness), holder, &visibility, Timestamp(5), &reservation::Order::default(),
+        ) else { panic!("expected a census conflict") };
+        let grant = db.reserve_after_conflict(previous, Requirement::Public, Timestamp(5), Timestamp(50)).unwrap();
+        assert_eq!(grant.count, 1);
+
+        apply(&mut db, 6, vec![Mutation::Delete { table: table(), place: b"b".to_vec(), id: vec![1] }]);
+        apply(&mut db, 7, vec![census_put(b"b", 4, b"different row at a retained place")]);
+        apply(&mut db, 8, vec![census_put(b"a", 5, b"occupied since the original page"), census_put(b"d", 6, b"unread")]);
+        let fresh = page(&db, 2);
+        assert_eq!(fresh.places, [b"a".to_vec(), b"b".to_vec()]);
+        let Next::HeldRange { witness, continuation: Some(_) } = fresh.next else { panic!("expected a refreshed prefix") };
+        apply(&mut db, 9, vec![census_put(b"e", 7, b"still growing")]);
+
+        let competitor = Submit {
+            database_id, retry_key: vec![10; 16], guards: Vec::new(),
+            ops: vec![census_put(b"aa", 8, b"inside the prefix")], alternative: None, within: None,
+        };
+        let before = db.cut();
+        assert_eq!(db.submit(&competitor, [6; 32], &visibility, Timestamp(10)), Err(Refusal::ReservationDeferred { until: grant.lapse }));
+        assert_eq!(db.cut(), before);
+        let order = reservation::Order { attempt: Some(&grant.ticket), standing: Standing::default() };
+        assert!(matches!(db.submit_ordered(&guarded(11, witness), holder, &visibility, Timestamp(11), &order),
+            SubmitOrder::Settled(Evidence::Applied { .. })));
+        assert!(matches!(db.submit(&competitor, [6; 32], &visibility, Timestamp(12)), Ok(Evidence::Applied { .. })));
     }
 
     #[test]

@@ -141,6 +141,14 @@ pub fn count_new(read: &IndexRead<'_>, range: &KeyRange, generation: u64, since:
     })
 }
 
+/// Whether one admitted run has a surviving put of this table generation in the selected key range.
+pub fn has_retained<'a>(entries: impl Iterator<Item = Result<&'a SignedEntry>>, generation: u64) -> Result<bool> {
+    for entry in entries {
+        if entry?.at >= generation { return Ok(true); }
+    }
+    Ok(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

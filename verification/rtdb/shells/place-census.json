@@ -337,6 +337,25 @@
       "forbid": {
         "a placed database's held census is served over every owner, never refused unsupported (R81)": "SHARD_UNSUPPORTED"
       }
+    },
+    {
+      "paths": ["rust/crates/typed/src/reservation.rs"],
+      "require": {
+        "census reservation probes use the authenticated table generation and both passed interval bounds (R81)": "(?s)fn census_probes.*?let \\(lower, upper\\) = &page\\.range;\\s*delta\\.get\\(&page\\.census\\.section\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\.filter_map\\(move \\|entry\\| \\{\\s*\\(entry\\.sign == Sign::Plus && entry\\.at >= page\\.census\\.generation\\s*&& &entry\\.key >= lower && \\(upper\\.is_empty\\(\\) \\|\\| &entry\\.key < upper\\)\\)\\s*\\.then_some\\(OccupancyProbe \\{ table: &page\\.census\\.section\\.table, generation: page\\.census\\.generation, key: &entry\\.key \\}\\)",
+        "a census turn holds only in-range puts without predecessor occupancy and wholesale edits to its table (R81)": "(?s)fn changed\\(.*?if let Self::Signed \\{ dependency, \\.\\. \\} = self && let Some\\(page\\) = dependency\\.place_census_range_premise\\(\\) \\{\\s*let table = &page\\.census\\.section\\.table;\\s*let wholesale = TableName::new\\(&table\\.schema, &table\\.table\\)\\.and_then\\(\\|table\\| changes\\.get\\(&table\\)\\)\\s*\\.is_some_and\\(\\|change\\| change\\.wholesale\\.is_some\\(\\)\\);\\s*return wholesale \\|\\| census_probes\\(page, delta\\)\\.any\\(\\|probe\\| !occupied\\.contains\\(&probe\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/multi/writer.rs"],
+      "require": {
+        "hosted ordering admits predecessor occupancy from the staged decision's basis before checking the reservation (R81)": "(?s)for probe in check\\.occupancy_probes\\(write\\.index\\(\\)\\) \\{\\s*let mut retained = false;\\s*rtdb_fold_persisted::index::visit_occupancy_runs\\(\\s*base\\.snapshot\\(\\), buffers, probe\\.table, &probe\\.range\\(\\), base\\.cut\\(\\)\\.basis\\.position\\(\\), buffers\\.read_memory\\(\\),\\s*\\|entries\\| \\{\\s*retained \\|= rtdb_index::occupancy::has_retained\\(entries, probe\\.generation\\)\\?;\\s*Ok\\(\\(\\)\\)\\s*\\},\\s*\\)\\.await\\?;\\s*if retained \\{ occupied\\.insert\\(probe\\); \\}\\s*\\}\\s*if let Some\\(until\\) = check\\.defer_with_occupancy\\(&changes, write\\.index\\(\\), &occupied\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/memory.rs"],
+      "require": {
+        "embedded ordering checks retained occupancy in the predecessor before publishing the candidate (R81)": "(?s)for probe in check\\.occupancy_probes\\(&effects\\.delta\\) \\{\\s*if self\\.state\\.retains_occupancy\\(probe, self\\.head, &erased\\)\\.map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\? \\{\\s*occupied\\.insert\\(probe\\);\\s*\\}\\s*\\}\\s*if let Some\\(until\\) = check\\.defer_with_occupancy\\(&effects\\.changes, &effects\\.delta, &occupied\\)"
+      }
     }
   ]
 }

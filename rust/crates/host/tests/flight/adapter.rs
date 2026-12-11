@@ -1918,11 +1918,17 @@ use rtdb_adapter_server::data::service::DataRoutes;
     #[tokio::test]
     async fn retained_place_census_guards_submit_and_publish_over_grpc() {
         use proto::{place_census_reply::Next, place_census_request::Start};
+        use rtdb_typed::reservation::{ChargingLimits, StockLimit};
+        use std::num::{NonZeroU32, NonZeroU64};
 
         let running = start().await;
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
-        let seat = Seat::new(cell.logs().writer(DATABASE, 1).await.unwrap());
+        let stock = StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(30_000_000).unwrap() };
+        let logs = cell.logs().with_storage(cell.storage().clone().with_reservation_limits(ChargingLimits {
+            attempt_lease_micros: stock.lease_micros, holder: stock, tier: stock,
+        }));
+        let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
         let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
         let epoch = serving.placed().local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
@@ -2018,14 +2024,30 @@ use rtdb_adapter_server::data::service::DataRoutes;
         };
         assert!(matches!(submit_at(&mut client, guarded(10), Some(epoch)).await, submit_reply::Outcome::Applied(_)));
         assert!(matches!(send(&mut client, puts(11, &[row_at(b"0", b"prefix")])).await, submit_reply::Outcome::Applied(_)));
-        let refused = submit_at(&mut client, guarded(12), Some(epoch)).await;
-        assert!(matches!(refused, submit_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::AssertFailed(_)))));
+        let offered = proto::SubmitRequest {
+            reserve_on_conflict: Some(proto::ReserveOnConflict {
+                requirement: Some(proto::ReservationRequirement {
+                    form: Some(proto::reservation_requirement::Form::Public(proto::Empty {})),
+                }),
+                deadline_micros: Some(anchor.system_time.0 + 45_000_000),
+            }),
+            ..guarded(12)
+        };
+        let refused = submit_at(&mut client, offered, Some(epoch)).await;
+        let submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::AssertFailed(failed)), .. }) = refused else {
+            panic!("expected a held range conflict");
+        };
+        let reservation = failed.reservation.unwrap();
+        assert_eq!(reservation.count, 1);
+        assert!(seat.maintenance().flush().await.unwrap().is_some());
+        let unrelated = puts(14, &[row_at(b"0", b"already occupied"), row_at(b"e", b"outside the reserved range")]);
+        assert!(matches!(submit_at(&mut client, unrelated, Some(epoch)).await, submit_reply::Outcome::Applied(_)));
 
         let target = proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
             writer_epoch: Some(epoch), publication_key: vec![81; 16].into(),
         };
-        let candidate = puts(13, &[row_at(b"d", b"staged")]);
+        let candidate = puts(13, &[row_at(b"0", b"already occupied by another row")]);
         let request = client.request(proto::StageRequest {
             target: Some(target.clone()), part_name: Bytes::from_static(b"held-range"),
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
@@ -2043,6 +2065,18 @@ use rtdb_adapter_server::data::service::DataRoutes;
         });
         let published = client.client.publish(request).await.unwrap().into_inner();
         assert!(matches!(published.outcome, Some(submit_reply::Outcome::Applied(_))));
+
+        let request = client.request(held_census(None, 2));
+        let refreshed = client.client.place_census(request).await.unwrap().into_inner();
+        assert_eq!(refreshed.places, [Bytes::from_static(b"0"), Bytes::from_static(b"a")]);
+        let retry = proto::SubmitRequest {
+            guards: vec![proto::Guard {
+                guard: Some(proto::guard::Guard::Witnessed(refreshed.range_witness.unwrap())), ..Default::default()
+            }],
+            reservation_ticket: reservation.ticket,
+            ..puts(15, &[row_at(b"0", b"reserved attempt")])
+        };
+        assert!(matches!(submit_at(&mut client, retry, Some(epoch)).await, submit_reply::Outcome::Applied(_)));
         running.stop().await;
     }
 

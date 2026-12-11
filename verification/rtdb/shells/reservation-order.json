@@ -96,7 +96,7 @@
       "require": {
         "a hosted Submit fences the ticket before receipt lookup": "(?s)async fn decide_one\\(.*?if let Some\\(turn\\) = request\\.turn\\(\\) \\{\\s*self\\.database\\.require_current_turn\\(turn\\)\\?;\\s*\\}\\s*if basis\\.is_none\\(\\) && let Some\\(receipt\\) = self\\.database\\.write_view\\(\\)\\.retry_receipt",
         "a hosted Publish fences the ticket before receipt lookup": "(?s)let order = self\\.begin_publication\\(admission, id\\)\\.await\\?;\\s*self\\.require_current_turn\\(&turn\\)\\?;.*?state\\.retry_publication",
-        "the local order compares the candidate before taking the grant and discards a deferred candidate": "(?s)let allowed = order_local_candidate\\(pipeline, \\*position, check, reads, base\\);\\s*if let Err\\(error\\) = allowed \\{\\s*pipeline\\.discard_unpublished_from\\(\\*position\\);\\s*return Err\\(error\\);.*?writer\\.took\\(stream, grant, &decision\\)\\?;",
+        "the local order compares the candidate before taking the grant and discards a deferred candidate": "(?s)let allowed = order_local_candidate\\(pipeline, position, check, &reads, &head, buffers\\)\\.await;\\s*if let Err\\(error\\) = allowed \\{\\s*pipeline\\.discard_unpublished_from\\(position\\);\\s*return Err\\(error\\);\\s*\\}\\s*\\}\\s*admission\\.hold_staged.*?let checked = self\\.database\\.check_local_turn.*?let decision = resolve_reads\\(.*?checked\\.as_ref\\(\\),.*?\\)\\.await\\?;\\s*writer\\.took\\(stream, grant, &decision\\)\\?;",
         "the local grant ends in the same frame and bounds its append": "write\\.admit_before = Some\\(ticket\\.lapse\\(\\)\\);\\s*write\\.entry\\.record = Record::Shard\\(ShardRecord::Reservation \\{\\s*sequence: ticket\\.sequence\\(\\), event: ReservationEvent::Ended,",
         "a deferred hosted submission orders again after progress or the blocking lapse": "(?s)loop \\{\\s*let mut applied = self\\.watch_applied\\(\\);.*?Err\\(error\\) if error\\.code == rtdb_tx::errors::RESERVATION_DEFERRED.*?until\\.saturating_sub\\(self\\.wall\\.now\\(\\)\\.as_micros\\(\\)\\).*?tokio::select! \\{\\s*result = applied\\.local_changed\\(\\) => result\\?,\\s*\\(\\) = self\\.monotonic\\.sleep\\(std::time::Duration::from_micros\\(micros\\)\\)"
       }
@@ -284,7 +284,7 @@
       ],
       "require": {
         "only an earlier live turn of the one sequence defers a decision (SHARD-v2 R40, K1 point 3)": "own_turn\\.is_none_or\\(\\|own\\| sequence < own\\) & other\\.requirement\\.covered_by\\(standing\\)",
-        "a decision defers to the first rival whose footprint it would change, at the earlier of the two lapses (SHARD-v2 R40)": "rival\\.footprint\\.iter\\(\\)\\.any\\(\\|footprint\\| footprint\\.changed\\(changes, delta\\)\\)\\)\\s*\\.map\\(\\|rival\\| self\\.lapse\\.map_or\\(rival\\.lapse, \\|lapse\\| lapse\\.min\\(rival\\.lapse\\)\\)\\)"
+        "a decision defers to the first rival whose footprint it would change, at the earlier of the two lapses (SHARD-v2 R40)": "self\\.rivals\\.iter\\(\\)\\.find\\(\\|rival\\| rival\\.footprint\\.iter\\(\\)\\.any\\(\\|footprint\\| footprint\\.changed\\(changes, delta, occupied\\)\\)\\)\\s*\\.map\\(\\|rival\\| self\\.lapse\\.map_or\\(rival\\.lapse, \\|lapse\\| lapse\\.min\\(rival\\.lapse\\)\\)\\)"
       }
     },
     {

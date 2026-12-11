@@ -15,6 +15,13 @@ The embedded port accepts explicit places and ordinary families whose predicate 
 The submitting caller provides standing as a list of opaque token sets.
 The ordering owner checks coverage by token equality at its FIFO decision.
 A reserved attempt defers to an earlier turn when its writes would invalidate that footprint and every requirement set contains some entire standing set.
+An R81 census turn takes its table and passed interval from the authenticated range premise.
+`Check::occupancy_probes` selects only the candidate's distinct put keys in matching census ranges.
+The ordered writer and embedded database check those keys for retained unerased occupancy of the admitted generation at the candidate's predecessor.
+`Check::defer_with_occupancy` treats a candidate put as intersecting a census turn only if the probe has no such predecessor occupancy.
+Ordinary deletions and puts elsewhere leave the turn free to settle while the table grows.
+A whole-table change to the authenticated table still invalidates the premise.
+For a split place the ordering owner needs the coverage of all cells at that predecessor, and an admitted posting from any cell is enough to establish that the place was occupied.
 Lapse is the earlier of the caller deadline and the configured attempt lease.
 Deferred work has no effects, and lapse settles the attempt as `Expired`.
 The grant reports the reservation count and admitted lease duration for charging.

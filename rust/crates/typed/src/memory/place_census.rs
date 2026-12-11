@@ -144,6 +144,16 @@ impl Occupancy<'_> {
 }
 
 impl State {
+    pub(super) fn retains_occupancy(
+        &self, probe: crate::reservation::OccupancyProbe<'_>, cut: u64, erased: &BTreeSet<UnitDigest>,
+    ) -> Result<bool> {
+        let Some(section) = self.sections.get(&occupancy::key(probe.table.clone())) else { return Ok(false); };
+        let entries = section.in_range(&probe.range()).iter().filter(|entry| entry.at <= cut).filter_map(|entry| {
+            occupancy::closed(entry, |unit| erased.contains(&UnitDigest(*unit))).map(|hidden| (!hidden).then_some(entry)).transpose()
+        });
+        occupancy::has_retained(entries, probe.generation)
+    }
+
     fn census_frontier(
         &self, table: &TableRef, range: &KeyRange, cut: u64, generation: u64, erased: &BTreeSet<UnitDigest>,
         frontier: &mut occupancy::Frontier,

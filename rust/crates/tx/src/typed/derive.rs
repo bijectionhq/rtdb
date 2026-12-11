@@ -413,7 +413,7 @@ fn expiry_deadlines<'a>(table: &'a TableRef, held: &'a [Asserted<Image>]) -> imp
 /// The candidate changes of `write`, decided at `at` over the read set `histories` at its basis `base` (SHARD-v2 R40): for every
 /// typed table it writes, the image of each version of a written row that was asserted at the basis and the image each put
 /// writes, all at `at`; and every table it defines or drops, changed as a whole. With the write's index delta, they are what a
-/// reservation's footprint is judged against ([`rtdb_typed::reservation::Book::next_turn`]), as the embedded owner judges the
+/// reservation's footprint is judged against ([`rtdb_typed::reservation::Check::defer_with_occupancy`]), as the embedded owner judges the
 /// effects of its own decision. A version an erase hid at the basis is no image, as every read takes it.
 pub fn candidate_changes(
     write: &StagedWrite, at: u64, histories: &dyn RowHistories, base: &HeadState,

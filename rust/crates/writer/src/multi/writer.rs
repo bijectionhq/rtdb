@@ -2611,7 +2611,7 @@ pub async fn resolve_prefetched(
     decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
     let reads = prefetch(&head, buffers, &keys, head.cut(), admission).await?;
-    resolve_reads(pipeline, head, buffers, reads, admission, None, decide).await
+    resolve_reads(pipeline, head, buffers, reads, admission, None, None, decide).await
 }
 
 /// The first round of a write's reads at `head`, the writer's speculative head: the reads its caller prefetched at a
@@ -2645,6 +2645,7 @@ async fn first_reads(
 
 /// Decides with `reads`, read at `head`; a decision that names more keys prefetches them at the same cut and decides
 /// again (§2.5).
+#[allow(clippy::too_many_arguments)]
 async fn resolve_reads(
     pipeline: &mut SpeculativeHead,
     head: HeadState,
@@ -2652,6 +2653,7 @@ async fn resolve_reads(
     mut reads: ReadSet,
     admission: &mut Admission,
     answer_replays: Option<&rtdb_tx::transact::answer_replay::AnswerReplays>,
+    reservation: Option<&rtdb_typed::reservation::Check>,
     mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
     let cut = head.cut();
@@ -2662,7 +2664,14 @@ async fn resolve_reads(
                 if let Some(replays) = answer_replays { replays.read_at(&head, buffers, admission).await?; }
                 reads.merge(prefetch(&head, buffers, &more, cut, admission).await?)?;
             }
-            decided @ Decision::Append { .. } => {
+            decided @ Decision::Append { position, .. } => {
+                if let Some(check) = reservation {
+                    let allowed = order_local_candidate(pipeline, position, check, &reads, &head, buffers).await;
+                    if let Err(error) = allowed {
+                        pipeline.discard_unpublished_from(position);
+                        return Err(error);
+                    }
+                }
                 admission.hold_staged(pipeline.newest_staged_bytes())?;
                 return Ok(decided);
             }
@@ -2672,8 +2681,9 @@ async fn resolve_reads(
 }
 
 /// A held candidate is decided over the same read set as its effects, before taking its position.
-fn order_local_candidate(
+async fn order_local_candidate(
     pipeline: &SpeculativeHead, position: u64, check: &rtdb_typed::reservation::Check, reads: &ReadSet, base: &HeadState,
+    buffers: &BufferPool,
 ) -> Result<()> {
     if check.lapse.is_some_and(|lapse| pipeline.predecessor().system_time >= lapse) {
         return Err(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
@@ -2683,7 +2693,19 @@ fn order_local_candidate(
         return Err(order_error("A reservation check requires the staged write at its decision version"));
     };
     let changes = rtdb_tx::typed::derive::candidate_changes(write, at, reads, base)?;
-    if let Some(until) = check.defer(&changes, write.index()) {
+    let mut occupied = BTreeSet::new();
+    for probe in check.occupancy_probes(write.index()) {
+        let mut retained = false;
+        rtdb_fold_persisted::index::visit_occupancy_runs(
+            base.snapshot(), buffers, probe.table, &probe.range(), base.cut().basis.position(), buffers.read_memory(),
+            |entries| {
+                retained |= rtdb_index::occupancy::has_retained(entries, probe.generation)?;
+                Ok(())
+            },
+        ).await?;
+        if retained { occupied.insert(probe); }
+    }
+    if let Some(until) = check.defer_with_occupancy(&changes, write.index(), &occupied) {
         return Err(rtdb_tx::transact::reservation_deferred(until));
     }
     Ok(())
@@ -3177,6 +3199,7 @@ impl Writes<'_> {
                 reads,
                 &mut admission,
                 Some(&answer_replays),
+                None,
                 |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
             ).await? {
                 Decision::Answer(receipt) => Ok(Planned::Answer(receipt)),
@@ -3193,7 +3216,6 @@ impl Writes<'_> {
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed)?;
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;
-        let base = checked.as_ref().map(|_| head.clone());
         let prefetched = prefetched.filter(|_| scope.is_none());
         let reads = first_reads(&writer.pipeline, &head, &buffers, keys, prefetched, &mut admission).await?;
         let context = rtdb_tx::decide::DecisionContext::for_write(grant.frame().with_commit_ts(commit_ts), now, write_ctx);
@@ -3204,17 +3226,8 @@ impl Writes<'_> {
             reads,
             &mut admission,
             Some(&answer_replays),
-            |pipeline, reads| {
-                let decision = into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)?;
-                if let (Decision::Append { position, .. }, Some(check), Some(base)) = (&decision, &checked, &base) {
-                    let allowed = order_local_candidate(pipeline, *position, check, reads, base);
-                    if let Err(error) = allowed {
-                        pipeline.discard_unpublished_from(*position);
-                        return Err(error);
-                    }
-                }
-                Ok(decision)
-            },
+            checked.as_ref(),
+            |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
         ).await?;
         writer.took(stream, grant, &decision)?;
         let mut planned = plan(decision, writer_epoch, stream, writer.pipeline.newest_staged())?.holding(admission);
@@ -3287,6 +3300,7 @@ impl Writes<'_> {
                     reads,
                     &mut admission,
                     Some(&answer_replays),
+                    None,
                     |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
                 ).await?;
                 writer.took(stream, grant, &decision)?;

@@ -774,6 +774,27 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("lifecycle-receipts", law, original, (replacement,))
 
+    def test_place_census_reservation(self):
+        for law, original, mutants in (
+            ("census reservation probes use the authenticated table generation and both passed interval bounds (R81)",
+             "delta.get(&page.census.section).into_iter().flatten()",
+             ("delta.values().flatten()",)),
+            ("census reservation probes use the authenticated table generation and both passed interval bounds (R81)",
+             "&& &entry.key >= lower && (upper.is_empty() || &entry.key < upper)",
+             ("&& (upper.is_empty() || &entry.key < upper)", "&& &entry.key >= lower",
+              "&& &entry.key >= lower && (upper.is_empty() || &entry.key <= upper)")),
+            ("a census turn holds only in-range puts without predecessor occupancy and wholesale edits to its table (R81)",
+             "return wholesale || census_probes(page, delta).any(|probe| !occupied.contains(&probe));",
+             ("return true;", "return wholesale || census_probes(page, delta).next().is_some();", "return wholesale;")),
+            ("hosted ordering admits predecessor occupancy from the staged decision's basis before checking the reservation (R81)",
+             "base.snapshot(), buffers, probe.table, &probe.range(), base.cut().basis.position(), buffers.read_memory(),",
+             ("base.snapshot(), buffers, probe.table, &probe.range(), position, buffers.read_memory(),",)),
+            ("embedded ordering checks retained occupancy in the predecessor before publishing the candidate (R81)",
+             "if self.state.retains_occupancy(probe, self.head, &erased)",
+             ("if state.retains_occupancy(probe, position, &erased)",)),
+        ):
+            self.check_rejected_replacements("place-census", law, original, mutants)
+
     def test_retained_place_census(self):
         for law, original, mutants in (
             ("every retained put contributes even when its table declares no indexes (R77)",
@@ -20814,7 +20835,7 @@ class ShellTests(unittest.TestCase):
             ("checkpointed live redemptions restore their full charge and elapsed turns spend no stock",
              "&& turn.lapse > now.0).map(move |(_, turn)| LiveCharge", ").map(move |(_, turn)| LiveCharge"),
             ("the local order compares the candidate before taking the grant and discards a deferred candidate",
-             "pipeline.discard_unpublished_from(*position);", ""),
+             "pipeline.discard_unpublished_from(position);", ""),
             ("the local grant ends in the same frame and bounds its append",
              "write.admit_before = Some(ticket.lapse());", ""),
             ("a deferred hosted submission orders again after progress or the blocking lapse",
@@ -21623,7 +21644,7 @@ class ShellTests(unittest.TestCase):
             ("only a strictly earlier intersecting turn with a covered requirement blocks a reserved attempt",
              "other.requirement.covered_by(standing)", "true"),
             ("only a strictly earlier intersecting turn with a covered requirement blocks a reserved attempt",
-             "rival.footprint.iter().any(|footprint| footprint.changed(changes, delta))", "true"),
+             "rival.footprint.iter().any(|footprint| footprint.changed(changes, delta, occupied))", "true"),
             ("the reservation takes the earlier attempt's evidence and matches its signed dependency",
              "let footprint = conflict.footprint?;", "let footprint = Vec::new();"),
             ("the reservation takes the earlier attempt's evidence and matches its signed dependency",
@@ -21648,6 +21669,8 @@ class ShellTests(unittest.TestCase):
              'Code::new("rtdb.tx/reservation-expired", Kind::Conflict(ConflictKind::Conflict))'),
             ("a deferred attempt publishes neither a receipt nor the candidate state",
              "return Ok(OrderedDecision::Deferred { until });", ""),
+            ("a deferred attempt publishes neither a receipt nor the candidate state",
+             "let check = self.reservations.check(turn, standing);", "let check = reservation::Check::default();"),
             ("a recorded retry precedes reservation admission",
              "if self.receipts.contains_key(&(principal, request.retry_key.clone())) {", "if false {"),
         ):

@@ -138,6 +138,11 @@ use "./read.allium" as read
 -- A deferred Submit waits outside the ordering task and starts its next decision on the new predecessor.
 -- A turn lapses at the earlier of the caller's deadline and the configured attempt lease.
 -- A submission that would invalidate an earlier intersecting turn defers only if each requirement set of that turn contains a whole standing set of the submission.
+-- An R81 range witness reserves the authenticated table and passed interval after a caller guard conflict.
+-- For a candidate put, the turn intersects exactly when its place is in that interval in that table and no retained unerased put of the table generation occupies that place at the candidate's ordered predecessor.
+-- For a split place, any admitted owner can supply the predecessor occupancy, and absence requires complete coverage of all its cells.
+-- A write outside the interval or to another table, a put at an already occupied place, and an ordinary deletion do not intersect this occupancy premise.
+-- A whole-table change to the authenticated table still invalidates its premise.
 -- Only earlier turns can hold a reserved attempt, so the order of dependency edges rules out cycles.
 -- A lapsed attempt has an Expired result and applies no effects.
 -- The grant reports one reservation and the admitted lease duration for charging.
