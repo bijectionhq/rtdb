@@ -1048,9 +1048,11 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         let mut remaining = Vec::new();
         for section in entry.sections() {
             match IndexFamily::decode(section)? {
-                Some(IndexFamily::TableDefinitions(edit)) if let Some(sliced) = &sliced => {
-                    sliced.validate_count(edit.defines.len())?;
-                    index.fold_table_definitions(edit.defines, Some(sliced), edit.floor)?;
+                Some(IndexFamily::TableDefinitions(edit)) => {
+                    if let Some(sliced) = &sliced {
+                        sliced.validate_count(edit.defines.len())?;
+                    }
+                    index.fold_table_definitions(edit.defines, sliced.as_ref(), edit.floor)?;
                 }
                 Some(record) => index.fold(record, current, inventory)?,
                 None if section.family() == SlicedDefinitions::NAME => {}
