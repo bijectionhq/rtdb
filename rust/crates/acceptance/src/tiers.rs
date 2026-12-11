@@ -61,8 +61,8 @@ pub fn client_driver_cases() -> Vec<AcceptanceCase> {
             "lang/python",
             "test/test_adbc_flightsql.py",
         ),
-        ("client/dotnet/efcore-and-npgsql", ClientExecutor::DotNet, "lang/dotnet", "XtdbTest.csproj"),
-        ("client/elixir/postgrex", ClientExecutor::Elixir, "lang/elixr", "test/elixr_test.exs"),
+        ("client/dotnet/efcore-and-npgsql", ClientExecutor::DotNet, "lang/dotnet", "RtdbDriverFixtures.csproj"),
+        ("client/elixir/postgrex", ClientExecutor::Elixir, "lang/elixir", "test/postgrex_test.exs"),
         ("client/rust/pgwire", ClientExecutor::Rust, "lang/rust", "integration_test"),
         ("client/rust/flight-sql", ClientExecutor::Rust, "lang/rust", "flight_sql_test"),
     ];

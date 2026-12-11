@@ -1,8 +1,7 @@
 [tool.poetry]
-name = "xtdb"
+name = "rtdb-python-driver-fixtures"
 version = "0.0.3-dev0"
-description = ""
-authors = ["XTDB Team <hello@xtdb.com>"]
+description = "RTDB PostgreSQL and Flight SQL driver fixtures"
 license = "MPL-2.0"
 readme = "README.md"
 package-mode = false

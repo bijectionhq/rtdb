@@ -3,13 +3,13 @@ using Npgsql;
 using NpgsqlTypes;
 using Xunit;
 
-namespace XtdbTest;
+namespace RtdbDriverFixtures;
 
-public class XtdbTest : IAsyncLifetime
+public class NpgsqlTest : IAsyncLifetime
 {
     private readonly NpgsqlDataSource _dataSource;
 
-    public XtdbTest()
+    public NpgsqlTest()
     {
         var csb = new NpgsqlConnectionStringBuilder
         {

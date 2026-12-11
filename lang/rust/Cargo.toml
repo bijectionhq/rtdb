@@ -1,11 +1,11 @@
 [package]
-name = "xtdb-test"
+name = "rtdb-rust-driver-fixtures"
 version = "0.1.0-pre.1"
 edition = "2021"
-description = "Rust tests for XTDB"
+publish = false
+description = "RTDB PostgreSQL and Flight SQL driver fixtures"
 
-homepage = "https://xtdb.com/"
-repository = "https://github.com/xtdb/xtdb"
+repository = "https://github.com/bijectionhq/rtdb"
 license = "MPL-2.0"
 
 [dependencies]

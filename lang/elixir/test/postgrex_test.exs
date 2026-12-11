@@ -1,4 +1,4 @@
-defmodule ElixrTest do
+defmodule RtdbDriverFixtures.PostgrexTest do
   use ExUnit.Case
 
   setup do

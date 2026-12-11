@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Xunit;
 
-namespace XtdbTest;
+namespace RtdbDriverFixtures;
 
 public class Person
 {

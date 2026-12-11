@@ -1,1 +1,1 @@
-// XTDB Rust client test library
+//! RTDB integration fixtures for Rust PostgreSQL and Flight SQL drivers.

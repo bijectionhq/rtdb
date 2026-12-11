@@ -232,10 +232,10 @@ mod tests {
         assert_eq!(py.program, "poetry");
         assert!(py.args.contains(&"pytest".to_owned()));
 
-        let dn = build_command(ClientExecutor::DotNet, root, "lang/dotnet", "XtdbTest.csproj", &ep);
+        let dn = build_command(ClientExecutor::DotNet, root, "lang/dotnet", "RtdbDriverFixtures.csproj", &ep);
         assert_eq!(dn.program, "dotnet");
 
-        let ex = build_command(ClientExecutor::Elixir, root, "lang/elixr", "test/elixr_test.exs", &ep);
+        let ex = build_command(ClientExecutor::Elixir, root, "lang/elixir", "test/postgrex_test.exs", &ep);
         assert_eq!(ex.program, "mix");
 
         let rs = build_command(ClientExecutor::Rust, root, "lang/rust", "integration_test", &ep);
