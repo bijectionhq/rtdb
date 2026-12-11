@@ -61,7 +61,7 @@
         "rust/crates/fold-persisted/src/sections/rows.rs"
       ],
       "require": {
-        "transaction replay keeps the recent publication batch descriptor IDs": "(?s)const ANCESTORS: &'static \\[Ancestor<Self>\\] = &\\[\\s*Ancestor \\{ id: Self::BASE_ID, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: BEFORE_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_ESCROWED_BOUND, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_EMBEDDED_PART_DESCRIPTOR, decode_and_upgrade: Self::try_decode \\}.*?Ancestor \\{ id: BEFORE_CELL_KEYED_PARTS, decode_and_upgrade: Self::try_decode \\}"
+        "transaction replay keeps the recent publication batch descriptor IDs": "(?s)const ANCESTORS: &'static \\[Ancestor<Self>\\] = &\\[\\s*Ancestor \\{ id: Self::BASE_ID, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: Self::R97_ID, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: BEFORE_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_ESCROWED_BOUND, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_EMBEDDED_PART_DESCRIPTOR, decode_and_upgrade: Self::try_decode \\}.*?Ancestor \\{ id: BEFORE_CELL_KEYED_PARTS, decode_and_upgrade: Self::try_decode \\}"
       }
     },
     {

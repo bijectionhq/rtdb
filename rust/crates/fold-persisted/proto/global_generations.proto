@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+message SetGlobals {
+  message Change {
+    bytes key = 1;
+    bytes value_digest = 2;
+  }
+  repeated Change changes = 1;
+}
+
+message GlobalGenerations {
+  message Key {
+    bytes key = 1;
+    repeated uint64 versions = 2;
+  }
+  repeated Key keys = 1;
+}

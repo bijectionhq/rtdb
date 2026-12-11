@@ -226,6 +226,12 @@ fn guard_conflict<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guard: &Gu
                 .chain(view.expired_since(changes, predicate)?.then_some(predecessor))
                 .min())
         }
+        Guard::Global { record, generation } => {
+            if view.view.global_generation(record) != Some(*generation) {
+                return Err(Refusal::GlobalChanged);
+            }
+            Ok(None)
+        }
         Guard::Witnessed { sealed } => view.view.witness_conflict(sealed, Timestamp(view.time)),
         Guard::Answer { sealed, recipe } => view.view.answer_conflict(sealed, recipe, Timestamp(view.time)),
     }
@@ -578,7 +584,7 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
                 let kept = self.slices(table, key)?.iter().filter(|row| row.units.is_disjoint(units)).cloned().collect();
                 self.rows.insert((table.clone(), key.clone()), kept);
             }
-            Write::EndExpiries { .. } | Write::FoldExpired { .. } => {}
+            Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } => {}
         }
         Ok(())
     }
@@ -669,7 +675,7 @@ fn writes_bounds(op: &Mutation) -> bool {
         Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
         Mutation::Add(add) => &add.table,
         Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
-        | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) => return false,
+        | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } => return false,
     };
     crate::bound::is_bound_table(table)
 }
@@ -730,7 +736,7 @@ impl Cancellations {
                 self.cancel(held, mutation, table);
             }
             Write::Erase { ends_visible: false, .. } | Write::Put { .. } | Write::Define { .. }
-            | Write::EndExpiries { .. } | Write::FoldExpired { .. } => {}
+            | Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } => {}
         }
         Ok(())
     }
@@ -1001,6 +1007,12 @@ fn materialize<'v, V: Predecessor>(
             }
             // A sweep is decided alone, never among a batch's operations ([`sweep_expired`]).
             // A sweep and a system `Xact` are each decided alone, never among a batch's operations.
+            Mutation::SetGlobal { key, value_digest } => {
+                if key.is_empty() || key.len() > crate::model::MAX_KEY_BYTES {
+                    return Err(Refusal::InvalidMutation { mutation });
+                }
+                emitted.push(Write::SetGlobal { key: key.clone(), value_digest: *value_digest });
+            }
             Mutation::RequireUnique(_) | Mutation::Fence(_) => {}
             Mutation::RaiseGenerationFloor { .. } => {
                 if *judged.visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted {
@@ -1272,6 +1284,11 @@ impl SubmitJudge {
         if let Some(mutation) = submit.names_external_escrow() && submit.external_escrow().is_none() {
             return Err(Refusal::InvalidMutation { mutation });
         }
+        if submit.alternative.as_ref().is_some_and(|arm| matches!(&arm.condition,
+            crate::submit::Condition::Guards(group) if group.guards().iter().any(|guard| matches!(guard, Guard::Global { .. }))
+        )) {
+            return Err(Refusal::InvalidMutation { mutation: 0 });
+        }
         unique_schema_ops(submit)?;
         if let Some(work) = work { work.receipt_checked(); }
         let receipt_state = match view.receipt(&principal, &submit.retry_key)? {
@@ -1366,7 +1383,7 @@ impl SubmitJudge {
             | Mutation::MoveBounds(_)
             | Mutation::ExternalEscrow(_)
             | Mutation::RequireUnique(_) => true,
-            Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) | Mutation::Fence(_) => false,
+            Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } => false,
         };
         if writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() {
             return Ok(Resolution::Validated { head, branch });

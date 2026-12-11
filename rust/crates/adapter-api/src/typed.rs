@@ -29,7 +29,7 @@ mod encode;
 mod submit;
 pub use answer::{DecodedAnswer, answer, answer_to_wire, sealed_answer_to_wire};
 pub use encode::{filter_to_wire, guard_to_wire, predicate_to_wire, query_to_wire, selection_to_wire};
-pub use submit::{reaction_from_wire, reservation_ticket_to_wire, submit_to_wire};
+pub use submit::{expect_global_from_wire, global_key, reaction_from_wire, reservation_ticket_to_wire, submit_to_wire};
 pub use rtdb_value::coord::SpeculativeGeneration;
 
 /// The cut selected by a typed Data Read.

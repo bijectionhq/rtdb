@@ -913,6 +913,9 @@ impl ShardWriter {
     /// terminal, and its bytes fit this shard's `U`. Its rows on other shards are the transaction's, not misroutes.
     async fn admit_cross(&self, request: &GuardedWrite) -> Result<Admission> {
         // R84 §3.1: only home's ordered global can write a tenure fence register.
+        if request.adapter_submit().is_some_and(|(_, submit)| submit.sets_global()) {
+            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "A named global mutation must be decided by Home"));
+        }
         if request.adapter_submit().is_some_and(|(_, submit)| submit.has_fence_writes()) {
             return Err(super::typed_global_mixed());
         }

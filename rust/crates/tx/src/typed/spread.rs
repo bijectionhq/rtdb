@@ -121,6 +121,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     let witnessed = submit.all_guards().any(|guard| matches!(guard, Guard::Witnessed { .. } | Guard::Answer { .. })) && snapshot.has_placed_tables();
     let raises_floor = submit.explicitly_raises_generation_floor();
     let writes_fences = submit.has_fence_writes();
+    let sets_global = submit.sets_global();
     if placed_tables.is_empty() && !erases && !witnessed && !raises_floor && !writes_fences {
         return Reach::default();
     }
@@ -130,7 +131,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     let erasing = submit.all_ops().any(|op| matches!(op, Mutation::Erase(_)));
     let mut reach = Reach {
         placed: true, places: BTreeSet::new(), cells: BTreeSet::new(), reads: BTreeSet::new(), open: erases || witnessed,
-        guards_open: witnessed, gating: gating || raises_floor || writes_fences, erasing,
+        guards_open: witnessed, gating: gating || raises_floor || writes_fences || sets_global, erasing,
     };
     let place_of = |places: &mut BTreeSet<Place>, table: &TableName, place: &[u8]| {
         places.insert(place_in(keys, &class(table), place));
@@ -174,6 +175,10 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
             }
             Mutation::DropTable { table, .. } => {
                 written.insert(table.clone());
+                reach.places.insert(Place::Home);
+                reach.cells.insert(Cell::Home);
+            }
+            Mutation::SetGlobal { .. } => {
                 reach.places.insert(Place::Home);
                 reach.cells.insert(Cell::Home);
             }

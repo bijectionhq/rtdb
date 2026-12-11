@@ -1,0 +1,23 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/typed/src/judge.rs"],
+      "require": {
+        "a mismatched folded generation refuses the guard before staging (R87 R94)": "view\\.view\\.global_generation\\(record\\) != Some\\(\\*generation\\) \\{\\s*return Err\\(Refusal::GlobalChanged\\);",
+        "a selected named global emits a write at the decision (R87 R94)": "emitted\\.push\\(Write::SetGlobal \\{ key: key\\.clone\\(\\), value_digest: \\*value_digest \\}\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/history.rs"],
+      "require": {
+        "an empty named globals map writes no section (R87 R94 N1)": "if !self\\.global_generations\\.is_empty\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(&self\\.global_generations\\)\\?\\.into_untyped\\(\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "require": {
+        "the predecessor uses the line position immediately below the decision (R87 R94)": "predecessor\\.global_through = Version\\(position\\.saturating_sub\\(1\\)\\);"
+      }
+    }
+  ]
+}

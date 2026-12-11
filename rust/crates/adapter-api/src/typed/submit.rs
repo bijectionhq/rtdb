@@ -5,7 +5,7 @@ use rtdb_history::row_deadline::Edit;
 use rtdb_index::total::Overflow;
 use rtdb_typed::{
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
-    submit::{BoundedAdd, Condition, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
+    submit::{BoundedAdd, Condition, GlobalRef, Guard, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
 };
 use rtdb_typed::submit::reaction::{ReactionInterest, ReactionMutation, reaction_id};
 use rtdb_value::{cell::KeyHashRange, coord::{DatabaseId, LogId, Version}, place::Selector, unit_digest::GenerationUnit};
@@ -76,6 +76,32 @@ pub fn reaction_from_wire(wire: &proto::ReactionEdit) -> Result<ReactionMutation
     Ok(edit)
 }
 
+pub fn global_key(bytes: &[u8]) -> Result<Vec<u8>, Status> {
+    if bytes.is_empty() || bytes.len() > model::MAX_KEY_BYTES {
+        return Err(invalid("a named global has a nonempty bounded key"));
+    }
+    Ok(bytes.to_vec())
+}
+
+pub fn expect_global_from_wire(wire: &proto::ExpectGlobal) -> Result<Guard, Status> {
+    use proto::global_ref::Record;
+    let record = match wire.record.as_ref().and_then(|reference| reference.record.as_ref()) {
+        Some(Record::Definition(def)) => GlobalRef::Definition(super::table(def.table.as_ref())?),
+        Some(Record::Named(named)) => GlobalRef::Named(global_key(&named.key)?),
+        None => return Err(invalid("a global expectation names a record")),
+    };
+    Ok(Guard::Global { record, generation: Version(wire.generation) })
+}
+
+fn expect_to_wire(record: &GlobalRef, generation: Version) -> Result<proto::ExpectGlobal, Status> {
+    use proto::{GlobalRef as Wire, global_ref::{Definition, Named, Record}};
+    let record = match record {
+        GlobalRef::Definition(table) => Record::Definition(Definition { table: Some(table_to_wire(table)) }),
+        GlobalRef::Named(key) => Record::Named(Named { key: global_key(key)?.into() }),
+    };
+    Ok(proto::ExpectGlobal { record: Some(Wire { record: Some(record) }), generation: generation.0 })
+}
+
 /// Encode a typed submission as one complete Data Submit request.
 ///
 /// The database ID identifies the routed database and must match the log identity in `submit`.
@@ -93,6 +119,14 @@ pub fn submit_to_wire(
         return Err(invalid("a typed submission must bind the routed database log"));
     }
 
+    let mut expect_global = Vec::new();
+    let mut guards = Vec::new();
+    for guard in &submit.guards {
+        match guard {
+            Guard::Global { record, generation } => expect_global.push(expect_to_wire(record, *generation)?),
+            guard => guards.push(guard_to_wire(guard)?),
+        }
+    }
     let mut puts = BTreeMap::new();
     let mutations = mutations_to_wire(&submit.ops, &mut puts)?;
     let alternative = submit.alternative.as_ref().map(|alternative| {
@@ -100,7 +134,7 @@ pub fn submit_to_wire(
 
         let condition = match &alternative.condition {
             Condition::Guards(group) => Wire::Guards(proto::AssertionGroup {
-                guards: group.guards().iter().map(guard_to_wire).collect(),
+                guards: group.guards().iter().map(guard_to_wire).collect::<Result<_, _>>()?,
             }),
             Condition::RequireUnique(condition) => Wire::RequireUnique(unique_to_wire(condition)),
             Condition::RequireUniqueAll(group) => Wire::RequireUniqueAll(proto::UniqueGroup {
@@ -139,7 +173,8 @@ pub fn submit_to_wire(
         writer_epoch,
         basis_generation: basis_generation.map(speculative_generation_to_wire),
         retry_key: Bytes::copy_from_slice(&submit.retry_key),
-        guards: submit.guards.iter().map(guard_to_wire).collect(),
+        guards,
+        expect_global,
         mutations,
         alternative,
         seal_evidence: seal_evidence as i32,
@@ -222,6 +257,9 @@ fn mutations_to_wire<'a>(
                 Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: from.map(bound), to: to.map(bound) })
             }
             Mutation::SweepExpired(_) => return Err(invalid("an expiry sweep requires the writer's maintenance port")),
+            Mutation::SetGlobal { key, value_digest } => Op::SetGlobal(proto::SetGlobal {
+                key: global_key(key)?.into(), value_digest: Bytes::copy_from_slice(value_digest),
+            }),
             Mutation::Fence(write) => super::fences::mutation_to_wire(write),
             Mutation::MoveBounds(_) => return Err(invalid("a movement of escrowed bounds is the shard runtime's system transaction")),
             Mutation::ExternalEscrow(movement) => Op::EscrowTenure(super::escrow::escrow_movement_to_wire(movement)),

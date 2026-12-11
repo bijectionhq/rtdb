@@ -144,7 +144,8 @@ enum ErrorKind {
   // A shard writer refused a request whose place another shard or seat epoch owns now. Nothing was applied; the refusal
   // carries the placement the caller resends by, once.
   ERROR_KIND_CONFLICT_SHARD_MOVED = 101;
-  // 102-119 are reserved for the SHARD session.
+  ERROR_KIND_CONFLICT_GLOBAL_CHANGED = 102;
+  // 103-119 are reserved for the SHARD session.
   // The batch arms a row deadline on a row absent at its commit time (never put, removed, or expired). Nothing was
   // applied, and the same batch is refused again.
   ERROR_KIND_CONFLICT_ROW_ABSENT = 120;

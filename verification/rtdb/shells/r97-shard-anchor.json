@@ -101,7 +101,7 @@
         "rust/crates/tx/src/transact/entry.rs"
       ],
       "require": {
-        "R97 the base transaction descriptor is used for batches without anchor effects (SHARD-v2 §9)": "let\\ schema\\ =\\ if\\ tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(\\|effect\\|\\ matches!\\(effect,\\ super::Effect::Anchor\\ \\{\\ \\.\\.\\ \\}\\)\\)\\ \\{\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ TxBatch::ID\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\}\\ else\\ \\{\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ TxBatch::BASE_ID\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\};"
+        "R97 the base transaction descriptor is used for batches without anchor effects (SHARD-v2 §9)": "let schema = if tx\\.metadata\\.sets_globals\\(\\) \\{\\s*TxBatch::ID\\s*\\} else if tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(\\|effect\\| matches!\\(effect, super::Effect::Anchor \\{ \\.\\. \\}\\)\\) \\{\\s*TxBatch::R97_ID\\s*\\} else \\{\\s*TxBatch::BASE_ID\\s*\\};"
       }
     },
     {

@@ -423,7 +423,7 @@ fn codec_round_trips_governed_definition_and_all_guards() {
         },
     ] {
         assert_eq!(
-            guard(&protobuf(guard_to_wire(&assertion))).unwrap(),
+            guard(&protobuf(guard_to_wire(&assertion).unwrap())).unwrap(),
             assertion
         );
     }

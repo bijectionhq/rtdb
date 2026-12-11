@@ -303,6 +303,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
                 }),
             }
         }
+        tx::Refusal::GlobalChanged => Reason::GlobalChanged(Empty {}),
         tx::Refusal::IncarnationChanged => Reason::IncarnationChanged(Empty {}),
         tx::Refusal::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
         tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable | tx::Refusal::BoundUnread { .. } | tx::Refusal::UniqueUnread(_) => {
@@ -457,7 +458,8 @@ fn decode_transaction(
     let (ops, alternative) = lower_branches(request, &rows)?;
     Ok(SubmitTransaction {
         retry_key: request.retry_key.to_vec(),
-        guards: request.guards.iter().map(typed_wire::guard).collect::<Result<_, _>>()?,
+        guards: request.guards.iter().map(typed_wire::guard)
+            .chain(request.expect_global.iter().map(typed_wire::expect_global_from_wire)).collect::<Result<_, _>>()?,
         ops,
         alternative,
         within,
@@ -779,6 +781,10 @@ fn lower_mutations(
             Some(Op::LineageStamp(wire)) => Ok(tx::Mutation::Fence(rtdb_typed::fence::FenceWrite::Stamp {
                 stamp: typed_wire::fences::stamp(wire)?, ledger: wire.ledger,
             })),
+            Some(Op::SetGlobal(change)) => Ok(tx::Mutation::SetGlobal {
+                key: typed_wire::global_key(&change.key)?,
+                value_digest: change.value_digest.as_ref().try_into().map_err(|_| invalid_request_status("invalid global value digest"))?,
+            }),
             Some(Op::Floor(_)) => Err(DataSubmitError::RequiresOrderedControl),
             None => Err(invalid_request_status("missing adapter mutation").into()),
         })
@@ -789,6 +795,28 @@ fn lower_mutations(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expect_global_lowers_definition_and_named_records_and_refuses_with_conflict() {
+        use proto::global_ref::{Definition, Named, Record};
+        use rtdb_value::coord::Version;
+        let table = TableName::new("app", "records").unwrap();
+        let wanted = [
+            Record::Definition(Definition { table: Some(typed_wire::table_to_wire(&table)) }),
+            Record::Named(Named { key: bytes::Bytes::from_static(b"installed-program") }),
+        ];
+        let expectations = wanted.into_iter().map(|record| proto::ExpectGlobal {
+            record: Some(proto::GlobalRef { record: Some(record) }), generation: 7,
+        }).collect();
+        let request = proto::SubmitRequest { expect_global: expectations, ..Default::default() };
+        let lowered = decode_transaction(&request, None, 0).unwrap();
+        assert_eq!(lowered.guards, vec![
+            tx::Guard::Global { record: tx::GlobalRef::Definition(table), generation: Version(7) },
+            tx::Guard::Global { record: tx::GlobalRef::Named(b"installed-program".to_vec()), generation: Version(7) },
+        ]);
+        assert_eq!(submit_refusal(DatabaseId([1; 16]), &tx::Refusal::GlobalChanged), Reason::GlobalChanged(Empty {}));
+    }
+
 
     #[test]
     fn tenure_fence_submit_carries_claims_and_returns_committed_noop_values() {

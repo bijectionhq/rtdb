@@ -1,0 +1,175 @@
+//! R94 named globals and their generations over the retained version line.
+
+use std::collections::BTreeMap;
+
+use prost::Message;
+use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
+use rtdb_value::{coord::Version, error::Result, hash::Digest, id::TableRef, schema::{Schema, SchemaId}};
+
+use super::snapshots::{invalid, malformed};
+use crate::{proto, schemas::{GLOBAL_GENERATIONS_ID, GLOBAL_GENERATIONS_NAME, SET_GLOBALS_ID, SET_GLOBALS_NAME}};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SetGlobals(pub BTreeMap<Vec<u8>, Digest>);
+
+impl SetGlobals {
+    pub(super) fn admit(&self, admitted: &AdmittedSchemas, inventory: &SchemaInventory) -> Result<AdmittedSchemas> {
+        let mut next = admitted.clone();
+        let families = [
+            (Self::NAME, Self::ID),
+            (GlobalGenerations::NAME, GlobalGenerations::ID),
+            (crate::sections::TxBatch::NAME, crate::sections::TxBatch::ID),
+        ];
+        for (family, id) in families {
+            if !next.schemas().any(|entry| entry == (family, id)) {
+                next = next.apply(SchemaAdmitted::from_single(family, id), inventory)?;
+            }
+        }
+        Ok(next)
+    }
+}
+
+impl Schema for SetGlobals {
+    const NAME: &'static str = SET_GLOBALS_NAME;
+    const ID: SchemaId = SET_GLOBALS_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(proto::SetGlobals { changes: self.0.iter().map(|(key, value)| proto::set_globals::Change {
+            key: key.clone(), value_digest: value.to_vec(),
+        }).collect() }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let wire = proto::SetGlobals::decode(bytes).map_err(malformed)?;
+        let mut changes = BTreeMap::new();
+        for change in wire.changes {
+            let value = change.value_digest.try_into().map_err(|_| invalid("A global value digest must be 32 bytes"))?;
+            if !ordered_key(&changes, &change.key) {
+                return Err(invalid("Named global edits must name distinct keys in order"));
+            }
+            changes.insert(change.key, value);
+        }
+        if changes.is_empty() { return Err(invalid("A named global edit must change at least one key")); }
+        Ok(Self(changes))
+    }
+}
+
+/// The newest generation at a cut is the map's value there.
+/// Older versions are retained so an in-place restore can rewind a root that stands above its cap.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GlobalGenerations(BTreeMap<Vec<u8>, Vec<Version>>);
+
+fn ordered_key<V>(map: &BTreeMap<Vec<u8>, V>, key: &[u8]) -> bool {
+    !key.is_empty() && key.len() <= rtdb_typed::model::MAX_KEY_BYTES
+        && map.last_key_value().is_none_or(|(last, _)| last.as_slice() < key)
+}
+
+impl GlobalGenerations {
+    pub(super) fn is_empty(&self) -> bool { self.0.is_empty() }
+
+    pub(super) fn fold(&mut self, record: &SetGlobals, version: Version) {
+        for key in record.0.keys() {
+            let history = self.0.entry(key.clone()).or_default();
+            if let Err(at) = history.binary_search(&version) {
+                history.insert(at, version);
+            }
+        }
+    }
+
+    pub(super) fn rewind(&mut self, cap: Version) {
+        self.0.retain(|_, history| {
+            history.truncate(history.partition_point(|version| *version <= cap));
+            !history.is_empty()
+        });
+    }
+
+    pub(super) fn through(&self, cap: Version) -> Self {
+        let mut capped = self.clone();
+        capped.rewind(cap);
+        capped
+    }
+}
+
+impl Schema for GlobalGenerations {
+    const NAME: &'static str = GLOBAL_GENERATIONS_NAME;
+    const ID: SchemaId = GLOBAL_GENERATIONS_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(proto::GlobalGenerations { keys: self.0.iter().map(|(key, history)| proto::global_generations::Key {
+            key: key.clone(), versions: history.iter().map(|version| version.0).collect(),
+        }).collect() }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let wire = proto::GlobalGenerations::decode(bytes).map_err(malformed)?;
+        let mut generations = BTreeMap::new();
+        for key in wire.keys {
+            if !ordered_key(&generations, &key.key) || key.versions.first().is_none_or(|first| *first == 0)
+                || !key.versions.windows(2).all(|pair| pair[0] < pair[1])
+            {
+                return Err(invalid("Global generations must name distinct ordered keys and increasing versions"));
+            }
+            generations.insert(key.key, key.versions.into_iter().map(Version).collect());
+        }
+        if generations.is_empty() { return Err(invalid("An empty global generation snapshot must be absent")); }
+        Ok(Self(generations))
+    }
+}
+
+impl super::DbHead {
+    pub fn named_generation(&self, key: &[u8], through: Version) -> Option<Version> {
+        let history = self.index.global_generations.0.get(key)?;
+        history[..history.partition_point(|version| *version <= through)].last().copied()
+    }
+
+    pub fn definition_generation(&self, table: &TableRef, through: Version) -> Option<Version> {
+        self.index.definitions.tables.get(table)?.iter().rev()
+            .find(|defined| defined.basis.position() <= through.0)
+            .filter(|defined| !defined.definition.dropped)
+            .map(|defined| defined.basis.version())
+    }
+
+    pub fn with_set_globals(&self, record: &SetGlobals) -> Result<Self> {
+        let mut next = self.clone();
+        let version = next.head().basis.version();
+        let index = next.index_mut();
+        index.admitted = record.admit(&index.admitted, &crate::catalog::roots::host_inventory())?;
+        index.global_generations.fold(record, version);
+        Ok(next)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+
+    use super::*;
+    use crate::{catalog::{publish::ForkEdge, roots::host_inventory}, history::{DbHead, restore::Restore}, meta::HeadLimits};
+
+    #[test]
+    fn global_generations_checkpoint_and_restore_at_the_selected_version() {
+        let database = [1; 16];
+        let at = |version| TimedCut { basis: Cut::new(database, version), system_time: Timestamp(version as i64) };
+        let key = b"installed-program";
+        let parent = DbHead::genesis(database);
+        assert!(parent.snapshots().unwrap().section(GlobalGenerations::NAME).is_none());
+        let edit = SetGlobals(BTreeMap::from([(key.to_vec(), [7; 32])]));
+        let first = parent.advance(at(1)).unwrap().with_set_globals(&edit).unwrap();
+        let second = first.advance(at(2)).unwrap().with_set_globals(&edit).unwrap();
+        let checkpoint = second.snapshots().unwrap();
+        let loaded = DbHead::restore(&checkpoint, &host_inventory()).unwrap();
+        assert_eq!(loaded.named_generation(key, Version(2)), Some(Version(2)));
+        let rewind = Restore {
+            position: 1, cap: Timestamp(1), at: 3, through: 2, root: [4; 32],
+            kept: None, scope_change: None, previous_marker: None,
+        };
+        let restored = loaded.restored(rewind.clone()).unwrap();
+        assert_eq!(restored.named_generation(key, Version(3)), Some(Version(1)));
+        assert_eq!(loaded.restored_global_replica(rewind).unwrap().named_generation(key, Version(3)), Some(Version(1)));
+        let child = DbHead::fork_child(&loaded, database, [2; 16], 2, Some(at(1)), ForkEdge {
+            predecessor: crate::catalog::database_id(uuid::Uuid::from_bytes(database)), through: Version(2), evidence: [5; 32],
+        }, HeadLimits::default());
+        let child = child.unwrap();
+        assert_eq!(child.named_generation(key, Version(2)), Some(Version(1)));
+    }
+}

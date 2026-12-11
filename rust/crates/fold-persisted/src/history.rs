@@ -16,6 +16,7 @@ mod fence_floors;
 mod fences_enrolled;
 mod fork_child;
 mod generation_floors;
+mod global_generations;
 mod group_counts;
 mod kept_versions;
 mod lineage;
@@ -45,6 +46,7 @@ pub use text_epochs::{
 pub use text_sample::{HistoryCorrection, TextSamplePublished, published_digest};
 pub use purge::PurgeLogged;
 pub use generation_floors::GenerationFloorSection;
+pub use global_generations::{GlobalGenerations, SetGlobals};
 pub use fence_floors::FenceFloors;
 pub use fence_edits::{FenceEdits, FoldedFences, decode_fence_operation, encode_fence_operation};
 pub use fences_enrolled::FencesEnrolled;
@@ -127,6 +129,7 @@ pub struct IndexHead {
     /// The purge frontier of each closed unit this owner logged a K11 completion of (R60 RE5(a)); empty at N = 1.
     pub(crate) purge_frontiers: PurgeFrontiers,
     pub(crate) generation_floors: GenerationFloorSection,
+    pub(crate) global_generations: GlobalGenerations,
     pub(crate) fence_floors: FenceFloors,
     /// The versioning of this owner's kept-count carries (SHARD-v2 R60 P1 K2); empty at N = 1.
     pub(crate) versioned_carries: VersionedCarries,
@@ -165,6 +168,7 @@ enum IndexFamily {
     TextSamplePublished(TextSamplePublished),
     PurgeLogged(PurgeLogged),
     GenerationFloors(GenerationFloorSection),
+    SetGlobals(SetGlobals),
     FenceEdits(FenceEdits),
     FencesEnrolled(FencesEnrolled),
     CarriesFolded(CarriesFolded),
@@ -196,6 +200,7 @@ impl IndexFamily {
             StagingRootEdit::NAME => Ok(Some(Self::StagingRootEdit(section.decode()?))),
             TextSamplePublished::NAME => Ok(Some(Self::TextSamplePublished(section.decode()?))),
             PurgeLogged::NAME => Ok(Some(Self::PurgeLogged(section.decode()?))),
+            SetGlobals::NAME => Ok(Some(Self::SetGlobals(section.decode()?))),
             GenerationFloorSection::NAME => Ok(Some(Self::GenerationFloors(section.decode()?))),
             FenceEdits::NAME => Ok(Some(Self::FenceEdits(section.decode()?))),
             FencesEnrolled::NAME => Ok(Some(Self::FencesEnrolled(section.decode()?))),
@@ -231,6 +236,7 @@ impl IndexHead {
         TextSamplePublished::NAME,
         PurgeLogged::NAME,
         GenerationFloorSection::NAME,
+        SetGlobals::NAME,
         FenceEdits::NAME,
         FencesEnrolled::NAME,
         CarriesFolded::NAME,
@@ -276,6 +282,7 @@ impl IndexHead {
         GenerationFloorSection::NAME,
         VersionedCarries::NAME,
         FenceFloors::NAME,
+        GlobalGenerations::NAME,
     ];
 
     /// The register snapshots that carry names (table and index names, table definitions, history pin names and the
@@ -304,6 +311,7 @@ impl IndexHead {
             catalog: CatalogHead::default(),
             purge_frontiers: PurgeFrontiers::default(),
             generation_floors: GenerationFloorSection::default(),
+            global_generations: GlobalGenerations::default(),
             fence_floors: FenceFloors::default(),
             versioned_carries: VersionedCarries::default(),
             live: LiveRows::default(),
@@ -518,6 +526,10 @@ impl IndexHead {
             IndexFamily::RootPublish(root) => self.catalog.root_published(root),
             // An owner's log of a K11 completion (R60 RE5(a)): each unit it names is purged through the version it landed at.
             IndexFamily::PurgeLogged(logged) => self.purge_frontiers.log(&logged, self.cut.basis.position()),
+            IndexFamily::SetGlobals(change) => {
+                self.admitted = change.admit(&self.admitted, inventory)?;
+                self.global_generations.fold(&change, self.cut.basis.version());
+            }
             IndexFamily::GenerationFloors(raised) => self.generation_floors.0.join(&raised.0),
             IndexFamily::FenceEdits(edits) => {
                 self.fence_floors.0 = edits.fold(&self.fence_floors.0, self.cut.basis.version())?.register;
@@ -556,6 +568,7 @@ impl IndexHead {
         }
         self.lineage.restore(restore)?;
         self.definitions.restore(position.0, previous.basis);
+        self.global_generations.rewind(position);
         self.text_epochs.rewind(position)?;
         self.total_clearance = Default::default();
         self.row_addresses.rewind(position);
@@ -589,6 +602,9 @@ impl IndexHead {
         }
         if !self.grouped_expiry_carries.is_empty() {
             sections.push(Framed::encode(&self.grouped_expiry_carries)?.into_untyped());
+        }
+        if !self.global_generations.is_empty() {
+            sections.push(Framed::encode(&self.global_generations)?.into_untyped());
         }
         if !self.generation_floors.0.is_empty() {
             sections.push(Framed::encode(&self.generation_floors)?.into_untyped());
@@ -671,6 +687,7 @@ impl IndexHead {
             catalog: snapshot(snapshots)?,
             purge_frontiers,
             generation_floors: snapshots.decode_section()?.unwrap_or_default(),
+            global_generations: snapshots.decode_section()?.unwrap_or_default(),
             fence_floors: snapshots.decode_section()?.unwrap_or_default(),
             versioned_carries,
             live: snapshot(snapshots)?,
@@ -921,8 +938,9 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         if system_time.is_none() && entry.section(TxBatch::NAME).is_some() {
             return Err(invalid("A transaction batch section requires a committed entry system time"));
         }
-        if entry.section(FenceEdits::NAME).is_some() && entry.section(TxBatch::NAME).is_none() {
-            return Err(invalid("Fence edits require their ordered transaction batch"));
+        if (entry.section(FenceEdits::NAME).is_some() || entry.section(SetGlobals::NAME).is_some())
+            && entry.section(TxBatch::NAME).is_none() {
+            return Err(invalid("Global edits require their ordered transaction batch"));
         }
         let system_time = system_time.unwrap_or(current.system_time);
         if system_time < current.system_time {

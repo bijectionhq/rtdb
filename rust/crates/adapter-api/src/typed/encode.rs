@@ -191,7 +191,7 @@ pub fn selection_to_wire(selection: &Selection) -> proto::Selection {
     }
 }
 
-pub fn guard_to_wire(guard: &Guard) -> proto::Guard {
+pub fn guard_to_wire(guard: &Guard) -> Result<proto::Guard, tonic::Status> {
     use proto::guard::Guard as Wire;
     let answer_recipe = match guard {
         Guard::Answer { recipe, .. } => Bytes::copy_from_slice(recipe),
@@ -205,8 +205,9 @@ pub fn guard_to_wire(guard: &Guard) -> proto::Guard {
         }),
         Guard::Witnessed { sealed } => Wire::Witnessed(Bytes::copy_from_slice(sealed)),
         Guard::Answer { sealed, .. } => Wire::Answer(Bytes::copy_from_slice(sealed)),
+        Guard::Global { .. } => return Err(super::invalid("a global expectation belongs directly on Submit")),
     };
-    proto::Guard { guard: Some(guard), answer_recipe }
+    Ok(proto::Guard { guard: Some(guard), answer_recipe })
 }
 
 fn projection_to_wire(project: &Projection) -> proto::Projection {

@@ -563,7 +563,7 @@ class ShellTests(unittest.TestCase):
              'let units = resolution.erase.anchor_keys()?.collect();\n            let resolves = Some((resolution.erase.issuer, resolution.erase.position));\n            let scoped = self.freeze_family(units, scoped_plan(&key.key), resolves).await?;',
              ('let resolves = Some((resolution.erase.issuer, resolution.erase.position));\n            let scoped = self.freeze_family(Vec::new(), scoped_plan(&key.key), resolves).await?;',)),
             ('R97 the base transaction descriptor is used for batches without anchor effects (SHARD-v2 §9)',
-             'let schema = if tx.effects().iter().any(|effect| matches!(effect, super::Effect::Anchor { .. })) {\n            TxBatch::ID\n        } else {\n            TxBatch::BASE_ID\n        };',
+             'let schema = if tx.metadata.sets_globals() {\n            TxBatch::ID\n        } else if tx.effects().iter().any(|effect| matches!(effect, super::Effect::Anchor { .. })) {\n            TxBatch::R97_ID\n        } else {\n            TxBatch::BASE_ID\n        };',
              ('let schema = TxBatch::ID;', 'let schema = TxBatch::BASE_ID;')),
             ('R97 the anchor transaction descriptor is admitted lazily (SHARD-v2 §9)',
              'inventory.add_lazy_revision::<crate::sections::TxBatch>(crate::sections::TxBatch::BASE_ID).expect("unique schema family");',
@@ -19642,7 +19642,7 @@ class ShellTests(unittest.TestCase):
             ("tenure fence mutations cannot be decided in an Xact (R84 Section 3.1)",
              "submit.has_fence_writes()) {\n            return Err(super::typed_global_mixed());", "false) {\n            return Err(super::typed_global_mixed());"),
             ("tenure fence mutations route only to home (R84 Section 3.1)",
-             "|| request.adapter_submit().is_some_and(|(_, submit)| submit.has_fence_writes())", ""),
+             "|| request.adapter_submit().is_some_and(|(_, submit)| submit.has_fence_writes() || submit.sets_global())", ""),
             ("live owner folds the global fence edits at home's version (R84 F3)",
              "self.pipeline.fold_global(tx.metadata(), global.version.0, tx.receipt().system_time)?;", ""),
             ("the live writer consumes shipped globals before deciding at a grant (SHARD-v2 Section 5, R84 F3)",
@@ -23321,7 +23321,7 @@ class ShellTests(unittest.TestCase):
         append = "an accepted selected generation floor raise or reaction appends even without row writes or results"
         self.check_rejected_replacements(
             shell, append,
-            "Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) | Mutation::Fence(_) => false,",
+            "Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } => false,",
             ("Mutation::RaiseGenerationFloor { .. } => true, Mutation::Reaction(_) => false,",
              "Mutation::RaiseGenerationFloor { .. } => false, Mutation::Reaction(_) => true,"),
         )
@@ -23987,6 +23987,20 @@ class ShellTests(unittest.TestCase):
             "a remote split only folds after checking for a repeated Place and before a new seating Place (R87 §2.7.3)",
             fold + place, (place + fold, place),
         )
+
+    def test_r94_global_expectations(self):
+        shell = "global-expectation"
+        for law, original, mutants in (
+            ("a mismatched folded generation refuses the guard before staging (R87 R94)",
+             "view.view.global_generation(record) != Some(*generation)", ("false",)),
+            ("a selected named global emits a write at the decision (R87 R94)",
+             "emitted.push(Write::SetGlobal { key: key.clone(), value_digest: *value_digest });", ("drop(key);",)),
+            ("an empty named globals map writes no section (R87 R94 N1)",
+             "if !self.global_generations.is_empty() {", ("if true {",)),
+            ("the predecessor uses the line position immediately below the decision (R87 R94)",
+             "predecessor.global_through = Version(position.saturating_sub(1));", ("predecessor.global_through = head(view).cut.through;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_r87_coordinator_trim_reads_every_durable_participant(self):
         shell = "coordinator-trim-x9"

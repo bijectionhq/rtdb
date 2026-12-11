@@ -16,7 +16,7 @@
       ],
       "require": {
         "a duty enrollment arms in the same submission arm as both puts (R63)": "let mutations = \\[put\\(0\\), put\\(1\\), deadline\\];[\\s\\S]*?rows::encode\\([^;]*?&enrollment\\.rows, None\\)\\?;[\\s\\S]*?guard_to_wire\\(&enrollment\\.guard\\)",
-        "a duty completion deletes both rows under the observed wake guard (R63)": "let guard = address\\.completion_guard\\(wake, since\\)[\\s\\S]*?let mutations = address\\.row_ids\\(\\)\\.map\\([\\s\\S]*?mutation::Op::Delete\\([\\s\\S]*?Ok\\(\\(guard_to_wire\\(&guard\\), mutations\\)\\)"
+        "a duty completion deletes both rows under the observed wake guard (R63)": "let guard = address\\.completion_guard\\(wake, since\\)[\\s\\S]*?let mutations = address\\.row_ids\\(\\)\\.map\\([\\s\\S]*?mutation::Op::Delete\\([\\s\\S]*?Ok\\(\\(guard_to_wire\\(&guard\\)\\?, mutations\\)\\)"
       }
     },
     {

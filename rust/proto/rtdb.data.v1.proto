@@ -1050,6 +1050,7 @@ message Mutation {
     ConfirmFences confirm_fences = 16;
     LineageStamp lineage_stamp = 17;
     EscrowTenure escrow_tenure = 19;
+    SetGlobal set_global = 20;
   }
 }
 
@@ -1150,6 +1151,25 @@ message ReservationGrant {
   uint64 lease_micros = 3;
 }
 
+message SetGlobal {
+  bytes key = 1;
+  bytes value_digest = 2;
+}
+
+message GlobalRef {
+  message Definition { Table table = 1; }
+  message Named { bytes key = 1; }
+  oneof record {
+    Definition definition = 1;
+    Named named = 2;
+  }
+}
+
+message ExpectGlobal {
+  GlobalRef record = 1;
+  uint64 generation = 2;
+}
+
 message SubmitRequest {
   bytes database_id = 1;
   // Stable across sessions. The authenticated principal scopes this key.
@@ -1187,6 +1207,7 @@ message SubmitRequest {
   // Common to both arms, judged at the ordered predecessor.
   repeated FenceClaim fence_claims = 20;
   optional bytes expected_incarnation = 21;
+  repeated ExpectGlobal expect_global = 22;
 }
 
 message PublicationTarget {
@@ -3996,6 +4017,7 @@ message Refusal {
     FenceLineageSuperseded fence_lineage_superseded = 116;
     Busy busy = 117;
     Empty fence_enrolled_cell_move = 118;
+    Empty global_changed = 119;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

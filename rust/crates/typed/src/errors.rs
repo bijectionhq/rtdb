@@ -18,3 +18,5 @@ pub const FENCE_LINEAGE_SUPERSEDED: Code = Code::new("rtdb/fence-lineage-superse
 pub const FENCE_REGISTER_BEHIND: Code = Code::new("rtdb/fence-register-behind", Kind::Busy(BusyKind::FenceRegisterBehind));
 pub const FENCE_REGISTER_REBUILT: Code = Code::new("rtdb/fence-register-rebuilt", Kind::Busy(BusyKind::FenceRegisterRebuilt));
 pub const FENCE_REGISTERS_UNAVAILABLE: Code = Code::new("rtdb/fence-registers-unavailable", Kind::Busy(BusyKind::FenceRegistersUnavailable));
+
+pub const GLOBAL_CHANGED: Code = Code::new("rtdb/global-changed", Kind::Conflict(ConflictKind::GlobalChanged));

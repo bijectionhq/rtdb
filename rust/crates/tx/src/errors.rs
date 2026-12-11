@@ -128,3 +128,5 @@ pub const WINDOW_PENDING: Code = Code::new("rtdb/window-pending", Kind::Busy(Bus
 pub const WRITE_INTENT_DIGEST: Code = Code::new("rtdb.tx/write-intent-digest", Kind::Fault(FaultKind::Internal));
 pub const WRITE_SCOPE: Code = Code::new("rtdb/write-scope", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const WRITTEN_BASIS: Code = Code::new("rtdb/written-basis", Kind::Incorrect(IncorrectKind::Invalid));
+
+pub const GLOBAL_WRITE_SCOPE: Code = Code::new("rtdb.tx/global-write-scope", Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied));

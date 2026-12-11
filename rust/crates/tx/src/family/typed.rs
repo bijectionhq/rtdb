@@ -603,6 +603,14 @@ fn guard(guard: &Guard) -> proto::TypedGuard {
             Guard::Absent { predicate: selected } => Kind::Absent(predicate(selected)),
             Guard::Witnessed { sealed } => Kind::Witnessed(sealed.clone()),
             Guard::Answer { sealed, .. } => Kind::Answer(sealed.clone()),
+            Guard::Global { record, generation } => Kind::Global(proto::ExpectedGlobal {
+                record: Some(match record {
+                    rtdb_typed::submit::GlobalRef::Definition(definition) =>
+                        proto::expected_global::Record::Definition(table(definition)),
+                    rtdb_typed::submit::GlobalRef::Named(key) => proto::expected_global::Record::Named(key.clone()),
+                }),
+                generation: Some(generation.0),
+            }),
         }),
         answer_recipe: match guard { Guard::Answer { recipe, .. } => Some(recipe.clone()), _ => None },
     }
@@ -617,6 +625,15 @@ fn guard_of(guard: proto::TypedGuard) -> Result<Guard> {
         Kind::Absent(absent) => Guard::Absent { predicate: predicate_of(Some(absent))? },
         Kind::Witnessed(sealed) => Guard::Witnessed { sealed },
         Kind::Answer(sealed) => Guard::Answer { sealed, recipe: required(guard.answer_recipe, "an answer recipe")? },
+        Kind::Global(wire) => Guard::Global {
+            record: match required(wire.record, "a global reference")? {
+                proto::expected_global::Record::Definition(table) =>
+                    rtdb_typed::submit::GlobalRef::Definition(table_name_of(Some(table))?),
+                proto::expected_global::Record::Named(key) =>
+                    rtdb_typed::submit::GlobalRef::Named(valid_global_key(key)?),
+            },
+            generation: Version(required(wire.generation, "a global generation")?),
+        },
     })
 }
 
@@ -854,6 +871,13 @@ fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction
     Ok(edit)
 }
 
+fn valid_global_key(key: Vec<u8>) -> Result<Vec<u8>> {
+    if key.is_empty() || key.len() > rtdb_typed::model::MAX_KEY_BYTES {
+        return Err(invalid("A named global needs a nonempty bounded key"));
+    }
+    Ok(key)
+}
+
 fn mutation(mutation: &Mutation) -> proto::Mutation {
     use proto::mutation::{Delete, DropTable, Kind, Put, Retract};
     let kind = match mutation {
@@ -879,6 +903,9 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
             from: from.map(instant), to: to.map(instant),
         }),
         Mutation::Add(add) => Kind::Add(bounded_add(add)),
+        Mutation::SetGlobal { key, value_digest } => Kind::SetGlobal(proto::SetGlobal {
+            key: Some(key.clone()), value_digest: Some(value_digest.to_vec()),
+        }),
         Mutation::Fence(operation) => Kind::Fence(rtdb_fold_persisted::history::encode_fence_operation(operation)),
         Mutation::RaiseGenerationFloor { protection, minimum } => Kind::RaiseGenerationFloor(proto::mutation::RaiseGenerationFloor {
             protection: Some(protection.to_vec()), minimum: Some(*minimum),
@@ -948,6 +975,10 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             to: retract.to.map(instant_of).transpose()?,
         },
         Kind::Add(add) => Mutation::Add(bounded_add_of(add)?),
+        Kind::SetGlobal(wire) => Mutation::SetGlobal {
+            key: valid_global_key(required(wire.key, "a named global key")?)?,
+            value_digest: array(required(wire.value_digest, "a named global value digest")?, "global value digest")?,
+        },
         Kind::Fence(operation) => Mutation::Fence(rtdb_fold_persisted::history::decode_fence_operation(operation)?),
         Kind::RaiseGenerationFloor(raise) => Mutation::RaiseGenerationFloor {
             protection: array(required(raise.protection, "a generation floor's protection")?, "wrapping protection")?,
@@ -1564,6 +1595,9 @@ pub(crate) fn write(write: &Write) -> proto::Write {
             versions: versions.iter().map(version_at).collect(),
             ends_visible: Some(*ends_visible),
         }),
+        Write::SetGlobal { key, value_digest } => Kind::SetGlobal(proto::SetGlobal {
+            key: Some(key.clone()), value_digest: Some(value_digest.to_vec()),
+        }),
         Write::EndExpiries { table: ended, key, expiries } => Kind::EndExpiries(EndExpiries {
             table: Some(table(ended)), key: Some(key.clone()), expiries: expiries.iter().copied().collect(),
         }),
@@ -1603,6 +1637,10 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
             units: set_of(erase.units, "an erase's units")?,
             versions: erase.versions.into_iter().map(version_at_of).collect::<Result<_>>()?,
             ends_visible: required(erase.ends_visible, "an erase's visibility flag")?,
+        },
+        Kind::SetGlobal(change) => Write::SetGlobal {
+            key: valid_global_key(required(change.key, "a named global key")?)?,
+            value_digest: array(required(change.value_digest, "a named global value digest")?, "global value digest")?,
         },
         Kind::EndExpiries(ended) => {
             // The instants travel ascending and distinct, at least one.

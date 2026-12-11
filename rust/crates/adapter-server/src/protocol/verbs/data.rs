@@ -81,6 +81,7 @@ pub(crate) fn mutations(mutations: &[proto::Mutation], budget: &mut AppendBudget
             Some(Op::RaiseFence(wire)) => { rtdb_adapter_api::typed::fences::raise(wire)?; }
             Some(Op::SealFenceRange(wire)) => { rtdb_adapter_api::typed::fences::seal(wire)?; }
             Some(Op::ConfirmFences(wire)) => { rtdb_adapter_api::typed::fences::confirm(wire)?; }
+            Some(Op::SetGlobal(wire)) => { rtdb_adapter_api::typed::global_key(&wire.key)?; }
             Some(Op::LineageStamp(wire)) => { rtdb_adapter_api::typed::fences::stamp(wire)?; }
             None => return Err(invalid_request_status("missing adapter mutation").into()),
         }
@@ -223,7 +224,7 @@ fn transaction_envelope(request: &proto::SubmitRequest, wire_bytes: usize, sourc
         Some(Condition::FitsBound(fit)) => (0, fit.additional_bounds.len().saturating_add(1)),
         None => (0, 0),
     };
-    let guard_count = request.guards.len().saturating_add(condition_guards).saturating_add(request.fence_claims.len());
+    let guard_count = request.guards.len().saturating_add(condition_guards).saturating_add(request.fence_claims.len()).saturating_add(request.expect_global.len());
     let mutation_count = request.mutations.len()
         .saturating_add(condition_mutations)
         .saturating_add(alternative.map_or(0, |alt| alt.on_false.len()));
@@ -246,6 +247,7 @@ fn transaction_envelope(request: &proto::SubmitRequest, wire_bytes: usize, sourc
         require(tables.insert(named), "adapter rows name one table once")?;
     }
     let mut budget = AppendBudget(source);
+    for expectation in &request.expect_global { budget.operation(expectation)?; }
     rtdb_adapter_api::typed::fences::claims(&request.fence_claims)?;
     if let Some(expected) = &request.expected_incarnation {
         rtdb_adapter_api::typed::fences::incarnation(expected)?;

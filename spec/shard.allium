@@ -769,3 +769,9 @@ entity CoordinatorTrim {
         dropped_decision implies participants_covered and handoff_safe
     }
 }
+
+-- R87 R94: Home ships each accepted named global as visible metadata at the Home version of its decision.
+-- Every owner's fold uses that version even when its own stream's front is lower.
+-- A restore takes the named generation at its surviving version and a fork starts with the generations from its birth cut.
+-- A root with no named generations emits no GlobalGenerations section.
+-- MOVED (timed-global, global-stamp, fold-meta, fold-subfolds, inherited-restore, replica-restore, generation-floor, placed-row-keys, shard-tenure-fences, row-deadline-head, staged-publication, r97-shard-anchor): R94 adds the visible named record while preserving the previous routing, fold ordering, and descriptor lineage.

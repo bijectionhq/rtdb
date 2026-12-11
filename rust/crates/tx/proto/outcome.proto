@@ -601,6 +601,7 @@ message TransactionMetadata {
   optional OwnerSection publication_staging_edit = 4;
   optional OwnerSection generation_floors = 5;
   optional OwnerSection fence_edits = 6;
+  optional OwnerSection set_globals = 7;
 }
 
 // A resolved transaction: its canonical request's fingerprint, receipt, metadata and effects, the ordered admission
@@ -904,6 +905,19 @@ message Predicate {
   optional Filter filter = 5;
 }
 
+message ExpectedGlobal {
+  oneof record {
+    TypedTable definition = 1;
+    bytes named = 2;
+  }
+  optional uint64 generation = 3;
+}
+
+message SetGlobal {
+  optional bytes key = 1;
+  optional bytes value_digest = 2;
+}
+
 message TypedGuard {
   message Unchanged {
     optional Predicate predicate = 1;
@@ -914,6 +928,7 @@ message TypedGuard {
     Predicate absent = 2;
     bytes witnessed = 3;
     bytes answer = 4;
+    ExpectedGlobal global = 6;
   }
   optional bytes answer_recipe = 5;
 }
@@ -1188,6 +1203,7 @@ message Mutation {
     RaiseGenerationFloor raise_generation_floor = 14;
     rtdb.fold.FenceEdits.Operation fence = 15;
     EscrowTenure escrow_tenure = 16;
+    SetGlobal set_global = 17;
   }
 }
 
@@ -1645,6 +1661,7 @@ message Write {
     Delete delete = 5;
     Erase erase = 6;
     EndExpiries end_expiries = 7;
+    SetGlobal set_global = 9;
     FoldedExpiry folded_expiry = 8;
   }
 }

@@ -3597,3 +3597,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.7.3, SHARD-v2 R59 and R4, `verification/tla/EscrowSplitR59.tla`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_r87_remote_escrow_folds_before_seating_place`; move the fold below Place or remove it.
 - shell classifications: MOVED — shard-seat and shard-remote-run bind the same seating and journal laws through the borrowed giver writer. LOST — none.
+
+## R87 step 7 named global expectations
+
+- status: todo
+- files: `rust/crates/typed/src/judge.rs`, `rust/crates/tx/src/transact/{adapter_resolve,entry}.rs`, `rust/crates/fold-persisted/src/history/{global_generations,fork_child,restore}.rs`.
+- obligation: An owner accepts an expectation only when the generation from its ordered prefix matches. Home publishes only the selected branch's named mutations, and V6′ prevents a grant from overtaking them. Preserve the prior transaction descriptor IDs when no named mutation is recorded. Restore and fork take the named generation at their selected versions.
+- maps-to: R87 §7 and §2.12 R94, SHARD-v2 A13 and V6′, `verification/tla/GlobalExpectR94.tla`, transaction and shard Allium specifications.
+- mutation-controls: Bypass the expectation, grant ahead of a shipped global, stamp a local version, omit a named write, or write an empty snapshot.
+- shell classifications: MOVED — timed-global, global-stamp, fold-meta, fold-subfolds, inherited-restore, replica-restore, generation-floor, placed-row-keys, shard-tenure-fences, row-deadline-head, staged-publication and r97-shard-anchor. LOST — none.

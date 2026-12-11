@@ -128,7 +128,7 @@ pub(super) fn read_keys(
                 keys.extend(change_keys(predicate, after));
                 keys.insert(ReadKey::BatchTime { pos: *since });
             }
-            adapter::Guard::Witnessed { .. } | adapter::Guard::Answer { .. } => {}
+            adapter::Guard::Witnessed { .. } | adapter::Guard::Answer { .. } | adapter::Guard::Global { .. } => {}
         }
     }
 }
@@ -211,6 +211,7 @@ fn head(view: &View<'_>) -> Head {
 struct ViewPredecessor<'view, 'reads> {
     view: &'view View<'reads>,
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
+    global_through: Version,
     family_erasures: std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>,
     head: Head,
     key: Vec<u8>,
@@ -264,6 +265,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         let mut predecessor = Self {
             view,
             generation_floors: view.meta().generation_floors().clone(),
+            global_through: head.cut.through,
             family_erasures: view.head.snapshot().lineage_erasures().clone(),
             head, key, publication_manifest: request.publication_manifest, receipt,
             definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
@@ -363,7 +365,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                         predecessor.changes.insert((predicate.clone(), since), changes);
                     }
                 }
-                adapter::Guard::Witnessed { .. } | adapter::Guard::Answer { .. } => unreachable!("sealed guards handled above"),
+                adapter::Guard::Witnessed { .. } | adapter::Guard::Answer { .. } | adapter::Guard::Global { .. } => unreachable!("sealed guards handled above"),
             }
         }
         for (table, id) in ids {
@@ -523,6 +525,16 @@ impl super::TransactState {
 }
 
 impl Predecessor for ViewPredecessor<'_, '_> {
+    fn global_generation(&self, record: &rtdb_typed::submit::GlobalRef) -> Option<Version> {
+        use rtdb_typed::submit::GlobalRef;
+        let meta = self.view.meta();
+        match record {
+            GlobalRef::Definition(table) => meta.definition_generation(&table.table_ref(), self.global_through),
+            GlobalRef::Named(key) => meta.named_generation(key, self.global_through),
+        }
+    }
+
+
     fn escrow_incarnation(&self) -> Option<[u8; 32]> {
         let mut bytes = [0; 32];
         bytes[..24].copy_from_slice(&self.view.meta().fence_incarnation().bytes());
@@ -1319,6 +1331,9 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         ));
     }
     let visibility = &adapter.visibility;
+    if submit.sets_global() && *visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted {
+        return Err(Anomaly::from_code(crate::errors::GLOBAL_WRITE_SCOPE, "Setting a named global requires unrestricted database authority"));
+    }
     if submit.explicitly_raises_generation_floor() && *visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted {
         let kind = rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
         return Err(Anomaly::from_code(kind.code(), "Raising a generation floor requires unrestricted database authority"));
@@ -1332,6 +1347,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     };
     let assigned = assign(head(view).time.map(|time| time.0)).ok();
     let mut predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, assigned, typed_places, answer_replays)?;
+    predecessor.global_through = Version(position.saturating_sub(1));
     let fingerprint = |submit: &adapter::Submit| crate::adapter::submission_fingerprint(submit, adapter.publication_manifest, adapter.publication_intent)
         .map(|digest| crate::adapter::bind_fence_fingerprint(digest, &adapter.fences));
     // A batch whose bounds need rows the judge has not read re-plans at the same view (SHARD-v2 R59): the block, then the parent,
@@ -1441,6 +1457,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
                 &crate::typed::placer::Locator::new(view.head, typed_places), rtdb_format::log_record::shard::ShardId::HOME,
             )?;
             let selected = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
+            decided.metadata.set_globals(writes);
             decided.metadata.set_generation_floors(rtdb_typed::generation_floor::GenerationFloors::of_arm(selected));
             if let Some(edits) = fence_edits {
                 decided.metadata = decided.metadata.with_fence_edits(edits);
@@ -1635,6 +1652,7 @@ pub(super) fn lower(
                 });
                 entries(&mut ops, index::removal_entries(table, key, position, true, units), Some(*permit), is_placed, None)?;
             }
+            adapter::Write::SetGlobal { .. } => {}
             adapter::Write::EndExpiries { table, key, expiries } => {
                 let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
                 entries(&mut ops, index::expiry_ends(table, key, expiries), None, is_placed, None)?;
@@ -1731,7 +1749,7 @@ fn index_schema(placed: bool) -> StructFields<LogicalType> {
 pub(super) fn check_record(tx: &ResolvedTransact, head: Cut, meta: &rtdb_fold_persisted::history::DbHead) -> Result<()> {
     let Some(frame_bytes) = &tx.adapter_frame else {
         return if tx.receipt.adapter.is_some() || tx.metadata.staging().is_some() || tx.metadata.generation_floors().is_some()
-            || tx.metadata.fence_edits().is_some() { Err(invalid_record()) } else { Ok(()) };
+            || tx.metadata.fence_edits().is_some() || tx.metadata.sets_globals() { Err(invalid_record()) } else { Ok(()) };
     };
     let request = tx.request.as_ref().ok_or_else(invalid_record)?.decode().map_err(|_| invalid_record())?;
     let (principal, submit) = request.adapter_submit().ok_or_else(invalid_record)?;
@@ -1908,6 +1926,17 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut, meta: &rtdb_fold_pe
             if adds.next().is_some() || erased.next().is_some() || deadlines.next().is_some() {
                 return Err(invalid_record());
             }
+            let declared: BTreeMap<_, _> = ops.iter().filter_map(|op| match op {
+                adapter::Mutation::SetGlobal { key, value_digest } => Some((key.clone(), *value_digest)),
+                _ => None,
+            }).collect();
+            let mut applied_globals = super::Metadata::default();
+            applied_globals.set_globals(writes);
+            if applied_globals.globals() != tx.metadata.globals()
+                || applied_globals.globals().map(|changes| &changes.0) != (!declared.is_empty()).then_some(&declared)
+            {
+                return Err(invalid_record());
+            }
             // Each cancelled deadline's row is one the frame's writes remove: deleted, its visible version erased, or its
             // table dropped.
             let removes = |table: &TableRef, key: &[u8]| writes.iter().any(|write| match write {
@@ -1916,7 +1945,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut, meta: &rtdb_fold_pe
                     removed.table_ref() == *table && row.as_slice() == key,
                 adapter::Write::Drop(dropped) => dropped.table_ref() == *table,
                 adapter::Write::Erase { ends_visible: false, .. } | adapter::Write::Put { .. }
-                | adapter::Write::Define { .. } | adapter::Write::EndExpiries { .. } | adapter::Write::FoldExpired { .. } => false,
+                | adapter::Write::Define { .. } | adapter::Write::EndExpiries { .. } | adapter::Write::FoldExpired { .. } | adapter::Write::SetGlobal { .. } => false,
             });
             if !cancelled.iter().all(|ended| removes(&ended.address.key.table, &ended.address.key.bytes)) {
                 return Err(invalid_record());

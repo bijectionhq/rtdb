@@ -5,7 +5,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
     proto,
-    schemas::{BEFORE_R97_TX_BATCH_ID, TX_BATCH_ID, TX_BATCH_NAME},
+    schemas::{BEFORE_R94_TX_BATCH_ID, BEFORE_R97_TX_BATCH_ID, TX_BATCH_ID, TX_BATCH_NAME},
 };
 
 // The signed batch descriptor includes outcome.proto, even for requests that use none of its publication fields.
@@ -41,6 +41,7 @@ pub struct TxBatch {
 
 impl TxBatch {
     pub const BASE_ID: SchemaId = BEFORE_R97_TX_BATCH_ID;
+    pub const R97_ID: SchemaId = BEFORE_R94_TX_BATCH_ID;
 }
 
 impl Schema for TxBatch {
@@ -48,6 +49,7 @@ impl Schema for TxBatch {
     const ID: SchemaId = TX_BATCH_ID;
     const ANCESTORS: &'static [Ancestor<Self>] = &[
         Ancestor { id: Self::BASE_ID, decode_and_upgrade: Self::try_decode },
+        Ancestor { id: Self::R97_ID, decode_and_upgrade: Self::try_decode },
         Ancestor { id: BEFORE_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode },
         Ancestor { id: WITH_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode },
         Ancestor { id: WITH_ESCROWED_BOUND, decode_and_upgrade: Self::try_decode },

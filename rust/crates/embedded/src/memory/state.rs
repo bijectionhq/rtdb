@@ -81,9 +81,10 @@ impl State {
             match write {
                 Write::Define { def, lineage, visibility, uncovered_fields } => {
                     let table = self.tables.entry(def.table.clone()).or_insert_with(|| Table {
-                        def: Defined::fresh(def.clone()), visibility: None, generation: at, rows: BTreeMap::new(), unit_keys: BTreeSet::new(),
+                        def: Defined::fresh(def.clone()), defined_at: Version(at), visibility: None, generation: at, rows: BTreeMap::new(), unit_keys: BTreeSet::new(),
                     });
                     let previous = maintained_keys(&table.def, table.generation, time).map(|(_, _, _, key)| key).collect::<BTreeSet<_>>();
+                    table.defined_at = Version(at);
                     table.def = lineage.defined(def.clone(), at, uncovered_fields.clone());
                     if let Some(visibility) = visibility { table.visibility = Some(visibility.clone()); }
                     let missing = index_targets(&table.def, table.generation, time).filter(|target| !previous.contains(&target.key)).collect::<Vec<_>>();
@@ -163,6 +164,7 @@ impl State {
                     }
                     closed.extend(units.iter().map(|unit| UnitDigest::of(unit)));
                 }
+                Write::SetGlobal { key, .. } => { self.named_globals.insert(key.clone(), Version(at)); }
                 Write::EndExpiries { table, key, expiries } => {
                     for &expires in expiries {
                         self.expiries.remove(&(expires, table.clone(), key.clone()));

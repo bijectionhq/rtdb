@@ -178,13 +178,20 @@ pub enum Guard {
     Witnessed { sealed: Vec<u8> },
     /// An authenticated earlier answer, compared only when its dependency may have changed.
     Answer { sealed: Vec<u8>, recipe: Vec<u8> },
+    Global { record: GlobalRef, generation: Version },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub enum GlobalRef {
+    Definition(TableName),
+    Named(Vec<u8>),
 }
 
 impl Guard {
     pub fn predicate(&self) -> Option<&Predicate> {
         match self {
             Self::Unchanged { predicate, .. } | Self::Absent { predicate } => Some(predicate),
-            Self::Witnessed { .. } | Self::Answer { .. } => None,
+            Self::Witnessed { .. } | Self::Answer { .. } | Self::Global { .. } => None,
         }
     }
 
@@ -193,7 +200,7 @@ impl Guard {
             Self::Unchanged { predicate, .. } | Self::Absent { predicate } => {
                 if let Some(resolved) = predicate.literal_union() { *predicate = resolved; }
             }
-            Self::Witnessed { .. } | Self::Answer { .. } => {}
+            Self::Witnessed { .. } | Self::Answer { .. } | Self::Global { .. } => {}
         }
     }
 
@@ -376,6 +383,7 @@ pub enum Mutation {
     /// Authorizes expiry summaries over the named uncovered fields at table creation.
     DefineWithCoverage { def: TableDef, visibility: Option<rtdb_value::labels::Visibility>, uncovered_fields: BTreeSet<String> },
     Fence(crate::fence::FenceWrite),
+    SetGlobal { key: Vec<u8>, value_digest: Digest },
 }
 
 /// An exact ordered-index tuple at one logical place, judged at commit.
@@ -624,7 +632,7 @@ pub fn row_addresses<'a>(
             Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)
             | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) | Mutation::RaiseGenerationFloor { .. }
-            | Mutation::Fence(_) => {}
+            | Mutation::Fence(_) | Mutation::SetGlobal { .. } => {}
         }
     }
     rows
@@ -758,7 +766,7 @@ impl Submit {
                 Mutation::RequireUnique(condition) => { tables.insert(condition.table.clone()); }
                 Mutation::MoveBounds(_) => tables.extend([crate::bound::bounds_table().table, crate::bound::bound_blocks_table().table]),
                 Mutation::ExternalEscrow(movement) => tables.extend([movement.bound.table.clone(), crate::bound::bounds_table().table]),
-                Mutation::Add(_) | Mutation::Erase(_) | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) => {}
+                Mutation::Add(_) | Mutation::Erase(_) | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } => {}
             }
         }
         tables
@@ -778,6 +786,10 @@ impl Submit {
     /// Whether a branch explicitly raises a wrapping protection's floor.
     pub fn explicitly_raises_generation_floor(&self) -> bool {
         self.all_ops().any(|op| matches!(op, Mutation::RaiseGenerationFloor { .. }))
+    }
+
+    pub fn sets_global(&self) -> bool {
+        self.all_ops().any(|op| matches!(op, Mutation::SetGlobal { .. }))
     }
 
     pub fn has_fence_writes(&self) -> bool {
@@ -826,7 +838,7 @@ impl Submit {
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
-            | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) => None,
+            | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
             .collect()
     }
@@ -946,6 +958,8 @@ impl From<Branch> for SubmitSite {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Refusal {
     OutsideWindow(WindowSide),
+    #[serde(skip)]
+    GlobalChanged,
     NotAfterPredecessor { predecessor: Timestamp },
     LeadsTooFar,
     ClockExhausted,
@@ -1221,6 +1235,7 @@ pub enum ChangeError {
 pub trait Predecessor: crate::erase::ErasedUnits {
     fn head(&self) -> Head;
     fn escrow_incarnation(&self) -> Option<Digest> { None }
+    fn global_generation(&self, _record: &GlobalRef) -> Option<Version> { None }
     fn generation_floor(&self, protection: &[u8; 32]) -> crate::generation_floor::GenerationFloor;
     fn label_column(&self, table: &TableName) -> Option<&str>;
     fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal>;
@@ -1398,6 +1413,7 @@ pub enum Write {
     /// was. `units` are the erased units the row carried, whose unit index entries the erase ends. `ends_visible` is
     /// whether one of `versions` is the row's version visible at the batch's time, so that the row reads as absent then.
     Erase { table: TableName, key: Vec<u8>, permit: [u8; 32], units: BTreeSet<Vec<u8>>, versions: Vec<VersionAt>, ends_visible: bool },
+    SetGlobal { key: Vec<u8>, value_digest: Digest },
 }
 
 /// The valid-time interval the delete covers at the delete's system time.
@@ -1425,7 +1441,7 @@ impl Write {
         match self {
             Self::Put { table, row } => Some((table, row.key())),
             Self::Delete { table, key, .. } | Self::Erase { table, key, .. } => Some((table, key.clone())),
-            Self::Define { .. } | Self::Drop(_) | Self::EndExpiries { .. } | Self::FoldExpired { .. } => None,
+            Self::Define { .. } | Self::Drop(_) | Self::EndExpiries { .. } | Self::FoldExpired { .. } | Self::SetGlobal { .. } => None,
         }
     }
 }

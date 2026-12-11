@@ -15,7 +15,7 @@
       "require": {
         "live owner folds the global fence edits at home's version (R84 F3)": "self\\.pipeline\\.fold_global\\(tx\\.metadata\\(\\), global\\.version\\.0, tx\\.receipt\\(\\)\\.system_time\\)\\?;",
         "the live writer consumes shipped globals before deciding at a grant (SHARD-v2 Section 5, R84 F3)": "async fn decide_granted\\([\\s\\S]*?self\\.take_granted\\(&granted\\)\\.await\\?;[\\s\\S]*?pipeline\\.decide_kernel",
-        "tenure fence mutations route only to home (R84 Section 3.1)": "fn home_only\\([^\\n]*\\n[^\\n]*\\n\\s*\\|\\| request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_, submit\\)\\| submit\\.has_fence_writes\\(\\)\\)",
+        "tenure fence mutations route only to home (R84 Section 3.1)": "fn home_only\\([^\\n]*\\n[^\\n]*\\n\\s*\\|\\| request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_, submit\\)\\| submit\\.has_fence_writes\\(\\) \\|\\| submit\\.sets_global\\(\\)\\)",
         "live owner folds the enrollment control at home's version (R84 Appendix F G1)": "<rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME\\s*\\| <rtdb_fold_persisted::history::CarriesFolded as Schema>::NAME => \\{\\s*self\\.pipeline\\.fold_control\\(\\|owner\\| owner\\.fold_control\\(section, global\\.version\\.0\\)\\)\\?;",
         "the lineage approval travels on the frame to home (R84 Appendix F S1)": "frame\\.fence_read = request\\.fence_read_count\\(\\);\\s*frames\\.push\\(frame\\);"
       }

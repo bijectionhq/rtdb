@@ -102,6 +102,7 @@ impl DbHead {
         let index = next.index_mut();
         index.lineage.restore(restore)?;
         index.definitions.restore(position, head.basis);
+        index.global_generations.rewind(rtdb_value::coord::Version(position));
         index.text_epochs.rewind(rtdb_value::coord::Version(position))?;
         index.total_clearance = Default::default();
         index.row_addresses.rewind(rtdb_value::coord::Version(position));
@@ -138,6 +139,7 @@ impl DbHead {
         let changed = rtdb_value::coord::Cut::new(self.index.cut.basis.database_id(), restore.at);
         let index = restored.index_mut();
         index.definitions.restore_replica(restore.position, changed);
+        index.global_generations.rewind(rtdb_value::coord::Version(restore.position));
         index.text_epochs.rewind(rtdb_value::coord::Version(restore.position))?;
         index.total_clearance = Default::default();
         index.row_addresses.rewind(rtdb_value::coord::Version(restore.position));

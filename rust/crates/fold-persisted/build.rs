@@ -53,6 +53,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("STAGING_ROOT", "staging.proto", "StagingRoot"),
         ("STAGING_ROOT_EDIT", "staging.proto", "StagingRootEdit"),
         ("TEXT_SAMPLE_PUBLISHED", "text_sample.proto", "TextSamplePublished"),
+        ("GLOBAL_GENERATIONS", "global_generations.proto", "GlobalGenerations"),
+        ("SET_GLOBALS", "global_generations.proto", "SetGlobals"),
         ("GENERATION_FLOORS", "generation_floors.proto", "GenerationFloors"),
         ("FENCE_FLOORS", "fence_floors.proto", "FenceFloors"),
         ("FENCE_EDITS", "fence_edits.proto", "FenceEdits"),
@@ -62,7 +64,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("VERSIONED_CARRIES", "kept_versions.proto", "VersionedCarries"),
         ("CARRIES_FOLDED", "carries_folded.proto", "CarriesFolded"),
     ];
-    let paths = ["retention.proto", "erasure.proto", "census.proto", "publication.proto", "catalog.proto", "rows.proto", "registers.proto", "placement.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "purge.proto", "kept_versions.proto", "carries_folded.proto", "generation_floors.proto", "fence_floors.proto", "fence_edits.proto", "fences_enrolled.proto"]
+    let paths = ["retention.proto", "erasure.proto", "census.proto", "publication.proto", "catalog.proto", "rows.proto", "registers.proto", "placement.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "purge.proto", "kept_versions.proto", "carries_folded.proto", "generation_floors.proto", "global_generations.proto", "fence_floors.proto", "fence_edits.proto", "fences_enrolled.proto"]
         .map(|file| PathBuf::from("proto").join(file));
     let descriptors = config.load_fds(&paths, &["proto", "../tx/proto", "../format/proto"])?;
     let mut schemas = String::new();
@@ -104,7 +106,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             writeln!(schemas, "pub const UNCORRECTED_TEXT_SAMPLE_PUBLISHED_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
         }
         if matches!(symbol, "TX_BATCH" | "SHARD_PLACEMENT_SNAPSHOT") {
-            let previous = before_r97_anchors(&canonical, symbol)?;
+            let before_r94 = if symbol == "TX_BATCH" {
+                let previous = before_r94_globals(&canonical)?;
+                let id: [u8; 32] = Sha256::digest(previous.encode_to_vec()).into();
+                writeln!(schemas, "pub const BEFORE_R94_TX_BATCH_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+                previous
+            } else {
+                canonical.clone()
+            };
+            let previous = before_r97_anchors(&before_r94, symbol)?;
             let id: [u8; 32] = Sha256::digest(previous.encode_to_vec()).into();
             writeln!(schemas, "pub const BEFORE_R97_{symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
         }
@@ -168,6 +178,27 @@ fn remove_address_field(file: &mut FileDescriptorProto, number: i32, name: &str)
     }
     addresses.field.pop();
     Ok(())
+}
+
+fn before_r94_globals(canonical: &FileDescriptorSet) -> Result<FileDescriptorSet, &'static str> {
+    let mut previous = canonical.clone();
+    let tx = previous.file.iter_mut().find(|file| file.name() == "outcome.proto")
+        .ok_or("the outcome descriptor is absent")?;
+    tx.message_type.retain(|ty| !matches!(ty.name(), "ExpectedGlobal" | "SetGlobal"));
+    for (name, field) in [("TypedGuard", "global"), ("Mutation", "set_global"), ("TransactionMetadata", "set_globals"), ("Write", "set_global")] {
+        let ty = tx.message_type.iter_mut().find(|ty| ty.name() == name).ok_or("an R94 envelope is absent")?;
+        let index = ty.field.iter().position(|candidate| candidate.name() == field).ok_or("an R94 field is absent")?;
+        if let Some(oneof) = ty.field[index].oneof_index
+            && ty.oneof_decl[oneof as usize].name() == format!("_{field}")
+        {
+            if Some(oneof as usize) != ty.oneof_decl.len().checked_sub(1) {
+                return Err("an R94 optional field must have the last synthetic oneof");
+            }
+            ty.oneof_decl.pop();
+        }
+        ty.field.remove(index);
+    }
+    Ok(previous)
 }
 
 fn before_r97_anchors(canonical: &FileDescriptorSet, symbol: &str) -> Result<FileDescriptorSet, &'static str> {

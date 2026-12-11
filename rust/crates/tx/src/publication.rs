@@ -149,7 +149,7 @@ impl Part {
         mut guards: Vec<Guard>, primary: Vec<Mutation>, mut condition: Option<Condition>, on_false: Vec<Mutation>,
     ) -> Result<Self, PartError> {
         let mutations = primary.iter().chain(&on_false);
-        if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_))) {
+        if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. })) {
             return Err(PartError::WriterControl);
         }
         for guard in &mut guards { guard.resolve_literal_union(); }

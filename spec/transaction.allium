@@ -923,3 +923,9 @@ rule RefuseIncompatibleDefinition {
 -- The enrollment receipt names the inclusive start version for matching changes, including changes in the enrollment commit.
 -- The owner applies the selected branch's enrollments and withdrawals before matching its resolved row changes.
 -- The cursor's event and consumed version settle with the handler's guarded writes.
+
+-- R87 R94: an optional common guard names a definition version or a named global's Home generation.
+-- The deciding writer resolves the guard at the ordered predecessor of its own decision.
+-- A stale or absent generation refuses GlobalChanged before staging a record.
+-- A selected SetGlobal on Home installs the decision version as the key's generation.
+-- A refused or unselected SetGlobal installs no generation.

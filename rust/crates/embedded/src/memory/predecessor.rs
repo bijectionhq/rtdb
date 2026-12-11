@@ -119,6 +119,15 @@ impl ErasedUnits for PredecessorView<'_> {
 }
 
 impl Predecessor for PredecessorView<'_> {
+    fn global_generation(&self, record: &rtdb_typed::submit::GlobalRef) -> Option<Version> {
+        use rtdb_typed::submit::GlobalRef;
+        match record {
+            GlobalRef::Definition(table) => self.db.state.tables.get(table).map(|table| table.defined_at),
+            GlobalRef::Named(key) => self.db.state.named_globals.get(key).copied(),
+        }
+    }
+
+
     fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor {
         self.db.state.generation_floors.get(protection)
             .including_purge(self.family.purged_generation(DatabaseId(self.db.id), protection))

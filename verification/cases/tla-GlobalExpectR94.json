@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/GlobalExpectR94.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-global-expect-r94",
+      "config": "verification/tla/GlobalExpectR94.cfg"
+    },
+    {
+      "name": "tlc-global-expect-r94-grantpastglobal",
+      "config": "verification/tla/GlobalExpectR94GrantPastGlobal.cfg",
+      "violation": "R94"
+    },
+    {
+      "name": "tlc-global-expect-r94-ignoreexpectation",
+      "config": "verification/tla/GlobalExpectR94IgnoreExpectation.cfg",
+      "violation": "R94"
+    }
+  ]
+}

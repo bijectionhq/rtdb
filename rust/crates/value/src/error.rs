@@ -296,6 +296,7 @@ pub enum ConflictKind {
     FencesUnconfirmed,
     IncarnationChanged,
     FenceLineageSuperseded,
+    GlobalChanged,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -535,7 +536,8 @@ impl Kind {
                 | ConflictKind::FenceValueChanged
                 | ConflictKind::FencesUnconfirmed
                 | ConflictKind::IncarnationChanged
-                | ConflictKind::FenceLineageSuperseded,
+                | ConflictKind::FenceLineageSuperseded
+                | ConflictKind::GlobalChanged,
             ) => Retry::Never,
             Self::Busy(BusyKind::Overloaded(_)) => Retry::Now,
             Self::Busy(
@@ -709,6 +711,7 @@ impl Kind {
             Self::Conflict(ConflictKind::ShardStale) => "rtdb.error/conflict-shard-stale",
             Self::Conflict(ConflictKind::ShardLate) => "rtdb.error/conflict-shard-late",
             Self::Conflict(ConflictKind::ShardAnchorElsewhere) => "rtdb.error/conflict-shard-anchor-elsewhere",
+            Self::Conflict(ConflictKind::GlobalChanged) => "rtdb/global-changed",
             Self::Conflict(ConflictKind::ShardMoved) => "rtdb.error/conflict-shard-moved",
             Self::Busy(BusyKind::Busy) => "rtdb.error/busy",
             Self::Busy(BusyKind::ResourceExhausted) => "rtdb.error/busy-resource-exhausted",

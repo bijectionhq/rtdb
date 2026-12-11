@@ -30,7 +30,7 @@ pub fn enroll(address: &DutyAddress, payload: Vec<u8>, units: BTreeSet<Vec<u8>>,
     })) };
     let mutations = [put(0), put(1), deadline];
     let arrow_ipc = rows::encode(&duty::definition(address.table().clone()), &enrollment.rows, None)?;
-    Ok(Enrollment { guard: guard_to_wire(&enrollment.guard), rows: proto::TableRows { table, arrow_ipc }, mutations })
+    Ok(Enrollment { guard: guard_to_wire(&enrollment.guard)?, rows: proto::TableRows { table, arrow_ipc }, mutations })
 }
 
 /// Decode the address of an already admitted fired event. The event's `scope` supplies the custody database.
@@ -50,5 +50,5 @@ pub fn complete(address: &DutyAddress, wake: &Row, since: u64) -> Result<(proto:
             table: Some(table_to_wire(address.table())), id: Bytes::from(id), place: Bytes::copy_from_slice(address.place()),
         })),
     });
-    Ok((guard_to_wire(&guard), mutations))
+    Ok((guard_to_wire(&guard)?, mutations))
 }

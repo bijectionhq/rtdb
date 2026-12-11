@@ -47,6 +47,7 @@ pub enum RefusalKind {
     FencesUnconfirmed,
     FencesUnenrolled,
     IncarnationChanged,
+    GlobalChanged,
     Reaction,
     At,
 }
@@ -94,6 +95,7 @@ impl From<&Refusal> for RefusalKind {
                 rtdb_typed::fence::FenceRefusal::FencesUnconfirmed { .. } => Self::FencesUnconfirmed,
                 rtdb_typed::fence::FenceRefusal::FencesUnenrolled { .. } => Self::FencesUnenrolled,
             },
+            Refusal::GlobalChanged => Self::GlobalChanged,
             Refusal::IncarnationChanged => Self::IncarnationChanged,
             Refusal::At { .. } => Self::At,
         }

@@ -152,6 +152,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Conflict(ConflictKind::ShardStale) => ErrorKind::ConflictShardStale,
         Kind::Conflict(ConflictKind::ShardLate) => ErrorKind::ConflictShardLate,
         Kind::Conflict(ConflictKind::ShardAnchorElsewhere) => ErrorKind::ConflictShardAnchorElsewhere,
+        Kind::Conflict(ConflictKind::GlobalChanged) => ErrorKind::ConflictGlobalChanged,
         Kind::Conflict(ConflictKind::ShardMoved) => ErrorKind::ConflictShardMoved,
         Kind::Busy(BusyKind::FlushPressure) => ErrorKind::BusyFlushPressure,
         Kind::Busy(BusyKind::LogFull) => ErrorKind::BusyLogFull,
@@ -511,6 +512,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::ConflictShardStale => Kind::Conflict(ConflictKind::ShardStale),
         ErrorKind::ConflictShardLate => Kind::Conflict(ConflictKind::ShardLate),
         ErrorKind::ConflictShardAnchorElsewhere => Kind::Conflict(ConflictKind::ShardAnchorElsewhere),
+        ErrorKind::ConflictGlobalChanged => Kind::Conflict(ConflictKind::GlobalChanged),
         ErrorKind::ConflictShardMoved => Kind::Conflict(ConflictKind::ShardMoved),
         ErrorKind::RouteGone => Kind::Route(NativeRoute::Gone),
         // A Moved kind without its pool is malformed, read like an unknown kind.
@@ -783,6 +785,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::ShardStale), ErrorKind::ConflictShardStale),
             (Kind::Conflict(ConflictKind::ShardLate), ErrorKind::ConflictShardLate),
             (Kind::Conflict(ConflictKind::ShardAnchorElsewhere), ErrorKind::ConflictShardAnchorElsewhere),
+            (Kind::Conflict(ConflictKind::GlobalChanged), ErrorKind::ConflictGlobalChanged),
             (Kind::Conflict(ConflictKind::ShardMoved), ErrorKind::ConflictShardMoved),
             (Kind::Forbidden(ForbiddenKind::NotOwner), ErrorKind::ForbiddenNotOwner),
             (Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized), ErrorKind::ForbiddenGrantRootRotationNotAuthorized),

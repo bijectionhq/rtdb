@@ -133,6 +133,7 @@ struct HeldAnswer {
 #[derive(Clone, Default)]
 struct State {
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
+    named_globals: BTreeMap<Vec<u8>, Version>,
     time: Option<Timestamp>,
     incarnation: u64,
     tables: BTreeMap<TableName, Table>,
@@ -157,6 +158,7 @@ struct CarryBook {
 #[derive(Clone)]
 struct Table {
     def: Defined,
+    defined_at: Version,
     visibility: Option<Visibility>,
     generation: u64,
     rows: BTreeMap<Vec<u8>, Vec<Event>>,
@@ -254,13 +256,13 @@ impl MemoryDatabase {
         let held_ref = name.table_ref();
         let mut state = State::default();
         state.tables.insert(name, Table {
-            def: Defined::fresh(held), visibility: Visibility::builtin(&held_ref).cloned(),
+            def: Defined::fresh(held), defined_at: Version(0), visibility: Visibility::builtin(&held_ref).cloned(),
             generation: 0, rows: BTreeMap::new(), unit_keys: BTreeSet::new(),
         });
         // The escrowed bounds' rows (SHARD-v2 R59): the commit judge writes them, readable by no label.
         for def in [rtdb_typed::bound::bounds_table(), rtdb_typed::bound::bound_blocks_table()] {
             state.tables.insert(def.table.clone(), Table {
-                def: Defined::fresh(def), visibility: None, generation: 0, rows: BTreeMap::new(), unit_keys: BTreeSet::new(),
+                def: Defined::fresh(def), defined_at: Version(0), visibility: None, generation: 0, rows: BTreeMap::new(), unit_keys: BTreeSet::new(),
             });
         }
         let mut family = purge::Family::default();
@@ -538,6 +540,7 @@ impl MemoryDatabase {
                 if predicate.has_membership() { return Err(InvalidFootprint); }
                 Ok(Footprint::Predicate(predicate.clone()))
             }
+            Guard::Global { .. } => Err(InvalidFootprint),
             Guard::Witnessed { sealed } => {
                 let witness = self.open_witness(sealed).map_err(invalid)?;
                 witness.check_context(self.id, self.state.incarnation, scope).map_err(invalid)?;
@@ -596,7 +599,8 @@ impl MemoryDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
         turn: Option<u64>, standing: &Standing,
     ) -> Result<OrderedDecision, Refusal> {
-        if let Some(mutation) = request.all_ops().position(|op| matches!(op, Mutation::Fence(_))) {
+        if let Some(mutation) = request.all_ops().position(|op| matches!(op, Mutation::Fence(_))
+            || matches!(op, Mutation::SetGlobal { .. }) && *visibility.read_scope() != ReaderScope::Unrestricted) {
             return Err(Refusal::InvalidMutation { mutation });
         }
         if self.member.is_none() { return Err(Refusal::EvidenceUnavailable); }
@@ -1363,6 +1367,36 @@ mod tests {
 
         request.ops = vec![put(1, "body", &[0; 8])];
         assert!(matches!(db.submit(&request, [4; 32], &visibility, Timestamp(2)), Ok(Evidence::Applied { .. })));
+    }
+
+    #[test]
+    fn named_global_generation_mismatch_refuses_before_advancing_the_head() {
+        use rtdb_typed::submit::GlobalRef;
+
+        let mut database = MemoryDatabase::create([1; 16], [2; 32]);
+        let principal = [3; 32];
+        let scope = DecisionVisibility::unrestricted();
+        let key = b"installed-program".to_vec();
+        let request = |retry, expected: Option<Version>| Submit {
+            database_id: LogId::of(DatabaseId([1; 16])).bytes(),
+            retry_key: vec![retry; 16],
+            guards: expected.into_iter().map(|generation| Guard::Global {
+                record: GlobalRef::Named(key.clone()), generation,
+            }).collect(),
+            ops: vec![Mutation::SetGlobal { key: key.clone(), value_digest: [retry; 32] }],
+            alternative: None,
+            within: None,
+        };
+        let request_without_expectation = request(1, None::<Version>);
+        let first = database.submit(&request_without_expectation, principal, &scope, Timestamp(10)).unwrap();
+        let Evidence::Applied { head, .. } = first else { panic!("the named global is installed") };
+        let first_generation = head.cut.through;
+        assert!(database.submit(&request(2, Some(first_generation)), principal, &scope, Timestamp(20)).is_ok());
+        let latest = database.head;
+        assert_eq!(database.submit(&request(3, Some(first_generation)), principal, &scope, Timestamp(30)), Err(Refusal::GlobalChanged));
+        assert_eq!(database.head, latest);
+        assert!(matches!(database.submit(&request_without_expectation, principal, &scope, Timestamp(40)), Ok(Evidence::Applied { .. })));
+        assert_eq!(database.head, latest);
     }
 
     #[test]

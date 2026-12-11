@@ -147,6 +147,7 @@ impl ReadTokens {
             return Err(ReservationConflictToken::invalid());
         }
         let footprint = match guard {
+            Guard::Global { .. } => return Err(ReservationConflictToken::invalid()),
             Guard::Absent { predicate } | Guard::Unchanged { predicate, .. } => {
                 let resolved = predicate.literal_union();
                 let predicate = resolved.as_ref().unwrap_or(predicate);

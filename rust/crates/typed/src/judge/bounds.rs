@@ -320,7 +320,7 @@ impl<'a> Changes<'a> {
                 }
                 return;
             }
-            Write::EndExpiries { .. } | Write::FoldExpired { .. } => return,
+            Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } => return,
         };
         let changed = self.0.entry((table.clone(), key)).or_insert_with(|| RowChange { erase_only, ..RowChange::default() });
         changed.erase_only &= erase_only;
@@ -690,7 +690,7 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
     let defined: BTreeSet<&TableName> = writes.iter().filter_map(|write| match write {
         Write::Define { def, .. } => Some(&def.table),
         Write::Drop(table) => Some(table),
-        Write::Put { .. } | Write::Delete { .. } | Write::Erase { .. } | Write::EndExpiries { .. } | Write::FoldExpired { .. } => None,
+        Write::Put { .. } | Write::Delete { .. } | Write::Erase { .. } | Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } => None,
     }).collect();
     let mut deletes = Vec::new();
     for table in defined {
