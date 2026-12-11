@@ -812,5 +812,6 @@ rule RefuseIncompatibleDefinition {
 
 
 -- R73: Data Submit carries enrollment, withdrawal and a guarded cursor advance as selected-branch reaction edits.
--- The enrollment receipt names the baseline version for future matching commits.
+-- The enrollment receipt names the inclusive start version for matching changes, including changes in the enrollment commit.
+-- The owner applies the selected branch's enrollments and withdrawals before matching its resolved row changes.
 -- The cursor's event and consumed version settle with the handler's guarded writes.

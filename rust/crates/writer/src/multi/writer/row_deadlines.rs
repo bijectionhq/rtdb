@@ -56,8 +56,7 @@ impl DeadlineEdits {
         };
         let mut application = Self::of_transaction(&tx)?;
         if let Some(owner) = reactions {
-            let mut decision = owner.interests.decide(&tx, &owner.head)?;
-            if write.reaction_edits { owner.reaction_edits(&tx, &mut decision)?; }
+            let decision = owner.decide(&tx, write.reaction_edits)?;
             application = Self::with_reactions(application, decision);
         } else if write.reaction_edits {
             return Err(timer_unavailable());
@@ -273,6 +272,31 @@ impl Authority {
 }
 
 impl OwnerReactions {
+    fn decide(&self, tx: &rtdb_tx::transact::ResolvedTransact, edits: bool) -> Result<ReactionDecision> {
+        let mut decision = ReactionDecision::new(tx.receipt().basis.version());
+        if edits { self.reaction_edits(tx, &mut decision)?; }
+        let updated;
+        let interests = if decision.enrollments.is_empty() {
+            &self.interests
+        } else {
+            updated = self.interests_after(&decision.enrollments)?;
+            &updated
+        };
+        interests.observe(tx, &self.head, &mut decision)?;
+        Ok(decision)
+    }
+
+    fn interests_after(&self, edits: &[EnrollmentEdit]) -> Result<ReactionInterests> {
+        let mut interests: BTreeMap<_, _> = self.enrollments.iter().map(|(id, entry)| (*id, &entry.interest)).collect();
+        for edit in edits {
+            match edit {
+                EnrollmentEdit::Enroll { interest, .. } => { interests.insert(interest.id, interest); }
+                EnrollmentEdit::Withdraw { id, .. } => { interests.remove(id); }
+            }
+        }
+        ReactionInterests::from_enrollments(interests.into_values().cloned())
+    }
+
     fn reaction_edits(&self, tx: &rtdb_tx::transact::ResolvedTransact, decision: &mut ReactionDecision) -> Result<()> {
         let Some(frame) = tx.adapter_frame().map(SubmitFrame::decode).transpose()? else { return Ok(()); };
         let BatchOutcome::Writes { branch, .. } = frame.outcome() else { return Ok(()); };
@@ -299,7 +323,6 @@ impl OwnerReactions {
                     if advances.contains(id) || !registry_edits.insert(*id) {
                         return Err(reaction_edit_refused("The submission edits the same reaction enrollment twice"));
                     }
-                    decision.slots.retain(|address, _| ReactionAddress::parts(&address.row().row_key).is_some_and(|(_, enrolled)| enrolled != *id));
                     decision.enrollments.push(EnrollmentEdit::Withdraw { principal: *principal, id: *id });
                 }
                 ReactionMutation::Advance { interest, place, event, through } => {

@@ -408,7 +408,8 @@ At one owner, the append authority opens the bounded enrollment view for a write
 Each transaction's resolved effects enter the matcher while the authority is preparing the exact append.
 Retry answers never reach that path.
 Reaction edits belong to the successful branch of an ordered transaction under the authenticated principal.
-An enrollment starts at its applied version and observes later matching commits.
+The owner applies the selected enrollments and withdrawals to its matching view before considering that frame's resolved row effects.
+An enrollment observes changes at its applied version and later matching commits.
 A withdrawal ends its pending or armed slots and returns its stock in the same root.
 A cursor advance names its member and pending event id and settles alongside the handler's guarded writes.
 A stale event refuses the append before any of those writes can land.

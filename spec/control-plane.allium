@@ -1267,15 +1267,26 @@ value ReactionSelection {
     -- A hash range constrains the changed typed storage keys at each selected place.
     -- The owner groups its own effects by table and logical place, then sweeps the touched hashes and enrolled range starts in order.
     -- Each matched interest and place contributes one slot observation, regardless of the number of matching writes.
+    enrolled_before: Boolean
+    enrolled_by_commit: Boolean
+    withdrawn_by_commit: Boolean
+    enrolled_for_match: Boolean
     member_matches: Boolean
     range_matches: Boolean
     observations: Integer
 }
 
+rule AReactionSelectionUsesTheCommitsEnrollmentEdits {
+    -- Match the owner's resolved changes only after applying that commit's selected enrollments and withdrawals.
+    when: ReactionSelectionJudged(selection)
+    ensures:
+        selection.enrolled_for_match = ((selection.enrolled_before or selection.enrolled_by_commit) and not selection.withdrawn_by_commit)
+}
+
 rule AReactionSelectionContributesAtMostOneObservation {
     when: ReactionSelectionJudged(selection)
     ensures:
-        if selection.member_matches and selection.range_matches:
+        if selection.enrolled_for_match and selection.member_matches and selection.range_matches:
             selection.observations = 1
         else:
             selection.observations = 0

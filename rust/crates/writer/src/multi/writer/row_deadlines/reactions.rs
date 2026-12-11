@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_tx::{transact::{Effect, HeadState, ResolvedTransact}, typed::placer::{coordinate_of, place_in}};
 use rtdb_typed::submit::reaction::{KeyHashRange, ReactionAddress, ReactionInterest};
-use rtdb_value::{coord::Version, error::Result, id::{EntityId, TableRef}, place::split_key, value::Value};
+use rtdb_value::{error::Result, id::{EntityId, TableRef}, place::split_key, value::Value};
 use uuid::Uuid;
 
 use super::{ReactionDecision, invalid_frame, reaction_edit_refused};
@@ -40,10 +40,16 @@ impl ReactionInterests {
     /// Call while deciding the frame, on the owner's own resolved effects (its share for an Xact).
     /// The projected decision is ready for the same frame's deadline-root reservation.
     pub fn decide(&self, owner: &ResolvedTransact, head: &HeadState) -> Result<ReactionDecision> {
+        let mut decision = ReactionDecision::new(owner.receipt().basis.version());
+        self.observe(owner, head, &mut decision)?;
+        Ok(decision)
+    }
+
+    pub(super) fn observe(&self, owner: &ResolvedTransact, head: &HeadState, decision: &mut ReactionDecision) -> Result<()> {
         let snapshot = head.snapshot();
         let keys = snapshot.lineage_keys();
-        self.decide_effects(
-            owner.receipt().basis.version(), owner.effects(),
+        self.observe_effects(
+            decision, owner.effects(),
             |table, key| coordinate_of(keys, table, key),
             |table, place| {
                 let located = place_in(keys, snapshot.placement(table), place);
@@ -52,12 +58,11 @@ impl ReactionInterests {
         )
     }
 
-    fn decide_effects(
-        &self, at: Version, effects: &[Effect], hash: impl Fn(&TableRef, &[u8]) -> u32,
+    fn observe_effects(
+        &self, decision: &mut ReactionDecision, effects: &[Effect], hash: impl Fn(&TableRef, &[u8]) -> u32,
         admit_place: impl Fn(&TableRef, &[u8]) -> Result<()>,
-    ) -> Result<ReactionDecision> {
-        let mut decision = ReactionDecision::new(at);
-        if self.0.is_empty() { return Ok(decision); }
+    ) -> Result<()> {
+        if self.0.is_empty() { return Ok(()); }
         let mut groups = BTreeMap::<_, (&TableInterests, Vec<u32>)>::new();
         for effect in effects {
             let Some((table, key)) = changed_key(effect) else { continue; };
@@ -86,7 +91,7 @@ impl ReactionInterests {
                 decision.observe(address);
             }
         }
-        Ok(decision)
+        Ok(())
     }
 }
 
@@ -109,7 +114,7 @@ fn changed_key(effect: &Effect) -> Option<(&TableRef, &[u8])> {
 mod tests {
     use super::*;
     use rtdb_typed::model::TableName;
-    use rtdb_value::{place::{Selector, row_key}, time::Interval};
+    use rtdb_value::{coord::Version, place::{Selector, row_key}, time::Interval};
 
     #[test]
     fn owner_matching_coalesces_rows_by_table_member_and_half_open_key_range() {
@@ -125,7 +130,8 @@ mod tests {
         ]).unwrap();
         let touch = |place, id| Effect::Delete { table: jobs.table_ref(), id: EntityId::Binary(row_key(place, &[id])), valid: Interval::ALL };
         let commit = [touch(b"a\0one", 1), touch(b"a\0one", 3), touch(b"a\0one", 3), touch(b"b\0two", 4)];
-        let decision = matching.decide_effects(Version(10), &commit, |_, key| u32::from(key[key.len() - 1]), |_, _| Ok(())).unwrap();
+        let mut decision = ReactionDecision::new(Version(10));
+        matching.observe_effects(&mut decision, &commit, |_, key| u32::from(key[key.len() - 1]), |_, _| Ok(())).unwrap();
         let keys: BTreeSet<_> = decision.slots.keys().map(|address| {
             let (place, interest) = ReactionAddress::parts(&address.row().row_key).unwrap();
             (place.to_vec(), interest.as_u128())

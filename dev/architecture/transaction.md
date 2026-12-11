@@ -278,7 +278,8 @@ The normal typed receipt-retention bound and key-conflict outcomes apply.
 ## Reaction interest edits (R73)
 
 The hosted and embedded Data Submit routes admit the additive reaction mutation under the release capability `typed.reaction-dues`.
-The applied receipt of an enrollment supplies its starting version.
+The applied receipt of an enrollment supplies its inclusive starting version for matching changes.
+The owner applies the selected branch's enrollments and withdrawals before matching that branch's row changes.
 A consumer discovers pending wakes using Cell FiredDeadlines with its source table, purpose `reaction` and the row-key prefix `0xffff` followed by its 16-byte interest id.
 The remainder of the row key is the member place, and the due event carries the exact generation.
 The handler advances the cursor in the guarded Submit that records its own writes, naming the event and the consumed version.

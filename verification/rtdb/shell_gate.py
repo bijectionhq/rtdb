@@ -17550,8 +17550,20 @@ class ShellTests(unittest.TestCase):
     def test_a_reaction_is_decided_with_its_source_append(self):
         law = "the unsharded owner projects its resolved transaction into the prepared deadline append (R73)"
         for original, mutants in (
-            ("owner.interests.decide(&tx, &owner.head)?", ("ReactionDecision::new(write.version)",)),
+            ("owner.decide(&tx, write.reaction_edits)?", ("ReactionDecision::new(write.version)",)),
+            ("interests.observe(tx, &self.head, &mut decision)?;", ("",)),
             ("application = Self::with_reactions(application, decision);", ("let _ = decision;",)),
+        ):
+            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
+
+    def test_a_reaction_matches_after_applying_its_enrollment_edits(self):
+        law = "the owner matches the selected branch's row effects against its edited enrollment registry (R73)"
+        for original, mutants in (
+            ("if edits { self.reaction_edits(tx, &mut decision)?; }", ("",)),
+            ("updated = self.interests_after(&decision.enrollments)?;", ("updated = self.interests_after(&[])?;",)),
+            ("interests.observe(tx, &self.head, &mut decision)?;", ("self.interests.observe(tx, &self.head, &mut decision)?;",)),
+            ("interests.insert(interest.id, interest);", ("",)),
+            ("interests.remove(id);", ("",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 

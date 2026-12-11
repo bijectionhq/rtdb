@@ -744,6 +744,7 @@ message UniqueGroup {
 }
 
 // An ordered reaction enrollment or cursor mutation. The Submit principal owns and pays for the enrollment.
+// The owner applies the selected branch's enrollments and withdrawals before matching its row changes.
 message ReactionEdit {
   message Places { repeated bytes place = 1; }
   message KeyHashRange {
@@ -754,6 +755,7 @@ message ReactionEdit {
   message Enroll {
     // A nonzero 16-byte UUID, unique within this database.
     bytes id = 1;
+    // The enrollment can observe matching changes at its applied receipt version, inclusive.
     Table table = 2;
     // Omit to observe every place of the table.
     oneof members {

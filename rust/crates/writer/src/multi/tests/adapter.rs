@@ -3529,7 +3529,7 @@ async fn the_ordered_owner_append_sets_one_reaction_wake_for_matching_rows() {
     use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_store::register::{Db, Pool};
-    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest};
+    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
     use rtdb_value::place::Selector;
 
     #[derive(Default)]
@@ -3553,31 +3553,43 @@ async fn the_ordered_owner_append_sets_one_reaction_wake_for_matching_rows() {
     let log = cell.logs.observer(DATABASE);
     let pool = Pool::new(log.db.pool.as_str());
     let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
-    let before = log.head().await.unwrap();
-    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&before).await.unwrap() else { panic!("expected an open head"); };
     let id = Uuid::from_u128(73);
     let table = adapter_table();
     let interest = ReactionInterest::new(id, table.clone(),
         Some(Selector::Places([ADAPTER_PLACE.to_vec()].into())), None).unwrap();
-    let enrolled = index.stage_reaction_enroll(roots, PRINCIPAL, interest, writer.head().cut().basis.version()).await.unwrap();
-    log.compare_row_deadline_roots(before, enrolled).await.unwrap();
+    let address = ReactionAddress::new(table.table_ref(), ADAPTER_PLACE, id).unwrap();
 
-    let write = submission(&cell, &writer, 73, vec![], vec![put_value(b"a", b"first"), put_value(b"b", b"second")]);
+    let write = submission(&cell, &writer, 73, vec![], vec![
+        put_value(b"a", b"first"), put_value(b"b", b"second"),
+        adapter::Mutation::Reaction(ReactionMutation::Enroll(interest)),
+    ]);
     let first = submit(&mut writer, epoch, write.clone()).await;
     assert!(!first.replayed);
-    assert!(submit(&mut writer, epoch, write).await.replayed);
-    let second = submission(&cell, &writer, 74, vec![], vec![put_value(b"c", b"third")]);
-    assert!(!submit(&mut writer, epoch, second).await.replayed);
-
-    let after = log.head().await.unwrap();
-    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&after).await.unwrap() else { panic!("expected an open head"); };
-    let address = ReactionAddress::new(table.table_ref(), ADAPTER_PLACE, id).unwrap();
+    let head = log.head().await.unwrap();
+    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&head).await.unwrap() else { panic!("expected an open head"); };
+    assert_eq!(index.reaction_enrollment(roots, id).await.unwrap().unwrap().enrolled_at, first.basis.version());
     let slots = index.all_slots(roots).await.unwrap();
     assert_eq!(slots.len(), 1);
     let Some(Slot::Armed(armed)) = slots[address.row()].get(REACTION_PURPOSE) else { panic!("expected an armed reaction"); };
-    let timers = timers.0.lock().unwrap();
-    assert_eq!(timers.len(), 1);
-    assert_eq!(timers[0].event_id, armed.event_id);
+
+    assert!(submit(&mut writer, epoch, write).await.replayed);
+    let second = submission(&cell, &writer, 74, vec![], vec![put_value(b"c", b"third")]);
+    assert!(!submit(&mut writer, epoch, second).await.replayed);
+    {
+        let timers = timers.0.lock().unwrap();
+        assert_eq!(timers.len(), 1);
+        assert_eq!(timers[0].event_id, armed.event_id);
+    }
+
+    let withdraw = submission(&cell, &writer, 75, vec![], vec![
+        adapter::Mutation::Reaction(ReactionMutation::Withdraw(id)), put_value(b"d", b"fourth"),
+    ]);
+    assert!(matches!(submit(&mut writer, epoch, withdraw).await.adapter, Some(Evidence::Applied { .. })));
+    let after = log.head().await.unwrap();
+    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&after).await.unwrap() else { panic!("expected an open head"); };
+    assert!(index.reaction_enrollment(roots, id).await.unwrap().is_none());
+    assert!(index.all_slots(roots).await.unwrap().is_empty());
+    assert_eq!(timers.0.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
