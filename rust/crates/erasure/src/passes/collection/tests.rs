@@ -637,7 +637,8 @@ async fn a_disposal_retires_a_reference_that_reaches_nothing_its_owner_governs()
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
     assert!(reclamation.governed_objects(giver).await.unwrap().contains(&governed), "a final retirement's objects are governed");
 
-    reclamation.retire_references(giver).await.unwrap();
+    let mut family = super::Reachability::of(&reclamation, giver).await.unwrap();
+    reclamation.retire_references(&mut family, giver).await.unwrap();
     assert!(lineage::incoming_references(store, giver).await.unwrap().is_empty(),
         "home has no root reaching what the merged giver governs: the reference holds nothing");
 }
