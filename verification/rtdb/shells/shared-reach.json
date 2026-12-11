@@ -1,0 +1,44 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+      ],
+      "require": {
+        "the one file reach of a root follows every shard root a root of roots lists (SHARD-v2 §2, K11)": "pub async fn reachable_files\\([\\s\\S]*?while let Some\\(root\\) = roots\\.pop\\(\\) \\{\\s*let image = cache\\.installed_image\\(&store, PageRef \\{ name: root\\.name, digest: root\\.digest \\}\\)\\.await\\?;\\s*roots\\.extend\\(image\\.root\\.shards\\.iter\\(\\)\\.map\\(\\|listed\\| listed\\.root\\)\\);\\s*for table in image\\.tables\\.keys\\(\\) \\{",
+        "the staging a root protects follows every shard root a root of roots lists (SHARD-v2 §2, K11)": "pub async fn reachable_staging_objects\\([\\s\\S]*?roots\\.extend\\(image\\.root\\.shards\\.iter\\(\\)\\.map\\(\\|listed\\| listed\\.root\\)\\);\\s*if let Some\\(head\\) = image\\.root\\.head\\(\\)\\? \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
+      "require": {
+        "every collector reaches a root's files through the one reachable_files (SHARD-v2 §2, K11)": "async fn reach_catalogs_in\\([\\s\\S]*?let files = BoundedCatalog::reachable_files\\(\\*root, storage\\.store\\(\\)\\.clone\\(\\), names, &cache\\)\\.await\\?;",
+        "no object a root of the database still reaches is retired or collected (SHARD-v2 §2, K11)": "if added\\.contains\\(&key\\) \\{\\s*kept\\.insert\\(key\\);\\s*\\} else if sharded && family\\.own_roots_reach\\(db, &key\\)\\.await\\? \\{[\\s\\S]*?kept\\.insert\\(key\\);\\s*\\} else \\{\\s*candidates\\.push\\(key\\);\\s*\\}\\s*\\}\\s*let retired = candidates;",
+        "an object collection keeps is never punctured (SHARD-v2 §2, K11)": "\\.filter\\(\\|\\(key, _\\)\\| !kept\\.contains\\(key\\) && \\(!left \\|\\| deleted\\.contains\\(key\\)\\)\\)",
+        "a database of shards is judged by its newest root of roots and its placement (SHARD-v2 §2, K11)": "Ok\\(!catalog\\.shard_roots\\(\\)\\.is_empty\\(\\) \\|\\| placed\\)"
+      },
+      "forbid": {
+        "collection keeps no file reach of its own beside reachable_files (SHARD-v2 §2, K11)": "\\.live_files\\(\\)|\\.descriptors\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/retirement.rs"
+      ],
+      "require": {
+        "a root of roots retires nothing any of its images reaches (SHARD-v2 §2, K11)": "if !since\\.shard_roots\\(\\)\\.is_empty\\(\\) \\|\\| !catalog\\.shard_roots\\(\\)\\.is_empty\\(\\) \\{\\s*let reached = reached_by_every_image\\(catalog, store\\)\\.await\\?;\\s*changes\\.retired\\.retain\\(\\|key\\| !reached\\.contains\\(key\\)\\);",
+        "the reach of a root of roots covers home's image and every listed shard image (SHARD-v2 §2, K11)": "image_changes\\(&catalog\\.empty_fork_image\\(\\), catalog, store, &mut reached\\)\\.await\\?;\\s*for listed in catalog\\.shard_roots\\(\\) \\{\\s*let image = catalog\\.install_listed\\(listed\\.root\\)\\.await\\?;\\s*image_changes\\(&image\\.empty_fork_image\\(\\), &image, store, &mut reached\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/reclaim_ledger.rs"
+      ],
+      "require": {
+        "a retirement record never retires a key it adds (SHARD-v2 §2, K11)": "\\.filter\\(\\|object\\| !object\\.as_ref\\(\\)\\.is_ok_and\\(\\|object\\| added\\.contains\\(object\\)\\)\\)"
+      }
+    }
+  ]
+}

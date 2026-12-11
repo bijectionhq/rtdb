@@ -20349,6 +20349,53 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_no_object_reachable_from_any_image_of_the_newest_root_of_roots_is_retired_or_collected(self):
+        # SHARD-v2 §2, K11 (gc-shared-fix): a split receiver lists the giver's files by reference and a merge re-admits the
+        # merged shard's files at home, so the images of one root of roots share objects. The one file reach follows every
+        # listed shard root, every collector uses it, a root of roots retires nothing any of its images reaches, a record never
+        # retires what it adds, and collection keeps whatever a current root of a sharded database reaches.
+        shell = "shared-reach"
+        for law, original, mutants in (
+            ("the one file reach of a root follows every shard root a root of roots lists (SHARD-v2 §2, K11)",
+             "roots.extend(image.root.shards.iter().map(|listed| listed.root));\n            for table in image.tables.keys() {",
+             ("for table in image.tables.keys() {",
+              "roots.extend(image.root.shards.iter().take(0).map(|listed| listed.root));\n            for table in image.tables.keys() {")),
+            ("the staging a root protects follows every shard root a root of roots lists (SHARD-v2 §2, K11)",
+             "roots.extend(image.root.shards.iter().map(|listed| listed.root));\n            if let Some(head) = image.root.head()? {",
+             ("if let Some(head) = image.root.head()? {",)),
+            ("every collector reaches a root's files through the one reachable_files (SHARD-v2 §2, K11)",
+             "let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, &cache).await?;",
+             ("let files: Vec<std::sync::Arc<rtdb_fold_persisted::catalog::proto::publication::File>> = Vec::new();",)),
+            ("no object a root of the database still reaches is retired or collected (SHARD-v2 §2, K11)",
+             "} else if sharded && family.own_roots_reach(db, &key).await? {",
+             ("} else if false && family.own_roots_reach(db, &key).await? {",
+              "} else if !sharded && family.own_roots_reach(db, &key).await? {")),
+            ("no object a root of the database still reaches is retired or collected (SHARD-v2 §2, K11)",
+             "if added.contains(&key) {\n                kept.insert(key);",
+             ("if added.is_empty() {\n                kept.insert(key);",)),
+            ("an object collection keeps is never punctured (SHARD-v2 §2, K11)",
+             ".filter(|(key, _)| !kept.contains(key) && (!left || deleted.contains(key)))",
+             (".filter(|(key, _)| !left || deleted.contains(key))",)),
+            ("a database of shards is judged by its newest root of roots and its placement (SHARD-v2 §2, K11)",
+             "Ok(!catalog.shard_roots().is_empty() || placed)",
+             ("Ok(placed)", "Ok(!catalog.shard_roots().is_empty())")),
+            ("a root of roots retires nothing any of its images reaches (SHARD-v2 §2, K11)",
+             "changes.retired.retain(|key| !reached.contains(key));",
+             ("", "changes.added.retain(|key| !reached.contains(key));")),
+            ("the reach of a root of roots covers home's image and every listed shard image (SHARD-v2 §2, K11)",
+             "for listed in catalog.shard_roots() {\n        let image = catalog.install_listed(listed.root).await?;",
+             ("for listed in catalog.shard_roots().iter().take(0) {\n        let image = catalog.install_listed(listed.root).await?;",)),
+            ("a retirement record never retires a key it adds (SHARD-v2 §2, K11)",
+             ".filter(|object| !object.as_ref().is_ok_and(|object| added.contains(object)))",
+             ("", ".filter(|object| object.as_ref().is_ok_and(|object| added.contains(object)))")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, "collection keeps no file reach of its own beside reachable_files (SHARD-v2 §2, K11)",
+            "let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, &cache).await?;",
+            ("let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, &cache).await?;\n"
+             "        let own: Vec<_> = catalog.tries(table).await?.descriptors().to_vec();",))
+
     def test_home_s_flush_mail_is_pulled_by_its_seat_and_answered_by_a_covering_root(self):
         # SHARD-v2 R60 S3: home owes an owner FlushThrough{c}; a seat pulls it under its epoch and answers it with the root it
         # publishes, a writer home runs is flushed by the pipeline, and the due is settled only once a listed root covers c.
