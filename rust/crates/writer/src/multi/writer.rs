@@ -792,6 +792,22 @@ impl WriterHandle {
         self.request(|reply| Submission::Control(Box::new(ports::WriterControl::JobRoot(reply)))).await.ok().flatten()
     }
 
+    /// The newest root of each shard other than home that runs under this writer, in its own catalog (SHARD-v2 §2, §5.1 K11);
+    /// none at N = 1, and none while the writer does not answer.
+    pub async fn owner_job_roots(&self) -> Vec<rtdb_maintenance::jobs::JobRoot> {
+        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::OwnerJobRoots(reply)))).await.unwrap_or_default()
+    }
+
+    /// Publishes a job's output planned at the own root of `owner`, a shard other than home, into that shard's catalog, planned
+    /// against the chain's ledgers as `planned` records them (SHARD-v2 §2, §5.1 K11).
+    pub async fn publish_owner_job(
+        &self, owner: rtdb_format::log_record::shard::ShardId, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark,
+    ) -> Result<CatalogDecision> {
+        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::OwnerPublication {
+            owner, request: Box::new(PublicationRequest::new(record, planned)), reply,
+        }))).await
+    }
+
     /// Runs a flush cut between ordered writes if policy calls for one, and reports the position of its `RootPublish`.
     pub async fn flush(&self) -> Result<Option<LogPosition>> {
         self.request(Submission::Flush).await
@@ -1235,8 +1251,18 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
         WriterHandle::job_root(self).await
     }
 
-    async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark) -> Result<CatalogDecision> {
-        WriterHandle::publish_job(self, record, planned).await
+    async fn owner_roots(&self) -> Vec<rtdb_maintenance::jobs::JobRoot> {
+        WriterHandle::owner_job_roots(self).await
+    }
+
+    /// Home's root's jobs through the pipeline; a shard's into its own catalog, by its writer (SHARD-v2 §2, §5.1 K11).
+    async fn publish_job(
+        &self, root: &rtdb_maintenance::jobs::JobRoot, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark,
+    ) -> Result<CatalogDecision> {
+        match root.owner {
+            None => WriterHandle::publish_job(self, record, planned).await,
+            Some(owner) => self.publish_owner_job(rtdb_format::log_record::shard::ShardId(owner), record, planned).await,
+        }
     }
 
     async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<()> {

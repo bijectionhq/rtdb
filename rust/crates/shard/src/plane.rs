@@ -247,6 +247,17 @@ impl Plane for ShardPlane {
         core.sharded_or_refuse()?.publication(ground, op, buffers).await
     }
 
+    fn owner_job_roots(&self, core: &WriterCore, horizon: Timestamp, epoch: u64) -> Vec<rtdb_maintenance::jobs::JobRoot> {
+        core.sharded().map(|sharded| sharded.owner_job_roots(horizon, epoch)).unwrap_or_default()
+    }
+
+    async fn publish_owner_job(
+        &self, core: &mut WriterCore, owner: ShardId, request: rtdb_fold_persisted::catalog::PublicationRequest, horizon: Timestamp,
+    ) -> Result<rtdb_fold_persisted::catalog::Decision> {
+        let (record, planned) = request.into_planned()?;
+        super::sharded::owner_jobs::publish_owner_job(core, owner, record, planned, horizon).await
+    }
+
     async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer> {
         let request = request.downcast::<Request>().map_err(|_| no_runtime())?;
         let answer = match *request {

@@ -1644,6 +1644,101 @@ async fn a_pin_on_shard_two_clamps_a_raise_and_the_reply_names_the_shard() {
     drop(pin);
 }
 
+/// `placed_put(key, id, text, anchor)` whose row's `_units` cell carries `units`, so its file's unit set holds them.
+fn placed_put_carrying(key: u8, id: i64, anchor: rtdb_value::id::Place, units: &[&[u8]]) -> rtdb_tx::transact::GuardedWrite {
+    let mut transact = placed_put(key, id, "carried", anchor);
+    let RowEffect::Put { rows, .. } = &mut transact.then.rows[0] else { unreachable!() };
+    let units = rtdb_value::list_value::ListValue::try_from_cells(units.iter().map(|unit| Ok(Value::Binary(unit.to_vec())))).unwrap();
+    rows[0].cells.insert(rtdb_typed::model::UNITS.into(), TxCell::Value(Value::List(units)));
+    transact
+}
+
+/// The descriptors of every live file of `head`'s catalog.
+async fn live_files(head: &rtdb_fold_persisted::head::HeadState) -> Vec<std::sync::Arc<rtdb_fold_persisted::catalog::proto::publication::File>> {
+    let catalog = head.catalog();
+    let mut files = Vec::new();
+    for table in catalog.tables() {
+        files.extend(catalog.tries(table).await.unwrap().descriptors().iter().cloned());
+    }
+    files
+}
+
+/// SHARD-v2 §2, §5.1 K11 (R56; unrun, the fixtures are guesses: the compaction policy is taken to offer a merge of shard 1's four
+/// level-0 files, and the `_units` cell of a plain placed put to be read as its units): a shard other than home writes the unit
+/// set of every file it flushes, as home does; the job loop plans a compaction at the shard's own root, under its catalog id, and
+/// the shard's writer publishes the output into the shard's own catalog and roots it, the output carrying the set of the rows it
+/// kept; and the removal pass reads that set on a Bloom hit and skips the file when it holds no due unit.
+#[tokio::test]
+async fn a_shard_s_files_carry_unit_sets_and_its_compaction_is_published_into_its_own_catalog() {
+    use rtdb_fold_persisted::catalog::{CatalogTrie, Decision, PublicationRequest, SegmentUnits, catalog_id};
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_maintenance::jobs::JobBuilder;
+    use rtdb_value::{id::Place, unit_digest::UnitDigest};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
+    let units: [&[u8]; 4] = [b"unit/one", b"unit/two", b"unit/three", b"unit/four"];
+    for (key, unit) in (1u8..).zip(units) {
+        writer.shard_transact(&placed_put_carrying(key, i64::from(key), Place::At([0x50, 0, 0, 0]), &[unit])).await.unwrap();
+        writer.shard_flush().await.unwrap();
+    }
+    let flushed = live_files(&writer.sharded().unwrap().owner_head(ShardId(1)).unwrap()).await;
+    assert!(!flushed.is_empty());
+    for file in &flushed {
+        assert!(CatalogTrie::published(file).unwrap().unit_set_object().is_some(), "a shard's flushed file carries its unit set: {file:?}");
+    }
+
+    let root = writer.flush_read().owner_job_roots().into_iter().find(|root| root.owner == Some(1))
+        .expect("the job loop plans at shard 1's own root");
+    let listed = writer.sharded().unwrap().roots().into_iter().find(|listed| listed.shard == ShardId(1)).unwrap();
+    assert_eq!(root.top_page(writer.options.database), listed.root.name);
+    assert_eq!(rtdb_value::coord::SpaceId(listed.root.name.space.bytes()), catalog_id(writer.options.database, ShardId(1)));
+    assert!(writer.flush_read().job_root().is_some_and(|home| home.owner.is_none()), "home's root names no owner");
+
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let requests = cell.jobs.compaction_requests(writer.options.database, root).await.unwrap();
+    assert!(!requests.is_empty(), "shard 1's level-0 files are offered a merge at its own root");
+    let mut applied = 0;
+    for request in requests {
+        assert_eq!(request.root.owner, Some(1));
+        if let Some(built) = cell.jobs.build(&request, &cancellation).await.unwrap() {
+            let decision = writer.flush_writer()
+                .publish_owner_job(ShardId(1), PublicationRequest::new(built, request.ledger.clone())).await.unwrap();
+            applied += usize::from(decision == Decision::Applied);
+        }
+    }
+    assert!(applied > 0, "the shard's writer applies the compaction into its own catalog");
+    let after = writer.sharded().unwrap().roots().into_iter().find(|listed| listed.shard == ShardId(1)).unwrap();
+    assert_ne!(after.root, listed.root, "the shard roots the publication at once, and home's root of roots lists the new root");
+    assert!(writer.flush_read().owner_job_roots().iter().any(|root| root.digest == after.root.digest));
+
+    let compacted = live_files(&writer.sharded().unwrap().owner_head(ShardId(1)).unwrap()).await;
+    assert!(compacted.len() < flushed.len(), "the merge replaced the level-0 files it took");
+    let memory = std::sync::Arc::clone(&writer.options.memory);
+    let store = cell.units();
+    let absent = UnitDigest::of(b"unit/absent");
+    for file in &compacted {
+        assert!(CatalogTrie::published(file).unwrap().unit_set_object().is_some(), "a compacted shard file carries its unit set");
+        // A Bloom filter that hits `absent` while the exact set holds only the units the rows carry: the pass reads the set and
+        // skips the file, which with no set would be a fail-safe candidate.
+        let mut colliding = (**file).clone();
+        let mut bloom = SegmentUnits::default();
+        for unit in units.iter().map(|unit| UnitDigest::of(unit)).chain([absent]) {
+            bloom.observe_unit(unit, &memory).unwrap();
+        }
+        colliding.unit_filter = Some(bloom.finish().unwrap().filter);
+        assert!(!rtdb_maintenance::unit_purge::may_hold_units(&colliding, &[absent.0], &store, &memory).await.unwrap(),
+            "K11 skips a shard file whose exact set misses every due unit");
+        colliding.artefacts.retain(|artefact| !artefact.is_unit_set());
+        assert!(rtdb_maintenance::unit_purge::may_hold_units(&colliding, &[absent.0], &store, &memory).await.unwrap(),
+            "the same file with no set is a fail-safe candidate");
+    }
+}
+
 /// SHARD-v2 ix-cut: one retained cut across places on two shards holds every owning shard's retention and published head
 /// through a flush (which compacts to its horizon) and a raise attempt, and releases it when the cut drops.
 #[tokio::test]

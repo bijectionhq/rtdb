@@ -15,7 +15,7 @@ use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{DomainJobs, JobBuilder, JobKind, JobReply, JobRequest, JobWriter};
+use super::{DomainJobs, JobBuilder, JobKind, JobReply, JobRequest, JobRoot, JobWriter};
 
 /// Workers available to a writer, and the ability to ask one to build a job.
 #[async_trait::async_trait]
@@ -50,30 +50,53 @@ impl JobDispatcher {
         dispatch_remote(self.workers.as_ref(), workers, request).await
     }
 
-    /// One pass over `db_id`'s retirements, compactions, missing sections and artefacts.
-    /// Reports each publication decision, planning sections only after compaction.
+    /// One pass over `db_id`'s retirements, compactions, missing sections and artefacts: at home's root, then at the newest root
+    /// of each shard whose writer runs under `db_writer`, each shard's jobs planned over its own catalog and published into it by
+    /// its own writer (SHARD-v2 §2, §5.1 K11). Reports each publication decision, planning sections only after compaction.
     pub async fn pass(&self, db_id: Uuid, db_writer: &dyn JobWriter, cancellation: &CancellationToken) -> Result<Vec<Decision>> {
         let Some(root) = db_writer.job_root().await else {
             db_writer.maintain_routers(cancellation).await?;
             return Ok(Vec::new());
         };
+        let mut decisions = self.pass_at(db_id, db_writer, root, cancellation).await?;
+        for owned in db_writer.owner_roots().await {
+            if cancellation.is_cancelled() { break; }
+            match self.pass_at(db_id, db_writer, owned, cancellation).await {
+                Ok(done) => decisions.extend(done),
+                // One shard's failed pass leaves every other shard's to run; the next pass plans it again.
+                Err(error) => tracing::warn!(shard = owned.owner().0, code = %error.code.name, "A shard's job pass failed"),
+            }
+        }
+        db_writer.maintain_routers(cancellation).await?;
+        Ok(decisions)
+    }
+
+    /// The newest root of the catalog `root` lies in: home's, or that of the shard `root` names.
+    async fn current_root(db_writer: &dyn JobWriter, root: &JobRoot) -> Option<JobRoot> {
+        match root.owner {
+            None => db_writer.job_root().await,
+            Some(owner) => db_writer.owner_roots().await.into_iter().find(|current| current.owner == Some(owner)),
+        }
+    }
+
+    /// One pass over the catalog `root` lies in.
+    async fn pass_at(&self, db_id: Uuid, db_writer: &dyn JobWriter, root: JobRoot, cancellation: &CancellationToken) -> Result<Vec<Decision>> {
         if let Err(error) = self.jobs.retire_artefacts(db_id, root, db_writer, cancellation).await {
             tracing::warn!(code = %error.code.name, "Retiring derived files failed; the next pass retries");
         }
         let requests = self.jobs.compaction_requests(db_id, root).await?;
         let mut decisions = self.publish_requests(db_writer, requests, cancellation).await?;
         // A writer with an unflushed tail can defer publishing the root of an applied compaction.
-        if let Some(after) = db_writer.job_root().await
+        if let Some(after) = Self::current_root(db_writer, &root).await
             && (after.through != root.through || after.digest != root.digest || !decisions.contains(&Decision::Applied))
         {
             let requests = self.jobs.section_requests(db_id, after).await?;
             decisions.extend(self.publish_requests(db_writer, requests, cancellation).await?);
         }
-        if let Some(root) = db_writer.job_root().await {
+        if let Some(root) = Self::current_root(db_writer, &root).await {
             let requests = self.jobs.artefact_requests(db_id, root, cancellation).await?;
             decisions.extend(self.publish_requests(db_writer, requests, cancellation).await?);
         }
-        db_writer.maintain_routers(cancellation).await?;
         Ok(decisions)
     }
 
@@ -92,7 +115,7 @@ impl JobDispatcher {
             if cancellation.is_cancelled() { break; }
             match self.dispatch_with_cancellation(&request, cancellation).await {
                 // A job planned before an entry some erase ledger of the chain now holds is refused, and planned again.
-                Ok(Some(JobReply::Built(record))) => match db_writer.publish_job(record, request.ledger.clone()).await {
+                Ok(Some(JobReply::Built(record))) => match db_writer.publish_job(&request.root, record, request.ledger.clone()).await {
                     Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => {}
                     Err(error) if matches!(&request.job, JobKind::Sections { .. }) => {
                         tracing::warn!(job = ?request.job, code = %error.code.name, "Publishing a file's index section failed");

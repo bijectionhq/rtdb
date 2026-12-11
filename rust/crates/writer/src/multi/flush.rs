@@ -656,6 +656,16 @@ impl FlushWriter<'_> {
         Ok(decision)
     }
 
+    /// Publishes a job's output planned at a shard's own root into that shard's catalog, `owner` being the shard (SHARD-v2 §2, §5.1
+    /// K11): the shard runtime decides it at the shard's writer and roots it ([`super::plane::Plane::publish_owner_job`]), under this
+    /// writer's compaction horizon. Refused at N = 1, where no shard other than home exists.
+    pub async fn publish_owner_job(&mut self, owner: rtdb_format::log_record::shard::ShardId, request: PublicationRequest) -> Result<Decision> {
+        self.database.refresh().await?;
+        let horizon = self.database.flush_read().compaction_horizon();
+        let plane = self.database.plane();
+        plane.publish_owner_job(self.database, owner, request, horizon).await
+    }
+
     /// Flushes until `image_complete` holds, then publishes a root covering the first publication.
     /// Admission refuses new batches with `rtdb/parking` until this returns.
     pub async fn park(&mut self) -> Result<Parked> {
@@ -906,6 +916,17 @@ impl FlushRead<'_> {
         // what replay accepts, and what the root retirement and the compaction horizon then keep.
         let floor = history.read_floor();
         self.database.pinned_floor_time().map_or(floor, |pin| floor.min(pin))
+    }
+
+    /// The newest root of each shard other than home that runs under this writer, each in the shard's own catalog, as the job loop
+    /// plans that shard's maintenance at it (SHARD-v2 §2, §5.1 K11): under this writer's compaction horizon and epoch, which every
+    /// shard's pinned reads already hold the horizon at or below. None at N = 1.
+    pub fn owner_job_roots(&self) -> Vec<JobRoot> {
+        let Some(writer_epoch) = self.database.seat.epoch else { return Vec::new() };
+        if !self.database.is_sharded() {
+            return Vec::new();
+        }
+        self.database.plane().owner_job_roots(self.database, self.compaction_horizon(), writer_epoch.epoch.0)
     }
 
     /// The root a writer plans jobs at: its newest published one.

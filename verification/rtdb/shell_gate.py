@@ -1103,8 +1103,8 @@ class ShellTests(unittest.TestCase):
              'self.admit_quota(kernel.admission_bytes()?, max_l0, true).await',
              ('self.admit_quota(kernel.admission_bytes()?, max_l0, false).await',)),
             ('each database is evaluated against its own standing (K11)',
-             'let behind = registry.of(db_id);',
-             ('let behind = registry.of(Uuid::nil());',)),
+             'let behind = registry.of(database);',
+             ('let behind = registry.of(Uuid::nil());', 'let behind = registry.of(db_id);')),
             ('the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)',
              'witnessed.map(|now| behind.evaluate(hits.finish_within(now, policy)))',
              ('witnessed.map(|now| behind.evaluate(true))', 'witnessed.map(|now| behind.evaluate(false))')),
@@ -1167,7 +1167,7 @@ class ShellTests(unittest.TestCase):
         shell = "erasure-removal"
         for law, original, mutants in (
             ("the removal job's windows and projection are judged on keeper-witnessed time through the effects port (K11, X20)",
-             'let witnessed = time.witnessed_lower(db_id).await;',
+             'let witnessed = time.witnessed_lower(database).await;',
              ('let witnessed = Some(rtdb_value::timestamp::Timestamp::MAX);',)),
             ("with no keeper witness every closed unit is due, and the window is judged on the same witness (K11, X20)",
              '.scan(catalog, erased, &self.store, &self.memory, witnessed).await?;',
@@ -1214,8 +1214,8 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         for original, mutant in (
-            ('let witnessed = time.witnessed_lower(db_id).await;',
-             'let wall = rtdb_effects::system::wall(); let clock = wall; let _ = clock.now();\n        let witnessed = time.witnessed_lower(db_id).await;'),
+            ('let witnessed = time.witnessed_lower(database).await;',
+             'let wall = rtdb_effects::system::wall(); let clock = wall; let _ = clock.now();\n        let witnessed = time.witnessed_lower(database).await;'),
             ('fn window_of(&self, now: Timestamp) -> i64 {',
              'fn window_of(&self, now: Timestamp) -> i64 {\n        let _ = std::time::SystemTime::now();'),
             ('pub fn evaluate(&self, within: bool) -> ErasureStep {',
@@ -18008,6 +18008,47 @@ class ShellTests(unittest.TestCase):
              "if self.receipts.contains_key(&(principal, request.retry_key.clone())) {", "if false {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_shard_s_own_catalog_is_maintained_by_its_own_writer(self):
+        # SHARD-v2 §2, §5.1 K11, X20 (R56): each shard other than home flushes into a catalog of its own, so its compactions, its
+        # K11 rewrites and its derived files are planned at its own root and published into its catalog by its own writer, every
+        # output carrying its unit set as at home; its removal standing, and the throttle of its writes, are its own database's.
+        shell = "owner-catalog-maintenance"
+        for law, original, mutants in (
+            ("a shard's job root is read under the shard's own catalog id, home's under the database's (SHARD-v2 §2, §5.1 K11)",
+             "rtdb_fold_persisted::catalog::catalog_id(db_id, self.owner())",
+             ("rtdb_fold_persisted::catalog::catalog_id(db_id, ShardId::HOME)", "rtdb_fold_persisted::catalog::database_id(db_id)")),
+            ("a shard's root names its shard as the owner, home's names none (SHARD-v2 §2)",
+             "owner: (root.shard != ShardId::HOME).then_some(root.shard.0)", ("owner: None",)),
+            ("a job pass plans at every shard root running under the writer, after home's (SHARD-v2 §2, §5.1 K11)",
+             "for owned in db_writer.owner_roots().await {", ("for owned in Vec::<JobRoot>::new() {",)),
+            ("a built job is published against the root it was planned at (SHARD-v2 §2)",
+             "db_writer.publish_job(&request.root, record", ("db_writer.publish_job(&root_of_home, record",)),
+            ("a shard's removal standing is the database its stream lives in, so only that shard is throttled (SHARD-v2 §5.1 K11, X20)",
+             "Ok(stream.map_or(db_id, |stream| stream.database()))", ("Ok(stream.map_or(db_id, |_| db_id))",)),
+            ("a root's catalog is installed where its owner's flush wrote it (SHARD-v2 §2)",
+             "let name = root.top_page(db_id);",
+             ("let name = rtdb_fold_persisted::catalog::root_name(rtdb_fold_persisted::catalog::database_id(db_id), rtdb_value::coord::Lsn(root.through));",)),
+            ("a removal scan keeps the verdicts of every other catalog (SHARD-v2 §5.1 K11)",
+             "if now.is_some() { self.verdicts().remove(&catalog.database_id()); }", ("if now.is_some() { self.verdicts().clear(); }",)),
+            ("a job planned at a shard's root is published into that shard's catalog by its writer, never home's (SHARD-v2 §2, §5.1 K11)",
+             "Some(owner) => self.publish_owner_job(rtdb_format::log_record::shard::ShardId(owner), record, planned).await,",
+             ("Some(_) => WriterHandle::publish_job(self, record, planned).await,",)),
+            ("a shard's publication is decided above both its applied cut and its catalog's last fold (engine audit A39)",
+             "let at = Version(writer.applied_through().0.max(head.catalog().at().0).saturating_add(1));",
+             ("let at = Version(writer.applied_through().0);", "let at = head.catalog().at();")),
+            ("only an applied decision is folded into a shard's head (SHARD-v2 §2)",
+             "if decision != Decision::Applied {", ("if false {",)),
+            ("the erase ledgers are read last, and a ledger past the plan refuses the publication before anything is folded or rooted (SHARD-v2 §5.1 K11)",
+             "    if core.ledger_overtaken(ancestors, &planned).await? {\n        return Err(rtdb_fold_persisted::ledger::erase_ledger::overtaken_refusal());\n    }\n",
+             ("    let _ = ancestors;\n",)),
+            ("an applied shard publication is rooted at once, and home's root of roots lists the new root (SHARD-v2 §2)",
+             "        self.flush_shard(owner).await?;\n        self.publish().await?;\n", ("",)),
+            ("a shard's writer admits its writes behind the removal standing of the database its stream lives in (SHARD-v2 §5.1 K11, X20)",
+             "let budget = UnpublishedBudget::behind(self.limits, self.reclaim.erasure_behind(database))?;",
+             ("let budget = UnpublishedBudget::new(self.limits)?;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_owner_declared_codes_keep_their_text_and_kind(self):
         for shell, law, original, replacements in OWNER_CODES:

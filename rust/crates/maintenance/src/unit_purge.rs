@@ -19,7 +19,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::{ErasurePolicy, LineageErasures};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogTrie, UnitSet, read_unit_set, unit_fingerprint};
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{error::Result, object::ObjectName, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{coord::SpaceId, error::Result, object::ObjectName, timestamp::Timestamp, unit_digest::UnitDigest};
 
 /// One live file that holds a closed unit, as the removal pass found it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,10 +77,11 @@ struct Verdict {
     hit: Option<(Timestamp, bool)>,
 }
 
-/// The removal pass of one storage domain, which keeps each file's verdict for the window it was reached in.
+/// The removal pass of one storage domain, which keeps each file's verdict for the window it was reached in, per catalog: home's
+/// and each shard's own catalog (SHARD-v2 §2) are scanned apart, and a scan of one keeps the verdicts of every other.
 pub struct UnitPurge {
     policy: ErasurePolicy,
-    verdicts: Mutex<BTreeMap<ObjectName, Verdict>>,
+    verdicts: Mutex<BTreeMap<SpaceId, BTreeMap<ObjectName, Verdict>>>,
 }
 
 impl UnitPurge {
@@ -88,7 +89,7 @@ impl UnitPurge {
 
     pub fn policy(&self) -> &ErasurePolicy { &self.policy }
 
-    fn verdicts(&self) -> MutexGuard<'_, BTreeMap<ObjectName, Verdict>> {
+    fn verdicts(&self) -> MutexGuard<'_, BTreeMap<SpaceId, BTreeMap<ObjectName, Verdict>>> {
         self.verdicts.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
@@ -108,7 +109,7 @@ impl UnitPurge {
         let due: Vec<([u8; 32], Timestamp)> = closed.closed_due()
             .filter(|(_, erase_by)| now.is_none_or(|now| self.policy.collected_in_window(*erase_by, now))).collect();
         if due.is_empty() {
-            if now.is_some() { self.verdicts().clear(); }
+            if now.is_some() { self.verdicts().remove(&catalog.database_id()); }
             return Ok(UnitHits::none());
         }
         let (window, key) = (now.map_or(i64::MIN, |now| self.window_of(now)), due_key(&due));
@@ -119,12 +120,14 @@ impl UnitPurge {
             for (meta, descriptor) in tries.files().iter().zip(tries.descriptors()) {
                 let name = meta.object.name;
                 live.push(name);
-                let held = self.verdicts().get(&name).filter(|held| now.is_some() && held.window == window && held.due == key).cloned();
+                let held = self.verdicts().get(&catalog.database_id()).and_then(|verdicts| verdicts.get(&name)).filter(|held| now.is_some() && held.window == window && held.due == key).cloned();
                 let hit = match held {
                     Some(held) => held.hit,
                     None => {
                         let hit = file_hit(descriptor, &due, store, memory).await?;
-                        if now.is_some() { self.verdicts().insert(name, Verdict { window, due: key, hit }); }
+                        if now.is_some() {
+                            self.verdicts().entry(catalog.database_id()).or_default().insert(name, Verdict { window, due: key, hit });
+                        }
                         hit
                     }
                 };
@@ -134,7 +137,9 @@ impl UnitPurge {
                 }
             }
         }
-        if now.is_some() { self.verdicts().retain(|name, _| live.contains(name)); }
+        if now.is_some() && let Some(verdicts) = self.verdicts().get_mut(&catalog.database_id()) {
+            verdicts.retain(|name, _| live.contains(name));
+        }
         Ok(UnitHits(hits))
     }
 }

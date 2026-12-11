@@ -1,0 +1,66 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/maintenance/src/jobs.rs"
+      ],
+      "require": {
+        "a shard's job root is read under the shard's own catalog id, home's under the database's (SHARD-v2 §2, §5.1 K11)": "rtdb_fold_persisted::catalog::catalog_id\\(db_id, self\\.owner\\(\\)\\), rtdb_value::coord::Lsn\\(self\\.through\\)",
+        "a shard's root names its shard as the owner, home's names none (SHARD-v2 §2)": "owner: \\(root\\.shard != ShardId::HOME\\)\\.then_some\\(root\\.shard\\.0\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/jobs/dispatch.rs"
+      ],
+      "require": {
+        "a job pass plans at every shard root running under the writer, after home's (SHARD-v2 §2, §5.1 K11)": "let mut decisions = self\\.pass_at\\(db_id, db_writer, root, cancellation\\)\\.await\\?;\\s*for owned in db_writer\\.owner_roots\\(\\)\\.await \\{",
+        "a built job is published against the root it was planned at (SHARD-v2 §2)": "db_writer\\.publish_job\\(&request\\.root, record, request\\.ledger\\.clone\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/jobs/domain.rs"
+      ],
+      "require": {
+        "a shard's removal standing is the database its stream lives in, so only that shard is throttled (SHARD-v2 §5.1 K11, X20)": "Ok\\(stream\\.map_or\\(db_id, \\|stream\\| stream\\.database\\(\\)\\)\\)",
+        "a root's catalog is installed where its owner's flush wrote it (SHARD-v2 §2)": "let name = root\\.top_page\\(db_id\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/unit_purge.rs"
+      ],
+      "require": {
+        "a removal scan keeps the verdicts of every other catalog (SHARD-v2 §5.1 K11)": "if now\\.is_some\\(\\) \\{ self\\.verdicts\\(\\)\\.remove\\(&catalog\\.database_id\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "a job planned at a shard's root is published into that shard's catalog by its writer, never home's (SHARD-v2 §2, §5.1 K11)": "None => WriterHandle::publish_job\\(self, record, planned\\)\\.await,\\s*Some\\(owner\\) => self\\.publish_owner_job\\(rtdb_format::log_record::shard::ShardId\\(owner\\), record, planned\\)\\.await,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded/owner_jobs.rs"
+      ],
+      "require": {
+        "a shard's publication is decided above both its applied cut and its catalog's last fold (engine audit A39)": "let at = Version\\(writer\\.applied_through\\(\\)\\.0\\.max\\(head\\.catalog\\(\\)\\.at\\(\\)\\.0\\)\\.saturating_add\\(1\\)\\);",
+        "only an applied decision is folded into a shard's head (SHARD-v2 §2)": "if decision != Decision::Applied \\{\\s*return Ok\\(\\(decision, None\\)\\);",
+        "the erase ledgers are read last, and a ledger past the plan refuses the publication before anything is folded or rooted (SHARD-v2 §5.1 K11)": "if core\\.ledger_overtaken\\(ancestors, &planned\\)\\.await\\? \\{\\s*return Err\\(rtdb_fold_persisted::ledger::erase_ledger::overtaken_refusal\\(\\)\\);\\s*\\}\\s*core\\.erasure_work\\(\\)\\.masked_under\\(&planned\\);\\s*core\\.sharded_or_refuse\\(\\)\\?\\.root_owner_job\\(owner, folded\\)\\.await\\?;",
+        "an applied shard publication is rooted at once, and home's root of roots lists the new root (SHARD-v2 §2)": "writer\\.rebase\\(folded\\)\\?;\\s*self\\.flush_shard\\(owner\\)\\.await\\?;\\s*self\\.publish\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "a shard's writer admits its writes behind the removal standing of the database its stream lives in (SHARD-v2 §5.1 K11, X20)": "let budget = UnpublishedBudget::behind\\(self\\.limits, self\\.reclaim\\.erasure_behind\\(database\\)\\)\\?;"
+      }
+    }
+  ]
+}

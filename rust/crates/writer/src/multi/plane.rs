@@ -183,6 +183,20 @@ pub trait Plane: Send + Sync + 'static {
         &self, core: &mut WriterCore, ground: crate::publication::StagingGround, op: crate::publication::PublicationOp,
     ) -> Result<crate::publication::PublicationAnswer>;
 
+    /// The newest root of each shard other than home whose writer runs in this process, each in the shard's own catalog, as the
+    /// database's job loop plans that shard's maintenance at it (SHARD-v2 §2, §5.1 K11): planned under the database writer's
+    /// compaction `horizon` and `epoch`. A shard seated on another node is maintained there. None at N = 1.
+    fn owner_job_roots(&self, core: &WriterCore, horizon: Timestamp, epoch: u64) -> Vec<rtdb_maintenance::jobs::JobRoot>;
+
+    /// Publishes a maintenance job's output, or a derived file, into the own catalog of `owner`, a shard other than home that
+    /// runs in this process (SHARD-v2 §2, §5.1 K11): the shard's writer decides it over its catalog, as home's writer decides
+    /// one over home's, refuses it `rtdb/publish-ledger-overtaken` where an erase ledger of the chain moved past `request`'s
+    /// mark, folds it, and writes the shard's root, which home's next root of roots lists. Never called at N = 1.
+    async fn publish_owner_job(
+        &self, core: &mut WriterCore, owner: rtdb_format::log_record::shard::ShardId,
+        request: rtdb_fold_persisted::catalog::PublicationRequest, horizon: Timestamp,
+    ) -> Result<rtdb_fold_persisted::catalog::Decision>;
+
     /// A request of the runtime's handle, run between two of the writer's own requests.
     async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer>;
 }
@@ -233,6 +247,11 @@ impl Plane for NoPlane {
     async fn publication(
         &self, _: &mut WriterCore, _: crate::publication::StagingGround, _: crate::publication::PublicationOp,
     ) -> Result<crate::publication::PublicationAnswer> { Err(unsupported()) }
+    fn owner_job_roots(&self, _: &WriterCore, _: Timestamp, _: u64) -> Vec<rtdb_maintenance::jobs::JobRoot> { Vec::new() }
+    async fn publish_owner_job(
+        &self, _: &mut WriterCore, _: rtdb_format::log_record::shard::ShardId, _: rtdb_fold_persisted::catalog::PublicationRequest,
+        _: Timestamp,
+    ) -> Result<rtdb_fold_persisted::catalog::Decision> { Err(unsupported()) }
     async fn call(&self, _: &mut WriterCore, _: PlaneRequest) -> Result<PlaneAnswer> { Err(unsupported()) }
 }
 

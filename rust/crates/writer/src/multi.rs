@@ -831,7 +831,7 @@ impl WriterCore {
 
     /// Whether some erase ledger of the database's lineage chain through `ancestors` holds an entry newer than
     /// `planned`, so that a job planned against `planned` may carry versions that entry erases into a new object.
-    pub(crate) async fn ledger_overtaken(&self, ancestors: Vec<Uuid>, planned: &rtdb_fold_core::erasure::LedgerMark) -> Result<bool> {
+    pub async fn ledger_overtaken(&self, ancestors: Vec<Uuid>, planned: &rtdb_fold_core::erasure::LedgerMark) -> Result<bool> {
         let chain = self.chain_of(ancestors).await?;
         rtdb_fold_persisted::ledger::erase_ledger::overtaken(self.options.domain_objects.as_ref(), &self.options.domain, &chain, planned).await
     }

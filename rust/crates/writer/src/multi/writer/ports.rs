@@ -33,6 +33,14 @@ use crate::publication::StagedPart;
 /// Typed immediate control and query operations executed on the writer actor task.
 pub(super) enum WriterControl {
     JobRoot(Reply<Option<JobRoot>>),
+    /// The newest root of each shard other than home that runs here, in its own catalog (SHARD-v2 §2, §5.1 K11).
+    OwnerJobRoots(Reply<Vec<JobRoot>>),
+    /// A job's output published into the own catalog of the shard `owner` by its writer (SHARD-v2 §2, §5.1 K11).
+    OwnerPublication {
+        owner: rtdb_format::log_record::shard::ShardId,
+        request: Box<rtdb_fold_persisted::catalog::PublicationRequest>,
+        reply: Reply<Decision>,
+    },
     Plane { request: super::super::plane::PlaneRequest, reply: Reply<super::super::plane::PlaneAnswer> },
     Turns(Reply<Arc<dyn super::super::turns::TurnAuthority>>),
     StartShards { shards: std::num::NonZeroU32, reply: Reply<()> },
@@ -184,6 +192,14 @@ impl WriterControl {
         match self {
             Self::JobRoot(reply) => {
                 let result = Ok(db.flush_read().job_root());
+                finish(db, status, reply, result);
+            }
+            Self::OwnerJobRoots(reply) => {
+                let result = Ok(db.flush_read().owner_job_roots());
+                finish(db, status, reply, result);
+            }
+            Self::OwnerPublication { owner, request, reply } => {
+                let result = db.flush_writer().publish_owner_job(owner, *request).await;
                 finish(db, status, reply, result);
             }
             Self::Plane { request, reply } => {

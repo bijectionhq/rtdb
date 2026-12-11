@@ -48,6 +48,7 @@ use super::{
     roots_for_fork, split_remote, split_seated, merge_remote, DatabaseHeads, HomeView, StreamTail,
 };
 
+pub(crate) mod owner_jobs;
 mod publication;
 
 /// Whether a runtime on `node` starts the shard seated on `seat` (SHARD-v2 R4): a node starts exactly the shards seated on
@@ -133,6 +134,10 @@ pub struct Sharded {
     /// reporter under this database. `None` where the writer has none.
     scope_dues: Option<super::ScopeDues>,
     limits: Limits,
+    /// The domain's collection and erase passes, which hold each database's standing against its removal deadlines (SHARD-v2 §5.1
+    /// K11, X20): a shard's writer admits its writes behind the standing of the database its stream lives in, which the removal
+    /// pass over the shard's own catalog judges.
+    reclaim: Arc<dyn rtdb_writer::reclaim::WriterReclaim>,
     /// Where its shards' own databases are created: every shard, home included, owns a Logkeeper database (SHARD-v2 §2).
     own: Arc<dyn ShardDatabases>,
     /// Each shard whose stream lives in its own database: its port. The shard's `U` account of its own log is in
@@ -502,16 +507,18 @@ impl Sharded {
     fn own_parts(
         &self, shard: ShardId, epoch: u64, durable: TransactState, globals_through: Version, port: &Arc<OwnLogPort>,
     ) -> Result<ShardWriterParts> {
-        self.parts_over(shard, epoch, durable, globals_through, Arc::clone(port) as Arc<dyn ShardPort>)
+        self.parts_over(shard, epoch, durable, globals_through, Arc::clone(port) as Arc<dyn ShardPort>, port.database())
     }
 
     /// The parts of a new writer of `shard` submitting through `port` behind a fresh account of its own frames, which
-    /// replaces the account of the writer it follows.
+    /// replaces the account of the writer it follows, and behind the removal standing of `database`, the database its stream
+    /// lives in (SHARD-v2 §5.1 K11, X20): only that shard's writes are throttled while its own files are behind their deadlines.
     fn parts_over(
-        &self, shard: ShardId, epoch: u64, durable: TransactState, globals_through: Version, port: Arc<dyn ShardPort>,
+        &self, shard: ShardId, epoch: u64, durable: TransactState, globals_through: Version, port: Arc<dyn ShardPort>, database: uuid::Uuid,
     ) -> Result<ShardWriterParts> {
         let gate = Arc::new(UnpublishedGate::new(port, self.limits.unpublished_bytes));
-        let parts = self.factory.writer_parts(shard, epoch, durable, UnpublishedBudget::new(self.limits)?, globals_through)?;
+        let budget = UnpublishedBudget::behind(self.limits, self.reclaim.erasure_behind(database))?;
+        let parts = self.factory.writer_parts(shard, epoch, durable, budget, globals_through)?;
         self.gates().insert(shard, Arc::clone(&gate));
         Ok(ShardWriterParts { port: gate as Arc<dyn ShardPort>, ..parts })
     }
@@ -1537,6 +1544,7 @@ impl ShardedCore for WriterCore {
             routes: Arc::new(Routes::new(Arc::clone(&home))), due: home.roots_due(),
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options().memory), arming: self.arming_clock(), limits: self.options().limits,
+            reclaim: Arc::clone(&self.options().reclaim),
             scope_dues: self.options().due_reporter.clone().map(|reporter| super::ScopeDues::new(reporter, self.options().database)),
             own: databases, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(), endpoint: std::sync::OnceLock::new(),
             node: config.node.clone(), serving: config.serving.clone(), front: None,

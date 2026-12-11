@@ -169,7 +169,7 @@
         "rust/crates/maintenance/src/jobs/domain.rs"
       ],
       "require": {
-        "each database is evaluated against its own standing (K11)": "let\\ behind\\ =\\ registry\\.of\\(db_id\\);",
+        "each database is evaluated against its own standing (K11)": "let\\ database\\ =\\ standing_database\\(db_id,\\ root,\\ catalog\\)\\?;\\s*let\\ behind\\ =\\ registry\\.of\\(database\\);",
         "the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)": "witnessed\\.map\\(\\|now\\|\\ behind\\.evaluate\\(hits\\.finish_within\\(now,\\ policy\\)\\)\\)",
         "only a reprioritized removal withholds the database's other jobs (K11)": "Ok\\(\\(hits,\\ behind\\.reprioritized\\(\\)\\)\\)",
         "a planning round evaluates the removal once, and a pruning round never does (K11)": "self\\.plan_compactions\\(db_id,\\ root,\\ \\|job\\|\\ job\\.certifies_pruning,\\ false\\)\\.await"
@@ -214,7 +214,7 @@
         "rust/crates/maintenance/src/jobs/domain.rs"
       ],
       "require": {
-        "the removal job's windows and projection are judged on keeper-witnessed time through the effects port (K11, X20)": "let\\ witnessed\\ =\\ time\\.witnessed_lower\\(db_id\\)\\.await;"
+        "the removal job's windows and projection are judged on keeper-witnessed time through the effects port (K11, X20)": "let\\ witnessed\\ =\\ time\\.witnessed_lower\\(database\\)\\.await;"
       }
     },
     {

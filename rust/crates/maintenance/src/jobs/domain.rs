@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use futures::TryStreamExt;
 use {rtdb_value::object::ObjectRef, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
 use rtdb_fold_core::erasure::{ErasurePolicy, LedgerMark, LineageErasures};
-use rtdb_fold_persisted::catalog::{BoundedCatalog, Decision, ErasureBehind, ErasureBehindRegistry, ErasureStep, PageCache, Successors, root_name, roots::FollowedSuccessors};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, Decision, ErasureBehind, ErasureBehindRegistry, ErasureStep, PageCache, Successors, roots::FollowedSuccessors};
 use rtdb_fold_persisted::derived::{DerivedKinds, DerivedPublisher};
 use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_fold_persisted::live::LiveIndex;
@@ -49,17 +49,34 @@ pub trait SuccessorSource: Send + Sync {
     fn successors_through(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors>;
 }
 
-/// The writer of one database, as its job loop reaches it: the root it plans at, and the publication of each result.
+/// The writer of one database, as its job loop reaches it: the roots it plans at, and the publication of each result.
 #[async_trait::async_trait]
 pub trait JobWriter: Send + Sync {
-    /// The newest root the writer published, which a pass plans at; `None` before its first.
+    /// The newest root the writer published, which a pass plans at; `None` before its first. Home's, at N > 1.
     async fn job_root(&self) -> Option<JobRoot>;
 
-    /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes.
-    async fn publish_job(&self, record: PublishRecord, planned: LedgerMark) -> Result<Decision>;
+    /// The newest root of each shard other than home whose writer runs under this one, each published into the shard's own
+    /// catalog (SHARD-v2 §2, §5.1 K11): a pass plans each shard's compactions, sections and artefacts at its own root, as it plans
+    /// home's at [`Self::job_root`]. None at N = 1.
+    async fn owner_roots(&self) -> Vec<JobRoot> { Vec::new() }
+
+    /// Publishes a job's output planned at `root`, against the chain's ledgers as `planned` records them, ordered between writes:
+    /// into the catalog of the shard `root` lies in, by that shard's writer ([`JobRoot::owner`]).
+    async fn publish_job(&self, root: &JobRoot, record: PublishRecord, planned: LedgerMark) -> Result<Decision>;
 
     /// Advances a place's ordered router lifecycle from a fresh cut after section publications.
     async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<()>;
+}
+
+/// The database whose removal standing the files of `catalog`, which `root` of `db_id` names, are judged under (SHARD-v2 §5.1 K11,
+/// X20): `db_id` for home's root, and for a shard's own root the database its stream lives in as the root's placement names it,
+/// home's where the shard's stream is still home's.
+fn standing_database(db_id: Uuid, root: JobRoot, catalog: &BoundedCatalog) -> Result<Uuid> {
+    if root.owner.is_none() {
+        return Ok(db_id);
+    }
+    let stream = catalog.head_image()?.and_then(|meta| meta.shard_placement().stream_of(root.owner()));
+    Ok(stream.map_or(db_id, |stream| stream.database()))
 }
 
 /// `db_id` followed by its lineage chain through `ancestors`, nearest first, declared losses included, from the birth
@@ -158,13 +175,14 @@ impl Captured {
 /// records them, so the writer refuses one an erase overtook while it was planned.
 struct Planned<'a> {
     writer: &'a dyn JobWriter,
+    root: JobRoot,
     planned: LedgerMark,
 }
 
 #[async_trait::async_trait]
 impl DerivedPublisher for Planned<'_> {
     async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
-        self.writer.publish_job(record, self.planned.clone()).await
+        self.writer.publish_job(&self.root, record, self.planned.clone()).await
     }
 }
 
@@ -207,11 +225,11 @@ impl DomainJobs {
         Ok(self.lineage_keys(db_id).await?.object_names().clone())
     }
 
-    /// The catalog `root` of `db_id` names, reading its files through the successors `db_id` follows, as its writer's
-    /// head does, or `None` once collection has removed it.
+    /// The catalog `root` of `db_id` names, home's or the shard's own catalog it lies in ([`JobRoot::top_page`]), reading its files
+    /// through the successors `db_id` follows, as its writer's head does, or `None` once collection has removed it.
     async fn root_catalog(&self, db_id: Uuid, root: JobRoot) -> Result<Option<Arc<BoundedCatalog>>> {
         if CollectionRecords::new(self.store.as_ref()).is_disposed(db_id).await? { return Ok(None); }
-        let name = root_name(rtdb_fold_persisted::catalog::database_id(db_id), rtdb_value::coord::Lsn(root.through));
+        let name = root.top_page(db_id);
         let names = self.object_names(db_id).await?;
         match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, Arc::clone(&self.store), names, Arc::clone(&self.page_cache)).await {
             Ok(catalog) => {
@@ -241,20 +259,25 @@ impl DomainJobs {
     /// those files' jobs are offered. With `evaluate`, this planning is one evaluation of the removal against its deadlines:
     /// the first one past a deadline alerts `erasure-behind` and reprioritizes, the next one that is still past throttles the
     /// database's writes, and one inside every deadline ends either.
+    ///
+    /// The standing is that of the database whose files `catalog` lists ([`standing_database`]): `db_id` for home's root, and
+    /// for a shard's own root the shard database its stream lives in (SHARD-v2 §5.1 K11), so only the shard that is behind its
+    /// deadlines has its writes refused, and no sibling shard is reached.
     async fn removal_standing(
-        &self, db_id: Uuid, catalog: &BoundedCatalog, erased: &LineageErasures, evaluate: bool,
+        &self, db_id: Uuid, root: JobRoot, catalog: &BoundedCatalog, erased: &LineageErasures, evaluate: bool,
     ) -> Result<(UnitHits, bool)> {
         let Some((registry, time)) = &self.removal.standing else { return Ok((UnitHits::none(), false)) };
-        let behind = registry.of(db_id);
-        let witnessed = time.witnessed_lower(db_id).await;
+        let database = standing_database(db_id, root, catalog)?;
+        let behind = registry.of(database);
+        let witnessed = time.witnessed_lower(database).await;
         let hits = self.removal.purge.scan(catalog, erased, &self.store, &self.memory, witnessed).await?;
         if evaluate && let Some(step) = judge_standing(&behind, &hits, witnessed, self.removal.purge.policy()) {
             match step {
-                ErasureStep::Alerted => tracing::error!(metric = "rtdb_erasure_behind_total", database = %db_id, files = hits.len(),
+                ErasureStep::Alerted => tracing::error!(metric = "rtdb_erasure_behind_total", database = %database, files = hits.len(),
                     "erasure-behind: the physical removal is projected past a deadline; its rewrites now run first, earliest deadline first"),
-                ErasureStep::Throttled => tracing::error!(metric = "rtdb_erasure_throttle_total", database = %db_id, files = hits.len(),
+                ErasureStep::Throttled => tracing::error!(metric = "rtdb_erasure_throttle_total", database = %database, files = hits.len(),
                     "erasure-behind: reprioritizing did not bring the removal inside its deadlines; the database's writes are refused"),
-                ErasureStep::Recovered => tracing::info!(database = %db_id, "The physical removal is inside its deadlines again"),
+                ErasureStep::Recovered => tracing::info!(database = %database, "The physical removal is inside its deadlines again"),
                 ErasureStep::Held(_) => {}
             }
         }
@@ -270,7 +293,7 @@ impl DomainJobs {
         let erased = Arc::new(erase_ledger::chain_erasures(
             self.store.as_ref(), self.domain.as_str(), &chain, &ledger, self.erase_ledger_bytes,
         ).await?);
-        let (hits, exclusive) = self.removal_standing(db_id, &catalog, &erased, evaluate).await?;
+        let (hits, exclusive) = self.removal_standing(db_id, root, &catalog, &erased, evaluate).await?;
         Ok(available_jobs_purging(&catalog, Some(erased), root.compaction_horizon(), &hits, exclusive).await?.iter().filter(|job| includes(job))
             .map(|job| JobRequest::compaction(*db_id.as_bytes(), root, ledger.clone(), job)).collect())
     }
@@ -437,7 +460,7 @@ impl DomainJobs {
         let base = head.catalog().at();
         let chain = self.catalog_chain(db_id, head.catalog()).await?;
         let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
-        let publisher = &Planned { writer: db_writer, planned: ledger };
+        let publisher = &Planned { writer: db_writer, root, planned: ledger };
         for (table, retirements) in uncovered_records(&value) {
             if retirements.is_empty() { continue; }
             let entry = value.table_catalog().require_entry(&table)?;
