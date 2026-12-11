@@ -9,6 +9,8 @@ RTDB's sole write fence is `SeatWriter` over pass C's per-database `WriterEpoch`
 The adapter admits the decoded database and optional predecessor for Handoff, then checks the returned cut and the authenticated predecessor's immediate successor.
 Keeper equivocation withdraws the writer, fences its seat, and durably quarantines the database until resolved through a verified held seal chain or explicit drop.
 The seat pipelines appends (Logkeeper API-v1 §5.4): `Seat::send` claims and sends without waiting, refusing `Busy` while a roll or withdrawal holds the capability or the pipeline is full, and each `Pending` shares the capability until its outcome returns, so a roll or withdrawal waits for every append in flight.
+`Seat::append` rolls and resends the same batch at the same position at most once, only on definite `Expired` from the send or its `Pending` (Logkeeper API-v1 §5.2).
+An unknown outcome goes to the caller for recovery and keyed retry.
 A node samples one append round per acknowledged nonempty Logkeeper send on a seat in its own pool, from just before `Writer::send` to when the caller observes the successful `Pending`, including ordered delivery.
 The passive `AppendCapacity` shares a fixed one-minute ring of one-second completion buckets across those seats and ignores zero-duration rounds, refusals and unobserved outcomes.
 Every seat the node holds in its own pool feeds that one estimator, a shard's own-log seat (`LogShardDatabases`) as home's does (SHARD-v2 R16), so the published capacity covers every shard the node seats and each shard seat's in-flight count obeys the same effective depth.

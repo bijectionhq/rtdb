@@ -284,9 +284,9 @@ impl Seat {
     }
 
     /// One append with nothing of the caller's in flight: [`Self::send`] once the capability is free and has room, then
-    /// its outcome. When the batch would outgrow the archive or the segment's roll is due, the seat rolls in place and
-    /// sends it again at `at`: an `Expired` batch holds nowhere (API-v1 §5.2). Every other outcome is the caller's: an
-    /// `Unknown` is settled by the recovered end and the caller's keyed retry, never sent again here.
+    /// its outcome. A definite `Expired`, from the send or its pending outcome, means no keeper holds the batch
+    /// (API-v1 §5.2). The seat rolls in place and resends the same batch at `at` once. Every other outcome is the
+    /// caller's: an `Unknown` is settled by the recovered end and the caller's keyed retry, never sent again here.
     pub async fn append(&self, at: Lsn, records: Vec<Record>, kind: AppendKind) -> WriteResult<Appended> {
         let (segment, outcome) = self.send_waiting(at, &records, kind).await;
         let outcome = match outcome {
@@ -927,6 +927,42 @@ mod tests {
         assert_eq!(fresh.genesis.base, second);
         assert_eq!(SegmentReads::query(&log, &old).await.unwrap().commit, first, "the old segment holds nothing of the expired batch");
         assert_eq!(SegmentReads::query(&log, &fresh).await.unwrap().commit, second, "the fresh segment holds it once");
+    }
+
+    #[tokio::test]
+    async fn an_expired_append_stops_after_the_resend_expires() {
+        use logkeeper_testkit::LogCall;
+
+        let (faults, writer) = faulted_writer().await;
+        let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
+        let old = writer.segment();
+        let at = old.genesis.base;
+        let expired = WriteError::Definite(Refusal::Expired);
+        faults.inject(LogCall::Append, expired.clone());
+        faults.inject(LogCall::Append, expired.clone());
+
+        assert_eq!(writer.append(at, record(), AppendKind::Other).await, Err(expired));
+        assert_eq!(faults.pending(LogCall::Append), 0);
+        let stand = writer.stand();
+        assert_ne!(stand.segment.id, old.id);
+        assert_eq!(stand.segment.genesis.base, at);
+        assert_eq!(stand.tail.iter().map(|segment| segment.id).collect::<Vec<_>>(), vec![old.id]);
+    }
+
+    #[tokio::test]
+    async fn an_unknown_append_outcome_returns_without_rolling_or_resending() {
+        use logkeeper_testkit::LogCall;
+
+        let (faults, writer) = faulted_writer().await;
+        let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
+        let old = writer.segment();
+        let unknown = WriteError::unknown(logkeeper_contract::UnknownCause::Append);
+        faults.inject(LogCall::Append, unknown.clone());
+        faults.inject(LogCall::Append, WriteError::Definite(Refusal::Expired));
+
+        assert_eq!(writer.append(old.genesis.base, record(), AppendKind::Other).await, Err(unknown));
+        assert_eq!(writer.segment().id, old.id);
+        assert_eq!(faults.pending(LogCall::Append), 1);
     }
 
     #[tokio::test]

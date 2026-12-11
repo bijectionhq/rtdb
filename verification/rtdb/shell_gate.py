@@ -15670,11 +15670,25 @@ class ShellTests(unittest.TestCase):
             write, (write.replace(".write()", ".read()"),),
         )
 
-    def test_seat_append_cannot_retry_an_unknown_outcome(self):
-        expired = "Err(WriteError::Definite(Refusal::Expired)) => {}"
+    def test_seat_append_retries_only_definite_expiry_once_at_the_same_position(self):
+        shell = "seat-roll"
+        law = "only a definite expiry gets a single resend at the same position"
+        expired = "Err(WriteError::Definite(Refusal::Expired))"
         self.check_rejected_replacements(
-            "seat-roll", "only a definite expiry gets a single resend at the same position",
-            expired, (expired.replace(" =>", " | Err(WriteError::Unknown(_)) =>"),),
+            shell, law, f"{expired} => {{}}", (f"{expired} | Err(WriteError::Unknown(_)) => {{}}",),
+        )
+        self.check_rejected_replacements(
+            shell, law, "Ok(pending) => pending.await,", ("Ok(pending) => return pending.await,",),
+        )
+        resend = "self.send_waiting(at, &records, kind).await.1?.await"
+        self.check_rejected_replacements(
+            shell, law, resend, (
+                resend.replace("at,", "Lsn(at.0 + 1),"),
+                f"match {resend} {{\n"
+                f"            {expired} => {resend},\n"
+                "            outcome => outcome,\n"
+                "        }",
+            ),
         )
 
     def test_roll_cannot_restore_a_tail_from_before_reseal(self):
