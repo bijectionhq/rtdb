@@ -5,9 +5,24 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "a refused batch takes every version it names out of its shard's outstanding set at once": "let\\s*refused:\\s*Vec<Version>\\s*=\\s*batch\\.frames\\.iter\\(\\)\\.map\\(\\|frame\\|\\s*frame\\.version\\)\\.chain\\(batch\\.released\\.iter\\(\\)\\.copied\\(\\)\\)\\.collect\\(\\);\\s*if\\s*let\\s*Some\\(outstanding\\)\\s*=\\s*state\\.outstanding\\.get_mut\\(\\&batch\\.shard\\)\\s*\\{\\s*for\\s*version\\s*in\\s*\\&refused\\s*\\{\\s*outstanding\\.remove\\(version\\);\\s*\\}\\s*\\}",
-        "a landed frame passes every outstanding version of its stream at or below it and becomes the stream's last": "fn\\s*passed\\(\\&mut\\s*self,\\s*shard:\\s*ShardId,\\s*version:\\s*Version\\)\\s*\\->\\s*bool\\s*\\{\\s*let\\s*Some\\(outstanding\\)\\s*=\\s*self\\.outstanding\\.get_mut\\(\\&shard\\)\\s*else\\s*\\{\\s*return\\s*false\\s*\\};\\s*let\\s*above\\s*=\\s*outstanding\\.split_off\\(\\&Version\\(version\\.0\\.saturating_add\\(1\\)\\)\\);\\s*let\\s*holes\\s*=\\s*std::mem::replace\\(outstanding,\\s*above\\);[\\s\\S]*?state\\.streams\\.insert\\(shard,\\s*version\\);\\s*resumed\\s*\\|=\\s*state\\.passed\\(shard,\\s*version\\);",
+        "a landed frame passes every outstanding version of its stream at or below it and becomes the stream's last": "fn\\s*passed\\(\\&mut\\s*self,\\s*shard:\\s*ShardId,\\s*version:\\s*Version\\)\\s*\\->\\s*bool\\s*\\{\\s*let\\s*Some\\(outstanding\\)\\s*=\\s*self\\.outstanding\\.get_mut\\(\\&shard\\)\\s*else\\s*\\{\\s*return\\s*false\\s*\\};\\s*let\\s*above\\s*=\\s*outstanding\\.split_off\\(\\&Version\\(version\\.0\\.saturating_add\\(1\\)\\)\\);\\s*let\\s*holes\\s*=\\s*std::mem::replace\\(outstanding,\\s*above\\);\\s*shard\\s*==\\s*ShardId::HOME",
         "a release takes its versions out of the outstanding set": "fn\\s*release\\(self:\\s*\\&Arc<Self>,\\s*shard:\\s*ShardId,\\s*versions:\\s*\\&\\[Version\\]\\)\\s*\\{\\s*let\\s*\\(opened,\\s*lead\\)\\s*=\\s*\\{\\s*let\\s*mut\\s*state\\s*=\\s*self\\.lock\\(\\);\\s*if\\s*let\\s*Some\\(outstanding\\)\\s*=\\s*state\\.outstanding\\.get_mut\\(\\&shard\\)\\s*\\{\\s*for\\s*version\\s*in\\s*versions\\s*\\{\\s*outstanding\\.remove\\(version\\);\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/appender.rs"
+      ],
+      "require": {
+        "the Home appender advances the landed frame's stream and passes its outstanding versions": "let\\s+shard\\s*=\\s*accepted\\[index\\]\\.0\\.shard;\\s*state\\.appended\\s*=\\s*state\\.appended\\.max\\(version\\);\\s*state\\.streams\\.insert\\(shard,\\s*version\\);\\s*resumed\\s*\\|=\\s*state\\.passed\\(shard,\\s*version\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/appender.rs"
+      ],
+      "require": {
+        "a refused batch takes every version it names out of its shard's outstanding set at once": "let\\s*refused:\\s*Vec<Version>\\s*=\\s*batch\\.frames\\.iter\\(\\)\\.map\\(\\|frame\\|\\s*frame\\.version\\)\\.chain\\(batch\\.released\\.iter\\(\\)\\.copied\\(\\)\\)\\.collect\\(\\);\\s*if\\s*let\\s*Some\\(outstanding\\)\\s*=\\s*state\\.outstanding\\.get_mut\\(\\&batch\\.shard\\)\\s*\\{\\s*for\\s*version\\s*in\\s*\\&refused\\s*\\{\\s*outstanding\\.remove\\(version\\);\\s*\\}\\s*\\}"
       }
     },
     {

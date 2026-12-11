@@ -237,7 +237,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/home/appender.rs"
       ],
       "require": {
         "a released grant's frame can never land: a frame is admitted only at a version still outstanding to its shard": "if\\s+!outstanding\\.is_some_and\\(\\|outstanding\\|\\s*outstanding\\.contains\\(&frame\\.version\\)\\)\\s*\\{\\s*return\\s+Err\\(stale\\("

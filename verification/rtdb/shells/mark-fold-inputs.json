@@ -47,8 +47,15 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "home folds the staged table placement with a durable transaction (R79 §3.1, CR6)": "state\\.fold_placed_tables\\(version, placed_tables\\);\\s*committed_globals \\|= state\\.fold_home_meta",
         "home folds a lost transaction's table placement only after reading it back (R79 §3.1, CR6)": "if let Some\\(frame\\) = landed \\{\\s*self\\.fold_placed_tables\\(version, lost\\.placed_tables\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/appender.rs"
+      ],
+      "require": {
+        "home folds the staged table placement with a durable transaction (R79 §3.1, CR6)": "state\\.fold_placed_tables\\(version, placed_tables\\);\\s*committed_globals \\|= state\\.fold_home_meta"
       }
     }
   ]

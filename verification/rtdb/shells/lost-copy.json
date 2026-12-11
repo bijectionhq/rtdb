@@ -17,8 +17,15 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "a copy whose append's outcome is lost is recorded with its stream's head before the group, and recovered": "let\\s+before:\\s*BTreeMap<ShardId,\\s*Version>\\s*=\\s*accepted\\.iter\\(\\)\\s*\\.map\\(\\|\\(batch,\\s*_\\)\\|\\s*\\(batch\\.shard,\\s*state\\.streams\\.get\\(\\&batch\\.shard\\)\\.copied\\(\\)\\.unwrap_or\\(Version\\(0\\)\\)\\)\\)\\.collect\\(\\);[\\s\\S]*?state\\.xacts\\.refused\\(shard,\\s*record,\\s*before\\.get\\(\\&shard\\)\\.copied\\(\\)\\);[\\s\\S]*?drop\\(runtime\\.spawn\\(async\\s+move\\s*\\{\\s*home\\.recover_lost\\(\\)\\.await\\s*\\}\\)\\);",
         "a copy owed again takes a fresh version under the participant's epoch then": "Some\\(epoch\\)\\s*=>\\s*epoch,[\\s\\S]*?let\\s*seat\\s*=\\s*Seat\\s*\\{\\s*shard,\\s*epoch\\s*\\};\\s*let\\s*ask\\s*=\\s*\\[GrantRequest::observed\\(state\\.previous\\.unwrap_or\\(Timestamp::MIN\\),\\s*false\\)\\];\\s*let\\s*version\\s*=\\s*self\\.take\\(state,\\s*seat,\\s*GlobalGate::Owner,\\s*\\&ask,\\s*false,\\s*\\&\\[\\]\\)\\?\\[0\\]\\.version;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/appender.rs"
+      ],
+      "require": {
+        "a copy whose append's outcome is lost is recorded with its stream's head before the group, and recovered": "let\\s+before:\\s*BTreeMap<ShardId,\\s*Version>\\s*=\\s*accepted\\.iter\\(\\)\\s*\\.map\\(\\|\\(batch,\\s*_\\)\\|\\s*\\(batch\\.shard,\\s*state\\.streams\\.get\\(\\&batch\\.shard\\)\\.copied\\(\\)\\.unwrap_or\\(Version\\(0\\)\\)\\)\\)\\.collect\\(\\);[\\s\\S]*?state\\.xacts\\.refused\\(shard,\\s*record,\\s*before\\.get\\(\\&shard\\)\\.copied\\(\\)\\);[\\s\\S]*?drop\\(runtime\\.spawn\\(async\\s+move\\s*\\{\\s*home\\.recover_lost\\(\\)\\.await\\s*\\}\\)\\);"
       }
     },
     {
