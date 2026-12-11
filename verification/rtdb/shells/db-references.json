@@ -5,10 +5,10 @@
         "rust/crates/unit-store/src/crypt/lineage.rs"
       ],
       "require": {
-        "a reference between databases never names its own owner (SHARD-v2 R60 P1 §6)": "if\\s*reference\\.readers\\(\\)\\.any\\(\\|reader\\|\\s*reader\\s*==\\s*owner\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::DATABASE_REFERENCE,",
+        "a reference between databases never names its own owner (SHARD-v2 R60 P1 §6)": "if\\s*reference\\.readers\\(\\)\\.any\\(\\|reader\\|\\s*reader\\s*==\\s*custodian\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::DATABASE_REFERENCE,",
         "every write of a reference is a tag-CAS with a fresh nonce, so a stale retirement never deletes it (SHARD-v2 R60 P1 §6)": "let\\s*body\\s*=\\s*serde_json::to_vec\\(\\&StoredReference\\s*\\{\\s*reference,\\s*nonce:\\s*Uuid::new_v4\\(\\)\\s*\\}\\)[\\s\\S]*?None\\s*=>\\s*matches!\\(store\\.create\\(entry\\.key\\(\\),\\s*bytes\\)\\.await\\?,\\s*CreateOutcome::Created\\(_\\)\\),\\s*Some\\(\\(_,\\s*tag\\)\\)\\s*=>\\s*matches!\\(store\\.replace\\(entry\\.key\\(\\),\\s*\\&tag,\\s*bytes\\)\\.await\\?,\\s*ReplaceOutcome::Replaced\\(_\\)\\),",
-        "a reference is retired only under the tag it was judged at (SHARD-v2 R60 P1 §6)": "Ok\\(store\\.delete_tagged\\(child_entry\\(owner,\\s*REFERENCES,\\s*referrer\\)\\?\\.key\\(\\),\\s*tag\\)\\.await\\?\\)",
-        "a birth refers its child to every owner database of the parent but itself (SHARD-v2 R60 P1 §4, §6)": "if\\s*owner\\s*!=\\s*child\\s*\\{\\s*reference\\(store,\\s*owner,\\s*DatabaseReference\\s*\\{\\s*referrer:\\s*child,\\s*via:\\s*None\\s*\\}\\)\\.await\\?;",
+        "a reference is retired only under the tag it was judged at (SHARD-v2 R60 P1 §6)": "Ok\\(store\\.delete_tagged\\(child_entry\\(custodian,\\s*REFERENCES,\\s*referrer\\)\\?\\.key\\(\\),\\s*tag\\)\\.await\\?\\)",
+        "a birth refers its child to every owner database of the parent but itself (SHARD-v2 R60 P1 §4, §6)": "if\\s*owner\\s*!=\\s*child\\s*\\{\\s*reference\\(store,\\s*owner,\\s*CollectionReference\\s*\\{\\s*referrer:\\s*child,\\s*listing_catalog:\\s*None\\s*\\}\\)\\.await\\?;",
         "a removed owner's lineage keeps no reference to it (SHARD-v2 R60 P1 §6)": "for\\s*index\\s*in\\s*\\[CHILDREN,\\s*LOSSES,\\s*BIRTH_ROOTS,\\s*REFERENCES,\\s*LOST_OWNERS,\\s*RETIRED_OWNERS\\]\\s*\\{"
       }
     },
@@ -17,7 +17,7 @@
         "rust/crates/reclaim/src/reach.rs"
       ],
       "require": {
-        "a reference keeps what its referrer and the root of roots listing it reach, consulted only outside home (SHARD-v2 R60 P1 §6)": "if\\s*let\\s*Some\\(references\\)\\s*=\\s*evidence\\.incoming_refs\\.get\\(\\&member\\)\\s*\\{\\s*for\\s*reference\\s*in\\s*references\\.iter\\(\\)\\.filter\\(\\|reference\\|\\s*reference\\.via\\s*!=\\s*Some\\(member\\)\\)\\s*\\{\\s*for\\s*reader\\s*in\\s*reference\\.readers\\(\\)\\s*\\{\\s*let\\s*id\\s*=\\s*member_id\\(\\&mut\\s*members,\\s*reader\\);\\s*if\\s*!kernel_step::is_visited\\(\\&visited,\\s*id\\)\\s*\\&\\&\\s*!successors\\.contains\\(\\&id\\)\\s*\\{\\s*successors\\.push\\(id\\);"
+        "a reference keeps what its referrer and the root of roots listing it reach, consulted only outside home (SHARD-v2 R60 P1 §6)": "if\\s*let\\s*Some\\(references\\)\\s*=\\s*evidence\\.incoming_refs\\.get\\(\\&member\\)\\s*\\{\\s*for\\s*reference\\s*in\\s*references\\.iter\\(\\)\\.filter\\(\\|reference\\|\\s*reference\\.listing_catalog\\s*!=\\s*Some\\(member\\)\\)\\s*\\{\\s*for\\s*reader\\s*in\\s*reference\\.readers\\(\\)\\s*\\{\\s*let\\s*id\\s*=\\s*member_id\\(\\&mut\\s*members,\\s*&mut\\s*ids,\\s*reader\\);\\s*if\\s*!kernel_step::is_visited\\(\\&visited,\\s*id\\)\\s*\\&\\&\\s*!successors\\.contains\\(\\&id\\)\\s*\\{\\s*successors\\.push\\(id\\);"
       }
     },
     {
@@ -25,7 +25,7 @@
         "rust/crates/reclaim/src/evidence.rs"
       ],
       "require": {
-        "a reference consults its referrer and the database listing it (SHARD-v2 R60 P1 §6)": "pub\\s*fn\\s*readers\\(\\&self\\)\\s*\\->\\s*impl\\s*Iterator<Item\\s*=\\s*Uuid>\\s*\\+\\s*'_\\s*\\{\\s*std::iter::once\\(self\\.referrer\\)\\.chain\\(self\\.via\\)\\s*\\}"
+        "a reference consults its referrer and the database listing it (SHARD-v2 R60 P1 §6)": "pub\\s*fn\\s*readers\\(\\&self\\)\\s*\\->\\s*impl\\s*Iterator<Item\\s*=\\s*Uuid>\\s*\\+\\s*'_\\s*\\{\\s*std::iter::once\\(self\\.referrer\\)\\.chain\\(self\\.listing_catalog\\)\\s*\\}"
       }
     },
     {
