@@ -915,7 +915,7 @@ fn unchanged(place: &'static [u8], since: u64) -> proto::Guard {
 
 fn items_put(row: u32) -> proto::Mutation {
     proto::Mutation {
-        op: Some(proto::mutation::Op::Put(proto::Put { table: Some(items()), row, terms: vec![], generation_unit: None, generation_units: vec![] })),
+        op: Some(proto::mutation::Op::Put(proto::Put { table: Some(items()), row, terms: vec![], generation_units: vec![] })),
     }
 }
 
@@ -2121,7 +2121,7 @@ fn submit_with_rows(bodies: &[usize]) -> proto::SubmitRequest {
 fn app_items_put(row: u32) -> proto::Mutation {
     proto::Mutation {
         op: Some(proto::mutation::Op::Put(proto::Put {
-            table: Some(proto::Table { schema: "app".into(), name: "items".into() }), row, terms: vec![], generation_unit: None, generation_units: vec![],
+            table: Some(proto::Table { schema: "app".into(), name: "items".into() }), row, terms: vec![], generation_units: vec![],
         })),
     }
 }

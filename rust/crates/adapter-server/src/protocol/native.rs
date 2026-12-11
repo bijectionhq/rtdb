@@ -646,10 +646,10 @@ fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, Vec<SubmitRow>>) -> Re
     let row = rows.get(&table).and_then(|rows| rows.get(put.row as usize))
         .ok_or_else(|| invalid_request_status("a put names a missing typed row"))?;
     let mut put_row = row.put();
-    if put.generation_units.len() + usize::from(put.generation_unit.is_some()) > MAX_ROW_UNITS {
+    if put.generation_units.len() > MAX_ROW_UNITS {
         return Err(invalid_request_status("a put exceeds its generation unit cap"));
     }
-    for unit in put.generation_unit.iter().chain(&put.generation_units) {
+    for unit in &put.generation_units {
         put_row.units.insert(generation_unit(unit)?);
     }
     for term in &put.terms {

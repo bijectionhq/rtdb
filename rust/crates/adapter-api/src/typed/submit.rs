@@ -214,15 +214,14 @@ fn mutations_to_wire<'a>(
             Mutation::Put { table, row } => {
                 let rows = puts.entry(table).or_default();
                 let ordinal = u32::try_from(rows.len()).map_err(|_| invalid("a submit has too many puts in one table"))?;
-                let mut generation_units: Vec<_> = row.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit))
+                let generation_units: Vec<_> = row.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit))
                     .map(generation_unit_to_wire).collect();
                 if generation_units.len() > rtdb_typed::model::MAX_ROW_UNITS {
                     return Err(invalid("a put exceeds its generation unit cap"));
                 }
-                let generation_unit = if generation_units.len() == 1 { generation_units.pop() } else { None };
                 let (row, terms) = put_image(row)?;
                 rows.push(row);
-                Op::Put(proto::Put { table: Some(table_to_wire(table)), row: ordinal, terms, generation_unit, generation_units })
+                Op::Put(proto::Put { table: Some(table_to_wire(table)), row: ordinal, terms, generation_units })
             }
             Mutation::Delete { table, place, id } => Op::Delete(row_id(table, place, id)),
             Mutation::Add(add) => Op::Add(add_to_wire(add)),
@@ -432,4 +431,32 @@ fn column_type_of(values: &[&Value]) -> Result<ColumnType, Status> {
             }).collect::<Result<_, Status>>()?)
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_typed::submit::PutRow;
+
+    #[test]
+    fn one_generation_attachment_uses_the_repeated_put_field() {
+        let unit = GenerationUnit { protection: [4; 32], generation: 7 };
+        let mutations = [Mutation::Put {
+            table: TableName::new("app", "rows").unwrap(),
+            row: PutRow {
+                id: b"one".to_vec(),
+                place: b"here".to_vec(),
+                units: [unit.to_unit()].into(),
+                valid_from: None,
+                valid_to: None,
+                expires: None,
+                columns: BTreeMap::new(),
+            },
+        }];
+        let wire = mutations_to_wire(&mutations, &mut BTreeMap::new()).unwrap();
+        let Some(proto::mutation::Op::Put(put)) = &wire[0].op else {
+            panic!("expected a put");
+        };
+        assert_eq!(put.generation_units, vec![generation_unit_to_wire(unit)]);
+    }
 }
