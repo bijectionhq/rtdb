@@ -2,6 +2,17 @@
 
 Spec: [index.allium](../../spec/index.allium) · Lean namespace: `RTDB.Index` · Crates: `rtdb-index`, `rtdb-value` (`index_key`).
 
+## Retained place occupancy
+
+R77 uses an intrinsic section of every typed table to index retained occupancy.
+The ordered place key groups postings for retained puts, with an original event identity, commit coordinate and opaque attachment digests per posting.
+The reader folds each place's eligible postings into its earliest and latest surviving commit at the cut.
+The section carries no application cells and receives no live-row retractions.
+Flush and replay use the ordinary signed-section path, while compaction rebuilds occupancy from its retained outputs and erasure masks exact versions and closed units.
+An inherited section applies its fork cap, while a filtered fork materializes occupancy from its inherited rows during birth.
+Old files enter coverage through index maintenance.
+The serving read requires complete coverage and opens only index sections.
+
 ## Scope and invariants
 
 `rtdb-index` owns the passive model for ordered, text, spatial and vector indexes (wave 46 I1 and round 27 converged 1, 3 and tie-break E1).

@@ -383,6 +383,57 @@ pub(crate) enum LiveSectionRead<'a> {
     Missing(&'a crate::live::LiveTable),
 }
 
+/// A retained occupancy read opens only signed sections and applies the captured lineage mask.
+/// Old files receive coverage through maintenance; a missing run refuses the whole answer.
+pub async fn occupancy_sections_at(
+    snapshot: &Snapshot, storage: &BufferPool, table: &TableRef, range: &KeyRange, cut: u64, budget: &Arc<MemoryBudget>,
+) -> Result<IndexSections> {
+    use rtdb_index::occupancy;
+
+    let key = occupancy::key(table.clone());
+    let erased = snapshot.lineage_erasures();
+    let uncovered = || Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED,
+        format!("Retained occupancy of {table} is awaiting complete index coverage"));
+    let mut admission = Admission::read(budget)?;
+    let mut sections = Vec::new();
+    let mut admit = |entries: &[SignedEntry]| -> Result<()> {
+        let mut kept = Vec::new();
+        for entry in entries {
+            if entry.at <= cut && snapshot.admits_index_version(entry.at, Timestamp(entry.time))
+                && !hidden(erased, table, &entry.version) && !occupancy::closed(entry, |unit| erased.closes(unit))?
+            {
+                kept.push(entry.clone());
+            }
+        }
+        let section = Section::new(kept);
+        admission.charge(section.read_bytes())?;
+        sections.push(section);
+        Ok(())
+    };
+    for source in snapshot.live().sections_at(&key, cut) {
+        match source {
+            LiveSectionRead::Held(head) => admit(head.within(range).entries())?,
+            LiveSectionRead::Missing(_) => return Err(uncovered()),
+        }
+    }
+    for overlay in snapshot.occupancy_overlays(&key) {
+        let section = Section::new(overlay.ok_or_else(uncovered)?.to_vec());
+        admit(section.in_range(range))?;
+    }
+    for trie in snapshot.trie_entries(table) {
+        match section_object(trie, &key) {
+            Beside::Predates => {}
+            Beside::Missing => return Err(uncovered()),
+            Beside::Held(held) => for object in held.runs(&key) {
+                let section = read_section(storage.object_store(), object, trie.fork_cap, budget).await?
+                    .ok_or_else(uncovered)?;
+                admit(section.in_range(range))?;
+            },
+        }
+    }
+    Ok(IndexSections { sections: sections.into(), mask: Arc::new(EraseMask::default()), cut, _memory: vec![Arc::new(admission)] })
+}
+
 /// The sections of `key` a read at log position `cut` reads within `range`: each live segment's head section of
 /// `snapshot`, and the section of each live file of the table `snapshot` holds resident ([`file_sections`]).
 /// An overlay, a missing or incomplete live section, or a missing or damaged file section is derived through `repair`.

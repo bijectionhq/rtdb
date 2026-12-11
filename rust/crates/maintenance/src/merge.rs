@@ -583,11 +583,17 @@ impl SegmentCompactor {
             && (2..=RETAINED_MERGE_TASKS).contains(&tasks.len());
         let mut retain = initial_schema.supports_retention() && (tasks.len() == 1 || retain_multiple);
         let plan = MergePlan { tasks, source_precedence };
+        let rebuild = self.projections.as_ref().map(|(projections, _)| {
+            let keys = projections.keys.iter().filter(|key| key.table == job.table
+                && (job.horizon.is_some() || rtdb_index::occupancy::is_occupancy(key))).collect::<Vec<_>>();
+            (projections, keys)
+        }).filter(|(_, keys)| !keys.is_empty());
         loop {
             let mut initial = MergeOutput::pending(spill.clone(), initial_recency, &job.part, initial_schema.clone());
-            if job.horizon.is_some() && self.projections.is_some() {
+            if rebuild.is_some() {
                 initial.pruned_sections = Some(crate::key_tables::PrunedSections::new(&self.memory)?);
-            } else if job.recency_mode == RecencyMode::Partition && (job.carries_sections()
+            }
+            if job.horizon.is_none() && job.recency_mode == RecencyMode::Partition && (job.carries_sections()
                 || self.projections.as_ref().is_some_and(|(projections, _)| projections.keys.iter().any(|key| key.table == job.table)))
             {
                 initial.written = Some(crate::key_tables::Written::new(&self.memory)?);
@@ -595,7 +601,7 @@ impl SegmentCompactor {
             if !retain {
                 initial.start_spill(&self.memory, cancellation)?;
             }
-            match self.merge_tasks(job, &mut inputs, &plan, initial, cancellation).await {
+            match self.merge_tasks(job, &mut inputs, &plan, initial, rebuild.as_ref(), cancellation).await {
                 // The next task can run out of scratch before it can spill the retained pages.
                 Err(error) if retain && retain_multiple && error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
                     if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -607,7 +613,7 @@ impl SegmentCompactor {
     }
 
     async fn merge_tasks(&self, job: &CompactionJob, inputs: &mut [InputSegment], plan: &MergePlan, initial: MergeOutput,
-        cancellation: &CancellationToken) -> Result<Vec<MergeOutput>> {
+        rebuild: Option<&(&Maintained, Vec<&rtdb_index::section::SectionKey>)>, cancellation: &CancellationToken) -> Result<Vec<MergeOutput>> {
         let historical_ceiling = initial.recency.map(|date| {
             partition_ceiling(date).ok_or_else(|| crate::invalid("Historical output partition is outside the timestamp range"))
         }).transpose()?;
@@ -727,8 +733,8 @@ impl SegmentCompactor {
                 buckets.entry(target).or_default().push(event);
             }
             drop(step);
-            if job.horizon.is_some() && let Some((projections, _)) = &self.projections {
-                self.derive_pruned_sections(projections, &job.table, &mut outputs, &buckets)?;
+            if let Some((projections, keys)) = rebuild {
+                self.derive_pruned_sections(projections, keys, &mut outputs, &buckets)?;
             }
             for (index, events) in buckets {
                 outputs[index].write(&events, task.path.clone(), &self.config, &self.memory, cancellation)?;
@@ -741,11 +747,9 @@ impl SegmentCompactor {
     /// Merge tasks partition the IID space. Group the retained events across recency outputs within each task,
     /// then derive each output's own contributions using that complete retained history.
     fn derive_pruned_sections(
-        &self, projections: &Maintained, table: &TableRef, outputs: &mut [MergeOutput],
+        &self, projections: &Maintained, keys: &[&rtdb_index::section::SectionKey], outputs: &mut [MergeOutput],
         buckets: &BTreeMap<usize, Vec<PageEvent>>,
     ) -> Result<()> {
-        let keys: Vec<_> = projections.keys.iter().filter(|key| &key.table == table).collect();
-        if keys.is_empty() { return Ok(()); }
         let mut histories = BTreeMap::<_, Vec<_>>::new();
         let mut output_events = Vec::with_capacity(buckets.len());
         let mut charges = Vec::with_capacity(buckets.len());
@@ -765,7 +769,7 @@ impl SegmentCompactor {
         }
         for (index, events) in output_events {
             let output = outputs[index].pruned_sections.as_mut().expect("pruned outputs have section admission");
-            for &key in &keys {
+            for &key in keys {
                 let section = projections.derivation.derive(key, &events, &histories)?;
                 output.extend(key.clone(), section)?;
             }

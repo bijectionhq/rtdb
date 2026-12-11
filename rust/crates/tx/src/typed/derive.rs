@@ -14,6 +14,7 @@
 use rtdb_typed::summary_witness::SummaryWitness;
 use std::collections::{BTreeMap, BTreeSet};
 
+use rtdb_index::occupancy;
 use rtdb_index::derive::{Asserted, IndexTarget, carries_valid_slices, signed, whole_slices};
 use rtdb_typed::index_projection::{Image, index_targets, maintained_keys, projection, router_target, section_keys};
 use rtdb_index::text::{epochs::{CorpusDelta, PartitionDelta, PlaceEpochs, SourceDeltas, TextLabel}, signed_corpus_delta};
@@ -36,6 +37,7 @@ use rtdb_value::{
     labels::{RowAccess, Visibility},
     time::Interval,
     timestamp::Timestamp,
+    unit_digest::UnitDigest,
     value::Value as Stored,
 };
 
@@ -294,14 +296,21 @@ pub(crate) fn derive_write(
         for router in routers.iter().filter(|router| router.key.generation == generation && router.key.table == *table) {
             indexes.extend(router_target(defined, router, time)?);
         }
+        let postings = delta.entry(occupancy::key(table.clone())).or_default();
+        let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) else { continue };
+        let columns = [rtdb_typed::model::PLACE.to_owned(), rtdb_typed::model::UNITS.to_owned()];
+        let view = batch.view();
+        for row in 0..batch.len() {
+            let event = view.read_event_with_put_columns(row, Some(&columns))?;
+            postings.extend(occupancy_posting(&event, Some(at))?);
+        }
         if indexes.is_empty() && !track_expiry { continue; }
         for target in &indexes { delta.entry(target.key.clone()).or_default(); }
-        let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) else { continue };
         let mut rows: BTreeMap<Iid, Vec<Asserted<Image>>> = BTreeMap::new();
         let mut scheduled = BTreeSet::new();
         let mut labels = BTreeMap::new();
         for row in 0..batch.len() {
-            let event = batch.view().read_event(row)?;
+            let event = view.read_event(row)?;
             if !rows.contains_key(&event.iid) {
                 let history = histories.history(table, event.iid)?;
                 if epoch_eligible {
@@ -627,12 +636,47 @@ pub fn registry_definitions(events: Vec<StoredEvent>) -> Result<BTreeMap<TableNa
     Ok(definitions)
 }
 
+/// Reads only the place and erasure identity of a stored put. The physical version coordinates are preserved by
+/// compaction and fork births, while apply supplies the just-assigned version explicitly.
+fn occupancy_posting(event: &StoredEvent, applied_at: Option<u64>) -> Result<Option<SignedEntry>> {
+    use rtdb_typed::model::{PLACE, UNITS};
+
+    let StoredOperation::Put(stored) = &event.operation else { return Ok(None); };
+    let invalid = || Anomaly::from_code(crate::errors::STORED_ROW, "A typed put has malformed place or attachment metadata");
+    let Some(Stored::Binary(place)) = stored.get(PLACE) else { return Err(invalid()); };
+    let units = match stored.get(UNITS) {
+        None => Vec::new(),
+        Some(Stored::List(units)) => units.iter().map(|unit| match unit.as_ref() {
+            Stored::Binary(unit) => Ok(UnitDigest::of(unit)),
+            _ => Err(invalid()),
+        }).collect::<Result<Vec<_>>>()?,
+        Some(_) => return Err(invalid()),
+    };
+    let at = applied_at.or_else(|| cells::written_position(stored))
+        .or_else(|| event.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
+        .ok_or_else(invalid)?;
+    Ok(Some(occupancy::posting(place, version_of(event), at, units)))
+}
+
 /// The entries of one segment's rows alone (`events`, each committed at its own position and system time, applied in
 /// commit order), as a filtered fork's birth file holds them: every put asserts its version and every later event of
 /// its row retracts what it leaves with no visible valid time.
-pub fn derive_rows(defined: &Defined, generation: u64, cut_time: Timestamp, events: Vec<StoredEvent>) -> Result<BTreeMap<SectionKey, Vec<SignedEntry>>> {
+fn derive_rows(defined: &Defined, generation: u64, cut_time: Timestamp, events: Vec<StoredEvent>) -> Result<IndexDelta> {
     let indexes: Vec<_> = index_targets(defined, generation, cut_time.0).collect();
     derive_events(&indexes, &events, |_| true, |event| retained_image(defined, generation, event))
+}
+
+/// A filtered birth materializes the inherited sections from the exact retained events it copies.
+pub fn derive_fork_rows(defined: &Defined, generation: u64, cut_time: Timestamp, events: Vec<StoredEvent>) -> Result<IndexDelta> {
+    let postings = occupancy_section(&events)?.into_entries();
+    let mut sections = derive_rows(defined, generation, cut_time, events)?;
+    sections.insert(occupancy::key(defined.def.table.table_ref()), postings);
+    Ok(sections)
+}
+
+fn occupancy_section(events: &[StoredEvent]) -> Result<Section> {
+    let postings = events.iter().filter_map(|event| occupancy_posting(event, None).transpose()).collect::<Result<Vec<_>>>()?;
+    Ok(Section::new(postings))
 }
 
 /// Reconstruct both signs of each retained commit from the same derivation as apply.
@@ -719,6 +763,7 @@ pub struct TypedDerivation {
 
 impl SectionDerivation for TypedDerivation {
     fn derive(&self, key: &SectionKey, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
+        if occupancy::is_occupancy(key) { return occupancy_section(file); }
         let missing = || rtdb_fold_persisted::index::section_missing(&key.table);
         let name = TableName::new(&key.table.schema, &key.table.table).ok_or_else(missing)?;
         let defined = self.definitions.get(&name).ok_or_else(missing)?;
@@ -799,7 +844,8 @@ impl TypedProjections {
         let mut keys: Vec<_> = definitions.values().flat_map(|defined| {
             let table = defined.def.table.table_ref();
             let generation = head.meta.definition_at_version(&table, cut.basis.version()).map_or(0, |definition| definition.generation);
-            maintained_keys(defined, generation, time.0).map(|(.., key)| key).collect::<Vec<_>>()
+            std::iter::once(occupancy::key(table))
+                .chain(maintained_keys(defined, generation, time.0).map(|(.., key)| key)).collect::<Vec<_>>()
         }).collect();
         for router in &routers {
             let scope = &router.generation.id().scope;
@@ -890,6 +936,24 @@ mod tests {
         let range = ordered_prefix(b"home", &[Value::Binary(part.to_vec())]).unwrap();
         IndexRead::new(sections, cut, &mask).scan(&range).into_iter()
             .map(|entry| entry_row(&entry.key, 1).unwrap()).collect()
+    }
+
+    #[test]
+    fn retained_occupancy_materializes_the_filtered_fork_including_deleted_places() {
+        let defined = parts();
+        let key = occupancy::key(defined.def.table.table_ref());
+        let mut ancestor = row(b"prior", b"p");
+        ancestor.place = b"inherited".to_vec();
+        let inherited = derive_fork_rows(&defined, 0, Timestamp(20), vec![
+            put(1, 1, &ancestor), event(1, 2, StoredOperation::Delete),
+        ]).unwrap().remove(&key).unwrap();
+        let mut child = row(b"next", b"p");
+        child.place = b"own".to_vec();
+        let sections = [Section::new(inherited), occupancy_section(&[put(2, 4, &child)]).unwrap()];
+        let mask = EraseMask::default();
+        let read = IndexRead::new(&sections, 4, &mask);
+        let places = occupancy::extents(&read, &occupancy::after(None), 0).map(|extent| extent.unwrap().place).collect::<Vec<_>>();
+        assert_eq!(places, [b"inherited".to_vec(), b"own".to_vec()]);
     }
 
     #[test]

@@ -756,6 +756,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("lifecycle-receipts", law, original, (replacement,))
 
+    def test_retained_place_census(self):
+        for law, original, mutants in (
+            ("every retained put contributes even when its table declares no indexes (R77)",
+             "postings.extend(occupancy_posting(&event, Some(at))?);",
+             ("if !indexes.is_empty() { let _ = occupancy_posting(&event, Some(at))?; }",)),
+            ("a filtered fork derives occupancy from all retained birth versions (R77)",
+             "let postings = occupancy_section(&events)?.into_entries();",
+             ("let postings = Vec::new();",)),
+            ("a census admits only retained versions at its cut under lineage erasure (R77)",
+             "entry.at <= cut && snapshot.admits_index_version(entry.at, Timestamp(entry.time))\n                && !hidden(erased, table, &entry.version) && !occupancy::closed(entry, |unit| erased.closes(unit))?",
+             ("entry.at >= cut", "entry.at <= cut && !hidden(erased, table, &entry.version)", "entry.at <= cut")),
+            ("an uncovered persisted occupancy run refuses the complete census (R77)",
+             "Beside::Missing => return Err(uncovered()),",
+             ("Beside::Missing => continue,",)),
+        ):
+            self.check_rejected_replacements("place-census", law, original, mutants)
+
     def check_rejected_replacements(self, shell, law, original, replacements, *, source_root=ROOT, manifest=None,
                                     control_id=None, occurrences=1):
         manifest = manifest or RULES / f"{shell}.json"

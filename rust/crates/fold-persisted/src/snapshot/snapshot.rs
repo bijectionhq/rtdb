@@ -290,6 +290,19 @@ impl Snapshot {
         self.visible.layers(table).map(|layer| layer.rows.as_ref()).filter(|segment| segment.row_count() > 0)
     }
 
+    pub(crate) fn occupancy_overlays<'a>(&'a self, key: &'a rtdb_index::section::SectionKey)
+        -> impl Iterator<Item = Option<&'a [rtdb_index::section::SignedEntry]>> + 'a
+    {
+        self.visible.layers(&key.table).filter(|layer| layer.rows.row_count() > 0)
+            .map(|layer| layer.write.as_ref().and_then(|write| write.index().get(key)).map(Vec::as_slice))
+    }
+
+    pub(crate) fn admits_index_version(&self, at: u64, time: Timestamp) -> bool {
+        self.visible.staged_times.contains_key(&at) ||
+            (self.visible.position_cap.is_none_or(|cap| at <= cap.0)
+                && self.visible.system_time_cap.is_none_or(|cap| time <= cap))
+    }
+
     pub(crate) fn private_write_basis(&self, table: &TableRef) -> Option<TransactionKey> {
         self.visible.layers(table).next_back().filter(|layer| layer.write.is_none())?;
         self.visible.basis

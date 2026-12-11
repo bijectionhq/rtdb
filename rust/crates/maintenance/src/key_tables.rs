@@ -80,15 +80,15 @@ impl SegmentCompactor {
                 ..Default::default()
             });
         }
-        if job.horizon.is_some() && self.projections.is_some() {
-            for (file, sections) in files.iter_mut().zip(pruned_sections) {
-                let Some(sections) = sections else { return Err(crate::invalid("A pruning output has no rebuilt sections")); };
-                for (key, entries) in sections.entries {
-                    file.sections.push(put_section(&self.store, &mut names, &key, &Section::new(entries)).await?);
-                }
+        let mut rebuilt = BTreeSet::new();
+        for (file, sections) in files.iter_mut().zip(pruned_sections) {
+            for (key, entries) in sections.into_iter().flat_map(|sections| sections.entries) {
+                file.sections.push(put_section(&self.store, &mut names, &key, &Section::new(entries)).await?);
+                rebuilt.insert(key);
             }
-        } else {
-            self.carry_sections(job, &mut files, &written, &mut names, snapshot, cancellation).await?;
+        }
+        if job.horizon.is_none() || self.projections.is_none() {
+            self.carry_sections(job, &mut files, &written, &mut names, snapshot, &rebuilt, cancellation).await?;
         }
         let publication = Publication {
             table_oid: entry.oid,
@@ -111,7 +111,7 @@ impl SegmentCompactor {
     /// Missing sections of maintained projections derive from the same input events and their retained histories.
     async fn carry_sections(
         &self, job: &CompactionJob, files: &mut [publication::File], written: &[Option<Written>], names: &mut FreshNames,
-        snapshot: &Snapshot, cancellation: &CancellationToken,
+        snapshot: &Snapshot, rebuilt: &BTreeSet<SectionKey>, cancellation: &CancellationToken,
     ) -> Result<()> {
         if files.is_empty() { return Ok(()); }
         let routers = job.mask.as_deref().map(rtdb_fold_persisted::index::masked_router_sections).unwrap_or_default();
@@ -122,7 +122,7 @@ impl SegmentCompactor {
                 table: job.table.clone(), identity: *identity, generation: *generation,
             }))
             .chain(maintained.iter().cloned())
-            .filter(|key| !routers.contains(&key.identity)).collect();
+            .filter(|key| !rebuilt.contains(key) && !routers.contains(&key.identity)).collect();
         'keys: for key in keys {
             let mut sections = Vec::with_capacity(job.inputs.len());
             for input in &job.inputs {

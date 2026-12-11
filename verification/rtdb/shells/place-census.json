@@ -1,0 +1,18 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/tx/src/typed/derive.rs"],
+      "require": {
+        "every retained put contributes even when its table declares no indexes (R77)": "(?s)let postings = delta\\.entry\\(occupancy::key\\(table\\.clone\\(\\)\\)\\)\\.or_default\\(\\);.*?postings\\.extend\\(occupancy_posting\\(&event, Some\\(at\\)\\)\\?\\);\\s*}\\s*if indexes\\.is_empty\\(\\) && !track_expiry",
+        "a filtered fork derives occupancy from all retained birth versions (R77)": "(?s)pub fn derive_fork_rows.*?let postings = occupancy_section\\(&events\\)\\?\\.into_entries\\(\\);.*?sections\\.insert\\(occupancy::key\\(defined\\.def\\.table\\.table_ref\\(\\)\\), postings\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/index.rs"],
+      "require": {
+        "a census admits only retained versions at its cut under lineage erasure (R77)": "entry\\.at <= cut && snapshot\\.admits_index_version\\(entry\\.at, Timestamp\\(entry\\.time\\)\\)\\s*&& !hidden\\(erased, table, &entry\\.version\\) && !occupancy::closed\\(entry, \\|unit\\| erased\\.closes\\(unit\\)\\)\\?",
+        "an uncovered persisted occupancy run refuses the complete census (R77)": "(?s)pub async fn occupancy_sections_at.*?Beside::Missing => return Err\\(uncovered\\(\\)\\),.*?read_section\\(storage\\.object_store\\(\\), object, trie\\.fork_cap, budget\\)\\.await\\?\\s*\\.ok_or_else\\(uncovered\\)\\?;"
+      }
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+//! Retained typed place occupancy. A put contributes its place and erasure identity for as long as that version is retained.
+
+use sha2::{Digest, Sha256};
+
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, index_key::{KeyRange, ordered_place, split_ordered_place, successor}, unit_digest::UnitDigest};
+
+use crate::{projection::VersionId, section::{IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, Summary}};
+
+fn identity() -> [u8; 32] { Sha256::digest(b"rtdb.index/place-occupancy/v1\0").into() }
+
+/// Occupancy is intrinsic to the table and survives changes to its declared projections.
+/// The reader supplies the selected table generation's lower version bound.
+pub fn key(table: TableRef) -> SectionKey { SectionKey { table, identity: identity(), generation: 0 } }
+
+pub fn is_occupancy(key: &SectionKey) -> bool { key.generation == 0 && key.identity == identity() }
+
+/// The assertion uses no application payload. Unit fingerprints allow an inherited unit closure to mask a posting
+/// before the fork's own ledger names the exact version.
+pub fn posting(
+    place: &[u8], version: VersionId, at: u64, units: impl IntoIterator<Item = UnitDigest>,
+) -> SignedEntry {
+    let payload = units.into_iter().flat_map(|unit| unit.0).collect();
+    SignedEntry {
+        key: ordered_place(place), version, at, time: version.system_from, sign: Sign::Plus, payload,
+        summary: Summary::default(),
+    }
+}
+
+/// Tests only version and attachment metadata already carried by the index.
+pub fn closed(entry: &SignedEntry, mut closes: impl FnMut(&[u8; 32]) -> bool) -> Result<bool> {
+    let (units, trailing) = entry.payload.as_chunks::<32>();
+    if entry.sign != Sign::Plus || !trailing.is_empty() {
+        return Err(Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Invalid retained occupancy posting"));
+    }
+    Ok(units.iter().any(&mut closes))
+}
+
+/// A resumable range of complete place keys.
+pub fn after(place: Option<&[u8]>) -> KeyRange {
+    (place.map_or_else(Vec::new, |place| successor(&ordered_place(place))), Vec::new())
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Extent {
+    pub place: Vec<u8>,
+    pub first: u64,
+    pub last: u64,
+}
+
+/// Groups the surviving postings at the read's version into one extent per place.
+pub fn extents<'a>(read: &'a IndexRead<'_>, range: &KeyRange, generation: u64) -> impl Iterator<Item = Result<Extent>> + 'a {
+    let mut entries = read.entries(range, ScanDirection::Forward).filter(move |entry| entry.at >= generation).peekable();
+    std::iter::from_fn(move || {
+        let entry = entries.next()?;
+        let Some((place, [])) = split_ordered_place(&entry.key) else {
+            return Some(Err(Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Invalid retained occupancy key")));
+        };
+        let (mut first, mut last) = (entry.at, entry.at);
+        while let Some(next) = entries.next_if(|next| next.key == entry.key) {
+            first = first.min(next.at);
+            last = last.max(next.at);
+        }
+        Some(Ok(Extent { place, first, last }))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::section::{EraseMask, Section};
+
+    #[test]
+    fn retained_occupancy_posting_carries_only_place_version_and_opaque_attachments() {
+        let unit = UnitDigest::of(b"closed unit");
+        let version = VersionId { iid: [1; 16], system_from: 7, ordinal: 3 };
+        let posting = posting(b"tenant\0branch", version, 6, [unit]);
+        assert_eq!(posting.key, ordered_place(b"tenant\0branch"));
+        assert_eq!(posting.version, version);
+        assert_eq!(posting.at, 6);
+        assert_eq!(posting.summary, Summary::default());
+        assert!(closed(&posting, |held| held == &unit.0).unwrap());
+        assert!(!closed(&posting, |_| false).unwrap());
+    }
+
+    #[test]
+    fn retained_occupancy_seeks_distinct_places_and_keeps_old_versions() {
+        let version = |ordinal| VersionId { iid: [1; 16], system_from: 7, ordinal };
+        let sections = [Section::new(vec![
+            posting(b"a", version(0), 1, []), posting(b"a", version(1), 2, []),
+            posting(b"a\0", version(2), 3, []), posting(b"a\0", version(3), 5, []),
+            posting(b"b", version(4), 6, []),
+        ])];
+        let mask = EraseMask::new([version(1)]);
+        let read = IndexRead::new(&sections, 5, &mask);
+        assert_eq!(extents(&read, &after(None), 0).collect::<Result<Vec<_>>>().unwrap(), [
+            Extent { place: b"a".to_vec(), first: 1, last: 1 },
+            Extent { place: b"a\0".to_vec(), first: 3, last: 5 },
+        ]);
+        assert_eq!(extents(&read, &after(Some(b"a")), 0).next().unwrap().unwrap().place, b"a\0");
+        assert_eq!(extents(&read, &after(None), 3).count(), 1);
+    }
+}
