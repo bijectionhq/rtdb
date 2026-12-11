@@ -37,6 +37,7 @@ pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead
     Ok(proto::HeadEvidence {
         database_id, version: head.version, head: Some(kind), scope: Some(scope), cut: Some(cut),
         frame_digest: head.frame_digest.map(|digest| Bytes::copy_from_slice(&digest)),
+        incarnation_generation: None,
         restorable_floor: Some(floor),
         birth,
         last_restore,

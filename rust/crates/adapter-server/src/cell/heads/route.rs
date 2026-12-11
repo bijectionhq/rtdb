@@ -13,7 +13,7 @@ use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
 use rtdb_cell::{head_evidence::{BindingRefusal, NameGone}, records::Pool};
-use crate::cell::decode::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter};
+use crate::cell::decode::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, HeadQuery};
 use crate::data::decode::{CensusQuery, DecodedPendingRowDues, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
@@ -98,11 +98,11 @@ impl NodeHeads {
         Ok(proto::GrantRootSet { version: held.roots().version(), roots })
     }
 
-    async fn answer(&self, principal: &Principal, queries: Vec<DatabaseId>, writer_epoch: Option<u64>) -> Vec<proto::HeadEvidence> {
+    async fn answer(&self, principal: &Principal, queries: Vec<HeadQuery>, writer_epoch: Option<u64>) -> Vec<proto::HeadEvidence> {
         stream::iter(queries)
-            .map(|id| async move {
-                let database_id = Bytes::copy_from_slice(&id.0);
-                match self.answer_one(principal, id, database_id.clone(), writer_epoch).await {
+            .map(|query| async move {
+                let database_id = Bytes::copy_from_slice(&query.database.0);
+                match self.answer_one(principal, query, database_id.clone(), writer_epoch).await {
                     Ok(evidence) => evidence,
                     Err(reason) => proto::HeadEvidence { database_id, head: Some(refused(reason)), ..Default::default() },
                 }
@@ -112,11 +112,38 @@ impl NodeHeads {
             .await
     }
 
-    async fn answer_one(&self, principal: &Principal, id: DatabaseId, database_id: Bytes, writer_epoch: Option<u64>) -> std::result::Result<proto::HeadEvidence, Reason> {
-        let Binding { database: db, pool, .. } = self.resolve_database(principal, uuid::Uuid::from_bytes(id.0), None).await.map_err(|error| refusal(&error))??;
+    async fn answer_one(&self, principal: &Principal, query: HeadQuery, database_id: Bytes, writer_epoch: Option<u64>) -> std::result::Result<proto::HeadEvidence, Reason> {
+        let db = uuid::Uuid::from_bytes(query.database.0);
+        let name = query.incarnation_name.as_ref().map(|name| name.as_str());
+        let binding = if let Some(name) = name {
+            principal.authorize_right(name, Right::Read).map_err(|error| refusal(&error))?;
+            self.access.binding(db, principal.user_id(), |birth_name| birth_name.is_none_or(|birth| birth == name))
+                .await.map_err(|error| refusal(&error))?.map_err(|reason| match reason {
+                    BindingRefusal::Gone(gone) => super::name_gone(gone),
+                    BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
+                })?
+        } else {
+            self.resolve_database(principal, db, None).await.map_err(|error| refusal(&error))??
+        };
+        let Binding { database: db, pool, .. } = binding;
+        let gone = || super::name_gone(rtdb_cell::head_evidence::NameGone::Dropped);
+        let birth = match name {
+            Some(name) => Some(self.access.name_birth_generation(name, &pool, db).await
+                .map_err(|error| refusal(&error))?.ok_or_else(gone)?),
+            None => None,
+        };
         let confirmed = self.access.read(&pool, db, writer_epoch, self.seal_history.get())
             .await.map_err(|error| refusal(&error))?;
-        super::confirmed(database_id, &pool, self.access.cell(), confirmed)
+        let mut reply = super::confirmed(database_id, &pool, self.access.cell(), confirmed)?;
+        if let Some((name, birth)) = name.zip(birth) {
+            if self.access.name_birth_generation(name, &pool, db).await.map_err(|error| refusal(&error))? != Some(birth) {
+                return Err(gone());
+            }
+            let marker = reply.last_restore.as_ref().and_then(|restore| restore.marker.as_ref()).map_or(0, |marker| marker.position);
+            let generation = (u128::from(birth.get()) << 64) | u128::from(marker);
+            reply.incarnation_generation = Some(Bytes::copy_from_slice(&generation.to_be_bytes()));
+        }
+        Ok(reply)
     }
 
     async fn resolve_database(&self, principal: &Principal, db: uuid::Uuid, expected_name: Option<&str>) -> Result<Reply<Binding>> {
@@ -156,7 +183,7 @@ impl BoundHeads {
 
 /// The directory reads, each authorized for the bound principal and answered on its own.
 impl BoundHeads {
-    pub async fn heads(&self, queries: Vec<DatabaseId>) -> Reply<Vec<proto::HeadEvidence>> {
+    pub(crate) async fn heads(&self, queries: Vec<HeadQuery>) -> Reply<Vec<proto::HeadEvidence>> {
         Ok(self.heads.answer(&self.principal, queries, self.writer_epoch).await)
     }
 

@@ -375,6 +375,16 @@ impl HeadAccess {
         Ok(observed.and_then(|held| held.value.serving()).filter(|db| *db == route.value.database).map(|db| db.0))
     }
 
+    /// Reads the generation only while the published name serves this database in the addressed pool.
+    pub async fn name_birth_generation(&self, name: &str, pool: &str, database: Uuid) -> Result<Option<std::num::NonZeroU64>> {
+        let records = self.registers.control_records();
+        let db = Db(database);
+        if records.name(&Pool::new(pool), name).await?.and_then(|bound| bound.value.serving()) != Some(db) {
+            return Ok(None);
+        }
+        records.name_birth_generation(&self.cell, name, db).await
+    }
+
     pub async fn read(&self, pool: &str, database: Uuid, writer_epoch: Option<u64>, history: Option<&SealHistory>) -> Result<ConfirmedHead> {
         head_evidence::read(self.logs.as_ref(), &self.registers, &self.cell, &Pool::new(pool), Db(database), writer_epoch, history).await
     }

@@ -270,6 +270,7 @@ pub(crate) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
         if let Some(Head::Refusal(refused)) = &evidence.head {
             if evidence.version != 0 || evidence.scope.is_some() || evidence.cut.is_some() || evidence.frame_digest.is_some()
                 || evidence.restorable_floor.is_some() || evidence.birth.is_some() || evidence.last_restore.is_some()
+                || evidence.incarnation_generation.is_some()
                 || refused.reason.is_none()
                 || refused.effect() == proto::refusal::Effect::Unspecified
             { return Err(invalid()); }
@@ -278,6 +279,19 @@ pub(crate) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
         let cut = evidence.cut.as_ref().filter(|cut| cut.database_id == query.database_id).ok_or_else(invalid)?;
         let floor = evidence.restorable_floor.as_ref().ok_or_else(invalid)?;
         let scope = serving_scope_reply(evidence.scope.as_ref(), &query.database_id)?;
+        match (&query.incarnation_name, &evidence.incarnation_generation) {
+            (None, None) => {}
+            (Some(_), Some(generation)) => {
+                let bytes: [u8; 16] = generation.as_ref().try_into().map_err(|_| invalid())?;
+                let generation = u128::from_be_bytes(bytes);
+                let restored = evidence.last_restore.as_ref().and_then(|restore| restore.marker.as_ref())
+                    .map_or(0, |marker| marker.position);
+                if generation >> 64 == 0 || generation as u64 != restored {
+                    return Err(invalid());
+                }
+            }
+            _ => return Err(invalid()),
+        }
         let placed = evidence.scope.as_ref().expect("validated scope");
         if scope.writer_epoch == 0 || scope.writer_epoch > evidence.version
             || evidence.frame_digest.as_ref().is_some_and(|digest| digest.len() != 32 || cut.position == 0)

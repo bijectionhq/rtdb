@@ -6,6 +6,7 @@ fn cell_heads_uses_the_data_contract_and_preserves_wire_bytes() {
     let request = HeadsRequest {
         databases: vec![HeadQuery {
             database_id: Bytes::from_static(&[7; 16]),
+            incarnation_name: None,
         }],
         writer_epoch: Some(42),
     };

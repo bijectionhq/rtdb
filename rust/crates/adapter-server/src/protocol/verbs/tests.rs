@@ -2366,7 +2366,7 @@ async fn adapter_erase_status_for_a_database_whose_name_was_rebound_is_gone() {
 }
 
 fn head_query(byte: u8) -> proto::HeadQuery {
-    proto::HeadQuery { database_id: Bytes::from(vec![byte; 16]) }
+    proto::HeadQuery { database_id: Bytes::from(vec![byte; 16]), incarnation_name: None }
 }
 
 fn parked(byte: u8) -> proto::HeadEvidence {
@@ -2388,6 +2388,7 @@ fn parked(byte: u8) -> proto::HeadEvidence {
         }),
         birth: None,
         last_restore: None,
+        incarnation_generation: None,
     }
 }
 

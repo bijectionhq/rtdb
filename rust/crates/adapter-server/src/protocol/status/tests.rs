@@ -493,6 +493,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
             databases: (1u128..=1025)
                 .map(|id| proto::HeadQuery {
                     database_id: Bytes::copy_from_slice(&id.to_be_bytes()),
+                    incarnation_name: None,
                 })
                 .collect(),
             writer_epoch: None,

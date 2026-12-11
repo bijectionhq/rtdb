@@ -686,6 +686,11 @@ message HeadEvidence {
   // The newest in-place restore committed to this database, read from this
   // same register observation. Absent on a refusal or when there was no restore.
   LastRestoreEvidence last_restore = 12;
+  // Present for a successful HeadQuery with incarnation_name. One unsigned
+  // 128-bit big-endian number: the durable name birth generation, then the
+  // latest restore marker version in this head observation (zero at birth).
+  // Compare only generations of the same cell-wide name.
+  optional bytes incarnation_generation = 13;
 }
 
 // The newest in-place restore committed to a database, from the same head

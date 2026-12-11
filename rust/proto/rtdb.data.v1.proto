@@ -2553,6 +2553,9 @@ message HeadQuery {
 
   // 16 bytes.
   bytes database_id = 1;
+  // When present, also require the incarnation generation of this cell-wide
+  // name. The name must currently bind database_id.
+  optional string incarnation_name = 3;
 }
 
 // RetainedFootprint. Unary, with no rows or database route.

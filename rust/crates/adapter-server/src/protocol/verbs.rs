@@ -1000,7 +1000,7 @@ where
 pub async fn heads(backend: &BoundHeads, request: proto::HeadsRequest) -> Result<proto::HeadsReply, Status> {
     use proto::heads_reply::Outcome;
     let decoded = DecodedHeadsRequest::try_from(&request)?;
-    let outcome = match backend.heads(decoded.database_ids).await {
+    let outcome = match backend.heads(decoded.queries).await {
         Ok(heads) => {
             directory::head_evidence(&request, &heads)?;
             Outcome::Read(proto::HeadsRead { heads })

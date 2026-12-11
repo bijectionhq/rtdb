@@ -157,7 +157,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
                 assert!(before.contains(&current_route) && !after.contains(&current_route));
             }
             crate::records::ControlFamily::RouteName => {
-                assert!(before.contains(&route_name) && !after.contains(&route_name));
+                assert!(before.contains(&route_name) && after.contains(&route_name));
+                assert!(registers.control_records().read_named_route(&cell, name).await.unwrap().is_none());
             }
             crate::records::ControlFamily::Name => {
                 assert!(before.contains(&former_name) && !after.contains(&former_name));

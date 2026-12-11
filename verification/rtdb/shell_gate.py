@@ -2344,6 +2344,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 
+    def test_a_named_database_generation_survives_disposal_and_advances_on_rebuild(self):
+        for law, original, mutants, occurrences in (
+            ("a replacement advances the durable generation of a name",
+             "previous_generation: *generation, generation: next_name_generation(*generation)?,",
+             ("previous_generation: *generation, generation: *generation,",), 2),
+            ("a later claim advances the durable generation left by disposal",
+             "Some(RouteNameBinding::Vacant { generation }) => next_name_generation(*generation)?,",
+             ("Some(RouteNameBinding::Vacant { .. }) => first_name_generation(),",), 1),
+            ("disposing a name retains its numeric generation under the observed tag",
+             "self.route_names().cas(&key, Some(&binding.tag), &RouteNameBinding::Vacant { generation }).await?;",
+             ("self.route_names().delete_tagged(&key, &binding.tag).await?;",), 1),
+            ("the named incarnation orders the same observed restore marker below the durable birth generation",
+             "let generation = (u128::from(birth.get()) << 64) | u128::from(marker);",
+             ("let generation = u128::from(marker);", "let generation = u128::from(birth.get()) << 64;"), 1),
+        ):
+            self.check_rejected_replacements("route-journal", law, original, mutants, occurrences=occurrences)
+
     def test_one_route_appender_per_pool_orders_under_its_tenure(self):
         for law, original, mutants in (
             ("the pool rendezvous winner fences the previous appender before ordering",
@@ -2373,8 +2390,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "route-journal", "database route intents, name bindings and immutable journal pages are control-written",
-            'Self::RouteName => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route-name", 1),',
-            ('Self::RouteName => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CasThenDelete, "route-name", 1),',),
+            'Self::RouteName => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-name", 1),',
+            ('Self::RouteName => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::Cas, "route-name", 1),',),
         )
 
     def test_database_placement_is_independent_of_name_reuse(self):

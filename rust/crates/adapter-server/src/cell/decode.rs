@@ -36,7 +36,17 @@ impl TryFrom<&proto::GrantRootsRequest> for DecodedGrantRoots {
 /// Up to 1024 distinct database identities in wire order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DecodedHeadsRequest {
-    pub(crate) database_ids: Vec<DatabaseId>,
+    pub(crate) queries: Vec<HeadQuery>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct HeadQuery {
+    pub(crate) database: DatabaseId,
+    pub(crate) incarnation_name: Option<DatabaseName>,
+}
+
+impl From<DatabaseId> for HeadQuery {
+    fn from(database: DatabaseId) -> Self { Self { database, incarnation_name: None } }
 }
 
 impl TryFrom<&proto::HeadsRequest> for DecodedHeadsRequest {
@@ -50,13 +60,15 @@ impl TryFrom<&proto::HeadsRequest> for DecodedHeadsRequest {
             "an adapter heads read names at most 1024 databases",
         )?;
         let mut seen = BTreeSet::new();
-        let mut database_ids = Vec::with_capacity(request.databases.len());
+        let mut queries = Vec::with_capacity(request.databases.len());
         for query in &request.databases {
             let id = decode_database_id(&query.database_id)?;
             require(seen.insert(id), "an adapter heads read names each database once")?;
-            database_ids.push(id);
+            let incarnation_name = query.incarnation_name.as_deref().map(DatabaseName::parse).transpose()
+                .map_err(|error| invalid_request_status(error.to_string()))?;
+            queries.push(HeadQuery { database: id, incarnation_name });
         }
-        Ok(Self { database_ids })
+        Ok(Self { queries })
     }
 }
 
@@ -1144,15 +1156,15 @@ mod tests {
     }
 
     fn head_query(id: u8) -> HeadQuery {
-        HeadQuery { database_id: Bytes::from(vec![id; 16]) }
+        HeadQuery { database_id: Bytes::from(vec![id; 16]), incarnation_name: None }
     }
 
     #[test]
     fn heads_decode_an_empty_batch_or_distinct_ids_in_request_order() {
         let request = |databases| proto::HeadsRequest { databases, writer_epoch: None };
-        assert!(DecodedHeadsRequest::try_from(&request(vec![])).unwrap().database_ids.is_empty());
+        assert!(DecodedHeadsRequest::try_from(&request(vec![])).unwrap().queries.is_empty());
         assert_eq!(
-            DecodedHeadsRequest::try_from(&request(vec![head_query(9), head_query(1)])).unwrap().database_ids,
+            DecodedHeadsRequest::try_from(&request(vec![head_query(9), head_query(1)])).unwrap().queries.into_iter().map(|query| query.database).collect::<Vec<_>>(),
             [DatabaseId([9; 16]), DatabaseId([1; 16])],
         );
         assert!(DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(1)])).is_err());

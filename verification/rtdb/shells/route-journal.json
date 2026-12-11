@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route.rs"
+      ],
+      "require": {
+        "the named incarnation orders the same observed restore marker below the durable birth generation": "let marker = reply\\.last_restore\\.as_ref\\(\\)\\.and_then\\(\\|restore\\| restore\\.marker\\.as_ref\\(\\)\\)\\.map_or\\(0, \\|marker\\| marker\\.position\\);\\s*let generation = \\(u128::from\\(birth\\.get\\(\\)\\) << 64\\) \\| u128::from\\(marker\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/records/routes.rs"
       ],
       "require": {
@@ -37,6 +45,9 @@
       "require": {
         "move retries own the reserved source destination and retry key": "if source\\.route\\.pool == \\*from && source\\.route\\.generation == generation && reserved == to && owner == relocation =>",
         "a move publishes only on behalf of its own admitted retry": "RouteState::Moving \\{ source, relocation: owner, admission, \\.\\. \\} if source\\.route\\.pool == \\*from && owner == relocation => \\{\\s+match admission \\{\\s+Admission::DestinationAdmitted \\{ \\.\\. \\} => RouteStep::Finish,",
+        "a replacement advances the durable generation of a name": "previous_generation: \\*generation, generation: next_name_generation\\(\\*generation\\)\\?,",
+        "a later claim advances the durable generation left by disposal": "Some\\(RouteNameBinding::Vacant \\{ generation \\}\\) => next_name_generation\\(\\*generation\\)\\?,",
+        "disposing a name retains its numeric generation under the observed tag": "pub async fn forget_route_name\\([\\s\\S]*?cas\\(&key, Some\\(&binding\\.tag\\), &RouteNameBinding::Vacant \\{ generation \\}\\)\\.await\\?;",
         "name reuse retains the predecessor route": "NameAuthority::Local \\{ \\.\\. \\} \\| NameAuthority::Directory => Predecessor::Retained,[\\s\\S]*?if \\*predecessor == Predecessor::Lost \\{\\s+self\\.retire_lost_route",
         "a source marker matches the moved database's id": "pub async fn mark_name_moved[\\s\\S]*?&& observed\\.value\\.serving\\(\\) == Some\\(db\\)\\s+\\{[\\s\\S]*?NameRecord::Moved \\{ db, pool: to\\.clone\\(\\) \\}",
         "only the exact admitted class order releases its destination": "relocation: Relocation::Balance\\(held\\), admission: Admission::DestinationAdmitted \\{ \\.\\. \\}, \\.\\.\\s+\\} if \\*held == order && source\\.route\\.pool == \\*from => RouteStep::AbortAdmitted,"
@@ -90,7 +101,7 @@
         "rust/crates/cell/src/records.rs"
       ],
       "require": {
-        "database route intents, name bindings and immutable journal pages are control-written": "Self::Route => RegisterFamily::new\\(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, \"route\", 5\\),\\s+Self::RouteName => RegisterFamily::new\\(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, \"route-name\", 1\\),\\s+Self::RouteJournal => RegisterFamily::new\\(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, \"route-journal\", 4\\),",
+        "database route intents, name bindings and immutable journal pages are control-written": "Self::Route => RegisterFamily::new\\(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, \"route\", 5\\),\\s+Self::RouteName => RegisterFamily::new\\(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, \"route-name\", 1\\),\\s+Self::RouteJournal => RegisterFamily::new\\(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, \"route-journal\", 4\\),",
         "the placement register is keyed by database id": "pub fn route_key\\(&self, cell: &Cell, database: Db\\) -> Result<RegisterKey> \\{\\s+ControlFamily::Route\\.key\\(cell\\.as_str\\(\\), &\\[&database\\.to_string\\(\\)\\]\\)"
       }
     },

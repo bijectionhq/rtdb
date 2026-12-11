@@ -177,7 +177,12 @@ A cell-wide route slot at `route/<cell>/<db>` carries one durable write intent w
 Control settles the selected partition's previous page, rechecks each exact database intent, then compares against the same partition tag when appending.
 Every entry settles its database route or closure projection before the page is archived, and a repeated settlement cannot overwrite a later intent.
 The optional name binding uses `route-name/<cell>/<hash-prefix>/<name>`.
-The binding reserves a name across pools and resolves only to a database ID.
+The binding reserves a name across pools and gives each newly bound database a strictly increasing birth generation.
+Disposal removes the binding's database identity and retains its numeric high-water mark.
+Pool moves preserve the name's birth generation, and a retried reservation uses the generation it already reserved.
+An authorized Heads query for the current name and database combines the name's birth generation and the latest signed restore marker version in its head observation as an unsigned 128-bit number.
+Its high 64 bits come from the name binding, and its low 64 bits are zero before the first in-place restore.
+The read confirms that the same name generation still binds the database before releasing the head and its writer epoch.
 A prepared fork holds its signed birth and reservation without a route.
 Fork and DiscardFork share a decoder for the reserved child, exact parent evidence, filter, feed key and retry key.
 The adapter verifies the parent seal before dispatch and checks the signed child birth before answering Fork.
