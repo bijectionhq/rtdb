@@ -285,6 +285,7 @@ entity TypedRead {
     -- UnitRows walks the nominated unit's postings in ascending storage-key order.
     -- Hosted reads nominate live posting and typed row identities solely from ordered key ranges.
     -- A limited seek settles a key only after accounting for earlier keys from both live ranges and matching file pages.
+    -- An unlimited seek resolves settled keys in bounded batches through that same order.
     -- Its continuation is exclusive, names only an admitted row key, and holds no cut or history pin.
     -- A page includes all admitted valid-time slices of each returned key.
     -- A subsequent request admits its own cut, and a refused page can be retried from the same key.

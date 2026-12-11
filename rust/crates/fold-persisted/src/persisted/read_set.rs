@@ -1007,6 +1007,18 @@ impl KeySeek<'_> {
     }
 }
 
+fn next_live_key<'a>(
+    runs: &mut [std::iter::Peekable<impl Iterator<Item = (&'a [u8], Iid)>>], reverse: bool,
+) -> Option<(usize, &'a [u8], Iid)> {
+    runs.iter_mut().enumerate().filter_map(|(run, keys)| {
+        keys.peek().map(|&(key, iid)| (run, key, iid))
+    }).min_by(|(_, left, _), (_, right, _)| {
+        if reverse { right.cmp(left) } else { left.cmp(right) }
+    })
+}
+
+const SEEK_HISTORY_BATCH: usize = 256;
+
 /// What a seek decoded of one table: the distinct data pages it read, and the versions those pages and the table's live
 /// segments hold.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1723,13 +1735,9 @@ impl<'a> Reader<'a> {
             let mut counted = 0usize;
             let mut found = Vec::new();
             while seek.wanted.is_none_or(|wanted| counted < wanted) {
-                let room = seek.wanted.map_or(usize::MAX, |wanted| wanted - counted);
+                let room = seek.wanted.map_or(SEEK_HISTORY_BATCH, |wanted| (wanted - counted).min(SEEK_HISTORY_BATCH));
                 let following = pages.get(next).map(|(_, _, keys)| keys.as_ref());
-                let next_live = live_runs.iter_mut().enumerate().filter_map(|(run, keys)| {
-                    keys.peek().map(|&(key, iid)| (run, key, iid))
-                }).min_by(|(_, left, _), (_, right, _)| {
-                    if seek.reverse { right.cmp(left) } else { left.cmp(right) }
-                });
+                let next_live = next_live_key(&mut live_runs, seek.reverse);
                 let is_settled = |(key, _): &&(Vec<u8>, Iid)| {
                     seek.settled(key, following) && next_live.is_none_or(|(_, live, _)| {
                         if seek.reverse { &key[1..] > live } else { &key[1..] < live }
@@ -1741,21 +1749,24 @@ impl<'a> Reader<'a> {
                     candidates.iter().take(room).take_while(is_settled).count()
                 };
                 // Fill a prefix from whichever source may nominate the next unsettled key.
-                if settled < room && let Some((run, key, iid)) = next_live {
+                let mut live_advanced = false;
+                let mut added = 0;
+                while settled + added < room {
+                    let Some((run, key, iid)) = next_live_key(&mut live_runs, seek.reverse) else { break; };
                     let mut handle = Vec::with_capacity(key.len() + 1);
                     handle.push(binary_tag);
                     handle.extend_from_slice(key);
-                    if seek.settled(&handle, following) {
-                        live_runs[run].next();
-                        work.versions = work.versions.saturating_add(1);
-                        if !resolved.contains(&iid) {
-                            held = held.saturating_add(handle.len()).saturating_add(96);
-                            grow(&mut scratch, held)?;
-                            candidates.insert((handle, iid));
-                        }
-                        continue;
+                    if !seek.settled(&handle, following) { break; }
+                    live_runs[run].next();
+                    live_advanced = true;
+                    work.versions = work.versions.saturating_add(1);
+                    if !resolved.contains(&iid) {
+                        held = held.saturating_add(handle.len()).saturating_add(96);
+                        grow(&mut scratch, held)?;
+                        added += usize::from(candidates.insert((handle, iid)));
                     }
                 }
+                if live_advanced { continue; }
                 if settled < room && let Some((trie, page, _)) = pages.get(next) {
                     next += 1;
                     let events = keyed[*trie].events(*page, &self.memory, Some(&identity)).await?;
@@ -2143,6 +2154,12 @@ mod tests {
         let event = |id, key| put(id, 1, (i64::MIN, i64::MAX), StructFields::from([("_id".into(), Value::Binary(key))]));
         let mut events = (1..=64).map(|id| event(id, vec![b'a', id])).collect::<Vec<_>>();
         events.extend([event(70, b"target:first".to_vec()), event(71, b"target:last".to_vec())]);
+        events.extend((0..=SEEK_HISTORY_BATCH as u16).map(|ordinal| {
+            let suffix = ordinal.to_be_bytes();
+            let mut row = event(0, [b"wide:".as_slice(), &suffix].concat());
+            row.iid.0[14..].copy_from_slice(&suffix);
+            row
+        }));
         let batch = IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
         let write = TableWrite::new(StructFields::new(), Some(batch));
         let tx = TransactionKey { tx_id: TxId(1), system_time: Timestamp(1) };
@@ -2156,6 +2173,12 @@ mod tests {
         assert_eq!(seen.entries[0][0].0, EntityId::Binary(b"target:first".to_vec()));
         assert_eq!(seen.entries[1][0].0, EntityId::Binary(b"target:last".to_vec()));
         assert_eq!(seen.work.versions, 2);
+
+        let wide = TypedRange::between(&EntityId::Binary(b"wide:".to_vec()), Some(&EntityId::Binary(b"wide;".to_vec()))).unwrap();
+        let seek = KeySeek { range: &wide, reverse: false, wanted: None };
+        let seen = reader.seek(&table, &[seek], &|events| !events.is_empty(), SeekVersions::Visible, &mut |_| Ok(())).await.unwrap();
+        assert_eq!(seen.entries[0].len(), SEEK_HISTORY_BATCH + 1);
+        assert_eq!(seen.work.versions, (SEEK_HISTORY_BATCH + 1) as u64);
     }
 
     #[test]

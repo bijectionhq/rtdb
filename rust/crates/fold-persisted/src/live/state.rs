@@ -58,8 +58,8 @@ impl BinaryKeys {
             if header.op != EventOp::Put { continue; }
             let event = batch.view().borrow_event(row)?;
             let Some((field, array, offset)) = event.put_column("_id") else { continue; };
-            let id = rtdb_columnar::read_entity_id(field, array, offset)?;
-            let rtdb_columnar::EntityIdRef::Binary(bytes) = id else { return Ok(false); };
+            let id = rtdb_columnar::ColumnReader::new(field)?.borrow_entity_id(array, offset);
+            let Some(rtdb_columnar::EntityIdRef::Binary(bytes)) = id else { return Ok(false); };
             let reserved = memory.reserve(bytes.len().saturating_add(128))?;
             let key = (Arc::<[u8]>::from(bytes), header.iid);
             if !self.entries.contains_key(&key) {
