@@ -1207,6 +1207,37 @@ pub enum DueItemState {
     Superseded,
 }
 
+/// The cut `C` a home-loss successor continues (SHARD-v2 R60 §1, S7): a version of the lost database's one version line, and its time
+/// where a surviving root records one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LossCut {
+    pub version: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_micros: Option<i64>,
+}
+
+/// The interval `(after, through]` of the version line a home loss undid (SHARD-v2 R60 H2, S7), with the owners, by shard number,
+/// that had a write in it: a survivor's acknowledgement in it made before its transient seat fenced it is undone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UndoneInterval {
+    pub after: u64,
+    pub through: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub owners: Vec<u32>,
+}
+
+/// The cause a home-loss receipt names (SHARD-v2 R60 S7): the lost home, the successor `D′` born at N = 1, and `D′`'s first version
+/// `F′` (RV2), above every version the lost database ever issued.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LostHome {
+    pub lost: Db,
+    pub successor: Db,
+    pub first_version: u64,
+}
+
 /// Cell-owned sealed lifecycle outcome persisted directly in receipts (Pass C §3.5, I09-48).
 /// Replaces hex-encoded protobuf bytes, `ReceiptFormat`, `WireReplies::encode` and `admits_fork`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1285,11 +1316,20 @@ pub enum LifecycleOutcome {
         route_generation: RouteGeneration,
     },
     /// A declared loss: `End{Lost}` at `end_position`, continued by the born `successor`.
+    ///
+    /// The loss of home of a database of shards (SHARD-v2 R60 S7, H1–H5) also states the cut `C` its successor `D′` continues, the
+    /// interval of the version line it undid and its cause. A loss at N = 1 states none of them, and its receipt's bytes are today's.
     Lost {
         database: Db,
         successor: Db,
         end_position: u64,
         birth_bytes: Vec<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cut: Option<LossCut>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        undone: Option<UndoneInterval>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<LostHome>,
     },
     HistoryWindowEdited {
         database: Db,
@@ -2168,6 +2208,38 @@ pub enum ApplyReportOutcome {
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    /// SHARD-v2 R60 §8: a declared loss at N = 1 states no cut, interval or cause, and its receipt encodes exactly the bytes it
+    /// encoded before S7, and decodes from them.
+    #[test]
+    fn an_n1_loss_receipt_is_byte_identical_and_decodes_its_old_bytes() {
+        #[derive(Serialize)]
+        enum Before {
+            Lost { database: Db, successor: Db, end_position: u64, birth_bytes: Vec<u8> },
+        }
+        let (database, successor) = (Db(Uuid::from_u128(7)), Db(Uuid::from_u128(8)));
+        let today = LifecycleOutcome::Lost { database, successor, end_position: 41, birth_bytes: vec![1, 2], cut: None, undone: None, cause: None };
+        let before = serde_json::to_vec(&Before::Lost { database, successor, end_position: 41, birth_bytes: vec![1, 2] }).unwrap();
+        assert_eq!(serde_json::to_vec(&today).unwrap(), before);
+        assert_eq!(serde_json::from_slice::<LifecycleOutcome>(&before).unwrap(), today);
+    }
+
+    /// SHARD-v2 R60 S7: a home-loss receipt carries its cut, its undone interval and its cause, and round-trips them.
+    #[test]
+    fn a_home_loss_receipt_states_its_cut_interval_and_cause() {
+        let (database, successor) = (Db(Uuid::from_u128(7)), Db(Uuid::from_u128(8)));
+        let lost = LifecycleOutcome::Lost {
+            database, successor, end_position: 41, birth_bytes: vec![1],
+            cut: Some(LossCut { version: 30, time_micros: Some(5) }),
+            undone: Some(UndoneInterval { after: 30, through: 44, owners: vec![0, 2] }),
+            cause: Some(LostHome { lost: database, successor, first_version: (1 << 32) + 1 }),
+        };
+        let bytes = serde_json::to_vec(&lost).unwrap();
+        for field in ["\"cut\"", "\"undone\"", "\"cause\"", "\"first_version\""] {
+            assert!(String::from_utf8_lossy(&bytes).contains(field), "{field}");
+        }
+        assert_eq!(serde_json::from_slice::<LifecycleOutcome>(&bytes).unwrap(), lost);
+    }
 
     #[test]
     fn every_control_family_has_unique_name_and_rtdb_cell_owner() {

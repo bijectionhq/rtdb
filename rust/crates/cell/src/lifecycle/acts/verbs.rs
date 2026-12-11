@@ -694,7 +694,7 @@ impl LifecycleActs {
             }
             let born = self.heads.birth(successor, BirthPlan::LossSuccessor { lost: db, window }).await?;
             self.finish_standing_seal(db, version, *end_position, &after, records).await?;
-            return Ok(LifecycleOutcome::Lost { database: db, successor, end_position: *end_position, birth_bytes: born.birth_bytes });
+            return Ok(LifecycleOutcome::Lost { database: db, successor, end_position: *end_position, birth_bytes: born.birth_bytes, cut: None, undone: None, cause: None });
         }
         let decision = TerminalDecision::Lost { successor: successor.0, end_position: lsn };
         current.step(StandingEvent::End(decision)).map_err(|refusal| refusal.into_anomaly())?;
@@ -716,6 +716,9 @@ impl LifecycleActs {
                 successor,
                 end_position: lsn,
                 birth_bytes: born.birth_bytes,
+                cut: None,
+                undone: None,
+                cause: None,
             }),
             Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("declared loss")),
             Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LossRefuted)) => {
