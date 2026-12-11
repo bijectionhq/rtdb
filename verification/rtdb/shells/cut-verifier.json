@@ -1,0 +1,48 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "the judge is home's Mark of D over its fold's digest at w, with v ≤ w (R79 §3.3 step 1)": "control\\.kind\\s+==\\s+ControlKind::Mark\\s+\\&\\&\\s+control\\.digest\\s+==\\s+fold\\.digest\\(\\)[\\s\\S]*?if\\s+certificate\\.version\\s+!=\\s+v\\s+\\|\\|\\s+judge\\.database\\s+!=\\s+database\\s+\\|\\|\\s+judge\\.header\\.coordinates\\(\\)\\.stream\\s+!=\\s+FrameStream::Home[\\s\\S]*?\\|\\|\\s+!judge\\.header\\.placed\\(\\)\\s+\\|\\|\\s+!marks_fold\\s+\\|\\|\\s+judge\\.version\\s+!=\\s+fold\\.w\\s+\\|\\|\\s+v\\s+>\\s+fold\\.w",
+        "the judge's tenure, incarnation, undone intervals and a known loss bound the cut (R79 §3.3 step 2)": "if\\s+fold\\.home_epoch\\s+<\\s+state\\.home_epoch_floor\\s+\\{[\\s\\S]*?return\\s+Err\\(Invalid::Tenure\\);[\\s\\S]*?if\\s+fold\\.incarnation\\.marker_lsn\\s+!=\\s+state\\.incarnation_lsn\\s+\\{[\\s\\S]*?if\\s+tree_of\\(\\&certificate\\.undone\\)\\s+!=\\s+fold\\.undone\\s+\\|\\|\\s+certificate\\.undone\\.iter\\(\\)\\.any\\(\\|interval\\|\\s+interval\\.holds\\(v\\)\\)\\s+\\{[\\s\\S]*?if\\s+state\\.known_loss\\.is_some_and\\(\\|loss\\|\\s+v\\s+>\\s+loss\\.c0\\s+\\&\\&\\s+fold\\.w\\s+<\\s+loss\\.declared_at\\)\\s+\\{",
+        "the owners are exactly home and the shards meeting a window, each row proven under E_v and J (CR1)": "let\\s+mut\\s+owners\\s+=\\s+BTreeSet::from\\(\\[0_u32\\]\\);[\\s\\S]*?if\\s+shards\\s+!=\\s+owners\\.iter\\(\\)\\.copied\\(\\)\\.collect::<Vec<_>>\\(\\)\\s+\\{[\\s\\S]*?\\|\\|\\s+!proves\\(\\&owner\\.at_v,\\s+\\&e_v\\.owners\\)\\s+\\|\\|\\s+!proves\\(\\&owner\\.at_j,\\s+\\&fold\\.owners\\)",
+        "the placement run is contiguous and tiles every window (CR1)": "\\|\\|\\s+proof\\.leaves\\.windows\\(2\\)\\.any\\(\\|pair\\|\\s+pair\\[0\\]\\.end_wide\\(\\)\\s+!=\\s+u128::from\\(pair\\[1\\]\\.start\\)\\)[\\s\\S]*?CellRange::tiles\\(\\&parts,\\s+window\\)\\.ok\\(\\)\\?;",
+        "every owner is sealed in [min(last_grant, v), J.w] or fenced at or past that bound (CR2, L-V5)": "let\\s+owed\\s+=\\s+row\\.last_grant\\.min\\(v\\);[\\s\\S]*?if\\s+row\\.fenced_through\\s+<\\s+owed\\s+\\{[\\s\\S]*?if\\s+frame\\.version\\s+<\\s+owed\\s+\\|\\|\\s+frame\\.version\\s+>\\s+fold\\.w\\s+\\{",
+        "a non-home frame's epoch and database are the row's in force at u, its segment J's at L, its home epoch a tenure's at u (CR3, CR4)": "let\\s+row\\s+=\\s+if\\s+frame\\.version\\s+>=\\s+current\\.epoch_from\\s+\\{[\\s\\S]*?let\\s+e_u\\s+=\\s+in_force\\(\\&at_u\\.trail,\\s+trail,\\s+frame\\.version\\)[\\s\\S]*?if\\s+row\\.epoch\\s+!=\\s+epoch\\s+\\|\\|\\s+row\\.database\\s+!=\\s+frame\\.database\\s+\\{[\\s\\S]*?if\\s+!holds_segment\\(segment,\\s+\\&fold\\.segments,\\s+current\\.shard,\\s+epoch,\\s+frame\\)\\s+\\{[\\s\\S]*?\\|\\|\\s+!tenure\\.row\\.admits\\(home_epoch,\\s+frame\\.version\\)\\s+\\{",
+        "a segment entry holds L only below the next entry of its (shard, epoch), and names the frame's genesis (S1, S2)": "\\(\\(next\\.shard,\\s+next\\.epoch\\)\\s+!=\\s+\\(shard,\\s+epoch\\)\\s+\\|\\|\\s+frame\\.at\\s+<\\s+next\\.base_lsn\\)[\\s\\S]*?\\&\\&\\s+\\(entry\\.shard,\\s+entry\\.epoch\\)\\s+==\\s+\\(shard,\\s+epoch\\)\\s+\\&\\&\\s+entry\\.base_lsn\\s+<=\\s+frame\\.at[\\s\\S]*?\\&\\&\\s+entry\\.segment\\s+==\\s+frame\\.segment\\s+\\&\\&\\s+entry\\.genesis_digest\\s+==\\s+frame\\.genesis_digest",
+        "no client watermark, floor or known loss rises before every check passed (R79 §3.3 step 6)": "pub\\s+fn\\s+verify\\((?:(?!state\\.\\w+\\s*=(?![=>]))[\\s\\S])*?//\\s+6\\.\\s+Only\\s+now\\s+raise\\s+what\\s+the\\s+client\\s+keeps\\.\\s*state\\.home_epoch_floor\\s+=\\s+state\\.home_epoch_floor\\.max\\(fold\\.home_epoch\\);",
+        "a head read is at or above the client's head watermark, and a feed page crosses no trail leaf (R79 §3.3 step 5)": "ReadKind::Head\\s+if\\s+v\\s+<\\s+state\\.head_watermark\\s+=>\\s+return\\s+Err\\(Invalid::Head\\),[\\s\\S]*?ReadKind::Feed\\s+\\{\\s+after\\s+\\}\\s+if\\s+e_v\\.version\\s+>\\s+\\*after\\s+=>\\s+return\\s+Err\\(Invalid::Feed\\),",
+        "single-log evidence is home's frame at v and never PLACED (CR5)": "if\\s+opened\\.database\\s+!=\\s+database\\s+\\|\\|\\s+opened\\.version\\s+!=\\s+v\\s+\\|\\|\\s+coordinates\\.stream\\s+!=\\s+FrameStream::Home[\\s\\S]*?if\\s+opened\\.header\\.placed\\(\\)\\s+\\{[\\s\\S]*?return\\s+Err\\(Invalid::Downgrade\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/certificate.rs"
+      ],
+      "require": {
+        "the wire verifier is the one verifier (R79 §3.3)": "core::verify\\(certificate,\\s+database,\\s+v,\\s+selection,\\s+kind,\\s+state\\)\\.map_err\\(Invalid::anomaly\\)[\\s\\S]*?core::judge\\(evidence,\\s+database,\\s+v,\\s+selection,\\s+kind,\\s+state\\)\\.map_err\\(Invalid::anomaly\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/embedded/src/memory.rs"
+      ],
+      "require": {
+        "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)": "Ok\\(MemoryRead\\s+\\{\\s+cut,\\s+result,\\s+witnesses,\\s+recorded_answers,\\s+evidence:\\s+CutEvidence::Embedded\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/**/*.rs",
+        "rust/crates/writer/src/**/*.rs",
+        "rust/crates/typed/src/**/*.rs",
+        "rust/crates/embedded/src/**/*.rs"
+      ],
+      "forbid": {
+        "a second certificate verifier beside rtdb_history::certificate (R79 §3.3)": "fn\\s+verify_(?:cut_)?certificate\\b|struct\\s+\\w*CertificateVerifier\\b|fn\\s+holds_segment\\b|fn\\s+in_force\\b"
+      }
+    }
+  ]
+}

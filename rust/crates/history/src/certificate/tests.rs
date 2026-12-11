@@ -1,0 +1,418 @@
+//! A placed database `D` (home, and shard 2 in its own database) and the certificate a reply at `v` carries, built with
+//! real writer seals and the fold's own provers; each test forges, stales or drops one piece.
+
+use logkeeper_contract::{
+    CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, PlainBatch, PoolId, Predecessor, Signer, Zone, chain_base,
+    plain_root,
+};
+
+use super::*;
+use crate::frame_header::{ContinuingHeader, ContinuingTime, ControlCommitment, FrameCoordinates, HeaderCommitment};
+use crate::mark_fold::{Incarnation, Restoring, TrailKind};
+use crate::merkle::Peaks;
+
+const HOME: u128 = 1;
+const TOP: u64 = 1 << 63;
+
+fn database(id: u128) -> [u8; 16] { id.to_be_bytes() }
+
+fn genesis(signer: &Signer, db: u128) -> SegmentGenesis {
+    SegmentGenesis {
+        format: LOG_FORMAT,
+        db: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(db) },
+        feed_key: FeedKey::for_database(DbId(db)),
+        writer: [1; 32],
+        writer_node: NodeId(1),
+        segment_key: signer.public_key(),
+        base: Lsn(1),
+        predecessor: Predecessor::Empty,
+        members: (1..=3).map(|n| Member { keeper: KeeperId(n), zone: Zone::new(format!("zone-{n}")).unwrap() }).collect(),
+        masking_base: Lsn(0),
+        nonce: 1,
+    }
+}
+
+/// The frame at log position `at` of `db`, alone in its batch, under `signer`'s Exact seal.
+fn sealed(signer: &Signer, db: u128, at: u64, header: ContinuingHeader) -> SealedFrame {
+    let genesis = genesis(signer, db);
+    let opening = FrameOpening { header: FrameHeader::Continuing(header), record_leaf: [at as u8; 32] };
+    let commit = opening.commitment().unwrap();
+    let root = plain_root(Lsn(at), [commit].into_iter()).unwrap();
+    let chain = chain_base(genesis.id());
+    let seal = BatchSeal::sign_batch(signer, genesis.id(), Lsn(at), Lsn(at - 1), chain, chain, root, Lsn(at));
+    let path = PlainBatch { seal, commits: vec![commit] }.path(Lsn(at)).unwrap();
+    SealedFrame { genesis, seal, opening, path }
+}
+
+fn header(version: u64, at: u64, stream: FrameStream, placed: bool, commitment: Option<HeaderCommitment>) -> ContinuingHeader {
+    ContinuingHeader {
+        time: ContinuingTime::Untimed,
+        coordinates: FrameCoordinates { stream, offset: version as i64 - at as i64, ordinal: 0 },
+        digest: [version as u8; 32],
+        placed,
+        commitment,
+    }
+}
+
+fn shard(shard: u32, epoch: u64, home_epoch: u64) -> FrameStream {
+    FrameStream::Shard { shard: std::num::NonZeroU32::new(shard).unwrap(), epoch, home_epoch }
+}
+
+fn prove<L: FoldLeaf>(leaves: &[L], first: usize, n: usize) -> RangeProof {
+    RangeProof::prove(&leaves.iter().map(FoldLeaf::leaf).collect::<Vec<_>>(), first as u64, n as u64).unwrap()
+}
+
+/// Knobs of the world a certificate is built from.
+struct World {
+    home: Signer,
+    owner: Signer,
+    w: u64,
+    home_epoch: u64,
+    rows: Vec<OwnerRow>,
+    tiling: Vec<PlacementLeaf>,
+    tables: Vec<TableLeaf>,
+    tenures: Vec<TenureRow>,
+    undone: Vec<UndoneLeaf>,
+    restoring: Option<Restoring>,
+    /// Extra index entries beside the owner's own.
+    segments: Vec<SegmentEntry>,
+    /// Whether the owner's own segment is indexed.
+    indexed: bool,
+    owner_db: u128,
+    owner_at: u64,
+    owner_version: u64,
+    owner_epoch: u64,
+    owner_control: Option<HeaderCommitment>,
+    home_version: u64,
+}
+
+impl World {
+    fn new() -> Self {
+        Self {
+            home: Signer::from_seed(&[1; 32]),
+            owner: Signer::from_seed(&[2; 32]),
+            w: 60,
+            home_epoch: 4,
+            rows: vec![
+                OwnerRow { shard: 0, database: database(HOME), epoch: 0, epoch_from: 0, fenced_through: 0, last_grant: 50 },
+                OwnerRow { shard: 2, database: database(2), epoch: 3, epoch_from: 20, fenced_through: 0, last_grant: 55 },
+            ],
+            tiling: vec![PlacementLeaf { start: 0, end: Some(TOP), shard: 0 }, PlacementLeaf { start: TOP, end: None, shard: 2 }],
+            tables: vec![TableLeaf { oid: 7 }],
+            tenures: vec![TenureRow { home_epoch: 4, first_version: 1, lease_v_at_end: None }],
+            undone: Vec::new(),
+            restoring: None,
+            segments: Vec::new(),
+            indexed: true,
+            owner_db: 2,
+            owner_at: 5,
+            owner_version: 55,
+            owner_epoch: 3,
+            owner_control: None,
+            home_version: 50,
+        }
+    }
+
+    fn owner_entry(&self) -> SegmentEntry {
+        let genesis = genesis(&self.owner, self.owner_db);
+        SegmentEntry {
+            shard: 2, epoch: self.rows[1].epoch, base_lsn: 1,
+            segment: genesis.id().0.to_be_bytes(), genesis_digest: segment_genesis_digest(&genesis.bytes()),
+        }
+    }
+
+    fn segments(&self) -> Vec<SegmentEntry> {
+        let mut segments = self.segments.clone();
+        if self.indexed {
+            segments.push(self.owner_entry());
+        }
+        segments.sort_by_key(SegmentEntry::key);
+        segments
+    }
+
+    fn trail(&self) -> Vec<TrailLeaf> {
+        vec![TrailLeaf { version: 10, kind: TrailKind::Place, placement: tree_of(&self.tiling), tables: tree_of(&self.tables), owners: tree_of(&self.rows) }]
+    }
+
+    fn fold(&self) -> MarkFold {
+        MarkFold {
+            w: self.w, lease_v: 90, lease_t: 0, home_epoch: self.home_epoch, placed_from: 10,
+            tenures: tree_of(&self.tenures),
+            trail: Peaks::of(&self.trail().iter().map(FoldLeaf::leaf).collect::<Vec<_>>()),
+            owners: tree_of(&self.rows),
+            segments: tree_of(&self.segments()),
+            tables: tree_of(&self.tables),
+            incarnation: Incarnation::default(),
+            undone: tree_of(&self.undone),
+            restoring: self.restoring,
+        }
+    }
+
+    fn judge(&self) -> HomeProof {
+        let fold = self.fold();
+        let control = HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
+        HomeProof { frame: sealed(&self.home, HOME, self.w, header(self.w, self.w, FrameStream::Home, true, Some(control))), fold }
+    }
+
+    fn owner_proof(&self, index: usize, evidence: OwnerEvidence) -> OwnerProof {
+        let row = ProvenRow { row: self.rows[index], proof: prove(&self.rows, index, 1) };
+        OwnerProof { at_v: row.clone(), at_j: row, evidence }
+    }
+
+    fn owner_frame(&self) -> SealedFrame {
+        let stream = shard(2, self.owner_epoch, self.home_epoch);
+        sealed(&self.owner, self.owner_db, self.owner_at, header(self.owner_version, self.owner_at, stream, true, self.owner_control))
+    }
+
+    fn segment_proof(&self) -> SegmentProof {
+        let segments = self.segments();
+        let index = segments.iter().rposition(|entry| (entry.shard, entry.epoch) == (2, self.owner_epoch) && entry.base_lsn <= self.owner_at)
+            .unwrap_or(0);
+        let n = if index + 1 < segments.len() { 2 } else { 1 };
+        SegmentProof { entries: segments[index..index + n].to_vec(), proof: prove(&segments, index, n) }
+    }
+
+    fn sealed_owner(&self, frame: SealedFrame) -> OwnerEvidence {
+        OwnerEvidence::Sealed(Box::new(SealedOwner {
+            frame, row_at_u: None,
+            segment: Some(self.segment_proof()),
+            tenure: Some(TenureProof { row: self.tenures[0], proof: prove(&self.tenures, 0, 1) }),
+        }))
+    }
+
+    fn home_evidence(&self) -> OwnerEvidence {
+        let frame = sealed(&self.home, HOME, self.home_version, header(self.home_version, self.home_version, FrameStream::Home, true, None));
+        OwnerEvidence::Sealed(Box::new(SealedOwner { frame, row_at_u: None, segment: None, tenure: None }))
+    }
+
+    fn certificate(&self, v: u64) -> Certificate {
+        let trail = self.trail();
+        Certificate {
+            version: v,
+            judge: self.judge(),
+            at_version: TrailProof { leaves: trail.clone(), proof: prove(&trail, 0, 1) },
+            tables: vec![TableClass { oid: 7, run: vec![TableLeaf { oid: 7 }], proof: Some(prove(&self.tables, 0, 1)) }],
+            placement: Some(PlacementProof { leaves: self.tiling.clone(), proof: prove(&self.tiling, 0, self.tiling.len()) }),
+            owners: vec![self.owner_proof(0, self.home_evidence()), self.owner_proof(1, self.sealed_owner(self.owner_frame()))],
+            undone: self.undone.clone(),
+        }
+    }
+}
+
+fn whole_table() -> Selection {
+    Selection { tables: vec![7], windows: vec![CellRange { start: 0, end: None }] }
+}
+
+fn check(certificate: &Certificate, v: u64, kind: &ReadKind, state: &mut ClientState) -> Result<Verified, Invalid> {
+    verify(certificate, database(HOME), v, &whole_table(), kind, state)
+}
+
+fn refused(world: &World, v: u64, state: &mut ClientState) -> Invalid {
+    let before = state.clone();
+    let error = check(&world.certificate(v), v, &ReadKind::Pinned, state).unwrap_err();
+    assert_eq!(*state, before, "nothing the client keeps rises before a verification succeeds");
+    error
+}
+
+#[test]
+fn a_whole_table_read_answers_for_home_and_every_shard_its_window_meets() {
+    let world = World::new();
+    let mut state = ClientState::default();
+    let verified = check(&world.certificate(58), 58, &ReadKind::Pinned, &mut state).unwrap();
+    assert_eq!(verified, Verified { w: 60, home_epoch: 4, owners: vec![0, 2] });
+    assert_eq!(state, ClientState { home_epoch_floor: 4, w_cache: 60, ..ClientState::default() }, "a pinned read raises no head watermark");
+    assert_eq!(verified, check(&world.certificate(58), 58, &ReadKind::Pinned, &mut state).unwrap(), "any later Mark judges as well (L-V5)");
+}
+
+#[test]
+fn a_selection_of_unplaced_tables_answers_for_home_alone() {
+    let world = World::new();
+    let mut certificate = world.certificate(58);
+    certificate.tables = vec![TableClass { oid: 8, run: vec![TableLeaf { oid: 7 }], proof: Some(prove(&world.tables, 0, 1)) }];
+    certificate.placement = None;
+    certificate.owners.truncate(1);
+    let selection = Selection { tables: vec![8], windows: vec![CellRange { start: 0, end: None }] };
+    let verified = verify(&certificate, database(HOME), 58, &selection, &ReadKind::Pinned, &mut ClientState::default()).unwrap();
+    assert_eq!(verified.owners, vec![0]);
+    let mut placed = certificate.clone();
+    placed.tables[0].oid = 7;
+    let selection = Selection { tables: vec![7], ..selection };
+    assert_eq!(verify(&placed, database(HOME), 58, &selection, &ReadKind::Pinned, &mut ClientState::default()), Err(Invalid::Placement),
+        "a placed table read as home's");
+}
+
+#[test]
+fn a_missing_extra_or_overlapping_owner_is_refused() {
+    let world = World::new();
+    let mut missing = world.certificate(58);
+    missing.owners.truncate(1);
+    assert_eq!(check(&missing, 58, &ReadKind::Pinned, &mut ClientState::default()), Err(Invalid::Owners));
+    let mut extra = world.certificate(58);
+    let mut stranger = extra.owners[1].clone();
+    stranger.at_v.row.shard = 5;
+    extra.owners.push(stranger);
+    assert_eq!(check(&extra, 58, &ReadKind::Pinned, &mut ClientState::default()), Err(Invalid::Owners));
+    let mut overlapping = World::new();
+    overlapping.tiling[1].start = TOP - 1;
+    assert_eq!(refused(&overlapping, 58, &mut ClientState::default()), Invalid::Placement);
+    let mut gap = World::new();
+    gap.tiling[1].start = TOP + 1;
+    assert_eq!(refused(&gap, 58, &mut ClientState::default()), Invalid::Placement);
+}
+
+#[test]
+fn a_forged_owner_genesis_or_a_segment_the_index_does_not_hold_is_refused() {
+    let world = World::new();
+    let mut forged = world.certificate(58);
+    let impostor = Signer::from_seed(&[9; 32]);
+    let frame = sealed(&impostor, 2, world.owner_at, header(55, world.owner_at, shard(2, 3, 4), true, None));
+    forged.owners[1].evidence = world.sealed_owner(frame);
+    assert_eq!(check(&forged, 58, &ReadKind::Pinned, &mut ClientState::default()), Err(Invalid::Segment), "an unauthorized genesis");
+    let mut zombie = World::new();
+    zombie.indexed = false;
+    zombie.segments = vec![SegmentEntry { shard: 2, epoch: 3, base_lsn: 1, segment: [0xee; 16], genesis_digest: [0xee; 32] }];
+    assert_eq!(refused(&zombie, 58, &mut ClientState::default()), Invalid::Segment, "a lost CAS or a zombie seat is never registered");
+    let mut superseded = World::new();
+    superseded.segments = vec![SegmentEntry { shard: 2, epoch: 3, base_lsn: 4, segment: [0xee; 16], genesis_digest: [0xee; 32] }];
+    assert_eq!(refused(&superseded, 58, &mut ClientState::default()), Invalid::Segment, "a later registration at or below L supersedes");
+}
+
+#[test]
+fn an_owner_of_another_database_or_epoch_at_its_version_is_refused() {
+    let mut elsewhere = World::new();
+    elsewhere.owner_db = 9;
+    assert_eq!(refused(&elsewhere, 58, &mut ClientState::default()), Invalid::Identity, "the database in the row at u");
+    let mut stale_seat = World::new();
+    stale_seat.owner_epoch = 2;
+    assert_eq!(refused(&stale_seat, 58, &mut ClientState::default()), Invalid::Identity, "a failed-over seat's epoch");
+}
+
+#[test]
+fn a_frame_newer_than_the_judge_or_short_of_what_is_owed_is_refused() {
+    let mut newer = World::new();
+    newer.owner_version = 61;
+    assert_eq!(refused(&newer, 58, &mut ClientState::default()), Invalid::Incomplete, "u ≤ J.w");
+    let mut short = World::new();
+    short.owner_version = 54;
+    assert_eq!(refused(&short, 58, &mut ClientState::default()), Invalid::Incomplete, "min(last_grant, v) ≤ u");
+    let world = World::new();
+    let mut unfenced = world.certificate(58);
+    unfenced.owners[1].evidence = OwnerEvidence::Fenced;
+    assert_eq!(check(&unfenced, 58, &ReadKind::Pinned, &mut ClientState::default()), Err(Invalid::Incomplete), "an unframed grant is never fenced");
+    let mut fenced = World::new();
+    fenced.rows[1].fenced_through = 55;
+    let mut certificate = fenced.certificate(58);
+    certificate.owners[1].evidence = OwnerEvidence::Fenced;
+    assert!(check(&certificate, 58, &ReadKind::Pinned, &mut ClientState::default()).is_ok(), "a merged giver fenced at its final version");
+}
+
+#[test]
+fn a_zombie_home_mark_and_a_grant_above_its_tenure_s_lease_are_refused() {
+    let world = World::new();
+    let mut state = ClientState { home_epoch_floor: 5, ..ClientState::default() };
+    assert_eq!(refused(&world, 58, &mut state), Invalid::Tenure);
+    let mut leased = World::new();
+    leased.tenures[0].lease_v_at_end = Some(54);
+    assert_eq!(refused(&leased, 58, &mut ClientState::default()), Invalid::HomeEpoch);
+}
+
+#[test]
+fn a_cut_in_another_incarnation_an_undone_interval_or_above_a_known_loss_is_refused() {
+    let world = World::new();
+    assert_eq!(refused(&world, 58, &mut ClientState { incarnation_lsn: 9, ..ClientState::default() }), Invalid::Incarnation);
+    let mut undone = World::new();
+    undone.undone = vec![UndoneLeaf { cap_version: 57, marker_version: 59 }];
+    assert_eq!(refused(&undone, 58, &mut ClientState::default()), Invalid::Undone);
+    let mut hidden = undone.certificate(58);
+    hidden.undone.clear();
+    assert_eq!(check(&hidden, 58, &ReadKind::Pinned, &mut ClientState::default()), Err(Invalid::Undone), "the intervals are the fold's");
+    let loss = ClientState { known_loss: Some(KnownLoss { c0: 50, declared_at: 70 }), ..ClientState::default() };
+    assert_eq!(refused(&world, 58, &mut loss.clone()), Invalid::Loss, "a pre-declaration Mark above c0");
+    let mut restoring = World::new();
+    restoring.restoring = Some(Restoring { c0: 52, declared_at: 59 });
+    let mut state = ClientState::default();
+    check(&restoring.certificate(58), 58, &ReadKind::Pinned, &mut state).unwrap();
+    assert_eq!(state.known_loss, Some(KnownLoss { c0: 52, declared_at: 59 }));
+}
+
+#[test]
+fn the_judge_is_a_home_mark_over_its_fold_at_or_above_the_cut() {
+    let world = World::new();
+    let mut unmarked = world.certificate(58);
+    unmarked.judge.frame = sealed(&world.home, HOME, 60, header(60, 60, FrameStream::Home, true, None));
+    assert_eq!(check(&unmarked, 58, &ReadKind::Pinned, &mut ClientState::default()), Err(Invalid::Judge));
+    let mut refolded = world.certificate(58);
+    refolded.judge.fold.lease_v += 1;
+    assert_eq!(check(&refolded, 58, &ReadKind::Pinned, &mut ClientState::default()), Err(Invalid::Judge), "a fold the Mark does not name");
+    assert_eq!(check(&world.certificate(61), 61, &ReadKind::Pinned, &mut ClientState::default()), Err(Invalid::Judge), "v ≤ w");
+    let mut elsewhere = world.certificate(58);
+    let control = world.judge().frame.opening.header.control().map(HeaderCommitment::Control);
+    elsewhere.judge.frame = sealed(&world.home, 9, 60, header(60, 60, FrameStream::Home, true, control));
+    assert_eq!(check(&elsewhere, 58, &ReadKind::Pinned, &mut ClientState::default()), Err(Invalid::Judge), "another database's Mark");
+}
+
+#[test]
+fn a_head_read_below_the_watermark_is_refused_and_a_verified_one_raises_it() {
+    let world = World::new();
+    let mut state = ClientState { head_watermark: 59, ..ClientState::default() };
+    let before = state.clone();
+    assert_eq!(check(&world.certificate(58), 58, &ReadKind::Head, &mut state), Err(Invalid::Head));
+    assert_eq!(state, before);
+    let mut state = ClientState { head_watermark: 40, ..ClientState::default() };
+    check(&world.certificate(58), 58, &ReadKind::Head, &mut state).unwrap();
+    assert_eq!(state.head_watermark, 58);
+}
+
+#[test]
+fn a_feed_page_never_crosses_a_trail_leaf() {
+    let world = World::new();
+    assert_eq!(check(&world.certificate(58), 58, &ReadKind::Feed { after: 5 }, &mut ClientState::default()), Err(Invalid::Feed));
+    assert!(check(&world.certificate(58), 58, &ReadKind::Feed { after: 10 }, &mut ClientState::default()).is_ok());
+}
+
+#[test]
+fn an_acknowledgement_is_its_commit_frame_and_a_cross_owner_one_its_xact_opening() {
+    let world = World::new();
+    assert!(check(&world.certificate(55), 55, &ReadKind::Ack(AckCommit::Single { shard: 2 }), &mut ClientState::default()).is_ok());
+    assert_eq!(check(&world.certificate(58), 58, &ReadKind::Ack(AckCommit::Single { shard: 2 }), &mut ClientState::default()), Err(Invalid::Ack));
+    let mut cross = World::new();
+    cross.owner_version = 56;
+    cross.owner_control = Some(HeaderCommitment::Control(ControlCommitment {
+        kind: ControlKind::Xact, digest: xact_control_digest(Version(55), 2, &[0, 2]),
+    }));
+    let ack = |participants: Vec<u32>| ReadKind::Ack(AckCommit::Cross { coordinator: 2, participants });
+    assert!(check(&cross.certificate(55), 55, &ack(vec![0, 2]), &mut ClientState::default()).is_ok());
+    assert_eq!(check(&cross.certificate(55), 55, &ack(vec![2]), &mut ClientState::default()), Err(Invalid::Ack), "another participant set");
+}
+
+#[test]
+fn single_log_evidence_is_home_s_unplaced_frame_and_the_embedded_database_has_none() {
+    let home = Signer::from_seed(&[1; 32]);
+    let unplaced = sealed(&home, HOME, 30, header(30, 30, FrameStream::Home, false, None));
+    let mut state = ClientState::default();
+    let judged = |evidence: CutEvidence, state: &mut ClientState| judge(&evidence, database(HOME), 30, &Selection::default(), &ReadKind::Head, state);
+    assert_eq!(judged(CutEvidence::SingleLog(Box::new(unplaced.clone())), &mut state), Ok(Verdict::SingleLog { at: 30 }));
+    let placed = sealed(&home, HOME, 30, header(30, 30, FrameStream::Home, true, None));
+    assert_eq!(judged(CutEvidence::SingleLog(Box::new(placed)), &mut state), Err(Invalid::Downgrade), "a dropped certificate");
+    let other = sealed(&home, HOME, 31, header(31, 31, FrameStream::Home, false, None));
+    assert_eq!(judged(CutEvidence::SingleLog(Box::new(other)), &mut state), Err(Invalid::SingleLog));
+    assert_eq!(judged(CutEvidence::Embedded, &mut state), Ok(Verdict::Embedded));
+    assert_eq!(state, ClientState::default(), "N = 1 keeps today's verdict and raises nothing");
+}
+
+#[test]
+fn a_sealed_frame_decodes_from_its_wire_fields_and_a_tampered_one_does_not_open() {
+    let home = Signer::from_seed(&[1; 32]);
+    let frame = sealed(&home, HOME, 30, header(30, 30, FrameStream::Home, false, None));
+    let mut seal = Vec::new();
+    frame.seal.put(&mut seal);
+    let decoded = SealedFrame::decode(
+        &frame.genesis.id().0.to_be_bytes(), &frame.genesis.bytes(), &seal, &frame.opening.header.encode().unwrap(),
+        &frame.opening.record_leaf, frame.path.index, &frame.path.siblings,
+    ).unwrap();
+    assert_eq!(decoded, frame);
+    assert_eq!(SealedFrame::decode(&[0; 16], &frame.genesis.bytes(), &seal, &[], &[], 0, &frame.path.siblings), Err(Invalid::Malformed));
+    let mut tampered = frame;
+    tampered.opening.record_leaf[0] ^= 1;
+    assert_eq!(tampered.open(), Err(Invalid::Seal));
+}

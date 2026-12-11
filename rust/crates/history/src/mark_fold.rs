@@ -320,6 +320,16 @@ impl SegmentEntry {
     pub fn key(&self) -> (u32, u64, u64) { (self.shard, self.epoch, self.base_lsn) }
 }
 
+/// The `genesis_digest` a [`SegmentEntry`] and an `OwnerSegment` record carry (R79 §3.2): `SHA-256` of the segment
+/// genesis's canonical bytes (`SegmentGenesis::bytes`) under its own domain. A certificate inlines the genesis, and the
+/// verifier recomputes this digest from it.
+pub fn segment_genesis_digest(genesis: &[u8]) -> [u8; 32] {
+    use sha2::{Digest as _, Sha256};
+    let mut hash = Sha256::new_with_prefix(b"rtdb/owner-genesis/v1\0");
+    hash.update(genesis);
+    hash.finalize().into()
+}
+
 impl FoldLeaf for SegmentEntry {
     const DOMAIN: &'static [u8] = b"rtdb/mark-fold/segment/v1\0";
 

@@ -17,3 +17,5 @@ pub const FRAME_HEADER: Code = Code::new("rtdb.adapter/frame-header", Kind::Faul
 pub const SHARD_FRAME_UNSUPPORTED: Code = Code::new("rtdb/shard-frame-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const STREAM_MISALIGNED: Code = Code::new("rtdb/stream-misaligned", Kind::Fault(FaultKind::Internal));
 pub const VERSION_UNMAPPED: Code = Code::new("rtdb/version-unmapped", Kind::Fault(FaultKind::Internal));
+/// R79 §3.3: a cut certificate, or single-log evidence, that fails any step of the one verifier (`certificate::verify`).
+pub const CERTIFICATE_INVALID: Code = Code::new("rtdb.shard/certificate-invalid", Kind::Incorrect(IncorrectKind::Invalid));

@@ -16862,6 +16862,53 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("mark-fold-replay", law, original, mutants)
 
+    def test_the_one_cut_certificate_verifier(self):
+        """R79 §3.3, §3.5, §5: the one verifier's steps, CR1–CR5, and no watermark before verification."""
+        for law, original, mutants in (
+            ("the judge is home's Mark of D over its fold's digest at w, with v ≤ w (R79 §3.3 step 1)",
+             "|| !judge.header.placed() || !marks_fold || judge.version != fold.w || v > fold.w",
+             ("|| !judge.header.placed() || judge.version != fold.w || v > fold.w", "|| !judge.header.placed() || !marks_fold || judge.version != fold.w")),
+            ("the judge's tenure, incarnation, undone intervals and a known loss bound the cut (R79 §3.3 step 2)",
+             "if fold.home_epoch < state.home_epoch_floor {", ("if false {",)),
+            ("the judge's tenure, incarnation, undone intervals and a known loss bound the cut (R79 §3.3 step 2)",
+             "if state.known_loss.is_some_and(|loss| v > loss.c0 && fold.w < loss.declared_at) {", ("if false {",)),
+            ("the owners are exactly home and the shards meeting a window, each row proven under E_v and J (CR1)",
+             "let mut owners = BTreeSet::from([0_u32]);", ("let mut owners = BTreeSet::new();",)),
+            ("the owners are exactly home and the shards meeting a window, each row proven under E_v and J (CR1)",
+             "if shards != owners.iter().copied().collect::<Vec<_>>() {", ("if !owners.iter().all(|owner| shards.contains(owner)) {",)),
+            ("the placement run is contiguous and tiles every window (CR1)",
+             "CellRange::tiles(&parts, window).ok()?;", ("let _ = CellRange::tiles(&parts, window);",)),
+            ("every owner is sealed in [min(last_grant, v), J.w] or fenced at or past that bound (CR2, L-V5)",
+             "let owed = row.last_grant.min(v);", ("let owed = row.last_grant;", "let owed = v;")),
+            ("every owner is sealed in [min(last_grant, v), J.w] or fenced at or past that bound (CR2, L-V5)",
+             "if frame.version < owed || frame.version > fold.w {", ("if frame.version < owed {",)),
+            ("a non-home frame's epoch and database are the row's in force at u, its segment J's at L, its home epoch a tenure's at u (CR3, CR4)",
+             "if row.epoch != epoch || row.database != frame.database {", ("if row.epoch != epoch {", "if row.database != frame.database {")),
+            ("a non-home frame's epoch and database are the row's in force at u, its segment J's at L, its home epoch a tenure's at u (CR3, CR4)",
+             "|| !tenure.row.admits(home_epoch, frame.version) {", ("|| !tenure.row.admits(home_epoch, tenure.row.first_version) {",)),
+            ("a segment entry holds L only below the next entry of its (shard, epoch), and names the frame's genesis (S1, S2)",
+             "((next.shard, next.epoch) != (shard, epoch) || frame.at < next.base_lsn)", ("true",)),
+            ("a segment entry holds L only below the next entry of its (shard, epoch), and names the frame's genesis (S1, S2)",
+             "&& entry.segment == frame.segment && entry.genesis_digest == frame.genesis_digest",
+             ("&& entry.segment == frame.segment", "&& entry.genesis_digest == frame.genesis_digest")),
+            ("no client watermark, floor or known loss rises before every check passed (R79 §3.3 step 6)",
+             "    // 1. The judge.\n", ("    state.head_watermark = state.head_watermark.max(v);\n    // 1. The judge.\n",)),
+            ("a head read is at or above the client's head watermark, and a feed page crosses no trail leaf (R79 §3.3 step 5)",
+             "ReadKind::Head if v < state.head_watermark => return Err(Invalid::Head),",
+             ("ReadKind::Head if false => return Err(Invalid::Head),",)),
+            ("single-log evidence is home's frame at v and never PLACED (CR5)",
+             "if opened.header.placed() {", ("if false {",)),
+        ):
+            self.check_rejected_replacements("cut-verifier", law, original, mutants)
+        self.check_rejected_replacements(
+            "cut-verifier", "the wire verifier is the one verifier (R79 §3.3)",
+            "core::verify(certificate, database, v, selection, kind, state).map_err(Invalid::anomaly)",
+            ("Err(Invalid::Judge.anomaly())",))
+        self.check_rejected_replacements(
+            "cut-verifier", "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)",
+            "Ok(MemoryRead { cut, result, witnesses, recorded_answers, evidence: CutEvidence::Embedded })",
+            ("Ok(MemoryRead { cut, result, witnesses, recorded_answers, evidence: CutEvidence::SingleLog(Box::new(todo!())) })",))
+
     def test_the_mark_fold_trees_proofs_and_header_bits(self):
         """R79 §3.1, §3.3: the Merkle trees, the range proof, the fold's one encoding, PLACED and HEADER_CONTROL."""
         for law, original, mutants in (

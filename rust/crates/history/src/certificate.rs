@@ -1,0 +1,589 @@
+//! The one verifier of a reply's cut evidence (R79 §3.3, §3.5, §5): what a client checks, from the reply alone, with no
+//! writer epoch and without asking any node.
+//!
+//! **Where it lives.** RTDB's tests, Bijection (through `rtdb_adapter_api::evidence::certificate`, which decodes the wire
+//! messages into these types) and the embedded `MemoryDatabase` (`rtdb_embedded::memory`) all judge evidence with
+//! [`judge`] and [`verify`] here. The code sits in this Foundation crate, beside the frame header and the Mark fold it
+//! opens, because the embedded database's crate (`rtdb-embedded`) may use Foundation crates only: one code serves every path, and the
+//! embedded path names its absent frame ([`CutEvidence::Embedded`]) rather than skipping a check.
+//!
+//! **What it checks** (R79 §3.3, step by step; any failure is [`Invalid`], answered as `rtdb.shard/certificate-invalid`):
+//! 1. The judge `J`: a home Mark frame of `D` under its Exact seal, `CONTROL/Mark` over the fold's digest, its version the
+//!    fold's `w`, and `v ≤ w`.
+//! 2. Tenure and incarnation: `J`'s home epoch at or above the client's floor, its incarnation the client's, `v` in no
+//!    undone interval, and a known declared loss respected.
+//! 3. Membership (CR1): the trail entry `E_v` in force at `v`, each selected table classified under `E_v`, the placement
+//!    range proof tiling every cell window, and the owners exactly `{home}` ∪ the shards that meet a window.
+//! 4. Completeness (CR2, by lemma L-V5) and identity (CR3): each owner sealed at `u` with `min(last_grant, v) ≤ u ≤ J.w`,
+//!    or fenced at or past that bound; a non-home owner's epoch and database judged by the row in force at `u`, its
+//!    segment at its log position under `J`'s segment index, and its home epoch by the tenure table at `u` (CR4). Home is
+//!    judged against no epoch and no segment index.
+//! 5. By kind: a head read at or above the client's head watermark; a feed page crossing no trail leaf; an
+//!    acknowledgement's commit frame among the verified owners (an `Xact` control opening for a cross-owner commit).
+//! 6. Only then are the client's monotone floor, watermark and known loss raised.
+//!
+//! Single-log evidence (CR5) is the anchor frame at `v` under its Exact seal, which must not carry `PLACED`: a placed
+//! database's answer never reaches a client as single-log evidence.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentId};
+use rtdb_value::{cell::CellRange, coord::Version, error::Anomaly};
+
+use crate::frame_header::{ControlKind, FrameHeader, FrameOpening, FrameStream, xact_control_digest};
+use crate::mark_fold::{
+    FoldLeaf, MarkFold, OwnerRow, PlacementLeaf, SegmentEntry, TableLeaf, TenureRow, TrailLeaf, UndoneLeaf, segment_genesis_digest,
+    tree_of,
+};
+use crate::merkle::{RangeProof, TreeRoot};
+
+/// The step a certificate or single-log evidence failed. Every one answers `rtdb.shard/certificate-invalid`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Invalid {
+    /// A field does not decode.
+    Malformed,
+    /// A seal does not verify under its genesis, or the frame is not under it.
+    Seal,
+    /// Step 1: the judge is not a home Mark of `D` at a `w` at or above `v` over the fold it ships.
+    Judge,
+    /// Step 2: the judge's home epoch is below the client's floor.
+    Tenure,
+    /// Step 2: the judge's incarnation is not the client's.
+    Incarnation,
+    /// Step 2: `v` lies in an undone interval, or the undone intervals are not the fold's.
+    Undone,
+    /// Step 2: `v` is above a known declared loss's `c0` and the judge predates the declaration.
+    Loss,
+    /// Step 3: the trail entry in force at `v` is not proven.
+    Membership,
+    /// Step 3: a selected table is not classified under `E_v`.
+    Tables,
+    /// Step 3: the placement does not tile a window.
+    Placement,
+    /// Step 3: the owner rows are not exactly `{home}` ∪ the shards meeting a window, each proven.
+    Owners,
+    /// Step 4: an owner is neither sealed in `[min(last_grant, v), J.w]` nor fenced at or past that bound.
+    Incomplete,
+    /// Step 4: an owner's frame names another stream, epoch or database than the row in force at its version.
+    Identity,
+    /// Step 4: an owner's segment is not the one `J`'s index holds for its epoch at its log position.
+    Segment,
+    /// Step 4: no tenure admits the home epoch an owner's frame was granted under at its version.
+    HomeEpoch,
+    /// Step 5: a head read below the client's head watermark.
+    Head,
+    /// Step 5: a feed page crosses a trail leaf.
+    Feed,
+    /// Step 5: an acknowledgement's commit frame is not among the verified owners at its version.
+    Ack,
+    /// Single-log evidence is not home's frame of `D` at `v`.
+    SingleLog,
+    /// Single-log evidence carries `PLACED`: a placed database's answer downgraded to single-log evidence.
+    Downgrade,
+}
+
+impl Invalid {
+    pub fn anomaly(self) -> Anomaly {
+        Anomaly::from_code(crate::errors::CERTIFICATE_INVALID, format!("The cut evidence fails its check: {self:?}"))
+    }
+}
+
+/// A frame under its segment writer's Exact seal (R79 §3.2 "Sources of seals"), with its segment's genesis inlined.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SealedFrame {
+    pub genesis: SegmentGenesis,
+    pub seal: BatchSeal,
+    pub opening: FrameOpening,
+    pub path: PlainCommitmentPath,
+}
+
+/// What a verified [`SealedFrame`] establishes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenedFrame {
+    /// `L`: the frame's log position in its database.
+    pub at: u64,
+    /// `u`: the frame's version.
+    pub version: u64,
+    pub header: FrameHeader,
+    /// The database the genesis names.
+    pub database: [u8; 16],
+    pub segment: [u8; 16],
+    pub genesis_digest: [u8; 32],
+}
+
+impl SealedFrame {
+    /// The frame of the wire evidence's fields: the segment id, the inlined genesis and Exact seal, the header, the record
+    /// leaf and the frame's path in the batch.
+    pub fn decode<S: AsRef<[u8]>>(
+        segment_id: &[u8], genesis: &[u8], seal: &[u8], header: &[u8], record_leaf: &[u8], batch_index: u64, siblings: &[S],
+    ) -> Result<Self, Invalid> {
+        let segment = SegmentId(u128::from_be_bytes(segment_id.try_into().map_err(|_| Invalid::Malformed)?));
+        let genesis = SegmentGenesis::decode(genesis).ok_or(Invalid::Malformed)?;
+        if genesis.id() != segment {
+            return Err(Invalid::Malformed);
+        }
+        let seal = BatchSeal::decode(seal).ok_or(Invalid::Malformed)?;
+        let header = FrameHeader::decode_continuing(header).map_err(|_| Invalid::Malformed)?;
+        let record_leaf = record_leaf.try_into().map_err(|_| Invalid::Malformed)?;
+        let siblings = siblings.iter().map(|sibling| sibling.as_ref().try_into().map_err(|_| Invalid::Malformed))
+            .collect::<Result<Vec<[u8; 32]>, _>>()?;
+        Ok(Self { genesis, seal, opening: FrameOpening { header, record_leaf }, path: PlainCommitmentPath { index: batch_index, siblings } })
+    }
+
+    /// Verifies the seal under the genesis and the frame's inclusion at its position, and opens what it names.
+    pub fn open(&self) -> Result<OpenedFrame, Invalid> {
+        let at = self.seal.previous_last.0.checked_add(1).and_then(|first| first.checked_add(self.path.index)).ok_or(Invalid::Seal)?;
+        let commit = self.opening.commitment().map_err(|_| Invalid::Malformed)?;
+        if !self.genesis.well_formed()
+            || !self.seal.verifies_plain_commitment(&self.genesis.header(), Lsn(at), &commit, &self.path)
+        {
+            return Err(Invalid::Seal);
+        }
+        let header = self.opening.header.clone();
+        if !matches!(header, FrameHeader::Continuing(_)) {
+            return Err(Invalid::Malformed);
+        }
+        let version = header.coordinates().version(Lsn(at)).map_err(|_| Invalid::Malformed)?.0;
+        Ok(OpenedFrame {
+            at, version, header,
+            database: self.genesis.db.db.0.to_be_bytes(),
+            segment: self.genesis.id().0.to_be_bytes(),
+            genesis_digest: segment_genesis_digest(&self.genesis.bytes()),
+        })
+    }
+}
+
+/// The judge: home's Mark frame and the fold its control commitment names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HomeProof {
+    pub frame: SealedFrame,
+    pub fold: MarkFold,
+}
+
+/// The trail entry in force at a version: the entry, then the next one unless the entry is the last (adjacency).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrailProof {
+    pub leaves: Vec<TrailLeaf>,
+    pub proof: RangeProof,
+}
+
+/// One selected table's class under `E_v.tables`: the table itself (placed), the two leaves around it, or the edge leaf
+/// past it (at home). An empty tree carries no leaf and no proof.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableClass {
+    pub oid: u32,
+    pub run: Vec<TableLeaf>,
+    pub proof: Option<RangeProof>,
+}
+
+/// A contiguous run of `E_v`'s canonical placement tiling covering every window of the selection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlacementProof {
+    pub leaves: Vec<PlacementLeaf>,
+    pub proof: RangeProof,
+}
+
+/// An owner row and its inclusion in a tree of rows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProvenRow {
+    pub row: OwnerRow,
+    pub proof: RangeProof,
+}
+
+/// The row in force at a frame's version below its owner's current epoch: the trail entry `E_u` under `J`, and the row
+/// under `E_u.owners`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowAtU {
+    pub trail: TrailProof,
+    pub row: ProvenRow,
+}
+
+/// `J`'s segment index entry for `(shard, epoch)` at a log position, and the entry after it unless it is the last.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SegmentProof {
+    pub entries: Vec<SegmentEntry>,
+    pub proof: RangeProof,
+}
+
+/// A tenure row under `J.tenures`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TenureProof {
+    pub row: TenureRow,
+    pub proof: RangeProof,
+}
+
+/// An owner's sealed frame and, for a non-home owner, the proofs its identity is judged by. Home carries none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SealedOwner {
+    pub frame: SealedFrame,
+    pub row_at_u: Option<RowAtU>,
+    pub segment: Option<SegmentProof>,
+    pub tenure: Option<TenureProof>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OwnerEvidence {
+    /// The owner is fenced at or past what it owes (`J`'s row says so).
+    Fenced,
+    Sealed(Box<SealedOwner>),
+}
+
+/// One owner of the selection at `v`: its row under `E_v` (membership), its row under `J` (what it owes and how far it is
+/// fenced), and its evidence.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnerProof {
+    pub at_v: ProvenRow,
+    pub at_j: ProvenRow,
+    pub evidence: OwnerEvidence,
+}
+
+/// The certificate of a cut on a placed database (R79 §3.3), as the wire's `CutCertificate` decodes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Certificate {
+    pub version: u64,
+    pub judge: HomeProof,
+    pub at_version: TrailProof,
+    pub tables: Vec<TableClass>,
+    /// `None` exactly where no selected table is placed under `E_v`.
+    pub placement: Option<PlacementProof>,
+    /// One per owner, by shard, home first.
+    pub owners: Vec<OwnerProof>,
+    /// Every retained undone interval, which the verifier hashes to the fold's `undone` root.
+    pub undone: Vec<UndoneLeaf>,
+}
+
+/// What a reply selects: its tables by oid and its cell windows (`[0, 2^64)` for a whole-table read).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Selection {
+    pub tables: Vec<u32>,
+    pub windows: Vec<CellRange>,
+}
+
+/// What an acknowledgement commits through.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AckCommit {
+    /// One owner's commit frame, at `v`.
+    Single { shard: u32 },
+    /// A cross-owner commit: the coordinator's `Xact` frame at `v + 1`, whose control opening names `v`, the coordinator and
+    /// the participants.
+    Cross { coordinator: u32, participants: Vec<u32> },
+}
+
+/// The kind of reply the evidence answers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReadKind {
+    Head,
+    Pinned,
+    /// A feed page `(after, v]`.
+    Feed { after: u64 },
+    Ack(AckCommit),
+}
+
+/// A declared owner loss the client knows: its bound `c0` and the version of its declaration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KnownLoss {
+    pub c0: u64,
+    pub declared_at: u64,
+}
+
+/// What a client keeps between replies; every field only rises, and only after a verification succeeded.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ClientState {
+    pub home_epoch_floor: u64,
+    /// The incarnation: the home log position of the newest `Restored` marker, 0 at birth.
+    pub incarnation_lsn: u64,
+    pub head_watermark: u64,
+    pub known_loss: Option<KnownLoss>,
+    /// The `w` of the newest verified judge (R79 §3.5): acknowledgements above it are provisional.
+    pub w_cache: u64,
+}
+
+/// What a verified certificate establishes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Verified {
+    pub w: u64,
+    pub home_epoch: u64,
+    /// The owners of the selection at `v`, home first.
+    pub owners: Vec<u32>,
+}
+
+/// The evidence a reply carries of its cut.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CutEvidence {
+    /// A placed database's certificate.
+    Certified(Box<Certificate>),
+    /// A single-log database's anchor frame at `v` under its Exact seal.
+    SingleLog(Box<SealedFrame>),
+    /// The embedded database: one stream and no log, so no frame by construction (N = 1).
+    Embedded,
+}
+
+/// What [`judge`] established.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Certified(Verified),
+    /// Home's frame at `v`, at log position `at`.
+    SingleLog { at: u64 },
+    Embedded,
+}
+
+/// Judges a reply's cut evidence for database `database` at `v`. The one entry every path takes.
+pub fn judge(
+    evidence: &CutEvidence, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
+) -> Result<Verdict, Invalid> {
+    match evidence {
+        CutEvidence::Certified(certificate) => verify(certificate, database, v, selection, kind, state).map(Verdict::Certified),
+        CutEvidence::SingleLog(frame) => single_log(frame, database, v).map(|at| Verdict::SingleLog { at }),
+        CutEvidence::Embedded => Ok(Verdict::Embedded),
+    }
+}
+
+/// CR5: single-log evidence is home's frame of `database` at `v`, and never a placed one.
+pub fn single_log(frame: &SealedFrame, database: [u8; 16], v: u64) -> Result<u64, Invalid> {
+    let opened = frame.open()?;
+    let coordinates = opened.header.coordinates();
+    if opened.database != database || opened.version != v || coordinates.stream != FrameStream::Home || coordinates.ordinal != 0 {
+        return Err(Invalid::SingleLog);
+    }
+    if opened.header.placed() {
+        return Err(Invalid::Downgrade);
+    }
+    Ok(opened.at)
+}
+
+/// Verifies `certificate` for a reply at `v` on `database` (R79 §3.3), raising `state` only on success.
+pub fn verify(
+    certificate: &Certificate, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
+) -> Result<Verified, Invalid> {
+    // 1. The judge.
+    let fold = &certificate.judge.fold;
+    let judge = certificate.judge.frame.open()?;
+    let marks_fold = judge.header.control().is_some_and(|control| control.kind == ControlKind::Mark && control.digest == fold.digest());
+    if certificate.version != v || judge.database != database || judge.header.coordinates().stream != FrameStream::Home
+        || !judge.header.placed() || !marks_fold || judge.version != fold.w || v > fold.w
+    {
+        return Err(Invalid::Judge);
+    }
+
+    // 2. Tenure, incarnation, undone intervals and a known loss.
+    if fold.home_epoch < state.home_epoch_floor {
+        return Err(Invalid::Tenure);
+    }
+    if fold.incarnation.marker_lsn != state.incarnation_lsn {
+        return Err(Invalid::Incarnation);
+    }
+    if tree_of(&certificate.undone) != fold.undone || certificate.undone.iter().any(|interval| interval.holds(v)) {
+        return Err(Invalid::Undone);
+    }
+    if state.known_loss.is_some_and(|loss| v > loss.c0 && fold.w < loss.declared_at) {
+        return Err(Invalid::Loss);
+    }
+
+    // 3. Membership.
+    let trail = fold.trail.tree_root();
+    if v < fold.placed_from {
+        return Err(Invalid::Membership);
+    }
+    let e_v = in_force(&certificate.at_version, &trail, v).ok_or(Invalid::Membership)?;
+    let selected = selection.tables.iter().copied().collect::<BTreeSet<_>>();
+    if certificate.tables.len() != selected.len() {
+        return Err(Invalid::Tables);
+    }
+    let mut placed_any = false;
+    for oid in &selected {
+        let class = certificate.tables.iter().find(|class| class.oid == *oid).ok_or(Invalid::Tables)?;
+        placed_any |= classify(class, &e_v.tables).ok_or(Invalid::Tables)?;
+    }
+    let mut owners = BTreeSet::from([0_u32]);
+    match (&certificate.placement, placed_any) {
+        (None, false) => {}
+        (Some(placement), true) => owners.extend(tile(placement, &e_v.placement, &selection.windows).ok_or(Invalid::Placement)?),
+        _ => return Err(Invalid::Placement),
+    }
+    let shards = certificate.owners.iter().map(|owner| owner.at_v.row.shard).collect::<Vec<_>>();
+    if shards != owners.iter().copied().collect::<Vec<_>>() {
+        return Err(Invalid::Owners);
+    }
+    // Home's identity is its genesis naming `D` (step 4's carve-out), not its row's database field, which the placement
+    // fold does not know.
+    for owner in &certificate.owners {
+        let shard = owner.at_v.row.shard;
+        if owner.at_j.row.shard != shard || !proves(&owner.at_v, &e_v.owners) || !proves(&owner.at_j, &fold.owners) {
+            return Err(Invalid::Owners);
+        }
+    }
+
+    // 4. Completeness (L-V5) and identity.
+    let mut frames = BTreeMap::new();
+    for owner in &certificate.owners {
+        let row = owner.at_j.row;
+        let owed = row.last_grant.min(v);
+        match &owner.evidence {
+            OwnerEvidence::Fenced => {
+                if row.fenced_through < owed {
+                    return Err(Invalid::Incomplete);
+                }
+            }
+            OwnerEvidence::Sealed(sealed) => {
+                let frame = sealed.frame.open()?;
+                if frame.version < owed || frame.version > fold.w {
+                    return Err(Invalid::Incomplete);
+                }
+                if row.shard == 0 {
+                    home_frame(&frame, sealed, database)?;
+                } else {
+                    owner_frame(&frame, sealed, &row, fold, &trail)?;
+                }
+                frames.insert(row.shard, frame);
+            }
+        }
+    }
+
+    // 5. By kind.
+    match kind {
+        ReadKind::Head if v < state.head_watermark => return Err(Invalid::Head),
+        ReadKind::Feed { after } if e_v.version > *after => return Err(Invalid::Feed),
+        ReadKind::Ack(AckCommit::Single { shard }) if frames.get(shard).is_none_or(|frame| frame.version != v) => return Err(Invalid::Ack),
+        ReadKind::Ack(AckCommit::Cross { coordinator, participants }) => {
+            let opening = xact_control_digest(Version(v), *coordinator, participants);
+            let commits = frames.get(coordinator).is_some_and(|frame| {
+                v.checked_add(1) == Some(frame.version)
+                    && frame.header.control().is_some_and(|control| control.kind == ControlKind::Xact && control.digest == opening)
+            });
+            if !commits || !participants.contains(coordinator) {
+                return Err(Invalid::Ack);
+            }
+        }
+        ReadKind::Head | ReadKind::Pinned | ReadKind::Feed { .. } | ReadKind::Ack(AckCommit::Single { .. }) => {}
+    }
+
+    // 6. Only now raise what the client keeps.
+    state.home_epoch_floor = state.home_epoch_floor.max(fold.home_epoch);
+    if matches!(kind, ReadKind::Head | ReadKind::Ack(_)) {
+        state.head_watermark = state.head_watermark.max(v);
+    }
+    if let Some(restoring) = fold.restoring
+        && state.known_loss.is_none_or(|known| restoring.c0 < known.c0)
+    {
+        state.known_loss = Some(KnownLoss { c0: restoring.c0, declared_at: restoring.declared_at });
+    }
+    state.w_cache = state.w_cache.max(fold.w);
+    Ok(Verified { w: fold.w, home_epoch: fold.home_epoch, owners: owners.into_iter().collect() })
+}
+
+/// Home's carve-out (R79 §12.2): its genesis names `D` and the frame is no Mark, on home's own stream. Home is judged
+/// against no epoch and no segment index.
+fn home_frame(frame: &OpenedFrame, sealed: &SealedOwner, database: [u8; 16]) -> Result<(), Invalid> {
+    let is_mark = frame.header.control().is_some_and(|control| control.kind == ControlKind::Mark);
+    if frame.database != database || frame.header.coordinates().stream != FrameStream::Home || is_mark
+        || sealed.row_at_u.is_some() || sealed.segment.is_some() || sealed.tenure.is_some()
+    {
+        return Err(Invalid::Identity);
+    }
+    Ok(())
+}
+
+/// A non-home owner's identity (CR3, CR4): the row in force at `u`, its segment at `L` under `J`, its tenure at `u`.
+fn owner_frame(frame: &OpenedFrame, sealed: &SealedOwner, current: &OwnerRow, fold: &MarkFold, trail: &TreeRoot) -> Result<(), Invalid> {
+    let FrameStream::Shard { shard, epoch, home_epoch } = frame.header.coordinates().stream else { return Err(Invalid::Identity) };
+    if shard.get() != current.shard {
+        return Err(Invalid::Identity);
+    }
+    let row = if frame.version >= current.epoch_from {
+        *current
+    } else {
+        let at_u = sealed.row_at_u.as_ref().ok_or(Invalid::Identity)?;
+        let e_u = in_force(&at_u.trail, trail, frame.version).ok_or(Invalid::Identity)?;
+        if at_u.row.row.shard != current.shard || !proves(&at_u.row, &e_u.owners) {
+            return Err(Invalid::Identity);
+        }
+        at_u.row.row
+    };
+    if row.epoch != epoch || row.database != frame.database {
+        return Err(Invalid::Identity);
+    }
+    let segment = sealed.segment.as_ref().ok_or(Invalid::Segment)?;
+    if !holds_segment(segment, &fold.segments, current.shard, epoch, frame) {
+        return Err(Invalid::Segment);
+    }
+    let tenure = sealed.tenure.as_ref().ok_or(Invalid::HomeEpoch)?;
+    if !tenure.proof.verifies(&[tenure.row.leaf()], &fold.tenures) || !tenure.row.admits(home_epoch, frame.version) {
+        return Err(Invalid::HomeEpoch);
+    }
+    Ok(())
+}
+
+/// S1: the index entry for `(shard, epoch)` with the greatest base at or below `L` names the frame's segment and genesis.
+fn holds_segment(proof: &SegmentProof, tree: &TreeRoot, shard: u32, epoch: u64, frame: &OpenedFrame) -> bool {
+    let leaves = proof.entries.iter().map(FoldLeaf::leaf).collect::<Vec<_>>();
+    let Some(entry) = proof.entries.first() else { return false };
+    let next_ok = match proof.entries.get(1) {
+        None => proof.entries.len() == 1 && proof.proof.first.checked_add(1) == Some(tree.size),
+        Some(next) => proof.entries.len() == 2 && next.key() > entry.key()
+            && ((next.shard, next.epoch) != (shard, epoch) || frame.at < next.base_lsn),
+    };
+    proof.proof.verifies(&leaves, tree) && next_ok
+        && (entry.shard, entry.epoch) == (shard, epoch) && entry.base_lsn <= frame.at
+        && entry.segment == frame.segment && entry.genesis_digest == frame.genesis_digest
+}
+
+/// The trail entry in force at `at`: proven under `trail`, at or below `at`, and either the last or followed by one above.
+fn in_force(proof: &TrailProof, trail: &TreeRoot, at: u64) -> Option<TrailLeaf> {
+    let leaves = proof.leaves.iter().map(FoldLeaf::leaf).collect::<Vec<_>>();
+    let entry = *proof.leaves.first()?;
+    let adjacent = match proof.leaves.get(1) {
+        None => proof.leaves.len() == 1 && proof.proof.first.checked_add(1) == Some(trail.size),
+        Some(next) => proof.leaves.len() == 2 && next.version > at && next.version > entry.version,
+    };
+    (proof.proof.verifies(&leaves, trail) && adjacent && entry.version <= at).then_some(entry)
+}
+
+/// Whether a table is placed under `tables`: `Some(true)` for its own leaf, `Some(false)` for the adjacent leaves around
+/// it or the edge leaf past it, `None` for anything else.
+fn classify(class: &TableClass, tables: &TreeRoot) -> Option<bool> {
+    let oid = class.oid;
+    let Some(proof) = &class.proof else {
+        return (tables.size == 0 && class.run.is_empty()).then_some(false);
+    };
+    let leaves = class.run.iter().map(FoldLeaf::leaf).collect::<Vec<_>>();
+    if !proof.verifies(&leaves, tables) {
+        return None;
+    }
+    let last = proof.first.checked_add(1) == Some(tables.size);
+    match class.run.as_slice() {
+        [leaf] if leaf.oid == oid => Some(true),
+        [below, above] if below.oid < oid && oid < above.oid => Some(false),
+        [leaf] if proof.first == 0 && oid < leaf.oid => Some(false),
+        [leaf] if last && leaf.oid < oid => Some(false),
+        _ => None,
+    }
+}
+
+/// The shards that meet a window, once the run is proven, contiguous, and tiles every window (CR1). `None` otherwise.
+fn tile(proof: &PlacementProof, placement: &TreeRoot, windows: &[CellRange]) -> Option<BTreeSet<u32>> {
+    let leaves = proof.leaves.iter().map(FoldLeaf::leaf).collect::<Vec<_>>();
+    if windows.is_empty() || !proof.proof.verifies(&leaves, placement)
+        || proof.leaves.windows(2).any(|pair| pair[0].end_wide() != u128::from(pair[1].start))
+    {
+        return None;
+    }
+    let mut shards = BTreeSet::new();
+    for window in windows {
+        let mut parts = Vec::new();
+        for leaf in &proof.leaves {
+            if let Some(part) = (CellRange { start: leaf.start, end: leaf.end }).intersect(window) {
+                parts.push(part);
+                shards.insert(leaf.shard);
+            }
+        }
+        CellRange::tiles(&parts, window).ok()?;
+    }
+    Some(shards)
+}
+
+fn proves(row: &ProvenRow, tree: &TreeRoot) -> bool {
+    row.proof.verifies(&[row.row.leaf()], tree)
+}
+
+#[cfg(test)]
+mod tests;

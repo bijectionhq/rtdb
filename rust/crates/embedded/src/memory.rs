@@ -60,6 +60,8 @@ mod source;
 
 pub use retention::{CursorPin, IndexedSealedChanges};
 
+use rtdb_history::certificate::CutEvidence;
+
 type Result<T, E = Anomaly> = std::result::Result<T, E>;
 
 type RowKey = (TableName, Vec<u8>);
@@ -71,6 +73,9 @@ pub struct MemoryRead {
     pub result: ReadResult,
     pub witnesses: Vec<Option<Vec<u8>>>,
     pub recorded_answers: Vec<Option<AnswerObservation>>,
+    /// The read's cut evidence, which a client judges with the one verifier (`rtdb_history::certificate::judge`, R79 §3.3):
+    /// always [`CutEvidence::Embedded`], one stream and no log, so no frame by construction (N = 1).
+    pub evidence: CutEvidence,
 }
 
 pub struct RegisteredWitness(WitnessInterest);
@@ -399,7 +404,7 @@ impl MemoryDatabase {
             let family = self.erasures.lock().expect("memory erase ledger");
             let current = family.closed_units(DatabaseId(self.id));
             observation.erasure().check(|unit| current.contains(unit), |_, _| false)?;
-            return Ok(MemoryRead { cut, result, witnesses: vec![None], recorded_answers: vec![None] });
+            return Ok(MemoryRead { cut, result, witnesses: vec![None], recorded_answers: vec![None], evidence: CutEvidence::Embedded });
         }
         let witnesses = result.answers.iter().zip(queries).map(|(answer, query)| {
             let Some(footprint) = answer.read_footprint().and_then(|footprint| footprint.derived.clone()) else { return Ok(None) };
@@ -421,7 +426,7 @@ impl MemoryDatabase {
             self.answers.lock().expect("memory answer holds").insert(handle, HeldAnswer { body, erasure });
             recorded_answers.push(Some(AnswerObservation { sealed, recipe }));
         }
-        Ok(MemoryRead { cut, result, witnesses, recorded_answers })
+        Ok(MemoryRead { cut, result, witnesses, recorded_answers, evidence: CutEvidence::Embedded })
     }
 
     pub async fn read(
@@ -2218,6 +2223,21 @@ mod tests {
         let remaining: Vec<_> = held.rows.values().flatten().filter_map(|event| event.row.as_ref()).collect();
         assert_eq!(remaining.len(), 1);
         assert!(remaining[0].units.contains(&next.to_unit()));
+    }
+
+    #[test]
+    fn an_embedded_read_proves_no_frame_and_judges_through_the_one_verifier() {
+        use rtdb_history::certificate::{ClientState, ReadKind, Selection, Verdict, judge};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        let query = Query { shape: Shape::Count, ..text() };
+        let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
+        assert_eq!(read.evidence, CutEvidence::Embedded);
+        let mut state = ClientState::default();
+        let verdict = judge(&read.evidence, [1; 16], read.cut.basis.position(), &Selection::default(), &ReadKind::Head, &mut state);
+        assert_eq!(verdict, Ok(Verdict::Embedded));
+        assert_eq!(state, ClientState::default());
     }
 
     fn held_count(db: &MemoryDatabase) -> Answer<rtdb_typed::read::AdapterRow> {
