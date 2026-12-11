@@ -2,11 +2,15 @@
 
 use std::collections::BTreeMap;
 
+use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot, Slots};
 use rtdb_value::{
     cell::KeyHashRange,
     coord::Version,
     error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result},
 };
+use uuid::Uuid;
+
+use super::ChangeCursor;
 
 /// One version of a live lane. Replacing the lane invalidates this guard even if it keeps the same start.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -76,6 +80,75 @@ pub enum LaneEdit<C> {
     Merge { left: LaneGuard, right: LaneGuard },
 }
 
+/// A lane advance names the exact R73 firing under which its handler ran.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LaneCommit<C> {
+    Advance { lane: LaneGuard, firing: Uuid, through: C },
+    Split { lane: LaneGuard, at_hash: u32 },
+    Merge { left: LaneGuard, right: LaneGuard },
+}
+
+pub trait LaneCursor: Copy + Ord {
+    fn version(self) -> Version;
+}
+
+impl LaneCursor for ChangeCursor {
+    fn version(self) -> Version { ChangeCursor::version(self) }
+}
+
+/// The cursor and slot replacements for one ordered owner decision.
+/// The append settles the entire value under the same reservation as the handler's effects.
+pub struct LanePublication<C> {
+    pub partition: LanePartition<C>,
+    pub slots: BTreeMap<u32, LaneSlotReplacement>,
+}
+
+pub struct LaneSlotReplacement {
+    pub ended: Option<Slot>,
+    pub successor: Slots,
+}
+
+impl<C: LaneCursor> LanePublication<C> {
+    pub fn stage(
+        prior: &LanePartition<C>, commit: LaneCommit<C>, at: Version,
+        slot_at: impl Fn(u32) -> Option<Slot>,
+        mut newest_unconsumed: impl FnMut(&Lane<C>) -> Result<Option<(u32, C)>>,
+    ) -> Result<Self> {
+        let (edit, starts, guard) = match commit {
+            LaneCommit::Advance { lane, firing, through } => {
+                if through.version() >= at {
+                    return Err(invalid("The lane cursor must precede its committing version"));
+                }
+                (LaneEdit::Advance { lane, through }, [Some(lane.start), None], Some(firing))
+            }
+            LaneCommit::Split { lane, at_hash } => (LaneEdit::Split { lane, at_hash }, [Some(lane.start), Some(at_hash)], None),
+            LaneCommit::Merge { left, right } => (LaneEdit::Merge { left, right }, [Some(left.start), Some(right.start)], None),
+        };
+        let partition = prior.decide(edit, at)?;
+        let mut slots = BTreeMap::new();
+        for start in starts.into_iter().flatten() {
+            let ended = slot_at(start);
+            if let Some(firing) = guard
+                && !matches!(ended, Some(Slot::FiredPending(fired)) if fired.armed.event_id == firing)
+            {
+                return Err(stale("The exact lane firing is no longer pending"));
+            }
+            let mut successor = Slots::default();
+            if let Some(lane) = partition.lane(start)
+                && let Some((hash, newest)) = newest_unconsumed(lane)?
+            {
+                if newest.version() > at || !lane.windows().any(|(range, after)| range.contains(hash) && newest > after) {
+                    return Err(invalid("The successor wake lies outside its unconsumed history"));
+                }
+                successor.observe_reaction(newest.version().0, Uuid::new_v4)
+                    .map_err(|error| invalid(format!("The successor lane could not arm its reaction: {error:?}")))?;
+            }
+            slots.insert(start, LaneSlotReplacement { ended, successor });
+        }
+        Ok(Self { partition, slots })
+    }
+}
+
 impl<C: Copy + Ord> LanePartition<C> {
     pub fn new(range: KeyHashRange, after: C, enrolled_at: Version) -> Self {
         Self(BTreeMap::from([(range.start(), Lane::new(range, after, enrolled_at))]))
@@ -122,13 +195,16 @@ impl<C: Copy + Ord> LanePartition<C> {
 
     fn guarded(&self, guard: LaneGuard, at: Version) -> Result<&Lane<C>> {
         self.lane(guard.start).filter(|lane| lane.guard() == guard && lane.revised_at < at)
-            .ok_or_else(|| Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(),
-                "The reaction lane cursor changed before the edit"))
+            .ok_or_else(|| stale("The reaction lane cursor changed before the edit"))
     }
 }
 
-fn invalid(message: &'static str) -> Anomaly {
+fn invalid(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message)
+}
+
+fn stale(message: &'static str) -> Anomaly {
+    Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(), message)
 }
 
 #[cfg(test)]
@@ -156,5 +232,47 @@ mod tests {
         assert!(merged.decide(LaneEdit::Advance { lane: right, through: 3 }, Version(12)).is_err());
         let drained = merged.decide(LaneEdit::Advance { lane: merged_lane.guard(), through: 7 }, Version(12)).unwrap();
         assert_eq!(drained.lane(0).unwrap().windows().collect::<Vec<_>>(), [(full, 7)]);
+    }
+
+    #[test]
+    fn lane_publication_retires_old_firings_and_seeds_only_successors_with_work() {
+        let cursor = |at| ChangeCursor::Commit(Version(at));
+        let partition = LanePartition::new(KeyHashRange::new(0, 100).unwrap(), cursor(2), Version(2));
+        let parent = partition.lane(0).unwrap().guard();
+        let firing = Uuid::from_u128(74);
+        let mut due = Slots::default();
+        due.observe_reaction(3, || firing).unwrap();
+        let fired = Slot::FiredPending(due.fire(REACTION_PURPOSE, firing, 1).unwrap());
+        let old_slot = |start| (start == 0).then_some(fired);
+
+        let split = LanePublication::stage(&partition, LaneCommit::Split { lane: parent, at_hash: 50 }, Version(4),
+            old_slot, |lane| Ok(lane.range().contains(25).then(|| (25, cursor(3))))).unwrap();
+        assert_eq!(split.slots[&0].ended, Some(fired));
+        assert!(split.slots[&0].successor.holds_reaction());
+        assert!(!split.slots[&50].successor.holds_reaction());
+        assert!(LanePublication::stage(&split.partition, LaneCommit::Advance { lane: parent, firing, through: cursor(3) },
+            Version(5), old_slot, |_| panic!("a stale guard must precede the posting seek")).is_err());
+
+        let child = split.partition.lane(0).unwrap().guard();
+        let arm = split.slots[&0].successor.get(REACTION_PURPOSE).unwrap().schedule();
+        assert_ne!(arm.event_id, firing);
+        let mut child_due = split.slots[&0].successor.clone();
+        child_due.fire(REACTION_PURPOSE, arm.event_id, 2).unwrap();
+        let child_slot = |start| (start == 0).then(|| child_due.get(REACTION_PURPOSE)).flatten();
+        assert!(LanePublication::stage(&split.partition, LaneCommit::Advance { lane: child, firing, through: cursor(3) },
+            Version(5), child_slot, |_| panic!("a stale firing must precede the posting seek")).is_err());
+        let advanced = LanePublication::stage(&split.partition,
+            LaneCommit::Advance { lane: child, firing: arm.event_id, through: cursor(3) }, Version(5), child_slot,
+            |_| Ok(None)).unwrap();
+        assert!(!advanced.slots[&0].successor.holds_reaction());
+        let merged = LanePublication::stage(&advanced.partition, LaneCommit::Merge {
+            left: advanced.partition.lane(0).unwrap().guard(), right: advanced.partition.lane(50).unwrap().guard(),
+        }, Version(6), |_| None, |lane| {
+            assert_eq!(lane.windows().map(|(_, after)| after).collect::<Vec<_>>(), [cursor(3), cursor(2)]);
+            Ok(Some((75, cursor(4))))
+        }).unwrap();
+        assert!(merged.slots[&0].successor.holds_reaction());
+        assert!(!merged.slots[&50].successor.holds_reaction());
+        assert!(merged.partition.lane(50).is_none());
     }
 }

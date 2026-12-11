@@ -452,7 +452,11 @@ A stale event refuses the append before any of those writes can land.
 A keyed lane uses the ordered version of its last cursor edit as a guard.
 Its split clips the parent cursor windows to the two disjoint successor ranges.
 A merge keeps the unequal predecessor windows in one successor cursor until a later advance aligns them.
-Both operations return a complete immutable successor partition for the owner append to install with its slot changes.
+The shared lane decision stages one immutable successor partition and the replacements for its affected R73 slots.
+An advance checks the exact pending firing alongside the lane revision and retires it in that same decision.
+An owner supplies the latest unconsumed receipt for each successor, including matching changes in the deciding frame.
+Only a successor with work beyond its constituent frontier arms a fresh R73 generation.
+The append must install the staged value with the handler effects under one reservation.
 HotKeySerialHandlerBound is one committing handler per reaction, logical place and key, because one key always lies wholly in one lane.
 There is no handler order across lanes.
 A reaction decision records its immutable slot root at its exact version as part of the same append reservation.

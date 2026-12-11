@@ -23179,6 +23179,13 @@ class ShellTests(unittest.TestCase):
             ("left.windows()", "[(range, left.retained_after().max(right.retained_after()))]"))
         self.check_rejected_replacements(shell, "a lane guard compares the exact cursor revision before an ordered edit (R74)",
             "lane.guard() == guard && lane.revised_at < at", ("lane.revised_at < at",))
+        publication = "a guarded lane advance ends the exact pending firing in its staged cursor and slot publication (R74)"
+        self.check_rejected_replacements(shell, publication,
+            "Some(Slot::FiredPending(fired)) if fired.armed.event_id == firing", ("Some(Slot::FiredPending(_))",))
+        self.check_rejected_replacements(shell, publication,
+            "LaneSlotReplacement { ended, successor }", ("LaneSlotReplacement { ended: None, successor }",))
+        self.check_rejected_replacements(shell, "a replacement arms only successors with matching work after their own frontier (R74)",
+            "range.contains(hash) && newest > after", ("newest > lane.retained_after()", "range.contains(hash)"))
         pin = "a keyed lane must read under a live pin covering its least advanced frontier (R74)"
         self.check_rejected_replacements(shell, pin, "self.held_changes(pin, lane.retained_after(),",
             ("self.held_changes(pin, pin.cursor,",))

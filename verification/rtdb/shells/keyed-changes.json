@@ -39,7 +39,9 @@
       "require": {
         "a split keeps the exact consumed prefixes in disjoint successor ranges (R74)": "(?s)let parent = self\\.guarded\\(lane, at\\)\\?;.*?lanes\\.insert\\(left\\.start\\(\\), parent\\.clipped\\(left, at\\)\\);\\s*lanes\\.insert\\(right\\.start\\(\\), parent\\.clipped\\(right, at\\)\\);",
         "a merge guards both lanes and keeps every predecessor frontier (R74)": "(?s)let left = self\\.guarded\\(left, at\\)\\?;\\s*let right = self\\.guarded\\(right, at\\)\\?;.*?if left\\.range\\.end\\(\\) != u64::from\\(right\\.range\\.start\\(\\)\\).*?Lane::with_frontiers\\(range, at, left\\.windows\\(\\)\\.chain\\(right\\.windows\\(\\)\\)\\)",
-        "a lane guard compares the exact cursor revision before an ordered edit (R74)": "filter\\(\\|lane\\| lane\\.guard\\(\\) == guard && lane\\.revised_at < at\\)"
+        "a lane guard compares the exact cursor revision before an ordered edit (R74)": "filter\\(\\|lane\\| lane\\.guard\\(\\) == guard && lane\\.revised_at < at\\)",
+        "a guarded lane advance ends the exact pending firing in its staged cursor and slot publication (R74)": "(?s)let partition = prior\\.decide\\(edit, at\\)\\?;.*?let ended = slot_at\\(start\\);.*?!matches!\\(ended, Some\\(Slot::FiredPending\\(fired\\)\\) if fired\\.armed\\.event_id == firing\\).*?slots\\.insert\\(start, LaneSlotReplacement \\{ ended, successor \\}\\);.*?Ok\\(Self \\{ partition, slots \\}\\)",
+        "a replacement arms only successors with matching work after their own frontier (R74)": "(?s)if let Some\\(lane\\) = partition\\.lane\\(start\\)\\s*&& let Some\\(\\(hash, newest\\)\\) = newest_unconsumed\\(lane\\)\\?.*?range\\.contains\\(hash\\) && newest > after.*?successor\\.observe_reaction\\(newest\\.version\\(\\)\\.0, Uuid::new_v4\\)"
       }
     },
     {
