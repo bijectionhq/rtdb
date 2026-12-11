@@ -1916,10 +1916,8 @@ message ReadCutEvidence {
   // carries its Exact seal on a named-position read or an erase receipt.
   // Position zero uses the genesis anchor without a batch seal.
   SealEvidence sealed = 3;
-  // Present on a read whose cut spans owners (SHARD-v2 R58): home's Mark at or
-  // above the cut and each touched owner's seal, which a client checks without
-  // asking any node. Absent for a database of one shard, and where the serving
-  // node could not yet certify the cut.
+  // R79 evidence for a cut spanning owners: the authenticated home judge, placement trail and covering owner proofs.
+  // Absent for a database of one shard and where the serving node could not yet certify the cut.
   CutCertificate certificate = 4;
   FrameEvidence frame = 5;
   // The frame's Exact seal when sealed is a requested Covering seal.
@@ -1928,24 +1926,10 @@ message ReadCutEvidence {
 
 // A home-authenticated cut on the placed version line (R79).
 message CutCertificate {
-  // Retained wire declarations for the original R58 format.
-  message Grant {
-    uint32 shard = 1;
-    uint64 version = 2;
-  }
-  message OwnerSeal {
-    uint32 shard = 1;
-    uint64 epoch = 2;
-    uint64 frontier = 3;
-    bytes database = 4;
-    uint64 lsn = 5;
-    bytes seal = 6;
-  }
+  reserved 2 to 4;
+  reserved "mark_w", "mark_grants", "seals";
 
   uint64 version = 1;
-  uint64 mark_w = 2;
-  repeated Grant mark_grants = 3;
-  repeated OwnerSeal seals = 4;
   HomeProof judge = 5;
   TrailProof at_version = 6;
   repeated OwnerRow rows = 7;

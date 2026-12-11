@@ -7,8 +7,9 @@
 //!   the placement gives cells at `v`, each naming the cells it owns ([`ShardPlacement::cells_of_at`]). The named ranges tile the
 //!   window with no gap and no overlap, so no owner is omitted and none is invented. A giver a merge retired owns no cell at `v`
 //!   and its slots moved to its receivers with the handoff, so it is no owner here.
-//! - **The certificate (R58).** Home's Mark at or above `v` and one seal of each covering owner ([`Certificate`]), which
-//!   verifies against exactly the covering owners. Absent at one shard, whose one stream is home's.
+//! - **The certificate (R79).** The authenticated home judge binds the Mark fold, the trail opens the placement at the cut,
+//!   and the owner proofs cover exactly that roster ([`Certificate`]).
+//!   The single-stream inventory has no placed certificate.
 //! - **The entries.** `(owner, lineage, earliest pending due)` for every covering owner whose due index holds a pending
 //!   (fired, unclaimed) due, in owner order. The owner is the one a `RowDueEvent` of that slot names: the shard whose own database
 //!   holds the slot index, and home for every slot in home's database, a shard whose stream lives in home's log included, since
@@ -165,7 +166,7 @@ impl InventoryCursor {
 pub struct DueInventoryPage {
     pub database: [u8; 16],
     pub coverage: OwnerCoverage,
-    /// `None` at one shard.
+    /// The R79 home judge, trail and owner proofs for the placed cut.
     pub certificate: Option<Certificate>,
     /// The owner the page resumes after; `None` on the first page.
     pub after: Option<ShardId>,

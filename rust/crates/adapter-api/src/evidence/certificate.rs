@@ -288,7 +288,7 @@ pub fn encode_home_proof(judge: &HomeProof) -> Result<proto::HomeProof> {
 
 /// Decodes only the authenticated R79 fields. Use [`verify_wire`] to check a reply.
 pub fn decode(wire: &proto::CutCertificate) -> Result<Certificate> {
-    if wire.mark_w != 0 || !wire.mark_grants.is_empty() || !wire.seals.is_empty() || wire.rows.len() != wire.owners.len() {
+    if wire.rows.len() != wire.owners.len() {
         return Err(Invalid::Malformed.anomaly());
     }
     let judge = decode_home_proof(required(&wire.judge)?)?;
@@ -455,7 +455,6 @@ pub fn encode(certificate: &Certificate) -> Result<proto::CutCertificate> {
     Ok(proto::CutCertificate {
         version: certificate.version, judge: Some(judge), at_version: Some(encode_trail(&certificate.at_version)), rows, owners,
         placement: certificate.placement.as_ref().map(|at| encode_range(&at.leaves, &at.proof)), tables: Some(tables),
-        ..proto::CutCertificate::default()
     })
 }
 
@@ -498,7 +497,7 @@ mod tests {
         fn unauthenticated_wire_fields_cannot_advance_client_state() {
         let mut state = ClientState::default();
         for message in [
-            proto::CutCertificate { version: 7, mark_w: 8, ..Default::default() },
+            <proto::CutCertificate as prost::Message>::decode(&[0x08, 7, 0x10, 8][..]).unwrap(),
             proto::CutCertificate { version: 7, judge: Some(proto::HomeProof::default()), ..Default::default() },
             proto::CutCertificate { version: 7, rows: vec![proto::OwnerRow::default()], ..Default::default() },
         ] {
