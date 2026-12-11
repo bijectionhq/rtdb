@@ -22,7 +22,9 @@
         "rust/crates/adapter-api/src/evidence/certificate.rs"
       ],
       "require": {
-        "the wire verifier is the one verifier (R79 §3.3)": "core::verify\\(certificate,\\s+database,\\s+v,\\s+selection,\\s+kind,\\s+state\\)\\.map_err\\(Invalid::anomaly\\)[\\s\\S]*?core::judge\\(evidence,\\s+database,\\s+v,\\s+selection,\\s+kind,\\s+state\\)\\.map_err\\(Invalid::anomaly\\)"
+        "the wire verifier is the one verifier (R79 §3.3)": "core::verify\\(certificate,\\s+database,\\s+v,\\s+selection,\\s+kind,\\s+state\\)\\.map_err\\(Invalid::anomaly\\)[\\s\\S]*?core::judge\\(evidence,\\s+database,\\s+v,\\s+selection,\\s+kind,\\s+state\\)\\.map_err\\(Invalid::anomaly\\)",
+        "wire decoding refuses the unauthenticated slots and binds every frame to both of its rows (R79 §3.3)": "if wire\\.mark_w != 0 \\|\\| !wire\\.mark_grants\\.is_empty\\(\\) \\|\\| !wire\\.seals\\.is_empty\\(\\) \\|\\| wire\\.rows\\.len\\(\\) != wire\\.owners\\.len\\(\\)[\\s\\S]*?if frame\\.shard != at_v\\.row\\.shard \\|\\| frame\\.shard != at_j\\.row\\.shard",
+        "wire verification passes the decoded R79 message to the shared verifier (R79 §3.3)": "verify\\(&decode\\(wire\\)\\?, database, v, selection, kind, state\\)"
       }
     },
     {

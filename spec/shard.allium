@@ -87,6 +87,9 @@ entity LeaseUnderCeiling {
 -- R79 §3.2: an owner writer can append to a segment only after home has durably registered that segment for its shard and epoch.
 -- Owner seal packs survive trimming the covered log segment and serve retained Exact cuts.
 
+-- R79's adapter verifier checks the authenticated cut fields against the requested selection and the client's prior state.
+-- The decoder refuses the unauthenticated R58 fields and any frame whose shard disagrees with either authenticated owner row.
+
 -- A read across shards, as the database layer sees it.
 entity ShardedRead {
     waited_owners: Set<ShardId>

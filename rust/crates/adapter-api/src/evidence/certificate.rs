@@ -4,7 +4,13 @@
 //!
 //! Every refusal answers `rtdb.shard/certificate-invalid` ([`CERTIFICATE_INVALID`]).
 
-use rtdb_history::certificate::{self as core, Certificate, ClientState, CutEvidence, Invalid, ReadKind, SealedFrame, Selection, Verdict, Verified};
+use bytes::Bytes;
+use rtdb_history::{
+    certificate::{self as core, Certificate, ClientState, CutEvidence, HomeProof, Invalid, OwnerEvidence, OwnerProof, PlacementProof,
+        ProvenRow, ReadKind, RowAtU, SealedFrame, SealedOwner, SegmentProof, Selection, TableClass, TenureProof, TrailProof, Verdict, Verified},
+    mark_fold::{FoldLeaf, MarkFold, UndoneLeaf},
+    merkle::RangeProof,
+};
 use rtdb_value::error::Result;
 
 use crate::data::v1 as proto;
@@ -20,6 +26,180 @@ pub fn sealed_frame(sealed: &proto::SealEvidence, frame: &proto::FrameEvidence) 
     SealedFrame::decode(
         &sealed.segment_id, &sealed.genesis, &sealed.seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.siblings,
     ).map_err(Invalid::anomaly)
+}
+
+fn required<T>(field: &Option<T>) -> Result<&T> {
+    field.as_ref().ok_or_else(|| Invalid::Malformed.anomaly())
+}
+
+fn hashes(bytes: &[Bytes]) -> Result<Vec<[u8; 32]>> {
+    bytes.iter().map(|hash| hash.as_ref().try_into().map_err(|_| Invalid::Malformed.anomaly())).collect()
+}
+
+fn leaves<L: FoldLeaf>(wire: &[Bytes]) -> Result<Vec<L>> {
+    wire.iter().map(|leaf| L::decode(leaf).ok_or_else(|| Invalid::Malformed.anomaly())).collect()
+}
+
+fn range<L: FoldLeaf>(wire: &proto::RangeProof) -> Result<(Vec<L>, RangeProof)> {
+    if wire.leaves.is_empty() || wire.left.len() > u64::BITS as usize || wire.right.len() > u64::BITS as usize {
+        return Err(Invalid::Malformed.anomaly());
+    }
+    Ok((leaves(&wire.leaves)?, RangeProof { first: wire.first, left: hashes(&wire.left)?, right: hashes(&wire.right)? }))
+}
+
+fn singleton<L: FoldLeaf>(wire: &proto::RangeProof) -> Result<(L, RangeProof)> {
+    let (mut leaves, proof) = range(wire)?;
+    if leaves.len() != 1 {
+        return Err(Invalid::Malformed.anomaly());
+    }
+    Ok((leaves.remove(0), proof))
+}
+
+fn trail(wire: &proto::TrailProof) -> Result<TrailProof> {
+    let (leaves, proof) = range(required(&wire.run)?)?;
+    Ok(TrailProof { leaves, proof })
+}
+
+fn row(wire: &proto::RangeProof) -> Result<ProvenRow> {
+    let (row, proof) = singleton(wire)?;
+    Ok(ProvenRow { row, proof })
+}
+
+fn owner_frame(wire: &proto::OwnerFrame) -> Result<OwnerEvidence> {
+    use proto::owner_frame::Evidence;
+    match required(&wire.evidence)? {
+        Evidence::Fenced(_) => Ok(OwnerEvidence::Fenced),
+        Evidence::Sealed(opened) => {
+            let frame = sealed_frame(required(&opened.sealed)?, required(&opened.frame)?)?;
+            let row_at_u = opened.row_at_frame.as_ref().map(|at| {
+                Ok::<_, rtdb_value::error::Anomaly>(RowAtU { trail: trail(required(&at.trail)?)?, row: row(required(&at.row)?)? })
+            }).transpose()?;
+            let segment = opened.segment.as_ref().map(|segment| {
+                let (entries, proof) = range(segment)?;
+                Ok::<_, rtdb_value::error::Anomaly>(SegmentProof { entries, proof })
+            }).transpose()?;
+            let tenure = opened.tenure.as_ref().map(|tenure| {
+                let (row, proof) = singleton(tenure)?;
+                Ok::<_, rtdb_value::error::Anomaly>(TenureProof { row, proof })
+            }).transpose()?;
+            Ok(OwnerEvidence::Sealed(Box::new(SealedOwner { frame, row_at_u, segment, tenure })))
+        }
+    }
+}
+
+/// Decodes only the authenticated R79 fields. Use [`verify_wire`] to check a reply.
+#[allow(deprecated)]
+pub fn decode(wire: &proto::CutCertificate) -> Result<Certificate> {
+    if wire.mark_w != 0 || !wire.mark_grants.is_empty() || !wire.seals.is_empty() || wire.rows.len() != wire.owners.len() {
+        return Err(Invalid::Malformed.anomaly());
+    }
+    let judge = required(&wire.judge)?;
+    let fold = MarkFold::decode(&judge.fold).ok_or_else(|| Invalid::Malformed.anomaly())?;
+    let judge = HomeProof { frame: sealed_frame(required(&judge.sealed)?, required(&judge.frame)?)?, fold };
+    let at_version = trail(required(&wire.at_version)?)?;
+    let owners = wire.rows.iter().zip(&wire.owners).map(|(rows, frame)| {
+        let at_v = row(required(&rows.at_version)?)?;
+        let at_j = row(required(&rows.at_judge)?)?;
+        if frame.shard != at_v.row.shard || frame.shard != at_j.row.shard {
+            return Err(Invalid::Malformed.anomaly());
+        }
+        Ok(OwnerProof { at_v, at_j, evidence: owner_frame(frame)? })
+    }).collect::<Result<_>>()?;
+    let placement = wire.placement.as_ref().map(|proof| {
+        let (leaves, proof) = range(proof)?;
+        Ok::<_, rtdb_value::error::Anomaly>(PlacementProof { leaves, proof })
+    }).transpose()?;
+    let tables = required(&wire.tables)?;
+    let undone = leaves::<UndoneLeaf>(&tables.undone)?;
+    let tables = tables.classes.iter().map(|class| {
+        let (run, proof) = match &class.run {
+            Some(wire) => {
+                let (run, proof) = range(wire)?;
+                (run, Some(proof))
+            }
+            None => (Vec::new(), None),
+        };
+        Ok(TableClass { oid: class.oid, run, proof })
+    }).collect::<Result<_>>()?;
+    Ok(Certificate { version: wire.version, judge, at_version, tables, placement, owners, undone })
+}
+
+/// Checks the certificate from a wire reply against the requested cut and selection.
+pub fn verify_wire(
+    wire: &proto::CutCertificate, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
+) -> Result<Verified> {
+    verify(&decode(wire)?, database, v, selection, kind, state)
+}
+
+fn encode_range<L: FoldLeaf>(leaves: &[L], proof: &RangeProof) -> proto::RangeProof {
+    proto::RangeProof {
+        first: proof.first,
+        leaves: leaves.iter().map(|leaf| Bytes::from(leaf.encode())).collect(),
+        left: proof.left.iter().map(|hash| Bytes::copy_from_slice(hash)).collect(),
+        right: proof.right.iter().map(|hash| Bytes::copy_from_slice(hash)).collect(),
+    }
+}
+
+fn encode_trail(trail: &TrailProof) -> proto::TrailProof {
+    proto::TrailProof { run: Some(encode_range(&trail.leaves, &trail.proof)) }
+}
+
+/// Encodes the original Exact seal and the opening of its frame.
+pub fn encode_frame(frame: &SealedFrame) -> Result<(proto::SealEvidence, proto::FrameEvidence)> {
+    let mut seal = Vec::new();
+    frame.seal.put(&mut seal);
+    let sealed = proto::SealEvidence {
+        segment_id: Bytes::copy_from_slice(&frame.genesis.id().0.to_be_bytes()),
+        genesis: Bytes::from(frame.genesis.bytes()),
+        seal: Bytes::from(seal),
+        kind: proto::SealKind::Exact.into(),
+    };
+    let opened = proto::FrameEvidence {
+        header: Bytes::from(frame.opening.header.encode()?),
+        record_leaf: Bytes::copy_from_slice(&frame.opening.record_leaf),
+        batch_index: frame.path.index,
+        siblings: frame.path.siblings.iter().map(|hash| Bytes::copy_from_slice(hash)).collect(),
+    };
+    Ok((sealed, opened))
+}
+
+/// Projects a writer's certificate to the authenticated wire fields.
+pub fn encode(certificate: &Certificate) -> Result<proto::CutCertificate> {
+    use proto::owner_frame::{Evidence, HistoricalRow, Sealed};
+    let (sealed, frame) = encode_frame(&certificate.judge.frame)?;
+    let judge = proto::HomeProof { sealed: Some(sealed), frame: Some(frame), fold: Bytes::from(certificate.judge.fold.encode()) };
+    let rows = certificate.owners.iter().map(|owner| proto::OwnerRow {
+        at_version: Some(encode_range(&[owner.at_v.row], &owner.at_v.proof)),
+        at_judge: Some(encode_range(&[owner.at_j.row], &owner.at_j.proof)),
+    }).collect();
+    let owners = certificate.owners.iter().map(|owner| {
+        let evidence = match &owner.evidence {
+            OwnerEvidence::Fenced => Evidence::Fenced(proto::Empty {}),
+            OwnerEvidence::Sealed(owner) => {
+                let (sealed, frame) = encode_frame(&owner.frame)?;
+                Evidence::Sealed(Sealed {
+                    sealed: Some(sealed), frame: Some(frame),
+                    row_at_frame: owner.row_at_u.as_ref().map(|at| HistoricalRow {
+                        trail: Some(encode_trail(&at.trail)), row: Some(encode_range(&[at.row.row], &at.row.proof)),
+                    }),
+                    segment: owner.segment.as_ref().map(|segment| encode_range(&segment.entries, &segment.proof)),
+                    tenure: owner.tenure.as_ref().map(|tenure| encode_range(&[tenure.row], &tenure.proof)),
+                })
+            }
+        };
+        Ok(proto::OwnerFrame { shard: owner.at_v.row.shard, evidence: Some(evidence) })
+    }).collect::<Result<_>>()?;
+    let tables = proto::TableProof {
+        classes: certificate.tables.iter().map(|class| proto::table_proof::Class {
+            oid: class.oid, run: class.proof.as_ref().map(|proof| encode_range(&class.run, proof)),
+        }).collect(),
+        undone: certificate.undone.iter().map(|leaf| Bytes::from(leaf.encode())).collect(),
+    };
+    Ok(proto::CutCertificate {
+        version: certificate.version, judge: Some(judge), at_version: Some(encode_trail(&certificate.at_version)), rows, owners,
+        placement: certificate.placement.as_ref().map(|at| encode_range(&at.leaves, &at.proof)), tables: Some(tables),
+        ..proto::CutCertificate::default()
+    })
 }
 
 /// Verifies `certificate` for a reply at `v` on `database` (R79 §3.3 steps 1–6), raising `state` only on success.
@@ -55,6 +235,32 @@ mod tests {
         for sealed in [evidence(proto::SealKind::Covering, &[1]), evidence(proto::SealKind::Exact, &[]), evidence(proto::SealKind::Exact, &[1])] {
             assert_eq!(sealed_frame(&sealed, &frame).unwrap_err().code.name, CERTIFICATE_INVALID.name);
         }
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn unauthenticated_wire_fields_cannot_advance_client_state() {
+        let mut state = ClientState::default();
+        for message in [
+            proto::CutCertificate { version: 7, mark_w: 8, ..Default::default() },
+            proto::CutCertificate { version: 7, judge: Some(proto::HomeProof::default()), ..Default::default() },
+            proto::CutCertificate { version: 7, rows: vec![proto::OwnerRow::default()], ..Default::default() },
+        ] {
+            let error = verify_wire(&message, [1; 16], 7, &Selection::default(), &ReadKind::Head, &mut state).unwrap_err();
+            assert_eq!(error.code, CERTIFICATE_INVALID);
+            assert_eq!(state, ClientState::default());
+        }
+    }
+
+    #[test]
+    fn wire_range_keeps_its_leaf_and_boundary_positions() {
+        use rtdb_history::mark_fold::TableLeaf;
+        let table = TableLeaf { oid: 19 };
+        let proof = RangeProof { first: 3, left: vec![[1; 32]], right: vec![[2; 32]] };
+        let mut message = encode_range(&[table], &proof);
+        assert_eq!(singleton::<TableLeaf>(&message).unwrap(), (table, proof));
+        message.right[0] = Bytes::from_static(&[2; 31]);
+        assert_eq!(singleton::<TableLeaf>(&message).unwrap_err().code, CERTIFICATE_INVALID);
     }
 
     #[test]

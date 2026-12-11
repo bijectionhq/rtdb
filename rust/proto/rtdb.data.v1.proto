@@ -1688,11 +1688,9 @@ message ReadCutEvidence {
   CutCertificate certificate = 4;
 }
 
-// The certificate of a cut across owners. It verifies when mark_w reaches
-// version, each touched owner has exactly one seal, each seal's frontier
-// reaches min(its last grant in mark_grants, version), and each seal
-// authenticates under the genesis of its own segment.
+// A home-authenticated cut on the placed version line (R79).
 message CutCertificate {
+  // Retained wire declarations for the original R58 format.
   message Grant {
     uint32 shard = 1;
     uint64 version = 2;
@@ -1700,21 +1698,78 @@ message CutCertificate {
   message OwnerSeal {
     uint32 shard = 1;
     uint64 epoch = 2;
-    // The version the owner's reader had scanned its stream through when its
-    // head was sealed.
     uint64 frontier = 3;
-    // 16 bytes: the database the seal belongs to.
     bytes database = 4;
-    // The log position of that database the seal holds.
     uint64 lsn = 5;
-    // WriterSeal::bytes: the segment genesis and the batch seal of the tip.
     bytes seal = 6;
   }
+
   uint64 version = 1;
-  // The w of home's Mark and the last version it lists as granted to each shard.
-  uint64 mark_w = 2;
-  repeated Grant mark_grants = 3;
-  repeated OwnerSeal seals = 4;
+  uint64 mark_w = 2 [deprecated = true];
+  repeated Grant mark_grants = 3 [deprecated = true];
+  repeated OwnerSeal seals = 4 [deprecated = true];
+  HomeProof judge = 5;
+  TrailProof at_version = 6;
+  repeated OwnerRow rows = 7;
+  repeated OwnerFrame owners = 8;
+  RangeProof placement = 9;
+  TableProof tables = 10;
+}
+
+message HomeProof {
+  SealEvidence sealed = 1;
+  FrameEvidence frame = 2;
+  bytes fold = 3;
+}
+
+// Canonical leaf encodings for the relevant tree and the two boundary paths.
+message RangeProof {
+  uint64 first = 1;
+  repeated bytes leaves = 2;
+  repeated bytes left = 3;
+  repeated bytes right = 4;
+}
+
+message TrailProof {
+  RangeProof run = 1;
+}
+
+message OwnerRow {
+  RangeProof at_version = 1;
+  RangeProof at_judge = 2;
+}
+
+message OwnerFrame {
+  message HistoricalRow {
+    TrailProof trail = 1;
+    RangeProof row = 2;
+  }
+
+  message Sealed {
+    SealEvidence sealed = 1;
+    FrameEvidence frame = 2;
+    HistoricalRow row_at_frame = 3;
+    RangeProof segment = 4;
+    RangeProof tenure = 5;
+  }
+
+  // The shard must match the corresponding OwnerRow's authenticated shard.
+  uint32 shard = 1;
+  oneof evidence {
+    Sealed sealed = 2;
+    Empty fenced = 3;
+  }
+}
+
+message TableProof {
+  message Class {
+    uint32 oid = 1;
+    RangeProof run = 2;
+  }
+
+  repeated Class classes = 1;
+  // Every retained undone interval, in canonical tree order.
+  repeated bytes undone = 2;
 }
 
 // One measure of physical work, with how far it is known.

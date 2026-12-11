@@ -17203,6 +17203,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("mark-fold-replay", law, original, mutants)
 
+    def test_r79_cut_certificate_decodes_only_authenticated_wire_fields(self):
+        for law, original, mutants in (
+            ("wire decoding refuses the unauthenticated slots and binds every frame to both of its rows (R79 §3.3)",
+             "wire.mark_w != 0 || !wire.mark_grants.is_empty() || !wire.seals.is_empty() || wire.rows.len() != wire.owners.len()",
+             ("wire.rows.len() != wire.owners.len()",)),
+            ("wire decoding refuses the unauthenticated slots and binds every frame to both of its rows (R79 §3.3)",
+             "frame.shard != at_v.row.shard || frame.shard != at_j.row.shard",
+             ("frame.shard != at_v.row.shard", "frame.shard != at_j.row.shard")),
+            ("wire verification passes the decoded R79 message to the shared verifier (R79 §3.3)",
+             "verify(&decode(wire)?, database, v, selection, kind, state)",
+             ("verify(&decode(wire)?, database, wire.version, selection, kind, state)",)),
+        ):
+            self.check_rejected_replacements("cut-verifier", law, original, mutants)
+
     def test_the_one_cut_certificate_verifier(self):
         """R79 §3.3, §3.5, §5: the one verifier's steps, CR1–CR5, and no watermark before verification."""
         for law, original, mutants in (

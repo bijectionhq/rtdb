@@ -448,6 +448,7 @@ pub fn certified_cut_evidence(
 }
 
 /// A cut certificate as the wire carries it.
+#[allow(deprecated)]
 pub fn certificate_message(certificate: &rtdb_shard::CutCertificate) -> proto::CutCertificate {
     proto::CutCertificate {
         version: certificate.version.0,
@@ -459,10 +460,12 @@ pub fn certificate_message(certificate: &rtdb_shard::CutCertificate) -> proto::C
             database: bytes::Bytes::copy_from_slice(&seal.head.database), lsn: seal.head.lsn,
             seal: bytes::Bytes::copy_from_slice(&seal.head.seal),
         }).collect(),
+        ..proto::CutCertificate::default()
     }
 }
 
 /// The certificate a wire message carries, `None` where a field is malformed.
+#[allow(deprecated)]
 pub fn certificate_of(message: &proto::CutCertificate) -> Option<rtdb_shard::CutCertificate> {
     use rtdb_shard::{CutCertificate, MarkEvidence, OwnerSeal, SealedHead};
     let version = rtdb_value::coord::Version;
