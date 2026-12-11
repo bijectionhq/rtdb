@@ -294,92 +294,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             Some((table.clone(), visibility.column.clone()))
         }).collect();
         predecessor.coverage = definition_coverage(view, &predecessor.definitions, submit)?;
-        let mut ids: BTreeSet<(TableName, Vec<u8>)> = submit.rows();
-        for guard in submit.all_guards() {
-            if let adapter::Guard::Answer { sealed, recipe } = guard {
-                let key = (sealed.clone(), rtdb_typed::recorded_answer::recipe_digest(recipe));
-                if predecessor.answers.contains_key(&key) { continue; }
-                let result = match (assigned, request.answers.get(&key)) {
-                    // Judged over every owner's part at the ordered predecessor, as a placed database's writer collected them
-                    // (SHARD-v2 R38): the witness's verdict is theirs, and an answer a changed witness flags is re-evaluated
-                    // exactly over every owner's rows and signed kept-count partials.
-                    (Some(time), Some(Ok(answer))) => answer_changed(
-                        view, &predecessor.definitions, answer, request.visibility.read_scope(), time,
-                        request.owner_judgments.get(sealed).copied(), request.owner_kept.as_ref().map(|kept| kept.0.as_ref()),
-                        answer_replays.map(|replays| (replays, &key)),
-                    )?,
-                    (Some(_), Some(Err(error))) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
-                        return Err(error.clone()),
-                    _ => WitnessCheck::Invalid,
-                };
-                predecessor.answers.insert(key, result);
-                continue;
-            }
-            if let adapter::Guard::Witnessed { sealed } = guard {
-                if predecessor.witnesses.contains_key(sealed) { continue; }
-                let result = match request.witnesses.get(sealed) {
-                    // Judged over every owner's part at the ordered predecessor, as a placed database's writer collected them (SHARD-v2 R43).
-                    Some(Ok(_)) if request.owner_judgments.contains_key(sealed) => match request.owner_judgments[sealed] {
-                        super::OwnerJudgment::Invalid => WitnessCheck::Invalid,
-                        super::OwnerJudgment::Checked { first, expiry } => WitnessCheck::Checked { first, expiry },
-                    },
-                    Some(Ok(witness)) => witnessed_changes(view, &predecessor.definitions, witness, request.visibility.read_scope(), false)?,
-                    Some(Err(error)) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
-                        return Err(error.clone()),
-                    _ => WitnessCheck::Invalid,
-                };
-                predecessor.witnesses.insert(sealed.clone(), result);
-                continue;
-            }
-            let Some(predicate) = guard.predicate() else { unreachable!("witness handled above") };
-            let Some(def) = predecessor.definitions.get(&predicate.table) else { continue };
-            let predicate = if let Some((predicate, since)) = guard.indexed_basis() {
-                if assigned.is_none() || predicate.check_read(&def.def).is_err() { continue; }
-                let key = (predicate.clone(), since);
-                if let std::collections::btree_map::Entry::Vacant(slot) = predecessor.indexed_guards.entry(key.clone()) {
-                    slot.insert(indexed_guard_selection(
-                        view, &predecessor.definitions, predicate, since, request.visibility.read_scope(),
-                        request.owner_indexed_guards.get(&key),
-                    )?);
-                }
-                let Some(data) = predecessor.indexed_guards[&key].as_ref().ok().and_then(|selection| selection.data.as_ref()) else { continue; };
-                data
-            } else { predicate };
-            match guard {
-                adapter::Guard::Absent { .. } => match predicate.pinned_keys() {
-                    Some(pinned) => ids.extend(pinned.into_iter().map(|key| (predicate.table.clone(), key))),
-                    None => if !predecessor.sought.contains_key(predicate) {
-                        let rows = match staged_absence_rows(view, def, predicate, request.staged_absent.get(predicate))? {
-                            Some(rows) => rows,
-                            None => sought_rows(view, def, predicate)?,
-                        };
-                        predecessor.sought.insert(predicate.clone(), rows);
-                    },
-                },
-                adapter::Guard::Unchanged { since, .. } => {
-                    let since = Version(*since);
-                    if !predecessor.changes.contains_key(&(predicate.clone(), since)) {
-                        let prefix = request.staged_unchanged.get(&(predicate.clone(), since.0));
-                        let changes = if since > head.cut.through { Err(ChangeError::Unavailable) }
-                            else { staged_place_changes(view, def, predicate, since, prefix)? };
-                        predecessor.changes.insert((predicate.clone(), since), changes);
-                    }
-                }
-                adapter::Guard::Witnessed { .. } | adapter::Guard::Answer { .. } | adapter::Guard::Global { .. } => unreachable!("sealed guards handled above"),
-            }
-        }
-        for (table, id) in ids {
-            let Some(def) = predecessor.definitions.get(&table) else { continue };
-            let rows = entity_rows(view, def, &id)?;
-            if let Some(time) = assigned
-                && rtdb_typed::index_projection::expiry_fold_projections(def, time.0).next().is_some()
-                && rows.iter().any(|row| row.valid.contains(time.0) && !row.live_at(time.0))
-            {
-                let event = expired_event(view, &table.table_ref(), &id, time)?.ok_or_else(invalid_record)?;
-                predecessor.expiry_versions.insert((table.clone(), id.clone()), event.version);
-            }
-            predecessor.rows.insert((table, id), rows);
-        }
+        predecessor.read_guards(request, submit.all_guards(), assigned, answer_replays, submit.rows())?;
         // The parents of every bound of a table a definition names, read whole: the judge deletes those the definition ends, and every
         // block they list, in the same commit (SHARD-v2 R59).
         let parents = predecessor.definitions.get(&rtdb_typed::bound::bounds_table().table).ok_or_else(invalid_record)?;
@@ -425,6 +340,100 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             }
         }
         Ok(predecessor)
+    }
+
+    fn read_guards<'guard>(
+        &mut self, request: &super::AdapterSubmission, guards: impl IntoIterator<Item = &'guard adapter::Guard>,
+        assigned: Option<Timestamp>, answer_replays: Option<&super::answer_replay::AnswerReplays>,
+        mut ids: BTreeSet<(TableName, Vec<u8>)>,
+    ) -> Result<()> {
+        let view = self.view;
+        for guard in guards {
+            if let adapter::Guard::Answer { sealed, recipe } = guard {
+                let key = (sealed.clone(), rtdb_typed::recorded_answer::recipe_digest(recipe));
+                if self.answers.contains_key(&key) { continue; }
+                let result = match (assigned, request.answers.get(&key)) {
+                    // Judged over every owner's part at the ordered predecessor, as a placed database's writer collected them
+                    // (SHARD-v2 R38): the witness's verdict is theirs, and an answer a changed witness flags is re-evaluated
+                    // exactly over every owner's rows and signed kept-count partials.
+                    (Some(time), Some(Ok(answer))) => answer_changed(
+                        view, &self.definitions, answer, request.visibility.read_scope(), time,
+                        request.owner_judgments.get(sealed).copied(), request.owner_kept.as_ref().map(|kept| kept.0.as_ref()),
+                        answer_replays.map(|replays| (replays, &key)),
+                    )?,
+                    (Some(_), Some(Err(error))) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
+                        return Err(error.clone()),
+                    _ => WitnessCheck::Invalid,
+                };
+                self.answers.insert(key, result);
+                continue;
+            }
+            if let adapter::Guard::Witnessed { sealed } = guard {
+                if self.witnesses.contains_key(sealed) { continue; }
+                let result = match request.witnesses.get(sealed) {
+                    // Judged over every owner's part at the ordered predecessor, as a placed database's writer collected them (SHARD-v2 R43).
+                    Some(Ok(_)) if request.owner_judgments.contains_key(sealed) => match request.owner_judgments[sealed] {
+                        super::OwnerJudgment::Invalid => WitnessCheck::Invalid,
+                        super::OwnerJudgment::Checked { first, expiry } => WitnessCheck::Checked { first, expiry },
+                    },
+                    Some(Ok(witness)) => witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), false)?,
+                    Some(Err(error)) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
+                        return Err(error.clone()),
+                    _ => WitnessCheck::Invalid,
+                };
+                self.witnesses.insert(sealed.clone(), result);
+                continue;
+            }
+            let Some(predicate) = guard.predicate() else { unreachable!("witness handled above") };
+            let Some(def) = self.definitions.get(&predicate.table) else { continue };
+            let predicate = if let Some((predicate, since)) = guard.indexed_basis() {
+                if assigned.is_none() || predicate.check_read(&def.def).is_err() { continue; }
+                let key = (predicate.clone(), since);
+                if let std::collections::btree_map::Entry::Vacant(slot) = self.indexed_guards.entry(key.clone()) {
+                    slot.insert(indexed_guard_selection(
+                        view, &self.definitions, predicate, since, request.visibility.read_scope(),
+                        request.owner_indexed_guards.get(&key),
+                    )?);
+                }
+                let Some(data) = self.indexed_guards[&key].as_ref().ok().and_then(|selection| selection.data.as_ref()) else { continue; };
+                data
+            } else { predicate };
+            match guard {
+                adapter::Guard::Absent { .. } => match predicate.pinned_keys() {
+                    Some(pinned) => ids.extend(pinned.into_iter().map(|key| (predicate.table.clone(), key))),
+                    None => if !self.sought.contains_key(predicate) {
+                        let rows = match staged_absence_rows(view, def, predicate, request.staged_absent.get(predicate))? {
+                            Some(rows) => rows,
+                            None => sought_rows(view, def, predicate)?,
+                        };
+                        self.sought.insert(predicate.clone(), rows);
+                    },
+                },
+                adapter::Guard::Unchanged { since, .. } => {
+                    let since = Version(*since);
+                    if !self.changes.contains_key(&(predicate.clone(), since)) {
+                        let prefix = request.staged_unchanged.get(&(predicate.clone(), since.0));
+                        let changes = if since > self.head.cut.through { Err(ChangeError::Unavailable) }
+                            else { staged_place_changes(view, def, predicate, since, prefix)? };
+                        self.changes.insert((predicate.clone(), since), changes);
+                    }
+                }
+                adapter::Guard::Witnessed { .. } | adapter::Guard::Answer { .. } | adapter::Guard::Global { .. } => unreachable!("sealed guards handled above"),
+            }
+        }
+        for (table, id) in ids {
+            let Some(def) = self.definitions.get(&table) else { continue };
+            let rows = entity_rows(view, def, &id)?;
+            if let Some(time) = assigned
+                && rtdb_typed::index_projection::expiry_fold_projections(def, time.0).next().is_some()
+                && rows.iter().any(|row| row.valid.contains(time.0) && !row.live_at(time.0))
+            {
+                let event = expired_event(view, &table.table_ref(), &id, time)?.ok_or_else(invalid_record)?;
+                self.expiry_versions.insert((table.clone(), id.clone()), event.version);
+            }
+            self.rows.insert((table, id), rows);
+        }
+        Ok(())
     }
 
     fn now(&self) -> i64 { self.head.time.map_or(i64::MIN, |time| time.0) }

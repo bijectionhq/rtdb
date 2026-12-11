@@ -341,9 +341,9 @@ fn conditional_assertions<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, as
     Ok(passed.then(Vec::new))
 }
 
-fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a Submit) -> Result<(Branch, Vec<Write>, &'a [Mutation]), Refusal> {
-    let mut checks = Vec::with_capacity(submit.guards.len());
-    for (index, guard) in submit.guards.iter().enumerate() {
+fn require_guards<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guards: &[Guard]) -> Result<(), Refusal> {
+    let mut checks = Vec::with_capacity(guards.len());
+    for (index, guard) in guards.iter().enumerate() {
         match guard_conflict(view, head, guard, index) {
             Ok(None) => checks.push(judge_step::GuardCheck::Passed),
             Ok(Some(at)) => checks.push(judge_step::GuardCheck::Conflict { at: at.0 }),
@@ -369,7 +369,11 @@ fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a 
         judge_step::GuardRefusal::BasisRetired { guard, floor } => Refusal::BasisRetired { guard, floor: Version(floor) },
         judge_step::GuardRefusal::EvidenceUnavailable => Refusal::EvidenceUnavailable,
         judge_step::GuardRefusal::AssertFailed { guard } => Refusal::AssertFailed { guard },
-    })?;
+    })
+}
+
+fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a Submit) -> Result<(Branch, Vec<Write>, &'a [Mutation]), Refusal> {
+    require_guards(view, head, &submit.guards)?;
     if let Some(entries) = submit.sweep_entries() {
         return Ok((Branch::Primary, sweep_expired(view, entries)?, &[]));
     }
