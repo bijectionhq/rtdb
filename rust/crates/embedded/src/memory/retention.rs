@@ -173,7 +173,7 @@ impl MemoryDatabase {
     ) -> Result<CursorPin> {
         let name = format!("cursor:{}", feed_pin_name(principal, client_id));
         if self.retention.holds.contains_key(&name) {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::HoldConflict).code(),
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::PinConflict).code(),
                 "The cursor pin identity is already enrolled"));
         }
         let cut_time = self.cursor_pin_cut(cursor)?;

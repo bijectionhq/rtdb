@@ -226,15 +226,17 @@ entity ReplayCursor {
     decision: advance | already_applied | refuse_gap | refuse_digest
 }
 
-entity FeedHold {
-    -- A hold (rtdb.data.v1 Hold, a client's Pin { after }): one named history pin on the one database it names, logged as its own control record, never as part of a submit.
-    -- Hosted Hold and Unhold dispatch only after the decoded database id matches the admitted writer route.
-    -- A Hold missing its expiry returns OutOfWindow before interpreting the database binding.
-    -- The embedded database records the same principal-scoped hold, renewal and release on its own cut line and takes witnessed time from its caller.
-    -- Embedded reclamation advances the same monotone admission boundary and discards snapshots below the lowest of the requested cut, live holds and linked fork births.
+entity FeedPin {
+    -- PinFeed records one named history pin on its database as its own control record.
+    -- Hosted PinFeed and ReleaseFeedPin dispatch only after the decoded database id matches the admitted writer route.
+    -- PinFeed missing its expiry returns OutOfWindow before interpreting the database binding.
+    -- The embedded database records the same principal-scoped pin, renewal and release on its own cut line and takes witnessed time from its caller.
+    -- Embedded reclamation advances the same monotone admission boundary and discards snapshots below the lowest of the requested cut, live pins and linked fork births.
     -- It pins that database's history from the system time of its batch at after, so an exact read at after, or at any later position through the head, is never refused CutRetired while it holds.
-    -- Taking it refuses BasisRetired when after is below the restorable floor or past the head: a client that reads at cut c and then holds { after: c } learns from the hold's answer whether c was still held, and its recorded cut is the hold's own record, after c.
-    -- It holds until the folded keeper-witnessed lower bound on now reaches until, never by a node's clock; a repeat at the same after renews to a later until, and the same hold id at another after refuses HoldConflict.
+    -- Taking a pin refuses BasisRetired when after is below the restorable floor or past the head.
+    -- PinFeed at c answers whether c remains retained and returns the pin's own recorded cut after c.
+    -- The pin expires when the folded keeper-witnessed lower bound on now reaches until.
+    -- A repeat at the same after renews to a later until, and the same pin id at another after refuses PinConflict.
     -- An until more than the maximum history window (35 days) after the pinned time refuses OutOfWindow, on a renewal as on the first hold, so a client caps a renewal at that time plus the window.
     -- R45. Ordering counts one member per live key in the database's shared pin register under the keeper witness.
     -- A new ordinary or cursor pin needs a free slot, and a renewal or acknowledgement retains that key's slot.

@@ -16,8 +16,8 @@ fn all_verbs() -> Vec<Verb> {
         Verb::SealedChanges,
         Verb::SealedRead,
         Verb::PendingRowDues,
-        Verb::Hold,
-        Verb::Unhold,
+        Verb::PinFeed,
+        Verb::ReleaseFeedPin,
         Verb::Handoff,
         Verb::EraseStatus,
         Verb::Heads,
@@ -144,7 +144,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::Unsupported(Unsupported {
             feature: "test.feature".into(),
         }),
-        Reason::HoldConflict(Empty {}),
+        Reason::PinConflict(Empty {}),
         Reason::NameTaken(refusal::NameTaken {
             name: "orders".into(),
         }),

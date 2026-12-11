@@ -86,10 +86,10 @@ A database of more than one shard raises through one gating global `HistoryFloor
 Under SHARD-v1, home-scope aligned replays switch to multiplexed on encountering another stream or stage-2 record, and every genesis frame is sealed at aligned offset 0 so `version == position` at birth.
 A fork filter's canonical form is the compact JSON of its sorted (table, place selector, optional id range) entries, committed in the signed birth as `SHA-256("rtdb/fork-filter/v3\0" || salt_f || canonical_filter)`; the domain moved to v3 when byte-range filters were removed.
 
-## Feed holds
+## Feed history pins
 
-A feed hold (`rtdb.data.v1` `Hold`, a client's `Pin { after }`) is a named history pin (`HeldPin`) in the retention register of the one database it names, logged as its own control record (`HistoryPin`), never inside a submit.
-The adapter admits the decoded Hold or Unhold against that writer before applying the principal-scoped id.
+`PinFeed` creates a named history pin in one database's retention register and logs its own `HistoryPin` control record.
+The adapter admits `PinFeed` and `ReleaseFeedPin` against that writer before applying the principal-scoped id.
 Ordering reads membership and the count together from the pin register at the keeper witness.
 A key contributes one slot across ordinary pins and cursor enrollments.
 A new pin in a full register returns `CapacityExceeded` without identifying a pin or reporting the count.

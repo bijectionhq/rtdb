@@ -208,44 +208,44 @@ pub(crate) struct DecodedSealedRead {
     pub(crate) work: rtdb_typed::read::ReadWork,
 }
 
-pub struct DecodedHold {
+pub struct DecodedPinFeed {
     pub(crate) name: String,
     pub(crate) reply_id: Bytes,
-    pub(crate) order: HoldOrder,
+    pub(crate) order: PinFeedOrder,
 }
 
-pub(crate) enum HoldOrder {
+pub(crate) enum PinFeedOrder {
     Record(FeedPinRequest),
     MissingExpiry,
     UnboundDatabase,
 }
 
-impl From<&proto::HoldRequest> for DecodedHold {
-    fn from(request: &proto::HoldRequest) -> Self {
+impl From<&proto::PinFeedRequest> for DecodedPinFeed {
+    fn from(request: &proto::PinFeedRequest) -> Self {
         let order = if request.until_micros.is_none() {
-            HoldOrder::MissingExpiry
+            PinFeedOrder::MissingExpiry
         } else {
             // With an expiry, the codec can refuse only the database identifier.
-            FeedPinRequest::try_from(request).map_or(HoldOrder::UnboundDatabase, HoldOrder::Record)
+            FeedPinRequest::try_from(request).map_or(PinFeedOrder::UnboundDatabase, PinFeedOrder::Record)
         };
         Self { name: request.database.clone(), reply_id: request.database_id.clone(), order }
     }
 }
 
-pub struct DecodedUnhold {
+pub struct DecodedReleaseFeedPin {
     pub(crate) name: String,
     pub(crate) reply_id: Bytes,
     pub(crate) database: Option<DatabaseId>,
-    pub(crate) hold_id: u64,
+    pub(crate) pin_id: u64,
 }
 
-impl From<&proto::UnholdRequest> for DecodedUnhold {
-    fn from(request: &proto::UnholdRequest) -> Self {
+impl From<&proto::ReleaseFeedPinRequest> for DecodedReleaseFeedPin {
+    fn from(request: &proto::ReleaseFeedPinRequest) -> Self {
         Self {
             name: request.database.clone(),
             reply_id: request.database_id.clone(),
             database: DatabaseId::from_slice(&request.database_id),
-            hold_id: request.hold_id,
+            pin_id: request.pin_id,
         }
     }
 }

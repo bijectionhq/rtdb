@@ -34,8 +34,8 @@ pub mod data_paths {
     pub const SEALED_CHANGES: &str = "/rtdb.data.v1.Data/SealedChanges";
     pub const SEALED_READ: &str = "/rtdb.data.v1.Data/SealedRead";
     pub const PENDING_ROW_DUES: &str = "/rtdb.data.v1.Data/PendingRowDues";
-    pub const HOLD: &str = "/rtdb.data.v1.Data/Hold";
-    pub const UNHOLD: &str = "/rtdb.data.v1.Data/Unhold";
+    pub const PIN_FEED: &str = "/rtdb.data.v1.Data/PinFeed";
+    pub const RELEASE_FEED_PIN: &str = "/rtdb.data.v1.Data/ReleaseFeedPin";
     pub const HANDOFF: &str = "/rtdb.data.v1.Data/Handoff";
     pub const ERASE_STATUS: &str = "/rtdb.data.v1.Data/EraseStatus";
     pub const RETAINED_FOOTPRINT: &str = "/rtdb.data.v1.Data/RetainedFootprint";
@@ -197,8 +197,8 @@ where
         /// The pending row dues of one database: replaces Flight's `pending_row_dues` exchange.
         pending_row_dues, data_paths::PENDING_ROW_DUES, data::PendingRowDuesRequest, data::PendingRowDuesReply
     );
-    unary!(hold, data_paths::HOLD, data::HoldRequest, data::HoldReply);
-    unary!(unhold, data_paths::UNHOLD, data::UnholdRequest, data::UnholdReply);
+    unary!(pin_feed, data_paths::PIN_FEED, data::PinFeedRequest, data::PinFeedReply);
+    unary!(release_feed_pin, data_paths::RELEASE_FEED_PIN, data::ReleaseFeedPinRequest, data::ReleaseFeedPinReply);
     unary!(handoff, data_paths::HANDOFF, data::HandoffRequest, data::HandoffReply);
     unary!(erase_status, data_paths::ERASE_STATUS, data::EraseStatusRequest, data::EraseStatusReply);
     unary!(retained_footprint, data_paths::RETAINED_FOOTPRINT, data::RetainedFootprintRequest, data::RetainedFootprintReply);
@@ -377,8 +377,8 @@ mod tests {
         client.sealed_changes(data::SealedChangesRequest::default()).await.unwrap_err();
         client.sealed_read(data::SealedReadRequest::default()).await.unwrap_err();
         client.pending_row_dues(data::PendingRowDuesRequest::default()).await.unwrap_err();
-        client.hold(data::HoldRequest::default()).await.unwrap_err();
-        client.unhold(data::UnholdRequest::default()).await.unwrap_err();
+        client.pin_feed(data::PinFeedRequest::default()).await.unwrap_err();
+        client.release_feed_pin(data::ReleaseFeedPinRequest::default()).await.unwrap_err();
         client.handoff(data::HandoffRequest::default()).await.unwrap_err();
         client.erase_status(data::EraseStatusRequest::default()).await.unwrap_err();
         client.read_index(data::ReadIndexRequest::default()).await.unwrap_err();
@@ -391,7 +391,7 @@ mod tests {
         assert_eq!(*paths.lock().unwrap(), [
             data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT, data_paths::ADMIT_PUBLICATION_PART, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
             data_paths::SEALED_CHANGES, data_paths::SEALED_READ,
-            data_paths::PENDING_ROW_DUES, data_paths::HOLD, data_paths::UNHOLD, data_paths::HANDOFF,
+            data_paths::PENDING_ROW_DUES, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN, data_paths::HANDOFF,
             data_paths::ERASE_STATUS, data_paths::READ_INDEX, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR,
             data_paths::RAISE_FLOOR,
             data_paths::LOGICAL_CENSUS, data_paths::CAPABILITIES,

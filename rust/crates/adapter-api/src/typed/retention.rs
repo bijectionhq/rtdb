@@ -1,23 +1,23 @@
-//! The typed data-plane codec for a retained-cut hold.
+//! The typed data-plane codec for a feed history pin.
 
 use rtdb_history::history_pin::FeedPinRequest;
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use tonic::Status;
 
-use crate::{data::v1::HoldRequest, status::invalid_request_status};
+use crate::{data::v1::PinFeedRequest, status::invalid_request_status};
 
-impl TryFrom<&HoldRequest> for FeedPinRequest {
+impl TryFrom<&PinFeedRequest> for FeedPinRequest {
     type Error = Status;
 
-    fn try_from(request: &HoldRequest) -> Result<Self, Self::Error> {
+    fn try_from(request: &PinFeedRequest) -> Result<Self, Self::Error> {
         let database = DatabaseId::from_slice(&request.database_id)
             .ok_or_else(|| invalid_request_status("adapter database id must be 16 bytes"))?;
         let until = request
             .until_micros
-            .ok_or_else(|| invalid_request_status("missing adapter hold expiry"))?;
+            .ok_or_else(|| invalid_request_status("missing adapter feed pin expiry"))?;
         Ok(Self {
             database,
-            client_id: request.hold_id,
+            client_id: request.pin_id,
             after: Version(request.after),
             until: Timestamp(until),
         })
@@ -29,8 +29,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn adapter_feed_hold_requires_a_database_id_and_deadline() {
-        let mut request = HoldRequest::default();
+    fn adapter_feed_pin_requires_a_database_id_and_deadline() {
+        let mut request = PinFeedRequest::default();
         assert_eq!(
             FeedPinRequest::try_from(&request)
                 .unwrap_err()
@@ -42,7 +42,7 @@ mod tests {
             FeedPinRequest::try_from(&request)
                 .unwrap_err()
                 .message(),
-            "missing adapter hold expiry"
+            "missing adapter feed pin expiry"
         );
         request.until_micros = Some(-1);
         assert_eq!(

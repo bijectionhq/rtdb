@@ -1133,8 +1133,8 @@ message PlaceCensusRequest {
     uint64 at = 6;
     bytes continuation = 7;
   }
-  // Selects a live Hold of this principal. Each continuation reads at a fresh cut.
-  optional uint64 hold_id = 8;
+  // Selects a live feed pin of this principal. Each continuation reads at a fresh cut.
+  optional uint64 pin_id = 8;
 }
 
 message PlaceCensusReply {
@@ -1146,8 +1146,8 @@ message PlaceCensusReply {
     // On the final page. Pass this seal to Guard.witnessed on Submit or Publish.
     bytes witness = 4;
   }
-  // With hold_id, each page carries the Guard.witnessed seal for the range it passed.
-  // The held census ends when the reply carries no continuation.
+  // With pin_id, each page carries the Guard.witnessed seal for the range it passed.
+  // The pinned census ends when the reply carries no continuation.
   optional bytes range_witness = 5;
 }
 
@@ -2496,19 +2496,19 @@ message ChangesRestored {
   optional sint64 cap_time_micros = 3;
 }
 
-// A pin: a durable hold on the log suffix after a feed cursor.
+// A feed pin durably retains the log suffix after a feed cursor.
 // The database holds at most 64; one more is refused Overloaded{pins}.
 
-message HoldRequest {
+message PinFeedRequest {
   bytes database_id = 1;
-  // Identity of this durable hold, scoped to the authenticated principal.
-  // Repeating a live hold at the same cursor returns the original recorded cut.
-  // A later expiry within the maximum history window renews the hold.
-  // An earlier or equal expiry leaves the hold unchanged.
-  // The same identity with another cursor is refused HoldConflict.
-  uint64 hold_id = 2;
+  // Identity of this durable pin, scoped to the authenticated principal.
+  // Repeating a live pin at the same cursor returns the original recorded cut.
+  // A later expiry within the maximum history window renews the pin.
+  // An earlier or equal expiry leaves the pin unchanged.
+  // The same identity with another cursor is refused PinConflict.
+  uint64 pin_id = 2;
   uint64 after = 3;
-  // Required. The hold expires once the folded keeper-witnessed lower bound on
+  // Required. The pin expires once the folded keeper-witnessed lower bound on
   // now reaches this instant, never by a node's clock. An absent until, or one
   // beyond the database's history window, is refused OutOfWindow.
   optional sint64 until_micros = 4;
@@ -2516,7 +2516,7 @@ message HoldRequest {
   string database = 5;
 }
 
-message HoldReply {
+message PinFeedReply {
   bytes database_id = 100;
   oneof outcome {
     Cut recorded = 1;
@@ -2524,20 +2524,20 @@ message HoldReply {
   }
 }
 
-// Unhold. Unary, with no rows.
+// Releases a feed pin.
 
-message UnholdRequest {
+message ReleaseFeedPinRequest {
   bytes database_id = 1;
-  // The hold id under this request's authenticated principal.
-  uint64 hold_id = 2;
+  // The pin id under this request's authenticated principal.
+  uint64 pin_id = 2;
   // The database's current name, which routes the call; the id in the body must be its id.
   string database = 3;
 }
 
-message UnholdReply {
+message ReleaseFeedPinReply {
   bytes database_id = 100;
   oneof outcome {
-    // The hold is released, or was already absent under this principal.
+    // The pin is released, or was already absent under this principal.
     Empty released = 1;
     Refusal refusal = 2;
   }
@@ -3554,9 +3554,9 @@ message Refusal {
     // erase from a database other than the lineage root.
     Empty forbidden = 35;
     Unsupported unsupported = 36;
-    // The hold id names a hold from another cursor, or a pin of that name
+    // The pin id names a hold from another cursor, or a pin of that name
     // holds another time. Nothing was applied; the request is invalid as sent.
-    Empty hold_conflict = 37;
+    Empty pin_conflict = 37;
     NameTaken name_taken = 38;
     // A replay found no decision under the retry key: nothing was decided.
     Empty no_decision = 39;
@@ -3683,8 +3683,8 @@ service Data {
   rpc SealedChanges(SealedChangesRequest) returns (SealedChangesReply);
   rpc SealedRead(SealedReadRequest) returns (SealedReadReply);
   rpc PendingRowDues(PendingRowDuesRequest) returns (PendingRowDuesReply);
-  rpc Hold(HoldRequest) returns (HoldReply);
-  rpc Unhold(UnholdRequest) returns (UnholdReply);
+  rpc PinFeed(PinFeedRequest) returns (PinFeedReply);
+  rpc ReleaseFeedPin(ReleaseFeedPinRequest) returns (ReleaseFeedPinReply);
   rpc Handoff(HandoffRequest) returns (HandoffReply);
   rpc EraseStatus(EraseStatusRequest) returns (EraseStatusReply);
   rpc RetainedFootprint(RetainedFootprintRequest) returns (RetainedFootprintReply);

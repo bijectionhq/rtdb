@@ -141,7 +141,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             if error.code.name == rtdb_index::errors::VECTOR_WORK.name => Reason::VectorWork(VectorWork {
                 expected_calibration_bound: error.expected_calibration_bound(),
             }),
-        Kind::Incorrect(IncorrectKind::HoldConflict) => Reason::HoldConflict(Empty {}),
+        Kind::Incorrect(IncorrectKind::PinConflict) => Reason::PinConflict(Empty {}),
         Kind::Incorrect(IncorrectKind::OutOfWindow) => Reason::OutOfWindow(OutOfWindow {
             latest_until_micros: error.context.get("latest-until").and_then(|until| until.as_i64()),
         }),
@@ -231,7 +231,7 @@ mod tests {
     const IDEMPOTENCY_KEY: Code = Code::new("rtdb/idempotency-key", Kind::Conflict(ConflictKind::KeyConflict));
     const KEY_EXPIRED: Code = Code::new("rtdb/key-expired", Kind::NotFound(NotFoundKind::KeyExpired));
     const NO_WRITER: Code = Code::new("rtdb/no-writer", Kind::Route(RouteRefusal::NoWriter));
-    const PIN_CONFLICT: Code = Code::new("rtdb/pin-conflict", Kind::Incorrect(IncorrectKind::HoldConflict));
+    const PIN_CONFLICT: Code = Code::new("rtdb/pin-conflict", Kind::Incorrect(IncorrectKind::PinConflict));
     const PIN_OUT_OF_WINDOW: Code = Code::new("rtdb/pin-out-of-window", Kind::Incorrect(IncorrectKind::OutOfWindow));
     const PIPELINE_FULL: Code = Code::new("rtdb/pipeline-full", Kind::Busy(rtdb_value::error::BusyKind::Busy));
     const ROW_DEADLINE_EDIT: Code = Code::new("rtdb.adapter/row-deadline-edit", Kind::Incorrect(IncorrectKind::Invalid));
@@ -402,7 +402,7 @@ mod tests {
         );
         assert_eq!(
             anomaly_refusal(&Anomaly::from_code(PIN_CONFLICT, "")),
-            Some(Reason::HoldConflict(Empty {}))
+            Some(Reason::PinConflict(Empty {}))
         );
         let no_writer = Anomaly::from_code(NO_WRITER, "elsewhere");
         assert_eq!(

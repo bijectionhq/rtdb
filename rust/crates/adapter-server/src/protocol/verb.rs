@@ -12,8 +12,8 @@ pub enum Verb {
     SealedChanges,
     SealedRead,
     PendingRowDues,
-    Hold,
-    Unhold,
+    PinFeed,
+    ReleaseFeedPin,
     Handoff,
     EraseStatus,
     Heads,
@@ -64,8 +64,8 @@ impl Verb {
                 | Self::AdmitPublicationPart
                 | Self::Publish
                 | Self::Abandon
-                | Self::Hold
-                | Self::Unhold
+                | Self::PinFeed
+                | Self::ReleaseFeedPin
                 | Self::RaiseFloor
                 | Self::Handoff
                 | Self::RetirePool

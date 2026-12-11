@@ -21,8 +21,8 @@ Each owner's postings are kept to the cells it owns at the cut and merged per pl
 The continuation and witness bind every owner's cells and files and the census erasure state (`rtdb_shard::census_erasure`).
 Submit and Publish judge a placed census witness once over every owner held at the ordered predecessor (`shard::census::judge_placed_census`).
 
-`typed.place-census-held-ranges` adds R81 to the same RPC through `PlaceCensusRequest.hold_id`.
-The id resolves the same authenticated principal's live R76 `Hold` and identifies its original enrollment, which renewals preserve.
+`typed.place-census-held-ranges` adds R81 to the same RPC through `PlaceCensusRequest.pin_id`.
+The id resolves the authenticated principal's live R76 feed pin and identifies its original enrollment, which renewals preserve.
 The first request opens at the confirmed head or a retained cut at or above the hold's lower version H.
 Each continuation reads the freshly confirmed head and resumes exclusively by the prior place key.
 The cursor binds the hold enrollment, selected table generation, incarnation, effective row scope and erasure state.

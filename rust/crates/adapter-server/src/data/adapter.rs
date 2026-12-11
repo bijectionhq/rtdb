@@ -326,12 +326,12 @@ impl ReadCall {
 
     pub(crate) async fn place_census(
         &self, table: rtdb_typed::model::TableName, start: rtdb_typed::place_census::Start,
-        limit: std::num::NonZeroUsize, hold_id: Option<u64>,
+        limit: std::num::NonZeroUsize, pin_id: Option<u64>,
     ) -> Outcome<(rtdb_typed::place_census::Page, Arc<dyn AdapterReadDelivery>)> {
         self.admit_every_place(true)?;
         self.bound_scope().await?;
         let scope = self.principal.reader_scope(self.database.name());
-        let hold = hold_id.map(|id| principal_pin_name(&self.principal, id));
+        let hold = pin_id.map(|id| principal_pin_name(&self.principal, id));
         let request = rtdb_typed::place_census::Request { table, start, limit, hold };
         let page = self.attachment().place_census(request, &scope, &self.cancellation).await
             .map_err(|error| refusal_of(&error))?;
@@ -913,9 +913,9 @@ impl WriteCall {
         self.handoff_bound(predecessor, successor).await
     }
 
-    /// The feed hold: a history pin from the cursor's batch until the hold's `until`, named by the authenticated
-    /// principal and the client's hold id, so that a retry names the same pin.
-    pub(crate) async fn hold(&self, request: FeedPinRequest) -> Outcome<proto::Cut> {
+    /// The history pin runs from the feed cursor's batch until `until`, named by the authenticated
+    /// principal and the client's pin id, so that a retry names the same pin.
+    pub(crate) async fn pin_feed(&self, request: FeedPinRequest) -> Outcome<proto::Cut> {
         self.bound_scope().await?;
         let name = principal_pin_name(&self.principal, request.client_id);
         let recorded = self.lifecycle()
@@ -928,10 +928,10 @@ impl WriteCall {
         })
     }
 
-    /// Releases the caller's hold. An absent hold succeeds.
-    pub(crate) async fn unhold(&self, hold_id: u64) -> Outcome<()> {
+    /// Releases the caller's feed pin. An absent pin succeeds.
+    pub(crate) async fn release_feed_pin(&self, pin_id: u64) -> Outcome<()> {
         self.bound_scope().await?;
-        let name = principal_pin_name(&self.principal, hold_id);
+        let name = principal_pin_name(&self.principal, pin_id);
         self.lifecycle().release_pin(name, &self.cancellation).await.map_err(|error| refusal_of(&error))
     }
 }
@@ -951,10 +951,10 @@ fn submit_grant(principal: &Principal) -> Option<rtdb_typed::submit::SubmitGrant
 }
 
 
-fn principal_pin_name(principal: &Principal, hold_id: u64) -> String {
+fn principal_pin_name(principal: &Principal, pin_id: u64) -> String {
     match principal.user_id() {
-        Some(user) => feed_pin_name(user.as_bytes(), hold_id),
-        None => feed_pin_name(principal.receipt_namespace().as_bytes(), hold_id),
+        Some(user) => feed_pin_name(user.as_bytes(), pin_id),
+        None => feed_pin_name(principal.receipt_namespace().as_bytes(), pin_id),
     }
 }
 

@@ -59,7 +59,7 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget, publication_target};
-use super::decode::{DecodedChangesOpen, DecodedEraseStatus, DecodedHandoff, DecodedHold, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedUnhold, ReadCodec, ReadFrame, require_read_request_budget};
+use super::decode::{DecodedChangesOpen, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, require_read_request_budget};
 use rtdb_adapter_api::typed::ReadAt;
 
 /// The largest request or reply message the service decodes or encodes.
@@ -130,7 +130,7 @@ impl AdmittedRoutes for DataService {
     fn route(path: &str) -> Option<Route> {
         match path {
             data_paths::SUBMIT | data_paths::ADMIT_PUBLICATION_PART | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON
-            | data_paths::CHANGES | data_paths::ERASE_STATUS | data_paths::HOLD | data_paths::UNHOLD
+            | data_paths::CHANGES | data_paths::ERASE_STATUS | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
             | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX => Some(Route::Writer),
             data_paths::READ | data_paths::PLACE_CENSUS => Some(Route::Read),
             data_paths::SEALED_CHANGES | data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
@@ -412,7 +412,7 @@ impl DataService {
             Some(place_census_request::Start::At(at)) => Start::At(at),
             Some(place_census_request::Start::Continuation(token)) => Start::Resume(token.to_vec()),
         };
-        let (page, delivery) = run(&admitted, call.place_census(table, start, limit, body.hold_id), RefusalEffect::NotApplied)
+        let (page, delivery) = run(&admitted, call.place_census(table, start, limit, body.pin_id), RefusalEffect::NotApplied)
             .await?.map_err(refused)?;
         let grant = read_grant(&admitted, delivery.as_ref()).await?;
         self.check_read(&admitted, call.database())?;
@@ -865,41 +865,41 @@ impl DataService {
         Ok(response)
     }
 
-    async fn hold(&self, request: Request<proto::HoldRequest>) -> Result<Response<proto::HoldReply>, Status> {
+    async fn pin_feed(&self, request: Request<proto::PinFeedRequest>) -> Result<Response<proto::PinFeedReply>, Status> {
         require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let request = DecodedHold::from(&body);
+        let request = DecodedPinFeed::from(&body);
         let (call, _held) = match self.writer(&admitted, &request.name, None, Right::Write, WriterPurpose::Serving).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
                 let mut client = relay(peer).await?;
-                return relayed_reply(run(&admitted, client.hold(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
+                return relayed_reply(run(&admitted, client.pin_feed(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
             }
         };
         let bound = call.database_id();
-        let held = verbs::hold(bound, request, |request| call.hold(request));
+        let held = verbs::pin_feed(bound, request, |request| call.pin_feed(request));
         let answered = run(&admitted, held, RefusalEffect::MayHaveApplied).await??;
         self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
         Ok(Response::new(answered.reply))
     }
 
-    async fn unhold(&self, request: Request<proto::UnholdRequest>) -> Result<Response<proto::UnholdReply>, Status> {
+    async fn release_feed_pin(&self, request: Request<proto::ReleaseFeedPinRequest>) -> Result<Response<proto::ReleaseFeedPinReply>, Status> {
         require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let request = DecodedUnhold::from(&body);
+        let request = DecodedReleaseFeedPin::from(&body);
         let (call, _held) = match self.writer(&admitted, &request.name, None, Right::Write, WriterPurpose::Serving).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
                 let mut client = relay(peer).await?;
-                return relayed_reply(run(&admitted, client.unhold(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
+                return relayed_reply(run(&admitted, client.release_feed_pin(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
             }
         };
         let bound = call.database_id();
-        let released = verbs::unhold(bound, request, |hold_id| call.unhold(hold_id));
+        let released = verbs::release_feed_pin(bound, request, |pin_id| call.release_feed_pin(pin_id));
         let answered = run(&admitted, released, RefusalEffect::MayHaveApplied).await??;
         self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
         Ok(Response::new(answered.reply))
@@ -1314,8 +1314,8 @@ impl Service<http::Request<Body>> for DataService {
             data_paths::PENDING_ROW_DUES => {
                 unary!(service, request, pending_row_dues, proto::PendingRowDuesRequest, proto::PendingRowDuesReply)
             }
-            data_paths::HOLD => unary!(service, request, hold, proto::HoldRequest, proto::HoldReply),
-            data_paths::UNHOLD => unary!(service, request, unhold, proto::UnholdRequest, proto::UnholdReply),
+            data_paths::PIN_FEED => unary!(service, request, pin_feed, proto::PinFeedRequest, proto::PinFeedReply),
+            data_paths::RELEASE_FEED_PIN => unary!(service, request, release_feed_pin, proto::ReleaseFeedPinRequest, proto::ReleaseFeedPinReply),
             data_paths::HANDOFF => unary!(service, request, handoff, proto::HandoffRequest, proto::HandoffReply),
             data_paths::ERASE_STATUS => {
                 unary!(service, request, erase_status, proto::EraseStatusRequest, proto::EraseStatusReply)
@@ -1414,7 +1414,7 @@ mod tests {
     fn read_and_writer_calls_can_be_relayed_and_directory_calls_are_ordinary() {
         for path in [
             data_paths::SUBMIT, data_paths::ADMIT_PUBLICATION_PART, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
-            data_paths::CHANGES, data_paths::ERASE_STATUS, data_paths::HOLD, data_paths::UNHOLD,
+            data_paths::CHANGES, data_paths::ERASE_STATUS, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN,
             data_paths::HANDOFF, data_paths::RAISE_FLOOR, data_paths::READ_INDEX,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Writer), "{path}");

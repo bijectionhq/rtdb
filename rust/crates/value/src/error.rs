@@ -54,7 +54,7 @@ pub const CUT_UNDONE: &str = "rtdb.adapter/cut-undone";
 /// A pin's expiry is absent or beyond the history window.
 pub const PIN_OUT_OF_WINDOW: &str = "rtdb/pin-out-of-window";
 
-/// A pin's name is held at another time, or a feed hold's id names a hold from another cursor.
+/// A pin's name is held at another time, or a feed pin's id names a different cursor.
 pub const PIN_CONFLICT: &str = "rtdb/pin-conflict";
 
 /// The top level of `Kind`: a view derived by `Kind::category()`, never stored in an `Anomaly` and never an input to
@@ -152,8 +152,8 @@ pub enum IncorrectKind {
     InvalidReadWitness,
     /// A kept summary reads application fields an erasable unit covers.
     ErasedAggregateField,
-    /// A pin's name is held at another time, or a feed hold's id names a hold from another cursor.
-    HoldConflict,
+    /// A pin's name is held at another time, or a feed pin's id names a different cursor.
+    PinConflict,
     /// A pin's expiry is absent or beyond the history window.
     OutOfWindow,
     /// A disposal step names a database id that is not disposed yet: the step waits for its disposal.
@@ -599,7 +599,7 @@ impl Kind {
             Self::Incorrect(IncorrectKind::InvalidPredicate) => "rtdb.error/incorrect-invalid-predicate",
             Self::Incorrect(IncorrectKind::InvalidReadWitness) => "rtdb.error/incorrect-invalid-read-witness",
             Self::Incorrect(IncorrectKind::ErasedAggregateField) => "rtdb.error/incorrect-erased-aggregate-field",
-            Self::Incorrect(IncorrectKind::HoldConflict) => "rtdb.error/incorrect-hold-conflict",
+            Self::Incorrect(IncorrectKind::PinConflict) => "rtdb.error/incorrect-pin-conflict",
             Self::Incorrect(IncorrectKind::OutOfWindow) => "rtdb.error/incorrect-out-of-window",
             Self::Incorrect(IncorrectKind::NotDisposed) => "rtdb.error/incorrect-not-disposed",
             Self::Incorrect(IncorrectKind::NotEnded) => "rtdb.error/incorrect-not-ended",
@@ -1191,7 +1191,7 @@ mod tests {
     fn decision_leaves_keep_their_family_category_and_take_no_automatic_retry() {
         let leaves = [
             Kind::Incorrect(IncorrectKind::InvalidPredicate),
-            Kind::Incorrect(IncorrectKind::HoldConflict),
+            Kind::Incorrect(IncorrectKind::PinConflict),
             Kind::Incorrect(IncorrectKind::OutOfWindow),
             Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)),
             Kind::NotFound(NotFoundKind::KeyExpired),

@@ -27,7 +27,7 @@ use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
 use crate::data::decode::{
     DecodedCensusRequest, DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
-    DecodedEraseStatus, DecodedHandoff, DecodedHold, DecodedRaiseFloor, DecodedUnhold, HoldOrder, SealedChangeRange, SealedReadDecodeError,
+    DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedReleaseFeedPin, PinFeedOrder, SealedChangeRange, SealedReadDecodeError,
 };
 use rtdb_effects::WallTime;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedPinRequest};
@@ -893,29 +893,28 @@ where
     })
 }
 
-/// A feed hold on the route bound to `bound`: `record` admits the requested log, records the hold and returns its
-/// applied cut, which follows the cursor. The hold expires once the folded keeper-witnessed lower bound reaches its
-/// `until`.
-pub async fn hold<F>(
+/// Records a feed pin on the admitted log and returns its applied cut, which follows the cursor.
+/// The pin expires once the folded keeper-witnessed lower bound reaches its deadline.
+pub async fn pin_feed<F>(
     bound: DatabaseId,
-    request: DecodedHold,
+    request: DecodedPinFeed,
     record: impl FnOnce(FeedPinRequest) -> F,
-) -> Result<Answered<proto::HoldReply>, Status>
+) -> Result<Answered<proto::PinFeedReply>, Status>
 where
     F: Future<Output = Outcome<proto::Cut>>,
 {
-    use proto::hold_reply::Outcome;
+    use proto::pin_feed_reply::Outcome;
     let admitted = match request.order {
-        HoldOrder::MissingExpiry => Err(proto::refusal::Reason::OutOfWindow(
+        PinFeedOrder::MissingExpiry => Err(proto::refusal::Reason::OutOfWindow(
             proto::refusal::OutOfWindow {
                 latest_until_micros: None,
             },
         )),
-        HoldOrder::Record(hold) if hold.database == bound => Ok(hold),
-        HoldOrder::Record(_) | HoldOrder::UnboundDatabase => Err(rebound(bound)),
+        PinFeedOrder::Record(hold) if hold.database == bound => Ok(hold),
+        PinFeedOrder::Record(_) | PinFeedOrder::UnboundDatabase => Err(rebound(bound)),
     };
     let mut after_handoff = false;
-    let post = |error| status_after_handoff(Verb::Hold, error);
+    let post = |error| status_after_handoff(Verb::PinFeed, error);
     let outcome = match admitted {
         Ok(hold) => {
             let after = hold.after;
@@ -925,19 +924,19 @@ where
                     fields::outcome_cut(Some(&cut), &bound.0).map_err(post)?;
                     if cut.position <= after.0 {
                         return Err(internal_status(
-                            "adapter hold did not follow its cursor",
+                            "adapter feed pin did not follow its cursor",
                             RefusalEffect::MayHaveApplied,
                         ));
                     }
                     Outcome::Recorded(cut)
                 }
-                Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Hold, reason, true)),
+                Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PinFeed, reason, true)),
             }
         }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Hold, reason, false)),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PinFeed, reason, false)),
     };
     Ok(Answered {
-        reply: proto::HoldReply {
+        reply: proto::PinFeedReply {
             database_id: request.reply_id,
             outcome: Some(outcome),
         },
@@ -945,28 +944,28 @@ where
     })
 }
 
-/// Releases the caller's hold `release` names in the bound database. An absent hold succeeds.
-pub async fn unhold<F>(
+/// Releases the caller's feed pin in the bound database. An absent pin succeeds.
+pub async fn release_feed_pin<F>(
     bound: DatabaseId,
-    request: DecodedUnhold,
+    request: DecodedReleaseFeedPin,
     release: impl FnOnce(u64) -> F,
-) -> Result<Answered<proto::UnholdReply>, Status>
+) -> Result<Answered<proto::ReleaseFeedPinReply>, Status>
 where
     F: Future<Output = Outcome<()>>,
 {
-    use proto::unhold_reply::Outcome;
+    use proto::release_feed_pin_reply::Outcome;
     let after_handoff = request.database == Some(bound);
     let outcome = if after_handoff {
-        release(request.hold_id).await
+        release(request.pin_id).await
     } else {
         Err(rebound(bound))
     };
     let outcome = match outcome {
         Ok(()) => Outcome::Released(proto::Empty {}),
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Unhold, reason, after_handoff)),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ReleaseFeedPin, reason, after_handoff)),
     };
     Ok(Answered {
-        reply: proto::UnholdReply { database_id: request.reply_id, outcome: Some(outcome) },
+        reply: proto::ReleaseFeedPinReply { database_id: request.reply_id, outcome: Some(outcome) },
         handed_off: after_handoff,
     })
 }

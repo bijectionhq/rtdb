@@ -227,7 +227,7 @@ impl TestBackend {
 }
 
 impl TestBackend {
-    async fn hold(&self, request: FeedPinRequest) -> Outcome<proto::Cut> {
+    async fn pin_feed(&self, request: FeedPinRequest) -> Outcome<proto::Cut> {
         use rtdb_value::{timestamp::Timestamp, coord::Version};
 
         assert_eq!(
@@ -242,8 +242,8 @@ impl TestBackend {
         Ok(self.recorded_hold.clone())
     }
 
-    async fn unhold(&self, hold_id: u64) -> Outcome<()> {
-        assert_eq!(hold_id, 3);
+    async fn release_feed_pin(&self, pin_id: u64) -> Outcome<()> {
+        assert_eq!(pin_id, 3);
         Ok(())
     }
 }
@@ -269,12 +269,12 @@ impl TestBackend {
         verbs::handoff(BOUND, DecodedHandoff::try_from(&request)?, |predecessor| self.handoff(predecessor)).await
     }
 
-    async fn hold_verb(&self, request: proto::HoldRequest) -> Result<Answered<proto::HoldReply>, Status> {
-        verbs::hold(BOUND, DecodedHold::from(&request), |request| self.hold(request)).await
+    async fn pin_feed_verb(&self, request: proto::PinFeedRequest) -> Result<Answered<proto::PinFeedReply>, Status> {
+        verbs::pin_feed(BOUND, DecodedPinFeed::from(&request), |request| self.pin_feed(request)).await
     }
 
-    async fn unhold_verb(&self, request: proto::UnholdRequest) -> Result<Answered<proto::UnholdReply>, Status> {
-        verbs::unhold(BOUND, DecodedUnhold::from(&request), |hold_id| self.unhold(hold_id)).await
+    async fn release_feed_pin_verb(&self, request: proto::ReleaseFeedPinRequest) -> Result<Answered<proto::ReleaseFeedPinReply>, Status> {
+        verbs::release_feed_pin(BOUND, DecodedReleaseFeedPin::from(&request), |pin_id| self.release_feed_pin(pin_id)).await
     }
 }
 
@@ -699,9 +699,9 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
         matches!(read.outcome, Some(proto::read_reply::Outcome::Page(page)) if page.cut == Some(cut(1)))
     );
     assert!(reads.next().await.is_none());
-    let hold = backend.hold_verb(proto::HoldRequest {
+    let hold = backend.pin_feed_verb(proto::PinFeedRequest {
             database_id: Bytes::from_static(&DATABASE),
-            hold_id: 3,
+            pin_id: 3,
             after: 1,
             until_micros: Some(99),
             ..Default::default()
@@ -712,12 +712,12 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
     .reply;
     assert_eq!(
         hold.outcome,
-        Some(proto::hold_reply::Outcome::Recorded(cut(2)))
+        Some(proto::pin_feed_reply::Outcome::Recorded(cut(2)))
     );
-    let unhold = backend.unhold_verb(proto::UnholdRequest { database_id: to_wire(BOUND), hold_id: 3, ..Default::default() },
+    let unhold = backend.release_feed_pin_verb(proto::ReleaseFeedPinRequest { database_id: to_wire(BOUND), pin_id: 3, ..Default::default() },
     ).await.unwrap().reply;
     assert_eq!(unhold.database_id, to_wire(BOUND));
-    assert_eq!(unhold.outcome, Some(proto::unhold_reply::Outcome::Released(proto::Empty {})));
+    assert_eq!(unhold.outcome, Some(proto::release_feed_pin_reply::Outcome::Released(proto::Empty {})));
     let handoff = backend.handoff_verb(proto::HandoffRequest {
             database_id: Bytes::from_static(&DATABASE),
             from_epoch: Some(7),
@@ -832,14 +832,14 @@ async fn adapter_handoff_reports_exhaustion_as_a_typed_refusal() {
 async fn adapter_control_replies_reject_a_hold_at_or_before_its_cursor() {
     let mut backend = TestBackend::new();
     backend.recorded_hold = cut(1);
-    let request = proto::HoldRequest {
+    let request = proto::PinFeedRequest {
         database_id: Bytes::from_static(&DATABASE),
-        hold_id: 3,
+        pin_id: 3,
         after: 1,
         until_micros: Some(99),
         ..Default::default()
     };
-    let error = backend.hold_verb(request).await.err().unwrap();
+    let error = backend.pin_feed_verb(request).await.err().unwrap();
     assert_eq!(error.code(), tonic::Code::Internal);
     assert_eq!(error.message(), "adapter hold did not follow its cursor");
 }
@@ -1811,9 +1811,9 @@ async fn a_selection_registration_uses_the_byte_envelope_and_keeps_the_feed_open
 
 #[tokio::test]
 async fn adapter_hold_without_an_until_is_out_of_window() {
-    let reply = TestBackend::new().hold_verb(proto::HoldRequest {
+    let reply = TestBackend::new().pin_feed_verb(proto::PinFeedRequest {
             database_id: Bytes::from_static(&DATABASE),
-            hold_id: 3,
+            pin_id: 3,
             after: 1,
             until_micros: None,
             ..Default::default()
@@ -1824,7 +1824,7 @@ async fn adapter_hold_without_an_until_is_out_of_window() {
     .reply;
     assert!(matches!(
         reply.outcome,
-        Some(proto::hold_reply::Outcome::Refusal(proto::Refusal {
+        Some(proto::pin_feed_reply::Outcome::Refusal(proto::Refusal {
             reason: Some(proto::refusal::Reason::OutOfWindow(_)),
             ..
         }))
@@ -1834,20 +1834,20 @@ async fn adapter_hold_without_an_until_is_out_of_window() {
 #[tokio::test]
 async fn hold_and_unhold_refuse_a_rebound_database_before_dispatch() {
     for database_id in [Bytes::from_static(&[8; 16]), Bytes::from_static(&[8; 15])] {
-        let hold = DecodedHold::from(&proto::HoldRequest {
+        let hold = DecodedPinFeed::from(&proto::PinFeedRequest {
             database_id: database_id.clone(), until_micros: Some(23), ..Default::default()
         });
-        let unhold = DecodedUnhold::from(&proto::UnholdRequest {
+        let unhold = DecodedReleaseFeedPin::from(&proto::ReleaseFeedPinRequest {
             database_id: database_id.clone(), ..Default::default()
         });
-        let held = verbs::hold(BOUND, hold, |_| async { panic!("dispatched a rebound hold") }).await.unwrap();
-        let released = verbs::unhold(BOUND, unhold, |_| async { panic!("dispatched a rebound unhold") }).await.unwrap();
+        let held = verbs::pin_feed(BOUND, hold, |_| async { panic!("dispatched a rebound hold") }).await.unwrap();
+        let released = verbs::release_feed_pin(BOUND, unhold, |_| async { panic!("dispatched a rebound unhold") }).await.unwrap();
         assert!(!held.handed_off);
         assert!(!released.handed_off);
         assert_eq!(held.reply.database_id, database_id);
         assert_eq!(released.reply.database_id, database_id);
-        let Some(proto::hold_reply::Outcome::Refusal(hold)) = held.reply.outcome else { panic!("expected Hold refusal") };
-        let Some(proto::unhold_reply::Outcome::Refusal(unhold)) = released.reply.outcome else { panic!("expected Unhold refusal") };
+        let Some(proto::pin_feed_reply::Outcome::Refusal(hold)) = held.reply.outcome else { panic!("expected PinFeed refusal") };
+        let Some(proto::release_feed_pin_reply::Outcome::Refusal(unhold)) = released.reply.outcome else { panic!("expected ReleaseFeedPin refusal") };
         assert_eq!(hold.reason, Some(rebound(BOUND)));
         assert_eq!(unhold.reason, Some(rebound(BOUND)));
     }

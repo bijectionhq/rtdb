@@ -12,7 +12,7 @@ pub const DEFAULT_PIN_LIMIT: usize = 64;
 pub const CURSOR_PIN_MAX_LIFETIME: Duration = Duration::from_secs(10 * 60);
 pub const CURSOR_PIN_NOTICE: Duration = Duration::from_secs(60);
 
-const CONFLICT: Code = Code::new(PIN_CONFLICT, Kind::Incorrect(IncorrectKind::HoldConflict));
+const CONFLICT: Code = Code::new(PIN_CONFLICT, Kind::Incorrect(IncorrectKind::PinConflict));
 const OUT_OF_WINDOW: Code = Code::new(PIN_OUT_OF_WINDOW, Kind::Incorrect(IncorrectKind::OutOfWindow));
 pub const PIN_EXPIRY: Code = Code::new("rtdb/pin-expiry", Kind::Incorrect(IncorrectKind::Invalid));
 
@@ -188,14 +188,14 @@ pub struct FeedPinRequest {
 }
 
 /// The history register name of a client's hold under its authenticated principal.
-pub fn feed_pin_name(principal: &[u8], hold_id: u64) -> String {
+pub fn feed_pin_name(principal: &[u8], pin_id: u64) -> String {
     use sha2::{Digest, Sha256};
 
     let mut name = Sha256::new();
     name.update(b"rtdb.adapter.v1.hold\0");
     name.update(principal);
     name.update(b"\0");
-    name.update(hold_id.to_be_bytes());
+    name.update(pin_id.to_be_bytes());
     name.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 

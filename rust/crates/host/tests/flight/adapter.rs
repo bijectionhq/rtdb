@@ -906,9 +906,9 @@ async fn a_read_bound_to_a_writer_epoch_never_reaches_a_replica_whatever_cut_it_
     writer.stop().await;
 }
 
-async fn hold(client: &mut Data, request: proto::HoldRequest) -> proto::hold_reply::Outcome {
+async fn pin_feed(client: &mut Data, request: proto::PinFeedRequest) -> proto::pin_feed_reply::Outcome {
     let request = client.request(request);
-    client.client.hold(request).await.unwrap().into_inner().outcome.unwrap()
+    client.client.pin_feed(request).await.unwrap().into_inner().outcome.unwrap()
 }
 
 #[tokio::test]
@@ -921,28 +921,28 @@ async fn adapter_hold_is_recorded_on_its_database_and_one_naming_another_databas
     let database = DatabaseId(running.database_id("tenant"));
     sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let first = maintenance.applied_head().await.unwrap().cut();
-    let request = |database: DatabaseId| proto::HoldRequest {
-        database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), hold_id: 3, after: first.basis.position(),
+    let request = |database: DatabaseId| proto::PinFeedRequest {
+        database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), pin_id: 3, after: first.basis.position(),
         until_micros: Some(first.system_time.0 + 60_000_000),
     };
-    let proto::hold_reply::Outcome::Recorded(cut) = hold(&mut client, request(database)).await else { panic!("expected a recorded hold") };
+    let proto::pin_feed_reply::Outcome::Recorded(cut) = pin_feed(&mut client, request(database)).await else { panic!("expected a recorded hold") };
     assert_eq!(cut.database_id, Bytes::copy_from_slice(&database.0));
     assert_eq!(maintenance.applied_head().await.unwrap().meta.pins().count(), 1);
-    let proto::hold_reply::Outcome::Refusal(refusal) = hold(&mut client, request(DatabaseId([18; 16]))).await else { panic!("expected a refusal") };
+    let proto::pin_feed_reply::Outcome::Refusal(refusal) = pin_feed(&mut client, request(DatabaseId([18; 16]))).await else { panic!("expected a refusal") };
     assert!(matches!(refusal.reason, Some(proto::refusal::Reason::Gone(_))));
     running.stop().await;
 }
 
-async fn unhold(client: &mut Data, database: DatabaseId, hold_id: u64) -> proto::unhold_reply::Outcome {
-    let request = client.request(proto::UnholdRequest { database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), hold_id });
-    let reply = client.client.unhold(request).await.unwrap().into_inner();
+async fn release_feed_pin(client: &mut Data, database: DatabaseId, pin_id: u64) -> proto::release_feed_pin_reply::Outcome {
+    let request = client.request(proto::ReleaseFeedPinRequest { database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), pin_id });
+    let reply = client.client.release_feed_pin(request).await.unwrap().into_inner();
     assert_eq!(reply.database_id, Bytes::copy_from_slice(&database.0));
     reply.outcome.unwrap()
 }
 
 #[tokio::test]
 async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succeeds() {
-    use proto::unhold_reply::Outcome::{Refusal, Released};
+    use proto::release_feed_pin_reply::Outcome::{Refusal, Released};
 
     let running = Running::start_with_data(None, FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"]).await;
     let mut sql = Client::connect_with_database(&running.server, Some("rtdb:"), Some("tenant")).await;
@@ -953,25 +953,25 @@ async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succe
     let database = DatabaseId(running.database_id("tenant"));
     sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let first = maintenance.applied_head().await.unwrap().cut();
-    let request = proto::HoldRequest {
-        database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), hold_id: 3, after: first.basis.position(),
+    let request = proto::PinFeedRequest {
+        database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), pin_id: 3, after: first.basis.position(),
         until_micros: Some(first.system_time.0 + 60_000_000),
     };
-    let proto::hold_reply::Outcome::Recorded(recorded) = hold(&mut owner, request).await else { panic!("expected a recorded hold") };
+    let proto::pin_feed_reply::Outcome::Recorded(recorded) = pin_feed(&mut owner, request).await else { panic!("expected a recorded hold") };
     assert_eq!(maintenance.applied_head().await.unwrap().meta.pins().count(), 1);
 
-    assert!(matches!(unhold(&mut owner, DatabaseId([18; 16]), 3).await,
+    assert!(matches!(release_feed_pin(&mut owner, DatabaseId([18; 16]), 3).await,
         Refusal(proto::Refusal { reason: Some(proto::refusal::Reason::Gone(_)), .. })));
-    assert_eq!(unhold(&mut other, database, 3).await, Released(proto::Empty {}));
+    assert_eq!(release_feed_pin(&mut other, database, 3).await, Released(proto::Empty {}));
     let held = maintenance.applied_head().await.unwrap();
     assert_eq!(held.meta.pins().count(), 1);
     assert_eq!(held.cut().basis.position(), recorded.position);
 
-    assert_eq!(unhold(&mut owner, database, 3).await, Released(proto::Empty {}));
+    assert_eq!(release_feed_pin(&mut owner, database, 3).await, Released(proto::Empty {}));
     let released = maintenance.applied_head().await.unwrap();
     assert_eq!(released.meta.pins().count(), 0);
     assert!(released.cut().basis.position() > recorded.position);
-    assert_eq!(unhold(&mut owner, database, 3).await, Released(proto::Empty {}));
+    assert_eq!(release_feed_pin(&mut owner, database, 3).await, Released(proto::Empty {}));
     assert_eq!(maintenance.applied_head().await.unwrap().cut(), released.cut());
     running.stop().await;
 }
@@ -1949,7 +1949,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
         let census = |start| proto::PlaceCensusRequest {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), writer_epoch: Some(epoch),
-            table: Some(table()), limit: 1, start, hold_id: None,
+            table: Some(table()), limit: 1, start, pin_id: None,
         };
         let request = client.request(census(None));
         let first = client.client.place_census(request).await.unwrap().into_inner();
@@ -1995,12 +1995,12 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(matches!(refused.outcome, Some(submit_reply::Outcome::Refusal(refused)) if matches!(refused.reason, Some(Reason::AssertFailed(_)))));
 
         let anchor = seat.maintenance().applied_head().await.unwrap().cut();
-        let request = proto::HoldRequest {
+        let request = proto::PinFeedRequest {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
-            hold_id: 81, after: anchor.basis.position(), until_micros: Some(anchor.system_time.0 + 60_000_000),
+            pin_id: 81, after: anchor.basis.position(), until_micros: Some(anchor.system_time.0 + 60_000_000),
         };
-        assert!(matches!(super::hold(&mut client, request).await, proto::hold_reply::Outcome::Recorded(_)));
-        let held_census = |start, limit| proto::PlaceCensusRequest { hold_id: Some(81), limit, ..census(start) };
+        assert!(matches!(super::pin_feed(&mut client, request).await, proto::pin_feed_reply::Outcome::Recorded(_)));
+        let held_census = |start, limit| proto::PlaceCensusRequest { pin_id: Some(81), limit, ..census(start) };
         let request = client.request(held_census(None, 1));
         let first = client.client.place_census(request).await.unwrap().into_inner();
         assert_eq!(first.places, [Bytes::from_static(b"a")]);
