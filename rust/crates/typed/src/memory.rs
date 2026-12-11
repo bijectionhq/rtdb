@@ -2579,10 +2579,12 @@ mod tests {
             };
             db.submit(&submit, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
         };
-        apply(&mut db, 3, vec![note(place, 10, 20, "fox")]);
-        assert!(matches!(check(&mut db, 4), Ok(Evidence::Validated { .. })));
-        apply(&mut db, 5, vec![note(b"team\0other", 10, 20, "fox fox")]);
-        assert_eq!(check(&mut db, 6), Err(Refusal::AssertFailed { guard: 0 }));
+        // Recreate both indexed documents at newer versions without changing the corpus or the ranked slices.
+        apply(&mut db, 3, vec![note(place, 10, 40, "fox")]);
+        apply(&mut db, 4, vec![note(place, 20, 30, "owl")]);
+        assert!(matches!(check(&mut db, 5), Ok(Evidence::Validated { .. })));
+        apply(&mut db, 6, vec![note(b"team\0other", 10, 20, "fox fox")]);
+        assert_eq!(check(&mut db, 7), Err(Refusal::AssertFailed { guard: 0 }));
     }
 
     #[test]
