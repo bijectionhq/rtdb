@@ -408,7 +408,8 @@ A keeper `NotInScope` from routes, tail discovery, a feed read, replay, a replay
 The subscriber ends immediately and the adapter uses the existing `rtdb.data.v1.Refusal.forbidden` response.
 Expiry repair requires the replay vector for a nonzero floor and propagates a refusal of that lookup.
 An integrity failure ends the feed as `rtdb.data.v1.Refusal.incomplete_history`.
-A keeper `Malformed` reply arrives as `Unreachable` and consumes the subscription's bounded retry budget for either the page or held wait.
+An owner-feed `Malformed` ends a poll or subscription immediately as `rtdb.data.v1.Refusal.internal`.
+`Unreachable` consumes the subscription's bounded retry budget for either the page or held wait.
 A database subscription retains the applied cursor for the next page and the keeper wait, while its resume envelope carries that same position on the wire.
 Database subscription cursors fit the encoded Subscribe frame even with maximum credentials and cut fields.
 Route snapshots and armed and fired deadline discovery size continuations from their register positions and protobuf metadata.

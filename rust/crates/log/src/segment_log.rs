@@ -103,6 +103,8 @@ pub enum SegmentLogError {
     Ended { size: Lsn, split: bool },
     /// A mutation may have taken effect.
     Unavailable,
+    /// The keeper definitely refused the request as malformed.
+    Malformed,
     /// Served data failed verification.
     Corrupted,
     /// Never retried: a keeper answered an append whose seal equivocates with one of this writer's key it holds, so a
@@ -891,6 +893,7 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
         Refusal::TooLarge { max } => SegmentLogError::TooLarge { max },
         Refusal::MemoTooLarge { .. } => SegmentLogError::TooLarge { max: logkeeper_contract::MAX_TERMINAL_MEMO },
         Refusal::Full => SegmentLogError::Full,
+        Refusal::Malformed => SegmentLogError::Malformed,
         Refusal::Corrupted | Refusal::InvalidSegmentKey => SegmentLogError::Corrupted,
         Refusal::Equivocated { held, sent } => SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent },
         Refusal::NotSilent { .. }
@@ -1076,6 +1079,7 @@ pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
         SegmentLogError::Full => crate::errors::LOG_FULL,
         SegmentLogError::NotFound => crate::errors::UNKNOWN_DATABASE,
         SegmentLogError::Unavailable => crate::errors::LOG_UNAVAILABLE,
+        SegmentLogError::Malformed => crate::errors::LOG_MALFORMED_REQUEST,
         SegmentLogError::Corrupted => crate::errors::LOG_CORRUPTED,
         SegmentLogError::Equivocated { .. } => crate::errors::WRITER_EQUIVOCATED,
     };

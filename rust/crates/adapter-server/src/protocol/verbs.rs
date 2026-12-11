@@ -1903,10 +1903,12 @@ where
 
 pub fn watch_subscription_refusal(error: &rtdb_value::error::Anomaly) -> proto::refusal::Reason {
     use proto::{Empty, refusal::Reason};
+    use rtdb_value::error::{AnomalyCategory, BusyKind, FaultKind, Kind};
     match error.category() {
-        _ if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => watch_bytes_refusal(),
-        rtdb_value::error::AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
-        rtdb_value::error::AnomalyCategory::Incorrect => Reason::InvalidRequest(Empty {}),
+        _ if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => watch_bytes_refusal(),
+        _ if error.is(&Kind::Fault(FaultKind::Internal)) => Reason::Internal(Empty {}),
+        AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
+        AnomalyCategory::Incorrect => Reason::InvalidRequest(Empty {}),
         _ => super::anomaly_refusal(error).unwrap_or(Reason::Unavailable(Empty {})),
     }
 }

@@ -6,7 +6,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use crate::protocol::{PoolFeedSubscription, watch_bytes_refusal};
+use crate::protocol::{PoolFeedSubscription, status::reason_for_anomaly, watch_bytes_refusal};
 
 impl PoolWatch {
     pub(in crate::cell::heads::route) async fn subscribe_feed(
@@ -126,17 +126,8 @@ impl PoolWatch {
                     }
                 })
                 .await;
-            match end {
-                end @ FeedEnd::NotInScope => {
-                    let _ = tx.send(Err(refusal(&end.into_anomaly()))).await;
-                }
-                FeedEnd::Unavailable { .. } => {
-                    let _ = tx.send(Err(Reason::Unavailable(Empty {}))).await;
-                }
-                FeedEnd::Corrupted | FeedEnd::MalformedFrame { .. } => {
-                    let _ = tx.send(Err(incomplete())).await;
-                }
-                FeedEnd::Cancelled => {}
+            if let Some(reason) = feed_end_refusal(end) {
+                let _ = tx.send(Err(reason)).await;
             }
         });
 
@@ -145,6 +136,21 @@ impl PoolWatch {
         })
         .boxed())
     }
+}
+
+fn feed_end_refusal(end: FeedEnd) -> Option<Reason> {
+    Some(match end {
+        end @ (FeedEnd::NotInScope | FeedEnd::MalformedRequest) => reason_for_anomaly(&end.into_anomaly()),
+        FeedEnd::Unavailable { .. } => Reason::Unavailable(Empty {}),
+        FeedEnd::Corrupted | FeedEnd::MalformedFrame { .. } => incomplete(),
+        FeedEnd::Cancelled => return None,
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn a_malformed_keeper_request_ends_the_pool_watch_with_an_internal_refusal() {
+    assert_eq!(feed_end_refusal(FeedEnd::MalformedRequest), Some(Reason::Internal(Empty {})));
 }
 
 /// Where one wire page of a feed subscription goes, and the state its delivery updates.

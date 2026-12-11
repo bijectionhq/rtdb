@@ -720,6 +720,8 @@ pub enum FeedPollError {
 pub enum FeedEnd {
     /// The keeper denied the feed scope.
     NotInScope,
+    /// The owner rejected the request as malformed.
+    MalformedRequest,
     /// The keeper's reply failed integrity checks.
     Corrupted,
     /// Bounded backoff exhausted; carries the resumable [`FeedPosition`].
@@ -734,6 +736,7 @@ impl FeedEnd {
     pub fn into_anomaly(self) -> Anomaly {
         match self {
             Self::NotInScope => rtdb_log::log_error(Refusal::NotInScope),
+            Self::MalformedRequest => rtdb_log::log_error(Refusal::Malformed),
             Self::Corrupted => rtdb_log::log_error(Refusal::Corrupted),
             Self::Unavailable { .. } => Anomaly::from_code(crate::errors::UNAVAILABLE, "Pool feed subscription ended after bounded backoff"),
             Self::MalformedFrame { detail } => Anomaly::from_code(crate::errors::POOL_FEED_MALFORMED_FRAME, detail),
@@ -786,14 +789,14 @@ impl FeedSubscription {
 
     pub fn position(&self) -> Option<&FeedPosition> { self.position.as_ref() }
 
-    /// Runs the subscription until a scope denial, integrity failure, bounded unavailability, or cancellation,
+    /// Runs the subscription until a scope denial, malformed request, integrity failure, bounded unavailability, or cancellation,
     /// delivering each page with changes, new completeness evidence, or a continuity reset.
     ///
     /// Inline lossless repair runs inside [`PoolFeed::read_page`]. When a continuous page carries
     /// backlog, the next page is read immediately; once caught up or after a `Reset`,
     /// the loop awaits cancellation or the keeper's
     /// bounded [`PoolFeed::await_advance`] on the page's position, then reads again.
-    /// A scope refusal or an integrity failure immediately ends a read, replay, or wait.
+    /// A scope denial, malformed request, or integrity failure immediately ends a read, replay, or wait.
     /// Other keeper refusals from waits count toward the same bounded backoff as a failed read.
     pub async fn run<F, Fut>(
         mut self,
@@ -841,6 +844,7 @@ impl FeedSubscription {
                     return FeedEnd::MalformedFrame { detail };
                 }
                 Err(FeedPollError::KeeperRefused(Refusal::NotInScope)) => return FeedEnd::NotInScope,
+                Err(FeedPollError::KeeperRefused(Refusal::Malformed)) => return FeedEnd::MalformedRequest,
                 Err(FeedPollError::KeeperRefused(Refusal::Corrupted)) => return FeedEnd::Corrupted,
                 Err(FeedPollError::KeeperRefused(_)) => {
                     consecutive_failures = consecutive_failures.saturating_add(1);

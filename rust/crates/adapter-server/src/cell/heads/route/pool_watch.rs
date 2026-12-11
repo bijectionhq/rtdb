@@ -902,6 +902,7 @@ fn feed_poll_refusal(error: FeedPollError) -> Reason {
     match error {
         FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Corrupted)
         | FeedPollError::MalformedFrame { .. } => incomplete(),
+        FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Malformed) => Reason::Internal(Empty {}),
         FeedPollError::KeeperRefused(r) => refusal(&rtdb_log::log_error(r)),
     }
 }
@@ -930,6 +931,12 @@ mod page_changes_tests {
             feed_poll_refusal(FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Corrupted)),
             incomplete(),
         );
+    }
+
+    #[test]
+    fn a_malformed_keeper_request_is_an_internal_refusal() {
+        let error = FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Malformed);
+        assert_eq!(feed_poll_refusal(error), Reason::Internal(Empty {}));
     }
 
     #[test]

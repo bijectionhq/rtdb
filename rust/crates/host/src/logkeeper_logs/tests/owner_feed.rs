@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::*;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum OwnerFeedCall {
     Read,
     Tail,
@@ -19,14 +19,19 @@ enum OwnerFeedCall {
     Replay,
     ReplayCursor,
     Routes,
-    CorruptReplay,
-    MalformedHeldTail,
+}
+
+enum OwnerFeedReply {
+    OutsideScope,
+    Malformed,
+    Unexpected,
 }
 
 struct OwnerFeedPort {
     outside: Arc<dyn KeeperPort>,
     cursor: OwnerCursor,
     target: OwnerFeedCall,
+    reply: OwnerFeedReply,
     calls: Arc<AtomicUsize>,
 }
 
@@ -49,28 +54,20 @@ impl KeeperPort for OwnerFeedPort {
                         }],
                     })));
                 }
-                (SegRequest::Owner(OwnerRequest::Read { .. }), Call::Replay | Call::ReplayCursor | Call::CorruptReplay) => {
+                (SegRequest::Owner(OwnerRequest::Read { .. }), Call::Replay | Call::ReplayCursor) => {
                     let floor = OwnerCursor { seq: self.cursor.seq + 1, ..self.cursor.clone() };
                     return Ok(SegReply::Refused(SegRefusal::Owner(OwnerRefusal::CursorExpired { floor })));
                 }
-                (SegRequest::Owner(OwnerRequest::ReplayCursor { .. }), Call::Replay | Call::CorruptReplay) => {
+                (SegRequest::Owner(OwnerRequest::ReplayCursor { .. }), Call::Replay) => {
                     return Ok(SegReply::Owner(OwnerReply::ReplayCursor(AdvanceVector::new())));
                 }
-                (SegRequest::Owner(OwnerRequest::Read { .. }), Call::MalformedHeldTail) => {
+                (SegRequest::Owner(OwnerRequest::Read { .. }), Call::HeldTail) => {
                     return Ok(SegReply::Owner(OwnerReply::Page(OwnerPage {
                         entries: Vec::new(),
                         next: self.cursor.clone(),
                         complete_through: None,
                         successors: Vec::new(),
                     })));
-                }
-                (SegRequest::Owner(OwnerRequest::Tail { hold: Some(_), .. }), Call::MalformedHeldTail) => {
-                    self.calls.fetch_add(1, Ordering::Relaxed);
-                    return Ok(SegReply::Refused(SegRefusal::Malformed));
-                }
-                (SegRequest::Owner(OwnerRequest::Replay { .. }), Call::CorruptReplay) => {
-                    self.calls.fetch_add(1, Ordering::Relaxed);
-                    return Ok(SegReply::Owner(OwnerReply::Elapsed));
                 }
                 (SegRequest::Owner(OwnerRequest::Read { .. }), Call::Read)
                 | (SegRequest::Owner(OwnerRequest::Tail { hold: None, .. }), Call::Tail)
@@ -81,9 +78,15 @@ impl KeeperPort for OwnerFeedPort {
                 (request, _) => panic!("unexpected keeper request {request:?}"),
             }
             self.calls.fetch_add(1, Ordering::Relaxed);
-            let reply = self.outside.call(keeper, request).await?;
-            assert_eq!(reply, SegReply::Refused(SegRefusal::NotInScope));
-            Ok(reply)
+            match self.reply {
+                OwnerFeedReply::OutsideScope => {
+                    let reply = self.outside.call(keeper, request).await?;
+                    assert_eq!(reply, SegReply::Refused(SegRefusal::NotInScope));
+                    Ok(reply)
+                }
+                OwnerFeedReply::Malformed => Ok(SegReply::Refused(SegRefusal::Malformed)),
+                OwnerFeedReply::Unexpected => Ok(SegReply::Owner(OwnerReply::Elapsed)),
+            }
         })
     }
 }
@@ -97,6 +100,10 @@ struct OwnerFeed {
 
 impl OwnerFeed {
     async fn new(target: OwnerFeedCall) -> Self {
+        Self::with_reply(target, OwnerFeedReply::OutsideScope).await
+    }
+
+    async fn with_reply(target: OwnerFeedCall, reply: OwnerFeedReply) -> Self {
         let keepers = logkeeper_testkit::MemoryKeepers::new(6, 3, LIMITS.quiet_ms());
         let store = RegisterStore::in_memory();
         let cursor = OwnerCursor {
@@ -123,7 +130,7 @@ impl OwnerFeed {
             Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
             |key, node, cell, _| {
                 let outside = keepers.port_in(key, node, cell, None, PoolId::new("outside").unwrap());
-                Arc::new(OwnerFeedPort { outside, cursor, target, calls: calls.clone() })
+                Arc::new(OwnerFeedPort { outside, cursor, target, reply, calls: calls.clone() })
             },
         ).await;
         Self { feed: logs.pool_feed(), selection: vec![interval], position, calls }
@@ -183,7 +190,7 @@ async fn keeper_owner_feed_routes_denial_is_forbidden() {
 
 #[tokio::test]
 async fn keeper_owner_feed_replay_corruption_ends_the_subscription() {
-    let owner = OwnerFeed::new(OwnerFeedCall::CorruptReplay).await;
+    let owner = OwnerFeed::with_reply(OwnerFeedCall::Replay, OwnerFeedReply::Unexpected).await;
     let subscription = FeedSubscription::new(owner.feed, owner.selection, Some(owner.position), SubscriptionConfig::default());
     let end = subscription.run(CancellationToken::new(), |_| async { panic!("no page was admitted") }).await;
     assert_eq!(end, FeedEnd::Corrupted);
@@ -191,17 +198,23 @@ async fn keeper_owner_feed_replay_corruption_ends_the_subscription() {
 }
 
 #[tokio::test]
-async fn keeper_owner_feed_malformed_held_tail_uses_the_bounded_retry_budget() {
-    let owner = OwnerFeed::new(OwnerFeedCall::MalformedHeldTail).await;
-    assert_eq!(
-        owner.feed.await_advance(&owner.position, Duration::from_secs(1)).await,
-        Err(FeedPollError::KeeperRefused(Refusal::Unreachable)),
-    );
-    let config = SubscriptionConfig { max_consecutive_failures: 2, ..SubscriptionConfig::default() };
-    let subscription = FeedSubscription::new(owner.feed, owner.selection, Some(owner.position.clone()), config);
-    let run = subscription.run(CancellationToken::new(), |_| async { panic!("no page was admitted") });
-    let end = tokio::time::timeout(Duration::from_secs(2), run).await.unwrap();
-    assert_eq!(end, FeedEnd::Unavailable { position: Some(owner.position) });
-    assert_eq!(end.into_anomaly().code, rtdb_cell::errors::UNAVAILABLE);
-    assert_eq!(owner.calls.load(Ordering::Relaxed), 1 + config.max_consecutive_failures as usize);
+async fn keeper_owner_feed_malformed_requests_end_the_subscription_without_retry() {
+    use OwnerFeedCall as Call;
+    use rtdb_value::error::Retry;
+
+    for call in [Call::Read, Call::Tail, Call::HeldTail, Call::Replay, Call::ReplayCursor, Call::Routes] {
+        let owner = OwnerFeed::with_reply(call, OwnerFeedReply::Malformed).await;
+        let position = match call {
+            Call::Tail | Call::Routes => None,
+            _ => Some(owner.position),
+        };
+        let subscription = FeedSubscription::new(owner.feed, owner.selection, position, SubscriptionConfig::default());
+        let run = subscription.run(CancellationToken::new(), |_| async { panic!("no page was admitted") });
+        let end = tokio::time::timeout(Duration::from_secs(2), run).await.unwrap();
+        assert_eq!(end, FeedEnd::MalformedRequest, "{call:?}");
+        let anomaly = end.into_anomaly();
+        assert_eq!(anomaly.code, rtdb_log::errors::LOG_MALFORMED_REQUEST, "{call:?}");
+        assert_eq!(anomaly.retry(), Retry::Never, "{call:?}");
+        assert_eq!(owner.calls.load(Ordering::Relaxed), 1, "{call:?}");
+    }
 }

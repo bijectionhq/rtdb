@@ -5,6 +5,7 @@ use crate::cell::decode::DecodedWatchPosition;
 use crate::protocol::Subscription;
 use rtdb_cell::pool_feed::{ADVANCE_WAIT, FeedPosition};
 use rtdb_log::feed_key::MAX_FEED_KEY;
+use rtdb_value::error::{FaultKind, Kind};
 
 use super::*;
 
@@ -181,7 +182,10 @@ impl Subscriber {
                     self.rescan(Reason::IncompleteHistory(incomplete));
                     continue;
                 }
-                Err(Reason::Forbidden(_) | Reason::Unauthorized(_)) => return Err(denied("The feed grant expired")),
+                Err(Reason::Forbidden(_) | Reason::Unauthorized(_)) => return Err(denied("The feed denied access")),
+                Err(Reason::Internal(_)) => return Err(Anomaly::from_code(
+                    Kind::Fault(FaultKind::Internal).code(), "The feed failed internally",
+                )),
                 Err(_) => return Err(feed_unavailable("The pool change feed could not answer")),
             };
             self.catch_up = full;
@@ -214,8 +218,7 @@ impl Subscriber {
             .ok_or_else(|| feed_unavailable("The pool change feed is unavailable"))?;
         let empty = FeedPosition::default();
         let position = self.prior.as_ref().and_then(|position| position.cursor.as_ref()).unwrap_or(&empty);
-        feed.await_advance(position, ADVANCE_WAIT).await
-            .map_err(|_| feed_unavailable("The pool change feed could not answer"))?;
+        feed.await_advance(position, ADVANCE_WAIT).await.map_err(feed_wait_error)?;
         Ok(())
     }
 
@@ -289,6 +292,15 @@ impl Subscriber {
     }
 }
 
+fn feed_wait_error(error: FeedPollError) -> Anomaly {
+    match error {
+        FeedPollError::KeeperRefused(r @ (logkeeper_contract::Refusal::NotInScope | logkeeper_contract::Refusal::Malformed)) => {
+            rtdb_log::log_error(r)
+        }
+        _ => feed_unavailable("The pool change feed could not answer"),
+    }
+}
+
 fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::SUBSCRIPTION_CURSOR, message) }
 fn denied(message: &str) -> Anomaly { Anomaly::from_code(rtdb_trust::errors::WORKLOAD_GRANT, message) }
 fn feed_unavailable(message: &str) -> Anomaly {
@@ -298,6 +310,22 @@ fn feed_unavailable(message: &str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_database_watch_reports_definite_keeper_wait_refusals() {
+        use crate::protocol::watch_subscription_refusal;
+        use logkeeper_contract::Refusal;
+        use rtdb_value::error::Retry;
+
+        for (refused, expected) in [
+            (Refusal::NotInScope, Reason::Forbidden(Empty {})),
+            (Refusal::Malformed, Reason::Internal(Empty {})),
+        ] {
+            let error = feed_wait_error(FeedPollError::KeeperRefused(refused));
+            assert_eq!(error.retry(), Retry::Never);
+            assert_eq!(watch_subscription_refusal(&error), expected);
+        }
+    }
 
     #[test]
     fn a_subscription_only_emits_resume_tokens_that_fit_its_next_request() {

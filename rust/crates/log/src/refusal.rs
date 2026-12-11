@@ -31,6 +31,7 @@ pub fn log_error(error: Refusal) -> Anomaly {
             crate::errors::REFUSED_FORBIDDEN
         }
         Refusal::UnprovenLoss | Refusal::TooLarge { .. } | Refusal::MemoTooLarge { .. } | Refusal::InvalidSegmentKey => crate::errors::REFUSED_INCORRECT,
+        Refusal::Malformed => crate::errors::LOG_MALFORMED_REQUEST,
         Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::ChainMismatch { .. } | Refusal::InvalidFence
         | Refusal::InvalidBasis | Refusal::ForkParent | Refusal::Exhausted | Refusal::Equivocated { .. } => crate::errors::REFUSED_FAULT,
         Refusal::Unreachable | Refusal::Uncommitted { .. } | Refusal::RootUnavailable => crate::errors::REFUSED_UNAVAILABLE,
@@ -82,6 +83,7 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::NotLost => Anomaly::from_code(crate::errors::NOT_LOST, "A quorum of the segment answered its fence: nothing is lost, so seal or fail over instead"),
         Refusal::Fenced | Refusal::Expired | Refusal::NotWriter | Refusal::NotSilent { .. } => no_writer(),
         Refusal::NotInScope => crate::log_error(error),
+        Refusal::Malformed => crate::log_error(error),
         Refusal::UnprovenLoss => Anomaly::from_code(crate::errors::UNPROVEN_LOSS, "A declared loss needs evidence naming a lost quorum"),
         Refusal::Ended { current } if matches!(current.value, Head::End { cause: EndCause::Split { .. }, .. }) => Anomaly::ended(),
         Refusal::Ended { .. } => Anomaly::gone("The database has ended"),
@@ -119,7 +121,7 @@ pub fn write_anomaly(error: WriteError) -> Anomaly {
 mod tests {
     use logkeeper_contract::{BatchSeal, Lsn, Signature, UnknownCause};
 
-    use rtdb_value::error::AnomalyCategory;
+    use rtdb_value::error::{AnomalyCategory, FaultKind, Kind, Retry};
 
     use super::*;
     use crate::segment_log::SegmentLogError;
@@ -134,6 +136,21 @@ mod tests {
         }
         let not_writer = crate::segment_log::log_error(Refusal::NotWriter);
         assert_eq!(crate::segment_log::segment_log_error(not_writer).code, crate::errors::WRITER_FENCED);
+    }
+
+    #[test]
+    fn malformed_keeper_requests_are_final_internal_faults_at_every_log_boundary() {
+        let segment = crate::segment_log::log_error(Refusal::Malformed);
+        assert_eq!(segment, SegmentLogError::Malformed);
+        for error in [
+            log_error(Refusal::Malformed),
+            log_anomaly(Refusal::Malformed),
+            crate::segment_log::segment_log_error(segment),
+        ] {
+            assert_eq!(error.code, crate::errors::LOG_MALFORMED_REQUEST);
+            assert!(error.is(&Kind::Fault(FaultKind::Internal)));
+            assert_eq!(error.retry(), Retry::Never);
+        }
     }
 
     #[test]

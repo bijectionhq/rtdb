@@ -353,7 +353,8 @@ entity FeedSubscription {
     -- NotInScope from routes, tail discovery, a read, replay, a replay cursor lookup or a held wait ends the subscription as permission denied without retry.
     -- Expiry repair requires the replay vector for a nonzero floor and propagates a refusal of that lookup.
     -- A keeper reply that fails its integrity checks ends the subscription with incomplete history.
-    -- Unreachable, including a keeper Malformed reply, uses the consecutive-failure budget shared by the read and held wait.
+    -- An owner-feed Malformed ends the subscription as an internal fault without retry.
+    -- Unreachable uses the consecutive-failure budget shared by the read and held wait.
     caught_up: Boolean
     cancelled: Boolean
     waiting_on_keeper: Boolean

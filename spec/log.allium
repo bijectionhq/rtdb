@@ -14,7 +14,9 @@
 -- The keeper learns the pool's binding from an authenticated own-pool caller or a forwarded genesis and persists it before using it for cross-pool admission.
 -- An owner restores its known bindings before serving and refuses cross-pool reads when the binding is unknown or conflicting.
 -- The client checks every advance page entry's genesis domain.
--- Read, Tail, held Tail, Replay, ReplayCursor and Routes preserve the keeper's typed refusal, with keeper Malformed classified as Unreachable.
+-- Read, Tail, held Tail, Replay, ReplayCursor and Routes preserve the keeper's typed refusal.
+-- An owner-feed Malformed is a definite, non-retryable refusal of the request.
+-- A keeper's Malformed on quorum and segment paths counts as unavailable.
 -- Corrupted reports failed integrity checks on evidence, order, reply shape or the expiry floor.
 -- A rootless moved end retains the fenced source genesis so a receiving pool can resume the same history.
 -- The receiving pool creates its live head only from the source end that names that pool and database and whose segment and cut match the successor genesis.
