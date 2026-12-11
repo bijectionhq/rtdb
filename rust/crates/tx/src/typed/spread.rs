@@ -184,8 +184,16 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
                 reach.cells.insert(Cell::Home);
             }
             Mutation::RequireUnique(condition) => place_of(&mut reach.reads, &condition.table, &condition.place),
+            Mutation::ExternalEscrow(movement) => {
+                let table = rtdb_typed::bound::bounds_table().table;
+                let logical = rtdb_typed::bound::BOUND_PLACE;
+                let key = movement.bound.bound_key().parent_key();
+                let place = place_in(keys, &class(&table), logical);
+                reach.places.insert(place);
+                reach.cells.insert(cell_in(keys, &table.table_ref(), place, &key));
+            }
             Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Add(_) | Mutation::Erase(_)
-            | Mutation::RowDeadline(_) | Mutation::Reaction(_) | Mutation::SweepExpired(_) | Mutation::Retract { .. } | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_)
+            | Mutation::RowDeadline(_) | Mutation::Reaction(_) | Mutation::SweepExpired(_) | Mutation::Retract { .. } | Mutation::MoveBounds(_)
             | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::Observe(_) => {}
         }
     }

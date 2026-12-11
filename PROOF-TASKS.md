@@ -3757,3 +3757,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.4, SHARD-v2 §4 X6 and X7, `spec/shard.allium` `XactCoordinatorRecovery`, `verification/rtdb/shells/{xact-ledger,x6-coordinator-read}.json`.
 - mutation-controls: map a read error to an empty stream or read Home's log in place of a remote coordinator's.
 - shell classifications: MOVED — xact-ledger still requires folding the coordinator's Xacts before installing absence, and x6-coordinator-read requires the read to succeed on the selected coordinator. LOST — none.
+
+## R59 external escrow reservation
+
+- Extend the ordered Submit refinement to bind the common point-absence guard, the staged role debit and the installation fit to the same decision.
+- Prove that a guard refusal or a failed installation fit leaves both the debit and the reservation absent, and that recovery checks the exact reserved image and role parent committed by the successful decision.
+- Mount the existing ordered receipt laws on the eventual cross-owner outcome and add missing-reservation, duplicate-debit and stale-tenure mutants.

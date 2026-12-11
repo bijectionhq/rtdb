@@ -971,9 +971,30 @@ impl Submit {
         self.all_ops().position(|op| matches!(op, Mutation::ExternalEscrow(_)))
     }
 
-    pub fn external_escrow(&self) -> Option<&crate::escrow::Movement> {
-        let [Mutation::ExternalEscrow(movement)] = self.ops.as_slice() else { return None };
-        self.alternative.is_none().then_some(movement)
+    pub fn external_escrow(&self) -> Option<crate::escrow::Order<'_>> {
+        use crate::escrow::{Action, Order};
+        use crate::filter::{Column, Compare, Filter, ValidSelect};
+        match (self.ops.as_slice(), self.alternative.as_ref()) {
+            ([Mutation::ExternalEscrow(movement)], None) => Some(Order::Standalone(movement)),
+            ([Mutation::ExternalEscrow(movement), Mutation::Put { table, row }],
+                Some(Alternative { condition: Condition::FitsBound(fit), on_false }))
+                if matches!(movement.request.action, Action::Redeem { .. })
+                    && on_false.is_empty()
+                    && fit.additional_bounds.is_empty()
+                    && &fit.bound.table == table
+                    && fit.bound != movement.bound
+                    && self.guards.iter().any(|guard| matches!(guard, Guard::Absent { predicate }
+                        if &predicate.table == table
+                            && predicate.places.len() == 1 && predicate.places.contains(&row.place)
+                            && predicate.families.is_empty() && predicate.valid == ValidSelect::All
+                            && matches!(&predicate.filter,
+                                Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: crate::model::Value::Id(id) })
+                                    if id == &row.id))) =>
+            {
+                Some(Order::Reservation { movement, table, row, fit })
+            }
+            _ => None,
+        }
     }
 
     /// The ordinal of an operation of either branch that sweeps, which only the writer's sweep carries, alone.

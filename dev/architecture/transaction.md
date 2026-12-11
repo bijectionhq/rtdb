@@ -125,6 +125,11 @@ Reclaim fences the tenure before returning its unspent credit.
 If a native charge needs a reclaim, the judge fences external leases before using their unspent credit.
 Reservations already redeemed remain charged through tenure loss, and their release pays the parent.
 The native `Mutation.escrow_tenure` operation uses the usual ordered Submit receipt.
+A redemption and one reservation put can use the same primary arm under `typed.external-escrow-reservation`.
+The common guard tests the exact reservation address for absence, and the reservation contributes a positive quantity to the independent installation bound tested by `FitsBound`.
+A successful decision includes both the reservation and the debit.
+The empty alternative can record the installation fit denial and its bound maintenance.
+Recovery checks the parent and reservation images against the effects committed by the outcome.
 An issuing principal must clear the declared bound group and name itself as the account issuer.
 The recipient redeems as its authenticated RTDB principal and can release its own reservations after tenure loss.
 The issuer receives the number of unspent units returned in `Applied.escrow`, including on a retained retry.

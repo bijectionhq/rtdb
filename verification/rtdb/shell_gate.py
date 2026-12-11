@@ -15981,6 +15981,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_external_escrow_reservation_orders_and_replays_both_effects(self):
+        for law, original, mutants in (
+            ("external debit is staged after the common point guard and appended only with the successful primary arm",
+             "(Some((write, receipt)), BatchOutcome::Writes { branch: Branch::Primary, writes, .. }) => {",
+             ("(Some((write, receipt)), BatchOutcome::Writes { writes, .. }) => {",)),
+            ("the create-once row spends against its independent installation bound only",
+             "contributes |= key == expected && units > 0;",
+             ("contributes |= key == expected;", "contributes |= units > 0;")),
+            ("replay binds the successful debit to the exact reservation and its committed effect",
+             "|| !escrow_put_matches(table, actual, effects, cut)",
+             ("", "|| !escrow_put_matches(table, &expected, effects, cut)")),
+        ):
+            self.check_rejected_replacements("external-escrow-reservation", law, original, mutants)
+
     def test_escrow_lease_time_never_decides_an_ordering(self):
         # SHARD-v2 R59: the in-memory parent of U is retired; every bound is held in the escrow's rows, whose laws the row test binds.
         shell = "escrow-bounds"

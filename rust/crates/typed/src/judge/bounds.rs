@@ -773,6 +773,28 @@ fn refusal(unread: Unread) -> Refusal {
     }
 }
 
+pub(super) fn require_reservation_fit<V: Predecessor>(
+    view: &AtCommit<'_, V>, movement: &crate::escrow::Movement, fit: &BoundGroup, def: &TableDef, row: &Row,
+) -> Result<(), Refusal> {
+    let invalid = || Refusal::InvalidMutation { mutation: 1 };
+    if def.valid_time || view.stored_row(&def.table, &row.key())?.is_some() {
+        return Err(invalid());
+    }
+    let expected = fit.bound_key();
+    let mut contributes = false;
+    if expected == movement.bound.bound_key() { return Err(invalid()); }
+    for (index, total) in bound::bounded(def) {
+        let key = BoundKey::of(&def.table, index, total, row);
+        let units = quantity(total, row);
+        if key != expected && units != 0 {
+            return Err(invalid());
+        }
+        contributes |= key == expected && units > 0;
+    }
+    if !contributes { return Err(invalid()); }
+    Ok(())
+}
+
 pub(super) fn external<V: Predecessor>(
     view: &AtCommit<'_, V>, principal: [u8; 32], movement: &crate::escrow::Movement,
 ) -> Result<(Write, crate::escrow::Receipt), Refusal> {

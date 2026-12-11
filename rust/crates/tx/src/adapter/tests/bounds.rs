@@ -751,6 +751,75 @@ fn an_external_reclaim_receipt_survives_the_ordered_frame_and_fences_only_unspen
 }
 
 #[test]
+fn external_redemption_and_installation_fit_share_the_create_once_decision() {
+    use rtdb_typed::{
+        escrow::{AccountId, Action, Movement, Receipt, Request},
+        filter::{Column, Compare, Filter, Predicate, ValidSelect},
+        submit::Guard,
+    };
+
+    let role = TableName::new("app", "roles").unwrap();
+    let mut role_def = bounded(10, "");
+    role_def.table = role.clone();
+    let group = |table| BoundGroup { table, index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
+    let role_bound = group(role.clone());
+    let installation = group(seats());
+    let holder = [7; 32];
+    let account = AccountId { issuer: super::PRINCIPAL, account: [6; 32] };
+    let movement = |action| Mutation::ExternalEscrow(Movement {
+        bound: role_bound.clone(), request: Request { account, generation: 1, action },
+    });
+    let setup = |max| {
+        let mut predecessor = view(max, "", &[]);
+        predecessor.definitions.insert(role.clone(), Defined::fresh(role_def.clone()));
+        let BatchOutcome::Writes { writes, .. } = outcome(&predecessor, &submit(vec![movement(Action::Issue { holder, units: 7 })]))
+            else { panic!("issued") };
+        with_parent(&mut predecessor, &role_bound.bound_key(), &moved(&writes).0.unwrap());
+        predecessor
+    };
+    let order = |id: &[u8]| Submit {
+        guards: vec![Guard::Absent { predicate: Predicate {
+            table: seats(), places: BTreeSet::from([b"home".to_vec()]), families: BTreeSet::new(),
+            valid: ValidSelect::All, filter: Some(Filter::Compare {
+                column: Column::Id, op: Compare::Eq, value: Value::Id(id.to_vec()),
+            }),
+        } }],
+        alternative: Some(Alternative {
+            condition: Condition::FitsBound(FitCondition { bound: installation.clone(), additional_bounds: Vec::new() }),
+            on_false: Vec::new(),
+        }),
+        ..submit(vec![movement(Action::Redeem { reservation: [5; 32], units: 2 }), put_seat(id, 1)])
+    };
+    let judge = |view: &View, request: &Submit| {
+        let visibility = DecisionVisibility::unrestricted().with_reader_scope_token(Some(CLEARED));
+        let at = rtdb_value::timestamp::Timestamp(NOW);
+        rtdb_typed::judge::SubmitJudge::judge_at(view, &visibility, holder, request, at,
+            super::super::fingerprint, |_| Ok(at))
+    };
+    let request = order(b"attempt");
+    for (max, expected, booked) in [(1, Branch::Primary, true), (0, Branch::Alternative, false)] {
+        let Resolution::Append(batch) = judge(&setup(max), &request).unwrap() else { panic!("recorded decision") };
+        let frame = crate::adapter::SubmitFrame::from_batch(batch);
+        let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
+        let BatchOutcome::Writes { branch, writes, fit_denials, .. } = frame.outcome() else { panic!("writes") };
+        assert_eq!(*branch, expected);
+        assert_eq!(frame.escrow(), booked.then_some(Receipt::Redeemed { reservation: [5; 32], units: 2 }));
+        assert_eq!(writes.iter().any(|write| matches!(write, Write::Put { table, row } if *table == seats() && row.id == b"attempt")), booked);
+        assert_eq!(writes.iter().any(|write| matches!(write, Write::Put { table, row }
+            if *table == bound::bounds_table().table && row.key() == role_bound.bound_key().parent_key())), booked);
+        assert_eq!(fit_denials.as_slice(), if booked { &[][..] } else { std::slice::from_ref(&installation) });
+    }
+
+    let mut occupied = setup(1);
+    let existing = seat(b"attempt", 1);
+    occupied.rows.insert((seats(), existing.key()), vec![existing]);
+    assert_eq!(judge(&occupied, &request), Err(Refusal::AssertFailed { guard: 0 }));
+    let mut unguarded = request;
+    unguarded.guards.clear();
+    assert_eq!(judge(&occupied, &unguarded), Err(Refusal::InvalidMutation { mutation: 0 }));
+}
+
+#[test]
 fn a_fit_condition_spends_or_records_the_denial_arm_at_the_same_cut() {
     let empty = view(2, "amount", &[]);
     let condition = FitCondition {

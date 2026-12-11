@@ -6,7 +6,7 @@
       ],
       "require": {
         "only the selected arm contributes observation dependencies": "(?s)let\\ selected\\ =\\ match\\ outcome\\ \\{\\s*BatchOutcome::Writes\\ \\{\\ branch,\\ \\.\\.\\ \\}\\ =>\\ \\*branch,\\s*BatchOutcome::Refused\\(cause\\)\\ =>\\ match\\ cause\\.site_and_cause\\(\\)\\.0\\ \\{\\s*Some\\(SubmitSite::Primary\\)\\ =>\\ Branch::Primary,\\s*Some\\(SubmitSite::Alternative\\)\\ =>\\ Branch::Alternative,\\s*_\\ =>\\ return\\ Err\\(Refusal::EvidenceUnavailable\\),\\s*\\},\\s*\\};\\s*let\\ mut\\ observations\\ =\\ submit\\.arm_observations\\(selected\\)\\.peekable\\(\\);\\s*if\\ observations\\.peek\\(\\)\\.is_some\\(\\)\\ \\{\\s*if\\ !judged\\.view\\.arm_observations_loaded\\(selected\\)\\ \\{\\s*return\\ Err\\(Refusal::ArmObservationsUnread\\(selected\\)\\);\\s*\\}\\s*require_guards\\(judged,\\ head,\\ submit\\.observation_offset\\(selected\\),\\ observations\\)\\?;\\s*\\}",
-        "the shared judge requires the selected observations before settling its outcome": "let outcome = judge_arm\\(&judged, submit, branch, writes, ops, identity, &mut reclaims\\)\\?;\\s*require_arm_observations\\(\\&judged,\\ head,\\ submit,\\ \\&outcome\\)\\?;"
+        "the shared judge requires the selected observations before settling its outcome": "let mut outcome = judge_arm\\(&judged, submit, branch, writes, ops, identity, &mut reclaims\\)\\?;\\s*require_arm_observations\\(\\&judged,\\ head,\\ submit,\\ \\&outcome\\)\\?;"
       }
     },
     {

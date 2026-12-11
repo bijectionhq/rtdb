@@ -1075,6 +1075,9 @@ message Mutation {
     SealFenceRange seal_fence_range = 15;
     ConfirmFences confirm_fences = 16;
     LineageStamp lineage_stamp = 17;
+    // With typed.external-escrow-reservation, a redeem followed by a Put can
+    // share one primary arm. Submit a point Absent guard on that row and a
+    // FitsBound condition naming the installation bound with an empty false arm.
     EscrowTenure escrow_tenure = 19;
     SetGlobal set_global = 20;
     // Assert a guard at the ordered predecessor only if this arm is selected.

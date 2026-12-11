@@ -478,14 +478,6 @@ impl BatchIdentity<'_> {
         instant.at_commit(self.time)
     }
 
-    fn term(&self, term: &Term) -> Value {
-        match term {
-            Term::Value(value) => value.clone(),
-            Term::CommitTime { plus_micros } => Value::Timestamp(self.instant(Instant::CommitTime { plus_micros: *plus_micros })),
-            Term::CommitPosition => Value::Int64(i64::try_from(self.position.0).unwrap_or(i64::MAX)),
-        }
-    }
-
     /// The row a put writes, commit terms filled and validated against its table.
     fn row(&self, def: &TableDef, put: &PutRow, mutation: usize) -> Result<Row, Refusal> {
         let invalid = || Refusal::InvalidMutation { mutation };
@@ -497,17 +489,35 @@ impl BatchIdentity<'_> {
         } else {
             return Err(invalid());
         };
-        let row = Row {
-            id: put.id.clone(),
-            place: put.place.clone(),
-            units: put.units.clone(),
-            valid,
-            expires: put.expires.map(|instant| self.instant(instant)),
-            columns: put.columns.iter().map(|(name, term)| (name.clone(), self.term(term))).collect(),
-        };
+        let row = resolve_put(put, self.time, self.position, valid);
         row.conforms(def).map_err(|_| invalid())?;
         Ok(row)
     }
+
+}
+
+fn resolve_put(put: &PutRow, time: Timestamp, position: Version, valid: ValidTime) -> Row {
+    let columns = put.columns.iter().map(|(name, term)| {
+        let value = match term {
+            Term::Value(value) => value.clone(),
+            Term::CommitTime { plus_micros } => Value::Timestamp(Instant::CommitTime { plus_micros: *plus_micros }.at_commit(time)),
+            Term::CommitPosition => Value::Int64(i64::try_from(position.0).unwrap_or(i64::MAX)),
+        };
+        (name.clone(), value)
+    }).collect();
+    Row {
+        id: put.id.clone(),
+        place: put.place.clone(),
+        units: put.units.clone(),
+        valid,
+        expires: put.expires.map(|instant| instant.at_commit(time)),
+        columns,
+    }
+}
+
+/// The exact non-temporal row image of a reservation, including commit-relative terms.
+pub fn escrow_reservation_row(put: &PutRow, time: Timestamp, position: Version) -> Row {
+    resolve_put(put, time, position, ValidTime::ALWAYS)
 }
 
 /// The batch's view of definitions and rows: the predecessor at the commit's time overlaid with the batch's earlier
@@ -1155,13 +1165,13 @@ fn materialize<'v, V: Predecessor>(
                 }
                 emitted.push(Write::SetGlobal { key: key.clone(), value_digest: *value_digest });
             }
-            Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Fence(_) => {}
+            Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Fence(_) | Mutation::ExternalEscrow(_) => {}
             Mutation::RaiseGenerationFloor { .. } => {
                 if *judged.visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted {
                     return Err(Refusal::InvalidMutation { mutation });
                 }
             }
-            Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) =>
+            Mutation::SweepExpired(_) | Mutation::MoveBounds(_) =>
                 return Err(Refusal::InvalidMutation { mutation }),
         }
         for write in emitted {
@@ -1497,17 +1507,7 @@ impl SubmitJudge {
         // Every row the batch's guards, adds, condition and writes read is judged live or expired at its own time.
         let judged = AtCommit { view, visibility, work, time: time.0 };
         let (branch, writes, ops) = selected(&judged, head, submit)?;
-        if let Some(movement) = submit.external_escrow() {
-            let (write, escrow) = bounds::external(&judged, principal, movement)?;
-            return Ok(Resolution::Append(PreparedBatch {
-                predecessor: head, position, time, observed, principal, retry_key: submit.retry_key.clone(),
-                fingerprint, reclaimed_bounds: Vec::new(), escrow: Some(escrow),
-                outcome: BatchOutcome::Writes {
-                    branch, writes: vec![write], adds: Vec::new(), condition_adds: Vec::new(), row_deadlines: Vec::new(),
-                    cancelled: Vec::new(), erasures: Vec::new(), fit_denials: Vec::new(),
-                },
-            }));
-        }
+        let escrow_order = submit.external_escrow();
         // Some mutations order metadata outside the materialized writes and results.
         let may_validate_without_append = |op: &Mutation| match op {
             Mutation::Define(_)
@@ -1532,9 +1532,22 @@ impl SubmitJudge {
             return Ok(Resolution::Validated { head, branch });
         }
         let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
+        if let Some(crate::escrow::Order::Reservation { movement, table, row, fit }) = &escrow_order {
+            let defined = judged.definition(table)?.ok_or_else(|| Refusal::UnknownTable { table: (*table).clone() })?;
+            let row = identity.row(&defined.def, row, 1)?;
+            bounds::require_reservation_fit(&judged, movement, &fit.bound, &defined.def, &row)?;
+        }
+        let movement = escrow_order.map(|order| bounds::external(&judged, principal, order.movement())).transpose()?;
         let mut reclaims = bounds::Reclaims::default();
-        let outcome = judge_arm(&judged, submit, branch, writes, ops, identity, &mut reclaims)?;
+        let mut outcome = judge_arm(&judged, submit, branch, writes, ops, identity, &mut reclaims)?;
         require_arm_observations(&judged, head, submit, &outcome)?;
+        let escrow = match (movement, &mut outcome) {
+            (Some((write, receipt)), BatchOutcome::Writes { branch: Branch::Primary, writes, .. }) => {
+                writes.push(write);
+                Some(receipt)
+            }
+            _ => None,
+        };
         if let BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures, fit_denials, .. } = &outcome
             && ops.iter().all(may_validate_without_append)
             && writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()
@@ -1556,7 +1569,7 @@ impl SubmitJudge {
             fingerprint,
             outcome,
             reclaimed_bounds,
-            escrow: None,
+            escrow,
         }))
     }
 }

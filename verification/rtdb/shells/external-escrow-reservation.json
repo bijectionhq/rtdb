@@ -1,0 +1,22 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/typed/src/judge.rs"],
+      "require": {
+        "external debit is staged after the common point guard and appended only with the successful primary arm": "(?s)selected\\(&judged, head, submit\\)\\?;.*?let movement = escrow_order\\.map\\(\\|order\\| bounds::external\\(&judged, principal, order\\.movement\\(\\)\\)\\)\\.transpose\\(\\)\\?;.*?let mut outcome = judge_arm\\(&judged, submit, branch, writes, ops, identity, &mut reclaims\\)\\?;.*?\\(Some\\(\\(write, receipt\\)\\), BatchOutcome::Writes \\{ branch: Branch::Primary, writes, \\.\\. \\}\\) => \\{\\s*writes\\.push\\(write\\);\\s*Some\\(receipt\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/judge/bounds.rs"],
+      "require": {
+        "the create-once row spends against its independent installation bound only": "(?s)fn require_reservation_fit.*?if def\\.valid_time \\|\\| view\\.stored_row\\(&def\\.table, &row\\.key\\(\\)\\)\\?\\.is_some\\(\\) \\{.*?if expected == movement\\.bound\\.bound_key\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}.*?if key != expected && units != 0 \\{\\s*return Err\\(invalid\\(\\)\\);.*?contributes \\|= key == expected && units > 0;.*?if !contributes \\{ return Err\\(invalid\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "require": {
+        "replay binds the successful debit to the exact reservation and its committed effect": "(?s)if actual_table != table \\|\\| actual != &expected \\|\\| !actual\\.live_at\\(cut\\.system_time\\.0\\)\\s*\\|\\| !escrow_put_matches\\(table, actual, effects, cut\\)"
+      }
+    }
+  ]
+}

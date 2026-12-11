@@ -329,7 +329,11 @@ rule CommitTransaction {
 -- A declared Total that cannot borrow for its ordered charge first fences external leases and tries their unredeemed units.
 -- The cleared group's exact available headroom subtracts redeemed reservations along with native spent amounts.
 -- A transition into Exact seals the parent's external leases along with its native leases.
--- An external tenure operation submits alone through the normal guarded receipt path.
+-- An external tenure operation can submit alone through the normal guarded receipt path.
+-- A redemption followed by a reservation put can share one primary arm with a common point-absence guard and one independent FitsBound group.
+-- The reservation is a new non-temporal row that increases exactly the installation bound, and the alternative has no application mutations.
+-- A failed guard, fenced redemption, or installation fit denial writes neither the reservation nor the external debit.
+-- A successful receipt reopens only with the same redemption, exact reservation image, and conserved bound rows.
 -- Every successful movement returns its durable ordered receipt, including the unspent units a reclaim returned.
 -- Issuance requires the admitted token to clear the bound's scope and the authenticated principal to match its issuer.
 -- A definition cannot delete a bound while it holds external credit or live reservations.

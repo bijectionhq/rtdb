@@ -1826,8 +1826,13 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
     }
     match frame.outcome() {
         BatchOutcome::Writes { branch, writes, adds: added, condition_adds, row_deadlines, cancelled, erasures, fit_denials } => {
+            let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
             match (submit.external_escrow(), frame.escrow()) {
-                (Some(movement), Some(result)) if escrow_matches(movement, result, writes, receipt.system_time, principal) => {}
+                (Some(order), Some(result)) if *branch == adapter::Branch::Primary
+                    && escrow_matches(order, result, writes, &tx.effects, cut, principal) => {}
+                (Some(rtdb_typed::escrow::Order::Reservation { fit, .. }), None)
+                    if *branch == adapter::Branch::Alternative && fit_denials.as_slice() == std::slice::from_ref(&fit.bound)
+                        && writes.iter().all(|write| fit_write(write, &fit.bound.bound_key())) => {}
                 (None, None) if submit.names_external_escrow().is_none() => {}
                 _ => return Err(invalid_record()),
             }
@@ -2131,25 +2136,69 @@ fn check_binding_writes(ops: &[adapter::Mutation], writes: &[adapter::Write], ef
 }
 
 fn escrow_matches(
-    movement: &rtdb_typed::escrow::Movement, result: rtdb_typed::escrow::Receipt,
-    writes: &[adapter::Write], time: Timestamp, principal: &[u8; 32],
+    order: rtdb_typed::escrow::Order<'_>, result: rtdb_typed::escrow::Receipt,
+    writes: &[adapter::Write], effects: &[Effect], cut: Cut, principal: &[u8; 32],
 ) -> bool {
-    use rtdb_typed::{bound, escrow::{Action, Receipt}};
-    let [adapter::Write::Put { table, row }] = writes else { return false };
+    use rtdb_typed::{bound, escrow::{Action, Order, Receipt}};
+    let movement = order.movement();
+    let Some((adapter::Write::Put { table, row }, other)) = writes.split_last() else { return false };
     let key = movement.bound.bound_key();
     if *table != bound::bounds_table().table || row.key() != key.parent_key()
+        || bound::read_parent_key(row).as_ref() != Some(&key)
         || bound::read_parent(row).is_none_or(|parent| !parent.accounts().conserved())
+        || !escrow_put_matches(table, row, effects, cut)
     {
         return false;
+    }
+    match order {
+        Order::Standalone(_) if !other.is_empty() => return false,
+        Order::Standalone(_) => {}
+        Order::Reservation { table, row, fit, .. } => {
+            let Some((adapter::Write::Put { table: actual_table, row: actual }, fit_writes)) = other.split_first() else {
+                return false;
+            };
+            let expected = rtdb_typed::judge::escrow_reservation_row(row, cut.system_time, cut.basis.version());
+            if actual_table != table || actual != &expected || !actual.live_at(cut.system_time.0)
+                || !escrow_put_matches(table, actual, effects, cut)
+                || !fit_writes.iter().all(|write| fit_write(write, &fit.bound.bound_key()))
+            {
+                return false;
+            }
+        }
     }
     let issuer = *principal == movement.request.account.issuer;
     match (movement.request.action, result) {
         (Action::Issue { units, .. }, Receipt::Issued { units: issued, expires }) =>
-            issuer && units == issued && expires == time.0.saturating_add(rtdb_budget::escrow::bound::LEASE_MICROS),
+            issuer && units == issued && expires == cut.system_time.0.saturating_add(rtdb_budget::escrow::bound::LEASE_MICROS),
         (Action::Redeem { reservation, units }, Receipt::Redeemed { reservation: redeemed, units: charged }) =>
             reservation == redeemed && units == charged,
         (Action::Reclaim, Receipt::Reclaimed { .. }) => issuer,
         (Action::Release { reservation }, Receipt::Released { reservation: released, .. }) => reservation == released,
+        _ => false,
+    }
+}
+
+fn escrow_put_matches(table: &typed::TableName, row: &typed::Row, effects: &[Effect], cut: Cut) -> bool {
+    let Ok(mut expected) = cells::cells(row) else { return false };
+    expected.insert("_id".to_owned(), entity_id(&row.key()).as_value());
+    expected.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
+    let table = table.table_ref();
+    effects.iter().any(|effect| matches!(effect, Effect::Put { table: target, valid, cells }
+        if *target == table && valid.lower() == cut.system_time && valid.upper() == Timestamp::MAX && *cells == expected))
+}
+
+fn fit_write(write: &adapter::Write, fit: &rtdb_typed::bound::BoundKey) -> bool {
+    use rtdb_typed::bound;
+    match write {
+        adapter::Write::Put { table, row } if *table == bound::bounds_table().table =>
+            row.key() == fit.parent_key() && bound::read_parent_key(row).as_ref() == Some(fit)
+                && bound::read_parent(row).is_some_and(|parent| parent.accounts().conserved()),
+        adapter::Write::Put { table, row } if *table == bound::bound_blocks_table().table =>
+            bound::block_bound(row) == Some(fit.id()) && bound::block_owner(row).is_some_and(|owner| row.key() == fit.block_key(owner))
+                && bound::read_block(row).is_some(),
+        adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::FromCommit }
+            if *table == bound::bound_blocks_table().table =>
+            bound::block_owner_of_key(key).is_some_and(|owner| *key == fit.block_key(owner)),
         _ => false,
     }
 }
