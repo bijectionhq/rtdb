@@ -400,7 +400,15 @@ impl RecordedAnswer {
         })
     }
 
-    /// An indexed PlaceSet is committed-only. Its captured ranges suffice for change detection without replaying the answer.
+    /// An authenticated recipe can register the dependency of a committed answer for live matching.
+    pub fn into_live_witness(self, erasures: Digest) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
+        if self.erasures != erasures || !self.query.staged.is_empty() {
+            return Err(AnswerReadToken::invalid());
+        }
+        Ok(self.witness)
+    }
+
+    /// An indexed PlaceSet can register its committed ranges directly from its handle.
     pub fn open_held_membership_witness(
         position: u64, body: &[u8], erasures: Digest,
     ) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {

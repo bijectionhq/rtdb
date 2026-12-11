@@ -221,6 +221,8 @@ entity TypedRead {
     -- The row-backed evaluator and its dependency exclude a row from an unadmitted destination even when another query in the batch read that row.
     -- A positioned Changes interest judges the same membership dependency at the witnessed owner cut independently of its row event position.
     -- A Changes interest may present the held answer of a committed indexed PlaceSet read.
+    -- A Changes interest may also present a committed answer's handle with its authenticated recipe.
+    -- The recipe must match the held answer and the registration must charge the opened dependency without encoding an inline witness.
     -- Registration authenticates the handle and current erasure evidence, charges the retained ranges to the feed, and admits the dependency under the interest's own scope.
     -- This interest invalidates on the same membership version line as an inline witness and can conservatively invalidate on a candidate range change.
     -- A lapsed or erased held answer refuses registration as InvalidReadWitness.

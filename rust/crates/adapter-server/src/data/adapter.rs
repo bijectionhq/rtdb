@@ -781,14 +781,15 @@ impl ChangeFeedPort for FeedPort {
     }
 
     async fn admit_held_witness(
-        &self, authority: &proto::InterestAuthority, sealed: &[u8], charge: &mut rtdb_budget::memory::MemoryReservation,
+        &self, authority: &proto::InterestAuthority, sealed: &[u8], recipe: Option<&[u8]>,
+        charge: &mut rtdb_budget::memory::MemoryReservation,
     ) -> Outcome<(Admission<ReadCall>, WitnessEvidence<WitnessSelection, SummaryWitness>)> {
         let admission = self.admit_authority(authority).await?;
         let attachment = self.opened.attachment();
         let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
         let now = Timestamp(self.opened.wall.now().as_micros());
         let witness = attachment.read_tokens().open_held_answer_witness(
-            sealed, head.incarnation(), head.erasure_fingerprint(), &admission.scope, charge,
+            sealed, recipe, head.incarnation(), head.erasure_fingerprint(), &admission.scope, charge,
         ).await.map_err(|error| {
             if error.code == rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED {
                 crate::protocol::verbs::change_feed_bytes_refusal()
@@ -1601,6 +1602,7 @@ mod tests {
             let home_seal = seal(0);
             let sealed = seal(1);
             let held_answer = page.answers[1].recorded_answer.clone();
+            let recipe = &page.answers[1].answer_recipe;
             let before = page.cut.unwrap().position;
             let port = feed(&writer).await;
             let (admission, witness) = port.admit_witness(&proto::InterestAuthority::default(), &sealed).await.unwrap();
@@ -1610,13 +1612,18 @@ mod tests {
             interests.register_target(9, Target::Witnessed(witness), admission, None).unwrap();
             let mut charge = cell.memory.try_reserve(0).unwrap();
             let (admission, witness) = port.admit_held_witness(
-                &proto::InterestAuthority::default(), &held_answer, Arc::get_mut(&mut charge).unwrap(),
+                &proto::InterestAuthority::default(), &held_answer, Some(recipe), Arc::get_mut(&mut charge).unwrap(),
             ).await.unwrap();
             assert!(charge.bytes() > held_answer.len());
             interests.register_target(11, Target::Witnessed(witness), admission, Some(charge)).unwrap();
+            let mut mismatch = cell.memory.try_reserve(0).unwrap();
+            assert!(matches!(port.admit_held_witness(
+                &proto::InterestAuthority::default(), &held_answer, Some(&page.answers[0].answer_recipe),
+                Arc::get_mut(&mut mismatch).unwrap(),
+            ).await, Err(Reason::InvalidReadWitness(_))));
             let mut exhausted = rtdb_budget::memory::MemoryBudget::new(0).try_reserve(0).unwrap();
             assert_eq!(port.admit_held_witness(
-                &proto::InterestAuthority::default(), &held_answer, Arc::get_mut(&mut exhausted).unwrap(),
+                &proto::InterestAuthority::default(), &held_answer, Some(recipe), Arc::get_mut(&mut exhausted).unwrap(),
             ).await.err().unwrap(), crate::protocol::verbs::change_feed_bytes_refusal());
             let grant = typed::Mutation::Put {
                 table: registry,
@@ -1649,7 +1656,7 @@ mod tests {
             assert!(matches!(guarded.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
             rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(cell.store()), DATABASE).purge().await.unwrap();
             assert!(matches!(port.admit_held_witness(
-                &proto::InterestAuthority::default(), &held_answer, Arc::get_mut(&mut exhausted).unwrap(),
+                &proto::InterestAuthority::default(), &held_answer, Some(recipe), Arc::get_mut(&mut exhausted).unwrap(),
             ).await, Err(Reason::InvalidReadWitness(_))));
         }
 

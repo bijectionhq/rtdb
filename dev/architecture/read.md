@@ -219,6 +219,8 @@ The same principal can reopen the enrollment at its acknowledged commit before e
 The witness cut must be retained at registration and for each evaluation.
 Renewal rechecks the held witness context against the fresh authority.
 `Interest.held_answer` accepts `Answer.recorded_answer` from a committed indexed PlaceSet read under `typed.held-answer-interest`.
+`Interest.held_answer_with_recipe` accepts a committed answer's handle and matching `Answer.answer_recipe` under `typed.held-answer-interest-recipe`.
+Registration authenticates the recipe against the held answer and opens the retained dependency directly under the feed memory budget.
 The adapter authenticates and redeems the handle under the interest's scope and the current erase certificate, and charges the decoded dependency to the feed's memory.
 The interest follows the captured ranges and may conservatively invalidate when a candidate changes.
 The membership witness advances independently of the row cursor, including while a row event page is partially consumed.

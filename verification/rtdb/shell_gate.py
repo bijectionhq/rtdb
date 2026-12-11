@@ -17605,12 +17605,16 @@ class ShellTests(unittest.TestCase):
              "charge.grow_to(charge.bytes().saturating_add(body.len().saturating_mul(4)))?;", ""),
             ("a held membership interest authenticates and charges the redeemed dependency before decoding under its scope",
              "let body = self.answers.redeem(handle).await?;", "let body = address;"),
+            ("a recipe-backed interest authenticates the recipe and opens the retained answer",
+             "tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), recipe).await?", "recipe"),
+            ("the recipe-backed wire arm carries both tokens to the same charged interest admission",
+             "&authority, &answer.handle, Some(&answer.answer_recipe), reservation,", "&authority, &answer.handle, None, reservation,"),
             ("the held interest dependency matches the presented cut and admitted erase fingerprint and carries indexed membership",
              "|| held.erasures != erasures", ""),
             ("the held interest dependency matches the presented cut and admitted erase fingerprint and carries indexed membership",
              "|| held.witness.footprint().memberships().next().is_none()", ""),
             ("a held answer enters the same positioned Changes witness index under its own authority",
-             "port.admit_held_witness(&authority, sealed, reservation).await?", "port.admit_witness(&authority, sealed).await?"),
+             "port.admit_held_witness(&authority, sealed, None, reservation).await?", "port.admit_witness(&authority, sealed).await?"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 

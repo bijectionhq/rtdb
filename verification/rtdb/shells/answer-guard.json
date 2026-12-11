@@ -100,7 +100,8 @@
     {
       "paths": ["rust/crates/database/src/read_tokens.rs"],
       "require": {
-        "a held membership interest authenticates and charges the redeemed dependency before decoding under its scope": "(?s)pub async fn open_held_answer_witness.*?open_read_token::<AnswerReadToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;\\s*let handle = AnswerHandle::from_bytes\\(&address\\)\\?;\\s*let body = self\\.answers\\.redeem\\(handle\\)\\.await\\?;\\s*charge\\.grow_to\\(charge\\.bytes\\(\\)\\.saturating_add\\(body\\.len\\(\\)\\.saturating_mul\\(4\\)\\)\\)\\?;\\s*let witness = RecordedAnswer::open_held_membership_witness\\(handle\\.position, &body, erasures\\)\\?;\\s*witness\\.check_context\\(\\*self\\.database_id\\.as_bytes\\(\\), incarnation, scope\\)\\?;"
+        "a held membership interest authenticates and charges the redeemed dependency before decoding under its scope": "(?s)pub async fn open_held_answer_witness.*?open_read_token::<AnswerReadToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;\\s*let handle = AnswerHandle::from_bytes\\(&address\\)\\?;\\s*let body = self\\.answers\\.redeem\\(handle\\)\\.await\\?;\\s*charge\\.grow_to\\(charge\\.bytes\\(\\)\\.saturating_add\\(body\\.len\\(\\)\\.saturating_mul\\(4\\)\\)\\)\\?;\\s*let witness = match recipe \\{.*?None => RecordedAnswer::open_held_membership_witness\\(handle\\.position, &body, erasures\\)\\?,\\s*\\};\\s*witness\\.check_context\\(\\*self\\.database_id\\.as_bytes\\(\\), incarnation, scope\\)\\?;",
+        "a recipe-backed interest authenticates the recipe and opens the retained answer": "(?s)Some\\(recipe\\) => \\{\\s*let recipe = tokens::open_read_token::<AnswerRecipeToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), recipe\\)\\.await\\?;.*?RecordedAnswer::open_held\\(body_handle, &body, &recipe\\)\\?\\.into_live_witness\\(erasures\\)\\?"
       }
     },
     {
@@ -112,7 +113,8 @@
     {
       "paths": ["rust/crates/adapter-server/src/protocol/verbs.rs"],
       "require": {
-        "a held answer enters the same positioned Changes witness index under its own authority": "(?s)proto::interest::Target::HeldAnswer\\(sealed\\) => \\{\\s*let reservation = Arc::get_mut\\(&mut charge\\).*?let \\(admission, witness\\) = port\\.admit_held_witness\\(&authority, sealed, reservation\\)\\.await\\?;\\s*\\(Target::Witnessed\\(witness\\), admission\\).*?interests\\.register_target\\(interest\\.id, target, admission, Some\\(charge\\)\\)"
+        "a held answer enters the same positioned Changes witness index under its own authority": "(?s)proto::interest::Target::HeldAnswer\\(sealed\\) => \\{\\s*let \\(admission, witness\\) = port\\.admit_held_witness\\(&authority, sealed, None, reservation\\)\\.await\\?;\\s*\\(Target::Witnessed\\(witness\\), admission\\).*?interests\\.register_target\\(interest\\.id, target, admission, Some\\(charge\\)\\)",
+        "the recipe-backed wire arm carries both tokens to the same charged interest admission": "(?s)proto::interest::Target::HeldAnswerWithRecipe\\(answer\\) => \\{\\s*let \\(admission, witness\\) = port\\.admit_held_witness\\(\\s*&authority, &answer\\.handle, Some\\(&answer\\.answer_recipe\\), reservation,\\s*\\)\\.await\\?;\\s*\\(Target::Witnessed\\(witness\\), admission\\).*?interests\\.register_target\\(interest\\.id, target, admission, Some\\(charge\\)\\)"
       }
     },
     {

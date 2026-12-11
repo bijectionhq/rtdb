@@ -1717,6 +1717,13 @@ message Selection {
 // One target under an id the client chooses, distinct among the feed's live
 // interests. SealedChanges accepts selection targets.
 message Interest {
+  message HeldAnswerWithRecipe {
+    // The opaque Answer.recorded_answer.
+    bytes handle = 1;
+    // The matching opaque Answer.answer_recipe.
+    bytes answer_recipe = 2;
+  }
+
   uint64 id = 1;
   oneof target {
     Selection selection = 2;
@@ -1726,6 +1733,9 @@ message Interest {
     // The opaque Answer.recorded_answer of a committed indexed PlaceSet read.
     // Redeemed under InterestAuthority as a witnessed dependency at its retained cut.
     bytes held_answer = 4;
+    // A held answer of a committed read, including reads with dependencies too
+    // large to carry in a ReadFootprint.derived.
+    HeldAnswerWithRecipe held_answer_with_recipe = 5;
   }
 }
 

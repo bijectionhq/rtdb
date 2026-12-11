@@ -316,7 +316,8 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     ) -> Outcome<(Admission<Self::Authority>, rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>)>;
 
     async fn admit_held_witness(
-        &self, authority: &proto::InterestAuthority, sealed: &[u8], charge: &mut rtdb_budget::memory::MemoryReservation,
+        &self, authority: &proto::InterestAuthority, sealed: &[u8], recipe: Option<&[u8]>,
+        charge: &mut rtdb_budget::memory::MemoryReservation,
     ) -> Outcome<(Admission<Self::Authority>, rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>)>;
 
     async fn renew_witness(
@@ -737,6 +738,7 @@ async fn register<P: ChangeFeedPort>(
     }
     let authority = interest_authority(registration.authority.as_ref())?;
     let mut charge = memory.try_reserve(4 * (INTEREST_OVERHEAD + registration.encoded_len())).ok_or_else(change_feed_bytes_refusal)?;
+    let reservation = Arc::get_mut(&mut charge).expect("the registration owns its new reservation");
     let (target, admission) = match interest.target.as_ref().ok_or_else(invalid)? {
         proto::interest::Target::Selection(_) => {
             let selection = fields::interest(interest).and_then(typed_wire::selection).map_err(|_| invalid())?;
@@ -748,8 +750,13 @@ async fn register<P: ChangeFeedPort>(
             (Target::Witnessed(witness), admission)
         }
         proto::interest::Target::HeldAnswer(sealed) => {
-            let reservation = Arc::get_mut(&mut charge).expect("the registration owns its new reservation");
-            let (admission, witness) = port.admit_held_witness(&authority, sealed, reservation).await?;
+            let (admission, witness) = port.admit_held_witness(&authority, sealed, None, reservation).await?;
+            (Target::Witnessed(witness), admission)
+        }
+        proto::interest::Target::HeldAnswerWithRecipe(answer) => {
+            let (admission, witness) = port.admit_held_witness(
+                &authority, &answer.handle, Some(&answer.answer_recipe), reservation,
+            ).await?;
             (Target::Witnessed(witness), admission)
         }
     };

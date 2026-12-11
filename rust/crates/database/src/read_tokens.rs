@@ -77,14 +77,21 @@ impl ReadTokens {
     }
 
     pub async fn open_held_answer_witness(
-        &self, token: &[u8], incarnation: u64, erasures: [u8; 32], scope: &ReaderScope,
+        &self, token: &[u8], recipe: Option<&[u8]>, incarnation: u64, erasures: [u8; 32], scope: &ReaderScope,
         charge: &mut rtdb_budget::memory::MemoryReservation,
     ) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
         let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), token).await?;
         let handle = AnswerHandle::from_bytes(&address)?;
         let body = self.answers.redeem(handle).await?;
         charge.grow_to(charge.bytes().saturating_add(body.len().saturating_mul(4)))?;
-        let witness = RecordedAnswer::open_held_membership_witness(handle.position, &body, erasures)?;
+        let witness = match recipe {
+            Some(recipe) => {
+                let recipe = tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), recipe).await?;
+                let body_handle = AnswerHandle::from_body(handle.position, &body);
+                RecordedAnswer::open_held(body_handle, &body, &recipe)?.into_live_witness(erasures)?
+            }
+            None => RecordedAnswer::open_held_membership_witness(handle.position, &body, erasures)?,
+        };
         witness.check_context(*self.database_id.as_bytes(), incarnation, scope)?;
         Ok(witness)
     }

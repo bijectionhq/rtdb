@@ -1575,6 +1575,9 @@ mod tests {
         let handle = TokenSealer::new(db.id).open::<AnswerReadToken>(0, &db.key, &broad.sealed).unwrap();
         assert_eq!(handle.len(), AnswerHandle::WIDTH);
         assert!(db.answers.lock().unwrap()[&AnswerHandle::from_bytes(&handle).unwrap()].len() > 16 * 1024);
+        let live = db.open_recorded_answer(&broad.sealed, &broad.recipe).unwrap();
+        let erasures = live.erasure_fingerprint();
+        assert_eq!(live.into_live_witness(erasures).unwrap().selection().places.len(), 2048);
 
         let submit = |db: &mut MemoryDatabase, retry, observation: AnswerObservation| {
             let request = Submit {
