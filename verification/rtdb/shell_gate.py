@@ -19270,6 +19270,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("tenure-fences", law, operation, ("",))
 
+    def test_tenure_fence_approval_records_the_counter_before_the_read(self):
+        law = "a fence approval records the drain counter before its register read and checks it after (R84 S1)"
+        original = ("let drain_count = self.begin_fence_read(namespace)?;\n"
+                    "        let current_lineage = registers.current_lineage(&cell, namespace).await?;")
+        self.check_rejected_replacements(
+            "tenure-fences", law, original, ("\n        ".join(reversed(original.splitlines())),),
+        )
+        self.check_rejected_replacements(
+            "tenure-fences", law,
+            "registers.current_lineage(&cell, namespace).await?;\n        self.require_fence_drain_count(namespace, drain_count)?;",
+            ("registers.current_lineage(&cell, namespace).await?;",),
+        )
+
     def test_tenure_fence_birth_and_move_keep_directory_custody(self):
         self.check_rejected_replacements(
             "tenure-fences", "a fence birth enrolls before the cold head is published (R84 F5)",

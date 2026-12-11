@@ -16,6 +16,7 @@ use rtdb_typed::{
 };
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use tokio_util::task::AbortOnDropHandle;
+use uuid::Uuid;
 
 /// Conditional cell registers used by the home while making an ordered decision.
 #[async_trait::async_trait]
@@ -29,15 +30,95 @@ pub trait FenceRegisters: Send + Sync {
 
 type EnrollmentMap = BTreeMap<(FenceNamespace, DatabaseId), FenceIssuer>;
 
+#[derive(Default)]
+struct OpenEnrollments {
+    tags: EnrollmentMap,
+    counts: BTreeMap<FenceNamespace, u64>,
+}
+
 /// Passive admission for a single-writer open. All keys are for this open's database and incarnation.
 #[derive(Default)]
 pub(super) struct FenceOpen {
     incarnation: Option<FenceIncarnation>,
-    enrolled: Arc<Mutex<EnrollmentMap>>,
-    _task: Option<AbortOnDropHandle<()>>,
+    enrolled: Arc<Mutex<OpenEnrollments>>,
+    tasks: BTreeMap<FenceNamespace, AbortOnDropHandle<()>>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct FenceDrain {
+    count: u64,
+    rebuild: Option<Uuid>,
+    completed: Option<Uuid>,
 }
 
 impl super::WriterCore {
+    /// The counter must still match when an approval from the cell store reaches the ordered append.
+    pub fn fence_drain_count(&self, namespace: FenceNamespace) -> u64 {
+        self.seat.fence_drains.get(&namespace).map_or(0, |drain| drain.count)
+    }
+
+    fn begin_fence_read(&self, namespace: FenceNamespace) -> Result<u64> {
+        if self.seat.fence_drains.get(&namespace).is_some_and(|drain| drain.rebuild.is_some()) {
+            return Err(register_rebuilt());
+        }
+        Ok(self.fence_drain_count(namespace))
+    }
+
+    pub fn require_fence_drain_count(&self, namespace: FenceNamespace, read_count: u64) -> Result<()> {
+        if self.begin_fence_read(namespace)? != read_count {
+            return Err(register_rebuilt());
+        }
+        Ok(())
+    }
+
+    pub(super) async fn drain_fence_lineage(&mut self, namespace: FenceNamespace, rebuild: Uuid) -> Result<logkeeper_contract::Lsn> {
+        if !self.is_sharded() {
+            self.authority()?;
+        }
+        let drain = self.seat.fence_drains.entry(namespace).or_default();
+        if drain.rebuild.is_some_and(|active| active != rebuild) {
+            return Err(register_rebuilt());
+        }
+        if drain.rebuild.is_none() && drain.completed != Some(rebuild) {
+            drain.count = drain.count.checked_add(1).ok_or_else(register_rebuilt)?;
+            drain.rebuild = Some(rebuild);
+            self.seat.fence_open.tasks.remove(&namespace);
+            let mut ready = self.seat.fence_open.enrolled.lock().expect("fence enrollment lock");
+            ready.counts.insert(namespace, drain.count);
+            ready.tags.retain(|(ns, _), _| *ns != namespace);
+        }
+        if self.is_sharded() {
+            return self.plane().drain_fence_lineage(self, namespace, rebuild).await;
+        }
+        Ok(self.state().head)
+    }
+
+    pub(super) async fn resume_fence_lineage(&mut self, namespace: FenceNamespace, rebuild: Uuid) -> Result<()> {
+        let Some(drain) = self.seat.fence_drains.get(&namespace) else { return Ok(()) };
+        if drain.completed == Some(rebuild) {
+            return Ok(());
+        }
+        if drain.rebuild != Some(rebuild) {
+            return Err(register_rebuilt());
+        }
+        self.seat.fence_drains.get_mut(&namespace).expect("an active drain").rebuild = None;
+        if self.is_sharded() {
+            if let Err(error) = self.plane().resume_fence_lineage(self, namespace, rebuild).await {
+                self.seat.fence_drains.get_mut(&namespace).expect("resume retains its drain").rebuild = Some(rebuild);
+                return Err(error);
+            }
+        }
+        let drain = self.seat.fence_drains.get_mut(&namespace).expect("resume retains its drain");
+        drain.completed = Some(rebuild);
+        if !self.is_sharded() {
+            let meta = Arc::clone(&self.durable_transactions().head().meta);
+            if let Some(ledgers) = enrollment_namespaces(&meta).remove(&namespace) {
+                self.start_fence_open_namespace(meta.fence_incarnation(), namespace, ledgers);
+            }
+        }
+        Ok(())
+    }
+
     pub async fn cold_fence_floors(&self, image: &rtdb_fold_persisted::placed_roots::ColdRoot) -> Result<FenceRegister> {
         let opened = rtdb_tx::replay::Committed::from_cold(
             self.options.database, &self.catalogs, self.options.adapter_receipt_retention, image,
@@ -56,7 +137,10 @@ impl super::WriterCore {
             let registers = self.options.fence_registers.as_ref().ok_or_else(registers_unavailable)?;
             let cell = Cell::new(seat.log.scope().cell.as_str());
             for (namespace, ledgers) in namespaces {
-                for (ledger, issuer) in enroll_open_namespace(&**registers, &cell, namespace, incarnation.database, &ledgers).await? {
+                let count = self.begin_fence_read(namespace)?;
+                let enrolled = enroll_open_namespace(&**registers, &cell, namespace, incarnation.database, &ledgers).await?;
+                self.require_fence_drain_count(namespace, count)?;
+                for (ledger, issuer) in enrolled {
                     tags.insert((namespace, ledger), issuer);
                 }
             }
@@ -67,40 +151,37 @@ impl super::WriterCore {
     pub(super) fn start_fence_open(&mut self) {
         let head = &self.durable_transactions().head().meta;
         let incarnation = head.fence_incarnation();
-        let mut open = FenceOpen { incarnation: Some(incarnation), ..FenceOpen::default() };
         let namespaces = enrollment_namespaces(head);
-        if !namespaces.is_empty()
-            && let Some(registers) = self.options.fence_registers.clone()
-            && let Some(seat) = self.db_log.seat()
-        {
-            let ready = Arc::clone(&open.enrolled);
-            let cell = Cell::new(seat.log.scope().cell.as_str());
-            let monotonic = self.monotonic();
-            open._task = Some(AbortOnDropHandle::new(tokio::spawn(async move {
-                let enrollments = namespaces.into_iter().map(|(namespace, ledgers)| {
-                    let (registers, ready, cell, monotonic) =
-                        (Arc::clone(&registers), Arc::clone(&ready), cell.clone(), Arc::clone(&monotonic));
-                    async move {
-                        loop {
-                            let enrolled = enroll_open_namespace(&*registers, &cell, namespace, incarnation.database, &ledgers)
-                                .await;
-                            match enrolled {
-                                Ok(enrolled) => {
-                                    for (ledger, issuer) in enrolled {
-                                        admit_open(&ready, namespace, ledger, issuer);
-                                    }
-                                    break;
-                                }
-                                Err(error) if error.retry() == rtdb_value::error::Retry::Never => break,
-                                Err(_) => monotonic.sleep(Duration::from_secs(1)).await,
-                            }
-                        }
-                    }
-                });
-                futures::future::join_all(enrollments).await;
-            })));
+        self.seat.fence_open = FenceOpen { incarnation: Some(incarnation), ..FenceOpen::default() };
+        for (namespace, ledgers) in namespaces {
+            self.start_fence_open_namespace(incarnation, namespace, ledgers);
         }
-        self.seat.fence_open = open;
+    }
+
+    fn start_fence_open_namespace(
+        &mut self, incarnation: FenceIncarnation, namespace: FenceNamespace, ledgers: Vec<(DatabaseId, Option<FenceIssuer>)>,
+    ) {
+        let (Some(registers), Some(seat)) = (self.options.fence_registers.clone(), self.db_log.seat()) else { return };
+        let Ok(count) = self.begin_fence_read(namespace) else { return };
+        let ready = Arc::clone(&self.seat.fence_open.enrolled);
+        ready.lock().expect("fence enrollment lock").counts.insert(namespace, count);
+        let cell = Cell::new(seat.log.scope().cell.as_str());
+        let monotonic = self.monotonic();
+        let task = tokio::spawn(async move {
+            loop {
+                match enroll_open_namespace(&*registers, &cell, namespace, incarnation.database, &ledgers).await {
+                    Ok(enrolled) => {
+                        for (ledger, issuer) in enrolled {
+                            admit_open(&ready, namespace, ledger, issuer, count);
+                        }
+                        return;
+                    }
+                    Err(error) if error.retry() == rtdb_value::error::Retry::Never => return,
+                    Err(_) => monotonic.sleep(Duration::from_secs(1)).await,
+                }
+            }
+        });
+        self.seat.fence_open.tasks.insert(namespace, AbortOnDropHandle::new(task));
     }
 
     pub(super) fn with_local_fence_gate(&self, request: GuardedWrite, head: &DbHead) -> Result<GuardedWrite> {
@@ -111,7 +192,8 @@ impl super::WriterCore {
         let ready = open.enrolled.lock().expect("fence enrollment lock");
         let pending = premises.claims.iter().map(|claim| claim.fence).find(|fence| {
             open.incarnation != Some(incarnation)
-                || !ready.get(&(fence.namespace, fence.key.lineage.ledger))
+                || self.begin_fence_read(fence.namespace).is_err()
+                || !ready.tags.get(&(fence.namespace, fence.key.lineage.ledger))
                     .is_some_and(|held| held.lineage == fence.key.lineage)
         });
         request.with_fence_gate(FenceGate { incarnation, enrolled: pending.is_none(), pending })
@@ -138,7 +220,7 @@ impl super::WriterCore {
             let issued = op.issuer()?;
             let known = head.fence_floors().enrollment(namespace, ledger);
             let checked_open = self.seat.fence_open.enrolled.lock().expect("fence enrollment lock")
-                .contains_key(&(namespace, ledger));
+                .tags.contains_key(&(namespace, ledger));
             (known.is_none_or(|tag| tag.store_epoch != issued.store_epoch)
                 || !checked_open).then_some(ledger)
         }).collect();
@@ -146,7 +228,9 @@ impl super::WriterCore {
         for &ledger in &enrolled {
             registers.enroll(&cell, namespace, ledger, database).await?;
         }
+        let drain_count = self.begin_fence_read(namespace)?;
         let current_lineage = registers.current_lineage(&cell, namespace).await?;
+        self.require_fence_drain_count(namespace, drain_count)?;
 
         if operations.iter().any(|op| matches!(op, FenceWrite::Stamp { stamp, ledger: true } if
             stamp == &current_lineage && stamp.issuer().lineage.ledger == database))
@@ -158,11 +242,13 @@ impl super::WriterCore {
             for operation in operations {
                 let ledger = operation.ledger();
                 if current_lineage.admit(operation, enrolled.contains(&ledger)).is_ok() {
-                    admit_open(&self.seat.fence_open.enrolled, namespace, ledger, current_lineage.issuer());
+                    admit_open(&self.seat.fence_open.enrolled, namespace, ledger, current_lineage.issuer(), drain_count);
                 }
             }
         }
-        request.with_fence_admission(FenceAdmission { incarnation, namespace, enrolled, current_lineage })
+        self.require_fence_drain_count(namespace, drain_count)?;
+        request.with_fence_admission(FenceAdmission { incarnation, namespace, enrolled, current_lineage })?
+            .with_fence_read_count(drain_count)
     }
 }
 
@@ -174,9 +260,12 @@ fn enrollment_namespaces(head: &DbHead) -> BTreeMap<FenceNamespace, Vec<(Databas
     namespaces
 }
 
-fn admit_open(ready: &Mutex<EnrollmentMap>, namespace: FenceNamespace, ledger: DatabaseId, issuer: FenceIssuer) {
+fn admit_open(ready: &Mutex<OpenEnrollments>, namespace: FenceNamespace, ledger: DatabaseId, issuer: FenceIssuer, read_count: u64) {
     let mut held = ready.lock().expect("fence enrollment lock");
-    let tag = held.entry((namespace, ledger)).or_insert(issuer);
+    if held.counts.get(&namespace).copied().unwrap_or_default() != read_count {
+        return;
+    }
+    let tag = held.tags.entry((namespace, ledger)).or_insert(issuer);
     if issuer.edition() > tag.edition() {
         *tag = issuer;
     }
@@ -200,4 +289,8 @@ fn registers_unavailable() -> Anomaly {
         rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE,
         "The cell fence registers are unavailable",
     )
+}
+
+fn register_rebuilt() -> Anomaly {
+    Anomaly::from_code(rtdb_typed::errors::FENCE_REGISTER_REBUILT, "Fence lineage admission is drained for a cell rebuild")
 }

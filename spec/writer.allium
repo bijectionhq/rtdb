@@ -7,6 +7,9 @@
 -- A fence claim refused for pending open enrollment leaves no retry receipt.
 -- A sharded home records current-open enrollment as a gating global shared with each owner.
 -- At the ordered predecessor that record can advance the edition of an existing lineage tag without changing its lineage.
+-- Taking a namespace drain advances the writer's read counter and closes that namespace's claim gate before answering the settled prefix.
+-- A fence approval captures that counter when the lineage read is issued, and a different counter invalidates the approval before append.
+-- Resuming the namespace after recovery starts enrollment again without changing the state of other installations.
 -- Writer subsystem: admission, resolution, in-memory staging (abstract IID-order invariant),
 -- flush cut by bytes and max_age, generic guard admission at the order point, Fenced reaction,
 -- and derivation-work capacity under BoundedResources.

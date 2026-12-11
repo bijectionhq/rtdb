@@ -73,7 +73,8 @@
     {
       "paths": ["rust/crates/writer/src/multi/fences.rs"],
       "require": {
-        "home enrolls before it reads the lineage and marks the ledger before returning append admission (R84 F5, F7, G3)": "for &ledger in &enrolled \\{\\s*registers\\.enroll\\(&cell, namespace, ledger, database\\)\\.await\\?;\\s*\\}\\s*let current_lineage = registers\\.current_lineage\\(&cell, namespace\\)\\.await\\?;[\\s\\S]*?mark_lineage_stamp\\(seat\\.epoch\\.0, namespace\\.0\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\?;[\\s\\S]*?request\\.with_fence_admission\\("
+        "home enrolls before it reads the lineage and marks the ledger before returning append admission (R84 F5, F7, G3)": "for &ledger in &enrolled \\{\\s*registers\\.enroll\\(&cell, namespace, ledger, database\\)\\.await\\?;\\s*\\}\\s*let drain_count = self\\.begin_fence_read\\(namespace\\)\\?;\\s*let current_lineage = registers\\.current_lineage\\(&cell, namespace\\)\\.await\\?;[\\s\\S]*?mark_lineage_stamp\\(seat\\.epoch\\.0, namespace\\.0\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\?;[\\s\\S]*?request\\.with_fence_admission\\(",
+        "a fence approval records the drain counter before its register read and checks it after (R84 S1)": "let drain_count = self\\.begin_fence_read\\(namespace\\)\\?;\\s*let current_lineage = registers\\.current_lineage\\(&cell, namespace\\)\\.await\\?;\\s*self\\.require_fence_drain_count\\(namespace, drain_count\\)\\?;"
       }
     },
     {

@@ -74,6 +74,8 @@ enum Submission {
     Inspect(Box<dyn FnOnce(&WriterCore) + Send>),
     Shutdown(Reply<()>),
     FenceForMove(Reply<Lsn>),
+    DrainFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
+    ResumeFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<()> },
     Flush(Reply<Option<LogPosition>>),
     Park(Reply<Parked>),
     BindSource {
@@ -109,6 +111,7 @@ enum Submission {
 enum Control {
     Shutdown(Reply<()>),
     FenceForMove(Reply<Lsn>),
+    DrainFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
 }
 
 pub struct Scope {
@@ -1197,6 +1200,14 @@ impl WriterHandle {
         self.control(Control::FenceForMove).await
     }
 
+    pub async fn drain_fence_lineage(&self, namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid) -> Result<Lsn> {
+        self.control(|reply| Control::DrainFenceLineage { namespace, rebuild, reply }).await
+    }
+
+    pub async fn resume_fence_lineage(&self, namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid) -> Result<()> {
+        self.request(|reply| Submission::ResumeFenceLineage { namespace, rebuild, reply }).await
+    }
+
     async fn control<T>(&self, control: impl FnOnce(Reply<T>) -> Control) -> Result<T> {
         let (reply, result) = oneshot::channel();
         self.control.send(control(reply)).await.map_err(|_| pipeline_closed())?;
@@ -1457,6 +1468,7 @@ impl Writer {
                 match control {
                     Control::Shutdown(reply) => Submission::Shutdown(reply),
                     Control::FenceForMove(reply) => Submission::FenceForMove(reply),
+                    Control::DrainFenceLineage { namespace, rebuild, reply } => Submission::DrainFenceLineage { namespace, rebuild, reply },
                 }
             } else if let Some(submission) = barrier.take() {
                 submission
@@ -1579,6 +1591,14 @@ impl Writer {
                 Submission::FenceForMove(reply) => {
                     let result = Box::pin(database.seat_lifecycle().fence_for_move()).await;
                     status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Submission::DrainFenceLineage { namespace, rebuild, reply } => {
+                    let result = Box::pin(database.drain_fence_lineage(namespace, rebuild)).await;
+                    let _ = reply.send(result);
+                }
+                Submission::ResumeFenceLineage { namespace, rebuild, reply } => {
+                    let result = Box::pin(database.resume_fence_lineage(namespace, rebuild)).await;
                     let _ = reply.send(result);
                 }
                 Submission::Control(control) => Box::pin(control.execute(&mut database, &status)).await,
@@ -2903,6 +2923,9 @@ impl Writes<'_> {
         } else {
             write
         };
+        if let Some((namespace, read_count)) = write.fence_read_count() {
+            self.database.require_fence_drain_count(namespace, read_count)?;
+        }
         let kernel = Request::Write(Box::new(write));
         let write_features = if scope.is_some() { SCOPED_FEATURES } else { features };
         let answer_replays = rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory);

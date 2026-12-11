@@ -64,6 +64,7 @@ pub(super) struct WriterState {
     /// drops ([`WriterCore::drop_limit`](super::WriterCore)).
     pub(super) segments_read: u64,
     pub(super) fence_open: super::fences::FenceOpen,
+    pub(super) fence_drains: std::collections::BTreeMap<rtdb_typed::fence::FenceNamespace, super::fences::FenceDrain>,
 }
 
 impl WriterState {
@@ -84,6 +85,7 @@ impl WriterState {
             equivocation: None,
             segments_read: 0,
             fence_open: Default::default(),
+            fence_drains: Default::default(),
         }
     }
 

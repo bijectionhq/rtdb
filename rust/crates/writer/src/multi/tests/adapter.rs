@@ -106,7 +106,12 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     let read = submission(&cell, &writer, 4, vec![], vec![raise(43, None)]);
     let write = GuardedWrite::adapter(PRINCIPAL, read)
         .with_fence_premises(rtdb_tx::transact::FencePremises { claims: vec![claim], expected_incarnation: None }).unwrap();
-    writer.seat.fence_open = Default::default();
+    let read_count = writer.fence_drain_count(fence.namespace);
+    let through = writer.state().head;
+    let rebuild = Uuid::from_u128(65);
+    assert_eq!(writer.drain_fence_lineage(fence.namespace, rebuild).await.unwrap(), through);
+    assert_eq!(writer.fence_drain_count(fence.namespace), read_count + 1);
+    assert!(writer.require_fence_drain_count(fence.namespace, read_count).is_err());
     let receipt = writer.apply_transaction(&write).await.unwrap();
     assert_eq!(receipt.adapter, Some(Evidence::Unrecorded(Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }))));
     assert_eq!(*port.calls.lock().unwrap(), ["enroll", "read", "read"]);

@@ -175,6 +175,16 @@ pub trait Plane: Send + Sync + 'static {
     /// Home's writer epoch, under which home appends for every shard.
     fn home_epoch(&self, core: &WriterCore) -> Option<u64>;
 
+    /// Drains the ordered home, including granted appends, for one namespace rebuild.
+    async fn drain_fence_lineage(
+        &self, _: &mut WriterCore, _: rtdb_typed::fence::FenceNamespace, _: uuid::Uuid,
+    ) -> Result<logkeeper_contract::Lsn> { Err(unsupported()) }
+
+    /// Restarts the current open's enrollment after the rebuilt store edition is visible.
+    async fn resume_fence_lineage(
+        &self, _: &mut WriterCore, _: rtdb_typed::fence::FenceNamespace, _: uuid::Uuid,
+    ) -> Result<()> { Err(unsupported()) }
+
     /// The lowest system time a reader pinned on a shard holds (home's pins; each other shard's own database keeps its own).
     fn pinned_floor_time(&self, core: &WriterCore) -> Option<Timestamp>;
 
