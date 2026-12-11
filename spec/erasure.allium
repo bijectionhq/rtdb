@@ -342,6 +342,10 @@ rule EraseByUnit {
 rule ErasedUnitsStayClosed {
     -- The guarantee is per incarnation: an erased incarnation stays closed and a later write of the same subject uses a fresh, unrelated unit.
     -- A deployment retiring closed digests mints each unit once and admits use of an existing unit only through its live incarnation.
+    -- For ordered binding, the binding cell's owner supplies the positive live state at the predecessor.
+    -- A resolve-or-create reuses the live incarnation or creates a fresh one on vacancy with an owner-supplied nonce.
+    -- An exact incarnation reference requires a matching live binding, including after retirement of the erase record.
+    -- A binding creation is create-only and commits together with the selected carrier's attachment.
     -- R97 identifies the anchor of an erasure unit by interpreting the first eight bytes of its id in big-endian R57 cell order.
     -- The minter chooses these bytes and all suffixes at the same prefix name the same cell.
     -- Anchor routing uses the owner of that cell at the decision cut, including when a place has more than one owner.

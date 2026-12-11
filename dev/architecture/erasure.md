@@ -27,3 +27,11 @@ Once an erase retires, EraseStatus returns the family purge receipt with the min
 The pool signature covers both values.
 Receipts issued before retirement retain their existing canonical encoding.
 An operation that requires retired erase evidence receives the retryable `EraseRetired` conflict, which asks the caller to re-plan at a current basis.
+
+## Ordered unit bindings
+
+The shared binding judgement takes positive liveness from the exact binding cell at the append's predecessor.
+A live incumbent is reused, and a vacancy can create a unit using the binding owner's nonce.
+A reference to a particular incarnation requires a matching live incumbent, even after closure evidence retires.
+Store-minted units carry the binding's R97 cell and use an incarnation domain distinct from wrapping generation units.
+The create verdict requires a create-only live binding in the same decision as the carrier attachment.

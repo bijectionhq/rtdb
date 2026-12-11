@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/typed/src/erase/binding.rs"
+      ],
+      "require": {
+        "a binding never attaches a closed or nonmatching incarnation": "(?s)\\(BindingIntent::Existing\\(expected\\), BindingState::Live\\(unit\\)\\) if unit\\.anchor\\(\\)\\.digest\\(\\) == expected =>\\s*Ok\\(BindingDecision::Existing\\(unit\\)\\),.*?\\(_, BindingState::Closed\\) \\| \\(BindingIntent::Existing\\(_\\), _\\) => Err\\(BindingRefusal::Closed\\)",
+        "a binding retry uses the live incumbent and creation requires vacancy": "(?s)\\(BindingIntent::ResolveOrCreate, BindingState::Live\\(unit\\)\\) => Ok\\(BindingDecision::Existing\\(unit\\)\\),.*?\\(BindingIntent::ResolveOrCreate, BindingState::Vacant\\) => Ok\\(BindingDecision::Create\\(BoundUnit::mint\\(self, nonce\\(\\)\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/erase.rs",
         "rust/crates/tx/src/erased_units.rs"
       ],

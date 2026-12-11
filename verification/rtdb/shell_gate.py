@@ -6043,6 +6043,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_owner_binding_refuses_closed_and_reuses_live_incarnation(self):
+        closed = "(_, BindingState::Closed) | (BindingIntent::Existing(_), _) => Err(BindingRefusal::Closed)"
+        exact = "if unit.anchor().digest() == expected =>"
+        live = "(BindingIntent::ResolveOrCreate, BindingState::Live(unit)) => Ok(BindingDecision::Existing(unit))"
+        vacant = "(BindingIntent::ResolveOrCreate, BindingState::Vacant) =>"
+        for law, original, mutant in (
+            ("a binding never attaches a closed or nonmatching incarnation", closed,
+             "(BindingIntent::Existing(_), _) => Err(BindingRefusal::Closed)"),
+            ("a binding never attaches a closed or nonmatching incarnation", exact, "if true =>"),
+            ("a binding retry uses the live incumbent and creation requires vacancy", live,
+             live.replace("Existing(unit)", "Create(BoundUnit::mint(self, nonce()))")),
+            ("a binding retry uses the live incumbent and creation requires vacancy", vacant,
+             "(BindingIntent::ResolveOrCreate, _) =>"),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, (mutant,))
+
     def test_r97_unit_anchor_and_admission(self):
         self.check_rejected_replacements(
             "erased-units",
