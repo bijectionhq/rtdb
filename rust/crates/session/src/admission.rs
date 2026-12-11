@@ -214,6 +214,11 @@ impl Admitted<'_> {
                 feed.changes_with_delivery(change, context, &scope, cancellation).await?
             }
             Self::Labelled(_, scope) => {
+                cancellation
+                    .run_until_cancelled(ports.principal.revalidate(ports.node.now()))
+                    .await
+                    .ok_or_else(interrupted)??;
+                self.check_still_attached()?;
                 let now = ports.node.now();
                 let page = feed.changes_scoped(change, scope, cancellation).await?;
                 let read = StatementRead::without_partitions(

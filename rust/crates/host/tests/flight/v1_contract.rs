@@ -2207,7 +2207,9 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     let (delivered, ()) = tokio::join!(
         admitted.changes(change, running.node.memory()),
         async {
-            pre_read_done.notified().await;
+            tokio::time::timeout(std::time::Duration::from_secs(5), pre_read_done.notified())
+                .await
+                .expect("the scoped feed must refresh authority before reading");
             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
             revoked.store(true, Ordering::Release);
             let mut client = Client::connect(&running.server, None).await;
