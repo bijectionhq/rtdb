@@ -288,7 +288,8 @@ invariant InvalidWindowNeverCommits {
 -- A reading transaction whose access is not declared has its access fixed by its first statement: a read pins it, a write makes it writing.
 -- A writing transaction alone carries a client retry key, declared before its first statement.
 -- A writing transaction's commit is sent to the writer under its client key with that key's not_after; a keyless commit is sent under a session key minted for that commit call, whose not_after is the commit start plus its resubmission budget, and which never leaves the call.
--- The commit resubmits after every non-deciding writer reply and every in-doubt send, always under the same key, within the earlier of the statement deadline and the key's not_after, and never starts a wait that would cross that budget.
+-- The commit resubmits after retryable non-deciding writer replies and in-doubt sends, always under the same key, within the earlier of the statement deadline and the key's not_after, and never starts a wait that would cross that budget.
+-- UnitErasedSinceDecision requires re-planning, ErasureBehind leaves write backoff to the caller, and EraseStagingHeld is retried by reading receipt status.
 -- A commit ending undecided ends Cancelled or DeadlineExceeded when no send is outstanding, and CompletionUnknown when one may be.
 -- Every change to a transaction's characteristics after its first statement, or to a failed transaction's, is refused TransactionCharacteristicsFixed (25001), and a key declared late is told apart by its own code.
 -- Making a keyed transaction read-only is refused the same way, and never drops the key.

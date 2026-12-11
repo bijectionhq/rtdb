@@ -121,6 +121,9 @@ fn all_reasons() -> Vec<Reason> {
         Reason::NotSeat(Empty {}),
         Reason::GenerationEnded(Empty {}),
         Reason::Withdrawn(Empty {}),
+        Reason::UnitErasedSinceDecision(Empty {}),
+        Reason::ErasureBehind(Empty {}),
+        Reason::EraseStagingHeld(Empty {}),
         Reason::Redirect(refusal::Redirect {
             node: Some("n1".into()),
             addr: None,
@@ -240,6 +243,35 @@ fn rejected_grant_root_survives_ingress_and_typed_status_rendering() {
     assert_eq!(decode_status_refusal(&status).unwrap().reason, Some(Reason::Unauthorized(refusal::Unauthorized {
         root_id: Some("operator".into()), root_version: Some(3), current_root_version: Some(5), root_pool: None,
     })));
+}
+
+#[test]
+fn erasure_refusals_keep_their_reason_effect_and_error_kind_through_hosted_status_paths() {
+    use rtdb_value::error::{BusyKind, ConflictKind, Kind};
+    use rtdb_wire::{error::v1::ErrorKind, error_codec::encode_anomaly, grpc};
+
+    for (kind, error_kind, reason, code) in [
+        (Kind::Conflict(ConflictKind::UnitErasedSinceDecision), ErrorKind::ConflictUnitErasedSinceDecision,
+            Reason::UnitErasedSinceDecision(Empty {}), Code::Aborted),
+        (Kind::Busy(BusyKind::ErasureBehind), ErrorKind::BusyErasureBehind,
+            Reason::ErasureBehind(Empty {}), Code::ResourceExhausted),
+        (Kind::Busy(BusyKind::EraseStagingHeld), ErrorKind::BusyEraseStagingHeld,
+            Reason::EraseStagingHeld(Empty {}), Code::FailedPrecondition),
+    ] {
+        let error = Anomaly::from_code(kind.code(), "erasure refusal");
+        assert_eq!(encode_anomaly(&error).kind, error_kind as i32);
+        assert_eq!(reason_for_anomaly(&error), reason);
+        let refusal = Refusal::for_verb(Verb::Submit, reason, true);
+        assert_eq!(refusal.effect(), Effect::NotApplied);
+        assert_eq!(status_from_refusal(refusal.clone(), "erasure refusal").code(), code);
+        let direct = status_from_anomaly(error.clone(), RefusalEffect::NotApplied);
+        let relayed = status_from_external(grpc::anomaly(error), RefusalEffect::NotApplied);
+        for status in [direct, relayed] {
+            assert_eq!(status.code(), code);
+            assert_eq!(grpc::decode_status_anomaly(&status).unwrap().kind, kind);
+            assert_eq!(decode_status_refusal(&status), Some(refusal.clone()));
+        }
+    }
 }
 
 #[test]

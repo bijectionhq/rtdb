@@ -356,9 +356,11 @@ rule FamilyEraseCompletesInTwoPhases {
     -- A database whose live data or derived files may hold one of the erase's units (each file's Bloom filter, then its exact unit set, fail-safe) is holding, one whose files hold none is clear, and one with no live root is retired.
     -- Each holding or clear database is discharged by a completed rewrite claim attributed to the erase that names it, or by its recorded settled disposal; each retired database by its recorded settled disposal alone.
     -- Staged payloads count too (R37): a claim discharges a database only where its window found the database's staging free of the erase's units, no staged part carrying one and no protected payload held by no staging root of its key group whose key custody (`collection/staged-payload/…`) is not yet retired in both regions; until a pass finds every such part discarded or abandoned and its keys retired, the pass fails retryably and pages near the legal deadline (`LEGAL_ERASURE_BOUND`).
+    -- Hosted EraseStatus refuses EraseStagingHeld when an attributed staging claim still holds a member's settlement.
+    -- The caller retries receipt status for the same erase.
     -- A claim is completed by its pass's work record, and attributed to the erase when it is recorded at the erase's position, or at a later position of the issuer whose erase closes every unit this one closes: one rewrite discharges several erases.
     -- Every keyring punctured at the erase, and at each later position whose rewrite discharged it, is shredded in both regions.
-    -- Until then, or past the legal deadline, it stays pending, so an unrewritten or undisposed database shows as an overdue pending erase, never as a receipt.
+    -- An unrewritten or undisposed database leaves the erase pending against its legal deadline, with a distinct refusal while a staging claim holds settlement.
     -- The signed public receipt names the member discharges and the positions it settled from, and its counts are the work of every pass attributed to the erase, each pass counted once.
     -- It includes the audit evidence and keyrings of every position it settled from.
     -- The log line counts each distinct database only after all of its puncture obligations are accounted for.
@@ -461,7 +463,8 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
     -- Every file carries its set from its creation: a flush or a compaction writes it with the file, and no file predates the sets.
     -- Enforcement. Removal rewrites run before every other job, earliest deadline first.
     --   Stage 1. When the projected finish of the rewrites owed, run earliest deadline first from now, is past a file's legal deadline, the job alerts `erasure-behind` and offers only removal jobs.
-    --   Stage 2. Only an evaluation made under stage 1 that still projects a finish past a deadline throttles the database: its new writes are refused Busy `erasure-behind` until an evaluation projects every finish inside its deadline.
+    --   Stage 2. Only an evaluation made under stage 1 that still projects a finish past a deadline throttles the database: its new writes are refused ErasureBehind until an evaluation projects every finish inside its deadline.
+    -- The caller backs off before retrying an ErasureBehind write.
     -- The throttle is the one database's own. It is held in that database's unpublished-bytes admission, so no sibling database, pool or cell is refused by it. An erase, a family erase resolution, a router maintenance request and a system `Xact` are never refused by it. Erases are never refused.
     when: ErasePassReached(erase)
     ensures:

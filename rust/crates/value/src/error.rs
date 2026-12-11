@@ -235,6 +235,8 @@ pub enum ConflictKind {
     /// The write lands a row whose units include `unit`, which an erase at or before the write's position closed: an
     /// erased unit is never written again.
     Erased { unit: Vec<u8> },
+    /// An erase invalidated the write's decision before append. Plan again under the new mask.
+    UnitErasedSinceDecision,
     /// The write lands a row already expired at its commit time; commit time only rises, so it is refused again.
     Expired,
     /// The batch arms a row deadline on a row absent at its commit time (never put, removed, or expired): no deadline
@@ -271,6 +273,10 @@ pub enum BusyKind {
     StagingExhausted,
     BasisAhead,
     ErasurePending,
+    /// Physical removal is behind its deadline. Back off and retry the write.
+    ErasureBehind,
+    /// Staging or its payload key custody still holds the purge receipt. Retry the receipt read.
+    EraseStagingHeld,
     /// The writer's unflushed log bytes are at its flush threshold: it flushes before it admits more.
     FlushPressure,
     /// The log refused an append because the database's log quota is full.
@@ -471,6 +477,7 @@ impl Kind {
                 | ConflictKind::LossRefuted
                 | ConflictKind::StandingState
                 | ConflictKind::Erased { .. }
+                | ConflictKind::UnitErasedSinceDecision
                 | ConflictKind::Expired
                 | ConflictKind::RowAbsent
                 | ConflictKind::Duplicate
@@ -491,6 +498,8 @@ impl Kind {
                 | BusyKind::StagingExhausted
                 | BusyKind::BasisAhead
                 | BusyKind::ErasurePending
+                | BusyKind::ErasureBehind
+                | BusyKind::EraseStagingHeld
                 | BusyKind::FlushPressure
                 | BusyKind::LogFull
                 | BusyKind::NeedReads
@@ -621,6 +630,7 @@ impl Kind {
             Self::Conflict(ConflictKind::LossRefuted) => "rtdb.error/conflict-loss-refuted",
             Self::Conflict(ConflictKind::StandingState) => "rtdb.error/conflict-standing-state",
             Self::Conflict(ConflictKind::Erased { .. }) => "rtdb.error/conflict-erased",
+            Self::Conflict(ConflictKind::UnitErasedSinceDecision) => "rtdb.error/conflict-unit-erased-since-decision",
             Self::Conflict(ConflictKind::Expired) => "rtdb.error/conflict-expired",
             Self::Conflict(ConflictKind::RowAbsent) => "rtdb.error/conflict-row-absent",
             Self::Conflict(ConflictKind::GenerationEnded) => "rtdb.error/conflict-generation-ended",
@@ -639,6 +649,8 @@ impl Kind {
             Self::Busy(BusyKind::StagingExhausted) => "rtdb.error/busy-staging-exhausted",
             Self::Busy(BusyKind::BasisAhead) => "rtdb.error/busy-basis-ahead",
             Self::Busy(BusyKind::ErasurePending) => "rtdb.error/busy-erasure-pending",
+            Self::Busy(BusyKind::ErasureBehind) => "rtdb.error/busy-erasure-behind",
+            Self::Busy(BusyKind::EraseStagingHeld) => "rtdb.error/busy-erase-staging-held",
             Self::Busy(BusyKind::FlushPressure) => "rtdb.error/busy-flush-pressure",
             Self::Busy(BusyKind::LogFull) => "rtdb.error/busy-log-full",
             Self::Busy(BusyKind::NeedReads) => "rtdb.error/busy-need-reads",

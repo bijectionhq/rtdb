@@ -694,11 +694,11 @@ class ShellTests(unittest.TestCase):
              'ScopeJobLeft::Nothing => FireOutcome::Done,\n            ScopeJobLeft::Until(micros) => FireOutcome::Later { at: crate::due_queue::pacing_millis(micros) },\n            ScopeJobLeft::Waiting => FireOutcome::NotYet,',
              ('ScopeJobLeft::Nothing => FireOutcome::Done,\n            ScopeJobLeft::Until(micros) => FireOutcome::Done,\n            ScopeJobLeft::Waiting => FireOutcome::NotYet,', 'ScopeJobLeft::Nothing => FireOutcome::Done,\n            ScopeJobLeft::Until(micros) => FireOutcome::Later { at: crate::due_queue::pacing_millis(micros) },\n            ScopeJobLeft::Waiting => FireOutcome::Done,', 'ScopeJobLeft::Nothing => FireOutcome::NotYet,\n            ScopeJobLeft::Until(micros) => FireOutcome::Later { at: crate::due_queue::pacing_millis(micros) },\n            ScopeJobLeft::Waiting => FireOutcome::NotYet,')),
             ('a purge receipt landed is the settlement the adapter answers Purged by, read from the ledger alone (SHARD-v2 §2, R1)',
-             'Ok(settled(site, position, &committed.into_entry()).await?.is_some())',
-             ('Ok(true)', 'Ok(settled(site, position, &committed.into_entry()).await?.is_none())')),
+             'Ok(matches!(settled(site, position, &committed.into_entry()).await?, Settlement::Purged(_)))',
+             ('Ok(true)', 'Ok(matches!(settled(site, position, &committed.into_entry()).await?, Settlement::Pending))')),
             ('the adapter answers Purged by the same settlement a purge receipt is read by (SHARD-v2 §2, R1)',
-             'let Some(Settled { routers, kept_totals, purge, settlement }) = settled(&site, position, &entry).await? else {',
-             ('let Some(Settled { routers, kept_totals, purge, settlement }) = settled(&site, position, &entry).await?.filter(|_| false) else {',)),
+             'match settled(&site, position, &entry).await? {\n            Settlement::Purged(settled) => settled,',
+             ('match Settlement::Pending {\n            Settlement::Purged(settled) => settled,',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -1058,8 +1058,10 @@ class ShellTests(unittest.TestCase):
              'pub fn admit_system(self: &Arc<Self>, batch: u64) -> Result<Admission> {\n        let reservation = self.reserve(batch)?;',
              ('pub fn admit_system(self: &Arc<Self>, batch: u64) -> Result<Admission> {\n        self.refuse_while_throttled()?;\n        let reservation = self.reserve(batch)?;',)),
             ("the throttle's refusal is Busy erasure-behind (K11)",
-             'pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Busy(BusyKind::Busy));',
-             ('pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Fault(FaultKind::Internal));', 'pub const ERASURE_BEHIND: Code = Code::new("rtdb/renamed", Kind::Busy(BusyKind::Busy));')),
+             'pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Busy(BusyKind::ErasureBehind));',
+             ('pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Fault(FaultKind::Internal));',
+              'pub const ERASURE_BEHIND: Code = Code::new("rtdb/renamed", Kind::Busy(BusyKind::ErasureBehind));',
+              'pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Busy(BusyKind::Busy));')),
             ('a request that erases is never throttled, whether or not it also writes (K11)',
              'if request.adapter_submit().is_some_and(|(_, submit)| submit.erases()) { Self::Never } else { Self::Always }',
              ('if request.adapter_submit().is_some_and(|(_, submit)| submit.erases()) { Self::Always } else { Self::Never }', 'Self::Always')),
@@ -1642,8 +1644,8 @@ class ShellTests(unittest.TestCase):
             ("the carry settles only once every shard database confirmed every kept total (SHARD-v2 ix-guard, R28)",
              ".map(|owed| self.kept_totals.get(&owed).cloned()).collect()", (".map(|owed| Some(owed)).collect()",)),
             ("a purge is pending until every shard database confirmed the totals the erase kept (SHARD-v2 ix-guard, R28)",
-             "retired_routers(site, site.database, position, entry, &evidence).await? else { return Ok(None) };\n    if !carries_confirmed(entry, &evidence) {\n        return Ok(None);",
-             ("retired_routers(site, site.database, position, entry, &evidence).await? else { return Ok(None) };\n    if false && !carries_confirmed(entry, &evidence) {\n        return Ok(None);",)),
+             "retired_routers(site, site.database, position, entry, &evidence).await? else { return Ok(Settlement::Pending) };\n    if !carries_confirmed(entry, &evidence) {\n        return Ok(Settlement::Pending);",
+             ("retired_routers(site, site.database, position, entry, &evidence).await? else { return Ok(Settlement::Pending) };\n    if false && !carries_confirmed(entry, &evidence) {\n        return Ok(Settlement::Pending);",)),
             ("the carry check asks every shard database the entry names",
              "evidence.confirmed_kept_totals(&shards, &entry.kept_totals).is_some()",
              ("evidence.confirmed_kept_totals(&shards, &entry.kept_totals).is_none()",)),
@@ -4419,12 +4421,12 @@ class ShellTests(unittest.TestCase):
         law = "the family mask is acknowledged from the issuer's marked entry independently of member purge"
         self.check_rejected_replacements("placed-erase-receipt", law, "let family_masked = true;", (
             "let family_masked = false;",
-            "let family_masked = settled(&site, position, &entry).await?.is_some();",
+            "let family_masked = matches!(settled(&site, position, &entry).await?, Settlement::Purged(_));",
         ))
         self.check_rejected_replacements(
             "placed-erase-receipt", law,
-            "let Some(receipt) = family_receipt(site, position, entry, &evidence).await? else { return Ok(None) };",
-            ("let Some(receipt) = Some(Default::default()) else { return Ok(None) };",),
+            "match family_receipt(site, position, entry, &evidence).await? {",
+            ("match Ok(Default::default()) {",),
         )
 
     def test_a_racing_erase_record_write_adopts_the_winner(self):
@@ -11419,7 +11421,9 @@ class ShellTests(unittest.TestCase):
             (named, "let completed = |pass: &&[u8; 16]| evidence.swept_by_pass.contains_key(*pass)", ("let completed = |pass: &&[u8; 16]| true",)),
             ("a claim that found a database's staging holding the erase's units never discharges it (SHARD-v2 R53, R37)",
              "\n        && evidence.rewrite_staged.get(*pass).is_none_or(|staged| !staged.contains(database));", (";",)),
-            (named, ".ok_or(Owed::Rewrite { database: *database })?;", (".unwrap_or(Discharge::Disposed { end: 0 });",)),
+            (named, "if let Some(database) = rewrite_owed { return Err(Owed::Rewrite { database }); }", ("let _ = rewrite_owed;",)),
+            (named, ".or_else(|| disposed(database).map(|end| Discharge::Disposed { end })) else {",
+             (".or(Some(Discharge::Disposed { end: 0 })) else {",)),
             (window, ".filter(|database| !retired.contains(*database)).copied().collect();", (".filter(|_| false).copied().collect();",)),
             (window, "window.rewrite_claims.values().chain(window.rewrite_clear.values())", ("window.rewrite_claims.values().take(1).chain(window.rewrite_clear.values())",)),
             (shredded, "if !positions[at].evidence.recovery_settled() { return Err(Owed::Shredding { position: *at }); }", ("if false { return Err(Owed::Shredding { position: *at }); }",)),
@@ -11427,10 +11431,10 @@ class ShellTests(unittest.TestCase):
             (once, "receipt.passes.insert((at, pass));", ("let _ = pass;",)),
             (once, "receipt.work = receipt.passes.iter()", ("receipt.work = receipt.passes.iter().chain(receipt.passes.iter())",)),
             (once, "receipt.passes = window.swept_by_pass.keys().map(|pass| (erase, *pass)).collect();", ("receipt.passes = BTreeSet::new();",)),
-            (settles, "let Some(receipt) = family_receipt(site, position, entry, &evidence).await? else { return Ok(None) };", ("let Some(receipt) = Some(Default::default()) else { return Ok(None) };",)),
+            (settles, "match family_receipt(site, position, entry, &evidence).await? {", ("match Ok(Default::default()) {",)),
             (settles, "let receipt = if !entry.units.is_empty() && entry.resolves.is_empty() {", ("let receipt = if false {",)),
             (reads, "if !units.is_subset(&closes) { continue; }", ("if !closes.is_subset(&units) { continue; }",)),
-            (reads, "let Ok(receipt) = settle(position, &positions) else { return Ok(None) };", ("let Ok(receipt) = settle(position, &BTreeMap::new()) else { return Ok(None) };",)),
+            (reads, "Ok(settle(position, &positions).map(|receipt| {", ("Ok(settle(position, &BTreeMap::new()).map(|receipt| {",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         never = "a receipt never reads a wake or a peer reply (SHARD-v2 R53)"
@@ -11452,6 +11456,20 @@ class ShellTests(unittest.TestCase):
             "purge-receipt", law, "hash.update([3]);\n                    hash.update(at.to_be_bytes());",
             ("hash.update([3]);\n                    let _ = at;",),
         )
+
+    def test_an_unsettled_staging_claim_reports_its_own_receipt_refusal(self):
+        self.check_rejected_replacements(
+            "purge-receipt", "an unsettled staging claim holds the family receipt (SHARD-v2 R53, R37)",
+            "return Err(Owed::StagingHeld { database: *database });", ("return Err(Owed::Rewrite { database: *database });",),
+        )
+        law = "an unsettled staging claim holds the receipt and is refused distinctly (SHARD-v2 R53, R37)"
+        for original, mutant in (
+            ("Err(Owed::StagingHeld { .. }) => return Ok(Settlement::StagingHeld),",
+             "Err(Owed::StagingHeld { .. }) => return Ok(Settlement::Pending),"),
+            ("Settlement::StagingHeld => return Err(Anomaly::from_code(rtdb_erasure::errors::ERASE_STAGING_HELD,",
+             "Settlement::StagingHeld => return Err(Anomaly::from_code(rtdb_erasure::errors::ERASE_RECOVERY_BEHIND,"),
+        ):
+            self.check_rejected_replacements("purge-receipt", law, original, (mutant,))
 
     def test_the_family_wake_is_deleted_outright_with_no_reserved_decode_shim(self):
         shell = "purge-receipt"

@@ -3242,6 +3242,12 @@ message Refusal {
     Empty withdrawn = 89;
     // DEFINITE (NOT_APPLIED): the ordered unique index tuple has multiple holders.
     Duplicate duplicate = 90;
+    // NOT_APPLIED: an erase invalidated the decision before append. Re-plan under the new mask.
+    Empty unit_erased_since_decision = 91;
+    // NOT_APPLIED: physical removal is behind its deadline. Back off and retry the write.
+    Empty erasure_behind = 92;
+    // Staging or its payload key custody holds settlement. Retry EraseStatus for the same erase.
+    Empty erase_staging_held = 93;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

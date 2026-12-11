@@ -67,6 +67,9 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::KeyConflict(_)
         | Reason::PublicationMoved(_)
         | Reason::StagingExhausted(_)
+        | Reason::UnitErasedSinceDecision(_)
+        | Reason::ErasureBehind(_)
+        | Reason::EraseStagingHeld(_)
         | Reason::Unauthorized(_)
         | Reason::HistoryTruncated(_)
         | Reason::Unindexed(_)
@@ -151,7 +154,8 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::LimitExceeded(_)
         | Reason::VectorWork(_) => Code::InvalidArgument,
         Reason::Unsupported(_) => Code::Unimplemented,
-        Reason::Overloaded(_) | Reason::StagingExhausted(_) => Code::ResourceExhausted,
+        Reason::Overloaded(_) | Reason::StagingExhausted(_) | Reason::ErasureBehind(_) => Code::ResourceExhausted,
+        Reason::UnitErasedSinceDecision(_) => Code::Aborted,
         Reason::Gone(_)
         | Reason::Moved(_)
         | Reason::UnknownTable(_)
@@ -208,6 +212,7 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::IncompatibleDefinition(_)
         | Reason::IndexBuilding(_)
         | Reason::StageHeld(_)
+        | Reason::EraseStagingHeld(_)
         | Reason::Erased(_)
         | Reason::Expired(_)
         | Reason::RowAbsent(_)

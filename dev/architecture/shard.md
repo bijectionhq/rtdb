@@ -31,6 +31,8 @@ The writer's spec ([writer.allium](../../spec/writer.allium)) names no shard; ev
 ## Grants are batched, never leased (R54)
 
 Home's sequencer grants a shard versions only in batches, one grant per batch, with no home append per batch: the Mark is coalesced and `lease_v` is only a durable bound on home's own sequencer.
+If an erase invalidates a write's decision before append, the hosted refusal is `unit_erased_since_decision` with `ERROR_KIND_CONFLICT_UNIT_ERASED_SINCE_DECISION` and pgwire SQLSTATE `40001`.
+The caller re-plans under the new mask before retrying.
 Per-shard leased version blocks are rejected because they break strict serializability.
 With shard A holding the block 100 to 199 and shard B holding 0 to 99, a transaction T1 commits on A at version 100 and is acknowledged, then T2 starts and commits on B at version 50, so T2 is ordered before T1.
 Only a clock-based commit wait could repair it, and no safety decision reads a clock.

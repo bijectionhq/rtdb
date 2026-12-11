@@ -10,7 +10,7 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_effects::{Monotonic, WallClock};
 use {
     rtdb_value::{
-        error::{Anomaly, AnomalyCategory, ConflictKind, InterruptedKind, Kind, Result, Retry},
+        error::{Anomaly, AnomalyCategory, BusyKind, ConflictKind, InterruptedKind, Kind, Result, Retry},
         id::Place,
         labels::DecisionVisibility,
         position::{TransactionKey, TxId},
@@ -157,9 +157,10 @@ async fn recorded(writer: &dyn Writer, key: &[u8], anchor: Place, cancellation: 
     }
 }
 
-/// Sends `request` under its single key until the writer decides it, resubmitting the same request after every
-/// non-deciding reply and in-doubt send within `submitting`'s budget (Pass N §3.1 N-6). Returns `None` when the writer
-/// reports `Kind::Conflict(ConflictKind::KeyConflict)`.
+/// Sends `request` under its single key until the writer decides it, resubmitting after in-doubt sends and retryable
+/// non-deciding replies within `submitting`'s budget (Pass N §3.1 N-6).
+/// The caller controls backoff for physical erasure and retries the receipt if staging holds it.
+/// Returns `None` when the writer reports `Kind::Conflict(ConflictKind::KeyConflict)`.
 async fn submit(
     writer: &dyn Writer, submitting: &mut Submitting, request: OrderedTransaction, clocks: SubmitClocks<'_>,
     cancellation: &CancellationToken,
@@ -169,6 +170,7 @@ async fn submit(
         match submitting.send(cancellation, writer.transact(request.clone(), cancellation)).await? {
             Ok(receipt) => return Ok(Some(receipt)),
             Err(error) if matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict)) => return Ok(None),
+            Err(error) if matches!(error.kind, Kind::Busy(BusyKind::ErasureBehind | BusyKind::EraseStagingHeld)) => return Err(error),
             Err(error) if is_in_doubt(&error, cancellation) => {
                 submitting.in_doubt(&error, clocks.wall, clocks.monotonic, cancellation).await?;
             }
@@ -256,6 +258,7 @@ mod tests {
     struct Receipts {
         decided: BTreeMap<Vec<u8>, ([u8; 32], OrderedReceipt)>,
         decisions: std::collections::VecDeque<Outcome>,
+        refusal: Option<Anomaly>,
         applied: usize,
         /// Goes down once it applies a write, before answering it.
         down_after_applying: bool,
@@ -287,6 +290,7 @@ mod tests {
                 replay.replayed = true;
                 return Ok(replay);
             }
+            if let Some(refusal) = writer.refusal.take() { return Err(refusal); }
             let outcome = writer.decisions.pop_front().unwrap();
             let applies = outcome == Outcome::Then;
             let receipt: OrderedReceipt = rtdb_tx::transact::Receipt {
@@ -372,6 +376,25 @@ mod tests {
     async fn run_within(writer: &FakeWriter, resolutions: &mut Resolutions, timeout: Option<Duration>) -> Result<(Vec<u8>, Decided)> {
         let mut submitting = Submitting::new(client_key(), now(), timeout);
         decide(writer, &mut submitting, Some("alice"), [9; 32], FirstAttempt::None, resolutions, clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await
+    }
+
+    #[tokio::test]
+    async fn erasure_refusals_reach_the_sql_caller_without_resubmitting_the_write() {
+        for kind in [
+            Kind::Conflict(ConflictKind::UnitErasedSinceDecision),
+            Kind::Busy(BusyKind::ErasureBehind),
+            Kind::Busy(BusyKind::EraseStagingHeld),
+        ] {
+            let writer = FakeWriter::default();
+            {
+                let mut receipts = writer.0.lock().unwrap();
+                receipts.refusal = Some(Anomaly::from_code(kind.code(), "erasure refusal"));
+                receipts.decisions.push_back(Outcome::Then);
+            }
+            let refused = run(&writer, &mut Resolutions::default()).await.err().expect("the caller receives the refusal");
+            assert_eq!(refused.kind, kind);
+            assert_eq!(writer.0.lock().unwrap().applied, 0);
+        }
     }
 
     #[tokio::test]

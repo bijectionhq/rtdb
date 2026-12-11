@@ -81,6 +81,9 @@ The hosted purge receipt (`rtdb_erasure::receipt::settle`, read by the database 
 The signed `PurgeReceipt.durable_settlement` binds the issuer's erase position for each settled database and the evidence that discharged it.
 A rewrite or clear claim is positioned in the issuer's log, while disposal and audited coverage positions are in the member's log.
 The receipt also binds the issuer positions whose punctured keyrings settled in both regions.
+An attributed staging claim with no discharge makes hosted EraseStatus refuse `erase_staging_held`, so the caller retries status for the same erase.
+The physical-removal throttle refuses new writes as `erasure_behind`, so the caller can back off before retrying.
+Their ErrorKinds are `ERROR_KIND_BUSY_ERASE_STAGING_HELD` and `ERROR_KIND_BUSY_ERASURE_BEHIND`, with pgwire SQLSTATEs `55000` and `53000` respectively.
 A claim also names the databases whose staging still holds one of the erase's units (a staged part carrying one, or a protected payload no staging root of its key group holds whose `collection/staged-payload/…` key custody is not yet retired in both regions); it discharges none of them, and the pass fails retryably until a later pass finds them discarded and retired.
 When a rewrite claim finds no matching content and no lost pages, the pass records zero work under the claim.
 The pass publishes the counts for a landed swap before auditing or checking recovery-region settlement.

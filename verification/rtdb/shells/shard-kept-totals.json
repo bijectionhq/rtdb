@@ -14,7 +14,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "a purge is pending until every shard database confirmed the totals the erase kept (SHARD-v2 ix-guard, R28)": "retired_routers\\(site, site\\.database, position, entry, &evidence\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*if !carries_confirmed\\(entry, &evidence\\) \\{\\s*return Ok\\(None\\);",
+        "a purge is pending until every shard database confirmed the totals the erase kept (SHARD-v2 ix-guard, R28)": "retired_routers\\(site, site\\.database, position, entry, &evidence\\)\\.await\\? else \\{ return Ok\\(Settlement::Pending\\) \\};\\s*if !carries_confirmed\\(entry, &evidence\\) \\{\\s*return Ok\\(Settlement::Pending\\);",
         "the carry check asks every shard database the entry names": "evidence\\.confirmed_kept_totals\\(&shards, &entry\\.kept_totals\\)\\.is_some\\(\\)"
       }
     },

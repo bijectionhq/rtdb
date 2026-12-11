@@ -29,7 +29,7 @@ pub const ERASED_SINCE_BASIS: Code = Code::new(rtdb_fold_core::erasure::ERASED_S
 pub const ERASE_LEDGER: Code = Code::new("rtdb.multi/erase-ledger", Kind::Fault(FaultKind::Internal));
 /// A write was refused because the database's physical removal is behind its deadlines and reprioritizing it did not bring it
 /// inside them (SHARD-v2 §5.1 K11): retry once the removal job has caught up. Never raised for an erase.
-pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Busy(BusyKind::Busy));
+pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Busy(BusyKind::ErasureBehind));
 pub const EVENT_ROW: Code = Code::new("rtdb.index/event-row", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FEED_RESTORED: Code = Code::new("rtdb/feed-restored", Kind::Conflict(ConflictKind::Conflict));
 pub const FILE_LAYOUT_SIZE: Code = Code::new("rtdb.query/file-layout-size", Kind::Incorrect(IncorrectKind::Invalid));
@@ -157,7 +157,7 @@ pub const TIMELINE_ORDER: Code = Code::new("rtdb.census/timeline-order", Kind::F
 pub const UNIT_ERASING: Code = Code::new("rtdb.shard/unit-erasing", Kind::Busy(BusyKind::Busy));
 /// A write decided before a fold that closes a unit it lands, refused at its append (SHARD-v2 §5.1 K9, K10): retryable, and
 /// its retry is decided under the closure, so it is refused `Erased` there.
-pub const UNIT_ERASED_SINCE_DECISION: Code = Code::new("rtdb.shard/unit-erased-since-decision", Kind::Busy(BusyKind::Busy));
+pub const UNIT_ERASED_SINCE_DECISION: Code = Code::new("rtdb.shard/unit-erased-since-decision", Kind::Conflict(ConflictKind::UnitErasedSinceDecision));
 /// An anchor change the anchor's state forbids, or a re-parent that makes a cycle (SHARD-v2 §5.1 K2, K4): a record carrying one
 /// is not a decision this engine made.
 pub const ANCHOR_INVALID: Code = Code::new("rtdb.shard/anchor-invalid", Kind::Incorrect(IncorrectKind::Invalid));

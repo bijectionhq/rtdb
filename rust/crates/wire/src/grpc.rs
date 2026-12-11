@@ -1,7 +1,7 @@
 //! The typed RTDB error carried in gRPC status metadata.
 
 use prost::Message;
-use rtdb_value::error::{Anomaly, ConflictKind, ForbiddenKind, InterruptedKind, Kind, RouteRefusal};
+use rtdb_value::error::{Anomaly, BusyKind, ConflictKind, ForbiddenKind, InterruptedKind, Kind, RouteRefusal};
 use tonic::{Code, Status, metadata::MetadataValue};
 
 use crate::{error::v1::Error, error_codec};
@@ -26,6 +26,7 @@ pub fn grpc_code(kind: &Kind) -> Code {
         ) => Code::PermissionDenied,
         Kind::Conflict(ConflictKind::Duplicate | ConflictKind::CapacityExceeded | ConflictKind::GenerationEnded) => Code::FailedPrecondition,
         Kind::Conflict(_) => Code::Aborted,
+        Kind::Busy(BusyKind::EraseStagingHeld) => Code::FailedPrecondition,
         Kind::Busy(_) => Code::ResourceExhausted,
         Kind::Unavailable(_)
         | Kind::Route(
@@ -74,7 +75,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use rtdb_value::error::{BusyKind, Code as ErrorCode};
+    use rtdb_value::error::Code as ErrorCode;
     use crate::error::v1::OutcomeEffect as WireEffect;
 
     #[test]

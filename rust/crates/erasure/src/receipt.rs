@@ -51,6 +51,9 @@ pub enum Owed {
     Unread,
     /// `database` may hold one of the erase's units in a live file, and no completed claim attributed to the erase names it.
     Rewrite { database: [u8; 16] },
+    /// An attributed claim found `database` holding the erase's units in staging or in unretired payload key custody,
+    /// and no later evidence discharges it.
+    StagingHeld { database: [u8; 16] },
     /// `database` holds no live root, and its settled disposal is not recorded.
     Disposal { database: [u8; 16] },
     /// A keyring punctured at `position` is not yet shredded in the recovery region.
@@ -92,12 +95,19 @@ pub fn settle(erase: u64, positions: &BTreeMap<u64, Position<'_>>) -> Result<Fam
         let end = disposed(database).ok_or(Owed::Disposal { database: *database })?;
         receipt.discharged.insert(*database, Discharge::Disposed { end });
     }
+    let mut rewrite_owed = None;
     for database in &named {
-        let discharge = attributed.iter().find_map(|(at, evidence)| completed_claim(*at, evidence, database))
-            .or_else(|| disposed(database).map(|end| Discharge::Disposed { end }))
-            .ok_or(Owed::Rewrite { database: *database })?;
+        let Some(discharge) = attributed.iter().find_map(|(at, evidence)| completed_claim(*at, evidence, database))
+            .or_else(|| disposed(database).map(|end| Discharge::Disposed { end })) else {
+            if attributed.iter().any(|(_, evidence)| evidence.rewrite_staged.values().any(|staged| staged.contains(database))) {
+                return Err(Owed::StagingHeld { database: *database });
+            }
+            rewrite_owed.get_or_insert(*database);
+            continue;
+        };
         receipt.discharged.insert(*database, discharge);
     }
+    if let Some(database) = rewrite_owed { return Err(Owed::Rewrite { database }); }
 
     // Every pass of the erase's own counts, claimed or not; a later pass counts once it discharged a database of the window.
     receipt.passes = window.swept_by_pass.keys().map(|pass| (erase, *pass)).collect();
@@ -225,12 +235,12 @@ mod tests {
         claimed(&mut evidence, 5, &[MEMBER], &[], Some(1));
         evidence.rewrite_staged.insert([5; 16], BTreeSet::from([MEMBER]));
         let positions = BTreeMap::from([(10, at(&units, &evidence))]);
-        assert_eq!(settle(10, &positions), Err(Owed::Rewrite { database: MEMBER }), "the part is still staged, or its key custody held");
+        assert_eq!(settle(10, &positions), Err(Owed::StagingHeld { database: MEMBER }), "the part is still staged, or its key custody held");
 
         claimed(&mut evidence, 6, &[], &[MEMBER], Some(0));
         evidence.rewrite_staged.insert([6; 16], BTreeSet::from([MEMBER]));
         let positions = BTreeMap::from([(10, at(&units, &evidence))]);
-        assert_eq!(settle(10, &positions), Err(Owed::Rewrite { database: MEMBER }), "discarded, but its keys not yet retired in both regions");
+        assert_eq!(settle(10, &positions), Err(Owed::StagingHeld { database: MEMBER }), "discarded, but its keys not yet retired in both regions");
 
         claimed(&mut evidence, 7, &[], &[MEMBER], Some(0));
         let positions = BTreeMap::from([(10, at(&units, &evidence))]);

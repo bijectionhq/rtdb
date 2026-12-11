@@ -727,6 +727,8 @@ async fn a_staged_part_carrying_an_erased_unit_holds_the_family_purge_receipt_un
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
     let (writer, bind, database_id) = scoped_placed(&cell, &clock).await;
+    let writer = Arc::new(writer);
+    let handle = rtdb_database::DatabaseHandle::open(Arc::clone(&writer));
     let admission = PublicationAdmission { writer: bind, grant: None };
     let id = PublicationId {
         database: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())),
@@ -745,6 +747,7 @@ async fn a_staged_part_carrying_an_erased_unit_holds_the_family_purge_receipt_un
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(units, "test", DATABASE).await.unwrap()[0];
     let progress = rtdb_erasure::progress::EraseProgressRecords::new(units, "test");
     let site = writer.erase_site().await.unwrap();
+    let erased = rtdb_value::coord::Cut::new(*DATABASE.as_bytes(), position);
 
     // Staging holds: the pass fails retryably each time it runs, the claim names the database whose staging holds, and the
     // receipt is owed.
@@ -755,6 +758,9 @@ async fn a_staged_part_carrying_an_erased_unit_holds_the_family_purge_receipt_un
         assert!(evidence.rewrite_staged.values().any(|staged| staged.contains(DATABASE.as_bytes())),
             "attempt {attempt}: the claim names home's staging as holding: {evidence:?}");
         assert!(!rtdb_database::purge_landed(&site, position).await.unwrap(), "attempt {attempt}: the receipt stays pending while staging holds");
+        let head = handle.current_head().await.unwrap();
+        let refusal = handle.erase_status(erased, &head, None).await.unwrap_err();
+        assert_eq!(refusal.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::EraseStagingHeld));
     }
 
     // The flush publishes the root that discards the part; the lease clock passes the retirement of its keys in both regions.
@@ -762,6 +768,8 @@ async fn a_staged_part_carrying_an_erased_unit_holds_the_family_purge_receipt_un
     cell.past_lease();
     cell.collector().run_erasures(DATABASE).await.expect("staging is clear, so the pass settles");
     assert!(rtdb_database::purge_landed(&site, position).await.unwrap(), "the family purge receipt settles once staging cleared");
+    let head = handle.current_head().await.unwrap();
+    assert!(matches!(handle.erase_status(erased, &head, None).await.unwrap(), rtdb_typed::purge::ErasureState::Purged { .. }));
 }
 
 /// SHARD-v2 R53 (unrun; guessed fixtures: the placed table of the tests above, an erase of `UNIT` and, after it, an erase of

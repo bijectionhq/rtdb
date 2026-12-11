@@ -166,6 +166,7 @@ guarantee DefiniteOutcome {
     -- A node that does not hold the database refuses NotHere, and a node whose storage is stopping refuses Stopping: another node may take the call at once.
     -- A request addressing a database at a pool it left is refused Moved, naming the pool and route generation the cell's route register holds, never the source's head or name; the named pool takes the call at once.
     -- Moved is its own Kind leaf and error kind on every surface (rtdb.data.v1 Refusal.moved, rtdb.error.v1 RouteRefusal.moved, SQLSTATE 08004 with the pool and generation in their own ErrorResponse fields), with the pool in a typed field, never in message text.
+    -- Erasure refusals each have their own Kind leaf, data Refusal arm and ErrorKind so callers can re-plan, back off or retry receipt status.
     -- While a move's route does not name its destination yet, the stale pool refuses move-in-flight (Unavailable, retry later), never a guessed pool.
     -- A write refused because a newer writer epoch fenced its writer applied nothing, and the current writer may take it at once; a source batch prepared under a binding the database no longer holds ends its source session.
     -- Every internal decision on a refusal reads its Kind leaf as well: a writer resolves again a batch the census read fence overtook, plans again a job an erase ledger overtook, reads more before a decision that needs reads, and flushes under log pressure; a park, a disposal, an erasure pass and a due item each choose their next step from the leaf they were refused with.

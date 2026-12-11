@@ -462,7 +462,8 @@ entity ScopedEraseAtCut {
 
 -- SHARD-v2 §5.1 (R56) K9, K10, X19: a shard writer records the fold set each batch is decided under (the family mask its fence read: the database's own ledger and, for a forked chain, the lineage's; and the closures its copies folded).
 -- At the append it takes the fold set there: its copies through the append, and the committed mask read once more where the grant's mark names a newer own entry, home does not know its mark, or the chain is forked.
--- A request landing a unit that fold set closes is refused, retryably (unit-erased-since-decision); every decision above it, made over it, is withdrawn, the speculative generation moves, and those requests are decided again.
+-- A request landing a unit that fold set closes is refused UnitErasedSinceDecision, so the caller re-plans under the new mask.
+-- Every decision above that request and made over it is withdrawn, the speculative generation moves, and those requests are decided again.
 -- A cross-shard transaction is checked the same way after its participants answered, its shares and the staged parts its Publish installs included; one decided over a withdrawn write appends a Refuse and runs again.
 -- Rust: shard writer::fold_set (AppendFolds, folds_at_append, cascade), ShardWriter::rerun_cascaded, cross_attempt's check before its Xact; Granted.erased_through, Home::scoped_marked; the shell is scoped-erase.
 invariant NoRowAppendedUnderAMissedClosure {

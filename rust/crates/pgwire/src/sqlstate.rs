@@ -74,6 +74,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
         },
         Kind::Conflict(leaf) => match leaf {
             ConflictKind::SerializationFailure
+            | ConflictKind::UnitErasedSinceDecision
             | ConflictKind::PublicationMoved
             | ConflictKind::OptimisticConflict
             | ConflictKind::ReadExpired
@@ -114,6 +115,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
         },
         Kind::Busy(leaf) => match leaf {
             BusyKind::ErasurePending => SqlState("40001"),
+            BusyKind::ErasureBehind => SqlState("53000"),
+            BusyKind::EraseStagingHeld => SqlState("55000"),
             BusyKind::Busy
             | BusyKind::Overloaded(_)
             | BusyKind::ResourceExhausted
@@ -202,6 +205,18 @@ pub const fn is_uncaught(kind: &Kind) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn erasure_refusals_have_distinct_pgwire_sqlstates() {
+        for (kind, state) in [
+            (Kind::Conflict(ConflictKind::UnitErasedSinceDecision), "40001"),
+            (Kind::Busy(BusyKind::ErasureBehind), "53000"),
+            (Kind::Busy(BusyKind::EraseStagingHeld), "55000"),
+        ] {
+            assert_eq!(sqlstate(&kind), SqlState(state));
+            assert!(!is_uncaught(&kind));
+        }
+    }
 
     #[test]
     fn interrupted_and_transaction_characteristic_leaves_map_to_distinct_sqlstates() {
