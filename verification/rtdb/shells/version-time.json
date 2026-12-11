@@ -36,6 +36,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
+        "an expired feed reports the first version at its time floor or the raised version": "(?s)let min_floor = min_floor\\.max\\(raised\\.map_or\\(0, \\|floor\\| floor\\.position\\)\\);.*?storage\\.batch_written_at\\(head, floor_time\\)\\.await\\?\\.max\\(min_floor\\)",
         "a feed window over a version that records its position is a window over positions": "(?s)let includes = \\|position\\| \\(after < position \\|\\| \\(request\\.after_event\\.is_some\\(\\) && after == position\\)\\) && position <= through;.*?let in_window = match recorded \\{\\s*Some\\(position\\) => includes\\(position\\),",
         "a scoped feed finds earlier positioned puts by version": "(?s)let is_earlier = \\|event: &&StoredEvent\\| match \\(recorded_position\\(event\\), position\\) \\{\\s*\\(Some\\(written\\), Some\\(boundary\\)\\) => written < boundary,.*?events\\.iter\\(\\)\\.filter\\(is_earlier\\)",
         "a positioned row change selects its visibility declaration by version": "Some\\(position\\) => crate::visibility::visibility_at_cut\\(head, table, Basis::new\\(head\\.cut\\(\\)\\.basis\\.database_id\\(\\), position\\)\\)"

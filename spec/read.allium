@@ -439,6 +439,8 @@ entity TypedFeedPage {
     -- An event page obeys the event and encoded row-group byte limits even inside one commit.
     -- The page resumes exclusively after the last delivered event identity and interest id when a commit was only partly delivered.
     -- A resumed partial commit retains its version in both boundaries until it is complete.
+    -- An expired cursor reports the first retained version, at or above the raised position and at or after the time floor.
+    -- A time floor includes every version at that timestamp unless a positional raise excludes it.
     -- Retained-history projection starts at the boundary's writer receipt before materializing its images.
     -- The boundary receipt stays eligible there because higher interest ids can still need that same event.
     -- For a positioned placed feed, each signed owner page bounds the candidate window inside its final commit.

@@ -22,7 +22,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "cursors strictly below the pinned floor expire before reading history": "if\\s+after\\s+<\\s+min_floor\\s+\\{\\s+return\\s+expired_floor\\(head,\\s+storage,\\s+&history,\\s+current,\\s+min_floor\\)\\.await\\.map\\(ChangeWindow::Stopped\\);\\s+\\}",
+        "cursors strictly below the pinned floor expire before reading history": "if\\s+after\\s+<\\s+min_floor\\s+\\{\\s+return\\s+expired_floor\\(&history,\\s+floor\\(\\)\\.await\\?,\\s+&time\\)\\.await\\.map\\(ChangeWindow::Stopped\\);\\s+\\}\\s+let restore = history\\.restore",
         "erased puts and deletes are masked before projection and paging": "head\\.check_erasure_pending\\(from,\\s+&\\[table\\.clone\\(\\)\\]\\)\\.await\\?;[\\s\\S]*?let hidden = matches!\\(&event\\.operation, StoredOperation::Put\\(_\\) \\| StoredOperation::Delete\\)\\s*&& \\(erasures\\.hides\\(event\\) \\|\\| erased_from\\.covers\\(event\\)\\);[\\s\\S]*?StoredOperation::Put\\(_\\)\\s+\\|\\s+StoredOperation::Delete\\s+if\\s+hidden\\s+=>\\s+AdapterChange::ErasedImage,[\\s\\S]*?StoredOperation::Redacted => AdapterChange::ErasedImage,[\\s\\S]*?if matches!\\(change, AdapterChange::Put \\{ \\.\\. \\} \\| AdapterChange::Delete\\)"
       }
     },

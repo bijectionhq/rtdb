@@ -9488,6 +9488,12 @@ class ShellTests(unittest.TestCase):
             "is_none_or(|recorded| recorded <= time)",
             ("is_none_or(|recorded| recorded < time)", "is_none_or(|recorded| recorded >= time)"),
         )
+        self.check_rejected_replacements(
+            shell, "an expired feed reports the first version at its time floor or the raised version",
+            "storage.batch_written_at(head, floor_time).await?.max(min_floor)",
+            ("storage.batch_at(head, floor_time).await?.saturating_add(1).max(min_floor)",
+             "storage.batch_written_at(head, floor_time).await?"),
+        )
         law = "a feed window over a version that records its position is a window over positions"
         window = "(after < position || (request.after_event.is_some() && after == position)) && position <= through;"
         self.check_rejected_replacements(shell, law, window, (
@@ -16861,7 +16867,11 @@ class ShellTests(unittest.TestCase):
              "database.erasure_work().refresh_ledgers_now().await?;",
              "let _ = database.erasure_work();"),
             ("cursors strictly below the pinned floor expire before reading history",
-             "if after < min_floor {", "if after > 0 && after < min_floor {"),
+             "if after < min_floor {\n        return expired_floor(&history, floor().await?, &time)",
+             "if after > 0 && after < min_floor {\n        return expired_floor(&history, floor().await?, &time)"),
+            ("cursors strictly below the pinned floor expire before reading history",
+             "if after < min_floor {\n        return expired_floor(&history, floor().await?, &time)",
+             "if after <= min_floor {\n        return expired_floor(&history, floor().await?, &time)"),
             ("erased puts and deletes are masked before projection and paging",
              "StoredOperation::Put(_) | StoredOperation::Delete if hidden => AdapterChange::ErasedImage,",
              "StoredOperation::Put(_) if hidden => AdapterChange::ErasedImage,"),

@@ -689,8 +689,11 @@ impl PlacedDatabase {
             if !head.shard_placement().is_absent() && !head.row_iids(&request.table).class().is_home() {
                 return self.merged_adapter_changes(&request, &head).await;
             }
-            let head = self.handle.admit_replica_read(None).await?.mask(&head);
-            let page = crate::feeds::read_adapter_changes(&head, &self.storage, &request).await?;
+            let admission = self.handle.admit_replica_read(None).await?;
+            let head = admission.mask(&head);
+            let page = crate::feeds::read_adapter_changes_from_floor(
+                &head, &self.storage, &request, admission.floor_in_force().unwrap_or(0),
+            ).await?;
             self.handle.require_current_family(&InflightBasis::of(&head)).await?;
             Ok(page)
         }).await
@@ -760,7 +763,7 @@ impl PlacedDatabase {
         };
         let page = crate::feeds::read_adapter_changes_merged(
             &home_head, &owners, scoped.then_some(&line as &dyn crate::feeds::LineClock), &self.storage, request, through_all.version.0, owns,
-            &reads.placement,
+            &reads.placement, admission.floor_in_force().unwrap_or(0),
         ).await?;
         self.handle.require_current_family(&InflightBasis::of(&home_head)).await?;
         Ok(page)
