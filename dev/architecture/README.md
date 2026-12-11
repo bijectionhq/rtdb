@@ -21,7 +21,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Reclaim.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
 | `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-erasure` |
 | `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-edge` |
-| `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-tls` |
+| `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound`, `rtdb-tls` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-gcs`, `rtdb-azure` |
 | `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed`, `rtdb-tx`, `rtdb-embedded`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
@@ -32,6 +32,8 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `index` | [index.allium](../../spec/index.allium) | `RTDB.Index` | [index.md](index.md) | `rtdb-index`, `rtdb-value` (`index_key`) |
 
 Query semantics (`RTDB.Query`, owned by `rtdb-sql-syntax`, `rtdb-lang`, `rtdb-plan`, `rtdb-eval`, `rtdb-sql`, `rtdb-xtql`) are hand-written Lean over bridge-translated `rtdb-plan` types with no Allium file.
+
+External connectors submit data through RTDB's transaction surface and own upstream ingestion and its cursors.
 
 ## Shared terminology
 

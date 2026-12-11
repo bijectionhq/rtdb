@@ -8,6 +8,11 @@ The AWS Private CA issuer and AWS HTTPS credential providers use the same outbou
 Their HTTPS trust comes from explicitly configured PEM anchors under exact Infrastructure grants.
 Those grants also govern the AWS clients RTDB provides for Logkeeper's storage and segment-key custody.
 The signed function URL has a separate HTTPS origin and trust bundle, and the cell CA anchors validate the node certificates returned by the issuer.
+Instance metadata uses a typed Infrastructure target outside URL admission.
+OIDC discovery and issuer-advertised endpoints use an HTTPS External grant scoped to the issuer host and configured endpoint hosts.
+The configured issuer supplies the anchors for every exchange.
+The outbound transport admits the entire resolution before dialing, bounds response bytes and leaves redirects to the caller.
+The pool reuses a connection within its admitted grant, origin and TLS settings once its response body is consumed.
 
 `rtdb-crypto` owns canonical SPKI public keys, deterministic signed envelopes, AES-GCM, and HKDF-SHA256 over AWS-LC.
 `rtdb-trust` owns `Right`/`RightSet`, capability proofs, root observations, and signing custody ports.

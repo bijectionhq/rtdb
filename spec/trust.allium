@@ -104,6 +104,14 @@ rule RetireTokenKeyGeneration {
 }
 
 -- RTDB's AWS clients for Logkeeper storage and segment keys authenticate each exact granted origin with pinned anchors.
+-- External grants admit outbound HTTP and HTTPS origins according to the configured egress policy and refuse instance metadata.
+-- An External policy with no allowed hosts admits none.
+-- Infrastructure grants admit only their configured origins.
+-- A configured instance metadata service has a typed Infrastructure target that URL admission cannot produce.
+-- Every HTTPS exchange verifies the server under explicitly configured trust anchors.
+-- The transport admits the entire DNS resolution before dialing any address and dials only addresses from that resolution.
+-- Outbound HTTP response bytes are bounded and requests do not follow redirects.
+-- An HTTP connection may be reused within its original grant, origin and TLS settings after its response body is consumed.
 -- A follower certificate carries its role under urn:rtdb:role:follower, alongside the Logkeeper identity SANs.
 -- At keeper transport startup, the certificate's storage domain must agree with the domain of the pool's key home.
 -- A mutual TLS peer channel admits only through the earliest expiry in the presented certificate chain.
@@ -113,7 +121,7 @@ rule RetireTokenKeyGeneration {
 -- The configured single-root mode grants its built-in local account access independently of user-list and OIDC grants.
 
 rule OidcConfersOnlyConfiguredAccess {
-    -- Discovery and issuer-advertised endpoints are admitted under the HTTPS External scope in source.allium.
+    -- OIDC discovery and every issuer-advertised endpoint require HTTPS and an External grant scoped to the issuer host and configured endpoint hosts.
     -- The configured issuer supplies the trust anchors used on every exchange.
     -- The AWS issuer's separate ACM PCA connection uses an exact Infrastructure grant and its own pinned HTTPS trust anchors.
     -- RTDB interprets no issuer claim: an OIDC login is authenticated by its issuer, optional audience and UserInfo `sub` alone, and yields configured access for that issuer-qualified account.
