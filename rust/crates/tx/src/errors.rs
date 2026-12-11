@@ -81,6 +81,8 @@ pub const RECEIPT_DECODING: Code = Code::new("rtdb/receipt-decoding", Kind::Faul
 pub const RECEIPT_ROW: Code = Code::new("rtdb.tx/receipt-row", Kind::Fault(FaultKind::Internal));
 pub const RECORD_ENCODING: Code = Code::new("rtdb.tx/record-encoding", Kind::Fault(FaultKind::Internal));
 pub const REPLAY: Code = Code::new("rtdb.adapter/replay", Kind::Fault(FaultKind::Internal));
+/// A committed create lost its create-only premise at the binding owner's copy.
+pub const BINDING_PREMISE: Code = Code::new("rtdb.shard/binding-premise", Kind::Fault(FaultKind::Internal));
 /// Internal ordering signal. The writer parks the request without replying or retaining a refusal.
 pub const BINDING_REPLAN: Code = Code::new("rtdb.shard/binding-replan", Kind::Busy(BusyKind::Busy));
 

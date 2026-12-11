@@ -616,3 +616,16 @@ fn a_definition_with_an_ordered_index_declares_no_table_for_it_and_writes_no_ent
     }
     assert!(written(&fresh).iter().all(|(table, _, _)| *table == cells::definitions()), "a definition writes its registry row alone");
 }
+
+#[test]
+fn a_binding_copy_checks_create_only_vacancy_at_its_predecessor() {
+    use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
+
+    let incumbent = BoundUnit::new(1, [7; 16]);
+    let binding = BindingRef { place: b"label".to_vec(), subject: [8; 32], intent: BindingIntent::Propose(incumbent) };
+    let rows = [binding.live_row(incumbent, 1)];
+    assert!(check_binding_copy_vacancy(&[], Timestamp(10), |_| false).is_ok());
+    let refused = check_binding_copy_vacancy(&rows, Timestamp(10), |_| false).unwrap_err();
+    assert_eq!(refused.code, crate::errors::BINDING_PREMISE);
+    assert!(check_binding_copy_vacancy(&rows, Timestamp(10), |digest| *digest == incumbent.anchor().digest().0).is_ok());
+}

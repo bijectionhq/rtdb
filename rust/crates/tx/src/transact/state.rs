@@ -744,6 +744,11 @@ impl TransactState {
         };
         let head_at = self.head.cut();
         let reads = self.index_reads.take().filter(|reads| reads.cut() == head_at).unwrap_or_else(|| ReadSet::empty(head_at));
+        if receipt.xact_opening.is_some() {
+            let reads = Reads::new(&reads, &self.head);
+            let view = View { head: &self.head, cut: head_at, reads: &reads };
+            super::adapter_resolve::check_binding_copy(&view, &effects, receipt.system_time)?;
+        }
         let Staged { write, meta, sections } =
             stage(&self.head, cut, tx.commit_ts, record, row, floor, &self.memory, tx.adapter_frame.as_deref(), &reads)?;
         if tx.appended.as_ref().is_some_and(|appended| !appended.routed && *appended != sections) {

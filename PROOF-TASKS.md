@@ -4006,3 +4006,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Preserve the broader A20 wait for other gating globals, the loss exemptions, and V6′ settlement across an unknown append.
 - maps-to: R87 §2.10.1–§2.10-E, A20-P, V1-H, SPAN, R60 M2 and `spec/shard.allium` `PlacementVersionsFollowTheirDrains`
 - mutation-controls: skip drain, allow an intersecting grant, omit Home, and keep whole-database A20.
+
+## Binding Part B create-only copy
+
+- status: todo
+- files: `rust/crates/tx/src/transact/{adapter_resolve,state}.rs`, `spec/erasure.allium`.
+- obligation: A binding owner's Xact copy only folds a create over ordered vacancy, including on X6 resend and when the anchor is at Home.
+- maps-to: NOTE-rev3 B.1 and UB5, `binding-copy-vacancy`.
+- mutation-controls: skip the copy recheck, overwrite a live row, or ignore a committed mask.

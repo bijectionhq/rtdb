@@ -722,6 +722,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("placement-drain", law, original, mutants)
 
+    def test_binding_copy_vacancy(self):
+        for law, original, mutants in (
+            (
+                "UB5 the owner faults before applying a create with an occupied predecessor",
+                "if incumbent.is_some_and(|unit| !closes(&unit.anchor().digest().0)) {",
+                ("if false {", "if incumbent.is_some_and(|unit| closes(&unit.anchor().digest().0)) {"),
+            ),
+            (
+                "UB5 a binding create copy checks its own predecessor before staging",
+                "super::adapter_resolve::check_binding_copy(&view, &effects, receipt.system_time)?;",
+                ("let _ = (&view, &effects);",),
+            ),
+        ):
+            self.check_rejected_replacements("binding-copy-vacancy", law, original, mutants)
+
     def test_scoped_erase_attempt_mutants(self):
         for shell, law, original, mutants in (
             ('refreeze-after-clear', 'E.9 each freeze retry key covers its attempt', 'Self::Freeze { plan, attempt, .. } => {\n                digest.update(b"freeze\\0");\n                digest.update(plan);\n                hash_attempt(&mut digest, *attempt);', ('Self::Freeze { plan, attempt, .. } => {\n                digest.update(b"freeze\\0");\n                digest.update(plan);',)),

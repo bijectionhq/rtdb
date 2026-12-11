@@ -1024,6 +1024,44 @@ pub(super) fn require_vacant_unit_binding(view: &View<'_>, id: &EntityId, time: 
     }
 }
 
+/// A create share checks the binding owner's own row again before it folds, including on X6 resend.
+pub(super) fn check_binding_copy(view: &View<'_>, effects: &[Effect], time: Timestamp) -> Result<()> {
+    use rtdb_typed::erase::binding;
+
+    let table = binding::table().table_ref();
+    let mut created = BTreeSet::new();
+    for effect in effects {
+        let Effect::Put { table: target, cells, .. } = effect else { continue; };
+        if *target != table { continue; }
+        let Some(Value::Binary(key)) = cells.get("_id") else { return Err(invalid_record()); };
+        if !created.insert(key) {
+            return Err(binding_copy_conflict());
+        }
+        let def = Defined::fresh(binding::definition());
+        let rows = entity_rows(view, &def, key)?;
+        let placement = view.meta().shard_placement();
+        let family = view.head.snapshot().lineage_erasures();
+        check_binding_copy_vacancy(&rows, time, |digest| placement.is_unit_erased(digest) || family.closes(digest))?;
+    }
+    Ok(())
+}
+
+fn check_binding_copy_vacancy(
+    rows: &[typed::Row], time: Timestamp, closes: impl FnOnce(&[u8; 32]) -> bool,
+) -> Result<()> {
+    use rtdb_typed::erase::binding::stored_unit;
+
+    let incumbent = stored_unit(rows, time.0, None).map_err(|_| invalid_record())?;
+    if incumbent.is_some_and(|unit| !closes(&unit.anchor().digest().0)) {
+        return Err(binding_copy_conflict());
+    }
+    Ok(())
+}
+
+fn binding_copy_conflict() -> Anomaly {
+    Anomaly::from_code(crate::errors::BINDING_PREMISE, "A committed binding create has an occupied predecessor")
+}
+
 fn expired_put(key: &[u8], event: &StoredEvent, at: Timestamp) -> Result<Option<ExpiredEvent>> {
     let StoredOperation::Put(stored) = &event.operation else { return Ok(None); };
     let Some(deadline) = cells::expiry(stored)?.filter(|expiry| *expiry <= at.0) else { return Ok(None); };
