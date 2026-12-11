@@ -8,6 +8,8 @@ description = "RTDB PostgreSQL and Flight SQL driver fixtures"
 repository = "https://github.com/bijectionhq/rtdb"
 license = "MPL-2.0"
 
+[workspace]
+
 [dependencies]
 sqlx = { version = "0.8", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono"] }
 tokio = { version = "1", features = ["full"] }

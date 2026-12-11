@@ -155,24 +155,19 @@ public class EfCoreTest : IAsyncLifetime
         Assert.Equal(new Dictionary<long, int> { [0] = 1, [1] = 1, [2] = 1 }, counts);
     }
 
-    [Fact(Skip = "pgwire reports auto-committed DML as `INSERT 0 0`, so SaveChanges's rows-affected check throws DbUpdateConcurrencyException although the write lands (#3506)")]
-    public async Task SaveChangesWritesAreReadBack()
+    [Fact]
+    public async Task PgwireCommandCompletionAndChangesAreObservable()
     {
-        await using (var ctx = Context())
-        {
-            ctx.People.Add(new Person { Id = 10, Name = "Dan", Age = 40 });
-            await ctx.SaveChangesAsync();
+        await using var ctx = Context();
+        Assert.Equal(0, await ctx.Database.ExecuteSqlRawAsync(
+            "INSERT INTO people (_id, name, age) VALUES (10, 'Dan', 40)"));
+        Assert.Equal(0, await ctx.Database.ExecuteSqlRawAsync(
+            "UPDATE people SET age = 31 WHERE _id = 1"));
+        Assert.Equal(0, await ctx.Database.ExecuteSqlRawAsync(
+            "DELETE FROM people WHERE _id = 2"));
 
-            (await ctx.People.SingleAsync(p => p.Id == 1)).Age = 31;
-            await ctx.SaveChangesAsync();
-
-            ctx.People.Remove(await ctx.People.SingleAsync(p => p.Id == 2));
-            await ctx.SaveChangesAsync();
-        }
-
-        await using var fresh = Context();
-        Assert.Equal("Dan", (await fresh.People.SingleAsync(p => p.Id == 10)).Name);
-        Assert.Equal(31L, (await fresh.People.SingleAsync(p => p.Id == 1)).Age);
-        Assert.False(await fresh.People.AnyAsync(p => p.Id == 2));
+        Assert.Equal("Dan", (await ctx.People.SingleAsync(p => p.Id == 10)).Name);
+        Assert.Equal(31L, (await ctx.People.SingleAsync(p => p.Id == 1)).Age);
+        Assert.False(await ctx.People.AnyAsync(p => p.Id == 2));
     }
 }

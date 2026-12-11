@@ -49,6 +49,7 @@ fn collect_test_files(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<
 /// Kept per-language driver programs under `lang/` (Pass H D4).
 pub fn client_driver_cases() -> Vec<AcceptanceCase> {
     let specs: &[(&str, ClientExecutor, &str, &str)] = &[
+        ("client/js/wire-contract", ClientExecutor::Node, "lang/js", "test/wire-contract.js"),
         ("client/js/test", ClientExecutor::Node, "lang/js", "test/test.js"),
         ("client/js/copy", ClientExecutor::Node, "lang/js", "test/copy_test.js"),
         ("client/js/docs", ClientExecutor::Node, "lang/js", "test/docs.js"),

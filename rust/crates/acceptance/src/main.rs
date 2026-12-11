@@ -5,14 +5,17 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use rtdb_acceptance::{
-    AcceptanceTier, bitemporal_history_cases, client_driver_cases, ingest_cases,
-    recovery_lifecycle_cases, sql_xtql_cases,
+    AcceptanceTier, CaseInput, ServiceEndpoints, TestOutcome, bitemporal_history_cases, build_command, client_driver_cases, ingest_cases,
+    recovery_lifecycle_cases, run_client, sql_xtql_cases,
 };
 
-fn main() -> ExitCode {
+#[tokio::main]
+async fn main() -> ExitCode {
     let mut args = env::args().skip(1);
     let mut corpus_dir = PathBuf::from("rust/crates/acceptance/corpus");
     let mut selected_tier: Option<AcceptanceTier> = None;
+    let mut selected_case = None;
+    let mut run = false;
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -40,6 +43,14 @@ fn main() -> ExitCode {
                     }
                 };
             }
+            "--case" => {
+                let Some(id) = args.next() else {
+                    eprintln!("--case requires an exact case id");
+                    return ExitCode::FAILURE;
+                };
+                selected_case = Some(id);
+            }
+            "--run" => run = true,
             "--list" => {}
             other => {
                 eprintln!("unknown argument '{other}'");
@@ -65,8 +76,49 @@ fn main() -> ExitCode {
         cases.retain(|c| c.tier == tier);
     }
 
-    for case in &cases {
-        println!("[{}] {}", case.tier, case.id);
+    if let Some(id) = &selected_case {
+        cases.retain(|case| &case.id == id);
     }
-    ExitCode::SUCCESS
+    if cases.is_empty() {
+        eprintln!("No acceptance cases match the selection");
+        return ExitCode::FAILURE;
+    }
+    if !run {
+        for case in &cases {
+            println!("[{}] {}", case.tier, case.id);
+        }
+        return ExitCode::SUCCESS;
+    }
+    if cases.iter().any(|case| !matches!(&case.input, CaseInput::ClientProgram { .. })) {
+        eprintln!("--run requires a client-drivers case or tier");
+        return ExitCode::FAILURE;
+    }
+
+    let read = |key: &str, default: &str| env::var(key).unwrap_or_else(|_| default.to_owned());
+    let (Ok(pg_port), Ok(flight_port)) = (read("PG_PORT", "5432").parse(), read("FLIGHT_SQL_PORT", "3000").parse()) else {
+        eprintln!("Invalid fixture port");
+        return ExitCode::FAILURE;
+    };
+    let endpoints = ServiceEndpoints {
+        pg_host: read("PG_HOST", "127.0.0.1"),
+        pg_port,
+        flight_host: read("FLIGHT_SQL_HOST", "127.0.0.1"),
+        flight_port,
+        database: read("PG_DATABASE", "rtdb"),
+        username: read("PG_USER", "rtdb"),
+    };
+    let root = PathBuf::from(".");
+    let mut failed = false;
+    for case in cases {
+        let CaseInput::ClientProgram { executor, working_dir, entry } = case.input else { unreachable!() };
+        let command = build_command(executor, &root, &working_dir, &entry, &endpoints);
+        match run_client(command, executor).await {
+            TestOutcome::Pass => println!("PASS {}", case.id),
+            TestOutcome::Fail(error) => {
+                eprintln!("FAIL {}: {error}", case.id);
+                failed = true;
+            }
+        }
+    }
+    if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }

@@ -26,7 +26,10 @@ cargo test --locked -p <crate> <test_filter>
 ```
 
 Whole-system and deterministic simulation tests run via `cargo test` in the host crate.
-Black-box acceptance tests (SQL/XTQL SLT corpus, client drivers, bitemporal history, recovery, ingest) run through `rtdb-acceptance` against a built `rtdb` binary.
+The acceptance catalog lists SQL/XTQL, driver, bitemporal history, recovery and ingest cases.
+Run an individual client driver against a reachable RTDB fixture with `rtdb-acceptance --run --case CASE_ID`.
+Use `rtdb-acceptance --list --tier client-drivers` to see driver cases.
+The workflow starts the Rust PostgreSQL fixture and runs the JavaScript wire contract against the bound listener.
 
 Static vocabulary, crate-graph, and verification shell checks run with the command below; they are advisory and do not gate landing:
 

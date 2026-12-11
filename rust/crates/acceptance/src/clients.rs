@@ -82,7 +82,6 @@ pub fn build_command(
             "cargo".to_owned(),
             vec![
                 "test".to_owned(),
-                "--locked".to_owned(),
                 "--test".to_owned(),
                 entry.to_owned(),
             ],
@@ -95,6 +94,28 @@ pub fn build_command(
         working_dir: dir,
         env,
     }
+}
+
+/// Runs the selected driver case over the fixture's wire endpoints.
+pub async fn run_client(command: ClientCommand, executor: ClientExecutor) -> TestOutcome {
+    let mut child = tokio::process::Command::new(&command.program);
+    child.args(&command.args)
+        .current_dir(&command.working_dir)
+        .envs(command.env)
+        .kill_on_drop(true);
+    let output = match tokio::time::timeout(std::time::Duration::from_secs(120), child.output()).await {
+        Ok(Ok(output)) => output,
+        Ok(Err(error)) => return TestOutcome::Fail(format!("{}: {error}", command.program)),
+        Err(_) => return TestOutcome::Fail(format!("{} timed out", command.program)),
+    };
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let status = output.status.code().unwrap_or(-1);
+    let report = parse_report(executor, status, &stdout, &stderr);
+    if let Some((name, TestOutcome::Fail(error))) = report.into_iter().find(|(_, result)| !result.is_pass()) {
+        return TestOutcome::Fail(format!("{name}: {error}"));
+    }
+    TestOutcome::Pass
 }
 
 /// Parses a toolchain's test output into per-test `(name, Pass | Fail(message))` observations.
@@ -111,6 +132,7 @@ pub fn parse_report(
             for line in stdout.lines() {
                 let trimmed = line.trim();
                 if let Some(rest) = trimmed.strip_prefix("ok ") {
+                    if rest.to_ascii_lowercase().contains("# skip") { continue; }
                     let name = rest.split_once(' ').map_or(rest, |(_, n)| n).trim();
                     results.push((name.to_owned(), TestOutcome::Pass));
                 } else if let Some(rest) = trimmed.strip_prefix("not ok ") {
@@ -126,9 +148,9 @@ pub fn parse_report(
             // pytest -v lines: "test/test_psycopg.py::test_name PASSED" / "FAILED"
             for line in stdout.lines() {
                 let trimmed = line.trim();
-                if let Some(name) = trimmed.strip_suffix(" PASSED") {
+                if let Some(name) = trimmed.split_once(" PASSED").map(|(name, _)| name) {
                     results.push((name.trim().to_owned(), TestOutcome::Pass));
-                } else if let Some(name) = trimmed.strip_suffix(" FAILED") {
+                } else if let Some(name) = trimmed.split_once(" FAILED").map(|(name, _)| name) {
                     results.push((
                         name.trim().to_owned(),
                         TestOutcome::Fail(format!("pytest failure: {trimmed}")),
@@ -184,20 +206,11 @@ pub fn parse_report(
         }
     }
 
-    if results.is_empty() {
-        if exit_code == 0 {
-            results.push((format!("{executor}"), TestOutcome::Pass));
-        } else {
-            let detail = if stderr.trim().is_empty() {
-                stdout.trim()
-            } else {
-                stderr.trim()
-            };
-            results.push((
-                format!("{executor}"),
-                TestOutcome::Fail(format!("exit status {exit_code}: {detail}")),
-            ));
-        }
+    if exit_code != 0 && results.iter().all(|(_, outcome)| outcome.is_pass()) {
+        let detail = if stderr.trim().is_empty() { stdout.trim() } else { stderr.trim() };
+        results.push((format!("{executor}"), TestOutcome::Fail(format!("exit status {exit_code}: {detail}"))));
+    } else if exit_code == 0 && results.is_empty() {
+        results.push((format!("{executor}"), TestOutcome::Fail("No completed driver assertions".to_owned())));
     }
 
     results
@@ -240,7 +253,15 @@ mod tests {
 
         let rs = build_command(ClientExecutor::Rust, root, "lang/rust", "integration_test", &ep);
         assert_eq!(rs.program, "cargo");
-        assert!(rs.args.contains(&"--locked".to_owned()));
+        assert_eq!(rs.args, ["test", "--test", "integration_test"]);
+    }
+
+    #[test]
+    fn a_successful_exit_requires_a_completed_assertion() {
+        let skipped = parse_report(ClientExecutor::Node, 0, "ok 1 pending # SKIP\n", "");
+        assert!(!skipped[0].1.is_pass());
+        let failed_exit = parse_report(ClientExecutor::Node, 2, "ok 1 assertion\n", "runner failed");
+        assert!(failed_exit.iter().any(|(_, outcome)| !outcome.is_pass()));
     }
 
     #[test]

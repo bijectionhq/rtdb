@@ -19,7 +19,7 @@ pub use case::{
     AcceptanceCase, AcceptanceTier, CaseInput, CaseResult, ClientExecutor, ExpectedObservation,
     IngestMappingSpec, IngestSource, MissingFieldPolicy, RunSummary, TestOutcome, ValidFromSource,
 };
-pub use clients::{ClientCommand, ServiceEndpoints, build_command, parse_report};
+pub use clients::{ClientCommand, ServiceEndpoints, build_command, parse_report, run_client};
 pub use runner::{AcceptanceRun, BinaryConfig, CaseExecutor, RunError};
 pub use slt::{RowSortMode, SltRecord, compare_rows, parse_slt};
 pub use tiers::{
