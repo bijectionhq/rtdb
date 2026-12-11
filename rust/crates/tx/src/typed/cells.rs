@@ -6,8 +6,7 @@
 //! A version written before the define that added a column reads that column's backfill; every other version reads
 //! exactly the cells it was put with, an absent cell as null.
 //!
-//! Definitions are rows of the registry table [`definitions`], keyed by `schema.name`, whose `def` cell holds the JSON
-//! of the [`Defined`] table: its definition and the position of the define that added each column.
+//! Definitions are rows of the registry table [`definitions`], keyed by `schema.name`, whose `def` cell holds a versioned typed definition.
 //! A declared table name never starts with `_`, so the registry cannot collide with a typed table.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,25 +28,7 @@ use rtdb_value::{
 
 use rtdb_typed::model::{ColumnType, Defined, EXPIRES, F32, F64, MAX_DECIMAL_PRECISION, PLACE, Row, TableDef, TableName, UNITS, ValidTime, Value};
 
-/// The registry of typed table definitions.
-pub fn definitions() -> TableRef { TableRef::new("sys", "_tables") }
-
-/// The registry cell holding a definition's JSON.
-pub const DEFINITION_CELL: &str = "def";
-
-/// The registry row id of `table`.
-pub fn definition_id(table: &TableName) -> Vec<u8> { table.to_string().into_bytes() }
-
-pub fn encode_definition(defined: &Defined) -> Result<Stored> {
-    serde_json::to_string(defined).map(Stored::Utf8).map_err(|error| invalid(format!("A typed table definition does not encode: {error}")))
-}
-
-pub fn decode_definition(cells: &StructFields<Stored>) -> Result<Defined> {
-    match cells.get(DEFINITION_CELL) {
-        Some(Stored::Utf8(json)) => serde_json::from_str(json).map_err(|error| invalid(format!("A stored typed table definition does not decode: {error}"))),
-        _ => Err(invalid("A typed table registry row has no definition")),
-    }
-}
+pub use rtdb_fold_persisted::typed_definition::{DEFINITION_CELL, decode_definition, definition_id, definitions, encode_definition};
 
 fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::STORED_ROW, message.into()) }
 

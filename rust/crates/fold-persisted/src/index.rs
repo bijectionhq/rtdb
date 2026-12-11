@@ -242,12 +242,12 @@ impl Maintained {
         mut self, head: &HeadState, storage: &Arc<BufferPool>, now_micros: i64,
     ) -> Result<Self> {
         use rtdb_format::event::StoredOperation;
-        use rtdb_typed::{index_projection::{maintained_keys, staged_projection, staged_projections}, model::Defined};
-        use rtdb_value::value::Value;
+        use rtdb_typed::index_projection::{maintained_keys, staged_projection, staged_projections};
+        use crate::typed_definition::{decode_definition, definitions};
         use crate::persisted::{ReadKey, read_with_limit};
 
         let cut = head.cut();
-        let registry = TableRef::new("sys", "_tables");
+        let registry = definitions();
         if self.keys.is_empty() || now_micros <= cut.system_time.0 || !head.snapshot().contains_table(&registry) {
             return Ok(self);
         }
@@ -259,8 +259,7 @@ impl Maintained {
             let Some(StoredOperation::Put(cells)) = events.iter()
                 .max_by_key(|event| event.header().precedence()).map(|event| &event.operation)
                 else { continue };
-            let Some(Value::Utf8(json)) = cells.get("def") else { return Err(invalid()) };
-            let defined: Defined = serde_json::from_str(json).map_err(|_| invalid())?;
+            let defined = decode_definition(cells)?;
             let table = defined.def.table.table_ref();
             let generation = head.meta.definition_at_version(&table, cut.basis.version()).map_or(0, |definition| definition.generation);
             let retained = maintained_keys(&defined, generation, now_micros)

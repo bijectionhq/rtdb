@@ -57,16 +57,18 @@ impl HeadState {
         &self, storage: &Arc<BufferPool>, table: &TableRef, iid: Iid, groups: &dyn StoredKeptGroups,
     ) -> Result<Option<RowLookup>> {
         use rtdb_index::{kept_total::{ErasedColumns, KeptTotal}, projection::{Kind, Ordered, VersionId}};
-        use rtdb_typed::{index_projection::{keeps_on_erase, section_keys}, model::{Defined, EXPIRES, TableName}};
+        use rtdb_typed::{index_projection::{keeps_on_erase, section_keys}, model::{EXPIRES, TableName}};
 
-        let registry = TableRef::new("sys", "_tables");
+        use crate::typed_definition::{decode_definition, definition_id, definitions};
+
+        let registry = definitions();
         let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(None) };
         if !self.snapshot().contains_table(&registry) || !self.snapshot().contains_table(table) {
             return Ok(None);
         }
         let table_id = crate::census::table_id(self.snapshot().lineage_keys(), table);
         let Some(version) = self.meta.census_fold().visible_version(table_id, iid) else { return Ok(None) };
-        let definition_iid = self.snapshot().row_iid(&registry, &EntityId::Binary(name.to_string().into_bytes()), None)?;
+        let definition_iid = self.snapshot().row_iid(&registry, &EntityId::Binary(definition_id(&name)), None)?;
         let unmasked = Arc::new(rtdb_fold_core::erasure::LineageErasures::default());
         let open = self.clone().with_snapshot(self.snapshot().clone().with_lineage_erasures(unmasked));
         let keys: BTreeSet<ReadKey> = [
@@ -76,10 +78,11 @@ impl HeadState {
         let rows = read_with_limit(&open, storage, &keys, open.cut(), 64 << 20).await?;
 
         let invalid = || rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_ROW, "A typed row or its definition does not decode");
-        let Some(Value::Utf8(json)) = rows.point(&registry, definition_iid)?.iter()
-            .find_map(|event| match &event.operation { StoredOperation::Put(cells) => cells.get("def"), _ => None })
+        let Some(StoredOperation::Put(definition)) = rows.point(&registry, definition_iid)?.iter()
+            .max_by_key(|event| event.header().precedence()).map(|event| &event.operation)
             else { return Ok(None) };
-        let defined: Defined = serde_json::from_str(json).map_err(|_| invalid())?;
+        let defined = decode_definition(definition)?;
+        if defined.def.table != name { return Err(invalid()); }
         // SHARD-v2 R44: every total kept on erase that the table's birth declaration admits, grouped ones included.
         let kept: Vec<_> = section_keys(&defined.def, 0).filter(|(_, projection, _)| {
             keeps_on_erase(projection) && KeptTotal::admit(projection, ErasedColumns::Except(&defined.uncovered_fields)).is_ok()

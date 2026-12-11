@@ -25,6 +25,7 @@ pub mod row_deadlines;
 mod row_address;
 pub mod sections;
 pub mod sketch;
+pub mod typed_definition;
 
 /// The `rtdb.fold` messages: rtdb-tx's outcome family carries a declared schema's column types as
 /// [`proto::LogicalFields`] ([`history::logical_fields`]).

@@ -73,6 +73,8 @@ value PurgeLine {
 -- Staged, Active, Tainted and Retired are disjoint phases.
 -- A retirement marker carries the generation identity and retirement cut.
 -- The place owner stages the learned model and training-unit provenance with the lifecycle row in one transaction.
+-- The registry stores one versioned typed definition encoding per table identity.
+-- The writer, maintenance planner and retained row lookup share its key and decoder.
 -- Each maintenance projection pass evaluates stage expiry once using its injected process clock.
 -- Activation requires complete section coverage at the same planned basis and admitted training units.
 -- Taint precludes activation and retirement requires removal of the learned model.
@@ -576,6 +578,8 @@ rule DescribeStages {
 -- An uncovered projection is staged for backfill without applying the release's other changes.
 -- The release remains retryable until coverage is complete, at which point its declaration and ordinary changes commit together.
 -- A SQL declaration on a placed table stages as global metadata every owner folds.
+-- The registry stores one versioned typed definition encoding per table identity.
+-- The writer, maintenance planner and retained row lookup share its key and decoder.
 -- Each maintenance projection pass evaluates stage expiry once using its injected process clock.
 -- Activation requires complete section coverage and pinned admission of declarations, statistics and routers across all owners.
 -- A placed SQL declaration activates when the signed sections cover it across all owners at the decision basis.
