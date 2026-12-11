@@ -10,7 +10,7 @@ use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{
-    COW_TREE_ERROR, DecodedPage, Edge, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
+    COW_TREE_ERROR, DecodedPage, Edge, LeafRows, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
     PageDescriptor, RootRef, Row, decode_referenced, digest, encode,
 };
 use rtdb_unit_store::cache::BufferPool;
@@ -504,19 +504,6 @@ pub async fn reachable(store: &dyn PageReader, root: &RootRef) -> Result<Vec<Roo
 }
 
 pub(crate) async fn reachable_many(store: &dyn PageReader, roots: impl IntoIterator<Item = RootRef>) -> Result<Vec<RootRef>> {
-    walk_reachable(store, roots, None).await
-}
-
-/// Walks the authenticated tree and visits its leaf values while their pages are open.
-pub async fn reachable_with_rows(
-    store: &dyn PageReader, root: &RootRef, mut row: impl FnMut(Row) -> Result<()> + Send,
-) -> Result<Vec<RootRef>> {
-    walk_reachable(store, [root.clone()], Some(&mut row)).await
-}
-
-async fn walk_reachable(
-    store: &dyn PageReader, roots: impl IntoIterator<Item = RootRef>, mut row: Option<&mut (dyn FnMut(Row) -> Result<()> + Send)>,
-) -> Result<Vec<RootRef>> {
     let mut visited = BTreeMap::new();
     let mut pending: Vec<_> = roots.into_iter().map(|root| (root, None)).collect();
     while let Some((reference, edge)) = pending.pop() {
@@ -526,22 +513,45 @@ async fn walk_reachable(
             continue;
         };
         let (page, _) = load(store, &reference, edge.as_ref(), None).await?;
-        match page {
-            DecodedPage::Branch(children) => pending.extend(
+        if let DecodedPage::Branch(children) = page {
+            pending.extend(
                 children
                     .into_edges(None)
                     .into_iter()
                     .map(|edge| (edge.root.clone(), Some(edge))),
-            ),
-            DecodedPage::Leaf(rows) => {
-                if let Some(visit) = row.as_mut() {
-                    for row in rows.into_rows(None) { visit(row)?; }
-                }
-            }
+            );
         }
         entry.insert(reference);
     }
     Ok(visited.into_values().collect())
+}
+
+/// Depth-first reachability over one authenticated tree. Pending edges are bounded by the encoded height and fanout.
+pub(crate) struct ReachablePages {
+    root: Option<RootRef>,
+    pending: Vec<Edge>,
+}
+
+impl ReachablePages {
+    pub(crate) fn new(root: &RootRef) -> Self {
+        Self { root: Some(root.clone()), pending: Vec::new() }
+    }
+
+    pub(crate) async fn next(&mut self, store: &dyn PageReader) -> Result<Option<(RootRef, Option<LeafRows>)>> {
+        let edge = self.pending.pop();
+        let Some(root) = edge.as_ref().map(|edge| edge.root.clone()).or_else(|| self.root.take()) else {
+            return Ok(None);
+        };
+        let (page, _) = load(store, &root, edge.as_ref(), None).await?;
+        let rows = match page {
+            DecodedPage::Branch(children) => {
+                self.pending.extend(children.into_edges(None).into_iter().rev());
+                None
+            }
+            DecodedPage::Leaf(rows) => Some(rows),
+        };
+        Ok(Some((root, rows)))
+    }
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {

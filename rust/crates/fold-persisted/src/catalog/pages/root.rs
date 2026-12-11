@@ -1,5 +1,5 @@
 use rtdb_unit_store::unit_store::UnitStore;
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
@@ -451,21 +451,21 @@ impl BoundedCatalog {
 
     /// The local staging graph protected by this checkpoint while it is a current root: its own head's and, for a root of
     /// roots, each listed shard head's (SHARD-v2 §2).
-    pub async fn reachable_staging_objects(
+    pub async fn visit_staging_objects(
         root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: &PageCache,
-    ) -> Result<BTreeSet<ObjectKey>> {
+        mut visit: impl FnMut(ObjectKey) -> bool + Send,
+    ) -> Result<bool> {
         let store = PageStore { objects: store, names };
         let pages = crate::history::StagingPageReader::new(&store.objects);
         let mut roots = vec![root];
-        let mut reached = BTreeSet::new();
         while let Some(root) = roots.pop() {
             let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
             roots.extend(image.root.shards.iter().map(|listed| listed.root));
             if let Some(head) = image.root.head()? {
-                reached.extend(head.staging_root().reachable_objects(&pages).await?);
+                if !head.staging_root().visit_reachable_objects(&pages, &mut visit).await? { return Ok(false); }
             }
         }
-        Ok(reached)
+        Ok(true)
     }
 
     /// The image a fork child writes under `child`: pages it names from here on are `child`'s, and every page it leaves

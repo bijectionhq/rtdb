@@ -361,9 +361,8 @@ async fn visit_catalog_objects(
             if !visit(key?) { return Ok(()); }
         }
         if !historical {
-            let staging = BoundedCatalog::reachable_staging_objects(*root, storage.store().clone(), names.clone(), cache).await?;
-            for key in staging {
-                if !visit(key) { return Ok(()); }
+            if !BoundedCatalog::visit_staging_objects(*root, storage.store().clone(), names.clone(), cache, &mut visit).await? {
+                return Ok(());
             }
         }
         let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache));

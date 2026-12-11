@@ -6,7 +6,7 @@
       ],
       "require": {
         "the one file reach of a root follows every shard root a root of roots lists (SHARD-v2 §2, K11)": "pub fn reachable_files\\([\\s\\S]*?let\\s+Some\\(root\\)\\s+=\\s+walk\\.roots\\.pop\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+let\\s+image\\s+=\\s+cache\\.installed_image\\(\\&store,\\s+PageRef\\s+\\{\\s+name:\\s+root\\.name,\\s+digest:\\s+root\\.digest\\s+\\}\\)\\.await\\?;\\s+walk\\.roots\\.extend\\(image\\.root\\.shards\\.iter\\(\\)\\.map\\(\\|listed\\|\\s+listed\\.root\\)\\);\\s+walk\\.tables\\.extend\\(image\\.tables\\.keys\\(\\)\\.filter_map\\(\\|table\\|\\s+\\{",
-        "the staging a root protects follows every shard root a root of roots lists (SHARD-v2 §2, K11)": "pub async fn reachable_staging_objects\\([\\s\\S]*?roots\\.extend\\(image\\.root\\.shards\\.iter\\(\\)\\.map\\(\\|listed\\| listed\\.root\\)\\);\\s*if let Some\\(head\\) = image\\.root\\.head\\(\\)\\? \\{"
+        "the staging a root protects follows every shard root a root of roots lists (SHARD-v2 §2, K11)": "pub async fn visit_staging_objects\\([\\s\\S]*?roots\\.extend\\(image\\.root\\.shards\\.iter\\(\\)\\.map\\(\\|listed\\| listed\\.root\\)\\);\\s*if let Some\\(head\\) = image\\.root\\.head\\(\\)\\? \\{"
       }
     },
     {

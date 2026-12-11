@@ -109,7 +109,7 @@ entity SegmentRetirement {
 -- The host counts incidents under their stable metric names and anomaly codes.
 rule CollectUnreachableObjects {
     -- Collection deletes only objects outside the transitive reachability set of all retained roots, pins and fork edges.
-    -- A membership probe retains the candidate's evidence and walks the catalog without retaining its file inventory.
+    -- A membership probe retains the candidate's evidence and walks the catalog without retaining its file or staging inventories.
     -- Finding a matching authenticated object protects it immediately, while a negative probe requires a complete walk.
     when: CollectionPassRan(state, candidates)
     requires: for obj in candidates: not state.reachable_objects.contains(obj)

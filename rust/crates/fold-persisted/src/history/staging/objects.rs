@@ -9,7 +9,7 @@ use rtdb_store::ObjectRead;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::Result;
 
-use crate::cow_tree::{self, PageReader};
+use crate::cow_tree::{self, PageReader, ReachablePages};
 
 use super::{PartBody, StagingPartRef, StagingRoot};
 
@@ -44,12 +44,16 @@ impl StagingRoot {
     pub async fn protected_payloads(&self, pages: &dyn PageReader) -> Result<BTreeSet<rtdb_value::object::PhysicalObjectName>> {
         let mut held = BTreeSet::new();
         if let Some(directory) = self.directory() {
-            cow_tree::reachable_with_rows(pages, directory, |row| {
-                if let PartBody::Protected(chunks) = StagingPartRef::decode(&row.value)?.body {
-                    held.extend(chunks.into_iter().map(|chunk| chunk.address));
+            let mut walk = ReachablePages::new(directory);
+            while let Some((_, rows)) = walk.next(pages).await? {
+                if let Some(rows) = rows {
+                    for row in rows.into_rows(None) {
+                        if let PartBody::Protected(chunks) = StagingPartRef::decode(&row.value)?.body {
+                            held.extend(chunks.into_iter().map(|chunk| chunk.address));
+                        }
+                    }
                 }
-                Ok(())
-            }).await?;
+            }
         }
         Ok(held)
     }
@@ -75,24 +79,42 @@ impl StagingRoot {
     /// Includes every directory page, authenticated part body page and abandonment receipt page.
     pub async fn reachable_objects(&self, pages: &dyn PageReader) -> Result<BTreeSet<ObjectKey>> {
         let mut objects = BTreeSet::new();
+        self.visit_reachable_objects(pages, |key| {
+            objects.insert(key);
+            true
+        }).await?;
+        Ok(objects)
+    }
+
+    /// Returns false when the visitor ends the walk at an authenticated object.
+    pub(crate) async fn visit_reachable_objects(
+        &self, pages: &dyn PageReader, mut visit: impl FnMut(ObjectKey) -> bool + Send,
+    ) -> Result<bool> {
         if let Some(directory) = self.directory() {
-            let mut parts = Vec::new();
-            let directory_pages = cow_tree::reachable_with_rows(pages, directory, |row| {
-                parts.push(StagingPartRef::decode(&row.value)?);
-                Ok(())
-            }).await?;
-            append(&mut objects, directory_pages)?;
-            for body in parts {
-                append(&mut objects, body.reachable_pages(pages).await?)?;
+            let mut walk = ReachablePages::new(directory);
+            while let Some((page, rows)) = walk.next(pages).await? {
+                if !visit(ObjectKey::new(page.object_key())?) { return Ok(false); }
+                if let Some(rows) = rows {
+                    for row in rows.into_rows(None) {
+                        let part = StagingPartRef::decode(&row.value)?;
+                        match part.body {
+                            PartBody::Tree(root) => {
+                                if !visit_tree_pages(pages, &root, &mut visit).await? { return Ok(false); }
+                            }
+                            PartBody::Protected(chunks) => {
+                                for chunk in chunks {
+                                    if !visit(ObjectKey::new(chunk.object_key())?) { return Ok(false); }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
-        if let Some(abandoned) = self.abandoned() {
-            append(&mut objects, cow_tree::reachable(pages, abandoned).await?)?;
+        for root in self.abandoned().into_iter().chain(self.unit_custody()) {
+            if !visit_tree_pages(pages, root, &mut visit).await? { return Ok(false); }
         }
-        if let Some(custody) = self.unit_custody() {
-            append(&mut objects, cow_tree::reachable(pages, custody).await?)?;
-        }
-        Ok(objects)
+        Ok(true)
     }
 }
 
@@ -106,7 +128,54 @@ impl StagingPartRef {
     }
 }
 
-fn append(objects: &mut BTreeSet<ObjectKey>, pages: Vec<RootRef>) -> Result<()> {
-    for page in pages { objects.insert(ObjectKey::new(page.object_key())?); }
-    Ok(())
+async fn visit_tree_pages(
+    pages: &dyn PageReader, root: &RootRef, visit: &mut (impl FnMut(ObjectKey) -> bool + Send),
+) -> Result<bool> {
+    let mut walk = ReachablePages::new(root);
+    while let Some((page, _)) = walk.next(pages).await? {
+        if !visit(ObjectKey::new(page.object_key())?) { return Ok(false); }
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cow_tree::{Edit, NoSummary, PackedPageStore};
+    use rtdb_format::cow_page::Row;
+
+    struct DirectoryOnly<'a> {
+        pages: &'a PackedPageStore,
+        directory: RootRef,
+    }
+
+    #[async_trait::async_trait]
+    impl PageReader for DirectoryOnly<'_> {
+        async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
+            if *page == self.directory {
+                self.pages.get_page(page).await
+            } else {
+                PackedPageStore::default().get_page(page).await
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn staged_membership_stops_on_a_match_and_requires_a_complete_negative_walk() {
+        let pages = PackedPageStore::default();
+        let memory = MemoryBudget::new(1 << 20);
+        let body = b"part";
+        let part = StagingPartRef::store_body(
+            &pages, &memory, body, StagingPartRef::digest_body(body), BTreeSet::new(),
+        ).await.unwrap();
+        let directory = cow_tree::apply(
+            &pages, None, vec![Edit::Put(Row { key: vec![1], value: part.encode() })], &NoSummary, &memory,
+        ).await.unwrap().unwrap();
+        let key = ObjectKey::new(directory.object_key()).unwrap();
+        let root = StagingRoot::new(Some(directory.clone()), 1, None, None).unwrap();
+        let reader = DirectoryOnly { pages: &pages, directory };
+        assert!(!root.visit_reachable_objects(&reader, |page| page != key).await.unwrap());
+        assert!(root.visit_reachable_objects(&reader, |_| true).await.is_err());
+        assert!(root.reachable_objects(&pages).await.unwrap().contains(&key));
+    }
 }

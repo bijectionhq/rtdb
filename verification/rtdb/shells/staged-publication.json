@@ -111,8 +111,8 @@
       ],
       "require": {
         "staging reachability includes the unit custody tree": "if let Some\\(custody\\) = self\\.unit_custody\\(\\) \\{\\s*append\\(&mut objects, cow_tree::reachable\\(pages, custody\\)\\.await\\?\\)\\?;",
-        "staging reachability follows the authenticated directory's part references": "(?s)let directory_pages = cow_tree::reachable_with_rows\\(pages, directory, \\|row\\| \\{\\s*parts\\.push\\(StagingPartRef::decode\\(&row\\.value\\)\\?\\);.*?for body in parts \\{\\s*append\\(&mut objects, body\\.reachable_pages\\(pages\\)\\.await\\?\\)\\?;",
-        "protected staged page inventory needs no payload key": "PartBody::Protected\\(chunks\\) => Ok\\(chunks\\.clone\\(\\)\\)"
+        "staging reachability follows the authenticated directory's part references": "(?s)let mut walk = ReachablePages::new\\(directory\\);.*?let part = StagingPartRef::decode\\(&row\\.value\\)\\?;\\s*match part\\.body \\{\\s*PartBody::Tree\\(root\\) => \\{\\s*if !visit_tree_pages\\(pages, &root, &mut visit\\)\\.await\\?",
+        "protected staged page inventory needs no payload key": "PartBody::Protected\\(chunks\\) => \\{\\s*for chunk in chunks \\{\\s*if !visit\\(ObjectKey::new\\(chunk\\.object_key\\(\\)\\)\\?\\)"
       }
     },
     {
@@ -120,7 +120,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "current roots protect staging while historical birth roots exclude it": "if !historical \\{\\s*let staging = BoundedCatalog::reachable_staging_objects\\([^\\n]*\\)\\.await\\?;\\s*reachable\\.extend\\(staging\\);"
+        "current roots protect staging while historical birth roots exclude it": "if !historical \\{\\s*if !BoundedCatalog::visit_staging_objects\\([^\\n]*\\)\\.await\\?\\s*\\{"
       }
     },
     {
