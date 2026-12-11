@@ -2,9 +2,12 @@
 
 use std::{borrow::Cow, collections::BTreeSet};
 
+use bincode::Options;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, unit_digest::GenerationUnit};
 
-use crate::model::{Row, TableName, Value};
+use crate::model::{MAX_KEY_BYTES, Row, TableName, ValidTime, Value, admitted_row_units};
+
+const IMAGE_ENCODING: &[u8] = b"rtdb.legal-hold.row\x01";
 
 pub const HELD_IMAGE: &str = "image";
 pub const HOLD_ID: &str = "hold";
@@ -37,16 +40,11 @@ pub(crate) fn valid_held_attachments(row: &Row) -> bool {
     let (Some(Value::Id(hold)), Some(Value::Binary(image))) = (row.columns.get(HOLD_ID), row.columns.get(HELD_IMAGE)) else {
         return false;
     };
-    let Ok(image) = serde_json::from_slice::<ImageUnits>(image) else { return false };
+    let Ok(image) = decode_held_image(image) else { return false };
     let owner = hold_unit(hold);
     !hold.is_empty() && row.units.contains(&owner) && row.units.iter().all(|unit| {
         unit == &owner || GenerationUnit::from_unit(unit).is_some() && image.units.contains(unit)
     })
-}
-
-#[derive(serde::Deserialize)]
-struct ImageUnits {
-    units: BTreeSet<Vec<u8>>,
 }
 
 /// The port the erased-unit rule reads: whether an erase ordered at or before the decision closed `unit`. A port that
@@ -65,36 +63,48 @@ pub fn check_units<'u, L: ErasedUnits + ?Sized>(ledger: &L, units: impl IntoIter
     Ok(())
 }
 
-/// The canonical JSON of an erased row version that a held copy keeps: RTDB's canonical row JSON, with byte strings
-/// as arrays of numbers, valid time as `[from, to]` and each value tagged by its type.
+/// Encodes the exact typed source row version retained as a legal-hold image.
 pub fn held_image(row: &Row) -> Vec<u8> {
-    use serde_json::{Value as Json, json};
-    fn bytes(bytes: &[u8]) -> Json { Json::Array(bytes.iter().map(|byte| json!(byte)).collect()) }
-    fn tagged(value: &Value) -> Json {
-        let (kind, content) = match value {
-            Value::Null => return json!({ "type": "null" }),
-            Value::Bool(value) => ("bool", json!(value)),
-            Value::Int64(value) => ("int64", json!(value)),
-            Value::Float64(value) => ("float64", json!(value.0)),
-            Value::Decimal { scale, unscaled } => ("decimal", json!({ "scale": scale, "unscaled": unscaled.to_string() })),
-            Value::Utf8(value) => ("utf8", json!(value)),
-            Value::Binary(value) => ("binary", bytes(value)),
-            Value::Timestamp(value) => ("timestamp", json!(value)),
-            Value::Id(value) => ("id", bytes(value)),
-            Value::Vector(values) => ("vector", Json::Array(values.iter().map(|value| json!(value.0)).collect())),
-            Value::Point { lon, lat } => ("point", json!({ "lon": lon.0, "lat": lat.0 })),
-            Value::List(values) => ("list", Json::Array(values.iter().map(tagged).collect())),
-            Value::Struct(fields) => ("struct", Json::Object(fields.iter().map(|(name, value)| (name.clone(), tagged(value))).collect())),
-        };
-        json!({ "type": kind, "value": content })
+    let mut image = IMAGE_ENCODING.to_vec();
+    image_encoding().serialize_into(&mut image, row).expect("The typed row encodes in memory");
+    image
+}
+
+/// Validates and opens a current legal-hold image without the source table's present definition.
+pub fn decode_held_image(image: &[u8]) -> Result<Row> {
+    let invalid = || Anomaly::from_code(crate::errors::INVALID_HELD_IMAGE, "Invalid legal-hold row image");
+    let body = image.strip_prefix(IMAGE_ENCODING).ok_or_else(invalid)?;
+    let row: Row = image_encoding().with_limit(body.len() as u64).deserialize(body).map_err(|_| invalid())?;
+    let key = |bytes: &[u8]| (1..=MAX_KEY_BYTES).contains(&bytes.len());
+    if !key(&row.id) || !key(&row.place) || !row.units.iter().all(|unit| key(unit)) || !admitted_row_units(&row.units)
+        || ValidTime::new(row.valid.from, row.valid.to).is_none() || held_image(&row) != image
+    {
+        return Err(invalid());
     }
-    let image = json!({
-        "id": bytes(&row.id),
-        "place": bytes(&row.place),
-        "units": Json::Array(row.units.iter().map(|unit| bytes(unit)).collect()),
-        "valid": [row.valid.from, row.valid.to],
-        "expires": row.expires,
-        "columns": Json::Object(row.columns.iter().map(|(name, value)| (name.clone(), tagged(value))).collect()),
-    });
-    serde_json::to_vec(&image).expect("A JSON value always encodes")
+    Ok(row)
+}
+
+fn image_encoding() -> impl Options {
+    bincode::DefaultOptions::new().with_big_endian().with_fixint_encoding().reject_trailing_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn held_image_round_trips_exact_typed_values_and_refuses_another_layout() {
+        let row = Row {
+            id: vec![1], place: vec![2], units: [vec![3]].into(), valid: ValidTime::ALWAYS, expires: Some(50),
+            columns: [("mixed".into(), Value::List(vec![
+                Value::decimal(10_i128.pow(31), 12).unwrap(),
+                Value::Struct([("bits".into(), Value::Float64(crate::model::F64(f64::from_bits(0xfff8_0000_0000_0001))))].into()),
+            ]))].into(),
+        };
+        let mut bytes = held_image(&row);
+        assert_eq!(decode_held_image(&bytes).unwrap(), row);
+        bytes.push(0);
+        assert!(decode_held_image(&bytes).is_err());
+        assert!(decode_held_image(br#"{"units":[]}"#).is_err());
+    }
 }
