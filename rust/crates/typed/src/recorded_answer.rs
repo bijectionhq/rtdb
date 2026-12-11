@@ -298,9 +298,36 @@ impl RecordedAnswer {
         Ok(erasure)
     }
 
+    async fn minimum_data_rows<S: SectionSource>(
+        &self, source: &S, defined: &Defined, index: &str, budget: &mut S::Budget,
+    ) -> Result<Vec<(VersionId, crate::read::AdapterRow)>> {
+        let Some((section, SummaryWitness::Minimum(minimum))) = &self.live_summary else { return Err(AnswerReadToken::invalid()); };
+        let Some(IndexKind::Ordered { columns }) = defined.def.index(index).map(|definition| &definition.kind)
+            else { return Err(AnswerReadToken::invalid()); };
+        let predicate = &self.query.predicate;
+        let cut = self.witness.cut();
+        let footprint = self.witness.footprint();
+        let destinations = footprint.membership_destinations();
+        let ranges = footprint.ordered_ranges(section).filter(|range| {
+            rtdb_value::index_key::split_ordered_place(&range.0).is_some_and(|(place, _)| {
+                destinations.as_ref().map_or_else(|| predicate.admits_place(&place), |places| places.contains(&place))
+            })
+        }).filter_map(|range| minimum.contributor_range(range).transpose()).collect::<Result<Vec<_>>>()?;
+        let temporal = crate::index_projection::ordered_slices(&defined.def).then_some((predicate.valid, cut.system_time.0));
+        let entries = crate::read::index_entries(source, section, ranges, budget, temporal).await?;
+        let keys = entries.into_iter().map(|entry| {
+            rtdb_index::derive::entry_row(&entry, columns.len()).ok_or_else(AnswerReadToken::invalid)
+        }).collect::<Result<BTreeSet<_>>>()?;
+        let rows = source.rows(defined, keys.iter().map(|key| seek::row_point(key)).collect(), None, budget).await?;
+        Ok(rows.into_iter().flatten().collect())
+    }
+
     pub(crate) async fn admitted_data_rows<S: SectionSource>(
         &self, source: &S, defined: &Defined, budget: &mut S::Budget,
     ) -> Result<Vec<(VersionId, crate::read::AdapterRow)>> {
+        if let Shape::LiveMin { index, .. } = &self.query.shape {
+            return self.minimum_data_rows(source, defined, index, budget).await;
+        }
         let predicate = &self.query.predicate;
         let destinations = self.witness.footprint().membership_destinations();
         if let Some(unit) = crate::read::query_unit(&self.query) {

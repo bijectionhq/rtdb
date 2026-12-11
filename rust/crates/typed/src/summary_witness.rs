@@ -8,6 +8,7 @@ use rtdb_index::{
     total::Overflow,
     witness::{SummaryMatch, TotalWitness},
 };
+use rtdb_value::{error::{Anomaly, Result}, index_key::{KeyRange, ordered_field, skip_ordered_field, split_ordered_place, successor}};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -55,6 +56,22 @@ impl MinimumWitness {
 
     pub(crate) fn contributes(&self, value: Option<&Value>) -> bool {
         self.value.as_ref().is_some_and(|minimum| Some(minimum) == value)
+    }
+
+    pub(crate) fn contributor_range(&self, range: &KeyRange) -> Result<Option<KeyRange>> {
+        let Some(value) = &self.value else { return Ok(None); };
+        let invalid = || Anomaly::from_code(crate::errors::ORDERED_SUMMARY, "The minimum witness has an invalid ordered prefix");
+        let (lo, hi) = range;
+        let (_, mut suffix) = split_ordered_place(lo).ok_or_else(invalid)?;
+        for _ in 1..self.fields.width() {
+            suffix = skip_ordered_field(suffix).ok_or_else(invalid)?;
+        }
+        let mut start = lo[..lo.len() - suffix.len()].to_vec();
+        if !ordered_field(&value.field(), &mut start) { return Err(invalid()); }
+        let mut end = successor(&start);
+        if !hi.is_empty() && (end.is_empty() || hi < &end) { end.clone_from(hi); }
+        if lo > &start { start.clone_from(lo); }
+        Ok((end.is_empty() || start < end).then_some((start, end)))
     }
 
     fn changed<'a>(&self, entries: impl Iterator<Item = &'a SignedEntry>) -> bool {

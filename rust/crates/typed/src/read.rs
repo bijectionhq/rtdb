@@ -387,7 +387,7 @@ async fn unit_page<S: SectionSource>(
     Ok(Answer::Rows { rows: page, resume: None })
 }
 
-async fn index_entries<S: SectionSource>(
+pub(crate) async fn index_entries<S: SectionSource>(
     source: &S, key: &SectionKey, ranges: Vec<KeyRange>, budget: &mut S::Budget, temporal: Option<(ValidSelect, i64)>,
 ) -> Result<Vec<Vec<u8>>> {
     let Some(lo) = ranges.iter().map(|(lo, _)| lo.clone()).min() else { return Ok(Vec::new()) };

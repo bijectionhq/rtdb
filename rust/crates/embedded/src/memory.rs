@@ -4553,7 +4553,8 @@ mod tests {
         def.indexes.push(IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["body".into(), "n".into()] } });
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let row = |id, body, n, expires: Option<i64>| {
-            let Mutation::Put { table, mut row } = put(id, body, b"unit/unit") else { unreachable!() };
+            let unit: &[u8] = match id { 1 => b"unit/minimum", 2 => b"unit/upper", _ => b"unit/other" };
+            let Mutation::Put { table, mut row } = put(id, body, unit) else { unreachable!() };
             row.columns.insert("n".into(), Term::Value(n));
             row.expires = expires.map(Instant::At);
             Mutation::Put { table, row }
@@ -4569,8 +4570,9 @@ mod tests {
         let Answer::Groups(groups) = &read.result.answers[0].answer else { panic!("expected a minimum") };
         assert_eq!(groups[0].measures, [Value::Int64(4)]);
         let inline = db.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
-        let held = read.recorded_answers[0].as_ref().unwrap();
-        let held = db.register_held_witness(&held.sealed, Some(&held.recipe), &scope, false).unwrap();
+        let observation = read.recorded_answers[0].as_ref().unwrap();
+        let open = |db: &MemoryDatabase| db.register_held_witness(&observation.sealed, Some(&observation.recipe), &scope, false);
+        let held = open(&db).unwrap();
         apply(&mut db, 6, vec![row(5, "fox", Value::Int64(8), None), row(6, "badger", Value::Int64(0), None)]);
         for interest in [&inline, &held] {
             assert_eq!(db.witness_changes(interest, &scope, Timestamp(6)).unwrap(), None);
@@ -4579,6 +4581,11 @@ mod tests {
         for interest in [&inline, &held] {
             assert_eq!(db.witness_changes(interest, &scope, Timestamp(7)).unwrap(), Some(db.cut().basis.version()));
         }
+        let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [9; 32], hold: None });
+        apply(&mut db, 8, vec![erase(b"unit/upper")]);
+        assert!(open(&db).is_ok());
+        apply(&mut db, 9, vec![erase(b"unit/minimum")]);
+        assert!(open(&db).is_err());
     }
 
     #[test]

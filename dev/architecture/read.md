@@ -381,6 +381,7 @@ It folds all covered prefixes in one budgeted read and returns one `Answer.group
 The signed section read takes the first admitted non-null value of each prefix and composes their minima at the pinned cut.
 Its single ungrouped measure is null when the selection has no non-null value.
 The witness checks the minimum and the occurrences tied at it after combining each complete commit or expiry instant.
+Held minima recover erasure dependencies through the exact winning index prefixes and point reads of those rows.
 Changes in larger values leave the witness live while its read authority and historical premises hold.
 `typed.empty-range-witness` tests `[lower, upper)` in the leading binary column of a declared ordered index at one explicit place.
 It uses the read's inclusive cut and an exclusive lower version, with complete row authority and retained, continuously defined signed sections.

@@ -371,6 +371,8 @@ pub(crate) struct AggregateFields {
 }
 
 impl AggregateFields {
+    pub(crate) fn width(&self) -> usize { self.columns.len() }
+
     pub(crate) fn prefix<'a>(&self, entry: &'a [u8]) -> Option<AggregatePrefix<'a>> {
         aggregate_prefix(entry, &self.columns, self.id)
     }

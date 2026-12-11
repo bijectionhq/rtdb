@@ -172,6 +172,7 @@ entity TypedRead {
     -- Each prefix contributes its lowest admitted non-null value and the occurrences tied at that value.
     -- The complete fold combines only the contributors tied at the overall minimum.
     -- The live value witness compares the minimum and its ties after the whole admitted commit or expiry instant.
+    -- Held minimum erasure evidence reads the rows tied at the minimum through their signed prefixes.
     -- EmptyRange tests one explicit place's leading binary index column over a half-open hash range and the versions strictly above after through the inclusive answering cut.
     -- It requires full row authority and a continuous retained definition and owner history, without unresolved erasure evidence.
     -- The signed section proves absence at the first included version and after each subsequent complete commit.

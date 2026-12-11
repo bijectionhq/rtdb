@@ -534,6 +534,14 @@ impl<A: Clone> DerivedFootprint<A> {
         self
     }
 
+    /// Ordered data ranges of this section, excluding independently observed membership ranges.
+    pub fn ordered_ranges<'a>(&'a self, section: &'a SectionKey) -> impl Iterator<Item = &'a KeyRange> + 'a {
+        self.projections.iter().filter_map(move |projection| match projection.sections.as_ref() {
+            Sections::OrderedRanges(key) | Sections::Summary(key, _) if key == section => Some(projection.keys.ranges()),
+            _ => None,
+        }).flatten()
+    }
+
     /// The selection ranges to index per projection and generation, including text statistics.
     pub fn visit_ranges(&self, mut visit: impl FnMut(&SectionKey, &KeyRange)) {
         for projection in &self.projections {
