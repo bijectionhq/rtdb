@@ -94,11 +94,10 @@ impl HostHandle {
             Some(db_id) => db_id,
             None => create(node, name).await?,
         };
-        let scope = match agent.residency().wake(db_id, WakeKind::Demand).await? {
-            Verdict::Accept { scope } => scope,
-            verdict => return Err(not_served(name, &format!("{verdict:?}"))),
+        let (scope, in_use) = match agent.residency().wake(db_id, WakeKind::Demand).await? {
+            (Verdict::Accept { scope }, Some(hold)) => (scope, hold),
+            (verdict, _) => return Err(not_served(name, &format!("{verdict:?}"))),
         };
-        let in_use = agent.residency().use_holding(db_id)?.ok_or_else(|| not_served(name, "it moved during activation"))?;
         Ok(Attachment { name: name.to_owned(), catalog: catalog_name(db_id), scope, server: node.server.clone(), _in_use: in_use })
     }
 }

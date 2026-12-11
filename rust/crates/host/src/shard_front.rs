@@ -46,8 +46,8 @@ pub struct ShardFront {
 /// How the front asks the node to wake the home of a database a shard peer dials while it is parked.
 #[async_trait::async_trait]
 pub(crate) trait ShardWake: Send + Sync {
-    /// Wakes `db_id` here; whether this node now holds its home. A wake that cannot run answers its typed refusal.
-    async fn wake(&self, db_id: DatabaseId) -> Result<bool>;
+    /// Acquires the use of home's seat for the admitted shard connection.
+    async fn hold(&self, db_id: DatabaseId) -> Result<Box<dyn Send>>;
 }
 
 impl ShardFront {
@@ -75,15 +75,16 @@ impl ShardFront {
 
     /// The endpoint of `db_id`, waking its home through the node when it is not served: the writer's wake opens the front
     /// before it answers, so the first dial of a parked database finds it.
-    async fn endpoint_or_wake(&self, db_id: DatabaseId) -> Result<Arc<HomeEndpoint>> {
-        if let Some(endpoint) = self.endpoint(db_id) { return Ok(endpoint); }
-        if let Some(wake) = self.wake.get() && wake.wake(db_id).await?
-            && let Some(endpoint) = self.endpoint(db_id)
-        {
-            return Ok(endpoint);
-        }
-        Err(Anomaly::from_code(SHARD_FRONT_NO_HOME, "This node holds no home of a database with a shard seated on another node".to_owned()))
+    async fn endpoint_or_wake(&self, db_id: DatabaseId) -> Result<(Arc<HomeEndpoint>, Box<dyn Send>)> {
+        let wake = self.wake.get().ok_or_else(no_home)?;
+        let hold = wake.hold(db_id).await?;
+        let endpoint = self.endpoint(db_id).ok_or_else(no_home)?;
+        Ok((endpoint, hold))
     }
+}
+
+fn no_home() -> Anomaly {
+    Anomaly::from_code(SHARD_FRONT_NO_HOME, "This node holds no home of a database with a shard seated on another node")
 }
 
 /// The node's wake path as the front's: the agent wakes the database for demand, which seats its writer, whose wake opens the
@@ -92,10 +93,16 @@ pub(crate) struct AgentWake(pub(crate) std::sync::Weak<rtdb_cell::agent::Agent>)
 
 #[async_trait::async_trait]
 impl ShardWake for AgentWake {
-    async fn wake(&self, db_id: DatabaseId) -> Result<bool> {
+    async fn hold(&self, db_id: DatabaseId) -> Result<Box<dyn Send>> {
         let agent = self.0.upgrade().ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The pool node is unavailable"))?;
-        let verdict = agent.residency().wake(db_id, rtdb_cell::agent::residency::WakeKind::Demand).await?;
-        Ok(matches!(verdict, rtdb_cell::peer::Verdict::Accept { .. }))
+        let residency = agent.residency();
+        let hold = if let Some(hold) = residency.use_holding(db_id)? {
+            hold
+        } else {
+            let (_, hold) = residency.wake(db_id, rtdb_cell::agent::residency::WakeKind::Demand).await?;
+            hold.ok_or_else(no_home)?
+        };
+        Ok(Box::new(hold))
     }
 }
 
@@ -138,6 +145,7 @@ fn role_of(role: PoolRole, node: &str, claim: Option<u32>, endpoint: &HomeEndpoi
 struct Session {
     endpoint: Arc<HomeEndpoint>,
     role: CallerRole,
+    _hold: Box<dyn Send>,
 }
 
 #[async_trait::async_trait]
@@ -152,9 +160,9 @@ impl ShardSession for Session {
 #[async_trait::async_trait]
 impl ShardPorts for ShardFront {
     async fn admit(&self, peer: &Certified, db_id: DatabaseId, shard: Option<u32>) -> Result<Box<dyn ShardSession>> {
-        let endpoint = self.endpoint_or_wake(db_id).await?;
+        let (endpoint, hold) = self.endpoint_or_wake(db_id).await?;
         let role = caller_role(peer, shard, &endpoint)?;
-        Ok(Box::new(Session { endpoint, role }))
+        Ok(Box::new(Session { endpoint, role, _hold: hold }))
     }
 }
 
@@ -351,11 +359,12 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ShardWake for WakesIntoFront {
-        async fn wake(&self, db_id: DatabaseId) -> Result<bool> {
-            self.wakes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let endpoint = self.parked.lock().unwrap().take().expect("the database wakes once");
-            self.front.open(db_id, Arc::new(endpoint));
-            Ok(true)
+        async fn hold(&self, db_id: DatabaseId) -> Result<Box<dyn Send>> {
+            if let Some(endpoint) = self.parked.lock().unwrap().take() {
+                self.wakes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                self.front.open(db_id, Arc::new(endpoint));
+            }
+            Ok(Box::new(()))
         }
     }
 

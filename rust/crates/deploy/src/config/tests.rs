@@ -64,7 +64,6 @@ fn a_cloud_document_names_its_media_and_its_node() {
     assert_eq!(sections.limits, CellLimits::from_quiet_ms(10_000, 1 << 30, 1 << 20), "q is the keepers' own");
     assert_eq!(sections.client, "0.0.0.0:6432".parse().unwrap());
     assert_eq!(sections.peer_cache, Some(SocketAddr::new(sections.peer.ip(), zone_peers::PEER_CACHE_PORT)));
-    assert_eq!(sections.agent.park_after, AgentOptions::default().park_after);
     assert_eq!(sections.max_nodes, std::num::NonZeroU32::new(12), "the pool envelope's node bound is the pool root's");
     assert!(matches!(
         sections.configuration.modules.as_slice(),
@@ -140,7 +139,6 @@ fn a_local_cell_lives_under_absolute_directories_on_loopback() {
     let ProcessSpec { role: Role::Node(sections) } = node.spec(&config.deployment, UNIX_EPOCH).unwrap() else {
         panic!("expected Role::Node");
     };
-    assert_eq!(sections.agent.park_after, None, "a local node never parks unless told to");
     assert!(sections.configuration.modules.is_empty());
 
     let relative = local(LOCAL_NODE).replace("keys: {directory: /var/lib/rtdb/keys}", "keys: {directory: keys}");

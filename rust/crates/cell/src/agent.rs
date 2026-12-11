@@ -307,8 +307,8 @@ pub struct AgentOptions {
     pub zone: String,
     /// The node's budgets and paces, which every activation is admitted against (`admission::decide`).
     pub admission: AdmissionOptions,
-    /// Park a database nobody has used for this long (the idle policy): its deadline in the writer tick.
-    pub park_after: Option<Duration>,
+    /// The existing source-supervision quiet window for databases running an external source.
+    pub source_park_after: Option<Duration>,
     /// How far ahead a member record's `expires_at` is set; it is refreshed every third of it.
     pub member_ttl: Duration,
     /// Databases a drain moves per second.
@@ -322,8 +322,6 @@ pub struct AgentOptions {
     pub timers_every: Duration,
     /// The writer tick's step: how soon after an append, a use or a failed chore the tick visits a database.
     pub reseal_every: Duration,
-    /// How often the writer tick visits a database that parks on no timer here (`park_after` unset, or in use).
-    pub quiet_visit_every: Duration,
     /// The create and fork timers' bound, and the `awake` cover.
     pub timing: Timing,
     /// Per-pool history window cap and default (Pass C §3.1, T6).
@@ -338,14 +336,13 @@ impl Default for AgentOptions {
         Self {
             zone: "local".into(),
             admission: AdmissionOptions::default(),
-            park_after: Some(Duration::from_secs(300)),
+            source_park_after: Some(Duration::from_secs(300)),
             member_ttl: Duration::from_secs(30),
             drain_per_second: 20,
             collection_every: Duration::from_secs(600),
             job_every: Duration::from_secs(30),
             timers_every: Duration::from_secs(5),
             reseal_every: Duration::from_secs(1),
-            quiet_visit_every: Duration::from_secs(60),
             timing: Timing::default(),
             history_policy: crate::records::HistoryPolicy::default(),
             cache: None,

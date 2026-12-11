@@ -95,13 +95,17 @@ impl Handler for NodeHandler {
     }
 
     async fn handle(&self, peer: Certified, request: Request, mut stream: NetStream) {
+        let mut held = None;
         let answer = match request {
             Request::Move { db_id, to: Some(to) } => done(self.node.mover().move_to(db_id, &to).await),
             Request::Move { db_id, to: None } => done(self.node.residency().park(db_id).await),
             // Only a node of this pool hands a database over; the activation itself re-reads the head.
             Request::Takeover { db_id } if self.node.admits_pool_node(&peer).await => {
                 match self.node.residency().wake(db_id, crate::agent::residency::WakeKind::Takeover).await {
-                    Ok(verdict) => Answer::Verdict(verdict),
+                    Ok((verdict, hold)) => {
+                        held = hold;
+                        Answer::Verdict(verdict)
+                    }
                     Err(error) => Answer::refused(&error),
                 }
             }
@@ -110,7 +114,10 @@ impl Handler for NodeHandler {
             Request::SealHandoff { db_id, handed, last_writer } if self.node.admits_pool_node(&peer).await => {
                 let (handed, last_writer) = (HeadVersion(handed), last_writer);
                 match self.node.residency().seal_handoff(db_id, handed, last_writer).await {
-                    Ok(verdict) => Answer::Verdict(verdict),
+                    Ok((verdict, hold)) => {
+                        held = hold;
+                        Answer::Verdict(verdict)
+                    }
                     Err(error) => Answer::refused(&error),
                 }
             }
@@ -149,6 +156,7 @@ impl Handler for NodeHandler {
             }
         };
         let _ = peer::write_frame(&mut stream, &answer).await;
+        drop(held);
     }
 }
 

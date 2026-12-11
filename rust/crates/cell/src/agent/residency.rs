@@ -17,7 +17,7 @@ use rtdb_value::timestamp::Timestamp;
 
 use crate::{
     databases::WriterDatabases,
-    decide::{self, Outcome, Place}, due_runner::{Deadlines, Left, MIN_TICK, next_visit},
+    decide::{self, Outcome, Place}, due_runner::{Deadlines, MIN_TICK},
     lifecycle::{
         acts::{Handed, LifecycleActs},
         seats::{Reopening, Rolled, SeatKind, Seats, ServingEnds, erase_only_refusal},
@@ -149,19 +149,14 @@ impl Tenancies {
         Some(Ok(Arc::downgrade(&tenancy.serving)))
     }
 
-    fn leave(&mut self, db_id: DatabaseId, attachment: &Weak<Seat>, now: Instant) -> Option<(Arc<Seat>, bool)> {
-        let tenancy = self.held.get_mut(&db_id)?;
-        if !attachment.ptr_eq(&Arc::downgrade(&tenancy.serving)) { return None; }
-        let Usage::Serving(requests) = &mut tenancy.usage else { return None };
+    fn leave(&mut self, db_id: DatabaseId, attachment: &Weak<Seat>, now: Instant) -> bool {
+        let Some(tenancy) = self.held.get_mut(&db_id) else { return false; };
+        if !attachment.ptr_eq(&Arc::downgrade(&tenancy.serving)) { return false; }
+        let Usage::Serving(requests) = &mut tenancy.usage else { return false; };
         *requests -= 1;
         tenancy.last_used = now;
         self.requests -= 1;
-        let serving = Arc::clone(&tenancy.serving);
-        let transient_erase = tenancy.erase_only.is_some();
-        if transient_erase && *requests == 0 {
-            self.deadlines.schedule(db_id, &mut tenancy.due, now);
-        }
-        Some((serving, transient_erase))
+        *requests == 0 && self.deadlines.schedule(db_id, &mut tenancy.due, now)
     }
 
     fn record_progress(&mut self, db_id: DatabaseId, attachment: &Weak<Seat>, now: Instant, tick: Duration) -> bool {
@@ -221,20 +216,8 @@ pub struct InUse { residency: Weak<Residency>, db_id: DatabaseId, attachment: We
 impl Drop for InUse {
     fn drop(&mut self) {
         let Some(residency) = self.residency.upgrade() else { return };
-        let serving = residency.holdings.lock().leave(self.db_id, &self.attachment, residency.monotonic.now().into_tokio());
-        let Some((serving, transient_erase)) = serving else { return };
-        if transient_erase {
+        if residency.holdings.lock().leave(self.db_id, &self.attachment, residency.monotonic.now().into_tokio()) {
             residency.rescheduled.notify_one();
-            return;
-        }
-        residency.visit_soon(self.db_id);
-        // After an append error: an operation that ends on a writer whose segment a member fenced, or whose member
-        // was lost, reseals now rather than at the next tick.
-        if serving.writer().status().needs_reseal
-            && let Ok(runtime) = tokio::runtime::Handle::try_current()
-        {
-            let db = Db(self.db_id.uuid());
-            runtime.spawn(async move { residency.reseal(db).await });
         }
     }
 }
@@ -274,9 +257,8 @@ pub struct Residency {
     admission: Admission,
     cover_failures: AtomicU64,
     job_pacing: JobPacing,
-    park_after: Option<Duration>,
+    source_park_after: Option<Duration>,
     tick: Duration,
-    quiet_visit_every: Duration,
 }
 
 /// The agent's answer to [`Seats`]' end of a serving region: the node stops answering for the database before its
@@ -314,9 +296,8 @@ impl Residency {
             admission,
             cover_failures: AtomicU64::new(0),
             job_pacing: JobPacing { every: options.job_every, backstop: options.job_every * JOB_BACKSTOP },
-            park_after: options.park_after,
+            source_park_after: options.source_park_after,
             tick: options.reseal_every.max(MIN_TICK),
-            quiet_visit_every: options.quiet_visit_every,
         }
     }
 
@@ -370,26 +351,26 @@ impl Residency {
     /// before it answers), then the serving region over the seated writer. The `Standing` the seat commits decides
     /// what it admits: a quarantined or ended database seats no writer, a suspended one only a transient erase-only
     /// seat.
-    pub async fn wake(&self, db_id: DatabaseId, kind: WakeKind) -> Result<Verdict> {
+    pub async fn wake(&self, db_id: DatabaseId, kind: WakeKind) -> Result<(Verdict, Option<InUse>)> {
         let db = Db(db_id.uuid());
         if matches!(kind, WakeKind::Demand | WakeKind::Erasure)
             && matches!(self.tenant_access(db).await?, Some(rtdb_database::attached::TenantAccess::Hidden))
         {
-            return Ok(Verdict::Gone);
+            return Ok((Verdict::Gone, None));
         }
         self.wake_admitted(db_id, kind).await
     }
 
     /// The wake of a database whose use the caller already admitted.
-    pub(super) async fn wake_admitted(&self, db_id: DatabaseId, kind: WakeKind) -> Result<Verdict> {
+    async fn wake_admitted(&self, db_id: DatabaseId, kind: WakeKind) -> Result<(Verdict, Option<InUse>)> {
         let db = Db(db_id.uuid());
-        if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
-        if let Some(verdict) = self.held_verdict(db_id).await { return verdict; }
+        if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok((Verdict::Redirect { to: None }, None)); }
+        if let Some(verdict) = self.held_verdict(db_id, kind).await { return verdict; }
 
         let activation = kind.activation(self.writer_silent(db)).await;
         let admitted = match self.admit(activation, db).await {
             Ok(admitted) => admitted,
-            Err(cause) => return Ok(Verdict::Overloaded { dim: cause.dimension().into() }),
+            Err(cause) => return Ok((Verdict::Overloaded { dim: cause.dimension().into() }, None)),
         };
         let failover = matches!(activation, Activation::Failover);
         let seat = match kind {
@@ -397,59 +378,62 @@ impl Residency {
             WakeKind::Demand | WakeKind::Takeover => SeatKind::Serving,
         };
         let outcome = self.acts.wake(db, failover, seat).await;
-        let outcome = self.serving(db, outcome).await;
+        let answer = self.serving(db, kind, outcome).await;
         drop(admitted);
-        self.verdict(db, outcome).await
+        answer
     }
 
     /// An adapter handoff's successor seal (`LifecycleActs::handoff`): the old writer of `db_id` replied
     /// `last_writer` and the epoch `handed + 1`, and withdrew; this node seals the head to itself expecting `handed`.
     /// Admitted as a failover. A head that moved since the handoff answers as an activation would. A database held
     /// here only for a transient erase answers `rtdb/suspended`.
-    pub async fn seal_handoff(&self, db_id: DatabaseId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict> {
-        if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
+    pub async fn seal_handoff(&self, db_id: DatabaseId, handed: HeadVersion, last_writer: KeyDigest) -> Result<(Verdict, Option<InUse>)> {
+        if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok((Verdict::Redirect { to: None }, None)); }
         let db = Db(db_id.uuid());
-        if let Some(verdict) = self.held_verdict(db_id).await {
-            if let Some(suspended) = self.holdings.lock().get(&db_id).and_then(|tenancy| tenancy.erase_only.clone()) {
-                return Err(suspended);
-            }
+        if let Some(verdict) = self.held_verdict(db_id, WakeKind::Takeover).await {
             return verdict;
         }
         let admitted = match self.admit(Activation::Failover, db).await {
             Ok(admitted) => admitted,
-            Err(cause) => return Ok(Verdict::Overloaded { dim: cause.dimension().into() }),
+            Err(cause) => return Ok((Verdict::Overloaded { dim: cause.dimension().into() }, None)),
         };
         let outcome = self.acts.handoff(db, Handed { version: handed.0, last_writer }).await;
-        let outcome = self.serving(db, outcome).await;
+        let answer = self.serving(db, WakeKind::Takeover, outcome).await;
         drop(admitted);
-        self.verdict(db, outcome).await
+        answer
     }
 
     /// Starts the serving region of a wake or handoff that answered `Writing`, unless it already serves.
-    async fn serving(&self, db: Db, outcome: Result<Outcome>) -> Result<Outcome> {
-        let outcome = outcome?;
-        if let Outcome::Writing { .. } = outcome {
-            self.serve_seated(db).await?;
+    async fn serving(&self, db: Db, kind: WakeKind, outcome: Result<Outcome>) -> Result<(Verdict, Option<InUse>)> {
+        if matches!(&outcome, Ok(Outcome::Writing { .. })) {
+            let hold = self.serve_seated(db, kind).await?;
+            return self.confirm_use(db, hold).await;
         }
-        Ok(outcome)
+        Ok((self.verdict(db, outcome).await?, None))
     }
 
     /// Once the adapter handoff withdraws a writer, redirects follow the successor's checked head.
-    async fn held_verdict(&self, db_id: DatabaseId) -> Option<Result<Verdict>> {
-        let serving = {
-            let mut holdings = self.holdings.lock();
-            let tenancy = holdings.get_mut(&db_id)?;
-            tenancy.last_used = self.monotonic.now().into_tokio();
-            Arc::clone(&tenancy.serving)
-        };
-        if !handed_off(&serving) {
-            return Some(self.writing_verdict(Db(db_id.uuid())).await);
+    async fn held_verdict(&self, db_id: DatabaseId, kind: WakeKind) -> Option<Result<(Verdict, Option<InUse>)>> {
+        let db = Db(db_id.uuid());
+        match self.use_holding_for(db_id, kind) {
+            Ok(Some(hold)) => return Some(self.confirm_use(db, hold).await),
+            Err(error) => return Some(Err(error)),
+            Ok(None) => {}
         }
-        Some(match handed_off_writer(self.log(), Db(db_id.uuid()), self.seats.me()).await {
-            Ok(Some(writer)) => Ok(Verdict::Redirect { to: self.presence.node_of(writer).await }),
+        if !handed_off(&self.holdings.lock().get(&db_id)?.serving) {
+            return Some(Err(not_held()));
+        }
+        Some(match handed_off_writer(self.log(), db, self.seats.me()).await {
+            Ok(Some(writer)) => Ok((Verdict::Redirect { to: self.presence.node_of(writer).await }, None)),
             Ok(None) => Err(not_held()),
             Err(error) => Err(error),
         })
+    }
+
+    async fn confirm_use(&self, db: Db, hold: InUse) -> Result<(Verdict, Option<InUse>)> {
+        let verdict = self.writing_verdict(db).await?;
+        let hold = matches!(verdict, Verdict::Accept { .. }).then_some(hold);
+        Ok((verdict, hold))
     }
 
     /// The verdict a wake, takeover or handoff seal of `db` answers.
@@ -538,7 +522,7 @@ impl Residency {
             Ok(Rolled::Reseated) => {
                 tracing::info!(%db, "The writer resealed onto a fresh segment");
                 // The fresh writer's serving region covers the fenced segment below it.
-                if let Err(error) = self.serve_seated(db).await {
+                if let Err(error) = self.serve_seated(db, WakeKind::Erasure).await {
                     tracing::warn!(%db, code = %error.code.name, "The resealed writer did not start serving; the next request seals onward");
                 }
             }
@@ -570,11 +554,13 @@ impl Residency {
     /// Starts the serving region over the writer of `db` seated here (`Tenancy::held`), unless it already serves:
     /// the node's open slot is reserved after the seat, and a refused slot or attach releases the seat, leaving the
     /// head `Hot{me}` with no writer for the next wake to seal onward.
-    async fn serve_seated(&self, db: Db) -> Result<()> {
+    async fn serve_seated(&self, db: Db, kind: WakeKind) -> Result<InUse> {
         let db_id = DatabaseId::from(db.0);
-        let seated = self.acts.residency().get(db).and_then(|tenancy| tenancy.held()).ok_or_else(not_held)?;
+        let tenancy = self.acts.residency().get(db).ok_or_else(not_held)?;
+        let turn = tenancy.lock_turn().await;
+        let seated = tenancy.held().ok_or_else(not_held)?;
         if self.holdings.lock().get(&db_id).is_some_and(|tenancy| Arc::ptr_eq(&tenancy.serving, &seated.seat)) {
-            return Ok(());
+            return self.use_holding_for(db_id, kind)?.ok_or_else(not_held);
         }
         let started = async {
             let permit = self.attachments.reserve_open()?.ok_or_else(|| {
@@ -590,21 +576,22 @@ impl Residency {
                 placement, permit, feed_key: seated.opened.feed_key.clone(), rolled: seated.opened.rolled, erase_only,
             }).await
         }.await;
-        if let Err(error) = started {
+        drop(turn);
+        if started.is_err() {
             self.acts.release(db).await;
-            return Err(error);
         }
-        Ok(())
+        started
     }
 
     /// Starts the serving region over `serving`, a writer of `db` just seated here: its progress reaches the writer
     /// tick, it is attached to the serving node and held, and, unless it is a transient erase-only seat, its source
     /// runs and a roll's fenced segments below it are covered.
-    async fn serve(&self, db: Db, serving: Arc<Seat>, region: ServingRegion) -> Result<()> {
+    async fn serve(&self, db: Db, serving: Arc<Seat>, region: ServingRegion) -> Result<InUse> {
         let ServingRegion { placement, permit, feed_key, rolled, erase_only } = region;
         let db_id = DatabaseId::from(db.0);
         let residency = self.me.clone();
-        let attachment = Arc::downgrade(&serving);
+        let hold_attachment = Arc::downgrade(&serving);
+        let attachment = hold_attachment.clone();
         serving.writer().on_local_progress(move || {
             if let Some(residency) = residency.upgrade() {
                 residency.appended(db_id, &attachment);
@@ -614,12 +601,11 @@ impl Residency {
         self.attachments.attach(catalog_name(db_id), Arc::clone(serving.handle()), placement, permit, access, self.seats.pool().to_string(), feed_key).await?;
         let now = self.monotonic.now().into_tokio();
         let transient_erase = erase_only.is_some();
-        // The returning wake has one tick to transfer the seat to the erase request.
-        let first_visit = if transient_erase { now + self.tick } else { now };
         self.holdings.lock().insert(db_id, Tenancy {
-            serving: Arc::clone(&serving), erase_only, last_used: now, usage: Usage::Serving(0), due: None, appended: None,
+            serving: Arc::clone(&serving), erase_only, last_used: now, usage: Usage::Serving(1), due: None, appended: None,
             jobs: JobPlan::Deferred { recovering: rolled },
-        }, first_visit);
+        }, now);
+        let hold = InUse { residency: self.me.clone(), db_id, attachment: hold_attachment };
         self.rescheduled.notify_one();
         if !transient_erase {
             self.run_source(db_id, &serving).await;
@@ -627,7 +613,7 @@ impl Residency {
         if rolled && !transient_erase && let Some(residency) = self.me.upgrade() {
             tokio::spawn(async move { residency.cover_rolled(db, serving).await });
         }
-        Ok(())
+        Ok(hold)
     }
 
     async fn run_jobs(&self, db_id: DatabaseId, serving: &Seat, demand: Arc<Notify>) {
@@ -639,10 +625,8 @@ impl Residency {
     pub(super) async fn prune_history(&self, db: Db, parked: bool) -> Result<()> {
         let database = DatabaseId::from(db.0);
         let kind = WakeKind::Erasure;
-        if !matches!(self.wake_admitted(database, kind).await?, Verdict::Accept { .. }) {
-            return Err(not_held());
-        }
-        let hold = self.use_holding_for(database, kind)?.ok_or_else(not_held)?;
+        let (_, hold) = self.wake_admitted(database, kind).await?;
+        let hold = hold.ok_or_else(not_held)?;
         let handle = self.seats().held(db).ok_or_else(not_held)?;
         let cancellation = tokio_util::sync::CancellationToken::new();
         let result = async {
@@ -715,7 +699,7 @@ impl Residency {
         due
     }
 
-    /// Brings `db_id`'s visit forward to within a tick: a splice or call on it ended, or it appended.
+    /// Retries an unsettled park within a tick.
     fn visit_soon(&self, db_id: DatabaseId) {
         let at = self.monotonic.now().into_tokio() + self.tick;
         if self.holdings.lock().schedule(db_id, at) {
@@ -730,50 +714,39 @@ impl Residency {
         }
     }
 
-    /// One visit to a database due: park it if idle, then its chores, then its next deadline. A database this node no
-    /// longer holds is not scheduled again.
-    ///
-    /// An append whose outcome Logkeeper could not settle (`Unknown(Append)`, a post-send `Fenced` among them), or one
-    /// refused `Expired` that the seat's own roll in place (`rtdb_log::seat::Seat::append`) did not clear, leaves the writer's
-    /// capability needing a reseal (`rtdb_log::seat::Seat::needs_reseal`): the call's [`InUse`] reseals at once, and the
-    /// reseal's recovered end decides what landed. A segment that nears its lifetime is visited when it comes due
-    /// to roll; one that loses a member while its database is idle is caught by the next append, whose refusal rolls
-    /// it, or by the next visit.
+    /// Settle the idle seat or advance a concrete obligation on a serving seat.
     pub(super) async fn visit(&self, db_id: DatabaseId) {
         let db = Db(db_id.uuid());
-        let erase_usage = self.holdings.lock().get(&db_id).filter(|tenancy| tenancy.erase_only.is_some()).map(|tenancy| tenancy.usage);
-        if let Some(usage) = erase_usage {
-            if usage == Usage::Serving(0) && let Err(error) = self.park_idle(db_id, true).await {
-                tracing::warn!(%db_id, code = %error.code.name, "Parking after erasure failed");
+        let now = self.monotonic.now().into_tokio();
+        let (usage, transient_erase, park_due) = {
+            let holdings = self.holdings.lock();
+            let Some(tenancy) = holdings.get(&db_id) else { return; };
+            let park_due = (tenancy.usage == Usage::Serving(0))
+                .then(|| park_due(tenancy, now, self.source_park_after)).flatten();
+            (tenancy.usage, tenancy.erase_only.is_some(), park_due)
+        };
+        if park_due.is_some_and(|due| due <= now) {
+            if let Err(error) = self.park_idle(db_id, transient_erase).await {
+                tracing::warn!(%db_id, code = %error.code.name, "Parking an idle seat failed");
                 self.visit_soon(db_id);
             }
-            return;
+            if self.holdings.lock().get(&db_id).is_none_or(|tenancy| tenancy.usage == Usage::Serving(0)) { return; }
         }
-        if let Some(after) = self.park_after && self.idle_for(db_id, after) {
-            if let Err(error) = self.park_idle(db_id, false).await {
-                tracing::warn!(%db_id, code = %error.code.name, "Parking failed; the holding keeps serving");
-            }
-            if self.holdings.lock().get(&db_id).is_none() { return; }
-        }
+        if transient_erase || usage == Usage::Parking { return; }
         let again = self.chores(db).await;
         self.plan_jobs(db_id).await;
         let now = self.monotonic.now().into_tokio();
-        let left = {
+        let next = {
             let holdings = self.holdings.lock();
             let Some(tenancy) = holdings.get(&db_id) else { return };
-            let roll = tenancy.serving.writer().status().roll_due;
-            Left {
-                again,
-                roll,
-                park: self.park_after.filter(|_| tenancy.usage == Usage::Serving(0)).map(|after| {
-                    let due = tenancy.last_used + after;
-                    // Due, yet not parked: its source is still committing, or the park failed.
-                    if due <= now { now + after / 4 } else { due }
-                }),
-            }
+            tenancy.serving.writer().status().roll_due.into_iter()
+                .chain(park_due)
+                .chain(again.then_some(now + self.tick))
+                .min()
         };
-        let at = next_visit(now, left, self.tick, self.quiet_visit_every);
-        if self.holdings.lock().schedule(db_id, at) {
+        if let Some(next) = next
+            && self.holdings.lock().schedule(db_id, next.max(now + MIN_TICK))
+        {
             self.rescheduled.notify_one();
         }
     }
@@ -801,13 +774,6 @@ impl Residency {
         }
     }
 
-    /// Whether `db_id` is unused for `after` and its source committed nothing in it.
-    fn idle_for(&self, db_id: DatabaseId, after: Duration) -> bool {
-        self.holdings.lock().get(&db_id).is_some_and(|tenancy| {
-            tenancy.usage == Usage::Serving(0) && self.monotonic.now().into_tokio().saturating_duration_since(tenancy.last_used) >= after && tenancy.serving.source_quiet_for(after)
-        })
-    }
-
     /// Whether the writer serving `db` here needs its roll (`SeatStatus::needs_reseal`).
     fn needs_reseal(&self, db: Db) -> bool {
         self.holdings.lock().get(&DatabaseId::from(db.0)).is_some_and(|tenancy| tenancy.serving.writer().status().needs_reseal)
@@ -830,6 +796,14 @@ impl Residency {
         again
     }
 
+}
+
+fn park_due(tenancy: &Tenancy, now: Instant, source_park_after: Option<Duration>) -> Option<Instant> {
+    if !tenancy.serving.has_source() { return Some(now); }
+    let after = source_park_after?;
+    let due = tenancy.last_used + after;
+    if due > now { return Some(due); }
+    if tenancy.serving.source_quiet_for(after) { Some(now) } else { Some(now + after / 4) }
 }
 
 /// Storage's adapter handoff fenced and withdrew this database's writer (`SeatStatus::handed_off`).
@@ -923,10 +897,12 @@ async fn requests_and_progress_follow_the_owning_attachment() {
     assert_eq!(holdings.get(&db).unwrap().appended, None);
     holdings.record_progress(db, &replacement, now, Duration::from_secs(1));
     assert_eq!(holdings.get(&db).unwrap().appended, Some(now));
-    assert!(holdings.leave(db, &old, now).is_none());
+    assert!(!holdings.leave(db, &old, now));
     assert_eq!(holdings.requests, 1);
-    assert!(holdings.leave(db, &replacement, now).is_some());
+    holdings.take_due(now);
+    assert!(holdings.leave(db, &replacement, now));
     assert_eq!(holdings.requests, 0);
+    assert_eq!(holdings.take_due(now), vec![db]);
 }
 
 #[cfg(test)]
@@ -954,9 +930,9 @@ async fn only_erases_can_hold_a_transient_seat_and_the_last_release_makes_it_due
     }
     let first = holdings.enter(db, now, WakeKind::Erasure).unwrap().unwrap();
     let second = holdings.enter(db, now, WakeKind::Erasure).unwrap().unwrap();
-    holdings.leave(db, &first, now).unwrap();
+    assert!(!holdings.leave(db, &first, now));
     assert_eq!(holdings.next_due(), Some(deadline));
-    holdings.leave(db, &second, now).unwrap();
+    assert!(holdings.leave(db, &second, now));
     assert_eq!(holdings.take_due(now), vec![db]);
 }
 

@@ -98,9 +98,9 @@ pub struct NodeProcess {
     /// How many writes a single-owner writer can hold in a burst. Defaults to 64.
     #[serde(default)]
     pub burst_capacity: Option<usize>,
-    /// How long an idle database stays awake; `0` never parks. Absent: the agent's default, and never in a local cell.
+    /// How long a running source may be quiet before its database parks. Zero disables source parking.
     #[serde(default)]
-    pub park_after_secs: Option<u64>,
+    pub source_park_after_secs: Option<u64>,
     #[serde(default)]
     pub member_ttl_secs: Option<u64>,
     #[serde(default)]
@@ -342,12 +342,12 @@ impl NodeProcess {
                 max_open: self.max_holdings.unwrap_or(node_admission.max_open),
                 ..node_admission
             },
-            park_after: match self.park_after_secs {
+            member_ttl: self.member_ttl_secs.map_or(defaults.member_ttl, Duration::from_secs),
+            source_park_after: match self.source_park_after_secs {
                 Some(seconds) => Some(Duration::from_secs(seconds)).filter(|after| !after.is_zero()),
                 None if matches!(deployment, Deployment::Local(_)) => None,
-                None => defaults.park_after,
+                None => defaults.source_park_after,
             },
-            member_ttl: self.member_ttl_secs.map_or(defaults.member_ttl, Duration::from_secs),
             drain_per_second: self.drain_per_second.unwrap_or(defaults.drain_per_second),
             collection_every: configuration.domain_storage.collection_interval,
             job_every: configuration.domain_storage.job_interval,

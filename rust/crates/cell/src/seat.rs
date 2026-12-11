@@ -93,6 +93,10 @@ impl Seat {
             .is_none_or(|running| running.status.quiet_for(after))
     }
 
+    pub(crate) fn has_source(&self) -> bool {
+        self.source.lock().is_some()
+    }
+
     /// Validates the binding's kind, secret-free settings, and mapper via `runtime`, folds it
     /// through `Request::Source`, and starts supervising it.
     pub(crate) async fn bind_source(

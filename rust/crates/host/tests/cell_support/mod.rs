@@ -66,7 +66,7 @@ use logkeeper_contract::{BoxFuture, CellId, Checkpoint, Head, HeadVersion, Keepe
 use logkeeper_contract::{KeyDigest, ReadResult, Scope as LogScope, WriteResult};
 use rtdb_log::{CellLimits, PoolLog};
 use rtdb_cell::agent::admission::AdmissionOptions;
-use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, residency::WakeKind};
+use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, residency::{InUse, WakeKind}};
 use rtdb_cell::{PoolLogs, lifecycle::LifecycleLogs};
 use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::lifecycle::acts::{Created, LifecycleActs};
@@ -138,7 +138,7 @@ pub struct NodeOptions {
     pub segment_lifetime: Option<Duration>,
     /// The most records the node's writer seals under one K_S before it rolls (`LogConfig`; 2^30 by default).
     pub max_segment_records: Option<u64>,
-    /// The writer tick's step (`AgentOptions::reseal_every`, `quiet_visit_every` and β); 250 ms by default.
+    /// The writer tick's step (`AgentOptions::reseal_every`); 250 ms by default.
     pub writer_tick: Option<Duration>,
     /// The least time between a writer's job passes (`AgentOptions::job_every`); 30 s by default.
     pub job_every: Option<Duration>,
@@ -351,11 +351,8 @@ impl Cell {
             standing,
             read_placement: None,
             options: AgentOptions {
-                park_after: None, member_ttl: MEMBER_TTL, timers_every: Duration::from_millis(500), admission: options.admission,
-                // A tick inside a short segment lifetime's roll lead, and with no idle parking an idle database visited
-                // as often, so a scenario's writer rolls before Logkeeper expires its segment.
+                member_ttl: MEMBER_TTL, timers_every: Duration::from_millis(500), admission: options.admission,
                 reseal_every: options.writer_tick.unwrap_or(Duration::from_millis(250)),
-                quiet_visit_every: options.writer_tick.unwrap_or(Duration::from_millis(250)),
                 job_every: options.job_every.unwrap_or(AgentOptions::default().job_every),
                 ..AgentOptions::default()
             },
@@ -804,7 +801,8 @@ impl Node {
             Outcome::Redirect { writer } if writer == to.writer_key() => {}
             other => return Err(unexpected("handoff", &other)),
         }
-        to.agent.residency().wake(DatabaseId::from(db.0), WakeKind::Takeover).await
+        let (verdict, _) = to.agent.residency().wake(DatabaseId::from(db.0), WakeKind::Takeover).await?;
+        Ok(verdict)
     }
 
     /// Moves `db`, bound to `name` in this node's pool, to `to`'s pool: this node ends it here with `to`'s pool as its
@@ -1064,15 +1062,17 @@ impl Node {
 
     /// What a session for `db` is told when it reaches this node: the relay's wake verdict, which wakes a parked
     /// database, fails over one whose writer is silent, and otherwise redirects.
-    pub async fn wake(&self, db: Db) -> Result<Verdict> { self.agent.residency().wake(DatabaseId::from(db.0), WakeKind::Demand).await }
+    pub async fn wake(&self, db: Db) -> Result<Verdict> {
+        let (verdict, _) = self.agent.residency().wake(DatabaseId::from(db.0), WakeKind::Demand).await?;
+        Ok(verdict)
+    }
 
     /// Wakes `db` here and opens a pgwire session on it, as a splice through ingress would.
     pub async fn session(&self, db: Db) -> Result<Session> {
-        match self.wake(db).await? {
-            Verdict::Accept { .. } => {}
-            other => return Err(Anomaly::from_code(NOT_ACCEPTED, format!("{other:?}"))),
-        }
-        Session::connect(self.pgwire, &catalog_name(DatabaseId::from(db.0))).await
+        let db_id = DatabaseId::from(db.0);
+        let (verdict, hold) = self.agent.residency().wake(db_id, WakeKind::Demand).await?;
+        let hold = hold.ok_or_else(|| Anomaly::from_code(NOT_ACCEPTED, format!("{verdict:?}")))?;
+        Session::connect(self.pgwire, &catalog_name(db_id), hold).await
     }
 
     /// Puts `rows` into `docs` as one transaction through `rtdb.v1.Transact`'s serving call, once `db` is awake
@@ -1222,10 +1222,11 @@ pub async fn segment_members(log: &PoolLog, db: Db) -> Result<Vec<KeeperId>> {
 pub struct Session {
     client: tokio_postgres::Client,
     connection: tokio::task::JoinHandle<()>,
+    _hold: InUse,
 }
 
 impl Session {
-    async fn connect(address: std::net::SocketAddr, database: &str) -> Result<Self> {
+    async fn connect(address: std::net::SocketAddr, database: &str, hold: InUse) -> Result<Self> {
         let config = format!("host={} port={} dbname={} user=xtdb", address.ip(), address.port(), database);
         let (client, connection) = tokio_postgres::connect(&config, tokio_postgres::NoTls).await
             .map_err(|error| {
@@ -1233,7 +1234,7 @@ impl Session {
                 Anomaly::from_code(PGWIRE_CONNECT_2, message)
             })?;
         let connection = tokio::spawn(async move { let _ = connection.await; });
-        Ok(Self { client, connection })
+        Ok(Self { client, connection, _hold: hold })
     }
 
     /// Runs `sql`, one or more statements, in the simple protocol.

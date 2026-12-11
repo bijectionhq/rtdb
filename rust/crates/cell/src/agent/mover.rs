@@ -71,17 +71,20 @@ impl Mover {
         }));
         if let Some(target) = local()? { return Ok(target); }
         let AdapterOrigin::Client { proof, remote } = origin else { return Err(unavailable()); };
-        let verdict = if let Some(writer) = self.residency.remote_writer(Db(db_id.uuid())).await?
+        let (verdict, hold) = if let Some(writer) = self.residency.remote_writer(Db(db_id.uuid())).await?
             && let Some(to) = self.presence.node_of(writer).await
         {
-            Verdict::Redirect { to: Some(to) }
+            (Verdict::Redirect { to: Some(to) }, None)
         } else if let Some(wake) = wake {
             self.residency.wake(db_id, wake).await?
         } else {
             return Err(unavailable());
         };
         match verdict {
-            Verdict::Accept { .. } => local()?.ok_or_else(unavailable),
+            Verdict::Accept { .. } => Ok(AdapterWriter::Local {
+                catalog: peer::catalog_name(db_id),
+                hold: hold.ok_or_else(unavailable)?,
+            }),
             Verdict::Redirect { to: Some(NodeRef { node, addr: Some(addr) }) } => {
                 let stream = self.dialer.open_adapter(&addr, &node, rtdb_identity::PoolRole::Member, proof, remote).await?;
                 Ok(AdapterWriter::Peer(stream))
