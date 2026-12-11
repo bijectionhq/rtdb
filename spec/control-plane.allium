@@ -440,6 +440,7 @@ entity PoolFeedShardHorizon {
 -- An account credential carries no public cell lifecycle authority.
 -- An admitted Drop decodes its serving scope and checks its retry key and caller label length before lifecycle dispatch.
 -- The drop record binds the caller label and the decoded writer epoch.
+-- DeleteInstallation returns an ErasureProof containing the encoded Dropped reply and that same reply's recorded unreadability deadline.
 
 -- Control opens cell accounts in the cell's region and residency regime as quota headroom requires.
 -- A member pool joins the home cell's network and storage domain while its tasks and compute quotas belong to its own account.

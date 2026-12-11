@@ -3508,7 +3508,13 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "drop-deadline", "the erasure proof encodes the drop reply and preserves its deadline",
             "proof: dropped.encode_to_vec(), unreadable_by_micros: dropped.unreadable_by_micros",
-            ("proof: dropped.encode_to_vec(), unreadable_by_micros: retry_deadline",),
+            ("proof: dropped.encode_to_vec(), unreadable_by_micros: retry_deadline",
+             "proof: Vec::new(), unreadable_by_micros: dropped.unreadable_by_micros"),
+        )
+        self.check_rejected_replacements(
+            "drop-deadline", "the erasure proof encodes the drop reply and preserves its deadline",
+            "Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.installation, &dropped)),",
+            ("Ok(Done::Dropped(_)) => Ok(erasure_proof(request.installation, &proto::Dropped::default())),",),
         )
 
     def test_drop_paging_covers_every_unfinished_disposal_outcome(self):

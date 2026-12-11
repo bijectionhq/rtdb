@@ -43,7 +43,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle.rs"
       ],
       "require": {
-        "the erasure proof encodes the drop reply and preserves its deadline": "admin::ErasureProof\\s+\\{\\s*deployment,\\s*proof:\\s*dropped\\.encode_to_vec\\(\\),\\s*unreadable_by_micros:\\s*dropped\\.unreadable_by_micros\\s*\\}"
+        "the erasure proof encodes the drop reply and preserves its deadline": "(?s)async fn delete_installation\\(&self, request: admin::DeleteInstallationRequest\\) -> Result<admin::ErasureProof> \\{.*?match self\\.api\\.delete_installation\\(&caller, &request\\)\\.await \\{\\s*Ok\\(Done::Dropped\\(dropped\\)\\) => Ok\\(erasure_proof\\(request\\.installation, &dropped\\)\\),.*?fn erasure_proof\\(installation: String, dropped: &proto::Dropped\\) -> admin::ErasureProof \\{\\s*admin::ErasureProof\\s+\\{\\s*installation,\\s*proof:\\s*dropped\\.encode_to_vec\\(\\),\\s*unreadable_by_micros:\\s*dropped\\.unreadable_by_micros\\s*\\}"
       }
     },
     {

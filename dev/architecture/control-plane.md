@@ -313,6 +313,7 @@ Suspended databases hold no idle seat; an erasure-only seat is transient, the pa
 The adapter decodes `Suspend`, `ReadSuspension` and `Resume` into typed scope and cut values at the verb boundary.
 The hosted lifecycle desk receives those values and the adapter checks receipts against the caller's original scope and cut.
 Drop receives the admitted scope and records its writer epoch with the original caller label.
+`rtdb.admin.v1.Admin/DeleteInstallation` returns the installation name, the encoded `rtdb.cell.v1.Dropped` reply and the unreadability deadline copied from that reply.
 Row deadlines run in store-microseconds, rewind on in-place restore with a new event id derived from the restore marker, defer without dropping while suspended, fire once after `Resume`, and fire destination-only after a pool move.
 The slot index binds each rekeyed event to its original arming and the restore marker that rekeyed it.
 A later restore preserves a rekeyed event when its marker survives at the cap, and preserves a pending fire when its fire time is also at or below the cap.
