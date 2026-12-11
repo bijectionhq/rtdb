@@ -37,7 +37,7 @@
         "rust/crates/writer/src/multi/park.rs"
       ],
       "require": {
-        "a park invalidates the segment lease before sending its voluntary fence": "let recorded = RecordedCut::parked\\([^\\n]*;\\s*seat\\.stand\\(\\)\\.mark_fenced\\(\\);\\s*let \\(fenced, recovered\\) = fenced_end\\(seat\\.log\\.verifier\\.as_ref\\(\\), &seat\\.segment\\(\\),\\s*seat\\.log\\.maintenance\\.fence\\(&seat\\.segment\\(\\)\\)\\.await",
+        "a park invalidates the segment lease before sending its voluntary fence": "pub async fn park_cold\\([^\\n]*\\{[\\s\\S]*?let recorded = RecordedCut::parked\\([^\\n]*;[\\s\\S]*?seat\\.stand\\(\\)\\.mark_fenced\\(\\);\\s*let \\(fenced, recovered\\) = fenced_end\\(seat\\.log\\.verifier\\.as_ref\\(\\), &seat\\.segment\\(\\),\\s*seat\\.log\\.maintenance\\.fence\\(&seat\\.segment\\(\\)\\)\\.await",
         "a move invalidates the segment lease before sending its voluntary fence": "pub async fn fence_for_move\\([^\\n]*\\{[\\s\\S]*?seat\\.stand\\(\\)\\.mark_fenced\\(\\);\\s*let \\(end, _\\) = fenced_end\\(seat\\.log\\.verifier\\.as_ref\\(\\), &seat\\.segment\\(\\),\\s*seat\\.log\\.maintenance\\.fence\\(&seat\\.segment\\(\\)\\)\\.await"
       }
     },

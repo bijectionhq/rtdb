@@ -16540,6 +16540,27 @@ class ShellTests(unittest.TestCase):
             "exact_custody_seal(sealed, at).map(|_| ())", ("Ok(())",),
         )
 
+    def test_cold_park_keeps_exact_evidence_before_fencing_and_refuses_a_moved_end(self):
+        law = "parking keeps the exact fenced segment before exposing the park"
+        keep = ("self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &head, "
+                "&seat.segment(), end).await?;")
+        fence = ("let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),\n"
+                 "                seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;")
+        mark = "seat.stand().mark_fenced();"
+        self.check_rejected_replacements(
+            "seal-evidence", law, f"{keep}\n            {mark}\n            {fence}",
+            (f"{mark}\n            {fence}\n            {keep}",),
+        )
+        self.check_rejected_replacements(
+            "seal-evidence", law, keep,
+            ("", keep.replace("end).await?;", "end).await.ok();"),
+             keep.replace("end).await?;", "Lsn(0)).await?;")),
+        )
+        self.check_rejected_replacements(
+            "seal-evidence", law, "if fenced != end {\n                return Err(tail_moving());\n            }",
+            ("", "if fenced < end {\n                return Err(tail_moving());\n            }"),
+        )
+
     def test_terminal_recovery_checks_exact_kept_evidence(self):
         checks = (
             ("the terminal seal writes create-only evidence before the End head seal",
@@ -19736,6 +19757,13 @@ class ShellTests(unittest.TestCase):
             ("scoped-delivery", "a park invalidates the segment lease before sending its voluntary fence",
              "seat.stand().mark_fenced();\n            let (fenced, recovered)",
              "let (fenced, recovered)"),
+            ("scoped-delivery", "a park invalidates the segment lease before sending its voluntary fence",
+             "seat.stand().mark_fenced();\n"
+             "            let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),\n"
+             "                seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;",
+             "let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),\n"
+             "                seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;\n"
+             "            seat.stand().mark_fenced();"),
             ("scoped-delivery", "a move invalidates the segment lease before sending its voluntary fence",
              "seat.stand().mark_fenced();\n            let (end, _)", "let (end, _)"),
             ("scoped-delivery", "the read handoff still checks its custody delivery grant",

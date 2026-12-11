@@ -135,6 +135,8 @@ At N > 1 each SHARD owner keeps the same R48 index of its own rows, staged with 
 ## Fencing and staging
 
 RTDB has no Store-writer fence; the writer reacts to `log`'s segment `Fenced` refusal by tearing down and re-waking rather than rolling in place.
+Cold park archives the seated segment's Exact evidence through the proposed cut while Logkeeper still serves its committed frames.
+The writer then invalidates the segment lease before requesting the keeper fence and returns a park for sealing only when the recovered end matches that cut.
 Staged rows preserve IID multiset order until flushed by byte or age threshold into L0 tries.
 Assigned commit times are strictly monotonic, at least `witnessed_hi`, and never before any issued census `as_of` read fence.
 An anchored peer request passes the seated node's placement check before entering its writer's queue.

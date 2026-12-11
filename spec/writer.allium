@@ -15,6 +15,8 @@
 -- An anchored receipt status is read at the seated writer's fresh cut.
 -- Captured client receipt status looks up only the client-tagged retry key in the caller's principal namespace.
 -- An erasure receipt still waits for home to settle the erase ledger before it is returned at ingress.
+-- A cold park archives Exact evidence through the proposed cut while the seated segment is still readable.
+-- The park invalidates the segment lease before asking the keepers to fence and returns a parked root only if the fence recovers the archived end.
 
 entity PublicationStage {
     durable: Boolean

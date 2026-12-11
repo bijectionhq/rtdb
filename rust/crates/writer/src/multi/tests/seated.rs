@@ -247,6 +247,29 @@ async fn a_parked_database_wakes_from_its_root_with_every_write() {
     woken.apply_transaction(&put(2, 2, "after wake")).await.unwrap();
 }
 
+#[tokio::test]
+async fn cold_park_archives_exact_evidence_before_the_head_is_sealed() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let receipt = writer.apply_transaction(&put(1, 1, "parked")).await.unwrap();
+    let position = receipt.basis.position();
+    let live = writer.write_view().adapter_cut_evidence(position).await.unwrap().unwrap();
+    let at = live.position().unwrap();
+    assert!(read_kept_cut(&cell, at).await.unwrap().is_none());
+
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    assert!(matches!(handle.head().await.unwrap().value, Head::Hot { .. }));
+    let archived = read_kept_cut(&cell, at).await.unwrap().unwrap();
+    archived.verify().unwrap();
+    assert_eq!(archived.frame, live.frame);
+    assert_same_batch_seal(&archived.witness, &live.witness);
+    let end = read_kept_cut(&cell, parked.root.through).await.unwrap().unwrap();
+    end.verify().unwrap();
+    assert_eq!(end.position().unwrap(), parked.root.through);
+}
+
 /// Parks a database rolled from S1 onto S2, with `after` written on S2, and checks that the park dropped S1 before its
 /// Cold seal and that the woken database reads every write from the root.
 async fn park_after_a_roll(after: bool) {
