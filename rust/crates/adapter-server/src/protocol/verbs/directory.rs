@@ -5,7 +5,6 @@ use rtdb_adapter_api::status::invalid_request_status;
 use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
-use prost::Message;
 use rtdb_log::writer_seal::VerifiedSeal;
 use tonic::Status;
 

@@ -24,7 +24,7 @@
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_core::erasure::{EraseBasis, LineageErasures};
+use rtdb_fold_core::erasure::{EraseHead, LineageErasures};
 use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement, index::{IndexSections, occupancy_sections_at}};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::{
@@ -150,7 +150,7 @@ pub fn census_erasure(family: &LineageErasures, owners: &[(ShardId, HeadState)],
     stamp.update((ordered.len() as u64).to_be_bytes());
     for (shard, head) in ordered {
         stamp.update(shard.0.to_be_bytes());
-        let erases: Vec<_> = EraseBasis::erases_above(head, 0).into_iter().filter(|(position, _)| *position <= at.0).collect();
+        let erases: Vec<_> = head.erases_above(0).into_iter().filter(|(position, _)| *position <= at.0).collect();
         stamp.update((erases.len() as u64).to_be_bytes());
         for (position, time) in erases {
             stamp.update(position.to_be_bytes());

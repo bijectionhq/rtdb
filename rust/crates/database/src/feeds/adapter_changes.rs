@@ -210,7 +210,7 @@ pub async fn read_adapter_changes_merged(
     }
     let mut budget = storage.read_budget()?;
     let source = ShardSections::new(Arc::clone(storage.engine_files()), Arc::clone(budget.0.reservation().budget()));
-    let time = async |position| line_time(&source, owners, line, position).await;
+    let time = |position| line_time(&source, owners, line, position);
     let upper = request.through.unwrap_or(complete).min(complete).min(after.saturating_add(CHANGE_WINDOW));
     let history = FeedHistory::from_head(home);
     let heads = || owners.iter().map(|owner| owner.head).chain([home]);
@@ -653,8 +653,8 @@ enum ChangeWindow {
 }
 
 /// Find the first retained version on the common line, including the first at an age floor's timestamp.
-async fn merged_floor(
-    time: &impl AsyncFn(u64) -> Result<Timestamp>, complete: u64, min_floor: u64, floor_time: Timestamp,
+async fn merged_floor<Fut: Future<Output = Result<Timestamp>> + Send>(
+    time: &(impl Fn(u64) -> Fut + Sync), complete: u64, min_floor: u64, floor_time: Timestamp,
 ) -> Result<u64> {
     let (mut low, mut high) = (min_floor, complete);
     while low < high {
@@ -675,7 +675,7 @@ async fn change_window(
     let current = line.map_or_else(|| head.cut(), |(_, cut)| cut);
     let seen = current.basis.position();
     let upper = through.unwrap_or(seen).min(seen).min(after.saturating_add(CHANGE_WINDOW));
-    let time = async |position: u64| {
+    let time = |position: u64| async move {
         if position != 0 && position != seen
             && let Some((line, _)) = line
             && let Some(time) = line.time_at(position).await?
@@ -688,9 +688,9 @@ async fn change_window(
     let raised = head.raised_floor();
     let min_floor = min_floor.max(raised.map_or(0, |floor| floor.position));
     let floor_time = head.history_floor();
-    let floor = async || {
+    let floor = || async move {
         if floor_time == Timestamp::MIN || raised.is_some_and(|floor| floor.time >= floor_time) {
-            return Ok(min_floor);
+            return Ok::<_, Anomaly>(min_floor);
         }
         Ok(storage.batch_written_at(head, floor_time).await?.max(min_floor))
     };
@@ -827,7 +827,9 @@ fn is_unretained_position(error: &Anomaly) -> bool {
     )
 }
 
-async fn optional_batch_time(time: &impl AsyncFn(u64) -> Result<Timestamp>, position: u64) -> Result<Option<Timestamp>> {
+async fn optional_batch_time<Fut: Future<Output = Result<Timestamp>> + Send>(
+    time: &(impl Fn(u64) -> Fut + Sync), position: u64,
+) -> Result<Option<Timestamp>> {
     match time(position).await {
         Ok(time) => Ok(Some(time)),
         Err(error) if is_unretained_position(&error) => Ok(None),
@@ -835,8 +837,8 @@ async fn optional_batch_time(time: &impl AsyncFn(u64) -> Result<Timestamp>, posi
     }
 }
 
-async fn expired_floor(
-    history: &FeedHistory<'_>, floor: u64, time: &impl AsyncFn(u64) -> Result<Timestamp>,
+async fn expired_floor<Fut: Future<Output = Result<Timestamp>> + Send>(
+    history: &FeedHistory<'_>, floor: u64, time: &(impl Fn(u64) -> Fut + Sync),
 ) -> Result<AdapterChanges> {
     let last_restore = match history.coverage(floor) {
         None => None,
@@ -911,7 +913,7 @@ mod tests {
         assert!(matches!(change_window(&head, &storage, 2, true, None, 2, None).await.unwrap(),
             ChangeWindow::Open { after_time: Timestamp(20), .. }));
 
-        let line = async |at: u64| Ok(Timestamp([0, 10, 20, 20, 30][at as usize]));
+        let line = |at: u64| async move { Ok(Timestamp([0, 10, 20, 20, 30][at as usize])) };
         assert_eq!(merged_floor(&line, 4, 0, Timestamp(20)).await.unwrap(), 2);
         assert_eq!(merged_floor(&line, 4, 3, Timestamp(20)).await.unwrap(), 3);
     }

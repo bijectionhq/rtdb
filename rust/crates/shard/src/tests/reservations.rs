@@ -482,6 +482,8 @@ async fn home_charges_both_stocks_after_the_replay_lookup_and_releases_them_once
     disabled.home.set_reservation_policy(rtdb_writer::turns::ReservationLimitsSource::fixed(None));
     assert_eq!(disabled.home.redeem_conflict(deciding(1, b"a", 1), class.clone(), Timestamp(10), Timestamp(500)).await.unwrap_err().code,
         rtdb_tx::errors::RESERVATION_DISABLED, "a disabled policy grants nothing fresh");
+}
+
 /// Home's Pass B `Restored` of an in-place restore to `cap`. (Guessed fixture: home folds it at the version it lands at, which
 /// is its marker, as the gate tests' restore entry is built.)
 fn restore_entry(cap: i64) -> rtdb_history::Entry {

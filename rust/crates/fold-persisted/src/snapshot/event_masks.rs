@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::event::{EventOp, EventRef, StoredEvent, StoredOperation};
+use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
+use rtdb_value::time::EventOp;
 use rtdb_fold_core::erasure::{LineageErasures, Slot};
 use rtdb_typed::{erase::{HELD_IMAGE, HELD_POSTING_UNITS, held_image_units, unit_column}, model::typed_table};
 use rtdb_value::{error::Result, id::TableRef, unit_digest::UnitDigest, value::Value};

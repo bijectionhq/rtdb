@@ -131,9 +131,9 @@ impl PlacedWitnessCut {
         let data = witness.selection().table.table_ref();
         let registry_places = witness.footprint().memberships()
             .map(|membership| locate(&membership.section.table, &membership.place)).collect();
-        let registry = self.reads.pin_cut_for(&registry_places, at).await?;
-        let mut owners: BTreeSet<_> = registry.shards().collect();
-        let mut discovery = vec![registry];
+        let registry_pin = self.reads.pin_cut_for(&registry_places, at).await?;
+        let mut owners: BTreeSet<_> = registry_pin.shards().collect();
+        let mut discovery = vec![registry_pin];
         for membership in witness.footprint().memberships() {
             let pin = self.reads.pin_cut_for_membership(
                 &self.source, &data, &witness.selection().places, Some(membership), locate, &mut *registry, since, at,

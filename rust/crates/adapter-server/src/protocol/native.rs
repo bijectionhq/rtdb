@@ -7,6 +7,7 @@ use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration};
 use std::collections::BTreeMap;
 
 use bytes::Bytes;
+use prost::Message;
 use rtdb_typed::{model::TableName, reservation::{InvalidDescriptor, Requirement, Standing, Ticket, Turn}, submit as tx};
 use rtdb_value::{id::TableRef, labels::ReaderScopeToken, timestamp::Timestamp};
 use tonic::Status;
