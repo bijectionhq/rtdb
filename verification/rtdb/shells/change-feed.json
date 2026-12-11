@@ -45,7 +45,7 @@
         "rust/crates/embedded/src/memory/retention.rs"
       ],
       "require": {
-        "embedded cursor acknowledgements move the existing pin without renewing it": "(?s)pub fn advance_cursor_pin.*?let held = self\\.require_cursor_pin\\(pin\\)\\?;.*?if !cursor\\.covers\\(pin\\.cursor\\).*?let next = HeldPin \\{ time: cut_time, after: Some\\(cursor\\.version\\(\\)\\.0\\), \\.\\.held \\};.*?self\\.retention\\.holds\\.insert\\(pin\\.name\\.clone\\(\\), next\\);",
+        "embedded cursor acknowledgements move the existing pin without renewing it": "(?s)pub fn advance_cursor_pin.*?let held = self\\.require_cursor_pin\\(pin\\)\\?;.*?if !cursor\\.covers\\(pin\\.cursor\\).*?let next = HistoryPinState \\{ time: cut_time, after: Some\\(cursor\\.version\\(\\)\\.0\\), \\.\\.held \\};.*?self\\.retention\\.holds\\.insert\\(pin\\.name\\.clone\\(\\), next\\);",
         "the embedded held feed warns from witnessed time": "self\\.retention\\.witnessed_time\\(\\) >= pin\\.window\\.warn_at\\)\\s*\\.then_some\\(CursorPinLapsing"
       }
     },

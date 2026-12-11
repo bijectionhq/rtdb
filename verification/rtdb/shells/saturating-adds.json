@@ -6,7 +6,7 @@
       ],
       "require": {
         "a counter created from zero starts with its supplied erasure units": "let mut row = live\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\| Row \\{[\\s\\S]*?units: add\\.units_on_create\\.clone\\(\\),",
-        "condition bounds read the predecessor and the resulting writes compose within each row": "let live = view\\.row\\(&add\\.table, &key\\)\\?;\\s*let previous = counter_value\\(live, &add\\.column, mutation\\)\\?;[\\s\\S]*?let accumulated = rows\\.get\\(&address\\);[\\s\\S]*?let row = added_row\\(accumulated\\.or\\(live\\), add, next, expires\\);\\s*rows\\.insert\\(address, row\\.clone\\(\\)\\);"
+        "condition bounds read the predecessor and the resulting writes compose within each row": "let live = view\\.row\\(&add\\.table, &key\\)\\?;\\s*let live = live\\.as_ref\\(\\);\\s*let previous = counter_value\\(live, &add\\.column, mutation\\)\\?;[\\s\\S]*?let accumulated = rows\\.get\\(&address\\);[\\s\\S]*?let row = added_row\\(accumulated\\.or\\(live\\), add, next, expires\\);\\s*rows\\.insert\\(address, row\\.clone\\(\\)\\);"
       }
     },
     {

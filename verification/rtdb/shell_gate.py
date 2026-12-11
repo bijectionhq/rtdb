@@ -13387,6 +13387,8 @@ class ShellTests(unittest.TestCase):
             ("condition bounds read the predecessor and the resulting writes compose within each row",
              "let row = added_row(accumulated.or(live), add, next, expires);",
              "let row = added_row(live, add, next, expires);"),
+            ("condition bounds read the predecessor and the resulting writes compose within each row",
+             "let live = view.row(&add.table, &key)?;", "let live = rows.get(&address).cloned();"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -21772,6 +21774,8 @@ class ShellTests(unittest.TestCase):
              "overlay.view.visibility.require(label_column.is_some(), label).map_err(|_| Refusal::ConstraintAboveWriter)?;", ""),
             ("a unique verdict subtracts ended holders and adds matching rows of the final overlay",
              "count = count.checked_sub(1).ok_or(Refusal::EvidenceUnavailable)?;", "count = count.saturating_sub(0);"),
+            ("a unique verdict subtracts ended holders and adds matching rows of the final overlay",
+             "matches(&overlay.view.view.versions(table, key)?)", "matches(after)"),
             ("a unique verdict subtracts ended holders and adds matching rows of the final overlay",
              "count = count.checked_add(1).ok_or(Refusal::EvidenceUnavailable)?;", "count = count.saturating_add(0);"),
             ("a unique verdict subtracts ended holders and adds matching rows of the final overlay",
