@@ -419,11 +419,16 @@ impl BoundedCatalog {
     /// untouched keeps naming the stored page of the image it was forked from.
     /// So the child's first `write_delta`, from this image, writes only the pages changed since the fork and its top page.
     /// The image must be one whose pages are all stored, as an installed one's are.
+    /// The child names no anchor table (SHARD-v2 §5.1 §2, R56): the parent's rows, frozen plans and markers describe the parent's
+    /// units, and the child's own first split registers its rows from scratch. The parent's units the child inherits are erased
+    /// in the child under the fresh-ledger admission's lineage masks (R52), which need no anchor. A never-placed parent names
+    /// none, so N = 1 bytes are unchanged.
     /// The child's own positions run from `basis` up, so the image stands at `basis`: the `Publish` records above the
     /// parent root's cut that it folded are the parent's, and their files are judged by their data-through.
     pub fn reincarnate(&self, child: SpaceId, basis: Version) -> Self {
         let mut next = self.clone();
         next.tables.clear_pruning_frontiers();
+        next.root.anchors = AnchorImage::default();
         next.root.database_id = child;
         next.root.next_page = 0;
         next.root.at = basis;

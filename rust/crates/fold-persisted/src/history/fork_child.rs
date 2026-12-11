@@ -269,6 +269,23 @@ mod tests {
         Ok(())
     }
 
+    /// SHARD-v2 §5.1 §2 (R56, fork anchor): the child's head carries none of the parent's anchors, a frozen plan included, and
+    /// its own first registration starts from an empty table. (Unrun; fixture guessed.)
+    #[test]
+    fn a_fork_child_starts_with_no_anchors_and_registers_its_own_rows() -> Result<()> {
+        use crate::history::AnchorChange;
+        use rtdb_value::id::Place;
+        let parent = parent()?
+            .fold_anchor(&[1; 32], &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) })?
+            .fold_anchor(&[1; 32], &AnchorChange::Erasing { plan: [7; 32], since_micros: 5 })?;
+        assert!(!parent.shard_placement().unit_scopes().anchors().is_empty());
+        let child = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;
+        assert!(child.shard_placement().unit_scopes().anchors().is_empty(), "the parent's frozen plan stays with the parent");
+        let child = child.fold_anchor(&[2; 32], &AnchorChange::Register { place: Place::Home })?;
+        assert_eq!(child.shard_placement().unit_scopes().anchors().keys().copied().collect::<Vec<_>>(), [[2; 32]]);
+        Ok(())
+    }
+
     #[test]
     fn a_fork_child_holds_none_of_its_parents_feed_holds() -> Result<()> {
         let hold = crate::sections::HistoryPin {

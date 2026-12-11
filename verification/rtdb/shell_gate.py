@@ -7712,6 +7712,8 @@ class ShellTests(unittest.TestCase):
              "row.closed.is_some() && row.compacted && row.places.is_empty()", ("row.closed.is_some() && row.compacted",)),
             ("a root records its head's anchor table on a page of its own whenever it records the head (SHARD-v2 §5.1 §2, R56)",
              "        self.record_anchors(head)?;\n", ("        let _ = head;\n",)),
+            ("a fork child's catalog drops the parent's anchor-table page, so the child starts with no anchors and registers its own rows from scratch (SHARD-v2 §5.1 §2, R56)",
+             "        next.root.anchors = AnchorImage::default();\n", ("        let _ = &next.root.anchors;\n", "")),
             ("a root names a new anchor-table page only where the head's rows changed, and none where it anchors no unit (SHARD-v2 §5.1 §2, R56)",
              "if rows == self.anchors.table.rows() { return Ok(()); }", ("if true { return Ok(()); }", "if rows != self.anchors.table.rows() { return Ok(()); }")),
             ("a root names a new anchor-table page only where the head's rows changed, and none where it anchors no unit (SHARD-v2 §5.1 §2, R56)",

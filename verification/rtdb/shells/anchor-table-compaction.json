@@ -18,6 +18,7 @@
         "a root records its head's anchor table on a page of its own whenever it records the head (SHARD-v2 §5.1 §2, R56)": "fn\\s+record_head\\(&mut\\s+self,\\s*head:\\s*&DbHead,\\s*schema:\\s*&TableCatalog\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.record_anchors\\(head\\)\\?;",
         "a root names a new anchor-table page only where the head's rows changed, and none where it anchors no unit (SHARD-v2 §5.1 §2, R56)": "if\\s+rows\\s*==\\s*self\\.anchors\\.table\\.rows\\(\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}\\s*let\\s+table\\s*=\\s*AnchorTable::new\\(rows\\.clone\\(\\)\\)\\?;\\s*self\\.anchors\\s*=\\s*if\\s+table\\.is_empty\\(\\)\\s*\\{\\s*AnchorImage::default\\(\\)\\s*\\}\\s*else\\s*\\{",
         "an install restores the head's anchors from the anchor-table page its root names (SHARD-v2 §5.1 §2, R56)": "if\\s+!self\\.anchors\\.table\\.is_empty\\(\\)\\s*\\{\\s*head\\s*=\\s*head\\.with_anchors\\(self\\.anchors\\.table\\.rows\\(\\)\\.clone\\(\\)\\);\\s*\\}",
+        "a fork child's catalog drops the parent's anchor-table page, so the child starts with no anchors and registers its own rows from scratch (SHARD-v2 §5.1 §2, R56)": "next\\.tables\\.clear_pruning_frontiers\\(\\);\\s*next\\.root\\.anchors\\s*=\\s*AnchorImage::default\\(\\);",
         "an install refuses an anchor-table page that anchors no unit, which no root names (SHARD-v2 §5.1 §2)": "let\\s+table\\s*=\\s*AnchorTable::decode\\(&bytes\\)\\?;\\s*if\\s+table\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Err\\(corrupt\\("
       }
     },

@@ -2692,6 +2692,34 @@ mod tests {
             "the install restores the anchors the snapshot does not carry");
     }
 
+    /// SHARD-v2 §5.1 §2 (R56, fork anchor): a fork child's catalog drops the parent's anchor-table page, frozen plans and all,
+    /// so the child starts with no anchors and its root names none. (Unrun; fixture guessed from the sibling test.)
+    #[tokio::test]
+    async fn a_fork_child_s_catalog_drops_its_parent_s_anchor_table() {
+        use crate::history::AnchorChange;
+        use rtdb_value::id::Place;
+
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let keys = rtdb_keys::memory::object_name_key();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), keys.clone(), Arc::clone(&cache));
+        let frozen = DbHead::genesis([1; 16])
+            .fold_anchor(&[1; 32], &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) }).unwrap()
+            .fold_anchor(&[1; 32], &AnchorChange::Erasing { plan: [7; 32], since_micros: 5 }).unwrap();
+        let parent = empty.with_head_image(&frozen).unwrap();
+        assert!(parent.root.anchors.page.is_some());
+        let root = written(&parent, &empty, &store).await;
+        let installed = BoundedCatalog::install(root, store.clone(), keys.clone(), Arc::clone(&cache)).await.unwrap();
+        assert!(!installed.anchor_table().is_empty());
+
+        let child = installed.reincarnate(SpaceId([4; 32]), Version(2));
+        assert!(child.anchor_table().is_empty() && child.root.anchors.page.is_none(), "the child inherits no anchor page");
+        assert!(child.head_image().unwrap().is_some_and(|head| head.shard_placement().unit_scopes().anchors().is_empty()),
+            "the child's head restores no anchor");
+        let localized = child.localize_fork_pages().await.unwrap();
+        assert!(localized.root.anchors.page.is_none(), "localizing renames no anchor page");
+    }
+
     /// SHARD-v2 §5.1 §2 (R56): once a purged unit's live row is its tombstone, the owner's next root names a page that holds only
     /// the tombstone `{digest, closed, plan history}` and no place id; installing it gives a head whose anchor is the tombstone,
     /// while the older root, until it retires, still names the older page, which retires with it.
