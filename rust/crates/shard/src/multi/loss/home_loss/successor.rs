@@ -35,17 +35,17 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
 
 use logkeeper_contract::Lsn;
-use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState, history::{DbHead, ShardPlacement}};
+use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState, history::{DbHead, ShardPlacement}, meta::HeadLimits};
 use rtdb_format::log_record::{Record, shard::{CopyKind, Share, ShardId, ShardRecord, XactOutcome}};
 use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_tx::transact::TransactState;
 use rtdb_typed::fence::FenceRegister;
-use rtdb_value::{coord::{TimedCut, Version, WriterEpoch}, error::{Anomaly, Result}};
+use rtdb_value::{coord::{TimedCut, Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_writer::{WriterCore, plane::{ComposedSuccessor, LostHome}};
 use uuid::Uuid;
 
 use crate::{
-    CommittedFrame, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, HomeLog, LogShardDatabases, LoggedFrame, ShardDatabases, ShardFlush, ShardPort,
+    CommittedFrame, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, HomeLog, LogShardDatabases, LoggedFrame, OwnerListing, ShardDatabases, ShardFlush, ShardPort,
     ShardWriter, StreamRound, Bound, multi::own::own_log::own_tail, multi::remote::seated::SeatedCore,
 };
 
@@ -197,15 +197,13 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let first = plan.first_version(ceiling, highest)?;
     // 5. The birth at u = C.
     let listings = successor_listings(&home, &roots, &past.placement, cut).await?;
-    let locator = rtdb_tx::typed::placer::Locator::new(&home, rtdb_tx::typed::placer::declared_place);
-    let point = crate::BirthPoint {
-        parent: lost_database, at: Version(lost.at), root: lost.root,
-        cut: TimedCut { basis: rtdb_value::coord::Cut::new(*lost_database.as_bytes(), cut.0), system_time: time },
-        // D′'s cap judges every inherited file on the version line, through f_H and every surviving stream, all below F′.
-        capped: lost.frontier.max(highest),
-    };
+    let birth_cut = TimedCut { basis: rtdb_value::coord::Cut::new(*lost_database.as_bytes(), cut.0), system_time: time };
+    // D′'s cap judges every inherited file on the version line, through f_H and every surviving stream, all below F′.
+    let capped = lost.frontier.max(highest);
     let limits = core.catalogs().fold_meta_limits;
-    let mut head = successor_head(&home, &listings, &past.placement, &locator, point, lost.child, limits, cut).await?;
+    let mut head = compose_birth_at_cut(
+        &home, &heads, &listings, &past.placement, birth_cut, (lost.at, lost.root), capped, lost.child, limits,
+    ).await?;
     let meta = inherit_surviving_fences(&head.meta, &heads, &surviving_fences)?
         .succeeding_loss(*lost_database.as_bytes())
         .with_succession(cut.0, time, first.0, lost.at, lost.root)?
@@ -215,14 +213,27 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let predecessors: BTreeSet<Uuid> = std::iter::once(lost_database)
         .chain(listings.iter().filter_map(|listing| past.placement.database_at(listing.shard, cut.0)))
         .collect();
-    let composed = rtdb_writer::ComposedChild { at: lost.at, root: lost.root, cut: point.cut, head, owners };
+    let composed = rtdb_writer::ComposedChild { at: lost.at, root: lost.root, cut: birth_cut, head, owners };
     // Seam D: the cell composes D′'s deadline state at u = C from the same listings, home's checkpoint alone listing no survivor's.
     let after_checkpoint = prefix.partition_point(|(at, _)| at.0 <= lost.at);
     let (_, judged) = crate::HomeResume::of_frames(&prefix[after_checkpoint..], home.meta.as_ref().clone())?;
     let evidence = LossCertificateFrames { databases: &databases, home_through };
     let certificate = crate::authenticate_retained_cut(&evidence, lost_database, judged.shard_placement(), cut).await?;
-    let sources = rtdb_writer::plane::SuccessorSources { cut: point.cut, roots, certificate };
+    let sources = rtdb_writer::plane::SuccessorSources { cut: birth_cut, roots, certificate };
     Ok(Some(ComposedSuccessor { composed, first, retired: plan.retired, predecessors, sources }))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn compose_birth_at_cut(
+    home: &HeadState, heads: &[(ShardId, HeadState)], listings: &[OwnerListing], placement: &ShardPlacement,
+    cut: TimedCut, (at, root): (u64, [u8; 32]), capped: Version, child: Uuid, limits: HeadLimits,
+) -> Result<HeadState> {
+    let root_time = heads.iter().map(|(_, head)| head.cut().system_time).fold(home.cut().system_time, Timestamp::max);
+    let locator = rtdb_tx::typed::placer::Locator::new(home, rtdb_tx::typed::placer::declared_place);
+    let point = crate::BirthPoint {
+        parent: Uuid::from_bytes(cut.basis.database_id()), at: Version(at), root, cut, capped, root_time,
+    };
+    successor_head(home, listings, placement, &locator, point, child, limits, cut.basis.version()).await
 }
 
 /// RC7: a D′ birth inherits floors from the newest surviving root images, including roots excluded from its row composition.
@@ -484,6 +495,115 @@ mod tests {
     use rtdb_format::log_record::shard::PlaceRange;
 
     const A: Uuid = Uuid::from_u128(0xa);
+
+    #[tokio::test]
+    async fn birth_root_dprime_accepts_a_cut_above_the_lost_log_position() {
+        let (point, head, first) = dprime_birth_fixture(12, 16, false).await;
+        assert!(point.basis.position() > head.cut().basis.position());
+        assert_eq!(point.basis.version(), Version(16));
+        assert_eq!(head.meta.fork_caps()[0].position, 16);
+        assert_eq!(first, Version(33));
+    }
+
+    #[tokio::test]
+    async fn birth_root_dprime_accepts_a_home_head_above_the_log_position_even_for_an_earlier_cut() {
+        let (point, head, first) = dprime_birth_fixture(20, 10, false).await;
+        assert_eq!(head.cut().basis.position(), 12);
+        assert_eq!(point.basis.version(), Version(10));
+        assert_eq!(head.meta.fork_caps()[0].position, 10);
+        assert_eq!(first, Version(33));
+    }
+
+    #[tokio::test]
+    async fn birth_root_dprime_includes_the_time_of_a_survivor_without_cells_at_the_cut() {
+        let (point, head, _) = dprime_birth_fixture(14, 16, true).await;
+        assert_eq!(point.system_time, Timestamp(300));
+        assert_eq!(head.cut().system_time, Timestamp(200));
+        assert_eq!(head.meta.fork_caps()[0].system_time, Timestamp(300));
+    }
+
+    // Synthetic images of the fenced streams at the resolved D′ cut.
+    async fn dprime_birth_fixture(home_version: u64, cut: u64, time_only_owner: bool) -> (TimedCut, HeadState, Version) {
+        use rtdb_budget::memory::MemoryBudget;
+        use rtdb_fold_persisted::{
+            PartitionState, catalog::{PageCache, catalog_id, roots::write_root}, live::TransactionBuffer, meta::ForkCap,
+        };
+        use rtdb_unit_store::cache::BufferPool;
+        use rtdb_value::{coord::Cut, position::{TransactionKey, TxId}};
+
+        let parent = Uuid::from_u128(0xd);
+        let child = Uuid::from_u128(0xe);
+        let owner = ShardId(1);
+        let extra = ShardId(2);
+        let at = 12;
+        let store = rtdb_unit_store::memory::writer();
+        let memory = MemoryBudget::new(1 << 20);
+        let cache = PageCache::new(Arc::clone(&memory));
+        let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
+        let keys = rtdb_keys::memory::lineage_keys();
+        let places = |start, end| vec![PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([end, 0, 0, 0]) }];
+        let make_cut = |version, time| TimedCut { basis: Cut::new(*parent.as_bytes(), version), system_time: Timestamp(time) };
+        let head = |shard, meta| HeadState::empty(catalog_id(parent, shard), meta, &store, cache.clone(), Default::default(), keys.clone());
+        let record_times = |head: HeadState, batches: &[(i64, i64)]| {
+            let state = PartitionState::empty(Default::default(), keys.clone()).unwrap();
+            for &(version, time) in batches {
+                let key = TransactionKey { tx_id: TxId(version), system_time: Timestamp(time) };
+                let batch = TransactionBuffer::new(state.snapshot(), key, Arc::clone(&memory)).unwrap();
+                state.apply(&batch.stage().unwrap()).unwrap();
+            }
+            head.with_snapshot(state.snapshot())
+        };
+
+        let home_meta = DbHead::genesis(*parent.as_bytes())
+            .fold_shard_record(&ShardRecord::Prepare { shard: owner, database: A }, 1).unwrap()
+            .fold_shard_record(&ShardRecord::Stream { shard: owner, database: A }, 2).unwrap()
+            .fold_shard_record(&ShardRecord::Place { places: places(0x40, 0x80), shard: owner, epoch: 1, seat: None }, 4).unwrap();
+        let mut placement = home_meta.shard_placement().clone();
+        if time_only_owner {
+            let database = Uuid::from_u128(0xb);
+            placement = placement
+                .fold_record(&ShardRecord::Prepare { shard: extra, database }, 5).unwrap()
+                .fold_record(&ShardRecord::Stream { shard: extra, database }, 6).unwrap()
+                .fold_record(&ShardRecord::Place { places: places(0x80, 0xc0), shard: extra, epoch: 1, seat: None }, 18).unwrap();
+        }
+        let home = record_times(head(ShardId::HOME, home_meta.advance(make_cut(home_version, 200)).unwrap()), &[(8, 200)]);
+        let highest = Version(24);
+        let survivor = head(owner, DbHead::genesis(*parent.as_bytes()).advance(make_cut(highest.0, 250)).unwrap());
+        let through = rtdb_value::coord::Lsn(7);
+        let image = survivor.image().unwrap().with_frontier(highest, through);
+        let (root, _) = write_root(&image, survivor.catalog(), through, &store).await.unwrap();
+        let root = ShardRoot { shard: owner, places: places(0x40, 0x80), root, frontier: highest, through };
+        let frontier = Version(20);
+        let plan_at = |cut| HomeLossPlan::of(&placement, std::slice::from_ref(&root), frontier, &BTreeMap::new(), &[], |_| Ok(cut)).unwrap();
+        let mut heads = vec![(ShardId::HOME, home.clone()), (owner, home.shard_root_head(&root).await.unwrap())];
+        let resolved = if time_only_owner {
+            let bound = plan_at(frontier);
+            assert!(bound.placed.contains_key(&extra));
+            let meta = DbHead::genesis(*parent.as_bytes()).advance(make_cut(23, 350)).unwrap();
+            heads.push((extra, record_times(head(extra, meta), &[(15, 300), (17, 350), (23, 350)])));
+            let snapped = crate::multi::sharded::restore::snap_ties(&heads, &buffers, bound.cut).await.unwrap();
+            assert_eq!(snapped, Version(cut));
+            snapped
+        } else {
+            Version(cut)
+        };
+        let plan = plan_at(resolved);
+        if time_only_owner {
+            assert!(plan.survivors.iter().any(|survivor| survivor.shard == extra));
+            assert!(!plan.placed.contains_key(&extra));
+        }
+        let listings = successor_listings(&home, &[(A, root)], &placement, plan.cut).await.unwrap();
+        assert_eq!(listings.iter().map(|listing| listing.shard).collect::<Vec<_>>(), [owner]);
+        let time = crate::multi::sharded::restore::line_time(&heads, &buffers, plan.cut).await.unwrap();
+        let cut = TimedCut { basis: Cut::new(*parent.as_bytes(), plan.cut.0), system_time: time };
+        let first = plan.first_version(Some(Version(32)), highest).unwrap();
+        let head = compose_birth_at_cut(
+            &home, &heads, &listings, &placement, cut, (at, [7; 32]), highest, child, HeadLimits::default(),
+        ).await.unwrap();
+        assert_eq!(head.meta.fork_caps(), [ForkCap { at: highest.0, position: cut.basis.position(), system_time: time }]);
+        assert_eq!(head.meta.lineage().edge().unwrap().through, Version(at));
+        (cut, head, first)
+    }
 
     fn xact(v: u64, coordinator: u32, writes: Vec<(u32, &[u8])>, outcome: XactOutcome) -> CommittedFrame {
         CommittedFrame::record(Version(v + 1), Lsn(v + 1), Record::Shard(ShardRecord::Xact {

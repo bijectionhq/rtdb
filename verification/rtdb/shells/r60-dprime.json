@@ -196,7 +196,7 @@
         "rust/crates/shard/src/multi/loss/home_loss/successor.rs"
       ],
       "require": {
-        "D′ caps every inherited file through f_H and every surviving stream, below F′ (SHARD-v2 R60 RV2)": "capped:\\s+lost\\.frontier\\.max\\(highest\\),"
+        "D′ caps every inherited file through f_H and every surviving stream, below F′ (SHARD-v2 R60 RV2)": "let capped = lost\\.frontier\\.max\\(highest\\);[\\s\\S]*?compose_birth_at_cut\\(\\s*&home, &heads, &listings, &past\\.placement, birth_cut, \\(lost\\.at, lost\\.root\\), capped, lost\\.child, limits,\\s*\\)\\.await\\?;[\\s\\S]*?let point = crate::BirthPoint \\{\\s*parent: Uuid::from_bytes\\(cut\\.basis\\.database_id\\(\\)\\), at: Version\\(at\\), root, cut, capped, root_time,"
       }
     },
     {

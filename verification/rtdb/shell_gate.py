@@ -13516,7 +13516,7 @@ class ShellTests(unittest.TestCase):
             (line, "rtdb_value::coord::Version(capped.saturating_add(1))", "rtdb_value::coord::Version(first)"),
             (replay, "succession.or_else(|| state.transactions.head().meta.fork_line_start(first_lsn.0))", "succession"),
             (frontier, "        .fold(at, Version::max)", "        .fold(Version(0), Version::max)"),
-            (frontier, "capped: root_frontier(home, &listings, at) }", "capped: at }"),
+            (frontier, "capped: root_frontier(home, &listings, at), root_time }", "capped: at, root_time }"),
             (frontier + " at the awake runtime", "let capped = crate::multi::fork::root_frontier(&home_head, &listings, at);", "let capped = at;"),
             (filtered, "            head.meta = Arc::new(head.meta.materialized_through(capped));\n", ""),
         ):
@@ -14105,6 +14105,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_birth_root_coordinates(self):
+        shell = "birth-root-coordinates"
+        for law, original, replacement in (
+            ("the placed birth refuses a home image beyond the root version (§5.0)",
+             "head.basis.position() > root.version", "head.basis.position() > at"),
+            ("the placed birth refuses a cut beyond the root version (§5.0)",
+             "cut.basis.position() > root.version", "cut.basis.position() > at"),
+            ("the placed birth refuses a cut beyond the line time at the root (§5.0)",
+             "cut.system_time > root.time", "cut.system_time > head.system_time"),
+            ("D′ takes the root time over all its resolved heads including home (§5.0)",
+             "heads.iter().map(|(_, head)| head.cut().system_time)",
+             "listings.iter().map(|listing| listing.head.cut().system_time)"),
+            ("a single-root fork delegates with the aligned version and parent time (§5.0)",
+             "BirthRoot { version: at, time: parent.head().system_time }",
+             "BirthRoot { version: at + 1, time: parent.head().system_time }"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_retired_owners_of_a_lost_home_are_disposed_of_by_its_successor_under_the_floor_receipt(self):
         """SHARD-v2 R60 §2 H5, R1: D′'s collection drives each retired owner to disposal once D′ materialized and every carried hold
         passed C, and D′'s history floor receipt waits on every owner's published disposal receipt."""
@@ -14135,7 +14153,7 @@ class ShellTests(unittest.TestCase):
             ("D′'s deadline state is composed at u = C from every owner's root its composition flushed, never from home's checkpoint alone nor at fork.at (SHARD-v2 R60 P1 §4, seam D)", "of_successor(home, lost, sources.cut, &sources.roots)", "of_successor(home, lost, sources.cut, &[])"),
             ("a birth's cap judges its inherited files on the version line, never at home's log position (SHARD-v2 R60 P1 §4, RV2)", "require_capped(composed.cap_floor, capped)?;", "require_capped(composed.cap_floor, at)?;"),
             ("a birth's cap judges its inherited files on the version line, never at home's log position (SHARD-v2 R60 P1 §4, RV2)", "let cap = ForkCap { at: capped.0,", "let cap = ForkCap { at: at.0,"),
-            ('D′ caps every inherited file through f_H and every surviving stream, below F′ (SHARD-v2 R60 RV2)', "capped: lost.frontier.max(highest),", "capped: Version(lost.at),"),
+            ('D′ caps every inherited file through f_H and every surviving stream, below F′ (SHARD-v2 R60 RV2)', "let capped = lost.frontier.max(highest);", "let capped = Version(lost.at);"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -20333,9 +20351,9 @@ class ShellTests(unittest.TestCase):
             "for name in expired {\n            self.pins.remove(&name);\n        }", ("",),
         )
         self.check_rejected_replacements(
-            shell, "fork visibility names the selected cut while keeping the pinned basis",
-            "ForkCap { at, position: cut.basis.position(), system_time: cut.system_time }",
-            ("ForkCap { at, position: at, system_time: head.system_time }",),
+            shell, "fork visibility names the selected cut while keeping the pinned root version (SHARD-v2 R60 P1 §4)",
+            "ForkCap { at: root.version, position: cut.basis.position(), system_time: cut.system_time }",
+            ("ForkCap { at: root.version, position: root.version, system_time: root.time }",),
         )
         self.check_rejected_replacements(
             shell, "fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2)",

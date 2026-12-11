@@ -2,11 +2,17 @@ use std::sync::Arc;
 
 use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, crate::catalog::publish::ForkEdge};
 
-use rtdb_value::coord::TimedCut as Cut;
+use rtdb_value::{coord::TimedCut as Cut, timestamp::Timestamp};
 
 use crate::{census::{CensusHostRegister, LiveRows}, history::DbHead, meta::{CensusRegisterAt, Defined, HeadLimits, ForkCap, Map}};
 
 use super::{Definitions, Head, IndexHead, Lineage, Retention};
+
+/// The version frontier and line time of the root a child is born on.
+pub struct BirthRoot {
+    pub version: u64,
+    pub time: Timestamp,
+}
 
 impl DbHead {
     /// Re-identifies a filtered birth image for an unflushed child's declared-loss successor.
@@ -66,6 +72,15 @@ impl DbHead {
         parent: &DbHead, parent_id: [u8; 16], child: [u8; 16], at: u64, cut: Option<Cut>, edge: ForkEdge,
         limits: HeadLimits,
     ) -> Result<Self> {
+        Self::fork_child_at_root(parent, parent_id, child, at, BirthRoot { version: at, time: parent.head().system_time }, cut, edge, limits)
+    }
+
+    /// Builds a fork child at the pinned log position, judging the source image and cut on the root's version line.
+    #[allow(clippy::too_many_arguments)]
+    pub fn fork_child_at_root(
+        parent: &DbHead, parent_id: [u8; 16], child: [u8; 16], at: u64, root: BirthRoot, cut: Option<Cut>, edge: ForkEdge,
+        limits: HeadLimits,
+    ) -> Result<Self> {
         let Head {
             index,
             rest: (
@@ -119,11 +134,11 @@ impl DbHead {
             limits: _, // (2)
         } = &**index;
         let fork_depth = fork_depth.checked_add(1).ok_or_else(fork_depth_overflow)?;
-        if head.basis.position() > at {
+        if head.basis.position() > root.version {
             return Err(Anomaly::from_code(crate::errors::FORK_PAST_PIN, "The pinned root's fold metadata runs past the pinned position"));
         }
         if let Some(cut) = cut
-            && (cut.basis.database_id() != parent_id || cut.basis.position() > at || cut.system_time > head.system_time)
+            && (cut.basis.database_id() != parent_id || cut.basis.position() > root.version || cut.system_time > root.time)
         {
             return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "A fork's cut must be the parent's, at or below its basis root"));
         }
@@ -131,8 +146,8 @@ impl DbHead {
             parent.check_retained_version(cut.basis.version())?;
         }
         // A cut at the root's own head caps nothing.
-        let cap = cut.filter(|cut| (cut.system_time, cut.basis.position()) < (head.system_time, head.basis.position()))
-            .map(|cut| ForkCap { at, position: cut.basis.position(), system_time: cut.system_time });
+        let cap = cut.filter(|cut| (cut.system_time, cut.basis.position()) < (root.time, root.version))
+            .map(|cut| ForkCap { at: root.version, position: cut.basis.position(), system_time: cut.system_time });
         // A definition's basis only orders it against the child's own bases, which name the child's database id.
         let rebase = |basis: Basis| Basis::new(child, basis.position());
         let definitions = definitions.iter().filter_map(|(table, history)| {
@@ -205,7 +220,7 @@ pub fn fork_depth_overflow() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use {
-        rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version},
+        rtdb_value::{id::TableRef, coord::Version, schema::Schema},
         rtdb_value::coord::SpaceId, rtdb_keys::names::LineageId,
     };
 
@@ -237,6 +252,76 @@ mod tests {
             }), 2)?
             .admit_schemas(admission, &inventory)?
             .advance(timed(3, 300))
+    }
+
+    #[test]
+    fn birth_root_accepts_a_home_head_above_its_log_position() -> Result<()> {
+        let parent = parent()?;
+        let root = BirthRoot { version: 3, time: Timestamp(300) };
+        let child = DbHead::fork_child_at_root(&parent, PARENT, CHILD, 2, root, None, lineage(2), HeadLimits::default())?;
+        assert_eq!(child.head().basis, Basis::new(CHILD, 2));
+        assert_eq!(child.lineage().edge(), Some(lineage(2)));
+        Ok(())
+    }
+
+    #[test]
+    fn birth_root_caps_a_cut_above_the_log_position_at_the_root_version() -> Result<()> {
+        let parent = parent()?;
+        let root = BirthRoot { version: 5, time: Timestamp(300) };
+        let child = DbHead::fork_child_at_root(&parent, PARENT, CHILD, 3, root, Some(timed(4, 300)), lineage(3), HeadLimits::default())?;
+        assert_eq!(child.fork_caps(), [ForkCap { at: 5, position: 4, system_time: Timestamp(300) }]);
+        Ok(())
+    }
+
+    #[test]
+    fn birth_root_refuses_a_cut_above_its_version() -> Result<()> {
+        let parent = parent()?;
+        let root = BirthRoot { version: 5, time: Timestamp(300) };
+        let error = DbHead::fork_child_at_root(&parent, PARENT, CHILD, 3, root, Some(timed(6, 300)), lineage(3), HeadLimits::default())
+            .unwrap_err();
+        assert_eq!(error.code, crate::errors::FORK_PAST_ROOT);
+        Ok(())
+    }
+
+    #[test]
+    fn birth_root_accepts_a_cut_newer_than_home_and_refuses_one_past_the_line_time() -> Result<()> {
+        let parent = parent()?;
+        let fork = |time| DbHead::fork_child_at_root(
+            &parent, PARENT, CHILD, 3, BirthRoot { version: 5, time: Timestamp(400) }, Some(timed(3, time)), lineage(3), HeadLimits::default(),
+        );
+        assert_eq!(fork(400)?.fork_caps(), [ForkCap { at: 5, position: 3, system_time: Timestamp(400) }]);
+        assert_eq!(fork(401).unwrap_err().code, crate::errors::FORK_PAST_ROOT);
+        Ok(())
+    }
+
+    #[test]
+    fn birth_root_refuses_a_home_head_above_its_version() -> Result<()> {
+        let parent = parent()?;
+        let root = BirthRoot { version: 2, time: Timestamp(300) };
+        let error = DbHead::fork_child_at_root(&parent, PARENT, CHILD, 3, root, None, lineage(3), HeadLimits::default()).unwrap_err();
+        assert_eq!(error.code, crate::errors::FORK_PAST_PIN);
+        Ok(())
+    }
+
+    #[test]
+    fn birth_root_preserves_the_single_shard_fork_head_and_its_bytes() -> Result<()> {
+        let parent = parent()?;
+        for cut in [None, Some(timed(3, 300)), Some(timed(1, 150))] {
+            let aligned = DbHead::fork_child(&parent, PARENT, CHILD, 3, cut, lineage(3), HeadLimits::default())?;
+            let explicit = DbHead::fork_child_at_root(
+                &parent, PARENT, CHILD, 3, BirthRoot { version: 3, time: parent.head().system_time }, cut, lineage(3), HeadLimits::default(),
+            )?;
+            let caps = if cut == Some(timed(1, 150)) {
+                vec![ForkCap { at: 3, position: 1, system_time: Timestamp(150) }]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(aligned.fork_caps(), caps);
+            assert_eq!(aligned.head(), explicit.head());
+            assert_eq!(aligned.snapshots()?, explicit.snapshots()?);
+            assert_eq!(aligned.snapshots()?.encode()?, explicit.snapshots()?.encode()?);
+        }
+        Ok(())
     }
 
     #[test]

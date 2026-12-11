@@ -1332,7 +1332,7 @@ impl Sharded {
         let listings = birth_listings(&home_head, &self.roots(), &placement, position).await?;
         let composed = child_catalog(home_head.catalog(), &listings, rtdb_fold_persisted::catalog::database_id(child), at).await?;
         let capped = crate::multi::fork::root_frontier(&home_head, &listings, at);
-        let birth = crate::multi::fork::BirthPoint { parent: self.database, at, root: point.root, cut, capped };
+        let birth = crate::multi::fork::BirthPoint { parent: self.database, at, root: point.root, cut, capped, root_time: point.through };
         let head = birth_head(&home_head, &listings, composed, &placement, &locator, birth, child, limits)?;
         Ok(ComposedChild { at: at.0, root: point.root, cut, head, owners: birth_owner_databases(&placement) })
     }

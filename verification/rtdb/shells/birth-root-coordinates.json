@@ -1,0 +1,42 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
+      ],
+      "require": {
+        "the placed birth refuses a home image beyond the root version (§5.0)": "if head\\.basis\\.position\\(\\) > root\\.version \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_PIN,",
+        "the placed birth refuses a cut beyond the root version (§5.0)": "cut\\.basis\\.database_id\\(\\) != parent_id \\|\\| cut\\.basis\\.position\\(\\) > root\\.version \\|\\| cut\\.system_time > root\\.time\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_ROOT,",
+        "the placed birth refuses a cut beyond the line time at the root (§5.0)": "cut\\.system_time > root\\.time\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_ROOT,",
+        "a cut below the birth root in time and version order caps through the root version (§5.0)": "let cap = cut\\.filter\\(\\|cut\\| \\(cut\\.system_time, cut\\.basis\\.position\\(\\)\\) < \\(root\\.time, root\\.version\\)\\)\\s*\\.map\\(\\|cut\\| ForkCap \\{ at: root\\.version, position: cut\\.basis\\.position\\(\\), system_time: cut\\.system_time \\}\\);",
+        "a single-root fork delegates with the aligned version and parent time (§5.0)": "pub fn fork_child\\([^{}]+\\) -> Result<Self> \\{\\s*Self::fork_child_at_root\\(parent, parent_id, child, at, BirthRoot \\{ version: at, time: parent\\.head\\(\\)\\.system_time \\}, cut, edge, limits\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/fork.rs"
+      ],
+      "require": {
+        "a composed birth uses its version cap and line time while its edge and child head use the physical position (§5.0)": "require_capped\\(composed\\.cap_floor, capped\\)\\?;\\s*let edge = ForkEdge \\{ predecessor: database_id\\(parent\\), through: at, evidence: root \\};\\s*let base = DbHead::fork_child_at_root\\(\\s*&home\\.meta, \\*parent\\.as_bytes\\(\\), \\*child\\.as_bytes\\(\\), at\\.0, BirthRoot \\{ version: capped\\.0, time: root_time \\},\\s*Some\\(cut\\), edge, limits,\\s*\\)\\?;",
+        "the listed birth takes its root time over the heads that resolve its cut (§5.0)": "pub async fn compose_listed\\([^{}]+\\) -> [^{]+\\{\\s*let heads = listed_heads\\(home\\)\\.await\\?;\\s*let cut = crate::multi::sharded::line_cut\\(parent, from, &heads, buffers\\)\\.await\\?;\\s*let root_time = heads\\.iter\\(\\)\\.map\\(\\|\\(_, head\\)\\| head\\.cut\\(\\)\\.system_time\\)\\.fold\\(home\\.cut\\(\\)\\.system_time, Timestamp::max\\);[^}]+BirthPoint \\{ parent, at, root: root\\.1, cut, capped: root_frontier\\(home, &listings, at\\), root_time \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "the awake birth takes its root time from the point resolved over all flushed heads (§5.0)": "let \\(_, heads\\) = self\\.flush_owners\\(&owners\\)\\.await\\?;\\s*let cut = restore::line_cut\\(self\\.database, from, &heads, buffers\\)\\.await\\?;[\\s\\S]*?let through = heads\\.iter\\(\\)\\.map\\(\\|\\(_, head\\)\\| head\\.cut\\(\\)\\.system_time\\)\\.max\\(\\)\\.unwrap_or\\(cut\\.system_time\\);[\\s\\S]*?ShardedPoint \\{ at: home_root\\.through\\.0, root: home_root\\.root\\.digest, cut, through, home \\}[\\s\\S]*?let point = self\\.fork_point\\(from, buffers\\)\\.await\\?;[\\s\\S]*?BirthPoint \\{ parent: self\\.database, at, root: point\\.root, cut, capped, root_time: point\\.through \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/loss/home_loss/successor.rs"
+      ],
+      "require": {
+        "D′ passes every head used to resolve the cut to the birth (§5.0)": "snap_ties\\(&heads, &buffers, bound\\.cut\\)\\.await\\?;[\\s\\S]*?line_time\\(&heads, &buffers, cut\\)\\.await\\?;[\\s\\S]*?compose_birth_at_cut\\(\\s*&home, &heads, &listings, &past\\.placement, birth_cut, \\(lost\\.at, lost\\.root\\), capped, lost\\.child, limits,\\s*\\)\\.await\\?;",
+        "D′ takes the root time over all its resolved heads including home (§5.0)": "async fn compose_birth_at_cut\\([\\s\\S]*?\\) -> Result<HeadState> \\{\\s*let root_time = heads\\.iter\\(\\)\\.map\\(\\|\\(_, head\\)\\| head\\.cut\\(\\)\\.system_time\\)\\.fold\\(home\\.cut\\(\\)\\.system_time, Timestamp::max\\);[\\s\\S]*?BirthPoint \\{\\s*parent: Uuid::from_bytes\\(cut\\.basis\\.database_id\\(\\)\\), at: Version\\(at\\), root, cut, capped, root_time,\\s*\\};"
+      }
+    }
+  ]
+}

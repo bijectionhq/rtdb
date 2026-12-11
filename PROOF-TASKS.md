@@ -3971,3 +3971,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.4-X X.2 step 3 and X1-D, `spec/shard.allium` OwnerCopySettlement, and `owner-copy-reseal` and `owner-segments`.
 - mutation-controls: Retry the entire group after a prefix landed, start the suffix at a shifted address, recover from the advanced head, bypass settlement for a Held or Copy, skip segment registration, or allow later frames to pass the unknown append.
 - shell classifications: MOVED — owner-copy-reseal and owner-segments follow the participant batch append with prefix settlement. LOST — none.
+
+## Placed birth root coordinates (§5.0)
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/history/fork_child.rs`, `rust/crates/shard/src/multi/{fork.rs,sharded.rs,loss/home_loss/successor.rs}`, `verification/tla/DPrimeCutT.tla`.
+- obligation: A placed birth may inherit its cut only if the home image and cut version are bounded by the root version and the cut time is bounded by the full line time at that root.
+  The line time includes the heads used to resolve the cut, even if a survivor contributes no row listing at C.
+  Preserve the edge's physical position, the D′ succession cut and first version, and the aligned single-shard encoding.
+- maps-to: §5.0, SHARD-v2 R60 P1 §4 and RV2, R87 X0 CUT-T, `spec/shard.allium` and `spec/history.allium`.
+- mutation-controls: `birth-root-coordinates` rejects both log-position bounds, home's head time, a listings-only maximum and a misaligned single-root delegation.

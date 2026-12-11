@@ -867,6 +867,60 @@ fn shard_one_places() -> Vec<rtdb_format::log_record::shard::PlaceRange> {
     vec![rtdb_format::log_record::shard::PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]
 }
 
+async fn placed_birth_with_unaligned_home(cell: &Cell, log: &Mem) -> (WriterCore, u64) {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let (handle, cold) = born(cell, log).await;
+    let mut writer = wake(cell, &handle, cold).await;
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
+    let mut version = 0;
+    for key in 1..=32 {
+        let write = placed_put(key, i64::from(key), "on shard 1", Place::At([0x50, 0, 0, 0]));
+        version = writer.shard_transact(&write).await.unwrap().basis.position();
+    }
+    let owner = writer.sharded().unwrap().writer(ShardId(1)).unwrap();
+    assert_eq!(owner.applied_through().0, version);
+    (writer, version)
+}
+
+#[tokio::test]
+async fn birth_root_awake_fork_accepts_a_head_version_above_the_home_log_position() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (mut writer, owned_version) = placed_birth_with_unaligned_home(&cell, &log).await;
+    let buffers = writer.buffers();
+    let limits = writer.catalogs().fold_meta_limits;
+    let birth = writer.sharded_or_refuse().unwrap().fork_birth(CHILD, ForkFrom::Head, &buffers, limits).await.unwrap();
+    assert!(owned_version > birth.at);
+    assert!(birth.cut.basis.position() >= owned_version);
+    assert_eq!(birth.head.cut().basis.position(), birth.at);
+    assert!(birth.head.catalog().shard_roots().is_empty());
+}
+
+#[tokio::test]
+async fn birth_root_listed_fork_accepts_a_cut_above_the_parked_root_position() {
+    use rtdb_format::log_record::shard::ShardId;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (mut writer, owned_version) = placed_birth_with_unaligned_home(&cell, &log).await;
+    let buffers = writer.buffers();
+    let limits = writer.catalogs().fold_meta_limits;
+    let point = writer.sharded_or_refuse().unwrap().fork_point(ForkFrom::Head, &buffers).await.unwrap();
+    let parked = point.home.flushed_image().unwrap().unwrap();
+    drop(writer);
+    assert!(!parked.meta.shard_placement().ranges_of(ShardId(1)).is_empty());
+    assert!(owned_version > point.at);
+    let birth = crate::multi::fork::compose_listed(
+        &parked, DATABASE, CHILD, ForkFrom::Position(owned_version), (point.at, point.root), &buffers, limits,
+    ).await.unwrap();
+    assert_eq!(birth.cut.basis.position(), owned_version);
+    assert_eq!(birth.head.cut().basis.position(), point.at);
+    assert!(birth.head.catalog().shard_roots().is_empty());
+}
+
 #[tokio::test]
 async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_shard() {
     use rtdb_format::log_record::shard::ShardId;

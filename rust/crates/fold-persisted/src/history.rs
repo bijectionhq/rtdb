@@ -65,7 +65,7 @@ pub(crate) use expiry_carries::GroupedExpiryCarries;
 pub use expiry_carries::{GroupedCarries, GroupedOrigin};
 pub use edits::{HoldChange, ScopedHoldEdit, TableDefinitions};
 pub use addresses::Addresses;
-pub use fork_child::fork_depth_overflow;
+pub use fork_child::{BirthRoot, fork_depth_overflow};
 use rtdb_history::history_pin::HistoryPinState;
 pub use scoped_hold::scoped_publication_version;
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};

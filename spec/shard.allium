@@ -82,6 +82,9 @@ entity BatchGrant {
 
 -- R60 RV2, RV3 and R87 V7: one version lease home writes on Control against the version ceiling on its database head's annex.
 -- R60 P1 §4: a fork child composed from a database of shards caps its inherited files at its root of roots' version frontier, never home's log position, and its own line starts one above that cap, its unfiltered genesis placed there; a filtered child writes its rows anew and keeps no such cap.
+-- R60 P1 §4 and RV2, birth root coordinates: an awake fork, a listed fork and D′ judge home's image and the birth cut against the root of roots' version frontier.
+-- The cut's time must be at or below the greatest head time of all heads used to resolve the cut, including any D′ survivor contributing time evidence without cells at C.
+-- The fork edge still names the physical position of the root of roots in home's log.
 -- R60 §4, S7: the lifecycle Rewind of a database of shards served here runs in place at the exact version asked, under the pause, its writer keeping its epoch; its receipt names that version, the undone interval up to the Restored record's version, the cause and the marker's home LSN; a repeat with nothing written above the record answers the same receipt, and a version whose time a later batch shares is refused.
 -- Home raises the ceiling by compare-and-set, to the next multiple of 2^32, before a lease above it is durable; the raise is monotone and an ended head's ceiling is final.
 -- A home resumed under V9′ knows no ceiling until its first renewal reads and raises it, so it grants nothing above the ceiling its predecessor left until the ceiling covers its own lease.

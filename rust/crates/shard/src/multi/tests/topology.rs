@@ -412,7 +412,8 @@ async fn a_fork_of_two_shards_is_born_at_one_shard_composing_each_owner_s_root_a
         let listings = vec![OwnerListing { head: floored, ..listings[0].clone() }];
         let composed = child_catalog(home.head().catalog(), &listings, SpaceId([9; 32]), c).await.unwrap();
         let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], c.0), system_time: home.head().cut().system_time };
-        let point = crate::BirthPoint { parent: uuid::Uuid::from_bytes([1; 16]), at: c, root: [4; 32], cut, capped: c };
+        let root_time = home.head().cut().system_time.max(one.head().cut().system_time);
+        let point = crate::BirthPoint { parent: uuid::Uuid::from_bytes([1; 16]), at: c, root: [4; 32], cut, capped: c, root_time };
         let locator = rtdb_tx::typed::placer::Locator::new(home.head(), slot_places);
         let child = crate::birth_head(home.head(), &listings, composed, &placement, &locator, point, uuid::Uuid::from_bytes([9; 16]),
             rtdb_fold_persisted::meta::HeadLimits::default()).unwrap();
@@ -471,7 +472,7 @@ async fn restore_fork_and_dprime_install_home_prefix_anchors_at_home() {
         head: remote, share: CellMask::of(placement.cells_of_at(ShardId(1), 2).unwrap()) };
     let listings = [owner];
     let locator = rtdb_tx::typed::placer::Locator::new(&home, slot_places);
-    let point = crate::BirthPoint { parent, at: Version(2), root: [7; 32], cut: cut(2), capped: Version(2) };
+    let point = crate::BirthPoint { parent, at: Version(2), root: [7; 32], cut: cut(2), capped: Version(2), root_time: cut(2).system_time };
     let fork = uuid::Uuid::from_bytes([9; 16]);
     let composed = child_catalog(home.catalog(), &listings, database_id(fork), point.at).await.unwrap();
     let fork = crate::birth_head(&home, &listings, composed, placement, &locator, point, fork, HeadLimits::default()).unwrap();
