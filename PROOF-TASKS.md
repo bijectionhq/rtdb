@@ -3712,4 +3712,4 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: If an owner copy's send is unknown, the same seat's recovered end answers whether the copy landed at its address. A landed copy is reported once from the recovered seal. A retry of an absent copy uses the same address. An ordinary owner batch cannot pass it.
 - maps-to: R87 §2.1 M5b and §2.10.9 (SL′), `spec/shard.allium` `OwnerCopySettlement`, `verification/rtdb/shells/owner-copy-reseal.json`.
 - mutation-controls: Recover from the log's new next address, retry an already-landed copy, retry after the address changed, or admit the later batch while the copy is unknown.
-- shell classifications: MOVED — the successful participant copy settlement binds to same-seat read-back and preserves the existing ordered loss reconciliation. LOST — none.
+- shell classifications: MOVED — the successful participant copy settlement binds to same-seat read-back and preserves the existing ordered loss reconciliation. The R79 CR9 port binding covers both append branches after segment registration, and the seat binding still requires fresh registration before retry. LOST — none.

@@ -30,7 +30,7 @@
         "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
-        "a port registers its segment under the batch's epoch before it appends the batch (R79 §3.2, CR9)": "log\\.register_owner\\(registrar,\\s+batch\\.shard,\\s+batch\\.epoch\\)\\.await\\?;\\s*let\\s+appended\\s+=\\s+log\\.append\\(logged\\)\\.await\\?;"
+        "a port registers its segment under the batch's epoch before it appends the batch (R79 §3.2, CR9)": "log\\.register_owner\\(registrar,\\s+batch\\.shard,\\s+batch\\.epoch\\)\\.await\\?;\\s*let\\s+appended\\s*=\\s*match\\s+logged\\.as_slice\\(\\)\\s*\\{\\s*\\[frame @ LoggedFrame \\{ record: Record::Shard\\(ShardRecord::Copy \\{ \\.\\. \\}\\), \\.\\. \\}\\]\\s*=>\\s*\\{\\s*Self::append_copy\\(log\\.as_ref\\(\\), first, frame\\)\\.await\\?\\s*\\}\\s*_\\s*=>\\s*log\\.append\\(logged\\)\\.await\\?,"
       }
     },
     {

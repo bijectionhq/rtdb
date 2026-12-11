@@ -18147,7 +18147,10 @@ class ShellTests(unittest.TestCase):
             ("every owner seat home can register with is an owner's seat (R79 §3.2, CR9)",
              ".with_owner(self.registering)", (".with_owner(false)",)),
             ("a port registers its segment under the batch's epoch before it appends the batch (R79 §3.2, CR9)",
-             "log.register_owner(registrar, batch.shard, batch.epoch).await?;", ("drop(registrar);",)),
+             "log.register_owner(registrar, batch.shard, batch.epoch).await?;",
+             ("drop(registrar);",
+              "if !matches!(logged.as_slice(), [LoggedFrame { record: Record::Shard(ShardRecord::Copy { .. }), .. }]) { "
+              "log.register_owner(registrar, batch.shard, batch.epoch).await?; }")),
             ("home accepts a segment only from a placed shard other than home, under its current epoch and recorded seat (R79 §3.2, S2)",
              "shard != ShardId::HOME && self.epochs.get(&shard.0) == Some(&epoch) && self.seat_of(shard) == seat",
              ("shard != ShardId::HOME && self.epochs.contains_key(&shard.0) && self.seat_of(shard) == seat",
