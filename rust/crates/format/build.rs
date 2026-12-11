@@ -26,7 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let files = [
         "cols.proto",
         "trie.proto",
-        "xtdb/proto/basis.proto",
+        "basis.proto",
     ]
     .map(|file| proto.join(file));
     for path in &files {

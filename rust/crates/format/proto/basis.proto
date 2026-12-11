@@ -1,8 +1,6 @@
 edition = "2023";
 
-package xtdb.proto.basis;
-
-option java_multiple_files = true;
+package rtdb.format.basis;
 
 import "google/protobuf/timestamp.proto";
 
@@ -19,5 +17,9 @@ message TimeBasis {
 }
 
 message SystemTimes {
-    repeated google.protobuf.Timestamp system_times = 1;
+    repeated SystemTime system_times = 1;
+}
+
+message SystemTime {
+    google.protobuf.Timestamp instant = 1;
 }

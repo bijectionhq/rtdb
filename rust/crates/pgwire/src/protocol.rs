@@ -478,7 +478,7 @@ impl ProtocolSession {
                     let ty = PgType::from_oid(oid).ok_or_else(|| Anomaly::from_code(crate::errors::UNSUPPORTED_PARAM_TYPE, format!("Unsupported param type OID {oid}")))?;
                     let format = item_format(&formats, count, index)?;
                     let (field, column, charge) = if ty == PgType::Transit {
-                        decode_transit_argument(&name, format, bytes, self.host.memory())
+                        decode_transit_argument(&name, bytes, self.host.memory())
                             .map_err(|error| invalid_argument(error, index, format))?
                     } else {
                         rtdb_pg_codec::decode_argument(&name, ty, format, bytes, self.host.memory())
@@ -1321,7 +1321,6 @@ fn bind_portal_columns(columns: &Arc<[Column]>, formats: &[Format], memory: &Arc
 
 fn decode_transit_argument(
     name: &str,
-    format: Format,
     bytes: &[u8],
     memory: &Arc<MemoryBudget>,
 ) -> Result<(arrow_schema::Field, arrow_array::ArrayRef, Arc<rtdb_budget::memory::MemoryReservation>)> {
@@ -1331,12 +1330,8 @@ fn decode_transit_argument(
         .and_then(|n| n.checked_add(8192))
         .ok_or_else(|| protocol("Transit parameter exceeds addressable memory"))?;
     let _scratch = memory.reserve(bound)?;
-    let value = match format {
-        Format::Text => rtdb_xtdb_wire::TransitCodec::decode_json(bytes),
-        Format::Binary => rtdb_xtdb_wire::TransitCodec::decode_json(bytes)
-            .or_else(|_| rtdb_xtdb_wire::TransitCodec::decode_msgpack(bytes)),
-    }
-    .map_err(rtdb_xtdb_wire::TransitRefusal::into_anomaly)?;
+    let value = rtdb_xtdb_wire::TransitCodec::decode_json(bytes)
+        .map_err(rtdb_xtdb_wire::TransitRefusal::into_anomaly)?;
     let logical = value.logical_type();
     let field = rtdb_columnar::to_field(name, &logical)?;
     let array = rtdb_columnar::copy_array(&logical, std::slice::from_ref(&value))?;

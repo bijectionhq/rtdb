@@ -1088,3 +1088,6 @@ surface ReadSurface {
 -- Kept count residue has arithmetic weight and carries no originating occurrence.
 -- The ordered Answer guard still compares the recorded value.
 -- Each clock comparison folds the selected signed evidence at the projected valid boundary, even when the recorded cut is unchanged.
+
+-- Native time-basis and transaction-basis tokens have distinct versioned RTDB identities.
+-- A time basis distinguishes an absent time from the Unix epoch.
