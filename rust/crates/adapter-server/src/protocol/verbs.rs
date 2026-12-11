@@ -116,6 +116,10 @@ impl SubmitSession {
                     fields::outcome_cut(validated.cut.as_ref(), &database)?;
                     Outcome::Validated(validated)
                 }
+                Ok(SubmitResult::FenceNoop(applied)) => {
+                    data::fence_noop(&applied, &database)?;
+                    Outcome::Applied(applied)
+                }
                 Ok(SubmitResult::Refused { recorded_at, reason, site }) => {
                     refusal_site = site.map(|site| site as i32);
                     let refusal = match recorded_at {
@@ -144,7 +148,7 @@ impl SubmitSession {
         }
         let end_session = self.writer.is_err() || matches!(&outcome, Outcome::Refusal(proto::Refusal {
             reason: Some(Reason::Unavailable(_)
-                | Reason::Fenced(_)
+                | Reason::Fenced(proto::refusal::Fenced { fence: None, .. })
                 | Reason::WriterEpochStale(_)
                 | Reason::LogRegressed(_)
                 | Reason::HistoryTruncated(_)

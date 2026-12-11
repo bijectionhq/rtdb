@@ -164,6 +164,9 @@ impl TestBackend {
         let epoch = self.writer_epoch.load(Ordering::Acquire);
         if writer.epoch != WriterEpoch(epoch) {
             return Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
+                fence: None,
+                current: None,
+                raised_at: None,
                 epoch: Some(epoch),
             }));
         }
@@ -214,6 +217,9 @@ impl TestBackend {
         let current = self.writer_epoch.load(Ordering::Acquire);
         if predecessor.is_some_and(|epoch| epoch.0 != current) {
             return Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
+                fence: None,
+                current: None,
+                raised_at: None,
                 epoch: Some(current),
             }));
         }
@@ -374,6 +380,7 @@ impl SealedSubmits {
             }
         };
         Ok(SubmitResult::Applied(proto::Applied {
+            fences: Vec::new(),
             cut: Some(proto::Cut { database_id: Bytes::from_static(&DATABASE), position: last, time_micros: Some(time) }),
             took_alternative: false,
             batch_digest: Bytes::from_static(&[9; 32]),
@@ -447,6 +454,7 @@ fn an_applied_receipt_sealed_below_its_cut_is_refused() {
     let (signer, genesis) = &segments.segments[0];
     let chain = logkeeper_contract::chain_base(genesis.id());
     let applied = |last: u64| proto::Applied {
+        fences: Vec::new(),
         cut: Some(cut(3)),
         took_alternative: false,
         batch_digest: Bytes::from_static(&[9; 32]),
@@ -482,6 +490,7 @@ fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() 
     let (signer, genesis) = &segments.segments[0];
     let timed = |position: u64, time: i64| proto::Cut { time_micros: Some(time), ..cut(position) };
     let applied = |cut: proto::Cut, (sealed, frame): (proto::SealEvidence, proto::FrameEvidence)| proto::Applied {
+        fences: Vec::new(),
         cut: Some(cut),
         took_alternative: false,
         batch_digest: Bytes::from_static(&[9; 32]),
@@ -578,7 +587,7 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
 
     let refusals = [
         Reason::Unavailable(proto::Empty {}),
-        Reason::Fenced(proto::refusal::Fenced { epoch: Some(9) }),
+        Reason::Fenced(proto::refusal::Fenced { fence: None, current: None, raised_at: None, epoch: Some(9) }),
         Reason::LogRegressed(proto::refusal::LogRegressed { head: Some(cut(7)) }),
         Reason::HistoryTruncated(cut(7)),
         crate::protocol::gone(proto::refusal::GoneCause::Dropped),
@@ -638,7 +647,7 @@ async fn adapter_writer_binding_does_not_follow_a_handoff() {
         assert_eq!(
             reply.outcome,
             Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::new(
-                proto::refusal::Reason::Fenced(proto::refusal::Fenced { epoch: Some(8) }),
+                proto::refusal::Reason::Fenced(proto::refusal::Fenced { fence: None, current: None, raised_at: None, epoch: Some(8) }),
                 RefusalEffect::NotApplied,
             )))
         );
@@ -1116,6 +1125,7 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
 #[test]
 fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
     let mut applied = proto::Applied {
+        fences: Vec::new(),
         cut: Some(cut(1)),
         took_alternative: false,
         batch_digest: Bytes::from_static(&[9; 32]),

@@ -51,6 +51,17 @@ impl Adapter {
         if replies.message().await?.is_some() { return Err("extra submit reply after the terminal outcome".into()); }
         Ok(
             match reply.outcome.ok_or("missing adapter submit outcome")? {
+                Outcome::Applied(applied) if applied.batch_digest.is_empty()
+                    && batch.guards.is_empty() && !batch.ops.is_empty()
+                    && batch.ops.iter().all(|op| matches!(op, Mutation::Fence(_))) => {
+                    if applied.cut.as_ref().is_none_or(|cut| cut.database_id.as_ref() != self.target.id)
+                        || applied.sealed.is_some() || applied.frame.is_some()
+                        || applied.escrow.is_some() || decided.is_some() {
+                        return Err("invalid committed fence no-op receipt".into());
+                    }
+                    for fence in &applied.fences { typed::fences::state(fence)?; }
+                    Decision::Validated
+                }
                 Outcome::Applied(applied) => {
                     let cut = applied.cut.ok_or("applied receipt lacks its cut")?;
                     let seal = applied
@@ -63,6 +74,7 @@ impl Adapter {
                     {
                         return Err("invalid applied receipt".into());
                     }
+                    for fence in &applied.fences { typed::fences::state(fence)?; }
                     let position = cut.position;
                     if let Some(previous) =
                         self.receipts.insert(position, (cut.clone(), seal.clone()))
@@ -192,6 +204,25 @@ fn cause(reason: Reason) -> Result<Refusal> {
         },
         Reason::KeyConflict(_) => Refusal::KeyConflict,
         Reason::KeyExpired(_) => Refusal::KeyExpired,
+        Reason::Fenced(reason) if reason.fence.is_some() => {
+            use rtdb_typed::fence::{FenceRefusal, FenceState};
+            let fence = typed::fences::id(reason.fence.as_ref())?;
+            let current = match (reason.current.as_ref(), reason.raised_at) {
+                (Some(value), Some(raised_at)) if raised_at > 0 => Some(FenceState {
+                    fence, value: typed::fences::value(Some(value))?, raised_at: Version(raised_at),
+                }),
+                (None, None) => None,
+                _ => return Err("incomplete fenced receipt".into()),
+            };
+            Refusal::Fence(FenceRefusal::Fenced { fence, current })
+        }
+        Reason::FencesUnconfirmed(reason) => Refusal::Fence(rtdb_typed::fence::FenceRefusal::FencesUnconfirmed {
+            fence: typed::fences::id(reason.fence.as_ref())?,
+        }),
+        Reason::FencesUnenrolled(reason) => Refusal::Fence(rtdb_typed::fence::FenceRefusal::FencesUnenrolled {
+            fence: typed::fences::id(reason.fence.as_ref())?,
+        }),
+        Reason::IncarnationChanged(_) => Refusal::IncarnationChanged,
         Reason::UnitIdTooShort(_) => Refusal::UnitIdTooShort,
         Reason::GenerationBelowFloor(reason) => Refusal::GenerationBelowFloor {
             mutation: ordinal(reason.mutation_index)?,

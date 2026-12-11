@@ -1405,7 +1405,9 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         None
     };
     let fence_edits = if let Some((edits, folded)) = fence_edits {
-        if !folded.changed && submit.fence_only() && adapter.fences.claims.is_empty() {
+        if !folded.changed && submit.fence_only() && adapter.fences.claims.is_empty()
+            && adapter.publication_manifest.is_none()
+        {
             let (committed, states) = super::fences::committed_fence_noop(&edits, committed_fence_head, Version(position))?;
             let head = Head {
                 cut: LogCut { log: LogId::of(committed.basis.database), through: committed.basis.version() },

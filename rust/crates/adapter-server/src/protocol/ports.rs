@@ -44,6 +44,7 @@ pub enum PendingRowDuesResponse {
 
 pub enum SubmitResult {
     Applied(proto::Applied),
+    FenceNoop(proto::Applied),
     Validated(proto::Validated),
     Refused {
         recorded_at: Option<proto::Cut>,

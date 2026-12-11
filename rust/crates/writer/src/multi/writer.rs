@@ -896,11 +896,23 @@ impl WriterHandle {
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: SpeculativeSubmit,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+        self.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation,
+            Default::default()).await
+    }
+
+    pub async fn adapter_submit_with_fences(
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
+        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
+        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: SpeculativeSubmit,
+        fences: rtdb_tx::transact::FencePremises,
+    ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let database = Uuid::from_bytes(self.database_id);
         let local = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), database);
         let holds: &dyn rtdb_tx::transact::AnswerHolds = self.answer_holds.get().map_or(&local as &dyn rtdb_tx::transact::AnswerHolds, Arc::as_ref);
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
-            .with_span(speculation.span).open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
+            .with_span(speculation.span)
+            .with_fence_premises(fences)?
+            .open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
         let mut speculation = speculation;
         loop {
             let mut applied = self.watch_applied();

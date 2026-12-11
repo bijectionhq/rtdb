@@ -24,12 +24,15 @@ pub fn grpc_code(kind: &Kind) -> Code {
             | ForbiddenKind::NotOwner
             | ForbiddenKind::GrantRootRotationNotAuthorized
             | ForbiddenKind::ProtectedRowUnreadable
-            | ForbiddenKind::ConstraintAboveWriter,
+            | ForbiddenKind::ConstraintAboveWriter
+            | ForbiddenKind::FenceEnrolledCellMove,
         ) => Code::PermissionDenied,
         Kind::Conflict(ConflictKind::Duplicate | ConflictKind::CapacityExceeded | ConflictKind::GenerationEnded | ConflictKind::GenerationBelowFloor) => Code::FailedPrecondition,
         Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => Code::ResourceExhausted,
         Kind::Conflict(_) => Code::Aborted,
         Kind::Busy(BusyKind::EraseStagingHeld) => Code::FailedPrecondition,
+        Kind::Busy(BusyKind::FencesUnenrolled | BusyKind::FenceRegistersUnavailable
+            | BusyKind::FenceRegisterBehind | BusyKind::FenceRegisterRebuilt) => Code::Unavailable,
         Kind::Busy(_) => Code::ResourceExhausted,
         Kind::Unavailable(_)
         | Kind::Route(

@@ -78,6 +78,10 @@ pub(crate) fn mutations(mutations: &[proto::Mutation], budget: &mut AppendBudget
             Some(Op::Reaction(edit)) => {
                 let _ = rtdb_adapter_api::typed::reaction_from_wire(edit)?;
             }
+            Some(Op::RaiseFence(wire)) => { rtdb_adapter_api::typed::fences::raise(wire)?; }
+            Some(Op::SealFenceRange(wire)) => { rtdb_adapter_api::typed::fences::seal(wire)?; }
+            Some(Op::ConfirmFences(wire)) => { rtdb_adapter_api::typed::fences::confirm(wire)?; }
+            Some(Op::LineageStamp(wire)) => { rtdb_adapter_api::typed::fences::stamp(wire)?; }
             None => return Err(invalid_request_status("missing adapter mutation").into()),
         }
         budget.operation(mutation)?;
@@ -219,7 +223,7 @@ fn transaction_envelope(request: &proto::SubmitRequest, wire_bytes: usize, sourc
         Some(Condition::FitsBound(fit)) => (0, fit.additional_bounds.len().saturating_add(1)),
         None => (0, 0),
     };
-    let guard_count = request.guards.len().saturating_add(condition_guards);
+    let guard_count = request.guards.len().saturating_add(condition_guards).saturating_add(request.fence_claims.len());
     let mutation_count = request.mutations.len()
         .saturating_add(condition_mutations)
         .saturating_add(alternative.map_or(0, |alt| alt.on_false.len()));
@@ -242,6 +246,13 @@ fn transaction_envelope(request: &proto::SubmitRequest, wire_bytes: usize, sourc
         require(tables.insert(named), "adapter rows name one table once")?;
     }
     let mut budget = AppendBudget(source);
+    rtdb_adapter_api::typed::fences::claims(&request.fence_claims)?;
+    if let Some(expected) = &request.expected_incarnation {
+        rtdb_adapter_api::typed::fences::incarnation(expected)?;
+    }
+    for claim in &request.fence_claims {
+        budget.operation(claim)?;
+    }
     for predicate in &request.guards {
         guard(predicate, &mut budget)?;
     }
@@ -300,6 +311,9 @@ pub(crate) fn applied(
 ) -> Result<(), Status> {
     let cut = applied.cut.as_ref();
     outcome_cut(cut, database)?;
+    for fence in &applied.fences {
+        rtdb_adapter_api::typed::fences::state(fence).map_err(|_| internal("adapter applied fence state is invalid"))?;
+    }
     let Some(cut) = cut.filter(|cut| applied.batch_digest.len() == 32 && cut.position > 0 && cut.time_micros.is_some()) else {
         return Err(internal(
             "adapter commit has invalid frame identity or time",
@@ -313,6 +327,21 @@ pub(crate) fn applied(
             "an applied submit's frame proof comes exactly with its Exact seal",
         )),
     }
+}
+
+pub(crate) fn fence_noop(applied: &proto::Applied, database: &[u8]) -> Result<(), Status> {
+    outcome_cut(applied.cut.as_ref(), database)?;
+    for fence in &applied.fences {
+        rtdb_adapter_api::typed::fences::state(fence).map_err(|_| internal("adapter applied fence state is invalid"))?;
+    }
+    if !applied.batch_digest.is_empty() || applied.sealed.is_some() || applied.frame.is_some()
+        || applied.took_alternative || !applied.adds.is_empty() || !applied.condition_adds.is_empty()
+        || !applied.row_deadlines.is_empty() || !applied.cancelled_deadlines.is_empty()
+        || !applied.erasures.is_empty() || !applied.fit_denials.is_empty() || applied.escrow.is_some()
+    {
+        return Err(internal("a fence no-op must carry only the committed cut and fence values"));
+    }
+    Ok(())
 }
 
 /// `frame` opens under `exact` at its own log position, its batch's predecessor end plus one plus its batch index, and

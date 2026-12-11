@@ -61,6 +61,12 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::LogRegressed(_)
         | Reason::BackupErased(_)
         | Reason::Fenced(_)
+        | Reason::FencesUnconfirmed(_)
+        | Reason::FencesUnenrolled(_)
+        | Reason::IncarnationChanged(_)
+        | Reason::FenceLineageSuperseded(_)
+        | Reason::Busy(_)
+        | Reason::FenceEnrolledCellMove(_)
         | Reason::NotAfterPredecessor(_)
         | Reason::LeadsTooFar(_)
         | Reason::AssertFailed(_)
@@ -158,7 +164,7 @@ pub fn status_code(reason: &Reason) -> Code {
             _ => Code::FailedPrecondition,
         },
         Reason::Forbidden(_) | Reason::LedgerClass(_) | Reason::GrantRootRotationNotAuthorized(_)
-        | Reason::ProtectedRowUnreadable(_) | Reason::ConstraintAboveWriter(_) => Code::PermissionDenied,
+        | Reason::ProtectedRowUnreadable(_) | Reason::ConstraintAboveWriter(_) | Reason::FenceEnrolledCellMove(_) => Code::PermissionDenied,
         Reason::InvalidRequest(_)
         | Reason::InvalidReservationDescriptor(_)
         | Reason::InvalidPredicate(_)
@@ -181,6 +187,8 @@ pub fn status_code(reason: &Reason) -> Code {
         Reason::Cancelled(_) | Reason::Withdrawn(_) => Code::Cancelled,
         Reason::Internal(_) => Code::Internal,
         Reason::Unavailable(_)
+        | Reason::FencesUnenrolled(_)
+        | Reason::Busy(_)
         | Reason::SealUnavailable(_)
         | Reason::CertificateRequired(_)
         | Reason::NotWriter(_)
@@ -193,6 +201,9 @@ pub fn status_code(reason: &Reason) -> Code {
         Reason::GenerationEnded(_)
         | Reason::GenerationBelowFloor(_)
         | Reason::Fenced(_)
+        | Reason::FencesUnconfirmed(_)
+        | Reason::IncarnationChanged(_)
+        | Reason::FenceLineageSuperseded(_)
         | Reason::WriterEpochStale(_)
         | Reason::Suspended(_)
         | Reason::Terminal(_)

@@ -19498,6 +19498,10 @@ class ShellTests(unittest.TestCase):
             "super::fences::committed_fence_noop(&edits, committed_fence_head, Version(position))?;",
             ("(view.cut, folded.states);",),
         )
+        self.check_rejected_replacements(
+            "tenure-fences", "a fence-only no-op reads its values from the committed head (R84 Section 3.1)",
+            "&& adapter.publication_manifest.is_none()", ("",),
+        )
 
     def test_tenure_fence_ledger_marker_requires_the_observed_writer_and_head(self):
         law = "marking a ledger stamp compares the current writer epoch and the observed head version (R84 G3)"

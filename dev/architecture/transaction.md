@@ -27,6 +27,8 @@ On a placed database the deciding owner supplies the home enrollment gate at the
 The edit installs issuer authority and the fence mutation in the same version.
 A fence-only no-op answers with the recorded states from the committed head.
 An uncommitted raise cannot supply its answer or `raised_at`.
+The native adapter binds fence premises in Submit and staged admission, and exposes each point raise's committed value and last-change version in `Applied.fences`.
+A fence-only no-op carries the committed cut and fence values without allocating a log position or providing a frame seal.
 The embedded database is a Passive Object that owns its current state, receipts, retained history, fork and restore state and family erase ledger.
 Its submit methods complete on the caller's task and use the caller's supplied time.
 

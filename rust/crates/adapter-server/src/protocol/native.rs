@@ -2,6 +2,7 @@ use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 use rtdb_adapter_api::typed::rows::SubmitRow;
 use rtdb_tx::publication::Part;
+use rtdb_tx::transact::FencePremises;
 use crate::protocol::database::to_wire;
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration};
 use std::collections::BTreeMap;
@@ -48,14 +49,15 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             cancelled,
             erasures,
             fit_denials,
-            fences: _,
             escrow,
+            fences,
         } => SubmitResult::Applied(proto::Applied {
             cut: Some(cut(database, head)),
             took_alternative: branch == tx::Branch::Alternative,
             batch_digest: Bytes::copy_from_slice(&batch_digest),
             sealed: None,
             frame: None,
+            fences: fences.into_iter().map(typed_wire::fences::state_to_wire).collect(),
             fit_denials: fit_denials.iter().map(typed_wire::bound_group_to_wire).collect(),
             escrow: escrow.map(typed_wire::escrow::escrow_receipt_to_wire),
             adds: adds.into_iter().map(add_result).collect(),
@@ -120,6 +122,14 @@ pub fn receipt_submit(
         time: Some(receipt.system_time),
     };
     match &receipt.adapter {
+        Some(tx::Evidence::Validated { head, branch, fences: Some(fences) }) if head.cut.log == db_log => {
+            Ok(SubmitResult::FenceNoop(proto::Applied {
+                cut: Some(cut(database, *head)),
+                took_alternative: *branch == tx::Branch::Alternative,
+                fences: fences.iter().copied().map(typed_wire::fences::state_to_wire).collect(),
+                ..Default::default()
+            }))
+        }
         Some(tx::Evidence::Validated { head, branch, .. }) if head.cut.log == db_log => {
             Ok(SubmitResult::Validated(proto::Validated {
                 cut: Some(cut(database, *head)),
@@ -275,10 +285,24 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
             Reason::EscrowDenied(proto::refusal::EscrowDenied { kind: kind as i32 })
         }
         tx::Refusal::Reaction(ref error) => super::status::reason_for_anomaly(error),
-        tx::Refusal::Fence(cause) => super::status::reason_for_anomaly(&cause.anomaly()),
-        tx::Refusal::IncarnationChanged => super::status::reason_for_anomaly(&rtdb_value::error::Anomaly::from_code(
-            rtdb_typed::errors::INCARNATION_CHANGED, "The database incarnation changed",
-        )),
+        tx::Refusal::Fence(cause) => {
+            use rtdb_typed::fence::FenceRefusal;
+            match cause {
+                FenceRefusal::Fenced { fence, current } => Reason::Fenced(refusal::Fenced {
+                    epoch: None,
+                    fence: Some(typed_wire::fences::id_to_wire(*fence)),
+                    current: current.map(|state| typed_wire::fences::value_to_wire(state.value)),
+                    raised_at: current.map(|state| state.raised_at.0),
+                }),
+                FenceRefusal::FencesUnconfirmed { fence } => Reason::FencesUnconfirmed(refusal::FencesUnconfirmed {
+                    fence: Some(typed_wire::fences::id_to_wire(*fence)),
+                }),
+                FenceRefusal::FencesUnenrolled { fence } => Reason::FencesUnenrolled(refusal::FencesUnenrolled {
+                    fence: Some(typed_wire::fences::id_to_wire(*fence)),
+                }),
+            }
+        }
+        tx::Refusal::IncarnationChanged => Reason::IncarnationChanged(Empty {}),
         tx::Refusal::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
         tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable | tx::Refusal::BoundUnread { .. } | tx::Refusal::UniqueUnread(_) => {
             Reason::IncompleteHistory(Empty {})
@@ -304,7 +328,11 @@ pub fn lower_data_submit(
     if frame.database != writer.database {
         return Err(invalid_request_status("adapter submission names another database").into());
     }
-    Ok(decode_transaction(request, frame.within, append_bytes)?.bind(writer.db_log))
+    let transaction = decode_transaction(request, frame.within, append_bytes)?;
+    if !transaction.fences.is_empty() {
+        return Err(invalid_request_status("Fence premises require an ordered adapter submission").into());
+    }
+    Ok(transaction.bind(writer.db_log))
 }
 
 /// Decode a part under a publication target that admission has already decoded.
@@ -328,7 +356,9 @@ pub(crate) fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes:
             Part::new(transaction.guards, transaction.ops, transaction.alternative)
         }
     };
-    part.map_err(|_| invalid_request_status("Publication parts must be transactional").into())
+    let fence_claims = typed_wire::fences::claims(&request.fence_claims)?;
+    part.map(|part| part.with_fence_claims(fence_claims))
+        .map_err(|_| invalid_request_status("Publication parts must be transactional").into())
 }
 
 pub(crate) struct DecodedSubmit {
@@ -403,6 +433,7 @@ pub(crate) struct SubmitTransaction {
     pub(crate) ops: Vec<tx::Mutation>,
     pub(crate) alternative: Option<tx::Alternative>,
     within: Option<tx::HistoryWindow>,
+    pub(crate) fences: FencePremises,
 }
 
 impl SubmitTransaction {
@@ -429,6 +460,10 @@ fn decode_transaction(
         ops,
         alternative,
         within,
+        fences: FencePremises {
+            claims: typed_wire::fences::claims(&request.fence_claims)?,
+            expected_incarnation: request.expected_incarnation.as_deref().map(typed_wire::fences::incarnation).transpose()?,
+        },
     })
 }
 
@@ -737,6 +772,12 @@ fn lower_mutations(
             Some(Op::Reaction(edit)) => Ok(tx::Mutation::Reaction(typed_wire::reaction_from_wire(edit)?)),
             Some(Op::EscrowTenure(movement)) =>
                 Ok(tx::Mutation::ExternalEscrow(typed_wire::escrow::escrow_movement_from_wire(movement)?)),
+            Some(Op::RaiseFence(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::raise(wire)?)),
+            Some(Op::SealFenceRange(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::seal(wire)?)),
+            Some(Op::ConfirmFences(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::confirm(wire)?)),
+            Some(Op::LineageStamp(wire)) => Ok(tx::Mutation::Fence(rtdb_typed::fence::FenceWrite::Stamp {
+                stamp: typed_wire::fences::stamp(wire)?, ledger: wire.ledger,
+            })),
             Some(Op::Floor(_)) => Err(DataSubmitError::RequiresOrderedControl),
             None => Err(invalid_request_status("missing adapter mutation").into()),
         })
@@ -747,6 +788,44 @@ fn lower_mutations(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tenure_fence_submit_carries_claims_and_returns_committed_noop_values() {
+        use rtdb_typed::fence::{FenceClaim, FenceId, FenceIncarnation, FenceKey, FenceLineage, FenceNamespace, FenceState, FenceValue, FenceWrite};
+        use rtdb_value::coord::{Cut, LogCut, Version};
+
+        let database = DatabaseId([6; 16]);
+        let log = LogId::of(database);
+        let lineage = FenceLineage::first(DatabaseId([7; 16]));
+        let key = FenceKey { lineage, slot: 2 };
+        let id = FenceId { namespace: FenceNamespace([5; 32]), key };
+        let operation = FenceWrite::Raise { key, value: FenceValue::at(9).unwrap(), issued_under: None };
+        let submit = tx::Submit {
+            database_id: log.bytes(), retry_key: vec![7; 16], guards: vec![],
+            ops: vec![tx::Mutation::Fence(operation)], alternative: None, within: None,
+        };
+        let wire = typed_wire::submit_to_wire(&submit, database, "ledger-data", None, proto::SealKind::Exact, None, None).unwrap();
+        let claim = FenceClaim { fence: id, value: std::num::NonZeroU64::MIN };
+        let incarnation = FenceIncarnation { database, marker: Version(2) };
+        let wire = typed_wire::fences::submit_premises(wire, &[claim], Some(incarnation));
+        let mut lowered = DecodedSubmit::decode(&wire, wire.encoded_len()).unwrap().order.unwrap().transaction.unwrap();
+        assert_eq!(std::mem::take(&mut lowered.fences), FencePremises { claims: vec![claim], expected_incarnation: Some(incarnation) });
+        assert_eq!(lowered.bind(log).ops, submit.ops);
+
+        let cut = Cut::new(database.0, 12);
+        let time = Timestamp(1_000);
+        let head = tx::Head { cut: LogCut { log, through: cut.version() }, time: Some(time) };
+        let fence = FenceState { fence: id, value: FenceValue::at(9).unwrap(), raised_at: Version(8) };
+        let receipt = tx::AdapterReceipt {
+            basis: cut, system_time: time, reservation_guard: None,
+            adapter: Some(tx::Evidence::Validated { head, branch: tx::Branch::Primary, fences: Some(vec![fence]) }),
+        };
+        let Ok(SubmitResult::FenceNoop(answer)) = receipt_submit(database, &receipt) else { panic!("fence no-op") };
+        assert_eq!(answer.cut.as_ref().unwrap().position, 12);
+        assert_eq!(typed_wire::fences::state(&answer.fences[0]).unwrap(), fence);
+        assert!(super::super::verbs::data::applied(&answer, &database.0).is_err());
+        assert!(super::super::verbs::data::fence_noop(&answer, &database.0).is_ok());
+    }
 
     #[test]
     fn r97_native_submit_refuses_a_short_unit_in_the_false_arm() {

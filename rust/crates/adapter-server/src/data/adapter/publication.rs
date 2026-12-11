@@ -76,6 +76,7 @@ fn lower_part(verb: Verb, target: &PublicationTarget, part: proto::PublicationPa
         mutations: part.mutations,
         alternative: part.alternative,
         rows: part.rows,
+        fence_claims: part.fence_claims,
         ..Default::default()
     }, wire_bytes).map_err(|error| match error {
         DataSubmitError::EnvelopeExceeded => refusal(verb, Reason::AppendEnvelopeExceeded(proto::Empty {}), false),
@@ -103,7 +104,7 @@ impl WriteCall {
         }
         let binding = self.bind_writer(None).await.map_err(pre)?;
         if target.writer_epoch.is_some_and(|epoch| epoch != binding.epoch.0) {
-            return Err(pre(Reason::Fenced(proto::refusal::Fenced { epoch: Some(binding.epoch.0) })));
+            return Err(pre(Reason::Fenced(proto::refusal::Fenced { fence: None, current: None, raised_at: None, epoch: Some(binding.epoch.0) })));
         }
         let id = PublicationId {
             database: binding.db_log, principal: self.receipt_principal(), key: target.key.to_vec(),
@@ -259,6 +260,9 @@ fn publish_reply(database_id: Bytes, result: SubmitResult, kind: proto::SealKind
             fields::outcome_cut(validated.cut.as_ref(), &database_id)?;
             submit_reply::Outcome::Validated(validated)
         }
+        SubmitResult::FenceNoop(_) => return Err(crate::protocol::status::internal_status(
+            "Publications must settle their staged parts", crate::protocol::RefusalEffect::MayHaveApplied,
+        )),
         SubmitResult::Refused { recorded_at, reason, site } => {
             refusal_site = site.map(|site| site as i32);
             let refusal = match recorded_at {

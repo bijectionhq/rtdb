@@ -1036,7 +1036,7 @@ impl DataService {
                 let binding = call.bind_writer(frame.basis).await?;
                 match call.writer_epoch {
                     Some(epoch) if frame.basis.is_none() && epoch != binding.epoch.0 => {
-                        Err(Reason::Fenced(proto::refusal::Fenced { epoch: Some(binding.epoch.0) }))
+                        Err(Reason::Fenced(proto::refusal::Fenced { fence: None, current: None, raised_at: None, epoch: Some(binding.epoch.0) }))
                     }
                     _ => Ok(binding),
                 }

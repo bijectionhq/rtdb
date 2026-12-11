@@ -120,11 +120,11 @@ pub(super) fn prepare_fence_edits(
         authority
             .current_lineage
             .admit(operation, enrolling)
-            .map_err(authority_refusal)?;
+            .map_err(|refusal| fence_lineage_refusal(refusal, authority.current_lineage.issuer()))?;
         if let Some(issuer) = operation.issuer()
             && let Some(local) = head.fence_floors().authority(namespace)
         {
-            local.admit_floor(issuer).map_err(authority_refusal)?;
+            local.admit_floor(issuer).map_err(|refusal| fence_lineage_refusal(refusal, local.floor()))?;
         }
     }
     let folded = edits.fold(head.fence_floors(), at)?;
@@ -182,6 +182,16 @@ fn authority_refusal(refusal: FenceAuthorityRefusal) -> Anomaly {
         ),
     };
     Anomaly::from_code(code, message)
+}
+
+fn fence_lineage_refusal(refusal: FenceAuthorityRefusal, current: rtdb_typed::fence::FenceIssuer) -> Anomaly {
+    let error = authority_refusal(refusal);
+    if refusal != FenceAuthorityRefusal::Superseded {
+        return error;
+    }
+    error.with_context("fence-lineage", rtdb_value::value::Value::Binary(current.lineage.bytes().to_vec()))
+        .with_context("fence-generation", current.generation.get().into())
+        .with_context("fence-store-epoch", current.store_epoch.into())
 }
 
 #[cfg(test)]

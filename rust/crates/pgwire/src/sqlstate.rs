@@ -70,7 +70,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             ForbiddenKind::AuthenticationFailed => SqlState("28P01"),
             ForbiddenKind::PermissionDenied | ForbiddenKind::OutOfScope | ForbiddenKind::LedgerClass | ForbiddenKind::NotOwner
             | ForbiddenKind::GrantRootRotationNotAuthorized | ForbiddenKind::ProtectedRowUnreadable
-            | ForbiddenKind::ConstraintAboveWriter => {
+            | ForbiddenKind::ConstraintAboveWriter | ForbiddenKind::FenceEnrolledCellMove => {
                 SqlState("42501")
             }
         },
@@ -88,6 +88,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             ConflictKind::CapacityExceeded | ConflictKind::GenerationBelowFloor => SqlState("23514"),
             ConflictKind::ReservationStockExhausted(_) => SqlState("53400"),
             ConflictKind::PreparedQueryOutOfDate => SqlState("0A000"),
+            ConflictKind::FenceValueChanged | ConflictKind::FencesUnconfirmed
+            | ConflictKind::IncarnationChanged | ConflictKind::FenceLineageSuperseded => SqlState("55000"),
             ConflictKind::Conflict
             | ConflictKind::Suspended
             | ConflictKind::HeadMoved
@@ -121,6 +123,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             BusyKind::ErasurePending => SqlState("40001"),
             BusyKind::ErasureBehind => SqlState("53000"),
             BusyKind::EraseStagingHeld => SqlState("55000"),
+            BusyKind::FencesUnenrolled | BusyKind::FenceRegistersUnavailable
+            | BusyKind::FenceRegisterBehind | BusyKind::FenceRegisterRebuilt => SqlState("55000"),
             BusyKind::Busy
             | BusyKind::Overloaded(_)
             | BusyKind::ResourceExhausted

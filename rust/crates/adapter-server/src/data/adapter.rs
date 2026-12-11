@@ -726,12 +726,14 @@ impl WriteCall {
         work: Option<SubmitWork>,
     ) -> Outcome<SubmitResult> {
         let basis_generation = order.basis;
-        let submit = order.transaction.map_err(|error| match error {
+        let mut transaction = order.transaction.map_err(|error| match error {
             DataSubmitError::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
             DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
             DataSubmitError::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
-        })?.bind(writer.db_log);
+        })?;
+        let fences = std::mem::take(&mut transaction.fences);
+        let submit = transaction.bind(writer.db_log);
         if basis_generation.is_some() && submit.erases() {
             self.bound_scope().await?;
         } else if basis_generation.is_some() && submit.explicitly_raises_generation_floor() {
@@ -755,7 +757,7 @@ impl WriteCall {
         let (receipt, exact) = self.attachment()
             .adapter_submit_ordered(
                 epoch, principal, submit, seal, grant,
-                self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, &self.cancellation,
+                self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, fences, &self.cancellation,
             ).await
             .map_err(|error| refusal_of(&error))?;
         let mut reply = self.submit_receipt(writer.database, &receipt, exact, kind).await?;

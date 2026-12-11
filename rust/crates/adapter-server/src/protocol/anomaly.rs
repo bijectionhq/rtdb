@@ -6,7 +6,7 @@ use rtdb_value::error::{
 };
 
 use crate::protocol::proto::{
-    Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
+    self, Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
     refusal::{
         CapacityExceeded, Duplicate, Erased, Expired, Fenced, Gone, GoneCause, GrantRootRotationStale, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
         OverloadDimension, Overloaded, Reason, RowAbsent, Suspended, Undone, UnknownTable, Unsupported,
@@ -82,7 +82,26 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::KeyConflict) => Reason::KeyConflict(Empty {}),
         Kind::Conflict(ConflictKind::Fenced) => Reason::Fenced(Fenced {
             epoch: error.context.get("epoch").and_then(|epoch| epoch.as_u64()),
+            ..Default::default()
         }),
+        Kind::Conflict(ConflictKind::IncarnationChanged) => Reason::IncarnationChanged(Empty {}),
+        Kind::Conflict(ConflictKind::FenceLineageSuperseded) => Reason::FenceLineageSuperseded(proto::refusal::FenceLineageSuperseded {
+            current_lineage: match error.context.get("fence-lineage") {
+                Some(rtdb_value::value::Value::Binary(bytes)) if bytes.len() == 28 => {
+                    error.context.get("fence-generation").and_then(|generation| generation.as_u64())
+                        .map(|generation| proto::Lineage {
+                            generation,
+                            lineage: bytes.clone().into(),
+                            store_epoch: error.context.get("fence-store-epoch").and_then(|epoch| epoch.as_u64()).unwrap_or_default(),
+                        })
+                }
+                _ => None,
+            },
+        }),
+        Kind::Busy(BusyKind::FenceRegistersUnavailable | BusyKind::FenceRegisterBehind | BusyKind::FenceRegisterRebuilt) => {
+            Reason::Busy(proto::refusal::Busy { code: error.kind.name().to_owned() })
+        }
+        Kind::Forbidden(ForbiddenKind::FenceEnrolledCellMove) => Reason::FenceEnrolledCellMove(Empty {}),
         Kind::Conflict(ConflictKind::WriterEpochStale) => Reason::WriterEpochStale(WriterEpochStale { current_scope: serving_scope(error) }),
         Kind::Conflict(ConflictKind::Quarantined) => Reason::WriterQuarantined(Empty {}),
         Kind::Conflict(ConflictKind::NameTaken) => Reason::NameTaken(NameTaken {
@@ -480,7 +499,7 @@ mod tests {
     fn each_decision_leaf_names_its_refusal_whatever_the_code_text() {
         let database = [4; 16];
         let cases = [
-            (Kind::Conflict(ConflictKind::Fenced), Reason::Fenced(Fenced { epoch: Some(3) })),
+            (Kind::Conflict(ConflictKind::Fenced), Reason::Fenced(Fenced { fence: None, current: None, raised_at: None, epoch: Some(3) })),
             (Kind::Conflict(ConflictKind::NameTaken), Reason::NameTaken(NameTaken { name: "orders".into() })),
             (Kind::Conflict(ConflictKind::ForkNeverAdmitted), Reason::ForkNeverAdmitted(Empty {})),
             (Kind::Conflict(ConflictKind::ForkAttachSelected), Reason::ForkAttachSelected(Empty {})),

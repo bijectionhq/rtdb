@@ -150,6 +150,8 @@ pub fn submit_to_wire(
         reserve_on_conflict: None,
         reader_scope_token: reader_scope_token.map(|token| Bytes::copy_from_slice(&token.0)),
         report_work: false,
+        fence_claims: Vec::new(),
+        expected_incarnation: None,
     })
 }
 
@@ -220,7 +222,7 @@ fn mutations_to_wire<'a>(
                 Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: from.map(bound), to: to.map(bound) })
             }
             Mutation::SweepExpired(_) => return Err(invalid("an expiry sweep requires the writer's maintenance port")),
-            Mutation::Fence(_) => return Err(invalid("the endpoint does not accept tenure fence mutations")),
+            Mutation::Fence(write) => super::fences::mutation_to_wire(write),
             Mutation::MoveBounds(_) => return Err(invalid("a movement of escrowed bounds is the shard runtime's system transaction")),
             Mutation::ExternalEscrow(movement) => Op::EscrowTenure(super::escrow::escrow_movement_to_wire(movement)),
             Mutation::RequireUnique(condition) => Op::RequireUnique(unique_to_wire(condition)),

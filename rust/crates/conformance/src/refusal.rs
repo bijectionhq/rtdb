@@ -43,6 +43,10 @@ pub enum RefusalKind {
     ExternalEscrow,
     Duplicate,
     ConstraintAboveWriter,
+    FenceFenced,
+    FencesUnconfirmed,
+    FencesUnenrolled,
+    IncarnationChanged,
     Reaction,
     At,
 }
@@ -85,6 +89,12 @@ impl From<&Refusal> for RefusalKind {
             Refusal::ProtectedRowUnreadable => Self::ProtectedRowUnreadable,
             Refusal::InvalidReadWitness => Self::InvalidReadWitness,
             Refusal::ErasedAggregateField => Self::ErasedAggregateField,
+            Refusal::Fence(cause) => match cause {
+                rtdb_typed::fence::FenceRefusal::Fenced { .. } => Self::FenceFenced,
+                rtdb_typed::fence::FenceRefusal::FencesUnconfirmed { .. } => Self::FencesUnconfirmed,
+                rtdb_typed::fence::FenceRefusal::FencesUnenrolled { .. } => Self::FencesUnenrolled,
+            },
+            Refusal::IncarnationChanged => Self::IncarnationChanged,
             Refusal::At { .. } => Self::At,
         }
     }
@@ -92,9 +102,19 @@ impl From<&Refusal> for RefusalKind {
 
 /// C6 fixtures for refusal delivery, including clock, history and receipt states that require fault injection.
 pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
+    use rtdb_typed::fence::{FenceId, FenceKey, FenceLineage, FenceNamespace, FenceRefusal};
+    use rtdb_value::coord::DatabaseId;
     use RefusalKind as Kind;
     let table = TableName::new("app", "records").expect("a conformance table name");
+    let fence = FenceId {
+        namespace: FenceNamespace([5; 32]),
+        key: FenceKey { lineage: FenceLineage::first(DatabaseId([4; 16])), slot: 2 },
+    };
     vec![
+        (Kind::FenceFenced, Refusal::Fence(FenceRefusal::Fenced { fence, current: None })),
+        (Kind::FencesUnconfirmed, Refusal::Fence(FenceRefusal::FencesUnconfirmed { fence })),
+        (Kind::FencesUnenrolled, Refusal::Fence(FenceRefusal::FencesUnenrolled { fence })),
+        (Kind::IncarnationChanged, Refusal::IncarnationChanged),
         (
             Kind::OutsideWindow,
             Refusal::OutsideWindow(WindowSide::Early),

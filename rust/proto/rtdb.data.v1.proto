@@ -908,6 +908,64 @@ message EscrowReceipt {
   }
 }
 
+message FenceValue {
+  oneof v {
+    uint64 at = 1;
+    Empty sealed = 2;
+  }
+}
+
+message FenceId {
+  bytes namespace = 1;
+  bytes key = 2;
+}
+
+message Lineage {
+  uint64 generation = 1;
+  bytes lineage = 2;
+  uint64 store_epoch = 3;
+}
+
+message RaiseFence {
+  bytes key = 1;
+  FenceValue value = 2;
+  Lineage issued_under = 3;
+}
+
+message SealFenceRange {
+  bytes from = 1;
+  oneof upper {
+    bytes to = 2;
+    Empty id_end = 3;
+  }
+  Lineage issued_under = 4;
+}
+
+message ConfirmFences {
+  bytes from = 1;
+  // The next lineage prefix. Empty at the end of the ledger's id.
+  bytes to = 2;
+  Lineage issued_under = 3;
+}
+
+message LineageStamp {
+  Lineage stamp = 1;
+  repeated bytes sealed_ids = 2;
+  bytes sealed_below = 3;
+  bool ledger = 4;
+}
+
+message FenceClaim {
+  FenceId fence = 1;
+  uint64 value = 2;
+}
+
+message FenceState {
+  FenceId fence = 1;
+  FenceValue value = 2;
+  uint64 raised_at = 3;
+}
+
 message Mutation {
   oneof op {
     TableDef define = 1;
@@ -923,7 +981,11 @@ message Mutation {
     UniqueCondition require_unique = 11;
     ReactionEdit reaction = 12;
     RaiseGenerationFloor raise_generation_floor = 13;
-    EscrowTenure escrow_tenure = 14;
+    RaiseFence raise_fence = 14;
+    SealFenceRange seal_fence_range = 15;
+    ConfirmFences confirm_fences = 16;
+    LineageStamp lineage_stamp = 17;
+    EscrowTenure escrow_tenure = 19;
   }
 }
 
@@ -1058,6 +1120,9 @@ message SubmitRequest {
   bool report_work = 18;
   // One opaque token set per writer clause. An empty list denotes public.
   repeated TokenSet standing = 19;
+  // Common to both arms, judged at the ordered predecessor.
+  repeated FenceClaim fence_claims = 20;
+  optional bytes expected_incarnation = 21;
 }
 
 message PublicationTarget {
@@ -1088,6 +1153,7 @@ message PublicationPart {
   // A nonempty on_false may omit the condition when another part supplies it.
   Alternative alternative = 3;
   repeated TableRows rows = 4;
+  repeated FenceClaim fence_claims = 5;
 }
 
 message AdmitPublicationPartRequest {
@@ -1264,7 +1330,10 @@ message Applied {
   repeated AddResult condition_adds = 10;
   // Failed fit targets in request order, committed with the denial arm.
   repeated BoundGroup fit_denials = 11;
-  EscrowReceipt escrow = 12;
+  // The committed value and last change of each point raise.
+  // A fence-only no-op answers from the committed head without a frame, digest or seal.
+  repeated FenceState fences = 12;
+  EscrowReceipt escrow = 13;
   // One 16-byte erasure id per erase in the selected arm, in ordinal order:
   // the batch position (8 bytes) then the erase's ordinal (4 bytes), big-endian,
   // then four zero bytes. erase_status answers for it.
@@ -3404,7 +3473,16 @@ message Refusal {
   }
   message LogRegressed { Cut head = 1; }
   message BackupErased { uint64 erase_at = 1; }
-  message Fenced { optional uint64 epoch = 1; }
+  message Fenced {
+    optional uint64 epoch = 1;
+    FenceId fence = 2;
+    FenceValue current = 3;
+    optional uint64 raised_at = 4;
+  }
+  message FencesUnconfirmed { FenceId fence = 1; }
+  message FencesUnenrolled { FenceId fence = 1; }
+  message FenceLineageSuperseded { Lineage current_lineage = 1; }
+  message Busy { string code = 1; }
   message NotAfterPredecessor { optional sint64 predecessor_micros = 1; }
   message AssertFailed {
     uint32 guard_index = 1;
@@ -3829,6 +3907,12 @@ message Refusal {
     EscrowDenied escrow_denied = 111;
     // NOT_APPLIED: an outstanding background turn holds the principal's slot or the request ran out of patience.
     Empty span_busy = 112;
+    FencesUnconfirmed fences_unconfirmed = 113;
+    FencesUnenrolled fences_unenrolled = 114;
+    Empty incarnation_changed = 115;
+    FenceLineageSuperseded fence_lineage_superseded = 116;
+    Busy busy = 117;
+    Empty fence_enrolled_cell_move = 118;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

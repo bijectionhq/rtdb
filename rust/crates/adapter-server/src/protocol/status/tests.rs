@@ -74,7 +74,7 @@ fn all_reasons() -> Vec<Reason> {
         }),
         Reason::LogRegressed(refusal::LogRegressed { head: None }),
         Reason::BackupErased(refusal::BackupErased { erase_at: 1 }),
-        Reason::Fenced(refusal::Fenced { epoch: Some(2) }),
+        Reason::Fenced(refusal::Fenced { fence: None, current: None, raised_at: None, epoch: Some(2) }),
         Reason::NotAfterPredecessor(refusal::NotAfterPredecessor {
             predecessor_micros: Some(10),
         }),
@@ -142,6 +142,12 @@ fn all_reasons() -> Vec<Reason> {
         Reason::NotErasable(Empty {}),
         Reason::InvalidPredicate(Empty {}),
         Reason::UnitIdTooShort(Empty {}),
+        Reason::FencesUnconfirmed(refusal::FencesUnconfirmed::default()),
+        Reason::FencesUnenrolled(refusal::FencesUnenrolled::default()),
+        Reason::IncarnationChanged(Empty {}),
+        Reason::FenceLineageSuperseded(refusal::FenceLineageSuperseded::default()),
+        Reason::Busy(refusal::Busy { code: "rtdb/fence-registers-unavailable".into() }),
+        Reason::FenceEnrolledCellMove(Empty {}),
         Reason::Forbidden(Empty {}),
         Reason::Unsupported(Unsupported {
             feature: "test.feature".into(),
