@@ -1,68 +1,26 @@
 //! Point reads of Control's durable account view over the issuer's read-only S3 grant.
 
-use async_trait::async_trait;
-use aws_sdk_s3::operation::get_object::GetObjectError;
-use rtdb_identity::accounts::{AccountId, CellAccount, CellAccountSource};
-use rtdb_value::error::{Anomaly, Result};
+use std::sync::Arc;
 
-const MAX_ACCOUNT_RECORD_BYTES: i64 = 4096;
+use async_trait::async_trait;
+use rtdb_identity::accounts::{AccountId, CellAccount, CellAccountSource};
+use rtdb_value::error::Result;
 
 pub struct S3CellAccounts {
-    client: aws_sdk_s3::Client,
-    bucket: String,
-    owner: AccountId,
+    registers: Arc<crate::registers::S3IssuerRegisters>,
     cell: String,
 }
 
 impl S3CellAccounts {
-    pub fn new(client: aws_sdk_s3::Client, bucket: String, owner: AccountId, cell: String) -> Self {
-        Self { client, bucket, owner, cell }
-    }
-
-    async fn confirm_absent(&self, key: &str) -> Result<Option<CellAccount>> {
-        // With family-scoped list access, S3 can report a missing object as AccessDenied.
-        // Confirm absence using just this account's key. An unreadable record is unavailable.
-        let page = self.client.list_objects_v2()
-            .bucket(&self.bucket)
-            .expected_bucket_owner(self.owner.as_str())
-            .prefix(key)
-            .max_keys(1)
-            .send()
-            .await
-            .map_err(|error| unavailable(error.to_string()))?;
-        if page.contents().is_empty() && page.is_truncated() == Some(false) {
-            return Ok(None);
-        }
-        Err(unavailable("The cell account record could not be read"))
+    pub fn new(registers: Arc<crate::registers::S3IssuerRegisters>, cell: String) -> Self {
+        Self { registers, cell }
     }
 }
 
 #[async_trait]
 impl CellAccountSource for S3CellAccounts {
     async fn current(&self, account: &AccountId) -> Result<Option<CellAccount>> {
-        let key = format!("{}/{}", rtdb_blob::REGISTER_SPACE_PREFIX, CellAccount::key(&self.cell, account)?);
-        let object = match self.client.get_object()
-            .bucket(&self.bucket)
-            .expected_bucket_owner(self.owner.as_str())
-            .key(&key)
-            .send()
-            .await
-        {
-            Ok(object) => object,
-            Err(error) if matches!(error.as_service_error(), Some(GetObjectError::NoSuchKey(_))) => return Ok(None),
-            Err(error) if error.raw_response().is_some_and(|response| response.status().as_u16() == 403) => {
-                return self.confirm_absent(&key).await;
-            }
-            Err(error) => return Err(unavailable(error.to_string())),
-        };
-        if !matches!(object.content_length(), Some(1..=MAX_ACCOUNT_RECORD_BYTES)) {
-            return Err(unavailable("Invalid cell account record size"));
-        }
-        let bytes = object.body.collect().await.map_err(|error| unavailable(error.to_string()))?.into_bytes();
-        Ok(Some(CellAccount::decode(&bytes)?))
+        let key = CellAccount::key(&self.cell, account)?;
+        self.registers.read(key.as_str()).await?.map(|bytes| CellAccount::decode(&bytes)).transpose()
     }
-}
-
-fn unavailable(message: impl std::fmt::Display) -> Anomaly {
-    super::unavailable(crate::errors::ISSUANCE, message)
 }

@@ -26,7 +26,7 @@
 use std::{process::ExitCode, time::SystemTime};
 
 use rtdb_identity::{PoolAddress, accounts::AccountId, issuance::Issuance};
-use rtdb_identity_aws::{PrivateCa, accounts::S3CellAccounts, issuance::{AwsAttestation, handle}};
+use rtdb_identity_aws::{PrivateCa, accounts::S3CellAccounts, issuance::{AwsAttestation, handle}, registers::S3IssuerRegisters};
 
 const RUNTIME_API_VERSION: &str = "2018-06-01";
 const REQUEST_ID: &str = "lambda-runtime-aws-request-id";
@@ -121,6 +121,7 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
         Err(VarError::NotUnicode(_)) => return Err("RTDB_ISSUER_CLIENT_DOMAIN is not a DNS domain".into()),
     };
     let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config), authority, codec, clients);
-    let members = Arc::new(S3CellAccounts::new(aws_sdk_s3::Client::new(&config), bucket, account.clone(), cell.clone()));
+    let registers = Arc::new(S3IssuerRegisters::new(aws_sdk_s3::Client::new(&config), bucket, account.clone()));
+    let members = Arc::new(S3CellAccounts::new(registers, cell.clone()));
     Ok((Issuance::new(AwsAttestation::new(account, members, cell, reserved_pool)), ca))
 }

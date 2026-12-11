@@ -3118,9 +3118,14 @@ class ShellTests(unittest.TestCase):
                 "let current = self.members.current(&account).await?;\n            if current.is_none() {",
             ),
             (
-                "the point read uses the home bucket owner and the account key",
+                "the point read uses the home bucket owner and the supplied register key",
                 ".expected_bucket_owner(self.owner.as_str())\n            .key(&key)",
                 ".key(&key)",
+            ),
+            (
+                "the account source passes the requested account key to the point reader",
+                "self.registers.read(key.as_str())",
+                'self.registers.read("other")',
             ),
             (
                 "cell account records can only be written by Control",

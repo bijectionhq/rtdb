@@ -10,10 +10,18 @@
     },
     {
       "paths": [
+        "rust/crates/identity-aws/src/registers.rs"
+      ],
+      "require": {
+        "the point read uses the home bucket owner and the supplied register key": "\\.expected_bucket_owner\\(self\\.owner\\.as_str\\(\\)\\)\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\.key\\(\\&key\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/identity-aws/src/accounts.rs"
       ],
       "require": {
-        "the point read uses the home bucket owner and the account key": "\\.expected_bucket_owner\\(self\\.owner\\.as_str\\(\\)\\)\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\.key\\(\\&key\\)"
+        "the account source passes the requested account key to the point reader": "let key = CellAccount::key\\(&self\\.cell, account\\)\\?;\\s*self\\.registers\\.read\\(key\\.as_str\\(\\)\\)"
       }
     },
     {

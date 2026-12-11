@@ -37,6 +37,7 @@ use rtdb_identity::{Certificate, Certified, ClientDomain, IdentityPort, NodeKey,
 pub mod accounts;
 pub mod issuance;
 pub mod errors;
+pub mod registers;
 use issuance::{Request, Response};
 
 const TEMPLATE: &str = "arn:aws:acm-pca:::template/BlankEndEntityCertificate_APIPassthrough/V1";
