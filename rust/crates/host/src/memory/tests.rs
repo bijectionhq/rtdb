@@ -341,9 +341,11 @@ async fn hosted_create_places_by_class_only_under_cell_wide_recover_access() {
     wrong_key.metadata_mut().insert("authorization", "Basic eHRkYjpzZWNyZXQ=".parse().unwrap());
     assert_eq!(client.create(wrong_key).await.unwrap_err().code(), tonic::Code::Unauthenticated);
 
+    let mut fork_retry_key = now.as_millis().to_be_bytes().to_vec();
+    fork_retry_key.extend_from_slice(&[1; 24]);
     let attach = proto::AttachRequest {
         child_database_id: create.database_id.clone(),
-        fork_retry_key: create.retry_key.clone(),
+        fork_retry_key: fork_retry_key.into(),
         name: None,
         grants: Vec::new(),
     };

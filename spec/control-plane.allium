@@ -726,6 +726,7 @@ rule RouteIsTheAuthorityForAPool {
 
 rule AttachPublishesAReservedFork {
     -- Cell.Fork and Cell.DiscardFork decode the child, exact parent cut and verified seal, bounded filter, feed key, and retry key before lifecycle dispatch.
+    -- The fork retry identity is a nonnegative big-endian Unix millisecond timestamp followed by a 24-byte nonce.
     -- DiscardFork takes the original order, and a Fork reply binds its signed child birth to the admitted parent cut and filter presence.
     -- Cell.Attach decodes the reserved child, original fork retry key, optional name, and grants before dispatch.
     -- A successful reply must prove the fork birth of that child.

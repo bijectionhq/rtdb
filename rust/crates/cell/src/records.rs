@@ -413,14 +413,6 @@ impl RetryId {
         Self { principal: hex_lower(&Sha256::digest(principal.as_bytes())), key: hex_lower(key) }
     }
 
-    pub fn same_fork_reservation(&self, other: &Self) -> bool {
-        self.principal == other.principal && self.fork_nonce().is_some_and(|nonce| Some(nonce) == other.fork_nonce())
-    }
-
-    pub fn fork_nonce(&self) -> Option<&str> {
-        self.key.get(16..).filter(|nonce| nonce.len() >= 16 && nonce.len() <= 112)
-    }
-
     fn id(&self) -> String { format!("{}.{}", self.principal, self.key) }
 
     /// The hashed prefix the record and its timer share.
@@ -432,11 +424,6 @@ impl RetryId {
 
     pub fn register_key(&self, pool: &Pool) -> Result<RegisterKey> {
         ControlFamily::LifecycleRetry.key(pool.as_str(), &[&self.principal, &self.key])
-    }
-
-    pub fn fork_issued_at(&self) -> Result<rtdb_store::register::Millis> {
-        self.key.get(..16).and_then(|prefix| i64::from_str_radix(prefix, 16).ok())
-            .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_RETRY_TIME, "A fork retry key begins with a Unix millisecond timestamp"))
     }
 }
 
@@ -1379,6 +1366,42 @@ impl LifecycleOutcome {
     /// True iff this receipt admits attaching `child` (replaces wire-byte `ReceiptFormat::admits_fork`).
     pub fn admits_fork(&self, child: Db) -> bool {
         matches!(self, Self::Forked { child: recorded, .. } if *recorded == child)
+    }
+}
+
+/// The one wire identity shared by fork preparation, attach, and discard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ForkRetryKey {
+    issued_at_millis: rtdb_store::register::Millis,
+    nonce: [u8; 24],
+}
+
+impl ForkRetryKey {
+    pub fn from_wire(bytes: &[u8]) -> Result<Self> {
+        let wire: &[u8; 32] = bytes.try_into().map_err(|_| {
+            Anomaly::from_code(crate::errors::FORK_RETRY_TIME, "A fork retry key is 32 bytes")
+        })?;
+        let (issued, nonce) = wire.split_first_chunk::<8>().expect("a 32-byte key has an 8-byte prefix");
+        let issued_at_millis = i64::from_be_bytes(*issued);
+        if issued_at_millis < 0 {
+            return Err(Anomaly::from_code(crate::errors::FORK_RETRY_TIME, "A fork retry key uses a nonnegative Unix millisecond timestamp"));
+        }
+        Ok(Self { issued_at_millis, nonce: nonce.try_into().expect("a 24-byte fork nonce") })
+    }
+
+    pub fn wire_bytes(self) -> [u8; 32] {
+        let mut bytes = [0; 32];
+        bytes[..8].copy_from_slice(&self.issued_at_millis.to_be_bytes());
+        bytes[8..].copy_from_slice(&self.nonce);
+        bytes
+    }
+
+    pub fn receipt_key(self, principal: &str) -> ReceiptKey {
+        ReceiptKey {
+            issued_at_millis: self.issued_at_millis,
+            principal: principal.to_owned(),
+            key: hex_lower(&self.wire_bytes()),
+        }
     }
 }
 
@@ -2332,6 +2355,18 @@ mod tests {
         assert_eq!(policy.resolve(Some(Duration::from_secs(7200))).unwrap(), Duration::from_secs(7200));
         assert!(policy.resolve(Some(Duration::from_secs(0))).is_err());
         assert!(policy.resolve(Some(Duration::from_secs(86_401))).is_err());
+    }
+
+    #[test]
+    fn fork_retry_key_has_a_single_timestamp_and_nonce_encoding() {
+        let mut bytes = [3; 32];
+        bytes[..8].copy_from_slice(&123_i64.to_be_bytes());
+        let key = ForkRetryKey::from_wire(&bytes).unwrap();
+        assert_eq!(key.wire_bytes(), bytes);
+        assert_eq!(key.receipt_key("caller").issued_at_millis, 123);
+        assert!(ForkRetryKey::from_wire(&bytes[..24]).is_err());
+        bytes[0] = 0xff;
+        assert!(ForkRetryKey::from_wire(&bytes).is_err());
     }
 
     #[test]

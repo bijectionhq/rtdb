@@ -226,7 +226,8 @@ impl LifecycleApi {
                 }
                 let lo_micros = self.fork_time_lower(caller, &parent_name).await.map_err(|e| refusal(&e))?;
                 let expires_at = lo_micros.div_euclid(1_000).saturating_add(FORK_RESERVATION_MILLIS);
-                let (now, key) = self.receipt_key(caller, &req.retry_key);
+                let now = self.now_millis();
+                let key = req.retry_key.receipt_key(caller.principal());
                 let cell_req = LifecycleRequest::PrepareFork {
                     parent: parent_name,
                     parent_db,
@@ -247,8 +248,9 @@ impl LifecycleApi {
             Request::DiscardFork(req) => {
                 let child = req.child;
                 let child_name = DatabaseName::parse(&child.to_string()).map_err(|e| refusal(&e))?;
-                let (now, key) = self.receipt_key(caller, &req.retry_key);
-                let order = fork_discard_order(self.desk.cell(), &self.pool, child, &req.feed_key, &req.retry_key);
+                let now = self.now_millis();
+                let key = req.retry_key.receipt_key(caller.principal());
+                let order = fork_discard_order(self.desk.cell(), &self.pool, child, &req.feed_key, &req.retry_key.wire_bytes());
                 let target = ForkDiscardTarget {
                     parent: req.parent,
                     cut: req.cut,
@@ -268,7 +270,7 @@ impl LifecycleApi {
                 }
             }
             Request::Attach(req) => {
-                let (_, reservation) = self.receipt_key(caller, &req.fork_retry_key);
+                let reservation = req.fork_retry_key.receipt_key(caller.principal());
                 let request = rtdb_cell::control::PlacedAttach {
                     child: req.child,
                     name: req.name,

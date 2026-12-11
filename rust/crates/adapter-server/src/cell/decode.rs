@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, sync::LazyLock, time::Duration};
 
 use bytes::Bytes;
 use prost::Message as _;
-use rtdb_cell::{control::PlacedCreate, name::DatabaseName, pool_envelope::PoolClass, records::DatabaseClass};
+use rtdb_cell::{control::PlacedCreate, name::DatabaseName, pool_envelope::PoolClass, records::{DatabaseClass, ForkRetryKey}};
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_cell::{
     lifecycle::source_declaration::SourceDeclaration,
@@ -474,7 +474,7 @@ fn due_table(table: Option<proto::Table>) -> Result<TableRef, Status> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DecodedCreate {
     pub(crate) placement: PlacedCreate,
-    pub(super) retry_key: Bytes,
+    pub(super) retry_key: ForkRetryKey,
 }
 
 #[derive(Debug)]
@@ -566,7 +566,7 @@ fn census_register(declaration: Option<&proto::CensusRegister>) -> rtdb_value::e
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DecodedAttach {
     pub(crate) child: Db,
-    pub(super) fork_retry_key: Bytes,
+    pub(super) fork_retry_key: ForkRetryKey,
     pub(super) name: Option<DatabaseName>,
     pub(super) principals: BTreeSet<String>,
 }
@@ -579,7 +579,7 @@ pub(crate) struct DecodedFork {
     pub(crate) filter: Option<rtdb_history::fork_filter::ForkFilter>,
     pub(crate) mode: Option<proto::LifecycleMode>,
     pub(super) feed_key: Vec<u8>,
-    pub(super) retry_key: Bytes,
+    pub(super) retry_key: ForkRetryKey,
     pub(super) seal: Vec<u8>,
 }
 
@@ -592,7 +592,8 @@ impl TryFrom<&proto::ForkRequest> for DecodedFork {
         let bound = rtdb_log::feed_key::MAX_FEED_KEY;
         require_limit(request.feed_key.len() <= bound, proto::refusal::LimitKind::FeedKeyBytes,
             bound as u64, "adapter feed key is too long")?;
-        retry_key(&request.retry_key)?;
+        let retry_key = ForkRetryKey::from_wire(&request.retry_key)
+            .map_err(|error| invalid_request_status(error.message.unwrap_or_default()))?;
         let cut = request.parent_cut.as_ref().ok_or_else(|| invalid_request_status("adapter fork requires a parent cut"))?;
         let parent = Db(uuid::Uuid::from_bytes(decode_database_id(&cut.database_id)?.0));
         require(parent != child, "adapter fork requires a distinct child")?;
@@ -609,7 +610,7 @@ impl TryFrom<&proto::ForkRequest> for DecodedFork {
             filter,
             mode: proto::LifecycleMode::try_from(request.mode).ok(),
             feed_key: request.feed_key.to_vec(),
-            retry_key: request.retry_key.clone(),
+            retry_key,
             seal,
         })
     }
@@ -651,14 +652,15 @@ impl TryFrom<proto::AttachRequest> for DecodedAttach {
     fn try_from(request: proto::AttachRequest) -> Result<Self, Self::Error> {
         use LifecycleDecodeError::{Invalid, Malformed};
         let child = crate::protocol::verbs::lifecycle::reserved_uuid(&request.child_database_id).map_err(Malformed)?;
-        retry_key(&request.fork_retry_key).map_err(Malformed)?;
+        let fork_retry_key = ForkRetryKey::from_wire(&request.fork_retry_key)
+            .map_err(|error| Malformed(invalid_request_status(error.message.unwrap_or_default())))?;
         require(request.name.as_deref().is_none_or(|name| !name.is_empty()), "an explicit route name is not empty")
             .map_err(Malformed)?;
         let name = request.name.as_deref().map(DatabaseName::parse).transpose()
             .map_err(|error| Invalid { database: child, error })?;
         Ok(Self {
             child,
-            fork_retry_key: request.fork_retry_key,
+            fork_retry_key,
             name,
             principals: request.grants.into_iter().collect(),
         })
@@ -1041,7 +1043,7 @@ mod tests {
 
     #[test]
     fn attach_decodes_the_reservation_and_distinguishes_unnamed_from_invalid() {
-        let fork_retry_key = Bytes::copy_from_slice(&[0x91; 24]);
+        let fork_retry_key = Bytes::from_static(&[0x11; 32]);
         let database = Db(uuid::Uuid::from_bytes([7; 16]));
         let mut request = proto::AttachRequest {
             child_database_id: Bytes::copy_from_slice(database.0.as_bytes()),
@@ -1051,7 +1053,7 @@ mod tests {
         };
         let unnamed = DecodedAttach::try_from(request.clone()).unwrap();
         assert_eq!(unnamed.child, database);
-        assert_eq!(unnamed.fork_retry_key, fork_retry_key);
+        assert_eq!(unnamed.fork_retry_key.wire_bytes().as_slice(), fork_retry_key.as_ref());
         assert!(unnamed.name.is_none());
         assert_eq!(unnamed.principals, BTreeSet::from(["alice".to_owned()]));
 
@@ -1083,7 +1085,7 @@ mod tests {
                 time_micros: Some(23),
             }),
             parent_seal: Some(seal_evidence(&genesis, Some(&batch), proto::SealKind::Exact)),
-            retry_key: Bytes::from_static(&[5; 16]),
+            retry_key: Bytes::from_static(&[5; 32]),
             feed_key: Bytes::from_static(b"fork-feed"),
             mode: proto::LifecycleMode::ReplayOnly.into(),
             filter: vec![proto::ForkFilterEntry {
@@ -1097,7 +1099,7 @@ mod tests {
         assert_eq!(decoded.parent, Db(uuid::Uuid::from_u128(7)));
         assert_eq!(decoded.cut, TerminalCut { position: 2, time_micros: Some(23) });
         assert_eq!(decoded.mode, Some(proto::LifecycleMode::ReplayOnly));
-        assert_eq!(decoded.retry_key, request.retry_key);
+        assert_eq!(decoded.retry_key.wire_bytes().as_slice(), request.retry_key.as_ref());
         assert_eq!(decoded.feed_key, b"fork-feed");
         assert_eq!(decoded.filter.unwrap().entries().len(), 1);
         assert_eq!(rtdb_log::writer_seal::WriterSeal::decode(&decoded.seal).unwrap().seal, Some(batch));

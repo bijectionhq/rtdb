@@ -501,7 +501,7 @@ mod seal_terminal_tests {
             child_database_id: vec![3; 16].into(),
             parent_cut: Some(proto::Cut { database_id: asked.database_id.clone(), position, time_micros: Some(10) }),
             parent_seal: Some(parent_seal),
-            retry_key: vec![9; 16].into(),
+            retry_key: vec![9; 32].into(),
             filter: vec![proto::ForkFilterEntry {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
                 selector: Some(proto::Selector { kind: Some(proto::selector::Kind::Family(vec![0xff].into())) }),
@@ -734,7 +734,7 @@ mod suspension_tests {
         let writer = Signer::generate();
         let parent_seal = exact(&writer, 0, 4);
         let base = |filter| proto::ForkRequest {
-            retry_key: vec![0, 0, 0, 0, 0, 0, 0, 1, 9, 9, 9, 9, 9, 9, 9, 9].into(),
+            retry_key: [1_i64.to_be_bytes().as_slice(), &[9; 24]].concat().into(),
             mode: proto::LifecycleMode::Order.into(),
             parent_cut: Some(proto::Cut {
                 database_id: 1_u128.to_be_bytes().to_vec().into(),

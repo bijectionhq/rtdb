@@ -401,6 +401,7 @@ impl Runner for Adapter {
         let name = format!("conformance-{}", id.simple());
         let mut key = (now().0 / 1000 - 1_000).to_be_bytes().to_vec();
         key.extend_from_slice(id.as_bytes());
+        key.extend_from_slice(&[0; 8]);
         let key = Bytes::from(key);
         let request = self.request(cell::ForkRequest {
             retry_key: key.clone(),
