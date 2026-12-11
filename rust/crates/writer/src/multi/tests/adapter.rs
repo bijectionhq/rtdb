@@ -2260,6 +2260,50 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
 }
 
 #[tokio::test]
+async fn a_mixed_deadline_minimum_settles_one_slot_and_replays_its_receipt() {
+    use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;
+    use rtdb_history::row_deadline::{Edit, RowAddress, Slot};
+    use rtdb_log::deadline::RowDeadlineHead;
+    use rtdb_store::register::{Db, Pool, RegisterStore};
+    use rtdb_typed::submit::DeadlineMinimumArm;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let objects = RegisterStore::in_memory();
+    writer.options.row_deadline_store = Some(objects.clone());
+
+    let key = deadline_key(b"seat");
+    let row = RowAddress { table: key.table.clone(), row_key: key.bytes.to_vec() };
+    let request = submission(&cell, &writer, 1, vec![], vec![
+        put_value(b"seat", b"standing"),
+        adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
+            address: adapter::RowDeadlineAddress { key, role: "expire".into() },
+            edit: Edit::SetMinimum { at_micros: i64::MAX, plus_micros: 10_000 },
+        }),
+    ]);
+    let applied = submit(&mut writer, epoch, request.clone()).await;
+    let Some(Evidence::Applied { row_deadlines, .. }) = &applied.adapter else { panic!("expected an applied receipt"); };
+    let [edited] = row_deadlines.as_slice() else { panic!("expected one deadline edit"); };
+    let armed = edited.armed.unwrap();
+    assert_eq!(edited.minimum_arm, Some(DeadlineMinimumArm::CommitRelative));
+    assert_eq!(armed.at_micros, applied.system_time.0 + 10_000);
+
+    let replayed = submit(&mut writer, epoch, request).await;
+    assert!(replayed.replayed);
+    assert_eq!(replayed.adapter, applied.adapter);
+
+    let log = cell.logs.observer(DATABASE);
+    let pool = Pool::new(log.db.pool.as_str());
+    let index = RowDeadlineIndex::new(&objects, &writer.options.memory, &pool, Db(DATABASE));
+    let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap()
+        else { panic!("expected an open head"); };
+    let slots = index.slots(roots, &row).await.unwrap();
+    assert_eq!(slots.get("expire"), Some(Slot::Armed(armed)));
+    assert_eq!(slots.armed().count(), 1);
+}
+
+#[tokio::test]
 async fn arming_and_removing_a_row_share_a_keeper_group_with_other_submits() {
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
 use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};

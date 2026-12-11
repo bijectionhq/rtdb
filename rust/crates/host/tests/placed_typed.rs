@@ -127,6 +127,7 @@ async fn a_placed_typed_table_is_read_by_point_scan_and_rank_across_its_owners()
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn commit_relative_deadlines_share_the_cross_owner_grant() {
     use rtdb_history::row_deadline::Edit;
+    use rtdb_typed::submit::DeadlineMinimumArm::{Absolute, CommitRelative};
     use rtdb_value::{coord::{DatabaseId, LogId}, place::row_key};
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -184,11 +185,29 @@ async fn commit_relative_deadlines_share_the_cross_owner_grant() {
     assert!(replacements.iter().all(|edit| edit.armed.unwrap().at_micros == moved.system_time.0 + 20_000));
 
     clock.fetch_add(10, Ordering::SeqCst);
-    let (deleted, _) = send(4, places.into_iter().map(|place| Mutation::Delete { table: placed(), place, id: b"r".to_vec() }).collect()).await.unwrap();
+    let absolute = moved.system_time.0 + 1_000_000;
+    let (minimum, _) = send(4, vec![
+        deadline(&places[0], Edit::SetMinimum { at_micros: absolute, plus_micros: 2_000_000 }),
+        deadline(&places[1], Edit::SetMinimum { at_micros: i64::MAX, plus_micros: 30_000 }),
+    ]).await.unwrap();
+    let Some(adapter::Evidence::Applied { row_deadlines: minima, .. }) = &minimum.adapter else { panic!("expected applied minima") };
+    assert_eq!(minima.len(), 2);
+    for (place, expected, arm) in [
+        (&places[0], absolute, Absolute),
+        (&places[1], minimum.system_time.0 + 30_000, CommitRelative),
+    ] {
+        let key = row_key(place, b"r");
+        let edited = minima.iter().find(|edit| edit.address.key.bytes.as_ref() == key.as_slice()).unwrap();
+        assert_eq!(edited.minimum_arm, Some(arm));
+        assert_eq!(edited.armed.unwrap().at_micros, expected);
+    }
+
+    clock.fetch_add(10, Ordering::SeqCst);
+    let (deleted, _) = send(5, places.into_iter().map(|place| Mutation::Delete { table: placed(), place, id: b"r".to_vec() }).collect()).await.unwrap();
     let Some(adapter::Evidence::Applied { cancelled, .. }) = deleted.adapter else { panic!("expected an applied delete") };
     assert_eq!(cancelled.len(), 2);
     for ended in cancelled {
-        let replacement = replacements.iter().find(|edit| edit.address == ended.address).unwrap();
+        let replacement = minima.iter().find(|edit| edit.address == ended.address).unwrap();
         assert_eq!(Some(ended.armed), replacement.armed);
     }
 }

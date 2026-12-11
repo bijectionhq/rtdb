@@ -756,6 +756,7 @@ mod tests {
                 mutation_ordinal: 2,
                 address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"row") }, role: "expiry".into() },
                 armed: Some(rtdb_history::row_deadline::Armed { at_micros: 9, event_id: uuid::Uuid::from_u128(5) }),
+                minimum_arm: Some(rtdb_typed::submit::DeadlineMinimumArm::CommitRelative),
             }],
             cancelled: vec![rtdb_typed::submit::RowDeadlineCancelled {
                 mutation_ordinal: 1,

@@ -396,9 +396,15 @@ message ArmedDeadline {
 }
 
 message RowDeadlineEdited {
+  enum MinimumArm {
+    MINIMUM_ARM_UNSPECIFIED = 0;
+    MINIMUM_ARM_ABSOLUTE = 1;
+    MINIMUM_ARM_COMMIT_RELATIVE = 2;
+  }
   optional uint32 mutation_ordinal = 1;
   optional RowDeadlineAddress address = 2;
   optional ArmedDeadline armed = 3;
+  optional MinimumArm minimum_arm = 4;
 }
 
 // A row deadline armed at the predecessor that operation `mutation_ordinal` cancelled by removing its row: a delete, an
@@ -977,12 +983,17 @@ message DeadlineEdit {
     optional bytes event_id = 1;
     optional sint64 commit_time_plus_micros = 2;
   }
+  message SetMinimum {
+    optional sint64 at_micros = 1;
+    optional sint64 commit_time_plus_micros = 2;
+  }
   oneof kind {
     sint64 set_at_micros = 1;
     Move move = 2;
     bytes cancel = 3;
     sint64 set_at_commit_time_plus_micros = 4;
     MoveAtCommit move_at_commit = 5;
+    SetMinimum set_minimum = 6;
   }
 }
 

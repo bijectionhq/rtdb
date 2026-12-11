@@ -19313,14 +19313,27 @@ class ShellTests(unittest.TestCase):
              "let time = assign_time(previous)?;",
              ("let time = observed;",)),
             ("a relative row deadline and a row commit term use the same commit instant resolver",
-             "Some(Instant::CommitTime { plus_micros }.at_commit(time))",
-             ("Some(plus_micros)", "Some(Instant::CommitTime { plus_micros }.at_commit(Timestamp(0)))")),
+             "let relative_instant = |plus_micros| Instant::CommitTime { plus_micros }.at_commit(time);",
+             ("let relative_instant = |plus_micros| plus_micros;",
+              "let relative_instant = |plus_micros| Instant::CommitTime { plus_micros }.at_commit(Timestamp(0));")),
             ("deadline materialization reads the ordered batch identity",
              "row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)",
              ("row_deadline_receipt(edit, mutation, identity.fingerprint, Timestamp(0), identity.position)",)),
             ("a granted write supplies the grant's time to the same Submit judge",
              "Some(Ok(granted)) => Ok(granted),",
              ("Some(Ok(_)) => Ok(now),",)),
+        ):
+            self.check_rejected_replacements("adapter-window", law, original, mutants)
+
+    def test_mixed_deadline_minimum_uses_the_ordered_commit_and_records_the_winning_arm(self):
+        for law, original, mutants in (
+            ("a mixed deadline minimum resolves both terms at the assigned commit time and settles the smaller instant",
+             "at_micros.min(relative_instant(plus_micros))",
+             ("at_micros.max(relative_instant(plus_micros))", "at_micros.min(plus_micros)",
+              "at_micros.min(Instant::CommitTime { plus_micros }.at_commit(Timestamp(0)))")),
+            ("a mixed deadline receipt records its selected arm with absolute winning a tie",
+             "if armed.at_micros == at_micros {",
+             ("if armed.at_micros != at_micros {",)),
         ):
             self.check_rejected_replacements("adapter-window", law, original, mutants)
 

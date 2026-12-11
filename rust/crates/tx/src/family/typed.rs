@@ -739,7 +739,7 @@ pub(crate) fn row_deadline_address_of(address: Option<proto::RowDeadlineAddress>
 }
 
 fn row_deadline_edit(edit: &RowDeadlineEdit) -> proto::RowDeadlineEdit {
-    use proto::deadline_edit::{Kind, Move, MoveAtCommit};
+    use proto::deadline_edit::{Kind, Move, MoveAtCommit, SetMinimum};
     use rtdb_history::row_deadline::Edit;
     proto::RowDeadlineEdit {
         address: Some(row_deadline_address(&edit.address)),
@@ -753,6 +753,9 @@ fn row_deadline_edit(edit: &RowDeadlineEdit) -> proto::RowDeadlineEdit {
                 Edit::SetAtCommit { plus_micros } => Kind::SetAtCommitTimePlusMicros(*plus_micros),
                 Edit::MoveAtCommit { event_id, plus_micros } => Kind::MoveAtCommit(MoveAtCommit {
                     event_id: Some(event_id.as_bytes().to_vec()), commit_time_plus_micros: Some(*plus_micros),
+                }),
+                Edit::SetMinimum { at_micros, plus_micros } => Kind::SetMinimum(SetMinimum {
+                    at_micros: Some(*at_micros), commit_time_plus_micros: Some(*plus_micros),
                 }),
             }),
         }),
@@ -776,6 +779,10 @@ fn row_deadline_edit_of(edit: proto::RowDeadlineEdit) -> Result<RowDeadlineEdit>
             Kind::MoveAtCommit(moved) => Edit::MoveAtCommit {
                 event_id: event(required(moved.event_id, "a moved deadline's event")?)?,
                 plus_micros: required(moved.commit_time_plus_micros, "a moved deadline's commit-time offset")?,
+            },
+            Kind::SetMinimum(terms) => Edit::SetMinimum {
+                at_micros: required(terms.at_micros, "a minimum deadline's absolute instant")?,
+                plus_micros: required(terms.commit_time_plus_micros, "a minimum deadline's commit-time offset")?,
             },
         },
     })
@@ -1219,16 +1226,32 @@ pub(crate) fn add_result_of(add: proto::AddResult) -> Result<AddResult> {
 }
 
 pub(crate) fn row_deadline(edited: &RowDeadlineEdited) -> proto::RowDeadlineEdited {
+    use proto::row_deadline_edited::MinimumArm;
+    use rtdb_typed::submit::DeadlineMinimumArm;
     proto::RowDeadlineEdited {
         mutation_ordinal: Some(edited.mutation_ordinal),
         address: Some(row_deadline_address(&edited.address)),
         armed: edited.armed.map(|armed| proto::ArmedDeadline {
             at_micros: Some(armed.at_micros), event_id: Some(armed.event_id.as_bytes().to_vec()),
         }),
+        minimum_arm: edited.minimum_arm.map(|arm| match arm {
+            DeadlineMinimumArm::Absolute => MinimumArm::Absolute as i32,
+            DeadlineMinimumArm::CommitRelative => MinimumArm::CommitRelative as i32,
+        }),
     }
 }
 
 pub(crate) fn row_deadline_of(edited: proto::RowDeadlineEdited) -> Result<RowDeadlineEdited> {
+    use proto::row_deadline_edited::MinimumArm;
+    use rtdb_typed::submit::DeadlineMinimumArm;
+    let minimum_arm = edited.minimum_arm.map(|arm| match MinimumArm::try_from(arm) {
+        Ok(MinimumArm::Absolute) => Ok(DeadlineMinimumArm::Absolute),
+        Ok(MinimumArm::CommitRelative) => Ok(DeadlineMinimumArm::CommitRelative),
+        Ok(MinimumArm::Unspecified) | Err(_) => Err(invalid("A minimum row deadline requires a recognized selected arm")),
+    }).transpose()?;
+    if minimum_arm.is_some() && edited.armed.is_none() {
+        return Err(invalid("A minimum row deadline's selected arm requires an armed deadline"));
+    }
     Ok(RowDeadlineEdited {
         mutation_ordinal: required(edited.mutation_ordinal, "a row deadline's mutation ordinal")?,
         address: row_deadline_address_of(edited.address)?,
@@ -1236,6 +1259,7 @@ pub(crate) fn row_deadline_of(edited: proto::RowDeadlineEdited) -> Result<RowDea
             at_micros: required(armed.at_micros, "an armed deadline's instant")?,
             event_id: uuid::Uuid::from_bytes(array(required(armed.event_id, "an armed deadline's event id")?, "event id")?),
         })).transpose()?,
+        minimum_arm,
     })
 }
 
@@ -1717,6 +1741,7 @@ mod tests {
         for edit in [
             Edit::SetAtCommit { plus_micros: 0 },
             Edit::MoveAtCommit { event_id: uuid::Uuid::from_u128(1), plus_micros: -17 },
+            Edit::SetMinimum { at_micros: 0, plus_micros: -17 },
         ] {
             sent.ops.push(Mutation::RowDeadline(RowDeadlineEdit { address: address.clone(), edit }));
         }
@@ -1724,6 +1749,33 @@ mod tests {
         let received = submit_of(Some(proto::Submit::decode(bytes.as_slice()).unwrap())).unwrap();
         assert_eq!(received, sent);
         assert_eq!(submit(&received).encode_to_vec(), bytes);
+    }
+
+    #[test]
+    fn mixed_deadline_minimum_receipt_requires_an_armed_slot_and_a_known_arm() {
+        use proto::row_deadline_edited::MinimumArm;
+        use rtdb_history::row_deadline::Armed;
+        use rtdb_typed::submit::DeadlineMinimumArm;
+
+        let receipt = RowDeadlineEdited {
+            mutation_ordinal: 0,
+            address: RowDeadlineAddress {
+                key: Key { table: notes().table_ref(), bytes: Bytes::from_static(b"k") },
+                role: "due".into(),
+            },
+            armed: Some(Armed { event_id: uuid::Uuid::from_u128(1), at_micros: 17 }),
+            minimum_arm: Some(DeadlineMinimumArm::Absolute),
+        };
+        let wire = row_deadline(&receipt);
+        assert_eq!(row_deadline_of(wire.clone()).unwrap(), receipt);
+        assert_eq!(row_deadline_of(proto::RowDeadlineEdited {
+            minimum_arm: None, ..wire.clone()
+        }).unwrap().minimum_arm, None);
+        assert!(row_deadline_of(proto::RowDeadlineEdited { armed: None, ..wire.clone() }).is_err());
+        assert!(row_deadline_of(proto::RowDeadlineEdited {
+            minimum_arm: Some(MinimumArm::Unspecified as i32), ..wire.clone()
+        }).is_err());
+        assert!(row_deadline_of(proto::RowDeadlineEdited { minimum_arm: Some(i32::MAX), ..wire }).is_err());
     }
 
     #[test]

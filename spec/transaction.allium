@@ -658,6 +658,10 @@ rule RefuseDeadlineOnAbsentRow {
 -- A relative move guards the same existing event as an absolute move.
 -- The receipt records the absolute arming, which each owner uses when settling its slots.
 -- A retry replays the original arming and its generation at the original commit time.
+-- One minimum set carries a nonnegative absolute instant and a signed commit-time offset together.
+-- At ordering, the same judge arms the smaller of the absolute instant and the saturating sum of the assigned time and offset.
+-- A negative minimum refuses the edit, and an equal pair selects the absolute arm.
+-- The durable receipt records the chosen arm and its absolute instant for settlement and retry.
 
 rule RecordDeadlinesCancelledByRowRemoval {
     -- See control-plane.NoDeadlineOutlivesItsRow.

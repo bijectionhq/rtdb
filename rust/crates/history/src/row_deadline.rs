@@ -51,17 +51,26 @@ pub enum Edit<Offset = Infallible> {
     Cancel { event_id: Uuid },
     SetAtCommit { plus_micros: Offset },
     MoveAtCommit { event_id: Uuid, plus_micros: Offset },
+    SetMinimum { at_micros: i64, plus_micros: Offset },
+}
+
+pub enum CommitTimeTerms {
+    Offset(i64),
+    Minimum { at_micros: i64, plus_micros: i64 },
 }
 
 impl Edit<i64> {
-    /// Turns a submitted edit into an absolute slot edit.
-    pub fn resolve_relative(self, instant: impl FnOnce(i64) -> Option<i64>) -> Option<Edit> {
+    /// Turns a submitted edit into an absolute slot edit using the supplied schedule.
+    pub fn resolve_relative(self, instant: impl FnOnce(CommitTimeTerms) -> Option<i64>) -> Option<Edit> {
         Some(match self {
             Self::Set { at_micros } => Edit::Set { at_micros },
             Self::Move { event_id, at_micros } => Edit::Move { event_id, at_micros },
             Self::Cancel { event_id } => Edit::Cancel { event_id },
-            Self::SetAtCommit { plus_micros } => Edit::Set { at_micros: instant(plus_micros)? },
-            Self::MoveAtCommit { event_id, plus_micros } => Edit::Move { event_id, at_micros: instant(plus_micros)? },
+            Self::SetAtCommit { plus_micros } => Edit::Set { at_micros: instant(CommitTimeTerms::Offset(plus_micros))? },
+            Self::MoveAtCommit { event_id, plus_micros } =>
+                Edit::Move { event_id, at_micros: instant(CommitTimeTerms::Offset(plus_micros))? },
+            Self::SetMinimum { at_micros, plus_micros } =>
+                Edit::Set { at_micros: instant(CommitTimeTerms::Minimum { at_micros, plus_micros })? },
         })
     }
 }
@@ -195,7 +204,8 @@ impl Slots {
                 self.0.remove(role);
                 return Ok(None);
             }
-            Edit::SetAtCommit { plus_micros } | Edit::MoveAtCommit { plus_micros, .. } => match plus_micros {},
+            Edit::SetAtCommit { plus_micros } | Edit::MoveAtCommit { plus_micros, .. }
+                | Edit::SetMinimum { plus_micros, .. } => match plus_micros {},
         };
         if !valid_time(at_micros) { return Err(Refusal::InvalidTime); }
         if current.is_none() && self.0.len() >= MAX_ROW_DEADLINES { return Err(Refusal::Limit); }

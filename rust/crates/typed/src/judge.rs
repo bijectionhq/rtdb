@@ -389,12 +389,16 @@ pub fn deadline_event(fingerprint: &Digest, time: Timestamp, position: Version, 
 pub fn row_deadline_receipt(
     edit: &RowDeadlineEdit, ordinal: usize, fingerprint: &Digest, time: Timestamp, position: Version,
 ) -> Result<RowDeadlineEdited, Refusal> {
-    use rtdb_history::row_deadline::{Armed, Edit, valid_time, valid_role};
+    use crate::submit::DeadlineMinimumArm;
+    use rtdb_history::row_deadline::{Armed, CommitTimeTerms, Edit, valid_time, valid_role};
     let invalid = || Refusal::RowDeadline { mutation: ordinal };
     if !valid_role(&edit.address.role) || edit.address.key.bytes.len() > 4096 { return Err(invalid()); }
     let mutation_ordinal = u32::try_from(ordinal).map_err(|_| invalid())?;
-    let slot_edit = edit.edit.resolve_relative(|plus_micros| Some(Instant::CommitTime { plus_micros }.at_commit(time)))
-        .ok_or_else(invalid)?;
+    let relative_instant = |plus_micros| Instant::CommitTime { plus_micros }.at_commit(time);
+    let slot_edit = edit.edit.resolve_relative(|terms| Some(match terms {
+        CommitTimeTerms::Offset(plus_micros) => relative_instant(plus_micros),
+        CommitTimeTerms::Minimum { at_micros, plus_micros } => at_micros.min(relative_instant(plus_micros)),
+    })).ok_or_else(invalid)?;
     let armed = match slot_edit {
         Edit::Set { at_micros } | Edit::Move { at_micros, .. } if valid_time(at_micros) =>
             Some(Armed { at_micros, event_id: deadline_event(fingerprint, time, position, mutation_ordinal) }),
@@ -402,7 +406,15 @@ pub fn row_deadline_receipt(
         _ => return Err(invalid()),
     };
     if matches!(slot_edit, Edit::Move { event_id, .. } if event_id.is_nil()) { return Err(invalid()); }
-    Ok(RowDeadlineEdited { mutation_ordinal, address: edit.address.clone(), armed })
+    let minimum_arm = match (edit.edit, armed) {
+        (Edit::SetMinimum { at_micros, .. }, Some(armed)) => Some(if armed.at_micros == at_micros {
+            DeadlineMinimumArm::Absolute
+        } else {
+            DeadlineMinimumArm::CommitRelative
+        }),
+        _ => None,
+    };
+    Ok(RowDeadlineEdited { mutation_ordinal, address: edit.address.clone(), armed, minimum_arm })
 }
 
 struct BatchIdentity<'a> {

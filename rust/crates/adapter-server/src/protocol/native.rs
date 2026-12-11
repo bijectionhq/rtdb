@@ -72,6 +72,10 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
                     }),
                     None => proto::row_deadline_edited::Outcome::Cancelled(proto::Empty {}),
                 }),
+                minimum_arm: edit.minimum_arm.map(|arm| match arm {
+                    tx::DeadlineMinimumArm::Absolute => proto::row_deadline_edited::MinimumArm::Absolute as i32,
+                    tx::DeadlineMinimumArm::CommitRelative => proto::row_deadline_edited::MinimumArm::CommitRelative as i32,
+                }),
             }).collect(),
             cancelled_deadlines: cancelled.into_iter().map(|ended| proto::RowDeadlineCancelled {
                 mutation_ordinal: ended.mutation_ordinal,
@@ -626,6 +630,10 @@ fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEd
             Wire::MoveAtCommit(value) => Edit::MoveAtCommit {
                 event_id: event(&value.event_id)?, plus_micros: value.commit_time_plus_micros,
             },
+            Wire::SetMinimum(value) => Edit::SetMinimum {
+                at_micros: value.at_micros.ok_or_else(invalid)?,
+                plus_micros: value.commit_time_plus_micros.ok_or_else(invalid)?,
+            },
         },
     })
 }
@@ -945,6 +953,7 @@ mod tests {
         let ops = [
             Edit::SetAtCommit { plus_micros: 0 },
             Edit::MoveAtCommit { event_id: uuid::Uuid::from_u128(1), plus_micros: -17 },
+            Edit::SetMinimum { at_micros: 0, plus_micros: -17 },
         ].into_iter().map(|edit| tx::Mutation::RowDeadline(tx::RowDeadlineEdit {
             address: address.clone(), edit,
         })).collect();
@@ -956,7 +965,56 @@ mod tests {
         let wire = proto::SubmitRequest::decode(bytes.as_slice()).unwrap();
         let binding = WriterBinding { database, db_log, epoch: WriterEpoch(4) };
         assert_eq!(lower_data_submit(&binding, &wire, bytes.len()).unwrap(), submit);
+        for (absolute, offset) in [(None, Some(0)), (Some(0), None)] {
+            let mut malformed = wire.clone();
+            let Some(proto::mutation::Op::RowDeadline(edit)) = malformed.mutations[2].op.as_mut() else {
+                panic!("expected a row deadline");
+            };
+            edit.edit = Some(proto::row_deadline_edit::Edit::SetMinimum(proto::row_deadline_edit::SetMinimum {
+                at_micros: absolute, commit_time_plus_micros: offset,
+            }));
+            assert!(lower_data_submit(&binding, &malformed, malformed.encoded_len()).is_err());
+            assert!(lower_publication_part(&malformed, malformed.encoded_len()).is_err());
+        }
         assert_eq!(lower_publication_part(&wire, bytes.len()).unwrap(), Part::new(vec![], submit.ops, None).unwrap());
+    }
+
+    #[test]
+    fn a_mixed_deadline_minimum_receipt_names_the_selected_term_and_instant() {
+        use proto::row_deadline_edited::{MinimumArm, Outcome};
+        use rtdb_history::row_deadline::Armed;
+        use rtdb_value::coord::{LogCut, Version};
+
+        let database = DatabaseId([7; 16]);
+        let head = tx::Head {
+            cut: LogCut { log: LogId::of(database), through: Version(2) },
+            time: Some(Timestamp(200)),
+        };
+        let event_id = uuid::Uuid::from_u128(1);
+        for (arm, expected) in [
+            (tx::DeadlineMinimumArm::Absolute, MinimumArm::Absolute),
+            (tx::DeadlineMinimumArm::CommitRelative, MinimumArm::CommitRelative),
+        ] {
+            let recorded = tx::Recorded::Applied {
+                head, branch: tx::Branch::Primary, batch_digest: [0; 32],
+                adds: vec![], condition_adds: vec![], cancelled: vec![], erasures: vec![], fit_denials: vec![],
+                row_deadlines: vec![tx::RowDeadlineEdited {
+                    mutation_ordinal: 0,
+                    address: tx::RowDeadlineAddress {
+                        key: tx::Key { table: TableRef::new("app", "jobs"), bytes: Bytes::from_static(b"job") },
+                        role: "wake".into(),
+                    },
+                    armed: Some(Armed { at_micros: 240, event_id }),
+                    minimum_arm: Some(arm),
+                }],
+            };
+            let SubmitResult::Applied(applied) = complete_submit(database, recorded) else { panic!("expected an applied receipt") };
+            let [edited] = applied.row_deadlines.as_slice() else { panic!("expected one deadline edit") };
+            assert_eq!(edited.minimum_arm, Some(expected as i32));
+            let Some(Outcome::Armed(armed)) = &edited.outcome else { panic!("expected an armed deadline") };
+            assert_eq!(armed.at_micros, 240);
+            assert_eq!(armed.event_id.as_ref(), event_id.as_bytes());
+        }
     }
 
     #[test]

@@ -217,6 +217,12 @@ The offset stays in the canonical request until the shared `SubmitJudge` materia
 The judge uses the same saturating addition as a row's `CommitTerm` and refuses a resolved instant below zero.
 A move still guards the named event, and each owner settles the absolute arming in the receipt for the rows it holds.
 Replay validates the absolute arming against the recorded commit time, so a retry returns the original arming and event id.
+`typed.row-deadline-minimum` adds `RowDeadlineEdit.set_minimum` to Data Submit and publication parts.
+It carries one absolute instant and one signed commit-time offset to the shared judge.
+After the append or grant fixes the time, the judge uses the same saturating addition and arms the smaller instant.
+The absolute arm wins a tie, and a negative minimum refuses the edit.
+The receipt records the winning arm in `RowDeadlineEdited.minimum_arm` and the selected instant in `armed.at_micros`.
+Each owner settles that recorded instant and replay checks both the arm and instant against the ordered decision.
 `Mutation.retract` names one placed row and a half-open valid-time interval with literal or commit-relative bounds.
 The judge resolves the bounds at ordering and intersects them with the row's authorized live slices at the ordered predecessor, overlaid with earlier writes of the selected arm.
 The resulting tombstones preserve gaps, expired slices, surviving portions with their original data and units, and history at cuts preceding the retract.

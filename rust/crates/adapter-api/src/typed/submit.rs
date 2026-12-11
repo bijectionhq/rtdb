@@ -263,7 +263,7 @@ fn add_to_wire(add: &BoundedAdd) -> proto::BoundedAdd {
 }
 
 fn deadline_to_wire(deadline: &RowDeadlineEdit) -> proto::RowDeadlineEdit {
-    use proto::row_deadline_edit::{Cancel, Edit as Wire, Move, MoveAtCommit};
+    use proto::row_deadline_edit::{Cancel, Edit as Wire, Move, MoveAtCommit, SetMinimum};
 
     let key = &deadline.address.key;
     let edit = match deadline.edit {
@@ -273,6 +273,9 @@ fn deadline_to_wire(deadline: &RowDeadlineEdit) -> proto::RowDeadlineEdit {
         Edit::SetAtCommit { plus_micros } => Wire::SetAtCommitTimePlusMicros(plus_micros),
         Edit::MoveAtCommit { event_id, plus_micros } => Wire::MoveAtCommit(MoveAtCommit {
             event_id: Bytes::copy_from_slice(event_id.as_bytes()), commit_time_plus_micros: plus_micros,
+        }),
+        Edit::SetMinimum { at_micros, plus_micros } => Wire::SetMinimum(SetMinimum {
+            at_micros: Some(at_micros), commit_time_plus_micros: Some(plus_micros),
         }),
     };
     proto::RowDeadlineEdit {

@@ -60,6 +60,7 @@
     "typed.read-request-bytes",
     "typed.reaction-dues",
     "typed.row-deadline-commit-time",
+    "typed.row-deadline-minimum",
     "typed.shared-answer-recipe-budget",
     "typed.stage-lease",
     "typed.speculative-read",

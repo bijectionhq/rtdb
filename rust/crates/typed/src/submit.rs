@@ -129,6 +129,14 @@ pub struct RowDeadlineEdited {
     pub mutation_ordinal: u32,
     pub address: RowDeadlineAddress,
     pub armed: Option<rtdb_history::row_deadline::Armed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_arm: Option<DeadlineMinimumArm>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum DeadlineMinimumArm {
+    Absolute,
+    CommitRelative,
 }
 
 /// A row deadline the batch cancelled by removing its row (NoDeadlineOutlivesItsRow): operation `mutation_ordinal` of

@@ -621,6 +621,10 @@ message RowDeadlineEdit {
     bytes event_id = 1;
     sint64 commit_time_plus_micros = 2;
   }
+  message SetMinimum {
+    optional sint64 at_micros = 1;
+    optional sint64 commit_time_plus_micros = 2;
+  }
   message Cancel { bytes event_id = 1; }
 
   RowDeadlineAddress address = 1;
@@ -632,6 +636,9 @@ message RowDeadlineEdit {
     // The resulting absolute time must be nonnegative.
     sint64 set_at_commit_time_plus_micros = 6;
     MoveAtCommit move_at_commit = 7;
+    // typed.row-deadline-minimum: both terms are required.
+    // The ordered commit arms their minimum, choosing the absolute arm on equality.
+    SetMinimum set_minimum = 8;
   }
 }
 
@@ -752,12 +759,19 @@ message ArmedRowDeadline {
 }
 
 message RowDeadlineEdited {
+  enum MinimumArm {
+    MINIMUM_ARM_UNSPECIFIED = 0;
+    MINIMUM_ARM_ABSOLUTE = 1;
+    MINIMUM_ARM_COMMIT_RELATIVE = 2;
+  }
   uint32 mutation_ordinal = 1;
   RowDeadlineAddress address = 2;
   oneof outcome {
     ArmedRowDeadline armed = 3;
     Empty cancelled = 4;
   }
+  // Present for set_minimum. armed.at_micros carries the selected absolute instant.
+  optional MinimumArm minimum_arm = 5;
 }
 
 message EraseScope {
