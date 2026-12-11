@@ -1,38 +1,12 @@
 use prost::Message;
 use rtdb_format::table_keys::ObjectId;
-use rtdb_value::schema::{Ancestor, Schema, SchemaId};
+use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
     proto,
-    schemas::{
-        BEFORE_ARM_OBSERVATIONS_TX_BATCH_ID, BEFORE_R94_TX_BATCH_ID, BEFORE_R97_TX_BATCH_ID,
-        BEFORE_SOURCE_RESERVATIONS_TX_BATCH_ID, TX_BATCH_ID, TX_BATCH_NAME,
-    },
+    schemas::{TX_BATCH_ID, TX_BATCH_NAME},
 };
-
-// The signed batch descriptor includes outcome.proto, even for requests that use none of its publication fields.
-// The record body remains decodable under these versions, including when a standalone storage descriptor moved out.
-const BEFORE_PUBLICATION_INTENT: SchemaId = SchemaId([
-    0xf0, 0xdd, 0xab, 0xf9, 0xa9, 0x35, 0xdb, 0xfb, 0xcb, 0x04, 0x11, 0xc0, 0x6e, 0x69, 0xd9, 0xe4,
-    0x2b, 0xcc, 0xcc, 0xa2, 0xa1, 0xca, 0x0b, 0xb6, 0xe4, 0xd7, 0x2c, 0x3c, 0x64, 0x69, 0x88, 0xc9,
-]); // ed9563dc40
-const WITH_PUBLICATION_INTENT: SchemaId = SchemaId([
-    0xa7, 0x14, 0x6d, 0x1c, 0xeb, 0xd8, 0xed, 0x77, 0x29, 0xdf, 0x92, 0x1b, 0x14, 0x00, 0x4d, 0x78,
-    0x56, 0x70, 0x09, 0x36, 0xee, 0x2e, 0xc2, 0x6e, 0x46, 0xea, 0x16, 0xb1, 0xa2, 0xfa, 0x27, 0x23,
-]); // c4023278d4
-const WITH_ESCROWED_BOUND: SchemaId = SchemaId([
-    0xa8, 0xa8, 0x2a, 0x91, 0xfc, 0xe5, 0xc4, 0xe6, 0xd8, 0x35, 0xc7, 0x15, 0x91, 0x91, 0xf4, 0xac,
-    0x28, 0x11, 0x3e, 0xe5, 0x4f, 0xd7, 0x1b, 0xd1, 0x0f, 0xaa, 0x2e, 0x04, 0xb7, 0xf9, 0xb1, 0x7c,
-]); // 52a515ed3f
-const WITH_EMBEDDED_PART_DESCRIPTOR: SchemaId = SchemaId([
-    0x17, 0xbd, 0x17, 0x40, 0xc9, 0xb7, 0x8d, 0x40, 0x86, 0x5a, 0xa0, 0xa9, 0x4c, 0x08, 0x31, 0xec,
-    0xea, 0x91, 0x41, 0x7d, 0xdb, 0xd8, 0xb1, 0xb6, 0xb9, 0x27, 0xb7, 0x9c, 0x7a, 0x1d, 0xc9, 0x2a,
-]); // 91d5aea321
-const BEFORE_CELL_KEYED_PARTS: SchemaId = SchemaId([
-    0xc9, 0x93, 0x39, 0x26, 0xbb, 0x85, 0xfa, 0x3f, 0x54, 0x5c, 0xbb, 0xd3, 0x13, 0x2c, 0x2d, 0x85,
-    0xb8, 0x90, 0xdf, 0x5e, 0xeb, 0xc1, 0xb2, 0x60, 0xc8, 0x2c, 0xaf, 0xa2, 0x53, 0xa3, 0x5d, 0xeb,
-]); // 192fcf9e17
 
 /// One resolved transaction batch: its transaction record's bytes, which rtdb-tx encodes and decodes (the tx
 /// outcome/retry family's `rtdb.tx.TransactionRecord`), and its referenced object keys.
@@ -42,25 +16,9 @@ pub struct TxBatch {
     pub objects: Vec<ObjectId>,
 }
 
-impl TxBatch {
-    pub const BASE_ID: SchemaId = BEFORE_R97_TX_BATCH_ID;
-    pub const R97_ID: SchemaId = BEFORE_R94_TX_BATCH_ID;
-}
-
 impl Schema for TxBatch {
     const NAME: &'static str = TX_BATCH_NAME;
     const ID: SchemaId = TX_BATCH_ID;
-    const ANCESTORS: &'static [Ancestor<Self>] = &[
-        Ancestor { id: Self::BASE_ID, decode_and_upgrade: Self::try_decode },
-        Ancestor { id: Self::R97_ID, decode_and_upgrade: Self::try_decode },
-        Ancestor { id: BEFORE_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode },
-        Ancestor { id: WITH_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode },
-        Ancestor { id: WITH_ESCROWED_BOUND, decode_and_upgrade: Self::try_decode },
-        Ancestor { id: WITH_EMBEDDED_PART_DESCRIPTOR, decode_and_upgrade: Self::try_decode },
-        Ancestor { id: BEFORE_CELL_KEYED_PARTS, decode_and_upgrade: Self::try_decode },
-        Ancestor { id: BEFORE_SOURCE_RESERVATIONS_TX_BATCH_ID, decode_and_upgrade: Self::try_decode },
-        Ancestor { id: BEFORE_ARM_OBSERVATIONS_TX_BATCH_ID, decode_and_upgrade: Self::try_decode },
-    ];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::TxBatch {
@@ -150,19 +108,6 @@ mod tests {
     use super::*;
     use rtdb_format::table_keys::ObjectKind;
     use uuid::Uuid;
-
-    #[test]
-    fn source_free_batches_keep_their_descriptor_ids_across_arm_observations() {
-        use rtdb_value::schema::Framed;
-
-        let batch = TxBatch { payload: vec![0x0a, 0x01, 0x07], objects: Vec::new() };
-        assert_ne!(BEFORE_SOURCE_RESERVATIONS_TX_BATCH_ID, BEFORE_ARM_OBSERVATIONS_TX_BATCH_ID);
-        for id in [BEFORE_SOURCE_RESERVATIONS_TX_BATCH_ID, BEFORE_ARM_OBSERVATIONS_TX_BATCH_ID] {
-            assert_ne!(TxBatch::ID, id);
-            let frame = Framed::from_parts(TxBatch::NAME.to_owned(), id, batch.encode().unwrap());
-            assert_eq!(frame.decode::<TxBatch>().unwrap(), batch);
-        }
-    }
 
     #[test]
     fn tx_batch_section_round_trips_and_refuses_absent_record_or_malformed_object() {

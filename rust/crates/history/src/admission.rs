@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet, btree_map::Entry as MapEntry};
+use std::collections::{BTreeMap, btree_map::Entry as MapEntry};
 
 use prost::Message;
 use rtdb_value::schema::{Framed, Schema, SchemaId, behind_schema};
@@ -16,52 +16,38 @@ pub struct SchemaInventory {
 #[derive(Clone, Debug)]
 struct FamilySchemas {
     write: SchemaId,
-    ancestors: HashSet<SchemaId>,
     /// Read like any family, but admitted only where a path that first writes it says so ([`SchemaInventory::add_lazy`]).
     lazy: bool,
-    eager_ancestor: Option<SchemaId>,
 }
 
 impl SchemaInventory {
     pub fn add<S: Schema>(&mut self) -> Result<()> {
-        self.insert::<S>(false, None)
+        self.insert::<S>(false)
     }
 
     /// Registers a family this build reads and writes, but whose admission an open does not append: the path that
     /// first writes it appends it ([`AdmittedSchemas::lazy_admissions`]), so a database that never writes it never
     /// admits it and its bytes stay unchanged.
     pub fn add_lazy<S: Schema>(&mut self) -> Result<()> {
-        self.insert::<S>(true, None)
+        self.insert::<S>(true)
     }
 
-    /// Admits the base schema on open and reserves the current schema for a lazy admission.
-    pub fn add_lazy_revision<S: Schema>(&mut self, base: SchemaId) -> Result<()> {
-        self.insert::<S>(true, Some(base))
-    }
-
-    fn insert<S: Schema>(&mut self, lazy: bool, eager_ancestor: Option<SchemaId>) -> Result<()> {
+    fn insert<S: Schema>(&mut self, lazy: bool) -> Result<()> {
         let MapEntry::Vacant(slot) = self.families.entry(S::NAME) else {
             return Err(Anomaly::from_code(crate::errors::DUPLICATE_CLAIM, format!("Two schemas claim {}", S::NAME)));
         };
-        let ancestors: HashSet<_> = S::ANCESTORS.iter().map(|ancestor| ancestor.id).collect();
-        if ancestors.len() != S::ANCESTORS.len() || ancestors.contains(&S::ID) {
-            return Err(invalid(format!("Duplicate schema identity in the lineage of {}", S::NAME)));
-        }
-        if eager_ancestor.is_some_and(|id| !ancestors.contains(&id)) {
-            return Err(invalid(format!("The eager schema of {} must be a readable ancestor", S::NAME)));
-        }
-        slot.insert(FamilySchemas { write: S::ID, ancestors, lazy, eager_ancestor });
+        slot.insert(FamilySchemas { write: S::ID, lazy });
         Ok(())
     }
 
     pub fn reads(&self, family: &str, id: SchemaId) -> bool {
-        self.families.get(family).is_some_and(|schemas| schemas.write == id || schemas.ancestors.contains(&id))
+        self.families.get(family).is_some_and(|schemas| schemas.write == id)
     }
 
     /// The write schemas an open admits: every family but the lazy ones.
     pub fn write_schemas(&self) -> impl Iterator<Item = (&'static str, SchemaId)> + '_ {
         self.families.iter().filter_map(|(&family, schemas)| {
-            schemas.eager_ancestor.or_else(|| (!schemas.lazy).then_some(schemas.write)).map(|schema| (family, schema))
+            (!schemas.lazy).then_some((family, schemas.write))
         })
     }
 
@@ -71,13 +57,7 @@ impl SchemaInventory {
     }
 
     pub fn advertised(&self) -> AdvertisedSchemas {
-        let families = self.families.iter().map(|(&family, schemas)| {
-            let mut ids = Vec::with_capacity(1 + schemas.ancestors.len());
-            ids.push(schemas.write.0);
-            ids.extend(schemas.ancestors.iter().map(|ancestor| ancestor.0));
-            ids.sort_unstable();
-            (family.to_owned(), ids)
-        }).collect();
+        let families = self.families.iter().map(|(&family, schemas)| (family.to_owned(), vec![schemas.write.0])).collect();
         AdvertisedSchemas(families)
     }
 
@@ -211,9 +191,7 @@ impl AdmittedSchemas {
     pub fn admissions(&self, candidate: &SchemaInventory) -> Result<Option<SchemaAdmitted>> {
         candidate.require_reads(&self.0)?;
         let schemas: BTreeMap<_, _> = candidate.write_schemas().filter(|(family, schema)| {
-            let installed = self.0.0.get(*family);
-            let revision = &candidate.families[*family];
-            installed != Some(schema) && !(revision.eager_ancestor.is_some() && installed == Some(&revision.write))
+            self.0.0.get(*family) != Some(schema)
         }).map(|(family, schema)| (family.into(), schema)).collect();
         Ok((!schemas.is_empty()).then_some(SchemaAdmitted(schemas)))
     }
@@ -265,7 +243,6 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 mod tests {
     use super::*;
     use crate::{Entry, RegisterSet};
-    use rtdb_value::schema::Ancestor;
 
     struct Current;
     struct Earlier;
@@ -274,9 +251,6 @@ mod tests {
     impl Schema for Current {
         const NAME: &'static str = Earlier::NAME;
         const ID: SchemaId = SchemaId([2; 32]);
-        const ANCESTORS: &'static [Ancestor<Self>] = &[
-            Ancestor { id: Earlier::ID, decode_and_upgrade: |bytes| Earlier::try_decode(bytes).map(|_| Current) },
-        ];
 
         fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
         fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
@@ -299,25 +273,16 @@ mod tests {
     }
 
     #[test]
-    fn candidate_admits_its_write_schema_and_older_member_cannot_fold_or_restore_it() {
+    fn candidate_refuses_predecessor_admissions_and_snapshots() {
         let mut old = SchemaInventory::default();
         old.add::<Earlier>().unwrap();
         let mut new = SchemaInventory::default();
         new.add::<Current>().unwrap();
         let empty = AdmittedSchemas::default();
-        let first = empty.admissions(&old).unwrap().unwrap();
-        let previous = empty.apply(first, &old).unwrap();
-        assert_eq!(AdmittedSchemas::restore(&previous.snapshot(&old).unwrap(), &new).unwrap(), previous);
-        let next = previous.admissions(&new).unwrap().unwrap();
-        let frame = Framed::encode(&next).unwrap().into_untyped();
-        assert_eq!(previous.fold(&frame, &old).unwrap_err().code.name, "rtdb.history/behind-schema");
-        let advanced = previous.fold(&frame, &new).unwrap();
-        assert_eq!(advanced.schemas().collect::<Vec<_>>(), vec![(Current::NAME, Current::ID)]);
-        assert!(advanced.admissions(&new).unwrap().is_none());
-        assert_eq!(advanced.admissions(&old).unwrap_err().code.name, "rtdb.history/behind-schema");
-        let snapshot = advanced.snapshot(&new).unwrap();
-        assert_eq!(AdmittedSchemas::restore(&snapshot, &new).unwrap(), advanced);
-        assert_eq!(AdmittedSchemas::restore(&snapshot, &old).unwrap_err().code.name, "rtdb.history/behind-schema");
+        let previous = empty.apply(empty.admissions(&old).unwrap().unwrap(), &old).unwrap();
+        assert_eq!(previous.admissions(&new).unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
+        let snapshot = previous.snapshot(&old).unwrap();
+        assert_eq!(AdmittedSchemas::restore(&snapshot, &new).unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
     }
 
     #[test]
@@ -342,9 +307,9 @@ mod tests {
         let empty = AdmittedSchemas::default();
         let earlier = empty.apply(empty.admissions(&old).unwrap().unwrap(), &old).unwrap();
         assert!(!earlier.eligible(&new, [&old, &new]));
-        assert!(earlier.eligible(&new, [&new]));
+        assert!(!earlier.eligible(&new, [&new]));
         assert!(!earlier.eligible_advertised(&new, [&old.advertised(), &new.advertised()]));
-        assert!(earlier.eligible_advertised(&new, [&new.advertised()]));
+        assert!(!earlier.eligible_advertised(&new, [&new.advertised()]));
         let mut unrelated = SchemaInventory::default();
         unrelated.add::<Unrelated>().unwrap();
         let unknown = SchemaAdmitted::from_single(Unrelated::NAME, Unrelated::ID);
@@ -355,7 +320,7 @@ mod tests {
                 .unwrap_err().code.name,
             "rtdb.history/behind-schema",
         );
-        let advanced = earlier.apply(earlier.admissions(&new).unwrap().unwrap(), &new).unwrap();
+        let advanced = empty.apply(empty.admissions(&new).unwrap().unwrap(), &new).unwrap();
         assert!(advanced.eligible(&new, [&old, &new]));
         assert!(!advanced.eligible(&old, [&old]));
     }

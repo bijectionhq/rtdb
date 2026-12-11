@@ -16,12 +16,12 @@ use serde::{Deserialize, Serialize};
 use rtdb_value::{
     coord::{Cut, TimedCut, Version},
     error::{Anomaly, Result},
-    schema::{Ancestor, Schema, SchemaId},
+    schema::{Schema, SchemaId},
     timestamp::Timestamp,
 };
 use sha2::{Digest, Sha256};
 
-use crate::{proto, schemas::{TEXT_SAMPLE_PUBLISHED_ID, TEXT_SAMPLE_PUBLISHED_NAME, UNCORRECTED_TEXT_SAMPLE_PUBLISHED_ID}};
+use crate::{proto, schemas::{TEXT_SAMPLE_PUBLISHED_ID, TEXT_SAMPLE_PUBLISHED_NAME}};
 
 /// One owner's signed historical correction of a split place's published samples, as the anchor applies it (SHARD-v2 R57 §3.1,
 /// R51): the version of the erase that made it, the owner shard that authored it, and its subtractions by label, a negative
@@ -88,9 +88,6 @@ pub fn published_digest(history: &PlaceEpochs) -> Result<[u8; 32]> {
 impl Schema for TextSamplePublished {
     const NAME: &'static str = TEXT_SAMPLE_PUBLISHED_NAME;
     const ID: SchemaId = TEXT_SAMPLE_PUBLISHED_ID;
-    const ANCESTORS: &'static [Ancestor<Self>] = &[
-        Ancestor { id: UNCORRECTED_TEXT_SAMPLE_PUBLISHED_ID, decode_and_upgrade: Self::decode_uncorrected },
-    ];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::TextSamplePublished {
@@ -116,12 +113,6 @@ impl Schema for TextSamplePublished {
 
 impl TextSamplePublished {
     /// The layout before the signed corrections: a sample applied none.
-    fn decode_uncorrected(bytes: &[u8]) -> Result<Self> {
-        let frame = proto::TextSamplePublished::decode(bytes).map_err(|_| invalid())?;
-        if !frame.corrections.is_empty() { return Err(invalid()); }
-        Self::decode_frame(frame)
-    }
-
     fn decode_frame(frame: proto::TextSamplePublished) -> Result<Self> {
         let database: [u8; 16] = frame.database.and_then(|id| id.try_into().ok()).ok_or_else(invalid)?;
         let basis = Cut::new(database, frame.version.ok_or_else(invalid)?);
@@ -156,25 +147,16 @@ mod tests {
     use rtdb_value::{id::TableRef, schema::Framed};
 
     #[test]
-    fn a_pre_correction_sample_round_trips_without_accepting_corrections() {
+    fn a_text_sample_round_trips_with_and_without_corrections() {
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [2; 32], generation: 1 };
         let mut sample = TextSamplePublished {
             key, place: b"one".to_vec(),
             sample: TimedCut { basis: Cut::new([1; 16], 12), system_time: Timestamp(120) },
             floor: Version(2), sum: BTreeMap::new(), corrections: Vec::new(), published: [3; 32],
         };
-        let old_bytes = proto::TextSamplePublished {
-            key: codec().serialize(&sample.key).unwrap(), place: b"one".to_vec(), database: Some(vec![1; 16]),
-            version: Some(12), clock: Some(120), floor: Some(2), sum: codec().serialize(&sample.sum).unwrap(),
-            published: vec![3; 32], corrections: Vec::new(),
-        }.encode_to_vec();
-        let retained = |bytes| Framed::from_parts(TextSamplePublished::NAME.into(), UNCORRECTED_TEXT_SAMPLE_PUBLISHED_ID, bytes);
-        assert_ne!(TextSamplePublished::ID, UNCORRECTED_TEXT_SAMPLE_PUBLISHED_ID);
-        assert_eq!(sample.encode().unwrap(), old_bytes);
-        assert_eq!(retained(old_bytes).decode::<TextSamplePublished>().unwrap(), sample);
+        assert_eq!(Framed::encode(&sample).unwrap().into_untyped().decode::<TextSamplePublished>().unwrap(), sample);
 
         sample.corrections.push(HistoryCorrection { decision: 11, owner: 5, correction: BTreeMap::new() });
         assert_eq!(Framed::encode(&sample).unwrap().into_untyped().decode::<TextSamplePublished>().unwrap(), sample);
-        assert!(retained(sample.encode().unwrap()).decode::<TextSamplePublished>().is_err());
     }
 }

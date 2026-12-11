@@ -1,6 +1,6 @@
 -- allium: 3
--- Each persisted family writes its current schema and can declare readable ancestors with upgrade decoders.
--- Frame reading, restoration and candidate admission refuse identities outside the applicable reader's readable set.
+-- Each persisted family reads and writes its current schema identity.
+-- Frame reading, restoration and candidate admission refuse any other identity.
 -- Named-pin ancestry admits the pre-cursor descriptor and refuses cursor data at that identity.
 -- A text sample with no corrections retains its original payload bytes.
 -- The pre-correction sample identity refuses correction data.
@@ -425,7 +425,6 @@ rule RecordInPlaceRestore {
 }
 
 -- The owner head folds each signed RowAddresses section at its own commit.
--- The routing-only ancestor refuses writer receipts and local slots and authenticates no event positions.
 -- A single-owner commit records the table and opaque writer receipt of each addressable event without an ownership cell.
 -- R74 attaches point routes to existing typed put and delete receipts.
 -- A keyed route carries the lineage-keyed logical place, row-id hash and storage IID, with no row key, label or image.
@@ -458,8 +457,6 @@ rule TransactionEntryLeadsWithItsMetadata {
     -- A replay takes the metadata back from the sections, stages the record under the carried floor, and refuses the entry when its staging builds other sections.
     -- A cross-shard share carries its transaction's whole record, its metadata included.
     -- A record is the tx outcome/retry family's protobuf message, owned by the tx subsystem, with no version byte: the batch section embeds it and its schema identity is derived over the record's descriptor, so a change to the record is a new schema the leader admits before it writes one.
-    -- Reserving the retired foreign-source metadata and request fields changes the descriptor identity while the source-free batch written before those reservations remains readable.
-    -- Adding the arm observation mutation keeps both preceding source-free batch schemas readable.
     -- A record carries its canonical request, which binds its receipt's key and admission time, and no adapter evidence of its own: an adapter submission's evidence is restored from the submit frame the record carries.
     -- A canonical request is the same family's request message, its key the first field, with one encoding: its required features ascending and distinct and a row's cells in name order, and bytes that do not re-encode to themselves are refused.
     -- An anchored request's canonical bytes are the anchor tag and its place ahead of that message; the tag's first byte is one no protobuf key takes, so no home request's bytes begin with it.

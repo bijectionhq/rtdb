@@ -14,7 +14,7 @@ pub use text_writes::{SqlTextWriteEdit, SqlTextWriteProjections, TextEvidenceSha
 use std::collections::BTreeSet;
 
 use prost::Message;
-use rtdb_value::schema::{Ancestor, Schema, SchemaId};
+use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_value::{
     coord::{DatabaseId, Version},
     error::{Anomaly, Result},
@@ -44,9 +44,6 @@ pub struct HistoryPin {
 impl Schema for HistoryPin {
     const NAME: &'static str = HISTORY_PIN_NAME;
     const ID: SchemaId = HISTORY_PIN_ID;
-    const ANCESTORS: &'static [Ancestor<Self>] = &[Ancestor {
-        id: crate::schemas::NAMED_HISTORY_PIN_ID, decode_and_upgrade: Self::decode_named,
-    }];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::HistoryPin {
@@ -61,16 +58,6 @@ impl Schema for HistoryPin {
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         proto::HistoryPin::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl HistoryPin {
-    fn decode_named(bytes: &[u8]) -> Result<Self> {
-        let pin = Self::try_decode(bytes)?;
-        if pin.cursor_started.is_some() {
-            return Err(invalid("The named pin schema cannot encode a cursor enrollment"));
-        }
-        Ok(pin)
     }
 }
 
@@ -101,9 +88,6 @@ pub struct HistoryPinReleased {
 impl Schema for HistoryPinReleased {
     const NAME: &'static str = HISTORY_PIN_RELEASED_NAME;
     const ID: SchemaId = HISTORY_PIN_RELEASED_ID;
-    const ANCESTORS: &'static [Ancestor<Self>] = &[Ancestor {
-        id: crate::schemas::NAMED_HISTORY_PIN_RELEASED_ID, decode_and_upgrade: Self::try_decode,
-    }];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::HistoryPinReleased { name: Some(self.name.clone()) }.encode_to_vec())
@@ -132,9 +116,6 @@ pub struct HistoryWindow {
 impl Schema for HistoryWindow {
     const NAME: &'static str = HISTORY_WINDOW_NAME;
     const ID: SchemaId = HISTORY_WINDOW_ID;
-    const ANCESTORS: &'static [Ancestor<Self>] = &[Ancestor {
-        id: crate::schemas::NAMED_HISTORY_WINDOW_ID, decode_and_upgrade: Self::try_decode,
-    }];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::HistoryWindow { micros: Some(self.micros) }.encode_to_vec())
@@ -166,9 +147,6 @@ pub struct HistoryFloorRaised {
 impl Schema for HistoryFloorRaised {
     const NAME: &'static str = HISTORY_FLOOR_RAISED_NAME;
     const ID: SchemaId = HISTORY_FLOOR_RAISED_ID;
-    const ANCESTORS: &'static [Ancestor<Self>] = &[Ancestor {
-        id: crate::schemas::NAMED_HISTORY_FLOOR_RAISED_ID, decode_and_upgrade: Self::try_decode,
-    }];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::HistoryFloorRaised { position: Some(self.position.0), time: Some(self.time) }.encode_to_vec())
@@ -550,27 +528,6 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn named_pin_frames_replay_under_the_pre_cursor_descriptor() -> Result<()> {
-        use crate::history::DbHead;
-        use rtdb_value::{schema::Framed, timestamp::Timestamp};
-
-        let pin = HistoryPin {
-            name: "nightly".into(), time: 10, expires: 100, after: Some(Version(2)),
-            original_at: None, cursor_started: None,
-        };
-        let prior = crate::schemas::NAMED_HISTORY_PIN_ID;
-        assert_ne!(prior, HistoryPin::ID);
-        let frame = Framed::from_parts(HistoryPin::NAME.into(), prior, pin.encode()?);
-        let head = DbHead::genesis([1; 16]);
-        assert_eq!(head.fold_control(&frame, 3)?.oldest_pin(), Some(Timestamp(10)));
-
-        let cursor = HistoryPin { cursor_started: Some(20), ..pin };
-        let invalid = Framed::from_parts(HistoryPin::NAME.into(), prior, cursor.encode()?);
-        assert!(invalid.decode::<HistoryPin>().is_err());
-        Ok(())
-    }
 
     #[test]
     fn retention_and_erasure_sections_round_trip_and_refuse_absent_fields() {

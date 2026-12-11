@@ -399,15 +399,6 @@ mod tests {
     }
 
     #[test]
-    fn a_legacy_routing_only_section_proves_no_position_and_names_its_commit_instead_of_inventing_one() {
-        let legacy = RowAddresses::new([4; 16], Version(20), vec![row(placed(1))]).unwrap();
-        let signed = RowAddresses::from_writer([4; 16], Version(21), vec![(row(placed(1)), [9; 32])]).unwrap();
-        let found = address_events([&legacy, &signed]);
-        assert_eq!(found.unpositioned, vec![Version(20)], "the legacy commit is named for the caller to serve from images or refuse");
-        assert_eq!(found.events.iter().map(|event| event.address.position).collect::<Vec<_>>(), vec![at(21, 9)]);
-    }
-
-    #[test]
     fn an_event_keeps_one_position_in_every_owners_copy_whatever_rows_the_copy_kept() {
         // The commit's rows 0 and 2 are shard 1's; row 1 is home's. Each owner's copy keeps its own rows with their original receipts.
         let whole = RowAddresses::from_writer([4; 16], Version(20),

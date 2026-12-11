@@ -18,7 +18,7 @@ use rtdb_history::{Register, Section};
 use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::Place, timestamp::Timestamp, unit_digest::UnitAnchorKey};
 use serde::{Deserialize, Serialize};
 
-use crate::{proto, schemas::{BEFORE_R97_SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME}};
+use crate::{proto, schemas::{SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME}};
 use super::unit_scope::{AnchorChange, CarriedScopes, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes};
 
 mod mark_fold;
@@ -1499,8 +1499,7 @@ impl Register<crate::history::IndexHead> for ShardPlacement {
     }
 
     fn snapshot(&self, _: &crate::history::IndexHead) -> Result<Section> {
-        let schema = if self.scopes.grants().is_empty() { BEFORE_R97_SHARD_PLACEMENT_SNAPSHOT_ID } else { Self::ID };
-        Ok(Framed::from_parts(Self::NAME.into(), schema, self.encode()?))
+        Ok(Framed::encode(self)?.into_untyped())
     }
 
     fn restore(snapshot: &Section, _: &crate::history::IndexHead) -> Result<Self> { snapshot.decode() }
@@ -1517,9 +1516,6 @@ impl Register<crate::history::IndexHead> for ShardPlacement {
 impl Schema for ShardPlacement {
     const NAME: &'static str = SHARD_PLACEMENT_SNAPSHOT_NAME;
     const ID: SchemaId = SHARD_PLACEMENT_SNAPSHOT_ID;
-    const ANCESTORS: &'static [rtdb_value::schema::Ancestor<Self>] = &[
-        rtdb_value::schema::Ancestor { id: BEFORE_R97_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode },
-    ];
 
     fn encode(&self) -> Result<Vec<u8>> {
         let stream = |(&shard, stream): (&u32, &OwnStream)| proto::OwnStreamEntry {

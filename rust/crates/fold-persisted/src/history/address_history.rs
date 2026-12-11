@@ -3,12 +3,12 @@ use std::{ops::{Bound, RangeInclusive}, sync::Arc};
 use prost::Message;
 use rtdb_index::change_positions::HashRangeIndex;
 use rtdb_value::{
-    cell::KeyHashRange, coord::{Cut, Version}, error::Result, id::{Iid, TableRef}, schema::{Ancestor, Schema, SchemaId},
+    cell::KeyHashRange, coord::{Cut, Version}, error::Result, id::{Iid, TableRef}, schema::{Schema, SchemaId},
 };
 
 use crate::{
     meta::Map, proto,
-    schemas::{BEFORE_KEYED_ROW_ADDRESS_HISTORY_ID, POSITIONED_ROW_ADDRESS_HISTORY_ID, ROW_ADDRESS_HISTORY_ID, ROW_ADDRESS_HISTORY_NAME},
+    schemas::{ROW_ADDRESS_HISTORY_ID, ROW_ADDRESS_HISTORY_NAME},
     sections::{KeyedRowAddress, RowAddresses},
 };
 
@@ -26,16 +26,13 @@ impl RowAddressHistory {
     pub(crate) fn is_empty(&self) -> bool { self.commits.is_empty() }
 
     pub(crate) fn record(&mut self, addresses: RowAddresses) {
-        // A routing-only ancestor does not authenticate any event positions.
-        if addresses.positioned_rows().is_some() || addresses.local_slots().is_some() {
-            let version = addresses.version();
-            self.remove(version);
-            for (table, row) in addresses.keyed_rows() {
-                self.keyed.entry(table.clone()).or_default().entry(row.place_digest).or_default()
-                    .insert(row.row_hash, (version, row.writer_receipt));
-            }
-            self.commits.insert(version, Arc::new(addresses));
+        let version = addresses.version();
+        self.remove(version);
+        for (table, row) in addresses.keyed_rows() {
+            self.keyed.entry(table.clone()).or_default().entry(row.place_digest).or_default()
+                .insert(row.row_hash, (version, row.writer_receipt));
         }
+        self.commits.insert(version, Arc::new(addresses));
     }
 
     pub(crate) fn range(&self, versions: RangeInclusive<Version>) -> impl Iterator<Item = &RowAddresses> {
@@ -86,12 +83,12 @@ impl RowAddressHistory {
         }
         Ok(())
     }
-    fn decode(bytes: &[u8], admits_slots: bool, admits_keyed: bool) -> Result<Self> {
+    fn decode(bytes: &[u8]) -> Result<Self> {
         let frame = proto::RowAddressHistory::decode(bytes).map_err(|_| super::invalid("Invalid row address checkpoint"))?;
         let mut history = Self::default();
         let mut previous = Version(0);
         for commit in frame.commits {
-            let addresses = RowAddresses::from_proto(commit, admits_slots, admits_keyed)?;
+            let addresses = RowAddresses::from_proto(commit)?;
             let version = addresses.version();
             if version <= previous {
                 return Err(super::invalid("The row address checkpoint is out of version order"));
@@ -106,10 +103,6 @@ impl RowAddressHistory {
 impl Schema for RowAddressHistory {
     const NAME: &'static str = ROW_ADDRESS_HISTORY_NAME;
     const ID: SchemaId = ROW_ADDRESS_HISTORY_ID;
-    const ANCESTORS: &'static [Ancestor<Self>] = &[
-        Ancestor { id: BEFORE_KEYED_ROW_ADDRESS_HISTORY_ID, decode_and_upgrade: |bytes| Self::decode(bytes, true, false) },
-        Ancestor { id: POSITIONED_ROW_ADDRESS_HISTORY_ID, decode_and_upgrade: |bytes| Self::decode(bytes, false, false) },
-    ];
 
     fn encode(&self) -> Result<Vec<u8>> {
         let commits = self.commits.values().map(|record| record.to_proto()).collect::<Result<_>>()?;
@@ -117,7 +110,7 @@ impl Schema for RowAddressHistory {
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        Self::decode(bytes, true, true)
+        Self::decode(bytes)
     }
 }
 

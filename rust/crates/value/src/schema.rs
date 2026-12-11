@@ -7,22 +7,15 @@ use crate::error::{Anomaly, Result};
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct SchemaId(pub [u8; 32]);
 
-/// A former signed identity and the owner's decoder into the current value.
-pub struct Ancestor<T> {
-    pub id: SchemaId,
-    pub decode_and_upgrade: fn(&[u8]) -> Result<T>,
-}
-
 pub trait Schema: Sized + 'static {
     const NAME: &'static str;
     const ID: SchemaId;
-    const ANCESTORS: &'static [Ancestor<Self>] = &[];
 
     fn encode(&self) -> Result<Vec<u8>>;
     fn try_decode(bytes: &[u8]) -> Result<Self>;
 
     fn reads(id: SchemaId) -> bool {
-        id == Self::ID || Self::ANCESTORS.iter().any(|ancestor| ancestor.id == id)
+        id == Self::ID
     }
 }
 
@@ -64,13 +57,10 @@ impl Framed {
                 "Expected section family {}, received {}", T::NAME, self.family,
             )));
         }
-        if self.schema == T::ID {
-            return T::try_decode(&self.bytes);
+        if self.schema != T::ID {
+            return Err(behind_schema(&self.family, self.schema));
         }
-        match T::ANCESTORS.iter().find(|ancestor| ancestor.id == self.schema) {
-            Some(ancestor) => (ancestor.decode_and_upgrade)(&self.bytes),
-            None => Err(behind_schema(&self.family, self.schema)),
-        }
+        T::try_decode(&self.bytes)
     }
 }
 
@@ -91,14 +81,6 @@ mod tests {
     impl Schema for Counter {
         const NAME: &'static str = "rtdb.test.Counter";
         const ID: SchemaId = SchemaId([0x4d; 32]);
-        const ANCESTORS: &'static [Ancestor<Self>] = &[
-            Ancestor { id: SchemaId([2; 32]), decode_and_upgrade: |bytes| {
-                let [value] = bytes else {
-                    return Err(Anomaly::from_code(crate::errors::WRONG_FAMILY, "Expected one counter byte"));
-                };
-                Ok(Self(u32::from(*value)))
-            } },
-        ];
 
         fn encode(&self) -> Result<Vec<u8>> {
             Ok(self.0.to_le_bytes().to_vec())
@@ -125,13 +107,5 @@ mod tests {
     fn matching_payload_with_an_unknown_schema_identity_is_refused() {
         let frame = Framed::from_parts(Counter::NAME.into(), SchemaId([1; 32]), 3_u32.to_le_bytes().to_vec());
         assert_eq!(frame.decode::<Counter>().unwrap_err().code, crate::errors::BEHIND_SCHEMA);
-    }
-
-    #[test]
-    fn the_retained_identity_selects_its_own_decoder() {
-        let frame = Framed::from_parts(Counter::NAME.into(), SchemaId([2; 32]), vec![7]);
-        assert_eq!(frame.decode::<Counter>().unwrap(), Counter(7));
-        let frame = Framed::from_parts("other".into(), SchemaId([2; 32]), vec![7]);
-        assert_eq!(frame.decode::<Counter>().unwrap_err().code, crate::errors::WRONG_FAMILY);
     }
 }
