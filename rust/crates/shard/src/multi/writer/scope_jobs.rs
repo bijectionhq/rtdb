@@ -122,6 +122,30 @@ impl ShardWriter {
         Ok(())
     }
 
+    /// Rebuilds the scope dues from an owner's folded state before it serves or acknowledges an adoption.
+    pub(crate) async fn arm_folded_scope_jobs(&self) -> Result<()> {
+        self.arm_folded_freeze_clears().await?;
+        let Some(dues) = &self.scope_dues else { return Ok(()) };
+        let placement = self.head().meta.shard_placement();
+        if !placement.registers_units() {
+            return Ok(());
+        }
+        let scopes = placement.unit_scopes();
+        let tombstones = scopes.tombstones();
+        let still_rooted: BTreeSet<_> = self.head().catalog().anchor_table().compactable(&tombstones).collect();
+        let owed: BTreeSet<_> = scopes.anchors().iter()
+            .filter(|(unit, anchor)| placement.owner(unit.cell()).shard == self.shard
+                && (!anchor.compacted || still_rooted.contains(unit)))
+            .filter_map(|(_, anchor)| anchor.closed)
+            .collect();
+        for erase in owed {
+            if let Some((issuer, due)) = self.scope_due(OwedScope::Compaction, self.shard, erase) {
+                dues.reporter.arm_scope_job(issuer, due, 0).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// At adoption and seat open, re-arm the clear for the earliest freeze on an anchor this shard now owns.
     /// The job handles all its due anchors and keeps an appointment for those that still stand.
     pub(crate) async fn arm_folded_freeze_clears(&self) -> Result<()> {

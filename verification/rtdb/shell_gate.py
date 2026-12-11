@@ -501,26 +501,26 @@ class ShellTests(unittest.TestCase):
     def test_r87_step1a_freeze_clear_handoff_and_reopen(self):
         for shell, law, original, mutant in (
             ('carried-freeze-cleared', 'E.9 carries arm a freeze clear before the receiver submits Adopted',
-             'self.require_placed()?;\n        self.arm_folded_freeze_clears().await?;\n        let floor = (self.clock)();',
+             'self.require_placed()?;\n        self.arm_folded_scope_jobs().await?;\n        let floor = (self.clock)();',
              'self.require_placed()?;\n        let floor = (self.clock)();'),
             ('carried-freeze-cleared', 'E.9 a loss merge arms carried clears before Home appends Adopted',
-             'self.arm_folded_freeze_clears().await?;\n        let bound = home.adopt_lost_merge', 'let bound = home.adopt_lost_merge'),
+             'self.arm_folded_scope_jobs().await?;\n        let bound = home.adopt_lost_merge', 'let bound = home.adopt_lost_merge'),
             ('carried-freeze-cleared', 'E.9 the current owner arms its earliest folded freeze',
              'self.arm_scope_job(OwedScope::FreezeClear, self.shard, at).await?;',
              'self.arm_scope_job(OwedScope::FreezeClear, ShardId::HOME, at).await?;'),
             ('freeze-clear-armed-at-seat-open', 'E.9 F2 an open remote seat rearms after replay and catch-up',
-             'writer.catch_up().await?;\n    writer.arm_folded_freeze_clears().await?;', 'writer.catch_up().await?;'),
+             'writer.catch_up().await?;\n    writer.arm_folded_scope_jobs().await?;', 'writer.catch_up().await?;'),
             ('freeze-clear-armed-at-seat-open', 'E.9 F2 a remote seat has its issuer due reporter before adoption',
              'ShardWriter::new(parts)?.with_scope_dues(factory.scope_dues.clone())', 'ShardWriter::new(parts)?'),
             ('freeze-clear-armed-at-seat-open', 'E.9 F2 an open local owner rearms after replay',
-             'home.resumed_own(shard, writer.stream_through());\n            writer.arm_folded_freeze_clears().await?;',
+             'home.resumed_own(shard, writer.stream_through());\n            writer.arm_folded_scope_jobs().await?;',
              'home.resumed_own(shard, writer.stream_through());'),
             ('freeze-clear-armed-at-seat-open', 'E.9 F2 an open Home rearms from its folded head',
-             'home_writer.arm_folded_freeze_clears().await?;', ''),
+             'home_writer.arm_folded_scope_jobs().await?;', ''),
             ('freeze-clear-armed-at-seat-open', 'E.9 F2 a failed-over local owner rearms before it runs',
-             'successor.arm_folded_freeze_clears().await?;', ''),
+             'successor.arm_folded_scope_jobs().await?;', ''),
             ('freeze-clear-armed-at-seat-open', 'E.9 F2 both loss successor paths rearm when rebased',
-             'writer.rebase(successor.with_meta(Arc::new(fences)))?;\n        writer.arm_folded_freeze_clears().await?;\n        self.home.raise_time',
+             'writer.rebase(successor.with_meta(Arc::new(fences)))?;\n        writer.arm_folded_scope_jobs().await?;\n        self.home.raise_time',
              'writer.rebase(successor.with_meta(Arc::new(fences)))?;\n        self.home.raise_time'),
             ('merged-back-erase-scoped', 'E.9 a placed erase stays scoped whether the owner has peers',
              'if !self.head().meta.shard_placement().scopes_erasure() {',
@@ -8755,8 +8755,8 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             (carry, "    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, place: Version, places: &[PlaceRange]) -> Result<()> {\n        self.require_placed()?;\n",
              "    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, place: Version, places: &[PlaceRange]) -> Result<()> {\n"),
-            (adopted, "            return Ok(None);\n        }\n        self.require_placed()?;\n        self.arm_folded_freeze_clears().await?;\n        let floor = (self.clock)();",
-             "            return Ok(None);\n        }\n        self.arm_folded_freeze_clears().await?;\n        let floor = (self.clock)();"),
+            (adopted, "            return Ok(None);\n        }\n        self.require_placed()?;\n        self.arm_folded_scope_jobs().await?;\n        let floor = (self.clock)();",
+             "            return Ok(None);\n        }\n        self.arm_folded_scope_jobs().await?;\n        let floor = (self.clock)();"),
             (readmit, "let Some(&at) = self.owed_compositions.get(&place.0) else { return Ok(()) };",
              "let at = self.owed_compositions.get(&place.0).copied().unwrap_or(place);"),
             (guard, body, "if true {"),
@@ -12795,11 +12795,11 @@ class ShellTests(unittest.TestCase):
             ("a tail holding a transaction at or below the head is refused before anything is applied",
              "frame.version <= applied && holds_transaction(&frame.sections)", "false"),
             ("Adopted is appended once per Place",
-             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        self.require_placed()?;\n        self.arm_folded_freeze_clears().await?;\n        let floor",
-             "        self.arm_folded_freeze_clears().await?;\n        let floor"),
+             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        self.require_placed()?;\n        self.arm_folded_scope_jobs().await?;\n        let floor",
+             "        self.arm_folded_scope_jobs().await?;\n        let floor"),
             ("Adopted is appended once per Place",
-             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        self.require_placed()?;\n        self.arm_folded_freeze_clears().await?;\n        let floor",
-             "        self.require_placed()?;\n        self.arm_folded_freeze_clears().await?;\n        let floor"),
+             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        self.require_placed()?;\n        self.arm_folded_scope_jobs().await?;\n        let floor",
+             "        self.require_placed()?;\n        self.arm_folded_scope_jobs().await?;\n        let floor"),
             ("a shard ends only once it owns no place", " || !giver.places().is_empty()", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -25093,6 +25093,21 @@ class ShellTests(unittest.TestCase):
             ("X.11 Held folds no placement change",
              "ShardRecord::Held { .. } | ShardRecord::Copy",
              ("ShardRecord::Copy",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_scope_reseat_compactions_follow_folded_owner_work(self):
+        shell = "scope-due-reseat"
+        for law, original, mutants in (
+            ("SJ2 the receiver arms its folded scope jobs before Adopted",
+             "self.arm_folded_scope_jobs().await?;\n        let floor = (self.clock)();",
+             ("let floor = (self.clock)();",)),
+            ("SJ2 scope arming includes owed compactions only at the current owner",
+             "placement.owner(unit.cell()).shard == self.shard\n                && (!anchor.compacted || still_rooted.contains(unit))",
+             ("!anchor.compacted || still_rooted.contains(unit)", "placement.owner(unit.cell()).shard == self.shard && !anchor.compacted")),
+            ("SJ2 seat recovery advances the due of each closed erase before serving",
+             "dues.reporter.arm_scope_job(issuer, due, 0).await?;",
+             ("dues.reporter.arm_scope_job(issuer, due, i64::MAX).await?;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

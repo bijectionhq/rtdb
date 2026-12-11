@@ -850,7 +850,7 @@ pub async fn start_seated(
     let above: Vec<CommittedFrame> = frames.iter().filter(|frame| frame.version > frontier).cloned().collect();
     writer.replay_stream(&above, globals, globals_through).await?;
     writer.catch_up().await?;
-    writer.arm_folded_freeze_clears().await?;
+    writer.arm_folded_scope_jobs().await?;
     // A base no root of the shard's own lists yet (an `Adopted` a start found, whose root never reached home) is published
     // now, so the files it references are reachable through the shard's root before the giver can be disposed of.
     if writer.take_unrooted_base() {

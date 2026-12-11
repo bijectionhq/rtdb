@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
-        "E.9 carries arm a freeze clear before the receiver submits Adopted": "self\\.require_placed\\(\\)\\?;\\s*self\\.arm_folded_freeze_clears\\(\\)\\.await\\?;[\\s\\S]*?let record = Record::Shard\\(ShardRecord::Adopted \\{ place: place\\.0, from, root, tail \\}\\);"
+        "E.9 carries arm a freeze clear before the receiver submits Adopted": "self\\.require_placed\\(\\)\\?;\\s*self\\.arm_folded_scope_jobs\\(\\)\\.await\\?;[\\s\\S]*?let record = Record::Shard\\(ShardRecord::Adopted \\{ place: place\\.0, from, root, tail \\}\\);"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
-        "E.9 a loss merge arms carried clears before Home appends Adopted": "self\\.arm_folded_freeze_clears\\(\\)\\.await\\?;\\s*let bound = home\\.adopt_lost_merge\\("
+        "E.9 a loss merge arms carried clears before Home appends Adopted": "self\\.arm_folded_scope_jobs\\(\\)\\.await\\?;\\s*let bound = home\\.adopt_lost_merge\\("
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
-        "E.9 the current owner arms its earliest folded freeze": "fn arm_folded_freeze_clears\\(&self\\) -> Result<\\(\\)> \\{\\s*if self\\.scope_dues\\.is_some\\(\\) && let Some\\(at\\) = self\\.next_freeze_clear\\(\\) \\{\\s*self\\.arm_scope_job\\(OwedScope::FreezeClear, self\\.shard, at\\)\\.await\\?;"
+        "E.9 the current owner arms its earliest folded freeze": "fn arm_folded_scope_jobs\\(&self\\) -> Result<\\(\\)> \\{\\s*self\\.arm_folded_freeze_clears\\(\\)\\.await\\?;[\\s\\S]*?fn arm_folded_freeze_clears\\(&self\\) -> Result<\\(\\)> \\{\\s*if self\\.scope_dues\\.is_some\\(\\) && let Some\\(at\\) = self\\.next_freeze_clear\\(\\) \\{\\s*self\\.arm_scope_job\\(OwedScope::FreezeClear, self\\.shard, at\\)\\.await\\?;"
       }
     }
   ]

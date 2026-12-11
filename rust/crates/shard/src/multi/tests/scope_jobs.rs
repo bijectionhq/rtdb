@@ -332,22 +332,35 @@ async fn a_receiver_arms_and_clears_a_carried_freeze_before_it_can_adopt() {
 }
 
 #[tokio::test]
-async fn a_seat_rearms_only_its_folded_open_freezes() {
+async fn a_seat_rearms_only_its_own_freezes_and_closed_anchors() {
     let (_database, mut home, mut two) = defined().await;
     register_units(&mut home, &mut two).await;
     let local = key(&unit_anchored_at(&home, ShardId::HOME));
     let remote = key(&unit_anchored_at(&home, ShardId(2)));
+    let placement = home.head().meta.shard_placement().clone();
+    let base = unit_anchored_at(&home, ShardId::HOME);
+    let units: Vec<_> = (0_u32..).map(|number| key(&[base.as_slice(), &number.to_be_bytes()].concat()))
+        .filter(|unit| *unit != local && placement.owner(unit.cell()).shard == ShardId::HOME)
+        .take(3).collect();
+    let [closed, stale_root, clean_root] = units.as_slice() else { unreachable!() };
     let time = home.head().cut().system_time.0;
     inject(&mut home, &local, AnchorChange::Erasing { plan: [7; 32], since_micros: time, attempt: AnchorAttempt::Unqualified });
-    inject(&mut home, &remote, AnchorChange::Erasing { plan: [8; 32], since_micros: time - 6_000_000, attempt: AnchorAttempt::Unqualified });
+    for (unit, at) in [(closed, 8), (stale_root, 9), (clean_root, 10), (&remote, 11)] {
+        inject(&mut home, unit, AnchorChange::Close { plan: [8; 32], at, attempt: AnchorAttempt::Unqualified });
+    }
+    inject(&mut home, clean_root, AnchorChange::Compact);
     rooted(&mut home);
+    inject(&mut home, stale_root, AnchorChange::Compact);
     let reporter = Arc::new(Armed::default());
     let issuer = uuid::Uuid::from_u128(0xd0);
     let home = home.with_scope_dues(Some(ScopeDues::new(reporter.clone(), issuer)));
-    home.arm_folded_freeze_clears().await.unwrap();
-    let jobs = reporter.jobs();
-    let [(armed_issuer, due, at)] = jobs.as_slice() else { panic!("one clear due: {jobs:?}") };
-    assert_eq!((*armed_issuer, due.shard(), due.job, *at), (issuer, Some(ShardId::HOME), OwedScope::FreezeClear, time + 5_000_000));
+    home.arm_folded_scope_jobs().await.unwrap();
+    let jobs: Vec<_> = reporter.jobs().into_iter().map(|(issuer, due, at)| (issuer, due.shard(), due.job, due.erase, at)).collect();
+    assert_eq!(jobs, [
+        (issuer, Some(ShardId::HOME), OwedScope::FreezeClear, 0, time + 5_000_000),
+        (issuer, Some(ShardId::HOME), OwedScope::Compaction, 8, 0),
+        (issuer, Some(ShardId::HOME), OwedScope::Compaction, 9, 0),
+    ]);
 }
 
 fn jobs_over(purges: Arc<Purges>) -> ScopeJobs { ScopeJobs { receipts: purges } }

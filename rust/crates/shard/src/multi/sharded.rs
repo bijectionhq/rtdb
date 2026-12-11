@@ -1232,7 +1232,7 @@ impl Sharded {
         }
         self.own_ports.insert(shard, port);
         if let Some(successor) = self.writers.get(&shard) {
-            successor.arm_folded_freeze_clears().await?;
+            successor.arm_folded_scope_jobs().await?;
         }
         Ok(failed_over)
     }
@@ -1788,7 +1788,7 @@ impl ShardedCore for WriterCore {
         // them into its own before it serves, so no block stays listed for a shard that does not exist here.
         if let Some(home_writer) = sharded.writers.get_mut(&ShardId::HOME) {
             home_writer.fold_absent_owners().await?;
-            home_writer.arm_folded_freeze_clears().await?;
+            home_writer.arm_folded_scope_jobs().await?;
         }
         // SHARD-v2 §4 X9, §7: home's writer drives the failover of a seat that stays silent or unregistered. Only above one
         // shard, which is the only place a runtime exists, and only where a node is named and the pool's live nodes are known
@@ -1850,7 +1850,7 @@ impl ShardedCore for WriterCore {
             home.raise_time(writer.head().cut().system_time);
             home.raise_commit_ts(writer.head().meta.census_fold().moment_time());
             home.resumed_own(shard, writer.stream_through());
-            writer.arm_folded_freeze_clears().await?;
+            writer.arm_folded_scope_jobs().await?;
             // A root above the shard's `Stream` covers frames of its own log, through a position of that log; one at or below
             // it names a position of home's log, which the own log's account does not count.
             if let Some(root) = listed.as_ref().filter(|root| root.frontier > since) {

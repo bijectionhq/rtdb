@@ -3935,3 +3935,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve the optional fixed-width keyed digest remainder for every retained event through event materialization, erasure masking, flush and compaction.
 - maps-to: NOTE-rev3 §R4.2 and SL3, SHARD-v2 K11.
 - mutation-controls: omit the digest from an owned event, the live block schema or the compaction schema.
+
+## R87 C.3 owner-side scope due recovery (SJ2)
+
+- status: todo
+- files: `rust/crates/shard/src/multi/writer/{scope_jobs.rs,adoption.rs}`, `rust/crates/shard/src/multi/{sharded.rs,sharded/loss.rs,remote/seated.rs}`, `verification/tla/ScopeDueReseat.tla`.
+- obligation: An owner opens or acknowledges adoption only after advancing any compaction due derived from an owned closed anchor or an older rooted row. A covering tombstone with no rooted debt requires no recovered compaction invitation.
+- maps-to: R87 C.3 SJ2; `scope-due-reseat`, `spec/shard.allium`.
+- mutation-controls: arm only the giver, acknowledge before arming, or omit rooted debt after a compaction.
+- shell classifications: MOVED — `carried-freeze-cleared`, `freeze-clear-armed-at-seat-open` and `split-handoff` bind the combined pre-serve and pre-adoption arming call and retain its original freeze clear. LOST — none.

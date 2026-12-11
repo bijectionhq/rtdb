@@ -1171,3 +1171,8 @@ entity CertifiedOwnerPage {
 -- Custody tenancy §R4.2 (SL3): writing or rebuilding a checked event page preserves the keyed digest remainder for every event.
 -- A checked page refuses ordinary events and carries no raw entity keys.
 -- An event changed to a delete, erase or redaction keeps its digest remainder through block flush and compaction.
+
+-- R87 C.3 SJ2. Owners resume the dues for their folded erasing and closed anchors before opening the seat or acknowledging adoption.
+-- An uncompacted owned anchor still needs a compaction due even if its receipt is pending.
+-- A compacted owned anchor still needs a due on reopen when the starting root holds its older row.
+-- Recovery only arms a due. The passive fire's root and purge premises decide whether it settles.

@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/ScopeDueReseat.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-scope-due-reseat",
+      "config": "verification/tla/ScopeDueReseat.cfg"
+    },
+    {
+      "name": "tlc-scope-due-reseat-giveronly",
+      "config": "verification/tla/ScopeDueReseatGiverOnly.cfg",
+      "violation": "ServedDebtIsArmed"
+    },
+    {
+      "name": "tlc-scope-due-reseat-afterserving",
+      "config": "verification/tla/ScopeDueReseatAfterServing.cfg",
+      "violation": "ServedDebtIsArmed"
+    },
+    {
+      "name": "tlc-scope-due-reseat-ignorerootdebt",
+      "config": "verification/tla/ScopeDueReseatIgnoreRootDebt.cfg",
+      "violation": "ServedDebtIsArmed"
+    }
+  ]
+}

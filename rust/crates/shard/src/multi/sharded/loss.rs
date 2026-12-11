@@ -376,7 +376,7 @@ impl Sharded {
         let successor = writer.head().clone();
         let fences = succession_fences(&successor.meta, &home_head.meta)?;
         writer.rebase(successor.with_meta(Arc::new(fences)))?;
-        writer.arm_folded_freeze_clears().await?;
+        writer.arm_folded_scope_jobs().await?;
         self.home.raise_time(writer.head().cut().system_time);
         self.home.raise_commit_ts(writer.head().meta.census_fold().moment_time());
         self.home.resumed_own(shard, writer.stream_through());
@@ -425,7 +425,7 @@ impl Sharded {
         let successor = writer.head().clone();
         let fences = succession_fences(&successor.meta, &home_head.meta)?;
         writer.rebase(successor.with_meta(Arc::new(fences)))?;
-        writer.arm_folded_freeze_clears().await?;
+        writer.arm_folded_scope_jobs().await?;
         self.home.raise_time(writer.head().cut().system_time);
         self.home.raise_commit_ts(writer.head().meta.census_fold().moment_time());
         self.home.resumed_own(shard, writer.stream_through());

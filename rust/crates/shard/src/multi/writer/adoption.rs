@@ -274,7 +274,7 @@ impl ShardWriter {
     pub(crate) async fn append_lost_merge_adopted(
         &mut self, home: &Arc<crate::Home>, place: Version, from: ShardId, merge: &MergeRoot<'_>, copied: Vec<Vec<u8>>,
     ) -> Result<Bound> {
-        self.arm_folded_freeze_clears().await?;
+        self.arm_folded_scope_jobs().await?;
         let bound = home.adopt_lost_merge(from, place, merge.root.root.digest, copied).await?;
         self.note_frame(bound.through, bound.lsn);
         self.adopted.insert(place.0);
@@ -291,7 +291,7 @@ impl ShardWriter {
             return Ok(None);
         }
         self.require_placed()?;
-        self.arm_folded_freeze_clears().await?;
+        self.arm_folded_scope_jobs().await?;
         let floor = (self.clock)();
         let ask = GrantAsk {
             vector_seen: 0,
