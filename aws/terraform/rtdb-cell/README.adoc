@@ -1,6 +1,6 @@
 = RTDB cell
 
-This AWS module is one RTDB cell's shared root (round 28 G2).
+This module provides the shared infrastructure of one RTDB cell in the link:../README.adoc[AWS deployment].
 One module instance is one cell.
 It holds what every pool of the cell shares: the identity, the registers, the storage domain, the keepers and the edge.
 Each pool is its own root, link:../rtdb-pool/README.adoc[`rtdb-pool`], which Control applies over this root's `pool_contract` output (`Root::StorePool` on the provider-step chain).

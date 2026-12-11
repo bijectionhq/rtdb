@@ -1,11 +1,13 @@
-# XTDB AWS Terraform Sample
+= RTDB deployment on AWS
 
-Contained within this directory are sample terraform files for deploying XTDB to AWS. 
-The samples are designed to be as simple as possible, and are intended to be used as a starting point for your own deployments.
+Compose the released modules in your Terraform roots.
+Apply one link:rtdb-cell/README.adoc[`rtdb-cell`] root for the shared cell infrastructure.
+Apply one link:rtdb-pool/README.adoc[`rtdb-pool`] root for each pool and pass the cell root's `pool_contract` to its `cell` input.
 
-## Pulling the files locally
+Pin both module sources to the revision in the link:../../rust/release/README.adoc#_release_manifest[RTDB release manifest].
+Use the node image digest, issuer package, and keeper image digest from that manifest.
+Supply the AWS providers and network inputs described in the module guides.
 
-We can fetch the contents of this folder using the terraform CLI:
-```
-terraform init -from-module github.com/xtdb/xtdb.git//aws/terraform
-```  
+These modules provision the AWS deployment with S3 object storage.
+An operator who supplies the cell infrastructure separately can select Azure Blob Storage or Google Cloud Storage for domain objects through `deployment.cloud.objects` in the link:../../rust/crates/deploy/src/deployment.rs[deployment configuration].
+These object providers still use S3 registers and key buckets, AWS KMS, and CloudWatch for the rest of the cloud deployment contract.
