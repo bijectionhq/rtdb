@@ -239,7 +239,7 @@ mod tests {
 
         let event = |time, operation| StoredEvent {
             iid: Iid([1; 16]), system_from: Timestamp(time), operation, valid_time: Interval::ALL,
-            position: None, commit_position: 0, origin: None, recency: None, entity_key: None,
+            position: None, commit_position: 0, origin: None, recency: None, key_check: None, entity_key: None,
         };
         let put = |units: &[&[u8]]| StoredOperation::Put(StructFields::from([
             (UNITS.into(), Value::List(units.iter().map(|unit| Value::Binary(unit.to_vec())).collect::<Vec<_>>().into())),
@@ -272,7 +272,7 @@ mod tests {
         let attachments = Value::list(vec![Value::Binary(hold_unit(b"standing")), Value::Binary(next.to_unit())]);
         let rows = [StoredEvent {
             iid: Iid([1; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
-            position: None, commit_position: 0, origin: None, recency: None, entity_key: None,
+            position: None, commit_position: 0, origin: None, recency: None, key_check: None, entity_key: None,
             operation: StoredOperation::Put(StructFields::from([
                 (HELD_IMAGE.into(), image.clone()),
                 (HOLD_ID.into(), hold.clone()),

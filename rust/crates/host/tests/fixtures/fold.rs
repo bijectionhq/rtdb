@@ -109,7 +109,7 @@ impl FlushedDocs {
         let memory = MemoryBudget::new(1 << 22);
         let key = |tx: i64| TransactionKey { tx_id: TxId(tx), system_time: Timestamp(tx * 10) };
         let put = |tx: i64| {
-            let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_keys::memory::lineage_keys().table(&docs()).of(&EntityId::Integer(tx)),
+            let event = StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: rtdb_keys::memory::lineage_keys().table(&docs()).of(&EntityId::Integer(tx)),
                 system_from: Timestamp(tx * 10), valid_time: Interval::ALL,
                 operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(tx))])), recency: None };
             let batch = IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap();

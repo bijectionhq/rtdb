@@ -299,7 +299,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 let digest = hash.finalize();
                 let iid = Iid::from_slice(&digest[..16])?;
                 let operation = if revoke { StoredOperation::Delete } else { StoredOperation::Put(StructFields::from([("user".into(), Value::Utf8(user)), ("role".into(), Value::Utf8(role))])) };
-                return self.writes.buffer.append(TableRef::new("xt", "role_membership"), StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.writes.tx_key().system_time, valid_time: interval(self.writes.tx_key().system_time, Timestamp::MAX)?, operation, recency: None });
+                return self.writes.buffer.append(TableRef::new("xt", "role_membership"), StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid, system_from: self.writes.tx_key().system_time, valid_time: interval(self.writes.tx_key().system_time, Timestamp::MAX)?, operation, recency: None });
             }
         }
     }

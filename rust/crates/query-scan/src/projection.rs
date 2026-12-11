@@ -225,6 +225,7 @@ mod tests {
         let events: Vec<_> = (0..3).map(|number| StoredEvent { position: None,
             origin: None,
             commit_position: 0,
+            key_check: None,
             entity_key: None,
             iid: Iid([number as u8; 16]),
             system_from: Timestamp(10),
@@ -278,6 +279,7 @@ mod tests {
         let events = [record.clone(), Value::Null, list.clone()].into_iter().enumerate().map(|(row, value)| StoredEvent { position: None,
             origin: None,
             commit_position: 0,
+            key_check: None,
             entity_key: None,
             iid: Iid([row as u8; 16]), system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([("v".into(), value)])),
@@ -314,7 +316,7 @@ mod tests {
         let source = |id, value: Option<Value>| {
             let fields: StructFields<Value> = value.into_iter().map(|value| ("v".into(), value)).collect();
             let schema = fields.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect();
-            let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([id; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
+            let event = StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: Iid([id; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
                 operation: StoredOperation::Put(fields), recency: None };
             IndexBatch::copy_events_with_put_schema(&[event], &schema, &memory).unwrap()
         };

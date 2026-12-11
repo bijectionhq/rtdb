@@ -1321,7 +1321,7 @@ mod metadata_wave_tests {
     fn a_file_records_the_iid_prefixes_of_its_lowest_and_highest_rows_across_pages() {
         let page = |iids: &[[u8; 16]]| {
             let events: Vec<_> = iids.iter().map(|iid| StoredEvent {
-                position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid(*iid),
+                position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: Iid(*iid),
                 system_from: Timestamp(10), valid_time: Interval::ALL, operation: StoredOperation::Delete, recency: None,
             }).collect();
             crate::batch::build_event_batch(&events, None, None).unwrap()
@@ -1342,6 +1342,7 @@ mod metadata_wave_tests {
             position: transaction.map(|transaction| EventPosition { transaction: TxId(transaction), ordinal: 0 }),
             origin: None,
             commit_position: 0,
+            key_check: None,
             entity_key: None,
             iid: Iid([iid; 16]),
             system_from: Timestamp(10),
@@ -1439,7 +1440,7 @@ mod metadata_wave_tests {
                     let fields = row.iter().map(|(name, val)| (name.clone(), val.logical_type())).collect::<StructFields<_>>();
                     let events = [StoredEvent {
                         position: None,
-                        origin: None, commit_position: 0, entity_key: None, iid: Iid([index as u8; 16]),
+                        origin: None, commit_position: 0, key_check: None, entity_key: None, iid: Iid([index as u8; 16]),
                         system_from: Timestamp(10), valid_time: Interval::ALL,
                         operation: StoredOperation::Put(row), recency: recency.then_some(Timestamp(100)),
                     }];

@@ -423,7 +423,7 @@ mod tests {
         let targets = sql::targets(&declaration, 0).unwrap();
         let put = |id, region: &str, body: &str, valid_time| StoredEvent {
             position: Some(EventPosition { transaction: TxId(1), ordinal: u64::from(id) }),
-            origin: None, entity_key: None, iid: Iid([id; 16]), system_from: Timestamp(10),
+            origin: None, key_check: None, entity_key: None, iid: Iid([id; 16]), system_from: Timestamp(10),
             commit_position: 0, valid_time, recency: None,
             operation: StoredOperation::Put(StructFields::from([
                 ("_id".into(), Value::I64(i64::from(id))),

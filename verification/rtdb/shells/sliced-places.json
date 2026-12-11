@@ -107,6 +107,30 @@
         "SL1 the sliced row IID reuses the family prefix and member coordinate": "let\\ coordinate\\ =\\ member_coordinate\\(place\\)\\?;\\s+let\\ prefix\\ =\\ self\\.slice_place\\(group,\\ family_of\\(place\\)\\);[\\s\\S]*?bytes\\[4\\.\\.8\\]\\.copy_from_slice\\(\\&coordinate\\.to_be_bytes\\(\\)\\);",
         "SL3 the sliced row address keeps the keyed digest remainder": "let\\ iid\\ =\\ Iid::derived\\(\\&Iid\\(bytes\\),\\ \\&digest\\);\\s+let\\ key_check\\ =\\ digest\\[8\\.\\.\\]\\.try_into\\(\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/batch.rs"
+      ],
+      "require": {
+        "SL3 rebuilds every checked event with its original digest remainder": "let page = Arc::new\\(EventPage \\{ put, keys: self\\.keys\\(\\)\\.cloned\\(\\), key_checks: self\\.checks\\(\\)\\?\\.cloned\\(\\) \\}\\);[\\s\\S]*?key_check: self\\.key_check\\(row\\)\\?\\.copied\\(\\)[\\s\\S]*?checks\\.append_value\\(event\\.key_check\\(\\)\\.ok_or_else"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/live/state.rs"
+      ],
+      "require": {
+        "SL3 a flushed block declares its digest remainders": "let include_key_checks = self\\.relation\\.iter\\(\\)\\.any\\(\\|\\(_, batch\\)\\| batch\\.view\\(\\)\\.has_key_checks\\(\\)\\);[\\s\\S]*?if include_key_checks \\{ fields\\.push\\(Arc::new\\(rtdb_format::event::key_check_field\\(\\)\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/merge.rs"
+      ],
+      "require": {
+        "SL3 compaction declares digest remainders in its spill and final layout": "if self\\.include_key_checks \\{ fields\\.push\\(Arc::new\\(key_check_field\\(\\)\\)\\); \\}[\\s\\S]*?let include_key_checks = inputs\\.iter\\(\\)\\.any\\(\\|input\\| input\\.data\\.reader\\.schema\\(\\)\\.index_of\\(KEY_CHECK_FIELD\\)\\.is_ok\\(\\)\\);"
+      }
     }
   ]
 }

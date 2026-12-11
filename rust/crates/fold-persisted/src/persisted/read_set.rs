@@ -2266,7 +2266,7 @@ mod tests {
 
     fn put(iid: u8, system_from: i64, valid: (i64, i64), cells: StructFields<Value>) -> StoredEvent {
         StoredEvent {
-            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([iid; 16]),
+            position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: Iid([iid; 16]),
             system_from: Timestamp(system_from), valid_time: rtdb_value::time::Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(),
             operation: StoredOperation::Put(cells), recency: None,
         }

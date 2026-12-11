@@ -168,7 +168,7 @@ fn change_rows_close_the_previous_image_and_open_the_written_one() {
     let table = TableRef::new("public", "facts");
     let id = EntityId::Integer(2);
     let event = |valid: Interval, system_from: i64, title: &str| StoredEvent {
-        position: None, origin: None, entity_key: None, iid: Iid::default(), system_from: Timestamp(system_from),
+        position: None, origin: None, key_check: None, entity_key: None, iid: Iid::default(), system_from: Timestamp(system_from),
         commit_position: 0, valid_time: valid, recency: None,
         operation: StoredOperation::Put(StructFields::from([("title".into(), Value::Utf8(title.into()))])),
     };

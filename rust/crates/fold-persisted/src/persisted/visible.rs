@@ -100,7 +100,7 @@ mod tests {
 
     fn event(system_from: i64, valid: (i64, i64), operation: StoredOperation) -> StoredEvent {
         StoredEvent {
-            position: Some(EventPosition { transaction: TxId(system_from), ordinal: 0 }), origin: None, entity_key: None,
+            position: Some(EventPosition { transaction: TxId(system_from), ordinal: 0 }), origin: None, key_check: None, entity_key: None,
             iid: Iid::MIN, system_from: Timestamp(system_from), commit_position: 0,
             valid_time: Interval::from_micros(valid.0, valid.1).unwrap(), operation, recency: None,
         }

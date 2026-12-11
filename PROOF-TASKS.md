@@ -3927,3 +3927,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-final §2.10-E E.1, E.2, E.7, E.8, E.9, F1, F2, PO-1, PO-2, PO-3, SHARD-v2 §5.1 K4, K6, K12, K13, `spec/shard.allium`.
 - mutation-controls: Replay an old freeze receipt, admit two live runs, rewrite across coordinators, accept an attemptless freeze, clear by plan, skip the K12 resolution, drop a share's attempt section, accept absent qualifiers after admission or drop the birth admission.
 - shell classifications: MOVED — scoped-erase, erased-units and expiry-folded-total bind the attempt-aware freeze, decision and clear. R97 and timed-global keep issuer anchors and TxBatch framing beside the new section. X4, cross-fold, read-only-participant, shard-routers and CUT-T bind the qualified shares including copy preservation. Anchor-table-compaction, sliced-places PO-3, refused-holes and shard-sweep bind restored anchors, birth admission and the same effect and expiry fold order with freeze due arming. LOST — none.
+
+## Custody tenancy SL3, retained keyed event remainder
+
+- status: todo
+- files: `rust/crates/format/src/{batch,event}.rs`, `rust/crates/fold-persisted/src/live/state.rs`, `rust/crates/maintenance/src/merge.rs`.
+- obligation: Preserve the optional fixed-width keyed digest remainder for every retained event through event materialization, erasure masking, flush and compaction.
+- maps-to: NOTE-rev3 §R4.2 and SL3, SHARD-v2 K11.
+- mutation-controls: omit the digest from an owned event, the live block schema or the compaction schema.

@@ -186,7 +186,7 @@ fn a_vector_witness_detects_new_router_activation_or_taint_only_at_its_places() 
     }, Version(9));
     let coverage = Coverage { segments: 1, built: 1 };
     let event = |time, generation: RouterGeneration| StoredEvent {
-        position: None, origin: None, entity_key: None, iid: rtdb_value::id::Iid([1; 16]),
+        position: None, origin: None, key_check: None, entity_key: None, iid: rtdb_value::id::Iid([1; 16]),
         system_from: Timestamp(time), commit_position: 0, valid_time: rtdb_value::time::Interval::ALL,
         operation: StoredOperation::Put(generation_cells(&generation).unwrap()), recency: None,
     };
@@ -211,7 +211,7 @@ fn a_vector_witness_detects_new_router_activation_or_taint_only_at_its_places() 
 #[test]
 fn an_erase_by_unit_finds_no_version_below_an_erase_of_the_whole_entity() {
     let event = |system_from: i64, operation: StoredOperation| StoredEvent {
-        position: None, origin: None, entity_key: None, iid: rtdb_value::id::Iid([1; 16]),
+        position: None, origin: None, key_check: None, entity_key: None, iid: rtdb_value::id::Iid([1; 16]),
         system_from: rtdb_value::timestamp::Timestamp(system_from), commit_position: 0,
         valid_time: rtdb_value::time::Interval::ALL, operation, recency: None,
     };

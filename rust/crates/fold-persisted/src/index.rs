@@ -687,7 +687,7 @@ mod tests {
         let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
         let table = TableRef::new("app", "rows");
         let put = |at, unit: &[u8]| StoredEvent {
-            position: None, origin: None, entity_key: None, commit_position: 0, iid: Iid([1; 16]), system_from: Timestamp(at),
+            position: None, origin: None, key_check: None, entity_key: None, commit_position: 0, iid: Iid([1; 16]), system_from: Timestamp(at),
             valid_time: Interval::ALL, recency: None, operation: StoredOperation::Put(StructFields::from([
                 (rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(unit.to_vec())])),
             ])),

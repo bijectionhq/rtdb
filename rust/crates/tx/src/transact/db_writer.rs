@@ -1157,6 +1157,7 @@ impl ReceiptRow {
             StoredEvent {
                 position: None,
                 origin: None,
+                key_check: None,
                 entity_key: None,
                 iid,
                 system_from: cut.system_time,

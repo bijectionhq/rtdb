@@ -16246,6 +16246,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_sliced_event_rebuilds_keep_key_checks(self):
+        for law, original, mutant in (
+            ('SL3 rebuilds every checked event with its original digest remainder',
+             'key_check: self.key_check(row)?.copied()', 'key_check: None'),
+            ('SL3 a flushed block declares its digest remainders',
+             'if include_key_checks { fields.push(Arc::new(rtdb_format::event::key_check_field())); }', ''),
+            ('SL3 compaction declares digest remainders in its spill and final layout',
+             'if self.include_key_checks { fields.push(Arc::new(key_check_field())); }', ''),
+        ):
+            self.check_rejected_replacements("sliced-places", law, original, (mutant,))
+
     def test_tenancy_trail_checks_roots_clips_proofs_and_keeps_unrelated_feeds_open(self):
         for law, original, mutants in (
             ('legacy trail bytes end before any tenancy root (SP7′)',

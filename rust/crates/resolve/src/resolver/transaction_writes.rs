@@ -76,7 +76,7 @@ impl<'a> TransactionWrites<'a> {
         // Batch admission leaves positions untouched on failure. Keep the cancellation checks
         // the prefix already passed so a later cancelled row cannot mask an earlier append error.
         for (row, iid) in iids.enumerate() {
-            let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
+            let event = StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None,
                 iid: iid?, system_from, valid_time: Interval::new(system_from, Timestamp::MAX)?,
                 operation: StoredOperation::Delete, recency: None };
             if row < checked_rows {

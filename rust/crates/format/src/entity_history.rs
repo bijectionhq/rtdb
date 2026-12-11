@@ -607,7 +607,7 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate:
 fn history_range_reuses_authenticated_arrow_buffers() {
     let iid = Iid([3; 16]);
     let event = crate::event::StoredEvent {
-        position: None, origin: None, commit_position: 0, entity_key: None, recency: None,
+        position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, recency: None,
         iid, system_from: Timestamp(4), valid_time: Interval::ALL,
         operation: crate::event::StoredOperation::Delete,
     };
@@ -639,7 +639,7 @@ fn forward_ranges_preserve_bytes_for_plain_and_run_end_iids() {
     let iid = Iid([3; 16]);
     let mut events = vec![crate::event::StoredEvent {
         position: None, origin: Some(EventOrigin([7; EventOrigin::WIDTH as usize])),
-        commit_position: 0, entity_key: None, recency: None, iid, system_from: Timestamp(4),
+        commit_position: 0, key_check: None, entity_key: None, recency: None, iid, system_from: Timestamp(4),
         valid_time: Interval::ALL, operation: crate::event::StoredOperation::Delete,
     }; 2];
     events[1].origin = None;
@@ -681,6 +681,7 @@ fn history_writer_append_charges_funded_columns_and_releases_on_drop() {
         position: None,
         origin: Some(EventOrigin([9; EventOrigin::WIDTH as usize])),
         commit_position: 2,
+        key_check: None,
         entity_key: Some(Arc::from(b"entity-key".as_slice())),
         recency: None,
         iid,

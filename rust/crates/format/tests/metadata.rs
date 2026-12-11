@@ -117,6 +117,7 @@ fn metadata_pages_keep_their_summaries_after_releasing_page_scratch() {
     let events = (0..1024).map(|id| StoredEvent { position: None,
         origin: None,
         commit_position: 0,
+        key_check: None,
         entity_key: None,
         iid: doc_iid(id), system_from: Timestamp(1), valid_time: Interval::ALL,
         operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None,
@@ -146,7 +147,7 @@ fn metadata_builder_rebases_nested_column_indices_across_data_pages() {
     use rtdb_value::{id::Iid, time::Interval};
 
     let document = BTreeMap::from([("nested".into(), Value::Struct(StructFields::from([("n".into(), Value::I64(5))])))]);
-    let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(10), valid_time: Interval::from_micros(0, 100).unwrap(), operation: StoredOperation::Put(document.clone().into()), recency: None };
+    let event = StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(10), valid_time: Interval::from_micros(0, 100).unwrap(), operation: StoredOperation::Put(document.clone().into()), recency: None };
     let fields = document.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect();
     let batch = build_event_batch(&[event], Some(fields), None).unwrap();
     let mut writer = MetadataBuilder::new(false, false, rtdb_value::id::StatsSeed::from_subkey([0x5a; 32]));
@@ -175,7 +176,7 @@ fn a_sliced_pages_temporal_bounds_are_those_of_its_own_rows() {
     use rtdb_value::{id::Iid, time::Interval};
 
     let grain = 35 * 86_400_000_000;
-    let event = |n: i64| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([n as u8; 16]), system_from: Timestamp(10 * n), valid_time: Interval::from_micros(n * grain, 100 * n * grain).unwrap(), operation: StoredOperation::Delete, recency: None };
+    let event = |n: i64| StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: Iid([n as u8; 16]), system_from: Timestamp(10 * n), valid_time: Interval::from_micros(n * grain, 100 * n * grain).unwrap(), operation: StoredOperation::Delete, recency: None };
     let batch = build_event_batch(&[event(1), event(2), event(3), event(4)], None, None).unwrap().slice(1, 2);
     let mut writer = MetadataBuilder::new(false, false, rtdb_value::id::StatsSeed::from_subkey([0x5a; 32]));
     writer.write_leaf(&batch).unwrap();
@@ -199,6 +200,7 @@ fn a_read_metadata_file_retains_its_stored_nodes_rather_than_their_decoded_stati
         let events = (page * 1024..page * 1024 + 1024).map(|id| StoredEvent { position: None,
             origin: None,
             commit_position: 0,
+            key_check: None,
             entity_key: None,
             iid: doc_iid(id), system_from: Timestamp(1), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id)), ("sku".into(), Value::Utf8(format!("sku-{id}")))])), recency: None,
@@ -238,7 +240,7 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
     use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::copy_event_batch_with_recency, ipc::write_file, metadata::MetadataBuilder, page_directory::PageDirectory, run_index::{PointDirectory, PointNode}};
     use rtdb_value::{error::{BusyKind, Kind}, id::Iid, time::Interval};
 
-    let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
+    let event = StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None,
         iid: Iid::MIN, system_from: Timestamp(100), valid_time: Interval::ALL,
         operation: StoredOperation::Delete, recency: Some(Timestamp(100)) };
     let batch = copy_event_batch_with_recency(&[event], None, None, true).unwrap();
@@ -281,7 +283,7 @@ fn a_run_index_publication_holds_no_digest_of_its_meta_files_plaintext() {
     use rtdb_value::{id::{Iid, StatsSeed}, time::Interval};
 
     let published = |value: i64| {
-        let put = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
+        let put = StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None,
             iid: Iid([1; 16]), system_from: Timestamp(100), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("v".into(), Value::I64(value))])), recency: Some(Timestamp(100)) };
         let batch = copy_event_batch_with_recency(&[put], None, None, true).unwrap();
@@ -308,7 +310,7 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
     use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::copy_event_batch_with_recency, hll, ipc::write_file, metadata::{MetadataBuilder, PreparedLeafMetadata}, page_directory::PageDirectory};
     use rtdb_value::{id::{Iid, StatsSeed}, time::Interval};
 
-    let put = |iid: u8, value: i64| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
+    let put = |iid: u8, value: i64| StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None,
         iid: Iid([iid; 16]), system_from: Timestamp(100), valid_time: Interval::ALL,
         operation: StoredOperation::Put(StructFields::from([("v".into(), Value::I64(value))])), recency: Some(Timestamp(100)) };
     let first = copy_event_batch_with_recency(&[put(1, 10), put(2, 20)], None, None, true).unwrap();

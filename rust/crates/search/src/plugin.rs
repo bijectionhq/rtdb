@@ -426,6 +426,7 @@ mod tests {
         let put = |at, text: &str| StoredEvent {
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
+            key_check: None,
             entity_key: None,
             iid: Iid([1; 16]),
             system_from: Timestamp(10 * at),

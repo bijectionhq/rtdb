@@ -1138,7 +1138,7 @@ mod tests {
 
     fn event(iid: u8, at: i64, operation: StoredOperation) -> StoredEvent {
         StoredEvent {
-            position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }), origin: None, entity_key: None,
+            position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }), origin: None, key_check: None, entity_key: None,
             iid: Iid([iid; 16]), system_from: Timestamp(at * 10), commit_position: 0, valid_time: Interval::ALL, operation,
             recency: None,
         }

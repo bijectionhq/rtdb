@@ -54,7 +54,7 @@ fn random_event(rng: &mut Rng, system_from: Timestamp) -> StoredEvent {
         _ => Interval::ALL,
     };
     StoredEvent {
-        position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)),
+        position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)),
         system_from, valid_time, operation, recency: None,
     }
 }
@@ -155,7 +155,7 @@ fn appending_from_a_version_whose_next_slot_is_taken_keeps_both_branches() {
     let table = TableRef::new("public", "docs");
     let write = |id: i64, time: i64| {
         let event = StoredEvent {
-            position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)),
+            position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)),
             system_from: Timestamp(time), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])),
         };
@@ -193,7 +193,7 @@ fn growing_relation_exceeds_trie_log_limit_with_stable_prefix_and_no_orphaned_sl
     let mut snapshots = Vec::new();
     for id in 0..beyond_limit as i64 {
         let event = StoredEvent {
-            position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)),
+            position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)),
             system_from: Timestamp(id), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])),
         };
@@ -217,7 +217,7 @@ fn growing_relation_exceeds_trie_log_limit_with_stable_prefix_and_no_orphaned_sl
     }
     let bytes_before_discard = memory.used_bytes();
     let discarded_event = StoredEvent {
-        position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(999_999)),
+        position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(999_999)),
         system_from: Timestamp(beyond_limit as i64), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(999_999))])),
     };
@@ -229,7 +229,7 @@ fn growing_relation_exceeds_trie_log_limit_with_stable_prefix_and_no_orphaned_sl
     drop(discarded);
     assert_eq!(memory.used_bytes(), bytes_before_discard, "discarded optimistic append leaves no orphaned slot");
     let committed_event = StoredEvent {
-        position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(beyond_limit as i64)),
+        position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(beyond_limit as i64)),
         system_from: Timestamp(beyond_limit as i64), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(beyond_limit as i64))])),
     };
@@ -249,7 +249,7 @@ fn concurrent_readers_see_stable_prefix_while_writer_appends() {
     let mut live = LiveTable::new(TableRef::new("public", "docs"), TrieConfig::default());
     let make_write = |id: i64| {
         let event = StoredEvent {
-            position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)),
+            position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)),
             system_from: Timestamp(id), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])),
         };

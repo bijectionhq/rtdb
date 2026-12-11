@@ -260,7 +260,7 @@ mod tests {
         let keys = head.snapshot().lineage_keys();
         let placed = super::super::placer::row_iid(keys, head.snapshot().placement(&table), &table, &key).unwrap();
         let legacy = keys.table(&table).of(&EntityId::Binary(key.clone()));
-        let event = StoredEvent { position: None, origin: None, entity_key: None, iid: legacy, system_from: rtdb_value::timestamp::Timestamp(1),
+        let event = StoredEvent { position: None, origin: None, key_check: None, entity_key: None, iid: legacy, system_from: rtdb_value::timestamp::Timestamp(1),
             commit_position: 0, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([(ID.to_owned(), Value::Binary(key))])),
         };

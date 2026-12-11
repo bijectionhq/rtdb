@@ -530,7 +530,7 @@ mod tests {
     fn sql_router_samples_use_the_section_projection_and_carry_erasure_units() {
         let unit = vec![2, 4, 6];
         let event = StoredEvent {
-            position: None, origin: None, entity_key: None, iid: Iid([7; 16]),
+            position: None, origin: None, key_check: None, entity_key: None, iid: Iid([7; 16]),
             system_from: rtdb_value::timestamp::Timestamp(10),
             commit_position: 0,
             valid_time: rtdb_value::time::Interval::ALL,

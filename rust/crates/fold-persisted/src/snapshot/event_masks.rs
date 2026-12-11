@@ -67,7 +67,7 @@ mod tests {
         masks.close_units([UnitDigest::of(b"closed").0], Timestamp(40));
         let table = TableRef::new("app", "rows");
         let make = |attachments: &[&[u8]]| StoredEvent {
-            position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(10),
+            position: None, origin: None, key_check: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(10),
             commit_position: 3, valid_time: Interval::new(Timestamp(20), Timestamp(30)).unwrap(), recency: None,
             operation: StoredOperation::Put(StructFields::from([
                 (UNITS.into(), Value::List(attachments.iter().map(|unit| Value::Binary(unit.to_vec())).collect::<Vec<_>>().into())),
@@ -103,7 +103,7 @@ mod tests {
         let hold = Value::Binary(b"standing".to_vec());
         let attachments = Value::list(vec![Value::Binary(hold_unit(b"standing")), Value::Binary(next.to_unit())]);
         let event = StoredEvent {
-            position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(10),
+            position: None, origin: None, key_check: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(10),
             commit_position: 3, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([
                 (HELD_IMAGE.into(), image.clone()),

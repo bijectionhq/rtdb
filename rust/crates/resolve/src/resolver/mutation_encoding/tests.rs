@@ -57,7 +57,7 @@ fn put_events(
         let Value::Struct(document) = documents.read(row)? else {
             return Err(Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Put mutation has no document"));
         };
-        append(StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: header.iid,
+        append(StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: header.iid,
             system_from: system_time, valid_time: header.valid_time, operation: StoredOperation::Put(document), recency: None })?;
     }
     Ok(())
@@ -79,7 +79,7 @@ async fn events_read_row_by_row(mut cursor: QueryCursor, kind: MutationKind, iid
             };
             let valid_time = interval(timestamp(&cell("_valid_from", row), system_time).unwrap(), timestamp(&cell("_valid_to", row), Timestamp::MAX).unwrap()).unwrap();
             let operation = match kind { MutationKind::Put => { let Value::Struct(document) = cell("doc", row) else { panic!("a document") }; StoredOperation::Put(document) }, MutationKind::Delete => StoredOperation::Delete };
-            events.push(StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: system_time, valid_time, operation, recency: None });
+            events.push(StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid, system_from: system_time, valid_time, operation, recency: None });
         }
     }
     events
@@ -541,7 +541,7 @@ fn tombstone_pages_keep_ordinals_and_replica_bytes_across_mixed_writes() -> Resu
         tombstones(&mut buffer, &table, Tombstone::Delete)?;
         tombstones(&mut buffer, &other, Tombstone::Erase)?;
         let fields = document.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect();
-        let put = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
+        let put = StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None,
             iid: buffer.iids(&table).of(&EntityId::Integer(1)), system_from: key.system_time, valid_time: Interval::ALL,
             operation: StoredOperation::Put(document), recency: None };
         buffer.append_batch(&table, rtdb_format::batch::owned_event_batch(&[put], Some(fields), false, &memory)?)?;

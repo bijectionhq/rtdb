@@ -1282,7 +1282,7 @@ mod tests {
         let time = Timestamp(50);
         let row = |version| StoredEvent {
             position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
-            origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
+            origin: None, commit_position: 0, key_check: None, entity_key: None, iid: Iid([1; 16]),
             system_from: time, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(Default::default()),
         };
@@ -1301,7 +1301,7 @@ mod tests {
         let time = Timestamp(50);
         let put = |version| StoredEvent {
             position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
-            origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
+            origin: None, commit_position: 0, key_check: None, entity_key: None, iid: Iid([1; 16]),
             system_from: time, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([("hold".into(), Value::Binary(vec![7]))])),
         };

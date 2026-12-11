@@ -124,7 +124,7 @@ mod tests {
     fn only_a_declared_label_in_the_read_scope_is_visible() {
         let labels = LabelScope { read: BTreeSet::from([vec![1]]), ..Default::default() };
         let event = |label: u8| StoredEvent {
-            position: None, origin: None, entity_key: None, iid: Iid::default(), system_from: Timestamp(1),
+            position: None, origin: None, key_check: None, entity_key: None, iid: Iid::default(), system_from: Timestamp(1),
             commit_position: 0, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![label]))])),
         };
@@ -148,7 +148,7 @@ mod tests {
             .advance(cut(2))?.define(table.clone(), declaration("later"), Timestamp::MIN)?;
         let head = CapturedHead::from(empty.fold().clone().with_meta(Arc::new(meta)));
         let event = StoredEvent {
-            position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: cut(1).system_time,
+            position: None, origin: None, key_check: None, entity_key: None, iid: Iid::MIN, system_from: cut(1).system_time,
             commit_position: 0, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([
                 ("earlier".into(), Value::Binary(vec![1])), ("later".into(), Value::Binary(vec![2])),

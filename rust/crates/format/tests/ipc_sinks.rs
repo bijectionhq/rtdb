@@ -216,6 +216,7 @@ fn file_and_stream_decoding_admit_logical_nulls_in_nested_dense_unions() {
         .map(|(index, value)| StoredEvent { position: None,
             origin: None,
             commit_position: 0,
+            key_check: None,
             entity_key: None,
             iid: doc_iid(index as i64),
             system_from: Timestamp(100),
@@ -532,7 +533,7 @@ fn spatial_arrow_projects_iids_and_put_children_from_the_same_file() {
 
     let events = [
         StoredEvent {
-            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([42; 16]),
+            position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: Iid([42; 16]),
             system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([
                 ("geometry".into(), Value::Binary(vec![1, 2, 3])),
@@ -540,7 +541,7 @@ fn spatial_arrow_projects_iids_and_put_children_from_the_same_file() {
             ])),
         },
         StoredEvent {
-            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([42; 16]),
+            position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: Iid([42; 16]),
             system_from: Timestamp(9), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Delete,
         },

@@ -142,7 +142,7 @@ mod tests {
     #[test]
     fn search_arrow_projection_decodes_only_selected_children_and_borrows_the_ipc_body() {
         let position = EventPosition { transaction: TxId(21), ordinal: 3 };
-        let rows = vec![StoredEvent { position: Some(position), iid: Iid([1; 16]), entity_key: None, origin: None, commit_position: 0,
+        let rows = vec![StoredEvent { position: Some(position), iid: Iid([1; 16]), key_check: None, entity_key: None, origin: None, commit_position: 0,
             system_from: Timestamp(57), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([
                 ("_id".into(), Value::I64(42)), ("body".into(), Value::Utf8("Indexed text".into())),
@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn event_payload_projection_preserves_reordered_and_subset_file_columns() {
-        let value = StoredEvent { position: None, iid: Iid([2; 16]), entity_key: None, origin: None, commit_position: 0,
+        let value = StoredEvent { position: None, iid: Iid([2; 16]), key_check: None, entity_key: None, origin: None, commit_position: 0,
             system_from: Timestamp(14), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([
                 ("_id".into(), Value::I64(31)), ("body".into(), Value::Utf8("keep".into())),

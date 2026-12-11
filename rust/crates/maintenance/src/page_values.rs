@@ -262,7 +262,7 @@ mod tests {
 
     fn event(iid: Iid, at: i64, operation: StoredOperation) -> StoredEvent {
         StoredEvent {
-            position: None, origin: None, entity_key: None, iid, system_from: Timestamp(at), commit_position: 0,
+            position: None, origin: None, key_check: None, entity_key: None, iid, system_from: Timestamp(at), commit_position: 0,
             valid_time: Interval::from_micros(at, at + 100).unwrap(), operation, recency: None,
         }
     }
@@ -438,6 +438,7 @@ mod tests {
     #[test]
     fn a_governed_slot_keeps_no_entity_key() {
         let governed = |entity: &'static [u8], iid: Iid, at: i64, name: &str| StoredEvent {
+            key_check: None,
             entity_key: Some(Arc::from(entity)), origin: Some(rtdb_value::time::EventOrigin::at([2; 16], 1, rtdb_value::coord::Version(u64::try_from(at).unwrap()))),
             ..put(iid, at, name)
         };

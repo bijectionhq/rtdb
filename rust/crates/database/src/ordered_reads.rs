@@ -245,7 +245,7 @@ mod tests {
 
     fn event(system_from: i64, operation: StoredOperation) -> StoredEvent {
         StoredEvent {
-            position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(system_from),
+            position: None, origin: None, key_check: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(system_from),
             commit_position: 0, valid_time: Interval::new(Timestamp(system_from), Timestamp::MAX).unwrap(), operation,
             recency: None,
         }

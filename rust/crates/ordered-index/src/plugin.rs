@@ -423,6 +423,7 @@ mod tests {
         let put = |iid, score| StoredEvent {
             position: Some(EventPosition { transaction: TxId(1), ordinal: u64::from(iid) }),
             origin: None,
+            key_check: None,
             entity_key: None,
             iid: Iid([iid; 16]),
             system_from: Timestamp(10),

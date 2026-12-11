@@ -755,7 +755,7 @@ fn fts_arrow_projection_keeps_event_headers_and_only_selected_put_fields() {
     use rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
 
     let event = |id, operation| StoredEvent {
-        position: None, origin: None, entity_key: None, iid: doc_iid(id),
+        position: None, origin: None, key_check: None, entity_key: None, iid: doc_iid(id),
         system_from: Timestamp(id), commit_position: 0, valid_time: Interval::ALL, operation, recency: None,
     };
     let events = [

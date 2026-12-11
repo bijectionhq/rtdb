@@ -320,7 +320,7 @@ fn census_inherited_erase_recounts_through_the_event_ordinal_and_the_valid_time_
     for (iid, key, ordinal, valid_time, value) in entries {
         census.apply_event(&table, None, table_id, at, StoredEvent {
             position: Some(EventPosition { transaction: TxId(1), ordinal }), origin: None,
-            iid, system_from: at, commit_position: 0, valid_time, entity_key: None,
+            iid, system_from: at, commit_position: 0, valid_time, key_check: None, entity_key: None,
             operation: StoredOperation::Put(document(key, value)), recency: None,
         })?;
     }
@@ -392,7 +392,7 @@ fn census_native_secondary_index_bytes_measure_ordered_compound_ranked_and_reind
     census.advance(at)?;
     census.apply_event(&table, None, table_id, at, StoredEvent {
         position: Some(EventPosition { transaction: TxId(1), ordinal: 1 }), origin: None,
-        iid, system_from: at, commit_position: 0, valid_time: Interval::ALL, entity_key: None,
+        iid, system_from: at, commit_position: 0, valid_time: Interval::ALL, key_check: None, entity_key: None,
         operation: StoredOperation::Put(cells), recency: None,
     })?;
     assert_eq!(census.aggregate().groups().next().unwrap().1.index_bytes, 0);

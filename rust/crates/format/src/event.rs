@@ -2,7 +2,7 @@
 
 use std::{cmp::Reverse, sync::Arc};
 
-use arrow_array::{Array, BinaryArray, StructArray};
+use arrow_array::{Array, BinaryArray, FixedSizeBinaryArray, StructArray};
 use arrow_schema::{DataType, Field};
 use {rtdb_value::coord::Coord, rtdb_budget::memory::MemoryBudget};
 use rtdb_value::{
@@ -29,6 +29,10 @@ pub fn entity_key_field() -> Field {
 
 pub fn commit_position_field() -> Field {
     Field::new(COMMIT_POSITION_FIELD, DataType::UInt32, false)
+}
+
+pub fn key_check_field() -> Field {
+    Field::new(KEY_CHECK_FIELD, DataType::FixedSizeBinary(KEY_CHECK_WIDTH as i32), false)
 }
 
 pub fn event_origin_field() -> Field {
@@ -118,6 +122,8 @@ pub struct StoredEvent {
     pub origin: Option<EventOrigin>,
     /// Canonical complete identity for governed data. IID stays a physical route.
     pub entity_key: Option<Arc<[u8]>>,
+    /// Keyed digest remainder retained on every version of a sliced row.
+    pub key_check: Option<[u8; KEY_CHECK_WIDTH]>,
     pub iid: Iid,
     pub system_from: Timestamp,
     /// Zero for writes outside an ordered Proposal landing.
@@ -229,6 +235,7 @@ pub trait EncodedEvent {
     fn header(&self) -> EventHeader;
     fn recency(&self) -> Option<Timestamp>;
     fn entity_key(&self) -> Option<&[u8]> { None }
+    fn key_check(&self) -> Option<&[u8; KEY_CHECK_WIDTH]> { None }
     fn origin(&self) -> Option<EventOrigin> { None }
     /// Whether every column the event's put document holds is among `fields`.
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool;
@@ -250,6 +257,7 @@ impl EncodedEvent for StoredEvent {
     fn header(&self) -> EventHeader { StoredEvent::header(self) }
     fn recency(&self) -> Option<Timestamp> { self.recency }
     fn entity_key(&self) -> Option<&[u8]> { self.entity_key.as_deref() }
+    fn key_check(&self) -> Option<&[u8; KEY_CHECK_WIDTH]> { self.key_check.as_ref() }
     fn origin(&self) -> Option<EventOrigin> { self.origin }
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool {
         match &self.operation { StoredOperation::Put(document) => document.keys().all(|name| fields.contains_key(name)), _ => true }
@@ -285,6 +293,7 @@ pub struct PageEvent {
 pub(crate) struct EventPage {
     pub(crate) put: Option<(StructArray, Vec<LogicalType>)>,
     pub(crate) keys: Option<BinaryArray>,
+    pub(crate) key_checks: Option<FixedSizeBinaryArray>,
 }
 
 #[derive(Clone, Copy)]
@@ -336,6 +345,7 @@ pub struct EventRef<'a> {
     pub(crate) recency: Option<Timestamp>,
     pub(crate) put: Option<PutRef<'a>>,
     pub(crate) entity_key: Option<&'a [u8]>,
+    pub(crate) key_check: Option<&'a [u8; KEY_CHECK_WIDTH]>,
     pub(crate) origin: Option<EventOrigin>,
 }
 
@@ -411,6 +421,7 @@ impl EncodedEvent for EventRef<'_> {
     fn header(&self) -> EventHeader { self.header }
     fn recency(&self) -> Option<Timestamp> { self.recency }
     fn entity_key(&self) -> Option<&[u8]> { self.entity_key }
+    fn key_check(&self) -> Option<&[u8; KEY_CHECK_WIDTH]> { self.key_check }
     fn origin(&self) -> Option<EventOrigin> { self.origin }
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool { self.put.is_none_or(|put| put.within(fields)) }
     fn put_cell(&self, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> {
@@ -446,6 +457,9 @@ impl EncodedEvent for PageEvent {
     fn header(&self) -> EventHeader { EventHeader { position: self.position, commit_position: self.commit_position, iid: self.iid, system_from: self.system_from, valid_time: self.valid_time, op: self.op } }
     fn recency(&self) -> Option<Timestamp> { self.recency }
     fn entity_key(&self) -> Option<&[u8]> { self.page.keys.as_ref().map(|keys| keys.value(self.row)) }
+    fn key_check(&self) -> Option<&[u8; KEY_CHECK_WIDTH]> {
+        self.page.key_checks.as_ref().map(|checks| checks.value(self.row).try_into().expect("validated event key check width"))
+    }
     fn origin(&self) -> Option<EventOrigin> { self.origin }
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool {
         self.put_ref().is_none_or(|put| put.within(fields))
@@ -476,6 +490,7 @@ mod tests {
         let put = StoredEvent {
             position: None,
             origin: None,
+            key_check: None,
             entity_key: None,
             iid: Iid([1; 16]),
             system_from: Timestamp(10),

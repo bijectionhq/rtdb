@@ -539,6 +539,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             StoredEvent { position: None,
                 origin: None,
                 commit_position: 0,
+                key_check: None,
                 entity_key: None,
                 iid: Iid([prefix; 16]),
                 system_from: key.system_time,
@@ -628,7 +629,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
                 TransactionKey { tx_id: TxId(tx_id as i64), system_time }, Arc::clone(&memory)).unwrap();
             for (iid, value) in rows {
                 write.append(table.clone(), StoredEvent { position: None,
-                    origin: None, commit_position: 0, entity_key: None, iid, system_from: system_time, valid_time: Interval::ALL,
+                    origin: None, commit_position: 0, key_check: None, entity_key: None, iid, system_from: system_time, valid_time: Interval::ALL,
                     operation: StoredOperation::Put(StructFields::from([("v".into(), Value::I64(value))])), recency: None,
                 }).unwrap();
             }
@@ -2859,6 +2860,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         write.append(table.clone(), StoredEvent { position: None,
             origin: None,
             commit_position: 0,
+            key_check: None,
             entity_key: None,
             iid: Iid([0xc0; 16]),
             system_from: key.system_time,

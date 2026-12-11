@@ -413,15 +413,21 @@ impl LiveTable {
     pub fn block_pages(&self, memory: &Arc<MemoryBudget>) -> Result<BlockPages<'_>> {
         let _reservation = memory.reserve(self.relation.len().checked_mul(64).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid("Invalid block page inventory size"))?)?;
         let include_origins = self.relation.iter().any(|(_, batch)| batch.view().has_origin_column());
+        let include_key_checks = self.relation.iter().any(|(_, batch)| batch.view().has_key_checks());
+        if include_key_checks && self.relation.iter().any(|(_, batch)| !batch.view().has_key_checks()) {
+            return Err(invalid("Sliced and ordinary rows cannot mix in a live table"));
+        }
+        let redacted_leg = self.relation.iter().any(|(_, batch)| batch.view().has_redacted_leg());
         let recency = !self.relation.is_empty() && self.relation.iter().all(|(_, batch)| batch.arrow().column_by_name("_recency").is_some());
-        let (schema, schema_reservation) = rtdb_format::batch::owned_live_event_schema(&self.column_types, recency, memory)?;
+        let (schema, schema_reservation) = rtdb_format::batch::owned_live_event_schema(&self.column_types, recency, redacted_leg, memory)?;
         // Run ends inside a PUT still go through the live index's plain union admission.
         if let Ok(op) = schema.field_with_name("op") && has_run_end(op.data_type()) {
             from_field(op)?;
         }
         let include_positions = self.relation.iter().any(|(_, batch)| batch.view().has_position_column());
-        let schema = if include_origins || include_positions {
+        let schema = if include_origins || include_positions || include_key_checks {
             let mut fields = schema.fields().to_vec();
+            if include_key_checks { fields.push(Arc::new(rtdb_format::event::key_check_field())); }
             if include_origins {
                 fields.push(Arc::new(rtdb_format::event::event_origin_field()));
             }
@@ -434,7 +440,7 @@ impl LiveTable {
             Some(batch) => (Arc::clone(batch.schema()), None),
             None => (Arc::new(schema), Some(schema_reservation)),
         };
-        Ok(BlockPages { table: self, sources, schema, include_origins, memory: Arc::clone(memory), _reservation, _schema_reservation })
+        Ok(BlockPages { table: self, sources, schema, include_origins, recency, redacted_leg, memory: Arc::clone(memory), _reservation, _schema_reservation })
     }
     /// The table's statistics, its column sketches hashed under `seed`.
     /// Whether this table holds an erase, whose subject's earlier rows a sketch over the table may have taken in.
@@ -493,6 +499,8 @@ pub struct BlockPages<'a> {
     sources: Option<Vec<&'a FundedBatch>>,
     schema: SchemaRef,
     include_origins: bool,
+    recency: bool,
+    redacted_leg: bool,
     memory: Arc<MemoryBudget>,
     _reservation: Arc<MemoryReservation>,
     _schema_reservation: Option<Arc<MemoryReservation>>,
@@ -540,7 +548,12 @@ impl BlockPages<'_> {
             let batch = self.table.chunk(chunk)?;
             batch.view().event_ref(offset as usize, batch.put_field_types())
         }).collect::<Result<Vec<_>>>()?;
-        let batch = owned_event_batch(&events, Some(self.table.column_types.as_ref().clone()), true, &self.memory)?;
+        let fields = Some(self.table.column_types.as_ref().clone());
+        let batch = if self.redacted_leg {
+            rtdb_format::batch::copy_compaction_batch(&events, fields, None, self.recency, true, &self.memory)?
+        } else {
+            owned_event_batch(&events, fields, true, &self.memory)?
+        };
         if self.include_origins && batch.as_record_batch().column_by_name(rtdb_format::event::EVENT_ORIGIN_FIELD).is_none() {
             return rtdb_format::batch::append_origins(&batch, std::iter::repeat_n(None, events.len()), &self.memory);
         }
@@ -1343,7 +1356,7 @@ mod tests {
         let table = TableRef::new("app", "rows");
         let at = Timestamp(10);
         let put = |id, unit: &[u8]| StoredEvent {
-            position: None, origin: None, entity_key: None, commit_position: 0, iid: Iid([id; 16]), system_from: at,
+            position: None, origin: None, key_check: None, entity_key: None, commit_position: 0, iid: Iid([id; 16]), system_from: at,
             valid_time: Interval::new(Timestamp(12), Timestamp(19)).unwrap(), recency: None,
             operation: StoredOperation::Put(StructFields::from([
                 (rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(unit.to_vec())])),
@@ -1397,6 +1410,7 @@ mod tests {
             let event = StoredEvent {
                 position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
                 origin: None,
+                key_check: None,
                 entity_key: None,
                 iid: test_iid(&table, &EntityId::Integer(at)),
                 system_from: Timestamp(at),
@@ -1450,6 +1464,7 @@ mod tests {
                     position: None,
                     origin: Some(rtdb_value::time::EventOrigin([time as u8; 32])),
                     commit_position: 0,
+                    key_check: None,
                     entity_key: None,
                     iid: test_iid(&table, &id),
                     system_from: Timestamp(time),
@@ -1488,6 +1503,29 @@ mod tests {
     }
 
     #[test]
+    fn block_flush_keeps_sliced_key_checks_on_tombstones() {
+        let memory = MemoryBudget::new(16 << 20);
+        let table = TableRef::new("pub", "sliced");
+        let timestamp = Timestamp(1);
+        let rows: Vec<_> = (0..2).map(|row| StoredEvent {
+            position: Some(EventPosition { transaction: rtdb_value::position::TxId(1), ordinal: row }),
+            origin: None, entity_key: None, key_check: Some([row as u8; 24]),
+            iid: Iid([row as u8; 16]), system_from: timestamp, commit_position: 0,
+            valid_time: Interval::ALL, operation: StoredOperation::Delete, recency: None,
+        }).collect();
+        let fields = StructFields::new();
+        let events = IndexBatch::copy_events(&rows, &fields, &memory).unwrap();
+        let live = LiveTable::new(table, TrieConfig::default())
+            .append(&TableWrite::new(fields, Some(events)), timestamp).unwrap();
+        let block = live.block_pages(&memory).unwrap();
+        let output = block.copy(&[1, 0]).unwrap();
+        assert_eq!(output.schema(), block.schema());
+        let page = rtdb_format::batch::EventBatch::new(output.as_record_batch().clone()).unwrap();
+        assert_eq!(page.key_check(0).unwrap(), Some(&[1; 24]));
+        assert_eq!(page.key_check(1).unwrap(), Some(&[0; 24]));
+    }
+
+    #[test]
     fn block_relayout_remaps_legacy_operation_tags_without_reordering_nested_values() {
         let memory = MemoryBudget::new(16 << 20);
         let table = TableRef::new("public", "docs");
@@ -1504,6 +1542,7 @@ mod tests {
         let events: Vec<_> = operations.into_iter().enumerate().map(|(index, operation)| StoredEvent {
             position: Some(EventPosition { transaction: rtdb_value::position::TxId(1), ordinal: index as u64 }),
             origin: None,
+            key_check: None,
             entity_key: None,
             iid: Iid([index as u8; 16]),
             system_from: Timestamp(1),
@@ -1537,6 +1576,7 @@ mod tests {
             StoredEvent { position: None,
                 origin: None,
                 commit_position: 0,
+                key_check: None,
                 entity_key: None,
                 iid: test_iid(&table, &EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::ALL,
                 operation: StoredOperation::Put(document), recency: None,

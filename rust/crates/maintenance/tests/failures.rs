@@ -376,7 +376,7 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
         let output = TrieKey::compacted(1, None, Vec::new(), [&input]).unwrap();
         let deny = Arc::new(DenyUpload { local, armed: AtomicBool::new(false), uploads: Mutex::new(Vec::new()) });
         let store = denying_units(&deny);
-        let rows = [StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([0; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
+        let rows = [StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: Iid([0; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(1))])), recency: None }];
         let data = build_event_batch(&rows, Some(StructFields::from([("value".into(), LogicalType::Scalar(ScalarType::I64))])), None).unwrap();
         let mut metadata = MetadataBuilder::new(false, true, rtdb_keys::memory::stats_seed()); metadata.write_leaf(&data).unwrap();
