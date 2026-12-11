@@ -10229,6 +10229,34 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_the_version_ceiling(self):
+        """R60 RV2, §8: the head annex's version ceiling and its monotone raise."""
+        shell = "version-ceiling"
+        encodes = "an annex with no version ceiling encodes the v4 tag and body, and one with a ceiling the v5 tag and the ceiling ahead of the same body"
+        decodes = "the decoder reads a v5 ceiling ahead of the v4 body and a v4 annex as carrying none"
+        stride = "the ceiling rises in strides of 2^32"
+        for law, original, replacements in (
+            (encodes, "None => TAG.to_vec(),", ("None => TAG_V5.to_vec(),",)),
+            (encodes, "Some(ceiling) => [TAG_V5, ceiling.0.to_be_bytes().as_slice()].concat(),",
+             ("Some(ceiling) => [TAG, ceiling.0.to_be_bytes().as_slice()].concat(),", "Some(_) => TAG_V5.to_vec(),")),
+            (decodes, "None => (None, bytes.strip_prefix(TAG)?),", ("None => (None, bytes),",)),
+            (decodes, "let (ceiling, body) = v5.split_first_chunk::<8>()?;", ("let (body, ceiling) = v5.split_last_chunk::<8>()?;",)),
+            ("the v4 and v5 tags are distinct versions of the annex",
+             'const TAG_V5: &[u8] = b"rtdb/head-annex/v5\\0";', ('const TAG_V5: &[u8] = b"rtdb/head-annex/v4\\0";',)),
+            (stride, "pub const VERSION_CEILING_STRIDE: u64 = 1 << 32;", ("pub const VERSION_CEILING_STRIDE: u64 = 1 << 16;",)),
+            (stride, "checked_next_multiple_of(VERSION_CEILING_STRIDE)", ("checked_add(0)",)),
+            ("a raise refuses an End head, whose ceiling is final",
+             "if let Head::End { .. } = &head.value {\n                return Err(Refusal::Ended { current: Box::new(head) }.into());\n            }\n", ("",)),
+            ("a raise is monotone: a ceiling in force at or above the one asked is answered and nothing is written",
+             "annex.version_ceiling.filter(|held| *held >= ceiling)", ("annex.version_ceiling.filter(|_| false)",)),
+            ("a committed raise answers only a ceiling at or above the one asked",
+             "return version_ceiling(&committed)?.filter(|held| *held >= ceiling).ok_or_else(|| Refusal::Corrupted.into());",
+             ("return Ok(ceiling);",)),
+            ("a successor reads only an ended head's ceiling",
+             "if !matches!(head.value, Head::End { .. }) {\n        return Err(Refusal::InvalidBasis);\n    }\n", ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
     def test_the_copied_adopted_tail_and_the_merge_back(self):
         shell = "copied-tail"
         merge = "the merge back copies the frames it applies, read from its own log, up to the Place"

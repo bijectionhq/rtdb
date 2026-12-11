@@ -243,6 +243,52 @@ fn a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publicatio
 }
 
 #[test]
+fn the_version_ceiling_rises_monotonically_by_cas_and_is_final_on_an_ended_head() {
+    deterministic(async {
+    use crate::{PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}, version_ceiling::{VERSION_CEILING_STRIDE, ended_version_ceiling, stride_over, version_ceiling}};
+    use logkeeper_contract::{Ending, Lsn};
+    use rtdb_value::coord::Version;
+
+    let cell = CellId::new("cell").unwrap();
+    let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
+    let pool = PoolId::new("pool").unwrap();
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let logs = PoolLog::new(tier.log(&pool).unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(tier.scoped_heads());
+    let log = logs.database(uuid::Uuid::from_u128(7));
+    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+    assert_eq!(version_ceiling(&cold), Ok(None), "a new database carries no ceiling");
+    assert_eq!(log.version_ceiling().await.unwrap(), None);
+    let roots = RowDeadlineRoots { slots: Some([1; 32]), fired: Some([2; 32]) };
+    log.compare_row_deadline_roots(cold, roots).await.unwrap();
+
+    let first = stride_over(Version(1 << 16));
+    assert_eq!(first, Version(VERSION_CEILING_STRIDE));
+    assert_eq!(log.raise_version_ceiling(first).await.unwrap(), first);
+    let raised = log.head().await.unwrap();
+    assert_eq!(version_ceiling(&raised), Ok(Some(first)));
+    assert_eq!(RowDeadlineHead::from_head(&raised), Ok(RowDeadlineHead::Open(roots)), "the raise keeps every other section");
+
+    assert_eq!(log.raise_version_ceiling(Version(5)).await.unwrap(), first, "a lower raise answers the ceiling in force");
+    assert_eq!(log.head().await.unwrap().version, raised.version, "and writes nothing");
+    let second = Version(2 * VERSION_CEILING_STRIDE);
+    assert_eq!(log.raise_version_ceiling(second).await.unwrap(), second);
+    assert_eq!(log.version_ceiling().await.unwrap(), Some(second));
+    assert_eq!(ended_version_ceiling(&log.head().await.unwrap()), Err(Refusal::InvalidBasis), "an open head's ceiling may still rise");
+
+    let open = log.head().await.unwrap();
+    log.seal(open.version, Next::End(Ending::Split {
+        successors: vec![(logs.database(uuid::Uuid::from_u128(8)).db, [4; 32]), (logs.database(uuid::Uuid::from_u128(9)).db, [5; 32])],
+        expected_end: Lsn(0),
+    })).await.unwrap();
+    let ended = log.head().await.unwrap();
+    assert_eq!(ended_version_ceiling(&ended), Ok(Some(second)), "the ended head carries the ceiling to a successor");
+    assert!(matches!(log.raise_version_ceiling(Version(3 * VERSION_CEILING_STRIDE)).await, Err(WriteError::Definite(Refusal::Ended { .. }))));
+    assert_eq!(ended_version_ceiling(&log.head().await.unwrap()), Ok(Some(second)), "an ended head's ceiling is final");
+    });
+}
+
+#[test]
 fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame() {
     deterministic(async {
     use crate::{PoolLog, deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots}};

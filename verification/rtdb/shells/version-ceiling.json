@@ -1,0 +1,26 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/log/src/head_annex.rs"
+      ],
+      "require": {
+        "an annex with no version ceiling encodes the v4 tag and body, and one with a ceiling the v5 tag and the ceiling ahead of the same body": "let\\s*mut\\s*bytes\\s*=\\s*match\\s*self\\.version_ceiling\\s*\\{\\s*None\\s*=>\\s*TAG\\.to_vec\\(\\),\\s*Some\\(ceiling\\)\\s*=>\\s*\\[TAG_V5,\\s*ceiling\\.0\\.to_be_bytes\\(\\)\\.as_slice\\(\\)\\]\\.concat\\(\\),\\s*\\};\\s*bytes\\.extend_from_slice\\(\\&self\\.floor\\.position\\.to_be_bytes\\(\\)\\);",
+        "the decoder reads a v5 ceiling ahead of the v4 body and a v4 annex as carrying none": "let\\s*\\(version_ceiling,\\s*body\\)\\s*=\\s*match\\s*bytes\\.strip_prefix\\(TAG_V5\\)\\s*\\{\\s*Some\\(v5\\)\\s*=>\\s*\\{\\s*let\\s*\\(ceiling,\\s*body\\)\\s*=\\s*v5\\.split_first_chunk::<8>\\(\\)\\?;\\s*\\(Some\\(Version\\(u64::from_be_bytes\\(\\*ceiling\\)\\)\\),\\s*body\\)\\s*\\}\\s*None\\s*=>\\s*\\(None,\\s*bytes\\.strip_prefix\\(TAG\\)\\?\\),\\s*\\};\\s*let\\s*\\(position,\\s*mut\\s*remaining\\)\\s*=\\s*body\\.split_first_chunk::<8>\\(\\)\\?;",
+        "the v4 and v5 tags are distinct versions of the annex": "const\\s*TAG:\\s*\\&\\[u8\\]\\s*=\\s*b\"rtdb/head\\-annex/v4\\\\0\";[\\s\\S]*?const\\s*TAG_V5:\\s*\\&\\[u8\\]\\s*=\\s*b\"rtdb/head\\-annex/v5\\\\0\";"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/version_ceiling.rs"
+      ],
+      "require": {
+        "the ceiling rises in strides of 2^32": "pub\\s*const\\s*VERSION_CEILING_STRIDE:\\s*u64\\s*=\\s*1\\s*<<\\s*32;[\\s\\S]*?Version\\(through\\.0\\.checked_next_multiple_of\\(VERSION_CEILING_STRIDE\\)\\.unwrap_or\\(u64::MAX\\)\\)",
+        "a raise refuses an End head, whose ceiling is final": "pub\\s*async\\s*fn\\s*raise_version_ceiling\\(\\&self,\\s*ceiling:\\s*Version\\)\\s*\\->\\s*WriteResult<Version>\\s*\\{\\s*for\\s*_\\s*in\\s*0\\.\\.8\\s*\\{\\s*let\\s*head\\s*=\\s*self\\.observe_head\\(\\)\\.await\\?\\.head;\\s*if\\s*let\\s*Head::End\\s*\\{\\s*\\.\\.\\s*\\}\\s*=\\s*\\&head\\.value\\s*\\{\\s*return\\s*Err\\(Refusal::Ended\\s*\\{\\s*current:\\s*Box::new\\(head\\)\\s*\\}\\.into\\(\\)\\);\\s*\\}",
+        "a raise is monotone: a ceiling in force at or above the one asked is answered and nothing is written": "if\\s*let\\s*Some\\(held\\)\\s*=\\s*annex\\.version_ceiling\\.filter\\(\\|held\\|\\s*\\*held\\s*>=\\s*ceiling\\)\\s*\\{\\s*return\\s*Ok\\(held\\);\\s*\\}\\s*annex\\.version_ceiling\\s*=\\s*Some\\(ceiling\\);\\s*match\\s*self\\.heads\\.set_annex\\(\\&self\\.db,\\s*head\\.version,\\s*annex\\.encode\\(\\)\\)\\.await\\s*\\{",
+        "a committed raise answers only a ceiling at or above the one asked": "Ok\\(committed\\)\\s*=>\\s*\\{\\s*return\\s*version_ceiling\\(\\&committed\\)\\?\\.filter\\(\\|held\\|\\s*\\*held\\s*>=\\s*ceiling\\)\\.ok_or_else\\(\\|\\|\\s*Refusal::Corrupted\\.into\\(\\)\\);\\s*\\}",
+        "a successor reads only an ended head's ceiling": "pub\\s*fn\\s*ended_version_ceiling\\(head:\\s*\\&Versioned<Head>\\)\\s*\\->\\s*Result<Option<Version>,\\s*Refusal>\\s*\\{\\s*if\\s*!matches!\\(head\\.value,\\s*Head::End\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*\\{\\s*return\\s*Err\\(Refusal::InvalidBasis\\);\\s*\\}\\s*version_ceiling\\(head\\)\\s*\\}"
+      }
+    }
+  ]
+}

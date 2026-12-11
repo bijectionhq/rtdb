@@ -2,9 +2,16 @@ use bytes::Bytes;
 
 use logkeeper_contract::Lsn;
 
+use rtdb_value::coord::Version;
+
 use crate::{WitnessedDeadline, deadline::{RowDeadlineAppend, RowDeadlineRoots}, restorable_floor::RestorableFloor};
 
+/// The tag of an annex that carries no version ceiling: every annex RTDB wrote before R60, and every annex of a database
+/// of one shard, which has no home to raise a ceiling (R60 §8: N = 1 is unchanged byte for byte).
 const TAG: &[u8] = b"rtdb/head-annex/v4\0";
+/// The tag of an annex that carries a version ceiling (R60 RV2): the ceiling, then the v4 body unchanged.
+/// Decoded since the ceiling's first writer shipped; written only while a ceiling is set.
+const TAG_V5: &[u8] = b"rtdb/head-annex/v5\0";
 
 /// Owner-sectioned head annex carried by Logkeeper heads (Pass C §3.1, §4; Amendment 7 keeps
 /// row-deadline roots alongside `RestorableFloor` and the opaque control-plane `Standing` section).
@@ -23,6 +30,11 @@ pub struct HeadAnnex {
     pub retained_deadline_slots: Option<[u8; 32]>,
     /// Opaque control-plane section owned by `rtdb-cell` (encodes `Standing`).
     pub control: Bytes,
+    /// R60 RV2: no version of the database's line above it was ever granted. Home raises it by compare-and-set, in strides
+    /// of [`crate::version_ceiling::VERSION_CEILING_STRIDE`], before any version lease passes it, and a home-loss successor
+    /// reads it from the ended head to place its first version above every version the lost home could have granted.
+    /// `None` on every database home never leased for, a database of one shard included: its annex encodes as v4.
+    pub version_ceiling: Option<Version>,
 }
 
 impl HeadAnnex {
@@ -30,7 +42,14 @@ impl HeadAnnex {
         if bytes.is_empty() {
             return Some(Self::default());
         }
-        let (position, mut remaining) = bytes.strip_prefix(TAG)?.split_first_chunk::<8>()?;
+        let (version_ceiling, body) = match bytes.strip_prefix(TAG_V5) {
+            Some(v5) => {
+                let (ceiling, body) = v5.split_first_chunk::<8>()?;
+                (Some(Version(u64::from_be_bytes(*ceiling))), body)
+            }
+            None => (None, bytes.strip_prefix(TAG)?),
+        };
+        let (position, mut remaining) = body.split_first_chunk::<8>()?;
         let position = u64::from_be_bytes(*position);
         let time_micros = read_optional(&mut remaining)?.map(i64::from_be_bytes);
         let row_deadlines = read_roots(&mut remaining)?;
@@ -85,6 +104,7 @@ impl HeadAnnex {
             row_deadline_append,
             retained_deadline_slots,
             control: Bytes::copy_from_slice(control),
+            version_ceiling,
         };
         ((position != 0 || time_micros.is_none()) && value != Self::default()).then_some(value)
     }
@@ -94,7 +114,11 @@ impl HeadAnnex {
             return Bytes::new();
         }
         let control_len = u16::try_from(self.control.len()).expect("control annex section fits u16");
-        let mut bytes = TAG.to_vec();
+        // R60 §8: an annex with no ceiling is the v4 encoding, byte for byte.
+        let mut bytes = match self.version_ceiling {
+            None => TAG.to_vec(),
+            Some(ceiling) => [TAG_V5, ceiling.0.to_be_bytes().as_slice()].concat(),
+        };
         bytes.extend_from_slice(&self.floor.position.to_be_bytes());
         put_optional(&mut bytes, self.floor.time_micros.map(i64::to_be_bytes));
         put_roots(&mut bytes, self.row_deadlines);
@@ -168,6 +192,7 @@ mod tests {
             ),
             retained_deadline_slots: Some([6; 32]),
             control: Bytes::from_static(b"standing-payload"),
+            version_ceiling: None,
         };
         let encoded = value.encode();
         assert!(encoded.len() <= logkeeper_contract::MAX_HEAD_ANNEX);
@@ -199,5 +224,80 @@ mod tests {
         assert_eq!(HeadAnnex::decode(&annex.encode()), None);
         annex.collected_before = 0;
         assert_eq!(HeadAnnex::decode(&annex.encode()), Some(annex));
+    }
+
+    /// The v4 bytes of `full()`, written out by hand from the v4 layout as RTDB wrote it before R60: the bytes an annex with
+    /// no ceiling must still encode to (R60 §8).
+    fn v4_bytes() -> Vec<u8> {
+        let mut bytes = b"rtdb/head-annex/v4\0".to_vec();
+        bytes.extend_from_slice(&9u64.to_be_bytes());
+        bytes.push(1);
+        bytes.extend_from_slice(&(-1i64).to_be_bytes());
+        for root in [[1u8; 32], [2; 32]] {
+            bytes.push(1);
+            bytes.extend_from_slice(&root);
+        }
+        bytes.push(1);
+        bytes.extend_from_slice(&10u64.to_be_bytes());
+        bytes.extend_from_slice(&[3; 32]);
+        for root in [[4u8; 32], [5; 32]] {
+            bytes.push(1);
+            bytes.extend_from_slice(&root);
+        }
+        bytes.extend_from_slice(&16u16.to_be_bytes());
+        bytes.extend_from_slice(b"standing-payload");
+        bytes.extend_from_slice(&[6; 32]);
+        bytes
+    }
+
+    fn full() -> HeadAnnex {
+        HeadAnnex {
+            floor: RestorableFloor { position: 9, time_micros: Some(-1) },
+            collected_before: 0,
+            collection_candidate: None,
+            row_deadlines: RowDeadlineRoots { slots: Some([1; 32]), fired: Some([2; 32]) },
+            row_deadline_append: RowDeadlineAppend::new(
+                Lsn(10),
+                [3; 32],
+                RowDeadlineRoots { slots: Some([4; 32]), fired: Some([5; 32]) },
+            ),
+            retained_deadline_slots: Some([6; 32]),
+            control: Bytes::from_static(b"standing-payload"),
+            version_ceiling: None,
+        }
+    }
+
+    #[test]
+    fn an_annex_without_a_version_ceiling_encodes_the_v4_bytes_unchanged() {
+        assert_eq!(full().encode().as_ref(), v4_bytes().as_slice());
+        assert_eq!(HeadAnnex::decode(&v4_bytes()), Some(full()));
+        let floor_only = HeadAnnex { floor: RestorableFloor { position: 3, time_micros: None }, ..HeadAnnex::default() };
+        let mut v4 = b"rtdb/head-annex/v4\0".to_vec();
+        v4.extend_from_slice(&3u64.to_be_bytes());
+        v4.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
+        assert_eq!(floor_only.encode().as_ref(), v4.as_slice());
+        assert!(HeadAnnex::default().encode().is_empty(), "an empty annex stays empty");
+    }
+
+    #[test]
+    fn the_head_annex_v5_round_trips_the_version_ceiling_over_the_v4_body() {
+        let ceiling = Version(1 << 32);
+        let value = HeadAnnex { version_ceiling: Some(ceiling), ..full() };
+        let encoded = value.encode();
+        assert!(encoded.len() <= logkeeper_contract::MAX_HEAD_ANNEX);
+        let mut expected = b"rtdb/head-annex/v5\0".to_vec();
+        expected.extend_from_slice(&ceiling.0.to_be_bytes());
+        expected.extend_from_slice(&v4_bytes()[TAG.len()..]);
+        assert_eq!(encoded.as_ref(), expected.as_slice(), "v5 is the ceiling, then the v4 body");
+        assert_eq!(HeadAnnex::decode(&encoded), Some(value.clone()));
+        assert_eq!(HeadAnnex::decode(&encoded[..TAG_V5.len() + 7]), None, "a truncated ceiling is refused");
+        let mut trailing = encoded.to_vec();
+        trailing.push(0);
+        assert_eq!(HeadAnnex::decode(&trailing), None);
+
+        let ceiling_only = HeadAnnex { version_ceiling: Some(ceiling), ..HeadAnnex::default() };
+        assert_eq!(HeadAnnex::decode(&ceiling_only.encode()), Some(ceiling_only));
+        let dropped = HeadAnnex { version_ceiling: None, ..value };
+        assert_eq!(dropped.encode().as_ref(), v4_bytes().as_slice());
     }
 }

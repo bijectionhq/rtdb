@@ -1,0 +1,93 @@
+//! The version ceiling of a database's head annex (R60 RV2, RV3): an upper bound, durable on the Logkeeper head and
+//! independent of the keepers, on every version home ever granted on the database's line.
+//!
+//! - **Raised before any lease passes it.** Home raises the ceiling by compare-and-set, in strides of
+//!   [`VERSION_CEILING_STRIDE`], before a version lease above it is durable in its Mark. A home resumed under V9′ grants
+//!   nothing above the ceiling until it has raised it to cover its new lease.
+//! - **Monotone.** A raise to a ceiling at or below the one in force changes nothing.
+//! - **Final at `End`.** Logkeeper refuses `set_annex` on an `End` head, and so does [`DatabaseLog::raise_version_ceiling`]:
+//!   the ceiling an ended head carries is the one a home-loss successor reads ([`ended_version_ceiling`]) to place its first
+//!   version above every version the lost home could have granted.
+//! - **Absent at N = 1.** A database of one shard has no home, so nothing raises its ceiling, and its annex stays v4.
+
+use logkeeper_contract::{Head, Refusal, Versioned, WriteError, WriteResult};
+use rtdb_value::coord::Version;
+
+use crate::{DatabaseLog, head_annex::HeadAnnex};
+
+/// The stride home raises the ceiling by: one head CAS per 2^32 versions in steady state (R60 §7).
+pub const VERSION_CEILING_STRIDE: u64 = 1 << 32;
+
+/// The ceiling home raises to before a lease through `through` is durable: the least multiple of
+/// [`VERSION_CEILING_STRIDE`] at or above `through`, or the end of the line where none is.
+pub fn stride_over(through: Version) -> Version {
+    Version(through.0.checked_next_multiple_of(VERSION_CEILING_STRIDE).unwrap_or(u64::MAX))
+}
+
+/// The version ceiling `head` carries: `None` where no home ever raised one.
+pub fn version_ceiling(head: &Versioned<Head>) -> Result<Option<Version>, Refusal> {
+    Ok(HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?.version_ceiling)
+}
+
+/// The version ceiling of `head`, an ended head of a lost home's database (R60 RV2): its successor's first version F′ lies
+/// above it and above the highest version in any surviving shard stream. Only an ended head's ceiling is final, so any
+/// other head is refused [`Refusal::InvalidBasis`]: a ceiling read off an open head may still rise.
+pub fn ended_version_ceiling(head: &Versioned<Head>) -> Result<Option<Version>, Refusal> {
+    if !matches!(head.value, Head::End { .. }) {
+        return Err(Refusal::InvalidBasis);
+    }
+    version_ceiling(head)
+}
+
+impl DatabaseLog {
+    /// The version ceiling on this database's head now: `None` where no home ever raised one.
+    pub async fn version_ceiling(&self) -> WriteResult<Option<Version>> {
+        let observed = self.observe_head().await?;
+        Ok(version_ceiling(&observed.head)?)
+    }
+
+    /// Raises the version ceiling on this database's head to `ceiling` by compare-and-set of its annex, keeping every other
+    /// section, and returns the ceiling in force after it: at least `ceiling`. Monotone: a ceiling at or below the one in
+    /// force changes nothing. An `End` head is refused [`Refusal::Ended`]: its ceiling is final. A competing annex write is
+    /// retried over the head it left; an outcome left unknown is settled by reading the head back, since a raise repeated
+    /// over its own landed write changes nothing.
+    pub async fn raise_version_ceiling(&self, ceiling: Version) -> WriteResult<Version> {
+        for _ in 0..8 {
+            let head = self.observe_head().await?.head;
+            if let Head::End { .. } = &head.value {
+                return Err(Refusal::Ended { current: Box::new(head) }.into());
+            }
+            let mut annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
+            if let Some(held) = annex.version_ceiling.filter(|held| *held >= ceiling) {
+                return Ok(held);
+            }
+            annex.version_ceiling = Some(ceiling);
+            match self.heads.set_annex(&self.db, head.version, annex.encode()).await {
+                Ok(committed) => {
+                    return version_ceiling(&committed)?.filter(|held| *held >= ceiling).ok_or_else(|| Refusal::Corrupted.into());
+                }
+                Err(WriteError::Definite(Refusal::HeadMoved { .. })) | Err(WriteError::Unknown(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Err(Refusal::Busy.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_ceiling_rises_in_strides_of_two_to_the_thirty_two() {
+        assert_eq!(stride_over(Version(1)), Version(VERSION_CEILING_STRIDE));
+        assert_eq!(stride_over(Version(VERSION_CEILING_STRIDE)), Version(VERSION_CEILING_STRIDE), "a stride boundary covers itself");
+        assert_eq!(stride_over(Version(VERSION_CEILING_STRIDE + 1)), Version(2 * VERSION_CEILING_STRIDE));
+        assert_eq!(stride_over(Version(u64::MAX - 1)), Version(u64::MAX), "the end of the line bounds every version");
+        for through in [1, 1 << 16, (1 << 32) - 1, 3 << 32, (5 << 32) + 7] {
+            let ceiling = stride_over(Version(through));
+            assert!(ceiling.0 >= through && ceiling.0 % VERSION_CEILING_STRIDE == 0);
+            assert!(ceiling.0 - through < VERSION_CEILING_STRIDE, "one stride at most above the lease");
+        }
+    }
+}
