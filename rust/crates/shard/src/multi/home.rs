@@ -136,6 +136,7 @@ pub struct Home {
 
 struct HomeState {
     sequencer: Sequencer,
+    grant_bounds: crate::multi::grant_vector::GrantBounds,
     /// The time of the last grant handed out: the database-wide predecessor (SHARD-v1 §5).
     previous: Option<Timestamp>,
     /// The highest keeper-witnessed commit timestamp granted or observed across shards.
@@ -626,6 +627,11 @@ impl Home {
             Some(lease) => meta.shard_placement().own_streams().map(|(shard, _)| (shard, Version(lease.through_version))).collect(),
             None => BTreeMap::new(),
         };
+        let mut grant_bounds = crate::multi::grant_vector::GrantBounds::default();
+        grant_bounds.note(ShardId::HOME, last);
+        for shard in meta.shard_placement().shards() {
+            grant_bounds.note(shard, last);
+        }
         let cursors = cursor_holds::CursorHolds::resumed(meta.pins());
         // R76: the named holds the head holds live, stamped at the newest version home resumes above, which every owner takes again.
         let named_floors = named_floors::FloorMail::resumed(rtdb_writer::plane::NamedFloors::of(&meta, last));
@@ -641,6 +647,7 @@ impl Home {
             resumed_through: last,
             state: Mutex::new(HomeState {
                 sequencer: Sequencer::home(home_epoch, last),
+                grant_bounds,
                 previous: last_time,
                 commit_ts,
                 meta,
@@ -1526,6 +1533,9 @@ impl Home {
                 }
             }
         }
+        if let Some(last) = last {
+            state.grant_bounds.note(seat.shard, last);
+        }
         let outstanding = state.outstanding.entry(seat.shard).or_default();
         for grant in &grants {
             outstanding.insert(grant.version);
@@ -1941,6 +1951,18 @@ fn place_range(range: &PlacedRange) -> PlaceRange {
 }
 
 impl Home {
+    /// Attaches fresh gossip after a keyed call leaves the memo. Home's local readers use its live authority.
+    pub(crate) fn grant_vector(&self, epoch: WriterEpoch, seen: u64) -> Option<crate::GrantVector> {
+        let state = self.lock();
+        if state.meta.shard_placement().mark_fold_state().placed_from() == 0 {
+            return None;
+        }
+        let home_epoch = state.sequencer.home_epoch();
+        let top = state.sequencer.last();
+        let seen = if epoch == home_epoch { seen } else { 0 };
+        Some(state.grant_bounds.update(home_epoch, seen, top, state.times.at(top)))
+    }
+
     /// Grants `ask`'s batch ([`OwnerPort::grant`]). For a shard writing its own log (`own`, stage 2) it answers `None`
     /// rather than wait while home owes that shard a frame its own writer appends (§6.8, V7's beacon): the shard's
     /// port appends it and asks again, since a participant's grant may wait on its own ending.
@@ -2016,7 +2038,7 @@ impl Home {
                         fence_enrollment: state.fences.grant(),
                     }).collect();
                     let stream = pushed_frames(&state, ask.shard, ask.applied_through);
-                    return Ok(Some(Granted { grants, globals, stream, erased_through: state.erased_through }));
+                    return Ok(Some(Granted { grants, globals, stream, erased_through: state.erased_through, vector: None }));
                 }
                 let kick = held && self.queue_due(&mut state) && !std::mem::replace(&mut state.appending, true);
                 // Stage 2: the wait may have made a frame due that only this shard's own writer appends.
@@ -2144,6 +2166,9 @@ impl Home {
                         }
                         return Err(error);
                     }
+                    for &participant in &ask.participants {
+                        state.grant_bounds.note(participant, grant.version);
+                    }
                     if let Some(turn) = turn {
                         state.xacts.hold_span(grant.version, turn);
                     }
@@ -2158,7 +2183,7 @@ impl Home {
                             commit_ts, witnessed_lo, shard: grant.shard, epoch: grant.epoch, home_epoch,
                             fence_enrollment: state.fences.grant(),
                         }).collect(),
-                        globals, stream, erased_through: state.erased_through,
+                        globals, stream, erased_through: state.erased_through, vector: None,
                     };
                     (Some(granted), lead)
                 } else {

@@ -115,7 +115,7 @@ async fn a_witnessed_floor_below_the_last_grant_never_runs_granted_time_backward
     assert!(time(&third) > time(&second), "on any shard");
 
     upper.store(1, Ordering::SeqCst);
-    let slot = database.home.grant_xact(XactAsk { span: None, joined: Vec::new(),
+    let slot = database.home.grant_xact(XactAsk { vector_seen: 0, span: None, joined: Vec::new(),
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: unfloored, transaction: [9; 32],
         participants: std::collections::BTreeSet::from([ShardId::HOME, ShardId(1)]),
@@ -283,6 +283,7 @@ fn version(receipt: &Result<Receipt>) -> u64 { receipt.as_ref().unwrap().basis.p
 
 fn ask(shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> GrantAsk {
     GrantAsk {
+        vector_seen: 0,
         shard, epoch, home_epoch, globals_through: Version(0), applied_through: Version(0),
         asks: vec![Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false }],
     }

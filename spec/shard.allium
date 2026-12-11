@@ -717,3 +717,23 @@ entity DurableMarkTime {
         recorded_time == latest_timed_grant_at_or_below_w
     }
 }
+
+-- R87 T5: Home attaches a fresh delta after answering a grant's call key, including a replay.
+-- The owner applies only a full vector or the next delta in the same Home epoch.
+-- A gap discards the cached proof, and the next grant acknowledgement starts at zero.
+-- An owner answers locally only when the asked cut is at or below the vector top and the durable owner stream covers the last grant bound, including owed copies.
+-- Inconclusive cache evidence goes to Home's live Completeness authority.
+-- MOVED (shard-completeness, remote-port): durable evidence and Home authority still decide completeness, and keyed grant identity excludes the live reply vector.
+entity GrantVectorCompleteness {
+    answered_from_cache: Boolean
+    contiguous: Boolean
+    asked_through: Integer
+    top: Integer
+    durable_through: Integer
+    last_grant: Integer
+
+    invariant T5 {
+        answered_from_cache implies
+            contiguous and asked_through <= top and last_grant <= durable_through
+    }
+}

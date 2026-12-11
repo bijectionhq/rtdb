@@ -39,6 +39,7 @@ fn client(endpoint: &Arc<HomeEndpoint>, role: CallerRole) -> GrpcHome { GrpcHome
 
 fn grant_ask(shard: u32) -> GrantAsk {
     GrantAsk {
+        vector_seen: 0,
         shard: ShardId(shard), epoch: 9, home_epoch: WriterEpoch(1), globals_through: Version(0), applied_through: Version(0),
         asks: vec![Ask {
             floor: Timestamp(5), time: TimeReq::Hint { hint: 7, observed: 5 }, global: true,
@@ -74,7 +75,11 @@ fn a_window_and_its_fit_survive_the_wire_and_an_open_one_adds_no_bytes() {
         witnessed_lo: Timestamp(8), shard: ShardId(1), epoch: 2, home_epoch: WriterEpoch(1),
         fence_enrollment: rtdb_shard::FenceGrant::Pending,
     };
-    let reply = rtdb_shard::Granted { grants: vec![granted], globals: Vec::new(), stream: Vec::new(), erased_through: Some(Version(7)) };
+    let reply = rtdb_shard::Granted { grants: vec![granted], globals: Vec::new(), stream: Vec::new(), erased_through: Some(Version(7)), vector: Some(rtdb_shard::GrantVector {
+        home_epoch: WriterEpoch(3), from: 6, to: 8, top: Version(12),
+        changed: std::collections::BTreeMap::from([(ShardId(1), Version(10))]),
+        time_floor: Some(Timestamp(42)),
+    }) };
     let back = codec::granted_from(&codec::granted(&reply).unwrap()).unwrap();
     assert_eq!(back.grants[0].fit, WindowFit::Late);
     assert_eq!(back, reply);
@@ -173,6 +178,7 @@ fn span_ask_round_trips_the_authenticated_ticket() {
     let ordinary = grant_ask(1);
     let span = rtdb_tx::transact::SpanGrant { principal: [42; 32], ticket: 2 };
     let ask = rtdb_shard::XactAsk {
+        vector_seen: 0,
         shard: ordinary.shard, epoch: ordinary.epoch, home_epoch: ordinary.home_epoch,
         globals_through: ordinary.globals_through, applied_through: ordinary.applied_through,
         ask: ordinary.asks[0], joined: Vec::new(), transaction: [3; 32],

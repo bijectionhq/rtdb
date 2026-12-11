@@ -6989,6 +6989,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_r87_grant_vector_proves_or_asks(self):
+        shell = "completeness-cache-proves-or-asks"
+        for law, original, mutants in (
+            ('a gap clears the owner vector before its next ask (R87 T5)',
+             'update.from != held.to', ('false',)),
+            ('the cached grant bound must be covered by the durable head (R87 T5)',
+             'through <= held.top && last <= durable', ('through <= held.top',)),
+            ('an inconclusive vector asks Home for completeness (R87 T5)',
+             'self.home().completeness(shard, through).await\n    }\n\n    async fn mark', ('Ok(false)\n    }\n\n    async fn mark',)),
+            ('a memo replay supplies gossip after cloning the memoed grant (R87 T5)',
+             'granted.vector = self.home.grant_vector(epoch, seen);', ('granted.vector = None;',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_no_batch_grant_is_framed_and_only_a_cross_shard_slot_takes_two_versions(self):
         law = "no batch grant is framed: an ask carries no framed flag, and only a cross-shard slot takes (v, v + 1)"
         self.check_forbidden_replacements(
@@ -7001,9 +7015,9 @@ class ShellTests(unittest.TestCase):
         shell = "remote-port"
         for law, original, replacement in (
             ("a grant is answered from home's memo under its call key",
-             "cell.get_or_try_init(|| self.local.grant(key, ask)).await.cloned()", "self.local.grant(key, ask).await"),
+             "cell.get_or_try_init(|| self.local.grant(key, ask)).await?.clone()", "self.local.grant(key, ask).await"),
             ("a cross-shard grant is answered from home's memo under its call key",
-             "cell.get_or_try_init(|| self.local.grant_xact(key, ask)).await.cloned()", "self.local.grant_xact(key, ask).await"),
+             "cell.get_or_try_init(|| self.local.grant_xact(key, ask)).await?.clone()", "self.local.grant_xact(key, ask).await"),
             ("home forgets a memoed grant only below the oldest call in flight",
              "let kept = memo.split_off(&key.after);", "let kept = memo.split_off(&key.id);"),
             ("home hands again every batch no report settled", "Ok(pending.clone())", "Ok(fresh_only)"),
@@ -7019,8 +7033,8 @@ class ShellTests(unittest.TestCase):
             ("only a lost call is repeated",
              "Err(error) if is_peer_lost(&error) && tried < attempts =>", "Err(_) if tried < attempts =>"),
             ("a port keys each batch grant under its own call number",
-             "self.keyed(|key| home.grant_batch(key, ask.clone(), reports)).await?",
-             "home.grant_batch(CallKey::default(), ask.clone(), reports).await?"),
+             "self.keyed(|key| home.grant_batch(key, ask, reports)).await?",
+             "home.grant_batch(CallKey::default(), ask, reports).await?"),
             ("a batch grant answers the grant already made under its key before anything else",
              "grant_batch_over(self, key, ask, reports, remembered).await", "grant_batch_over(self, key, ask, reports, None).await"),
             ("a batch grant makes its grant under its key",
@@ -7036,7 +7050,7 @@ class ShellTests(unittest.TestCase):
             ("a batch's reports must name the caller's own shard",
              "            role.owns(batch.shard.0)?;\n        }\n    }\n    Ok(())", "        }\n    }\n    Ok(())"),
             ("a port keys each cross-shard grant under its own call number",
-             "self.keyed(|key| home.grant_xact(key, ask.clone())).await?", "home.grant_xact(CallKey::default(), ask.clone()).await?"),
+             "self.keyed(|key| home.grant_xact(key, request)).await?", "home.grant_xact(CallKey::default(), request).await?"),
             ("a keyed call names the oldest call still in flight",
              "CallKey { id, after: flying.first().copied().unwrap_or(id) }", "CallKey { id, after: id }"),
             ("what home was not told goes first at the port's next call",
@@ -12571,7 +12585,7 @@ class ShellTests(unittest.TestCase):
              "self.last = self.last.max(last);", "self.last = last;"),
             ("a grant's versions are taken and outstanding for their shard",
              "            outstanding.insert(grant.version);\n", ""),
-            ("a reader is complete from its writer's own head, else asks home",
+            ("a reader uses its writer's own head, then the proof-only completeness port (R87 T5)",
              "if self.progress.applied() >= through {", "if self.progress.applied() <= through {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))

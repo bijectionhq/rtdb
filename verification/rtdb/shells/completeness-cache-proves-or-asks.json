@@ -1,0 +1,36 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/grant_vector.rs"
+      ],
+      "require": {
+        "a gap clears the owner vector before its next ask (R87 T5)": "let Some\\(mut held\\) = self\\.0\\.take\\(\\) else \\{ return \\};\\s*if update\\.home_epoch != held\\.home_epoch \\|\\| update\\.from != held\\.to"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/grant_vector.rs"
+      ],
+      "require": {
+        "the cached grant bound must be covered by the durable head (R87 T5)": "through <= held\\.top && last <= durable"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_log.rs"
+      ],
+      "require": {
+        "an inconclusive vector asks Home for completeness (R87 T5)": "if locked\\(&self\\.grant_vector\\)\\.proves\\(shard, through, durable\\) \\{\\s*return Ok\\(true\\);\\s*\\}\\s*self\\.home\\(\\)\\.completeness\\(shard, through\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/remote/home_side.rs"
+      ],
+      "require": {
+        "a memo replay supplies gossip after cloning the memoed grant (R87 T5)": "let mut reply = cell\\.get_or_try_init\\(\\|\\| self\\.local\\.grant\\(key, ask\\)\\)\\.await\\?\\.clone\\(\\);\\s*if let Some\\(granted\\) = &mut reply \\{\\s*granted\\.vector = self\\.home\\.grant_vector\\(epoch, seen\\);"
+      }
+    }
+  ]
+}

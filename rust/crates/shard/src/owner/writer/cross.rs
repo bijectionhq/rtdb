@@ -1034,6 +1034,7 @@ impl ShardWriter {
         let _requested = self.progress.request();
         let ask = work.ask(floor);
         let granted = self.port.grant_xact(XactAsk {
+            vector_seen: 0,
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
             applied_through: Version(self.pipeline.durable().cut().basis.position()), ask,
             joined: admitted.iter().map(|admitted| Ask::of(&joined.writes[admitted.index].transact, admitted.floor, false)).collect(),
@@ -1063,7 +1064,7 @@ impl ShardWriter {
 
         // The writes ahead of it decide first, at their own versions below `v`, on the head the transaction then decides at.
         let (frames, released) = if admitted.is_empty() { (Vec::new(), Vec::new()) } else {
-            let ahead = Granted { grants: granted.grants[..granted.grants.len() - 1].to_vec(), globals: Vec::new(), stream: Vec::new(), erased_through: granted.erased_through };
+            let ahead = Granted { grants: granted.grants[..granted.grants.len() - 1].to_vec(), globals: Vec::new(), stream: Vec::new(), erased_through: granted.erased_through, vector: None };
             match self.decide_granted(joined.writes, admitted, ahead, &*opened, &mut planned).await {
                 Ok(decided) => decided,
                 Err(error) => return Err(self.refuse_granted(&granted, transaction, participants, error).await),

@@ -127,6 +127,7 @@ pub const SHARD_TAIL_OVER_U: &str = "rtdb.shard/tail-over-u";
 /// The port of a shard writing its own log (stage 2).
 pub struct OwnLogPort {
     shard: ShardId,
+    grant_vector: Mutex<crate::multi::grant_vector::OwnerGrantVector>,
     /// Home, which a home failover replaces ([`OwnLogPort::follow`]): in this process ([`LocalHome`]) or across the
     /// network.
     home: Mutex<Arc<dyn HomeSide>>,
@@ -190,7 +191,7 @@ impl OwnLogPort {
         Self {
             shard, home: Mutex::new(home), databases, database, log: Mutex::new(log), appending: tokio::sync::Mutex::new(()),
             calls: AtomicU64::new(0), in_flight: Mutex::new(BTreeSet::new()), outbox: Mutex::new(VecDeque::new()),
-            flushing: tokio::sync::Mutex::new(()), seat: None,
+            flushing: tokio::sync::Mutex::new(()), seat: None, grant_vector: Mutex::default(),
         }
     }
 
@@ -205,7 +206,7 @@ impl OwnLogPort {
     /// The shard registers the new home's epoch with it (SHARD-v2 §7): home grants nothing until every shard did.
     pub fn follow(&self, home: Arc<Home>) {
         home.read_own_log(self.shard, self.log());
-        *locked(&self.home) = Arc::new(LocalHome(Arc::clone(&home))) as Arc<dyn HomeSide>;
+        self.follow_home(Arc::new(LocalHome(Arc::clone(&home))));
         home.registered(self.shard);
     }
 
@@ -213,8 +214,21 @@ impl OwnLogPort {
     pub async fn follow_remote(&self, home: Arc<dyn HomeSide>) -> Result<()> {
         home.attach(self.shard, self.database, self.log()).await?;
         home.registered(self.shard).await?;
-        *locked(&self.home) = home;
+        self.follow_home(home);
         Ok(())
+    }
+
+    fn follow_home(&self, new_home: Arc<dyn HomeSide>) {
+        let mut home = locked(&self.home);
+        *locked(&self.grant_vector) = Default::default();
+        *home = new_home;
+    }
+
+    fn observe_vector(&self, home: &Arc<dyn HomeSide>, reply: &mut Granted) {
+        let current = locked(&self.home);
+        if Arc::ptr_eq(&current, home) && let Some(update) = reply.vector.take() {
+            locked(&self.grant_vector).apply(update);
+        }
     }
 
     fn home(&self) -> Arc<dyn HomeSide> { Arc::clone(&locked(&self.home)) }
@@ -260,7 +274,12 @@ impl OwnLogPort {
         let _flushing = self.flushing.lock().await;
         let reports: Vec<Report> = locked(&self.outbox).iter().cloned().collect();
         let carried = reports.len();
-        let answer = self.keyed(|key| home.grant_batch(key, ask.clone(), reports)).await?;
+        let vector_seen = locked(&self.grant_vector).seen(ask.home_epoch);
+        let ask = GrantAsk { vector_seen, ..ask.clone() };
+        let mut answer = self.keyed(|key| home.grant_batch(key, ask, reports)).await?;
+        if let Some(granted) = &mut answer.granted {
+            self.observe_vector(home, granted);
+        }
         let mut outbox = locked(&self.outbox);
         for _ in 0..carried {
             outbox.pop_front();
@@ -607,7 +626,10 @@ impl ShardPort for OwnLogPort {
         loop {
             self.deliver().await?;
             let home = self.home();
-            if let Some(granted) = self.keyed(|key| home.grant_xact(key, ask.clone())).await? {
+            let vector_seen = locked(&self.grant_vector).seen(ask.home_epoch);
+            let request = XactAsk { vector_seen, ..ask.clone() };
+            if let Some(mut granted) = self.keyed(|key| home.grant_xact(key, request)).await? {
+                self.observe_vector(&home, &mut granted);
                 return Ok(granted);
             }
         }
@@ -622,6 +644,13 @@ impl ShardPort for OwnLogPort {
     }
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home().completeness(shard, through).await }
+
+    async fn completeness_at_head(&self, shard: ShardId, through: Version, durable: Version) -> Result<bool> {
+        if locked(&self.grant_vector).proves(shard, through, durable) {
+            return Ok(true);
+        }
+        self.home().completeness(shard, through).await
+    }
 
     async fn mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version> { self.home().mark(through, principal).await }
 

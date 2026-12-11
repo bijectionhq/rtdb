@@ -352,7 +352,7 @@ impl ShardReader {
         if self.progress.applied() >= through {
             return Ok(true);
         }
-        self.port.completeness(self.shard, through).await
+        self.port.completeness_at_head(self.shard, through, self.progress.applied()).await
     }
 
     /// Waits until the shard is complete through `through` and its writer has applied every frame of its stream at or

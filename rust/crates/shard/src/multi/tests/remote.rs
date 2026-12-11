@@ -67,7 +67,7 @@ fn own_records(databases: &MemoryShardDatabases, shard: u32) -> Vec<(Version, Re
 }
 
 fn xact_ask(coordinator: ShardId, participants: BTreeSet<ShardId>) -> XactAsk {
-    XactAsk { span: None, joined: Vec::new(),
+    XactAsk { vector_seen: 0, span: None, joined: Vec::new(),
         shard: coordinator, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: TRANSACTION, participants,
@@ -143,7 +143,7 @@ async fn a_lost_reply_to_a_grant_is_answered_again_and_takes_no_second_version()
     assert_eq!(keys[0], keys[1], "a repeat carries the key of the call");
     let key = keys[0];
     let again = remote.endpoint.grant(key, ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap();
-    assert_eq!(again.as_ref(), Some(&granted), "the same key answers the same grant");
+    assert_eq!(again.unwrap().grants, granted.grants, "the same key answers the same grant");
     let fresh = CallKey { id: key.id + 1, after: key.id + 1 };
     let next = remote.endpoint.grant(fresh, ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().unwrap();
     assert!(next.grants[0].version > granted.grants[0].version, "a new key is a new grant");
@@ -311,10 +311,16 @@ async fn a_batch_repeated_under_its_key_answers_the_grant_it_made_not_the_mail_o
     let granted = first.granted.clone().expect("home owes the participant nothing yet");
     // A transaction over the participant makes home owe it a hold.
     let participants = BTreeSet::from([ShardId::HOME, coordinator, participant]);
-    remote.ports[&coordinator].grant_xact(xact_ask(coordinator, participants)).await.unwrap();
-    let again = remote.endpoint.grant_batch(key, ask(participant, 1, HOME_EPOCH), Vec::new()).await.unwrap();
-    assert_eq!(again.granted, Some(granted), "the same key answers the same grant");
+    let xact = remote.ports[&coordinator].grant_xact(xact_ask(coordinator, participants)).await.unwrap();
+    let vector = granted.vector.unwrap();
+    let ask = GrantAsk { vector_seen: vector.to, ..ask(participant, 1, HOME_EPOCH) };
+    let again = remote.endpoint.grant_batch(key, ask, Vec::new()).await.unwrap();
     assert!(again.mail.is_empty() && again.lost_floor.is_none());
+    let again = again.granted.unwrap();
+    assert_eq!(again.grants, granted.grants, "the same key answers the same grant");
+    let delta = again.vector.unwrap();
+    assert_eq!(delta.from, vector.to);
+    assert_eq!(delta.changed[&participant], xact.grants.last().unwrap().version);
 }
 
 /// A report carried by a batch is applied once however often the batch is repeated: a landed report repeated finds its

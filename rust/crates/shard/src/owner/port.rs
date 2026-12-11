@@ -114,6 +114,7 @@ pub struct GrantAsk {
     /// The highest version of the shard's own stream it has applied: home forwards nothing at or below it again.
     pub applied_through: Version,
     pub asks: Vec<Ask>,
+    pub vector_seen: u64,
 }
 
 /// Home's enrollment at the point it issued a grant (R84 Appendix F).
@@ -182,6 +183,17 @@ impl GlobalRecord {
     }
 }
 
+/// A live grant vector update from one home epoch. A zero base replaces the whole vector.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GrantVector {
+    pub home_epoch: WriterEpoch,
+    pub from: u64,
+    pub to: u64,
+    pub top: Version,
+    pub changed: std::collections::BTreeMap<ShardId, Version>,
+    pub time_floor: Option<Timestamp>,
+}
+
 /// A grant, with every global record committed since the shard's `globals_through`, in version order, and the frames
 /// home appended on the shard's own stream on its behalf (SHARD-v2 §4: its cross-shard copies) above
 /// its `applied_through`, which it folds before it decides at the grant.
@@ -195,6 +207,7 @@ pub struct Granted {
     /// does not say). A decision made under an older read of the ledger is checked again at its append. Only a database that
     /// scopes its erases reads it.
     pub erased_through: Option<Version>,
+    pub vector: Option<GrantVector>,
 }
 
 /// A frame a shard decided at its granted version.

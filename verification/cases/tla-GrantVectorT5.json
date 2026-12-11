@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/GrantVectorT5.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-grant-vector-t5",
+      "config": "verification/tla/GrantVectorT5.cfg"
+    },
+    {
+      "name": "tlc-grant-vector-t5-guesscomplete",
+      "config": "verification/tla/GrantVectorT5GuessComplete.cfg",
+      "violation": "T5"
+    },
+    {
+      "name": "tlc-grant-vector-t5-guessincomplete",
+      "config": "verification/tla/GrantVectorT5GuessIncomplete.cfg",
+      "violation": "T5"
+    }
+  ]
+}

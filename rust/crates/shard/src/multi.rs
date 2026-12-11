@@ -6,6 +6,7 @@ pub(crate) mod first_split;
 pub(crate) mod floors;
 pub(crate) mod fork;
 pub(crate) mod gate;
+mod grant_vector;
 pub(crate) mod home;
 pub(crate) mod loss;
 pub(crate) mod marks;

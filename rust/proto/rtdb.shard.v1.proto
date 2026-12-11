@@ -51,6 +51,7 @@ message GrantAsk {
   uint64 globals_through = 4;
   uint64 applied_through = 5;
   repeated Ask asks = 6;
+  uint64 vector_seen = 12;
 }
 
 message XactAsk {
@@ -70,6 +71,7 @@ message XactAsk {
   ScopedAsk scoped = 10;
   // R79 S4: background turn reserved at home before entering an owner queue.
   SpanAsk span = 11;
+  uint64 vector_seen = 12;
 }
 
 message SpanAsk {
@@ -162,6 +164,21 @@ message Granted {
   // SHARD-v2 §5.1 K9: the newest entry of the database's own erase ledger home knows the masking mark passed, 0 for none;
   // absent where home does not know it, and the shard reads its ledger again at the append.
   optional uint64 erased_through = 4;
+  GrantVector vector = 5;
+}
+
+message GrantVector {
+  uint64 home_epoch = 1;
+  uint64 from = 2;
+  uint64 to = 3;
+  uint64 top = 4;
+  repeated ShardGrant changed = 5;
+  optional sint64 time_floor = 6;
+}
+
+message ShardGrant {
+  uint32 shard = 1;
+  uint64 last_grant = 2;
 }
 
 // Every reply carries error, set when home refused the call; the other fields are then empty.

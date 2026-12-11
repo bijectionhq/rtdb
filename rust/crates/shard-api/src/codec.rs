@@ -109,14 +109,14 @@ pub fn ask_from(wire: &pb::Ask) -> Result<Ask> {
 pub fn grant_ask(ask_: &GrantAsk) -> pb::GrantAsk {
     pb::GrantAsk {
         shard: ask_.shard.0, epoch: ask_.epoch, home_epoch: ask_.home_epoch.0, globals_through: ask_.globals_through.0,
-        applied_through: ask_.applied_through.0, asks: ask_.asks.iter().map(ask).collect(),
+        applied_through: ask_.applied_through.0, vector_seen: ask_.vector_seen, asks: ask_.asks.iter().map(ask).collect(),
     }
 }
 
 pub fn grant_ask_from(wire: &pb::GrantAsk) -> Result<GrantAsk> {
     Ok(GrantAsk {
         shard: ShardId(wire.shard), epoch: wire.epoch, home_epoch: WriterEpoch(wire.home_epoch),
-        globals_through: Version(wire.globals_through), applied_through: Version(wire.applied_through),
+        globals_through: Version(wire.globals_through), applied_through: Version(wire.applied_through), vector_seen: wire.vector_seen,
         asks: wire.asks.iter().map(ask_from).collect::<Result<_>>()?,
     })
 }
@@ -124,7 +124,7 @@ pub fn grant_ask_from(wire: &pb::GrantAsk) -> Result<GrantAsk> {
 pub fn xact_ask(ask_: &XactAsk) -> pb::XactAsk {
     pb::XactAsk {
         shard: ask_.shard.0, epoch: ask_.epoch, home_epoch: ask_.home_epoch.0, globals_through: ask_.globals_through.0,
-        applied_through: ask_.applied_through.0, ask: Some(ask(&ask_.ask)), joined: ask_.joined.iter().map(ask).collect(),
+        applied_through: ask_.applied_through.0, vector_seen: ask_.vector_seen, ask: Some(ask(&ask_.ask)), joined: ask_.joined.iter().map(ask).collect(),
         transaction: ask_.transaction.to_vec(),
         participants: ask_.participants.iter().map(|shard| shard.0).collect(),
         scoped: ask_.scoped.as_ref().map(scoped_ask),
@@ -181,7 +181,7 @@ pub fn xact_ask_from(wire: &pb::XactAsk) -> Result<XactAsk> {
     }).transpose()?;
     Ok(XactAsk {
         shard: ShardId(wire.shard), epoch: wire.epoch, home_epoch: WriterEpoch(wire.home_epoch),
-        globals_through: Version(wire.globals_through), applied_through: Version(wire.applied_through),
+        globals_through: Version(wire.globals_through), applied_through: Version(wire.applied_through), vector_seen: wire.vector_seen,
         ask: ask_from(wire.ask.as_ref().ok_or_else(|| malformed("ask"))?)?,
         joined: wire.joined.iter().map(ask_from).collect::<Result<_>>()?, transaction,
         participants: wire.participants.iter().map(|shard| ShardId(*shard)).collect::<BTreeSet<_>>(),
@@ -295,6 +295,13 @@ pub fn granted(granted: &Granted) -> Result<pb::Granted> {
         globals: granted.globals.iter().map(global).collect::<Result<_>>()?,
         stream: committed_all(&granted.stream)?,
         erased_through: granted.erased_through.map(|version| version.0),
+        vector: granted.vector.as_ref().map(|vector| pb::GrantVector {
+            home_epoch: vector.home_epoch.0, from: vector.from, to: vector.to, top: vector.top.0,
+            changed: vector.changed.iter().map(|(shard, grant)| pb::ShardGrant {
+                shard: shard.0, last_grant: grant.0,
+            }).collect(),
+            time_floor: vector.time_floor.map(|floor| floor.0),
+        }),
     })
 }
 
@@ -304,6 +311,11 @@ pub fn granted_from(wire: &pb::Granted) -> Result<Granted> {
         globals: wire.globals.iter().map(global_from).collect::<Result<_>>()?,
         stream: committed_all_from(&wire.stream)?,
         erased_through: wire.erased_through.map(Version),
+        vector: wire.vector.as_ref().map(|vector| rtdb_shard::GrantVector {
+            home_epoch: WriterEpoch(vector.home_epoch), from: vector.from, to: vector.to, top: Version(vector.top),
+            changed: vector.changed.iter().map(|grant| (ShardId(grant.shard), Version(grant.last_grant))).collect(),
+            time_floor: vector.time_floor.map(Timestamp),
+        }),
     })
 }
 

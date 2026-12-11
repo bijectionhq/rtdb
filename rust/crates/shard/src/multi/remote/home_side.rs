@@ -544,17 +544,32 @@ impl HomeEndpoint {
 impl HomeSide for HomeEndpoint {
     async fn grant(&self, key: CallKey, ask: GrantAsk) -> Result<Option<Granted>> {
         let cell = self.cell(ask.shard, key);
-        cell.get_or_try_init(|| self.local.grant(key, ask)).await.cloned()
+        let (epoch, seen) = (ask.home_epoch, ask.vector_seen);
+        let mut reply = cell.get_or_try_init(|| self.local.grant(key, ask)).await?.clone();
+        if let Some(granted) = &mut reply {
+            granted.vector = self.home.grant_vector(epoch, seen);
+        }
+        Ok(reply)
     }
 
     async fn grant_batch(&self, key: CallKey, ask: GrantAsk, reports: Vec<Report>) -> Result<BatchGranted> {
+        let (epoch, seen) = (ask.home_epoch, ask.vector_seen);
         let remembered = self.remembered(ask.shard, key);
-        grant_batch_over(self, key, ask, reports, remembered).await
+        let mut reply = grant_batch_over(self, key, ask, reports, remembered).await?;
+        if let Some(granted) = &mut reply.granted {
+            granted.vector = self.home.grant_vector(epoch, seen);
+        }
+        Ok(reply)
     }
 
     async fn grant_xact(&self, key: CallKey, ask: XactAsk) -> Result<Option<Granted>> {
         let cell = self.cell(ask.shard, key);
-        cell.get_or_try_init(|| self.local.grant_xact(key, ask)).await.cloned()
+        let (epoch, seen) = (ask.home_epoch, ask.vector_seen);
+        let mut reply = cell.get_or_try_init(|| self.local.grant_xact(key, ask)).await?.clone();
+        if let Some(granted) = &mut reply {
+            granted.vector = self.home.grant_vector(epoch, seen);
+        }
+        Ok(reply)
     }
 
     async fn xact_ready(&self, v: Version) -> Result<()> { self.local.xact_ready(v).await }

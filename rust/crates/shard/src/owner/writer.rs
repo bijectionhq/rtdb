@@ -649,6 +649,7 @@ impl ShardWriter {
                 Ask::of(&ready.transact, admitted.floor, self.shard == ShardId::HOME && may_gate(&ready.transact))
             }).collect();
             let ask = GrantAsk {
+                vector_seen: 0,
                 shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
                 applied_through: Version(self.pipeline.durable().cut().basis.position()), asks,
             };
@@ -946,6 +947,7 @@ impl ShardWriter {
         let floor = (self.clock)();
         let window = rtdb_tx::time_window::TimeWindow { not_before: None, before: strictly_before };
         let ask = GrantAsk {
+            vector_seen: 0,
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
             applied_through: Version(self.pipeline.durable().cut().basis.position()),
             asks: vec![Ask { floor, time: rtdb_tx::system_time::TimeReq::Observed(floor.0), window, global }],

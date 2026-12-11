@@ -20,7 +20,7 @@ async fn opened() -> (Database, ShardGrant) {
 
 /// The transaction shard 1 coordinates over itself and home, granted through its own port.
 async fn granted(database: Database) -> (Database, ShardGrant) {
-    let ask = XactAsk { span: None, joined: Vec::new(),
+    let ask = XactAsk { vector_seen: 0, span: None, joined: Vec::new(),
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: TRANSACTION,
@@ -48,6 +48,7 @@ async fn waiting_for_span_leaves_ordinary_grants_free_and_the_decision_reopens_s
     }).await.unwrap();
 
     let mut request = XactAsk {
+        vector_seen: 0,
         span: Some(turn.grant()), joined: Vec::new(),
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
@@ -424,7 +425,7 @@ async fn a_read_only_participant_takes_no_copy_and_its_own_writes_are_not_blocke
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
     database.home.place(vec![quarter(0x80)], READER, 1).await.unwrap();
-    let ask_of = XactAsk { span: None, joined: Vec::new(),
+    let ask_of = XactAsk { vector_seen: 0, span: None, joined: Vec::new(),
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: TRANSACTION, participants: BTreeSet::from([ShardId::HOME, PARTICIPANT, READER]),
@@ -469,6 +470,7 @@ async fn the_writes_ahead_of_a_transaction_share_its_grant_and_its_append() {
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
     let open = Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false };
     let asked = XactAsk {
+        vector_seen: 0,
         span: None, joined: vec![open, open],
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: open, transaction: TRANSACTION, participants: BTreeSet::from([ShardId::HOME, PARTICIPANT]),

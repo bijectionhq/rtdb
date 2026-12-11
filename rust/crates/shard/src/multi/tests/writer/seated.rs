@@ -464,6 +464,7 @@ async fn home_appends_only_its_own_stream_to_its_seated_log_and_refuses_another_
     assert_eq!(placed.lsn, Lsn(head.0 + 1));
 
     let ask = |shard, shard_epoch| GrantAsk {
+        vector_seen: 0,
         shard, epoch: shard_epoch, home_epoch: epoch, globals_through: Version(0), applied_through: Version(0),
         asks: vec![Ask { floor: Timestamp(1_000), time: rtdb_tx::system_time::TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false }],
     };

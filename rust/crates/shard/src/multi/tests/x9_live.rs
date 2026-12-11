@@ -22,7 +22,7 @@ const DETECTION: Duration = Duration::from_millis(50);
 
 /// The transaction shard 1 coordinates over itself and shard 2, granted through its own port: `(v, v + 1)`.
 async fn coordinate(port: &OwnLogPort) -> ShardGrant {
-    let ask = XactAsk { span: None, joined: Vec::new(),
+    let ask = XactAsk { vector_seen: 0, span: None, joined: Vec::new(),
         shard: COORDINATOR, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: [9; 32], participants: BTreeSet::from([COORDINATOR, PARTICIPANT]),

@@ -14,6 +14,7 @@ pub struct XactAsk {
     pub home_epoch: WriterEpoch,
     pub globals_through: Version,
     pub applied_through: Version,
+    pub vector_seen: u64,
     /// The transaction's own ask; a transaction is always framed `(v, v + 1)`, whatever the ask says: no batch grant is
     /// framed.
     pub ask: Ask,
@@ -70,6 +71,11 @@ pub trait CoordinationPort: OwnerPort {
     /// version at or below `through` home granted it is in its stream or voided by an epoch fence, and no later grant
     /// can fall at or below `through`. The sequencer's side of completeness: one query.
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool>;
+
+    /// Checks completeness with a durable head from the same owner stream the reader will use.
+    async fn completeness_at_head(&self, shard: ShardId, through: Version, _durable: Version) -> Result<bool> {
+        self.completeness(shard, through).await
+    }
 
     /// Asks home for a durable Mark (SHARD-v2 §3, on demand) whose `w` is at or above `through`: every grant at or below
     /// `through` is then accounted for in home's log, which a reader that sees only logs proves a shard complete from

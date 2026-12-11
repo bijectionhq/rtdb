@@ -28,7 +28,7 @@
         "rust/crates/shard/src/owner/reads/fresh.rs"
       ],
       "require": {
-        "a reader is complete from its writer's own head, else asks home": "if\\s*self\\.progress\\.applied\\(\\)\\s*>=\\s*through\\s*\\{\\s*return\\s*Ok\\(true\\);\\s*\\}\\s*self\\.port\\.completeness\\(self\\.shard,\\s*through\\)\\.await"
+        "a reader uses its writer's own head, then the proof-only completeness port (R87 T5)": "if\\s*self\\.progress\\.applied\\(\\)\\s*>=\\s*through\\s*\\{\\s*return\\s*Ok\\(true\\);\\s*\\}\\s*self\\.port\\.completeness_at_head\\(self\\.shard,\\s*through,\\s*self\\.progress\\.applied\\(\\)\\)\\.await"
       }
     }
   ]
