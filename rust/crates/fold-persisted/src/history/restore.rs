@@ -103,6 +103,7 @@ impl DbHead {
         index.lineage.restore(restore)?;
         index.definitions.restore(position, head.basis);
         index.text_epochs.rewind(rtdb_value::coord::Version(position))?;
+        index.total_clearance = Default::default();
         index.row_addresses.rewind(rtdb_value::coord::Version(position));
         index.staging = super::StagingRoot::EMPTY;
         // The cursor is the head's, above the cap, so ingest waits to be bound again at an explicit cursor.
@@ -128,6 +129,7 @@ impl DbHead {
         let index = restored.index_mut();
         index.definitions.restore_replica(restore.position, changed);
         index.text_epochs.rewind(rtdb_value::coord::Version(restore.position))?;
+        index.total_clearance = Default::default();
         index.row_addresses.rewind(rtdb_value::coord::Version(restore.position));
         index.staging = super::StagingRoot::EMPTY;
         index.lineage.record_restore(restore);

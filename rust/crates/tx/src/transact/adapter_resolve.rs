@@ -582,16 +582,11 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         let defined = self.definitions.get(&key.table).ok_or(Refusal::EvidenceUnavailable)?;
         let identity = rtdb_typed::index_projection::clearance_identity(&defined.def, &key.index).ok_or(Refusal::EvidenceUnavailable)?;
         let coverage = self.view.reads.coverage(&table, identity, generation);
-        let count = |token| self.view.reads.count(ReadKey::Count {
-            table: table.clone(),
-            range: CountRange::TotalClearance { identity, generation, scope: key.scope.clone(), token, at },
+        let support = self.view.reads.clearance(&table, CountRange::TotalClearance {
+            identity, generation, scope: key.scope.clone(), token: token.0, at,
         });
-        let total = count(None);
-        let support = count(Some(token.0));
         if !coverage.map_err(unavailable)?.complete() { return Err(Refusal::EvidenceUnavailable); }
-        let total = total.map_err(unavailable)?;
-        let support = support.map_err(unavailable)?;
-        Ok(total > 0 && total == support)
+        Ok(support.map_err(unavailable)?.clears())
     }
 
     fn changes(&self, predicate: &Predicate, after: Version) -> std::result::Result<&TableChanges, ChangeError> {

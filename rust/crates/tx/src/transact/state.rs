@@ -317,11 +317,12 @@ impl TransactState {
     /// Prefetches at this state's head the reads applying `record` derives its index entries from
     /// ([`Self::index_reads`]) through `buffers` and hands them over ([`Self::with_index_reads`]).
     pub async fn prefetch_index_reads(&mut self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, record: &TransactionRecord) -> Result<()> {
-        let keys = self.index_reads(record);
+        let TransactionRecord::Tx(tx) = record;
+        let mut keys = self.index_reads(record);
+        keys.extend(crate::typed::derive::total_clearance_seeds(&self.head.meta, tx)?);
         if keys.is_empty() {
             return Ok(());
         }
-        let TransactionRecord::Tx(tx) = record;
         let mut admission = read_admission(INDEX_READ_BYTES)?;
         let mut reads = prefetch(&self.head, buffers, &keys, self.head.cut(), &mut admission).await?;
         let mut bootstrap = self.sql_epoch_bootstrap_reads(tx, &keys, &reads)?;

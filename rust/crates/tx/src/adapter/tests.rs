@@ -35,7 +35,7 @@ struct View {
     owners: BTreeMap<Vec<u8>, u64>,
     /// Bound rows (by storage key) this view has not read: the judge asks for them (SHARD-v2 R59).
     bounds_unread: BTreeSet<Vec<u8>>,
-    bound_sections: BTreeMap<rtdb_index::section::SectionKey, rtdb_index::section::Section>,
+    bound_sections: BTreeMap<rtdb_index::section::SectionKey, rtdb_index::total::clearance::ClearanceSection>,
 }
 
 impl rtdb_typed::erase::ErasedUnits for View {
@@ -76,19 +76,14 @@ impl Predecessor for View {
     }
 
     fn bound_group_clears(&self, group: &rtdb_typed::bound::BoundKey, token: rtdb_value::labels::ReaderScopeToken, at: Timestamp) -> Result<bool, Refusal> {
-        use rtdb_index::{section::{EraseMask, IndexRead, SectionKey}, total};
+        use rtdb_index::section::SectionKey;
 
         let defined = self.definitions.get(&group.table).ok_or(Refusal::EvidenceUnavailable)?;
         let identity = rtdb_typed::index_projection::clearance_identity(&defined.def, &group.index)
             .ok_or(Refusal::EvidenceUnavailable)?;
         let key = SectionKey { table: group.table.table_ref(), identity, generation: 1 };
         let section = self.bound_sections.get(&key).ok_or(Refusal::EvidenceUnavailable)?;
-        let mask = EraseMask::default();
-        let read = IndexRead::new(std::slice::from_ref(section), self.head().cut.through.0, &mask);
-        let count = |token| total::clearance_count(&read, &total::clearance_range(&group.scope, token), at)
-            .map_err(|_| Refusal::EvidenceUnavailable);
-        let present = count(None)?;
-        Ok(present > 0 && count(Some(token))? == present)
+        Ok(section.support(&group.scope, token, at).clears())
     }
 
     fn indexed_guard_selection(&self, _: &Predicate, _: Option<Version>) -> Result<&rtdb_typed::submit::IndexedGuardSelection, rtdb_typed::submit::IndexedGuardError> {

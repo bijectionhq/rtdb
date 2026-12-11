@@ -8036,8 +8036,8 @@ class ShellTests(unittest.TestCase):
         for original, replacements in (
             ("resident = head.make_resident(&missing).await?;\n        &resident\n    };\n    let memory = Arc::clone(admission.reservation_mut().budget());",
              ("let _ = &resident;\n        head\n    };\n    let memory = Arc::clone(admission.reservation_mut().budget());",)),
-            ('if !head.unresident([table]).is_empty() {\n                    return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',
-             ('if false {\n                    return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',)),
+            ('if !head.unresident([table]).is_empty() {\n                        return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',
+             ('if false {\n                        return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',)),
             ("crate::index::section_coverage(&reader.snapshot, &section, at.basis.position())",
              ("crate::index::section_coverage(&reader.snapshot, &section, head.cut().basis.position())",)),
         ):
@@ -15085,18 +15085,15 @@ class ShellTests(unittest.TestCase):
              "self.cleared_reader_scopes.is_empty() && !self.scope.contains(name) && !group_by.contains(name)",
              ("self.cleared_reader_scopes.is_empty() && !self.scope.contains(name)",
               "!self.scope.contains(name) && !group_by.contains(name)")),
+            ("a cleared group has positive presence and full token support (R64)",
+             "self.presence > 0 && self.support == self.presence",
+             ("self.support == self.presence", "self.support > 0", "self.presence > 0")),
             ("only complete committed live group rows may clear the admitted token (R64)",
-             "Ok(total > 0 && total == support)", ("Ok(total == support)", "Ok(support > 0)", "Ok(total > 0)")),
-            ("only complete committed live group rows may clear the admitted token (R64)",
-             "scope: key.scope.clone(), token, at", ("scope: Vec::new(), token, at",)),
+             "scope: key.scope.clone(), token: token.0, at",
+             ("scope: Vec::new(), token: token.0, at", "scope: key.scope.clone(), token: [0; 32], at")),
             ("only complete committed live group rows may clear the admitted token (R64)",
              "if !coverage.map_err(unavailable)?.complete() { return Err(Refusal::EvidenceUnavailable); }",
              ("let _ = coverage;",)),
-            ("clearance support admits only unexpired and unerased signed index entries at the predecessor (R85)",
-             "if at.0 < i64::from_be_bytes(*expiry) {", ("if at.0 <= i64::from_be_bytes(*expiry) {", "if true {")),
-            ("clearance support admits only unexpired and unerased signed index entries at the predecessor (R85)",
-             "|| hidden(erased, &key.table, &entry.version) || total::clearance_unit_closed(entry, |unit| erased.closes(unit))?",
-             ("|| hidden(erased, &key.table, &entry.version)", "|| total::clearance_unit_closed(entry, |unit| erased.closes(unit))?")),
             (commits, "| Judged::Owed { bound: lent, block, others: folded } => {", (" => {",)),
             (no_bit, "disclosure: cleared.then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing }),", ("disclosure: Some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing }),", "disclosure: (!cleared).then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing }),")),
             (never, "OnFull::Owe => {\n            parent.overdraw(owner, &mut block, add);",
@@ -15109,6 +15106,49 @@ class ShellTests(unittest.TestCase):
              ("pub const fn full(&self) -> bool { true }", "pub const fn full(&self) -> bool { self.spent + self.delta > self.max }")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_hosted_bound_clearance_uses_the_committed_summary_at_the_owner_cut(self):
+        shell = "bound-judge"
+        for law, original, mutants in (
+            ("hosted clearance reads one owner group entry at its covered cut (R85)",
+             "let entry = if summary_at_cut && reader.at_head { index.section(&section) } else { None }",
+             ("let entry = index.section(&section)",)),
+            ("hosted clearance reads one owner group entry at its covered cut (R85)",
+             "let support = entry.support(scope, rtdb_value::labels::ReaderScopeToken(*token), *at);",
+             ("let support = GroupSupport::default();",)),
+            ("the owner commit folds its signed edits into the Total clearance entry (R85)",
+             "for entry in entries { section.apply(entry)?; }", ("let _ = entries;",)),
+            ("the owner image is masked before judgement (R85)",
+             "for unit in erasures.closed_units() { next.close_unit(&unit)?; }", ("let _ = erasures;",)),
+            ("the owner image is masked before judgement (R85)",
+             "masks.erases(iid, Timestamp(version.system_from), version.version, version.ordinal)",
+             ("false",)),
+            ("the owner image is masked before judgement (R85)",
+             "(held.system_from, held.version, held.ordinal) == (version.time.0, version.version, version.ordinal)",
+             ("false",)),
+            ("recovery materializes only the live signed slices of the admitted cut (R85)",
+             "for entry in section.into_entries() {\n            if entry.at <= cut && snapshot.admits_index_version(entry.at, Timestamp(entry.time))",
+             ("for entry in section.into_entries() {\n            if true",
+              "for entry in section.into_entries() {\n            if entry.at <= cut")),
+            ("recovery materializes only the live signed slices of the admitted cut (R85)",
+             "&& !hidden(erased, &key.table, &entry.version)\n                && !rtdb_index::total::clearance_unit_closed(&entry, |unit| erased.closes(unit))?",
+             ("&& !hidden(erased, &key.table, &entry.version)",
+              "&& !rtdb_index::total::clearance_unit_closed(&entry, |unit| erased.closes(unit))?")),
+            ("recovery materializes only the live signed slices of the admitted cut (R85)",
+             "for entry in read.entries(&(Vec::new(), Vec::new()), rtdb_index::section::ScanDirection::Forward) {",
+             ("for entry in sections.iter().flat_map(Section::entries) {",)),
+            ("adoption adds both counts from every owner at the predecessor (R85)",
+             "held.support = held.support.checked_add(support.support).ok_or_else(overflow)?;",
+             ("held.support = support.support;",)),
+            ("a prior placement cannot supply clearance for a new owner cut (R85)",
+             "held.placement == self.shard_placement().version()", ("true",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, "hosted clearance never walks signed postings (R85)",
+            "let support = entry.support(scope, rtdb_value::labels::ReaderScopeToken(*token), *at);",
+            ("let _ = section.entries();\n                let support = entry.support(scope, rtdb_value::labels::ReaderScopeToken(*token), *at);",),
+        )
 
     def test_embedded_bound_clearance_reads_only_the_committed_group_summary(self):
         shell = "bound-judge"

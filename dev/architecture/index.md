@@ -129,11 +129,13 @@ It nets that read's transaction-local events with the retained sections and appl
   A release activates a placed declaration once signed-section coverage is complete across its owners.
 - Applying a write adds its entries to the active live segment's `HeadSection`; freezing a segment freezes its head sections with its rows, and erase masking applies to both.
 - A declared total (wave 46 I6, round-27 E7) is an ordered projection keyed by place and group values, with one count and the declared Int64 or Decimal sums.
-  A bounded total with column-based clearance maintains a private signed section keyed by its escrow scope tuple and by opaque token.
+  A bounded total with column-based clearance maintains an owner-local group summary keyed by its escrow scope tuple.
   Every visible slice asserts group presence and at most one unit of support for each well-formed token in its declared column.
   A replacement retracts the previous slices and asserts the surviving slices, and expiry and unit masks apply at the deciding cut.
-  The judge requests only the group presence and asserted token's support, with coverage at the same predecessor, and opens no data rows for clearance.
-  The embedded fold materializes both counts in one copy-on-write group entry as each commit applies its projection edits.
+  One group entry supplies presence and support for the asserted token, with each owner's coverage at the same predecessor.
+  The shared owner and embedded folds maintain both counts in a copy-on-write group entry as each commit applies its projection edits.
+  Signed runs supply the initial owner image on activation, root open, and capped recovery.
+  An owner whose image belongs to a prior placement must install the precise contributions of its new cells before serving clearance.
   The group entry stores counts by expiry instant, with bounded-depth lookup over the timestamp domain.
   Unit erasure removes contributions through their attachment index before judgement, including after fork and restore.
   A Decimal input has precision from 1 to 38 digits and scale from zero through precision.

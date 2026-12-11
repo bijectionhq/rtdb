@@ -197,6 +197,12 @@ impl RowHistories for Reads<'_> {
     fn catalog_rows(&self, table: &TableRef) -> Result<Vec<Vec<StoredEvent>>> {
         Ok(self.range(table, &[], &[])?.iter().map(|(_, events)| events.clone()).collect())
     }
+
+    fn clearance_seed(&self, key: &rtdb_index::section::SectionKey) -> Result<rtdb_index::total::clearance::ClearanceSection> {
+        let range = CountKey::TotalClearanceSeed { identity: key.identity, generation: key.generation };
+        self.held(ReadKey::Count { table: key.table.clone(), range })?;
+        self.set.clearance_seed(key)
+    }
 }
 
 impl<'a> Reads<'a> {
@@ -381,6 +387,11 @@ impl<'a> Reads<'a> {
     pub(crate) fn coverage(&self, table: &TableRef, identity: [u8; 32], generation: u64) -> Result<rtdb_fold_persisted::index::SectionCoverage> {
         self.held(ReadKey::Coverage { table: table.clone(), identity, generation })?;
         self.set.coverage(table, &identity, generation)
+    }
+
+    pub(crate) fn clearance(&self, table: &TableRef, range: CountKey) -> Result<rtdb_index::total::clearance::GroupSupport> {
+        self.held(ReadKey::Count { table: table.clone(), range: range.clone() })?;
+        self.set.clearance(table, &range)
     }
 
     /// The database's time at `position`: the newest batch at or below it on every shard read ([`ReadKey::CutTime`]).
@@ -893,6 +904,7 @@ fn stage_over(
         RecordTextWrites::Author if !authored.is_empty() || !sql.is_empty() => Some(TextWriteUpdates::new(cut, authored, sql)?),
         RecordTextWrites::Author | RecordTextWrites::AuthorOwner(_) => None,
     };
+    crate::typed::derive::fold_total_clearance(before, &mut meta, effects, &index, histories)?;
     if !row_slots.is_empty() {
         sections.row_addresses = Some(RowAddresses::from_local_slots(
             cut.basis.database_id(), rtdb_value::coord::Version(cut.basis.position()), row_slots,

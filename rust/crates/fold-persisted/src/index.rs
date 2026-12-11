@@ -21,6 +21,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_format::derived::IndexDeclaration;
 use rtdb_index::{projection::VersionId, section::{EraseMask, IndexRead, Section, SectionKey, Sign, SignedEntry}};
+use rtdb_index::total::clearance::ClearanceSection;
 use rtdb_value::index_key::{KeyRange, ordered_place, split_ordered_place};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
@@ -91,6 +92,54 @@ impl HeadSection {
 /// Whether the lineage's erase ledgers hide `version` of `table`: erased with its entity, or erased exactly.
 pub fn hidden(erased: &LineageErasures, table: &TableRef, version: &VersionId) -> bool {
     erased.slot(table, Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal).is_some()
+}
+
+/// Materialize a Total clearance section when opening a root or activating a covered index.
+/// The signed sections are recovery inputs at this boundary. Ordinary decisions use the owner summary.
+pub async fn materialize_total_clearance(
+    snapshot: &Snapshot, storage: &BufferPool, key: &SectionKey, cut: u64, budget: &Arc<MemoryBudget>,
+) -> Result<ClearanceSection> {
+    let erased = snapshot.lineage_erasures();
+    let mut sections = Vec::new();
+    let mut admit = |section: Section| -> Result<()> {
+        let mut entries = Vec::new();
+        for entry in section.into_entries() {
+            if entry.at <= cut && snapshot.admits_index_version(entry.at, Timestamp(entry.time))
+                && !hidden(erased, &key.table, &entry.version)
+                && !rtdb_index::total::clearance_unit_closed(&entry, |unit| erased.closes(unit))?
+            {
+                entries.push(entry);
+            }
+        }
+        sections.push(Section::new(entries));
+        Ok(())
+    };
+    for source in snapshot.live().sections_at(key, cut) {
+        match source {
+            LiveSectionRead::Held(head) => admit(head.section())?,
+            LiveSectionRead::Missing(_) => return Err(section_missing(&key.table)),
+        }
+    }
+    for overlay in snapshot.index_overlays(key) {
+        admit(Section::new(overlay.ok_or_else(|| section_missing(&key.table))?.to_vec()))?;
+    }
+    for trie in snapshot.trie_entries(&key.table) {
+        match section_object(trie, key) {
+            Beside::Predates => {}
+            Beside::Missing => return Err(section_missing(&key.table)),
+            Beside::Held(held) => for run in held.runs(key) {
+                admit(read_section(storage.object_store(), run, trie.fork_cap, trie.owned.as_deref(), budget).await?
+                    .ok_or_else(|| section_missing(&key.table))?)?;
+            },
+        }
+    }
+    let mask = EraseMask::default();
+    let read = IndexRead::new(&sections, cut, &mask);
+    let mut materialized = ClearanceSection::default();
+    for entry in read.entries(&(Vec::new(), Vec::new()), rtdb_index::section::ScanDirection::Forward) {
+        materialized.apply(entry)?;
+    }
+    Ok(materialized)
 }
 
 /// The sections a read of one index at one cut reads, owned, with the erase mask over them: a statistics phase and a
@@ -461,55 +510,6 @@ pub async fn visit_occupancy_runs(
         }
     }
     Ok(())
-}
-
-/// Answer from the bounded Total's committed group support only. Missing runs delay the decision until maintenance
-/// supplies coverage; no repair here can open the user's data rows.
-pub(crate) async fn clearance_count(
-    snapshot: &Snapshot, storage: &BufferPool, key: &SectionKey, range: &KeyRange, cut: u64, at: Timestamp,
-    budget: &Arc<MemoryBudget>,
-) -> Result<u64> {
-    use rtdb_index::total;
-
-    let erased = snapshot.lineage_erasures();
-    let mut count = 0i128;
-    let mut add = |entries: &mut dyn Iterator<Item = &SignedEntry>| -> Result<()> {
-        for entry in entries {
-            if entry.at > cut || !snapshot.admits_index_version(entry.at, Timestamp(entry.time))
-                || hidden(erased, &key.table, &entry.version) || total::clearance_unit_closed(entry, |unit| erased.closes(unit))?
-            {
-                continue;
-            }
-            let Some(expiry) = entry.payload.last_chunk::<8>() else { return Err(section_missing(&key.table)) };
-            if at.0 < i64::from_be_bytes(*expiry) {
-                let rows = i128::from(entry.summary.rows);
-                count += match entry.sign { Sign::Plus => rows, Sign::Minus => -rows };
-            }
-        }
-        Ok(())
-    };
-    for source in snapshot.live().sections_at(key, cut) {
-        match source {
-            LiveSectionRead::Held(head) => add(&mut head.entries_in(range))?,
-            LiveSectionRead::Missing(_) => return Err(section_missing(&key.table)),
-        }
-    }
-    for overlay in snapshot.index_overlays(key) {
-        let section = Section::new(overlay.ok_or_else(|| section_missing(&key.table))?.to_vec());
-        add(&mut section.in_range(range).iter())?;
-    }
-    for trie in snapshot.trie_entries(&key.table) {
-        match section_object(trie, key) {
-            Beside::Predates => {}
-            Beside::Missing => return Err(section_missing(&key.table)),
-            Beside::Held(held) => for run in held.runs(key) {
-                let section = read_section(storage.object_store(), run, trie.fork_cap, trie.owned.as_deref(), budget).await?
-                    .ok_or_else(|| section_missing(&key.table))?;
-                add(&mut section.in_range(range).iter())?;
-            },
-        }
-    }
-    u64::try_from(count).map_err(|_| Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Negative bounded Total clearance support"))
 }
 
 /// The sections of `key` a read at log position `cut` reads within `range`: each live segment's head section of

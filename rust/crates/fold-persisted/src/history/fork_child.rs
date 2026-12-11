@@ -99,6 +99,7 @@ impl DbHead {
             staging: _, // (2): pending publications belong to the parent
             erasure, // (2): the parent's erases before the fork are absent except for payload-free kept counts
             grouped_expiry_carries, // (2): the parent's payload-free summaries through the fork cut
+            total_clearance: _, // (2): the child's admitted sections supply its own group summaries
             catalog: _, // (2): the child's catalog folds its own records
             generation_floors, // (1): an older data cut cannot lower the parent's admission floor
             purge_frontiers: _, // (2): the child's owners log the K11 completions of its own database

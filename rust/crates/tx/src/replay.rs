@@ -257,20 +257,22 @@ impl Committed {
     }
 
     /// A state over `head`, with no log record applied yet.
-    fn over(head: HeadState, catalogs: &Catalogs, receipt_retention: std::time::Duration, floor: Lsn, root: Option<RootPublished>) -> Result<Self> {
+    async fn over(head: HeadState, catalogs: &Catalogs, receipt_retention: std::time::Duration, floor: Lsn, root: Option<RootPublished>) -> Result<Self> {
         let root_publishes = root.clone().map(|root| (None, root));
         let root_catalog = root.as_ref().map(|_| Arc::clone(head.catalog()));
         // A root fixes the stream's offset; over no root, the first frame applied does (SHARD-v1 §11 F2).
         let fixed = root.as_ref().filter(|root| root.root_publish.frontier.0 >= root.root_publish.through.0)
             .map(|root| FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier))
             .transpose()?;
+        let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(
+            Arc::clone(&catalogs.store), INDEX_READ_BUFFER_BYTES, Arc::clone(&catalogs.monotonic),
+        ));
+        let head = crate::typed::derive::TypedProjections.restore_total_clearance(&head, &buffers, &catalogs.memory).await?;
         Ok(Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(receipt_retention),
             prepared_census: None,
-            buffers: Arc::new(rtdb_unit_store::cache::BufferPool::new(
-                Arc::clone(&catalogs.store), INDEX_READ_BUFFER_BYTES, Arc::clone(&catalogs.monotonic),
-            )),
+            buffers,
             floor,
             log_floor: floor,
             head: Lsn(floor.0 - 1),
@@ -310,7 +312,7 @@ impl Committed {
                     meta = meta.succeeding_loss(*lost.as_bytes());
                 }
                 head.meta = Arc::new(meta);
-                let mut state = Self::over(head, catalogs, receipt_retention, Lsn(1), None)?;
+                let mut state = Self::over(head, catalogs, receipt_retention, Lsn(1), None).await?;
                 state.born_with_window(*window)?;
                 Ok(state)
             }
@@ -318,7 +320,7 @@ impl Committed {
                 let object = rtdb_fold_persisted::catalog::roots::root(database, &root.root_publish);
                 let head = rtdb_fold_persisted::catalog::roots::open(object, &root.root_publish, catalogs).await?;
                 let root_published = RootPublished { at: root.through, root_publish: root.root_publish.clone(), root: object };
-                let mut state = Self::over(head, catalogs, receipt_retention, next(root.through)?, Some(root_published))?;
+                let mut state = Self::over(head, catalogs, receipt_retention, next(root.through)?, Some(root_published)).await?;
                 // As `open` folds the `RootPublish` it opened from.
                 let head = state.transactions.head().clone();
                 let catalog = Arc::new(head.catalog().with_published(root.root_publish.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
@@ -334,7 +336,7 @@ impl Committed {
                     head.meta = Arc::new(DbHead::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
                 let succession = head.meta.birth_succession();
-                let mut state = Self::over(head, catalogs, receipt_retention, next(Lsn(fork.at))?, None)?;
+                let mut state = Self::over(head, catalogs, receipt_retention, next(Lsn(fork.at))?, None).await?;
                 // SHARD-v2 R60 RV2: the successor `D′` of a lost home of shards places its first frame at `F′`, through the aligned
                 // offset its birth fixes (A6), above every version the lost line used. Every other birth's first frame fixes it.
                 if let Some(first) = succession {
@@ -505,7 +507,7 @@ impl Committed {
             }
             (None, None) => (rtdb_fold_persisted::catalog::roots::empty(db_log.database, catalogs), None),
         };
-        let mut state = Self::over(head, catalogs, receipt_retention, floor, root)
+        let mut state = Self::over(head, catalogs, receipt_retention, floor, root).await
             .map_err(|error| ReplayError::failed(error, None))?;
         state.expected_fork_filter_digest = expected_fork_filter_digest;
         // Home's log of a database of shards reads with its versions from its headers, whatever shard count the node is
@@ -898,10 +900,14 @@ impl Committed {
         self.transactions.prefetch_index_reads(&self.buffers, record).await
     }
 
-    fn install_restore_census(&mut self, version: Version, restored: HeadState) -> Result<()> {
+    async fn install_restore_census(&mut self, version: Version, restored: HeadState) -> Result<()> {
         let (_, census) = self.prepared_census.take().filter(|(prepared, _)| *prepared == version)
             .ok_or_else(|| invalid("The census was not rebuilt at the record's cut"))?;
-        self.transactions.rebase(restored.with_census(census))
+        let restored = restored.with_census(census);
+        let restored = crate::typed::derive::TypedProjections.restore_total_clearance(
+            &restored, &self.buffers, self.transactions.memory(),
+        ).await?;
+        self.transactions.rebase(restored)
     }
 
     fn install_edited_census(&mut self, version: Version) -> Result<()> {
@@ -1093,7 +1099,7 @@ impl Committed {
                             previous_marker: previous_marker.map(|marker| marker.0),
                         };
                         let restored = self.transactions.head().restored(restore)?;
-                        self.install_restore_census(frame_version, restored)?;
+                        self.install_restore_census(frame_version, restored).await?;
                     }
                 }
                 <rtdb_fold_persisted::sections::CensusSnapshot as rtdb_value::schema::Schema>::NAME => {

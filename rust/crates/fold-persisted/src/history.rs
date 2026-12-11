@@ -4,6 +4,8 @@
 //! host registers (source, shard placement).
 
 mod address_history;
+mod clearance;
+use clearance::TotalClearance;
 mod addresses;
 mod definitions;
 mod edits;
@@ -110,6 +112,8 @@ pub struct IndexHead {
     pub(crate) admitted: AdmittedSchemas,
     pub(crate) erasure: Erasure,
     pub(crate) grouped_expiry_carries: GroupedExpiryCarries,
+    /// A derived owner index rebuilt from the authoritative Total sections when a root opens.
+    pub(crate) total_clearance: TotalClearance,
     pub(crate) text_epochs: TextEpochs,
     pub(crate) row_addresses: RowAddressHistory,
     pub(crate) staging: StagingRoot,
@@ -278,6 +282,7 @@ impl IndexHead {
             admitted: AdmittedSchemas::default(),
             erasure: Erasure::default(),
             grouped_expiry_carries: GroupedExpiryCarries::default(),
+            total_clearance: Default::default(),
             text_epochs: TextEpochs::default(),
             row_addresses: RowAddressHistory::default(),
             staging: StagingRoot::EMPTY,
@@ -526,6 +531,7 @@ impl IndexHead {
         self.lineage.restore(restore)?;
         self.definitions.restore(position.0, previous.basis);
         self.text_epochs.rewind(position)?;
+        self.total_clearance = Default::default();
         self.row_addresses.rewind(position);
         self.staging = StagingRoot::EMPTY;
         Ok(())
@@ -628,6 +634,7 @@ impl IndexHead {
             admitted,
             erasure: snapshot(snapshots)?,
             grouped_expiry_carries,
+            total_clearance: Default::default(),
             text_epochs,
             row_addresses,
             staging,
@@ -758,6 +765,9 @@ impl Head<HostRegisters> {
     pub fn close_units(&self, digests: &[[u8; 32]], version: u64) -> Self {
         let mut next = self.clone();
         next.rest.2 = self.rest.2.close_units(digests, version);
+        for unit in digests {
+            next.total_clearance_mut().close_unit(unit).expect("a closure removes an existing clearance contribution");
+        }
         next
     }
 

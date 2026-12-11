@@ -1604,7 +1604,7 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
 }
 
 #[tokio::test]
-async fn an_admitted_fit_condition_commits_and_replays_its_recorded_denial_arm() {
+async fn an_admitted_fit_condition_commits_and_replays_its_recorded_denial_arm_across_reopen() {
     use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TotalBound, Value};
     use rtdb_value::labels::ReaderScopeToken;
 
@@ -1656,12 +1656,20 @@ async fn an_admitted_fit_condition_commits_and_replays_its_recorded_denial_arm()
     assert!(matches!(&committed.adapter, Some(Evidence::Applied { branch: Branch::Alternative, fit_denials, .. })
         if fit_denials == &vec![budget]));
     assert_eq!(committed.basis.position(), setup.basis.position() + 1);
-    let replay = writer.writes().adapter_submit(epoch, PRINCIPAL, request, read_scope()).await.unwrap();
+    let replay = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), read_scope()).await.unwrap();
     assert!(replay.replayed);
     assert_eq!(replay.adapter, committed.adapter);
     assert_eq!(replay.basis, committed.basis);
     let keys: std::collections::BTreeSet<_> = stored_rows(&writer).await.into_iter().map(|(key, _)| key).collect();
     assert_eq!(keys, [adapter_key(b"first"), adapter_key(b"denial")].into());
+
+    writer.flush_writer().park().await.unwrap();
+    let mut reopened = cell.writer(DATABASE, 2).await;
+    let reopened_epoch = reopened.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(3_000);
+    request.retry_key = vec![3; 16];
+    let decided = reopened.writes().adapter_submit(reopened_epoch, PRINCIPAL, request, read_scope()).await.unwrap();
+    assert!(matches!(decided.adapter, Some(Evidence::Applied { branch: Branch::Alternative, .. })));
 }
 
 #[tokio::test]

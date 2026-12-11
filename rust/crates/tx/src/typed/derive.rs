@@ -57,6 +57,8 @@ pub trait RowHistories {
 
     /// Each row of a catalog table at the write's basis, its events newest first.
     fn catalog_rows(&self, table: &TableRef) -> Result<Vec<Vec<StoredEvent>>>;
+
+    fn clearance_seed(&self, key: &SectionKey) -> Result<rtdb_index::total::clearance::ClearanceSection>;
 }
 
 /// A follower's or a replay's prefetch of the reads a record derives its entries from
@@ -72,6 +74,96 @@ impl RowHistories for rtdb_fold_persisted::persisted::ReadSet {
     fn catalog_rows(&self, table: &TableRef) -> Result<Vec<Vec<StoredEvent>>> {
         Ok(self.range(table, &[], &[])?.iter().map(|(_, events)| events.clone()).collect())
     }
+
+    fn clearance_seed(&self, key: &SectionKey) -> Result<rtdb_index::total::clearance::ClearanceSection> {
+        rtdb_fold_persisted::persisted::ReadSet::clearance_seed(self, key)
+    }
+}
+
+fn clearance_definitions(effects: &[crate::transact::Effect]) -> impl Iterator<Item = Result<Defined>> + '_ {
+    effects.iter().filter_map(|effect| match effect {
+        crate::transact::Effect::Put { table, cells: definition, .. } if *table == cells::definitions() =>
+            Some(cells::decode_definition(definition)),
+        _ => None,
+    })
+}
+
+/// Replay fetches the same covered backfill seed the leader needs when it activates a Total.
+pub(crate) fn total_clearance_seeds(
+    before: &rtdb_fold_persisted::history::DbHead, tx: &crate::transact::ResolvedTransact,
+) -> Result<BTreeSet<rtdb_fold_persisted::persisted::ReadKey>> {
+    use rtdb_fold_persisted::persisted::{CountRange, ReadKey};
+    use rtdb_typed::index_projection::clearance_keys;
+
+    let mut keys = BTreeSet::new();
+    for defined in clearance_definitions(tx.effects()) {
+        let defined = defined?;
+        let table = defined.def.table.table_ref();
+        let Some(current) = before.table(&table).filter(|current| !current.dropped) else { continue };
+        if tx.metadata().defines().iter().any(|(changed, next)| changed == &table && next.generation != current.generation) {
+            continue;
+        }
+        for key in clearance_keys(&defined.def, current.generation) {
+            if before.total_clearance().section(&key).is_none() {
+                keys.insert(ReadKey::Count { table: key.table, range: CountRange::TotalClearanceSeed {
+                    identity: key.identity, generation: key.generation,
+                }});
+            }
+        }
+    }
+    Ok(keys)
+}
+
+/// Establish or retire a projection with its definition, then fold exactly this owner's write into its group entries.
+pub(crate) fn fold_total_clearance(
+    before: &rtdb_fold_persisted::history::DbHead, next: &mut rtdb_fold_persisted::history::DbHead,
+    effects: &[crate::transact::Effect], index: &IndexDelta, histories: &dyn RowHistories,
+) -> Result<()> {
+    use crate::transact::Effect;
+    use rtdb_typed::index_projection::clearance_keys;
+
+    for defined in clearance_definitions(effects) {
+        let defined = defined?;
+        let table = defined.def.table.table_ref();
+        let Some(next_generation) = next.table(&table).filter(|table| !table.dropped).map(|table| table.generation) else { continue };
+        let keys: BTreeSet<_> = clearance_keys(&defined.def, next_generation).collect();
+        let held = before.table(&table).is_some_and(|table| !table.dropped && table.generation == next_generation);
+        next.total_clearance_mut().retain_sections(|key| key.table != table || keys.contains(key));
+        for key in keys {
+            if before.total_clearance().section(&key).is_none() {
+                let section = if held { histories.clearance_seed(&key)? } else { Default::default() };
+                next.install_total_clearance(key, section);
+            }
+        }
+    }
+    let retired: Vec<_> = next.total_clearance().keys().filter(|key| {
+        next.table(&key.table).is_none_or(|table| table.dropped || table.generation != key.generation)
+    }).cloned().collect();
+    for key in retired { next.total_clearance_mut().remove(&key); }
+    for (key, entries) in index {
+        if next.total_clearance().section(key).is_none() { continue; }
+        let section = next.total_clearance_mut().section_mut(key.clone());
+        for entry in entries { section.apply(entry)?; }
+    }
+    for unit in crate::erased_units::closed_by(effects) {
+        next.total_clearance_mut().close_unit(&unit.0)?;
+    }
+    for effect in effects {
+        match effect {
+            Effect::Closure { units } => for unit in units { next.total_clearance_mut().close_unit(unit)?; },
+            Effect::EraseVersions { table, iid, versions, .. } => {
+                let keys: Vec<_> = next.total_clearance().keys().filter(|key| &key.table == table).cloned().collect();
+                for key in keys {
+                    next.total_clearance_mut().section_mut(key).mask_entity(iid.0, |held| {
+                        versions.iter().any(|version| (version.time, version.version, version.ordinal)
+                            == (Timestamp(held.system_from), held.version, held.ordinal))
+                    })?;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// The image of a stored put of `defined`'s table.
@@ -826,6 +918,39 @@ impl Projections for TypedProjections {
 }
 
 impl TypedProjections {
+    /// Open the exact owner summaries from the admitted root's existing signed sections before serving decisions.
+    pub async fn restore_total_clearance(
+        &self, head: &HeadState, storage: &Arc<BufferPool>, budget: &Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Result<HeadState> {
+        use crate::transact::db_writer::whole_table;
+        use rtdb_typed::index_projection::clearance_keys;
+
+        let registry = cells::definitions();
+        if !head.snapshot().contains_table(&registry) { return Ok(head.clone()); }
+        let cut = head.cut();
+        let reads = rtdb_fold_persisted::persisted::read_with_limit(
+            head, storage, &BTreeSet::from([whole_table(&registry)]), cut, REGISTRY_READ_BYTES,
+        ).await?;
+        let definitions = registry_definitions(reads.catalog_rows(&registry)?.into_iter().flatten().collect())?;
+        let keys: BTreeSet<_> = definitions.values().flat_map(|defined| {
+            let table = defined.def.table.table_ref();
+            head.meta.table(&table).filter(|table| !table.dropped)
+                .into_iter().flat_map(move |table| clearance_keys(&defined.def, table.generation))
+        }).filter(|key| head.meta.total_clearance().section(key).is_none()).collect();
+        if keys.is_empty() { return Ok(head.clone()); }
+        let tables: BTreeSet<_> = keys.iter().map(|key| key.table.clone()).collect();
+        let tables: Vec<_> = tables.into_iter().collect();
+        let head = head.make_resident(&tables).await?;
+        let mut meta = head.meta.as_ref().clone();
+        for key in keys {
+            let section = rtdb_fold_persisted::index::materialize_total_clearance(
+                head.snapshot(), storage, &key, cut.basis.position(), budget,
+            ).await?;
+            meta.install_total_clearance(key, section);
+        }
+        Ok(head.with_meta(std::sync::Arc::new(meta)))
+    }
+
     /// The indexes `head` maintains as the definitions stood at `cut` (SHARD-v2 ix-cut): the registry, the committed
     /// routers and each table's generation are read at `cut` and its system time, never at the head's, so a definition
     /// changed after the cut cannot reach a section's derivation. `maintained` is this at the head's own cut.
@@ -1095,6 +1220,10 @@ mod tests {
             fn catalog_rows(&self, _: &TableRef) -> Result<Vec<Vec<StoredEvent>>> {
                 Ok(vec![vec![self.definition.clone()]])
             }
+
+            fn clearance_seed(&self, key: &SectionKey) -> Result<rtdb_index::total::clearance::ClearanceSection> {
+                Err(rtdb_fold_persisted::index::section_missing(&key.table))
+            }
         }
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
@@ -1181,6 +1310,10 @@ mod tests {
 
             fn catalog_rows(&self, _: &TableRef) -> Result<Vec<Vec<StoredEvent>>> {
                 Ok(vec![vec![self.definition.clone()]])
+            }
+
+            fn clearance_seed(&self, key: &SectionKey) -> Result<rtdb_index::total::clearance::ClearanceSection> {
+                Err(rtdb_fold_persisted::index::section_missing(&key.table))
             }
         }
 

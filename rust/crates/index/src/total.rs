@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use arrow_buffer::i256;
-use rtdb_value::index_key::{FieldValue, KeyRange, ordered_bytes, ordered_place, prefix_range};
+use rtdb_value::index_key::{FieldValue, KeyRange, ordered_bytes, ordered_place};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, labels::{ReaderScopeToken, RowAccess}, timestamp::Timestamp};
 
 use crate::derive::{entry_row, sliced_entry_key};
@@ -51,10 +51,6 @@ fn clearance_prefix(scope: &[u8], token: Option<ReaderScopeToken>) -> Vec<u8> {
     prefix
 }
 
-pub fn clearance_range(scope: &[u8], token: Option<ReaderScopeToken>) -> KeyRange {
-    prefix_range(clearance_prefix(scope, token))
-}
-
 pub(crate) fn clearance_entries(row: &dyn RowImage, columns: &[String], column: &str) -> Derived {
     let Some(scope) = row.bound_scope(columns) else { return Derived::default() };
     let mut payload = Vec::new();
@@ -83,14 +79,6 @@ pub fn clearance_unit_closed(entry: &SignedEntry, mut closes: impl FnMut(&[u8; 3
     let (units, trailing) = payload.as_chunks::<32>();
     if !trailing.is_empty() { return Err(invalid()) }
     Ok(units.iter().any(&mut closes))
-}
-
-/// Presence and token support have identical expiry and slice admission.
-pub fn clearance_count(read: &IndexRead<'_>, range: &KeyRange, at: Timestamp) -> Result<u64> {
-    let window = ValidSlice { from: i64::MIN, to: i64::MAX };
-    u64::try_from(read.summary_slices(range, window, at.0, 0).rows).map_err(|_| {
-        Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Negative bounded Total clearance support")
-    })
 }
 
 /// The residue admitted by the valid window and the next residue it could admit as the window advances.

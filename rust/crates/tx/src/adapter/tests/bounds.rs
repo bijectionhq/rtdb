@@ -220,7 +220,7 @@ fn group_clearance_definition() -> TableDef {
 }
 
 fn index_group_clearance(view: &mut View) {
-    use rtdb_index::{derive::signed, projection::VersionId, section::{Section, Sign}};
+    use rtdb_index::{derive::signed, projection::VersionId, section::Sign, total::clearance::ClearanceSection};
     use rtdb_typed::index_projection::{Image, clearance_identity, index_targets};
 
     let defined = &view.definitions[&seats()];
@@ -232,7 +232,9 @@ fn index_group_clearance(view: &mut View) {
         let version = VersionId { iid: [0; 16], system_from: 100, version: 5, ordinal: ordinal as u64 };
         signed(&target, (5, 100), &Image { row: row.clone(), version }, Sign::Plus, &[range], true, &mut entries);
     }
-    view.bound_sections.insert(target.key, Section::new(entries));
+    let mut section = ClearanceSection::default();
+    for entry in &entries { section.apply(entry).unwrap(); }
+    view.bound_sections.insert(target.key, section);
 }
 
 #[test]

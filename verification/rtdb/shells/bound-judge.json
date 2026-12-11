@@ -177,7 +177,7 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "only complete committed live group rows may clear the admitted token (R64)": "let coverage = self\\.view\\.reads\\.coverage\\(&table, identity, generation\\);[\\s\\S]*?CountRange::TotalClearance \\{ identity, generation, scope: key\\.scope\\.clone\\(\\), token, at \\}[\\s\\S]*?let total = count\\(None\\);\\s*let support = count\\(Some\\(token\\.0\\)\\);\\s*if !coverage\\.map_err\\(unavailable\\)\\?\\.complete\\(\\) \\{ return Err\\(Refusal::EvidenceUnavailable\\); \\}\\s*let total = total\\.map_err\\(unavailable\\)\\?;\\s*let support = support\\.map_err\\(unavailable\\)\\?;\\s*Ok\\(total > 0 && total == support\\)"
+        "only complete committed live group rows may clear the admitted token (R64)": "let coverage = self\\.view\\.reads\\.coverage\\(&table, identity, generation\\);[\\s\\S]*?CountRange::TotalClearance \\{\\s*identity, generation, scope: key\\.scope\\.clone\\(\\), token: token\\.0, at,[\\s\\S]*?if !coverage\\.map_err\\(unavailable\\)\\?\\.complete\\(\\) \\{ return Err\\(Refusal::EvidenceUnavailable\\); \\}\\s*Ok\\(support\\.map_err\\(unavailable\\)\\?\\.clears\\(\\)\\)"
       }
     },
     {
@@ -185,7 +185,7 @@
         "rust/crates/fold-persisted/src/index.rs"
       ],
       "require": {
-        "clearance support admits only unexpired and unerased signed index entries at the predecessor (R85)": "entry\\.at > cut \\|\\| !snapshot\\.admits_index_version\\(entry\\.at, Timestamp\\(entry\\.time\\)\\)\\s*\\|\\| hidden\\(erased, &key\\.table, &entry\\.version\\) \\|\\| total::clearance_unit_closed\\(entry, \\|unit\\| erased\\.closes\\(unit\\)\\)\\?[\\s\\S]*?if at\\.0 < i64::from_be_bytes\\(\\*expiry\\) \\{[\\s\\S]*?Sign::Plus => rows, Sign::Minus => -rows"
+        "recovery materializes only the live signed slices of the admitted cut (R85)": "entry\\.at <= cut && snapshot\\.admits_index_version\\(entry\\.at, Timestamp\\(entry\\.time\\)\\)\\s*&& !hidden\\(erased, &key\\.table, &entry\\.version\\)\\s*&& !rtdb_index::total::clearance_unit_closed\\(&entry, \\|unit\\| erased\\.closes\\(unit\\)\\)\\?[\\s\\S]*?for entry in read\\.entries\\(&\\(Vec::new\\(\\), Vec::new\\(\\)\\), rtdb_index::section::ScanDirection::Forward\\) \\{\\s*materialized\\.apply\\(entry\\)\\?;"
       }
     },
     {
@@ -225,7 +225,37 @@
       ],
       "require": {
         "a Total clearance entry reads only presence and the asserted token's support (R85)": "let Some\\(group\\) = self\\.groups\\.get\\(scope\\) else \\{ return GroupSupport::default\\(\\) \\};[\\s\\S]*?presence: group\\.presence\\.after\\(at\\),\\s*support: group\\.support\\.get\\(&token\\.0\\)\\.map_or\\(0, \\|support\\| support\\.after\\(at\\)\\),",
-        "a Total clearance counter excludes an expiry at its deciding instant (R85)": "if at >= self\\.max \\{ return 0; \\}"
+        "a Total clearance counter excludes an expiry at its deciding instant (R85)": "if at >= self\\.max \\{ return 0; \\}",
+        "a cleared group has positive presence and full token support (R64)": "self\\.presence > 0 && self\\.support == self\\.presence"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "hosted clearance reads one owner group entry at its covered cut (R85)": "let entry = if summary_at_cut && reader\\.at_head \\{ index\\.section\\(&section\\) \\} else \\{ None \\}\\s*\\.ok_or_else\\(\\|\\| crate::index::section_missing\\(table\\)\\)\\?;\\s*let support = entry\\.support\\(scope, rtdb_value::labels::ReaderScopeToken\\(\\*token\\), \\*at\\);",
+        "adoption adds both counts from every owner at the predecessor (R85)": "held\\.presence = held\\.presence\\.checked_add\\(support\\.presence\\)\\.ok_or_else\\(overflow\\)\\?;\\s*held\\.support = held\\.support\\.checked_add\\(support\\.support\\)\\.ok_or_else\\(overflow\\)\\?;"
+      },
+      "forbid": {
+        "hosted clearance never walks signed postings (R85)": "CountRange::TotalClearance \\{ identity, generation, scope, token, at \\} \\} => \\{(?s:(?!\\n            \\}).)*\\.(?:entries|entries_in|in_range|summary_slices)\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/derive.rs"
+      ],
+      "require": {
+        "the owner commit folds its signed edits into the Total clearance entry (R85)": "let section = next\\.total_clearance_mut\\(\\)\\.section_mut\\(key\\.clone\\(\\)\\);\\s*for entry in entries \\{ section\\.apply\\(entry\\)\\?; \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/clearance.rs"
+      ],
+      "require": {
+        "the owner image is masked before judgement (R85)": "for unit in erasures\\.closed_units\\(\\) \\{ next\\.close_unit\\(&unit\\)\\?; \\}[\\s\\S]*?masks\\.erases\\(iid, Timestamp\\(version\\.system_from\\), version\\.version, version\\.ordinal\\)[\\s\\S]*?\\(held\\.system_from, held\\.version, held\\.ordinal\\) == \\(version\\.time\\.0, version\\.version, version\\.ordinal\\)",
+        "a prior placement cannot supply clearance for a new owner cut (R85)": "if held\\.placement == self\\.shard_placement\\(\\)\\.version\\(\\) \\{ &held\\.index \\}"
       }
     }
   ]

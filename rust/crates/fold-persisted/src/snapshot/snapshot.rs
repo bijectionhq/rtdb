@@ -42,6 +42,7 @@ struct VisibleState {
     read_floor: Timestamp,
     lineage_keys: LineageKeys,
     erased: Arc<LineageErasures>,
+    total_clearance: Result<rtdb_index::total::clearance::ClearanceIndex>,
     label_columns: Arc<BTreeMap<TableRef, String>>,
     remask: Option<RemaskHandle>,
     memos: SnapshotMemos,
@@ -76,6 +77,7 @@ impl Clone for VisibleState {
             read_floor: self.read_floor,
             lineage_keys: self.lineage_keys.clone(),
             erased: Arc::clone(&self.erased),
+            total_clearance: self.total_clearance.clone(),
             label_columns: Arc::clone(&self.label_columns),
             remask: self.remask.clone(),
             memos: SnapshotMemos::default(),
@@ -121,7 +123,8 @@ impl Snapshot {
         Self {
             visible: Arc::new(VisibleState {
                 trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(), staged_times: BTreeMap::new(),
-                basis, system_time_cap, position_cap: None, read_floor: Timestamp::MIN, lineage_keys, erased: LineageErasures::none(), label_columns: Arc::default(), remask: None, memos: SnapshotMemos::default(),
+                basis, system_time_cap, position_cap: None, read_floor: Timestamp::MIN, lineage_keys, erased: LineageErasures::none(),
+                total_clearance: Ok(Default::default()), label_columns: Arc::default(), remask: None, memos: SnapshotMemos::default(),
             }),
             mask_history: None, catalog_publication: None, holds: ReadHolds::default(),
         }
@@ -165,6 +168,14 @@ impl Snapshot {
     /// reads as absent, unflushed rows included.
     pub fn lineage_erasures(&self) -> &Arc<LineageErasures> { &self.visible.erased }
 
+    pub(crate) fn total_clearance(&self) -> Result<&rtdb_index::total::clearance::ClearanceIndex> {
+        self.visible.total_clearance.as_ref().map_err(Clone::clone)
+    }
+
+    pub(crate) fn holds_total_clearance(&self, key: &SectionKey) -> bool {
+        self.total_clearance().is_ok_and(|index| index.section(key).is_some())
+    }
+
     /// The same snapshot reading under `erased` on its receiving history.
     pub fn with_lineage_erasures(mut self, erased: Arc<LineageErasures>) -> Self {
         if Arc::ptr_eq(&self.visible.erased, &erased) { return self; }
@@ -172,19 +183,19 @@ impl Snapshot {
             Some(history) => project_masks(history, erased),
             None => erased,
         };
-        self.visible = Arc::new(VisibleState { erased, ..(*self.visible).clone() });
+        let total_clearance = self.mask_history.as_ref().map_or_else(
+            || Ok(Default::default()), |meta| meta.mask_total_clearance(&erased),
+        );
+        self.visible = Arc::new(VisibleState { erased, total_clearance, ..(*self.visible).clone() });
         self
     }
 
     pub(crate) fn with_erase_history(mut self, history: &Arc<DbHead>) -> Self {
         if self.mask_history.as_ref().is_some_and(|previous| Arc::ptr_eq(previous, history)) { return self; }
         let same_history = self.mask_history.as_ref().is_some_and(|previous| previous.same_erase_history(history));
-        if !same_history {
-            let erased = project_masks(history, Arc::clone(&self.visible.erased));
-            if !Arc::ptr_eq(&erased, &self.visible.erased) {
-                self.visible = Arc::new(VisibleState { erased, ..(*self.visible).clone() });
-            }
-        }
+        let erased = if same_history { Arc::clone(&self.visible.erased) } else { project_masks(history, Arc::clone(&self.visible.erased)) };
+        let total_clearance = history.mask_total_clearance(&erased);
+        self.visible = Arc::new(VisibleState { erased, total_clearance, ..(*self.visible).clone() });
         self.mask_history = Some(Arc::clone(history));
         self
     }

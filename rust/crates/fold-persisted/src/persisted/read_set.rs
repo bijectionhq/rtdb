@@ -20,6 +20,7 @@ use {
 };
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_index::section::SectionKey;
+use rtdb_index::total::clearance::{ClearanceSection, GroupSupport};
 use tokio_util::sync::CancellationToken;
 
 /// One read a resolve may make, fetched before it runs.
@@ -79,8 +80,10 @@ pub enum CountRange {
     LargestGroup { column: String, prefix_bytes: Option<u32>, equals: BTreeMap<String, Vec<u8>>, valid_at: Option<Timestamp> },
     /// Live holders of one complete logical key prefix in a signed ordered section.
     OrderedPrefix { identity: [u8; 32], generation: u64, prefix: Vec<u8>, at: Timestamp, sliced: bool },
-    /// One exact group membership slot of a bounded Total's signed clearance section.
-    TotalClearance { identity: [u8; 32], generation: u64, scope: Vec<u8>, token: Option<[u8; 32]>, at: Timestamp },
+    /// Presence and the admitted token's support in one exact Total group.
+    TotalClearance { identity: [u8; 32], generation: u64, scope: Vec<u8>, token: [u8; 32], at: Timestamp },
+    /// Local materialization of a covered, newly activated Total projection.
+    TotalClearanceSeed { identity: [u8; 32], generation: u64 },
     /// Places whose first retained put in this table generation follows the census cut.
     NewlyOccupiedPlaces { generation: u64, since: u64 },
     /// A bounded existence check over the range passed by one held census page.
@@ -92,7 +95,7 @@ impl CountRange {
         match self {
             Self::Keys { valid_at, .. } | Self::Present { valid_at, .. } | Self::LargestGroup { valid_at, .. } => *valid_at,
             Self::OrderedPrefix { at, .. } | Self::TotalClearance { at, .. } => Some(*at),
-            Self::NewlyOccupiedPlaces { .. } | Self::CensusPage { .. } => None,
+            Self::NewlyOccupiedPlaces { .. } | Self::CensusPage { .. } | Self::TotalClearanceSeed { .. } => None,
         }
     }
 
@@ -107,7 +110,8 @@ impl CountRange {
             Self::LargestGroup { equals, .. } => equals.iter().all(|(column, expected)| {
                 binary_cell(cells.get(column)) == Some(expected.as_slice())
             }),
-            Self::OrderedPrefix { .. } | Self::TotalClearance { .. } | Self::NewlyOccupiedPlaces { .. } | Self::CensusPage { .. } => {
+            Self::OrderedPrefix { .. } | Self::TotalClearance { .. } | Self::TotalClearanceSeed { .. }
+            | Self::NewlyOccupiedPlaces { .. } | Self::CensusPage { .. } => {
                 unreachable!("this count uses signed sections")
             }
         }
@@ -141,6 +145,8 @@ pub struct ReadSet {
     ranges: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
     seeks: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
     counts: BTreeMap<(TableRef, CountRange), u64>,
+    clearance: BTreeMap<(TableRef, CountRange), GroupSupport>,
+    clearance_seeds: BTreeMap<(TableRef, CountRange), ClearanceSection>,
     receipts: BTreeMap<(rtdb_value::id::Place, Option<[u8; 32]>, Vec<u8>), ReceiptRead>,
     batch_times: BTreeMap<u64, Option<Timestamp>>,
     cut_times: BTreeMap<u64, Option<Timestamp>>,
@@ -160,7 +166,8 @@ impl ReadSet {
     fn new(cut: Cut) -> Self {
         Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), receipts: BTreeMap::new(),
             batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), coverages: BTreeMap::new(), anchors: BTreeMap::new(),
-            markers: BTreeMap::new(), settled_deadlines: BTreeMap::new(), across: None, bytes: 0 }
+            markers: BTreeMap::new(), settled_deadlines: BTreeMap::new(), across: None, bytes: 0,
+            clearance: BTreeMap::new(), clearance_seeds: BTreeMap::new() }
     }
 
     pub fn empty(cut: Cut) -> Self { Self::new(cut) }
@@ -232,7 +239,14 @@ impl ReadSet {
             ReadKey::Point { table, iid } => self.points.contains_key(&(table.clone(), *iid)),
             ReadKey::Range { table, lo, hi } => self.ranges.contains_key(&(table.clone(), lo.clone(), hi.clone())),
             ReadKey::Seek { table, lo, hi } => self.seeks.contains_key(&(table.clone(), lo.clone(), hi.clone())),
-            ReadKey::Count { table, range } => self.counts.contains_key(&(table.clone(), range.clone())),
+            ReadKey::Count { table, range } => {
+                let key = (table.clone(), range.clone());
+                match range {
+                    CountRange::TotalClearance { .. } => self.clearance.contains_key(&key),
+                    CountRange::TotalClearanceSeed { .. } => self.clearance_seeds.contains_key(&key),
+                    _ => self.counts.contains_key(&key),
+                }
+            }
             ReadKey::Receipt { anchor, namespace, key } => self.receipts.contains_key(&(*anchor, *namespace, key.clone())),
             ReadKey::BatchTime { pos } => self.batch_times.contains_key(pos),
             ReadKey::CutTime { pos } => self.cut_times.contains_key(pos),
@@ -261,6 +275,8 @@ impl ReadSet {
         self.ranges.extend(other.ranges);
         self.seeks.extend(other.seeks);
         self.counts.extend(other.counts);
+        self.clearance.extend(other.clearance);
+        self.clearance_seeds.extend(other.clearance_seeds);
         self.receipts.extend(other.receipts);
         self.batch_times.extend(other.batch_times);
         self.cut_times.extend(other.cut_times);
@@ -302,6 +318,12 @@ impl ReadSet {
             }
             let summed = self.counts.entry((table, range)).or_default();
             *summed = summed.saturating_add(count);
+        }
+        for (key, support) in other.clearance {
+            let held = self.clearance.entry(key).or_default();
+            let overflow = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Total clearance exceeds the count domain");
+            held.presence = held.presence.checked_add(support.presence).ok_or_else(overflow)?;
+            held.support = held.support.checked_add(support.support).ok_or_else(overflow)?;
         }
         for (key, mut receipt) in other.receipts {
             self.receipts.entry(key).and_modify(|kept| {
@@ -351,6 +373,15 @@ impl ReadSet {
     pub fn count(&self, key: &ReadKey) -> Option<u64> {
         let ReadKey::Count { table, range } = key else { return None; };
         self.counts.get(&(table.clone(), range.clone())).copied()
+    }
+
+    pub fn clearance(&self, table: &TableRef, range: &CountRange) -> Result<GroupSupport> {
+        self.clearance.get(&(table.clone(), range.clone())).copied().ok_or_else(miss)
+    }
+
+    pub fn clearance_seed(&self, key: &SectionKey) -> Result<ClearanceSection> {
+        let range = CountRange::TotalClearanceSeed { identity: key.identity, generation: key.generation };
+        self.clearance_seeds.get(&(key.table.clone(), range)).cloned().ok_or_else(miss)
     }
 
     /// The receipt row at `anchor` visible at the cut, or `None` where there is none.
@@ -508,7 +539,7 @@ impl ReadSet {
                 touched.insert(ReadKey::Seek { table: table.clone(), lo: lo.clone(), hi: hi.clone() });
             }
         }
-        for (table, range) in self.counts.keys() {
+        for (table, range) in self.counts.keys().chain(self.clearance.keys()).chain(self.clearance_seeds.keys()) {
             if range.valid_at().is_none() || written.iter().any(|write| write.meets_table(table)) {
                 touched.insert(ReadKey::Count { table: table.clone(), range: range.clone() });
             }
@@ -723,7 +754,17 @@ pub async fn prefetch(
     if at != head.cut() {
         head.check_not_undone(at.basis.position())?;
     }
-    let named: BTreeSet<TableRef> = keys.iter().filter_map(ReadKey::table).collect();
+    let owner_cut = head.cut();
+    let summary_at_cut = at.basis.position() >= owner_cut.basis.position() && at.system_time >= owner_cut.system_time;
+    let materialized = |table: &TableRef, identity, generation| {
+        summary_at_cut
+            && head.snapshot().holds_total_clearance(&SectionKey { table: table.clone(), identity, generation })
+    };
+    let named: BTreeSet<TableRef> = keys.iter().filter_map(|key| match key {
+        ReadKey::Count { range: CountRange::TotalClearance { .. }, .. } => None,
+        ReadKey::Coverage { table, identity, generation } if materialized(table, *identity, *generation) => None,
+        _ => key.table(),
+    }).collect();
     let missing = head.unresident(&named);
     let resident;
     let head = if missing.is_empty() { head } else {
@@ -778,6 +819,20 @@ pub async fn prefetch(
                     set.seeks.insert((table.clone(), lo.to_vec(), hi.to_vec()), entries);
                 }
             }
+            ReadKey::Count { table, range: range @ CountRange::TotalClearance { identity, generation, scope, token, at } } => {
+                let index = reader.snapshot.total_clearance()?;
+                let section = SectionKey { table: table.clone(), identity: *identity, generation: *generation };
+                let entry = if summary_at_cut && reader.at_head { index.section(&section) } else { None }
+                    .ok_or_else(|| crate::index::section_missing(table))?;
+                let support = entry.support(scope, rtdb_value::labels::ReaderScopeToken(*token), *at);
+                charge.hold(std::mem::size_of::<GroupSupport>().saturating_add(scope.len()))?;
+                set.clearance.insert((table.clone(), range.clone()), support);
+            }
+            ReadKey::Count { table, range: range @ CountRange::TotalClearanceSeed { identity, generation } } => {
+                let key = SectionKey { table: table.clone(), identity: *identity, generation: *generation };
+                let section = crate::index::materialize_total_clearance(&reader.snapshot, storage, &key, at.basis.position(), &reader.memory).await?;
+                set.clearance_seeds.insert((table.clone(), range.clone()), section);
+            }
             ReadKey::Count { table, range } => {
                 set.counts.insert((table.clone(), range.clone()), reader.count(table, range).await?);
             }
@@ -801,10 +856,14 @@ pub async fn prefetch(
                 let bytes = (std::mem::size_of::<((TableRef, [u8; 32], u64), crate::index::SectionCoverage)>() * 2)
                     .saturating_add(table.schema.len()).saturating_add(table.table.len());
                 charge.hold(bytes)?;
-                if !head.unresident([table]).is_empty() {
-                    return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage requires the resident table catalog at the decision basis"));
-                }
-                let coverage = crate::index::section_coverage(&reader.snapshot, &section, at.basis.position());
+                let coverage = if summary_at_cut && reader.at_head && reader.snapshot.holds_total_clearance(&section) {
+                    crate::index::SectionCoverage { held: 1, missing: 0, owners: 1, stalled: None }
+                } else {
+                    if !head.unresident([table]).is_empty() {
+                        return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage requires the resident table catalog at the decision basis"));
+                    }
+                    crate::index::section_coverage(&reader.snapshot, &section, at.basis.position())
+                };
                 set.coverages.insert((table.clone(), *identity, *generation), coverage);
             }
             // The unit scopes are the owner's fold state (SHARD-v2 §5.1): read from the head's placement map. A decision reads
@@ -1960,11 +2019,6 @@ impl<'a> Reader<'a> {
 
     /// Counts without retaining rows: one pass nominates the entities with a matching version, a point read per entity decides it.
     async fn count(&self, table: &TableRef, range: &CountRange) -> Result<u64> {
-        if let CountRange::TotalClearance { identity, generation, scope, token, at } = range {
-            let key = SectionKey { table: table.clone(), identity: *identity, generation: *generation };
-            let range = rtdb_index::total::clearance_range(scope, token.map(rtdb_value::labels::ReaderScopeToken));
-            return crate::index::clearance_count(&self.snapshot, self.storage, &key, &range, self.cut.basis.position(), *at, &self.memory).await;
-        }
         if let CountRange::CensusPage { generation, since, range } = range {
             let mut frontier = rtdb_index::occupancy::Frontier::for_guard();
             crate::index::visit_occupancy_runs(
@@ -2353,6 +2407,26 @@ mod tests {
         let mut set = read_at(position);
         set.coverages.insert((TableRef::new("app", "parts"), [7; 32], 3), coverage);
         set
+    }
+
+    #[test]
+    fn clearance_adopts_presence_and_support_at_the_same_cut() -> Result<()> {
+        let table = TableRef::new("app", "parts");
+        let range = CountRange::TotalClearance {
+            identity: [7; 32], generation: 3, scope: b"one".to_vec(), token: [8; 32], at: Timestamp(10),
+        };
+        let read = |presence, support| {
+            let mut set = read_at(5);
+            set.clearance.insert((table.clone(), range.clone()), GroupSupport { presence, support });
+            set
+        };
+        let mut covered = read(2, 2);
+        covered.adopt(read(0, 0))?;
+        assert!(covered.clearance(&table, &range)?.clears());
+        covered.adopt(read(3, 2))?;
+        assert_eq!(covered.clearance(&table, &range)?, GroupSupport { presence: 5, support: 4 });
+        assert!(!covered.clearance(&table, &range)?.clears());
+        Ok(())
     }
 
     /// SHARD-v2 ix-guard: the coverage of a placed table's index is the conjunction of every owner's answer at the

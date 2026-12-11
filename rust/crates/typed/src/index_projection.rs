@@ -113,6 +113,13 @@ pub fn clearance_identity(def: &TableDef, name: &str) -> Option<[u8; 32]> {
     Some(clearance_projection(def, index, &[])?.identity())
 }
 
+pub fn clearance_keys(def: &TableDef, generation: u64) -> impl Iterator<Item = SectionKey> + '_ {
+    def.indexes.iter().filter_map(move |index| {
+        let projection = clearance_projection(def, index, &[])?;
+        Some(SectionKey { table: def.table.table_ref(), identity: projection.identity(), generation })
+    })
+}
+
 fn projections<'a>(def: &'a TableDef, index: &'a IndexDef) -> impl Iterator<Item = Projection> + 'a {
     projection(def, index, &[]).into_iter().chain(clearance_projection(def, index, &[]))
 }
