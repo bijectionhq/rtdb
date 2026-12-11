@@ -22,9 +22,10 @@ def declared_capabilities(path):
     """A source revision's declared capabilities (capabilities.json): `{api, features}`, features sorted and unique."""
     capabilities = json.loads(Path(path).read_text())
     features = capabilities.get("features") if isinstance(capabilities, dict) else None
-    if (set(capabilities) != {"api", "features"} or capabilities["api"] != "rtdb.adapter.v1" or not isinstance(features, list)
-            or features != sorted(set(features))
-            or not all(isinstance(feature, str) and re.fullmatch(r"[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+", feature) for feature in features)):
+    if (not isinstance(capabilities, dict) or set(capabilities) != {"api", "features"}
+            or capabilities["api"] != "rtdb.adapter.v1" or not isinstance(features, list)
+            or not all(isinstance(feature, str) and re.fullmatch(r"[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+", feature) for feature in features)
+            or features != sorted(set(features))):
         raise ValueError("capabilities.json must be {api: rtdb.adapter.v1, features: sorted unique dotted names}")
     return capabilities
 

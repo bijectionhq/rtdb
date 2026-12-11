@@ -137,6 +137,7 @@ class ReleaseSelectionTests(unittest.TestCase):
             path = Path(directory) / "capabilities.json"
             for wrong in [{"api": "rtdb.data.v1", "features": []}, {"api": "rtdb.adapter.v1", "features": ["b.x", "a.x"]},
                           {"api": "rtdb.adapter.v1", "features": ["a.x", "a.x"]}, {"api": "rtdb.adapter.v1", "features": ["Moved"]},
+                          {"api": "rtdb.adapter.v1", "features": ["a.x", {}]}, None,
                           {"api": "rtdb.adapter.v1", "features": [], "extra": 1}]:
                 path.write_text(json.dumps(wrong))
                 with self.assertRaises(ValueError):
