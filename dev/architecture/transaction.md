@@ -108,6 +108,11 @@ External tenure accounts draw from the same parent balance as native blocks.
 Their ordered redemption binds the issuer's account, holder, tenure and database incarnation.
 Reclaim fences the tenure before returning its unspent credit.
 Reservations already redeemed remain charged through tenure loss, and their release pays the parent.
+The native `Mutation.escrow_tenure` operation uses the usual ordered Submit receipt.
+An issuing principal must clear the declared bound group and name itself as the account issuer.
+The recipient redeems as its authenticated RTDB principal and can release its own reservations after tenure loss.
+The issuer receives the number of unspent units returned in `Applied.escrow`, including on a retained retry.
+Dropping the bound requires returning outstanding external leases and releasing their reservations.
 `SubmitReply.refusal_site` identifies the selected arm.
 `CapacityExceeded.contributing_mutation_indices` names the zero-based operations in that arm that contribute to the refused net debit.
 `CapacityExceeded.contributing_condition_add_indices` addresses a successful condition's add group separately.

@@ -523,6 +523,12 @@ impl super::TransactState {
 }
 
 impl Predecessor for ViewPredecessor<'_, '_> {
+    fn escrow_incarnation(&self) -> Option<[u8; 32]> {
+        let mut bytes = [0; 32];
+        bytes[..24].copy_from_slice(&self.view.meta().fence_incarnation().bytes());
+        Some(bytes)
+    }
+
     fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor {
         self.generation_floors.get(protection).including_purge(self.family_erasures.purged_generation(protection))
     }
@@ -1738,7 +1744,8 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut, meta: &rtdb_fold_pe
         || request.key != crate::adapter::submission_key(principal, &submit.retry_key, manifest) || receipt.key != request.key
         || frame.publication_manifest() != manifest
         || tx.metadata.staging().is_some_and(|edit| manifest.is_none() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes())
-        || ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty())
+        || ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty()
+            || submit.names_external_escrow().is_some())
             && crate::adapter::submission_fingerprint(submit, manifest, adapter.publication_intent)
                 .map(|digest| crate::adapter::bind_fence_fingerprint(digest, &adapter.fences))
                 .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))
@@ -1774,6 +1781,11 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut, meta: &rtdb_fold_pe
     }
     match frame.outcome() {
         BatchOutcome::Writes { branch, writes, adds: added, condition_adds, row_deadlines, cancelled, erasures, fit_denials } => {
+            match (submit.external_escrow(), frame.escrow()) {
+                (Some(movement), Some(result)) if escrow_matches(movement, result, writes, receipt.system_time, principal) => {}
+                (None, None) if submit.names_external_escrow().is_none() => {}
+                _ => return Err(invalid_record()),
+            }
             if let Some(fit) = submit.fit_condition().filter(|_| *branch == adapter::Branch::Alternative) {
                 let mut named = fit.groups();
                 if (fit_denials.is_empty() && !fit.additional_bounds.is_empty())
@@ -2010,6 +2022,30 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut, meta: &rtdb_fold_pe
 
     }
     Ok(())
+}
+
+fn escrow_matches(
+    movement: &rtdb_typed::escrow::Movement, result: rtdb_typed::escrow::Receipt,
+    writes: &[adapter::Write], time: Timestamp, principal: &[u8; 32],
+) -> bool {
+    use rtdb_typed::{bound, escrow::{Action, Receipt}};
+    let [adapter::Write::Put { table, row }] = writes else { return false };
+    let key = movement.bound.bound_key();
+    if *table != bound::bounds_table().table || row.key() != key.parent_key()
+        || bound::read_parent(row).is_none_or(|parent| !parent.accounts().conserved())
+    {
+        return false;
+    }
+    let issuer = *principal == movement.request.account.issuer;
+    match (movement.request.action, result) {
+        (Action::Issue { units, .. }, Receipt::Issued { units: issued, expires }) =>
+            issuer && units == issued && expires == time.0.saturating_add(rtdb_budget::escrow::bound::LEASE_MICROS),
+        (Action::Redeem { reservation, units }, Receipt::Redeemed { reservation: redeemed, units: charged }) =>
+            reservation == redeemed && units == charged,
+        (Action::Reclaim, Receipt::Reclaimed { .. }) => issuer,
+        (Action::Release { reservation }, Receipt::Released { reservation: released, .. }) => reservation == released,
+        _ => false,
+    }
 }
 
 #[cfg(test)]

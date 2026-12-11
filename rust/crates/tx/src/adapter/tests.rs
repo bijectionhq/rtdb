@@ -48,6 +48,7 @@ fn head() -> Head {
 }
 
 impl Predecessor for View {
+    fn escrow_incarnation(&self) -> Option<[u8; 32]> { Some([9; 32]) }
     fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor { self.generation_floors.get(protection) }
     fn head(&self) -> Head { head() }
 

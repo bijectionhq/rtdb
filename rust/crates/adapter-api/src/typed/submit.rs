@@ -222,6 +222,7 @@ fn mutations_to_wire<'a>(
             Mutation::SweepExpired(_) => return Err(invalid("an expiry sweep requires the writer's maintenance port")),
             Mutation::Fence(_) => return Err(invalid("the endpoint does not accept tenure fence mutations")),
             Mutation::MoveBounds(_) => return Err(invalid("a movement of escrowed bounds is the shard runtime's system transaction")),
+            Mutation::ExternalEscrow(movement) => Op::EscrowTenure(super::escrow::escrow_movement_to_wire(movement)),
             Mutation::RequireUnique(condition) => Op::RequireUnique(unique_to_wire(condition)),
         };
         Ok(proto::Mutation { op: Some(op) })

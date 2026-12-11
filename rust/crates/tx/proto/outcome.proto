@@ -525,6 +525,7 @@ message AdapterEvidence {
     repeated AddResult condition_adds = 7;
     repeated BoundGroup fit_denials = 8;
     repeated FenceState fences = 9;
+    EscrowReceipt escrow = 10;
   }
   oneof kind {
     Applied applied = 1;
@@ -1052,6 +1053,52 @@ message ReactionEdit {
   }
 }
 
+// A movement on a declared bound by its external issuer or its authenticated holder.
+message EscrowTenure {
+  BoundGroup bound = 1;
+  bytes issuer = 2;
+  bytes account = 3;
+  uint64 generation = 4;
+  message Issue {
+    bytes holder = 1;
+    uint64 units = 2;
+  }
+  message Redeem {
+    bytes reservation = 1;
+    uint64 units = 2;
+  }
+  message Reclaim {}
+  message Release { bytes reservation = 1; }
+  oneof action {
+    Issue issue = 5;
+    Redeem redeem = 6;
+    Reclaim reclaim = 7;
+    Release release = 8;
+  }
+}
+
+message EscrowReceipt {
+  message Issued {
+    uint64 units = 1;
+    sint64 expires_micros = 2;
+  }
+  message Redeemed {
+    bytes reservation = 1;
+    uint64 units = 2;
+  }
+  message Reclaimed { uint64 returned = 1; }
+  message Released {
+    bytes reservation = 1;
+    uint64 returned = 2;
+  }
+  oneof outcome {
+    Issued issued = 1;
+    Redeemed redeemed = 2;
+    Reclaimed reclaimed = 3;
+    Released released = 4;
+  }
+}
+
 message Mutation {
   message RaiseGenerationFloor {
     optional bytes protection = 1;
@@ -1137,6 +1184,7 @@ message Mutation {
     ReactionEdit reaction = 13;
     RaiseGenerationFloor raise_generation_floor = 14;
     rtdb.fold.FenceEdits.Operation fence = 15;
+    EscrowTenure escrow_tenure = 16;
   }
 }
 
@@ -1635,6 +1683,7 @@ message SubmitFrame {
   FenceOutcome fences = 16;
   // Escrow-only effects ordered with a capacity refusal.
   repeated Write reclaimed_bounds = 17;
+  EscrowReceipt escrow = 18;
   oneof outcome {
     Writes writes = 10;
     TimeRefusal refused = 11;

@@ -49,6 +49,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             erasures,
             fit_denials,
             fences: _,
+            escrow,
         } => SubmitResult::Applied(proto::Applied {
             cut: Some(cut(database, head)),
             took_alternative: branch == tx::Branch::Alternative,
@@ -56,6 +57,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             sealed: None,
             frame: None,
             fit_denials: fit_denials.iter().map(typed_wire::bound_group_to_wire).collect(),
+            escrow: escrow.map(typed_wire::escrow::escrow_receipt_to_wire),
             adds: adds.into_iter().map(add_result).collect(),
             condition_adds: condition_adds.into_iter().map(add_result).collect(),
             erasures: erasures.into_iter().map(|erasure| Bytes::copy_from_slice(&erasure)).collect(),
@@ -261,6 +263,17 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         // A bound row the judge had not read is re-read and judged again before any answer; one that reaches here is evidence
         // the resolver could not gather, as `EvidenceUnavailable` is.
         tx::Refusal::ReservationDeferred { .. } => Reason::Unavailable(Empty {}),
+        tx::Refusal::ExternalEscrow(cause) => {
+            use proto::refusal::escrow_denied::Kind;
+            use rtdb_typed::escrow::Refusal;
+            let kind = match cause {
+                Refusal::Unauthorized => Kind::Unauthorized,
+                Refusal::Fenced => Kind::Fenced,
+                Refusal::Exhausted => Kind::Exhausted,
+                Refusal::Invalid => Kind::Invalid,
+            };
+            Reason::EscrowDenied(proto::refusal::EscrowDenied { kind: kind as i32 })
+        }
         tx::Refusal::Reaction(ref error) => super::status::reason_for_anomaly(error),
         tx::Refusal::Fence(cause) => super::status::reason_for_anomaly(&cause.anomaly()),
         tx::Refusal::IncarnationChanged => super::status::reason_for_anomaly(&rtdb_value::error::Anomaly::from_code(
@@ -722,6 +735,8 @@ fn lower_mutations(
             }),
             Some(Op::RowDeadline(edit)) => Ok(tx::Mutation::RowDeadline(lower_row_deadline(edit)?)),
             Some(Op::Reaction(edit)) => Ok(tx::Mutation::Reaction(typed_wire::reaction_from_wire(edit)?)),
+            Some(Op::EscrowTenure(movement)) =>
+                Ok(tx::Mutation::ExternalEscrow(typed_wire::escrow::escrow_movement_from_wire(movement)?)),
             Some(Op::Floor(_)) => Err(DataSubmitError::RequiresOrderedControl),
             None => Err(invalid_request_status("missing adapter mutation").into()),
         })
@@ -1034,7 +1049,7 @@ mod tests {
         ] {
             let recorded = tx::Recorded::Applied {
                 head, branch: tx::Branch::Primary, batch_digest: [0; 32],
-                adds: vec![], condition_adds: vec![], cancelled: vec![], erasures: vec![], fit_denials: vec![],
+                adds: vec![], condition_adds: vec![], cancelled: vec![], erasures: vec![], fit_denials: vec![], escrow: None,
                 fences: Vec::new(),
                 row_deadlines: vec![tx::RowDeadlineEdited {
                     mutation_ordinal: 0,

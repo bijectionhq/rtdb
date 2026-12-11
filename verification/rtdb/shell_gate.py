@@ -13332,7 +13332,8 @@ class ShellTests(unittest.TestCase):
 
     def test_publication_replay_binds_the_manifest_and_fence_premises(self):
         condition = (
-            "|| ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty())\n"
+            "|| ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty()\n"
+            "            || submit.names_external_escrow().is_some())\n"
             "            && crate::adapter::submission_fingerprint(submit, manifest, adapter.publication_intent)\n"
             "                .map(|digest| crate::adapter::bind_fence_fingerprint(digest, &adapter.fences))\n"
             "                .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))"

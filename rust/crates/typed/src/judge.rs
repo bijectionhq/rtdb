@@ -47,11 +47,13 @@ pub struct PreparedBatch {
     fingerprint: Digest,
     outcome: BatchOutcome,
     reclaimed_bounds: Vec<Write>,
+    escrow: Option<crate::escrow::Receipt>,
 }
 
 impl PreparedBatch {
     /// Escrow-only maintenance committed with a capacity refusal.
     pub fn reclaimed_bounds(&self) -> &[Write] { &self.reclaimed_bounds }
+    pub fn escrow(&self) -> Option<crate::escrow::Receipt> { self.escrow }
 
     /// Binds the decided batch to its reserved log position without changing the cut its guards observed.
     pub fn at_log_position(mut self, position: Version) -> Option<Self> {
@@ -666,7 +668,7 @@ fn writes_bounds(op: &Mutation) -> bool {
         Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => &def.table,
         Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
         Mutation::Add(add) => &add.table,
-        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
+        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
         | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) => return false,
     };
     crate::bound::is_bound_table(table)
@@ -1005,7 +1007,8 @@ fn materialize<'v, V: Predecessor>(
                     return Err(Refusal::InvalidMutation { mutation });
                 }
             }
-            Mutation::SweepExpired(_) | Mutation::MoveBounds(_) => return Err(Refusal::InvalidMutation { mutation }),
+            Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) =>
+                return Err(Refusal::InvalidMutation { mutation }),
         }
         for write in emitted {
             // Held images carry the original generations as exact purge attachments.
@@ -1266,6 +1269,9 @@ impl SubmitJudge {
         if principal == SYSTEM_PRINCIPAL && submit.system_move().is_none() {
             return Err(Refusal::InvalidMutation { mutation: 0 });
         }
+        if let Some(mutation) = submit.names_external_escrow() && submit.external_escrow().is_none() {
+            return Err(Refusal::InvalidMutation { mutation });
+        }
         unique_schema_ops(submit)?;
         if let Some(work) = work { work.receipt_checked(); }
         let receipt_state = match view.receipt(&principal, &submit.retry_key)? {
@@ -1316,6 +1322,7 @@ impl SubmitJudge {
                 fingerprint,
                 outcome: BatchOutcome::Refused(Refusal::OutsideWindow(side.into())),
                 reclaimed_bounds: Vec::new(),
+                escrow: None,
             }));
         }
         if let Err(cause) = fences() {
@@ -1325,11 +1332,23 @@ impl SubmitJudge {
                 retry_key: submit.retry_key.clone(), fingerprint,
                 outcome: BatchOutcome::Refused(refusal),
                 reclaimed_bounds: Vec::new(),
+                escrow: None,
             }));
         }
         // Every row the batch's guards, adds, condition and writes read is judged live or expired at its own time.
         let judged = AtCommit { view, visibility, work, time: time.0 };
         let (branch, writes, ops) = selected(&judged, head, submit)?;
+        if let Some(movement) = submit.external_escrow() {
+            let (write, escrow) = bounds::external(&judged, principal, movement)?;
+            return Ok(Resolution::Append(PreparedBatch {
+                predecessor: head, position, time, observed, principal, retry_key: submit.retry_key.clone(),
+                fingerprint, reclaimed_bounds: Vec::new(), escrow: Some(escrow),
+                outcome: BatchOutcome::Writes {
+                    branch, writes: vec![write], adds: Vec::new(), condition_adds: Vec::new(), row_deadlines: Vec::new(),
+                    cancelled: Vec::new(), erasures: Vec::new(), fit_denials: Vec::new(),
+                },
+            }));
+        }
         // Some mutations order metadata outside the materialized writes and results.
         let may_validate_without_append = |op: &Mutation| match op {
             Mutation::Define(_)
@@ -1345,6 +1364,7 @@ impl SubmitJudge {
             | Mutation::SweepExpired(_)
             | Mutation::Retract { .. }
             | Mutation::MoveBounds(_)
+            | Mutation::ExternalEscrow(_)
             | Mutation::RequireUnique(_) => true,
             Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) | Mutation::Fence(_) => false,
         };
@@ -1375,6 +1395,7 @@ impl SubmitJudge {
             fingerprint,
             outcome,
             reclaimed_bounds,
+            escrow: None,
         }))
     }
 }

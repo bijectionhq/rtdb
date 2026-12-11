@@ -712,6 +712,45 @@ fn a_failed_reclaim_records_only_escrow_and_the_next_denial_reads_only_the_paren
 }
 
 #[test]
+fn an_external_reclaim_receipt_survives_the_ordered_frame_and_fences_only_unspent_credit() {
+    use rtdb_typed::escrow::{AccountId, Action, Movement, Receipt, Request};
+    let mut predecessor = view(10, "", &[]);
+    let holder = [7; 32];
+    let account = AccountId { issuer: super::PRINCIPAL, account: [6; 32] };
+    let bound = BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
+    let visibility = DecisionVisibility::unrestricted().with_reader_scope_token(Some(CLEARED));
+    let request = |action| submit(vec![Mutation::ExternalEscrow(Movement {
+        bound: bound.clone(), request: Request { account, generation: 1, action },
+    })]);
+    let judge = |view: &View, principal, action| {
+        let at = rtdb_value::timestamp::Timestamp(NOW);
+        rtdb_typed::judge::SubmitJudge::judge_at(view, &visibility, principal, &request(action), at,
+            super::super::fingerprint, |_| Ok(at))
+    };
+    for (principal, action, result, free) in [
+        (account.issuer, Action::Issue { holder, units: 7 }, Receipt::Issued { units: 7, expires: ALIVE }, 3),
+        (holder, Action::Redeem { reservation: [5; 32], units: 2 },
+            Receipt::Redeemed { reservation: [5; 32], units: 2 }, 3),
+        (account.issuer, Action::Reclaim, Receipt::Reclaimed { returned: 5 }, 8),
+    ] {
+        let Resolution::Append(batch) = judge(&predecessor, principal, action).unwrap() else { panic!("ordered movement") };
+        let frame = crate::adapter::SubmitFrame::from_batch(batch);
+        let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
+        assert_eq!(frame.escrow(), Some(result));
+        let BatchOutcome::Writes { writes, .. } = frame.outcome() else { panic!("escrow writes") };
+        let (parent, native) = moved(writes);
+        let parent = parent.unwrap();
+        assert_eq!((parent.free, parent.external.granted()), (free, 10 - free));
+        assert!(native.is_empty());
+        with_parent(&mut predecessor, &bound.bound_key(), &parent);
+    }
+    assert_eq!(
+        judge(&predecessor, holder, Action::Redeem { reservation: [8; 32], units: 1 }),
+        Err(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Fenced)),
+    );
+}
+
+#[test]
 fn a_fit_condition_spends_or_records_the_denial_arm_at_the_same_cut() {
     let empty = view(2, "amount", &[]);
     let condition = FitCondition {

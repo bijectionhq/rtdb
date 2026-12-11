@@ -134,6 +134,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::RowAbsent(_)
         | Reason::Duplicate(_)
         | Reason::CapacityExceeded(_)
+        | Reason::EscrowDenied(_)
         | Reason::ReservationStockExhausted(_)
         | Reason::ConstraintAboveWriter(_)
         | Reason::PoolNotEmpty(_)
@@ -148,8 +149,13 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
 
 /// The gRPC status code corresponding to a typed refusal reason.
 pub fn status_code(reason: &Reason) -> Code {
+    use super::proto::refusal::escrow_denied::Kind as EscrowDenial;
     match reason {
         Reason::Unauthorized(_) => Code::Unauthenticated,
+        Reason::EscrowDenied(cause) => match EscrowDenial::try_from(cause.kind) {
+            Ok(EscrowDenial::Unauthorized) => Code::PermissionDenied,
+            _ => Code::FailedPrecondition,
+        },
         Reason::Forbidden(_) | Reason::LedgerClass(_) | Reason::GrantRootRotationNotAuthorized(_)
         | Reason::ProtectedRowUnreadable(_) | Reason::ConstraintAboveWriter(_) => Code::PermissionDenied,
         Reason::InvalidRequest(_)

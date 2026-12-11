@@ -369,6 +369,7 @@ pub enum Mutation {
     /// A movement of escrowed bounds the shard runtime issues outside any client submission (SHARD-v2 R59): a system `Xact`, alone
     /// in its submission under [`SYSTEM_PRINCIPAL`], which writes only `sys.bounds` and `sys.bound_blocks`.
     MoveBounds(SystemOrigin),
+    ExternalEscrow(crate::escrow::Movement),
     /// Require at most one live row for the indexed tuple after the selected arm's writes.
     RequireUnique(UniqueCondition),
     /// Authorizes expiry summaries over the named uncovered fields at table creation.
@@ -621,7 +622,7 @@ pub fn row_addresses<'a>(
             Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
             Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)
-            | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) | Mutation::RaiseGenerationFloor { .. }
+            | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) | Mutation::RaiseGenerationFloor { .. }
             | Mutation::Fence(_) => {}
         }
     }
@@ -755,6 +756,7 @@ impl Submit {
                 Mutation::Reaction(reaction::ReactionMutation::Withdraw(_) | reaction::ReactionMutation::Advance { .. }) => {}
                 Mutation::RequireUnique(condition) => { tables.insert(condition.table.clone()); }
                 Mutation::MoveBounds(_) => tables.extend([crate::bound::bounds_table().table, crate::bound::bound_blocks_table().table]),
+                Mutation::ExternalEscrow(movement) => tables.extend([movement.bound.table.clone(), crate::bound::bounds_table().table]),
                 Mutation::Add(_) | Mutation::Erase(_) | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) => {}
             }
         }
@@ -822,7 +824,7 @@ impl Submit {
                 Some((table.clone(), Some(row_key(place, id)))),
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
-            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
+            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
             | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
             .collect()
@@ -881,6 +883,15 @@ impl Submit {
     /// The ordinal of an operation of either branch that moves bounds, which only the runtime's system `Xact` carries, alone.
     pub fn names_system(&self) -> Option<usize> {
         self.all_ops().position(|op| matches!(op, Mutation::MoveBounds(_)))
+    }
+
+    pub fn names_external_escrow(&self) -> Option<usize> {
+        self.all_ops().position(|op| matches!(op, Mutation::ExternalEscrow(_)))
+    }
+
+    pub fn external_escrow(&self) -> Option<&crate::escrow::Movement> {
+        let [Mutation::ExternalEscrow(movement)] = self.ops.as_slice() else { return None };
+        self.alternative.is_none().then_some(movement)
     }
 
     /// The ordinal of an operation of either branch that sweeps, which only the writer's sweep carries, alone.
@@ -987,6 +998,7 @@ pub enum Refusal {
     /// the spend as debt instead, and is never refused on fit). It names the bound and carries the one fit/full bit, nothing of the
     /// total ([`Capacity`]).
     CapacityExceeded(Box<Capacity>),
+    ExternalEscrow(crate::escrow::Refusal),
     /// Not an answer: the judge needs the bound rows at these storage keys, which the predecessor has not read. The resolver reads
     /// them and judges again at the same cut, so the outcome is the serial one (SHARD-v2 R59).
     #[serde(skip)]
@@ -1135,6 +1147,7 @@ pub enum Recorded {
         erasures: Vec<[u8; 16]>,
         fit_denials: Vec<BoundGroup>,
         fences: Vec<crate::fence::FenceState>,
+        escrow: Option<crate::escrow::Receipt>,
     },
     Refused {
         head: Head,
@@ -1206,6 +1219,7 @@ pub enum ChangeError {
 /// commit's time, which applies [`Row::live_at`](crate::model::Row::live_at) to every one.
 pub trait Predecessor: crate::erase::ErasedUnits {
     fn head(&self) -> Head;
+    fn escrow_incarnation(&self) -> Option<Digest> { None }
     fn generation_floor(&self, protection: &[u8; 32]) -> crate::generation_floor::GenerationFloor;
     fn label_column(&self, table: &TableName) -> Option<&str>;
     fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal>;
@@ -1264,6 +1278,8 @@ pub enum Evidence {
         fit_denials: Vec<BoundGroup>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         fences: Vec<crate::fence::FenceState>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        escrow: Option<crate::escrow::Receipt>,
     },
     Refused(Refusal),
     #[serde(skip)]
@@ -1276,11 +1292,11 @@ impl Evidence {
     /// The recorded outcome. A refused batch takes its cut from the enclosing receipt.
     pub fn recorded(&self, head: Head) -> Option<Recorded> {
         match self {
-            Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences } => Some(Recorded::Applied {
+            Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences, escrow } => Some(Recorded::Applied {
                 head: *head, branch: *branch, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
                 condition_adds: condition_adds.clone(),
                 cancelled: cancelled.clone(), erasures: erasures.clone(), fit_denials: fit_denials.clone(),
-                fences: fences.clone(),
+                fences: fences.clone(), escrow: *escrow,
             }),
             Self::Refused(cause) => Some(Recorded::Refused { head, cause: cause.clone() }),
             Self::Validated { .. } | Self::Unrecorded(_) => None,
@@ -1291,8 +1307,8 @@ impl Evidence {
 impl From<Recorded> for Evidence {
     fn from(recorded: Recorded) -> Self {
         match recorded {
-            Recorded::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences } =>
-                Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences },
+            Recorded::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences, escrow } =>
+                Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences, escrow },
             Recorded::Refused { cause, .. } => Self::Refused(cause),
         }
     }

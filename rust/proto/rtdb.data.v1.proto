@@ -861,6 +861,52 @@ message RaiseGenerationFloor {
   optional uint64 minimum_generation = 2;
 }
 
+// A movement on a declared bound by its external issuer or its authenticated holder.
+message EscrowTenure {
+  BoundGroup bound = 1;
+  bytes issuer = 2;
+  bytes account = 3;
+  uint64 generation = 4;
+  message Issue {
+    bytes holder = 1;
+    uint64 units = 2;
+  }
+  message Redeem {
+    bytes reservation = 1;
+    uint64 units = 2;
+  }
+  message Reclaim {}
+  message Release { bytes reservation = 1; }
+  oneof action {
+    Issue issue = 5;
+    Redeem redeem = 6;
+    Reclaim reclaim = 7;
+    Release release = 8;
+  }
+}
+
+message EscrowReceipt {
+  message Issued {
+    uint64 units = 1;
+    sint64 expires_micros = 2;
+  }
+  message Redeemed {
+    bytes reservation = 1;
+    uint64 units = 2;
+  }
+  message Reclaimed { uint64 returned = 1; }
+  message Released {
+    bytes reservation = 1;
+    uint64 returned = 2;
+  }
+  oneof outcome {
+    Issued issued = 1;
+    Redeemed redeemed = 2;
+    Reclaimed reclaimed = 3;
+    Released released = 4;
+  }
+}
+
 message Mutation {
   oneof op {
     TableDef define = 1;
@@ -876,6 +922,7 @@ message Mutation {
     UniqueCondition require_unique = 11;
     ReactionEdit reaction = 12;
     RaiseGenerationFloor raise_generation_floor = 13;
+    EscrowTenure escrow_tenure = 14;
   }
 }
 
@@ -1216,6 +1263,7 @@ message Applied {
   repeated AddResult condition_adds = 10;
   // Failed fit targets in request order, committed with the denial arm.
   repeated BoundGroup fit_denials = 11;
+  EscrowReceipt escrow = 12;
   // One 16-byte erasure id per erase in the selected arm, in ordinal order:
   // the batch position (8 bytes) then the erase's ordinal (4 bytes), big-endian,
   // then four zero bytes. erase_status answers for it.
@@ -3235,6 +3283,17 @@ message ServingScope {
 }
 
 message Refusal {
+  message EscrowDenied {
+    enum Kind {
+      KIND_UNSPECIFIED = 0;
+      KIND_UNAUTHORIZED = 1;
+      KIND_FENCED = 2;
+      KIND_EXHAUSTED = 3;
+      KIND_INVALID = 4;
+    }
+    Kind kind = 1;
+  }
+
   message Unauthorized {
     // The rejected chain's root as named by GrantRoots, when the chain was decoded.
     optional string root_id = 1;
@@ -3766,6 +3825,7 @@ message Refusal {
     // NOT_APPLIED: an erasure unit id cannot supply its eight-byte anchor.
     Empty unit_id_too_short = 99;
     CertificateRequired certificate_required = 110;
+    EscrowDenied escrow_denied = 111;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

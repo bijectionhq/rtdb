@@ -4268,6 +4268,7 @@ version = "0.1.0"
 dependencies = [
  "allocator-api2",
  "rtdb-value",
+ "serde",
 ]
 
 [[package]]

@@ -705,6 +705,9 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
             let Some(key) = bound::read_parent_key(&row).filter(|key| key.table == *table && row.key() == key.parent_key()) else { continue };
             if !ending.contains(key.index.as_str()) { continue; }
             let parent = bound::read_parent(&row).ok_or(Refusal::EvidenceUnavailable)?;
+            if parent.external.granted() != 0 {
+                return Err(Refusal::ExternalEscrow(crate::escrow::Refusal::Invalid));
+            }
             deletes.push(delete(bound::bounds_table().table, key.parent_key()));
             deletes.extend(parent.owners().map(|owner| delete(bound::bound_blocks_table().table, key.block_key(owner))));
         }
@@ -768,6 +771,29 @@ fn refusal(unread: Unread) -> Refusal {
         Unread::Keys(keys) => Refusal::BoundUnread { keys },
         Unread::Refused(refusal) => refusal,
     }
+}
+
+pub(super) fn external<V: Predecessor>(
+    view: &AtCommit<'_, V>, principal: [u8; 32], movement: &crate::escrow::Movement,
+) -> Result<(Write, crate::escrow::Receipt), Refusal> {
+    use crate::escrow::{Action, Refusal as Denied};
+    let key = movement.bound.bound_key();
+    let invalid = || Refusal::ExternalEscrow(Denied::Invalid);
+    let defined = view.definition(&key.table)?.ok_or_else(invalid)?;
+    let (_, total) = bound::bounded(&defined.def)
+        .find(|(index, total)| *index == key.index.as_str() && total.scope.len() == movement.bound.scope.len())
+        .ok_or_else(invalid)?;
+    if matches!(movement.request.action, Action::Issue { .. })
+        && (principal != movement.request.account.issuer
+            || !bound::clears_group(view.view, &key, total, view.visibility.reader_scope_token(), view.time)?)
+    {
+        return Err(Refusal::ExternalEscrow(Denied::Unauthorized));
+    }
+    let incarnation = view.view.escrow_incarnation().ok_or(Refusal::EvidenceUnavailable)?;
+    let mut parent = Held::new(total.max, Vec::new(), true, false).parent(view, &key).map_err(refusal)?;
+    parent.set_max(total.max);
+    let receipt = parent.move_external(principal, incarnation, movement.request, view.time).map_err(Refusal::ExternalEscrow)?;
+    Ok((Write::Put { table: bound::bounds_table().table, row: bound::parent_row(&key, &parent) }, receipt))
 }
 
 /// The rows a system `Xact` moves (SHARD-v2 R59): the runtime's own movement of escrowed bounds, decided alone in its submission and

@@ -2,25 +2,26 @@
 //! Every redemption is ordered against the lease's current issuer, holder and tenure.
 
 use std::collections::BTreeMap;
+use serde::{Deserialize, Serialize};
 
 use super::bound::{BoundRow, LEASE_MICROS, Mode};
 
 pub type Identity = [u8; 32];
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct AccountId {
     pub issuer: Identity,
     pub account: Identity,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Request {
     pub account: AccountId,
     pub generation: u64,
     pub action: Action,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Action {
     Issue { holder: Identity, units: u64 },
     Redeem { reservation: Identity, units: u64 },
@@ -28,7 +29,7 @@ pub enum Action {
     Release { reservation: Identity },
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Receipt {
     Issued { units: u64, expires: i64 },
     Redeemed { reservation: Identity, units: u64 },
@@ -36,7 +37,7 @@ pub enum Receipt {
     Released { reservation: Identity, returned: u64 },
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Refusal {
     Unauthorized,
     Fenced,

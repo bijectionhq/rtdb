@@ -193,7 +193,7 @@ pub fn require_fit_clearance<V: Predecessor>(
 }
 
 impl BoundGroup {
-    pub(crate) fn bound_key(&self) -> BoundKey {
+    pub fn bound_key(&self) -> BoundKey {
         BoundKey { table: self.table.clone(), index: self.index.clone(), scope: scope_bytes(&self.scope) }
     }
 }

@@ -22,6 +22,7 @@ pub struct SubmitFrame {
     fences: Option<Vec<rtdb_typed::fence::FenceState>>,
     outcome: BatchOutcome,
     reclaimed_bounds: Vec<Write>,
+    escrow: Option<rtdb_typed::escrow::Receipt>,
 }
 
 impl SubmitFrame {
@@ -37,6 +38,7 @@ impl SubmitFrame {
             publication_manifest: None,
             fences: None,
             reclaimed_bounds: batch.reclaimed_bounds().to_vec(),
+            escrow: batch.escrow(),
             outcome: batch.into_outcome(),
         }
     }
@@ -70,6 +72,7 @@ impl SubmitFrame {
             publication_manifest: submission.publication_manifest,
             fences: None,
             reclaimed_bounds: Vec::new(),
+            escrow: None,
             fingerprint: super::submission_fingerprint(&submission.submit, submission.publication_manifest, submission.publication_intent)
                 .map(|digest| super::bind_fence_fingerprint(digest, &submission.fences))
                 .map(|digest| submission.visibility.bind_submit_fingerprint(digest))
@@ -119,6 +122,7 @@ impl SubmitFrame {
                 states: states.iter().map(crate::family::fences::state).collect(),
             }),
             reclaimed_bounds: self.reclaimed_bounds.iter().map(typed::write).collect(),
+            escrow: self.escrow.map(typed::escrow_receipt_to_wire),
             outcome: Some(outcome),
         }.encode_to_vec())
     }
@@ -221,6 +225,10 @@ impl SubmitFrame {
         {
             return Err(invalid_frame());
         }
+        let escrow = frame.escrow.as_ref().map(typed::escrow_receipt_from_wire).transpose()?;
+        if escrow.is_some() && !matches!(&outcome, BatchOutcome::Writes { branch: rtdb_typed::submit::Branch::Primary, .. }) {
+            return Err(invalid_frame());
+        }
         Ok(Self {
             predecessor,
             position: Version(position),
@@ -233,6 +241,7 @@ impl SubmitFrame {
             fences,
             outcome,
             reclaimed_bounds,
+            escrow,
         })
     }
 
@@ -265,6 +274,7 @@ impl SubmitFrame {
     pub(crate) fn publication_manifest(&self) -> Option<Digest> { self.publication_manifest }
 
     pub(crate) fn reclaimed_bounds(&self) -> &[Write] { &self.reclaimed_bounds }
+    pub(crate) fn escrow(&self) -> Option<rtdb_typed::escrow::Receipt> { self.escrow }
 
     /// The receipt evidence this frame's record carries, its batch named by `frame_digest`.
     pub fn evidence(&self, frame_digest: Digest) -> Evidence {
@@ -275,6 +285,7 @@ impl SubmitFrame {
                 condition_adds: condition_adds.clone(),
                 fit_denials: fit_denials.clone(),
                 fences: self.fences.clone().unwrap_or_default(),
+                escrow: self.escrow,
                 head: self.head(),
             },
             BatchOutcome::Refused(cause) => Evidence::Refused(cause.clone()),
@@ -346,6 +357,7 @@ mod tests {
             publication_manifest: None,
             fences: None,
             reclaimed_bounds: Vec::new(),
+            escrow: None,
             outcome: Some(proto::submit_frame::Outcome::Refused(proto::TimeRefusal::ClockExhausted as i32)),
         }
     }

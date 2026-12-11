@@ -226,6 +226,17 @@ fn cause(reason: Reason) -> Result<Refusal> {
             index: reason.index,
         },
         Reason::ConstraintAboveWriter(_) => Refusal::ConstraintAboveWriter,
+        Reason::EscrowDenied(reason) => {
+            use wire::refusal::escrow_denied::Kind;
+            use rtdb_typed::escrow::Refusal as Denied;
+            Refusal::ExternalEscrow(match Kind::try_from(reason.kind)? {
+                Kind::Unauthorized => Denied::Unauthorized,
+                Kind::Fenced => Denied::Fenced,
+                Kind::Exhausted => Denied::Exhausted,
+                Kind::Invalid => Denied::Invalid,
+                Kind::Unspecified => return Err("missing escrow refusal kind".into()),
+            })
+        }
         Reason::CapacityExceeded(reason) => {
             let disclosure = match reason.full {
                 Some(full) => Some(CapacityDisclosure {

@@ -35,6 +35,7 @@
     "typed.count-contributor-witness",
     "typed.describe",
     "typed.empty-range-witness",
+    "typed.external-escrow-tenure",
     "typed.family-admission",
     "typed.generation-floor",
     "typed.generation-units",

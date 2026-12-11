@@ -34,7 +34,7 @@
     {
       "paths": ["rust/crates/typed/src/judge.rs"],
       "require": {
-        "a definite fence refusal writes only its receipt before either arm (R84 TH2)": "if let Err\\(cause\\) = fences\\(\\) \\{\\s*let refusal = Refusal::Fence\\(cause\\);\\s*return Ok\\(Resolution::Append\\(PreparedBatch \\{[\\s\\S]*?outcome: BatchOutcome::Refused\\(refusal\\),\\s*reclaimed_bounds:\\s*Vec::new\\(\\),\\s*\\}\\)\\);\\s*\\}[\\s\\S]*?selected\\(&judged, head, submit\\)"
+        "a definite fence refusal writes only its receipt before either arm (R84 TH2)": "if let Err\\(cause\\) = fences\\(\\) \\{\\s*let refusal = Refusal::Fence\\(cause\\);\\s*return Ok\\(Resolution::Append\\(PreparedBatch \\{[\\s\\S]*?outcome: BatchOutcome::Refused\\(refusal\\),\\s*reclaimed_bounds:\\s*Vec::new\\(\\),\\s*escrow:\\s*None,\\s*\\}\\)\\);\\s*\\}[\\s\\S]*?selected\\(&judged, head, submit\\)"
       }
     },
     {

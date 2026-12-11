@@ -124,6 +124,12 @@ impl Predecessor for PredecessorView<'_> {
             .including_purge(self.family.purged_generation(DatabaseId(self.db.id), protection))
     }
     fn head(&self) -> Head { self.db.head_at(self.db.head, self.db.state.time) }
+    fn escrow_incarnation(&self) -> Option<Digest> {
+        let mut bytes = [0; 32];
+        bytes[..16].copy_from_slice(&self.db.id);
+        bytes[16..24].copy_from_slice(&self.db.state.incarnation.to_be_bytes());
+        Some(bytes)
+    }
     fn label_column(&self, table: &TableName) -> Option<&str> {
         self.db.state.tables.get(table)?.visibility.as_ref().map(|visibility| visibility.column.as_str())
     }

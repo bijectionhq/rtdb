@@ -13,7 +13,7 @@ use rtdb_value::labels::{ReaderScopeToken, Visibility};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
-use rtdb_typed::bound::RuntimeBound;
+use rtdb_typed::{bound::RuntimeBound, escrow};
 use rtdb_typed::submit::{BoundGroup, ExpiredEvent, FitCondition, UniqueCondition, UniqueGroup};
 use rtdb_typed::submit::{SystemOrigin, AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
@@ -901,6 +901,7 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
                 table: Some(table(&entry.table)), key: Some(entry.key.clone()), expires: Some(entry.expires),
             }).collect(),
         }),
+        Mutation::ExternalEscrow(movement) => Kind::EscrowTenure(escrow_movement_to_wire(movement)),
         Mutation::MoveBounds(origin) => Kind::MoveBounds(move_bounds(origin)),
         Mutation::RequireUnique(condition) => Kind::RequireUnique(unique(condition)),
     };
@@ -965,6 +966,7 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
         }),
         Kind::RowDeadline(edit) => Mutation::RowDeadline(row_deadline_edit_of(edit)?),
         Kind::Reaction(edit) => Mutation::Reaction(reaction_of(edit)?),
+        Kind::EscrowTenure(movement) => Mutation::ExternalEscrow(escrow_movement_from_wire(&movement)?),
         Kind::MoveBounds(moved) => Mutation::MoveBounds(move_bounds_of(moved)?),
         Kind::RequireUnique(condition) => Mutation::RequireUnique(unique_of(condition)?),
         Kind::SweepExpired(sweep) => Mutation::SweepExpired(sweep.entries.into_iter().map(|entry| {
@@ -974,6 +976,71 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             })
         }).collect::<Result<_>>()?),
     })
+}
+
+
+pub(crate) fn escrow_movement_to_wire(movement: &escrow::Movement) -> proto::EscrowTenure {
+    use proto::escrow_tenure::{Action, Issue, Reclaim, Redeem, Release};
+    let request = movement.request;
+    let action = match request.action {
+        escrow::Action::Issue { holder, units } => Action::Issue(Issue { holder: Vec::from(holder), units }),
+        escrow::Action::Redeem { reservation, units } => Action::Redeem(Redeem { reservation: Vec::from(reservation), units }),
+        escrow::Action::Reclaim => Action::Reclaim(Reclaim {}),
+        escrow::Action::Release { reservation } => Action::Release(Release { reservation: Vec::from(reservation) }),
+    };
+    proto::EscrowTenure {
+        bound: Some(bound_group(&movement.bound)), issuer: Vec::from(request.account.issuer),
+        account: Vec::from(request.account.account), generation: request.generation, action: Some(action),
+    }
+}
+
+pub(crate) fn escrow_movement_from_wire(wire: &proto::EscrowTenure) -> Result<escrow::Movement> {
+    use proto::escrow_tenure::Action;
+    let identity = |bytes: &[u8]| bytes.try_into().map_err(|_| invalid("An escrow identity has 32 bytes"));
+    let action = match wire.action.as_ref().ok_or_else(|| invalid("Missing escrow action"))? {
+        Action::Issue(issue) if issue.units != 0 => escrow::Action::Issue { holder: identity(&issue.holder)?, units: issue.units },
+        Action::Redeem(redeem) if redeem.units != 0 => escrow::Action::Redeem { reservation: identity(&redeem.reservation)?, units: redeem.units },
+        Action::Reclaim(_) => escrow::Action::Reclaim,
+        Action::Release(release) => escrow::Action::Release { reservation: identity(&release.reservation)? },
+        Action::Issue(_) | Action::Redeem(_) => return Err(invalid("An escrow charge or issuance must be positive")),
+    };
+    if wire.generation == 0 {
+        return Err(invalid("An escrow tenure must be positive"));
+    }
+    Ok(escrow::Movement {
+        bound: bound_group_of(required(wire.bound.clone(), "an escrow bound")?)?,
+        request: escrow::Request {
+            account: escrow::AccountId { issuer: identity(&wire.issuer)?, account: identity(&wire.account)? },
+            generation: wire.generation, action,
+        },
+    })
+}
+
+pub(crate) fn escrow_receipt_to_wire(receipt: escrow::Receipt) -> proto::EscrowReceipt {
+    use proto::escrow_receipt::{Issued, Outcome, Reclaimed, Redeemed, Released};
+    let outcome = match receipt {
+        escrow::Receipt::Issued { units, expires } => Outcome::Issued(Issued { units, expires_micros: expires }),
+        escrow::Receipt::Redeemed { reservation, units } => Outcome::Redeemed(Redeemed { reservation: Vec::from(reservation), units }),
+        escrow::Receipt::Reclaimed { returned } => Outcome::Reclaimed(Reclaimed { returned }),
+        escrow::Receipt::Released { reservation, returned } => Outcome::Released(Released { reservation: Vec::from(reservation), returned }),
+    };
+    proto::EscrowReceipt { outcome: Some(outcome) }
+}
+
+pub(crate) fn escrow_receipt_from_wire(wire: &proto::EscrowReceipt) -> Result<escrow::Receipt> {
+    use proto::escrow_receipt::Outcome;
+    let identity = |bytes: &[u8]| bytes.try_into().map_err(|_| invalid("An escrow reservation has 32 bytes"));
+    match wire.outcome.as_ref().ok_or_else(|| invalid("Missing escrow receipt"))? {
+        Outcome::Issued(issued) if issued.units != 0 => Ok(escrow::Receipt::Issued { units: issued.units, expires: issued.expires_micros }),
+        Outcome::Redeemed(redeemed) if redeemed.units != 0 => Ok(escrow::Receipt::Redeemed {
+            reservation: identity(&redeemed.reservation)?, units: redeemed.units,
+        }),
+        Outcome::Reclaimed(reclaimed) => Ok(escrow::Receipt::Reclaimed { returned: reclaimed.returned }),
+        Outcome::Released(released) => Ok(escrow::Receipt::Released {
+            reservation: identity(&released.reservation)?, returned: released.returned,
+        }),
+        Outcome::Issued(_) | Outcome::Redeemed(_) => Err(invalid("An escrow charge or issuance receipt must be positive")),
+    }
 }
 
 /// The wire number of a runtime bound: its position in [`RuntimeBound::ALL`], which only appends.

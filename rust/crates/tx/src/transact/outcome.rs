@@ -178,10 +178,11 @@ fn outcome_of(outcome: Option<proto::Outcome>) -> Result<Outcome> {
 fn evidence(evidence: &Evidence) -> Result<proto::AdapterEvidence> {
     use proto::adapter_evidence::Kind;
     let kind = match evidence {
-        Evidence::Applied { branch: applied, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences, .. } => Kind::Applied(proto::adapter_evidence::Applied {
+        Evidence::Applied { branch: applied, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences, escrow, .. } => Kind::Applied(proto::adapter_evidence::Applied {
             branch: Some(branch(*applied)),
             batch_digest: Some(batch_digest.to_vec()),
             fit_denials: fit_denials.iter().map(family::typed::bound_group).collect(),
+            escrow: escrow.map(family::typed::escrow_receipt_to_wire),
             adds: adds.iter().map(add_result).collect(),
             condition_adds: condition_adds.iter().map(add_result).collect(),
             row_deadlines: row_deadlines.iter().map(row_deadline).collect(),
@@ -211,6 +212,7 @@ fn evidence_of(evidence: proto::AdapterEvidence, head: Head) -> Result<Evidence>
             head,
             branch: branch_of(applied.branch)?,
             fit_denials: applied.fit_denials.into_iter().map(family::typed::bound_group_of).collect::<Result<_>>()?,
+            escrow: applied.escrow.as_ref().map(family::typed::escrow_receipt_from_wire).transpose()?,
             batch_digest: array(required(applied.batch_digest, "an applied batch's digest")?, "batch digest")?,
             adds: applied.adds.into_iter().map(add_result_of).collect::<Result<_>>()?,
             condition_adds: applied.condition_adds.into_iter().map(add_result_of).collect::<Result<_>>()?,
@@ -293,6 +295,7 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
         ),
         Refusal::HistoryRegressed { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness | Refusal::ErasedAggregateField
         | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::ConstraintAboveWriter | Refusal::Reaction(_) | Refusal::IncarnationChanged
+        | Refusal::ExternalEscrow(_)
         | Refusal::UnitIdTooShort => {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admission refusal is answered without a record"));
         }
@@ -773,6 +776,7 @@ mod tests {
             erasures: vec![[1; 16]],
             fit_denials: Vec::new(),
             fences: Vec::new(),
+            escrow: None,
         };
         let conditional_denial = Evidence::Applied {
             head: super::evidence_head(original.basis, original.system_time),
@@ -783,6 +787,7 @@ mod tests {
                 index: "ceiling".into(), scope: Vec::new(),
             }],
             fences: Vec::new(),
+            escrow: None,
         };
         for adapter in [
             applied, conditional_denial,
