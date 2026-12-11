@@ -2122,7 +2122,7 @@ async fn append_envelope_refusal_skips_backend_and_keeps_the_submit_stream_open(
     assert!(matches!(reply.outcome, Some(Outcome::Refusal(proto::Refusal {
         reason: Some(proto::refusal::Reason::AppendEnvelopeExceeded(_)),
         recorded_cut: None,
-        effect,
+        effect, ..
     })) if effect == proto::refusal::Effect::NotApplied as i32));
     let reply = output.next().await.unwrap().unwrap();
     assert!(matches!(reply.outcome, Some(Outcome::Validated(_))));

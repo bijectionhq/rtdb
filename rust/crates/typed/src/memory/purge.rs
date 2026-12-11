@@ -303,7 +303,7 @@ impl MemoryDatabase {
             }
             for entries in entry.delta.values_mut() { entries.retain(|signed| !versions.contains(&signed.version)); }
             entry.expiry_transfers.retain(|(_, version)| !versions.contains(version));
-            for (table, changes) in &mut entry.changes { changes.images.retain(|(_, row)| !row_erased(table, row, units)); }
+            for changes in entry.changes.values_mut() { changes.images.retain(|(_, row)| !row_erased(row, units)); }
             for feed in &mut entry.feed {
                 StoredChange::mask(&mut feed.change, units);
             }

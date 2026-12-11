@@ -195,6 +195,11 @@ impl HeadAuthority for FakeHeads {
     async fn edit_census_register(&self, _db: Db, _declaration: CensusRegister) -> Result<()> { Ok(()) }
     async fn split_shards(&self, _: Db, _: &ShardSplit) -> Result<(u64, u64)> { Ok((7, 1)) }
     async fn merge_shard(&self, _: Db, _: u32) -> Result<u64> { Ok(12) }
+    async fn declare_owner_lost(
+        &self, _: Db, _: u32, _: Db, _: &rtdb_cell::decide::LossEvidence,
+    ) -> Result<(u64, rtdb_shard::RestoredShards)> {
+        unreachable!("these scenarios do not declare a shard owner lost")
+    }
     async fn bind_source(&self, _db: Db, _bind: BindSource, _seat: WriterSeat) -> Result<u64> { Ok(1) }
     async fn unbind_source(&self, _db: Db, _retry_key: Vec<u8>) -> Result<()> { Ok(()) }
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
