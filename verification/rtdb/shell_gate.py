@@ -17941,6 +17941,57 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("certified-read-index", law, original, replacements)
 
+    def test_held_answers_are_placed_across_owners_retained_with_the_floor_and_invalidated_by_an_erase(self):
+        for law, original, mutants in (
+            ('a held set names each part at its own cut and holds at least one (SHARD-v2 R42, R66)',
+             'if parts.is_empty() || parts.values().any(|part| part.position != position) {',
+             ('if parts.values().any(|part| part.position != position) {', 'if parts.is_empty() || parts.values().any(|part| part.position == position) {', 'if false {',)),
+            ('a manifest decodes only under the address its body hashes to (SHARD-v2 R66)',
+             'if AnswerHandle::from_body(address.position, body) != address {',
+             ('if false {', 'if AnswerHandle::from_body(address.position, body) == address {',)),
+            ("an owner's part is written to its own database before home's manifest names it (SHARD-v2 R42, R66)",
+             'self.owner(shard)?.put(handle, body).await?;',
+             ('let _ = body;',)),
+            ("an owner's part is written to its own database before home's manifest names it (SHARD-v2 R42, R66)",
+             'self.at(self.home)?.put(address, set.body()).await?;',
+             ('let _ = address;',)),
+            ('a set is redeemed only under the erase certificate it was held under, so an erase invalidates its dependents (SHARD-v2 R52, R53)',
+             'if set.certificate != certificate {',
+             ('if false {', 'if set.certificate == certificate {',)),
+            ("a set is redeemed whole: every owner's part is read at its own database and a missing one refuses it (SHARD-v2 R66)",
+             'parts.insert(*shard, self.owner(*shard)?.get(*handle).await?.to_vec());',
+             ('parts.insert(*shard, self.owner(*shard)?.get(*handle).await.map(|part| part.to_vec()).unwrap_or_default());', 'parts.insert(*shard, self.owner(ShardId::HOME)?.get(*handle).await?.to_vec());',)),
+            ('a floor retires the holds of home and of every owner together, each below the one cut (SHARD-v2 R42)',
+             'for database in self.owners.values().copied().collect::<std::collections::BTreeSet<Uuid>>() {',
+             ('for database in [self.home] {',)),
+            ('a floor retires the holds of home and of every owner together, each below the one cut (SHARD-v2 R42)',
+             'held.retire_before(floor).await?;',
+             ('held.retire_before(0).await?;', 'let _ = floor;',)),
+            ("home's shard is home's own database, whatever stream the placement names for it (SHARD-v2 R42)",
+             'owners.insert(ShardId::HOME, home);',
+             ('let _ = home;',)),
+            ("the common erase certificate folds every owner's erase fingerprint, in shard order (SHARD-v2 R52)",
+             '(shard, head.erasure_fingerprint())).collect();',
+             ('(shard, [0; 32])).collect();',)),
+            ("the common erase certificate folds every owner's erase fingerprint, in shard order (SHARD-v2 R52)",
+             'digest.update(fingerprint);',
+             ('let _ = fingerprint;',)),
+            ("the raise's authoritative floor retires the holds of home and of every owner (SHARD-v2 R42)",
+             'self.held_custody(home).retire_before(floor.0).await',
+             ('Ok(())', 'self.held_custody(home).retire_before(0).await',)),
+            ("an owner's part lies in the database of the stream its placement names (SHARD-v2 R42)",
+             'let owners = self.home.placement().own_streams().map(|(shard, stream)| (shard, stream.database())).collect();',
+             ('let owners = std::collections::BTreeMap::new();',)),
+            ("a floor raise retires the holds of every owner below it with home's (SHARD-v2 R42)",
+             'core.sharded_or_refuse()?.retire_held_answers(home_database, Version(raised.position)).await?;',
+             ('let _ = home_database;', 'core.sharded_or_refuse()?.retire_held_answers(home_database, Version(0)).await?;',)),
+            ("a shard database keeps its held answers in the node's store, under its own prefix (SHARD-v2 R42, R66)",
+             'Some(rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(&self.store), database))',
+             ('None',)),
+        ):
+            self.check_rejected_replacements("held-across-owners", law, original, mutants)
+
+
     def test_capacity_conditions_share_the_unadorned_refusal(self):
         shell = "capacity-refusal"
         for law, original, replacement in (

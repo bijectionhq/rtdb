@@ -228,6 +228,10 @@ impl ShardDatabases for LogShardDatabases {
 
     async fn database_log(&self, database: Uuid) -> Result<Option<DatabaseLog>> { self.log_of(database).await.map(Some) }
 
+    fn held(&self, database: Uuid) -> Option<rtdb_unit_store::held_answers::HeldAnswers> {
+        Some(rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(&self.store), database))
+    }
+
     /// Ends `database` if its merge left it open ([`Self::dispose`], idempotent), then runs the disposal every ended database
     /// takes (`WriterReclaim::dispose_ended`): the checked end drives each segment through the drop-intent journal, cleanup
     /// and the receipt. A database whose log is already erased is settled by RTDB's own records ([`Self::disposal_settled`]).

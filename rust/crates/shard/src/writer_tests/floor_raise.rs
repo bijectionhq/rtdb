@@ -305,3 +305,41 @@ async fn a_retired_shard_database_resumes_its_disposal_after_a_crash_and_publish
         "the journalled drop resumed and settled");
     assert!(records.disposal_settled(giver).await.unwrap().is_some(), "the permanent receipt is published");
 }
+
+/// SHARD-v2 R42, R66 at N > 1: a raise lapses the held answers of home and of every owner below the authoritative floor together, and a
+/// set held at the floor is kept (unrun; the fixture's shard database and positions are guesses). Each owner holds a part under the
+/// address of its own cut in its own database, so a raise that retired only home's would leave an owner's hold of a retired cut.
+#[tokio::test]
+async fn a_raise_retires_the_held_answers_of_home_and_every_owner_below_it() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_index::read_token::AnswerHandle;
+    use rtdb_unit_store::held_answers::HeldAnswers;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
+    let owner = writer.sharded().unwrap().own_port(ShardId(1)).expect("the receiver has a database of its own").database();
+    let write = |key: u8, place: Place| rtdb_tx::transact::GuardedWrite { anchor: place, ..put(key, i64::from(key), "held") };
+    cell.at(1_000_000);
+    writer.shard_transact(&write(1, Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    writer.shard_transact(&write(2, Place::Home)).await.unwrap();
+    let high = writer.shard_transact(&write(3, Place::Home)).await.unwrap();
+    writer.shard_flush().await.unwrap();
+
+    let floor = high.basis.position();
+    let (below, at) = (AnswerHandle::from_body(floor - 1, b"below"), AnswerHandle::from_body(floor, b"at"));
+    for database in [DATABASE, owner] {
+        let held = HeldAnswers::new(cell.units(), database);
+        held.put(below, b"below".to_vec()).await.unwrap();
+        held.put(at, b"at".to_vec()).await.unwrap();
+    }
+    writer.raise_floor(floor).await.unwrap();
+    for database in [DATABASE, owner] {
+        let held = HeldAnswers::new(cell.units(), database);
+        assert!(held.get(below).await.is_err(), "a hold below the raised floor lapsed at {database}");
+        assert_eq!(held.get(at).await.unwrap().as_ref(), b"at", "a hold at the floor is retained at {database}");
+    }
+}

@@ -330,6 +330,19 @@ impl Sharded {
         Ok(rose)
     }
 
+    /// Where the held answers of a read across this database's owners lie (SHARD-v2 R42, R66): home's manifest in `home`'s database
+    /// and each owner's part in that owner's own.
+    pub fn held_custody(&self, home: uuid::Uuid) -> super::HeldCustody {
+        let owners = self.home.placement().own_streams().map(|(shard, stream)| (shard, stream.database())).collect();
+        super::HeldCustody::new(Arc::clone(&self.own), home, owners)
+    }
+
+    /// Retires the held answers of `home`'s database and of every owner's below `floor`, the authoritative history floor a
+    /// raise recorded (SHARD-v2 R42): a held set lasts while its cut is retained, and lapses at every owner at once.
+    pub(crate) async fn retire_held_answers(&self, home: uuid::Uuid, floor: Version) -> Result<()> {
+        self.held_custody(home).retire_before(floor.0).await
+    }
+
     /// Runs a collection pass over each shard's own database (SHARD-v2 R1 at N > 1): the segments and files below the raised
     /// floor that a shard's trim and floor raise made collectable go in the shard's own Logkeeper database, which certifies
     /// what it collected on its own head ([`ShardDatabases::storage`]). A pass that fails changes nothing and is tried again

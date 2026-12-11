@@ -436,6 +436,9 @@ pub(crate) async fn raise_floor_sharded(core: &mut WriterCore, requested: u64) -
         let floor = RestorableFloor { position, time_micros: Some(raised.time.0) };
         let home_rose = core.flush_read().raise_restorable_floor_to(writer_epoch, floor).await?;
         let shards_rose = core.sharded_or_refuse()?.raise_shard_floors(Version(raised.position)).await?;
+        // A held answer lasts while its cut is retained (SHARD-v2 R42): the raise lapses every owner's holds below it with home's.
+        let home_database = core.options().database;
+        core.sharded_or_refuse()?.retire_held_answers(home_database, Version(raised.position)).await?;
         if home_rose || shards_rose {
             // Home's flush root and each shard's trim root are published the way a database of one shard publishes a
             // raise (`publish_raised_floor`): their next roots record the floors just raised.

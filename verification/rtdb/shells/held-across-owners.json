@@ -1,0 +1,44 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/held.rs"
+      ],
+      "require": {
+        "a held set names each part at its own cut and holds at least one (SHARD-v2 R42, R66)": "if\\s+parts\\.is_empty\\(\\)\\s+\\|\\|\\s+parts\\.values\\(\\)\\.any\\(\\|part\\|\\s+part\\.position\\s+!=\\s+position\\)\\s+\\{",
+        "a manifest decodes only under the address its body hashes to (SHARD-v2 R66)": "if\\s+AnswerHandle::from_body\\(address\\.position,\\s+body\\)\\s+!=\\s+address\\s+\\{",
+        "an owner's part is written to its own database before home's manifest names it (SHARD-v2 R42, R66)": "self\\.owner\\(shard\\)\\?\\.put\\(handle,\\s+body\\)\\.await\\?;\\s+handles\\.insert\\(shard,\\s+handle\\);\\s+\\}\\s+let\\s+set\\s+=\\s+HeldSet::new\\(position,\\s+certificate,\\s+handles\\)\\?;\\s+let\\s+address\\s+=\\s+set\\.address\\(\\);\\s+self\\.at\\(self\\.home\\)\\?\\.put\\(address,\\s+set\\.body\\(\\)\\)\\.await\\?;",
+        "a set is redeemed only under the erase certificate it was held under, so an erase invalidates its dependents (SHARD-v2 R52, R53)": "if\\s+set\\.certificate\\s+!=\\s+certificate\\s+\\{",
+        "a set is redeemed whole: every owner's part is read at its own database and a missing one refuses it (SHARD-v2 R66)": "parts\\.insert\\(\\*shard,\\s+self\\.owner\\(\\*shard\\)\\?\\.get\\(\\*handle\\)\\.await\\?\\.to_vec\\(\\)\\);",
+        "a floor retires the holds of home and of every owner together, each below the one cut (SHARD-v2 R42)": "for\\s+database\\s+in\\s+self\\.owners\\.values\\(\\)\\.copied\\(\\)\\.collect::<std::collections::BTreeSet<Uuid>>\\(\\)\\s+\\{\\s+if\\s+let\\s+Some\\(held\\)\\s+=\\s+self\\.databases\\.held\\(database\\)\\s+\\{\\s+held\\.retire_before\\(floor\\)\\.await\\?;",
+        "home's shard is home's own database, whatever stream the placement names for it (SHARD-v2 R42)": "owners\\.insert\\(ShardId::HOME,\\s+home\\);",
+        "the common erase certificate folds every owner's erase fingerprint, in shard order (SHARD-v2 R52)": "\\.map\\(\\|\\(shard,\\s+head\\)\\|\\s+\\(shard,\\s+head\\.erasure_fingerprint\\(\\)\\)\\)\\.collect\\(\\);[\\s\\S]*?digest\\.update\\(fingerprint\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "the raise's authoritative floor retires the holds of home and of every owner (SHARD-v2 R42)": "self\\.held_custody\\(home\\)\\.retire_before\\(floor\\.0\\)\\.await",
+        "an owner's part lies in the database of the stream its placement names (SHARD-v2 R42)": "let\\s+owners\\s+=\\s+self\\.home\\.placement\\(\\)\\.own_streams\\(\\)\\.map\\(\\|\\(shard,\\s+stream\\)\\|\\s+\\(shard,\\s+stream\\.database\\(\\)\\)\\)\\.collect\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/plane.rs"
+      ],
+      "require": {
+        "a floor raise retires the holds of every owner below it with home's (SHARD-v2 R42)": "core\\.sharded_or_refuse\\(\\)\\?\\.retire_held_answers\\(home_database,\\s+Version\\(raised\\.position\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/own_db.rs"
+      ],
+      "require": {
+        "a shard database keeps its held answers in the node's store, under its own prefix (SHARD-v2 R42, R66)": "fn\\s+held\\(&self,\\s+database:\\s+Uuid\\)\\s+->\\s+Option<rtdb_unit_store::held_answers::HeldAnswers>\\s+\\{\\s+Some\\(rtdb_unit_store::held_answers::HeldAnswers::new\\(Arc::clone\\(&self\\.store\\),\\s+database\\)\\)"
+      }
+    }
+  ]
+}

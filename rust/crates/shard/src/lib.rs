@@ -41,6 +41,7 @@ mod kept_owner;
 mod flush;
 mod fork;
 mod gate;
+mod held;
 mod home;
 mod home_log;
 mod home_side;
@@ -95,6 +96,7 @@ pub use own_log::{
     merge_own_into_home, own_tail,
 };
 pub use own_db::{LogShardDatabases, OwnDbCore};
+pub use held::{HeldCustody, HeldSet, erase_certificate};
 pub use turns::HomeTurns;
 pub use text_sum::{anchor_sample, owner_text_corrections, owner_text_sum, sample_due};
 pub use remote_peers::{Adoption, DatabaseHeads, HomeView, ParticipantHead, ParticipantHeads, RemotePeers};

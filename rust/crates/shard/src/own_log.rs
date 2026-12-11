@@ -82,6 +82,13 @@ pub trait ShardDatabases: Send + Sync {
         let _ = database;
         Ok(None)
     }
+
+    /// The held answers `database` keeps (SHARD-v2 R42, R66): the payload-free dependency parts of the reads it answered at a
+    /// cut, which lapse with the authoritative floor and are purged with an erase. `None` where the database keeps none.
+    fn held(&self, database: Uuid) -> Option<rtdb_unit_store::held_answers::HeldAnswers> {
+        let _ = database;
+        None
+    }
 }
 
 /// The collection state of one shard database (SHARD-v2 R1, [`ShardDatabases::storage`]).
@@ -748,6 +755,8 @@ pub async fn dispose_prepared(home: &Home, databases: &dyn ShardDatabases) -> Re
 #[derive(Default)]
 pub struct MemoryShardDatabases {
     databases: Mutex<BTreeMap<Uuid, Arc<MemoryShardDatabase>>>,
+    /// The one memory store every database's held answers lie in, each under its own prefix.
+    held: std::sync::OnceLock<Arc<rtdb_unit_store::unit_store::UnitStore>>,
 }
 
 struct MemoryShardDatabase {
@@ -862,6 +871,11 @@ impl ShardDatabases for MemoryShardDatabases {
     async fn trim(&self, database: Uuid, root: &ShardRoot) -> Result<()> {
         self.database(database)?.log.trim_through(Lsn(root.through.0));
         Ok(())
+    }
+
+    fn held(&self, database: Uuid) -> Option<rtdb_unit_store::held_answers::HeldAnswers> {
+        let store = self.held.get_or_init(|| Arc::new(rtdb_unit_store::memory::units()));
+        Some(rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(store), database))
     }
 }
 
