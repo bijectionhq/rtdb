@@ -50,6 +50,8 @@ value TrieEntry {
     state: TrieState
     admitted_at: history/Version
     producer_shard: history/StreamId
+    -- The logical version line of the physical source coordinates survives every reference and readmission.
+    source_catalog: Bytes
     owner_view: OwnerView
     data_size_bytes: Integer
 }
@@ -98,6 +100,7 @@ rule InsertL0Trie {
             state: live,
             admitted_at: entry.admitted_at,
             producer_shard: entry.producer_shard,
+            source_catalog: entry.source_catalog,
             owner_view: entry.owner_view,
             data_size_bytes: entry.data_size_bytes
         }
@@ -119,6 +122,7 @@ rule SupersedeTries {
                 state: live,
                 admitted_at: out.admitted_at,
                 producer_shard: out.producer_shard,
+                source_catalog: out.source_catalog,
                 owner_view: out.owner_view,
                 data_size_bytes: out.data_size_bytes
             }

@@ -11795,6 +11795,16 @@ class ShellTests(unittest.TestCase):
                       "taints it and at the merge otherwise, first unchanged")
         for law, original, replacement in (
             (readmitted, "first: life.first, producer: own,", "first: life.first, producer: giver_id,"),
+            ("a fork starts a separate version line and persists it in the root",
+             "next.root.version_line = child;", ""),
+            ("a publication takes the logical version line from the catalog separately from its admission producer",
+             ".publish(at, self.root.database_id, self.root.version_line, record)",
+             ".publish(at, self.root.database_id, self.root.database_id, record)"),
+            (readmitted, "source_catalog: life.source_catalog,", "source_catalog: own,"),
+            ("catalog pages retain the original publication catalog through checkpoint and install",
+             "source_catalog: life.source_catalog.0,", "source_catalog: life.producer.0,"),
+            ("catalog pages retain the original publication catalog through checkpoint and install",
+             "source_catalog: SpaceId(life.source_catalog)", "source_catalog: SpaceId(life.producer)"),
             (readmitted, "admitted: if erased { Version(0) } else { at },", "admitted: at,"),
             ("the merged last erase is the later of the two",
              "next.last_erase = self.last_erase.max(giver.last_erase);",

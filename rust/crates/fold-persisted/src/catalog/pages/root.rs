@@ -81,6 +81,8 @@ const META_PAGE_BYTES: usize = if cfg!(test) { 32 } else { 256 << 10 };
 #[derive(Clone, Debug)]
 pub(super) struct RootImage {
     pub(super) database_id: SpaceId,
+    /// A shard's catalog id is distinct from the database-wide version line it writes.
+    pub(super) version_line: SpaceId,
     pub(super) at: Version,
     pub(super) next_page: u64,
     pub(super) fold: FoldImage,
@@ -100,7 +102,7 @@ pub(super) struct RootImage {
 impl RootImage {
     pub(super) fn empty(database_id: SpaceId) -> Self {
         Self {
-            database_id, at: Version(0), next_page: 0, fold: FoldImage::default(),
+            database_id, version_line: database_id, at: Version(0), next_page: 0, fold: FoldImage::default(),
             head: HeadImage::default(), anchors: AnchorImage::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
             places: None, shards: Vec::new(),
         }
@@ -361,7 +363,7 @@ impl InstalledImage {
         };
         let census = CensusPages::read(store, top.census.map(WireRef::into_ref), &mut weight).await?;
         let image = RootImage {
-            database_id: SpaceId(root.name.space.bytes()), at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
+            database_id: SpaceId(root.name.space.bytes()), version_line: SpaceId(top.version_line), at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
             head, anchors, census, schema_page, stats_page, places, shards,
         };
         Ok((Self { root: image, schema: Arc::new(schema), tables, sketches }, weight))
@@ -446,6 +448,7 @@ impl BoundedCatalog {
         next.tables.clear_pruning_frontiers();
         next.root.anchors = AnchorImage::default();
         next.root.database_id = child;
+        next.root.version_line = child;
         next.root.next_page = 0;
         next.root.at = basis;
         next
@@ -599,7 +602,8 @@ impl BoundedCatalog {
 
     fn top_page(&self) -> Result<(Bytes, Digest)> {
         let top = TopPage {
-            format: PAGE_FORMAT, database_id: self.root.database_id.0, at: self.root.at.0, next_page: self.root.next_page,
+            format: PAGE_FORMAT, database_id: self.root.database_id.0, version_line: self.root.version_line.0,
+            at: self.root.at.0, next_page: self.root.next_page,
             fold: self.root.fold.clone(),
             head: if self.root.head.pages.is_empty() { TopMeta::Inline(self.root.head.bytes.as_ref().clone()) }
                 else { TopMeta::Paged(self.root.head.pages.iter().copied().map(WireRef::of).collect()) },

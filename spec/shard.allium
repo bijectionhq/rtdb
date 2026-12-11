@@ -248,6 +248,7 @@ rule ReadmitMergedShardTries {
                 state: live,
                 admitted_at: entry.admitted_at,
                 producer_shard: home_stream,
+                source_catalog: entry.source_catalog,
                 owner_view: entry.owner_view,
                 data_size_bytes: entry.data_size_bytes
             }

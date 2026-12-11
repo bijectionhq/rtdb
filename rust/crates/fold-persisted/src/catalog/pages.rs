@@ -76,7 +76,7 @@ use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
-const PAGE_FORMAT: u32 = 26;
+const PAGE_FORMAT: u32 = 27;
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
@@ -360,6 +360,8 @@ pub struct TableTries {
     firsts: Vec<Version>,
     /// The position each of `files` was admitted at in this catalog's own log ([`Life::admitted_in`]), in the same order.
     admitted: Vec<Version>,
+    /// The logical source catalog of each file, by object name.
+    source_catalogs: BTreeMap<ObjectName, SpaceId>,
     /// The position a fork or restore cap judges each of `files` at, in the same order.
     capped_at: Vec<Version>,
     last_erase: Option<Version>,
@@ -381,6 +383,7 @@ impl TableTries {
             descriptors: live().map(|file| Arc::clone(file.descriptor())).collect(),
             firsts: live().map(|file| life(file).map_or(Version(0), |life| life.first)).collect(),
             admitted: live().map(admitted).collect(),
+            source_catalogs: live().filter_map(|file| Some((file.meta().object.name, life(file)?.source_catalog))).collect(),
             capped_at: live().map(capped_at).collect(),
             last_erase }
     }
@@ -406,6 +409,8 @@ impl TableTries {
     /// The position each of [`TableTries::files`] was admitted at in this catalog's own log, in the same order: an
     /// inherited file's is 0, since it was live from that log's start.
     pub fn admitted(&self) -> &[Version] { &self.admitted }
+    /// The database catalog whose logical version line the physical file uses.
+    pub fn source_catalog(&self, file: ObjectName) -> Option<SpaceId> { self.source_catalogs.get(&file).copied() }
     /// The position a fork or restore cap judges each of [`TableTries::files`] at, in the same order: an inherited
     /// file's data-through, or the admission of one this catalog's database id admitted.
     pub fn capped_at(&self) -> &[Version] { &self.capped_at }
@@ -423,7 +428,9 @@ impl BoundedCatalog {
     }
 
     pub fn empty_fork_image(&self) -> Self {
-        Self::empty(self.database_id(), self.schema.for_filtered_fork(), Arc::clone(&self.store.objects), self.store.names.clone(), Arc::clone(&self.cache))
+        let mut empty = Self::empty(self.database_id(), self.schema.for_filtered_fork(), Arc::clone(&self.store.objects), self.store.names.clone(), Arc::clone(&self.cache));
+        empty.root.version_line = self.root.version_line;
+        empty
     }
 
     /// Seeds a fork's new table from the file built at its birth cut.
@@ -432,7 +439,7 @@ impl BoundedCatalog {
         let file = LiveFile::new(file)?;
         let name = file.meta().object.name;
         let at = self.at();
-        let life = Life { admitted: at, removed: None, first: Version(1), producer: self.database_id() };
+        let life = Life { admitted: at, removed: None, first: Version(1), producer: self.database_id(), source_catalog: self.root.version_line };
         let leaf = Leaf { live: OrdMap::unit(name, file), life: OrdMap::unit(name, life) };
         let cat = TableCat { leaves: OrdMap::unit(Vec::new(), Arc::new(leaf)), flushed: at, last_write: at, ..TableCat::default() };
         next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache);
@@ -641,7 +648,7 @@ impl BoundedCatalog {
         match e {
             CatalogEvent::Publish(record) => {
                 let table = self.published_table(record)?;
-                let cat = self.tables.table_cat(table, &self.store, &self.cache)?.publish(at, self.root.database_id, record)?;
+                let cat = self.tables.table_cat(table, &self.store, &self.cache)?.publish(at, self.root.database_id, self.root.version_line, record)?;
                 next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache);
                 if let Some(horizon) = record.pruning_horizon() {
                     next.tables.edit_scalars(table, |scalars| Scalars {
@@ -859,6 +866,7 @@ impl WireRef {
 struct TopPage {
     format: u32,
     database_id: Digest,
+    version_line: Digest,
     at: u64,
     next_page: u64,
     fold: FoldImage,
@@ -972,7 +980,15 @@ impl TablePage {
 }
 
 #[derive(Serialize, Deserialize)]
-struct WireLife { database_id: Digest, seq: u64, admitted: u64, removed: Option<u64>, first: u64, producer: Digest }
+struct WireLife {
+    database_id: Digest,
+    seq: u64,
+    admitted: u64,
+    removed: Option<u64>,
+    first: u64,
+    producer: Digest,
+    source_catalog: Digest,
+}
 
 #[derive(Serialize, Deserialize)]
 struct LeafPage {
@@ -1008,7 +1024,7 @@ impl LeafPage {
             live: leaf.live.values().map(|file| file.descriptor().descriptor_body()).collect(),
             life: leaf.life.iter().map(|(name, life)| WireLife {
                 database_id: name.space.bytes(), seq: name.seq, admitted: life.admitted.0, removed: life.removed.map(|pos| pos.0),
-                first: life.first.0, producer: life.producer.0,
+                first: life.first.0, producer: life.producer.0, source_catalog: life.source_catalog.0,
             }).collect(),
         }
     }
@@ -1023,7 +1039,7 @@ impl LeafPage {
         for life in self.life {
             leaf.life.insert(ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes(life.database_id), seq: life.seq },
                 Life { admitted: Version(life.admitted), removed: life.removed.map(Version), first: Version(life.first),
-                    producer: SpaceId(life.producer) });
+                    producer: SpaceId(life.producer), source_catalog: SpaceId(life.source_catalog) });
         }
         Ok(leaf)
     }
@@ -1913,6 +1929,11 @@ mod tests {
         refuses_retired_page_format(17);
     }
 
+    #[test]
+    fn catalog_root_refuses_the_page_format_without_file_source_catalogs() {
+        refuses_retired_page_format(26);
+    }
+
     fn refuses_retired_page_format(format: u32) {
         let empty = BoundedCatalog::empty(
             database_id(), registry(), rtdb_unit_store::memory::writer(),
@@ -1938,6 +1959,29 @@ mod tests {
         assert_eq!(merged.at(), Version(5));
         assert_eq!(merged.tries(&table()).await.unwrap().admitted(), &[Version(5)], "the giver's file is admitted here at the merge");
         assert_eq!(merged.readmit(Version(6), &table(), &giver).unwrap_err(), CatalogRefusal(Decision::AlreadyApplied));
+    }
+
+    #[tokio::test]
+    async fn a_file_keeps_its_source_catalog_across_readmission_reopen_and_fork() {
+        let store = rtdb_unit_store::memory::writer();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let names = rtdb_keys::memory::object_name_key();
+        let origin = shard_catalog_id(database_id(), ShardId(1));
+        let home = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
+        let giver = home.with_catalog_id(origin).step(Version(3), &flush(0, 1, 100)).unwrap();
+        let merged = home.readmit(Version(5), &table(), &giver).unwrap();
+        let root = written(&merged, &home, &store).await;
+        let reopened = BoundedCatalog::install(root, store, names, cache).await.unwrap();
+        let name = output(100).name;
+        let tries = reopened.tries(&table()).await.unwrap();
+        assert_eq!(tries.admitted(), &[Version(5)]);
+        assert_eq!(tries.source_catalog(name), Some(database_id()));
+        let child = SpaceId([7; 32]);
+        let fork = reopened.reincarnate(child, Version(5)).step(Version(7), &flush(0, 6, 200)).unwrap();
+        let tries = fork.tries(&table()).await.unwrap();
+        assert_eq!(tries.admitted(), &[Version(0), Version(7)]);
+        assert_eq!(tries.source_catalog(name), Some(database_id()));
+        assert_eq!(tries.source_catalog(output(200).name), Some(child));
     }
 
     #[tokio::test]

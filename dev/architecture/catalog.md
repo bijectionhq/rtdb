@@ -10,6 +10,10 @@ Every derived record binds an `OwnerView` (`trie`, `erase_watermark`) and `forma
 Artefact jobs plan strictly from captured catalog state with no wall clock or fixed-plan definition queries.
 The time floor retires a definition ordinal only after it passes the definition's end, preserving exact cuts at the same timestamp as that end.
 Under SHARD-v1, merging shard B into home H re-admits B's live tries under producer H while preserving producer-relative erase taint soundness.
+The persisted catalog leaf records a separate immutable source version line for each file.
+All catalogs of one placed database use its home catalog as the version line of files they publish.
+A fork starts a new version line for its own publications and preserves the line of each referenced file.
+Readmission changes the current admission producer and preserves the source version line when it keeps the original bytes.
 
 ## Segment unit filters
 
