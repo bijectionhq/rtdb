@@ -51,7 +51,7 @@ impl DatabaseMaintenance<'_> {
         self.0.writes.due_report(disposition).await
     }
 
-    pub async fn job_root(&self) -> Option<JobRoot> {
+    pub async fn job_root(&self) -> Result<Option<JobRoot>> {
         self.0.writes.job_root().await
     }
 
@@ -60,7 +60,7 @@ impl DatabaseMaintenance<'_> {
     }
 
     pub async fn compact_once(&self, worker: &rtdb_maintenance::jobs::DomainJobs) -> Result<()> {
-        let Some(root) = self.job_root().await else { return Ok(()) };
+        let Some(root) = self.job_root().await? else { return Ok(()) };
         let cancellation = CancellationToken::new();
         let db_id = Uuid::from_bytes(self.0.handle.database_id());
         let mut requests = worker.compaction_requests(db_id, root).await?;

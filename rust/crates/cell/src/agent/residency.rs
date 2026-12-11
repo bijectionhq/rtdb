@@ -746,7 +746,13 @@ impl Residency {
         }
         if transient_erase || usage == Usage::Parking { return; }
         let again = self.chores(db).await;
-        self.plan_jobs(db_id).await;
+        let again = match self.plan_jobs(db_id).await {
+            Ok(()) => again,
+            Err(error) => {
+                tracing::warn!(%db, code = %error.code.name, "Could not read the writer's job root");
+                again || error.category() == rtdb_value::error::AnomalyCategory::Unavailable
+            }
+        };
         let now = self.monotonic.now().into_tokio();
         let notify = {
             let mut holdings = self.holdings.lock();
@@ -765,11 +771,11 @@ impl Residency {
     }
 
     /// Starts job planning once a writer makes progress or takes over an unparked segment with a root.
-    async fn plan_jobs(&self, db_id: DatabaseId) {
+    async fn plan_jobs(&self, db_id: DatabaseId) -> Result<()> {
         let serving = self.holdings.lock().get(&db_id).filter(|tenancy| tenancy.jobs.wants_root(tenancy.appended.is_some()))
             .map(|tenancy| Arc::clone(&tenancy.serving));
-        let Some(serving) = serving else { return; };
-        let Some(root) = serving.writer().job_root().await else { return; };
+        let Some(serving) = serving else { return Ok(()); };
+        let Some(root) = serving.writer().job_root().await? else { return Ok(()); };
         let root = (root.through, root.digest);
         let demand = {
             let mut holdings = self.holdings.lock();
@@ -777,14 +783,15 @@ impl Residency {
                 .and_then(|tenancy| tenancy.jobs.observe(root))
         };
         let Some(demand) = demand else {
-            return;
+            return Ok(());
         };
-        let Some(tenancy) = self.acts.residency().get(Db(db_id.uuid())) else { return };
+        let Some(tenancy) = self.acts.residency().get(Db(db_id.uuid())) else { return Ok(()) };
         let _turn = tenancy.lock_turn().await;
         let current = self.holdings.lock().get(&db_id).is_some_and(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving));
         if current {
             self.run_jobs(db_id, &serving, demand).await;
         }
+        Ok(())
     }
 
     /// Whether the writer serving `db` here needs its roll (`SeatStatus::needs_reseal`).

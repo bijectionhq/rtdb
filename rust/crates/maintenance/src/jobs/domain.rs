@@ -54,12 +54,12 @@ pub trait SuccessorSource: Send + Sync {
 #[async_trait::async_trait]
 pub trait JobWriter: Send + Sync {
     /// The newest root the writer published, which a pass plans at; `None` before its first. Home's, at N > 1.
-    async fn job_root(&self) -> Option<JobRoot>;
+    async fn job_root(&self) -> Result<Option<JobRoot>>;
 
     /// The newest root of each shard other than home whose writer runs under this one, each published into the shard's own
     /// catalog (SHARD-v2 §2, §5.1 K11): a pass plans each shard's compactions, sections and artefacts at its own root, as it plans
     /// home's at [`Self::job_root`]. None at N = 1.
-    async fn owner_roots(&self) -> Vec<JobRoot> { Vec::new() }
+    async fn owner_roots(&self) -> Result<Vec<JobRoot>>;
 
     /// Publishes a job's output planned at `root`, against the chain's ledgers as `planned` records them, ordered between writes:
     /// into the catalog of the shard `root` lies in, by that shard's writer ([`JobRoot::owner`]).

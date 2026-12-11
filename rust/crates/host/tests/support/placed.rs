@@ -271,7 +271,7 @@ impl Placed {
         let (seat, db_id) = (self.seat(name), self.database_id(name));
         let cancellation = CancellationToken::new();
         loop {
-            let Some(root) = seat.maintenance().job_root().await else { return };
+            let Some(root) = seat.maintenance().job_root().await.unwrap() else { return };
             let mut requests = self.cell.jobs().compaction_requests(db_id, root).await.unwrap();
             requests.extend(self.cell.jobs().artefact_requests(db_id, root, &cancellation).await.unwrap());
             requests.extend(self.cell.jobs().section_requests(db_id, root).await.unwrap());

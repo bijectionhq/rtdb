@@ -203,7 +203,7 @@ impl CellLogs {
     /// writer's job loop does with no workers to dispatch to.
     pub async fn compact_all(&self, db_id: Uuid, writer: &WriterHandle) -> Result<()> {
         use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-        let Some(root) = writer.job_root().await else { return Ok(()) };
+        let Some(root) = writer.job_root().await? else { return Ok(()) };
         let worker = &self.jobs;
         let cancellation = tokio_util::sync::CancellationToken::new();
         for request in self.jobs.compaction_requests(db_id, root).await? {

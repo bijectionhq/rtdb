@@ -677,7 +677,7 @@ async fn rewrite_erasures(cell: &PlacedCell, id: Uuid, seat: &Seat) {
     let dispatcher = fixtures::jobs::without_workers(cell.jobs());
     let maintenance = seat.maintenance();
     maintenance.retained_root(None).await.unwrap();
-    let root = maintenance.job_root().await.unwrap();
+    let root = maintenance.job_root().await.unwrap().unwrap();
     for request in cell.jobs().compaction_requests(id, root).await.unwrap() {
         if let Some(reply @ rtdb_maintenance::jobs::JobReply::Built(_)) = dispatcher.dispatch(request.clone()).await.unwrap() {
             maintenance.accept_job(request, reply).await.unwrap();

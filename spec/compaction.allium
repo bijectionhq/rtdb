@@ -99,3 +99,5 @@ invariant TaintedInputRequiresErasureRewrite {
                     not c.catalog.tries.contains(inp)
                     or c.catalog.tries[inp].admitted_at.value >= c.catalog.last_erase.value)
 }
+
+-- A planner distinguishes an unavailable writer or shard owner from a successful read of an absent job root.

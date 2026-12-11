@@ -842,14 +842,14 @@ impl WriterHandle {
         floor
     }
 
-    pub async fn job_root(&self) -> Option<rtdb_maintenance::jobs::JobRoot> {
-        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::JobRoot(reply)))).await.ok().flatten()
+    pub async fn job_root(&self) -> Result<Option<rtdb_maintenance::jobs::JobRoot>> {
+        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::JobRoot(reply)))).await
     }
 
     /// The newest root of each shard other than home that runs under this writer, in its own catalog (SHARD-v2 §2, §5.1 K11);
-    /// none at N = 1, and none while the writer does not answer.
-    pub async fn owner_job_roots(&self) -> Vec<rtdb_maintenance::jobs::JobRoot> {
-        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::OwnerJobRoots(reply)))).await.unwrap_or_default()
+    /// none at N = 1.
+    pub async fn owner_job_roots(&self) -> Result<Vec<rtdb_maintenance::jobs::JobRoot>> {
+        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::OwnerJobRoots(reply)))).await
     }
 
     /// Publishes a job's output planned at the own root of `owner`, a shard other than home, into that shard's catalog, planned
@@ -1062,7 +1062,10 @@ impl WriterHandle {
         let origin = origin(reply);
         let mut work = Work { request, claims, origin, prefetched: None };
         if work.batchable() && work.origin.scope().is_none() {
-            work.prefetched = self.prefetch(&work.request, &work.claims, work.origin.visibility()).await;
+            match self.prefetch(&work.request, &work.claims, work.origin.visibility()).await {
+                Ok(reads) => work.prefetched = reads,
+                Err(error) => tracing::debug!(code = %error.code.name, "Prefetch failed; the ordered write will read the current head"),
+            }
         }
         self.input
             .send(Submission::Write(work))
@@ -1137,14 +1140,13 @@ impl WriterHandle {
     }
 
     /// Every read a decision of `request` makes, fetched at the writer's last published [`DecisionSnapshot`] under a
-    /// read admission. `None` when the writer publishes none, or the read fails: the writer then reads the write at its
-    /// own head, where a failing read fails the write.
-    async fn prefetch(&self, request: &GuardedWrite, claims: &VerifiedClaims, visibility: Option<&DecisionVisibility>) -> Option<Prefetched> {
-        let snapshot = self.snapshot.borrow().clone()?;
+    /// read admission. The ordered write decides at the current head even if this speculative read failed.
+    async fn prefetch(&self, request: &GuardedWrite, claims: &VerifiedClaims, visibility: Option<&DecisionVisibility>) -> Result<Option<Prefetched>> {
+        let Some(snapshot) = self.snapshot.borrow().clone() else { return Ok(None) };
         let snapshot = &snapshot.decision;
-        let mut admission = Admission::read(&self.memory).ok()?;
-        let reads = snapshot.prefetch(request, self.write_features, claims, visibility, &self.buffers, &mut admission).await.ok()?;
-        Some(Prefetched { mark: snapshot.mark, reads, admission })
+        let mut admission = Admission::read(&self.memory)?;
+        let reads = snapshot.prefetch(request, self.write_features, claims, visibility, &self.buffers, &mut admission).await?;
+        Ok(Some(Prefetched { mark: snapshot.mark, reads, admission }))
     }
 
     /// Admits a linearizable read under the seal: its fresh round is shared with every concurrent read and runs
@@ -1314,11 +1316,11 @@ impl WriterHandle {
 /// each result through its pipeline.
 #[async_trait::async_trait]
 impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
-    async fn job_root(&self) -> Option<rtdb_maintenance::jobs::JobRoot> {
+    async fn job_root(&self) -> Result<Option<rtdb_maintenance::jobs::JobRoot>> {
         WriterHandle::job_root(self).await
     }
 
-    async fn owner_roots(&self) -> Vec<rtdb_maintenance::jobs::JobRoot> {
+    async fn owner_roots(&self) -> Result<Vec<rtdb_maintenance::jobs::JobRoot>> {
         WriterHandle::owner_job_roots(self).await
     }
 

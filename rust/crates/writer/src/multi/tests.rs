@@ -2339,7 +2339,7 @@ async fn a_continuous_writer_through_the_pipeline_still_cuts_and_a_follower_has_
         pipeline.transact(put(key, i64::from(key), "continuous")).await.unwrap();
     }
     let published = tokio::time::timeout(Duration::from_secs(10), async {
-        while pipeline.job_root().await.is_none() {
+        while pipeline.job_root().await.unwrap().is_none() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }).await;
@@ -2416,7 +2416,7 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
     assert_eq!(decision, rtdb_fold_persisted::catalog::Decision::Applied);
     assert_eq!(held.load(Ordering::SeqCst), 0, "the gap after the RootPublish empties the slot");
     assert!(published(&pipeline).await, "the compaction's outputs are in the catalog");
-    let root_published = pipeline.job_root().await.unwrap().through;
+    let root_published = pipeline.job_root().await.unwrap().unwrap().through;
     assert!(root_published >= cut.through(), "the cut the compaction waited for is published, with at most one more let through");
 
     gate.add_permits(1 << 16);

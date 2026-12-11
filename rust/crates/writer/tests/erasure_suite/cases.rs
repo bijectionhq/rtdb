@@ -68,7 +68,7 @@ macro_rules! writer_case_helpers {
             use rtdb_maintenance::jobs::{JobBuilder, JobReply};
             let worker = &cell.jobs;
             let cancellation = tokio_util::sync::CancellationToken::new();
-            for request in cell.jobs.compaction_requests(db_id, writer.job_root().await.unwrap()).await.unwrap() {
+            for request in cell.jobs.compaction_requests(db_id, writer.job_root().await.unwrap().unwrap()).await.unwrap() {
                 if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
                     writer.accept_job(request, JobReply::Built(built)).await.unwrap();
                 }
@@ -83,7 +83,7 @@ macro_rules! writer_case_helpers {
             let cancellation = tokio_util::sync::CancellationToken::new();
             writer.transact(put(key, i64::from(key), "drain")).await.unwrap();
             writer.flush().await.unwrap();
-            let root = writer.job_root().await.unwrap();
+            let root = writer.job_root().await.unwrap().unwrap();
             for request in cell.jobs.compaction_requests(db_id, root).await.unwrap() {
                 if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
                     writer.accept_job(request, JobReply::Built(built)).await.unwrap();

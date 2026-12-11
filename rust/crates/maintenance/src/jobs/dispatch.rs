@@ -54,12 +54,12 @@ impl JobDispatcher {
     /// of each shard whose writer runs under `db_writer`, each shard's jobs planned over its own catalog and published into it by
     /// its own writer (SHARD-v2 §2, §5.1 K11). Reports each publication decision, planning sections only after compaction.
     pub async fn pass(&self, db_id: Uuid, db_writer: &dyn JobWriter, cancellation: &CancellationToken) -> Result<Vec<Decision>> {
-        let Some(root) = db_writer.job_root().await else {
+        let Some(root) = db_writer.job_root().await? else {
             db_writer.maintain_routers(cancellation).await?;
             return Ok(Vec::new());
         };
         let mut decisions = self.pass_at(db_id, db_writer, root, cancellation).await?;
-        for owned in db_writer.owner_roots().await {
+        for owned in db_writer.owner_roots().await? {
             if cancellation.is_cancelled() { break; }
             match self.pass_at(db_id, db_writer, owned, cancellation).await {
                 Ok(done) => decisions.extend(done),
@@ -72,10 +72,10 @@ impl JobDispatcher {
     }
 
     /// The newest root of the catalog `root` lies in: home's, or that of the shard `root` names.
-    async fn current_root(db_writer: &dyn JobWriter, root: &JobRoot) -> Option<JobRoot> {
+    async fn current_root(db_writer: &dyn JobWriter, root: &JobRoot) -> Result<Option<JobRoot>> {
         match root.owner {
             None => db_writer.job_root().await,
-            Some(owner) => db_writer.owner_roots().await.into_iter().find(|current| current.owner == Some(owner)),
+            Some(owner) => Ok(db_writer.owner_roots().await?.into_iter().find(|current| current.owner == Some(owner))),
         }
     }
 
@@ -87,13 +87,13 @@ impl JobDispatcher {
         let requests = self.jobs.compaction_requests(db_id, root).await?;
         let mut decisions = self.publish_requests(db_writer, requests, cancellation).await?;
         // A writer with an unflushed tail can defer publishing the root of an applied compaction.
-        if let Some(after) = Self::current_root(db_writer, &root).await
+        if let Some(after) = Self::current_root(db_writer, &root).await?
             && (after.through != root.through || after.digest != root.digest || !decisions.contains(&Decision::Applied))
         {
             let requests = self.jobs.section_requests(db_id, after).await?;
             decisions.extend(self.publish_requests(db_writer, requests, cancellation).await?);
         }
-        if let Some(root) = Self::current_root(db_writer, &root).await {
+        if let Some(root) = Self::current_root(db_writer, &root).await? {
             let requests = self.jobs.artefact_requests(db_id, root, cancellation).await?;
             decisions.extend(self.publish_requests(db_writer, requests, cancellation).await?);
         }
@@ -102,7 +102,7 @@ impl JobDispatcher {
 
     /// Drives the complete-table rewrites owed by an explicit floor raise.
     pub async fn prune_history(&self, db_id: Uuid, writer: &dyn JobWriter, cancellation: &CancellationToken) -> Result<()> {
-        let Some(root) = writer.job_root().await else { return Ok(()) };
+        let Some(root) = writer.job_root().await? else { return Ok(()) };
         let requests = self.jobs.pruning_requests(db_id, root).await?;
         self.publish_requests(writer, requests, cancellation).await.map(drop)
     }
