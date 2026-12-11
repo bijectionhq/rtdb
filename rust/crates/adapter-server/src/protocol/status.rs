@@ -8,16 +8,16 @@
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_value::error::{Anomaly, AnomalyCategory};
+use rtdb_value::error::{Anomaly, BusyKind, Kind, RouteRefusal};
 use tonic::{Code, Status, metadata::MetadataMap};
 
 use crate::protocol::{
-    Verb, anomaly_refusal,
+    Verb,
+    anomaly::{busy_refusal, non_busy_anomaly_refusal},
     proto::{
         Empty, Refusal,
         refusal::{
-            Effect, Gone, GoneCause, LimitExceeded, LimitKind, OverloadDimension, Overloaded,
-            Reason, Unsupported,
+            Effect, Gone, GoneCause, LimitExceeded, LimitKind, Reason, Unsupported,
         },
     },
 };
@@ -153,7 +153,6 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::GrantRootRotationStale(_)
         | Reason::GrantRootRotationNotAuthorized(_)
         | Reason::ProtectedRowUnreadable(_)
-        | Reason::InvalidReservationDescriptor(_)
         | Reason::InvalidRequest(_) => RefusalEffect::NotApplied,
     }
 }
@@ -297,27 +296,23 @@ pub fn decode_status_refusal(status: &Status) -> Option<Refusal> {
 
 /// Map an [`Anomaly`] to its typed refusal reason without losing structured anomaly fields.
 pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
-    if let Some(reason) = anomaly_refusal(error) {
-        return reason;
-    }
-    match error.category() {
-        AnomalyCategory::Incorrect | AnomalyCategory::Conflict => Reason::InvalidRequest(Empty {}),
-        AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
-        AnomalyCategory::NotFound => Reason::Gone(Gone {
+    let fallback = match error.kind {
+        Kind::Busy(kind) => return busy_refusal(kind, error.diagnostic_code()),
+        Kind::Incorrect(_) | Kind::Conflict(_) => Reason::InvalidRequest(Empty {}),
+        Kind::Forbidden(_) => Reason::Forbidden(Empty {}),
+        Kind::NotFound(_) | Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }) => Reason::Gone(Gone {
             cause: GoneCause::Unspecified.into(),
             rescope: None,
             current_scope: None,
         }),
-        AnomalyCategory::Busy => Reason::Overloaded(Overloaded {
-            dimension: OverloadDimension::Connections.into(),
-        }),
-        AnomalyCategory::Unsupported => Reason::Unsupported(Unsupported {
+        Kind::Unsupported(_) => Reason::Unsupported(Unsupported {
             feature: error.code.name.to_owned(),
         }),
-        AnomalyCategory::Unavailable => Reason::Unavailable(Empty {}),
-        AnomalyCategory::Interrupted => Reason::Cancelled(Empty {}),
-        AnomalyCategory::Fault => Reason::Internal(Empty {}),
-    }
+        Kind::Unavailable(_) | Kind::Route(_) => Reason::Unavailable(Empty {}),
+        Kind::Interrupted(_) => Reason::Cancelled(Empty {}),
+        Kind::Fault(_) => Reason::Internal(Empty {}),
+    };
+    non_busy_anomaly_refusal(error).unwrap_or(fallback)
 }
 
 /// Convert an [`Anomaly`] into a `tonic::Status` preserving its gRPC code, message, and
@@ -383,9 +378,7 @@ fn reason_for_code(code: Code) -> Reason {
         Code::Unimplemented => Reason::Unsupported(Unsupported {
             feature: "adapter.command".into(),
         }),
-        Code::ResourceExhausted => Reason::Overloaded(Overloaded {
-            dimension: OverloadDimension::Connections.into(),
-        }),
+        Code::ResourceExhausted => busy_refusal(BusyKind::ResourceExhausted, Kind::Busy(BusyKind::ResourceExhausted).name()),
         Code::NotFound => Reason::Gone(Gone {
             cause: GoneCause::Unspecified.into(),
             rescope: None,

@@ -3,7 +3,7 @@ use std::path::Path;
 
 use super::*;
 use crate::protocol::{
-    proto::{self, Cut, refusal},
+    proto::{self, Cut, refusal::{self, OverloadDimension, Overloaded}},
     verbs::directory,
 };
 const ROW_DEADLINE_LIMIT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.adapter/row-deadline-limit", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::RowDeadlines)));
@@ -369,6 +369,67 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
         MetadataMap::new(),
     );
     assert_eq!(decode_status_refusal(&no_reason), None);
+}
+
+#[test]
+fn busy_refusals_keep_their_code_or_dedicated_arm_in_hosted_replies_and_grpc() {
+    use rtdb_value::error::Code as AnomalyCode;
+
+    let coded = |code: &str| Reason::Busy(refusal::Busy { code: code.to_owned() });
+    let generic = |code: AnomalyCode| {
+        let expected = coded(code.name);
+        (code, expected)
+    };
+    let mut cases = vec![
+        (rtdb_tx::errors::MERGE_FOLDING, coded("rtdb.shard/merge-folding")),
+        generic(AnomalyCode::new("rtdb.shard/floor-untaken", Kind::Busy(BusyKind::Busy))),
+        generic(rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED),
+        (rtdb_writer::errors::STAGING_EXHAUSTED, Reason::StagingExhausted(Empty {})),
+        (rtdb_fold_persisted::errors::ERASURE_BEHIND, Reason::ErasureBehind(Empty {})),
+        (rtdb_erasure::errors::ERASE_STAGING_HELD, Reason::EraseStagingHeld(Empty {})),
+        (rtdb_shard::SPAN_BUSY, Reason::SpanBusy(Empty {})),
+    ];
+    for leaf in [
+        BusyKind::BasisAhead, BusyKind::ErasurePending, BusyKind::FlushPressure, BusyKind::LogFull,
+        BusyKind::NeedReads, BusyKind::UncertifiedCoverage, BusyKind::ParkUnsettled, BusyKind::FencesUnenrolled,
+        BusyKind::FenceRegistersUnavailable, BusyKind::FenceRegisterBehind, BusyKind::FenceRegisterRebuilt,
+    ] {
+        cases.push(generic(Kind::Busy(leaf).code()));
+    }
+    for (code, expected) in cases {
+        let name = code.name;
+        let error = Anomaly::from_code(code, "busy");
+        assert_eq!(crate::protocol::anomaly_refusal(&error), Some(expected.clone()), "{name}");
+        assert_eq!(crate::protocol::watch_subscription_refusal(&error), expected, "{name}");
+        let native = rtdb_wire::grpc::anomaly(error.clone());
+        for status in [
+            status_from_anomaly(error, RefusalEffect::NotApplied),
+            status_from_external(native.clone(), RefusalEffect::NotApplied),
+            status_after_handoff(Verb::Submit, native),
+        ] {
+            let refusal = decode_status_refusal(&status).unwrap();
+            assert_eq!(refusal.effect(), Effect::NotApplied, "{name}");
+            assert_eq!(refusal.reason, Some(expected.clone()), "{name}");
+        }
+    }
+}
+
+#[test]
+fn resource_exhausted_status_needs_a_typed_dimension_to_report_overload() {
+    use rtdb_value::error::Overload;
+
+    let raw = status_from_external(Status::resource_exhausted("no dimension"), RefusalEffect::NotApplied);
+    assert_eq!(decode_status_refusal(&raw).unwrap().reason, Some(Reason::Busy(refusal::Busy {
+        code: Kind::Busy(BusyKind::ResourceExhausted).name().to_owned(),
+    })));
+    for (dimension, wire) in [
+        (Overload::Connections, OverloadDimension::Connections),
+        (Overload::WatchSessionBytes, OverloadDimension::WatchSessionBytes),
+    ] {
+        let native = rtdb_wire::grpc::anomaly(Anomaly::overloaded(dimension, "admission limit reached"));
+        let status = status_from_external(native, RefusalEffect::NotApplied);
+        assert_eq!(decode_status_refusal(&status).unwrap().reason, Some(Reason::Overloaded(Overloaded { dimension: wire.into() })));
+    }
 }
 
 #[test]

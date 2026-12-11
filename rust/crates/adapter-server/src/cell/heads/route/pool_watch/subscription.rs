@@ -2,10 +2,9 @@ use std::collections::VecDeque;
 
 use prost::Message;
 use crate::cell::decode::DecodedWatchPosition;
-use crate::protocol::Subscription;
+use crate::protocol::{Outcome, Subscription, watch_bytes_refusal, watch_subscription_refusal};
 use rtdb_cell::pool_feed::{ADVANCE_WAIT, FeedPosition};
 use rtdb_log::feed_key::MAX_FEED_KEY;
-use rtdb_value::error::{FaultKind, Kind};
 
 use super::*;
 
@@ -20,12 +19,9 @@ struct Resume {
 }
 
 impl Resume {
-    fn encode_for_session(&self) -> Result<Bytes> {
+    fn encode_for_session(&self) -> Outcome<Bytes> {
         if self.encoded_len() > crate::protocol::verbs::watch_resume_bytes() {
-            return Err(Anomaly::from_code(
-                rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted).code(),
-                "The subscription position exceeds its resumable frame budget",
-            ));
+            return Err(watch_bytes_refusal());
         }
         Ok(self.encode_to_vec().into())
     }
@@ -140,18 +136,18 @@ pub(super) fn store_interval(interval: FeedInterval) -> proto::FeedKeyInterval {
 }
 
 impl Subscriber {
-    async fn next(&mut self) -> Result<Option<proto::SubscriptionEvent>> {
+    async fn next(&mut self) -> Outcome<Option<proto::SubscriptionEvent>> {
         let node = Arc::clone(&self.node);
-        let watch = node.pool_watch.get().ok_or_else(|| feed_unavailable("The pool change feed is unavailable"))?;
+        let watch = node.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
         loop {
-            let capability = self.principal.capability().ok_or_else(|| denied("Subscribe requires a capability"))?;
+            let capability = self.principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
             let target = AccessTarget::Database {
                 id: *self.database.as_bytes(),
                 birth_key: &self.interval.start,
                 labels: &LabelCoverage::All,
             };
-            if !capability.rights_on(target, watch.wall.now())?.contains(Right::Read) {
-                return Err(denied("The capability does not admit this database"));
+            if !capability.rights_on(target, watch.wall.now()).map_err(|error| watch_subscription_refusal(&error))?.contains(Right::Read) {
+                return Err(Reason::Forbidden(Empty {}));
             }
             if let Some(event) = self.pending.pop_front() {
                 return Ok(Some(event));
@@ -160,14 +156,16 @@ impl Subscriber {
                 return Ok(None);
             }
 
-            if !self.catch_up { self.await_advance(&node, watch).await?; }
+            if !self.catch_up {
+                self.await_advance(&node, watch).await.map_err(|error| watch_subscription_refusal(&error))?;
+            }
             let request = PoolWatchSelection {
                 pool: rtdb_cell::records::Pool::new(watch.pool.clone()),
                 intervals: vec![self.interval.clone()],
                 prior: self.prior.take(),
             };
             let cursors = database_cursors(self.resume.database.iter().cloned().collect());
-            let read = self.memory.reserve(2 * CHANGE_BYTES)?;
+            let read = self.memory.reserve(2 * CHANGE_BYTES).map_err(|_| watch_bytes_refusal())?;
             let ReadPage { page, full, position } = match watch.poll_interval(&node, &self.principal, request, Some(self.database), &cursors).await {
                 Ok(read) => read,
                 Err(Reason::CursorExpired(expired)) => {
@@ -182,11 +180,8 @@ impl Subscriber {
                     self.rescan(Reason::IncompleteHistory(incomplete));
                     continue;
                 }
-                Err(Reason::Forbidden(_) | Reason::Unauthorized(_)) => return Err(denied("The feed denied access")),
-                Err(Reason::Internal(_)) => return Err(Anomaly::from_code(
-                    Kind::Fault(FaultKind::Internal).code(), "The feed failed internally",
-                )),
-                Err(_) => return Err(feed_unavailable("The pool change feed could not answer")),
+                Err(Reason::Unauthorized(_)) => return Err(Reason::Forbidden(Empty {})),
+                Err(reason) => return Err(reason),
             };
             self.catch_up = full;
             self.resume.position = page.position;
@@ -206,7 +201,8 @@ impl Subscriber {
             let retained = self.resume.encoded_len()
                 + self.scope.as_ref().map_or(0, Message::encoded_len)
                 + self.pending.iter().map(Message::encoded_len).sum::<usize>();
-            self.retained = Some(self.memory.reserve(4 * retained + self.pending.capacity() * std::mem::size_of::<proto::SubscriptionEvent>())?);
+            self.retained = Some(self.memory.reserve(4 * retained + self.pending.capacity() * std::mem::size_of::<proto::SubscriptionEvent>())
+                .map_err(|_| watch_bytes_refusal())?);
             drop(read);
         }
     }
@@ -294,7 +290,7 @@ impl Subscriber {
 
 fn feed_wait_error(error: FeedPollError) -> Anomaly {
     match error {
-        FeedPollError::KeeperRefused(r @ (logkeeper_contract::Refusal::NotInScope | logkeeper_contract::Refusal::Malformed)) => {
+        FeedPollError::KeeperRefused(r @ (logkeeper_contract::Refusal::NotInScope | logkeeper_contract::Refusal::Malformed | logkeeper_contract::Refusal::Busy)) => {
             rtdb_log::log_error(r)
         }
         _ => feed_unavailable("The pool change feed could not answer"),
@@ -325,6 +321,14 @@ mod tests {
             assert_eq!(error.retry(), Retry::Never);
             assert_eq!(watch_subscription_refusal(&error), expected);
         }
+    }
+
+    #[test]
+    fn a_database_watch_preserves_keeper_busy() {
+        let error = feed_wait_error(FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Busy));
+        assert_eq!(watch_subscription_refusal(&error), Reason::Busy(proto::refusal::Busy {
+            code: rtdb_log::errors::REFUSED_BUSY.name.to_owned(),
+        }));
     }
 
     #[test]

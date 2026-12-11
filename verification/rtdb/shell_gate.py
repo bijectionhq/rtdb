@@ -25155,6 +25155,36 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("cell-ingress", law, original, (mutant,))
 
+    def test_typed_busy_mutants(self):
+        connection_overload = "Reason::Overloaded(Overloaded { dimension: OverloadDimension::Connections.into() })"
+        for law, original, mutants in (
+            ("hosted Busy names its producer and only a dimensioned overload uses Overloaded",
+             "Reason::Busy(Busy { code: code.to_owned() })",
+             (connection_overload, 'Reason::Busy(Busy { code: "busy".into() })')),
+            ("the hosted adapter projects every Busy through the typed renderer",
+             "return Some(busy_refusal(kind, error.diagnostic_code()));",
+             (f"return Some({connection_overload});",)),
+            ("adapter status details project every Busy through the typed renderer",
+             "Kind::Busy(kind) => return busy_refusal(kind, error.diagnostic_code()),",
+             (f"Kind::Busy(_) => return {connection_overload},",)),
+            ("a bare resource exhaustion status does not invent an overload dimension",
+             "Code::ResourceExhausted => busy_refusal(BusyKind::ResourceExhausted, Kind::Busy(BusyKind::ResourceExhausted).name()),",
+             (f"Code::ResourceExhausted => {connection_overload},",)),
+            ("native gRPC errors carry the producer's Busy code",
+             "busy_code: native.busy_code().map(str::to_owned),", ("busy_code: None,",)),
+            ("relayed gRPC errors retain the producer's Busy code",
+             "anomaly = anomaly.with_busy_code(code.clone());", ("let _ = code;",)),
+            ("pgwire emits the Busy code independently of the detail format",
+             "fields.push((ANOMALY_CODE_FIELD, code));", ("let _ = code;",)),
+        ):
+            self.check_rejected_replacements("typed-busy", law, original, mutants)
+        self.check_forbidden_replacements(
+            "typed-busy", "an upstream resource refusal becoming watch admission overload",
+            "match error.category() {\n        _ if error.is(&Kind::Fault(FaultKind::Internal))",
+            ("match error.category() {\n        _ if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => watch_bytes_refusal(),"
+             "\n        _ if error.is(&Kind::Fault(FaultKind::Internal))",),
+        )
+
     def test_shell_exclusions_keep_only_the_bound_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

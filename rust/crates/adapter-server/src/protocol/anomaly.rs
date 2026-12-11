@@ -8,15 +8,15 @@ use rtdb_value::error::{
 use crate::protocol::proto::{
     self, Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
     refusal::{
-        CapacityExceeded, Duplicate, Erased, Expired, Fenced, Gone, GoneCause, GrantRootRotationStale, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
+        Busy, CapacityExceeded, Duplicate, Erased, Expired, Fenced, Gone, GoneCause, GrantRootRotationStale, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
         OverloadDimension, Overloaded, Reason, RowAbsent, Suspended, Undone, UnknownTable, Unsupported,
         Unauthorized, VectorUncalibrated, VectorWork, WriterEpochStale, ReservationStockExhausted,
         reservation_stock_exhausted::{Limit as WireReservationLimit, Stock as WireReservationStock},
     },
 };
 
-fn overload_dimension(error: &Anomaly) -> Option<OverloadDimension> {
-    Some(match error.overload()? {
+fn overload_dimension(dimension: Overload) -> OverloadDimension {
+    match dimension {
         Overload::AwakeState => OverloadDimension::AwakeState,
         Overload::WakesInFlight => OverloadDimension::WakesInFlight,
         Overload::Forks => OverloadDimension::Forks,
@@ -30,22 +30,48 @@ fn overload_dimension(error: &Anomaly) -> Option<OverloadDimension> {
         Overload::Pins => OverloadDimension::Pins,
         Overload::WatchSessionBytes => OverloadDimension::WatchSessionBytes,
         Overload::ChangeFeedBytes => OverloadDimension::ChangeFeedBytes,
-    })
+    }
 }
 
-/// The typed refusal for an anomaly a route raised before any effect, chosen by its kind alone: `Overloaded{dimension}`
-/// for an overload, naming the dimension its kind carries, `Gone` for a gone route, `NotWriter` for a node without the
+pub(super) fn busy_refusal(kind: BusyKind, code: &str) -> Reason {
+    match kind {
+        BusyKind::Overloaded(dimension) => Reason::Overloaded(Overloaded { dimension: overload_dimension(dimension).into() }),
+        BusyKind::SpanBusy => Reason::SpanBusy(Empty {}),
+        BusyKind::StagingExhausted => Reason::StagingExhausted(Empty {}),
+        BusyKind::ErasureBehind => Reason::ErasureBehind(Empty {}),
+        BusyKind::EraseStagingHeld => Reason::EraseStagingHeld(Empty {}),
+        BusyKind::Busy
+        | BusyKind::ResourceExhausted
+        | BusyKind::BasisAhead
+        | BusyKind::ErasurePending
+        | BusyKind::FlushPressure
+        | BusyKind::LogFull
+        | BusyKind::NeedReads
+        | BusyKind::UncertifiedCoverage
+        | BusyKind::ParkUnsettled
+        | BusyKind::FencesUnenrolled
+        | BusyKind::FenceRegistersUnavailable
+        | BusyKind::FenceRegisterBehind
+        | BusyKind::FenceRegisterRebuilt => Reason::Busy(Busy { code: code.to_owned() }),
+    }
+}
+
+/// The typed refusal for an anomaly a route raised before any effect, chosen by its kind.
+/// Busy uses its dedicated arm or carries its code; overload names the dimension its kind carries.
+/// `Gone` is for a gone route, `NotWriter` is for a node without the
 /// writer epoch, `Unsupported` for any unsupported anomaly, naming its `feature` context or else its code, one refusal
 /// per decision leaf (fenced, stale writer epoch, quarantine, retry key conflict or expiry, unknown table, predicate,
 /// hold and window refusals, a taken name, a settled fork, a ledger class), `InvalidRequest` for any other incorrect
 /// request, `Unauthorized` for a refusal on authority and `Forbidden` for a target outside the caller's scope.
 /// The anomaly's context only fills the refusal's payload (scope, cut, epoch, name); it never chooses the refusal.
 pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
-    if let Some(dimension) = overload_dimension(error) {
-        return Some(Reason::Overloaded(Overloaded {
-            dimension: dimension.into(),
-        }));
+    if let Kind::Busy(kind) = error.kind {
+        return Some(busy_refusal(kind, error.diagnostic_code()));
     }
+    non_busy_anomaly_refusal(error)
+}
+
+pub(super) fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
     if let Some((pool, route_generation)) = error.moved_to() {
         return Some(Reason::Moved(Moved { pool: pool.to_owned(), route_generation }));
     }
@@ -100,9 +126,6 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
                     Some(proto::Lineage { generation, lineage: lineage.to_vec().into(), store_epoch })
                 }),
         }),
-        Kind::Busy(BusyKind::FenceRegistersUnavailable | BusyKind::FenceRegisterBehind | BusyKind::FenceRegisterRebuilt) => {
-            Reason::Busy(proto::refusal::Busy { code: error.kind.name().to_owned() })
-        }
         Kind::Forbidden(ForbiddenKind::FenceEnrolledCellMove) => Reason::FenceEnrolledCellMove(Empty {}),
         Kind::Conflict(ConflictKind::WriterEpochStale) => Reason::WriterEpochStale(WriterEpochStale { current_scope: serving_scope(error) }),
         Kind::Conflict(ConflictKind::Quarantined) => Reason::WriterQuarantined(Empty {}),
@@ -134,10 +157,6 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             }.into(),
         }),
         Kind::Conflict(ConflictKind::PublicationMoved) => Reason::PublicationMoved(Empty {}),
-        Kind::Busy(BusyKind::SpanBusy) => Reason::SpanBusy(Empty {}),
-        Kind::Busy(BusyKind::StagingExhausted) => Reason::StagingExhausted(Empty {}),
-        Kind::Busy(BusyKind::ErasureBehind) => Reason::ErasureBehind(Empty {}),
-        Kind::Busy(BusyKind::EraseStagingHeld) => Reason::EraseStagingHeld(Empty {}),
         Kind::Conflict(ConflictKind::PoolNotEmpty) => Reason::PoolNotEmpty(Empty {}),
         Kind::Conflict(ConflictKind::PoolClosed) => Reason::PoolClosed(Empty {}),
         Kind::Conflict(ConflictKind::GrantRootRotationStale) => Reason::GrantRootRotationStale(GrantRootRotationStale {
@@ -374,7 +393,7 @@ mod tests {
                     context: Default::default(),
                     diagnostics: Default::default(),
                 }),
-                None
+                Some(Reason::Busy(Busy { code: overload.code().to_owned() }))
             );
             let name = dimension
                 .as_str_name()
@@ -435,7 +454,7 @@ mod tests {
         );
         assert_eq!(
             anomaly_refusal(&Anomaly::from_code(PIPELINE_FULL, "")),
-            None
+            Some(Reason::Busy(Busy { code: PIPELINE_FULL.name.to_owned() }))
         );
     }
 

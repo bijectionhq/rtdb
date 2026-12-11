@@ -49,7 +49,10 @@ fn anomaly_bytes(error: &Anomaly) -> Result<usize> {
             _ => Ok(128),
         }
     }
-    error.context.iter().try_fold(error.message.as_ref().map_or(0, String::capacity).checked_add(256).ok_or_else(allocation_overflow)?, |bytes, (key, value)| bytes.checked_add(key.capacity()).and_then(|bytes| bytes.checked_add(256)).and_then(|bytes| bytes.checked_add(json(value).ok()?)).ok_or_else(allocation_overflow))
+    let base = error.message.as_ref().map_or(0, String::capacity)
+        .checked_add(error.diagnostics.retained_bytes()).and_then(|bytes| bytes.checked_add(256))
+        .ok_or_else(allocation_overflow)?;
+    error.context.iter().try_fold(base, |bytes, (key, value)| bytes.checked_add(key.capacity()).and_then(|bytes| bytes.checked_add(256)).and_then(|bytes| bytes.checked_add(json(value).ok()?)).ok_or_else(allocation_overflow))
 }
 
 #[cfg(test)]
@@ -68,6 +71,21 @@ fn empty_allocated_messages_retain_their_capacity_and_absent_messages_allocate_n
     let retained = RetainedAnomaly::new(absent, &memory).unwrap();
     assert!(memory.used_bytes() > 0);
     drop(retained); assert_eq!(memory.used_bytes(), 0);
+}
+
+#[cfg(test)]
+#[test]
+fn a_forwarded_busy_code_charges_its_retained_capacity() {
+    use rtdb_value::error::{BusyKind, Kind};
+
+    let bare = Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(), "busy");
+    let mut code = String::with_capacity(4096);
+    code.push_str("rtdb.shard/merge-folding");
+    let bytes = code.capacity();
+    let forwarded = bare.clone().with_busy_code(code);
+    assert_eq!(anomaly_bytes(&forwarded).unwrap() - anomaly_bytes(&bare).unwrap(), bytes);
+    let memory = MemoryBudget::new(anomaly_bytes(&bare).unwrap() + 128);
+    assert!(RetainedAnomaly::new(forwarded, &memory).is_err());
 }
 
 #[cfg(test)]

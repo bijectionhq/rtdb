@@ -13,7 +13,7 @@ use rtdb_cell::records::Pool;
 use rtdb_effects::WallClock;
 use rtdb_wire::admin::v1 as admin;
 use rtdb_trust::{access::AccessVerb, trust_roots::AdmittedCapability};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, BusyKind, Kind, Result};
 
 use crate::protocol::proto::refusal::Reason;
 use crate::protocol::proto::{self, Empty};
@@ -316,6 +316,7 @@ fn erasure_proof(installation: String, dropped: &proto::Dropped) -> admin::Erasu
 
 /// The anomaly an admin call answers for the control process's refusal.
 fn admin_refusal(reason: &Reason) -> Anomaly {
+    let busy = |kind| Anomaly::from_code(Kind::Busy(kind).code(), "The pool is busy");
     match reason {
         Reason::NameTaken(taken) => Anomaly::from_code(crate::errors::NAME_TAKEN, format!("{} binds another database", taken.name))
             .with_context("name", taken.name.clone().into()),
@@ -327,6 +328,11 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
             .with_context("feature", unsupported.feature.clone().into()),
         Reason::LimitExceeded(limit) => Anomaly::from_code(crate::errors::LIMIT_EXCEEDED, format!("The pool refused limit {:?}", limit.kind())),
         Reason::InvalidRequest(_) => Anomaly::from_code(crate::errors::INVALID_REQUEST, "The pool refused an invalid request"),
+        Reason::Busy(refusal) => busy(BusyKind::Busy).with_busy_code(refusal.code.clone()),
+        Reason::SpanBusy(_) => busy(BusyKind::SpanBusy),
+        Reason::StagingExhausted(_) => busy(BusyKind::StagingExhausted),
+        Reason::ErasureBehind(_) => busy(BusyKind::ErasureBehind),
+        Reason::EraseStagingHeld(_) => busy(BusyKind::EraseStagingHeld),
         _ => Anomaly::from_code(crate::errors::ADMIN_UNAVAILABLE, "The pool did not decide the request; retry"),
     }
 }

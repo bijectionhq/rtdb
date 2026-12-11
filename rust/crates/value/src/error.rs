@@ -788,6 +788,13 @@ pub struct Diagnostics {
     busy_code: Option<String>,
 }
 
+impl Diagnostics {
+    /// Heap bytes held by the diagnostic payload.
+    pub fn retained_bytes(&self) -> usize {
+        self.busy_code.as_ref().map_or(0, String::capacity)
+    }
+}
+
 /// The public root named by a refused capability chain, and the fresh admitted version if known.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RejectedGrantRoot<'a> {

@@ -13,6 +13,8 @@ use std::{convert::Infallible, pin::Pin, sync::Arc, task::{Context, Poll}};
 use rtdb_auth::{Authenticator, Principal, TrustRootLookup};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::WallClock;
+use rtdb_value::error::{Anomaly, Overload};
+use rtdb_wire::grpc::anomaly;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 use tonic::{Status, body::Body, server::NamedService};
@@ -215,17 +217,17 @@ impl AdmissionLayer {
             }
             Route::Public | Route::Ordinary | Route::Read | Route::Writer => {
                 let permit = Arc::clone(&inner.permits).try_acquire_owned()
-                    .map_err(|_| Status::resource_exhausted("The concurrent-call limit is reached"))?;
+                    .map_err(|_| anomaly(Anomaly::overloaded(Overload::Connections, "The concurrent-call limit is reached")))?;
                 (&inner.memory, Some(permit))
             }
         };
         let header_bytes = headers.iter().fold(4096usize, |bytes, (key, value)| {
             bytes.saturating_add(key.as_str().len().saturating_add(value.len()).saturating_mul(16))
         });
-        let reservation = memory.reserve(header_bytes).map_err(|error| match route {
-            Route::Watch => Status::resource_exhausted("The watch-session memory limit is reached"),
-            Route::Public | Route::Ordinary | Route::Read | Route::Writer => Status::resource_exhausted(error.message.unwrap_or_default()),
-        })?;
+        let reservation = memory.reserve(header_bytes).map_err(|error| anomaly(match route {
+            Route::Watch => Anomaly::overloaded(Overload::WatchSessionBytes, "The watch-session memory limit is reached"),
+            Route::Public | Route::Ordinary | Route::Read | Route::Writer => error,
+        }))?;
         let scope = Arc::new(CallScope {
             cancellation: inner.cancellation.child_token(),
             _reservation: reservation,
@@ -509,5 +511,27 @@ mod tests {
         let mut service = layer().await.admit(Probe);
         let response = service.call(request("/t.T/Read", false, ConnectionProof::Anonymous)).await.unwrap();
         assert!(admitted(&response) && !public(&response));
+    }
+
+    #[tokio::test]
+    async fn admission_preserves_the_budget_that_refused_the_call() {
+        use rtdb_wire::grpc::decode_status_anomaly;
+
+        let layer = layer().await;
+        let origin = RequestOrigin { proof: ConnectionProof::Keyed([7; 32]), remote: None, relayed: false };
+        let headers = http::HeaderMap::new();
+        let permits: Vec<_> = (0..4).map(|_| Arc::clone(&layer.0.permits).try_acquire_owned().unwrap()).collect();
+        let refused = layer.admission(&headers, Some(&origin), Route::Ordinary).await.err().unwrap();
+        assert_eq!(decode_status_anomaly(&refused).unwrap().overload(), Some(Overload::Connections));
+        drop(permits);
+
+        let _full = layer.0.memory.reserve(layer.0.memory.available_bytes()).unwrap();
+        let ordinary = layer.admission(&headers, Some(&origin), Route::Ordinary).await.err().unwrap();
+        let error = decode_status_anomaly(&ordinary).unwrap();
+        assert_eq!(error.busy_code(), Some("rtdb/memory-budget-exceeded"));
+        assert_eq!(error.overload(), None);
+
+        let watch = layer.admission(&headers, Some(&origin), Route::Watch).await.err().unwrap();
+        assert_eq!(decode_status_anomaly(&watch).unwrap().overload(), Some(Overload::WatchSessionBytes));
     }
 }

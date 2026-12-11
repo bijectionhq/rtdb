@@ -19,6 +19,8 @@ The shared `rtdb.error.v1.Error` codec carries the producer's RTDB code for ever
 The decoded kind determines retry and effect and holds its own local code.
 Pgwire puts the producer's Busy code in `ErrorResponse` field `y` and derives SQLSTATE from the kind.
 An unmet prerequisite such as `rtdb.shard/merge-folding` or `rtdb.shard/floor-untaken` uses `55000`, while connection overload uses `53300`.
+Hosted replies and gRPC adapter status details carry non-overload Busy as `Refusal.busy` with `Busy.code`, or use the existing typed arm for staging, erasure, or SPAN.
+Connection and admission limits carry their actual overload dimension.
 The cell ingress route contract carries one `rtdb.gateway.v1.PoolTarget` in `x-rtdb-pool-target-bin` metadata per RPC, including streaming RPCs.
 Its separately configured client CA certifies one `urn:rtdb:client-cell:<cell>` URI and one `urn:rtdb:client-pool:<pool>` URI for each allowed data pool.
 Routing admits only a certified pool and preserves the proved key for the target pool's capability admission.

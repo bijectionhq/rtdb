@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/adapter-server/src/protocol/anomaly.rs"],
+      "require": {
+        "hosted Busy names its producer and only a dimensioned overload uses Overloaded": "(?s)fn busy_refusal\\(kind: BusyKind, code: &str\\) -> Reason \\{\\s*match kind \\{\\s*BusyKind::Overloaded\\(dimension\\) => Reason::Overloaded\\(Overloaded \\{ dimension: overload_dimension\\(dimension\\)\\.into\\(\\) \\}\\),.*?BusyKind::FenceRegisterRebuilt => Reason::Busy\\(Busy \\{ code: code\\.to_owned\\(\\) \\}\\),",
+        "the hosted adapter projects every Busy through the typed renderer": "if let Kind::Busy\\(kind\\) = error\\.kind \\{\\s*return Some\\(busy_refusal\\(kind, error\\.diagnostic_code\\(\\)\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/protocol/status.rs"],
+      "require": {
+        "adapter status details project every Busy through the typed renderer": "Kind::Busy\\(kind\\) => return busy_refusal\\(kind, error\\.diagnostic_code\\(\\)\\),",
+        "a bare resource exhaustion status does not invent an overload dimension": "Code::ResourceExhausted => busy_refusal\\(BusyKind::ResourceExhausted, Kind::Busy\\(BusyKind::ResourceExhausted\\)\\.name\\(\\)\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/wire/src/error_codec.rs"],
+      "require": {
+        "native gRPC errors carry the producer's Busy code": "busy_code: native\\.busy_code\\(\\)\\.map\\(str::to_owned\\),",
+        "relayed gRPC errors retain the producer's Busy code": "if let Some\\(code\\) = &wire\\.busy_code \\{\\s*anomaly = anomaly\\.with_busy_code\\(code\\.clone\\(\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/pgwire/src/wire.rs"],
+      "require": {
+        "pgwire emits the Busy code independently of the detail format": "if let Some\\(code\\) = error\\.busy_code\\(\\) \\{\\s*fields\\.push\\(\\(ANOMALY_CODE_FIELD, code\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/protocol/verbs.rs"],
+      "forbid": {
+        "an upstream resource refusal becoming watch admission overload": "BusyKind::ResourceExhausted[^\\n]*=> watch_bytes_refusal\\(\\)"
+      }
+    }
+  ]
+}

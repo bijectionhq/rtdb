@@ -479,6 +479,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A non-overload Busy anomaly keeps its originating RTDB code through native gRPC and peer error carriage.
 -- Its kind still determines retry, effect, and pgwire SQLSTATE.
 -- A pgwire ErrorResponse reports the originating Busy code independently of the detail format.
+-- A hosted reply or gRPC status with adapter details uses the Busy code or the operation's dedicated typed refusal arm.
+-- Overload requires an exhausted admission limit and names its dimension.
 -- Followers issue no cell acts and open only read-only shard streams in their pool.
 -- A verified pool member opens a remote shard stream only where home seats that node on the claimed shard.
 -- A parked home wakes through the writer's existing front lifecycle and can answer with a typed retry.

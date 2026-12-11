@@ -1699,7 +1699,7 @@ impl WatchSubscription {
             Self::Database { database_id, events } => events.map(move |event| match event {
                 Ok(event) if event.database_id == database_id && event.event.is_some() => Ok(WatchReply::Event(event)),
                 Ok(_) => Err(internal_status("The subscription returned an invalid event", RefusalEffect::NotApplied)),
-                Err(error) => Ok(WatchReply::Refusal(proto::Refusal::for_verb(Verb::WatchSession, watch_subscription_refusal(&error), true))),
+                Err(reason) => Ok(WatchReply::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true))),
             }).boxed(),
             Self::PoolFeed(events) => events.map(|page| Ok(WatchReply::PoolFeed(pool_watch_reply(page)))).boxed(),
         }
@@ -1870,9 +1870,8 @@ where
 
 pub fn watch_subscription_refusal(error: &rtdb_value::error::Anomaly) -> proto::refusal::Reason {
     use proto::{Empty, refusal::Reason};
-    use rtdb_value::error::{AnomalyCategory, BusyKind, FaultKind, Kind};
+    use rtdb_value::error::{AnomalyCategory, FaultKind, Kind};
     match error.category() {
-        _ if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => watch_bytes_refusal(),
         _ if error.is(&Kind::Fault(FaultKind::Internal)) => Reason::Internal(Empty {}),
         AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
         AnomalyCategory::Incorrect => Reason::InvalidRequest(Empty {}),

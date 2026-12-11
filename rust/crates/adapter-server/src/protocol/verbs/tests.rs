@@ -3286,7 +3286,6 @@ async fn watch_session_mid_stream_budget_exhaustion_refuses_only_that_registrati
     let (exhausted_tx, exhausted_rx) = futures::channel::mpsc::unbounded();
     let mut receivers = std::collections::VecDeque::from([healthy_rx, exhausted_rx]);
     let session_memory = watch_memory(&rtdb_budget::memory::MemoryBudget::new(1 << 20));
-    let scoped = Arc::clone(&session_memory);
     let mut output = watch(
         requests,
         session_memory,
@@ -3304,8 +3303,7 @@ async fn watch_session_mid_stream_budget_exhaustion_refuses_only_that_registrati
         assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
     }
 
-    let exhausted = scoped.reserve(usize::MAX).unwrap_err();
-    exhausted_tx.unbounded_send(Err(exhausted)).unwrap();
+    exhausted_tx.unbounded_send(Err(watch_bytes_refusal())).unwrap();
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 2);
     assert_eq!(
@@ -3331,6 +3329,10 @@ async fn watch_session_mid_stream_budget_exhaustion_refuses_only_that_registrati
         watch_subscription_refusal(&share_bytes),
         Reason::Overloaded(Overloaded { dimension: OverloadDimension::ShareBytes as i32 })
     );
+    let upstream = rtdb_budget::memory::MemoryBudget::new(1).reserve(2).unwrap_err();
+    assert_eq!(watch_subscription_refusal(&upstream), Reason::Busy(proto::refusal::Busy {
+        code: upstream.code.name.to_owned(),
+    }));
 }
 
 #[tokio::test]

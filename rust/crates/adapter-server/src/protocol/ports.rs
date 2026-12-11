@@ -72,5 +72,5 @@ pub enum SuspensionRead {
     Suspended(proto::SuspensionReceipt),
 }
 
-pub type Subscription = BoxStream<'static, rtdb_value::error::Result<proto::SubscriptionEvent>>;
+pub type Subscription = BoxStream<'static, Outcome<proto::SubscriptionEvent>>;
 pub type PoolFeedSubscription = BoxStream<'static, Outcome<proto::PoolWatchPage>>;
