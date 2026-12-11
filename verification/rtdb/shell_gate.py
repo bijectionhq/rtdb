@@ -19075,6 +19075,16 @@ class ShellTests(unittest.TestCase):
             ("(view.cut, folded.states);",),
         )
 
+    def test_tenure_fence_ledger_marker_requires_the_observed_writer_and_head(self):
+        law = "marking a ledger stamp compares the current writer epoch and the observed head version (R84 G3)"
+        for original, mutant in (
+            ("observed.writer_epoch != writer_epoch", "false"),
+            (".lineage_stamps.insert(namespace)", ".lineage_stamps.contains(&namespace)"),
+            ("set_annex(&self.db, observed.head.version, encoded)",
+             "set_annex(&self.db, a_previous_version, encoded)"),
+        ):
+            self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
+
     def test_multi_recovery_rejects_a_substituted_catalog_or_fold_digest(self):
         shell = "multi-replay"
         top = "head.catalog().top_digest().map_err(|error| refused(&error))? != root_publish.root"

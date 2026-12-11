@@ -292,6 +292,38 @@ impl DatabaseLog {
         Ok(crate::head_annex::HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?.control)
     }
 
+    /// Marks a namespace in its ledger's head before appending its first lineage stamp.
+    pub async fn mark_lineage_stamp(&self, writer_epoch: u64, namespace: Digest32) -> WriteResult<()> {
+        for _ in 0..8 {
+            let observed = self.observe_head().await?;
+            if observed.writer_epoch != writer_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {
+                return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
+            }
+            let mut annex = crate::head_annex::HeadAnnex::decode(&observed.head.annex)
+                .ok_or(Refusal::Corrupted)?;
+            if !annex.lineage_stamps.insert(namespace) {
+                return Ok(());
+            }
+            let encoded = annex.encode();
+            if encoded.len() > logkeeper_contract::MAX_HEAD_ANNEX {
+                return Err(Refusal::InvalidBasis.into());
+            }
+            match self.heads.set_annex(&self.db, observed.head.version, encoded).await {
+                Ok(kept) => {
+                    if !crate::head_annex::HeadAnnex::decode(&kept.annex)
+                        .is_some_and(|annex| annex.lineage_stamps.contains(&namespace))
+                    {
+                        return Err(Refusal::Corrupted.into());
+                    }
+                    return Ok(());
+                }
+                Err(WriteError::Definite(Refusal::HeadMoved { .. })) | Err(WriteError::Unknown(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Err(Refusal::Busy.into())
+    }
+
     /// Atomically updates the opaque control-plane section in `observed`'s head annex, keeping the
     /// writer epoch and all other annex sections intact (Pass C §3.1, T5).
     pub async fn compare_control_annex(

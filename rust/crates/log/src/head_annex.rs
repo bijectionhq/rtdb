@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use bytes::Bytes;
 
 use logkeeper_contract::Lsn;
@@ -12,6 +14,8 @@ const TAG: &[u8] = b"rtdb/head-annex/v4\0";
 /// The tag of an annex that carries a version ceiling (R60 RV2): the ceiling, then the v4 body unchanged.
 /// Decoded since the ceiling's first writer shipped; written only while a ceiling is set.
 const TAG_V5: &[u8] = b"rtdb/head-annex/v5\0";
+/// A nonempty namespace set, followed by the otherwise unchanged v4 or v5 annex.
+const TAG_V6: &[u8] = b"rtdb/head-annex/v6\0";
 
 /// Owner-sectioned head annex carried by Logkeeper heads (Pass C §3.1, §4; Amendment 7 keeps
 /// row-deadline roots alongside `RestorableFloor` and the opaque control-plane `Standing` section).
@@ -35,6 +39,8 @@ pub struct HeadAnnex {
     /// reads it from the ended head to place its first version above every version the lost home could have granted.
     /// `None` on every database home never leased for, a database of one shard included: its annex encodes as v4.
     pub version_ceiling: Option<Version>,
+    /// Namespaces for which this database is a ledger with a started stamp append.
+    pub lineage_stamps: BTreeSet<[u8; 32]>,
 }
 
 impl HeadAnnex {
@@ -42,6 +48,23 @@ impl HeadAnnex {
         if bytes.is_empty() {
             return Some(Self::default());
         }
+        let mut lineage_stamps = BTreeSet::new();
+        let bytes = if let Some(remaining) = bytes.strip_prefix(TAG_V6) {
+            let (count, remaining) = remaining.split_first_chunk::<2>()?;
+            let count = usize::from(u16::from_be_bytes(*count));
+            if count == 0 { return None; }
+            let (namespaces, remaining) = remaining.split_at_checked(count * 32)?;
+            for entry in namespaces.chunks_exact(32) {
+                let namespace: [u8; 32] = entry.try_into().ok()?;
+                if lineage_stamps.last().is_some_and(|last| *last >= namespace) {
+                    return None;
+                }
+                lineage_stamps.insert(namespace);
+            }
+            remaining
+        } else {
+            bytes
+        };
         let (version_ceiling, body) = match bytes.strip_prefix(TAG_V5) {
             Some(v5) => {
                 let (ceiling, body) = v5.split_first_chunk::<8>()?;
@@ -105,6 +128,7 @@ impl HeadAnnex {
             retained_deadline_slots,
             control: Bytes::copy_from_slice(control),
             version_ceiling,
+            lineage_stamps,
         };
         ((position != 0 || time_micros.is_none()) && value != Self::default()).then_some(value)
     }
@@ -114,11 +138,22 @@ impl HeadAnnex {
             return Bytes::new();
         }
         let control_len = u16::try_from(self.control.len()).expect("control annex section fits u16");
-        // R60 §8: an annex with no ceiling is the v4 encoding, byte for byte.
-        let mut bytes = match self.version_ceiling {
-            None => TAG.to_vec(),
-            Some(ceiling) => [TAG_V5, ceiling.0.to_be_bytes().as_slice()].concat(),
-        };
+        let mut bytes = Vec::new();
+        if !self.lineage_stamps.is_empty() {
+            let count = u16::try_from(self.lineage_stamps.len()).expect("lineage stamp annex section fits u16");
+            bytes.extend_from_slice(TAG_V6);
+            bytes.extend_from_slice(&count.to_be_bytes());
+            for namespace in &self.lineage_stamps {
+                bytes.extend_from_slice(namespace);
+            }
+        }
+        match self.version_ceiling {
+            None => bytes.extend_from_slice(TAG),
+            Some(ceiling) => {
+                bytes.extend_from_slice(TAG_V5);
+                bytes.extend_from_slice(&ceiling.0.to_be_bytes());
+            }
+        }
         bytes.extend_from_slice(&self.floor.position.to_be_bytes());
         put_optional(&mut bytes, self.floor.time_micros.map(i64::to_be_bytes));
         put_roots(&mut bytes, self.row_deadlines);
@@ -193,6 +228,7 @@ mod tests {
             retained_deadline_slots: Some([6; 32]),
             control: Bytes::from_static(b"standing-payload"),
             version_ceiling: None,
+            lineage_stamps: BTreeSet::new(),
         };
         let encoded = value.encode();
         assert!(encoded.len() <= logkeeper_contract::MAX_HEAD_ANNEX);
@@ -264,6 +300,7 @@ mod tests {
             retained_deadline_slots: Some([6; 32]),
             control: Bytes::from_static(b"standing-payload"),
             version_ceiling: None,
+            lineage_stamps: BTreeSet::new(),
         }
     }
 
@@ -299,5 +336,21 @@ mod tests {
         assert_eq!(HeadAnnex::decode(&ceiling_only.encode()), Some(ceiling_only));
         let dropped = HeadAnnex { version_ceiling: None, ..value };
         assert_eq!(dropped.encode().as_ref(), v4_bytes().as_slice());
+    }
+
+    #[test]
+    fn lineage_stamp_annex_is_sparse_and_canonical_over_earlier_annex_versions() {
+        let namespaces = BTreeSet::from([[2; 32], [7; 32]]);
+        for original in [HeadAnnex::default(), full(), HeadAnnex { version_ceiling: Some(Version(12)), ..full() }] {
+            let stamped = HeadAnnex { lineage_stamps: namespaces.clone(), ..original.clone() };
+            let bytes = stamped.encode();
+            assert!(bytes.starts_with(TAG_V6));
+            assert_eq!(HeadAnnex::decode(&bytes), Some(stamped));
+            let mut unordered = bytes.to_vec();
+            let start = TAG_V6.len() + 2;
+            unordered[start..start + 32].fill(8);
+            assert!(HeadAnnex::decode(&unordered).is_none());
+            assert!(!original.encode().starts_with(TAG_V6));
+        }
     }
 }

@@ -57,6 +57,12 @@
         "a later swap never reintroduces a sealed ledger id (R84 Appendix E)": "if current\\.value\\.sealed_ids\\(\\)\\.contains\\(&proposal\\.next\\.ledger\\) \\{\\s*return Ok\\(FenceLineageSwap::Current\\(issuer\\)\\);\\s*\\}",
         "a dominant lineage swap replaces the observed tag and increments generation (R84 L1, D1)": "if !dominant \\{\\s*return Ok\\(FenceLineageSwap::Current\\(issuer\\)\\);\\s*\\}\\s*let next = successor\\(&current\\.value, proposal\\)\\?;\\s*if let CasOutcome::Applied\\(_\\) = self\\.store\\.cas\\(\\s*&key, Some\\(&current\\.tag\\), &HeldFenceLineage::from\\(&next\\),[\\s\\S]*?generation\\.get\\(\\)\\.checked_add\\(1\\)"
       }
+    },
+    {
+      "paths": ["rust/crates/log/src/database_scope.rs"],
+      "require": {
+        "marking a ledger stamp compares the current writer epoch and the observed head version (R84 G3)": "pub async fn mark_lineage_stamp[\\s\\S]*?observed\\.writer_epoch != writer_epoch[\\s\\S]*?\\.lineage_stamps\\.insert\\(namespace\\)[\\s\\S]*?set_annex\\(&self\\.db, observed\\.head\\.version, encoded\\)"
+      }
     }
   ]
 }
